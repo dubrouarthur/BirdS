@@ -1,6 +1,4 @@
-"""The hosted model paused (03/12/2026, the owner's ask): the chat says « Bird est en maintenance », back soon, come
-back later; a model merely starting keeps its « se réveille » words; one's own server keeps its administrator's
-sentence. The machine code stays ``endpoint_down``. No network."""
+"""A hosted failure, a model starting and a personal server have distinct messages. No network."""
 
 from __future__ import annotations
 
@@ -36,7 +34,7 @@ class Fails(FakeClient):
         self.kind = kind
 
     def generate(self, prompt, max_tokens, stop, **kw):
-        raise EndpointError(self.kind, "the endpoint is paused")
+        raise EndpointError(self.kind, "the endpoint is in error")
 
 
 def _error(kind: str, lang: str) -> dict:
@@ -52,11 +50,11 @@ def _error(kind: str, lang: str) -> dict:
 @pytest.mark.parametrize(
     ("lang", "said"),
     [
-        ("fr", "Bird est en maintenance et revient très bientôt. Revenez un peu plus tard : votre message est conservé."),
-        ("en", "Bird is under maintenance and will be back very soon. Come back a little later: your message is saved."),
+        ("fr", "Les modèles de Bird sont momentanément indisponibles."),
+        ("en", "Bird’s models are temporarily unavailable."),
     ],
 )
-def test_the_hosted_model_paused_reads_maintenance_back_soon(lang, said):
+def test_the_hosted_model_failure_does_not_claim_a_voluntary_pause(lang, said):
     err = _error("endpoint_down", lang)
     assert err["code"] == "endpoint_down"  # the machine code is unchanged
     assert err["message"] == said
@@ -66,13 +64,13 @@ def test_the_hosted_model_paused_reads_maintenance_back_soon(lang, said):
 
 def test_a_model_waking_up_keeps_its_own_words():
     err = _error("waking", "fr")
-    assert err["code"] == "waking" and "maintenance" not in err["message"] and "réveille" in err["message"]
+    assert err["code"] == "waking" and "pause" not in err["message"] and "réveille" in err["message"]
     ep.note_model_state("ready")
 
 
 def test_one_s_own_server_keeps_the_administrator_sentence():
-    assert "maintenance" not in ep.explain("endpoint_down", "fr")  # mode « user »: the person restarts it
-    assert ep.explain("maintenance", "en").startswith("Bird is under maintenance")
+    assert "administrateur" in ep.explain("endpoint_down", "fr")
+    assert "administrator" in ep.explain("endpoint_down", "en")
 
 
 def test_maintenance_node_unit_tests():

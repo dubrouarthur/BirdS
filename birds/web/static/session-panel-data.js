@@ -3,9 +3,10 @@
 import { bgOf } from "./terminal-data.js";
 import { tr } from "./session-panel-i18n.js";
 import { outputsOf } from "./conversation-data.js";
+import { safeUrl } from "./markdown.js";
 export { outputsOf };
 
-export const ORDER = ["environment", "context", "connectors", "outputs", "changes", "tasks"];
+export const ORDER = ["outputs", "agents", "tasks", "sources", "environment", "changes", "context", "connectors"];
 // Room for chat (420), canvas (480), rail (320).
 export const SHARE_MIN = 1220;
 export function panelMode({ phone = false, wide = false, canvas = false, room = 0 } = {}) {
@@ -167,6 +168,34 @@ export function runOf(conv) {
 export const ranSomething = (conv) =>
   (conv?.turns || []).some((x) => (x?.steps || []).some((s) => s?.info?.runner && !s.info.internal));
 
+// Only citations supplied in the answer, newest first. Never fetch a site's icon.
+export function sourcesOf(conv) {
+  const links = new Map();
+  for (const turn of [...(conv?.turns || [])].reverse()) {
+    if (turn?.role !== "assistant" || turn.hidden || !Array.isArray(turn.answer?.sources)) continue;
+    for (const s of turn.answer.sources) {
+      if (s?.kind === "kb" || typeof s?.url !== "string") continue;
+      const url = safeUrl(s.url);
+      if (!url || links.has(url)) continue;
+      const { hostname, username, password } = new URL(url);
+      if (!username && !password) links.set(url, { url, host:hostname, title:str(s.title) || hostname });
+    }
+  }
+  return [...links.values()];
+}
+
+function activity(conv, lang) {
+  const last = conv?.turns?.findLast(t => t?.role === "assistant" && !t.hidden);
+  if (!last || last.shared || last.copied) return null;
+  const lanes = Array.isArray(last.crew?.lanes) ? last.crew.lanes : [];
+  // Match agents.js: checking and packaging are code, not additional agents.
+  const rows = lanes.filter(l => l?.status === "done" && !["verificateur","assembleur"].includes(l.role) && str(l.label))
+    .map(l => ({ name:str(l.label,80), role:str(l.role,24) }));
+  const n = rows.length || (!lanes.length && last.steps?.filter(s => s?.status === "done" && s.tool && !s.info?.internal).length);
+  return n ? { id:"agents", title:tr(lang,"b.agents"), rows,
+    summary:tr(lang,rows.length ? "agent.done" : "step.done",{n}) } : null;
+}
+
 export function pageOf(conv, { health = null, connectors = [], now = Date.now(), lang = "fr" } = {}) {
   return {
     lang: lang === "en" ? "en" : "fr",
@@ -174,6 +203,8 @@ export function pageOf(conv, { health = null, connectors = [], now = Date.now(),
     project: projectOf(conv),
     context: contextOf(conv, health),
     outputs: outputsOf(conv),
+    sources: sourcesOf(conv),
+    agents: activity(conv, lang),
     tasks: tasksOf(conv, now),
     run: runOf(conv),
     ...executionOf(conv),
@@ -358,9 +389,11 @@ function tasksBlock(page) {
 
 export function view(snapshot, page) {
   const L = page.lang;
-  const show = !!(page.project || page.outputs.length || page.tasks.length || page.run || page.ran || page.execution);
+  const machine = !!(page.project || page.tasks.length || page.run || page.ran || page.execution);
+  const sources = page.sources.length ? { id:"sources", title:tr(L,"b.sources"), rows:page.sources } : null;
+  const show = !!(machine || page.outputs.length || sources || page.agents);
   const made = { environment: environmentBlock(snapshot?.environment, page), context: contextBlock(page), connectors: connectorsBlock(page),
-    outputs: outputsBlock(page), changes: changesBlock(snapshot?.changes, page), tasks: tasksBlock(page) }; // prettier-ignore
+    sources, agents:page.agents, outputs: outputsBlock(page), changes: machine && changesBlock(snapshot?.changes, page), tasks: tasksBlock(page) };
   const blocks = show ? ORDER.map((id) => made[id]).filter(Boolean) : [];
   const running = page.tasks.filter(isRunning).length;
   // The folder next to Session already has the output count.
@@ -368,5 +401,5 @@ export function view(snapshot, page) {
   const short = running ? String(running) : fact;
   const env = made.environment;
   const dot = running || page.run ? "running" : env?.tone === "warn" ? "warn" : "idle";
-  return { show, blocks, chip: { label: tr(L, "chip"), fact, short, dot, name: [tr(L, "chip.open"), fact, env?.summary].filter(Boolean).join(" · ") } };
+  return { show, machine, blocks, chip: { label: tr(L, "chip"), fact, short, dot, name: [tr(L, "chip.open"), fact, env?.summary].filter(Boolean).join(" · ") } };
 }

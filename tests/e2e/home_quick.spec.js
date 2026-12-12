@@ -53,6 +53,9 @@ async function page(browser, { phone, scheme, lang, hosted }) {
       j.modes = { demo: true, server: true, user: true };
       j.default_mode = "server";
       j.model_state = p.modelState;
+      // Older servers report a status without a catalogue. They cannot confirm an outage.
+      j.models = [];
+      j.models_off = false;
       await route.fulfill({ response: r, json: j });
     });
     await p.route("**/api/chat", async (route) => {
@@ -325,14 +328,15 @@ async function model(browser, opts) {
     .click({ timeout: 2000 })
     .catch(() => {});
   const fr = opts.lang === "fr";
-  // the dot says the model is under maintenance; a calm line above the message box says to come back later
+  // The dot shows a pause. Without a catalogue, the message box remains usable.
+  check(!(await p.locator("dialog.bp-sheet[open]").count()), `${tag}: no pause sheet without a catalogue`);
   if (!opts.phone) {
     check(
       await p.locator("#btn-model.is-asleep").count(),
-      `${tag}: the pill says « en maintenance »`,
+      `${tag}: the pill shows a pause`,
     );
     check(
-      /maintenance/.test(await p.getAttribute("#btn-model", "aria-label")),
+      (await p.getAttribute("#btn-model", "aria-label")).includes(fr ? "en pause" : "paused"),
       `${tag}: the pill's name says it`,
     );
   } else
@@ -381,8 +385,9 @@ async function model(browser, opts) {
     `${tag}: no delay promised, no infrastructure named`,
   );
   check(
-    (fr ? /Bird est en maintenance[\s\S]*Revenez un peu plus tard/ : /Bird is under maintenance[\s\S]*Come back a little later/).test(card),
-    `${tag}: the card says maintenance, back soon, come back later`,
+    card.includes(fr ? "Les modèles de Bird sont en pause" : "Bird’s models are paused") &&
+      card.includes(fr ? "Votre message est conservé." : "Your message is saved."),
+    `${tag}: the card explains that the models are paused and the message is saved`,
   );
   const acts = await p
     .locator(".notice")
@@ -391,7 +396,7 @@ async function model(browser, opts) {
     .evaluateAll((b) => b.map((x) => x.dataset.act));
   check(
     !acts.includes("try-demo") &&
-      acts[0] === "notify" && // « Me prévenir » leads under maintenance
+      acts[0] === "notify" && // « Me prévenir » leads during a pause
       acts.includes("notify") &&
       acts.includes("retry") &&
       acts.includes("use-local"),

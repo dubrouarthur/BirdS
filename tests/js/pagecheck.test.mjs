@@ -130,3 +130,44 @@ test("the card is a harness module", async () => {
   const src = await import("node:fs").then((fs) => fs.readFileSync(new URL("../../birds/web/static/modules.js", import.meta.url), "utf8"));
   assert.match(src, /pagecheck: renderPageCheck/);
 });
+
+test("visual findings stay separate from Playwright measurements and never include arbitrary model text", () => {
+  state.prefs.lang = "fr";
+  const review = ["contrast", "overlap", "clipped", "<img>", "contrast"];
+  const w = { ...VERIFIED, looked: ["360", "360", "1280-dark", "2000", ["360-dark"]], review, review_state: "complete" };
+  const v = pageCheckView(w);
+  assert.deepEqual(v.defects, ["Contraste insuffisant", "Chevauchement", "Contenu coupé"]);
+  assert.deepEqual(v.looked, ["360", "1280-dark"]);
+  assert.deepEqual(v.rows, pageCheckView(VERIFIED).rows);
+  assert.ok(!pageCheckText(w).includes("<img>"));
+  assert.equal(pageCheckView({ ...w, review: [] }).visual, "Aucun défaut visuel signalé");
+  for (const review_state of ["skipped", "unavailable"]) {
+    const report = pageCheckText({ ...w, review_state });
+    assert.doesNotMatch(report, /Relue en image|Contraste|Aucun défaut/);
+    assert.match(report, /indisponible|non analysées/);
+  }
+  state.prefs.lang = "en";
+  assert.match(pageCheckText(w), /Low contrast · Overlap · Clipped content/);
+  assert.doesNotMatch(pageCheckText({ ...w, looked: [] }), /Low contrast|No visual issues/);
+  state.prefs.lang = "fr";
+});
+
+test("page previews accept only bounded local JPEG frames in known viewports, without duplicates", async () => {
+  const { captures } = await import("../../birds/web/static/pagecheck-preview.js");
+  // A 2 × 2 JPEG screenshot from Chromium.
+  const jpeg = "/9j/4AAQSkZJRgABAQAAAQABAAD/4gHYSUNDX1BST0ZJTEUAAQEAAAHIAAAAAAQwAABtbnRyUkdCIFhZWiAH4AABAAEAAAAAAABhY3NwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAA9tYAAQAAAADTLQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlkZXNjAAAA8AAAACRyWFlaAAABFAAAABRnWFlaAAABKAAAABRiWFlaAAABPAAAABR3dHB0AAABUAAAABRyVFJDAAABZAAAAChnVFJDAAABZAAAAChiVFJDAAABZAAAAChjcHJ0AAABjAAAADxtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAgAAAAcAHMAUgBHAEJYWVogAAAAAAAAb6IAADj1AAADkFhZWiAAAAAAAABimQAAt4UAABjaWFlaIAAAAAAAACSgAAAPhAAAts9YWVogAAAAAAAA9tYAAQAAAADTLXBhcmEAAAAAAAQAAAACZmYAAPKnAAANWQAAE9AAAApbAAAAAAAAAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAACAAAAAcAEcAbwBvAGcAbABlACAASQBuAGMALgAgADIAMAAxADb/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAACAAIDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAj/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AKpAB//Z";
+  const p = { width: 360, scheme: "light", jpeg };
+  const dark = { ...p, scheme: "dark" };
+  const accepted = captures([p, p, dark, { ...p, width: 1280 }, { ...dark, width: 1280 }]);
+  assert.deepEqual(accepted.map(s => s.key), ["360", "360-dark", "1280"]);
+  assert.ok(accepted.every(s => s.blob.type === "image/jpeg"));
+  const wide = Buffer.from(jpeg, "base64");
+  const frame = wide.indexOf(Buffer.from([255, 192]));
+  assert.ok(frame > 0);
+  wide.writeUInt16BE(65000, frame + 7);
+  for (const invalid of ["https://example.org/a.jpg", "data:image/jpeg;base64," + jpeg, "/9j/" + "A".repeat(300000),
+    Buffer.from("<svg/>").toString("base64"), wide.toString("base64"), jpeg.slice(0, -8), null])
+    assert.deepEqual(captures([{ ...p, jpeg: invalid }]), []);
+  assert.deepEqual(captures([null, { ...p, scheme: "auto" }, { ...p, width: 375 }]), []);
+  assert.deepEqual(captures(p), []);
+});

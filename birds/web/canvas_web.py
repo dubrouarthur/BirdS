@@ -2312,7 +2312,8 @@ def verify_page(agent, p: turn.Plan, run, doc: dict, ctx, request, *, user_sent:
     _LOG.info(json.dumps({"event": "pagecheck", "status": check.status, "reason": check.reason, "ok": check.ok,
                           "rounds": rounds, "problems_first": len(first.problems(99)),
                           "problems_last": len(check.problems(99)), "looked": looked}))  # fmt: skip
-    return run, doc, check.card(lang, rounds=rounds, fixed=fixed, looked=tuple(looked), seen_rounds=seen_rounds)
+    return run, doc, check.preview_card(lang, rounds=rounds, fixed=fixed, looked=tuple(looked),
+                                        seen_rounds=seen_rounds)
 
 
 def codefiles_added(p: turn.Plan, doc: dict) -> list[str]:

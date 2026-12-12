@@ -1,0 +1,186 @@
+"""A real headless coding loop and offline browser. No real model, remote machine or external project."""
+
+import base64
+import io
+import json
+import os
+import shutil
+import subprocess
+import threading
+import time
+from pathlib import Path
+from types import SimpleNamespace as Obj
+
+import httpx
+import pytest
+from PIL import Image
+
+from birds.canvas import pagecheck
+from birds.canvas.turn import Plan
+from birds.harness import models
+from birds.web import atelier_turn, atelier_visual, canvas_work, codegit_web
+from birds.workshop import engine
+from birds.workshop.workspace import Workspace
+from tests.test_atelier_qwen_cli import CLI, _isolated_project, local_machine, local_request  # noqa: F401
+from tests.test_codegit_store import instance
+
+CHECK = Path(__file__).resolve().parents[1] / "deploy/runner/check_page.cjs"
+
+
+def _images(messages):
+    images = []
+    for msg in messages:
+        for part in msg.get("content") or []:
+            if isinstance(part, dict) and part.get("type") == "image_url":
+                url = part["image_url"]["url"]
+                assert url.startswith("data:image/jpeg;base64,")
+                with Image.open(io.BytesIO(base64.b64decode(url.split(",", 1)[1], validate=True))) as im:
+                    im.load()
+                    images.append((im.width, im.getpixel((8, 8))))
+    return images
+
+
+def test_preview_only_for_private_code_and_only_images_for_vision():
+    mcp = {"url": "https://relay.test/mcp", "token": "token", "more": True}
+    for profile, vision in [("chat", True), ("code", True), ("code", False)]:
+        settings = engine.settings(32768, profile=profile, web=False, mcp={
+            **mcp, "preview": atelier_visual.server(vision), "vision": vision})
+        assert settings["mcp"]["allowed"] == ["bird", "connectors"] + (["preview"] if profile == "code" else [])
+        gen = settings["model"]["generationConfig"]
+        assert gen["contextWindowSize"] == 32768
+        assert gen.get("modalities", {}).get("image", False) is (vision and profile == "code")
+        assert "web_fetch" in settings["permissions"]["deny"]
+
+
+@pytest.mark.parametrize(("reply", "state"), [
+    ('{"issues":["overlap","overlap"]}', "complete"),
+    ('{"issues":["not-a-code"]}', "unavailable"),
+    ('{"issues":["overlap"], "text":"private-diagnostic"}', "unavailable"),
+    ('{"issues":null}', "unavailable"), ("private-diagnostic", "unavailable"), (None, "unavailable"),
+])
+def test_review_only_accepts_bounded_observations_and_preserves_playwright_facts(reply, state):
+    check = pagecheck.PageCheck("checked", rendered=True, overflow={360: 0, 1280: 0},
+                                shots=(pagecheck.Shot(360, "light", "local"),))
+    report = {"ok": True, "card": check.card("fr"), "problems": []}
+    ctx = Obj(seconds_left=lambda: 60, cancel=threading.Event())
+
+    def generate(messages, maximum, **kwargs):
+        assert maximum == 96 and not kwargs["thinking"] and kwargs["cancel"] is ctx.cancel
+        assert messages[-1]["role"] == "user" and messages[-1]["content"][-1]["type"] == "image_url"
+        if reply is None:
+            raise TimeoutError("private-diagnostic")
+        return {"text": reply}
+
+    atelier_visual.review(Obj(chat=generate, router_structured=""), check, ctx, report)
+    card = report["card"]
+    assert card["review_state"] == state and card["widths"] == [360, 1280]
+    assert "private-diagnostic" not in str(report)
+    if state == "complete":
+        assert not report["ok"] and card["looked"] == ["360"] and card["review"] == ["overlap"]
+        assert card["status"] == "issues"
+    else:
+        assert report["ok"] and not card["looked"] and "review" not in card
+
+
+def test_no_visual_inference_or_receipt_when_budget_is_short_or_cancelled():
+    check = pagecheck.PageCheck("checked", shots=(pagecheck.Shot(360, "light", "local"),))
+    ctx = Obj(seconds_left=lambda: 10, cancel=threading.Event())
+    report = {"card": check.card("en")}
+    llm = Obj(chat=lambda *args, **kw: pytest.fail("unexpected inference"), router_structured="")
+    for stopped in (False, True):
+        if stopped:
+            ctx.cancel.set()
+            ctx.seconds_left = lambda: 60
+        atelier_visual.review(llm, check, ctx, report)
+        assert not report["card"]["looked"] and report["card"]["review_state"] == "skipped"
+
+
+@pytest.mark.skipif(not CLI or not os.getenv("BIRD_PLAYWRIGHT") or not shutil.which("chromium"),
+                    reason="set BIRD_TEST_QWEN_CLI and BIRD_PLAYWRIGHT with Chromium installed")
+def test_qwen_receives_real_screens_before_edit_and_after_then_publishes_only_saved_revision(
+        tmp_path, local_machine, monkeypatch):  # noqa: F811
+    machine = local_machine
+    req, agent, _, plan, remote, _ = _isolated_project(machine, monkeypatch)
+    health = {**atelier_turn.runner.health(None), "browser": True}
+    monkeypatch.setattr(atelier_turn.runner, "health", lambda *_: health)
+    monkeypatch.setattr(pagecheck, "_HEALTH", {})
+    monkeypatch.setenv("BIRD_PAGECHECK_LOOK", "1")
+    # Keep the golden image layout; only replace paths unavailable on the host.
+    src = atelier_visual.CHECKER.read_text().replace("/usr/bin/node", shutil.which("node"))
+    src = src.replace("/opt/bird-runner/check_page.cjs", str(CHECK))
+    src = src.replace('env = {"PATH":', 'env = {"BIRD_PLAYWRIGHT": ' + repr(os.environ["BIRD_PLAYWRIGHT"]) + ', "PATH":')
+    local = tmp_path / "checker.py"
+    local.write_text(src)
+    monkeypatch.setattr(atelier_visual, "CHECKER", local)
+    machine.home = tmp_path / "first"
+    machine.home.mkdir()
+    path = {"file_path": str(machine.home / "project" / "index.html")}
+    bad = "background:#d01424;min-width:720px"
+    good = "background:#08844a;margin:0"
+    html = "<!doctype html><style>body{" + bad + "}</style><main><h1>Herbier</h1></main>"
+    preview = ("mcp__preview__check_page", {"entry": "index.html"})
+    machine.actions = [("write_file", {**path, "content": html}), preview,
+                       ("edit", {**path, "old_string": bad, "new_string": good}), preview, None]
+    emitted, published, reviewed = [], [], []
+
+    def review(messages, *args, **kwargs):
+        reviewed.extend(_images(messages))
+        return {"text": '{"issues":[]}', "prompt_tokens": 84, "completion_tokens": 5}
+
+    agent.llm = Obj(model_spec=models.BIRD_35B, chat=review, router_structured="")
+
+    def transport(request):
+        if request.url.path != "/v1/check-page":
+            return local_request(machine, request)
+        body = json.loads(request.content)
+        published.append(body)
+        data = tmp_path / "input.json"
+        data.write_bytes(request.content)
+        proc = subprocess.run(["node", str(CHECK), str(data)], capture_output=True, timeout=30, check=True)
+        return httpx.Response(200, json=json.loads(proc.stdout))
+
+    words = "Prépare une page herbier sur fond vert et vérifie le rendu mobile."
+    req.messages = [{"role": "user", "content": words}]
+    ctx = Obj(seconds_left=lambda: 240, deadline=time.monotonic() + 240, cancel=threading.Event(), emit=emitted.append)
+    projects = instance(remote, tmp_path, "cache")
+    monkeypatch.setattr(codegit_web, "STORE", projects)
+    with httpx.Client(transport=httpx.MockTransport(transport)) as client:
+        monkeypatch.setattr(atelier_turn, "Workspace", lambda *a, **kw: Workspace(*a, client=client, **kw))
+        run = canvas_work.run_new(agent, plan, req, ctx, user_sent=words, words=words, history=[], lang="fr", system=None)
+    assert not run.report.get("engine_failure") and not machine.actions
+    assert len(machine.requests) == 5
+    before = _images(machine.requests[2]["messages"])
+    after = _images(machine.requests[4]["messages"])
+    assert {w for w, _ in before} == {360, 640}
+    assert all(r > g for _, (r, g, _) in before)
+    assert {w for w, (r, g, _) in after if g > r} == {360, 640}
+    assert sum(s.tool == "check_page" and not s.error for s in run.steps) == 2
+    assert len(published) == 1 and published[0]["shots"] == [360, 1280]
+    assert {w for w, _ in reviewed} == {360, 640} and all(g > r for _, (r, g, _) in reviewed)
+    assert len(projects.open(run.canvas["project"]["id"]).log()) == 1
+    card, = [w for w in run.widgets if w["type"] == "pagecheck"]
+    assert card["review_state"] == "complete" and card["looked"] == ["360", "1280"]
+    assert card["status"] == "verified" and len(card["previews"]) == 2
+    assert run.usage[-1]["completion_tokens"] == 5
+    assert "base64" not in str([run.report, emitted, run.steps])
+    assert all(item["jpeg"][:100] not in str([run.report, emitted, run.steps]) for item in card["previews"])
+
+    # A follow-up asking for a second look should show the images without a second version or edit.
+    token = run.canvas["project"]["id"]
+    head = projects.open(token).ref()
+    req.canvas = {"project": {"id": token, "head": head}, "doc": run.canvas["doc"]}
+    plan = Plan(mode="patch", kind="code", aid=plan.aid, base=run.canvas["doc"], version=1)
+    history = [*req.messages, {"role": "assistant", "content": run.answer}]
+    words = "Montre-moi les captures sans rien modifier."
+    req.messages = [*history, {"role": "user", "content": words}]
+    machine.home = tmp_path / "second"
+    machine.home.mkdir()
+    machine.actions = [preview, None]
+    with httpx.Client(transport=httpx.MockTransport(transport)) as client:
+        monkeypatch.setattr(atelier_turn, "Workspace", lambda *a, **kw: Workspace(*a, client=client, **kw))
+        again = canvas_work.run_work(agent, plan, req, ctx, user_sent=words, words=words,
+                                     history=history, lang="fr", system=None)
+    assert not again.report.get("engine_failure") and not machine.actions
+    assert projects.open(token).ref() == head and len(projects.open(token).log()) == 1
+    assert len(published) == 2 and published[0]["session"] != published[1]["session"]
+    assert any(w.get("previews") and w["status"] == "verified" for w in again.widgets)

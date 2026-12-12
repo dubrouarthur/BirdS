@@ -38,4 +38,5 @@ Le contrôle examine la page d’entrée statique et les ressources web textuell
 Il détecte les fichiers liés absents ou vides, les pages sans affichage, les erreurs
 JavaScript et les débordements. Il ne valide pas les photos binaires, les parcours métier
 complets ou les serveurs de développement. Une page en erreur reste disponible pour
-correction. Aucun second appel au modèle n’est déclenché par le contrôle.
+correction. Dans ce premier banc, le contrôle se limitait aux mesures du navigateur.
+La [vérification visuelle facultative](atelier-vision-studio-2026-12-12.md) peut depuis faire un appel supplémentaire.

@@ -1,5 +1,4 @@
-// A direct editor on the inspected file, in the same panel as review notes.
-// Send only changed fields. Replacing a whole slide or run tree would lose native components.
+// Patch only changed fields to preserve native document components.
 import { h, state, activeMode, toast, button, icon, b64ToBytes } from "./core.js";
 import { runAskPayload } from "./chatux.js";
 import { nextOfficeName } from "./made-data.js";
@@ -57,7 +56,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     onchange:()=>size.checkValidity() && size.value ? style("size",Number(size.value)) : refresh()});
   const color = h("input",{type:"color","aria-label":L("Couleur","Color"),onchange:()=>style("color",color.value)});
   const history = (from,to,label,symbol) => h("button",{type:"button",text:symbol,title:label,"aria-label":label,onclick:()=>{
-    if (!from.length) return;
+    if (saving || !from.length) return;
     typing = null;
     const {id,before,n,order,ids} = from.pop();
     if (order) {
@@ -86,6 +85,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
   const nodes = new Map();
   const pictures = new Map();
   const outline=navigatorFor({box,L,slides,pages,total,source,pictures,jump:target=>{
+    if (saving) return;
     if (slides) {
       page=target;
       draw();
@@ -136,7 +136,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     return first;
   }
   function style(key,value){
-    if (!field()) return;
+    if (saving || !field()) return;
     const b=current(selected);
     const restoreRange=range;
     if (range) {
@@ -399,6 +399,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     refresh();
   }
   function insert(){
+    if (saving) return;
     const id = "new:"+crypto.randomUUID();
     const text = L("Nouveau texte","New text");
     const anchor = selected && (added(current(selected)) ? current(selected).after : selected);
@@ -443,10 +444,15 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     }
     if (state.busy) return toast(L("Attendez la fin de la réponse.","Wait for the reply to finish."));
     const valid = () => ready() && !state.busy && file.data === data && name === nextOfficeName(conv,file);
-    saving = true;
     box.setAttribute("data-modified","");
     const close = box.querySelector(".ne-close");
-    close.disabled = stage.inert = top.inert = true;
+    // Keep the submitted snapshot stable. Do not refresh away the error on unlock.
+    const lock = on=>{
+      saving = close.disabled = stage.inert = top.inert = on;
+      for (const el of box.querySelectorAll(".nc-dock,.ne-outline")) el.inert = on;
+      save.disabled = on || !edits.size;
+    };
+    lock(true);
     info.textContent = L("Enregistrement…","Saving…");
     try {
       const batch=Array.from(edits,([id,patch])=>({id,...patch}));
@@ -468,7 +474,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
         e.status===422 ? L("Modification non prise en charge. Vérifiez le texte ajouté.","Unsupported edit. Check the inserted text.") :
         L("Enregistrement impossible. Vos modifications restent ici.","Could not save. Your edits are still here.");
     } finally {
-      saving = close.disabled = stage.inert = top.inert = false;
+      lock(false);
       box.toggleAttribute("data-modified",edits.size>0);
     }
   }
@@ -493,7 +499,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
   return {
     key(e){
       if (!editing) return false;
-      if (slides && ["PageUp","PageDown"].includes(e.key) && !e.target.closest("select,input")) {
+      if (!saving && slides && ["PageUp","PageDown"].includes(e.key) && !e.target.closest("select,input")) {
         e.preventDefault();
         page=fit(page+(e.key==="PageUp"?-1:1),1,total);
         draw(); stage.focus({preventScroll:true});

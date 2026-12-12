@@ -759,6 +759,10 @@ def test_static_payload_budget():
         "studio-connectors.js", "studio-connectors.css", "studio-connectors-i18n.js", "studio-connectors-data.js",
     )}
     assert sum(p.stat().st_size for p in studio_ui) < 303_000
+    # The visual instruction builder loads on demand only, even inside Studio.
+    flow = {STATIC_DIR / name for name in ("studio-flow.js", "studio-flow.css")}
+    assert sum(p.stat().st_size for p in flow) < 15_000
+    studio_ui |= flow
     # Keep the first-message transport separate from on-demand Office editors.
     # Native editing must never be fetched by a plain conversation.
     revisions = {STATIC_DIR / name for name in ("made-data.js", "workbook-family.js", "photo-intent.js")}
@@ -819,6 +823,10 @@ def test_static_payload_budget():
     # Split the conversational image cards from the editor loaded on user action.
     assert sum(p.stat().st_size for p in image_ui if p.stem == "image-card") < 30_000
     assert sum(p.stat().st_size for p in image_ui if p.stem == "image-edit") < 9_500
+    # Only a page check with screenshots fetches the thumbnail strip and zoom controls.
+    page_preview = {STATIC_DIR / name for name in ("pagecheck-preview.js", "pagecheck.css")}
+    assert sum(p.stat().st_size for p in page_preview) < 8_000
+    revisions |= page_preview
     # Workbook I/O is loaded only with a spreadsheet. Move the previous 182,282 bytes
     # from the overall budget. Keep a separate cap on the editor and patch replay.
     workbook_ui = {STATIC_DIR / name for name in ("workbook.js", "workbook-core.js", "workbook-address.js")}
@@ -827,9 +835,7 @@ def test_static_payload_budget():
     files = [p for p in files if p != dev_form and p not in image_ui]
     total = sum(p.stat().st_size for p in files if p not in connector_assets | studio_ui | revisions
                 and not {fonts, vendor, brand_type, media, academy} & set(p.parents))
-    # the brand film of the « Bird est en bêta » dialog (static/media: bird-beta.mp4 960x540 H.264 without sound,
-    # 2225023 bytes, and its poster, 31833 bytes): fetched only when that dialog opens (every model switched off in
-    # the console, preload="none"), never with the chat: its own budget, outside the page's
+    # The pause dialog and About share the portrait film. Only a play action fetches the MP4.
     assert sum(p.stat().st_size for p in media.iterdir()) < 2_300_000
     # the brand type (DM Sans + Plus Jakarta Sans, latin + latin-ext variable woff2, unicode-range: a page in French
     # loads two files), cached for a year: its own budget

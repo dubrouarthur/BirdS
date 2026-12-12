@@ -256,7 +256,7 @@ def _tools(token: str, lang: str, cfg, ctx, project_state: dict, live: dict, age
                                    state=project_state)  # fmt: skip
     if out and agent is not None and extra and extra.get("page"):
         out.append(check_tool(agent, token, lang, ctx, project_state, str(extra.get("words") or ""),
-                              base=lambda: extra.get("base"), extra=extra))
+                              base=lambda: extra.get("base"), extra=extra, live=live))
     # Keep a broad, non-sensitive explanation with the actual project steps, including after a confirmation.
     fallback = (extra or {}).get("atelier_fallback")
     if fallback in {"confirmation", "studio", "untrusted", "unavailable", "cap", "fleet"}:
@@ -546,7 +546,7 @@ def _organize(repo, st: dict, extra: dict, doc: dict | None, lang: str) -> dict 
     return updated
 
 
-def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=None, extra=None):
+def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=None, extra=None, live=None):
     """``check_page``: the project's page in Bird Runner's browser (canvas_web.verify_page's check, the model's look
     at the screenshots when it sees), then the acceptance checks the model states (birds/canvas/acceptance.py: its
     own 3-5 checks of the request, played in Chromium; the facts come back, a failure is a problem to fix). The
@@ -645,6 +645,9 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
                            "accept": {**acc.as_dict(), **({"rewritten": rewritten} if rewritten else {})},
                            "browser_ok": bool(c.ok and not defects),
                            "card": c.card(lang, looked=tuple(x.key for x in c.shots) if last.get("looked") else ())}  # fmt: skip
+        if live is not None and c.shots:
+            # Only the current request holds the pixels. Neither project nor signed resume state contains them.
+            live["page_preview"] = (st["last_page"], c)
         used = ", ".join(f["name"] for f in codefiles.files_of(doc))
         head_line = f"Page {doc['code']['entry']} checked in a browser ({used})"
         lines = "".join(f"\n- {x}" for x in problems)
@@ -1561,7 +1564,11 @@ def _finish(run, loop, ctx, lang: str):
     run.stop_reason = "answer"
     pg = project.get("last_page") or {}
     if pg.get("card") and (pg.get("head") == head or not pg.get("checked")):
-        run.widgets = [*(getattr(run, "widgets", None) or []), dict(pg["card"])]  # the last check, if still true
+        card = dict(pg["card"])
+        checked, report = (getattr(loop, "live", None) or {}).get("page_preview", (None, None))
+        if checked is pg:  # use only the very last report on this revision
+            card = report.preview_card(lang, looked=tuple(card.get("looked", ())))
+        run.widgets = [*(getattr(run, "widgets", None) or []), card]
     if extra.get("new"):
         if not head:
             return run  # no project link to publish, especially if the independent writer takes over

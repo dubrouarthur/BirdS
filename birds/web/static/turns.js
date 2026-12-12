@@ -1228,6 +1228,8 @@ function renderFiles(turn) {
     files.map((file, i) => {
       const { name, ext, save, review, office, sheet } = fileActions(file, state.conv);
       const p = file.preview || {};
+      // Keep the readable filename in the conversation. Download names stay portable.
+      const title = p.title || (/^[\p{L}\p{M}\d ._()-]{1,120}$/u.test(file.name) ? file.name : name);
       const en = state.prefs.lang === "en";
       const slideCount = p.v === 2 ? p.total || 0 : (p.slides || []).length;
       const meta =
@@ -1266,7 +1268,7 @@ function renderFiles(turn) {
         review && h("span",{class:"file-status",text: en ? "Open in editor" : "Ouvert dans l’éditeur"}));
       const card = h(
         "section",
-        { class: `card file-card${p.v === 2 ? ` file-${p.kind}` : ""}`, "data-file": name },
+        { class: `card file-card${p.v === 2 ? ` file-${p.kind}` : ""}`, "data-file": name, "data-file-index": turn.files.indexOf(file) },
         h(
           "header",
           { class: "card-head" },
@@ -1274,7 +1276,7 @@ function renderFiles(turn) {
           h(
             "div",
             { class: "card-title" },
-            h("p", { class: "card-name", text: p.title || name, title: p.title || name }),
+            h("p", { class: "card-name", text: title, title }),
             h("p", {
               class: "card-meta",
               text: [ext, meta, file.size ? fmtBytes(file.size) : ""]
@@ -2157,10 +2159,7 @@ function renderError(turn, isLast) {
       onRetry: isLast && !busyNow() ? () => handlers.onRetry() : null,
       onOff: isLast && handlers.onLocalOff ? () => handlers.onLocalOff() : null,
     });
-  // the model asleep or paused is not the user's doing: a calm card (moon, no red), honest words (no delay promised)
-  // and a way out. Paused (not merely starting): « Bird est en maintenance », back soon, come back a little later,
-  // with « Me prévenir » first (a quiet check every 30 s, then the message goes on its own); one's own server
-  // paused says so plainly (its owner restarts it)
+  // Only an explicit request to send when ready can arm a retry after a pause.
   const down = code === "endpoint_down";
   const hosted = turn.mode === "server";
   const ownDown = down && turn.mode === "user";
@@ -2207,7 +2206,7 @@ function renderError(turn, isLast) {
     !!state.health?.local_bird &&
     activeMode() !== "local" &&
     (calm || ["rate_limited", "quota_reached", "unreachable", "timeout", "server"].includes(code));
-  // « Me prévenir »: a quiet check every 30 s, then the message goes on its own (first and primary under maintenance)
+  // Send when ready checks every 30 s after explicit consent.
   const notifyWay =
     isLast &&
     calm &&
@@ -2259,7 +2258,6 @@ function renderError(turn, isLast) {
     h(
       "div",
       { class: "notice-actions" },
-      // under maintenance, « Me prévenir » leads: the message goes on its own once Bird is back
       down && notifyWay,
       demoWay &&
         button(down ? "btn-outline btn-small" : "btn-primary btn-small", "spark", t("error.trydemo"), () => handlers.onTryDemo?.(turn), {
@@ -2483,6 +2481,20 @@ function quoteFirst(turn) {
   return list.some((w) => w && w.type === "quote");
 }
 
+const captured = w => w?.type === "pagecheck" && Array.isArray(w.previews) && w.previews.length;
+
+// Show the latest check once, in the activity. Intermediate steps do not certify the final revision.
+function captureActivity(turn, entry) {
+  const cards = turn.answer?.widgets?.length ? turn.answer.widgets : turn.widgets || [];
+  const check = cards.findLast(captured);
+  if (!check || !heavy()) return null;
+  if (entry.capture !== check) {
+    entry.capture = check;
+    entry.captureView = lazy.mods.widgets.renderWidgets(turn, [check]);
+  }
+  return entry.captureView;
+}
+
 function widgetsFor(turn, entry, { held = false } = {}) {
   // the answer's cards, or the ones sent as each pre-called tool returned (`widget` event): shown while the model
   // writes, and kept when it fails
@@ -2490,7 +2502,7 @@ function widgetsFor(turn, entry, { held = false } = {}) {
   // the console of Bird Runner never sits in the thread, neither while Bird works nor after (owner, 11/12/2026: « pas
   // besoin d'afficher le runner dans l'UI si on clique pas sur le détail du think ») : each run opens on its console
   // from its step in the details (stepRow). The pictures a run drew stay, as their own card, once the answer is here
-  const list = held ? cards.filter((w) => !w || w.type !== "terminal") : threadCards(cards);
+  const list = (held ? cards.filter((w) => !w || w.type !== "terminal") : threadCards(cards)).filter(w => !captured(w));
   if (!list.length || !heavy()) return null;
   // a page found older than its server (state.stale) draws them again: a card it cannot draw says so
   if (entry.widgetsOf !== cards || entry.widgetsHeld !== held || entry.widgetsStale !== state.stale) {
@@ -2557,7 +2569,7 @@ function restoreFocus(el, key) {
  */
 function heldResults(turn, entry) {
   // a run's console is a step of the turn (its row, its timeline), not a result waiting for the answer
-  const cards = (turn.widgets || []).filter((w) => !w || w.type !== "terminal");
+  const cards = (turn.widgets || []).filter((w) => w?.type !== "terminal" && !captured(w));
   const charts = (turn.charts || []).length;
   const n = cards.length + charts;
   if (!n) return null;
@@ -2795,6 +2807,7 @@ function fillAssistant(el, turn, isLast) {
     imageStage,
     // the activity first, the checklist under it; a finished turn keeps that order (steps, then a partial plan)
     ...(work ? [work] : [stepsEl, planEl, lone]),
+    captureActivity(turn, entry),
     hasText && entry.md,
     turn.answer?.fallback && h("p", { class: "answer-note", "data-notice": "fallback", text: turn.answer.fallback }),
     // the model failed after the harness found data: the data stays, under one honest line (TURN-02); a run's console

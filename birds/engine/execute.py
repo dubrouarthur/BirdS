@@ -30,6 +30,7 @@ import re
 import secrets
 import tempfile
 import time
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote
@@ -87,6 +88,11 @@ class Outcome:
     status: str = "done"  # done | error | pending | denied
     images: list[tuple[str, str]] = field(default_factory=list)  # (mime type, base64)
     replayed: bool = False  # a retried call id: the first result, nothing run again
+
+    @classmethod
+    def replay(cls, call_id: str, record: dict) -> Outcome:
+        status = str(record["status"])
+        return cls(call_id, str(record.get("text") or ""), status in ("error", "denied"), status, replayed=True)
 
 
 def lang_of(session: dict) -> str:
@@ -497,6 +503,8 @@ def _merge(turn: Turn, n0: dict, base: dict, bird: str, step, files: list[dict],
 
     def change(rec: dict) -> dict:
         st = rec["state"]
+        # A terminal record consumes its confirmation in the same merge as the effects.
+        (st.get("pending") or {}).pop(call_id, None)
         st["calls"] = int(st.get("calls") or 0) + 1
         st["side_effects"] = int(st.get("side_effects") or 0) + int(acted)
         st["tainted"] = bool(st.get("tainted")) or was_tainted
@@ -544,12 +552,12 @@ class Executor:
         the engine called); every other failure is an ``Outcome`` with ``is_error`` (the model reads it and goes
         on)."""
         lang = lang_of(session)
-        call_id = call_id if isinstance(call_id, str) and CALL_ID.match(call_id) else new_call_id()
+        supplied = isinstance(call_id, str) and CALL_ID.fullmatch(call_id) is not None
+        if not supplied:
+            call_id = new_call_id()
         tid, owner = session["tid"], session["owner"]
-        done = self.store.get_call(owner, tid, call_id)
-        if done is not None:  # a retried call: the first result stands, nothing runs twice
-            return Outcome(call_id, str(done.get("text") or ""), done.get("status") in ("error", "denied"),
-                           str(done.get("status") or "done"), replayed=True)  # fmt: skip
+        if supplied and (done := self.store.get_call(owner, tid, call_id)) is not None:
+            return Outcome.replay(call_id, done)
         limits = session.get("limits") or {}
         with tempfile.TemporaryDirectory(prefix="bird-engine-") as tmp:
             ws = Path(tmp)
@@ -557,22 +565,25 @@ class Executor:
             tool = catalog.find(catalog.part(turn.tools, part), name)
             if tool is None:
                 raise UnknownTool(name)
-            if not self.store.hit(tid, int(limits.get("per_minute") or 60)):
-                return Outcome(call_id, BUSY[lang], True, "error")
-            if int(session["state"].get("calls") or 0) >= int(limits.get("calls") or 60):
-                return Outcome(call_id, BUDGET[lang], True, "error")
             # A work-docs lookup can allocate a photo slot. Serialize it with the writers so
             # two concurrent reads cannot both advertise img1 for two different photographs.
-            if tool.read_only and not (tool.bird == "lookup_entity" and getattr(turn.ctx, "office_subject", "")):
-                return self._run(session, turn, tool, args, call_id, ws, None)
-            with self.store.effect_lock(tid, call_id):
-                fresh, _v, revoked = self.store.load_session(tid)  # the effects made while this call waited
-                if revoked:
-                    raise StoreError("revoked")
-                if int(fresh["state"].get("calls") or 0) >= int(limits.get("calls") or 60):
+            serial = not tool.read_only or (tool.bird == "lookup_entity" and getattr(turn.ctx, "office_subject", ""))
+            # SQL allows lease renewal by the same holder. The holder must identify this
+            # worker's attempt, never the logical call shared by two concurrent requests.
+            with self.store.effect_lock(tid, secrets.token_hex(16)) if serial else nullcontext():
+                if serial:
+                    session, _v, revoked = self.store.load_session(tid)
+                    if revoked:
+                        raise StoreError("revoked")
+                    if supplied and (done := self.store.get_call(owner, tid, call_id)) is not None:
+                        return Outcome.replay(call_id, done)
+                if not self.store.hit(tid, int(limits.get("per_minute") or 60)):
+                    return Outcome(call_id, BUSY[lang], True, "error")
+                if int(session["state"].get("calls") or 0) >= int(limits.get("calls") or 60):
                     return Outcome(call_id, BUDGET[lang], True, "error")
-                turn = self._turn(fresh, ws)
-                return self._run(fresh, turn, tool, args, call_id, ws, None)
+                if serial:
+                    turn = self._turn(session, ws)
+                return self._run(session, turn, tool, args, call_id, ws, None)
 
     def _page_number(self, tid: str, url: str) -> int:
         """Parallel reads can start with the same snapshot. Reserve the URL in the shared list before
@@ -619,7 +630,8 @@ class Executor:
             text = PENDING[lang]
             rec = _record(tool.name, tool.bird, call_id, step, text, turn, n0, [], 0)
             rec["pending"] = {"tool": tool.bird, "arguments": pending["arguments"], **_about(turn, tool)}
-            self.store.put_call(session["owner"], session["tid"], call_id, rec, replace=replace)
+            if not self.store.put_call(session["owner"], session["tid"], call_id, rec, replace=replace):
+                return self._replay(session, call_id)
 
             def hold(r: dict) -> dict:
                 r["state"].setdefault("pending", {})[call_id] = pending
@@ -653,39 +665,46 @@ class Executor:
         step.chars, step.result = len(text), text[:200]
         rec = _record(tool.name, tool.bird, call_id, step, text, turn, n0, files, len(images))
         if not self.store.put_call(session["owner"], session["tid"], call_id, rec, replace=replace):
-            done = self.store.get_call(session["owner"], session["tid"], call_id) or {}
-            return Outcome(call_id, str(done.get("text") or text), done.get("status") in ("error", "denied"),
-                           str(done.get("status") or "done"), replayed=True)  # fmt: skip
+            return self._replay(session, call_id)
         self.store.update_session(session["tid"], _merge(turn, n0, base, tool.bird, step, files, call_id, extra=extra))
         status = rec["status"]
         return Outcome(call_id, text, status in ("error", "denied"), status, images)
+
+    def _replay(self, session: dict, call_id: str) -> Outcome:
+        done = self.store.get_call(session["owner"], session["tid"], call_id)
+        if done is None:
+            raise StoreError("not_found")
+        return Outcome.replay(call_id, done)
 
     def resolve(self, session: dict, call_id: str, approved: bool) -> Outcome:
         """The person answered the confirmation card of a pending call: Bird runs it (``forced`` « confirmed ») or
         refuses it, on its own server; the record replaces the pending one. The text is what the engine's resumed
         session reads (« La personne a accepté ; résultat : … », or Bird's refusal)."""
         lang = lang_of(session)
-        pending = ((session.get("state") or {}).get("pending") or {}).get(call_id)
-        if not isinstance(pending, dict):
+        requested = ((session.get("state") or {}).get("pending") or {}).get(call_id)
+        if not isinstance(requested, dict):
             raise UnknownTool(call_id)
         forced = "confirmed" if approved else "denied_unconfirmed"
         with tempfile.TemporaryDirectory(prefix="bird-engine-") as tmp, \
-                self.store.effect_lock(session["tid"], call_id):  # fmt: skip
+                self.store.effect_lock(session["tid"], secrets.token_hex(16)):  # fmt: skip
             ws = Path(tmp)
             fresh, _v, revoked = self.store.load_session(session["tid"])
             if revoked:
                 raise StoreError("revoked")
+            # Two clicks may carry identical stale snapshots. Check the stored decision too:
+            # a previous worker could have finished the call but lost the session merge.
+            pending = (fresh["state"].get("pending") or {}).get(call_id)
+            if pending != requested or fresh["owner"] != session["owner"]:
+                raise UnknownTool(call_id)
+            saved = self.store.get_call(fresh["owner"], fresh["tid"], call_id)
+            if not saved or saved.get("status") != "pending":
+                raise UnknownTool(call_id)
             turn = self._turn(fresh, ws)
             tool = next((t for t in turn.tools if t.bird == pending["tool"]), None) or catalog.Tool(
                 name=pending.get("name") or pending["tool"], bird=pending["tool"], description="", schema={},
                 title={}, read_only=False)  # fmt: skip
             out = self._run(fresh, turn, tool, pending["arguments"], call_id, ws, forced, replace=True)
 
-        def release(r: dict) -> dict:
-            (r["state"].get("pending") or {}).pop(call_id, None)
-            return r
-
-        self.store.update_session(session["tid"], release)
         if approved and not out.is_error:
             out.text = APPROVED[lang] + out.text
         return out

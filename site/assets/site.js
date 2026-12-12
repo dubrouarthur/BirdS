@@ -47,6 +47,55 @@
       : "light";
   }
 
+  // Le film est partagé avec le chat. Seul un geste de lecture crée le lecteur et déclenche la requête.
+  function setupFilm(link, dialog) {
+    link.setAttribute("href", "/static/media/petits-robots.mp4");
+    if (!dialog || !dialog.showModal) return;
+    var status = dialog.querySelector("[role=status]");
+    status.querySelector("a").href = link.href;
+    link.setAttribute("aria-haspopup", "dialog");
+    link.addEventListener("click", function (event) {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      var video = document.createElement("video");
+      video.controls = true;
+      video.playsInline = true;
+      video.preload = "none";
+      video.lang = "fr";
+      video.setAttribute("aria-labelledby", "film-title");
+      video.setAttribute("aria-describedby", "film-info");
+      video.poster = "/static/media/petits-robots.jpg";
+      video.src = link.href;
+      status.hidden = true;
+      dialog.appendChild(video);
+      dialog.showModal();
+      function failed() {
+        if (!video.isConnected) return;
+        video.hidden = true;
+        status.hidden = false;
+      }
+      video.addEventListener("error", failed);
+      video.play().catch(function (error) {
+        // Si le navigateur impose un geste sur le lecteur, laisser ses commandes disponibles.
+        if (error.name === "NotSupportedError") failed();
+      });
+    });
+    dialog.querySelector("button").addEventListener("click", function () { dialog.close(); });
+    dialog.addEventListener("click", function (event) {
+      if (event.target === dialog) dialog.close();
+    });
+    dialog.addEventListener("close", function () {
+      var video = dialog.querySelector("video");
+      if (!video) return;
+      video.pause();
+      video.remove();
+      video.removeAttribute("src");
+      video.load();
+      link.focus({ preventScroll: true });
+    });
+    window.addEventListener("pagehide", function () { if (dialog.open) dialog.close(); });
+  }
+
   function ready() {
     // Liens « Essayer Bird » : une seule constante dans /config.js.
     var cfg = window.BIRD_CONFIG || {};
@@ -81,6 +130,8 @@
       var academy = document.querySelectorAll("[data-academy]");
       for (var k = 0; k < academy.length; k++)
         academy[k].setAttribute("href", root.lang === "en" ? "/en/academy" : "/academie");
+      var film = document.querySelector(".brand-play");
+      if (film) setupFilm(film, document.querySelector(".brand-film"));
     }
 
     // Adresse de contact : une seule constante dans /config.js.

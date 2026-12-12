@@ -46,6 +46,8 @@ class EndpointError(Exception):
     ``context`` and ``input_tokens`` say how much there is), context_full (the conversation alone fills it).
     """
 
+    paused = False  # only set for an explicit pause reported by the provider
+
     def __init__(self, kind: str, message: str, status: int | None = None, context: int | None = None,
                  input_tokens: int | None = None):  # fmt: skip
         super().__init__(message)
@@ -666,7 +668,12 @@ class CompletionsClient:
         return {"seconds": round(time.monotonic() - t0, 3), "usage_reported": tin is not None or tout is not None}
 
     def status(self, timeout: float = 6.0, tries: int = 2) -> str:
-        """« ready », « waking » or « down », from GET /v1/models: no token is generated, nothing is billed per
+        """Keep the three routing states, including « down » for a deliberate pause."""
+        state = self.health_status(timeout, tries)
+        return "down" if state == "paused" else state
+
+    def health_status(self, timeout: float = 6.0, tries: int = 2) -> str:
+        """« ready », « waking », « paused » or « down », from GET /v1/models: no token is generated, nothing is billed per
         token. Never raises.
 
         Only an explicit refusal is « down » (in error or paused, a refused token, no such route, a server error)
@@ -693,8 +700,10 @@ class CompletionsClient:
                 return "waking"  # a gateway page with HTTP 200: the model itself is not answering yet
             if r.status_code < 300 or r.status_code == 429:
                 return "ready"
-            kind = _http_error(r.status_code, r.text[:400]).kind
-            return "waking" if kind == "waking" else "down"
+            error = _http_error(r.status_code, r.text[:400])
+            if error.paused:
+                return "paused"
+            return "waking" if error.kind == "waking" else "down"
         return "down"  # unreachable after every attempt
 
 
@@ -748,7 +757,12 @@ def _http_error(status: int, detail: str) -> EndpointError:
     if re.search(r"endpoint (?:is|has) (?:in )?(?:error|failed)|endpoint is paused", detail, re.I):
         # Hugging Face Inference Endpoints: « Your endpoint is in error » (HTTP 400) while the replica cannot
         # start; nothing on our side can fix it, and it is not a wrong model name
-        return EndpointError("endpoint_down", f"the endpoint is in error or paused (HTTP {status}): {detail}", status)
+        error = EndpointError("endpoint_down", f"the endpoint is in error or paused (HTTP {status}): {detail}", status)
+        # Match the provider's explicit 400, not advice to check *if* the endpoint is paused.
+        error.paused = status == 400 and bool(re.search(
+            r'(?:^|")\s*(?:Bad Request:\s*)?(?:(?:the|your) )?endpoint is paused(?:[.,"!]|$)', detail, re.I
+        ))
+        return error
     ctx, inp = context_numbers(detail)
     if status in (400, 422) and ctx:
         # an answer longer than the context (a small card started with a short one): never « wrong model name »

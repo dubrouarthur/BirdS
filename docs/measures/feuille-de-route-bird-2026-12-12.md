@@ -1,5 +1,7 @@
 # Bird · Feuille de route du 12 décembre 2026
 
+[Studio en blocs, comparaison des captures et essai réel du modèle Full](atelier-vision-studio-2026-12-12.md) · [Prochaines vérifications du Studio et de l’Atelier](#suite-de-laudit-du-studio-et-de-latelier)
+
 [Vérifications des éditeurs et résultats de performance](editeurs-et-reprise-2026-12-12.md) · [Avancement des cinq chantiers et résultats des vérifications](validation-cinq-axes-2026-12-12.md)
 
 [Galerie des thèmes natifs](themes-bird-2026-12-12.md) · [Avancées de l’agent et essais à mener](agent-cli-2026-12-12.md)
@@ -147,7 +149,32 @@ La gestion des [reprises de Gemini CLI](https://github.com/google-gemini/gemini-
 | Bird Image | Création et retouche partagent le plafond d’une image quotidienne hors administration. L’insertion dans Office dispose de contrôles dédiés. | Enchaîner import, retouche, traduction et insertion. Vérifier la conservation de l’original, la bonne image au tour suivant et l’absence de double débit en cas de coupure. |
 | Bird Academy | Les huit parcours enseignent l’IA générale. Progression invitée ou liée au compte du chat, certificat par parcours et certificat d’ensemble après les huit réussites. | Tester la synchronisation entre appareils, le scan des QR imprimés et les liens anciens. Ajouter des exercices adaptés aux métiers avec correction expliquée. |
 | Academy pour les entreprises | Le créateur peut composer un parcours sans compte et le partager par lien. Les contacts et configurations relèvent de l’administration. | Vérifier le parcours complet avec logo et certificat personnalisé, expiration et révocation du lien, contrôle de la marque, accès invité et confidentialité du contact. |
-| À propos et communication | Page bilingue, illustrations en laine et contact. [Post LinkedIn](../marketing/linkedin/bird-academy.md) et [illustration](../marketing/linkedin/bird-academy.png) préparés. | Tester la réception du formulaire avec un contact autorisé. Intégrer le film publicitaire original quand le fichier source est disponible et contrôler le chargement à la demande sur mobile. |
+| À propos et communication | Page bilingue, illustrations en laine et contact. [Post LinkedIn](../marketing/linkedin/bird-academy.md) et [illustration](../marketing/linkedin/bird-academy.png) préparés. | Film des petits robots intégré à la fenêtre et à la page À propos, chargé à la demande. Vérifier la lisibilité des sous-titres sur iPhone et Android. |
+
+## Suite de l’audit du Studio et de l’Atelier
+
+| Priorité | Chantier | État et prochain contrôle |
+|---|---|---|
+| P0 | Vision dans la boucle Qwen Code | Le CLI reçoit les captures Playwright avant et après correction. Vérifier sur une machine Railway du parc que la version du vérificateur et les capacités du modèle correspondent à celles du banc local. |
+| P0 | Confiance dans les résultats | Les captures du chat sont celles de la version enregistrée. Tester également une page lente, une révision concurrente et un refus du modèle. Ne jamais présenter une vue non analysée comme vue. |
+| P0 | Sauvegarde Office | Le bouton d’ajout est bloqué pendant l’écriture. Étendre le scénario de coupure et de réessai à un classeur volumineux avec formules et graphiques. |
+| P0 | Actions en double | Le moteur relit la décision sous verrou. Simuler une coupure après réception par le service tiers et avant enregistrement de sa réponse. Prévoir une clé d’idempotence chez le fournisseur quand elle existe. |
+| P1 | Studio visuel | Le parcours linéaire se modifie dans les consignes. Comparer deux versions sur la même entrée et montrer les outils effectivement appelés et les sources jointes. |
+| P1 | Scénarios dans le navigateur | Tester des parcours en plusieurs actions, par exemple ouvrir un menu, filtrer puis valider un formulaire local. Conserver la capture de l’étape qui échoue, liée à sa révision. |
+| P1 | Coût et vitesse | Mesurer séparément l’ouverture de Chromium, la capture et la lecture par le modèle. Réutiliser une analyse uniquement à contenu, thème et largeur identiques. |
+| P1 | Session | Vérifier les sources, les noms de fichiers accentués, la fermeture au clavier et le partage sur téléphone avec des conversations longues. |
+| P2 | Branches dans le Studio | Concevoir une condition typée avec deux sorties et un contrôle de boucle. Prévisualiser les permissions requises avant tout appel à un connecteur. |
+
+## Prochaines vérifications après la fenêtre de pause
+
+| Priorité | Chantier | Critère de réussite |
+|---|---|---|
+| 1 | Contacts et prospects | Vérifier le retrait du consentement, la purge après un an et le traitement des rappels en attente. Éviter les doublons lors des saisies simultanées. |
+| 1 | Newsletter | Préparer la confirmation par e-mail et le lien de désinscription avant toute campagne. Ne jamais utiliser les rappels seuls pour une campagne. |
+| 1 | Agent et Atelier | Rejouer les échecs multi-tours et mesurer la latence du premier résultat utile, le taux de réussite et la durée d’attente d’une machine. |
+| 1 | Éditeurs | Reprendre un document complexe après modifications humaines, vérifier le fichier Office natif et la conservation des modifications après coupure. |
+| 2 | Chat mobile | Sur appareils physiques, tester la rotation, le clavier, les grandes polices et la lecture du film. |
+| 2 | Connecteurs | Vérifier les autorisations GitHub, la révocation et une reconnexion sans saisie d’un deuxième jeton. |
 
 ## Six chantiers ajoutés après la bascule
 

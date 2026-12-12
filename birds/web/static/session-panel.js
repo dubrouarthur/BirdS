@@ -1,6 +1,6 @@
 // Session (docs/ENVIRONMENTS.md). The server supplies the environment and changes for one project.
 
-import { $, h, state, store, toast } from "./core.js";
+import { $, h, icon, state, store, toast } from "./core.js";
 import { openEnvSettings } from "./env-settings.js";
 import * as D from "./session-panel-data.js";
 import { tr } from "./session-panel-i18n.js";
@@ -10,40 +10,14 @@ const QUIET_KEY = "bird.session.quiet"; // "1": the person closed the panel once
 const WIDE = "(min-width: 1280px)";
 const PHONE = "(max-width: 639.98px)";
 
-const ICONS = {
-  environment: '<rect x="3" y="4" width="14" height="9.500" rx="1.600"/><path d="M7.500 16.500h5M10 13.500v3"/>',
-  context: '<circle cx="10" cy="10" r="6.500"/><path d="M10 10V3.500A6.500 6.500 0 0 1 16.500 10z" class="fill"/>',
-  connectors: '<path d="M7.500 3.500v3M12.500 3.500v3M5.500 6.500h9v3a4.500 4.500 0 0 1-9 0zM10 14v2.500"/>',
-  outputs: '<path d="M3.500 6.500h5l1.500 1.500h6.500v8h-13z"/><path d="M3.500 6.500V4.500h5l1.500 2"/>',
-  changes: '<circle cx="6" cy="5" r="1.800"/><circle cx="6" cy="15" r="1.800"/><circle cx="14" cy="8" r="1.800"/><path d="M6 6.800v6.400M14 9.800c0 2.500-3 2.700-8 3.400"/>',
-  tasks: '<rect x="3" y="4" width="14" height="12" rx="1.800"/><path d="M6 8.500l2.200 2L6 12.500M10.500 12.500h3.500"/>',
-  caret: '<path d="M7.500 5.500l4.500 4.500-4.500 4.500"/>',
-  close: '<path d="M5.500 5.500l9 9M14.500 5.500l-9 9"/>',
-  folder: '<path d="M3.500 6.500h5l1.500 1.500h6.500v8h-13z"/>',
-  github: '<path d="M7.500 6L3.500 10l4 4M12.500 6l4 4-4 4"/>',
-  branch: '<circle cx="6" cy="5" r="1.800"/><circle cx="6" cy="15" r="1.800"/><circle cx="14" cy="8" r="1.800"/><path d="M6 6.800v6.400M14 9.800c0 2.500-3 2.700-8 3.400"/>',
-  net: '<circle cx="10" cy="10" r="6.500"/><path d="M3.500 10h13M10 3.500c2 2 2.800 4.200 2.800 6.500S12 14.500 10 16.500C8 14.500 7.200 12.300 7.200 10S8 5.500 10 3.500z"/>',
-  nonet: '<circle cx="10" cy="10" r="6.500"/><path d="M5.400 5.400l9.200 9.200"/>',
-  tools: '<path d="M12.500 3.800a3.600 3.600 0 0 0-4.300 4.600L3.500 13.100l3.400 3.400 4.700-4.700a3.600 3.600 0 0 0 4.600-4.300l-2.300 2.300-2.600-.700-.700-2.600z"/>',
-  key: '<circle cx="7" cy="12.500" r="3"/><path d="M9.200 10.300l6.300-6.300M13 6.500l2 2"/>',
-  warn: '<path d="M10 3.500l7 12.500H3z"/><path d="M10 8.500v3.500M10 14.200v.300"/>',
-  check: '<path d="M4.500 10.500l3.500 3.500 7.500-8"/>',
-  stop: '<rect x="5.500" y="5.500" width="9" height="9" rx="1.500" class="fill"/>',
-  doc: '<path d="M5.500 3h6l3.500 3.500V17h-9.500z"/><path d="M8 10h4.500M8 13h4.500"/>',
-  mail: '<rect x="3" y="5" width="14" height="10.500" rx="1.500"/><path d="M3.500 6.500l6.500 5 6.500-5"/>',
-  deck: '<rect x="3" y="4" width="14" height="9" rx="1.200"/><path d="M10 13v3.500M7 16.500h6"/>',
-  sheet: '<rect x="3.500" y="4" width="13" height="12" rx="1.200"/><path d="M3.500 8h13M3.500 12h13M8 4v12"/>',
-  code: '<path d="M7.500 6L3.500 10l4 4M12.500 6l4 4-4 4"/>',
-  spin: '<path d="M10 3.500a6.500 6.500 0 1 1-6.500 6.500"/>',
-  external: '<path d="M8 5H5v10h10v-3M11 4.500h4.500V9M15 5l-6 6"/>',
+const SYMBOL = {
+  environment:"monitor", context:"info", connectors:"connect_mcp", outputs:"folder", changes:"branch",
+  tasks:"terminal", caret:"chevron", close:"cross", github:"code", net:"read_page", nonet:"ban",
+  tools:"gear", key:"shield", warn:"alert", doc:"read_file", mail:"draft_email", deck:"make_slides",
+  sheet:"make_sheet", spin:"retry", external:"expand",
 };
+const ic = (name, cls) => icon(SYMBOL[name] || name, cls);
 const KIND_ICON = { document: "doc", mail: "mail", deck: "deck", sheet: "sheet", code: "code", page: "code", file: "doc" };
-
-function ic(name, cls = "") {
-  const wrap = document.createElement("span");
-  wrap.innerHTML = `<svg class="icon ${cls}" viewBox="0 0 20 20" aria-hidden="true" focusable="false">${ICONS[name] || ICONS.doc}</svg>`;
-  return wrap.firstChild;
-}
 
 const ui = {
   mounted: false,
@@ -71,22 +45,20 @@ let chip, panel, body, live, backdrop;
 const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
 const T = (key, vars) => tr(lang(), key, vars);
 const cvOpen = () => document.documentElement.classList.contains("cv-open");
-/** The canvas standing beside the chat (not the full-screen sheet of a phone, not « Plein écran »), or null. */
 function canvasBeside() {
   const cv = cvOpen() && $("canvas");
   return cv && !cv.hidden && getComputedStyle(cv).position !== "fixed" ? cv : null;
 }
-// The panel never covers the canvas (seen in production on 11/12/2026: a 340 px drawer over a 662 px preview).
-// Wide enough for three columns, the rail shares the width with it (the canvas refits itself: canvas.js fitWidth
-// watches the chat); otherwise the drawer stands over the chat, against the canvas's left edge (D.panelMode).
+// A manual summary floats below the chip. Alongside a canvas, keep the preview clear.
 function mode() {
   const main = document.querySelector(".app > .main");
-  return D.panelMode({ phone: matchMedia(PHONE).matches, wide: matchMedia(WIDE).matches, canvas: !!canvasBeside(),
+  const canvas = !!canvasBeside();
+  const wide = matchMedia(WIDE).matches && (!ui.open || ui.byAuto || canvas);
+  return D.panelMode({ phone: matchMedia(PHONE).matches, wide, canvas,
     room: main ? window.innerWidth - main.getBoundingClientRect().left : 0 }); // prettier-ignore
 }
 const offered = () => state.health?.session_panel === "1" || state.health?.session_panel === "owner";
 
-// ------------------------------------------------------------------ data
 
 // A repository chosen in the project menu can differ from an earlier code preview.
 function project() {
@@ -172,18 +144,17 @@ async function loadSnapshot(force = false) {
   draw();
 }
 
-// ------------------------------------------------------------------ drawing
 
 const folded = () => store.json(OPEN_KEY, {});
 function isOpen(id, v) {
-  const saved = folded()[id];
-  if (mode() === "sheet") return ui.sheetOpen ? ui.sheetOpen === id : id === firstOpen(v); // one block at a time
-  return typeof saved === "boolean" ? saved : true;
+  const saved = (mode() === "sheet" ? ui.sheetOpen : folded())?.[id];
+  if (typeof saved === "boolean") return saved;
+  return id === "outputs" || id === "tasks" || (id === "environment" &&
+    !v.blocks.some(b => b.id === "outputs" || b.id === "sources"));
 }
-const firstOpen = (v) => (v.blocks.find((b) => b.id === "tasks" && b.live) || v.blocks[0])?.id;
 
 function toggle(id, v) {
-  if (mode() === "sheet") ui.sheetOpen = isOpen(id, v) ? "none" : id;
+  if (mode() === "sheet") ui.sheetOpen = { ...ui.sheetOpen, [id]:!isOpen(id,v) };
   else store.set(OPEN_KEY, JSON.stringify({ ...folded(), [id]: !isOpen(id, v) }));
   ui.drawn = "";
   draw();
@@ -202,7 +173,33 @@ function statEl(stat) {
     h("span", { class: "sp-del", "aria-hidden": "true", text: `−${stat.del}` })); // prettier-ignore
 }
 
+function sourceMark(host) {
+  const name = host.replace(/^www\./,"") || host;
+  let hue = 0;
+  for (const ch of name) hue = (hue * 31 + ch.charCodeAt(0)) >>> 0;
+  return h("span",{class:"source-mono mono-"+hue%8, "aria-hidden":"true",text:name[0].toUpperCase()});
+}
+
 const RENDER = {
+  sources: ({rows}) => h("div", {},
+    h("ul", {class:"sp-rows", id:"sp-sources"}, (ui.allSources ? rows : rows.slice(0,3)).map(({url,title,host},i) =>
+      h("li", {}, h("a", {class:"sp-row sp-item", href:url, target:"_blank", rel:"noopener noreferrer",
+        title:title+" · "+host, "aria-label":title+" · "+host, "data-key":"source-"+i},
+        sourceMark(host), h("span",{class:"sp-name",text:title}))))),
+    rows.length>3 && h("button",{type:"button",class:"btn btn-quiet sp-link","data-key":"sources-all",
+      "aria-controls":"sp-sources","aria-expanded":String(!!ui.allSources),text:T(ui.allSources?"src.less":"src.all",{n:rows.length}),
+      onclick:()=>{
+        ui.allSources=!ui.allSources;
+        draw();
+        body.querySelector(ui.allSources?'[data-key="source-3"]':'[data-key="sources-all"]')?.focus();
+      }})),
+  agents: ({rows,summary}) => {
+    const roles = {chercheur:"search", lecteur:"lookup_entity", analyste:"make_chart", planificateur:"summarize", redacteur:"edit", correcteur:"check"};
+    const names = rows.map(r => r.name).join(" · ");
+    return h("div",{class:"sp-row sp-agents",title:names},
+      rows.length ? h("span",{class:"sp-roles"},rows.slice(0,4).map(r=>icon(Object.hasOwn(roles,r.role) ? roles[r.role] : "spark"))) : ic("check"),
+      h("span",{text:summary}), h("span",{class:"sr-only",text:names}));
+  },
   environment: (b) =>
     h("ul", { class: "sp-rows" }, b.rows.map((r) =>
       r.kind === "pair" ? pair(r)
@@ -246,7 +243,7 @@ const RENDER = {
           h("span", { class: "sp-meta", text: [o.label, o.meta].filter(Boolean).join(" · ") })))); // prettier-ignore
     return h("div", {}, h("ul", { class: "sp-rows" }, b.rows.map(row), ui.earlier ? b.earlier.map(row) : null),
       b.earlier.length && !ui.earlier ? h("button", { class: "btn btn-quiet sp-link", type: "button", "data-key": "out-earlier", onclick: () => { ui.earlier = true; ui.drawn = ""; draw(); }, text: b.earlierLabel }) : null,
-      $("btn-deliverables") && h("button", { class: "btn btn-quiet sp-link", type: "button", "data-key": "out-all", onclick: () => { if (mode() !== "rail") close(); $("btn-deliverables").click(); }, text: b.all })); // prettier-ignore
+      b.rows.length && $("btn-deliverables") ? h("button", { class: "btn btn-quiet sp-link", type: "button", "data-key": "out-all", onclick: () => { if (mode() !== "rail") close(); $("btn-deliverables").click(); }, text: b.all }) : null);
   },
   changes: (b) =>
     h("div", {}, h("ul", { class: "sp-rows" }, b.rows.map((r) => h("li", { class: `sp-row sp-change${r.tone ? ` sp-${r.tone}` : ""}` },
@@ -279,12 +276,20 @@ const RENDER = {
 };
 
 function blockEl(b, v) {
+  const empty = b.id === "outputs" && !b.rows.length;
+  const create = b.id === "outputs" && !state.busy && $("btn-tools") && h("button", {
+    class:"btn btn-quiet sp-create", type:"button", "aria-label":T("out.create"), title:T("out.create"), "data-key":"out-create",
+    onclick:()=>{ close(); if ($("slash-menu")?.hidden !== false) $("btn-tools").click(); else $("composer-input")?.focus(); }
+  }, icon("plus"), empty && T("out.create"));
+  if (empty || b.id === "sources" || b.id === "agents")
+    return h("section",{class:"sp-block sp-brief","data-block":b.id},h("h3",{class:"sp-head",text:b.title}),
+      empty ? create : RENDER[b.id](b));
   const open = isOpen(b.id, v);
   return h("section", { class: `sp-block${open ? " is-open" : ""}`, "data-block": b.id },
     h("h3", { class: "sp-head" }, h("button", { class: "sp-head-btn", type: "button", "aria-expanded": String(open), "aria-controls": `sp-body-${b.id}`, "data-key": `head-${b.id}`, onclick: () => toggle(b.id, v) },
       ic(b.id, "sp-head-ic"), h("span", { class: "sp-head-title", text: b.title }),
       b.id === "changes" && b.stat ? statEl(b.stat) : h("span", { class: `sp-head-sum${b.tone ? ` sp-tone-${b.tone}` : ""}`, text: b.summary }),
-      ic("caret", "sp-caret"))),
+      ic("caret", "sp-caret")),create),
     h("div", { class: "sp-body", id: `sp-body-${b.id}`, hidden: !open }, open ? RENDER[b.id](b) : null)); // prettier-ignore
 }
 
@@ -307,18 +312,12 @@ function draw() {
     if (ui.open) close({ quiet: true });
     return;
   }
-  if (ui.snapState === "idle") loadSnapshot();
-  // a turn ended, or Bird saved a version while it works: the project's changes are read again (etags: a block
-  // that did not move comes back as « same »). While a turn runs the panel looks again by itself.
+  if (v.machine && ui.snapState === "idle") loadSnapshot();
   const head = `${p.project?.id || ""}:${p.project?.head || ""}`;
-  if ((ui.wasBusy && !state.busy) || (ui.head && ui.head !== head && ui.snapState === "ok")) loadSnapshot(true);
+  if (v.machine && ((ui.wasBusy && !state.busy) || (ui.head && ui.head !== head && ui.snapState === "ok"))) loadSnapshot(true);
   ui.wasBusy = !!state.busy;
   ui.head = head;
   if (state.busy) soon(1500);
-  // opens by itself once per conversation on a wide screen, the first time Bird works on a project; never again
-  // once the person has closed it
-  // (live turn of 11/12/2026: a new page gets its project after its first version, so the run alone decides)
-  // … and never beside an open canvas: the preview is what the person looks at, the chip stays one click away
   if (!ui.open && D.opensByItself({ run: p.run, mode: mode(), canvasOpen: cvOpen(), already: ui.autoFor === state.conv?.id, quiet: store.get(QUIET_KEY) === "1" })) {
     ui.autoFor = state.conv?.id || "";
     open({ auto: true });
@@ -326,14 +325,15 @@ function draw() {
   }
   if (!ui.open) return;
   // ---- the panel (redrawn only when what it says changed; the focus stays on the same control)
-  const sig = JSON.stringify([v.blocks, ui.snapState, mode(), ui.earlier, ui.finished, ui.sheetOpen, folded(), lang()]);
+  const sig = JSON.stringify([v.blocks, ui.snapState, mode(), ui.earlier, ui.finished, ui.sheetOpen, ui.allSources, state.busy, folded(), lang()]);
   if (sig !== ui.drawn) {
     ui.drawn = sig;
     const key = document.activeElement?.closest?.("#session-panel") ? document.activeElement.dataset.key : null;
     const top = body.scrollTop;
     body.replaceChildren(
+      !p.outputs.length && !state.busy && $("btn-tools") ? blockEl({id:"outputs",title:T("b.outputs"),rows:[]},v) : "",
       ...v.blocks.map((b) => blockEl(b, v)),
-      ...(v.blocks.some((b) => b.id === "environment") ? [] : [
+      ...(!v.machine || v.blocks.some((b) => b.id === "environment") ? [] : [
         h("p", { class: "sp-row sp-note sp-status" }, ui.snapState === "error" ? ic("warn", "sp-row-ic") : null,
           h("span", { text: T(ui.snapState === "error" ? "offline" : "loading") }),
           ui.snapState === "error" && h("button", { class: "btn btn-quiet sp-link", type: "button", "data-key": "env-retry", onclick: () => loadSnapshot(true), text: T("retry") })),
@@ -361,7 +361,6 @@ function soon(ms = 120) {
   ui.timer = setTimeout(draw, ms);
 }
 
-// ------------------------------------------------------------------ actions
 
 function manageWeb(policy) {
   const selected = project();
@@ -393,14 +392,28 @@ function stopWork() {
   soon(200);
 }
 
+// The original array index survives filtered-out cards and duplicate download names.
+function outputCard(el, o) {
+  if (o.type === "mail") return el.querySelector(".email-card");
+  const name = state.conv.turns.find(t => t.id === o.turn)?.files?.[o.index]?.name;
+  if (!name) return null;
+  const matches = el.querySelectorAll('.file-card[data-file-index="'+CSS.escape(String(o.index))+'"],.widget-image[data-file="'+CSS.escape(name)+'"]');
+  return matches.length === 1 ? matches[0] : null;
+}
+
 function openOutput(o) {
   if (mode() !== "rail") close();
   const card = o.aid && document.querySelector(`[data-act="cv-open-${CSS.escape(o.aid)}"]`);
   if (card) return void card.click(); // the canvas's own card opens it (canvas.js)
   const el = o.turn && document.querySelector(`[data-turn="${CSS.escape(String(o.turn))}"]`);
   if (el) {
-    el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-    el.querySelector("button, a")?.focus({ preventScroll: true });
+    const file = outputCard(el, o);
+    if (!file && $("btn-deliverables")) return $("btn-deliverables").click();
+    const edit = file?.querySelector('[data-act="open-office"],[data-act="open-workbook"]');
+    if (edit) return edit.click();
+    const target = file || el;
+    target.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    target.querySelector("button, a")?.focus({ preventScroll: true });
   } else $("btn-deliverables")?.click(); // an old exchange not drawn yet: the list that knows how to reach it
 }
 
@@ -428,11 +441,12 @@ function open({ auto = false } = {}) {
   ui.byAuto = auto;
   ui.returnFocus = auto ? null : document.activeElement;
   ui.drawn = "";
-  ui.sheetOpen = "";
+  ui.sheetOpen = {};
+  ui.allSources = false;
   panel.hidden = false;
   applyMode();
   loadConnectors().then(draw);
-  loadSnapshot(ui.snapState === "error");
+  if (ui.snapState === "error") loadSnapshot(true);
   draw();
   if (!auto) panel.querySelector(".sp-close").focus({ preventScroll: true });
 }
@@ -470,7 +484,6 @@ function onKey(e) {
   }
 }
 
-// ------------------------------------------------------------------ mounting
 
 /** Called once by app.js after the first screen. ``headers()``: the page's request headers (access code, mode). */
 export function mountSessionPanel({ headers } = {}) {
@@ -498,11 +511,10 @@ export function mountSessionPanel({ headers } = {}) {
     if (!offered() || state.view !== "chat" || !D.projectOf({ repo: state.conv?.repo })) return;
     ui.repo = snapshotKey(state.conv, state.conv.repo);
     open();
-    ui.sheetOpen = "environment";
+    ui.sheetOpen = {environment:true};
     store.set(OPEN_KEY, JSON.stringify({ ...folded(), environment: true }));
     draw();
-    body.scrollTop = 0;
-    panel.querySelector('[data-key="head-environment"]')?.focus({ preventScroll: true });
+    panel.querySelector('[data-key="head-environment"]')?.focus();
   });
   document.addEventListener("bird:account", ({ detail }) => {
     if (!detail) return;
@@ -519,14 +531,10 @@ export function mountSessionPanel({ headers } = {}) {
     if (ui.open && mode() === "drawer" && !panel.contains(e.target) && !chip.contains(e.target)) close({ quiet: true });
   });
   for (const q of [WIDE, PHONE]) matchMedia(q).addEventListener("change", () => { applyMode(); ui.drawn = ""; draw(); });
-  // the conversation shown changed (another one opened, a turn ended and was redrawn, the canvas opened): the page
-  // has no event for it, its own DOM says it
   const conv = $("conversation");
   let seen = { id: state.conv?.id, cv: cvOpen() };
   const changed = () => {
-    if (seen.id !== state.conv?.id) Object.assign(ui, { earlier: false, finished: false, sheetOpen: "", lastFact: "" });
-    // the canvas has just opened: a panel that opened by itself steps aside (closed by default beside the canvas;
-    // one the person opened stays and shares the width)
+    if (seen.id !== state.conv?.id) Object.assign(ui, { earlier:false, finished:false, sheetOpen:{}, allSources:false, lastFact:"" });
     const cvNow = cvOpen();
     if (D.closesForCanvas({ open: ui.open, byAuto: ui.byAuto, canvasWas: seen.cv, canvasNow: cvNow })) close({ quiet: true });
     seen = { id: state.conv?.id, cv: cvNow };

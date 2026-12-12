@@ -43,6 +43,8 @@ async function patchHealth(page, edit) {
     const res = await route.fetch();
     const body = await res.json();
     body.model_choice = true;
+    body.models_off = false;
+    body.model_state = "ready";
     if (!body.models?.length) {
       body.modes = { server: true };
       body.images_modes = { server: true };
@@ -52,6 +54,9 @@ async function patchHealth(page, edit) {
         { id: "bird-35b", label: "Bird 35B", capabilities: { images: "native", context_tokens: 262144, effort: true } },
       ];
     }
+    // Both the image and the text-only scenarios start with a usable 4B, even on a paused local server.
+    const small = body.models.find(m => m.id === "bird-s-4b");
+    if (small) Object.assign(small, { available: true, reason: null, reason_text: null });
     edit(body);
     await route.fulfill({ response: res, json: body });
   });

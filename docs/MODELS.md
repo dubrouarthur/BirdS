@@ -245,13 +245,13 @@ les modèles à activer pour que je puisse les gérer » (Bird disait encore dé
 - **Tous en pause** (autorisé ; la console demande confirmation avant d'éteindre le dernier) : `/api/health` dit
   `models_off: true`, `model_state: "off"`, chaque modèle `available: false, reason: "disabled"` ; `/api/chat` refuse
   avant tout décompte avec `503 models_disabled` ; `/api/endpoint/test` répond `status: "models_disabled"`. La page
-  ouvre une fenêtre « Bird est en bêta : nos modèles reviennent très vite. Une question, une idée ? Écrivez-nous :
-  nous lisons chaque message. » (`beta-pause.js`, chargé à ce moment seulement : `<dialog>` modal natif, Échap et
-  « Fermer » ; « Nous écrire » ouvre dans la même fenêtre un formulaire de contact, `POST /api/contact`,
-  `birds/web/contact.py`, aucune adresse en clair dans la page, voir docs/ADMIN.md « Messages »), avec le film de Bird (`static/media/bird-beta.mp4`, 960×540, sans son, servi par Bird,
-  `preload="none"`, lu en boucle et muet ; sous « réduire les animations » : son affiche et « Lire le film »). La
-  zone de saisie reste visible, l'envoi attend (« Bird est en bêta, de retour très vite »). Ouverte d'elle-même une
-  fois par page, après la fenêtre d'accueil d'une première visite ; « En savoir plus » la rouvre.
+  ouvre une seule fenêtre pour le chat hébergé. Un arrêt volontaire de tous les modèles ou une pause explicitement
+  confirmée pour chaque modèle actif donne `models_paused: true`. Une panne confirmée de tout le catalogue ouvre
+  la même fenêtre avec une explication neutre. Un modèle en cours de démarrage, une réponse isolée en échec ou un
+  modèle de secours disponible ne suffisent pas. L’utilisateur peut fermer la fenêtre, préparer son message,
+  vérifier la disponibilité et rouvrir le formulaire avec « Me prévenir ». Le rappel par e-mail ne renvoie jamais
+  le brouillon. Le film vertical « Les petits robots » est lu sur demande avec son et sous-titres en français.
+  Il est hébergé par Bird et partagé avec la page À propos.
 - **Où vit le choix** : la base de Bird, `public.bird_models_enabled(op, keys)` sur `bird.app_settings`
   (`deploy/supabase/migrations/0016_models_enabled.sql` : RLS, rien pour `anon` / `authenticated`, fonction
   `security definer` exécutable par `service_role` seulement). Chaque instance relit au plus toutes les 30 s ; une

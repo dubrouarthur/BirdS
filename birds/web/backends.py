@@ -5167,11 +5167,12 @@ class HarnessBackend:
 
         opts = ctx.geo or {}
         if not opts.get("on", True) or request.resume is not None:
-            # A console run after explicit confirmation can deliver a workbook too.
-            books = [w for w in getattr(run, "widgets", None) or [] if isinstance(w, dict) and w.get("type") == "workbook"]
+            # Local deliverables and their browser checks also survive confirmation and disabled geo.
+            cards = [w for w in getattr(run, "widgets", None) or []
+                     if isinstance(w, dict) and w.get("type") in ("workbook", "pagecheck")]
             if not opts.get("on", True):
-                return build_widgets([], "", lang, _now(request.tz), ctx.secret or b"x", extra=books) if books else []
-            return build_widgets(run.steps, "", lang, _now(request.tz), ctx.secret or b"x", extra=books)
+                return build_widgets([], "", lang, _now(request.tz), ctx.secret or b"x", extra=cards) if cards else []
+            return build_widgets(run.steps, "", lang, _now(request.tz), ctx.secret or b"x", extra=cards)
         words = own_words(request.messages[-1]["content"]) if request.messages else ""
         holidays = None
         if opts.get("holiday_url"):

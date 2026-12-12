@@ -1,4 +1,4 @@
-// node tests/e2e/session_web.spec.js — real Session components, static app styles and a synthetic project API.
+// BIRD_URL=... node tests/e2e/session_web.spec.js — local demo, scripted turns, synthetic project API.
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const fs = require("node:fs");
@@ -134,10 +134,112 @@ async function scenario(browser, width, height, lang, theme, capacity = "") {
   console.log("OK", width, lang, theme);
 }
 
+async function summary(browser, width, lang, theme, sourcesOnly = false) {
+  const root = new URL(process.env.BIRD_URL);
+  assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(root.hostname));
+  const phone = width < 600;
+  const page = await browser.newPage({ viewport:{width,height:phone?780:860}, isMobile:phone, hasTouch:phone,
+    locale:lang, colorScheme:theme, serviceWorkers:"block" });
+  page.setDefaultTimeout(10000);
+  const errors = [], sent = [], snapshots = [];
+  page.on("pageerror", e=>errors.push(e.message));
+  await page.addInitScript(lang => localStorage.setItem("bird.prefs", JSON.stringify({ welcomed:true,lang })),lang);
+  await page.route("**/*", async r=>{
+    const url = new URL(r.request().url());
+    if (url.origin !== root.origin) return r.abort();
+    if (url.pathname === "/api/health") {
+      const health = await (await r.fetch()).json();
+      return r.fulfill({ json:{...health,session_panel:"1"} });
+    }
+    if (url.pathname === "/api/session/state") {
+      snapshots.push(url.pathname);
+      return r.fulfill({ json:{v:1,environment:{etag:"env",state:"ready"}} });
+    }
+    if (url.pathname !== "/api/chat") return r.continue();
+    sent.push(url.pathname);
+    const fr = lang==="fr";
+    const titles = fr ? ["Le château de Chambord", "Le Val de Loire, patrimoine mondial de longue date",
+      "Château royal de Blois", "Jardins de Villandry"] : ["Chambord Castle","The Loire Valley and its UNESCO World Heritage sites",
+      "The Royal Château of Blois", "Gardens of Villandry"];
+    const hosts = ["chambord.test","unesco.test","blois.test","villandry.test"];
+    const sources = titles.map((title,i)=>({n:i+1,title,url:"https://"+hosts[i]+"/"}));
+    const lanes = [{id:"a",role:"chercheur",label:fr?"Recherche":"Research"}, {id:"b",role:"redacteur",label:fr?"Rédaction":"Writing"}];
+    const events = [
+      ...(sourcesOnly ? [] : [
+        {type:"step",tool:"write_file",index:0,info:{engine:true},status:"done"},
+        {type:"agent_start",recipe:"deck_research",lanes},
+        ...lanes.map(l=>({type:"agent_step",id:l.id,status:"done"})),
+        {type:"agent_done",ok:true,caveats:[]},
+      ]),
+      {type:"answer",content:fr?"Le Val de Loire [1]":"The Loire Valley [1]",stop_reason:"answer",sources,
+        files:sourcesOnly?[]:[{name:fr?"Itinéraire.txt":"Itinerary.txt",data:"b2s="}]},
+      {type:"final"},{type:"done"},
+    ];
+    return r.fulfill({contentType:"text/event-stream",body:events.map(e=>"data: "+JSON.stringify(e)+"\n\n").join("")});
+  });
+  await page.goto(root.href,{waitUntil:"networkidle",timeout:40000});
+  const input = page.locator("#composer-input"), chip = page.locator("#btn-session"), panel = page.locator("#session-panel");
+  await input.fill(lang==="fr"?"Visiter la Loire":"Visit the Loire");
+  await input.press("Control+Enter");
+  await page.waitForSelector("#conversation:not(.is-busy) .turn-bird");
+  if (!sourcesOnly) assert.equal(await page.locator(".file-card .card-name").innerText(),lang==="fr"?"Itinéraire.txt":"Itinerary.txt");
+  await input.fill("Draft");
+  if (phone) await chip.tap(); else await chip.press("Enter");
+  const links = panel.locator("#sp-sources a");
+  await links.first().waitFor();
+  assert.equal(await links.count(),3);
+  assert.equal(await links.first().getAttribute("href"),"https://chambord.test/");
+  assert.equal(await links.first().getAttribute("rel"),"noopener noreferrer");
+  if (sourcesOnly) {
+    assert.deepEqual(snapshots,[]);
+    assert.equal(await panel.locator(".sp-status,[data-block=agents],[data-block=environment]").count(),0);
+  } else {
+    await panel.locator("[data-block=environment]").waitFor();
+    assert.match(await panel.locator("[data-block=agents]").innerText(),/2 agents/);
+    assert.deepEqual(await panel.locator(".sp-block").evaluateAll(all=>all.slice(0,4).map(el=>el.dataset.block)),
+      ["outputs","agents","sources","environment"]);
+  }
+  await page.evaluate(()=>document.fonts.ready);
+  assert.ok(await panel.evaluate(el=>{
+    const r=el.getBoundingClientRect(),scroll=el.querySelector(".sp-scroll");
+    return r.left>=0 && r.right<=innerWidth+1 && r.bottom<=innerHeight+1 && scroll.scrollWidth<=scroll.clientWidth+1;
+  }));
+  if (process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS,"summary-"+width+"-"+lang+".png")});
+  const all=panel.locator('[data-key="sources-all"]');
+  await all.click();
+  assert.equal(await links.count(),4);
+  assert.equal(await all.getAttribute("aria-expanded"),"true");
+  assert.ok(await links.nth(3).evaluate(el=>el===document.activeElement));
+  await page.keyboard.press("Escape");
+  await panel.waitFor({state:"hidden"});
+  if (!phone) assert.ok(await chip.evaluate(el=>el===document.activeElement));
+  await chip.click();
+  assert.equal(await links.count(),3);
+  if (!sourcesOnly) {
+    await panel.locator('[data-key^="out-f:"]').click();
+    await panel.waitFor({state:"hidden"});
+    assert.ok(await page.locator(".file-card .card-dl").evaluate(el=>el===document.activeElement));
+    await chip.click();
+  }
+  await panel.locator('[data-key="out-create"]').click();
+  await panel.waitFor({state:"hidden"});
+  await page.locator("#slash-menu").waitFor();
+  assert.equal(await input.inputValue(),"Draft");
+  assert.equal(sent.length,1);
+  assert.deepEqual(errors,[]);
+  await page.close();
+  console.log("Session summary", width, lang, theme);
+}
+
 (async () => {
   const executablePath = process.env.BROWSER_PATH || (fs.existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined);
   const browser = await chromium.launch({ executablePath });
   try {
+    if (process.env.BIRD_URL) {
+      await summary(browser,1440,"fr","light");
+      await summary(browser,360,"en","dark");
+      await summary(browser,320,"fr","light",true);
+    }
     await scenario(browser, 1440, 900, "fr", "light");
     await scenario(browser, 768, 900, "en", "light");
     await scenario(browser, 360, 720, "fr", "dark");

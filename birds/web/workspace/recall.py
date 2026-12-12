@@ -90,7 +90,7 @@ def _flat(obj, limit: int = MAX_DOC_CHARS) -> str:
                 out.append(s)
                 total += len(s) + 1
         elif isinstance(x, dict):
-            stack.extend(reversed([v for k, v in x.items() if k not in ("data", "b64", "thumb", "img", "url", "src")]))
+            stack.extend(reversed([v for k, v in x.items() if k not in ("data", "b64", "jpeg", "thumb", "img", "url", "src")]))
         elif isinstance(x, list):
             stack.extend(reversed(x))
     return " ".join(out)[:limit]

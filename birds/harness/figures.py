@@ -1268,6 +1268,8 @@ def _widget_text(w: dict) -> str:
             return
         if isinstance(x, dict):
             for k, v in x.items():
+                if k == "previews" and x.get("type") == "pagecheck":
+                    continue  # private JPEG bytes are not numerical evidence
                 if k in ("source", "license", "licence", "url", "href", "icon", "v", "id", "svg", "nodes", "scene"):
                     continue
                 walk(v, str(k))

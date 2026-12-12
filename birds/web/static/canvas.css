@@ -1637,5 +1637,6 @@ button.cv-change .cv-change-name {max-inline-size: 18ch;overflow: hidden;text-ov
 @media (max-width: 640px) {.cv-head {padding-block: calc(10px + var(--safe-t, 0px)) 8px;padding-inline-start: calc(6px + var(--safe-l, 0px));}
   .cv-tabs {gap: 2px;min-inline-size: 0;}
   .cv-tab {flex: none;padding-inline: 10px;}
+  .cv-tabs > .cv-gitchip {flex: 0 1 auto;min-inline-size: 0;}
   .cv-lang {flex: none;}
 }

@@ -184,18 +184,12 @@ export function modelState() {
   if (mode === "demo" || mode === "local") return "ready";
   if (mode === "user")
     return state.prefs.endpoint ? state.modelTrouble || "ready" : "setup";
-  // every hosted model switched off in the console (beta-pause-data.js): « Bird est en bêta », Send held
-  if (state.health?.models_off === true) return "off";
+  if (state.health?.models_off === true || state.health?.model_state === "off") return "off";
   if (state.modelTrouble) return state.modelTrouble;
   const s = state.health?.model_state;
   return s === "waking" || s === "down" ? s : "ready";
 }
-/**
- * The words for a model that does not answer (« down »): the hosted model is under maintenance and back soon
- * (03/12/2026, the owner's ask); one's own server (mode « user ») is the person's to restart, so it gets a neutral
- * « ne répond pas », never « maintenance » nor « revenez plus tard ». kind: « status » (the line above the message
- * box), « pill » (the dot's label), « menu » (the model menu), « title » (the tab title while « Me prévenir » waits).
- */
+// Keep a personal server failure distinct from a hosted pause.
 export function downKey(kind) {
   const own = activeMode() === "user";
   return {
@@ -209,8 +203,8 @@ export function downKey(kind) {
 export const modelLabel = () =>
   activeMode() === "local"
     ? "Bird local"
-    : state.health?.models_off === true && activeMode() === "server"
-      ? "Bird" // every model switched off (« Bird est en bêta »): no model named as if it answered
+    : modelState() === "off"
+      ? "Bird"
       : state.hostedLabel || state.health?.model_label || "Bird S 4B"; // hostedLabel: the selector's choice (model-picker.js)
 export function activeModel() {
   const mode = activeMode();

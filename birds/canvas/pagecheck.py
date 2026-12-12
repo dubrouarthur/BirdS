@@ -23,6 +23,9 @@ docs/RUNNER.md « Vérifier une page », docs/CANVAS.md.
 
 from __future__ import annotations
 
+import base64
+import io
+import json
 import logging
 import re
 import time
@@ -42,6 +45,8 @@ WIDTHS = (360, 1280)
 CHECK_S = 15.0  # the runner's own ceiling for one check (browser start, two widths, the clicks)
 MAX_PROBLEMS = 5  # factual lines sent back to the model in a fix round
 SHOT_WIDTHS = (360, 1280)  # the screenshots the model looks at (runner v7), and the dark one at 360 px
+PREVIEW_CHARS = 33_000  # JSON, including base64 and labels, shared across every view on one final card
+PREVIEW_VIEWS = ((360, "light"), (1280, "light"), (360, "dark"))
 MAX_DEFECTS = 4  # what one look may name
 LOOK_TOKENS = 400
 LOOK_S = 40.0  # one look's ceiling (a waking endpoint is not waited for here: the page check already reached it)
@@ -159,6 +164,60 @@ class PageCheck:
                  seen_rounds=min(int(seen_rounds), int(rounds)),
                  items=[{"text": _quote(e.text, 160), "file": e.file, "line": e.line} for e in self.errors[:3]])  # fmt: skip
         return w
+
+    def preview_card(self, lang: str = "fr", **kwargs) -> dict:
+        """For the final answer only. Steps, tool metadata and resume state use card() without pixels."""
+        card = self.card(lang, **kwargs)
+        if not self.checked or not self.shots:
+            return card
+        previews = []
+        for width, scheme in PREVIEW_VIEWS:
+            room = PREVIEW_CHARS - len(json.dumps(previews))
+            if width == 360 and scheme == "light" and any(
+                isinstance(s, Shot) and (s.width, s.scheme) == (1280, "light") for s in self.shots[:4]
+            ):
+                room = min(room, 15_000)  # reserve room for the wide view before adding dark mode
+            for shot in self.shots[:4]:
+                if not isinstance(shot, Shot) or (shot.width, shot.scheme) != (width, scheme):
+                    continue
+                jpeg = _preview_jpeg(shot, room)
+                if jpeg:
+                    previews.append({"width": width, "scheme": scheme, "jpeg": jpeg})
+                    break
+        if previews:
+            card["previews"] = previews
+        return card
+
+
+def _preview_jpeg(shot: Shot, room: int) -> str | None:
+    """Decode bounded runner v6/v7 rasters only. Never copy original bytes, metadata or trailing payloads."""
+    if (room < 500 or shot.mime not in ("jpeg", "png") or not isinstance(shot.data, str)
+            or not 16 <= len(shot.data) <= 300_000):
+        return None
+    try:
+        from PIL import Image
+
+        raw = base64.b64decode(shot.data, validate=True)
+        with Image.open(io.BytesIO(raw), formats=(shot.mime.upper(),)) as src:
+            # The runner sends up to 640 × 1400, or a PNG from the older endpoint.
+            if src.width > 1280 or src.height > 1600 or getattr(src, "is_animated", False):
+                return None
+            src.load()
+            image = src.convert("RGB")
+        image.info.clear()
+        # Prefer legibility on text-heavy pages. Reduce both dimensions on photographic pages.
+        mobile = shot.width == 360
+        for size, quality in ((320, 78), (276, 66), (230, 57), (186, 49), (148, 42)):
+            frame = image.copy()
+            frame.thumbnail((size, size * 2) if mobile else (size * 2, size * 3 // 2), Image.Resampling.LANCZOS)
+            buf = io.BytesIO()
+            frame.save(buf, "JPEG", quality=quality, optimize=True)
+            encoded = base64.b64encode(buf.getvalue()).decode("ascii")
+            if len(encoded) + 60 <= room:  # JSON keys, braces, spaces and separator take at most 50 bytes
+                return encoded
+    except Exception:  # noqa: BLE001 - malformed image, unsupported codec or missing Pillow: retain the text card
+        pass
+    return None
 
 
 _B64 = re.compile(r"[A-Za-z0-9+/=]{16,}")

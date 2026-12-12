@@ -5,9 +5,32 @@
 // Every word comes from the check's result (``widgets``, type « pagecheck »), never from the model's text. Built with
 // h() only (text nodes), no style attribute (CSP).
 import { fmtNum, h, icon, t } from "./core.js";
+import { sheet } from "./lazy.js";
 import { STRINGS } from "./i18n.js";
 
 const FR = {
+  "pc.viewed": "{n} images vues",
+  "pc.one": "1 image vue",
+  "pc.shots": "{n} captures",
+  "pc.capture": "1 capture",
+  "pc.open": "Agrandir la capture de {shot}",
+  "pc.in": "Zoom avant",
+  "pc.out": "Zoom arrière",
+  "pc.close": "Fermer",
+  "pc.details": "Détails de la vérification",
+  "pc.measures": "Mesures Playwright",
+  "pc.visual": "Analyse visuelle de Bird",
+  "pc.unavailable": "Analyse visuelle indisponible",
+  "pc.skipped": "Captures non analysées",
+  "pc.noissue": "Aucun défaut visuel signalé",
+  "pc.overflow": "Débordement",
+  "pc.overlap": "Chevauchement",
+  "pc.contrast": "Contraste insuffisant",
+  "pc.clipped": "Contenu coupé",
+  "pc.spacing": "Espacement",
+  "pc.readability": "Lisibilité",
+  "pc.hierarchy": "Hiérarchie visuelle",
+  "pc.missing": "Élément manquant",
   "pc.title.verified": "Page vérifiée",
   "pc.title.issues": "Page vérifiée : points à revoir",
   "pc.title.unverified": "Page non vérifiée",
@@ -41,6 +64,28 @@ const FR = {
   "pc.why.hint": "Regardez l'aperçu : sa console signale les erreurs.",
 };
 const EN = {
+  "pc.viewed": "{n} images viewed",
+  "pc.one": "1 image viewed",
+  "pc.shots": "{n} screenshots",
+  "pc.capture": "1 screenshot",
+  "pc.open": "Enlarge {shot} screenshot",
+  "pc.in": "Zoom in",
+  "pc.out": "Zoom out",
+  "pc.close": "Close",
+  "pc.details": "Check details",
+  "pc.measures": "Playwright measurements",
+  "pc.visual": "Bird’s visual review",
+  "pc.unavailable": "Visual review unavailable",
+  "pc.skipped": "Screenshots not reviewed",
+  "pc.noissue": "No visual issues reported",
+  "pc.overflow": "Overflow",
+  "pc.overlap": "Overlap",
+  "pc.contrast": "Low contrast",
+  "pc.clipped": "Clipped content",
+  "pc.spacing": "Spacing",
+  "pc.readability": "Readability",
+  "pc.hierarchy": "Visual hierarchy",
+  "pc.missing": "Missing element",
   "pc.title.verified": "Page verified",
   "pc.title.issues": "Page verified: points to review",
   "pc.title.unverified": "Page not verified",
@@ -79,6 +124,8 @@ for (const [k, v] of Object.entries(EN)) STRINGS.en[k] ??= v;
 const REASONS = new Set(["runner_off", "runner_down", "no_browser", "busy", "quota", "time", "failed", "not_page"]);
 const fmt = (s, vars) => String(s).replace(/\{(\w+)\}/g, (_, k) => (k in vars ? String(vars[k]) : ""));
 const num = (v) => (Number.isFinite(Number(v)) ? Math.max(0, Math.round(Number(v))) : 0);
+export const shotLabel = key => key.endsWith("-dark") ? fmt(t("pc.shot.dark"), { w: key.split("-")[0] }) : key + " px";
+const defects = new Set(["overflow", "overlap", "contrast", "clipped", "spacing", "readability", "hierarchy", "missing"]);
 
 /**
  * The card's content from the check's result, as data: {status, title, rows: [{ok, text}], items: [{where, text}],
@@ -117,12 +164,19 @@ export function pageCheckView(w) {
   else if (num(w.rounds) && num(w.seen_rounds))
     view.notes.push(fmt(t("pc.seen"), { r: Math.min(num(w.seen_rounds), num(w.rounds)) }));
   else if (num(w.rounds)) view.notes.push(fmt(t("pc.tried"), { r: num(w.rounds) }));
-  const shots = (Array.isArray(w.looked) ? w.looked : [])
-    .map((k) => /^(\d{3,4})(-dark)?$/.exec(String(k)))
-    .filter(Boolean)
-    .slice(0, 4)
-    .map((m) => (m[2] ? fmt(t("pc.shot.dark"), { w: num(m[1]) }) : `${num(m[1])} px`));
-  if (shots.length) view.notes.push(fmt(t("pc.looked"), { shots: shots.join(", ") }));
+  const unavailable = ["unavailable", "skipped"].includes(w.review_state);
+  const keys = !unavailable && Array.isArray(w.looked) ? w.looked.slice(0, 8) : [];
+  view.looked = [...new Set(keys.filter(k => typeof k === "string" && /^(360|1280)(-dark)?$/.test(k)))];
+  if (view.looked.length) {
+    view.seen = fmt(t("pc.looked"), { shots: view.looked.map(shotLabel).join(", ") });
+    const issues = Array.isArray(w.review) ? w.review.slice(0, 8) : [];
+    view.defects = [...new Set(issues.filter(k => defects.has(k)))].map(k => t("pc." + k));
+    if (view.defects.length) view.visual = view.defects.join(" · ");
+    else if (w.review_state === "complete" && Array.isArray(w.review) && !issues.length) view.visual = t("pc.noissue");
+    if (!w.previews?.length) view.notes.push(view.seen);
+  } else if (unavailable || w.previews?.length) {
+    view.visual = t(w.review_state === "unavailable" ? "pc.unavailable" : "pc.skipped");
+  }
   const s = Number(w.seconds);
   view.source = fmt(t("pc.source"), { s: Number.isFinite(s) && s > 0 ? fmtNum(s, 1) : "—" });
   return view;
@@ -161,15 +215,26 @@ export function renderPageCheck(w) {
         ),
       )
     : null;
-  return h(
+  const visual = v.visual && h("p", { class: "pc-note", text: v.visual });
+  const notes = v.notes.map(n => h("p", { class: "pc-note", text: n }));
+  const source = v.source && h("p", { class: "widget-source", text: v.source });
+  const fallback = () => h(
     "section",
     { class: `widget mod mod-pagecheck pc-${v.status}`, "aria-label": v.title },
     head,
     rows,
     items,
-    ...v.notes.map((n) => h("p", { class: "pc-note", text: n })),
-    v.source && h("p", { class: "widget-source", text: v.source }),
+    ...notes,
+    visual,
+    source,
   );
+  if (!v.looked || !Array.isArray(w.previews) || !w.previews.length) return fallback();
+  const slot = h("div", { "aria-busy": "true" });
+  Promise.all([import("./pagecheck-preview.js"), sheet("pagecheck.css")]).then(([m]) => {
+    const shots = m.captures(w.previews);
+    slot.replaceChildren(shots.length ? m.activity(v, shots, [rows, items, ...notes, source], visual) : fallback());
+  }).catch(() => slot.replaceChildren(fallback())).finally(() => slot.removeAttribute("aria-busy"));
+  return slot;
 }
 
 /** The card as plain text (copy, export). */
@@ -180,6 +245,8 @@ export function pageCheckText(w) {
     ...v.rows.map((r) => `${r.ok ? "✓" : "✗"} ${r.text}`),
     ...v.items.map((e) => `- ${e.where ? `${e.where} : ` : ""}${e.text}`),
     ...v.notes,
+    w?.previews?.length && v.seen,
+    v.visual,
     v.source,
   ]
     .filter(Boolean)

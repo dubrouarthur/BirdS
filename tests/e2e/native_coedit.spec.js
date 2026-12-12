@@ -1,5 +1,5 @@
 // BIRD_URL=http://127.0.0.1:9241/ node tests/e2e/native_coedit.spec.js
-// Run against scripts/serve.py --demo. Simulate only chat SSE and desktop preview pixels.
+// Run against scripts/serve.py --demo. Simulate chat SSE, desktop preview pixels and one failed mobile save.
 // The browser reads/patches real OOXML through /api/office/native and Python reopens the bytes sent back to chat.
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
@@ -95,6 +95,7 @@ async function openEditor(browser, width, ext, data, firstText=original) {
     { ext, original:"La CSRD en Europe", untouched:"Calendrier de publication", third:"Union européenne" });
   page.on("pageerror", e => errors.push(e.message));
   page.on("response", r => {
+    if (r.headers()["x-test-outage"]) return console.log("Simulated outage", r.status(), ext, width);
     if (new URL(r.url()).pathname === "/api/office/native" && r.status() !== 200)
       console.error("Native Office request failed", r.status(), ext, width);
   });
@@ -192,7 +193,8 @@ async function check(browser, width, ext, data) {
     await panel.getByRole("button", { name: "Redo", exact: true }).click();
     assert.equal(await panel.locator(".ne-active .ne-text").textContent(), inserted);
   }
-  const { saved, source } = await saveAndReuse(session);
+  if (mobile) await failPendingSave(session);
+  const { saved, source } = await saveAndReuse(session, false, mobile);
   const savedTitle=saved.blocks.find(b=>b.text===updated);
   assert.equal(savedTitle.align,"center");
   assert.equal(savedTitle.underline,true);
@@ -209,7 +211,42 @@ async function check(browser, width, ext, data) {
   assert.deepEqual(office(ext, source.content), expected);
 }
 
-async function saveAndReuse(session, resume = false) {
+async function failPendingSave({ page, panel, ext, writes }) {
+  const before = await panel.locator(".ne-text").allTextContents();
+  const save = panel.locator(".ne-save");
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await page.route("**/api/office/native", async route => {
+    await gate;
+    await route.fulfill({ status:503, headers:{ "x-test-outage":"1" }, json:{ detail:"simulated outage" } });
+  }, { times:1 });
+  try {
+    await save.click();
+    await panel.locator(".dr-stage[inert]").waitFor();
+    assert.ok(await save.isDisabled());
+    const add = panel.locator(ext === "pptx" ? ".nc-text" : ".nw-add");
+    const { x, y, width, height } = await add.boundingBox();
+    await page.touchscreen.tap(x + width/2, y + height/2);
+    assert.deepEqual(await panel.locator(".ne-text").allTextContents(), before, "no unsaved insertion during save");
+    assert.ok(await add.evaluate(el => !!el.closest("[inert]")));
+    // Shortcut handlers can still dispatch a programmatic click on an inert control.
+    await add.evaluate(el => el.click());
+    await panel.locator(".nr-history button").first().evaluate(el => el.click());
+    assert.deepEqual(await panel.locator(".ne-text").allTextContents(), before, "save owns the history until settled");
+    assert.match(await panel.locator(".ne-info").textContent(), /Enregistrement…/);
+  } finally { release(); }
+  await panel.locator(".ne-info").filter({hasText:"Enregistrement impossible"}).waitFor();
+  assert.equal(writes.length, 1);
+  assert.ok(await save.isEnabled());
+  assert.ok(await panel.locator(".nc-dock").evaluate(el => !el.inert));
+  if (process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS, "save-retry-" + ext + ".png")});
+  const history = panel.locator(".nr-history button");
+  await history.first().tap();
+  await history.last().tap();
+  assert.deepEqual(await panel.locator(".ne-text").allTextContents(), before);
+}
+
+async function saveAndReuse(session, resume = false, retry = false) {
   const { page, panel, title, input, sent, send, file, mobile, lang, width, ext, writes, errors } = session;
   const { data } = file;
   const followup = mobile ? "Résume ce document." : "Summarize this document.";
@@ -228,7 +265,8 @@ async function saveAndReuse(session, resume = false) {
   ]);
   assert.equal(response.status(), 200);
   const saved = await response.json();
-  assert.equal(writes.length, 1);
+  assert.equal(writes.length, retry ? 2 : 1);
+  if (retry) assert.deepEqual(writes[1], writes[0], "retry sends the same native changes on the same file");
   assert.equal(writes[0].sha256, digest(data));
   assert.equal(digest(writes[0].data), digest(data));
   assert.equal(saved.sha256, digest(saved.data));

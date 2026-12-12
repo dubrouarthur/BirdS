@@ -1,4 +1,4 @@
-"""« Nous écrire » (birds/web/contact.py, docs/ADMIN.md « Messages »): the form of the « Bird est en bêta » dialog.
+"""« Nous écrire » and one-time reminders (birds/web/contact.py, docs/ADMIN.md « Messages »).
 Validation and cleaning, honeypot, same origin and rate limit, the message stored in Supabase (tests/fake_supabase.py)
 and shown in the console, the e-mail to the owner through Resend (mocked, never the network) with the visitor's
 address in reply_to, never lost when one side fails, and the owner's address never in a page or an answer."""
@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OWNER = "owner@example.org"
 CODE = "owner-console-code-2026"
 WRITE = {"X-Bird-Admin": "1"}
+REMINDER = {"kind": "reminder", "email": " Claire+bird@Exemple.fr ", "lang": "fr", "newsletter": False}
 OK = {"message": "Bonjour Bird,\r\n\r\n\r\n\r\nune idée‮ pour vous\x07 !  ", "email": " Claire@Exemple.FR ",
       "name": " Claire\n  Martin ", "lang": "fr"}  # fmt: skip
 
@@ -243,11 +244,188 @@ def test_clean_message():
     assert C.clean_message("  ligne  \n  suite  ") == "ligne\n  suite"
 
 
+# --- reminders only use the database
+
+
+def test_reminders_are_saved_without_mail_or_public_receipt(monkeypatch, capsys):
+    mail = Resend()
+    app, fake = make(mail=mail)
+    calls = []
+    rpc = fake.contact_rpc
+
+    def record(op, args):
+        calls.append((op, args))
+        return rpc(op, args)
+
+    monkeypatch.setattr(fake, "contact_rpc", record)
+    with TestClient(app) as c:
+        for lang, newsletter in [("fr", False), ("en", True)]:
+            data = {**REMINDER, "email": f" Claire+{lang}@Exemple.fr ", "lang": lang, "newsletter": newsletter}
+            response = c.post("/api/contact", json=data)
+            assert response.status_code == 200 and response.json() == {"ok": True}
+            assert calls[-1] == ("reminder", {"email": f"claire+{lang}@exemple.fr", "lang": lang,
+                                               "newsletter": newsletter})
+            row = fake.contact[-1]
+            assert row["kind"] == "reminder" and bool(row["newsletter_at"]) is newsletter
+            assert row["contacted_at"] is None and row["mailed_at"] is None and row["name"] is None
+    assert len(calls) == 2 and not mail.sent
+    assert "claire" not in capsys.readouterr().out.lower()
+
+
+def test_reminder_requires_explicit_boolean_and_strict_shape(monkeypatch):
+    mail = Resend()
+    app, fake = make(mail=mail)
+    monkeypatch.setattr(app.state.contact_limiter, "allow", lambda _: True)
+    with TestClient(app) as c:
+        bad = [{k: v for k, v in REMINDER.items() if k != field} for field in REMINDER]
+        bad.extend({**REMINDER, "newsletter": value} for value in (1, 0, "true", "false", None))
+        bad.extend({**REMINDER, **extra} for extra in (
+            {"lang": "de"}, {"kind": "newsletter"}, {"contacted": True}, {"name": None}, {"message": "Write to us"},
+            {"website": "filled"}, {"email": ""}, {"email": "x@y"}, {"email": "x\r\n@example.org"},
+            {"email": "x\u200b@example.org"}, {"email": "x@@example.org"}, {"email": "x@-example.org"},
+            {"email": "x,y@example.org"}, {"email": "x..y@example.org"}, {"email": "x.@example.org"},
+            {"email": "a" * 65 + "@example.org"},
+        ))
+        bad.append({**OK, "newsletter": True})
+        for payload in bad:
+            result = c.post("/api/contact", json=payload)
+            assert result.status_code == 422 and "claire" not in result.text.lower()
+    assert not fake.contact and not mail.sent
+
+
+def test_reminder_requires_a_confirmed_database_receipt_even_with_mail(monkeypatch):
+    mail = Resend()
+    app, _ = make(store=False, mail=mail)
+    with TestClient(app) as c:
+        response = c.post("/api/contact", json=REMINDER)
+        assert response.status_code == 503 and response.json()["detail"]["code"] == "closed"
+    app, fake = make(mail=mail)
+    with TestClient(app) as c:
+        fake.down = True
+        response = c.post("/api/contact", json=REMINDER)
+        assert response.status_code == 503 and response.json()["detail"]["code"] == "unavailable"
+        assert SECRET not in response.text and OWNER not in response.text
+        fake.down = False
+        for result in ({"ok": True}, {"ok": True, "id": "bad-id"}):
+            monkeypatch.setattr(fake, "contact_rpc", lambda *_, result=result: httpx.Response(200, json=result))
+            response = c.post("/api/contact", json=REMINDER)
+            assert response.status_code == 503 and "bad-id" not in response.text
+    assert not fake.contact and not mail.sent
+
+
+def test_reminder_and_classic_form_share_origin_and_rate_limit():
+    app, fake = make()
+    with TestClient(app) as c:
+        assert c.post("/api/contact", json=REMINDER, headers={"Origin": "https://evil.example"}).status_code == 403
+        assert [c.post("/api/contact", json=p).status_code for p in (OK, REMINDER, OK, REMINDER)] == [200, 200, 200, 429]
+    assert len(fake.contact) == 3
+
+
 # --- the console
 
 
 def signed(c):
     assert c.post("/api/admin/session", json={"code": CODE}).status_code == 200
+
+
+def test_admin_filters_follow_up_and_opt_out_are_independent(monkeypatch, capsys):
+    app, fake = make()
+    calls = []
+    rpc = fake.contact_rpc
+
+    def record(op, args):
+        calls.append((op, args))
+        return rpc(op, args)
+
+    monkeypatch.setattr(fake, "contact_rpc", record)
+    with TestClient(app) as c:
+        newsletter = {**REMINDER, "email": "opt-in@example.org", "newsletter": True}
+        for data in (OK, REMINDER, newsletter):
+            assert c.post("/api/contact", json=data).json() == {"ok": True}
+        base = "/api/admin/messages"
+        signed(c)
+        assert c.get(base).json()["total"] == 3
+        assert calls[-1] == ("list", {"lim": 50, "off": 0, "kind": "all", "unread": False})
+        assert c.get(base + "?kind=reminder&page=2&unread=1").json()["rows"] == []
+        assert calls[-1] == ("list", {"lim": 50, "off": 50, "kind": "reminder", "unread": True})
+        for kind, count in (("message", 1), ("reminder", 2), ("newsletter", 1)):
+            result = c.get(base + "?kind=" + kind).json()
+            assert result["total"] == count == len(result["rows"])
+        row, = result["rows"]
+        assert row["kind"] == "reminder" and row["email"] == newsletter["email"]
+        assert row["contacted_at"] is None and row["newsletter_at"]
+        mid = row["id"]
+        for contacted in (True, False):
+            r = c.post(f"{base}/{mid}/contacted", json={"contacted": contacted}, headers=WRITE)
+            assert r.status_code == 200 and r.json() == {"ok": True}
+            assert calls[-1] == ("contacted", {"id": mid, "contacted": contacted})
+            saved, = c.get(base + "?kind=newsletter").json()["rows"]
+            assert bool(saved["contacted_at"]) is contacted and saved["read_at"]
+            assert saved["newsletter_at"] == row["newsletter_at"]
+        assert c.post(f"{base}/{mid}/unsubscribe", json={}, headers=WRITE).json() == {"ok": True}
+        assert calls[-1] == ("unsubscribe", {"id": mid})
+        assert c.get(base + "?kind=newsletter").json()["total"] == 0
+        assert c.get(base + "?kind=reminder").json()["total"] == 2
+        assert all(m["newsletter_at"] is None for m in c.get(base).json()["rows"])
+    out = capsys.readouterr().out
+    assert "message_unsubscribe" in out and "message_contacted" in out
+    assert mid not in out and "opt-in@example.org" not in out and "claire" not in out.lower()
+
+
+def test_repeated_reminder_has_one_receipt_and_does_not_infer_marketing_consent():
+    app, fake = make()
+    with TestClient(app) as c:
+        signed(c)
+        for newsletter in (False, True, False):
+            response = c.post("/api/contact", json={**REMINDER, "newsletter": newsletter})
+            assert response.json() == {"ok": True}
+            row, = fake.contact
+            if not row["newsletter_at"]:
+                mid = row["id"]
+                assert c.post(f"/api/admin/messages/{mid}/contacted", json={"contacted": True}, headers=WRITE).is_success
+        assert row["id"] == mid and row["contacted_at"] is None and row["read_at"] is None
+        assert row["newsletter_at"]  # a reminder alone does not revoke a previous opt-in
+
+
+def test_admin_reminder_writes_require_session_origin_header_and_strict_body():
+    app, fake = make()
+    with TestClient(app) as c:
+        assert c.post("/api/contact", json=OK).is_success
+        assert c.post("/api/contact", json={**REMINDER, "newsletter": True}).is_success
+        original, reminder = fake.contact
+        url = "/api/admin/messages/" + reminder["id"]
+        actions = {"contacted": {"contacted": True}, "unsubscribe": {}}
+        for op, body in actions.items():
+            assert c.post(url + "/" + op, json=body, headers=WRITE).status_code == 401
+        signed(c)
+        for op, body in actions.items():
+            path = url + "/" + op
+            assert c.post(path, json=body).status_code == 403
+            cross = {**WRITE, "Origin": "https://evil.example"}
+            assert c.post(path, json=body, headers=cross).status_code == 403
+            assert c.post(path, json={**body, "email": "wrong@example.org"}, headers=WRITE).status_code == 422
+            for mid in ("not-a-uuid", "00000000-0000-4000-8000-000000000000", original["id"]):
+                assert c.post(f"/api/admin/messages/{mid}/{op}", json=body, headers=WRITE).status_code == 404
+        for data in ({}, {"contacted": 1}, {"contacted": "false"}):
+            assert c.post(url + "/contacted", json=data, headers=WRITE).status_code == 422
+        for bad in ("marketing", "newsletter&kind=all", ""):
+            assert c.get("/api/admin/messages?kind=" + bad).status_code == 422
+        assert reminder["newsletter_at"] and not reminder["contacted_at"]
+        fake.down = True
+        assert c.post(url + "/unsubscribe", json={}, headers=WRITE).status_code == 503
+
+
+def test_old_store_never_promotes_free_text_to_newsletter(monkeypatch):
+    app, fake = make()
+    legacy = {"message": "Me prévenir au retour de Bird.", "email": "old@example.org", "private": "do not show"}
+    monkeypatch.setattr(fake, "contact_rpc", lambda *_: httpx.Response(200, json={"rows": [legacy], "total": 1}))
+    with TestClient(app) as c:
+        signed(c)
+        row, = c.get("/api/admin/messages").json()["rows"]
+        assert row["kind"] == "message" and row["newsletter_at"] is None and "private" not in row
+        subscribers = c.get("/api/admin/messages?kind=newsletter").json()
+        assert subscribers["rows"] == [] and subscribers["total"] == 0 and not subscribers["available"]
+        assert c.get("/api/admin/messages?kind=reminder").json()["rows"] == []
 
 
 def test_console_lists_marks_read_and_counts_unread(capsys):
@@ -260,7 +438,9 @@ def test_console_lists_marks_read_and_counts_unread(capsys):
         got = c.get("/api/admin/messages").json()
         assert got["available"] is True and got["total"] == 3 and got["unread"] == 3
         assert got["rows"][0]["message"] == "Message numéro 2 pour Bird."  # newest first
-        assert set(got["rows"][0]) == {"id", "created_at", "lang", "name", "email", "message", "read_at", "mailed_at"}
+        assert set(got["rows"][0]) == {"id", "created_at", "lang", "name", "email", "message", "read_at", "mailed_at",
+                                      "kind", "newsletter_at", "contacted_at"}
+        assert all(m["kind"] == "message" and not m["newsletter_at"] and not m["contacted_at"] for m in got["rows"])
         mid = got["rows"][0]["id"]
         assert c.post(f"/api/admin/messages/{mid}/read", json={"read": True}).status_code == 403  # no header
         r = c.post(f"/api/admin/messages/{mid}/read", json={"read": True}, headers=WRITE)
@@ -276,13 +456,13 @@ def test_console_lists_marks_read_and_counts_unread(capsys):
     assert "claire@exemple.fr" not in out and "Message numéro" not in out  # nothing personal logged
 
 
-def test_console_needs_a_session_and_says_when_0017_is_missing():
+def test_console_needs_a_session_and_says_when_inbox_is_missing():
     app, fake = make()
     with TestClient(app) as c:
         assert c.get("/api/admin/messages").status_code == 401
         signed(c)
         fake.rpc_orig = fake.rpc
-        fake.rpc = lambda name, a: (httpx.Response(404, json={"message": "no function"}) if name == "bird_contact"
+        fake.rpc = lambda name, a: (httpx.Response(404, json={"message": "no function"}) if name == "bird_contact_inbox"
                                     else fake.rpc_orig(name, a))  # fmt: skip
         got = c.get("/api/admin/messages").json()
         assert got["available"] is False and got["rows"] == []

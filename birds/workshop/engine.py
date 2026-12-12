@@ -182,6 +182,13 @@ def settings(win: int, *, web: bool = True, mcp: dict | None = None, profile: st
         gw = mcp_settings(str(mcp["url"]), str(mcp["token"]), more=bool(mcp.get("more")))
         out["mcpServers"], out["mcp"] = gw["mcpServers"], gw["mcp"]
         out["tools"]["toolSearch"] = gw["tools"]["toolSearch"]
+        if profile == "code" and mcp.get("preview"):
+            # Only Bird's server can install this local tool. No new HTTP origin or bearer token.
+            out["mcpServers"]["preview"] = mcp["preview"]
+            out["mcp"]["allowed"].append("preview")
+            if mcp.get("vision") is True:
+                # The alias bird-code has no built-in vision capabilities in the pinned CLI.
+                out["model"]["generationConfig"].update(modalities={"image": True}, splitToolMedia=True)
     for k, v in (voice_settings or {}).items():
         if isinstance(v, dict) and isinstance(out.get(k), dict):
             out[k] = {**out[k], **v}
@@ -399,6 +406,8 @@ class Mapper:
         name = str(b.get("name") or "tool")[:64]
         if name in ("mcp__bird__web_search", "mcp__bird__read_page"):
             name = name.removeprefix("mcp__bird__")
+        elif name == "mcp__preview__check_page":
+            name = "check_page"
         args = b.get("input") if isinstance(b.get("input"), dict) else {}
         shown = {k: (_rel(v) if k in ("file_path", "path", "absolute_path", "directory", "dir_path") else v)
                  for k, v in args.items()}  # fmt: skip
@@ -490,6 +499,9 @@ class Mapper:
             summary = self.t("web")
         elif name in ("web_fetch", "read_page"):
             summary = self.t("fetch")
+        elif name == "check_page":
+            summary = "Playwright · 360 / 1 280 px"
+            preview = ""
         elif name == "todo_write":
             summary = self.t("todo")
             events.extend(self._plan(args))

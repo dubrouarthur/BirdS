@@ -63,11 +63,11 @@ test("an ordinary answer being written is not a run: the chip stays absent", () 
   assert.equal(D.view(SNAP, D.pageOf(conv, { health: HEALTH, now: NOW })).show, true);
 });
 
-test("the six blocks, in order, each with a one-line summary", () => {
+test("the summary puts outputs and work before technical details", () => {
   const page = D.pageOf(fix(codeConv()), { health: HEALTH, now: NOW, connectors: [{ id: "x", label: "Notion", sealed: "s" }, { id: "y", name: "Drive", state: "signin" }] });
   const v = D.view(SNAP, page);
   assert.equal(v.show, true);
-  assert.deepEqual(v.blocks.map((b) => b.id), ["environment", "context", "connectors", "outputs", "changes", "tasks"]);
+  assert.deepEqual(v.blocks.map((b) => b.id), ["outputs", "agents", "tasks", "environment", "changes", "context", "connectors"]);
   const by = Object.fromEntries(v.blocks.map((b) => [b.id, b]));
   assert.equal(by.environment.summary, "Calcul · Prêt");
   assert.equal(by.context.summary, "38 %");
@@ -75,6 +75,40 @@ test("the six blocks, in order, each with a one-line summary", () => {
   assert.equal(by.outputs.summary, "3 fichiers");
   assert.equal(by.changes.summary, "+40 −2");
   assert.equal(by.tasks.summary, "1 en cours");
+  assert.equal(by.agents.summary, "4 étapes terminées");
+});
+
+test("only web citations, latest title first, no credentials or private document links", () => {
+  const url = "https://example.org/a";
+  const answer = (...sources) => ({role:"assistant", answer:{ sources }});
+  const conv = {turns:[
+    answer({url,title:"A"}, {url:"https://site.test"}),
+    answer({url,title:"A révisé"}, {url:"javascript:alert(1)"}, {url:"https://user:pass@example.org/"},
+      {kind:"kb",url:"https://private.example/"}, null, {url:"/a"}),
+    {...answer({url:"https://hidden.example/"}),hidden:true},
+    {role:"user",answer:{sources:[{url:"https://absent.example/"}]}},
+  ]};
+  const v = D.view(null,D.pageOf(conv));
+  assert.ok(v.show && !v.machine);
+  assert.deepEqual(v.blocks.map(b=>b.id),["sources"]);
+  assert.deepEqual(v.blocks[0].rows,[
+    {url, host:"example.org", title:"A révisé"},
+    {url:"https://site.test/", host:"site.test", title:"site.test"},
+  ]);
+});
+
+test("the latest agent events distinguish completed agents from tool calls", () => {
+  const t = {role:"assistant",status:"done",steps:[{tool:"run_command",status:"done"}]};
+  const page = (lang="en") => D.pageOf({turns:[t]}, {lang});
+  assert.equal(page().agents.summary,"1 completed step");
+  t.steps[0].info={internal:true};
+  assert.equal(page().agents,null);
+  t.crew={lanes:["done","error","skipped","running","cancelled"].map(status=>({status,label:"Recherche"}))};
+  assert.equal(page("fr").agents.summary,"1 agent a terminé");
+  t.crew.lanes.push({status:"done",role:"assembleur",label:"Assemblage"});
+  assert.deepEqual(page().agents.rows,[{name:"Recherche",role:""}]);
+  t.copied=true;
+  assert.equal(page().agents,null);
 });
 
 test("the chip shows tasks or changes, without repeating the separate folder count", () => {
@@ -278,7 +312,7 @@ test("French and English say the same things", () => {
   assert.equal(tr("en", "out.n", { n: 1 }), "1 file");
   assert.equal(tr("de", "b.outputs"), "Livrables");
   const page = D.pageOf(fix(codeConv()), { health: HEALTH, now: NOW, lang: "en", connectors: [{ id: "x", name: "Notion" }] });
-  assert.deepEqual(D.view(SNAP, page).blocks.map((b) => b.title), ["Environment", "Context", "Connectors", "Outputs", "Changes", "Background tasks"]);
+  assert.deepEqual(D.view(SNAP, page).blocks.map((b) => b.title), ["Outputs", "Bird activity", "Background tasks", "Environment", "Changes", "Context", "Connectors"]);
 });
 
 test("nothing the panel says names a provider, a size or a place", () => {
@@ -345,7 +379,7 @@ test("machine availability and the latest agent are distinct facts", () => {
   const conv = codeConv({ running: false });
   const reply = conv.turns.at(-1);
   const environment = { ...SNAP.environment, kind: "dedicated", name: "Atelier" };
-  const view = (lang = "fr", over = {}) => D.view({ environment: { ...environment, ...over } }, D.pageOf(conv, { lang })).blocks[0];
+  const view = (lang = "fr", over = {}) => D.view({ environment: { ...environment, ...over } }, D.pageOf(conv, { lang })).blocks.find(b=>b.id==="environment");
   const last = (lang) => view(lang).rows.find((r) => /Dernière réponse|Latest reply/.test(r.text))?.text;
   assert.equal(view().summary, "Atelier · En ligne");
   assert.equal(last(), undefined);
@@ -388,7 +422,7 @@ test("a running Workshop before the first save never reports a shared machine", 
   const conv = { turns: [{ id: "a1", role: "assistant", status: "running", steps: [{ info: { engine: true } }] }] };
   const page = D.pageOf(conv);
   assert.equal(page.run.turn, "a1");
-  const block = D.view(SNAP, page).blocks[0];
+  const block = D.view(SNAP, page).blocks.find(b=>b.id==="environment");
   assert.equal(block.id, "environment");
   assert.doesNotMatch(JSON.stringify(block), /Calcul|partagé/);
   conv.turns[0].status = "done";

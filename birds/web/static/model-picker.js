@@ -270,8 +270,7 @@ export function updateModelPicker() {
   const mode = activeMode();
   const shown = pickerShown(state.health, mode);
   const id = currentModel();
-  // every model switched off in the console (« Bird est en bêta »): no model named as if it answered
-  const name = state.health?.models_off === true ? "Bird" : labelOf(id, state.health, "Bird S 4B");
+  const name = modelState() === "off" ? "Bird" : labelOf(id, state.health, "Bird S 4B");
   // core.modelLabel(): the header's name follows the choice, or the priority system's model (no selector)
   state.hostedLabel = shown ? name : "";
   picker.button.hidden = !state.health; // until /api/health answers, nothing is claimed (N9)

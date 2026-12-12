@@ -7,6 +7,12 @@ viendront sur cette même base.
 
 ## Ce qui est en place
 
+- `migrations/20261212225025_contact_reminders.sql` ajoute à la boîte de réception existante le type de
+  demande, le suivi des rappels et le consentement à la newsletter. L’accès se fait par `bird_contact_inbox`
+  avec le rôle de service. Le formulaire de message et la fonction `bird_contact` de la migration 0017 restent
+  intacts. Le contrôle `smoke/20261212225025_contact_reminders_smoke.sql` s’exécute dans une transaction
+  annulée. Les adresses de rappel ne sont pas inscrites par défaut. Voir aussi `docs/ADMIN.md`.
+
 - `migrations/0001_quota_counters.sql` (appliquée) : schéma privé `bird`, table `bird.quota_counters`
   (sécurité par ligne activée, aucune politique : illisible avec une clé publique), fonction
   `public.bird_quota(cmds jsonb)` que seul le rôle `service_role` peut appeler.

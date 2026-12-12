@@ -1,5 +1,4 @@
-// The hosted model paused (03/12/2026, the owner's ask): the chat says Bird is under maintenance and back soon, and
-// invites people to come back later; a model that is merely starting keeps its own « se réveille » words.
+// Hosted pauses are different from waking and a disconnected personal server.
 // Run: node --test tests/js/maintenance.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -11,30 +10,30 @@ import { downKey, modelState, state } from "../../birds/web/static/core.js";
 // French typography: makeT puts a no-break space before « : »; compared here with plain spaces
 const plain = (t) => (k, v) => t(k, v).replace(/[\u00a0\u202f]/g, " ");
 const T = { fr: plain(makeT(() => "fr")), en: plain(makeT(() => "en")) };
-const BANNED = /pause|break|relan|restart|GPU|carte graphique|Hugging|minutes?\b/i;
+const BANNED = /maintenance|break|relan|restart|GPU|carte graphique|Hugging|minutes?\b/i;
 
-test("paused: maintenance, back soon, come back later (FR and EN)", () => {
+test("paused: explain the pause without promising a deadline (FR and EN)", () => {
   const fr = T.fr;
-  assert.equal(fr("error.pause.title"), "Bird est en maintenance");
-  assert.equal(fr("error.pause"), "Il revient très bientôt. Revenez un peu plus tard : votre message est conservé.");
-  assert.equal(fr("status.down"), "Bird est en maintenance et revient bientôt. Revenez un peu plus tard.");
-  assert.equal(fr("model.state.asleep", { model: "Bird" }), "Bird en maintenance, de retour bientôt");
-  assert.equal(fr("mm.down"), "En maintenance");
-  assert.equal(fr("title.maintenance"), "Bird revient bientôt…");
+  assert.equal(fr("error.pause.title"), "Les modèles de Bird sont en pause");
+  assert.equal(fr("error.pause"), "Votre message est conservé. Réessayez quand un modèle sera disponible.");
+  assert.equal(fr("status.down"), "Le modèle est en pause.");
+  assert.equal(fr("model.state.asleep", { model: "Bird" }), "Bird en pause");
+  assert.equal(fr("mm.down"), "En pause");
+  assert.equal(fr("title.maintenance"), "Bird en pause");
   const en = T.en;
-  assert.equal(en("error.pause.title"), "Bird is under maintenance");
-  assert.equal(en("error.pause"), "It'll be back very soon. Come back a little later: your message is saved.");
-  assert.equal(en("status.down"), "Bird is under maintenance and will be back soon. Come back a little later.");
-  assert.equal(en("model.state.asleep", { model: "Bird" }), "Bird under maintenance, back soon");
-  assert.equal(en("mm.down"), "Under maintenance");
-  assert.equal(en("title.maintenance"), "Bird will be back soon…");
+  assert.equal(en("error.pause.title"), "Bird’s models are paused");
+  assert.equal(en("error.pause"), "Your message is saved. Try again when a model is available.");
+  assert.equal(en("status.down"), "The model is paused.");
+  assert.equal(en("model.state.asleep", { model: "Bird" }), "Bird paused");
+  assert.equal(en("mm.down"), "Paused");
+  assert.equal(en("title.maintenance"), "Bird is paused");
   for (const t of [fr, en])
     for (const k of ["error.pause.title", "error.pause", "status.down", "mm.down", "title.maintenance"]) {
       assert.ok(!BANNED.test(t(k)), `${k}: ${t(k)}`); // no delay promised, no machine, no blame
     }
   // the code's own sentence (errorText) says the same
-  assert.match(errorText("endpoint_down", T.fr, "server"), /^Bird est en maintenance.*Revenez un peu plus tard/);
-  assert.match(errorText("endpoint_down", T.en, "server"), /^Bird is under maintenance.*Come back a little later/);
+  assert.match(errorText("endpoint_down", T.fr, "server"), /^Les modèles de Bird sont en pause.*conservé/);
+  assert.match(errorText("endpoint_down", T.en, "server"), /^Bird’s models are paused.*saved/);
 });
 
 test("waking keeps its own words: never « maintenance » for a model that is starting", () => {
@@ -47,7 +46,7 @@ test("waking keeps its own words: never « maintenance » for a model that is st
   }
 });
 
-test("the card: maintenance for the hosted model, « Me prévenir » first and primary; waking unchanged", async () => {
+test("the card: pause for the hosted model, « Me prévenir » first and primary; waking unchanged", async () => {
   const src = await import("node:fs").then((fs) => fs.readFileSync(new URL("../../birds/web/static/turns.js", import.meta.url), "utf8"));
   assert.match(src, /t\(ownDown \? "error\.pause\.own\.title" : "error\.pause\.title"\)/);
   assert.match(src, /calm\s*\?\s*t\("error\.waking\.title"\)/);
@@ -59,7 +58,7 @@ test("the card: maintenance for the hosted model, « Me prévenir » first and p
 test("one's own server down: neutral words, never « maintenance » nor « come back later »", () => {
   const health = { modes: { server: true, user: true }, default_mode: "server", model_state: "ready" };
   const keys = ["status", "pill", "menu", "title"];
-  // the hosted model paused: the maintenance words
+  // the hosted model paused: the hosted message
   Object.assign(state, { health, modelTrouble: "down" });
   state.prefs.mode = "server";
   assert.equal(modelState(), "down");

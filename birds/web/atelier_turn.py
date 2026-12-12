@@ -28,7 +28,7 @@ _TOOL_FAMILIES = {
     "write_file": "file_write", "edit": "file_write",
     "read_file": "file_read", "read_many_files": "file_read",
     "glob": "file_search", "grep_search": "file_search", "list_directory": "file_search",
-    "web_search": "web", "read_page": "web",
+    "web_search": "web", "read_page": "web", "check_page": "browser",
     "todo_write": "plan", "task_stop": "task",
 }
 
@@ -332,8 +332,8 @@ def attempt(agent, request, ctx, extra, prompt, history, lang, tainted):
     loop = SimpleNamespace(agent=agent, extra={**extra, "reasked": True, "page": False},
                            project={"base": extra["base"], "made": commits})
     page = run.report.pop("atelier_page", None)
-    if page and commits:
-        loop.project["last_page"] = {**page, "head": commits[-1]}
+    if page and (commits or (page.get("head") and page["head"] == extra.get("base"))):
+        loop.project["last_page"] = {**page, "head": commits[-1] if commits else page["head"]}
     run = canvas_work.finish(run, loop, ctx, lang)
     # A picture receipt can replace the model's answer during finalization.
     if notice and not run.answer.startswith(notice) and not run.report.get("project_error"):
@@ -348,7 +348,7 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
     sharing a token file. Git plus the recent conversation are the continuation across VM replacements."""
     from birds.harness.agent import Run, Step
 
-    from . import atelier_page
+    from . import atelier_page, atelier_visual, canvas_web
 
     secret = settings.signing_secret
     turn_id = secrets.token_hex(16)
@@ -430,10 +430,14 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         auth = engine.turn_token(gateway, secret=secret, account=owner, machine_address=target.machine,
                                  turn=turn_id, budget_s=seconds)
         stage = "prepare"
+        browser = health.get("browser") is True
+        vision = browser and canvas_web.page_sees(agent)
+        preview = atelier_visual.server(vision) if browser else None
         active = engine.EngineTurn(ws, relay_url=engine.relay_base(ORIGIN), token=auth, state={}, turn_id=turn_id,
                                    budget_s=seconds, max_turns=budget.generations, max_tools=budget.calls, lang=lang,
                                    web=False, counters=gateway.counters,
-                                   mcp={"url": ORIGIN + "/api/engine/mcp", "token": mcp_token, "more": bool(refs)})
+                                   mcp={"url": ORIGIN + "/api/engine/mcp", "token": mcp_token, "more": bool(refs),
+                                        "preview": preview, "vision": vision})
         system = voice.compose("atelier", lang, model=gateway.cfg.profile, tools=engine.MACHINE_TOOLS,
                                web="on" if web_tools else "off-admin")
         system += atelier_sources.instructions(web_tools, policy)
@@ -450,6 +454,8 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         guides = {name: skills.render(name, lang, names) for name in skills.for_turn("atelier", offered)}
         if "bird-code-project" in guides:
             system += "\n" + skills.body("bird-code-project", lang, names)
+        if preview:
+            system += atelier_visual.GUIDE
         with manager.heartbeat(owner, project):
             # Preparing the model's context and opening the session may outlast a cancellation.
             if ctx.cancel.is_set() or ctx.seconds_left() < 100:
@@ -516,12 +522,19 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                 if recovered:
                     commits.append(recovered)
             page = None
-            if result.ok and commits and not ctx.cancel.is_set():
+            head = commits[-1] if commits else None
+            if (not head and result.ok and not result.saved and not ctx.cancel.is_set()
+                    and any(s.tool == "check_page" and not s.error for s in run.steps)):
+                head = ws.st["sync"].get("commit")
+                snapshot.unchanged(projects, token, head)
+            if result.ok and head and not ctx.cancel.is_set():
                 stage = "page"
-                page = snapshot.verify(head=commits[-1], target=target, layout=layout,
+                page = snapshot.verify(head=head, target=target, layout=layout if commits else "",
                                        session=route.session_for(secret, owner, project + turn_id + "-page"),
-                                       client=ws._client, health=health, ctx=ctx)
+                                       client=ws._client, health=health, ctx=ctx,
+                                       reviewer=agent.llm if vision else None)
                 if page:
+                    page["head"] = head
                     run.report["atelier_page"] = page
         if not result.ok:
             run.report["engine_failure"] = result.reason
@@ -567,6 +580,11 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         if save_note:
             run.answer = (run.answer + "\n" + save_note).strip()
         record_usage(run, result.usage)
+        visual_usage = (page or {}).pop("review_usage", {})
+        if visual_usage:
+            run.usage.append(visual_usage)
+            for k in ("prompt_tokens", "completion_tokens", "cached_tokens"):
+                run.report[k] = (run.report.get(k) or 0) + visual_usage.get(k, 0)
         stage = "finished"
     except Exception as exc:  # noqa: BLE001 - never expose machine or model diagnostics
         reason = "unexpected"

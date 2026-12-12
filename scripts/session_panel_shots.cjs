@@ -1,5 +1,5 @@
 // Session panel: the real page driven in Chromium on scripts/session_panel_rig.py — captures (1440 and 390, light
-// and dark, French and English), checks (chip absent in a plain chat, six blocks, focus, Escape, no console error,
+// and dark, French and English), checks (plain chat, summary, live rail, focus, Escape, no console error,
 // no request to another origin) and timings. Usage:
 //   node scripts/session_panel_shots.cjs http://127.0.0.1:9741/ seed.json outdir [--plain-only]
 const { chromium } = require("playwright");
@@ -87,7 +87,6 @@ async function open(browser, { width, height, theme, lang, conv, running = false
           const tag = `${running ? "work" : "done"}-${width}-${theme}-${lang}`;
           const { ctx, page } = await open(browser, { width, height, theme, lang, conv: seed[lang], running });
           await page.waitForSelector("#btn-session:not([hidden])", { timeout: 10000 });
-          await page.waitForFunction(() => /[0-9]/.test(document.querySelector("#btn-session").getAttribute("aria-label") || "") || true);
           await sleep(700);
           await page.screenshot({ path: `${OUT}/${tag}-chip.png`, clip: { x: 0, y: 0, width, height: 64 } });
           const t0 = Date.now();
@@ -98,13 +97,13 @@ async function open(browser, { width, height, theme, lang, conv, running = false
           await sleep(500);
           const mode = await page.$eval("#session-panel", (el) => el.dataset.mode);
           const blocks = await page.$$eval(".sp-block", (els) => els.map((e) => e.dataset.block));
-          check(`${tag}: mode`, mode === (width < 640 ? "sheet" : "rail"), mode);
-          check(`${tag}: six blocks in order`, blocks.join() === "environment,context,connectors,outputs,changes,tasks", blocks.join());
+          check(`${tag}: mode`, mode === (width < 640 ? "sheet" : running ? "rail" : "drawer"), mode);
+          check(`${tag}: summary before details`, blocks.join() === "outputs,agents,tasks,environment,changes,context,connectors", blocks.join());
           await page.screenshot({ path: `${OUT}/${tag}.png` });
           if (width < 640) {
             check(`${tag}: the sheet is modal`, await page.$eval("#session-panel", (el) => el.getAttribute("aria-modal") === "true" && el.getAttribute("role") === "dialog"));
-            const openBlocks = await page.$$eval(".sp-block.is-open", (els) => els.length);
-            check(`${tag}: one block open at a time`, openBlocks === 1, openBlocks);
+            const openBlocks = await page.$$eval(".sp-block.is-open", els => els.map(el=>el.dataset.block));
+            check(`${tag}: outputs and tasks immediately visible`, openBlocks.join() === "outputs,tasks", openBlocks);
             for (const id of ["context", "outputs", "changes", "tasks"]) {
               await page.click(`[data-key="head-${id}"]`);
               await sleep(200);
@@ -126,12 +125,13 @@ async function open(browser, { width, height, theme, lang, conv, running = false
           } else {
             const w = await page.$eval("#session-panel", (el) => Math.round(el.getBoundingClientRect().width));
             const chatRight = await page.$eval(".main", (el) => Math.round(el.getBoundingClientRect().right));
-            check(`${tag}: the rail pushes the chat`, w === 320 && chatRight === width - 320, `${w} / ${chatRight}`);
+            if (running) check(`${tag}: the rail shares the width`, w === 320 && chatRight === width - 320, `${w} / ${chatRight}`);
+            else check(`${tag}: the popup keeps the chat width`, w === 376 && chatRight === width, `${w} / ${chatRight}`);
             const overflow = await page.$eval("#session-panel .sp-scroll", (el) => el.scrollWidth - el.clientWidth);
             check(`${tag}: nothing overflows sideways`, overflow <= 0, overflow);
             await page.setViewportSize({ width, height: 1500 });
             await sleep(250);
-            await page.screenshot({ path: `${OUT}/${tag}-tall.png`, clip: { x: width - 400, y: 0, width: 400, height: 1500 } });
+            await page.locator("#session-panel").screenshot({ path: `${OUT}/${tag}-tall.png` });
             await page.setViewportSize({ width, height });
             const names = await page.$$eval("#session-panel button", (els) => els.filter((e) => !(e.getAttribute("aria-label") || e.textContent || "").trim()).length);
             check(`${tag}: every control has a name`, names === 0, names);

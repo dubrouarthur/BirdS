@@ -224,7 +224,7 @@ const state = {
   session: null,
   overview: null,
   tab: "users",
-  lists: { users: { page: 1, q: "" }, keys: { page: 1, q: "" }, webinar: { page: 1, q: "" }, messages: { page: 1, q: "" }, academy: { page: 1 } },
+  lists: { users: { page: 1, q: "" }, keys: { page: 1, q: "" }, webinar: { page: 1, q: "" }, messages: { page: 1, kind: "all" }, academy: { page: 1 } },
   serviceDays: 7,
   purged: null, // the last purge's sentence, shown above the table (role=status)
   adEdit: null, // « Annonces »: "new", or the id of the campaign whose form is open
@@ -463,8 +463,7 @@ function statsView() {
   ]);
 }
 
-const SHORT_TABS = new Set(["keys", "services", "vault"]);
-// « Contact »: the « Nous écrire » messages, a tab of their own next to « Demandes »
+const SHORT_TABS = new Set(["contact", "keys", "services", "vault"]);
 export const ALL_TABS = ["users", "requests", "contact", "academy", "keys", "webinar", "models", "services", "caches", "vault", "ads"];
 
 /** The number on a tab: what waits for the owner there (requests to accept, messages not read yet). */
@@ -717,7 +716,7 @@ function requestCard(kind, row) {
   ]);
 }
 
-// « Nous écrire » (birds/web/contact.py): the messages, newest first; plain text only (textContent), never HTML
+// Messages and reminder requests. Only an explicit, dated opt-in allows further contact.
 
 /** The muted line under a message: when, language, and whether it was also e-mailed. */
 export function messageMeta(lang, row) {
@@ -728,53 +727,109 @@ export function messageMeta(lang, row) {
 
 /** A reply link: the person's own address and a subject, only when they gave one (never the owner's). */
 export function replyHref(row, lang = "fr") {
-  if (!row?.email || !looksLikeEmail(row.email)) return null;
-  return `mailto:${row.email}?subject=${encodeURIComponent(translate(lang, "msg.subject"))}`;
+  if (!row?.email || !looksLikeEmail(row.email) || /[?#%&,:;\s]/.test(row.email)) return null;
+  const subject = row.kind === "reminder" ? "msg.write.subject" : "msg.subject";
+  return `mailto:${row.email}?subject=${encodeURIComponent(translate(lang, subject))}`;
 }
 
 function messageCard(row) {
   const unread = !row.read_at;
   const who = row.name || row.email || t("msg.anon");
-  const mark = async () => {
-    const r = await call(`/api/admin/messages/${row.id}/read`, { method: "POST", body: { read: unread } });
-    if (!r.ok) return failed(r);
-    toast(t(unread ? "msg.marked" : "msg.unmarked"));
+  const reminder = row.kind === "reminder";
+  const consent = reminder && shortDate(row.newsletter_at, state.lang);
+  const contacted = !!row.contacted_at;
+  const write = async (button, action, body, notice) => {
+    if (!button.isConnected || button.disabled) return;
+    button.disabled = true;
+    const r = await call(`/api/admin/messages/${encodeURIComponent(row.id)}/${action}`, { method: "POST", body });
+    if (!r.ok) {
+      button.disabled = false;
+      if (button.isConnected) button.focus();
+      return failed(r);
+    }
+    toast(t(notice));
     refreshOverview();
-    loadPanel({ keepFocus: `msg-mark-${row.id}` });
+    if (state.tab !== "contact") return;
+    const filteredOut = action === "unsubscribe" && state.lists.messages.kind === "newsletter";
+    loadPanel({ keepFocus: filteredOut ? "msg-filter-newsletter" : action === "unsubscribe" ? `msg-follow-${row.id}` : button.id });
   };
+  const mark = h("button", {
+    class: reminder ? "btn btn-quiet msg-read" : unread ? "btn btn-primary" : "btn btn-outline",
+    type: "button", id: `msg-mark-${row.id}`, text: t(unread ? "msg.read" : "msg.unread.mark"),
+    "aria-label": t(unread ? "msg.read.aria" : "msg.unread.aria", { who }),
+    onclick: () => write(mark, "read", { read: unread }, unread ? "msg.marked" : "msg.unmarked"),
+  });
+  const follow = reminder && h("button", {
+    class: contacted ? "btn btn-outline" : "btn btn-primary", type: "button", id: `msg-follow-${row.id}`,
+    text: t(contacted ? "msg.undo" : "msg.done"), "aria-describedby": `msg-who-${row.id}`,
+    onclick: () => write(follow, "contacted", { contacted: !contacted }, contacted ? "msg.reset" : "msg.saved"),
+  });
+  const remove = consent ? h("button", {
+    class: "btn btn-danger-quiet msg-remove", type: "button", text: t("msg.remove"), "aria-describedby": `msg-who-${row.id}`,
+    onclick: async () => {
+      if (await askConfirm({ title: t("msg.remove.title"), body: t("msg.remove.body", { email: row.email }), ok: t("msg.remove") }))
+        await write(remove, "unsubscribe", {}, "msg.removed");
+    },
+  }) : null;
   const reply = replyHref(row, state.lang);
-  return h("li", { class: `req msg${unread ? " is-unread" : ""}` }, [
+  return h("li", { class: `req msg${reminder ? " msg-reminder" : ""}${unread ? " is-unread" : ""}` }, [
     h("div", { class: "req-main" }, [
-      h("span", { class: "msg-who" }, [
+      h("span", { class: "msg-who", id: `msg-who-${row.id}` }, [
         unread ? h("span", { class: "msg-dot", "aria-hidden": "true" }) : null,
         h("span", { class: "email", text: who }),
         unread ? h("span", { class: "sr-only", text: ` (${t("msg.unread")})` }) : null,
       ]),
       row.name && row.email ? h("span", { class: "muted email", text: row.email }) : null,
-      h("span", { class: "muted", text: messageMeta(state.lang, row) }),
-      h("p", { class: "req-text msg-text", text: row.message || "" }),
+      h("div", { class: "msg-meta" }, [
+        h("span", { class: "muted", text: messageMeta(state.lang, row) }), reminder && mark,
+      ]),
+      !reminder && row.message ? h("p", { class: "req-text msg-text", text: row.message }) : null,
     ]),
-    h("div", { class: "req-actions" }, [
-      reply ? h("a", { class: "btn btn-outline", href: reply, text: t("msg.reply"), "aria-label": t("msg.reply.aria", { who }) }) : null,
-      h("button", {
-        class: unread ? "btn btn-primary" : "btn btn-outline", type: "button", id: `msg-mark-${row.id}`,
-        text: t(unread ? "msg.read" : "msg.unread.mark"), "aria-label": t(unread ? "msg.read.aria" : "msg.unread.aria", { who }), onclick: mark,
+    reminder && h("div", { class: "msg-scope" }, [
+      h("strong", { text: t(consent ? "msg.opted" : "msg.once") }),
+      consent ? h("span", { class: "muted", text: t("msg.consent", { date: consent }) }) : null,
+      remove,
+    ]),
+    h("div", { class: "msg-actions" }, [
+      reminder && h("span", {
+        class: contacted ? "state state-live" : "state msg-pending",
+        text: contacted ? t("msg.contacted", { date: shortDate(row.contacted_at, state.lang) }) : t("msg.pending"),
       }),
+      h("div", { class: "req-actions" }, [
+        reply ? h("a", { class: "btn btn-outline", href: reply, text: t(reminder ? "msg.write" : "msg.reply"), "aria-describedby": `msg-who-${row.id}` }) : null,
+        reminder ? follow : mark,
+      ]),
     ]),
   ]);
 }
 
 function messagesSection(list) {
   const id = "req-messages";
-  const n = list.unread || 0;
+  const selected = state.lists.messages.kind;
+  const filters = h("div", { class: "msg-filters", role: "group", "aria-label": t("msg.filter") },
+    ["all", "reminder", "newsletter", "message"].map(kind => h("button", {
+      class: "btn", type: "button", id: `msg-filter-${kind}`, text: t(`msg.${kind}`),
+      "aria-pressed": String(kind === selected),
+      onclick: () => {
+        if (kind === state.lists.messages.kind) return;
+        state.lists.messages = { kind, page: 1 };
+        loadPanel({ keepFocus: `msg-filter-${kind}` });
+      },
+    })),
+  );
   const body = list.available === false
     ? h("p", { class: "empty", text: t("msg.off") })
     : list.rows?.length
       ? h("ul", { class: "reqs" }, list.rows.map(messageCard))
-      : h("p", { class: "empty", text: t("msg.empty") });
+      : h("p", { class: "empty", role: "status", text: t(selected === "all" ? "msg.empty" : "msg.filtered") });
   return h("section", { class: "block", "aria-labelledby": id }, [
-    h("h2", { id }, [h("span", { text: t("msg.title") }), n ? h("span", { class: "badge", text: String(n), "aria-label": t("msg.unread.n", { n }) }) : null]),
-    h("p", { class: "muted", text: t("msg.lead") }),
+    h("div", { class: "msg-heading" }, [
+      h("div", {}, [
+        h("h2", { id, text: t("tab.contact") }),
+        h("p", { class: "muted", text: t("msg.lead") }),
+      ]),
+      list.available === false ? null : filters,
+    ]),
     body,
     list.available === false ? null : pager("messages", list, list.total),
   ]);
@@ -1576,9 +1631,14 @@ async function loadPanel({ keepFocus } = {}) {
     if (!b.ok) return panelError(panel, b);
     parts = requestsView(b.data, a.ok ? a.data : { available: false });
   } else if (tab === "contact") {
-    const m = await call(`/api/admin/messages?page=${state.lists.messages.page}`);
+    const { page, kind } = state.lists.messages;
+    const m = await call(`/api/admin/messages?page=${page}&kind=${kind}`);
     if (seq !== loadSeq) return;
     if (!m.ok) return panelError(panel, m);
+    if (page > 1 && m.data.available !== false && !m.data.rows.length) {
+      state.lists.messages.page = 1;
+      return loadPanel({ keepFocus });
+    }
     parts = [messagesSection(m.data)];
   } else if (tab === "academy") {
     const url = "/api/admin/academy/programs";

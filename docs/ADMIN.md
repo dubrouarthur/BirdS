@@ -18,7 +18,7 @@ depuis Bird, sans SQL et sans jamais exposer la base au navigateur.
 | Contact | les **messages** de « Nous écrire » (plus récents d'abord, 50 par page, non lus marqués d'un point et comptés dans le badge de l'onglet ; texte tel qu'écrit, jamais du HTML ; **Marquer comme lu** / **non lu**, **Répondre** quand la personne a laissé son adresse ; mention « reçu aussi par e-mail ») |
 | Clés API | toutes les clés (actives d'abord), recherche par adresse ou préfixe, **Révoquer** (jamais l'empreinte de la clé) |
 | Webinaire | inscriptions paginées, recherche, **Exporter en CSV** (UTF-8 avec BOM pour Excel, cellules commençant par `= + - @` neutralisées) |
-| Modèles | un interrupteur par modèle hébergé, dans l'ordre de priorité : un modèle en pause n'est jamais utilisé, réveillé ni pris en relais ; tout mettre en pause est possible (confirmation), le chat dit alors « Bird est en bêta » avec « Nous écrire » (formulaire, jamais l'adresse du propriétaire en clair). Choix dans la base (`0016_models_enabled.sql`, suivi par chaque instance en 30 s), sinon `BIRD_MODELS_ENABLED` (`docs/MODELS.md` § 4 bis) |
+| Modèles | un interrupteur par modèle hébergé, dans l'ordre de priorité : un modèle en pause n'est jamais utilisé, réveillé ni pris en relais ; tout mettre en pause est possible (confirmation), le chat propose alors un rappel par e-mail dans la fenêtre de pause. Choix dans la base (`0016_models_enabled.sql`, suivi par chaque instance en 30 s), sinon `BIRD_MODELS_ENABLED` (`docs/MODELS.md` § 4 bis) |
 | Modèles → Système d'agent par modèle | pour chaque modèle du registre : le système d'agent qu'il fait tourner (Guidé / Agent / Agent + boucle de travail), celui du registre marqué « par défaut », les systèmes qu'il ne peut pas faire tourner grisés avec la raison ; une ligne « État actuel » en lecture seule (route, contexte utilisé, boucle d'agent, boucle de travail, routeur). Voir « Système d'agent par modèle » plus bas |
 | Services appelés | sur 7 ou 30 jours : appels du serveur vers l'extérieur **par service** (modèle, Supabase, SearXNG, Wikipédia, Wikidata, Wikimedia, Openverse, Brave, pages web lues, icônes…), part, erreurs, médiane et 95e centile, classe de coût (GPU, service de Bird, quota payant, API publique, web), appels par jour ; et les **outils** utilisés dans les conversations (appels, erreurs). Compteurs seulement (`bird.outbound_daily`, migration `0008`) : jamais d'URL, d'hôte, de requête ni de personne |
 | Réglages sécurisés | coller les clés que Bird connaît (application GitHub…) : scellées par le serveur (AES-256-GCM, `BIRD_DATA_KEY`), jamais renvoyées au navigateur, jamais journalisées ; **Remplacer**, **Supprimer**, **Tester** (voir « Réglages sécurisés » plus bas) |
@@ -231,12 +231,20 @@ affiche « pas encore installée ». Vérifiées en direct dans une transaction 
 demande, autorisation, recherche avec `_`/`%` échappés) ; conseillers Supabase : rien de nouveau (seulement
 l'information voulue « RLS activée sans politique »).
 
-## Messages « Nous écrire » (`0017_contact_messages.sql`, `birds/web/contact.py`)
+## Contacts et prospects
 
-La fenêtre « Bird est en bêta » propose **Nous écrire** : un formulaire dans la même fenêtre (message de 10 à
-4 000 caractères, e-mail de réponse et nom facultatifs, champ caché anti-robots, FR / EN, erreurs annoncées). Aucune
-adresse du propriétaire n'est jamais envoyée au navigateur : `GET /api/contact` dit seulement `{"open": true|false}`.
+Le filtre « Rappels » rassemble les demandes de la fenêtre de pause. « Me prévenir » demande à l’équipe
+un e-mail au retour de Bird. La case facultative autorise les autres contacts de Bird et la newsletter.
+Seules les adresses dont le consentement est encore valide figurent dans le filtre « Newsletter ».
+La date affichée correspond à l’accord explicite. Pour retirer l’accord, utiliser « Désinscrire ».
+Une nouvelle demande de rappel sans cocher la case ne renouvelle pas un consentement antérieur.
 
+Le suivi est manuel. « Écrire » ouvre un brouillon dans le logiciel de messagerie. Marquer une demande
+comme traitée enregistre la date du contact sans envoyer d’e-mail. Le statut de lecture reste distinct.
+L’API de rappel ne confirme le succès qu’après enregistrement en base. Elle n’utilise aucun prestataire
+d’envoi. Une adresse normalisée donne une fiche de rappel, même après plusieurs demandes.
+
+Les messages du formulaire historique restent dans « Messages ». Leurs règles sont conservées.
 `POST /api/contact` : même origine, 3 envois par minute et par adresse IP (par instance), corps JSON borné, texte brut
 (caractères de contrôle, invisibles et de direction retirés ; rien n'est rendu en HTML). Puis, sans jamais perdre un
 message :

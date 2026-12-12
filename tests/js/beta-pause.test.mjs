@@ -1,4 +1,4 @@
-// « Bird est en bêta » (beta-pause-data.js, beta-pause.js): every hosted model switched off in the console.
+// The hosted pause dialog and the email-only contact request.
 // Run: node --test tests/js/
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -7,13 +7,9 @@ import { test } from "node:test";
 import {
   BETA_FILM,
   BETA_STRINGS,
-  CONTACT,
   betaText,
-  checkContact,
-  cleanMessage,
-  contactCount,
+  reminderBody,
   contactErrorKey,
-  filmAutoplay,
 } from "../../birds/web/static/beta-pause-data.js";
 import { errorText } from "../../birds/web/static/errors.js";
 import { STRINGS } from "../../birds/web/static/i18n.js";
@@ -23,68 +19,56 @@ const static_ = (p) => new URL(`../../birds/web/static/${p}`, import.meta.url);
 test("French and English say the same things", () => {
   assert.deepEqual(Object.keys(BETA_STRINGS.fr).sort(), Object.keys(BETA_STRINGS.en).sort());
   for (const lang of ["fr", "en"]) for (const v of Object.values(BETA_STRINGS[lang])) assert.ok(v.trim());
-  assert.equal(betaText("fr").title, "Bird est en bêta");
-  assert.equal(betaText("de").title, "Bird est en bêta"); // French first
-  assert.equal(betaText("en").title, "Bird is in beta");
-  assert.match(betaText("fr").credit, /© Bird/);
+  assert.match(betaText("fr").title, /serveurs de Bird sont éteints pour préserver l’environnement/);
+  assert.equal(betaText("de").title, betaText("fr").title);
+  assert.match(betaText("en").title, /protect the environment/);
+  for (const lang of ["fr", "en"]) assert.doesNotMatch(betaText(lang).down, /environ|maintenance/);
+  assert.equal(betaText("fr").film, "Les petits robots");
+  assert.equal(BETA_FILM.seconds, 66);
 });
 
-test("no address in clear anywhere in the dialog: « Nous écrire » opens a form", () => {
+test("no owner address, no login required, no free text or name collected", () => {
   for (const f of ["beta-pause-data.js", "beta-pause.js", "beta-pause.css", "i18n.js"]) {
     const src = readFileSync(static_(f), "utf8");
     assert.ok(!/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}/.test(src.replace(/\/\/ .*$/gm, "")), f);
     assert.ok(!src.includes("mailto:"), f);
   }
-  assert.equal(betaText("fr").write, "Nous écrire");
-  assert.equal(betaText("en").write, "Write to us");
-  assert.ok(!/ à$/.test(betaText("fr").ask) && !/ at$/.test(betaText("en").ask)); // no dangling « à » + address
   const src = readFileSync(static_("beta-pause.js"), "utf8");
-  assert.ok(src.includes('fetch("/api/contact"')); // same origin only (strict CSP)
-  for (const a of ['autocomplete: "email"', 'autocomplete: "name"', 'name: "website"', 'tabindex: "-1"', 'role: "alert"',
-    'role: "status"', '"aria-invalid"', "aria-describedby", "for: id", "novalidate"]) assert.ok(src.includes(a), a);
-  assert.ok(!src.includes("innerHTML"));
+  assert.doesNotMatch(src, /textarea|innerHTML|name: "name"|localStorage/);
+  for (const a of ['fetch("/api/contact"', 'autocomplete: "email"', 'name: "website"', 'tabindex: "-1"',
+    'role: "alert"', 'role: "status"', '"aria-invalid"', "aria-describedby", "novalidate"])
+    assert.ok(src.includes(a), a);
 });
 
-test("the message is checked and cleaned like the server does", () => {
-  const { errors, body } = checkContact({ message: "  Bonjour\r\n\r\n\r\n\r\nune idée‮ !\u0007 ", email: " A@Exemple.FR ", name: " Jo\n  Lo " }, "fr");
-  assert.deepEqual(errors, {});
-  assert.deepEqual(body, { message: "Bonjour\n\nune idée !", lang: "fr", email: "a@exemple.fr", name: "Jo Lo" });
-  assert.deepEqual(checkContact({ message: "court" }).errors, { message: "errShort" });
-  assert.deepEqual(checkContact({ message: "​".repeat(20) + "abc" }).errors, { message: "errShort" });
-  assert.deepEqual(checkContact({ message: "x".repeat(CONTACT.max + 1) }).errors, { message: "errLong" });
-  assert.deepEqual(checkContact({ message: "x".repeat(CONTACT.max) }).errors, {});
-  assert.deepEqual(checkContact({ message: "Un message correct.", email: "a@b" }).errors, { email: "errEmail" });
-  assert.deepEqual(checkContact({ message: "Un message correct.", email: "" }).body, { message: "Un message correct.", lang: "fr" });
-  assert.equal(checkContact({ message: "Un message correct.", website: "x" }).body.website, "x"); // the bot's field, sent
-  assert.equal(checkContact({ message: "Un message correct." }, "en").body.lang, "en");
-  assert.equal(cleanMessage("a\n\n\n\nb\t c  "), "a\n\nb  c");
-  for (const k of ["errShort", "errLong", "errEmail"]) assert.ok(betaText("fr")[k] && betaText("en")[k]);
+test("explicit opt-in only, no free text or conversation in the reminder", () => {
+  for (const address of ["", " ", "xx", "a@b", "a@b@c.fr", "a b@exemple.fr", "a@"+"x".repeat(252)+".fr"])
+    assert.equal(reminderBody(address, "fr"), null);
+  const valid = "USER@exemple.fr ";
+  assert.deepEqual(reminderBody(valid, "fr"), {kind:"reminder",email:"user@exemple.fr",lang:"fr",newsletter:false});
+  assert.deepEqual(reminderBody(valid, "en", true, "trap"),
+    {kind:"reminder",email:"user@exemple.fr",lang:"en",newsletter:true,website:"trap"});
+  for (const other of [null, 1, "true", "on", false])
+    assert.equal(reminderBody(valid, "en", other).newsletter, false);
 });
 
-test("each failed send has calm words, and the text is said to be kept", () => {
-  assert.equal(contactErrorKey(0, null), "errNetwork");
+test("failed sends have actionable messages", () => {
+  assert.equal(contactErrorKey(0, null), "errFailed");
   assert.equal(contactErrorKey(429, "rate_limited"), "errRate");
-  assert.equal(contactErrorKey(422, "message_short"), "errShort");
-  assert.equal(contactErrorKey(422, "message_long"), "errLong");
   assert.equal(contactErrorKey(422, "bad_email"), "errEmail");
   assert.equal(contactErrorKey(503, "closed"), "errClosed");
   assert.equal(contactErrorKey(503, "unavailable"), "errFailed");
   assert.equal(contactErrorKey(403, "cross_origin"), "errFailed");
-  for (const k of ["errNetwork", "errRate", "errFailed"]) {
-    assert.match(betaText("fr")[k], /conservé/);
-    assert.match(betaText("en")[k], /kept/);
+  for (const k of ["errRate", "errClosed", "errFailed", "errEmail"]) {
+    assert.ok(betaText("fr")[k] && betaText("en")[k]);
   }
-  assert.equal(contactCount("fr", 1234), "1 234 / 4 000");
-  assert.equal(contactCount("en", 12), "12 / 4,000");
 });
 
-test("the film plays muted on its own, never under « réduire les animations »", () => {
-  assert.equal(filmAutoplay(false), true);
-  assert.equal(filmAutoplay(true), false);
+test("the film plays on request with inline controls and stops on close", () => {
   const src = readFileSync(static_("beta-pause.js"), "utf8");
-  for (const attr of ['preload: "none"', "muted: true", "playsinline: true", "controls: auto", "loop: true"])
+  for (const attr of ['preload: "none"', "controls: true", "playsinline: true", "video.pause()", 'video.removeAttribute("src")'])
     assert.ok(src.includes(attr), attr);
-  assert.ok(src.includes("prefers-reduced-motion: reduce"));
+  assert.doesNotMatch(src, /autoplay|loop: true|muted: true/i);
+  assert.ok(src.includes("play.onclick") && src.indexOf("play.onclick") < src.indexOf("video.play()"));
   assert.ok(src.includes("showModal()")); // a native modal: focus kept inside, Escape closes
   assert.ok(!/https?:\/\//.test(src.replace(/\/\/ .*$/gm, ""))); // never a third party (strict CSP)
 });
@@ -94,7 +78,7 @@ test("the film and its poster are served from Bird's own origin, loaded only wit
   assert.ok(statSync(static_(BETA_FILM.src)).size < 2_300_000);
   const app = readFileSync(static_("app.js"), "utf8");
   assert.ok(app.includes('import("./beta-pause.js")') && !app.includes('from "./beta-pause.js"'));
-  assert.ok(!app.includes("bird-beta.mp4"));
+  assert.ok(!app.includes(BETA_FILM.src));
 });
 
 test("the page's own strings exist in both languages, and a refused turn reads calmly", () => {
@@ -104,5 +88,5 @@ test("the page's own strings exist in both languages, and a refused turn reads c
   }
   const t = (k) => STRINGS.fr[k] || k;
   assert.equal(errorText("models_disabled", t, "server"), STRINGS.fr["error.models_disabled"]);
-  assert.match(STRINGS.fr["error.models_disabled"], /bêta/);
+  assert.match(STRINGS.fr["error.models_disabled"], /Aucun modèle/);
 });

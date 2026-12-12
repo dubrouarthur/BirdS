@@ -235,6 +235,15 @@ class ReadBody(BaseModel):
     read: bool = True
 
 
+class ContactedBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    contacted: bool
+
+
+class UnsubscribeBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
 class DecisionBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     decision: str = Field(max_length=16)
@@ -407,8 +416,8 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
         gate(request)
         got = rpc("bird_admin_overview", {"today": today()})
         got = got if isinstance(got, dict) else {}
-        try:  # « Nous écrire »: the unread messages (0017); a function not deployed yet counts none
-            unread = rpc("bird_contact", {"op": "count", "args": {}})
+        try:  # A database without the inbox migration has no reminder counts yet.
+            unread = rpc("bird_contact_inbox", {"op": "count", "args": {}})
             got["messages_unread"] = int(unread.get("unread") or 0) if isinstance(unread, dict) else 0
         except Exception:  # noqa: BLE001
             got["messages_unread"] = 0
@@ -488,31 +497,62 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
 
     @app.get("/api/admin/messages", include_in_schema=False)
     def admin_messages(request: Request) -> dict:
-        """« Nous écrire »: the messages, newest first (birds/web/contact.py, 0017_contact_messages.sql)."""
+        """Messages and reminders, newest first. Only explicit, current opt-ins belong in the newsletter view."""
         gate(request)
         page, off = page_of(request)
         unread = request.query_params.get("unread") == "1"
+        kind = request.query_params.get("kind", "all")
+        if kind not in ("all", "message", "reminder", "newsletter") or len(request.query_params.getlist("kind")) > 1:
+            raise api_error(422, "bad_kind", "unknown message filter")
+        args = {"lim": PAGE, "off": off, "unread": unread, "kind": kind}
         try:
-            got = rpc("bird_contact", {"op": "list", "args": {"lim": PAGE, "off": off, "unread": unread}})
-        except Exception:  # noqa: BLE001 - not deployed yet (0017) or the database away: said, not failed
+            got = rpc("bird_contact_inbox", {"op": "list", "args": args})
+        except Exception:  # noqa: BLE001 - inbox not deployed yet or the database away: said, not failed
             return {"available": False, "rows": [], "total": 0, "unread": 0, "page": page, "size": PAGE}
         out = listing(got, page)
         out["available"] = True
         out["unread"] = got.get("unread") if isinstance(got, dict) and isinstance(got.get("unread"), int) else 0
         keep = ("id", "created_at", "lang", "name", "email", "message", "read_at", "mailed_at")
-        out["rows"] = [{k: r.get(k) for k in keep} for r in out["rows"] if isinstance(r, dict)]
+        rows = []
+        for r in out["rows"]:
+            if not isinstance(r, dict):
+                continue
+            # Older versions of the RPC ignore the filter. Never infer consent from free text or an address.
+            reminder = r.get("kind") == "reminder"
+            row_kind = "reminder" if reminder else "message"
+            consent = r.get("newsletter_at") if reminder and isinstance(r.get("newsletter_at"), str) else None
+            if (kind == "newsletter" and not consent) or kind not in ("all", "newsletter", row_kind):
+                # The unfiltered count is not a subscriber count either.
+                return {"available": False, "rows": [], "total": 0, "unread": 0, "page": page, "size": PAGE}
+            rows.append({**{k: r.get(k) for k in keep}, "kind": row_kind, "newsletter_at": consent,
+                         "contacted_at": r.get("contacted_at") if reminder else None})
+        out["rows"] = rows
         return out
+
+    def message_update(request: Request, mid: str, op: str, action: str, **fields: bool) -> dict:
+        p = gate(request, write=True)
+        mid = uid_of(mid)
+        function = "bird_contact" if op == "read" else "bird_contact_inbox"
+        got = rpc(function, {"op": op, "args": {"id": mid, **fields}})
+        ok = isinstance(got, dict) and got.get("ok") is True
+        audit(action, p["via"], ok)
+        if not ok:
+            raise api_error(404, "not_found", "no such message")
+        return {"ok": True}
 
     @app.post("/api/admin/messages/{mid}/read", include_in_schema=False)
     def admin_message_read(mid: str, body: ReadBody, request: Request) -> dict:
-        p = gate(request, write=True)
-        mid = uid_of(mid)
-        got = rpc("bird_contact", {"op": "read", "args": {"id": mid, "read": body.read}})
-        ok = isinstance(got, dict) and got.get("ok") is True
-        audit("message_read" if body.read else "message_unread", p["via"], ok)
-        if not ok:
-            raise api_error(404, "not_found", "no such message")
-        return {"ok": True, "read": body.read}
+        action = "message_read" if body.read else "message_unread"
+        return {**message_update(request, mid, "read", action, read=body.read), "read": body.read}
+
+    @app.post("/api/admin/messages/{mid}/contacted", include_in_schema=False)
+    def admin_message_contacted(mid: str, body: ContactedBody, request: Request) -> dict:
+        action = "message_contacted" if body.contacted else "message_pending"
+        return message_update(request, mid, "contacted", action, contacted=body.contacted)
+
+    @app.post("/api/admin/messages/{mid}/unsubscribe", include_in_schema=False)
+    def admin_message_unsubscribe(mid: str, body: UnsubscribeBody, request: Request) -> dict:
+        return message_update(request, mid, "unsubscribe", "message_unsubscribe")
 
     # --- writes
     def email_of(uid: str) -> str:

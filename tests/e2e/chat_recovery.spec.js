@@ -5,16 +5,18 @@ const path = require("node:path");
 const base = process.env.BIRD_URL || "http://127.0.0.1:9471/";
 const ok = [{ type: "answer", content: "RESULT", stop_reason: "answer", sources: [] }, { type: "done" }];
 
-async function setup(browser, lang, status) {
+async function setup(browser, lang, status, first = false) {
   const phone = lang === "fr";
   const page = await browser.newPage({
-    viewport: phone ? { width: 360, height: 740 } : { width: 1280, height: 800 },
+    reducedMotion: first ? "reduce" : "no-preference",
+    viewport: first ? { width: 320, height: 568 } : phone ? { width: 360, height: 740 } : { width: 1280, height: 800 },
     isMobile: phone, hasTouch: phone, colorScheme: phone ? "dark" : "light",
   });
   page.setDefaultTimeout(7500);
-  const ctx = { page, posts: [], errors: [], status, probes: 0 };
+  const ctx = { page, posts: [], errors: [], status, probes: 0, films: 0 };
+  page.on("request", r => { if (r.url().endsWith("petits-robots.mp4")) ctx.films++; });
   page.on("pageerror", e => ctx.errors.push(e.message));
-  await page.addInitScript(lang => localStorage.setItem("bird.prefs", JSON.stringify({ lang, welcomed: true })), lang);
+  await page.addInitScript(prefs => localStorage.setItem("bird.prefs", JSON.stringify(prefs)), { lang, welcomed: !first });
   await page.route("**/api/health*", async route => {
     ctx.probes++;
     const r = await route.fetch();
@@ -24,10 +26,11 @@ async function setup(browser, lang, status) {
     const ready = ctx.status === "ready";
     await route.fulfill({ response: r, json: {
       ...h, modes: { demo: true, server: true }, default_mode: "server", images_modes: { server: true },
-      model_label: "Bird 35B Fast", model_state: ctx.status, model_choice: false,
+      model_label: "Bird 35B Fast", model_state: ctx.status, model_choice: false, models_off: ctx.status === "off",
+      models_paused: ctx.status === "down" && !ctx.unplanned,
       models: [
         { id: "bird-s-4b", label: "Bird S 4B", available: false, reason: "disabled" },
-        { id: "bird-35b-fast", label: "Bird 35B Fast", default: true, available: ready, reason: ready ? null : "down" },
+        { id: "bird-35b-fast", label: "Bird 35B Fast", default: true, available: ready, reason: ready ? null : ctx.status === "off" ? "disabled" : "down" },
       ],
     } });
   });
@@ -42,10 +45,162 @@ async function setup(browser, lang, status) {
   return ctx;
 }
 
-async function maintenance(browser, lang) {
+async function firstVisit(browser) {
+  const { page, posts, errors } = await setup(browser, "fr", "off", true);
+  const dialog = page.locator("dialog.bp-sheet[open]");
+  await dialog.waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  await dialog.locator(".bp-play img").evaluate(img => img.decode());
+  assert.equal(await page.locator("dialog:modal").count(), 1);
+  assert.equal(await dialog.evaluate(el => el.getAnimations({subtree:true}).length), 0);
+  assert.equal(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth), true);
+  assert.equal(await dialog.locator('[type="submit"]').evaluate(el => el.getBoundingClientRect().bottom < innerHeight), true);
+  if (process.env.SHOTS) await page.screenshot({path: path.join(process.env.SHOTS, "first-320.png")});
+  await dialog.locator(".bp-close").tap();
+  await page.fill("#composer-input", "Brouillon");
+  await page.locator("#model-status button:not([data-check-model])").first().click();
+  await dialog.waitFor();
+  await page.keyboard.press("Escape");
+  assert.equal(await page.inputValue("#composer-input"), "Brouillon");
+  assert.deepEqual(posts, []);
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log("320px, first visit, single sheet and reopening OK");
+}
+
+async function popup(browser, lang, status) {
+  const c = await setup(browser, lang, status), { page } = c;
+  const dialog = page.locator("dialog.bp-sheet[open]");
+  const title = dialog.locator("#bp-title");
+  const email = dialog.locator("#bp-email");
+  const optIn = dialog.locator("input[name=newsletter]");
+  const submit = dialog.locator("button[type=submit]");
+  const play = dialog.locator(".bp-play");
+  const requests = [];
+  await page.route("**/api/contact", async route => {
+    requests.push(route.request().postDataJSON());
+    if (requests.length === 1) return route.fulfill({ status: 429, json: { detail: { code: "rate_limited" } } });
+    if (requests.length === 2) return route.abort("internetdisconnected");
+    return route.fulfill({ json: { ok: true } });
+  });
+  await dialog.waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  await play.locator("img").evaluate(img => img.decode());
+  assert.equal(c.films, 0, "do not preload the video");
+  assert.match(await title.innerText(), /préserver l’environnement|protect the environment/);
+  assert.match(await play.innerText(), /petits robots|little robots/);
+  assert.equal(await dialog.evaluate(d => d.scrollWidth <= d.clientWidth && d.scrollHeight <= d.clientHeight), true);
+  assert.equal(await page.locator("#btn-send").isDisabled(), true);
+  const shot = async name => {
+    if (process.env.SHOTS) await page.screenshot({path: path.join(process.env.SHOTS, name+"-"+lang+".png")});
+  };
+  await shot("sheet");
+  assert.equal(await optIn.isVisible(), false);
+  assert.equal(await optIn.isChecked(), false);
+  await submit.click();
+  assert.equal(await email.getAttribute("aria-invalid"), "true");
+  assert.equal(requests.length, 0);
+  await email.fill("a");
+  await optIn.waitFor();
+  await optIn.check();
+  await email.fill("");
+  await optIn.waitFor({state:"hidden"});
+  assert.equal(await optIn.isChecked(), false);
+  await email.fill("test@example.org");
+  await optIn.waitFor();
+  if (lang === "fr") await dialog.locator(".bp-opt-in").tap();
+  await dialog.evaluate(el => Promise.all(el.getAnimations({subtree:true}).map(a => a.finished.catch(() => {}))));
+  await shot("consent");
+  if (lang === "fr") await play.tap();
+  else await play.press("Enter");
+  await page.waitForFunction(() => document.querySelector(".bp-video")?.currentTime > 0.1);
+  const video = await dialog.locator("video").elementHandle();
+  assert.equal(await video.evaluate(v => v.controls && v.playsInline && !v.loop &&
+    !v.muted && v.videoWidth * 16 === v.videoHeight * 9 && Math.abs(v.duration - 66.33) < .1), true);
+  await shot("player");
+  await dialog.locator(".bp-player .btn-outline").click();
+  assert.equal(await video.evaluate(v => v.paused && !v.hasAttribute("src")), true);
+  assert.equal(await email.inputValue(), "test@example.org");
+  assert.equal(await optIn.isChecked(), lang === "fr");
+  await submit.evaluate(b => { b.click(); b.click(); });
+  await page.waitForSelector("#bp-error:not(:empty)");
+  assert.match(await dialog.locator("#bp-error").innerText(), /minute/);
+  assert.equal(await email.inputValue(), "test@example.org");
+  assert.equal(requests.length, 1);
+  await email.press("Enter");
+  await dialog.locator("#bp-error").filter({ hasText: lang === "fr" ? /connexion/ : /connection/ }).waitFor();
+  assert.equal(requests.length, 2);
+  assert.equal(await email.inputValue(), "test@example.org");
+  assert.equal(await optIn.isChecked(), lang === "fr");
+  assert.ok(await email.isEditable() && await optIn.isEnabled() && await submit.isEnabled());
+  await shot("offline");
+  await submit.click();
+  await dialog.locator(".bp-sent").waitFor();
+  assert.equal(requests.length, 3);
+  for (const body of requests)
+    assert.deepEqual(body, { email: "test@example.org", kind: "reminder", lang, newsletter: lang === "fr" });
+  await shot("sent");
+  await page.keyboard.press("Escape");
+  c.status = "ready";
+  await page.locator("#model-status [data-check-model]").click();
+  await page.locator("#model-status").waitFor({ state: "hidden" });
+  await page.fill("#composer-input", "Message à envoyer");
+  assert.equal(c.posts.length, 0);
+  c.error = "endpoint_down";
+  c.status = "down";
+  c.unplanned = true;
+  await page.click("#btn-send");
+  await dialog.waitFor();
+  assert.match(await title.innerText(), /momentanément indisponible|temporarily unavailable/);
+  assert.equal(await email.inputValue(), "");
+  assert.equal(await optIn.isChecked(), false);
+  await page.keyboard.press("Escape");
+  assert.equal(c.posts.length, 1, "no automatic retries");
+  assert.deepEqual(c.errors, []);
+  await page.close();
+  console.log(lang, status, "contact, film, manual recovery and a new confirmed outage OK");
+}
+
+async function recoveryDuringFilm(browser) {
+  const c = await setup(browser, "fr", "down"), { page } = c;
+  const dialog = page.locator("dialog.bp-sheet[open]");
+  await dialog.waitFor();
+  await page.clock.install();
+  await dialog.locator(".bp-play").tap();
+  await page.waitForFunction(() => document.querySelector(".bp-video")?.currentTime > 0.1);
+  const video = await dialog.locator(".bp-video").elementHandle();
+  const probes = c.probes;
+  await page.clock.fastForward(61000);
+  c.status = "ready";
+  const ready = page.waitForResponse("**/api/health");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await (await ready).finished();
+  await page.locator("#model-status").waitFor({ state: "hidden" });
+  assert.equal(c.probes, probes + 1);
+  assert.ok(await dialog.isVisible(), "a healthy model must not interrupt the film");
+  const time = await video.evaluate(v => v.currentTime);
+  await page.waitForFunction(({ v, time }) => v.isConnected && !v.paused && v.currentTime > time, { v: video, time });
+  await dialog.locator(".bp-player .btn-outline").tap();
+  await dialog.waitFor({ state: "hidden" });
+  assert.ok(await video.evaluate(v => v.paused && !v.hasAttribute("src")));
+  await page.fill("#composer-input", "Bonjour");
+  assert.ok(await page.locator("#btn-send").isEnabled());
+  assert.deepEqual(c.posts, []);
+  assert.deepEqual(c.errors, []);
+  await page.close();
+  console.log("background recovery keeps the film playing until Back, then closes the sheet");
+}
+
+async function paused(browser, lang) {
   const c = await setup(browser, lang, "down"), { page } = c;
-  const check = page.locator("[data-check-model]");
+  const sheet = page.locator("dialog.bp-sheet[open]");
+  await sheet.waitFor();
+  await page.keyboard.press("Escape");
+  await sheet.waitFor({ state: "hidden" });
+  const check = page.locator("#model-status [data-check-model]");
   await check.waitFor();
+  assert.ok((await page.locator("#model-status").innerText()).includes(
+    lang === "fr" ? "Les modèles de Bird sont en pause" : "Bird’s models are paused"));
   await page.setInputFiles("#file-input", { name: "note.txt", mimeType: "text/plain", buffer: Buffer.from("Budget 125") });
   await page.locator(".att-tray .att-card").first().waitFor();
   await page.fill("#composer-input", "Analyse");
@@ -59,8 +214,9 @@ async function maintenance(browser, lang) {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   const n = c.probes;
   await check.evaluate(b => { b.click(); b.click(); });
-  await page.waitForSelector("[data-check-model]:enabled");
+  await page.waitForSelector("#model-status [data-check-model]:enabled");
   assert.match(await page.locator("#model-status").innerText(), /encore indisponible|still unavailable/i);
+  assert.equal(await sheet.count(), 0, "rechecking the same outage must not reopen the sheet");
   assert.equal(c.probes, n + 1);
   assert.equal(await page.inputValue("#composer-input"), "Analyse");
   assert.equal(c.posts.length, 0);
@@ -85,6 +241,7 @@ async function pending(browser, cancel) {
   await page.fill("#composer-input", "En attente");
   await page.click("#btn-send");
   await page.locator("[data-act=notify]").click();
+  assert.equal(await page.locator("dialog.bp-sheet[open]").count(), 0, "a failed turn alone is inconclusive");
   const stop = page.locator("[data-act=stop-wait]");
   await stop.waitFor();
   let release;
@@ -142,7 +299,11 @@ async function lostPhoto(browser) {
 (async () => {
   const browser = await chromium.launch();
   try {
-    for (const lang of ["fr", "en"]) await maintenance(browser, lang);
+    await firstVisit(browser);
+    await popup(browser, "fr", "down");
+    await popup(browser, "en", "off");
+    await recoveryDuringFilm(browser);
+    for (const lang of ["fr", "en"]) await paused(browser, lang);
     await pending(browser, true);
     await pending(browser, false);
     await lostPhoto(browser);

@@ -1688,15 +1688,122 @@ code {
   }
 }
 
-/* « Nous écrire »: the messages in « Demandes » (an unread one: a dot and a bolder name; the text kept as written) */
+/* Contacts and leads */
 .block h2 {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
 }
-@media (min-width: 721px) {
+.msg-heading,
+.msg-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.msg-heading {
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+.msg-heading h2 {
+  font-size: var(--fs-l);
+  margin-bottom: var(--sp-1);
+}
+.msg-filters {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.msg-filters .btn {
+  color: var(--muted);
+}
+.msg-filters .btn:hover {
+  color: var(--ink);
+}
+.msg-filters [aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: 0 1px 3px #0001;
+  font-weight: 650;
+}
+.msg {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  padding: var(--sp-4);
+}
+.msg-reminder {
+  grid-template-columns: minmax(0, 1fr) minmax(12rem, 24%) 17rem;
+}
+.msg .btn {
+  min-block-size: 44px;
+}
+.msg .msg-read,
+.msg .msg-remove {
+  padding-inline: 0;
+  font-size: var(--fs-s);
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.msg-scope,
+.msg-actions {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  font-size: var(--fs-s);
+}
+.msg-actions {
+  justify-items: end;
+  gap: var(--sp-2);
+}
+.msg-pending {
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+}
+@media (max-width: 860px) {
+  .msg-reminder {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .msg-reminder .msg-actions {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+@media (max-width: 720px) {
   .msg {
-    align-items: flex-start;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .msg .req-actions {
+    inline-size: 100%;
+  }
+  .msg .req-actions > .btn {
+    flex: 1 1 auto;
+    padding-inline: var(--sp-2);
+  }
+  .msg .btn {
+    white-space: normal;
+  }
+  .msg-scope {
+    border-block-start: 1px solid var(--line);
+    padding-block-start: var(--sp-3);
+  }
+}
+@media (max-width: 470px) {
+  .msg-filters {
+    flex-wrap: wrap;
+    inline-size: 100%;
+  }
+  .msg-filters .btn {
+    flex: auto;
+    padding-inline: 5px;
+    font-size: .8125rem;
+    min-block-size: 44px;
   }
 }
 .msg-who {

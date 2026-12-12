@@ -613,8 +613,9 @@ textarea.sd-input {line-height:1.55;resize:vertical}
 .sd-tpl-tools:empty {display:none}
 .sd-pane-edit {gap:var(--sp-4);scroll-padding-top:4rem;container-type:inline-size}
 .sd-jumps {display:flex;align-items:center;justify-content:space-between;position:sticky;inset-block-start:0;background:var(--bg);z-index:2;border-block-end:1px solid var(--line);padding-block:4px}
+.sd-jumps {box-shadow:0 -1.5rem var(--bg)}
 .sd-jumps button {padding:8px 5px;font-size:var(--fs-xs);min-block-size:36px}
-.sd-jumps button:last-child {color:var(--accent)}
+.sd-jumps button:focus-visible {color:var(--accent)}
 .sd-sec-title:focus {outline:none;color:var(--accent)}
 .sd-test-empty {margin-block:auto;gap:var(--sp-4)}
 .sd-identity {display:grid;justify-items:center;gap:var(--sp-2);text-align:center;overflow-wrap:anywhere;padding-block:var(--sp-3)}

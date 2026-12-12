@@ -274,7 +274,9 @@ class FakeSupabase:
             elif a.get("op") != "get":
                 return httpx.Response(400, json={"message": "bad op"})
             return httpx.Response(200, json={"systems": self.agent_systems, "updated_at": None})
-        if name == "bird_contact":
+        if name == "bird_contact" and a.get("op") in ("read", "add", "mailed"):
+            return self.contact_rpc(a.get("op"), a.get("args") or {})
+        if name == "bird_contact_inbox" and a.get("op") in ("reminder", "list", "count", "contacted", "unsubscribe"):
             return self.contact_rpc(a.get("op"), a.get("args") or {})
         if name.startswith("bird_admin_") or name in ("bird_beta_grant", "bird_beta_revoke", "bird_api_beta_grant",
                                                       "bird_api_beta_revoke"):
@@ -328,16 +330,41 @@ class FakeSupabase:
         bad = httpx.Response(400, json={"message": "bad request"})
         now = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(self.clock()))
         find = lambda: next((m for m in self.contact if m["id"] == a.get("id")), None)  # noqa: E731
-        if op == "add":
+        if op in ("add", "reminder"):
+            reminder = op == "reminder"
+            if reminder and (set(a) != {"email", "lang", "newsletter"} or not isinstance(a["newsletter"], bool)):
+                return bad
             msg = (a.get("message") or "").strip()
+            if reminder:
+                msg = ("Please contact me by email when Bird is back." if a["lang"] == "en"
+                       else "Je souhaite être recontacté par e-mail au retour de Bird.")
             email = (a.get("email") or "").strip().lower() or None
             if not 10 <= len(msg) <= 4000 or (email and ("@" not in email or len(email) > 254)):
                 return bad
             row = {"id": str(uuid.uuid4()), "created_at": now, "lang": "en" if a.get("lang") == "en" else "fr",
                    "name": (a.get("name") or "").strip()[:120] or None, "email": email, "message": msg,
-                   "read_at": None, "mailed_at": None}
+                   "read_at": None, "mailed_at": None, "kind": "reminder" if reminder else "message",
+                   "contacted_at": None, "newsletter_at": now if reminder and a["newsletter"] else None}
+            if reminder:
+                for existing in self.contact:
+                    if existing.get("kind") == "reminder" and existing["email"] == email:
+                        row["id"] = existing["id"]
+                        row["newsletter_at"] = row["newsletter_at"] or existing["newsletter_at"]
+                        self.contact.remove(existing)
+                        break
             self.contact.append(row)
             return ok({"ok": True, "id": row["id"]})
+        if op in ("contacted", "unsubscribe"):
+            m = find()
+            if m is None or m["kind"] != "reminder":
+                return ok({"ok": False})
+            if op == "contacted":
+                m["contacted_at"] = (m["contacted_at"] or now) if a["contacted"] else None
+                if a["contacted"]:
+                    m["read_at"] = m["read_at"] or now
+            else:
+                m["newsletter_at"] = None
+            return ok({"ok": True})
         if op in ("mailed", "read"):
             m = find()
             if m is not None and op == "mailed":
@@ -348,6 +375,10 @@ class FakeSupabase:
         unread = [m for m in self.contact if m["read_at"] is None]
         if op == "list":
             rows = unread if a.get("unread") else self.contact
+            if a.get("kind") == "newsletter":
+                rows = [m for m in rows if m.get("newsletter_at")]
+            elif a.get("kind") in ("message", "reminder"):
+                rows = [m for m in rows if m.get("kind", "message") == a["kind"]]
             rows = sorted(rows[::-1], key=lambda m: m["created_at"], reverse=True)  # newest first, ties too
             lim, off = max(1, min(int(a.get("lim") or 50), 200)), max(0, int(a.get("off") or 0))
             return ok({"total": len(rows), "unread": len(unread), "rows": [dict(m) for m in rows[off:off + lim]]})

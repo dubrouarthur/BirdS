@@ -106,6 +106,55 @@ def test_a_retried_call_id_runs_nothing_twice():
     assert fresh(store, tok)["state"]["calls"] == 1
 
 
+def test_concurrent_mcp_retries_of_a_write_execute_and_charge_once(monkeypatch):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    from birds.engine import mcp_server
+    from birds.harness.agent import Agent
+
+    store, ex, tok, rec = world(["make_chart"], "Ventes : Paris 120, Lyon 80")
+    server = mcp_server.Server(store, S.token_key(SECRET), ex)
+    args = {"type": "bar", "title": "Ventes", "labels": ["Paris", "Lyon"],
+            "series": [{"name": "Ventes", "values": [120, 80]}]}
+    payload = json.dumps({"jsonrpc": "2.0", "id": 9, "method": "tools/call",
+                          "params": {"name": "make_chart", "arguments": args, "_meta": {"bird/call_id": "w1"}}}).encode()
+    # Both requests see a cache miss. Only the worker holding the lease can decide to run the tool.
+    gate, local = threading.Barrier(2), threading.local()
+    get, call, raw = store.get_call, Agent._call, store.raw.call
+    effects, holders = [], set()
+
+    def lookup(*args):
+        result = get(*args)
+        if not getattr(local, "seen", False):
+            local.seen = True
+            assert result is None
+            gate.wait(timeout=5)
+        return result
+
+    def observe(op, data):
+        if op == "lock":
+            holders.add(data["holder"])
+        return raw(op, data)
+
+    def run(agent, tool, *args, **kwargs):
+        effects.append(tool)
+        return call(agent, tool, *args, **kwargs)
+
+    monkeypatch.setattr(store, "get_call", lookup)
+    monkeypatch.setattr(store.raw, "call", observe)
+    monkeypatch.setattr(Agent, "_call", run)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        jobs = [pool.submit(server.handle, payload, {"Authorization": "Bearer " + tok}) for _ in range(2)]
+        replies = [job.result(timeout=10) for job in jobs]
+    assert effects == ["make_chart"]
+    assert len(holders) == 2 and all(ST.CALL_ID.fullmatch(holder) for holder in holders)
+    assert replies[0].body == replies[1].body
+    assert replies[0].body["result"]["_meta"]["bird/status"] == "done"
+    assert len(store.raw.hits[rec["tid"]]) == 1 and not store.raw.leases
+    assert fresh(store, tok)["state"]["calls"] == 1
+
+
 def test_invented_figures_are_refused_by_the_guard():
     """make_chart's rule holds for the engine: figures that are in no request, file nor tool result draw nothing."""
     store, ex, tok, rec = world(["make_chart"], "fais un graphique des ventes")
@@ -354,6 +403,74 @@ def test_connector_write_asks_and_bird_runs_it_on_the_click(carnet):
     assert done.status == "done" and "Note créée" in done.text
     assert [c["name"] for c in carnet["carnet.example.com"].calls if c["name"] == "create_note"] == ["create_note"]
     assert fresh(store, tok)["state"]["side_effects"] == 1
+
+
+@pytest.mark.parametrize("first", [True, False])
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_a_stale_confirmation_never_repeats_or_overrides_the_first_decision(carnet, monkeypatch, first, interrupted):
+    resolver = engine_extras.Resolver(_cfg())
+    store, ex, tok, rec = world([], "crée une note « plan »", extras_of=resolver, extras=engine_extras.refs(_conn(CARNET)))
+    assert ex.call(rec, "carnet_create_note", {"title": "plan", "body": "jeudi"}, "w1", "more").status == "pending"
+    current, stale = fresh(store, tok), fresh(store, tok)
+    verdict = "done" if first else "denied"
+    if interrupted:
+        # The final call record was persisted but a worker lost the session update.
+        def lose_merge(*args, **kwargs):
+            raise ST.StoreError("unavailable")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(store, "update_session", lose_merge)
+            with pytest.raises(ST.StoreError, match="unavailable"):
+                ex.resolve(current, "w1", approved=first)
+        assert "w1" in fresh(store, tok)["state"]["pending"]
+    else:
+        assert ex.resolve(current, "w1", approved=first).status == verdict
+        assert "w1" not in fresh(store, tok)["state"]["pending"]
+    for late in (True, False):
+        with pytest.raises(execute.UnknownTool):
+            ex.resolve(stale, "w1", approved=late)
+    assert execute.record(store, fresh(store, tok), "w1")["status"] == verdict
+    assert sum(c["name"] == "create_note" for c in carnet["carnet.example.com"].calls) == int(first)
+
+
+@pytest.mark.parametrize("first", [True, False])
+def test_simultaneous_confirmations_honour_the_first_lease(carnet, monkeypatch, first):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    resolver = engine_extras.Resolver(_cfg())
+    store, ex, tok, rec = world([], "crée une note « plan »", extras_of=resolver, extras=engine_extras.refs(_conn(CARNET)))
+    assert ex.call(rec, "carnet_create_note", {"title": "plan", "body": "jeudi"}, "w1", "more").status == "pending"
+    current, stale = fresh(store, tok), fresh(store, tok)
+    held, contended = threading.Event(), threading.Event()
+    raw = store.raw.call
+
+    def wait_for_second(op, data):
+        if op != "lock":
+            return raw(op, data)
+        if held.is_set():
+            try:
+                return raw(op, data)
+            except ST.StoreError as e:
+                assert e.code == "busy"
+                contended.set()
+                raise
+        result = raw(op, data)
+        held.set()
+        assert contended.wait(timeout=5)  # second worker must try the lock before the first can decide
+        return result
+
+    monkeypatch.setattr(store.raw, "call", wait_for_second)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        winner = pool.submit(ex.resolve, current, "w1", first)
+        assert held.wait(timeout=5)
+        late = pool.submit(ex.resolve, stale, "w1", not first)
+        assert winner.result(timeout=10).status == ("done" if first else "denied")
+        with pytest.raises(execute.UnknownTool):
+            late.result(timeout=10)
+    state = fresh(store, tok)["state"]
+    assert not state["pending"] and state["calls"] == 1 and state["side_effects"] == int(first)
+    assert sum(c["name"] == "create_note" for c in carnet["carnet.example.com"].calls) == int(first)
 
 
 def test_connector_injection_is_framed_and_then_every_tool_asks(carnet):

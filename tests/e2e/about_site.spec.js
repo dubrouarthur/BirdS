@@ -1,8 +1,65 @@
 // BIRD_URL=http://127.0.0.1:3952 CHROMIUM=/usr/bin/chromium node tests/e2e/about_site.spec.js
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
+const path = require("node:path");
 
 const base = (process.env.BIRD_URL || "http://127.0.0.1:9493").replace(/\/$/, "");
+
+async function checkFilm(page, lang, requests) {
+  const play = page.locator(".brand-play");
+  const dialog = page.locator("dialog.brand-film");
+  const video = dialog.locator("video");
+  const src = "/static/media/petits-robots.mp4";
+  const poster = src.replace(".mp4", ".jpg");
+  const shots = process.env.SHOTS;
+  assert.equal(await play.getAttribute("href"), src);
+  assert.equal(await video.count(), 0);
+  assert.deepEqual(requests, []);
+  for (const width of [1440, 360]) {
+    await page.setViewportSize({ width, height: 800 });
+    await play.scrollIntoViewIfNeeded();
+    assert.ok((await play.boundingBox()).height >= 44);
+    if (shots) await page.screenshot({ path: path.join(shots, `about-${lang}-${width}.png`) });
+    if (width === 360) await play.tap();
+    else await play.press("Enter");
+    await dialog.waitFor();
+    assert.ok(await dialog.evaluate(el => el.matches(":modal")));
+    assert.equal(await dialog.locator("h2").innerText(), lang === "en" ? "Bird’s little robots" : "Les petits robots");
+    assert.equal(await video.getAttribute("poster"), poster);
+    assert.equal(await video.getAttribute("src"), base + src);
+    await page.waitForFunction(() => {
+      const v = document.querySelector(".brand-film video");
+      return v && (v.error || v.currentTime > .1);
+    });
+    const viewing = await video.evaluate(v => {
+      const box = v.closest("dialog").getBoundingClientRect();
+      return {
+        height: v.videoHeight, width: v.videoWidth, duration: v.duration, error: v.error?.message,
+        visible: box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight,
+        playing: v.controls && v.playsInline && !v.autoplay && !v.paused && !v.muted,
+      };
+    });
+    assert.ok(!viewing.error && viewing.visible && viewing.playing, JSON.stringify(viewing));
+    assert.ok(Math.abs(viewing.width / viewing.height - 9 / 16) < .02);
+    assert.ok(Math.abs(viewing.duration - 66) < 2);
+    assert.ok(requests.includes(base + src) && requests.includes(base + poster));
+    const handle = await video.elementHandle();
+    if (shots) await page.screenshot({ path: path.join(shots, `film-${lang}-${width}.png`) });
+    if (width === 360) await dialog.locator("button").tap();
+    else await page.keyboard.press("Escape");
+    await video.waitFor({ state: "detached" });
+    assert.ok(await handle.evaluate(v => v.paused && !v.hasAttribute("src")));
+    assert.ok(await play.evaluate(el => document.activeElement === el));
+  }
+  // A missing film still offers a direct link and leaves the rest of the site usable.
+  await page.route("**/petits-robots.mp4", route => route.fulfill({ status: 404 }));
+  await play.click();
+  await dialog.locator("[role=status]").waitFor();
+  assert.equal(await dialog.locator("[role=status] a").getAttribute("href"), base + src);
+  await dialog.locator("button").click();
+  await video.waitFor({ state: "detached" });
+  await page.setViewportSize({ width:768, height:360 });
+}
 
 async function check(browser, lang, colorScheme) {
   const page = await browser.newPage({
@@ -10,11 +67,14 @@ async function check(browser, lang, colorScheme) {
     reducedMotion: "reduce", colorScheme,
   });
   const errors = [];
+  const media = [];
+  page.on("request", r => { if (r.url().includes("petits-robots")) media.push(r.url()); });
   page.on("pageerror", e => errors.push(e.message));
   const english = lang === "en";
   await page.route("**/api/contact", route => route.fulfill({ json: { open: true } }));
   await page.goto(base + (english ? "/a-propos/en/" : "/a-propos/"));
   await page.evaluate(() => document.fonts.ready);
+  await checkFilm(page, lang, media);
 
   // The bottom of the sticky menu must remain reachable on a landscape phone.
   const menu = page.locator(".menu-btn");

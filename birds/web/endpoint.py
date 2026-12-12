@@ -107,16 +107,15 @@ MESSAGES = {
         "Le serveur du modèle est en erreur et ne peut pas démarrer pour le moment. Son administrateur doit le relancer depuis la console Hugging Face (Inference Endpoints).",
         "The model server is in error and cannot start right now. Its administrator must restart it from the Hugging Face console (Inference Endpoints).",
     ),
-    # the hosted model paused or in error, said to the people using the chat (the code stays « endpoint_down »):
-    # under maintenance, back soon, come back later; never where it runs nor a delay promised
+    # Hosted chat keeps the endpoint_down code, without operator details or a promised restart time.
     "maintenance": (
-        "Bird est en maintenance et revient très bientôt. Revenez un peu plus tard : votre message est conservé.",
-        "Bird is under maintenance and will be back very soon. Come back a little later: your message is saved.",
+        "Les modèles de Bird sont momentanément indisponibles.",
+        "Bird’s models are temporarily unavailable.",
     ),
-    # every hosted model switched off in the console (birds/web/model_switch.py): Bird in beta, back very soon
+    # Every hosted model deliberately switched off.
     "models_disabled": (
-        "Bird est en bêta : nos modèles reviennent très vite. Une question, une idée ? Écrivez-nous depuis « Nous écrire ».",
-        "Bird is in beta: our models will be back very soon. A question, an idea? Use « Write to us ».",
+        "Les serveurs de Bird sont éteints pour préserver l’environnement.",
+        "Bird’s servers are switched off to protect the environment.",
     ),
     "unknown_model": (
         "Le serveur du modèle répond, mais ne connaît pas ce nom de modèle. Mettez dans « Nom du modèle » (ou BIRD_MODEL) le nom indiqué par le serveur du modèle après « Valid aliases ».",
@@ -212,7 +211,7 @@ def probe(client: CompletionsClient, lang: str) -> dict:
 MODEL_STATE_TTL_S = 60.0  # per instance; a live turn says the state at once (note_model_state)
 MODEL_STATE_WAKING_TTL_S = 8.0  # while a machine starts, ask more often: the waiting sheet closes as soon as it runs
 MODEL_STATE_WAIT_S = 1.5
-_STATE: dict = {"at": -1e9, "value": None, "running": False, "since": None, "observations": 0}
+_STATE: dict = {"at": -1e9, "value": None, "running": False, "since": None, "observations": 0, "paused": False}
 _STATE_LOCK = threading.Lock()
 
 
@@ -223,15 +222,22 @@ def _keep(value: str, seen_at: float | None = None) -> None:
             _STATE["since"] = seen_at if seen_at is not None else time.time()
     else:
         _STATE["since"] = None
-    _STATE["value"] = value
+    _STATE["paused"] = value == "paused"
+    _STATE["value"] = "down" if _STATE["paused"] else value
 
 
 def note_model_state(value: str) -> None:
-    if value in ("ready", "waking", "down"):
+    if value in ("ready", "waking", "down", "paused"):
         with _STATE_LOCK:
             _STATE["observations"] += 1
             _keep(value)
             _STATE["at"] = time.monotonic()
+
+
+def model_paused() -> bool:
+    """Whether the single hosted model explicitly reported a pause within this cache interval."""
+    with _STATE_LOCK:
+        return _STATE["paused"] and _STATE["value"] == "down" and time.monotonic() - _STATE["at"] < MODEL_STATE_TTL_S
 
 
 def waking_since() -> int | None:
@@ -257,13 +263,15 @@ def model_state(llm) -> str:
         def run() -> None:
             asked = time.time()  # a start is seen from the moment the probe was held, not from its answer
             try:
-                value = llm.status()
+                value = getattr(llm, "health_status", llm.status)()
             except Exception:  # noqa: BLE001 - the probe reports, never breaks health; a bug is not a paused model
                 value = None
             with _STATE_LOCK:
                 if observations == _STATE["observations"]:  # live turns supersede an earlier probe
-                    if value in ("ready", "waking", "down"):
+                    if value in ("ready", "waking", "down", "paused"):
                         _keep(value, asked)
+                    else:
+                        _STATE["paused"] = False  # keep the last routing state, not an expired explanation
                     _STATE["at"] = time.monotonic()
                 _STATE["running"] = False
             done.set()

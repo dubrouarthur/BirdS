@@ -52,7 +52,7 @@ async function check(browser, width, lang, paused, choice) {
         available: !paused, reason: paused ? "down" : null,
         reason_text: paused ? { fr: "Momentanément indisponible", en: "Temporarily unavailable" } : null },
     ];
-    Object.assign(body, { modes: { server: true, user: true }, default_mode: "server", model_choice: choice,
+    Object.assign(body, { modes: { server: true, user: true }, default_mode: "server", model_choice: choice, models_off: false,
       model_state: paused ? "down" : "ready", model_label: paused ? "Bird S 4B" : "Bird 35B Fast" });
     await r.fulfill({ response: res, json: body });
   });
@@ -64,6 +64,12 @@ async function check(browser, width, lang, paused, choice) {
   const menu = page.locator("#model-menu"), pill = page.locator("#md-button");
   const settleMenu = () => menu.evaluate(el => Promise.all(el.getAnimations().map(anim => anim.finished)));
   await pill.waitFor();
+  if (paused && !choice) {
+    const sheet = page.locator("dialog.bp-sheet[open]");
+    await sheet.waitFor();
+    await page.keyboard.press("Escape");
+    await sheet.waitFor({ state: "hidden" });
+  }
   await pill.press("ArrowDown");
   await menu.waitFor();
   await settleMenu();
@@ -85,7 +91,8 @@ async function check(browser, width, lang, paused, choice) {
   if (!choice) {
     assert.equal(await menu.locator("[data-model]").count(), 0);
     assert.equal(await menu.locator('[data-act="arena"]').count(), 0);
-    assert.match(text, paused ? /maintenance/ : /Choix automatique|Automatic selection/);
+    if (paused) assert.ok(text.includes(lang === "fr" ? "En pause" : "Paused"));
+    else assert.match(text, /Choix automatique|Automatic selection/);
     assert.ok(await fold.evaluate(el => el === document.activeElement));
     await page.keyboard.press("ArrowDown");
     assert.equal(await page.evaluate(() => document.activeElement.dataset.act), "reasoning");

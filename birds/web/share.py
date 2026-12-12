@@ -411,6 +411,9 @@ def _assistant(turn: dict, opt: Options, found: dict, out_of: dict, ring=None) -
         if w["type"] in FILE_CARDS and not opt.files:
             out_of["file_cards"] = out_of.get("file_cards", 0) + 1
             continue
+        if w["type"] == "pagecheck":
+            # Text masking cannot redact a private page captured in the sandbox.
+            w = {k: v for k, v in w.items() if k != "previews"}
         if w["type"] == "terminal" and not (w := _run_pictures(w, opt, found)):
             continue
         if _json_size(w) > MAX_WIDGET_JSON:

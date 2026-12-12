@@ -578,6 +578,8 @@ def _clean(v):
 
 def card(w: dict) -> dict:
     """A widget without its browser-only fields (same-origin /api/ URLs, private keys)."""
+    if w.get("type") == "pagecheck":
+        w = {k: v for k, v in w.items() if k != "previews"}
     return {"kind": w.get("type") or w.get("kind"), "data": _clean(w)}
 
 

@@ -1372,7 +1372,7 @@ def create_app(
             return "ready"
         if not getattr(app.state, "bird_local", None):
             if selector.all_off():
-                return "off"  # every model switched off in the console: Bird in beta, back very soon
+                return "off"  # every model switched off in the console
             if selector.extra_ready():
                 return "ready"
             if selector.extra_starting():
@@ -1452,9 +1452,20 @@ def create_app(
         cap.refresh()  # a restarted model server is read again at the next turn too (background, at most every 30 s)
         return cap.fit()
 
-    def hosted_models() -> list[dict]:
-        selector.local = getattr(app.state, "bird_local", None) is not None
-        return selector.public()
+    def models_paused(state: str, available: list[dict]) -> bool:
+        """Use only the current selector snapshot and fresh cache evidence, never another probe."""
+        if selector.local or server is None:
+            return False
+        if state == "off":
+            return True
+        if state != "down":
+            return False
+        enabled = [m for m in available if m["reason"] not in ("disabled", "not_configured")]
+        if not enabled or any(m["reason"] != "down" for m in enabled):
+            return False
+        if not selector.extra:
+            return ep.model_paused()
+        return all(getattr(selector.status.get(m["id"]), "paused", False) for m in enabled)
 
     def public_health(request: Request) -> dict:
         shown = server if server is not None else demo
@@ -1464,7 +1475,8 @@ def create_app(
         if cap is not None:
             cap.refresh()  # the context again after a restart of the model server (background, at most every 30 s)
         hosted_state = model_state()
-        available = hosted_models()
+        selector.local = local is not None
+        available = selector.public(hosted_state=hosted_state)
         # A paused primary is still the selected model. During startup name the
         # model whose waiting indicator is shown, even if a fallback is enabled.
         starting = selector.extra_starting() if hosted_state == "waking" and not local else None
@@ -1488,8 +1500,9 @@ def create_app(
             "models": available,
             # False: the priority system picks the model (models.PRIORITY), the page shows no selector
             "model_choice": bool(selector.choice or selector.local),
-            # every hosted model switched off in the console: the page says Bird is in beta, back very soon
+            # Keep the owner switch distinct from an explicit pause reported by the host.
             "models_off": hosted_state == "off",
+            "models_paused": models_paused(hosted_state, available),
             "tools": list(shown.tools),
             "tools_info": tools_info(s, shown),
             "energy": {
@@ -2499,12 +2512,10 @@ def create_app(
             except Cancelled:
                 pass
             except EndpointError as exc:  # the model endpoint, not the user: say it calmly, with a stable code
-                # an endpoint in error or paused is « down »; one failed connection is not (the status probe, which
-                # tries again, decides): a model that is merely starting is never shown as « Bird est en maintenance »
+                # Only a confirmed endpoint failure or pause sets « down ». A model starting stays « waking ».
                 if mode == "server" and exc.kind in ("waking", "endpoint_down"):
-                    note_answering_model("waking" if exc.kind == "waking" else "down")
-                # the hosted model paused: words for the people chatting (maintenance, back soon); one's own server
-                # keeps the administrator's sentence
+                    note_answering_model("waking" if exc.kind == "waking" else "paused" if exc.paused else "down")
+                # The hosted chat gets a short message. Personal endpoints keep administrator guidance.
                 said = "maintenance" if mode == "server" and exc.kind == "endpoint_down" else exc.kind
                 emit({"type": "error", "code": exc.kind, "message": ep.explain(said, reply_lang())})
             except Exception as exc:  # noqa: BLE001 - reported to the user as an error event

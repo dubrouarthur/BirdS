@@ -4,6 +4,7 @@
 // Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
 // At 1440 px and 360 px, light and dark, French and English:
 //   - the happy path « modèle → test → utiliser » from the chat home, in 6 clicks at most (desktop; the profile menu's click included);
+//   - the same instructions in Flow and text mode, reordering steps, opening Tester and undoing the edits;
 //   - the tool switches: 36×20 at least, a different track colour on and off;
 //   - a skill written with the simple form (Nom, Quand l'utiliser, Méthode), saved once on a double click;
 //   - an MCP server (Streamable HTTP, SSE answers, bearer token) from the Servers tab: a private address refused by
@@ -166,8 +167,50 @@ async function run(browser, cfg) {
       return document.activeElement === el && rect.top >= document.querySelector(".sd-jumps").getBoundingClientRect().bottom - 1 && rect.top < innerHeight;
     }, id), "jump to " + id + " stays visible and transfers focus");
   }
+  // An optional detour through Flow. Its edits belong to the same draft and must not run a test on their own.
+  const original = await page.inputValue("#sd-instructions");
+  const [first, second] = lang === "fr" ? ["Résumer les décisions", "Relire les notes"] : ["Summarize decisions", "Review the notes"];
+  const act = (target) => mobile ? target.tap() : target.click();
+  const flow = page.locator("#sd-flow");
+  const steps = flow.locator(".sf-step");
+  const next = flow.locator("#sd-flow-next");
+  await act(page.locator("#sd-flow-open"));
+  await act(page.locator('.sd-jumps [aria-controls="sd-flow-goal"]'));
+  check(await flow.locator(".sf-goal:focus").isVisible(), "Instructions focuses the mission without changing views");
+  await next.fill(first);
+  await next.press("Enter");
+  await next.fill(second);
+  await act(flow.locator("#sd-flow-add"));
+  await steps.nth(1).waitFor();
+  check(await steps.count() === 2, "Enter and Add each create one flow step");
+  await act(steps.nth(1).locator("[data-move=up]"));
+  const ordered = await page.inputValue("#sd-instructions");
+  check(ordered.startsWith(original) && ordered.endsWith(`1. ${second}\n2. ${first}`), "moving a step updates the numbered instructions immediately");
+  check(await flow.evaluate((el) => el.scrollWidth <= el.clientWidth + 1) && await noHScroll(page), "no horizontal scroll (flow)");
+  if (mobile) await steps.first().evaluate((el) => el.scrollIntoView({ block: "center" }));
+  else await flow.evaluate(el => el.closest(".sd-field").scrollIntoView({ block: "start" }));
+  await shot(page, cfg, "flow");
+  await act(page.locator("#sd-flow-close"));
+  await flow.waitFor({ state: "hidden" });
+  check(await page.isVisible("#sd-instructions") && await page.inputValue("#sd-instructions") === ordered, "text mode shows the same instructions");
+  await act(page.locator("#sd-flow-open"));
+  await flow.waitFor(); // dynamic import on each open, including a tap on a busy mobile device
+  check(await steps.count() === 2 && await steps.first().locator("input").inputValue() === second &&
+    await steps.last().locator("input").inputValue() === first, "reopening the flow preserves both steps in order");
+  await act(page.locator("#sd-flow-test"));
+  await page.waitForSelector("#sd-test-input:focus");
+  check(await page.locator("#sd-test-input:focus").isVisible() && (!mobile || await page.getAttribute("#sd-ptab-test", "aria-selected") === "true"),
+    "Test in Flow opens Tester and focuses the prompt");
+  if (mobile) await page.tap("#sd-ptab-edit");
+  await act(steps.first().locator("[data-move=down]"));
+  check(await steps.first().locator("input").inputValue() === first, "moving a flow step down restores its position");
+  await act(steps.last().locator("[data-remove]"));
+  await act(steps.first().locator("[data-remove]"));
+  check(await steps.count() === 0 && await page.inputValue("#sd-instructions") === original, "removing both steps restores the complete template");
+  await act(page.locator("#sd-flow-close"));
   if (mobile) await click("#sd-ptab-test");
-  await click(".sd-test-empty .sd-starter");
+  const [testRequest] = await Promise.all([page.waitForRequest("**/api/chat"), click(".sd-test-empty .sd-starter")]);
+  check(testRequest.postDataJSON().studio?.agent?.instructions === original, "Tester receives the restored instructions without deleted steps");
   await page.waitForSelector(".sd-msg-bot .sd-msg-actions", { timeout: 15000 });
   check((await page.evaluate(() => document.activeElement?.id)) === "sd-test-input", "a Tester starter leaves the focus in the test box");
   await shot(page, cfg, "tester");

@@ -15,6 +15,13 @@ première ouverture de la bibliothèque de connecteurs, § 9), `studio-chip.css`
 
 ## 1. Ce que voit la personne
 
+Dans **Consignes**, **Vue en blocs** permet de saisir une mission et jusqu’à douze étapes.
+Entrée ajoute une étape. Les flèches permettent de la déplacer, y compris au clavier.
+Sur ordinateur, on peut aussi faire glisser le numéro. **Tester** donne la main à l’aperçu.
+**Texte** retrouve les mêmes consignes, avec les étapes dans une liste numérotée en fin de texte.
+Les autres listes et les consignes libres sont conservées. Les blocs ne modifient aucune autorisation.
+L’agent interprète les étapes et choisit ses outils. [Capture et limites](measures/atelier-vision-studio-2026-12-12.md).
+
 Instantané et sans effort : du chat à un agent testé et utilisé en **4 clics** sur ordinateur (Studio, un modèle, une
 amorce dans *Tester*, *Utiliser dans le chat* ; 31 clics et 9 champs avant décembre 2026), 6 sur téléphone.
 

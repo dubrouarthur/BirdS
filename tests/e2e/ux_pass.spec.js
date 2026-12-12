@@ -107,7 +107,7 @@ async function scripted(page, events, ask) {
     // ---- a normal answer slow to start: nothing anxious before 25 s
     await scripted(page, [[100, { type: "status", state: "ready" }], [0, "hold"]], "Explique la photosynthèse");
     await page.waitForTimeout(10000);
-    const sub = await page.locator(".live [data-auto-sub]").innerText().catch(() => "");
+    const sub = (await page.locator(".live [data-auto-sub]").allInnerTexts()).join(" ");
     if (sub.trim()) problems.push(`${c.name}: a line under the wait at 10 s «${sub}»`);
 
     // ---- a paused endpoint: a calm card, in words for people, nothing about where the model runs
@@ -123,11 +123,13 @@ async function scripted(page, events, ask) {
     if (await page.locator(".notice-error").count()) problems.push(`${c.name}: paused endpoint shown as a red error`);
     const down = await page.locator(".notice-calm").innerText().catch(() => "");
     // honest, no delay promised (lot 1, TURN-01)
-    // under maintenance, back soon, come back later (the owner's ask, 03/12/2026)
-    if (!down.includes(fr ? "Bird est en maintenance" : "Bird is under maintenance") ||
-        !down.includes(fr ? "Revenez un peu plus tard" : "Come back a little later") ||
+    if (!down.includes(fr ? "Les modèles de Bird sont en pause" : "Bird’s models are paused") ||
+        !down.includes(fr ? "Votre message est conservé. Réessayez quand un modèle sera disponible."
+                          : "Your message is saved. Try again when a model is available.") ||
         /quelques minutes|few minutes/.test(down))
       problems.push(`${c.name}: paused endpoint text «${down}»`);
+    if (await page.locator("dialog.bp-sheet[open]").count())
+      problems.push(`${c.name}: a failed turn alone triggered a pause dialog`);
     if (/Hugging Face|Inference Endpoints/.test(await page.locator("#conversation").innerText()))
       problems.push(`${c.name}: the host shows in the chat`);
     await shot("down");

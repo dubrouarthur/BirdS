@@ -15,7 +15,7 @@ Bird local serves the default model only: the others are listed, disabled, « En
 
 The owner switches models on and off in the console (birds/web/model_switch.py): a model switched off is never chosen,
 never probed (a probe wakes a paused machine), never a fallback; it is listed « En réserve » (reason ``disabled``).
-Every model off: ``all_off()``, the page says Bird is in beta and back very soon, a turn is refused with
+Every model off: ``all_off()``, the page explains the voluntary shutdown, a turn is refused with
 ``models_disabled``.
 """
 
@@ -62,7 +62,7 @@ class Hosted:
         return self.local or self.switch.on(key)
 
     def all_off(self) -> bool:
-        """Every configured hosted model is switched off: Bird is in beta, back very soon (never on Bird local, never
+        """Every configured hosted model is switched off (never on Bird local, never
         for the demo-only deployment)."""
         if self.local or self.default is None:
             return False
@@ -173,7 +173,7 @@ class Hosted:
             return first
         return self.alternative(first) or (models.DEFAULT if self.on(models.DEFAULT) else first)
 
-    def public(self) -> list[dict]:
+    def public(self, *, hosted_state: str | None = None) -> list[dict]:
         if self.default is None:
             return []
         out = []
@@ -182,6 +182,11 @@ class Hosted:
             # preselected() already checked the priority chain. Listing a hidden
             # backup must not start a paused replica or delay the health response.
             why = self.why_not(key, cached=not self.choice and key != start)
+            # With a single hosted backend the health probe belongs to endpoint.model_state,
+            # not this selector. Reuse its observation for display without probing or changing routing.
+            if (hosted_state == "down" and not self.local and not self.extra
+                    and key == models.DEFAULT and why is None):
+                why = "down"
             out.append(models.public(m, available=why is None, reason=why,
                                      default=key == start,
                                      context=getattr(self.backend(key), "served_context", None)))
@@ -260,7 +265,7 @@ class Hosted:
         def switched(why: str) -> None:
             if status is not None and why in ("unreachable", "endpoint_down", "unknown_model", "wrong_route",
                                               "unauthorized"):  # fmt: skip
-                status.note("down")
+                status.note("paused" if turn.llm.switched_paused else "down")
             if emit is not None:
                 emit(notice("model_fallback", key, other))
 

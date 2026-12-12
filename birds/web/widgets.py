@@ -334,9 +334,13 @@ def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: by
     alts = place_alternatives_card(steps, done)
     if alts:
         out.append(alts)
+    page_images = {}
     for w in extra or []:
         if isinstance(w, dict) and (w.get("type") == "clock" or w.get("type") in HARNESS_CARDS):
-            out.append(json.loads(json.dumps(w)))
+            card = json.loads(json.dumps(w))
+            if card["type"] == "pagecheck":
+                page_images[id(card)] = card.pop("previews", None)
+            out.append(card)
         elif isinstance(w, dict) and w.get("type") == "ask_place" and "find_places" not in done:
             if card := ask_place_card(w, lang):
                 out.append(card)
@@ -399,6 +403,29 @@ def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: by
         if n <= cap and total + n <= MAX_TOTAL_BYTES:
             kept.append(w)
             total += n
+    # Allocate optional pixels last: never displace a later card or discard a check's measured facts.
+    for card in kept:
+        previews = page_images.get(id(card))
+        if not isinstance(previews, list) or card.get("status") not in ("verified", "issues"):
+            continue
+        from birds.canvas.pagecheck import PREVIEW_CHARS, PREVIEW_VIEWS
+        from birds.harness.toolresult import is_data_image
+
+        before = _size(card)
+        limited = []
+        for p in previews[:3]:
+            if (not isinstance(p, dict) or set(p) != {"width", "scheme", "jpeg"}
+                    or (p["width"], p["scheme"]) not in PREVIEW_VIEWS or not isinstance(p["jpeg"], str)
+                    or len(p["jpeg"]) > PREVIEW_CHARS or not is_data_image("data:image/jpeg;base64," + p["jpeg"])):
+                continue
+            candidate = [*limited, p]
+            length = _size({**card, "previews": candidate})
+            if (len(json.dumps(candidate)) <= PREVIEW_CHARS and length <= MAX_SITE_BYTES
+                    and total + length - before <= MAX_TOTAL_BYTES):
+                limited = candidate
+        if limited:
+            card["previews"] = limited
+            total += _size(card) - before
     return kept
 
 

@@ -226,15 +226,16 @@ def test_every_model_off_refuses_the_turn_with_its_code_and_health_says_so():
     app, four, big = _app("none")
     with TestClient(app) as c:
         h = c.get("/api/health").json()
-        assert h["models_off"] is True and h["model_state"] == "off"
+        assert h["models_off"] is True and h["model_state"] == "off" and h["models_paused"] is True
         assert all(not m["available"] for m in h["models"])
         assert {m["reason"] for m in h["models"] if m["id"] != "bird-35b-fast"} == {"disabled"}
         r = c.post("/api/chat", json={"messages": [{"role": "user", "content": "Bonjour"}]})
         assert r.status_code == 503 and r.json()["detail"]["code"] == "models_disabled"
         said = r.json()["detail"]["message"]
-        assert "Write to us" in said and "@" not in said  # the form, never the owner's address in clear
+        assert said == "Bird’s servers are switched off to protect the environment."
         t = c.post("/api/endpoint/test", json={"lang": "fr"}).json()
-        assert t["status"] == "models_disabled" and "bêta" in t["message"]
+        assert t["status"] == "models_disabled"
+        assert t["message"] == "Les serveurs de Bird sont éteints pour préserver l’environnement."
     assert not four.prompts and not big.prompts and not four.probes
 
 

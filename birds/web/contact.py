@@ -1,4 +1,4 @@
-"""« Nous écrire »: the contact form of the « Bird est en bêta » dialog (beta-pause.js, docs/ADMIN.md « Messages »).
+"""« Nous écrire » and one-time reminders when Bird returns (beta-pause.js, docs/ADMIN.md « Messages »).
 
 ``POST /api/contact`` takes a message (10 to 4,000 characters), an optional reply address and name, the language and
 a hidden « website » field that catches bots. Same origin only, 3 sends a minute per address (per instance), plain
@@ -14,7 +14,8 @@ Where a message goes, never lost:
    ``BIRD_CONTACT_FROM``; the visitor's address goes in ``reply_to``. The request goes through Bird's egress guard
    (one fixed host, port 443, public addresses only, no redirect, no proxy variables).
 
-The visitor gets a success as soon as one of the two has it. The owner's address is never in a page or an answer:
+For ordinary messages either channel is enough. A reminder requires a confirmed database receipt and sends no
+email. Its separate newsletter opt-in must be explicit. The owner's address is never in a page or an answer:
 ``GET /api/contact`` says only whether the form is open. Nothing personal is logged.
 """
 
@@ -25,10 +26,12 @@ import threading
 import time
 from collections import deque
 from typing import Literal
+from uuid import UUID
 
 from fastapi import Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from .accounts import clean_email
 from .webinar import EMAIL, clean
 
 MESSAGE_MIN, MESSAGE_MAX = 10, 4000
@@ -59,6 +62,17 @@ def clean_line(text: str | None, limit: int) -> str | None:
     return clean(_INVISIBLE.sub("", text or ""), limit)
 
 
+def reminder_email(value: str) -> str | None:
+    """A single reply address. Reject pasted address lists, controls and invisible characters."""
+    email = clean_email(value)
+    if not email or not EMAIL.fullmatch(email) or not value.isprintable():
+        return None
+    local = email.split("@", 1)[0]
+    if local.startswith(".") or local.endswith(".") or ".." in local or re.search(r'[(),:;<>@"\[\]\\]', local):
+        return None
+    return email
+
+
 class ContactBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     message: str = Field(max_length=MESSAGE_MAX * 2)  # checked again once cleaned (10 to 4,000 characters)
@@ -66,6 +80,15 @@ class ContactBody(BaseModel):
     name: str | None = Field(default=None, max_length=NAME_MAX * 2)
     lang: Literal["fr", "en"] = "fr"
     website: str | None = Field(default=None, max_length=200)  # honeypot: people never see it, bots fill it
+
+
+class ReminderBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    kind: Literal["reminder"]
+    email: str = Field(max_length=EMAIL_MAX + 10)
+    lang: Literal["fr", "en"]
+    newsletter: bool
+    website: str = Field(default="", max_length=200)
 
 
 class SupabaseContact:
@@ -88,8 +111,9 @@ class SupabaseContact:
         return self._client
 
     def call(self, op: str, args: dict):
+        function = "bird_contact_inbox" if op == "reminder" else "bird_contact"
         r = self._http().post(
-            self.url + "/rest/v1/rpc/bird_contact",
+            self.url + "/rest/v1/rpc/" + function,
             json={"op": op, "args": args},
             headers={"apikey": self._key, "Authorization": f"Bearer {self._key}"},
             timeout=self.timeout,
@@ -103,6 +127,12 @@ class SupabaseContact:
         if not isinstance(out, dict) or out.get("ok") is not True:
             raise RuntimeError("unexpected store answer")
         return out.get("id") if isinstance(out.get("id"), str) else None
+
+    def reminder(self, email: str, lang: str, newsletter: bool) -> None:
+        out = self.call("reminder", {"email": email, "lang": lang, "newsletter": newsletter})
+        mid = out.get("id") if isinstance(out, dict) and out.get("ok") is True else None
+        if not isinstance(mid, str) or str(UUID(mid)) != mid.lower():
+            raise RuntimeError("unconfirmed reminder")
 
     def mailed(self, mid: str) -> None:
         self.call("mailed", {"id": mid})
@@ -212,10 +242,24 @@ def mount(app, s, *, same_origin, client_ip, api_error, limiter) -> None:
         return {"open": is_open()}  # never where the messages go
 
     @app.post("/api/contact")
-    def contact_send(body: ContactBody, request: Request) -> dict:
+    def contact_send(body: ContactBody | ReminderBody, request: Request) -> dict:
         same_origin(request)
         if not app.state.contact_limiter.allow(client_ip(request)):
             raise api_error(429, "rate_limited", "too many messages, wait a minute")
+        if isinstance(body, ReminderBody):
+            if body.website:
+                raise api_error(422, "invalid_form", "invalid form")
+            email = reminder_email(body.email)
+            if not email:
+                raise api_error(422, "bad_email", "this email address does not look valid")
+            store = app.state.contact_store
+            if store is None:
+                raise api_error(503, "closed", "reminders are not open on this server")
+            try:
+                store.reminder(email, body.lang, body.newsletter)
+            except Exception:  # noqa: BLE001 - never disclose a receipt or fall back to the owner's mailbox
+                raise api_error(503, "unavailable", "the reminder could not be saved, try again shortly") from None
+            return {"ok": True}
         if body.website:  # a bot filled the hidden field: the same answer as a success, nothing kept
             return {"ok": True}
         message = clean_message(body.message)

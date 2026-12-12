@@ -117,6 +117,9 @@ test("« Messages »: the muted line and a reply link only to the person's own a
   assert.equal(A.replyHref(row, "fr"), "mailto:claire@exemple.fr?subject=Votre%20message%20%C3%A0%20Bird");
   assert.equal(A.replyHref({ email: null }), null);
   assert.equal(A.replyHref({ email: "x?cc=a@b.c" }), null);
+  assert.equal(A.replyHref({ email: "x?cc=a@b.com" }), null);
+  assert.equal(A.replyHref({ email: "x%0d%0abcc=t@example.org" }), null);
+  assert.equal(A.replyHref({ ...row, kind: "reminder" }, "en"), "mailto:claire@exemple.fr?subject=Your%20Bird%20reminder%20request");
   for (const k of ["msg.read", "msg.read.aria", "msg.unread.mark", "msg.unread.aria", "msg.marked", "msg.unmarked"])
     assert.ok(ADMIN_STRINGS.fr[k] && ADMIN_STRINGS.en[k], k);
   const src = readFileSync(new URL("../../birds/web/admin/admin.js", import.meta.url), "utf8");
@@ -126,8 +129,10 @@ test("« Messages »: the muted line and a reply link only to the person's own a
 test("« Contact »: a tab of its own, its badge counts the unread messages, « Demandes » only the requests", () => {
   assert.ok(A.ALL_TABS.includes("contact"));
   assert.equal(A.ALL_TABS.indexOf("contact"), A.ALL_TABS.indexOf("requests") + 1);
-  assert.equal(ADMIN_STRINGS.fr["tab.contact"], "Contact");
-  assert.equal(ADMIN_STRINGS.en["tab.contact"], "Contact");
+  assert.equal(ADMIN_STRINGS.fr["tab.contact"], "Contacts et prospects");
+  assert.equal(ADMIN_STRINGS.en["tab.contact"], "Contacts and leads");
+  for (const kind of ["all", "reminder", "newsletter", "message"])
+    assert.ok(ADMIN_STRINGS.fr["msg." + kind] && ADMIN_STRINGS.en["msg." + kind]);
   const counts = { beta_pending: 2, api: { pending: 1 }, messages_unread: 4 };
   assert.equal(A.tabBadge("requests", counts), 3);
   assert.equal(A.tabBadge("contact", counts), 4);

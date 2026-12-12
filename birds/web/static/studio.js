@@ -1078,9 +1078,33 @@ function textField(id, label, value, max, onInput, { multiline = false, oneLine 
   control.addEventListener("blur", () => view.tried && showProblems(false));
   count();
   requestAnimationFrame(grow);
-  return h("div", { class: "sd-field", "data-field": id.replace(/^sd-/, "") },
+  const field = h("div", { class: "sd-field", "data-field": id.replace(/^sd-/, "") },
     h("div", { class: "sd-label-row" }, h("label", { for: id, class: labelHidden ? "sr-only" : "sd-label", text: label }), counter),
     control, hint && h("p", { class: "sd-hint", id: `${id}-hint`, text: hint }), msg);
+  if (id === "sd-instructions") {
+    const ui = view.ui;
+    ui.flow = null;
+    const open = button("btn-quiet btn-small", "branch", lang() === "fr" ? "Vue en blocs" : "Flow view", async () => {
+      try {
+        const { showFlow } = await import("./studio-flow.js");
+        if (!open.isConnected || ui.flow) return;
+        ui.flow = showFlow(field, open, control, {
+          lang: lang(), close() { ui.flow = null; grow(); },
+          linkGoal(id) {
+            ui.edit.querySelector(".sd-jumps button").setAttribute("aria-controls", id);
+            field.querySelector("label").htmlFor = id;
+          },
+          jump(target) { ui.edit.querySelector(`.sd-jumps [aria-controls="${target}"]`)?.click(); },
+          test() { if (narrow()) setPane("test"); $("sd-test-input")?.focus(); },
+        });
+        ui.flow.refresh(view.draft);
+      } catch {
+        note(t("studio.err.generic"), "error");
+      }
+    }, { id: "sd-flow-open", "aria-expanded": "false" });
+    field.firstChild.append(open);
+  }
+  return field;
 }
 
 function form() {
@@ -1133,7 +1157,8 @@ function jumps() {
     pane.scrollTop += target.getBoundingClientRect().top - pane.getBoundingClientRect().top - nav.offsetHeight - parseFloat(getComputedStyle(pane).paddingTop) - 12;
   };
   const nav = h("nav", { class: "sd-jumps", "aria-label": t("studio.jump") },
-    links.map(([id, label]) => h("button", { type: "button", text: t(label), "aria-controls": id, onclick: () => jump(id) })));
+    links.map(([id, label]) => h("button", { type: "button", text: t(label), "aria-controls": id,
+      onclick: e => jump(e.currentTarget.getAttribute("aria-controls")) })));
   return nav;
 }
 
@@ -1573,6 +1598,7 @@ function refresh() {
   if (!ui) return;
   const a = view.draft;
   view.changes = D.changedFields(a, view.base);
+  ui.flow?.refresh(a);
   view.dirty = !view.base || view.changes.length > 0;
   view.problems = D.agentProblems(a);
   const key = `${D.initial(a.name)}${a.color}`;
@@ -1633,6 +1659,7 @@ function showProblems(focusFirst) {
   }
   if (focusFirst && view.problems?.length) {
     const p = view.problems[0];
+    if (p.field === "instructions") ui.flow?.close();
     $(FIELD_OF[p.field])?.focus();
   }
 }

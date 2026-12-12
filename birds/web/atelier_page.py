@@ -1,7 +1,7 @@
 """Check the saved web entry with the private Atelier's browser before reporting completion.
 
-The checker sees the same bounded web files as the preview, in a separate session. Only counts
-and fixed diagnostic messages leave this module, never project code or a page's own error text.
+The checker sees the same bounded web files as the preview, in a separate session. The private
+chat can display the resulting images, never project code or a page's own error text.
 """
 from __future__ import annotations
 
@@ -110,7 +110,7 @@ def _report(doc, check, lang, layout):
             problems.append("Les deux largeurs n’ont pas pu être vérifiées intégralement." if fr else
                             "The check did not finish at both widths.")
     ok = check.ok and not problems
-    card = check.card(lang)
+    card = check.preview_card(lang)
     if check.checked:
         card.update(items=[], status="verified" if ok else "issues")
     return {"checked": check.checked, "ok": ok, "problems": problems, "reason": check.reason, "card": card}
@@ -142,7 +142,17 @@ class Snapshot:
         except Exception:  # noqa: BLE001 - optional preview preparation must never invalidate a Git save
             self.doc = None
 
-    def verify(self, *, head, target, client, session, health, ctx, layout):
+    def unchanged(self, projects, token, head):
+        """A read-only check can show the current page without manufacturing a commit."""
+        try:
+            repo = projects.open(token)
+            if head and repo.ref() == head:
+                self.doc = _document(repo, head, self.lang)
+                self.head = head
+        except Exception:  # noqa: BLE001 - a concurrent checkout may have moved
+            self.doc, self.head = None, None
+
+    def verify(self, *, head, target, client, session, health, ctx, layout, reviewer=None):
         """One bounded browser check per accepted web edit, only after the save succeeds."""
         if not self.doc or head != self.head:
             return None
@@ -156,7 +166,12 @@ class Snapshot:
                 from birds.web import canvas_web
 
                 check = pagecheck.check(target, self.doc, (canvas_web.FRAME_HTML, canvas_web.FRAME_CSP),
-                                        session=session, shot=0, client=client)
-            return _report(self.doc, check, self.lang, layout)
+                                        session=session, shot=0, shots=True, client=client)
+            report = _report(self.doc, check, self.lang, layout)
+            if check.checked and check.shots:
+                from . import atelier_visual
+
+                atelier_visual.review(reviewer, check, ctx, report)
+            return report
         except Exception:  # noqa: BLE001 - malformed HTML or an unavailable checker must not hide a successful save
             return {"checked": False, "ok": False, "problems": [], "reason": "failed"}

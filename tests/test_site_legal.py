@@ -294,7 +294,13 @@ def test_the_chat_links_the_legal_pages_from_the_sign_in_sheet_and_the_about_vie
     # in the card: the slot, then the small line that opens with the terms (the « kept » sentence is now the one line
     # above the form, « Votre message partira dès la connexion », UX audit 03/12/2026)
     assert re.search(r'signInBlock\("wall"\)\),\n    h\(\n      "div",\n      \{ class: "acct-small" \},\n      legalLine\(\),', account)  # fmt: skip
-    assert 'h("div", { class: "acct-slot", "data-where": "panel" }, signInBlock("panel")),\n      legalLine(),' in account
+    # In the guest panel the optional developer form may intervene. The legal line always follows both.
+    panel = account.split("function paintPanel() {", 1)[1].split("if (!acc.account) {", 1)[1].split("];", 1)[0]
+    assert re.search(
+        r'h\("div", \{ class: "acct-slot", "data-where": "panel" \}, signInBlock\("panel"\)\),\s*'
+        r"(?:state\.health\?\.auth\?\.dev_password === true && devPanel\(\),\s*)?legalLine\(\),",
+        panel,
+    )
     i18n = (STATIC / "account-i18n.js").read_text(encoding="utf-8")
     assert '"account.legal": "En continuant, vous acceptez les {terms} et la {privacy} de Bird."' in i18n
     assert '"account.legal": "By continuing, you accept Bird\'s {terms} and {privacy}."' in i18n

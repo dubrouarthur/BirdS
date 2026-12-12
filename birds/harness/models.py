@@ -656,6 +656,7 @@ class TurnClient:
         self._keys = (primary_key, fallback_key)
         self._lock = threading.Lock()
         self.switched: str | None = None
+        self.switched_paused = False
 
     @property
     def current(self):
@@ -670,10 +671,11 @@ class TurnClient:
             raise AttributeError(name)
         return getattr(self.current, name)
 
-    def _switch(self, why: str) -> None:
+    def _switch(self, why: str, *, paused: bool = False) -> None:
         with self._lock:
             if self.switched or self._f is None:
                 return
+            self.switched_paused = paused
             self.switched = why
         if self._on_switch:
             try:
@@ -702,7 +704,7 @@ class TurnClient:
             moved = e.kind in FALLBACK_KINDS or (method == "chat" and e.kind == "bad_request")
             if client is self._f or self._f is None or shown["n"] or not moved:
                 raise
-            self._switch(e.kind)
+            self._switch(e.kind, paused=e.paused)
             kw["on_token"] = user_token
             if kw.get("extra"):  # the chosen model's sampling is not the fallback's
                 kw["extra"] = {k: v for k, v in kw["extra"].items() if k not in _SAMPLING_KEYS}
@@ -756,7 +758,14 @@ class Status:
         self.since: float | None = None  # when the current start was first seen (Unix s), for the page's waiting bar
         self._running = False
         self._observations = 0
+        self._paused = False
         self._lock = threading.Lock()
+
+    @property
+    def paused(self) -> bool:
+        """Only fresh, explicit evidence. Reading this flag never starts a probe."""
+        with self._lock:
+            return self._paused and self.value == "down" and self.clock() - self.at < self.ttl
 
     def get(self) -> str:
         with self._lock:
@@ -771,12 +780,12 @@ class Status:
             def run():
                 asked = time.time()
                 try:
-                    v = self.llm.status()
+                    v = getattr(self.llm, "health_status", self.llm.status)()
                 except Exception:  # noqa: BLE001
                     v = "down"
                 with self._lock:
                     if observations == self._observations:  # no more recent evidence from a live turn
-                        self._keep(v if v in ("ready", "waking", "down") else "down", asked)
+                        self._keep(v if v in ("ready", "waking", "down", "paused") else "down", asked)
                     self._running = False
                 done.set()
 
@@ -795,7 +804,8 @@ class Status:
             self.since = time.time() if seen_at is None else seen_at
         elif value != "waking":
             self.since = None
-        self.value, self.at = value, self.clock()
+        self._paused = value == "paused"
+        self.value, self.at = "down" if self._paused else value, self.clock()
 
 
 REASONS = {
