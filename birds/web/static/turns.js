@@ -2969,6 +2969,9 @@ function renderUser(turn, i) {
                   compact: true,
                   onOpen: () => handlers.onLightbox(turn.images, k),
                 }),
+                !turn.shared && state.health?.tools?.includes("generate_image") &&
+                  button("btn-ghost btn-small", "edit", state.prefs.lang === "en" ? "Edit" : "Retoucher",
+                    () => handlers.onPhoto?.({ turn, index: k }), { "data-act": "photo-edit", "aria-haspopup": "dialog" }),
               ),
             ),
           ),

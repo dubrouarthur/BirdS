@@ -766,7 +766,10 @@ def test_static_payload_budget():
     # Only imported on the local dev sign-in panel. No dev form is loaded by the public chat.
     dev_form = STATIC_DIR / "account-dev.js"
     assert dev_form.stat().st_size < 2_500
-    files = [p for p in files if p != dev_form]
+    # Image cards come with the first rich answer. The edit dialog only loads on explicit request.
+    image_ui = {STATIC_DIR / name for name in ("image-card.js", "image-card.css", "image-edit.js", "image-edit.css")}
+    assert sum(p.stat().st_size for p in image_ui) < 36_500
+    files = [p for p in files if p != dev_form and p not in image_ui]
     total = sum(p.stat().st_size for p in files if p not in connector_assets | studio_ui | revisions
                 and not {fonts, vendor, brand_type, media, academy} & set(p.parents))
     # the brand film of the « Bird est en bêta » dialog (static/media: bird-beta.mp4 960x540 H.264 without sound,
@@ -1208,7 +1211,8 @@ def test_static_payload_budget():
     # Connector UI budget moved above, including the new catalogue. Chat without it measured 5,506,600.
     # 282,634 bytes of Studio assets moved above. Allow 5 kB for checkout media and sidebar navigation.
     # Session controls and bilingual project network policy (+11 kB, including validation and errors).
-    assert total < 5_237_000, f"static payload is {total} bytes"
+    # Image UI split out above, with 3 kB reserved for chat routing and local recovery.
+    assert total < 5_216_000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

@@ -114,15 +114,16 @@ test("the card: the picture from the answer's own file, alt text, caption, actio
   assert.match(texts(el), /Version 2/);
   assert.match(texts(el.querySelector(".image-caption")), /Image générée par IA · modèle Bird Image · via Hugging Face/);
   assert.doesNotMatch(texts(el), /qwen/i);
-  assert.deepEqual(acts(el).filter((a) => !/chip|restore|copy/.test(a)), ["image-download", "image-regen", "image-vary", "image-zoom", "image-versions"]);
-  // « Régénérer », « Varier » and the chips send the next message
+  assert.deepEqual(acts(el).filter((a) => !/chip|restore|copy/.test(a)), ["image-edit", "image-download", "image-regen", "image-vary", "image-zoom", "image-versions"]);
+  // Suggestions open the review dialog on exactly this file. No unbound send.
   asked.length = 0;
   el.querySelectorAll("[data-act]").find((b) => b.getAttribute("data-act") === "image-regen").click();
   el.querySelectorAll("[data-act]").find((b) => b.getAttribute("data-act") === "image-vary").click();
   el.querySelector(".image-chip").click();
   assert.equal(asked.length, 3);
-  assert.match(asked[0], /^Régénère cette image/);
-  assert.match(asked[2], /plus réaliste/);
+  assert.equal(asked[0].file, turn.files[0]);
+  assert.match(asked[0].prompt, /^Régénère cette image/);
+  assert.match(asked[2].prompt, /plus réaliste/);
   // the earlier version: its thumbnail comes from the earlier turn's file, and can be taken back
   const list = el.querySelector(".image-versions");
   assert.equal(list.getAttribute("hidden"), ""); // closed at first
@@ -135,7 +136,7 @@ test("the card: the picture from the answer's own file, alt text, caption, actio
   assert.match(thumb.getAttribute("src"), /^blob:test\//);
   assert.equal(thumb.getAttribute("alt"), "Version 1 : Chat astronaute");
   list.querySelectorAll("[data-act]")[0].click();
-  assert.match(asked[3], /version 1/);
+  assert.equal(asked[3].file, state.conv.turns[0].files[0]);
   assert.match(texts(el), /1 sur 3 images restantes aujourd'hui/);
   assert.match(texts(el.querySelector(".image-details")), /a photorealistic astronaut cat at sunset/);
   assert.match(texts(el.querySelector(".image-details")), /1344 × 768 px · Graine 11/);
@@ -144,7 +145,7 @@ test("the card: the picture from the answer's own file, alt text, caption, actio
 test("a first version has no versions button, and nothing reads « null »", () => {
   const first = { ...W, version: 1, file: "bird-image-0a1b2c3d-v1.jpg", history: [] };
   const el = renderImage(first, turnOf(first.file));
-  assert.deepEqual(acts(el).filter((a) => !/chip|copy/.test(a)), ["image-download", "image-regen", "image-vary", "image-zoom"]);
+  assert.deepEqual(acts(el).filter((a) => !/chip|copy/.test(a)), ["image-edit", "image-download", "image-regen", "image-vary", "image-zoom"]);
   assert.doesNotMatch(texts(el), /null|undefined/);
   assert.doesNotMatch(texts(el), /Version 1/);
 });
@@ -154,11 +155,14 @@ test("findFile: this turn first, then the newest earlier one; never a file witho
   const b = turnOf("a.jpg");
   b.files[0].data = Buffer.from("zz").toString("base64");
   assert.equal(findFile("a.jpg", a, [b]), a.files[0]);
+  const empty = { files: [] };
+  assert.equal(findFile("a.jpg", empty, [a, empty, b]), a.files[0]);
+  assert.equal(findFile("a.jpg", empty, [empty, b]), null);
   assert.equal(findFile("a.jpg", { files: [] }, [a, b]), b.files[0]);
   assert.equal(findFile("a.jpg", null, [{ files: [{ name: "a.jpg", data: "" }] }]), null);
 });
 
-test("a picture that is no longer on this device: said plainly, with a way to make it again", () => {
+test("a picture that is no longer on this device: show a placeholder while waiting for the original", () => {
   state.conv = { turns: [] };
   const el = renderImage(W, { answer: {}, files: [] });
   assert.equal(el.getAttribute("data-state"), "ok"); // the skeleton first: files may follow the card
@@ -175,7 +179,7 @@ test("refusal and quota cards: plain words, no picture, no prompt echoed", () =>
   assert.match(texts(odd), /filtre de sécurité/);
   const q = renderImage({ type: "image", state: "quota", cap: "person", limit: 3, tier: "anon", resets: 1797033600 }, turnOf());
   assert.match(texts(q), /Vous avez créé vos 3 images d'aujourd'hui/);
-  assert.match(texts(q), /Un compte gratuit en donne davantage/);
+  assert.match(texts(q), /compte Bird gratuit.*une image par jour/);
   const d = renderImage({ type: "image", state: "quota", cap: "deployment", limit: 3, tier: "anon", resets: 0 }, turnOf());
   assert.match(texts(d), /Bird a atteint son nombre d'images/);
   assert.doesNotMatch(texts(d), /compte gratuit/);
@@ -190,4 +194,37 @@ test("refusal and quota cards: plain words, no picture, no prompt echoed", () =>
   // markup in a title or a prompt stays text
   const x = renderImage({ type: "image", state: "refused", rule: "gore", title: "<img src=x onerror=alert(1)>" }, turnOf());
   assert.equal(x.querySelector("img"), null);
+});
+
+test("one daily image reads as a singular limit on the image and quota card", () => {
+  for (const [lang, re, used] of [["fr", /Votre image du jour/, /utilisé votre image/], ["en", /image for today/, /used your image/]]) {
+    state.prefs.lang = lang;
+    const ok = renderImage({ ...W, limit: 1, left: 0 }, turnOf(W.file));
+    const q = renderImage({ type: "image", state: "quota", cap: "person", tier: "pro", limit: 1, resets: 1735689600 }, turnOf());
+    assert.match(texts(ok), re);
+    assert.match(texts(q), used);
+    assert.doesNotMatch(texts(q), /1 (images|pictures)|Qwen/);
+  }
+  state.prefs.lang = "fr";
+});
+
+test("photo selection survives retry, never falls back to another image or a thumbnail", async () => {
+  const { locate, editPayload } = await import("../../birds/web/static/image-edit.js");
+  const user = { id: "one", role: "user", images: [{ name: "same.jpg" }, { name: "same.jpg" }] };
+  const sent = new WeakMap([[user, [1, 2].map(n => ({ name: "same.jpg", url: "data:image/jpeg;base64," + Buffer.from([n]).toString("base64") }))]]);
+  const first = { ...turnOf(W.history[0].file), id: "two", role: "assistant" };
+  const conv = { turns: [user, first] };
+  const intent = { scope: locate(conv, { turn: user, index: 1 }), content: "Edit this image. Blur the background." };
+  assert.deepEqual(editPayload(conv, intent, sent).images, [sent.get(user)[1]]);
+  assert.equal(editPayload(conv, intent, new WeakMap()), null);
+  const scope = locate(conv, { file: first.files[0] });
+  const task = { ...intent, scope };
+  assert.deepEqual(editPayload(conv, task, sent).made, [{ name: W.history[0].file, turn: 1, content: B64 }]);
+  conv.turns.push({ ...turnOf(W.file), id: "three", role: "assistant" });
+  assert.equal(editPayload(conv, task, sent).images[0].url, "data:image/jpeg;base64," + B64);
+  first.files[0].data = "";
+  assert.equal(editPayload(conv, task, sent), null);
+  assert.equal(editPayload({ turns: [] }, intent, sent), null);
+  user.shared = true;
+  assert.equal(locate(conv, { turn: user, index: 1 }), null);
 });

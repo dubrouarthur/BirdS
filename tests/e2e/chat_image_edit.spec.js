@@ -1,0 +1,132 @@
+// BIRD_URL=http://127.0.0.1:9411/ node tests/e2e/chat_image_edit.spec.js
+// Local demo. Synthetic image cards and JPEGs only. No model or image provider is called.
+const { chromium } = require("playwright");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+
+const base = process.env.BIRD_URL || "http://127.0.0.1:9411/";
+const name = n => `bird-image-00112233-v${n}.jpg`;
+function answer(version, jpeg) {
+  const title = version === 1 ? "Festival d’été" : "Summer Festival";
+  const widget = {
+    type: "image", v: 1, state: "ok", id: "00112233", file: name(version), version, title,
+    width: 900, height: 900, aspect: "square", alt: title, prompt: "Summer poster", source: {},
+    history: version === 2 ? [{ version: 1, file: name(1), title: "Festival d’été" }] : [],
+    left: 0, limit: 1,
+  };
+  return {
+    type: "answer", content: title, stop_reason: "answer", widgets: [widget],
+    files: [{ name: name(version), mime: "image/jpeg", data: jpeg, size: Buffer.from(jpeg, "base64").length }],
+  };
+}
+
+async function scenario(browser, lang) {
+  const phone = lang === "fr";
+  const p = await browser.newPage({ viewport: phone ? { width: 360, height: 780 } : { width: 1280, height: 840 },
+    isMobile: phone, hasTouch: phone, colorScheme: phone ? "light" : "dark" });
+  const errors = [], sent = [], external = [];
+  p.setDefaultTimeout(12000);
+  p.on("pageerror", e => errors.push(e.message));
+  await p.addInitScript(lang => localStorage.setItem("bird.prefs", JSON.stringify({ lang, welcomed: true })), lang);
+  await p.route("**/*", route => {
+    const url = new URL(route.request().url());
+    if (url.origin === new URL(base).origin || ["blob:", "data:"].includes(url.protocol)) return route.continue();
+    external.push(url.origin);
+    return route.abort();
+  });
+  await p.route("**/api/health*", async route => {
+    const res = await route.fetch();
+    const data = await res.json();
+    data.tools = [...data.tools, "generate_image"];
+    await route.fulfill({ response: res, json: data });
+  });
+  const health = p.waitForResponse(r => r.url().includes("/api/health"));
+  await p.goto(base);
+  await health;
+  const jpeg = await p.evaluate(() => {
+    const c = document.createElement("canvas");
+    c.width = c.height = 900;
+    const g = c.getContext("2d");
+    g.fillStyle = "#bdf2e0"; g.fillRect(0, 0, 900, 900);
+    g.fillStyle = "#fc7b58"; g.beginPath(); g.arc(480, 520, 286, 0, 7); g.fill();
+    g.fillStyle = "#1f355a"; g.font = "bold 92px sans-serif"; g.fillText("Festival d’été", 50, 180);
+    return c.toDataURL("image/jpeg").split(",")[1];
+  });
+  const first = Buffer.concat([Buffer.from(jpeg, "base64"), Buffer.alloc(360000, 1)]).toString("base64");
+  await p.route("**/api/chat", route => {
+    sent.push(route.request().postDataJSON());
+    const turn = sent.length === 1 ? answer(1, first) : sent.length === 2 ? answer(2, jpeg) :
+      { type: "answer", content: "OK", stop_reason: "answer" };
+    const body = [turn, { type: "final", pending: [] }, { type: "done" }].map(e => `data: ${JSON.stringify(e)}\n\n`).join("");
+    return route.fulfill({ contentType: "text/event-stream", body });
+  });
+  await p.setInputFiles("#file-input", [
+    { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("Excluded private file") },
+    { name: "poster.jpg", mimeType: "image/jpeg", buffer: Buffer.from(jpeg, "base64") },
+  ]);
+  await p.locator(".att-tray .att-card").nth(1).waitFor();
+  await p.fill("#composer-input", "Création originale");
+  await p.click("#btn-send");
+  const cards = p.locator('.widget-image[data-state="ok"]');
+  const dialog = p.locator(".image-edit");
+  const submit = dialog.locator('[data-act="image-submit"]');
+  await cards.first().locator(".image-picture").waitFor();
+  assert.match(await cards.first().innerText(), phone ? /image du jour/ : /image for today/);
+  assert.equal(await p.locator("#image-edit-css").count(), 0);
+  await p.fill("#composer-input", "Mon brouillon");
+  await cards.first().locator('[data-act="image-edit"]').click();
+  await dialog.waitFor();
+  assert.equal(await submit.isDisabled(), true);
+  await dialog.locator(".image-presets button").first().click();
+  await p.waitForFunction(() => document.querySelector(".image-source img")?.naturalWidth === 900);
+  if (process.env.SHOTS) await p.screenshot({ path: path.join(process.env.SHOTS, `edit-${lang}.png`) });
+  assert.equal(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
+  assert.equal(sent.length, 1);
+  await submit.click();
+  await cards.nth(1).waitFor();
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].messages.length, 1);
+  assert.match(sent[1].messages[0].content, phone ? /^Retouche cette image.*anglais/ : /^Edit this image.*English/);
+  assert.equal(sent[1].made?.[0]?.content, first);
+  assert.equal(sent[1].made.length, 1);
+  assert.equal(sent[1].images, undefined);
+  assert.deepEqual(sent[1].attachments, []);
+  assert.equal(await p.inputValue("#composer-input"), "Mon brouillon");
+  await cards.nth(1).locator('[data-act="image-versions"]').click();
+  await cards.nth(1).locator('[data-act="image-restore"]').click();
+  await dialog.waitFor();
+  assert.match(await dialog.innerText(), /Version 1/);
+  await dialog.locator("textarea").fill("Ajoute une étoile.");
+  await submit.click();
+  await p.waitForFunction(() => document.querySelectorAll(".turn-user").length === 3 && !document.querySelector("#conversation.is-busy"));
+  assert.equal(sent[2].images?.[0]?.url, "data:image/jpeg;base64," + first);
+  assert.equal(sent[2].made, undefined);
+  await p.locator('[data-act="photo-edit"]').first().click();
+  await dialog.locator(".image-presets button").nth(1).click();
+  await p.keyboard.press("Escape");
+  assert.equal(sent.length, 3);
+  assert.equal(await p.inputValue("#composer-input"), "Mon brouillon");
+  await p.locator('[data-act="photo-edit"]').first().click();
+  await dialog.locator(".image-presets button").nth(1).click();
+  await submit.click();
+  await p.waitForFunction(() => document.querySelectorAll(".turn-user").length === 4 && !document.querySelector("#conversation.is-busy"));
+  assert.equal(sent.length, 4);
+  assert.deepEqual(sent[3].images, sent[0].images);
+  assert.deepEqual(sent[3].attachments, []);
+  assert.match(sent[3].messages[0].content, phone ? /dessin animé/ : /cartoon/);
+  await p.reload();
+  await cards.first().locator(".image-picture").waitFor();
+  await p.locator('[data-act="photo-edit"]').first().click();
+  await p.locator("#toasts .toast").filter({ hasText: phone ? /image d’origine/ : /original image/ }).waitFor();
+  assert.equal(sent.length, 4);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(external, []);
+  console.log(lang, "original, latest and earlier images, edited prompts, draft, reload, local persistence OK");
+  await p.close();
+}
+(async () => {
+  const browser = await chromium.launch();
+  try {
+    for (const lang of ["fr", "en"]) await scenario(browser, lang);
+  } finally { await browser.close(); }
+})().catch(err => { console.error(err.message.slice(0, 500), err.stack?.slice(-500)); process.exitCode = 1; });

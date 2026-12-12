@@ -281,6 +281,7 @@ const STALL_MS = 35000;
 state.agent = loadAgentMode(globalThis.localStorage, globalThis.sessionStorage);
 
 const PASTE_AS_FILE = 3000; // characters: longer pasted text becomes an attached document
+const GENERATED = /^bird-image-[0-9a-f]{8}-v\d{1,3}\.jpg$/;
 const KEEP_FILE_B64 = 400_000; // larger generated files are not kept in localStorage
 
 // — conversations (localStorage)
@@ -658,6 +659,7 @@ function loadTurns(list) {
               ...(Array.isArray(x.quotes) && x.quotes.length
                 ? { quotes: x.quotes.filter((q) => typeof q === "string" && q).slice(0, 3) }
                 : {}),
+              ...(x.scope?.kind === "photo" ? { scope: x.scope } : {}),
               ...(x.hidden ? { hidden: true } : {}),
               ...(x.shared ? { shared: true } : {}), // copied from someone else's link (share.js): quoted, never replayed
               // asked from a workbook's Bird panel: the panel shows it again, the bubble names the range
@@ -773,18 +775,21 @@ function keepThumbs(conv, user) {
  * images of earlier messages get their thumbnails back; what is gone stays « à joindre de nouveau ». */
 async function restoreKept(conv) {
   const lost = (conv.attachments || []).filter((a) => a.lost);
-  const ghosts = [];
+  const ghosts = [], pictures = [];
   const walk = (list) => {
     for (const turn of list || []) {
       if (turn.role === "user" && turn.id)
         for (const img of turn.images || [])
           if (!img.thumb) ghosts.push([turn, img]);
+      if (turn.role === "assistant" && !turn.shared)
+        for (const f of turn.files || [])
+          if (!f.data && GENERATED.test(f.name)) pictures.push([turn, f]);
       for (const tail of turn.alts?.list || [])
         if (Array.isArray(tail)) walk(tail);
     }
   };
   walk(conv.turns);
-  if (!lost.length && !ghosts.length) return;
+  if (!lost.length && !ghosts.length && !pictures.length) return;
   const map = await kept.load(conv.id);
   let changed = false;
   for (const doc of lost) {
@@ -798,6 +803,10 @@ async function restoreKept(conv) {
       });
       changed = true;
     }
+  }
+  for (const [turn, f] of pictures) {
+    const data = map.get(`generated/${turn.id}:${f.name}`)?.content;
+    if (data) { f.data = data; changed = true; }
   }
   for (const [turn, img] of ghosts) {
     const blob = map.get(`img/${turn.id}:${img.name}`)?.blob;
@@ -3659,6 +3668,10 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       if (event.plan !== undefined) turn.plan = PL.cleanPlan(event.plan); // the final checklist, or none
       lazy.mods.canvas?.onAnswer(conv, turn, event.canvas);
       turn.files.push(...(event.files || []));
+      if (!pz.isTemp(conv))
+        for (const f of event.files || [])
+          if (GENERATED.test(f.name) && f.data?.length > KEEP_FILE_B64)
+            kept.keep(conv.id, "generated", `${turn.id}:${f.name}`, { content: f.data });
       turn.text = "";
       if (turn.resume?.id && turn.files.length) {
         saveConv(conv);
@@ -4034,22 +4047,24 @@ async function runTurn(turn, extra = {}, partial = null) {
     if (conv.project) await projects().catch(() => null);
     await prj?.ready(conv);
     const lastUser = conv.turns.filter((x) => x.role === "user").pop();
-    const target = reattachOnly ? null : MA.reviewFor(lastUser, lastUser?.content);
-    const docs = MA.reviewDocs(conv.attachments, target);
+    const photo = !reattachOnly && lastUser?.scope?.kind === "photo";
+    const target = reattachOnly || photo ? null : MA.reviewFor(lastUser, lastUser?.content);
+    const docs = photo ? [] : MA.reviewDocs(conv.attachments, target);
     // its files after the conversation's own, within the same limits
-    const inProject = prj ? prj.turnExtras(conv, docs) : { attachments: [], payload: {} };
+    const inProject = !photo && prj ? prj.turnExtras(conv, docs) : { attachments: [], payload: {} };
     if (target) inProject.attachments = MA.reviewDocs(inProject.attachments, target, true);
     // « Bases de connaissances »: the passages of the attached bases that best match the message, read on this device
-    const inKb = kb || conv.kb?.length || conv.project ? await knowledge().then((m) => m.turnPayload(conv, !!resend), () => ({})) : {};
+    const inKb = !photo && (kb || conv.kb?.length || conv.project) ? await knowledge().then((m) => m.turnPayload(conv, !!resend), () => ({})) : {};
     // the files this message brings: a table of an earlier message is analysed only when the turn asks for it
     const brought = new Set((lastUser?.attachments || []).map((a) => a.name));
     const problem = MA.reviewError(target, conv, state, extra.images);
-    const files = !problem && MA.madePayload(conv, turn, {
+    const files = photo ? (await import("./image-edit.js")).editPayload(conv, lastUser, sentImages)
+      : !problem && MA.madePayload(conv, turn, {
       target, docs: docs.concat(inProject.attachments), images: extra.images, health: state.health,
       canvas: lazy.mods.canvas, lastUser, resend, sent: (tn) => sentImages.get(tn) || [],
     });
     if (!files) {
-      const message = problem || t("error.attachment_too_long");
+      const message = photo ? t("error.rate.file") : problem || t("error.attachment_too_long");
       turn.status = "error";
       turn.error = { code: "attachment_invalid", message };
       if (state.conv === conv) toast(message, "error");
@@ -4058,8 +4073,11 @@ async function runTurn(turn, extra = {}, partial = null) {
     // the selector loads after the first screen; its pure part is fetched here if it is not there yet
     const sentModel = (await import("./model-picker-data.js")).modelForRequest(state.prefs.hostedModel, state.health, activeMode());
     // « Connecter un dépôt »: the conversation's repository ({repo: {id}}), never in the secure mode
-    const sentRepo = state.health?.bird_local ? {} : (await import("./repo-picker-data.js")).repoPayload(conv);
-    const body = {
+    const sentRepo = photo || state.health?.bird_local ? {} : (await import("./repo-picker-data.js")).repoPayload(conv);
+    const body = photo ? {
+      ...files, lang: state.prefs.lang, conversation_id: conv.cid, temporary: !!pz.isTemp(conv),
+      ...(sentModel ? { model: sentModel } : {}),
+    } : {
       messages: apiMessages(!!resend),
       ...convLangToSend(conv),
       conversation_id: conv.cid,
@@ -4429,14 +4447,13 @@ function send(text, opts = {}) {
     state.busy ||
     pendingConfirm() ||
     !state.online ||
-    busyImages() ||
-    (state.conv.attachments || []).some((a) => a.lost) // attach it again or remove it first (the pill says so)
+    (scope?.kind !== "photo" && (busyImages() || (state.conv.attachments || []).some((a) => a.lost))) // attach it again or remove it first (the pill says so)
   )
     return;
   // the day's quota is used up: nothing is sent, the message and its files stay in the box (quota.js)
   if (activeMode() === "server" && quotaStop()) return quotaNudge();
   // a newer deployment is known: a typed message goes right after a reload, with the code that knows its tools
-  if (!review && state.stale && upd && !opts.resumed && text === input().value && !images.length &&
+  if (scope?.kind !== "photo" && !review && state.stale && upd && !opts.resumed && text === input().value && !images.length &&
       upd.beforeSend(content, state.conv.turns.length ? state.conv.id : ""))
     return;
   const conv = state.conv;
@@ -4462,7 +4479,7 @@ function send(text, opts = {}) {
   // the files and quotes waiting in the message box go with the next message typed there, never with a panel's question
   const newDocs = scope ? [] : conv.attachments.filter((a) => !a.sent && !a.lost);
   // no chip (the message box, or the panel on « Tout le classeur »): what is selected in the open sheet goes along
-  const sheetSel = scope?.range ? null : openSheetSelection(conv, scope);
+  const sheetSel = scope?.range || scope?.kind === "photo" ? null : openSheetSelection(conv, scope);
   const quotes = scope ? [] : (conv.quotes || []).slice(); // « Citer un passage »: shown apart, sent delimited (withQuotes)
   if (!scope) conv.quotes = [];
   conv.turns.push(
@@ -4521,12 +4538,19 @@ function send(text, opts = {}) {
   // renderChat above); an open waiting sheet says « Votre message est gardé »
   if (turn.mode === "server" && modelState() === "waking" && wakingShown()) openWaking({ queued: true });
   runTurn(turn, payload.length ? { images: payload } : {}).then(() => {
-    if (!edited) unsendForQuota(conv, turn, content, images, newDocs);
+    if (!edited && scope?.kind !== "photo") unsendForQuota(conv, turn, content, images, newDocs);
     if (review && turn.error?.code === "quota_reached" && state.conv === conv && input().value === content)
       MA.bindReview(conv, review);
   });
 }
 
+function editPhoto(detail) {
+  import("./image-edit.js").then(m => m.openEdit(detail, sentImages, (text, scope) => {
+    const n = state.conv.turns.length;
+    send(text, { scope, agent: "auto" });
+    return state.conv.turns.length > n;
+  })).catch(() => toast(t("error.network"), "error"));
+}
 const sentImages = new WeakMap(); // user turn -> the images it sent (in memory only), for a regenerate or an edit
 
 /** The request part that sends the question of `user` again: its images while this page still has them, else the
@@ -4799,6 +4823,7 @@ function editSend(i, text) {
     role: "user",
     id: uid("u"),
     content: text,
+    ...(old.scope?.kind === "photo" ? { scope: old.scope } : {}),
     attachments: (old.attachments || []).map((a) => ({ ...a })),
     images: (old.images || []).map((img) => ({ ...img })),
     ...(quotes.length ? { quotes: quotes.slice() } : {}),
@@ -5861,6 +5886,7 @@ async function init() {
     onChartXlsx: chartXlsx,
     onExport: exportAnswer,
     onLightbox: openLightbox,
+    onPhoto: editPhoto,
     onAgentOff: agentOff,
     onSuggest: (text) => send(text), // follow-up chips and transforms (followups.js)
     onPlanLaunch: launchPlan,
@@ -6148,6 +6174,7 @@ async function init() {
       back: $("md-button"),
     });
   });
+  document.addEventListener("bird:retouch", e => editPhoto(e.detail));
   document.addEventListener("bird:ask", (e) => {
     const text = typeof e.detail === "string" ? e.detail.trim() : "";
     if (text && text.length <= 300 && !state.busy && !pendingConfirm()) send(text);

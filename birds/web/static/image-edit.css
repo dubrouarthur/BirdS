@@ -1,0 +1,33 @@
+.image-edit {
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 0;
+  border-radius: 22px;
+  max-height: calc(100dvh - 24px);
+  width: min(510px, calc(100vw - 24px));
+  max-width: none;
+  box-shadow: 0 12px 70px #0002;
+  overscroll-behavior: contain;
+}
+.image-edit::backdrop { background: rgb(18 24 39 / .42); }
+.image-edit form { display: grid; gap: 14px; padding: clamp(16px, 4vw, 24px); }
+.image-edit header, .image-edit footer, .image-presets { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.image-edit header { justify-content: space-between; }
+.image-edit h2 { font-size: 1.25rem; margin: 0; }
+.image-edit footer { justify-content: flex-end; }
+.image-source { display: flex; gap: 16px; align-items: center; margin-bottom: 4px; padding: 10px; background: var(--surface-2); border-radius: 16px; }
+.image-source img { width: 92px; height: 92px; object-fit: contain; border-radius: 10px; }
+.image-source strong { overflow-wrap: anywhere; }
+.image-edit p { margin: 0; font-size: .86rem; line-height: 1.5; color: var(--muted); }
+.image-source p { margin-top: 6px; }
+.image-edit label { font-weight: 600; }
+.image-edit textarea { box-sizing: border-box; width: 100%; min-width: 0; resize: vertical; font: inherit; line-height: 1.5; color: inherit; background: var(--surface); padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 14px; }
+.image-edit-error:empty { display: none; }
+.image-edit .image-edit-error { color: var(--ink); }
+.image-presets .btn { border-radius: 999px; }
+@media (max-width: 430px) {
+  .image-edit form { gap: 12px; }
+  .image-edit .btn { min-height: 40px; }
+  .image-source img { width: 72px; height: 72px; }
+}

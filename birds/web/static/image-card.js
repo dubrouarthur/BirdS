@@ -13,6 +13,10 @@ const B64 = /^[A-Za-z0-9+/=]+$/;
 export const IMAGE_STRINGS = {
   fr: {
     title: "Image",
+    edit: "Retoucher",
+    used: "Votre image du jour a été créée.",
+    "quota.one": "Vous avez utilisé votre image du jour. Une nouvelle image sera disponible à {time}.",
+    "quota.title.one": "Image du jour utilisée",
     version: "Version {n}",
     caption: "Image générée par IA",
     model: "modèle {model}",
@@ -42,13 +46,10 @@ export const IMAGE_STRINGS = {
     versions: "Versions précédentes",
     "versions.hide": "Masquer les versions",
     restore: "Reprendre la v{n}",
-    "restore.ask": "Reprends la version {n} de l'image.",
     "version.alt": "Version {n} : {title}",
     left: "{left} sur {limit} images restantes aujourd'hui",
     gone: "L'image n'est plus sur cet appareil.",
-    "gone.tip": "Les images restent dans le navigateur où elles ont été créées. Vous pouvez la recréer avec la même description.",
-    "gone.again": "Recréer l'image",
-    "gone.ask": "Recrée cette image : {prompt}",
+    "gone.tip": "Joignez votre exemplaire pour le retoucher, ou créez une autre image avec la même description.",
     "refused.title": "Image non générée",
     refused: {
       sexual: "Bird ne crée pas d'images à caractère sexuel ou de nudité.",
@@ -60,15 +61,19 @@ export const IMAGE_STRINGS = {
     "quota.title": "Images du jour utilisées",
     "quota.person": "Vous avez créé vos {limit} images d'aujourd'hui. Le compteur repart à {time}.",
     "quota.deployment": "Bird a atteint son nombre d'images pour aujourd'hui. Cela repart à {time}.",
-    "quota.anon": "Un compte gratuit en donne davantage.",
+    "quota.anon": "Un compte Bird gratuit vous permet de créer une image par jour.",
     "closed.title": "Création d'images non ouverte",
     "closed.title.anon": "Connectez-vous pour créer des images",
     "quota.closed": "La création d'images n'est pas ouverte pour ce type de compte.",
-    "quota.closed.anon": "La création d'images est réservée aux comptes Bird, gratuits.",
+    "quota.closed.anon": "Avec un compte Bird gratuit, créez ou retouchez une image par jour.",
     text: "Image générée par IA — {title}",
   },
   en: {
     title: "Picture",
+    edit: "Edit",
+    used: "You’ve created your image for today.",
+    "quota.one": "You’ve used your image for today. You can create another at {time}.",
+    "quota.title.one": "Daily image used",
     version: "Version {n}",
     caption: "AI-generated picture",
     model: "model {model}",
@@ -98,13 +103,10 @@ export const IMAGE_STRINGS = {
     versions: "Earlier versions",
     "versions.hide": "Hide the versions",
     restore: "Go back to v{n}",
-    "restore.ask": "Go back to version {n} of the picture.",
     "version.alt": "Version {n}: {title}",
     left: "{left} of {limit} pictures left today",
     gone: "The picture is no longer on this device.",
-    "gone.tip": "Pictures stay in the browser where they were made. You can make it again from the same description.",
-    "gone.again": "Make the picture again",
-    "gone.ask": "Make this picture again: {prompt}",
+    "gone.tip": "Attach your copy to edit it, or create a different image from the same description.",
     "refused.title": "Picture not made",
     refused: {
       sexual: "Bird does not make sexual pictures or nudity.",
@@ -116,11 +118,11 @@ export const IMAGE_STRINGS = {
     "quota.title": "Today's pictures are used up",
     "quota.person": "You have made your {limit} pictures for today. The count starts again at {time}.",
     "quota.deployment": "Bird has reached its number of pictures for today. It starts again at {time}.",
-    "quota.anon": "A free account gives more.",
+    "quota.anon": "A free Bird account lets you create one image a day.",
     "closed.title": "Making pictures is not open",
     "closed.title.anon": "Sign in to make pictures",
     "quota.closed": "Making pictures is not open for this kind of account.",
-    "quota.closed.anon": "Making pictures is for Bird accounts, which are free.",
+    "quota.closed.anon": "Create or edit one image a day with a free Bird account.",
     text: "AI-generated picture — {title}",
   },
 };
@@ -152,18 +154,20 @@ export function checkImage(w) {
 /** The base64 of a file of this conversation, by its name: this turn first, then the earlier ones (the versions). */
 export function findFile(name, turn, turns = state.conv?.turns || []) {
   const ok = (f) => f && f.name === name && typeof f.data === "string" && f.data && B64.test(f.data.slice(0, 2000));
-  const own = (turn?.files || []).find(ok);
-  if (own) return own;
-  for (let i = turns.length - 1; i >= 0; i -= 1) {
-    const f = (turns[i]?.files || []).find(ok);
-    if (f) return f;
+  const own = (turn?.files || []).find(f => f?.name === name);
+  if (own) return ok(own) ? own : null;
+  const at = turns.indexOf(turn);
+  for (let i = (at < 0 ? turns.length : at) - 1; i >= 0; i -= 1) {
+    if (turns[i]?.shared || turns[i]?.hidden) continue;
+    const f = (turns[i]?.files || []).find(x => x?.name === name);
+    if (f) return ok(f) ? f : null;
   }
   return null;
 }
 
-const urls = new Map(); // file name -> blob: address (one per picture, kept while the page lives: redraws reuse it)
+const urls = new Map(); // file object -> blob: address (one per picture, kept while the page lives: redraws reuse it)
 function blobOf(file) {
-  if (urls.has(file.name)) return urls.get(file.name);
+  if (urls.has(file)) return urls.get(file);
   try {
     const raw = atob(file.data);
     const bytes = new Uint8Array(raw.length);
@@ -175,7 +179,7 @@ function blobOf(file) {
       URL.revokeObjectURL(gone.url);
       urls.delete(old);
     }
-    urls.set(file.name, made);
+    urls.set(file, made);
     return made;
   } catch {
     return null;
@@ -213,7 +217,8 @@ const ruleOf = (w) => (Object.hasOwn(IMAGE_STRINGS.fr.refused, String(w.rule)) ?
 export function imageText(w) {
   if (!checkImage(w)) return "";
   if (w.state === "refused") return `${it("refused.title")} — ${it(`refused.${ruleOf(w)}`)}`;
-  if (w.state === "quota") return it(w.cap === "closed" ? "closed.title" : "quota.title");
+  if (w.state === "quota") return it(w.cap === "closed" ? "closed.title" :
+    w.cap === "person" && w.limit === 1 ? "quota.title.one" : "quota.title");
   return [
     it("text", { title: w.title || "" }) + (w.version > 1 ? ` (${it("version", { n: w.version })})` : ""),
     w.prompt,
@@ -224,14 +229,15 @@ export function imageText(w) {
     .join("\n");
 }
 
-/** 2 or 3 next asks (the continuity rule): a click sends the ask (« bird:ask », app.js). */
+/** Suggestions open an editable instruction bound to this specific image. */
 export function imageAsks(w) {
   if (!w || w.state !== "ok") return [];
   const landscape = w.aspect === "landscape" || w.aspect === "wide";
   return it("chips").filter((c, i) => !(i === 3 && landscape)).slice(0, 4);
 }
 
-const ask = (q) => document.dispatchEvent(new CustomEvent("bird:ask", { detail: q }));
+const edit = (file, title, prompt = "") =>
+  document.dispatchEvent(new CustomEvent("bird:retouch", { detail: { file, title, prompt } }));
 let seq = 0;
 
 function clock(ts) {
@@ -297,7 +303,7 @@ function versions(w, turn, uid) {
           ? h("img", { class: "image-thumb", src: made.url, alt: it("version.alt", { n: s.version, title: s.title || "" }), loading: "lazy", width: 56, height: 56 })
           : h("span", { class: "image-thumb image-thumb-none", "aria-hidden": "true" }),
         h("span", { class: "image-version-name", text: `v${s.version} · ${String(s.title || s.prompt || "").slice(0, 60)}` }),
-        button("btn-ghost btn-small", "retry", it("restore", { n: s.version }), () => ask(it("restore.ask", { n: s.version })), { "data-act": "image-restore" }),
+        made && button("btn-ghost btn-small", "edit", it("restore", { n: s.version }), () => edit(file, s.title), { "data-act": "image-restore" }),
       );
     }),
   );
@@ -330,9 +336,10 @@ export function renderImage(w, turn) {
     return notice("quota", uid, it(anon ? "closed.title.anon" : "closed.title"), [it(anon ? "quota.closed.anon" : "quota.closed")], anon ? signIn(uid) : null);
   }
   if (w.state === "quota") {
-    const key = w.cap === "deployment" ? "quota.deployment" : "quota.person";
+    const one = w.limit === 1 && w.cap === "person";
+    const key = w.cap === "deployment" ? "quota.deployment" : one ? "quota.one" : "quota.person";
     const anon = w.cap !== "deployment" && w.tier === "anon";
-    return notice("quota", uid, it("quota.title"), [it(key, { limit: w.limit, time: clock(w.resets) }), anon && it("quota.anon")], anon ? signIn(uid) : null);
+    return notice("quota", uid, it(one ? "quota.title.one" : "quota.title"), [it(key, { limit: w.limit, time: clock(w.resets) }), anon && it("quota.anon")], anon ? signIn(uid) : null);
   }
 
   const figure = h("figure", { class: "image-figure", "data-loading": "1", "aria-busy": "true" });
@@ -365,7 +372,7 @@ export function renderImage(w, turn) {
     status.className = "image-note image-note-main";
     status.textContent = it("gone");
     actions.replaceChildren(
-      button("btn-outline btn-small", "retry", it("gone.again"), () => ask(it("gone.ask", { prompt: w.prompt })), { "data-act": "image-again" }),
+      button("btn-outline btn-small", "copy", it("copy"), () => copyText(w.prompt || "", it("copied")), { "data-act": "image-copy" }),
     );
     more.replaceChildren(h("p", { class: "image-note muted", text: it("gone.tip") }));
     section.setAttribute("data-state", "gone");
@@ -388,9 +395,10 @@ export function renderImage(w, turn) {
     const chips = imageAsks(w);
     actions.replaceChildren(
       ...[
+      button("btn-primary btn-small", "edit", it("edit"), () => edit(file, w.title), { "data-act": "image-edit", "aria-haspopup": "dialog" }),
       button("btn-outline btn-small", "download", it("download"), () => download(fileName(w), "image/jpeg", made.blob), { "data-act": "image-download" }),
-      button("btn-outline btn-small", "retry", it("regen"), () => ask(it("regen.ask")), { "data-act": "image-regen" }),
-      button("btn-outline btn-small", "spark", it("vary"), () => ask(it("vary.ask")), { "data-act": "image-vary" }),
+      button("btn-outline btn-small", "retry", it("regen"), () => edit(file, w.title, it("regen.ask")), { "data-act": "image-regen" }),
+      button("btn-outline btn-small", "spark", it("vary"), () => edit(file, w.title, it("vary.ask")), { "data-act": "image-vary" }),
       button("btn-ghost btn-small", "expand", it("zoom"), () => zoom(made, w), { "data-act": "image-zoom" }),
       toggle,
       ].filter(Boolean),
@@ -402,7 +410,7 @@ export function renderImage(w, turn) {
           h(
             "div",
             { class: "image-next", role: "group", "aria-label": it("next") },
-            chips.map(([label, q]) => h("button", { class: "image-chip", type: "button", "data-act": "image-chip", onclick: () => ask(q), text: label })),
+            chips.map(([label, q]) => h("button", { class: "image-chip", type: "button", "data-act": "image-chip", onclick: () => edit(file, w.title, q), text: label })),
           ),
         h(
           "details",
@@ -417,7 +425,7 @@ export function renderImage(w, turn) {
           ),
           button("btn-ghost btn-small", "copy", it("copy"), () => copyText(w.prompt || "", it("copied")), { "data-act": "image-copy" }),
         ),
-        Number.isInteger(w.left) && Number.isInteger(w.limit) && w.left <= 3 && h("p", { class: "image-left muted", text: it("left", { left: w.left, limit: w.limit }) }),
+        Number.isInteger(w.left) && Number.isInteger(w.limit) && w.left <= 3 && h("p", { class: "image-left muted", text: w.limit === 1 && w.left === 0 ? it("used") : it("left", { left: w.left, limit: w.limit }) }),
       ].filter(Boolean),
     );
   };

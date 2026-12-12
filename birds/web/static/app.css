@@ -5113,6 +5113,7 @@ body.is-page-drop .page-drop {
   gap: 6px;
   margin-block-end: 8px;
 }
+.bubble-gallery [role="listitem"] { display: grid; justify-items: center; gap: 2px; }
 .bubble-gallery .att-card {
   padding: 0;
   border: 0;
