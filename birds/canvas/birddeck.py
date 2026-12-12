@@ -80,7 +80,8 @@ LAYOUTS = ("cover", "section", "bullets", "big_number", "kpis", "two_columns", "
            "timeline", "steps", "chart", "quote", "closing", "custom", "sources")  # fmt: skip
 MAX_ITEMS = {"bullets": 5, "kpis": 4, "timeline": 6, "steps": 5, "compare_rows": 6, "table_rows": 8,
              "closing": 4, "column_items": 5, "image_text": 4}  # fmt: skip
-MAX_WORDS = {"item": 14, "message": 22, "title": 14, "cell": 12, "quote": 45, "text": 70}
+# A full-width recommendation beneath a table can use two lines. _text still checks the fit at 20 pt.
+MAX_WORDS = {"item": 14, "message": 22, "table_message": 28, "title": 14, "cell": 12, "quote": 45, "text": 70}
 PLACEHOLDER = re.compile(
     r"(?i)\b(?:[àa]\s+(?:pr[ée]ciser|compl[ée]ter|chiffrer|d[ée]finir|confirmer|venir|d[ée]terminer)|tbd|tbc|todo|"
     r"lorem ipsum|xxx+|to be (?:defined|confirmed|completed)|n/?a)\b|\[[^\]]{0,40}\]|\?\?|^\s*(?:…|\.\.\.)\s*$")
@@ -1088,7 +1089,7 @@ class Deck:
         h = 3.6 if message else 4.5
         used = self._table(e, ["", *[str(c) for c in columns or []]], rows, M, CONTENT_TOP + 0.15, W - 2 * M, h)
         if message:
-            self._check_text(e["_where"], "message", message, MAX_WORDS["message"])
+            self._check_text(e["_where"], "message", message, MAX_WORDS["table_message"])
             self._text(e, M, CONTENT_TOP + 0.35 + used, W - 2 * M, 0.85, message, (24, 22, 20), self.c["head"], True,
                        role="message")  # fmt: skip
         self._footer(e)
@@ -1109,7 +1110,7 @@ class Deck:
         used = self._table(e, [str(c) for c in header or []], rows, M, CONTENT_TOP + 0.15, W - 2 * M, h,
                            first_bold=False)  # fmt: skip
         if message:
-            self._check_text(e["_where"], "message", message, MAX_WORDS["message"])
+            self._check_text(e["_where"], "message", message, MAX_WORDS["table_message"])
             self._text(e, M, CONTENT_TOP + 0.35 + used, W - 2 * M, 0.85, message, (24, 22, 20), self.c["head"], True,
                        role="message")  # fmt: skip
         self._footer(e)
