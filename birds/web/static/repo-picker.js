@@ -1,10 +1,4 @@
-// « Connecter un dépôt »: a small git button in the composer row, always visible (outside the secure mode), with the
-// repository's name once one is attached. Before the first message it opens a short menu: « Aucun dépôt », the
-// recent repositories, « Nouveau projet », and the person's GitHub repositories (« Connecter GitHub » first when
-// needed) with a branch picker. After the first message the repository stays as it is unless the person asks for
-// « Changer de dépôt ». The menu reuses the Mode Réflexion menu's look (reflexion.css .rf-menu / .rf-opt); a phone
-// gets a bottom sheet. Everything listed comes from this browser's own list or the server's answers, set as text.
-// Logic: repo-picker-data.js.
+// Choose a code project for this conversation. GitHub credentials stay sealed.
 import { activeMode, announce, h, icon, savePrefs, state, store, t, toast } from "./core.js";
 import { STRINGS } from "./i18n.js";
 import * as D from "./repo-picker-data.js";
@@ -19,17 +13,15 @@ for (const [lang, strings] of Object.entries(D.RP_STRINGS)) Object.assign(STRING
 })();
 
 const GH_KEY = "bird.github"; // shared with the code canvas (canvas-git.js): the sealed value only
-const BRANCH_ICON =
-  '<circle cx="6" cy="4.800" r="1.800"/><circle cx="6" cy="15.200" r="1.800"/><circle cx="14" cy="6.600" r="1.800"/><path d="M6 6.600v6.800M14 8.400c0 3.200-3.400 3.600-7 5.300"/>';
 const GH_ICON =
   '<path d="M10 2.800a7.200 7.200 0 0 0-2.300 14c.400.100.500-.200.500-.400v-1.300c-2 .400-2.400-.900-2.400-.900-.300-.800-.800-1.100-.800-1.100-.700-.400 0-.400 0-.400.700.100 1.100.700 1.100.700.600 1.100 1.700.800 2.100.600.100-.500.300-.800.500-1-1.600-.200-3.300-.800-3.300-3.500 0-.800.300-1.400.700-1.900-.100-.200-.300-.900.100-1.900 0 0 .600-.200 2 .700a6.900 6.900 0 0 1 3.600 0c1.400-.900 2-.700 2-.700.400 1 .200 1.700.100 1.900.500.500.700 1.100.700 1.900 0 2.700-1.700 3.300-3.300 3.500.300.200.500.700.500 1.300v2c0 .200.100.500.500.400A7.200 7.200 0 0 0 10 2.800z"/>';
-const svg = (paths, cls = "") => {
-  const wrap = document.createElement("span");
-  wrap.innerHTML = `<svg class="icon ${cls}" viewBox="0 0 20 20" aria-hidden="true" focusable="false">${paths}</svg>`;
-  return wrap.firstChild;
-};
+function git() {
+  const logo = icon("branch", "rp-gh");
+  logo.innerHTML = GH_ICON;
+  return logo;
+}
 
-let ui = null; // {button, menu, scrim, live, hooks, view, gh, pick, busy, unlocked, query, timer}
+let ui;
 const checked = new Set(); // projects asked about once per page (« is it still on the server? »)
 const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
 const registry = () => D.cleanRegistry(store.json(D.REG_KEY, []));
@@ -109,6 +101,7 @@ async function verify(entry) {
 
 function close(focusButton = true) {
   if (!ui || ui.menu.hidden) return;
+  clearTimeout(ui.timer);
   ui.menu.hidden = true;
   ui.scrim.hidden = true;
   ui.button.setAttribute("aria-expanded", "false");
@@ -125,88 +118,67 @@ function place() {
   const box = ui.button.getBoundingClientRect();
   ui.menu.style.insetInlineStart = phone ? "" : `${Math.max(12, Math.min(box.left, window.innerWidth - 372))}px`;
   ui.menu.style.insetBlockEnd = phone ? "" : `${Math.max(12, window.innerHeight - box.top + 8)}px`;
+  ui.menu.style.maxBlockSize = phone ? "" : `min(31rem, ${Math.max(120, box.top - 20)}px)`;
   ui.scrim.hidden = !phone;
 }
 
 function open(byKeyboard = true) {
   ui.view = "list";
   ui.unlocked = false;
+  ui.expanded = true;
+  ui.query = "";
+  ui.conv = state.conv;
+  if (ui.gh.key !== github()?.sealed || ui.gh.query) ui.gh = {};
   render();
   place();
   ui.menu.hidden = false;
+  ui.menu.scrollTop = 0;
   ui.button.setAttribute("aria-expanded", "true");
   document.addEventListener("pointerdown", outside, true);
   focusFirst(byKeyboard);
-  if (github() && state.online && !ui.gh.repos && !ui.gh.loading) loadRepos();
 }
 
 function focusFirst(byKeyboard) {
-  const on =
-    ui.menu.querySelector('.rf-opt[aria-checked="true"]') ||
-    ui.menu.querySelector(".rp-search, .rf-opt, .rp-input, .btn");
-  if (byKeyboard) on?.focus();
-  else ui.menu.focus({ preventScroll: true });
+  const first = ui.menu.querySelector("button:not(:disabled), .rp-input:not(:disabled), a");
+  (byKeyboard && first || ui.menu).focus({ preventScroll: true });
 }
 
-function row({ id, name, hint, on = false, iconEl, onclick, extra, attrs = {} }) {
-  return h(
-    "button",
-    {
-      class: `rf-opt rp-opt${on ? " is-on" : ""}`,
-      type: "button",
-      role: "menuitemradio",
-      tabindex: "-1",
-      "aria-checked": String(on),
-      "aria-describedby": hint ? `rp-h-${id}` : null,
-      onclick,
-      ...attrs,
-    },
-    h("span", { class: "rf-opt-icon", "aria-hidden": "true" }, iconEl),
-    h(
-      "span",
-      { class: "rf-opt-text" },
-      h("span", { class: "rf-opt-name" }, h("b", { class: "rp-name", text: name }), extra),
-      hint && h("span", { class: "rf-opt-hint rp-hint", id: `rp-h-${id}`, text: hint }),
-    ),
-    h("span", { class: "rf-opt-check", "aria-hidden": "true" }, icon("check")),
-  );
+function row(name, hint, logo, attrs, onclick, extra) {
+  return h("button", { class: "rf-opt rp-opt", type: "button", title: hint ? name + " · " + hint : name, onclick, ...attrs },
+    h("span", { class: "rf-opt-icon" }, logo),
+    h("b", { class: "rp-name", text: name }),
+    extra,
+    hint && h("span", { class: "rp-hint", text: hint }),
+    attrs["aria-checked"] === "true" && icon("check"));
 }
-
-const section = (label, id) => h("p", { class: "rp-section", id, text: label });
 
 function render() {
   const conv = state.conv;
   const now = D.cleanRepo(conv?.repo);
-  const lockedNow = D.locked(conv) && !ui.unlocked;
+  const list = ui.view === "list";
+  const env = now && list && ["1", "owner"].includes(state.health?.session_panel);
   ui.live = h("p", { class: "sr-only", "aria-live": "polite" });
-  const head = [
-    h("p", { class: "rf-menu-title rp-title", id: "rp-menu-title", text: t("rp.title") }),
-  ];
-  let body;
-  if (lockedNow) body = lockedView(now);
-  else if (ui.view === "branch") body = branchView();
-  else if (ui.view === "token") body = tokenView();
-  else body = listView(now);
-  ui.menu.replaceChildren(...head, ...body, ui.live);
+  const head = h("div", { class: "rp-head" },
+    h("p", { class: "rpk-title", id: "rp-menu-title", text: t("rp.title") }),
+    env && h("button", { type: "button", class: "btn btn-quiet rp-env", "data-act": "rp-environment",
+      onclick: () => {
+        close();
+        document.dispatchEvent(new CustomEvent("bird:project-environment"));
+      } }, icon("monitor"), t("rp.env")));
+  const body = list ? (now && D.locked(conv) && !ui.unlocked ? lockedView(now) : listView(now))
+    : ui.view === "branch" ? branchView() : tokenView();
+  ui.menu.replaceChildren(head, ...body, ui.live);
+  ui.menu.scrollTop = 0;
   ui.lang = lang();
 }
 
 function lockedView(now) {
-  const card = now
-    ? h(
-        "div",
-        { class: "rp-card" },
-        h("span", { class: "rf-opt-icon", "aria-hidden": "true" }, now.full ? svg(GH_ICON, "rp-gh") : svg(BRANCH_ICON)),
-        h(
-          "span",
-          { class: "rf-opt-text" },
-          h("b", { class: "rp-name", text: now.full || now.name }),
-          h("span", { class: "rf-opt-hint", text: `${now.full ? "GitHub" : t("rp.bird")} · ${t("rp.branch").toLowerCase()} ${now.branch}` }),
-          now.full &&
-            h("a", { class: "rp-link", href: `https://github.com/${now.full}/tree/${encodeURIComponent(now.branch)}`, target: "_blank", rel: "noopener noreferrer", text: `github.com/${now.full}` }),
-        ),
-      )
-    : h("p", { class: "rpk-note", text: t("rp.none.hint") });
+  const card = h("div", { class: "rp-card" },
+    h("span", { class: "rf-opt-icon" }, now.full ? git() : icon("folder")),
+    h("span", { class: "rf-opt-text" },
+      now.full ? h("a", { class: "rp-name rp-link", href: `https://github.com/${now.full}/tree/${encodeURIComponent(now.branch)}`,
+        target: "_blank", rel: "noopener noreferrer", text: now.full }) : h("b", { class: "rp-name", text: now.name }),
+      h("span", { class: "rf-opt-hint", text: `${t("rp.branch")} · ${now.branch}` })));
   return [
     card,
     h("p", { class: "rpk-note", text: t("rp.locked.note") }),
@@ -227,76 +199,38 @@ function lockedView(now) {
 }
 
 function listView(now) {
-  const recent = mine();
-  if (now && !recent.some((r) => r.id === now.id)) recent.unshift(now);
-  const rows = [
-    row({
-      id: "none",
-      name: t("rp.none"),
-      hint: t("rp.none.hint"),
-      on: !now,
-      iconEl: icon("ban"),
-      attrs: { "data-repo": "" },
-      onclick: () => {
-        setRepo(null);
-        close();
-      },
-    }),
-  ];
-  if (recent.length) {
-    rows.push(section(t("rp.recent"), "rp-recent"));
-    for (const r of recent.slice(0, 6)) {
-      rows.push(
-        row({
-          id: r.id.slice(3, 11),
-          name: r.full ? r.full.split("/")[1] : r.name,
-          hint: D.repoLine(r, t),
-          on: now?.id === r.id,
-          iconEl: r.full ? svg(GH_ICON, "rp-gh") : svg(BRANCH_ICON),
-          attrs: { "data-repo": r.id },
-          onclick: () => {
-            setRepo(r);
-            close();
-          },
-        }),
-      );
-    }
-  }
-  rows.push(
-    h("div", { class: "rf-sep", role: "separator" }),
-    row({
-      id: "new",
-      name: t("rp.new"),
-      hint: t("rp.new.hint"),
-      iconEl: icon("plus"),
-      attrs: { "data-act": "rp-new", role: "menuitem", "aria-checked": null, disabled: ui.busy || !state.online || null },
-      onclick: newProject,
-    }),
-  );
-  const gh = github();
-  const ghPart = [h("div", { class: "rf-sep", role: "separator" }), section(t("rp.github"), "rp-gh-title")];
-  if (!state.online) ghPart.push(h("p", { class: "rpk-note", text: t("rp.gh.offline") }));
-  else if (!gh)
-    ghPart.push(
-      row({
-        id: "ghc",
-        name: t("rp.gh.connect"),
-        hint: t("rp.gh.connect.hint"),
-        iconEl: svg(GH_ICON, "rp-gh"),
-        attrs: { "data-act": "rp-gh-connect", role: "menuitem", "aria-checked": null },
-        onclick: connectGithub,
-      }),
-    );
-  else ghPart.push(...githubList(gh));
-  return [
-    h("p", { class: "rp-lead", text: t("rp.lead") }),
-    h("div", { class: "rf-list rp-list", role: "menu", "aria-labelledby": "rp-menu-title" }, ...rows, ...ghPart),
-  ];
+  const gh = github(), disabled = ui.busy || !state.online;
+  const toggle = () => {
+    ui.expanded = !ui.expanded;
+    render();
+    ui.menu.querySelector(".rp-hub").focus();
+  };
+  const top = h("div", { class: "rpk-create" },
+    h("button", { class: "btn btn-primary rp-hub", type: "button", disabled,
+      "data-act": gh ? "rp-gh-list" : "rp-gh-connect", "aria-expanded": gh && String(ui.expanded),
+      "aria-label": gh && (gh.login ? t("rp.gh.as", gh) : "GitHub"), onclick: gh ? toggle : connectGithub },
+      git(), h("span", { class: "rp-name", text: !gh ? t("rp.gh.connect")
+        : gh.login ? "@" + gh.login : "GitHub" }), gh && icon("chevron")),
+    h("button", { class: "btn btn-outline", type: "button", disabled, "data-act": "rp-new",
+      onclick: newProject }, icon("plus"), t("rp.new")));
+  const choice = r => {
+    const on = (r?.id || "") === (now?.id || "");
+    return row(r ? r.full || r.name : t("rp.none"), r?.branch,
+      r?.full ? git() : icon(r ? "folder" : "ban"),
+      { "data-repo": r?.id || "", "aria-checked": String(on), role: "menuitemradio" },
+      () => { setRepo(r); close(); });
+  };
+  const group = list => h("div", { role: "menu", "aria-labelledby": "rp-menu-title" }, list.map(choice));
+  const recent = mine().filter(r => r.id !== now?.id).slice(0, 6);
+  const items = [top, group(now ? [now, null] : [null])];
+  if (!state.online) items.push(h("p", { class: "rpk-note", text: t("rp.gh.offline") }));
+  else if (gh && ui.expanded) items.push(...githubList());
+  else if (!gh && ui.gh.error) items.push(h("p", { class: "rpk-note rp-err", role: "alert", text: ui.gh.error }));
+  if (recent.length) items.push(h("p", { class: "rp-section", text: t("rp.recent") }), group(recent));
+  return items;
 }
 
-function githubList(gh) {
-  const out = [];
-  if (gh.login) out.push(h("p", { class: "rpk-note", text: t("rp.gh.as", { login: gh.login }) }));
+function githubList() {
   const search = h("input", {
     class: "rp-search rp-input",
     type: "search",
@@ -310,15 +244,13 @@ function githubList(gh) {
     ui.query = search.value;
     clearTimeout(ui.timer);
     ui.timer = setTimeout(() => {
-      // what is typed narrows the list here; « owner/name » of someone else's repository asks GitHub
-      if (search.value.includes("/")) loadRepos(search.value);
+      const query = search.value.includes("/") ? search.value : "";
+      if (ui.gh.query !== query) loadRepos(query);
       else drawRepos();
     }, 250);
   });
-  out.push(h("div", { class: "rp-search-row" }, icon("search"), search));
-  out.push(h("div", { class: "rp-gh-rows", id: "rp-gh-rows" }));
-  queueMicrotask(drawRepos);
-  return out;
+  queueMicrotask(() => ui.gh.key ? drawRepos() : loadRepos());
+  return [h("div", { class: "rp-search-row" }, icon("search"), search), h("div", { id: "rp-gh-rows" })];
 }
 
 function drawRepos() {
@@ -329,48 +261,49 @@ function drawRepos() {
   if (g.error) return box.replaceChildren(h("p", { class: "rpk-note rp-err", role: "alert", text: g.error }));
   const list = D.filterRepos(g.repos, ui.query).slice(0, 8);
   if (!list.length) return box.replaceChildren(h("p", { class: "rpk-note", text: t("rp.gh.empty") }));
-  box.replaceChildren(
-    ...list.map((r) =>
-      row({
-        id: `g${r.full_name.replace(/[^A-Za-z0-9]/g, "").slice(0, 20)}`,
-        name: r.full_name,
-        hint: r.description || r.default_branch,
-        iconEl: svg(GH_ICON, "rp-gh"),
-        extra: r.private && h("span", { class: "rp-badge", text: t("rp.private") }),
-        attrs: { "data-gh": r.full_name, role: "menuitem", "aria-checked": null },
-        onclick: () => pickBranch(r),
-      }),
-    ),
-  );
+  box.replaceChildren(...list.map(r => row(r.full_name, r.default_branch, git(),
+    { "data-gh": r.full_name }, () => pickBranch(r),
+    r.private && h("span", { class: "rp-badge", text: t("rp.private") }))));
 }
 
 async function loadRepos(query = "") {
   const gh = github();
   if (!gh) return;
-  ui.gh = { ...ui.gh, loading: true, error: "" };
+  const request = ui.gh = { key: gh.sealed, query, loading: true };
   drawRepos();
   try {
     const got = await api("/api/code/github/repos", { sealed: gh.sealed, query });
-    ui.gh = { repos: got.repos || [], loading: false, error: "" };
-    if (got.login && got.login !== gh.login) store.set(GH_KEY, JSON.stringify({ sealed: gh.sealed, login: got.login }));
+    if (ui.gh !== request || gh.sealed !== github()?.sealed) return;
+    request.repos = got.repos || [];
+    request.loading = false;
+    if (got.login && got.login !== gh.login) {
+      store.set(GH_KEY, JSON.stringify({ sealed: gh.sealed, login: got.login }));
+      const button = ui.menu.querySelector(".rp-hub");
+      if (button) {
+        button.setAttribute("aria-label", t("rp.gh.as", got));
+        button.querySelector(".rp-name").textContent = "@" + got.login;
+      }
+    }
   } catch (e) {
-    // the sealed value no longer opens on this server: connect again (Bird local cannot open the hosted one: kept)
+    if (ui.gh !== request || gh.sealed !== github()?.sealed) return;
     if (e.status === 401 && where() === "web") store.set(GH_KEY, null);
     ui.gh = { repos: null, loading: false, error: e.status === 401 ? t("rp.gh.lost") : t("rp.error", { why: e.message }) };
   }
   if (ui.view === "list" && !ui.menu.hidden) {
-    if (!github()) render();
+    if (!github()) { render(); focusFirst(true); }
     else drawRepos();
   }
 }
 
-async function connectGithub() {
+async function connectGithub(e) {
+  const button = e.currentTarget;
   let oauth = false;
   try {
     oauth = !!(await (await fetch("/api/code/github/config", { headers: ui.hooks.headers?.() || {} })).json()).oauth;
   } catch {
     /* no OAuth app here: the token */
   }
+  if (!button.isConnected || ui.menu.hidden) return;
   if (oauth) {
     try {
       sessionStorage.setItem("bird.github.back", location.href);
@@ -398,17 +331,19 @@ function tokenView() {
   });
   const go = async (e) => {
     e.preventDefault();
+    if (ui.busy) return;
     if (!input.value.trim()) return input.focus();
     ui.busy = true;
     try {
       const me = await api("/api/code/github/connect", { token: input.value.trim() });
       store.set(GH_KEY, JSON.stringify({ sealed: me.sealed, login: me.login }));
       ui.view = "list";
-      ui.gh = { repos: null, loading: false, error: "" };
+      ui.gh = {};
+      ui.busy = false;
       render();
-      loadRepos();
+      focusFirst(true);
     } catch (err) {
-      if (ui.live) ui.live.textContent = t("rp.error", { why: err.message });
+      toast(t("rp.error", { why: err.message }), "error");
       input.setAttribute("aria-invalid", "true");
     } finally {
       ui.busy = false;
@@ -461,7 +396,7 @@ function branchView() {
     class: "btn btn-primary",
     type: "submit",
     "data-act": "rp-attach",
-    disabled: ui.busy || null,
+    disabled: p.loading || ui.busy,
     text: ui.busy ? t("rp.attaching") : t("rp.attach"),
   });
   return [
@@ -475,10 +410,10 @@ function branchView() {
         },
       },
       h("p", { class: "rp-card" },
-        h("span", { class: "rf-opt-icon", "aria-hidden": "true" }, svg(GH_ICON, "rp-gh")),
+        h("span", { class: "rf-opt-icon", "aria-hidden": "true" }, git()),
         h("span", { class: "rf-opt-text" }, h("b", { class: "rp-name", text: p.repo.full_name }),
           p.repo.description && h("span", { class: "rf-opt-hint", text: p.repo.description }))),
-      h("label", { class: "rp-label", for: "rp-branch" }, svg(BRANCH_ICON), h("span", { text: t("rp.branch") })),
+      h("label", { class: "rp-label", for: "rp-branch" }, icon("branch"), h("span", { text: t("rp.branch") })),
       sel,
       p.loading && h("p", { class: "rpk-note", role: "status", text: t("rp.branch.loading") }),
       ui.busy && h("p", { class: "rpk-note", role: "status", text: t("rp.attaching") }),
@@ -489,41 +424,42 @@ function branchView() {
   ];
 }
 
-async function attach(repo, branch) {
-  if (ui.busy) return;
-  ui.busy = true;
-  render();
-  try {
-    const st = await api("/api/code/github/attach", { sealed: github()?.sealed || "", repo: repo.full_name, branch });
-    ui.busy = false;
-    setRepo(D.fromState(st, where()));
-    close();
-  } catch (e) {
-    ui.busy = false;
-    if (e.status === 401 && where() === "web") store.set(GH_KEY, null);
-    render();
-    if (ui.live) ui.live.textContent = t("rp.error", { why: e.message });
-    toast(t("rp.error", { why: e.message }), "error");
-  }
+function attach(repo, branch) {
+  selectProject("/api/code/github/attach", { sealed: github()?.sealed || "", repo: repo.full_name, branch });
 }
 
-async function newProject() {
-  if (ui.busy) return;
-  ui.busy = true;
+function newProject() {
   const n = D.nextProjectNumber(mine());
+  selectProject("/api/code/project/new", { name: lang() === "en" ? `New project ${n}` : `Nouveau projet ${n}`, files: D.newProjectFiles(lang(), n) });
+}
+
+async function selectProject(path, data) {
+  if (ui.busy || (ui.view === "branch" && ui.pick?.loading)) return;
+  const conv = state.conv, mode = where();
+  ui.busy = true;
+  render();
+  const view = ui.menu.firstElementChild;
   try {
-    const st = await api("/api/code/project/new", { name: lang() === "en" ? `New project ${n}` : `Nouveau projet ${n}`, files: D.newProjectFiles(lang(), n) });
+    const st = await api(path, data);
     ui.busy = false;
-    setRepo(D.fromState(st, where()));
-    close();
+    const project = D.fromState(st, mode);
+    if (conv === state.conv && mode === where() && view.isConnected && !ui.menu.hidden) {
+      setRepo(project);
+      close();
+    } else {
+      if (project) saveRegistry(D.registryAdd(registry(), project));
+      if (!ui.menu.hidden) render();
+    }
   } catch (e) {
     ui.busy = false;
+    if (e.status === 401 && data.sealed && data.sealed === github()?.sealed && mode === "web") store.set(GH_KEY, null);
+    if (!ui.menu.hidden) render();
     toast(t("rp.error", { why: e.message }), "error");
   }
 }
 
 function onKey(e) {
-  const items = [...ui.menu.querySelectorAll(".rf-opt:not([disabled]), .rp-input, .rpk-actions .btn, .rp-link")];
+  const items = [...ui.menu.querySelectorAll("button:enabled, .rp-input:enabled, a")];
   const i = items.indexOf(document.activeElement);
   if (e.key === "Escape") {
     e.preventDefault();
@@ -598,7 +534,8 @@ export function updateRepoPicker() {
       : t(D.locked(conv) ? "rp.button.locked" : "rp.button.on", { name: r.full || r.name, branch: r.branch });
     ui.button.setAttribute("aria-label", label);
     ui.button.title = label;
-    ui.button.replaceChildren(svg(BRANCH_ICON, "rp-icon"), name && h("span", { class: "rp-pill-name", text: name }));
+    ui.button.replaceChildren(icon("branch", "rp-icon"), name && h("span", { class: "rp-pill-name", text: name }));
   }
+  if (!ui.menu.hidden && ui.conv !== conv) close(false);
   if (!ui.menu.hidden && ui.lang !== lang()) render();
 }

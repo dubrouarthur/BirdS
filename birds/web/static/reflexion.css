@@ -488,7 +488,7 @@
 }
 
 /* ---- the model selector (model-picker.js, docs/MODELS.md): the same quiet pill and menu as Mode Réflexion, next to
-   Send; a model that cannot answer here is greyed with its reason */
+   Send; unavailable models are listed with their reason in the details panel */
 .md-pill[hidden] {
   display: none;
 }
@@ -498,67 +498,42 @@
 .md-pill-name {
   white-space: nowrap;
 }
-.md-opt {
-  grid-template-columns: minmax(0, 1fr) 18px;
-}
-.md-why {
-  justify-self: start;
-  margin-block-start: 3px;
-  padding: 1px 7px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  font-size: 0.72rem;
-  line-height: 1.5;
-  color: var(--ink-2);
-}
-.md-opt.rf-off .rf-opt-hint {
-  opacity: 0.7;
-}
-/* what each model can do, one quiet line (« Voit les images · Réflexion approfondie · Outils · Contexte 1 M ») */
-.md-caps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 0;
-  margin: 4px 0 0;
-  padding: 0;
-  list-style: none;
-  font-size: 0.72rem;
-  line-height: 1.45;
-  color: var(--ink-2);
-}
-.md-caps > span {
-  white-space: nowrap;
-}
-.md-caps > span:not(:last-child)::after {
-  content: "·";
-  padding-inline: 6px;
-  color: var(--muted);
-}
-.md-opt.rf-off .md-caps {
-  opacity: 0.7;
-}
 .md-pill-short {
   display: none;
 }
-/* Bird chooses the model (model_choice false): one sentence under the title, with a leaf, says why */
-.md-auto {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin: 0 12px 8px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: var(--eco-soft);
-  color: var(--ink);
-  font-size: 0.8rem;
-  line-height: 1.45;
+.md-options .rf-opt {
+  min-block-size: 44px;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  gap: 10px;
 }
-.md-auto .icon {
-  flex: none;
-  inline-size: 16px;
-  block-size: 16px;
-  margin-block-start: 1px;
-  color: var(--eco);
+.md-options .rf-opt-icon .icon,
+.md-level .icon {
+  inline-size: 18px;
+  block-size: 18px;
+}
+.md-level {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: .82rem;
+}
+.md-details {
+  margin: 0 10px 6px;
+  color: var(--ink-2);
+  font-size: .78rem;
+  line-height: 1.5;
+}
+.md-details > div + div {
+  padding-block-start: 5px;
+}
+.md-details b {
+  font-weight: 500;
+  color: var(--ink);
+}
+.md-why {
+  margin-inline-start: 8px;
+  color: var(--muted);
 }
 /* a phone (up to 480 px: a 412 px phone lost Send behind « Bird 35B Fast » once the git button joined the row,
    10/12/2026): the model's short name, no caret */
@@ -590,19 +565,6 @@
 .rf-opt-effort[hidden] {
   display: none;
 }
-/* « Comparer les modèles » (arena.js): the selector's last row, an icon where the birds' menu has its drawing */
-.md-opt.md-arena,
-.md-arena {
-  grid-template-columns: 24px minmax(0, 1fr);
-}
-.md-arena-icon {
-  display: grid;
-  place-items: center;
-  inline-size: 24px;
-  block-size: 24px;
-  color: var(--accent);
-}
-
 @media (max-width: 400px) {
   .md-pill {
     padding-inline: 4px;

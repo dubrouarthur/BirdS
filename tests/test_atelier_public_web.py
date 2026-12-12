@@ -33,6 +33,22 @@ def project(tmp_path, monkeypatch):
     return client, store, new_project(client, 1)
 
 
+def test_panel_uses_the_running_workshops_idle_timeout_and_refreshes_on_change(project, monkeypatch):
+    from types import SimpleNamespace
+
+    client, _, pid = project
+    ready = SimpleNamespace(ready=True, url="https://runner.example.com", token="test")
+    manager = SimpleNamespace(idle_min=15, peek=lambda owner, key: ready)
+    monkeypatch.setattr(atelier_turn, "manager_for", lambda settings: manager)
+    monkeypatch.setattr(atelier_turn, "runner_issue", lambda health: "")
+    monkeypatch.setattr(atelier_turn, "services", lambda state: (None, None, ""))
+    first = client.post(GET, json={"project": pid}).json()["environment"]
+    assert first["kind"] == "dedicated" and first["limits"]["idle_min"] == 15
+    manager.idle_min = 10
+    updated = client.post(GET, json={"project": pid, "have": {"environment": first["etag"]}}).json()["environment"]
+    assert updated["limits"]["idle_min"] == 10 and updated["etag"] != first["etag"]
+
+
 def test_user_setting_is_local_to_one_project_even_without_a_running_vm(project, monkeypatch):
     client, store, pid = project
     other = new_project(client, 1)

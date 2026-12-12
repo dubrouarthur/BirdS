@@ -139,6 +139,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
             from . import atelier_turn
 
         registry = workspaces if atelier else None
+        manager = None
         if registry is None and atelier and repo and env.kind == "dedicated" and ident.user_id:
             from birds.workshop.lifecycle import Registry
 
@@ -171,6 +172,10 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
                                                       project=project),  # fmt: skip
             "changes": changes,
         }
+        # A deployment may shorten the idle timeout. Only show it for the machine actually serving the project.
+        if private and manager and isinstance(getattr(manager, "idle_min", None), int):
+            blocks["environment"]["limits"]["idle_min"] = manager.idle_min
+            blocks["environment"]["etag"] = snapshot.etag(blocks["environment"])
         if body.project and can_manage_web(request, st, body.project, ident, is_owner, env):
             blocks["environment"]["public_web"] = public_web.load(meta).public()
             blocks["environment"]["etag"] = snapshot.etag(blocks["environment"])

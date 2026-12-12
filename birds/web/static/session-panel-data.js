@@ -244,7 +244,8 @@ function environmentBlock(env, page) {
   // Only the server can offer project settings. They apply to the next Atelier job, even when the VM is asleep.
   const web = page.project && env.mode === "online" ? webPolicy(env.public_web) : null;
   const isolated = !web && access === "none" && env.kind === "dedicated" && env.mode === "online" && state === "ready" && !env.fallback;
-  const network = tr(L, `env.net.${isolated ? "atelier" : access}`, { n: (net.hosts || []).length });
+  const network = web && access === "none" ? tr(L, "web.isolated")
+    : tr(L, `env.net.${isolated ? "atelier" : access}`, { n: (net.hosts || []).length });
   const p = env.project || (page.project ? { name: page.project.name, github: page.project.github || null, branch: page.project.branch, unpublished_versions: null } : null);
   const tools = (env.tools || []).map((k) => tr(L, `env.tool.${k}`)).filter((s) => !s.startsWith("env.tool."));
   const rows = [];

@@ -23,7 +23,7 @@ export function openEnvSettings({ panel, project, policy, T, headers, current, s
   const submit = h("button", { class: "btn btn-primary", type: "submit", text: T("web.save") });
   const cancel = h("button", { class: "btn btn-quiet", type: "button", text: T("web.cancel"), onclick: () => dialog.close() });
   const form = h("form", { class: "modal-body" },
-    h("header", {}, h("p", { class: "sp-web-project", text: project.name || project.github }),
+    h("header", {}, h("p", { class: "sp-web-project", text: [project.github || project.name, project.branch].filter(Boolean).join(" · ") }),
       h("h2", { id: "sp-web-title", text: T("web.title") })),
     h("p", { id: "sp-web-scope", text: T("web.scope") }), options, list, error,
     h("footer", { class: "sp-web-actions" }, cancel, submit));

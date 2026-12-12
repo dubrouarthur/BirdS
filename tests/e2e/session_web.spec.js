@@ -58,7 +58,7 @@ async function scenario(browser, width, height, lang, theme, capacity = "") {
     state.conv = { id: "c1", turns, repo: { id, name: "Châteaux de la Loire", branch: "main" } };
     mountSessionPanel({ headers: () => ({ "Content-Type": "application/json", "X-Session-Test": "1" }) });
   }, { id, theme, lang, capacity });
-  const btn = page.locator(".sp-web-link"), dialog = page.locator(".sp-web-modal");
+  const btn = page.locator('[data-key="env-web"]'), dialog = page.locator(".sp-web-modal");
   await page.locator("#btn-session").click();
   await btn.waitFor();
   await page.waitForFunction(() => getComputedStyle(document.querySelector(".sp-web-link")).display === "flex");
@@ -74,7 +74,20 @@ async function scenario(browser, width, height, lang, theme, capacity = "") {
     console.log("OK", width, lang, capacity);
     return;
   }
+  // The chosen repository owns the setting, even with an older canvas and a collapsed Environment section.
+  await block.locator("h3 button").click();
+  await page.locator(".sp-close").click();
+  await page.evaluate(async () => {
+    const { state } = await import("/static/core.js");
+    const project = { id: "cp_" + "b".repeat(32), name: "Other", branch: "old" };
+    state.conv.canvas = { active: "other", list: { other: { aid: "other", project } } };
+    document.dispatchEvent(new CustomEvent("bird:project-environment"));
+  });
+  await btn.waitFor();
+  assert.match(await block.innerText(), /Châteaux de la Loire/);
+  assert.doesNotMatch(await block.innerText(), /Other/);
   await btn.click();
+  assert.match(await dialog.locator("header").innerText(), /Châteaux de la Loire · main/);
   await dialog.locator('[value="hosts"]').check();
   const input = dialog.locator("textarea"), submit = dialog.locator('[type="submit"]');
   await input.fill("https://docs.python.org/path");

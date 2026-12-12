@@ -1,9 +1,6 @@
-/* « Connecter un dépôt » (repo-picker.js): the composer's small git button and its menu. The menu is reflexion.css's
-   .rf-menu / .rf-opt; only what differs is here. Colours: app.css tokens (light and dark). */
-
 .composer-row .rp-pill {
-  flex: none; /* its icon never shrinks: the bird and the model pills give way first (reflexion.css) */
-  margin-inline-end: 0; /* not the last pill: the bird picker keeps the row's free space before Send */
+  flex: none;
+  margin-inline-end: 0;
   max-inline-size: 13rem;
 }
 .rp-pill[hidden] {
@@ -28,8 +25,6 @@
   .composer-row .rp-pill {
     max-inline-size: 6.5rem;
   }
-  /* a phone: the message box shares the row; once something is typed the icon alone stays (the name is in the
-     label and in the menu), so the text keeps its room */
   .composer:has(#composer-input:not(:placeholder-shown)) .rp-pill-name,
   .composer-row:has(#composer-count:not([hidden])) .rp-pill-name {
     position: absolute;
@@ -42,34 +37,69 @@
 
 .rp-menu {
   inline-size: min(22.5rem, calc(100vw - 32px));
-  max-block-size: min(34rem, calc(100vh - 120px));
+  max-block-size: min(31rem, calc(100dvh - 60px));
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.rp-lead {
-  margin: 0 10px 6px;
-  font-size: 0.78rem;
-  line-height: 1.4;
+.rp-head, .rp-opt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 40px;
+  padding: 4px 8px;
+}
+.rp-head { justify-content: space-between; }
+.rpk-title {
+  margin: 0;
+  font: 600 .94rem/1.3 var(--sans);
+}
+.rp-head .rp-env {
+  font-size: .79rem;
+  padding: 0 4px;
+  min-block-size: 32px;
+  color: var(--link);
+}
+.rpk-create {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) 1fr;
+  gap: 6px;
+  margin: 3px 4px 8px;
+}
+.rpk-create .btn {
+  min-inline-size: 0;
+  padding: 0 4px;
+  font-size: .82rem;
+}
+.rpk-create .icon {
+  flex: none;
+  inline-size: 17px;
+  block-size: 17px;
+}
+.rp-hub[aria-expanded=true] .icon:last-child { transform: rotate(90deg); }
+.rp-section {
+  margin: 6px 6px 2px;
+  padding: 10px 4px 2px;
+  border-top: 1px solid var(--line);
+  font: 500 .78rem/1.3 var(--sans);
   color: var(--muted);
 }
-.rp-section {
-  margin: 6px 10px 2px;
-  font: 500 0.72rem/1.3 var(--sans);
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  color: var(--muted);
+.rp-opt[aria-checked=true] {
+  background: var(--selected);
+  color: var(--accent);
 }
 .rp-opt .rp-name {
+  flex: 1;
+  font: 500 .86rem/1.3 var(--sans);
+}
+.rp-opt .rp-name, .rp-hub .rp-name, .rp-hint {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.rp-opt[data-gh] .rp-hint {
-  display: -webkit-box;
-  -webkit-line-clamp: 1;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  overflow-wrap: anywhere;
+.rp-hint {
+  max-inline-size: 30%;
+  font-size: .78rem;
+  color: var(--muted);
 }
 .rp-opt[disabled] {
   cursor: not-allowed;
@@ -192,7 +222,11 @@
   padding-inline: 0;
 }
 @media (max-width: 640px) {
-  .rp-menu {
-    max-block-size: calc(100vh - 96px);
-  }
+  .rp-menu { inline-size: auto; }
+  .rpk-create .btn, .rp-opt { min-block-size: 44px; }
+  .rp-menu .rp-input { font-size: 1rem; }
+}
+@media (max-width: 349px) {
+  .rpk-create .btn { flex-direction: column; min-block-size: 54px; }
+  .rp-hub[aria-expanded] .icon:last-child { display: none; }
 }

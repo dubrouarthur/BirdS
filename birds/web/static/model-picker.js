@@ -3,10 +3,10 @@
 // hosted, one's own server, Bird local, from app.js), the hosted models when there is a choice (birds/harness/models.py
 // via /api/health), the reasoning level as one row that opens the composer's « Auto » pill (its list is reflexion.js's),
 // « Conversation temporaire » on a phone, « Comparer les modèles » and « Plus de réglages ». The top bar's status dot
-// opens the same menu. A model that cannot answer here is shown greyed with its reason, never chosen, never an error
+// opens the same menu. A model that cannot answer here is listed under details with its reason, never chosen, never an error
 // at send time. The menu reuses the Mode Réflexion menu's look (reflexion.css .rf-menu / .rf-opt); its own placement
 // and section labels are app.css's (.mp-*). Logic: model-picker-data.js.
-import { activeMode, announce, h, icon, savePrefs, state, t } from "./core.js";
+import { activeMode, announce, h, icon, modelState, savePrefs, state, t } from "./core.js";
 import { STRINGS } from "./i18n.js";
 import { autoPicked, DEFAULT_MODEL, effectiveModel, labelOf, pickerRows, pickerShown } from "./model-picker-data.js";
 
@@ -15,16 +15,11 @@ const MODEL_STRINGS = {
     "md.menu": "Modèle",
     "md.button": "Modèle : {name}. Changer de modèle",
     "md.changed": "{name} répondra à vos prochains messages",
-    "md.unavailable": "{name} : {why}",
     "md.answered": "Répondu par {name}",
-    "md.auto": "Modèle : {name}, choisi automatiquement par Bird. Voir les modèles",
-    "md.autoNote":
-      "Bird utilise automatiquement le modèle le plus optimisé disponible, le plus sobre pour vos échanges. Les autres restent en réserve.",
-    "md.standby": "{name} est en réserve : Bird choisit le modèle le plus optimisé pour vos échanges",
+    "md.auto": "{name}. Afficher les détails du modèle",
+    "md.autoNote": "Choix automatique",
+    "md.details": "Détails des modèles",
     "md.arena": "Comparer les modèles",
-    "md.arena.hint": "La même question à deux modèles, côte à côte",
-    "md.source": "Où Bird répond",
-    "md.models": "Modèles",
     "md.reasoning": "Niveau de réflexion",
     "md.pill.demo": "Démo",
     "md.pill.user": "Mon serveur",
@@ -34,16 +29,11 @@ const MODEL_STRINGS = {
     "md.menu": "Model",
     "md.button": "Model: {name}. Change the model",
     "md.changed": "{name} will answer your next messages",
-    "md.unavailable": "{name}: {why}",
     "md.answered": "Answered by {name}",
-    "md.auto": "Model: {name}, chosen automatically by Bird. See the models",
-    "md.autoNote":
-      "Bird automatically uses the most optimised model available, the most frugal one for your conversations. The others stay on standby.",
-    "md.standby": "{name} is on standby: Bird picks the most optimised model for your conversations",
+    "md.auto": "{name}. View model details",
+    "md.autoNote": "Automatic selection",
+    "md.details": "Model details",
     "md.arena": "Compare models",
-    "md.arena.hint": "The same question to two models, side by side",
-    "md.source": "Where Bird answers",
-    "md.models": "Models",
     "md.reasoning": "Reasoning level",
     "md.pill.demo": "Demo",
     "md.pill.user": "My server",
@@ -52,7 +42,7 @@ const MODEL_STRINGS = {
 };
 for (const [lang, strings] of Object.entries(MODEL_STRINGS)) Object.assign(STRINGS[lang], strings);
 
-let picker = null; // {button, menu, scrim, live, from}
+let picker = null; // {button, menu, scrim, from}
 let hooks = {}; // app.js: modes(), chooseMode(mode), more(), reasoning(), temp(), onClose()
 
 /** The id the next message goes with (the stored choice when it can answer here, else the default). */
@@ -98,6 +88,7 @@ function open(anchor, byKeyboard = true) {
   const sheet = phone();
   picker.menu.classList.toggle("mp-sheet", sheet);
   picker.menu.hidden = false;
+  picker.menu.scrollTop = 0;
   picker.scrim.hidden = !sheet;
   if (!sheet) {
     // fixed beside the control that opened it (the dock scrolls and would clip a popover): above the composer's pill,
@@ -106,7 +97,9 @@ function open(anchor, byKeyboard = true) {
     const w = picker.menu.offsetWidth;
     const x = Math.max(12, Math.min(box.right - w, window.innerWidth - w - 12));
     picker.menu.style.insetInlineStart = `${x}px`;
-    if (box.top < window.innerHeight / 2) {
+    const below = box.top < window.innerHeight - box.bottom;
+    picker.menu.style.maxBlockSize = `${(below ? window.innerHeight - box.bottom : box.top) - 16}px`;
+    if (below) {
       picker.menu.style.insetBlockStart = `${box.bottom + 6}px`;
       picker.menu.style.insetBlockEnd = "";
     } else {
@@ -114,6 +107,7 @@ function open(anchor, byKeyboard = true) {
       picker.menu.style.insetBlockEnd = `${Math.max(12, window.innerHeight - box.top + 8)}px`;
     }
   } else {
+    picker.menu.style.maxBlockSize = "";
     picker.menu.style.insetInlineStart = picker.menu.style.insetBlockStart = picker.menu.style.insetBlockEnd = "";
   }
   anchor.setAttribute("aria-expanded", "true");
@@ -123,181 +117,95 @@ function open(anchor, byKeyboard = true) {
   else picker.menu.focus({ preventScroll: true });
 }
 
-const label = (id, text) => h("p", { class: "mp-label", id, role: "presentation", text });
 const sep = () => h("div", { class: "rf-sep", role: "separator" });
+const check = () => h("span", { class: "rf-opt-check" }, icon("check"));
+const row = (name, glyph, click, attrs = {}, hint = "", end = check()) =>
+  h("button", { type: "button", role: "menuitem", tabindex: "-1", onclick: click, ...attrs },
+    h("span", { class: "rf-opt-icon" }, typeof glyph === "string" ? icon(glyph) : glyph),
+    h("span", { class: "rf-opt-text" },
+      h("span", { class: "rf-opt-name" }, h("b", { text: name })),
+      hint && h("span", { class: "rf-opt-hint", text: hint })),
+    end);
+const leave = (fn) => () => {
+  closeModelPicker(false);
+  fn?.();
+};
 
 function render() {
-  const lang = state.prefs.lang === "en" ? "en" : "fr";
+  const { menu } = picker;
+  const mode = activeMode();
   const now = currentModel();
-  const modes = hooks.modes?.() || [];
-  // the ways to run Bird here (app.js modeRows): the one in use is checked
-  const modeRows = modes.map((m) =>
-    h(
-      "button",
-      {
-        class: `rf-opt mp-mode${m.on ? " is-on" : ""}`,
-        type: "button",
-        role: "menuitemradio",
-        tabindex: "-1",
-        "data-mode": m.mode,
-        "aria-checked": String(!!m.on),
-        onclick: () => {
-          closeModelPicker(false);
-          hooks.chooseMode?.(m.mode);
-        },
-      },
-      h("span", { class: "rf-opt-icon" }, icon(m.icon)),
-      h("span", { class: "rf-opt-text" }, h("span", { class: "rf-opt-name" }, h("b", { text: m.title })), h("span", { class: "rf-opt-hint", text: m.sub })),
-      h("span", { class: "rf-opt-check", "aria-hidden": "true" }, icon("check")),
-    ),
-  );
-  const shown = pickerShown(state.health, activeMode());
-  const rows = shown
-    ? pickerRows(state.health, activeMode(), lang).map((r) => {
-        const hint = h("span", { class: "rf-opt-hint", id: `md-hint-${r.id}`, text: r.line });
-        return h(
-          "button",
-          {
-            class: `rf-opt md-opt${r.id === now ? " is-on" : ""}${r.disabled ? " rf-off" : ""}`,
-            type: "button",
-            role: "menuitemradio",
-            tabindex: "-1",
-            "data-model": r.id,
-            "aria-checked": String(r.id === now),
-            "aria-disabled": r.disabled ? "true" : null,
-            "aria-describedby": [`md-hint-${r.id}`, r.hints.length && `md-caps-${r.id}`, r.disabled && `md-why-${r.id}`]
-              .filter(Boolean).join(" "),
-            title: r.disabled ? t("md.unavailable", { name: r.label, why: r.reason }) : r.line,
-            onclick: () => choose(r),
-          },
-          h("span", { class: "rf-opt-text" }, h("span", { class: "rf-opt-name" }, h("b", { text: r.label })),
-            hint,
-            r.hints.length > 0 && h("span", { class: "md-caps", id: `md-caps-${r.id}` },
-              ...r.hints.map((x) => h("span", { text: x }))),
-            r.disabled && h("span", { class: "md-why", id: `md-why-${r.id}`, text: r.reason })),
-          h("span", { class: "rf-opt-check", "aria-hidden": "true" }, icon("check")),
-        );
-      })
-    : [];
-  picker.live = h("p", { class: "sr-only", "aria-live": "polite" });
-  const auto = autoPicked(state.health, activeMode());
-  // the reasoning level: one row that opens the composer's own picker (its list is reflexion.js's)
+  const auto = autoPicked(state.health, mode);
+  const rows = pickerShown(state.health, mode) ? pickerRows(state.health, mode, state.prefs.lang) : [];
+  const selected = rows.find((r) => r.id === now);
   const rf = hooks.reasoning?.();
-  const reasoning =
-    rf &&
-    h(
-      "button",
-      {
-        class: "rf-opt mp-link",
-        type: "button",
-        role: "menuitem",
-        tabindex: "-1",
-        "data-act": "reasoning",
-        "aria-haspopup": "dialog",
-        onclick: () => {
-          closeModelPicker(false);
-          rf.open();
-        },
-      },
-      h("span", { class: "rf-opt-icon" }, icon("spark")),
-      h("span", { class: "rf-opt-text" }, h("span", { class: "rf-opt-name" }, h("b", { text: t("md.reasoning") })), h("span", { class: "rf-opt-hint", text: rf.label })),
-      h("span", { class: "mp-chev", "aria-hidden": "true" }, icon("chevron")),
-    );
-  // « Conversation temporaire »: a phone has it here, not in the top bar (C12)
-  const tc = phone() ? hooks.temp?.() : null;
-  const temp =
-    tc?.shown &&
-    h(
-      "button",
-      {
-        class: `rf-opt mp-temp${tc.on ? " is-on" : ""}`,
-        type: "button",
-        role: "menuitemcheckbox",
-        tabindex: "-1",
-        "data-act": "temp",
-        "aria-checked": String(!!tc.on),
-        onclick: () => {
-          closeModelPicker(false);
-          tc.toggle();
-        },
-      },
-      h("span", { class: "rf-opt-icon mp-temp-icon" }),
-      h("span", { class: "rf-opt-text" }, h("span", { class: "rf-opt-name" }, h("b", { text: tc.label })), h("span", { class: "rf-opt-hint", text: tc.hint })),
-      h("span", { class: "rf-opt-check", "aria-hidden": "true" }, icon("check")),
-    );
-  if (temp) {
-    // the same dashed clock as the top bar's switch (personal.js draws it)
-    const glyph = document.querySelector("#pz-temp svg")?.cloneNode(true);
-    if (glyph) temp.querySelector(".mp-temp-icon").append(glyph);
+  const tc = phone() && hooks.temp?.();
+  const modes = hooks.modes?.() || [];
+  const details = h("div", { class: "md-details", id: "md-details", hidden: true, role: "group", "aria-label": t("md.details") });
+  const stateKey = modelState();
+  const status = stateKey === "off" ? t("mm.beta")
+    : stateKey === "down" || selected?.reasonCode === "down" ? t("mm.down")
+    : stateKey === "waking" ? t("mm.waking") : t("md.autoNote");
+  const fold = row(auto ? (stateKey === "off" ? "Bird" : selected?.label) : t("md.details"),
+    auto ? "leaf" : "info", (e) => {
+      details.hidden = !details.hidden;
+      e.currentTarget.setAttribute("aria-expanded", String(!details.hidden));
+      e.currentTarget.scrollIntoView({ block: "nearest" });
+    }, { class: "rf-opt rf-more", "data-act": "details", "aria-controls": details.id, "aria-expanded": "false" },
+    auto ? status : "", icon("chevron", "rf-more-chev"));
+  const active = auto && stateKey !== "off" && selected;
+  for (const r of active ? [active, ...rows.filter(r => r !== active)] : rows) {
+    if (r === active && !r.line && !r.hints.length) continue;
+    const hint = !auto || r === active;
+    details.append(h("div", {},
+      r !== active && h("b", { text: r.label }),
+      r.disabled && r !== active && h("span", { class: "md-why", text: r.reason }),
+      hint && r.line && h("div", { text: r.line }),
+      hint && r.hints.length > 0 && h("div", { id: "md-caps-" + r.id, text: r.hints.join(" · ") })));
   }
-  // « Comparer les modèles » (arena.js): the same question to two models side by side, from this menu
-  const arena = h(
-    "button",
-    {
-      class: "rf-opt md-arena",
-      type: "button",
-      role: "menuitem",
-      tabindex: "-1",
-      "data-act": "arena",
-      "aria-describedby": "md-arena-hint",
-      onclick: () => {
-        closeModelPicker(false);
-        document.dispatchEvent(new CustomEvent("bird:arena"));
-      },
-    },
-    h("span", { class: "md-arena-icon", "aria-hidden": "true" }, icon("split")),
-    h("span", { class: "rf-opt-text" }, h("span", { class: "rf-opt-name" }, h("b", { text: t("md.arena") })),
-      h("span", { class: "rf-opt-hint", id: "md-arena-hint", text: t("md.arena.hint") })),
-  );
-  const more = h("button", {
-    class: "rf-opt mm-more",
-    type: "button",
-    role: "menuitem",
-    tabindex: "-1",
-    "data-act": "more",
-    text: t("mm.more"),
-    onclick: () => {
-      closeModelPicker(false);
-      hooks.more?.();
-    },
-  });
-  picker.menu.replaceChildren(
-    h("p", { class: "rf-menu-title", id: "md-menu-title", text: t("md.menu") }),
-    auto && shown ? h("p", { class: "md-auto", id: "md-auto-note" }, icon("leaf"), h("span", { text: t("md.autoNote") })) : "",
-    h(
-      "div",
-      { class: "rf-list", role: "menu", "aria-labelledby": "md-menu-title" },
-      modeRows.length > 1 && label("mp-source", t("md.source")),
-      ...(modeRows.length > 1 ? modeRows : []),
-      rows.length > 0 && modeRows.length > 1 && sep(),
-      rows.length > 0 && label("mp-models", t("md.models")),
-      ...rows,
-      // the arena asks each model by name: only where people may choose the model
-      shown && !auto && arena,
-      (reasoning || temp) && sep(),
-      reasoning,
-      temp,
-      sep(),
-      more,
-    ),
-    picker.live,
-  );
-  picker.lang = lang;
+  const action = (act, label, glyph, fn) => row(label, glyph, leave(fn), {
+    class: "rf-opt " + (act === "more" ? "mm-more" : "md-arena"), "data-act": act,
+  }, "", null);
+  const focused = menu.contains(document.activeElement) ? document.activeElement.dataset : null;
+  if (menu.querySelector('[aria-expanded="true"]') && !menu.hidden) {
+    details.hidden = false;
+    fold.setAttribute("aria-expanded", "true");
+  }
+  menu.replaceChildren(
+    h("p", { class: "sr-only", id: "md-menu-title", text: t("md.menu") }),
+    h("div", { class: "rf-list md-options", role: "menu", "aria-labelledby": "md-menu-title" },
+      !auto && rows.filter(r => !r.disabled).map(r =>
+        row(r.label, "leaf", () => choose(r), {
+          class: "rf-opt md-opt" + (r.id === now ? " is-on" : ""), role: "menuitemradio", "data-model": r.id,
+          "aria-checked": String(r.id === now), "aria-describedby": r.hints.length ? "md-caps-" + r.id : null,
+        })),
+      rows.length > 0 && [fold, details, sep()],
+      rf && row(t("md.reasoning"), "spark", leave(rf.open), {
+        class: "rf-opt mp-link", "data-act": "reasoning", "aria-haspopup": "dialog",
+      }, "", h("span", { class: "md-level" }, rf.label, icon("chevron"))),
+      tc?.shown && row(tc.label, document.querySelector("#pz-temp svg")?.cloneNode(true), leave(tc.toggle), {
+        class: "rf-opt mp-temp" + (tc.on ? " is-on" : ""), role: "menuitemcheckbox", "data-act": "temp",
+        "aria-checked": String(!!tc.on), title: tc.hint,
+      }),
+      rows.length > 0 && !auto && action("arena", t("md.arena"), "split", () => document.dispatchEvent(new CustomEvent("bird:arena"))),
+      modes.length > 1 && [sep(), ...modes.filter(m => !rows.length || !m.on || mode !== "server").map(m =>
+        row(m.title, m.icon, leave(() => hooks.chooseMode?.(m.mode)), {
+          class: "rf-opt mp-mode" + (m.on ? " is-on" : ""), "data-mode": m.mode,
+          role: "menuitemradio", "aria-checked": String(!!m.on),
+        }, m.sub))],
+      action("more", t("mm.more"), "more", hooks.more)));
+  if (focused) {
+    const target = [...menu.querySelectorAll(".rf-opt")].find(b =>
+      Object.keys(focused).some(key => focused[key] === b.dataset[key]));
+    (target || menu).focus({ preventScroll: true });
+  }
+  picker.lang = state.prefs.lang;
+  picker.status = stateKey;
+  picker.health = state.health;
 }
 
-/** A row: chosen, stored in the preferences, the menu closes; a greyed one only says its reason. */
 function choose(row) {
-  if (autoPicked(state.health, activeMode())) {
-    // Bird chooses: a row only says why it is the one in use, or on standby
-    if (picker.live && row.disabled) {
-      picker.live.textContent = t(row.reasonCode === "standby" || row.reasonCode === "disabled" ? "md.standby" : "md.unavailable", { name: row.label, why: row.reason });
-    }
-    return;
-  }
-  if (row.disabled) {
-    if (picker.live) picker.live.textContent = t("md.unavailable", { name: row.label, why: row.reason });
-    return;
-  }
+  if (autoPicked(state.health, activeMode()) || row.disabled) return;
   if (state.prefs.hostedModel !== row.id) {
     state.prefs.hostedModel = row.id;
     savePrefs();
@@ -351,7 +259,7 @@ export function mountModelPicker(slot, next = {}) {
   slot.replaceWith(button);
   // the menu and its scrim live at the end of the page (fixed): never clipped by the dock, above the top bar
   document.body.append(scrim, menu);
-  picker = { button, menu, scrim, live: null, from: null };
+  picker = { button, menu, scrim, from: null };
   updateModelPicker();
 }
 
@@ -391,5 +299,5 @@ export function updateModelPicker() {
       h("span", { class: "rf-pill-caret", "aria-hidden": "true" }, icon("chevron")),
     );
   }
-  if (!picker.menu.hidden && picker.lang !== (state.prefs.lang === "en" ? "en" : "fr")) render();
+  if (!picker.menu.hidden && (picker.lang !== state.prefs.lang || picker.status !== modelState() || picker.health !== state.health)) render();
 }

@@ -320,7 +320,7 @@ test("the Workshop policy is scoped to a project, independent of the terminal an
   const web = (...args) => rows(...args).find((r) => r.kind === "web");
   assert.equal(web().value, "2 domaines autorisés");
   assert.equal(web({}, { ...page, lang: "en" }).value, "2 allowed domains");
-  assert.equal(rows().find((r) => r.label === "Terminal").value, "Sans réseau");
+  assert.equal(rows().find((r) => r.label === "Terminal").value, "Sans accès direct au Web");
   assert.equal(web({ public_web: { mode: "off", max_hosts: 8, hosts: [] } }).value, "Désactivé");
   assert.equal(web({ state: "unavailable", fallback: "atelier_off" }).value, "2 domaines autorisés");
   assert.match(web({ state: "unavailable", fallback: "atelier_off" }).pending, /prochain lancement/);

@@ -1,5 +1,9 @@
 # Feuille de route
 
+## Suivi du 12 décembre 2026
+
+Le [tableau des chantiers](measures/feuille-de-route-bird-2026-12-12.md) suit les travaux sur le chat, les documents, les Ateliers, les connecteurs et l’Academy. Les prochaines étapes du [gestionnaire d’environnement](atelier-environnement-projet.md) portent sur les autorisations Web et le coffre de secrets. Les [contrôles d’interface](../scripts/check_chat_ux.py) réunissent les parcours critiques sur ordinateur et mobile.
+
 Priorités fixées par le propriétaire du produit, dans l'ordre : harnais agentique, contenu enrichi, édition de documents.
 Objectif : le niveau d'OpenAI dans les usages de bureau, porté par un petit modèle et beaucoup de modules soignés.
 

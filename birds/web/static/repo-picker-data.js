@@ -1,12 +1,4 @@
-// « Connecter un dépôt », the logic without the DOM (tests/js/repo-picker.test.mjs): the repository a conversation
-// works on, chosen before its first message (like Claude Code's « Select repository »), optional. A repository is a
-// Bird code project (birds/web/codegit_web.py, docs/CODE_PROJECTS.md), opened by its capability (cp_…): one made
-// here (« Nouveau projet »), one of the person's earlier ones, or a copy of one of their GitHub repositories on the
-// branch they pick (POST /api/code/github/attach). The page keeps the ones it knows in « bird.repos » (this browser
-// only, like the conversations that use them), remembers the last choice for the next new conversation, and sends
-// {repo: {id}} with each turn: the server gives the model the repository's note and its project tools (the model
-// decides whether to use them). repo-picker.js draws the button and its menu.
-
+// Code projects in this browser. Only the chosen capability (cp_…) travels with a chat turn.
 export const REG_KEY = "bird.repos";
 export const REG_MAX = 20;
 const TOKEN = /^cp_[0-9a-f]{32}$/;
@@ -20,11 +12,7 @@ const line = (v, max) =>
     .trim()
     .slice(0, max);
 
-/**
- * One known repository, checked: {id, name, kind: "bird" | "github", full, branch, where, at}, or null. ``where``:
- * the server that holds it, « web » (the hosted Bird) or « local » (Bird local, whose /api/* calls go to the person's
- * computer, local.js): each lists only its own.
- */
+// The hosted server and Bird local keep separate projects.
 export function cleanRepo(raw) {
   if (!raw || typeof raw !== "object" || typeof raw.id !== "string" || !TOKEN.test(raw.id)) return null;
   const full = typeof raw.full === "string" && GH_REPO.test(raw.full) ? raw.full : "";
@@ -78,10 +66,7 @@ export const pickerShown = (health) => !health?.bird_local;
 /** The repository may be chosen freely until the first message; afterwards only on purpose (« Changer de dépôt »). */
 export const locked = (conv) => (conv?.turns || []).length > 0;
 
-/**
- * The repository a new, empty conversation starts with: the last one chosen (prefs.repo), while it is still known
- * here; null for « Aucun dépôt » or nothing remembered. A conversation that already decided keeps its choice.
- */
+// A new chat inherits the most recent explicit choice, including no repository.
 export function initialRepo(conv, prefs, registry) {
   if (!conv || conv.repo !== undefined || locked(conv)) return conv?.repo ?? null;
   const want = prefs?.repo;
@@ -101,7 +86,7 @@ export const chipName = (repo) => {
   return r ? (r.full ? r.full.split("/")[1] : r.name) : "";
 };
 
-/** The menu's second line for a repository: « GitHub · owner/name · main » or « Projet Bird · main ». */
+// Source and branch of the selected project.
 export function repoLine(repo, t) {
   const r = cleanRepo(repo);
   if (!r) return "";
@@ -149,30 +134,27 @@ export function githubOf(raw) {
 
 export const RP_STRINGS = {
   fr: {
-    "rp.button.none": "Connecter un dépôt (facultatif)",
+    "rp.button.none": "Projet de code ou dépôt GitHub",
     "rp.button.on": "Dépôt : {name}, branche {branch}. Changer",
     "rp.button.locked": "Dépôt de cette conversation : {name}, branche {branch}",
-    "rp.title": "Dépôt de la conversation",
-    "rp.lead": "Bird lit et modifie le code de ce dépôt. Chaque modification est une version, sur la branche choisie.",
+    "rp.title": "Projet de code",
+    "rp.env": "Environnement",
     "rp.none": "Aucun dépôt",
-    "rp.none.hint": "Une conversation ordinaire",
-    "rp.recent": "Récents",
+    "rp.recent": "Projets récents",
     "rp.new": "Nouveau projet",
-    "rp.new.hint": "Un dépôt vide chez Bird, versionné",
     "rp.bird": "Projet Bird",
     "rp.github": "GitHub",
     "rp.gh.connect": "Connecter GitHub",
-    "rp.gh.connect.hint": "Pour travailler sur vos dépôts, privés compris",
     "rp.gh.token": "Jeton d'accès GitHub",
     "rp.gh.token.go": "Connecter",
     "rp.gh.token.help": "Un jeton à accès fin, droits « Contents » en lecture et écriture.",
     "rp.gh.token.link": "Créer un jeton sur GitHub",
-    "rp.gh.as": "Connecté en tant que {login}",
-    "rp.gh.search": "Chercher un dépôt",
+    "rp.gh.as": "GitHub · @{login}",
+    "rp.gh.search": "Rechercher un dépôt GitHub",
     "rp.gh.loading": "Chargement de vos dépôts…",
     "rp.gh.empty": "Aucun dépôt trouvé.",
-    "rp.gh.lost": "La connexion GitHub a expiré : connectez-vous à nouveau.",
-    "rp.gh.offline": "Hors ligne : seuls vos projets Bird sont disponibles.",
+    "rp.gh.lost": "Reconnectez GitHub.",
+    "rp.gh.offline": "GitHub est hors ligne.",
     "rp.branch": "Branche",
     "rp.branch.loading": "Chargement des branches…",
     "rp.attach": "Utiliser ce dépôt",
@@ -181,37 +163,34 @@ export const RP_STRINGS = {
     "rp.private": "privé",
     "rp.change": "Changer de dépôt",
     "rp.change.note": "Vos prochains messages utiliseront le dépôt choisi.",
-    "rp.locked.note": "Les messages de cette conversation travaillent sur ce dépôt.",
+    "rp.locked.note": "Ce dépôt est lié à la conversation.",
     "rp.chosen": "Dépôt connecté : {name}",
     "rp.cleared": "Aucun dépôt pour cette conversation",
     "rp.gone": "Le projet « {name} » n'est plus sur le serveur : retiré de la liste.",
     "rp.error": "Impossible de connecter le dépôt : {why}",
   },
   en: {
-    "rp.button.none": "Connect a repository (optional)",
+    "rp.button.none": "Code project or GitHub repository",
     "rp.button.on": "Repository: {name}, branch {branch}. Change",
     "rp.button.locked": "This conversation's repository: {name}, branch {branch}",
-    "rp.title": "Conversation repository",
-    "rp.lead": "Bird reads and changes the code of this repository. Every change is a version, on the chosen branch.",
+    "rp.title": "Code project",
+    "rp.env": "Environment",
     "rp.none": "No repository",
-    "rp.none.hint": "An ordinary conversation",
-    "rp.recent": "Recent",
+    "rp.recent": "Recent projects",
     "rp.new": "New project",
-    "rp.new.hint": "An empty, versioned repository at Bird",
     "rp.bird": "Bird project",
     "rp.github": "GitHub",
     "rp.gh.connect": "Connect GitHub",
-    "rp.gh.connect.hint": "To work on your repositories, private ones included",
     "rp.gh.token": "GitHub access token",
     "rp.gh.token.go": "Connect",
     "rp.gh.token.help": "A fine-grained token, « Contents » read and write.",
     "rp.gh.token.link": "Create a token on GitHub",
-    "rp.gh.as": "Connected as {login}",
-    "rp.gh.search": "Search a repository",
+    "rp.gh.as": "GitHub · @{login}",
+    "rp.gh.search": "Search GitHub repositories",
     "rp.gh.loading": "Loading your repositories…",
     "rp.gh.empty": "No repository found.",
-    "rp.gh.lost": "The GitHub connection expired: connect again.",
-    "rp.gh.offline": "Offline: only your Bird projects are available.",
+    "rp.gh.lost": "Reconnect GitHub.",
+    "rp.gh.offline": "GitHub is offline.",
     "rp.branch": "Branch",
     "rp.branch.loading": "Loading the branches…",
     "rp.attach": "Use this repository",
@@ -220,7 +199,7 @@ export const RP_STRINGS = {
     "rp.private": "private",
     "rp.change": "Change repository",
     "rp.change.note": "Your next messages will use the chosen repository.",
-    "rp.locked.note": "This conversation's messages work on this repository.",
+    "rp.locked.note": "This repository is linked to the chat.",
     "rp.chosen": "Repository connected: {name}",
     "rp.cleared": "No repository for this conversation",
     "rp.gone": "The project « {name} » is no longer on the server: removed from the list.",

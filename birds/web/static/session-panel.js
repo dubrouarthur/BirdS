@@ -1,10 +1,4 @@
-// The Session panel (env-DECISION.md § 5, docs/ENVIRONMENTS.md): one chip in the top bar, absent in a plain chat,
-// and six blocks — Environnement, Contexte, Connecteurs, Livrables, Modifications, Tâches en arrière-plan. A rail
-// that pushes the chat on a wide screen (and shares the width with an open canvas, never over it), a drawer on a medium screen,
-// a bottom sheet on a phone. What it shows comes from session-panel-data.js (the conversation the page holds) and
-// from POST /api/session/state (the environment and the project's changes); nothing from the model's text.
-// Loaded after the first screen (app.js), its sheet with it; it mounts itself and listens to the page's own events
-// (« bird:turn », the conversation being redrawn): no other module calls it.
+// Session (docs/ENVIRONMENTS.md). The server supplies the environment and changes for one project.
 
 import { $, h, state, store, toast } from "./core.js";
 import { openEnvSettings } from "./env-settings.js";
@@ -94,8 +88,17 @@ const offered = () => state.health?.session_panel === "1" || state.health?.sessi
 
 // ------------------------------------------------------------------ data
 
+// A repository chosen in the project menu can differ from an earlier code preview.
+function project() {
+  const c = state.conv;
+  if (ui.repo && ui.repo === snapshotKey(c, c?.repo)) return D.projectOf({ repo: c.repo });
+  ui.repo = null;
+  return D.projectOf(c);
+}
 function page() {
-  return D.pageOf(state.conv, { health: state.health, connectors: ui.connectors, now: Date.now(), lang: lang() });
+  const p = D.pageOf(state.conv, { health: state.health, connectors: ui.connectors, now: Date.now(), lang: lang() });
+  p.project = project();
+  return p;
 }
 
 function localConnectors() {
@@ -113,15 +116,16 @@ async function loadConnectors() {
   const account = store.json("bird.connectors.account", null);
   if (!(Number(account?.n) > 0)) return void (ui.connectors = local);
   if (Date.now() - ui.connectorsAt < 60_000) return;
-  ui.connectorsAt = Date.now();
+  const started = ui.connectorsAt = Date.now();
   try {
     const r = await fetch("/api/connectors", { headers: ui.headers() });
     const got = r.ok ? await r.json() : null;
+    if (ui.connectorsAt !== started) return;
     if (got?.storage === "account" && Array.isArray(got.connectors))
       ui.connectors = got.connectors.map((c) => ({ id: c?.id, name: c?.label || c?.name, state: c?.needs_auth || c?.expired ? "signin" : "connected" }));
     else ui.connectors = local;
   } catch {
-    ui.connectors = local;
+    if (ui.connectorsAt === started) ui.connectors = local;
   }
 }
 
@@ -137,7 +141,7 @@ function resetSnapshot(key) {
 
 async function loadSnapshot(force = false) {
   const conv = state.conv;
-  const p = D.projectOf(conv);
+  const p = project();
   const key = snapshotKey(conv, p);
   if (ui.snapFor !== key) resetSnapshot(key);
   if (ui.snapState === "loading" || (!force && ui.snapState === "ok")) return;
@@ -206,6 +210,11 @@ const RENDER = {
             "aria-label": [T("web.manage"), r.value, r.pending].filter(Boolean).join(" · "), onclick: () => manageWeb(r.policy) }, ic("net"),
             h("span", { class: "sp-item-text" }, h("span", { text: T("web.title") }), h("span", { class: "sp-meta", text: r.value }),
               r.pending && h("span", { class: "sp-meta", text: r.pending })), ic("caret")))
+        : r.icon === "key" && $("nav-connectors") && b.rows.some(x => x.kind === "web") ?
+          h("li", {}, h("button", { class: "sp-web-link", type: "button", "data-key": "env-access",
+            onclick: () => { close(); $("nav-connectors").click(); } }, ic("key"),
+            h("span", { class: "sp-item-text" }, h("span", { text: T("env.access") }),
+              h("span", { class: "sp-meta", text: T("env.access.note") })), ic("caret")))
         : h("li", { class: `sp-row sp-${r.kind}` }, r.kind === "warn" ? ic("warn", "sp-row-ic") : r.icon ? ic(r.icon, "sp-row-ic") : null,
             h("span", { text: r.text }),
             r.retry && h("button", { class: "btn btn-quiet sp-link", type: "button", "data-key": "env-retry", onclick: () => loadSnapshot(true), text: T("retry") })))), // prettier-ignore
@@ -355,11 +364,11 @@ function soon(ms = 120) {
 // ------------------------------------------------------------------ actions
 
 function manageWeb(policy) {
-  const project = D.projectOf(state.conv);
-  const key = snapshotKey(state.conv, project);
-  if (!project || ui.snapFor !== key || ui.webDialog?.open) return;
-  const current = () => ui.snapFor === key && key === snapshotKey(state.conv, D.projectOf(state.conv));
-  const dialog = openEnvSettings({ panel, project, policy, T, headers: ui.headers, current,
+  const selected = project();
+  const key = snapshotKey(state.conv, selected);
+  if (!selected || ui.snapFor !== key || ui.webDialog?.open) return;
+  const current = () => ui.snapFor === key && key === snapshotKey(state.conv, project());
+  const dialog = openEnvSettings({ panel, project: selected, policy, T, headers: ui.headers, current,
     saved(next) {
       if (!current() || !ui.snap?.environment) return;
       // Discard any state request started before the save. Only the server's acknowledgement updates the panel.
@@ -432,6 +441,7 @@ function close({ quiet = false, byPerson = false } = {}) {
   if (!ui.open) return;
   ui.webDialog?.close();
   ui.open = false;
+  ui.repo = null;
   panel.hidden = true;
   if (byPerson) store.set(QUIET_KEY, "1");
   applyMode();
@@ -484,6 +494,24 @@ export function mountSessionPanel({ headers } = {}) {
   document.querySelector(".app").append(backdrop, panel);
   ui.mounted = true;
 
+  document.addEventListener("bird:project-environment", () => {
+    if (!offered() || state.view !== "chat" || !D.projectOf({ repo: state.conv?.repo })) return;
+    ui.repo = snapshotKey(state.conv, state.conv.repo);
+    open();
+    ui.sheetOpen = "environment";
+    store.set(OPEN_KEY, JSON.stringify({ ...folded(), environment: true }));
+    draw();
+    body.scrollTop = 0;
+    panel.querySelector('[data-key="head-environment"]')?.focus({ preventScroll: true });
+  });
+  document.addEventListener("bird:account", ({ detail }) => {
+    if (!detail) return;
+    ui.connectors = [];
+    ui.connectorsAt = 0;
+    resetSnapshot("");
+    if (ui.open) loadConnectors().then(draw);
+    soon();
+  });
   document.addEventListener("bird:turn", () => soon(60));
   document.addEventListener("keydown", onKey);
   // a drawer (not the rail, not the modal sheet) closes on a click outside it
