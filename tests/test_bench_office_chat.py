@@ -8,8 +8,12 @@ import shutil
 import httpx
 import pytest
 from docx import Document
+from openpyxl import load_workbook
 from PIL import Image
 from pptx import Presentation
+from pptx.chart.data import CategoryChartData
+from pptx.enum.chart import XL_CHART_TYPE
+from pptx.util import Inches
 
 from scripts import bench_office_chat as bench
 
@@ -172,9 +176,97 @@ def test_replay_never_contacts_a_server_or_invents_timestamps(monkeypatch, tmp_p
     ),
     reason="needs LibreOffice and Poppler",
 )
-def test_default_uses_only_the_local_editor_and_real_renders(monkeypatch, capsys):
+@pytest.mark.parametrize("args,cases", [([], ["word", "slides"]), (["--case", "conversion"], ["conversion"])])
+def test_default_uses_only_the_local_editor_and_real_renders(monkeypatch, capsys, args, cases):
     monkeypatch.setattr(bench.httpx, "Client", lambda **kw: pytest.fail("unexpected network"))
-    assert bench.main([]) == 0
+    assert bench.main(args) == 0
     report = json.loads(capsys.readouterr().out)
-    assert report["mode"] == "offline"
+    assert report["mode"] == "offline" and list(report["results"]) == cases
     assert all(result["checks"]["preview"] for result in report["results"].values())
+
+
+def conversion_file(defect=""):
+    """Build the evidence independently of the offline BirdDeck script."""
+    deck = Presentation()
+    titles = ["Ventes cumulées", "Réalisé et objectif", "Écarts en k€", "Suivre les ventes au T4"]
+    for title in titles:
+        deck.slides.add_slide(deck.slide_layouts[5]).shapes.title.text = title
+    box = (Inches(1), Inches(2), Inches(8), Inches(4))
+    delta = "−10" if defect == "totals" else "+10"
+    deck.slides[0].shapes.add_textbox(*box).text = f"380 k€ réalisés, 370 k€ visés, écart de {delta} k€."
+    chart = CategoryChartData()
+    chart.categories = ["T2", "T1", "T3"] if defect == "quarters" else ["T1", "T2", "T3"]
+    actual, target = ("Objectif", "Réalisé") if defect == "labels" else ("Réalisé", "Objectif")
+    if defect != "single":
+        chart.add_series(target, [100, 130, 140] if defect != "series" else [100, 125, 140])
+    chart.add_series(actual, [105, 125, 150])
+    deck.slides[1].shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, *box, chart)
+    if defect == "bullets":
+        deck.slides[2].shapes.add_textbox(*box).text = "T1 +5 k€\nT2 −5 k€\nT3 +10 k€"
+    else:
+        gap = {"sign": "5", "percent": "−5 %"}.get(defect, "−5 k€")
+        rows = [("Trimestre", "Écart"), ("T1", "+5 k€"), ("T2", gap), ("T3", "+10 k€")]
+        table = deck.slides[2].shapes.add_table(4, 2, *box).table
+        for row, values in zip(table.rows, rows, strict=True):
+            for cell, value in zip(row.cells, values, strict=True):
+                cell.text = value
+    preview = {
+        "kind": "slides",
+        "total": 4,
+        "slides": [{"title": title, "shapes": [{"p": [{"text": title}]}]} for title in titles],
+    }
+    return {"name": "bilan.pptx", "data": encoded(bench._save(deck)), "preview": preview}
+
+
+def test_conversion_payload_uses_the_original_synthetic_workbook():
+    data = bench.payload("conversion")
+    assert data["lang"] == "fr" and data["temporary"] and data["model"] == "bird-35b-fast"
+    assert data["messages"] == [{"role": "user", "content": bench.CONVERSION_PROMPT}]
+    (source,) = data["made"]
+    assert source["name"] == "ventes.xlsx" and source["turn"] == 1
+    book = load_workbook(io.BytesIO(base64.b64decode(source["content"])))
+    assert list(book["Ventes"].values) == [
+        ("Trimestre", "Réalisé (k€)", "Objectif (k€)"),
+        ("T1", 105, 100),
+        ("T2", 125, 130),
+        ("T3", 150, 140),
+    ]
+
+
+@pytest.mark.parametrize(
+    "defect,failed",
+    [
+        ("single", {"dual_series", "chart_values"}),
+        ("series", {"chart_values"}),
+        ("labels", {"chart_values"}),
+        ("quarters", {"chart_values"}),
+        ("bullets", {"table", "quarterly_gaps"}),
+        ("sign", {"quarterly_gaps"}),
+        ("percent", {"quarterly_gaps"}),
+        ("totals", {"totals"}),
+    ],
+)
+def test_conversion_checks_native_objects_and_data_separately(defect, failed):
+    checks = bench.checks("conversion", [conversion_file(defect)])
+    assert {name for name, valid in checks.items() if not valid} == failed
+
+
+def test_conversion_replay_is_opt_in_and_local(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(bench.httpx, "Client", lambda **kw: pytest.fail("unexpected network"))
+    path = tmp_path / "synthetic.jsonl"
+    rows = [
+        {"type": "answer", "files": [conversion_file()]},
+        {"type": "usage", "model_id": bench.MODEL},
+        {"type": "done"},
+    ]
+    path.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+    assert bench.main(["--case", "conversion", "--replay", str(path)]) == 0
+    report = capsys.readouterr().out
+    assert "bilan.pptx" not in report and "Ventes" not in report
+    assert list(json.loads(report)["results"]) == ["conversion"]
+    rows[0]["files"] = [conversion_file("bullets")]
+    path.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+    assert bench.main(["--case", "conversion", "--replay", str(path)]) == 1
+    assert json.loads(capsys.readouterr().out)["results"]["conversion"]["error"] == "verification"
+    with pytest.raises(SystemExit):
+        bench.main(["--replay", str(path)])
