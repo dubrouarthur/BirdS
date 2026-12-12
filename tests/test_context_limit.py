@@ -70,3 +70,20 @@ def test_llama_cpp_refusal_is_read_and_a_full_conversation_says_so():
     with pytest.raises(llm.EndpointError) as e:
         c.generate("x", 2000, ["<|im_end|>"])
     assert e.value.kind == "context_full" and e.value.context == 8192 and e.value.input_tokens == 9001
+
+
+def test_a_context_estimate_never_expands_a_short_output_or_the_configured_cap():
+    sent = []
+
+    def serve(request):
+        sent.append(json.loads(request.content)["max_tokens"])
+        if len(sent) == 2:
+            return httpx.Response(400, text=VLLM_400)
+        return httpx.Response(200, json={"choices": [{"text": "OK"}]})
+
+    c = llm.CompletionsClient("http://127.0.0.1:8000/v1", "bird", transport=httpx.MockTransport(serve), stream=False)
+    c.context_limit = 2048
+    c.generate("x", 8, ["<|im_end|>"])
+    c.generate("x", 16000, ["<|im_end|>"])
+    assert sent == [8, 2016, 2048 - 1200 - 32]
+    assert c.context_limit == 2048

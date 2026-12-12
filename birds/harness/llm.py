@@ -528,7 +528,9 @@ class CompletionsClient:
             # (characters per token measured on this endpoint's own answers, 3 until one came back)
             est = int((_chars if _chars is not None else len(prompt)) / (getattr(self, "chars_per_token", None) or 3))
             room = self.context_limit - est - 32
-            body = {**body, "max_tokens": max(64, min(int(body.get("max_tokens") or max_tokens), room))}
+            # Keep short, structured calls short. The estimate's 64-token floor is
+            # not a reason to expand a caller's smaller explicit budget.
+            body = {**body, "max_tokens": min(int(body.get("max_tokens") or max_tokens), max(64, room))}
         if self.stream:
             body.setdefault("stream_options", {"include_usage": True})
         attempt, conservative, waited, again = 0, False, 0.0, 0
@@ -566,14 +568,14 @@ class CompletionsClient:
             except EndpointError as e:
                 if e.kind == "context_too_long" and not cutter.sent and e.context:
                     # the model's real context (a small card may run 4 096): ask for what fits, remember it
-                    self.context_limit = e.context
+                    self.context_limit = min(getattr(self, "context_limit", None) or e.context, e.context)
                     if e.input_tokens and e.input_tokens > 200:
                         self.chars_per_token = min(6.0, max(2.0, (_chars or len(prompt)) / e.input_tokens))
                     used = e.input_tokens if e.input_tokens is not None else (_chars or len(prompt)) // 3
-                    fit = e.context - used - 32
+                    fit = self.context_limit - used - 32
                     if fit < 64 or body.get("max_tokens", 0) <= fit:
                         raise EndpointError("context_full", "the conversation alone fills the model's context",
-                                            e.status, context=e.context, input_tokens=e.input_tokens) from None  # fmt: skip
+                                            e.status, context=self.context_limit, input_tokens=e.input_tokens) from None
                     body["max_tokens"] = fit
                     continue
                 if e.kind == "bad_request" and not conservative and not cutter.sent:
