@@ -347,7 +347,7 @@ function drawDiff() {
   const names = [...new Set(u.fields.map(fieldLabel))];
   ui.diff.replaceChildren(h("div", { class: "uc-diff-box", role: "status" }, icon("spark"),
     h("p", { text: names.length ? t("case.filled", { fields: names.join(", ") }) : t("case.filled.none") }),
-    names.length ? button("btn-quiet btn-small", "undo", t("case.undo"), () => {
+    names.length ? button("btn-quiet btn-small", "retry", t("case.undo"), () => {
       model.open.cadrage = u.before;
       model.undo = null;
       drawSections(model.open);
@@ -442,7 +442,7 @@ function rows(path, items, blank, draw, max) {
     const list = C.get(model.open.cadrage, path) || [];
     box.replaceChildren(...list.map((item, i) => h("div", { class: "uc-rowbox", role: "group", "aria-label": `${i + 1}` },
       ...draw(item, `${path}.${i}`),
-      button("btn-quiet btn-icon btn-small uc-rm", "close", t("case.remove"), () => {
+      button("btn-quiet btn-icon btn-small uc-rm", "cross", t("case.remove"), () => {
         C.set(model.open.cadrage, path, list.filter((_, j) => j !== i));
         C.own(model.open.cadrage, path);
         redraw();
@@ -453,7 +453,7 @@ function rows(path, items, blank, draw, max) {
       C.own(model.open.cadrage, path);
       redraw();
       touch();
-      e.currentTarget?.blur?.();
+      void e;
       box.querySelector(".uc-rowbox:last-of-type input, .uc-rowbox:last-of-type select")?.focus();
     }) : null);
   };
@@ -507,7 +507,7 @@ const EDITORS = {
   go_no_go: (c) => [rows("go_no_go", c.go_no_go, () => ({ critere: "", mesure: "pass_rate", op: "gte", seuil: null, unite: "" }), (x, p) => [
     textField(t("case.f.critere"), `${p}.critere`, x.critere, { max: 120 }),
     selectField(t("case.f.mesure"), `${p}.mesure`, x.mesure, enumOpts(C.MESURES), { empty: false }),
-    selectField(" ", `${p}.op`, x.op, ["gte", "lte", "eq"].map((o) => [o, t(`case.op.${o}`)]), { empty: false }),
+    selectField(t("case.f.op"), `${p}.op`, x.op, ["gte", "lte", "eq"].map((o) => [o, t(`case.op.${o}`)]), { empty: false }),
     numField(t("case.f.seuil"), `${p}.seuil`, x.seuil, { min: -1e9, max: 1e9 }),
     x.auto ? h("p", { class: "uc-hint", text: t("case.f.auto") }) : null,
   ].filter(Boolean), 6)],
@@ -590,14 +590,14 @@ function paint() {
   }));
   const pts = [...sc.alerts.map((a) => ({ ...a, alert: true })), ...sc.points];
   const list = pts.length ? h("ul", { class: "uc-points" }, ...pts.map((p) => h("li", { class: p.alert ? "is-alert" : "" },
-    icon(p.alert ? "alert" : "dot"),
+    icon(p.alert ? "alert" : "chevron"),
     h("button", { class: "link uc-pt", type: "button", onclick: () => goField(p.field), text: t(p.alert ? `case.al.${p.code}` : `case.pt.${p.code}`, { n: p.n || 0 }) })))) : null;
   const big = h("div", { class: "uc-total" },
     h("span", { class: `uc-ring is-big uc-lv-${C.gaugeLevel(sc.total)}`, "aria-hidden": "true" }, h("span", { class: "num", text: String(sc.total) })),
     h("div", {}, h("p", { class: "uc-total-n", text: t("case.ready.total", { n: sc.total }) }), h("p", { class: `uc-verdict is-${sc.verdict.code}`, text: verdict })));
   ui.energy = ui.energy || h("div", { class: "uc-energy", id: "uc-energy" });
   const exportBtn = button("btn-outline btn-small", "download", t("case.export"), (e) => exportNote(e.currentTarget), { id: "uc-export" });
-  const printBtn = button("btn-quiet btn-small", "print", t("case.print"), (e) => printNote(e.currentTarget), { id: "uc-print" });
+  const printBtn = button("btn-quiet btn-small", "file", t("case.print"), (e) => printNote(e.currentTarget), { id: "uc-print" });
   const inner = [h("h3", { class: "uc-ready-title", id: "uc-ready-h", text: t("case.ready.title") }), big, bars, list, ui.energy, h("div", { class: "uc-row uc-exports" }, exportBtn, printBtn)];
   // at 360 px the view is a band above the note, folded: its summary says the total and the verdict
   const summary = h("summary", { class: "uc-ready-sum" }, h("span", { text: t("case.ready.summary", { n: sc.total, verdict }) }));
@@ -722,7 +722,9 @@ async function makePoc(btn) {
       const got = await api("/api/studio/poc/draft", { method: "POST", body: { case: { cadrage: uc.cadrage, example: uc.example, agent_id: uc.agent_id }, lang: lang() } });
       const saved = await L.saveAgent(got.agent);
       uc.agent_id = saved.id;
-      if (!uc.evals?.cases?.length || got.source !== "model" || window.confirm(t("case.poc.again"))) uc.evals = got.evals;
+      // the person's own cases (written or imported) stay; Bird's are replaced by the new version's
+      const mine = (uc.evals?.cases || []).filter((c) => c.source === "vous" || c.source === "import");
+      uc.evals = mine.length ? uc.evals : got.evals;
       ui.pocNotes = (got.notes || []).map((n) => n.message).filter(Boolean);
       model.dirty = true;
       await flush();
