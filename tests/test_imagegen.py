@@ -346,13 +346,14 @@ def test_a_change_makes_version_two_of_the_same_element_from_the_file_the_app_se
     T.generate_image({"prompt": v2["prompt"], "edit": "change"}, c3)
     v3 = c3.step_info["widget"]
     assert v3["version"] == 3 and p.body()["seed"] != 11 and [h["version"] for h in v3["history"]] == [1, 2]
-    # without « change », or with nothing to change: a new element
+    # Without « change », a new element. An explicit edit with no picture must never invent a substitute.
     c4 = ctx(nxt, p)
     T.generate_image({"prompt": "a lighthouse at dusk"}, c4)
     assert c4.step_info["widget"]["version"] == 1 and c4.step_info["widget"]["id"] != v1["id"]
     c5 = ctx(tmp_path / "empty", p)
-    T.generate_image({"prompt": "a lighthouse at dusk", "edit": "change"}, c5)
-    assert c5.step_info["widget"]["version"] == 1
+    with pytest.raises(IG.ImageError) as err:
+        T.generate_image({"prompt": "a lighthouse at dusk", "edit": "change"}, c5)
+    assert err.value.code == "bad_reference" and not c5.files and len(p.seen) == 4
 
 
 def test_refusals_are_a_card_and_never_reach_the_provider(tmp_path):

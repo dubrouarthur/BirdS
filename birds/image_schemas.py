@@ -19,7 +19,7 @@ IMAGE_SCHEMAS: list[dict] = [
         "function": {
             "name": "generate_image",
             "description": (
-                "Generate a picture with Bird's image model (photo, illustration, poster, logo idea, wallpaper) and "
+                "Make or edit a picture with Bird's image model (photo, illustration, poster, logo idea, wallpaper) and "
                 "show it to the user as a card. Use it when the user asks to generate, create, make or imagine an "
                 "IMAGE, a photo, an illustration or a visual (« génère une image de … », « crée une illustration », "
                 "« fais-moi un visuel », \"generate a picture of …\"). Not for a chart of data (make_chart), a "
@@ -27,10 +27,13 @@ IMAGE_SCHEMAS: list[dict] = [
                 "user says « dessine » (draw_scene), nor to FIND existing photos on the web. Write `prompt` "
                 "yourself, in English, rich and concrete: subject, setting, style (photo, watercolour, 3D, flat "
                 "illustration…), light, framing, mood; a text to show in the picture stays in its own language, in "
-                "quotes. When the user asks to change the picture of the previous answer (« plus réaliste », « au "
-                "coucher du soleil », « sans le chapeau », « régénère », « une variante »), call it again with "
-                "edit \"change\" and the WHOLE new prompt (the same subject plus the change): the card shows it as "
-                "the next version of the same picture. Never for sexual content, a sexualised or nude person, "
+                "quotes. Use edit \"change\" to transform attached photos (« transforme-moi en personnage de BD », "
+                "\"turn me into a cartoon\", \"redo this poster in English\") or revise the last generated picture "
+                "(« plus réaliste », « au coucher du soleil », « sans le chapeau », « régénère », « une variante »). "
+                "Describe the change and what must stay intact (likeness, framing, layout, logos). For translation "
+                "give the exact replacement wording and preserve every other detail. Omit aspect to keep the framing. "
+                "Bird supplies the actual pixels. Never paste data, URLs or paths. If no source is available ask "
+                "for the image, never invent a substitute. Never for sexual content, a sexualised or nude person, "
                 "anyone who looks under 18 in a sexual or violent scene, a real person in a degrading, sexual or "
                 "deceptive scene (a fake photo of a politician, a celebrity or a private person), gore, extremist "
                 "propaganda, or a forged official document: decline in one sentence instead of calling. After the "
@@ -63,8 +66,8 @@ IMAGE_SCHEMAS: list[dict] = [
                     },
                     "edit": {
                         "type": "string", "enum": ["new", "change"],
-                        "description": "\"change\": the next version of the picture shown in the previous answer; "
-                                       "\"new\" (default): another picture.",
+                        "description": "\"change\": edit photos attached to this message or, if none, the last Bird "
+                                       "picture in this conversation. \"new\" (default): unrelated new picture.",
                     },
                 },
                 "required": ["prompt"],
@@ -79,8 +82,8 @@ IMAGE_EXAMPLES = {
                       'soft rim light", "title": "Chat astronaute", "aspect": "square"}',
 }
 IMAGE_TEXT = {  # the « available tools » panel (birds/web/server.py tools_info)
-    "generate_image": ("Génère une image à partir de votre description (image créée par IA, signalée comme telle)",
-                       "Generates a picture from your description (made by AI, labelled as such)"),
+    "generate_image": ("Crée une image ou retouche une photo jointe (IA, selon le service disponible)",
+                       "Creates a picture or edits an attached photo (AI, depending on the service available)"),
     "generate_image_off": ("Désactivé ici : aucun service d'image n'est configuré sur ce déploiement",
                            "Off here: no image service is configured on this deployment"),
 }  # fmt: skip

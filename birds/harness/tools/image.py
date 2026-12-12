@@ -6,10 +6,9 @@ call to the image endpoint in force (``imagegen.generate``), the answer decoded 
 (``<workspace>/bird_out/bird-image-<id>-v<n>.jpg``, delivered like every file Bird makes: inside the answer, kept by
 the person's browser, never on a third party's address), with its prompt, seed, model label and date inside.
 
-A change (« plus réaliste, au coucher du soleil »): the model calls again with ``edit: "change"`` and the whole new
-prompt; the previous version is found in the files of the conversation the app sends back (birds/web/made.py), read
-from the file's own metadata and checked again; the card is the same element, one version further, with its earlier
-versions listed.
+An edit sends the authorised photos of this turn, or the last Bird picture of this conversation, to the editing
+model. Photos start a new card. A change to a previous picture extends its version history. Source bytes never
+belong to tool arguments, the prompt, the history or the card.
 
 The card comes from what was really made (``ctx.step_info["widget"]``), never from the model's text. A refusal (the
 content rules, the provider's filter) or a used-up allowance is a card too, in plain words; an outage is a typed
@@ -18,7 +17,14 @@ content rules, the provider's filter) or a used-up allowance is a card too, in p
 
 from __future__ import annotations
 
+import base64
+import io
+import json
+import os
+import re
 import secrets
+import stat
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -33,26 +39,85 @@ def _lang(ctx) -> str:
     return "en" if getattr(ctx, "lang", "fr") == "en" else "fr"
 
 
-def previous(ctx) -> dict | None:
-    """The newest picture Bird made in this conversation: one of this run first, else the newest among the files the
-    app sent back (``.bird_made/<turn>/``). Its metadata, read from the file and checked; None when there is none."""
-    from birds.harness.tools.actions import made_groups
-
-    root = Path(ctx.workspace)
-    for rel in reversed(list(getattr(ctx, "files", []) or [])):
-        path = root / rel
-        if IG.FILE_NAME.fullmatch(path.name) and (meta := IG.read_meta(path)) is not None:
-            return meta
+@contextmanager
+def _directory(name: str | Path, parent: int | None = None):
+    """Open each component separately. A swapped symlink cannot redirect a read or a write."""
+    fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
     try:
-        groups = made_groups(root)
+        yield fd
+    finally:
+        os.close(fd)
+
+
+_INLINE = re.compile(r"data:\s*(?:image|application)/|;base64,", re.I)
+
+
+def _picture(directory: int, name: str) -> tuple[dict, str] | None:
+    """Read the JPEG and its Bird metadata from the same bounded snapshot. Never follow a link."""
+    from PIL import Image
+
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+    with os.fdopen(fd, "rb") as f:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > IG.MAX_REFERENCE_BYTES:
+            return None
+        data = f.read(IG.MAX_REFERENCE_BYTES + 1)
+    if len(data) > IG.MAX_REFERENCE_BYTES:
+        return None
+    try:
+        with Image.open(io.BytesIO(data), formats=("JPEG",)) as image:
+            text = image.getexif().get(0x010E)
+        if not isinstance(text, str) or len(text) >= 40_000 or _INLINE.search(text):
+            return None
+        meta = IG.clean_meta(json.loads(text))
+    except Exception:  # noqa: BLE001 - malformed JPEG or metadata from a browser
+        return None
+    if not meta or name != IG.file_name(meta["id"], meta["version"]) or meta["version"] >= 999:
+        return None
+    return meta, "data:image/jpeg;base64," + base64.b64encode(data).decode("ascii")
+
+
+def previous(ctx) -> tuple[dict, str] | None:
+    """Newest generated picture here. Never search arbitrary uploads, extracted document pages or other turns'
+    working directories for a substitute if the selected picture is missing or damaged."""
+    from birds.harness.tools.actions import MADE_DIR
+    from birds.harness.tools.files import OUT_DIR
+
+    try:
+        with _directory(ctx.workspace) as root:
+            for rel in reversed(getattr(ctx, "files", []) or []):
+                path = Path(rel)
+                if path.parent == Path(OUT_DIR) and IG.FILE_NAME.fullmatch(path.name):
+                    with _directory(OUT_DIR, root) as folder:
+                        return _picture(folder, path.name)
+            with _directory(MADE_DIR, root) as turns:
+                for turn in sorted((n for n in os.listdir(turns) if n.isdecimal()), key=int, reverse=True):
+                    with _directory(turn, turns) as folder:
+                        names = [m for name in os.listdir(folder) if (m := IG.FILE_NAME.fullmatch(name))]
+                        if names:
+                            return _picture(folder, max(names, key=lambda m: int(m[2]))[0])
     except OSError:
         return None
-    for _turn, group in groups:  # the newest turn first
-        found = [m for name, path in group.items()
-                 if IG.FILE_NAME.fullmatch(name) and (m := IG.read_meta(path)) is not None]  # fmt: skip
-        if found:
-            return max(found, key=lambda m: m["version"])
     return None
+
+
+def _deliver(ctx, name: str, data: bytes) -> None:
+    from birds.harness.tools.files import OUT_DIR
+
+    try:
+        Path(ctx.workspace).mkdir(parents=True, exist_ok=True)
+        with _directory(ctx.workspace) as root:
+            try:
+                os.mkdir(OUT_DIR, dir_fd=root)
+            except FileExistsError:
+                pass
+            with _directory(OUT_DIR, root) as folder:
+                fd = os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600, dir_fd=folder)
+                with os.fdopen(fd, "wb") as f:
+                    f.write(data)
+    except OSError:
+        raise IG.ImageError("down", "could not save the image in this conversation") from None
+    ctx.files.append(f"{OUT_DIR}/{name}")
 
 
 def _source(ep: IG.Endpoint, lang: str) -> dict:
@@ -126,6 +191,8 @@ def generate_image(args: dict, ctx) -> str:
                               + IMAGE_EXAMPLES["generate_image"])  # fmt: skip
     title = IG._text(args.get("title"), TITLE_MAX) or (prompt[:57].rstrip() + "…" if len(prompt) > 58 else prompt)
     negative = IG._text(args.get("negative_prompt"), NEGATIVE_MAX)
+    if any(_INLINE.search(s) for s in (prompt, title, negative)):
+        raise guard.ToolError("Describe the edit in words only. Never include a file or its data in tool arguments.")
     aspect = args.get("aspect") if args.get("aspect") in ASPECTS else ""
     seed = args.get("seed")
     seed = seed if isinstance(seed, int) and not isinstance(seed, bool) and 0 <= seed <= SEED_MAX else None
@@ -140,8 +207,34 @@ def generate_image(args: dict, ctx) -> str:
         ctx.step_info = {"widget": _state_card("refused", lang, title=title, prompt="", rule=rule), "refused": rule}
         return _REFUSED[lang].format(why=why)
 
-    prev = previous(ctx) if args.get("edit") == "change" else None
     who = IG.caller()
+    prev, references = None, []
+    if args.get("edit") == "change" or (who and who.edit_requested):
+        # Only the server can supply new photos. In particular, do not look for files named by the model.
+        if who and who.references:
+            references = list(who.references)
+        else:
+            # A tool call alone cannot consent to sending a past image (e.g. on a document analysis turn).
+            picture = previous(ctx) if who is None or who.edit_requested else None
+            if not picture:
+                raise IG.ImageError(
+                    "bad_reference",
+                    "Demande à la personne de joindre la photo à modifier. Ne crée pas d’image de remplacement."
+                    if lang == "fr" else "Ask for the photo to edit. Do not generate a substitute picture.",
+                )
+            prev, reference = picture
+            references = [reference]
+        ep = IG.edit_endpoint(ep)
+        if ep is None:
+            raise IG.ImageError(
+                "edit_unsupported",
+                "La retouche de photos n’est pas disponible ici. Ne génère pas d’image de remplacement."
+                if lang == "fr" else "Photo editing is unavailable here. Do not generate a substitute picture.",
+            )
+        w, h = IG.validate_references(references)
+        if not aspect and not prev:
+            aspect = min(IG.SIZES, key=lambda a: abs(w / h - IG.SIZES[a][0] / IG.SIZES[a][1]))
+
     ok, cap, left = IG.QUOTA.take(who)
     if not ok:
         limit = who.limit if who is not None else 0
@@ -172,13 +265,15 @@ def generate_image(args: dict, ctx) -> str:
         seed = secrets.randbelow(SEED_MAX)
     width, height = IG.SIZES[aspect]
     try:
-        made = IG.generate(ep, IG.Ask(prompt=prompt, width=width, height=height, negative=negative, seed=seed),
-                           ctx.http, ctx.config)  # fmt: skip
+        ask = IG.Ask(prompt=prompt, width=width, height=height, negative=negative, seed=seed)
+        made = IG.generate(ep, ask, ctx.http, ctx.config, references=references or None)
         date = datetime.now(UTC).isoformat(timespec="seconds")
         meta = {"bird": IG.META_VERSION, "id": eid, "version": version, "prompt": prompt, "negative": negative,
                 "seed": made.seed, "aspect": aspect, "title": title, "model": ep.model_label,
                 "source": ep.kind_label("en"), "date": date, "ai_generated": True, "history": history}  # fmt: skip
         data, w, h = IG.encode(made.raw, meta)
+        name = IG.file_name(eid, version)
+        _deliver(ctx, name, data)
     except IG.ImageError as e:
         IG.QUOTA.give_back(who)  # nothing was delivered: nothing is counted
         if e.code == "filtered":
@@ -190,15 +285,6 @@ def generate_image(args: dict, ctx) -> str:
         IG.QUOTA.give_back(who)
         raise
 
-    from birds.harness.tools.files import OUT_DIR
-
-    out = Path(ctx.workspace).resolve() / OUT_DIR
-    out.mkdir(parents=True, exist_ok=True)
-    name = IG.file_name(eid, version)
-    (out / name).write_bytes(data)
-    rel = f"{OUT_DIR}/{name}"
-    if rel not in ctx.files:
-        ctx.files.append(rel)
     summary = prompt if len(prompt) <= 220 else prompt[:219].rstrip() + "…"
     alt = (f"AI-generated picture: {title}. {summary}" if lang == "en" else f"Image générée par IA : {title}. {summary}")
     card = {
