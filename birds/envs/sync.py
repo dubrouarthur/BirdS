@@ -41,6 +41,7 @@ HARVEST_JSON = "bird_harvest.json"
 HARVEST_ZIP = "bird_harvest.zip"
 STALE_CODE, STALE_MARK = 97, "BIRD-SYNC-STALE"
 FAILED_CODE, FAILED_MARK = 96, "BIRD-SYNC-FAILED"
+CLEAN_MARK = "BIRD-SYNC-CLEAN"
 PROJECT = "project"
 MAX_FILE = gitrepo.MAX_FILE_BYTES
 MAX_HARVEST = 20_000_000  # bytes of one harvest (the runner gives back 20 MB per file)
@@ -191,12 +192,16 @@ def harvest():
         except OSError:
             pass
     if not os.path.isdir(P) or not os.path.isdir(B):
-        return
-    man = jload(os.path.join(B, "manifest.json"), {})
+        fail(96, "BIRD-SYNC-FAILED", "missing project copy")
+    man = jload(os.path.join(B, "manifest.json"), None)
+    if man is None:
+        fail(96, "BIRD-SYNC-FAILED", "missing project manifest")
     cache = jload(os.path.join(B, "stat.json"), {})
     pats = patterns()
     found, skipped, seen = {}, [], 0
-    for base, dirs, names in os.walk(P):
+    def scan_error(exc):
+        raise exc  # a folder we could not read is not a deletion
+    for base, dirs, names in os.walk(P, onerror=scan_error):
         rel_base = os.path.relpath(base, P)
         rel_base = "" if rel_base == "." else rel_base.replace(os.sep, "/") + "/"
         dirs[:] = sorted(d for d in dirs if d not in IGN and not os.path.islink(os.path.join(base, d))
@@ -207,7 +212,8 @@ def harvest():
                 continue
             seen += 1
             if seen > 5000:
-                break
+                # Never turn a truncated scan into deletions of the unvisited files.
+                fail(96, "BIRD-SYNC-FAILED", "project scan limit exceeded")
             path = os.path.join(base, n)
             st = os.lstat(path)
             if stat.S_ISLNK(st.st_mode):
@@ -234,7 +240,8 @@ def harvest():
     for base, _, names in os.walk(conf_root):
         for n in names:
             conflicts.append(os.path.relpath(os.path.join(base, n), conf_root).replace(os.sep, "/"))
-    if not changed and not removed and not conflicts:
+    if not changed and not removed and not conflicts and not skipped:
+        print("BIRD-SYNC-CLEAN")
         return
     total, rows = 0, []
     hid = "%08x" % random.getrandbits(32)
@@ -386,9 +393,9 @@ def shell(command: str, *, push: Push | None, mark: str, directory: str = "", ha
     return "\n".join([*head, body, *tail])
 
 
-def harvest_only() -> str:
+def harvest_only(mark: str = "") -> str:
     """A command that only takes what the session's commands left (after a timeout, a background task's end)."""
-    return "\n".join([SHELL_FN, "bird_sync harvest"])
+    return "\n".join([SHELL_FN, check_line(mark) if mark else "", "bird_sync harvest"])
 
 
 def stale(result: dict) -> bool:
@@ -474,6 +481,10 @@ def accept(repo: gitrepo.Repo, meta: dict, data: bytes, *, base: str | None, mes
     version (the machine's goes to a side branch)."""
     if not isinstance(meta, dict) or meta.get("v") != 1:
         raise gitrepo.GitError("bad_harvest", "unknown format")
+    for key in ("changed", "removed", "skipped", "conflicts"):
+        rows = meta.get(key, [])
+        if not isinstance(rows, list) or len(rows) > gitrepo.MAX_FILES:
+            raise gitrepo.GitError("bad_harvest", "incomplete project snapshot")
     out = Accepted(None, id=str(meta.get("id") or "")[:16])
     try:
         z = zipfile.ZipFile(io.BytesIO(data)) if data else None
@@ -486,7 +497,7 @@ def accept(repo: gitrepo.Repo, meta: dict, data: bytes, *, base: str | None, mes
     # what git changed since the version the machine started from (a person's commit meanwhile, an edit of the model
     # while a background task ran): git's version stands, and the machine gets it again with the next push
     moved: set[str] = set()
-    if base and base != head:
+    if base != head:  # an initially empty project may also have been edited in the meantime
         base_tree = _tree(repo, base)
         now = {p: v for p, v in tree.items() if v[0] in (gitrepo.MODE_FILE, gitrepo.MODE_EXEC)}
         moved = {p for p in set(base_tree) | set(now) if base_tree.get(p) != now.get(p)}

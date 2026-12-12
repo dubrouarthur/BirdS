@@ -378,3 +378,28 @@ def test_what_the_machine_offers_is_read_once(ws):
 def test_png_and_pdf_from_bytes():
     base = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
     assert png_size(base) == (1, 1) and gitrepo.is_binary(base)
+
+
+def test_clean_engine_turn_needs_a_verified_snapshot(project):
+    clean = {"ok": True, "exit_code": 0, "stdout": sync.CLEAN_MARK + "\n", "stderr": "", "files": []}
+    answer = dict(clean)
+    ws, _, state = ws_with(project, {"/v1/exec": answer})
+    state["sync"].update(machine="m1", mark="live-copy")
+    ws.target()
+    assert ws.harvest() is None
+    for changes in ({"stdout": ""}, {"exit_code": 1}, {"timed_out": True}):
+        answer.update(clean, **changes)
+        with pytest.raises(WorkspaceError, match="sync"):
+            ws.harvest()
+
+
+def test_a_stale_engine_harvest_never_changes_the_project(project):
+    stale = base64.b64encode(json.dumps({"v": 1, "mark": "other", "removed": ["main.py"]}).encode()).decode()
+    files = [{"name": sync.HARVEST_JSON}]
+    ws, _, state = ws_with(project, {"/v1/exec": {"ok": True, "exit_code": 0, "stdout": "", "files": files},
+                                    "/v1/file": {"ok": True, "data": stale}})
+    state["sync"].update(machine="m1", mark="live-copy")
+    ws.target()
+    with pytest.raises(WorkspaceError, match="snapshot"):
+        ws.harvest()
+    assert "main.py" in project[2].files_at(None)

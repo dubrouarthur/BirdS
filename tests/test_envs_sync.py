@@ -245,3 +245,43 @@ def test_the_ignore_rules():
     assert sync.ignored("build/x", ["build/"]) and sync.ignored("x.tmpdata", ["*.tmpdata"])
     assert not sync.ignored("src/app.py") and not sync.ignored("docs/building.md")
     assert sync.gitignore({".gitignore": b"# c\nsecret/\n!keep\n\n*.bak\n"}) == ["secret/", "*.bak"]
+
+
+def test_explicit_harvest_distinguishes_a_clean_turn_from_a_lost_copy(copy):
+    copy.command("true")
+    command = sync.harvest_only(copy.state["mark"])
+    clean = copy.m.run(command)
+    assert clean["exit_code"] == 0 and clean["stdout"].strip() == sync.CLEAN_MARK
+    assert not sync.harvested(clean)
+    assert sync.stale(copy.m.run(sync.harvest_only("other-copy")))
+    (copy.m.root / ".bird/manifest.json").unlink()
+    assert sync.failed(copy.m.run(command))
+
+
+def test_a_scan_stopped_by_its_limit_never_removes_unvisited_tracked_files(copy, repo):
+    copy.command("true")
+    # Exercise the same cutoff on the first two files, without writing 5001 files in the test.
+    command = sync.harvest_only(copy.state["mark"]).replace("if seen > 5000:", "if seen > 2:")
+    before = repo.ref()
+    got = copy.m.run(command)
+    assert "scan limit" in sync.failed(got) and not sync.harvested(got)
+    assert repo.ref() == before and "data/a.csv" in repo.files_at(None)
+
+
+def test_an_initially_empty_project_also_keeps_a_concurrent_user_edit(tmp_path):
+    repo = gitrepo.Repo.init(tmp_path / "empty.git")
+    copy = Copy(repo, Machine(tmp_path / "turn"))
+    copy.command("echo engine > main.py", harvest=False)
+    first, _ = repo.commit({"main.py": b"user\n"}, "User")
+    got = copy.m.run(sync.harvest_only(copy.state["mark"]))
+    assert sync.harvested(got)
+    acc = sync.accept(repo, json.loads((copy.m.root / sync.HARVEST_JSON).read_bytes()),
+                      (copy.m.root / sync.HARVEST_ZIP).read_bytes(), base=None, message="Engine")
+    assert repo.ref() == first and repo.files_at(None)["main.py"] == b"user\n"
+    assert acc.sha is None and acc.conflicts == ["main.py"]
+    assert repo.files_at(acc.branch)["main.py"] == b"engine\n"
+
+
+def test_an_unsaved_file_is_reported_even_when_nothing_else_changed(copy):
+    _, acc, _ = copy.command("ln -s main.py link.py")
+    assert acc and not acc.sha and acc.skipped == [{"path": "link.py", "why": "link"}]

@@ -263,7 +263,12 @@ class Workspace:
         """The harvest the last command left in the session folder, committed (under the project's lock)."""
         sst = self.st["sync"]
         with self._calling():
-            meta = json.loads(runner.get_file(t, self.session, sync.HARVEST_JSON, client=self._client) or b"{}")
+            try:
+                meta = json.loads(runner.get_file(t, self.session, sync.HARVEST_JSON, client=self._client) or b"{}")
+            except ValueError:
+                raise WorkspaceError("sync", "invalid project snapshot") from None
+            if not isinstance(meta, dict) or meta.get("mark") != sst.get("mark"):
+                raise WorkspaceError("sync", "project snapshot does not match the working copy")
             data = runner.get_file(t, self.session, sync.HARVEST_ZIP, client=self._client)
         cmd = " ".join(str(command).split())
         room = 72 - len("Commande : ``")
@@ -296,8 +301,12 @@ class Workspace:
         if not self.st["sync"].get("mark") or self._target is None and not self.st["tasks"]:
             return None
         t = self.target()
-        got = self._exec(t, sync.harvest_only(), 60.0, None, "")
-        if sync.failed(got) or not sync.harvested(got):
+        got = self._exec(t, sync.harvest_only(self.st["sync"]["mark"]), 60.0, None, "")
+        if got.get("exit_code") != 0 or got.get("timed_out"):
+            raise WorkspaceError("sync", "could not verify the project snapshot")
+        if not sync.harvested(got):
+            if str(got.get("stdout") or "").strip() == sync.CLEAN_MARK:
+                return None  # a verified read-only turn
             raise WorkspaceError("sync", "could not verify the project snapshot")
         return self._take(t, label or ("récolte" if self.lang != "en" else "harvest"))
 
