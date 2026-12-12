@@ -165,6 +165,97 @@ def test_client_sampling_and_thinking_kept_when_asked():
     assert up.sent[0]["chat_template_kwargs"] == {"enable_thinking": True}
 
 
+def _read_history(sequence):
+    messages = [{"role": "system", "content": "policy"}, {"role": "user", "content": "user words"}]
+    for i, key in enumerate(sequence):
+        cid = f"unique-id-{i}"
+        args = {"path": "private-" + key, "offset": 1}
+        fn = {"name": "read_file", "arguments": json.dumps(args, sort_keys=i % 3 == 0)}
+        messages.extend([
+            {"role": "assistant", "tool_calls": [{"type": "function", "id": cid, "function": fn}]},
+            {"role": "tool", "tool_call_id": cid, "content": "private-result-" + key},
+        ])
+    return messages
+
+
+def test_read_cycle_advises_once_and_qwen_keeps_the_next_action():
+    next_call = {"id": "next", "type": "function", "function": {"name": "edit", "arguments": "{}"}}
+    up = FakeUpstream(body=answer(tool_calls=[next_call]))
+    logs = []
+    relay, clock = make(up, logs=logs)
+    auth = "Bearer " + tok(now=clock())
+    tools = [{"type": "function", "function": {"name": "edit"}}]
+    for n in range(1, 21):
+        messages = _read_history(("AB" * 10)[:n])
+        rep = relay.complete(auth, json.dumps({"messages": messages, "tools": tools}).encode())
+        assert rep.status == 200 and rep.body["choices"][0]["message"]["tool_calls"] == [next_call]
+        assert up.sent[-1]["tools"] == tools
+        sent = up.sent[-1]["messages"]
+        assert sent[1:] == messages[1:]  # no forged tool result or user message
+        if n == 6:
+            assert sent[0]["content"].startswith("policy\n\nThe latest sequence")
+            assert json.loads(logs[-1])["read_cycle"] == 2
+        else:
+            assert sent == messages and "read_cycle" not in logs[-1]
+    assert not any(word in str(logs) for word in ("private-", "unique-id-", "user words", "policy"))
+
+
+@pytest.mark.parametrize("sequence,period", [("A" * 5, 1), ("ABC" * 3, 3), ("ABCD" * 3, 4), ("ABCDE" * 3, 5)])
+def test_advisory_for_small_exact_cycles_only(sequence, period):
+    from birds.workshop.readcycles import advise
+
+    messages = _read_history(sequence)
+    assert advise(messages[:-2])[1] == 0
+    hinted, found = advise(messages)
+    assert found == period and messages[0]["content"] == "policy"
+    assert advise(hinted)[1] == 0
+    assert advise(messages[1:])[0][1:] == messages[1:]
+    assert advise(_read_history("ABCDEF" * 3))[1] == 0
+
+
+def test_qwen_text_parts_count_but_media_never_do():
+    from birds.workshop.readcycles import advise
+
+    messages = _read_history("ABABAB")
+    for msg in messages[3::2]:
+        msg["content"] = [{"type": "text", "text": msg["content"]}]
+    assert advise(messages)[1] == 2
+    for msg in messages[3::2]:
+        msg["content"].append({"type": "image_url", "image_url": {"url": "private-media"}})
+    assert advise(messages)[1] == 0
+
+
+@pytest.mark.parametrize("change", ["write_file", "edit", "run_shell_command", "todo_write", "unknown", "user",
+                                    "args", "offset", "status", "result", "parallel", "pair", "alternating"])
+def test_progress_or_an_ambiguous_pair_prevents_the_read_hint(change):
+    from birds.workshop.readcycles import advise
+
+    messages = _read_history("ABABAB")
+    calls = messages[-6]["tool_calls"]
+    fn = calls[0]["function"]
+    if change == "user":
+        messages.insert(-4, {"role": "user", "content": "Try again"})
+    elif change == "args":
+        fn["arguments"] = "["
+    elif change == "offset":
+        fn["arguments"] = json.dumps({"path": "private-A", "offset": 2})
+    elif change == "status":
+        messages[-5]["is_error"] = True
+    elif change == "result":
+        messages[-5]["content"] += "changed"
+    elif change == "parallel":
+        calls.append(calls[0])
+    elif change == "pair":
+        messages[-5]["tool_call_id"] = "another"
+    elif change == "alternating":
+        for msg in messages[2::2]:  # same query, different results
+            msg["tool_calls"][0]["function"]["arguments"] = "{}"
+    else:
+        for msg in messages[2::4]:
+            msg["tool_calls"][0]["function"]["name"] = change
+    assert advise(messages) == (messages, 0)
+
+
 def test_refusals():
     r, clock = make()
     assert r.complete(None, BODY).status == 401
@@ -461,6 +552,151 @@ def test_upstream_throttle_is_busy_and_does_not_expose_provider_details(stream, 
     rec = json.loads(logs[-1])
     assert (rec["status"], rec["upstream_status"], rec["refused"]) == (429, 429, "busy")
     assert "provider details" not in logs[-1]
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("hint", ["1", "date"])
+def test_short_provider_retry_after_once_for_inference(stream, hint):
+    from email.utils import formatdate
+
+    import httpx
+
+    clock, logs, calls = Clock(), [], []
+    start = clock()
+    header = formatdate(start + 1, usegmt=True) if hint == "date" else hint
+
+    def serve(request):
+        calls.append(request.content)
+        if len(calls) == 1:
+            return httpx.Response(429, headers={"Retry-After": header}, json={"error": {"message": "provider details"}})
+        if stream:
+            return httpx.Response(200, content=b"\n\n".join(STREAM))
+        return httpx.Response(200, json=answer())
+
+    with httpx.Client(transport=httpx.MockTransport(serve)) as client:
+        up = R.http_upstream(Endpoint("https://m.invalid/v1", "bird"), client=client)
+        r, _ = make(up, clock=clock, logs=logs, rpm=1)
+        body = json.dumps({**json.loads(BODY), "stream": stream, "tools": [{"type": "function"}]}).encode()
+        response = r.complete("Bearer " + tok(now=start), body)
+        if stream:
+            assert b"".join(response.stream).count(b"write_file") == 1
+        else:
+            assert response.status == 200 and response.body["choices"][0]["message"]["content"] == "ok"
+    assert 1 < clock() - start <= 1.201
+    assert len(calls) == 2 and calls[0] == calls[1]
+    rec = json.loads(logs[-1])
+    assert rec["upstream_retries"] == 1 and rec["status"] == 200 and "provider details" not in logs[-1]
+    assert r.counters.usage("turn-0001")["requests"] == 1
+    assert r.complete("Bearer " + tok(now=start), BODY).body["error"]["code"] == "requests_per_minute"
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_second_throttle_stops_and_propagates_only_latest_safe_hint(stream):
+    calls = []
+
+    def provider(out):
+        calls.append(out)
+        return R.Upstream(429, b"secret response", retry_after="0" if len(calls) == 1 else "60")
+
+    r, clock = make(provider)
+    with app_with({"BIRD_ENGINE_MODES": "atelier"}, relay=r) as client:
+        response = client.post("/api/atelier/relay/v1/chat/completions",
+                               json={**json.loads(BODY), "stream": stream},
+                               headers={"Authorization": "Bearer " + tok(now=clock())})
+        if stream:
+            body = json.loads(response.content.split(b"data: ", 1)[1])
+        else:
+            assert response.status_code == 429 and response.headers["Retry-After"] == "60"
+            body = response.json()
+    assert body == R.Refused(429, "busy", retry_after=60).body()
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("hint,reason", [
+    (None, "missing"), ("1.5", "malformed"), ("-1", "negative"), ("1\r\nX-Secret: 1", "bad_header"),
+    ("999999999999999", "overflow"), ("30", "long"), ("1", "short_budget"), ("1", "late"),
+    ("1", "tool"), ("1", "function"), ("1", "assistant"), ("1", "part"), ("1", "previous"),
+    ("1", "quota"), ("1", "billing"),
+])
+def test_no_retry_of_unsafe_or_unbudgeted_provider_throttle(hint, reason):
+    calls = []
+    clock = Clock()
+    start = clock()
+
+    def provider(out):
+        calls.append(out)
+        if reason == "late":
+            clock.sleep(2)
+        return R.Upstream(429, body=reason.encode(), retry_after=hint)
+
+    r, _ = make(provider, clock=clock, slot_wait_s=0.5 if reason == "short_budget" else 2.5)
+    body = json.loads(BODY)
+    auth = "Bearer " + tok(now=start)
+    if reason in ("tool", "function"):
+        body["messages"].append({"role": reason, "content": "ok"})
+    if reason == "assistant":
+        body["messages"].append({"role": "assistant", "content": "", "tool_calls": [{"id": "1"}]})
+    if reason == "part":
+        body["messages"].append({"role": "user", "content": [{"type": "tool_result"}]})
+    if reason == "previous":
+        r.counters.record(r.claims(auth), {"requests": 1})
+    response = r.complete(auth, json.dumps(body).encode())
+    assert len(calls) == 1 and clock() == start + (2 if reason == "late" else 0)
+    expected = int(hint) if hint in {"1", "30"} else None
+    assert response.status == 429 and response.body == R.Refused(429, "busy", retry_after=expected).body()
+
+
+@pytest.mark.parametrize("reason", ["expired", "revoked", "quota", "budget", "store"])
+def test_provider_retry_rechecks_live_admission_and_budget(reason):
+    calls = []
+
+    def provider(out):
+        calls.append(out)
+        return R.Upstream(429, retry_after="1")
+
+    r, clock = make(provider, tokens_day=1)
+    auth = "Bearer " + tok(now=clock(), ttl=60)
+    c = r.claims(auth)
+
+    def pause(seconds):
+        clock.sleep({"expired": 65, "budget": 3}.get(reason, seconds))
+        if reason == "revoked":
+            r.counters.revoke(turn=c.turn)
+        if reason == "quota":
+            r.counters.record(c, {"prompt": 1})
+        if reason == "store":
+            r.counters.store = SimpleNamespace()  # failed shared store must not authorize a retry
+
+    r.sleep = pause
+    response = r.complete(auth, BODY)
+    assert response.status == (401 if reason in ("expired", "revoked") else 429)
+    assert len(calls) == 1 and r._try_hold(c) is not None
+
+
+def test_provider_throttle_after_queue_heartbeat_is_not_replayed(monkeypatch):
+    calls = []
+
+    def provider(out):
+        calls.append(out)
+        return R.Upstream(429, retry_after="1")
+
+    monkeypatch.setattr(R, "KEEPALIVE_S", 0.1)
+    r, clock = make(provider)
+    auth = "Bearer " + tok(now=clock())
+    held = r._try_hold(r.claims(auth))
+    r.sleep = lambda seconds: (clock.sleep(seconds), r._release(held))
+    result = r.complete(auth, json.dumps({**json.loads(BODY), "stream": True}).encode())
+    output = b"".join(result.stream)
+    assert output.startswith(b": keep-alive") and b"relay: busy" in output and len(calls) == 1
+
+
+def test_in_band_throttle_after_tool_output_is_not_replayed():
+    up = FakeUpstream(lines=[*STREAM[:2], sse({"error": {"code": 429, "retry_after": 1}})])
+    r, clock = make(up)
+    result = r.complete("Bearer " + tok(now=clock()), json.dumps({**json.loads(BODY), "stream": True}).encode())
+    output = b"".join(result.stream)
+    assert output.count(b"write_file") == 1 and b"relay: busy" in output and len(up.sent) == 1
 
 
 def test_in_band_stream_throttle_preserves_busy_reason():

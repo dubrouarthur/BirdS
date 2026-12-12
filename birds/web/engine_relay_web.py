@@ -82,7 +82,12 @@ def register(app: FastAPI, settings, *, env=None, relay: relay_mod.Relay | None 
             # no buffering anywhere on the way (Vercel, a proxy): each line as it comes, the keep-alive comments too
             return StreamingResponse(reply.stream, media_type="text/event-stream",
                                      headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})  # fmt: skip
-        return JSONResponse(reply.body or {}, status_code=reply.status, headers={"Cache-Control": "no-store"})
+        headers = {"Cache-Control": "no-store"}
+        if reply.status == 429:
+            seconds = (reply.body or {}).get("error", {}).get("retry_after")
+            if type(seconds) is int and seconds >= 0:
+                headers["Retry-After"] = str(seconds)
+        return JSONResponse(reply.body or {}, status_code=reply.status, headers=headers)
 
     @app.get(BASE + "/healthz", include_in_schema=False)
     def relay_health():

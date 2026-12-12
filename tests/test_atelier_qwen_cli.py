@@ -617,6 +617,36 @@ def test_real_cli_uses_only_project_web_sources_until_disabled(tmp_path, local_m
     assert any("site:" + host in q for q in lookups) and pages == [url]
 
 
+def test_real_cli_read_cycle_hint_leaves_the_following_edit_to_qwen(tmp_path, local_machine, monkeypatch):
+    machine = local_machine
+    req, agent, _, plan, remote, _ = _isolated_project(machine, monkeypatch)
+    prompt = "Prépare deux fichiers, compare-les et corrige le premier."
+    req.messages = [{"role": "user", "content": prompt}]
+    machine.home = tmp_path / "read-cycle"
+    machine.home.mkdir()
+    a, b = ({"file_path": str(machine.home / "project" / name)} for name in ("a.py", "b.py"))
+    machine.actions = [
+        ("write_file", {**a, "content": "print(1)\n"}),
+        ("write_file", {**b, "content": "print(2)\n"}),
+        # Qwen returns the original text first, then a different response for unchanged files.
+        *([("read_file", a), ("read_file", b)] * 4),
+        ("edit", {**a, "old_string": "print(1)", "new_string": "print(3)"}),
+        None,
+    ]
+    ctx = Obj(seconds_left=lambda: 240, deadline=time.monotonic() + 240, cancel=threading.Event(), emit=lambda _: None)
+    projects = instance(remote, tmp_path, "writing")
+    monkeypatch.setattr(codegit_web, "STORE", projects)
+    with httpx.Client(transport=httpx.MockTransport(lambda req: local_request(machine, req))) as client:
+        monkeypatch.setattr(turn, "Workspace", lambda *a, **kw: Workspace(*a, client=client, **kw))
+        run = canvas_work.run_new(agent, plan, req, ctx, user_sent=prompt, words=prompt, history=[], lang="fr", system=None)
+    assert not machine.actions and len(machine.requests) == 12
+    hints = [i for i, body in enumerate(machine.requests) if "The latest sequence of read-only" in
+             str(body["messages"][0]["content"])]
+    assert hints == [10]
+    files = projects.open(run.canvas["project"]["id"]).files_at(None)
+    assert files == {"a.py": b"print(3)\n", "b.py": b"print(2)\n"} and remote.calls.count("commit") == 1
+
+
 def test_real_cli_negative_search_and_diff_are_results(tmp_path, local_machine, monkeypatch):
     """No TODO and two different versions are both useful answers. Neither means the edit failed."""
     machine = local_machine

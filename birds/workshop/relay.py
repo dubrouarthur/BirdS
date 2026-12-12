@@ -47,12 +47,14 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from email.utils import parsedate_to_datetime
 from typing import Protocol
 
 PREFIX = "bt1"
 MAX_TTL = 2 * 3600  # seconds a token may live, whatever the turn's budget says
 SKEW = 30  # seconds of clock difference tolerated on « issued »
 KEEPALIVE_S = 10.0  # a comment on the stream while the model server is silent (prefill, a slot to wait for)
+THROTTLE_WAIT_S = 2.5  # maximum extra time holding an inference slot after an explicit HTTP 429
 BUSY_TTL = 330  # seconds a concurrency hold lives without being refreshed (a request lasts 300 s at most on Vercel)
 MAX_BODY = 4_000_000  # bytes of one request (Vercel takes 4.5 MB)
 ALIAS = "bird-code"  # the model name the engine uses; the relay sends the served one
@@ -71,14 +73,18 @@ class Refused(Exception):
     """A request the relay turns down: ``status`` (401, 404, 413, 400, 429, 502, 503, 504) and a short ``code`` the
     engine prints (``relay: <code>``) and the driver maps to a calm sentence (``engine.failure``)."""
 
-    def __init__(self, status: int, code: str):
+    def __init__(self, status: int, code: str, *, retry_after: int | None = None):
         super().__init__(f"{status} {code}")
         self.status, self.code = status, code
+        self.retry_after = retry_after
 
     def body(self) -> dict:
         kind = {401: "authentication_error", 429: "rate_limit_error", 413: "invalid_request_error",
                 400: "invalid_request_error", 404: "not_found_error"}.get(self.status, "api_error")  # fmt: skip
-        return {"error": {"message": f"relay: {self.code}", "type": kind, "code": self.code}}
+        error = {"message": f"relay: {self.code}", "type": kind, "code": self.code}
+        if self.retry_after is not None:
+            error["retry_after"] = self.retry_after
+        return {"error": error}
 
 
 # ------------------------------------------------------------------ tokens
@@ -436,7 +442,9 @@ def config_from(env, secret: bytes, upstream=None) -> Config:
 
 def shape(req: dict, cfg: Config, served_model: str) -> tuple[dict, dict]:
     """The request sent to the model server, and what the log may say of it (names and numbers only)."""
-    msgs = req.get("messages") or []
+    from birds.workshop.readcycles import advise
+
+    msgs, cycle = advise(req.get("messages") or [])
     tools = req.get("tools") or []
     asked = req.get("max_tokens") or req.get("max_completion_tokens")
     meta = {"stream": bool(req.get("stream")), "n_msgs": len(msgs), "n_tools": len(tools),
@@ -444,6 +452,9 @@ def shape(req: dict, cfg: Config, served_model: str) -> tuple[dict, dict]:
             "msgs_chars": len(json.dumps(msgs)), "tools_chars": len(json.dumps(tools)),
             "asked_max_tokens": asked if isinstance(asked, int) else None}  # fmt: skip
     out = {k: v for k, v in req.items() if k not in ("max_completion_tokens", "user", "store", "metadata")}
+    if cycle:
+        out["messages"] = msgs
+        meta["read_cycle"] = cycle
     out["model"] = served_model
     out["max_tokens"] = min(int(asked), cfg.max_tokens) if isinstance(asked, int) and asked > 0 else cfg.max_tokens
     if out.get("stream"):
@@ -485,6 +496,38 @@ class Upstream:
     body: bytes = b""
     lines: Iterator[bytes] | None = None
     close: Callable[[], None] = lambda: None
+    retry_after: str | None = None
+
+
+def _retry_after(value: str | None, now: float) -> int | None:
+    """Turn Retry-After (seconds or HTTP date) into safe, non-negative whole seconds."""
+    if not value or len(value) > 80:
+        return None
+    value = value.strip()
+    if re.fullmatch(r"[0-9]{1,9}", value):
+        return int(value)
+    if not re.fullmatch(r"[A-Za-z]{3}, \d{2} [A-Za-z]{3} \d{4} \d\d:\d\d:\d\d GMT", value):
+        return None
+    try:
+        return max(0, math.ceil(parsedate_to_datetime(value).timestamp() - now))
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+def _before_tools(messages: list) -> bool:
+    """Allow tool declarations, never a tool call, result or opaque continuation."""
+    for msg in messages:
+        if not isinstance(msg, dict) or msg.get("role") not in ("system", "developer", "user", "assistant"):
+            return False
+        if msg.get("tool_calls") or msg.get("function_call") or msg.get("tool_call_id"):
+            return False
+        content = msg.get("content")
+        if isinstance(content, list):
+            if not all(isinstance(part, dict) and part.get("type") in ("text", "image_url") for part in content):
+                return False
+        elif not isinstance(content, str):
+            return False
+    return True
 
 
 class _HTTPUpstream:
@@ -537,7 +580,7 @@ class _HTTPUpstream:
 
         if r.status_code != 200 or not body.get("stream"):
             try:
-                return Upstream(r.status_code, body=r.read())
+                return Upstream(r.status_code, body=r.read(), retry_after=r.headers.get("retry-after"))
             except httpx.HTTPError as e:
                 raise Refused(502, "upstream_unreachable") from e
             finally:
@@ -584,7 +627,7 @@ def _upstream_error(status: int, ans: dict, rec: dict) -> Reply:
         raise Refused(502, "upstream_auth")
     if status == 429:
         # A provider throttle is not the account's own hourly or daily quota.
-        raise Refused(429, "busy")
+        raise Refused(429, "busy", retry_after=rec.get("retry_after"))
     if 400 <= status < 600 and isinstance(err, dict) and err.get("message"):
         rec.update(status=status, refused="upstream_error")
         return Reply(status, {"error": err})
@@ -686,6 +729,53 @@ class Relay:
         except Exception:  # noqa: BLE001 - a hold expires by itself
             pass
 
+    def _infer(self, c: Claims, out: dict, rec: dict, deadline: float, *, sent: bool = False) -> Upstream:
+        """One short retry of an explicitly throttled *first* inference, within the same admission and slot.
+
+        A stream event, a transport error or a tool continuation is never replayed. A longer server delay
+        is returned to the caller, never shortened to fit. Never pass through provider error text or headers.
+        """
+        up = self.upstream(out)
+        if up.status != 429:
+            return up
+        delay = _retry_after(up.retry_after, self.clock())
+        if delay is None:
+            return up
+        rec["retry_after"] = delay
+        now = self.monotonic()
+        deadline = min(deadline, now + THROTTLE_WAIT_S, now + c.exp - self.clock() - 1)
+        if sent or up.lines is not None or delay >= deadline - now or not _before_tools(out["messages"]):
+            return up
+        if re.search(rb"quota|billing|credit|tokens_per_(?:hour|day)|requests_per_minute", up.body, re.I):
+            return up
+
+        def eligible():
+            # A previous completion in this turn may already have triggered a tool even if context was pruned.
+            stamp = self.clock()
+            keys = [(Counters.k("u", c.turn, "requests"), 1),
+                    (Counters.k("tph", c.machine, int(stamp // 3600)), self.cfg.tokens_hour),
+                    (Counters.k("tpd", c.account, time.strftime("%Y%m%d", time.gmtime(stamp))), self.cfg.tokens_day)]
+            # A local fallback cannot prove that a shared quota or turn is still unused.
+            failed = self.counters.failed
+            return self.counters.can_retry(c, keys) and self.counters.failed == failed
+
+        if not eligible():
+            return up
+        budget = deadline - self.monotonic()
+        if delay >= budget:
+            return up
+        pause = min(budget, max(0.1, delay) * random.uniform(1.01, 1.20))
+        self.sleep(pause)
+        if not eligible() or self.monotonic() > deadline:
+            return up
+        up.close()
+        rec.pop("retry_after")
+        rec.update(upstream_retries=1, retry_wait_ms=round(pause * 1000))
+        up = self.upstream(out)
+        if up.status == 429 and (hint := _retry_after(up.retry_after, self.clock())) is not None:
+            rec["retry_after"] = hint
+        return up
+
     def _whole(self, c: Claims, out: dict, rec: dict, t0: float) -> Reply:
         deadline = self.monotonic() + self.cfg.slot_wait_s
         held = self._try_hold(c)
@@ -702,7 +792,7 @@ class Relay:
             return Reply(429, Refused(429, "busy").body())
         usage: dict = {}
         try:
-            up = self.upstream(out)
+            up = self._infer(c, out, rec, min(deadline, t0 + self.cfg.read_timeout_s))
             try:
                 ans = json.loads(up.body or b"{}")
             except ValueError:
@@ -760,7 +850,7 @@ class Relay:
                 rec["refused"] = "busy"
                 yield _sse_error(Refused(429, "busy"))
                 return
-            up = self.upstream(out)
+            up = self._infer(c, out, rec, min(deadline, t0 + self.cfg.read_timeout_s), sent=bool(keepalives))
             if up.status != 200 or up.lines is None:
                 try:
                     ans = json.loads(up.body or b"{}")
