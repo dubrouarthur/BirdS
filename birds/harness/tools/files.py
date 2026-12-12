@@ -305,6 +305,16 @@ def window(text: str, spec: str) -> str:
     return "\n\n".join(([note] if note else []) + kept + [marker])
 
 
+def _earlier_files(root: Path) -> list[Path]:
+    """Files returned by the browser for this conversation, newest copy per name.
+
+    Keep them outside ATTACH_DIRS. These are outputs, never trusted uploads.
+    """
+    from birds.harness.tools.actions import made_groups
+
+    return [p for _, group in made_groups(root) for p in group.values() if root in p.resolve().parents]
+
+
 def _attached(ctx, asked: str) -> Path | None:
     """The workspace file the model meant: same name, wherever it said it was. Live 28/11/2026, « Traduis ce mail en
     anglais » with mail.txt: read_file failed and the answer said « je n'ai pas accès à votre bureau local » (a
@@ -314,6 +324,8 @@ def _attached(ctx, asked: str) -> Path | None:
         return None
     root = ctx.workspace.resolve()
     found = [f for f in _near_files(root) if f.name.lower() == name]
+    if not found:
+        found = [f for f in _earlier_files(root) if f.name.lower() == name]
     return found[0].resolve() if len(found) == 1 and root in found[0].resolve().parents else None
 
 
@@ -334,7 +346,12 @@ def _near_files(root: Path) -> list[Path]:
 
 def _workspace_names(ctx, limit: int = 8) -> list[str]:
     root = ctx.workspace.resolve()
-    return [str(f.relative_to(root)) for f in _near_files(root)][:limit]
+    names = [str(f.relative_to(root)) for f in _near_files(root)]
+    # Agent._needless checks this before read_file. The editor sends earlier
+    # deliverables via made[], often with no new attachments at all.
+    if len(names) < limit:
+        names.extend(p.name for p in _earlier_files(root) if p.name not in names)
+    return names[:limit]
 
 
 def _no_rebuild(ctx, tool: str) -> None:

@@ -226,11 +226,12 @@ def made_groups(workspace) -> list[tuple[int, dict[str, Path]]]:
     """[(turn, {name: path})] of the files Bird delivered in earlier turns, the newest turn first. A name appears
     once, in its newest turn."""
     root = Path(workspace).resolve() / MADE_DIR
-    if not root.is_dir():
+    if not root.is_dir() or root.is_symlink():
         return []
     seen: set[str] = set()
     out = []
-    for d in sorted((d for d in root.iterdir() if d.is_dir() and d.name.isdigit()), key=lambda d: -int(d.name)):
+    turns = (d for d in root.iterdir() if d.is_dir() and not d.is_symlink() and d.name.isdigit())
+    for d in sorted(turns, key=lambda d: -int(d.name)):
         group = {f.name: f for f in sorted(d.iterdir())
                  if f.is_file() and not f.is_symlink() and not f.name.startswith(".") and f.name not in seen}
         seen |= set(group)

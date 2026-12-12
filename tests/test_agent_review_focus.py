@@ -72,3 +72,55 @@ def test_review_does_not_override_deliberate_thinking_or_complex_auto(tmp_path, 
     agent, llm = agent_for(["OK."], tmp_path, **RUNNER)
     run = agent.run(FR, reflexion="faucon")
     assert len(called) == 2 and run.reflexion["decide"]["source"] == "user"
+
+
+def test_editor_attachment_survives_the_empty_workspace_check(tmp_path):
+    """As served by /api/chat, only made[] from the browser, no new uploads."""
+    import base64
+
+    from birds.web import made
+
+    made.write(tmp_path, [{"name": "budget.pptx", "turn": 1, "content": base64.b64encode(pptx_bytes())}])
+    agent, llm = agent_for([
+        call("read_file", path="budget.pptx"),
+        call("edit_office_file", path="budget.pptx",
+             operations=[{"op": "replace_text", "find": "Plants", "replace": "Operations"}]),
+        "Complete.",
+    ], tmp_path)
+    run = agent.run(EN, lang="en")
+    assert [s.tool for s in run.steps] == ["read_file", "edit_office_file"]
+    assert not any(s.error for s in run.steps)
+    assert "Insister sur le budget" in llm.prompts[1]
+    assert "bird_out/budget-v2.pptx" in run.files
+
+
+def test_previous_text_deliverables_are_not_treated_as_user_uploads(tmp_path):
+    from birds.harness.tools import files
+    from tests.test_office_edit_tools import ctx_for
+
+    ctx = ctx_for(tmp_path)
+    for n in (1, 2):
+        folder = tmp_path / ".bird_made" / f"{n:04d}"
+        folder.mkdir(parents=True)
+        (folder / "report.txt").write_text(f"Draft {n}")
+    assert files._workspace_names(ctx) == ["report.txt"]
+    assert files.read_file({"path": "report.txt"}, ctx) == "Draft 2"
+    assert not ctx.read_own
+    (tmp_path / "report.txt").write_text("Upload")
+    assert files.read_file({"path": "report.txt"}, ctx) == "Upload"
+    assert ctx.read_own
+
+
+def test_a_link_is_not_a_previous_delivery(tmp_path):
+    from birds.harness.tools import files
+    from tests.test_office_edit_tools import ctx_for
+
+    ctx = ctx_for(tmp_path)
+    root = tmp_path / ".bird_made"
+    root.mkdir()
+    folder = tmp_path / "internal"
+    folder.mkdir()
+    (folder / "report.txt").write_text("Not a deliverable")
+    (root / "0001").symlink_to(folder, target_is_directory=True)
+    assert files._workspace_names(ctx) == []
+    assert files._attached(ctx, "report.txt") is None
