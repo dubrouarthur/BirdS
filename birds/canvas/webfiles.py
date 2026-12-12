@@ -31,6 +31,10 @@ def separate(words: str) -> bool:
     return bool(_MANY.search(words or "")) and not single_file(words)
 
 
+def substantial(src: str) -> bool:
+    return len(src) >= 1800 or src.count("\n") >= 45 or len(re.findall(r"<section\b", src, re.I)) >= 3
+
+
 class _Page(HTMLParser):
     """Only collect source ranges. Serialising an HTML tree would alter unrelated lines."""
     def __init__(self, src: str):
@@ -40,6 +44,7 @@ class _Page(HTMLParser):
         self.pending = None
         self.inline = []
         self.links = {}
+        self.refs = []
         self.ends = {}
         self.head = 0
         self.unsafe = False
@@ -63,8 +68,9 @@ class _Page(HTMLParser):
         if tag == "script" or tag == "link" and "stylesheet" in (attrs.get("rel") or "").lower().split():
             ref = attrs.get("src" if tag == "script" else "href") or ""
             if ref:
-                path = re.split("[?#]", ref, 1)[0].removeprefix("./")
+                path = re.split("[?#]", ref, maxsplit=1)[0].removeprefix("./")
                 self.links[path] = self.get_starttag_text() + ("</script>" if tag == "script" else "")
+                self.refs.append((path, self.pos(), self.get_starttag_text()))
         if tag in {"script", "style"} and not attrs.keys() - {"type"}:
             mime = (attrs.get("type") or "").lower().strip()
             if not mime or mime in ({"text/css"} if tag == "style" else {"text/javascript", "application/javascript"}):
@@ -102,12 +108,24 @@ def organize(files: list[dict], words: str, *, before: list[dict] | None = None,
         return files
     if tags.unsafe or tags.pending or tags.skip:
         return files
-    assets = [f for f in files if f["lang"] in ("css", "js") and code.safe_name(f["name"]) == f["name"]]
+    assets = [f for f in files if f["lang"] in ("css", "js")
+              and re.fullmatch(r"(?:[\w-]+/)*[\w.-]+\.(?:css|m?js)", f["name"], re.I)]
     occupied = {f["name"].lower() for f in files} | {s.lower() for s in tags.links}
     # A revision keeps the previous structure. A small isolated example stays easy to copy.
-    substantial = len(src) >= 1800 or src.count("\n") >= 45 or len(re.findall(r"<section\b", src, re.I)) >= 3
-    split = asked or (substantial and (not old or any(f["name"] in old for f in assets)))
+    split = asked or (substantial(src) and (not old or any(f["name"] in old for f in assets)))
     changes, added = [], []
+    # Chat fences are flattened by code.safe_name. Repair only an unambiguous relative path
+    # to the same basename. A Git project that really has css/style.css keeps that path.
+    by_name = {f["name"] for f in assets}
+    for path, start, tag in tags.refs:
+        name = path.rsplit("/", 1)[-1]
+        if (path in by_name or name not in by_name or name in tags.links
+                or not re.fullmatch(r"(?:[\w-]+/)+[\w.-]+", path)):
+            continue
+        at = tag.find(path)
+        if at >= 0 and tag.count(path) == 1:
+            changes.append((start + at, start + at + len(path), name))
+            tags.links[name] = tag
     if split:
         for tag, start, a, b in tags.inline:
             end = src.find(">", b)
@@ -135,16 +153,20 @@ def organize(files: list[dict], words: str, *, before: list[dict] | None = None,
     # Explicitly link standalone fences too. Preserve a revision's original defer and query
     # string. Don't promote test helpers, modules, or arbitrary extra repository scripts.
     for lang in ("css", "js"):
-        siblings = [f for f in assets if f["lang"] == lang]
+        siblings = [f for f in assets if f["lang"] == lang and f["name"] not in tags.links]
+        if previous:
+            order = {name: i for i, name in enumerate(previous.links)}
+            siblings.sort(key=lambda f: order.get(f["name"], len(order)))
         insert = []
         for f in siblings:
             name = f["name"]
-            if name in tags.links or not f["text"].strip():
+            if not f["text"].strip():
                 continue
             prior = previous.links.get(name) if previous else None
             if prior:
                 insert.append(prior)
-            elif (name not in old and len(siblings) == 1 and not name.endswith((".mjs", ".test.js", ".spec.js"))
+            elif (name not in old and len(siblings) == 1 and "/" not in name
+                  and not name.endswith((".mjs", ".test.js", ".spec.js"))
                   and not re.search(r"(?m)^\s*(?:export|import)\s", f["text"])):
                 insert.append(_tag(name, lang))
         if insert:

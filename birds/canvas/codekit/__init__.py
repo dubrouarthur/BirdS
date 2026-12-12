@@ -618,8 +618,8 @@ _RULES = {
 # never given. These are facts and a bar for the model, never rules the harness enforces: the model writes the page.
 _FREE_KIT = {
     "fr": "[Création libre] Tu écris la page entière à ta façon : ta structure, ton propre système de design (aucune "
-          "feuille de style imposée), canvas 2D, WebGL ou WebGL2, SVG, animations requestAnimationFrame. Un seul "
-          "index.html autonome, ou plusieurs fichiers (style.css, script.js…) quand la page est longue. Bibliothèques "
+          "feuille de style imposée), canvas 2D, WebGL ou WebGL2, SVG, animations requestAnimationFrame. Sauf exemple "
+          "court ou fichier unique demandé, sépare structure, styles et interactions. Bibliothèques "
           "fournies hors ligne par Bird : three.js 0.187 (import * as THREE from \"three\" ; extensions "
           "« three/addons/… » : OrbitControls, PointerLockControls, EffectComposer, UnrealBloomPass, ImprovedNoise, "
           "SimplexNoise, RoundedBoxGeometry, Sky, GPUComputationRenderer, Line2…) et lil-gui (import GUI from "
@@ -628,8 +628,8 @@ _FREE_KIT = {
           "écran. Dans ta réflexion, liste d'abord chaque fonction demandée, l'état, les événements et la mise en page "
           "de 360 px au grand écran ; le code final s'écrit dans la réponse.",
     "en": "[Free creation] You write the whole page your own way: your structure, your own design system (no style "
-          "sheet imposed), 2D canvas, WebGL or WebGL2, SVG, requestAnimationFrame animations. One self-contained "
-          "index.html, or several files (style.css, script.js…) when the page is long. Libraries Bird serves offline: "
+          "sheet imposed), 2D canvas, WebGL or WebGL2, SVG, requestAnimationFrame animations. Separate structure, "
+          "styles and interactions except for short examples or single-file requests. Libraries Bird serves offline: "
           "three.js 0.187 (import * as THREE from \"three\"; addons \"three/addons/…\": OrbitControls, "
           "PointerLockControls, EffectComposer, UnrealBloomPass, ImprovedNoise, SimplexNoise, RoundedBoxGeometry, Sky, "
           "GPUComputationRenderer, Line2…) and lil-gui (import GUI from \"lil-gui\"); no other online library. Write "

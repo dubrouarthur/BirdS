@@ -169,9 +169,10 @@ PROTOCOL = {
 NEW_PROJECT = {
     "fr": (
         "# Nouveau projet\n"
-        "Tu construis ce qui est demandé dans un dépôt git neuf, avec tes outils. Choisis la structure d'après la "
-        "demande :\n"
-        "- Une page simple ou un petit jeu (une vue, peu d'état) : un seul index.html, style et script inclus.\n"
+        "Utilise tes outils dans le dépôt git neuf.\n"
+        "- Exemple court ou fichier unique demandé : index.html autonome.\n"
+        "- Site ou jeu interactif, même sur une page : relie index.html, style.css et script.js "
+        "par des chemins relatifs. Sépare données, calculs et actions.\n"
         "- Une application (un état qui dure, plusieurs fonctions) ou un site de plusieurs pages : un vrai projet "
         "découpé par responsabilité. index.html (la structure) ; css/ ; js/, un fichier par rôle (données et "
         "sauvegarde, logique, rendu, app.js qui démarre) ; la logique (règles, calculs, état) dans un module sans "
@@ -179,8 +180,6 @@ NEW_PROJECT = {
         "ses tests dans tests/*.test.js avec un package.json \"scripts\": {\"test\": \"node --test\"}, lancés avec "
         "project_run ; README.md. Un site : un fichier HTML par page, avec la navigation.\n"
         "- Un script ou une bibliothèque : ses fichiers source et ses tests, lancés avec project_run.\n"
-        "Ne découpe pas une petite page en dix fichiers ; ne mets pas une application entière dans un seul "
-        "fichier.\n"
         "Méthode : ton plan avec todo_write (3 étapes ou plus) ; chaque fichier en entier avec project_write "
         "(plusieurs par réponse quand ils sont courts) ; puis vérifie : project_run pour les tests, check_page pour "
         "la page ; corrige avec project_edit et vérifie de nouveau, jusqu'à ce que tout passe.\n"
@@ -212,8 +211,10 @@ NEW_PROJECT = {
     ),
     "en": (
         "# New project\n"
-        "You build what is asked in a new git repository, with your tools. Choose the structure from the request:\n"
-        "- A simple page or a small game (one view, little state): one index.html, style and script inside.\n"
+        "Use your tools in the new git repository.\n"
+        "- A short example or an explicit single-file request: one self-contained index.html.\n"
+        "- A site or interactive game, even with one view: index.html, style.css and script.js linked with relative "
+        "paths. Separate data, calculations and button actions.\n"
         "- An application (a state that lasts, several features) or a site of several pages: a real project split "
         "by responsibility. index.html (the structure); css/; js/, one file per role (data and saving, logic, "
         "rendering, app.js that starts it); the logic (rules, computations, state) in a module with no DOM, "
@@ -221,7 +222,6 @@ NEW_PROJECT = {
         "tests in tests/*.test.js with a package.json \"scripts\": {\"test\": \"node --test\"}, run with "
         "project_run; README.md. A site: one HTML file per page, with a navigation.\n"
         "- A script or a library: its source files and its tests, run with project_run.\n"
-        "Do not split a small page into ten files; do not put a whole application in one file.\n"
         "Method: your plan with todo_write (3 steps or more); each file whole with project_write (several per reply "
         "when they are short); then check: project_run for the tests, check_page for the page; fix with "
         "project_edit and check again, until everything passes.\n"

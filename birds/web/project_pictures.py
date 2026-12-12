@@ -30,7 +30,7 @@ _ONLY = re.compile(
 )
 
 
-def save(token, head, branch, before, doc, found, message):
+def save(token, head, branch, before, doc, found, message, *, new_sources=False):
     """Update only changed UTF-8 files and *new* image blobs. Never overwrite an existing photograph.
 
     No text-only reconstruction of the tree: preserve modes, existing binaries, links and submodules.
@@ -52,7 +52,12 @@ def save(token, head, branch, before, doc, found, message):
         changed = {}
         for path, text in changes.items():
             mode, oid = tree.get(path, (None, None))
-            if mode not in (gitrepo.MODE_FILE, gitrepo.MODE_EXEC) or repo.get(oid)[1] != sources[path].encode():
+            if new_sources and path not in sources and path not in tree and code.safe_name(path) == path:
+                # The web-page organiser extracted this local source. It may never replace an existing path.
+                changed[path] = (gitrepo.MODE_FILE, text.encode())
+                continue
+            if (path not in sources or mode not in (gitrepo.MODE_FILE, gitrepo.MODE_EXEC)
+                    or repo.get(oid)[1] != sources[path].encode()):
                 raise gitrepo.GitError("conflict")
             changed[path] = (mode, text.encode())
         for path, data in assets.items():

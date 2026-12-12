@@ -256,7 +256,7 @@ def _tools(token: str, lang: str, cfg, ctx, project_state: dict, live: dict, age
                                    state=project_state)  # fmt: skip
     if out and agent is not None and extra and extra.get("page"):
         out.append(check_tool(agent, token, lang, ctx, project_state, str(extra.get("words") or ""),
-                              base=lambda: extra.get("base")))
+                              base=lambda: extra.get("base"), extra=extra))
     if out and agent is not None:
         # the turn's own extra tools (Bird's notepad, birds/web/notes_web.py): the same function in the work loop
         # as in the chat loop, so a plan or a decision noted while coding is found again at the next turn
@@ -282,12 +282,26 @@ def checks_page(agent, repo=None, new: bool = False) -> bool:
     try:
         if not runner.configured(agent.cfg):
             return False
-        return new or bool(entry_of(_tree_text(repo)))
+        return new or _has_page(repo)
     except Exception:  # noqa: BLE001 - never a reason for the turn to fail
         return False
 
 
-def _tree_text(repo) -> dict[str, str]:
+def _has_page(repo) -> bool:
+    """A capability probe needs the entry only, not the contents of every image and dependency."""
+    from birds.canvas import gitrepo
+
+    head = repo.ref()
+    if not head:
+        return False
+    for path, (mode, sha) in repo.read_tree(repo.commit_of(head).tree).items():
+        if (mode in (gitrepo.MODE_FILE, gitrepo.MODE_EXEC) and path.lower().endswith((".html", ".htm"))
+                and not path.startswith(_SKIP_DIRS) and not gitrepo.is_binary(repo.get(sha)[1])):
+            return True
+    return False
+
+
+def _tree_text(repo, *, page_only=False) -> dict[str, str]:
     """{path: text} of the head's text files (binary ones left out)."""
     from birds.canvas import gitrepo
 
@@ -296,7 +310,22 @@ def _tree_text(repo) -> dict[str, str]:
         return {}
     tree = repo.read_tree(repo.commit_of(head).tree)
     out = {}
+    linked = set()
+    if page_only:
+        # A page may link a built asset in dist/ or build/. Probe the HTML before filtering directories.
+        entry = entry_of(tree)
+        if not entry:
+            return {}
+        mode, sha = tree[entry]
+        if mode in (gitrepo.MODE_FILE, gitrepo.MODE_EXEC):
+            data = repo.get(sha)[1]
+            if not gitrepo.is_binary(data):
+                out[entry] = data.decode("utf-8", "replace")
+                linked = set(_linked(entry, out[entry]))
     for path, (mode, sha) in tree.items():
+        if path in out or (page_only and path not in linked and
+                           (path.startswith(_SKIP_DIRS) or codefiles.name_lang(path) not in codefiles.WEB)):
+            continue
         if mode not in (gitrepo.MODE_FILE, gitrepo.MODE_EXEC):
             continue
         data = repo.get(sha)[1]
@@ -316,6 +345,14 @@ def entry_of(files: dict[str, str]) -> str | None:
     return html[0] if html else None
 
 
+def _linked(entry: str, text: str):
+    folder = entry.rsplit("/", 1)[0] + "/" if "/" in entry else ""
+    for ref in _LINKED.findall(text):
+        ref = ref.split("?")[0].split("#")[0].removeprefix("./")
+        if ref and "//" not in ref and not ref.startswith("/") and ":" not in ref.split("/")[0]:
+            yield folder + ref
+
+
 def page_doc(files: dict[str, str], title: str = "", lang: str = "fr") -> dict | None:
     """The canvas document of a project's page: its entry, the local stylesheets and scripts it links (in order),
     the other HTML pages of the site, then other web files, within PAGE_FILES and the canvas's sizes. None when the
@@ -323,13 +360,8 @@ def page_doc(files: dict[str, str], title: str = "", lang: str = "fr") -> dict |
     entry = entry_of(files)
     if entry is None:
         return None
-    folder = entry.rsplit("/", 1)[0] + "/" if "/" in entry else ""
     order = [entry]
-    for ref in _LINKED.findall(files[entry]):
-        ref = ref.split("?")[0].split("#")[0].removeprefix("./")
-        if not ref or "//" in ref or ref.startswith("/") or ":" in ref.split("/")[0]:
-            continue
-        path = folder + ref
+    for path in _linked(entry, files[entry]):
         if path in files and path not in order:
             order.append(path)
     rest = sorted((p for p in files if p not in order and not p.startswith(_SKIP_DIRS)
@@ -378,8 +410,7 @@ def _draft(repo, extra: dict, lang: str) -> tuple[turn.Plan, dict | None]:
     """(the canvas plan, the document) of the project as it is now: a new project's page (or its source files), an
     edited page's files (those the canvas showed, plus the web files added this turn)."""
     if extra.get("new"):
-        files = _tree_text(repo)
-        doc = page_doc(files, lang=lang) or files_doc(files, lang)
+        doc = page_doc(_tree_text(repo, page_only=True), lang=lang) or files_doc(_tree_text(repo), lang)
         return turn.Plan(mode="create", kind="code", aid=str(extra.get("aid") or "")), _with_media(doc, extra)
     p = turn.Plan(mode="patch", kind="code", aid=str(extra.get("aid") or ""), version=int(extra.get("version") or 1))
     _, after = page_files(repo, extra.get("base"), repo.ref(), list(extra.get("names") or []))
@@ -475,7 +506,39 @@ def _keep_checks(token: str, checks: list[dict]) -> None:
         pass
 
 
-def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=None):
+def _organize(repo, st: dict, extra: dict, doc: dict | None, lang: str) -> dict | None:
+    """Keep the saved project, the checked page and its downloadable files at the same revision."""
+    from birds.canvas import webfiles
+
+    from . import project_pictures
+
+    head = repo.ref()
+    if (not doc or not head or st.get("head") != head or head == st.get("base") or extra.get("attached")
+            or extra.get("picture_edit") or st.get("save_error")):
+        return doc
+    files = codefiles.files_of(doc)
+    # Keep a small project as generated. Don't create an extra Git step just for a short example.
+    if (extra.get("new") and len(files) < 3 and not any(webfiles.substantial(f["text"]) for f in files)
+            and not webfiles.separate(extra.get("words") or "")):
+        return doc
+    base = None
+    if not extra.get("new"):
+        base = _files_at(repo, st.get("base"), extra.get("names") or [])
+        if not base:
+            return doc
+    ready = webfiles.organize(files, extra.get("words") or "", before=base)
+    if ready == files:
+        return doc
+    updated = {**doc, "code": codefiles.make_code(ready)}
+    msg = "Relie les styles et les scripts de la page" if lang != "en" else "Link the page's styles and scripts"
+    sha = project_pictures.save(extra["token"], head, repo.head_branch(), files, updated, [], msg, new_sources=True)
+    st["head"] = sha
+    st.setdefault("made", []).append(sha)
+    st["trees"] = [*st.get("trees", [])[-80:], repo.commit_of(sha).tree]
+    return updated
+
+
+def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=None, extra=None):
     """``check_page``: the project's page in Bird Runner's browser (canvas_web.verify_page's check, the model's look
     at the screenshots when it sees), then the acceptance checks the model states (birds/canvas/acceptance.py: its
     own 3-5 checks of the request, played in Chromium; the facts come back, a failure is a problem to fix). The
@@ -494,8 +557,10 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
 
     def run(args: dict) -> str:
         repo = codegit_web.STORE.open(token)
+        doc = page_doc(_tree_text(repo, page_only=True), lang=lang)
+        if extra:
+            doc = _organize(repo, st, extra, doc, lang)
         head = repo.ref()
-        doc = page_doc(_tree_text(repo), lang=lang)
         if doc is None:
             if not head:  # the model explicitly checked an empty project: the file contract, at once
                 raise guard.ToolError("the project is empty: no file was written. The request expects a program, "
@@ -765,7 +830,7 @@ def run_work(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, s
     if note:
         note = workmod.unforge(guard.defang(guard.redact(note)))
         body += "\n\n" + guard.wrap_untrusted(note, lg)
-    if not page and entry_of(_tree_text(repo)):
+    if not page and _has_page(repo):
         body += "\n\n" + NO_RUNNER[lg]
     from . import atelier_turn
 
@@ -1281,7 +1346,7 @@ def _guarded(run, loop, repo, ctx, doc: dict, lang: str) -> dict:
     return updated
 
 
-def finish_new(run, loop, repo, ctx, lang: str):
+def finish_new(run, loop, repo, ctx, lang: str, files=None):
     """A new project's turn: the canvas gets the project's page (its first version, bound to the project where
     projects are kept), the project takes the page's title as its name. A project with no HTML page (a script, a
     library) shows its source files in the canvas."""
@@ -1289,7 +1354,8 @@ def finish_new(run, loop, repo, ctx, lang: str):
 
     extra = loop.extra
     token = str(extra.get("token") or "")
-    files = _tree_text(repo)
+    if files is None:
+        files = _tree_text(repo)
     doc = _with_media(page_doc(files, lang=lang), extra)
     if doc is None:
         doc = files_doc(files, lang)
@@ -1302,7 +1368,9 @@ def finish_new(run, loop, repo, ctx, lang: str):
             # The commit is durable already. A quota or conflict on this optional rename must not hide it.
             try:
                 meta = codegit_web.STORE.meta(token)
-                codegit_web.STORE.write_meta(token, {**meta, "name": codegit_web.clean_name(title)})
+                name = codegit_web.clean_name(title)
+                if meta.get("name") != name:
+                    codegit_web.STORE.write_meta(token, {**meta, "name": name})
             except (GitError, OSError):
                 pass
     p = turn.Plan(mode="create", kind="code", aid=str(extra.get("aid") or turn.new_aid()), version=1)
@@ -1415,7 +1483,17 @@ def _finish(run, loop, ctx, lang: str):
         if any(f["lang"] == "html" for f in current):
             edited = _guarded(run, loop, repo, ctx, _patch_doc(extra, current), lang)
             head = repo.ref()
-    page = bool(extra.get("page")) or bool(entry_of(_tree_text(repo)))
+    # No runner or a turn ending before check_page. Finalise only a successful write, never a partial answer.
+    # Reuse this tree for the page summary and the canvas, including on projects with binary assets.
+    files = _tree_text(repo) if extra.get("new") else None
+    page = bool(extra.get("page")) or (bool(entry_of(files)) if files is not None else _has_page(repo))
+    if (page and head and base != head and not save_error and run.stop_reason == "answer"
+            and (project.get("last_page") or {}).get("head") != head and not run.report.get("engine_failure")):
+        sources = files if files is not None else _tree_text(repo, page_only=True)
+        doc = _organize(repo, project, extra, page_doc(sources, lang=lang), lang)
+        if doc and repo.ref() != head:
+            head = repo.ref()
+            sources.update({f["name"]: f["text"] for f in codefiles.files_of(doc)})
     text = _no_memo((run.answer or "").strip())
     if save_error:
         run.report["project_error"] = save_error
@@ -1444,7 +1522,7 @@ def _finish(run, loop, ctx, lang: str):
     if extra.get("new"):
         if not head:
             return run  # no project link to publish, especially if the independent writer takes over
-        out = finish_new(run, loop, repo, ctx, lang)
+        out = finish_new(run, loop, repo, ctx, lang, files)
         _project_event(ctx, extra, repo)
         return out
     if not base or not head or base == head:

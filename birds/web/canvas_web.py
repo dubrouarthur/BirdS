@@ -637,7 +637,25 @@ def doc_steps(p: turn.Plan, doc: dict, lang: str) -> list[dict] | None:
     return docsteps.steps(p.base, doc, lang) or None
 
 
-def tidy_code(p: turn.Plan, doc: dict, lang: str, repairs: list[str]) -> None:
+def _web_files(doc: dict, words: str, base: dict | None, repairs: list[str]) -> None:
+    """Organise once at delivery, before the final preview and browser checks, never on a stream delta."""
+    from birds.canvas import code, webfiles
+
+    if doc.get("kind") != "code" or doc["code"].get("open"):
+        return
+    files = code.files_of(doc)
+    if base and base.get("media") and not doc.get("media"):
+        # A page adopted from a chat answer bypasses the normal picture pass. Keep the references
+        # to existing local bytes (and their attribution) when moving a CSS url() out of the HTML.
+        doc["media"] = {key: m for key, m in base["media"].items()
+                        if m.get("file") and any(m["file"] in f["text"] for f in files)}
+    ready = webfiles.organize(files, words, before=code.files_of(base) if base else None)
+    if ready != files:
+        doc["code"].update(code.make_code(ready))
+        repairs.append("linked local web files for the preview and ZIP")
+
+
+def tidy_code(p: turn.Plan, doc: dict, lang: str, repairs: list[str], words: str = "") -> None:
     """The HTML files the model wrote, made whole (doctype, lang, charset, viewport, what was left open:
     ``coderepair``). On a patch turn only the files it rewrote: a file it left alone stays byte for byte."""
     from birds.canvas import code as codefiles
@@ -655,6 +673,7 @@ def tidy_code(p: turn.Plan, doc: dict, lang: str, repairs: list[str]) -> None:
         if kit:
             doc["code"]["kit"] = kit
         repairs += notes
+    _web_files(doc, words, p.base if p.mode != "create" else None, repairs)
 
 
 def code_changes(p: turn.Plan, doc: dict) -> list[dict] | None:
@@ -2023,7 +2042,7 @@ def _run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str
     else:
         waiting = blanked = 0
     if kind == "code":
-        tidy_code(p, doc, lang, repairs)
+        tidy_code(p, doc, lang, repairs, words)
         guard_code_pictures(ctx, p, doc, run, words, history, lang, mode, agent, pics, repairs)
     change = label = ""
     if p.mode == "patch" and kind in ("deck", "doc", "sheet"):
@@ -2280,7 +2299,7 @@ def verify_page(agent, p: turn.Plan, run, doc: dict, ctx, request, *, user_sent:
         if doc2 is None or not code_changes(p2, doc2):
             repairs.append(f"page fix round {rounds}: no change written")
             break
-        tidy_code(p2, doc2, lang, repairs)
+        tidy_code(p2, doc2, lang, repairs, words)
         c2 = one(doc2, rounds)
         if pagecheck.worse(check, c2):
             repairs.append(f"page fix round {rounds}: not kept (the check of the fix was not better)")
@@ -2946,10 +2965,12 @@ def _adopt(run, ctx, lang: str, words: str = "", open_canvas: dict | None = None
                                     base=base.get("doc")) or doc  # fmt: skip
                 run.canvas = {"aid": str(base["aid"]), "version": version, "doc": doc,
                               "repairs": ["page rewritten in the chat, applied to the open canvas"]}  # fmt: skip
+                _web_files(doc, words, base["doc"], run.canvas["repairs"])
                 run.answer = turn.chat_text("code", doc, lang, verb="patch", version=version)
                 return
             run.canvas = {"aid": turn.new_aid(), "version": 1, "doc": doc, "adopted": True,
                           "repairs": ["page written in the chat, opened in the canvas"]}  # fmt: skip
+            _web_files(doc, words, None, run.canvas["repairs"])
             run.answer = turn.chat_text("code", doc, lang, verb="create", version=1)
             return
     if not docs:
@@ -2968,6 +2989,7 @@ def _adopt(run, ctx, lang: str, words: str = "", open_canvas: dict | None = None
                                     site[0]["title"], base=base.get("doc")) or site[0]  # fmt: skip
                 run.canvas.update(aid=str(base["aid"]), version=int(base.get("version") or 1) + 1, doc=doc,
                                   base=int(base.get("version") or 1))
+            _web_files(run.canvas["doc"], words, (base or {}).get("doc"), run.canvas["repairs"])
             return
     # « crée un minisite » answered with a prose document, then index.html: the site is the deliverable, not the
     # draft text around it (code first, then the turn's order)
@@ -3105,7 +3127,8 @@ def _same_deliverable(open_canvas, doc: dict) -> tuple[str, int] | None:
     return aid, int(open_canvas.get("version") or 1)
 
 
-_WHOLE_PAGE = re.compile(r"(?is)```(?:html?|[\w.-]*\.html?)?[ \t]*\n\s*(?:<!doctype html|<html)")
+# parse_files resolves the language and filename. In particular, accept the prompt's own "html index.html" fence.
+_WHOLE_PAGE = re.compile(r"(?im)^[ \t]*(?:`{3,}|~{3,})[^\n`]*\n\s*(?:<!doctype html|<html\b)")
 
 
 _WEB_FILE = re.compile(r"(?i)\.(?:html?|css|m?js|svg|json)$")

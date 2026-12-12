@@ -95,3 +95,16 @@ def test_capacity_and_pages_are_respected():
     src = files(**{f"note{i}.txt": "hello" for i in range(code.MAX_FILES - 1)})
     assert webfiles.organize(src, "separate files") == src
     assert webfiles.organize(files(**{"about.html": SOURCE}), "separate files") == files(**{"about.html": SOURCE})
+
+
+def test_nested_git_dependencies_keep_order_while_flat_chat_fences_are_linked_by_their_real_name():
+    assets = {"js/app.js": "boot(data)", "js/store.js": "const data = 1", "css/site.css": STYLE}
+    html = ('<head><link rel="stylesheet" href="css/site.css"></head><body>'
+            '<script defer src="js/store.js"></script><script defer src="js/app.js"></script></body>')
+    before = files(html, **assets)
+    edited = files("<head></head><body>Texte</body>", **assets)
+    result = contents(webfiles.organize(edited, "Corrige le titre", before=before))["index.html"]
+    assert "css/site.css" in result and result.index("js/store.js") < result.index("js/app.js")
+    flat = files(html, **{k.split("/")[1]: v for k, v in assets.items()})
+    result = contents(webfiles.organize(flat, ""))["index.html"]
+    assert result == html.replace("css/", "").replace("js/", "")

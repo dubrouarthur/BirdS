@@ -335,17 +335,18 @@ def parse_variants(text: str, base_block: dict, lang: str = "fr", repairs: list[
 # marche toujours très mal »: one-sentence answers on minimal pages). Bird S 4B keeps SPEC["code"], byte for byte
 CODE_FREE_SPEC = {
     "fr": "[Canevas] Écris le code dans ta réponse, chaque fichier dans son propre bloc, son nom après le langage :\n"
-          "```html index.html\n…\n```\nPage ou application web : index.html seul quand il suffit, ou avec style.css "
+          "```html index.html\n…\n```\nPour un site ou une application, crée index.html, style.css "
           "et script.js (reliés par <link rel=\"stylesheet\" href=\"style.css\"> et <script src=\"script.js\">"
-          "</script> en fin de body) quand la page est longue. Un rendu de qualité production : chaque fonction "
-          "demandée qui marche, les états vides et les erreurs gérés, de 360 px au grand écran, thème clair et "
+          "</script> en fin de body). Un seul fichier pour un exemple court ou sur demande. Un rendu de qualité "
+          "production : chaque fonction demandée qui marche, états vides et erreurs gérés, de 360 px au grand écran, thème clair et "
           "sombre ; aucune ressource externe (pas de CDN, ni police ni image en ligne). Autre langage : un seul "
           "fichier (```python main.py). Puis 2 ou 3 phrases : ce que fait la page et comment s'en servir.",
     "en": "[Canvas] Write the code in your answer, each file in its own block, its name after the language:\n"
-          "```html index.html\n…\n```\nWeb page or app: index.html alone when it is enough, or with style.css and "
+          "```html index.html\n…\n```\nFor a website or app, write index.html, style.css and "
           "script.js (linked by <link rel=\"stylesheet\" href=\"style.css\"> and <script src=\"script.js\"></script> "
-          "at the end of body) when the page is long. Production quality: every feature asked for working, empty "
-          "states and errors handled, from 360 px to a large screen, light and dark theme; no external resource (no "
+          "at the end of body). Use one file for short examples or on request. Production quality: every requested "
+          "feature works, empty states and errors handled, from 360 px to a large screen, light and dark theme; "
+          "no external resource (no "
           "CDN, no online font or image). Another language: one file (```python main.py). Then 2 or 3 sentences: what "
           "the page does and how to use it.",
 }  # fmt: skip
@@ -355,12 +356,14 @@ CODE_PATCH = {
           "plus long : écris seulement les changements, chacun ainsi :\n<<<<<<< SEARCH\n<lignes exactes du "
           "fichier>\n=======\n<nouvelles lignes>\n>>>>>>> REPLACE\nNe réécris pas les autres fichiers. Si la demande "
           "renvoie à un tour précédent (« ajoute-le », « le résultat », « ça »), mets son contenu (dans la "
-          "conversation) dans la page. Aucune ressource externe.",
+          "conversation) dans la page. Conserve les liens vers les fichiers CSS et JS. Modifie ces fichiers "
+          "directement au lieu de recopier leur contenu dans le HTML. Aucune ressource externe.",
     "en": "[Canvas] The open files:\n{files}\nWrite only the file or files to change, in a ```<language> <file name> "
           "block. A short file (under 80 lines): rewrite it whole. A longer file: write only the changes, each one "
           "as:\n<<<<<<< SEARCH\n<exact lines of the file>\n=======\n<new lines>\n>>>>>>> REPLACE\nDo not rewrite the "
           "other files. When the request points to an earlier turn (\"add it\", \"the result\", \"that\"), put its "
-          "content (in the conversation) into the page. No external resource.",
+          "content (in the conversation) into the page. Keep existing CSS and JS links. Edit their files directly "
+          "without copying them into the HTML. No external resource.",
 }  # fmt: skip
 CODE_CONTINUE = {
     "fr": "[Suite] Ta réponse précédente a été coupée par la limite de longueur pendant que tu écrivais {file}. Ce "
