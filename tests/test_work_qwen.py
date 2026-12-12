@@ -696,7 +696,8 @@ def test_the_prompts_follow_the_qwen_structure_and_keep_birds_rules():
     # lot (only a short page is one file; a game split by role; three.js files as modules): 3756 / 3460 characters,
     # about 80 tokens more in a 32k window (docs/measures/multiturn-code-2026-12-11.md)
     # The preview paragraph then moved to WEB_ENV (told on every turn of a web project, new or not): NEW_PROJECT
-    # 3268 characters in French, WEB_ENV 1031.
+    # 3268 characters in French, WEB_ENV 1031; 1187 / 1045 on 12/12/2026 with the load order (a module runs after
+    # every classic script, a module starts the page).
     for lg in ("fr", "en"):
         assert len(workmod.PROTOCOL[lg]) < 3100 and len(workmod.NEW_PROJECT[lg]) < 3800
         assert len(workmod.WEB_ENV[lg]) < 1200

@@ -388,3 +388,20 @@ diagnostic a rendu, TaskStop `w1xbq9zhl` puis reprise `resumeFromRunId: "wf_fd6f
   jetons OAuth jamais dans la machine, consentement pour les actions, nombre d'outils mesuré), compétences, Studio,
   boîte à outils ; (3) critique de complétude. Puis branchement de toutes les conversations, mesures par mode
   (dont le chat simple), revue. Rien n'est activé en production avant d'être mesuré meilleur.
+
+## 12/12 · 02:30 — internet dans les machines, requêtes depuis les machines, interrupteurs
+
+Décisions du propriétaire, écrites dans les chantiers moteur (wf_12fa98ef-da5, wf_1a92147b-9b2) et Atelier
+(wf_00b07c5b-04d) :
+- « laisse accès à internet à la machine, c'est trop limitant sinon » : internet ouvert dans les machines. Restent
+  fermés seulement les réseaux internes (services de Bird, machines des autres), l'adresse de métadonnées du cloud
+  et les ports d'envoi de mail ; limites de débit larges. Fin des quotas du garde (1 Mo, 256 ko, coupure 60 s).
+- « laisse qwen code faire des requêtes » : le moteur garde sa recherche et sa lecture de pages.
+- « c'est mieux que les sandbox fassent les requêtes, ça évite qu'un gros Bird central fasse tout et se fasse
+  bloquer » : toute requête web part de la machine de la personne (ou du worker de chat sans machine), jamais du
+  serveur central ; le SearXNG central de Bird n'est qu'un dernier recours ; un service de recherche à clé est
+  optionnel, sa clé reste sur le serveur de Bird et le relais l'ajoute.
+- « laisse un switch à l'utilisateur et en admin pour déconnecter la sandbox ou les sandbox du web » : interrupteur
+  « Accès à internet » par machine dans le panneau de session, interrupteurs admin (global, par compte) prioritaires,
+  appliqués à chaud en quelques secondes, enregistrés et tracés ; coupé = seulement le relais de Bird. Le lot Atelier
+  en est propriétaire.

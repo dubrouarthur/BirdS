@@ -1065,6 +1065,9 @@ export function payload(c) {
   const tgt = target;
   target = null;
   if (!a || !a.versions.length) return {};
+  // one spreadsheet (owner 12/12/2026): an old canvas sheet is shown read only, never sent to be changed — its
+  // « Ouvrir dans le Classeur » carries it into Bird's one spreadsheet (sheetView)
+  if (a.kind === "sheet") return {};
   const v = a.versions[a.cur];
   // a chart or a table waiting for the user's figures: the next message may be them, even with the panel closed
   // (a phone closes its sheet to type), so the server gets the deck to fill (figures.fill_ops)
@@ -6934,6 +6937,22 @@ function onFrameMessage(e) {
 function sheetView(a, doc) {
   const sh = doc.sheet || { columns: [], rows: [] };
   const values = sheet.compute(sh.rows);
+  // one spreadsheet (owner 12/12/2026): Bird's tables open in the Classeur (workbook.js). This mini-sheet only shows
+  // a table of a conversation saved before, read only, with « Ouvrir dans le Classeur » (its values, as a CSV the
+  // Classeur opens beside the chat: app.js « bird:table-workbook »)
+  const ro = true;
+  const toClasseur = () => {
+    const base = String(doc.title || t("cv.kind.sheet")).replace(/[\\/:*?"<>|]+/g, " ").trim().slice(0, 60) || "tableau";
+    document.dispatchEvent(
+      new CustomEvent("bird:table-workbook", { detail: { name: `${base}.csv`, content: sheet.toCsv(sh.columns, values, ";") } }),
+    );
+  };
+  const legacy = h(
+    "div",
+    { class: "cv-sheet-legacy", role: "note" },
+    h("p", null, icon("info"), h("span", { text: t("cv.sheet.legacy") })),
+    button("btn-outline btn-small", "make_sheet", t("cv.sheet.toClasseur"), toClasseur, { "data-k": "to-classeur" }),
+  );
   const sel = view.sel || { r0: 0, c0: 0, r1: 0, c1: 0, r: 0, c: 0 };
   view.sel = sel;
   const inSel = (r, c) =>
@@ -6955,9 +6974,10 @@ function sheetView(a, doc) {
     "data-k": "fx",
     value: sh.rows[sel.r]?.[sel.c] ?? "",
     placeholder: t("cv.sheet.help"),
-    readonly: !!a.draft,
+    readonly: ro || !!a.draft,
   });
   const setCell = (r, c, value) =>
+    !ro &&
     commit((d) => {
       const rows = d.sheet.rows;
       while (rows.length <= r) rows.push(d.sheet.columns.map(() => ""));
@@ -7014,7 +7034,7 @@ function sheetView(a, doc) {
         } else if (e.key === "Delete" || e.key === "Backspace") {
           e.preventDefault();
           setCell(sel.r, sel.c, "");
-        } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !a.draft) {
+        } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !a.draft && !ro) {
           const fx = panel.querySelector(".cv-fx");
           fx.value = "";
           fx.focus();
@@ -7041,7 +7061,7 @@ function sheetView(a, doc) {
                   : null,
             },
             h("span", { class: "cv-colletter", text: sheet.colName(j) }),
-            editable("span", "cv-colname", c, `col:${j}`),
+            ro ? h("span", { class: "cv-colname", text: c }) : editable("span", "cv-colname", c, `col:${j}`),
           ),
         ),
       ),
@@ -7139,14 +7159,14 @@ function sheetView(a, doc) {
       "down",
       t("cv.sheet.sort.asc"),
       () => sortBy(sel.c, 1),
-      { disabled: !!a.draft, "data-k": "sort-asc" },
+      { disabled: ro || !!a.draft, "data-k": "sort-asc" },
     ),
     button(
       "btn-quiet btn-icon btn-small",
       "down",
       t("cv.sheet.sort.desc"),
       () => sortBy(sel.c, -1),
-      { disabled: !!a.draft, "data-k": "sort-desc" },
+      { disabled: ro || !!a.draft, "data-k": "sort-desc" },
     ),
     button(
       "btn-outline btn-small",
@@ -7188,7 +7208,7 @@ function sheetView(a, doc) {
           d.sheet.rows.push(d.sheet.columns.map(() => ""));
         }, t("cv.label.sheet")),
       {
-        disabled: !!a.draft,
+        disabled: ro || !!a.draft,
         "aria-label": t("cv.sheet.addrow"),
         title: t("cv.sheet.addrow"),
         "data-k": "addrow",
@@ -7205,7 +7225,7 @@ function sheetView(a, doc) {
           d.sheet.rows.forEach((r) => r.push(""));
         }, t("cv.label.sheet")),
       {
-        disabled: !!a.draft,
+        disabled: ro || !!a.draft,
         "aria-label": t("cv.sheet.addcol"),
         title: t("cv.sheet.addcol"),
         "data-k": "addcol",
@@ -7219,6 +7239,7 @@ function sheetView(a, doc) {
   return h(
     "div",
     { class: "cv-body cv-sheetbody" },
+    legacy,
     tools,
     h("div", { class: "cv-grid-wrap" }, grid),
     chart && h("div", { class: "cv-sheet-chart" }, chart),

@@ -297,3 +297,36 @@ def test_a_check_rewritten_again_and_again_is_told_to_change_kind_or_be_left_out
     told = [i for i, t in enumerate(tool) if "has now failed in 3 different forms" in t]
     assert told == [2]  # the third form, said once (not at the fourth)
     assert "« Le score augmente »" in tool[2] and '{"changed":true}' in tool[2]
+
+
+def test_the_preview_rule_says_a_module_runs_after_every_classic_script_and_starts_the_page():
+    """Live 12/12/2026 (after v1): main.js, a classic script, called what scene.js (a three.js module) defined."""
+    assert "un module s'exécute après tous les scripts classiques" in workmod.WEB_ENV["fr"]
+    assert "qui démarre la page" in workmod.WEB_ENV["fr"]
+    assert "a module runs after every classic script" in workmod.WEB_ENV["en"]
+    assert "a module, placed last, starts the page" in workmod.WEB_ENV["en"]
+
+
+def _page(scripts: str) -> dict:
+    html = f"<!doctype html><html><body><canvas></canvas>{scripts}</body></html>"
+    return {"code": {"entry": "index.html", "files": [{"name": "index.html", "lang": "html", "text": html},
+                                                       {"name": "js/main.js", "lang": "js", "text": ""}]}}
+
+
+def test_a_classic_script_failing_on_load_in_a_page_with_modules_is_told_the_load_order():
+    from birds.canvas.pagecheck import PageError
+    from birds.web import canvas_work
+
+    doc = _page('<script src="js/game.js"></script><script type="module" src="js/scene.js"></script>'
+                '<script src="./js/main.js" defer></script>')
+    err = PageError(text="Uncaught TypeError: App.createScene is not a function", file="main.js", line=6)
+    note = canvas_work._load_order_note(doc, [err])
+    assert "js/scene.js run after every classic script (js/game.js, js/main.js)" in note
+    assert "so js/main.js runs before them" in note and "with or without defer" in note
+    # an error after a click, an error in the module itself, a page with no module or no classic script: nothing
+    assert canvas_work._load_order_note(doc, [PageError(text="x", file="main.js", line=6, phase="click")]) == ""
+    assert canvas_work._load_order_note(doc, [PageError(text="x", file="scene.js", line=2)]) == ""
+    assert canvas_work._load_order_note(_page('<script src="js/main.js" defer></script>'), [err]) == ""
+    only_modules = _page('<script type="module" src="js/scene.js"></script><script type="module" '
+                         'src="js/main.js"></script><script type="importmap">{}</script>')
+    assert canvas_work._load_order_note(only_modules, [err]) == ""

@@ -10,7 +10,7 @@ qui a été prouvé sur Railway avec les sorties exactes, et ce qui ne l'est pas
 
 | Sujet | État | Chiffres **[V]** |
 |---|---|---|
-| Machine dorée | **un seul** point de reprise sur Railway : `bird-runner-v10-35126aab-browser` (runner v10, `start.sh` corrigé et revu, **Chromium compris**) ; l'ancien `bird-runner-v10-73b191ec` (sans le correctif de `start.sh`) est supprimé | nom = hachage des fichiers actuels (`scripts/atelier_golden.py --chromium`) ; capturé seulement si le script de preuve **et** un vrai contrôle de page rendent `ok` |
+| Machine dorée | (remplacé le 12/12/2026 par `bird-runner-v10-d5c6d8ae-toolbox`, voir la section suivante) **un seul** point de reprise sur Railway : `bird-runner-v10-35126aab-browser` (runner v10, `start.sh` corrigé et revu, **Chromium compris**) ; l'ancien `bird-runner-v10-73b191ec` (sans le correctif de `start.sh`) est supprimé | nom = hachage des fichiers actuels (`scripts/atelier_golden.py --chromium`) ; capturé seulement si le script de preuve **et** un vrai contrôle de page rendent `ok` |
 | Chromium (`/v1/check-page`) dans l'Atelier | **tient** dans une machine de 4 Go : le runner annonce `"browser": true` ; contrôle d'une page à 360 et 1 280 px : `ok`, rendu, 0 erreur, 6,2 s | pendant le contrôle, mémoire disponible la plus basse 1 519 Mio sur 2 003 visibles ; pic du groupe de contrôle (`memory.peak`) 626 Mio |
 | Mémoire réelle | une machine voit **la moitié** de sa taille au démarrage et grandit jusqu'à la taille demandée ; maximum de l'offre **8 Go** (au-delà : refus `at most 8 GB`) | 4 Go demandés : `memory.max` 3 999 997 952 o, `MemTotal` 2 003 Mio au démarrage, un programme a tenu **4 050 Mio** ; un bloc unique de 1 400 Mio passe, un de 2 500 Mio échoue (heuristique du noyau sur la mémoire visible) ; 1 / 2 / 8 Go : `MemTotal` 467 / 979 / 3 795 Mio |
 | Réglage retenu | `BIRD_ATELIER_MEMORY_GB` = **4** (défaut) ; `RUNNER_MEM_MB` = **1 536** par processus, `RUNNER_CONCURRENCY` = 2, `/tmp` 128 Mo par exécution : au pire ≈ 3,3 Go < 4 Go, une exécution gourmande rencontre son propre plafond (`MemoryError`) avant que le noyau ne tue quoi que ce soit, et jamais le runner (≈ 40 Mo) | — |
@@ -24,6 +24,130 @@ Scripts de mesure : `scripts/atelier_pool_live.py` (réserve, avec / sans, jeton
 `scripts/atelier_memory.py` (mémoire par taille demandée), `scripts/atelier_golden.py` (machine dorée). Tests :
 `tests/test_workshop_pool.py` (réserve, battement, accès, plafonds ; mémoire et contrat SQL), 174 tests de l'Atelier
 passent.
+
+## Exécuteur de l'agent sur la machine du projet, façon Qwen Code (12/12/2026)
+
+> Propriétaire : « reprend qwen code ! », « dans les sandbox Bird doit pouvoir faire plein de choses ».
+
+Plan : `docs/audit/2026-12-11/qwencode-atelier-PLAN.md` (lots P3, P5a, P6 et la boîte à outils). Rien n'est branché
+dans le chat : tout passe par `Workspace` et `agent_tools.atelier_tools`, prêts pour le câblage (P7, voir la fin).
+
+| Sujet | État | Chiffres **[V]** |
+|---|---|---|
+| Machine dorée **avec boîte à outils** | **un seul** point de reprise : `bird-runner-v10-d5c6d8ae-toolbox` (`scripts/atelier_golden.py --toolbox`) ; l'ancien `bird-runner-v10-35126aab-browser` est supprimé | 16 preuves depuis une vraie session, sous les limites d'une personne : **16/16** à la construction, **16/16 à nouveau sur une machine restaurée** de ce point (27,1 s ; mémoire disponible la plus basse 1 476 Mio, pic 1 969 Mio) ; machine restaurée prête en **2,4 s** ; disque 6 941 Mo utilisés sur 29 665 |
+| Exécuteur (`birds/workshop/workspace.py`) | la machine du projet comme exécutant : prise dans la réserve au premier appel, battement de cœur autour de chaque appel, copie du projet synchronisée avec git, tâches de fond, aperçu d'un serveur de dev, capture, conversion ; machine perdue = la commande suivante en prépare une autre | parcours réel ci-dessous : **15/15 étapes**, 0 machine laissée |
+| Outils de l'agent (`birds/workshop/agent_tools.py`) | deux bras mesurables (`BIRD_WORK_TOOLSET`) : `qwen` (noms et arguments de Qwen Code) et `project` (outils `project_*` d'aujourd'hui, défaut) | schémas : `qwen` 14 outils, 7 939 caractères ≈ **1 984 jetons** ; `project` 15 outils, 9 025 ≈ 2 256 ; outils de travail d'aujourd'hui 6 313 ≈ 1 578 |
+| Synchronisation (`birds/envs/sync.py`) | git reste la vérité ; envoi des seuls changements, récolte d'une commande = **un** commit « Commande : `…` » | parcours réel : 4 envois (2 complets, 37 549 octets en tout), 3 récoltes, 3 commits |
+| Console et vue de travail | `terminal-data.js`, `work-data.js`, `work-view.js` connaissent les nouveaux noms ; la capture arrive dans la carte de la console (images du résultat de l'outil, jamais du texte du modèle) | carte regardée en clair / sombre, 360 et 1 280 px, FR / EN : 0 débordement, 0 erreur de page, 0 requête tierce |
+
+### Boîte à outils (image dorée)
+
+`deploy/atelier/toolbox/` : `install.sh` (une fois, en root, par le script de la machine dorée), `check.py` (les 16
+preuves, chacune une vraie tâche jugée sur ce que la session a écrit ou imprimé), `manifest.py`
+(`/opt/bird-atelier/toolbox.json`, lu par `Workspace.facts`), et les commandes de Bird :
+
+- `bird-new vite-react [dossier]` : un projet Vite + React prêt sans réseau (`node_modules` déjà installés) ;
+- `bird-shot <url> <png>` : la page dans Chromium sans écran (largeur, hauteur, sombre, page entière), avec statut HTTP,
+  titre, débordement horizontal et erreurs de la page ;
+- `bird-convert <entrée> <sortie>` : LibreOffice, pandoc, ImageMagick ou ffmpeg selon les extensions ;
+- `bird-postgres run | wait | psql` : un PostgreSQL à la demande, dans la session, en tâche de fond.
+
+Versions (manifeste de la machine restaurée) : Python 3.14.4 ; pandas 3.1.2, numpy 2.5.5, scipy 1.18.1,
+scikit-learn 1.10.0, matplotlib 3.11.2, plotly 7.2.0, polars 2.2.0, duckdb 2.0.1, pyarrow 26.0.1, openpyxl 3.1.5,
+python-docx 1.2.0, python-pptx 1.0.2, reportlab 5.1.3, pillow 13.0.0, psycopg 3.3.10, SQLAlchemy 2.1.10, ipykernel
+7.4.0, nbconvert 7.18.0, Playwright 1.63.0 ; Node.js 22.22.1, npm 9.2.0, pnpm 12.29.0 ; git 2.53.0, SQLite 3.46.1,
+PostgreSQL 18.7, LibreOffice 26.2.7.3, pandoc 3.7.0.2, ffmpeg 8.0.1, ImageMagick 7.1.2, gcc 15.2.0, jq 1.8.1,
+ripgrep 15.1.0, Chromium 153 (sans écran, celui du contrôle de page du runner).
+
+**Écarté, et pourquoi** : TeX Live (1 à 4 Go ; un PDF passe par HTML puis LibreOffice), l'interface JupyterLab (personne
+ne l'ouvrirait : le noyau et `nbconvert` exécutent les carnets), Docker (pas de conteneur dans la prison du runner),
+PyTorch / TensorFlow (plusieurs Go pour un usage rare ; non essayés par la passerelle), Chrome complet (le Chromium sans
+écran suffit), un PostgreSQL toujours lancé (mémoire prise pour rien : `bird-postgres` à la demande), Node.js 24 (la
+version 22 du système, encore maintenue, est celle que les sessions trouvent ; npm 9.2.0 est celui du système).
+
+**Cinq pièges trouvés en le prouvant** (chacun corrigé, puis prouvé à nouveau) :
+
+1. le shell root de l'image met d'autres Python et Node.js en tête (`mise`) : les paquets installés là étaient
+   invisibles des sessions (7/16) → `install.sh` n'utilise que `/usr/bin/python3` et `/usr/bin/npm` ;
+2. le plafond mémoire d'une session (`RLIMIT_DATA`, 1 536 Mio par processus) compte l'espace **réservé** : pyarrow en
+   réserve 1 Gio dès que pandas tient une colonne de texte ; avec numpy, scikit-learn et polars, le processus était à
+   **1 470 Mio** avant DuckDB (lu sur la machine), qui échouait (« Allocation failure », à trois constructions) →
+   `bird-atelier.pth` règle l'allocateur du système pour pyarrow dans chaque Python (en local, au même point :
+   1 362 Mio sans le réglage, **330 Mio** avec ; sous 1 536 Mio, DuckDB échoue sans, passe avec) ; la preuve vérifie
+   maintenant ce réglage et que le processus reste sous la moitié du plafond ;
+3. `cp -a` d'un modèle échouait (propriétaire non conservable dans l'espace de noms) → `cp -R --preserve=mode,timestamps` ;
+   et ces fichiers datés de 1970 faisaient échouer **en silence** toute récolte suivante (un ZIP ne tient rien avant
+   1980) → la récolte les range à 1980, et une récolte qui échoue est dite au modèle (« could not be saved ») ;
+4. `cmd > fichier > journal` envoie tout au journal : les lignes des étapes n'étaient jamais lues → le script de la
+   machine dorée met chaque commande dans son propre groupe ;
+5. capturer une machine de 7 Go dépasse les 120 s d'un appel : le point de reprise était bien créé → le script attend
+   600 s puis relit la liste avant de conclure.
+
+### Outils de l'agent → la machine
+
+| Outil (bras `qwen`) | Équivalent `project` | Ce qui s'exécute |
+|---|---|---|
+| `run_shell_command` {command, timeout ms, is_background, directory, description} | `project_run` | `/v1/exec` (sortie en flux) dans `project/<directory>` : envoi des changements, commande, récolte ; en fond : `/v1/bg start`, puis `/v1/exec` **joint** à la tâche |
+| `project_output` {id `r…` ou `b…`, offset, wait_s} | `project_output` | sortie coupée gardée par le serveur (`r…`), ou `/v1/bg read` d'une tâche de fond (`b…`) |
+| `task_stop` {task_id} | `project_stop` | `/v1/bg stop`, puis récolte de ce que la tâche a écrit |
+| `read_file`, `write_file`, `edit` (texte exact + numéro de ligne), `glob`, `grep_search`, `list_directory`, `todo_write`, `project_diff`, `project_undo` | `project_read`, `project_write`, `project_edit`, `project_files`, `project_search`… | **le git de Bird**, sans machine |
+| `screenshot_page` {url `http://127.0.0.1:PORT/…` ou path, width, height, full_page, dark} | idem | `bird-shot` dans la session (joint au serveur qui tourne, ou un fichier du projet servi le temps de la capture) ; PNG relu, sa largeur vérifiée, l'image dans la carte |
+| `convert_document` {source, output} | idem | `bird-convert`, puis récolte ; les octets vérifiés (`%PDF-`, ZIP d'Office…) |
+| installer | idem | `pip install` / `npm install` dans la commande : PyPI et npm seulement, par la passerelle du runner |
+
+Garde-fous repris de Qwen Code (`birds/workshop/shellguard.py`, Apache-2.0), avant toute machine : `&` final, `sleep`
+de 2 s ou plus, `pkill` / `killall` en position de commande, installation en fond → refusés avec la bonne façon de
+faire ; une commande lente reçoit un conseil (au-delà de max(1 s, délai / 2)) ; une sortie de plus de 30 000
+caractères garde son premier cinquième et ses quatre derniers.
+
+**Aperçu d'un serveur de dev** : la session n'a pas d'interface réseau ; le serveur n'est jamais exposé. Bird le lit
+par le runner, au domaine public de la machine, dans une commande jointe à la tâche (`Workspace.fetch`).
+
+### Synchronisation de `/work` avec git
+
+- **Quand** : avant chaque commande, la machine reçoit seulement ce qui a changé dans git depuis sa copie (tout, la
+  première fois ou sur une machine neuve ; code 97 si sa copie n'est pas celle attendue, et tout est renvoyé une fois) ;
+  après chaque commande, ce qu'elle a créé, changé ou supprimé dans `project/` revient comme **un** commit
+  « Commande : `…` ».
+- **Ce qui ne va jamais dans git** : `node_modules`, `.venv`, `dist`, caches (liste commune aux deux côtés, plus le
+  `.gitignore`), liens, fichiers de plus de 2 Mo ; ils sont listés « sur la machine seulement ».
+- **Conflits** : la version déjà dans git gagne (modification du modèle, commit de la personne) ; celle de la machine
+  part sur une branche `bird/machine/<n>`, et le résultat le dit.
+- **Perte de la machine** : rien n'est perdu de ce que git a reçu ; la commande suivante prépare une autre machine et
+  y renvoie tout le projet (parcours réel : `README.md`, `README.pdf`, `app/`, `app.py`, `result.txt` revenus).
+- **Confiance** : le serveur revérifie chaque chemin et réhache chaque fichier que la machine envoie.
+
+### Parcours réel du 12/12/2026 (`scripts/atelier_agent_live.py`)
+
+Par le code de Bird seulement (réserve de 1, prise, `Workspace`, bras `qwen`, projet dans le git de Bird). Cette
+session ne joint pas `*.up.railway.app` : chaque appel au runner part **de la machine** vers son propre domaine public
+(une commande Railway par appel, ≈ 2,5 s chacune) ; en service, le serveur de Bird l'appelle directement.
+
+| Étape | Résultat |
+|---|---|
+| réserve remplie, puis prise au premier appel | prête en 4,8 s ; prise **0,9 s**, machine de la réserve |
+| 16 preuves de la boîte à outils sur cette machine | **16/16** en 27,1 s |
+| `write_file app.py` → `pip install humanize` → `python3 app.py \| tee result.txt` | code 0 ; `1,234,567` ; `result.txt` commité |
+| `bird-new vite-react app` | 7 fichiers commités (sans `node_modules`) |
+| `npm run dev -- --port 5173` en fond, lu par le domaine public | **200**, `<div id="root">`, 24 ms |
+| `screenshot_page` à 360 px | PNG 360 × 740, 11 414 octets ; titre « Projet Bird », 0 débordement, 0 erreur |
+| `task_stop`, puis `convert_document README.md → README.pdf` | PDF de 27 517 octets (`%PDF-`), commité |
+| machine détruite sous le projet | 1ʳᵉ commande : refus clair « down » (fichiers en sûreté dans l'historique) ; 2ᵉ : nouvelle machine, projet renvoyé en entier |
+| fin | 5 commits (`Importe`, `Écrire app.py`, 3 « Commande : … ») ; **0 machine de l'essai restante** |
+
+Tests : `tests/test_envs_sync.py` (11), `tests/test_workshop_workspace.py` (14, réponses enregistrées et vrai runner
+local), `tests/test_atelier_tools.py` (30), `tests/js/atelier-tools.test.mjs` (3).
+
+### Reste à faire
+
+- **Câblage (P7)** : `birds/web/codegit_tools.py`, `birds/web/canvas_work.py`, `birds/web/server.py` (fichiers d'autres
+  lots) doivent appeler `agent_tools.atelier_tools(...)` quand le résolveur donne « atelier » ; la boucle
+  (`birds/canvas/work.py`, P8) lit les noms `project_*` pour sa fin de tour : le bras `qwen` reste pour la mesure A/B
+  jusque-là.
+- **Aperçu pour la personne** : une route du serveur qui sert la page du serveur de dev par `Workspace.fetch` (CSP
+  stricte) ; aujourd'hui seuls le modèle et la capture la voient.
+- `request_environment` (demander une machine plus grande) et la cascade de correspondance des modifications (P4).
+- Prochaine image : dates réelles dans les modèles (`bird-new` copie aujourd'hui des fichiers de 1970, sans effet).
 
 ## Résultat du 11/12/2026, 21:50 UTC : l'Atelier fonctionne sur les bacs à sable Railway
 
@@ -269,14 +393,14 @@ Les fichiers marqués « occupé » sont en cours de réécriture par d'autres l
    la réserve ne se remplit jamais (seul `reap()` / `refill()` la remplit).
 8. `birds/web/settings.py` : déclarer les variables ci-dessous ; `docs/MIGRATIONS_PENDING.md` : `0022` puis `0023`.
 9. Routes d'écriture des politiques (carte signée) — le modèle n'a aucun outil qui en écrit une.
-10. Synchronisation (WP-E3) : une machine perdue revient vide ; tant que `birds/envs/sync.py` manque, les fichiers créés
-    par une commande dans l'Atelier ne survivent pas à l'expiration.
+10. Synchronisation (WP-E3) : **écrite** le 12/12/2026 (`birds/envs/sync.py`, utilisée par `birds/workshop/workspace.py`) ;
+    reste à passer par `Workspace` dans les outils branchés (point 3).
 11. Ouverture : `BIRD_ATELIER=owner` d'abord (le propriétaire), puis `1` = **tous les comptes connectés** (décision du
     propriétaire), jamais les visiteurs sans compte.
 
 **Variables Vercel (noms seulement)** : `BIRD_ATELIER` (`0` → `owner` → `1`), `BIRD_ATELIER_RAILWAY_TOKEN` (jeton du
 projet `bird-atelier`, environnement `sandboxes` — posé par le propriétaire), `BIRD_ATELIER_RAILWAY_ENVIRONMENT`
-(`7c63619a-f7e4-4c9e-8883-63dd4fafd923`), `BIRD_ATELIER_CHECKPOINT` (**`bird-runner-v10-35126aab-browser`**),
+(`7c63619a-f7e4-4c9e-8883-63dd4fafd923`), `BIRD_ATELIER_CHECKPOINT` (**`bird-runner-v10-d5c6d8ae-toolbox`** depuis le 12/12/2026),
 `CRON_SECRET` (tâche planifiée), et au besoin `BIRD_ATELIER_POOL` (2), `BIRD_ATELIER_MEMORY_GB` (4),
 `BIRD_ATELIER_CAP` (2), `BIRD_ATELIER_FLEET_CAP` (40), `BIRD_ATELIER_IDLE_MIN` (30), `BIRD_ATELIER_REGION`. Les
 variables Supabase existantes servent au registre des machines.
@@ -286,7 +410,8 @@ colonne `pool` des machines, fonction `bird_environments` recréée en entier av
 `pool_update` / `pool_delete` et la prise atomique). Rejouables, sécurité au niveau des lignes activée sans
 politique, fonction exécutable par `service_role` seulement, **aucun secret stocké**. Non appliquées.
 
-**Ce qui reste sur Railway** (23:30 UTC) : le seul point de reprise `bird-runner-v10-35126aab-browser` ; **aucune
+**Ce qui reste sur Railway** (12/12/2026) : le seul point de reprise `bird-runner-v10-d5c6d8ae-toolbox` (boîte
+à outils comprise ; `bird-runner-v10-35126aab-browser` supprimé) ; **aucune
 machine active** (toutes `DESTROYED`, vérifié après chaque essai). Coût du stockage d'un point de reprise : **[U]**.
 
 **À décider [O]** : poser une limite de dépense sur l'espace de travail Railway ; l'offre Vercel pour la tâche toutes
@@ -309,6 +434,12 @@ machines par environnement (plafond de l'offre), offre Pro ou second environneme
 | `tests/test_workshop_pool.py` | réserve, battement de cœur, accès (comptes connectés), plafonds et refus ; contrat du magasin en mémoire et sur la vraie fonction SQL (`BIRD_TEST_PG`) ; battement sur réponses Railway enregistrées |
 | `birds/workshop/railway.py` | le pilote des bacs à sable (noms confirmés) ; `lifecycle.py` : création, état, garde en vie, rangement |
 | `tests/test_workshop_railway_live.py` | le pilote sur les réponses réelles enregistrées (sans secret) ; `BIRD_ATELIER_LIVE=1` : une vraie machine par `Manager` |
+| `deploy/atelier/toolbox/` | la boîte à outils de la machine dorée : `install.sh`, `check.py` (16 preuves), `manifest.py`, `bird-new`, `bird-shot.cjs`, `bird-convert`, `bird-postgres`, `bird-atelier.pth`, le modèle `templates/vite-react` |
+| `birds/envs/sync.py` | la copie du projet entre git et la machine : envoi des changements, récolte d'une commande en un commit, conflits, fichiers gardés sur la machine |
+| `birds/workshop/workspace.py` | l'exécutant : `Workspace` (prise de la machine, battement, commande, tâches de fond, aperçu, capture, conversion, faits de la machine) |
+| `birds/workshop/agent_tools.py`, `birds/workshop/shellguard.py` | les outils de l'agent (bras `qwen` et `project`) et les garde-fous du shell repris de Qwen Code |
+| `scripts/atelier_agent_live.py` | le parcours réel sur Railway (réserve, outils, aperçu, capture, conversion, perte de la machine) ; détruit ses machines |
+| `tests/test_envs_sync.py`, `tests/test_workshop_workspace.py`, `tests/test_atelier_tools.py`, `tests/js/atelier-tools.test.mjs` | synchronisation, exécutant (réponses enregistrées et vrai runner local), outils, console et vue de travail |
 | `tests/test_atelier_service.py` | 15 tests : profil, flotte contre une fausse API Railway, et le **vrai runner** lancé en local avec le profil (contrat, jeton, passerelle, dossier qui survit à un redémarrage, script de preuve) |
 
 `deploy/runner/runner.py` **n'a pas été modifié** : aucun interrupteur n'a été nécessaire.
@@ -475,7 +606,7 @@ au plus par machine.
 | `Fleet` exécutée contre la vraie API | **non** (fausse API seulement) ; noms des opérations à confirmer au premier appel |
 | Essai d'un bac à sable VM (WP-E5) | **fait** le 11/12/2026 : voir « Bacs à sable Railway : l'essai complet » |
 | Scripts d'installation npm dans Atelier, niveau « hôtes », surveillance mémoire par session, tâches gardées | **non** : runner v11 (WP-E6) |
-| Synchronisation à double sens avec l'historique git | **non** (WP-E3) : tant qu'elle manque, le volume est le seul endroit où vivent les fichiers créés par une commande |
+| Synchronisation à double sens avec l'historique git | **écrite et prouvée sur Railway** le 12/12/2026 (« Exécuteur de l'agent… ») ; pas encore branchée dans le chat |
 | Réveil : la première requête d'une machine endormie peut recevoir 502 **[V doc]** | le client doit réessayer une fois ; non écrit |
 | Région européenne | le service de test est en `iad` comme `bird-runner` ; `ams` a été essayée (même refus) |
 

@@ -1,0 +1,521 @@
+{
+ "v": 1,
+ "questions": [
+  {
+   "q": {
+    "fr": "Vous demandez « Écris un mail pour mon client ». Que manque-t-il surtout à cette consigne ?",
+    "en": "You ask \"Write an email for my client\". What is this prompt mostly missing?"
+   },
+   "choices": [
+    {
+     "fr": "Des majuscules",
+     "en": "Capital letters"
+    },
+    {
+     "fr": "Le contexte, le but et le ton attendus",
+     "en": "The context, purpose and expected tone"
+    },
+    {
+     "fr": "Une formule de politesse envers le modèle",
+     "en": "A polite phrase addressed to the model"
+    },
+    {
+     "fr": "Un emoji",
+     "en": "An emoji"
+    }
+   ],
+   "answer": 1,
+   "why": {
+    "fr": "Sans contexte, sans but ni ton, le modèle comble les vides avec la réponse la plus générique.",
+    "en": "Without context, purpose or tone, the model fills the gaps with the most generic answer."
+   },
+   "id": "usage-q01",
+   "lesson": "consigne",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Quel ajout aide le plus un modèle à reproduire le style de vos comptes rendus ?",
+    "en": "Which addition best helps a model reproduce the style of your minutes?"
+   },
+   "choices": [
+    {
+     "fr": "Un court extrait d'un compte rendu réussi, en disant ce qu'il faut imiter",
+     "en": "A short extract from a good set of minutes, saying what to imitate"
+    },
+    {
+     "fr": "La mention « fais de ton mieux »",
+     "en": "The words \"do your best\""
+    },
+    {
+     "fr": "Une consigne écrite entièrement en majuscules",
+     "en": "A prompt written entirely in capitals"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Un exemple bien choisi montre la forme attendue mieux qu'une longue description.",
+    "en": "A well-chosen example shows the expected form better than a long description."
+   },
+   "id": "usage-q02",
+   "lesson": "consigne",
+   "exam": false
+  },
+  {
+   "q": {
+    "fr": "Une tâche comporte plusieurs étapes : rassembler des idées, les classer, puis rédiger. Que faire ?",
+    "en": "A task has several steps: gathering ideas, sorting them, then writing. What should you do?"
+   },
+   "choices": [
+    {
+     "fr": "Tout demander en une phrase la plus courte possible",
+     "en": "Ask for everything in the shortest possible sentence"
+    },
+    {
+     "fr": "Découper la tâche et avancer étape par étape",
+     "en": "Break the task down and move forward step by step"
+    },
+    {
+     "fr": "Laisser le modèle deviner l'ordre",
+     "en": "Let the model guess the order"
+    }
+   ],
+   "answer": 1,
+   "why": {
+    "fr": "Une tâche découpée donne au modèle un chemin clair et vous permet de corriger à chaque étape.",
+    "en": "A broken-down task gives the model a clear path and lets you correct at each step."
+   },
+   "id": "usage-q03",
+   "lesson": "consigne",
+   "exam": false
+  },
+  {
+   "q": {
+    "fr": "La deuxième version d'un texte est meilleure, mais un paragraphe a perdu une information importante. Le meilleur retour ?",
+    "en": "The second version of a text is better, but one paragraph has lost an important piece of information. The best feedback?"
+   },
+   "choices": [
+    {
+     "fr": "« Recommence tout »",
+     "en": "\"Start again from scratch\""
+    },
+    {
+     "fr": "« Garde cette version, mais remets dans le deuxième paragraphe la date de livraison »",
+     "en": "\"Keep this version, but put the delivery date back in the second paragraph\""
+    },
+    {
+     "fr": "« Ce n'est pas bien »",
+     "en": "\"That's not good\""
+    }
+   ],
+   "answer": 1,
+   "why": {
+    "fr": "Un retour ciblé dit ce qu'il faut garder, où intervenir et ce qu'on attend.",
+    "en": "Targeted feedback says what to keep, where to step in and what is expected."
+   },
+   "id": "usage-q04",
+   "lesson": "iterer",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Vous hésitez entre plusieurs titres pour une affiche. Quelle demande est la plus utile ?",
+    "en": "You are torn between several titles for a poster. Which request is most useful?"
+   },
+   "choices": [
+    {
+     "fr": "« Donne-moi le titre parfait »",
+     "en": "\"Give me the perfect title\""
+    },
+    {
+     "fr": "« Propose trois variantes de ton différent, puis dis-moi les points forts de chacune »",
+     "en": "\"Suggest three variants in different tones, then tell me each one's strengths\""
+    },
+    {
+     "fr": "« Écris n'importe quoi »",
+     "en": "\"Write anything\""
+    }
+   ],
+   "answer": 1,
+   "why": {
+    "fr": "Demander des variantes et une critique vous donne du choix, et la décision vous revient.",
+    "en": "Asking for variants and a critique gives you choice, and the decision stays yours."
+   },
+   "id": "usage-q05",
+   "lesson": "iterer",
+   "exam": false
+  },
+  {
+   "q": {
+    "fr": "Après quarante échanges, l'assistant semble négliger vos premières consignes. Pourquoi ?",
+    "en": "After forty exchanges, the assistant seems to neglect your first instructions. Why?"
+   },
+   "choices": [
+    {
+     "fr": "Il est vexé",
+     "en": "It is offended"
+    },
+    {
+     "fr": "La conversation dépasse ce que le modèle prend bien en compte à la fois",
+     "en": "The conversation exceeds what the model handles well at once"
+    },
+    {
+     "fr": "Il a été éteint",
+     "en": "It has been switched off"
+    }
+   ],
+   "answer": 1,
+   "why": {
+    "fr": "Un modèle a une fenêtre de contexte limitée : un résumé et une nouvelle conversation aident à repartir sur de bonnes bases.",
+    "en": "A model has a limited context window: a summary and a new conversation help you start afresh."
+   },
+   "id": "usage-q06",
+   "lesson": "iterer",
+   "exam": false
+  },
+  {
+   "q": {
+    "fr": "Une réponse affirme : « Les Français mangent en moyenne 27,4 kg de fromage par an, selon une étude de 2021. » Que faire avant de la reprendre ?",
+    "en": "An answer states: \"The French eat an average of 27.4 kg of cheese a year, according to a 2021 study.\" What should you do before reusing it?"
+   },
+   "choices": [
+    {
+     "fr": "Rien, le chiffre est précis donc juste",
+     "en": "Nothing, the figure is precise so it is right"
+    },
+    {
+     "fr": "Retrouver l'étude et vérifier le chiffre",
+     "en": "Find the study and check the figure"
+    },
+    {
+     "fr": "Arrondir à 30 kg",
+     "en": "Round it to 30 kg"
+    }
+   ],
+   "answer": 1,
+   "why": {
+    "fr": "Un chiffre précis et une étude datée sont justement ce qu'il faut vérifier en priorité.",
+    "en": "A precise figure and a dated study are exactly what should be checked first."
+   },
+   "id": "usage-q07",
+   "lesson": "verifier",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Quelle méthode permet de tester rapidement la fiabilité d'un assistant sur un sujet ?",
+    "en": "Which method quickly tests an assistant's reliability on a topic?"
+   },
+   "choices": [
+    {
+     "fr": "Lui poser une question dont vous connaissez déjà la réponse",
+     "en": "Ask it a question you already know the answer to"
+    },
+    {
+     "fr": "Lui demander s'il est fiable",
+     "en": "Ask it whether it is reliable"
+    },
+    {
+     "fr": "Compter les mots de sa réponse",
+     "en": "Count the words in its answer"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Tester sur un cas connu montre comment l'outil se comporte avant de lui confier l'inconnu.",
+    "en": "Testing on a known case shows how the tool behaves before trusting it with the unknown."
+   },
+   "id": "usage-q08",
+   "lesson": "verifier",
+   "exam": false
+  },
+  {
+   "q": {
+    "fr": "Une réponse contient « ce médicament n'a jamais d'effet secondaire ». Pourquoi s'en méfier ?",
+    "en": "An answer contains \"this medicine never has side effects\". Why be wary of it?"
+   },
+   "choices": [
+    {
+     "fr": "Parce que les affirmations absolues sont rarement exactes",
+     "en": "Because absolute statements are rarely accurate"
+    },
+    {
+     "fr": "Parce que la phrase est trop courte",
+     "en": "Because the sentence is too short"
+    },
+    {
+     "fr": "Parce qu'elle parle de santé en français",
+     "en": "Because it talks about health in French"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "« Jamais » et « toujours » signalent une affirmation à vérifier, a fortiori sur la santé.",
+    "en": "\"Never\" and \"always\" signal a claim to check, all the more so on health."
+   },
+   "id": "usage-q09",
+   "lesson": "verifier",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Vous voulez connaître le texte exact d'une loi française en vigueur. Où chercher en premier ?",
+    "en": "You want the exact text of a French law in force. Where should you look first?"
+   },
+   "choices": [
+    {
+     "fr": "Sur un forum de discussion",
+     "en": "On a discussion forum"
+    },
+    {
+     "fr": "Sur le site officiel qui publie les textes de loi",
+     "en": "On the official site that publishes legal texts"
+    },
+    {
+     "fr": "Dans une vidéo de vulgarisation",
+     "en": "In a popular-science video"
+    },
+    {
+     "fr": "Dans une publicité",
+     "en": "In an advert"
+    }
+   ],
+   "answer": 1,
+   "why": {
+    "fr": "Pour le droit, la source primaire est le texte officiel ; les commentaires viennent ensuite.",
+    "en": "For law, the primary source is the official text; commentaries come afterwards."
+   },
+   "id": "usage-q10",
+   "lesson": "sources",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Un article de blog cite une étude. Pourquoi remonter à l'étude elle-même quand l'enjeu est important ?",
+    "en": "A blog post cites a study. Why go back to the study itself when the stakes are high?"
+   },
+   "choices": [
+    {
+     "fr": "Parce que la nuance se perd souvent à chaque reprise",
+     "en": "Because nuance is often lost with each retelling"
+    },
+    {
+     "fr": "Parce que les blogs sont toujours faux",
+     "en": "Because blogs are always wrong"
+    },
+    {
+     "fr": "Parce que l'étude est plus courte",
+     "en": "Because the study is shorter"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "La source primaire garde les précautions et les limites que les reprises oublient souvent.",
+    "en": "The primary source keeps the caveats and limits that retellings often drop."
+   },
+   "id": "usage-q11",
+   "lesson": "sources",
+   "exam": false
+  },
+  {
+   "q": {
+    "fr": "Parmi ces quatre questions, laquelle sert à repérer un éventuel intérêt commercial derrière une source ?",
+    "en": "Of these four questions, which one helps spot a possible commercial interest behind a source?"
+   },
+   "choices": [
+    {
+     "fr": "Qui ?",
+     "en": "Who?"
+    },
+    {
+     "fr": "Quand ?",
+     "en": "When?"
+    },
+    {
+     "fr": "Quoi ?",
+     "en": "What?"
+    },
+    {
+     "fr": "Pourquoi ?",
+     "en": "Why?"
+    }
+   ],
+   "answer": 3,
+   "why": {
+    "fr": "Se demander pourquoi une source publie, informer, vendre ou convaincre, révèle ses intérêts.",
+    "en": "Asking why a source publishes, to inform, sell or persuade, reveals its interests."
+   },
+   "id": "usage-q12",
+   "lesson": "sources",
+   "exam": false
+  },
+  {
+   "q": {
+    "fr": "Vous voulez relever la date, le montant et le fournisseur de vingt factures. Quel usage choisir ?",
+    "en": "You want to record the date, amount and supplier of twenty invoices. Which use should you choose?"
+   },
+   "choices": [
+    {
+     "fr": "Résumer",
+     "en": "Summarise"
+    },
+    {
+     "fr": "Extraire, avec la phrase d'origine pour chaque information",
+     "en": "Extract, with the original sentence for each piece of information"
+    },
+    {
+     "fr": "Traduire",
+     "en": "Translate"
+    }
+   ],
+   "answer": 1,
+   "why": {
+    "fr": "L'extraction range des informations précises ; la phrase d'appui permet de contrôler chacune.",
+    "en": "Extraction organises precise information; the supporting sentence lets you check each one."
+   },
+   "id": "usage-q13",
+   "lesson": "documents",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Dans un rapport de deux cents pages, comment obtenir une réponse fiable sur un point précis ?",
+    "en": "In a two-hundred-page report, how do you get a reliable answer on a precise point?"
+   },
+   "choices": [
+    {
+     "fr": "Poser une question ciblée sur la partie concernée",
+     "en": "Ask a targeted question on the relevant part"
+    },
+    {
+     "fr": "Demander « dis-moi tout »",
+     "en": "Ask \"tell me everything\""
+    },
+    {
+     "fr": "Coller le rapport trois fois",
+     "en": "Paste the report three times"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Les modèles exploitent moins bien le milieu des longs textes : découper et cibler améliore la fiabilité.",
+    "en": "Models make less use of the middle of long texts: splitting and targeting improve reliability."
+   },
+   "id": "usage-q14",
+   "lesson": "documents",
+   "exam": false
+  },
+  {
+   "q": {
+    "fr": "Vous voulez de l'aide pour répondre au courriel d'un patient. Que faire d'abord ?",
+    "en": "You want help replying to a patient's email. What should you do first?"
+   },
+   "choices": [
+    {
+     "fr": "Coller le courriel tel quel",
+     "en": "Paste the email as is"
+    },
+    {
+     "fr": "Retirer tout ce qui permet d'identifier le patient, ou ne pas le coller",
+     "en": "Remove everything that identifies the patient, or not paste it at all"
+    },
+    {
+     "fr": "Ajouter son numéro de sécurité sociale pour plus de précision",
+     "en": "Add their social security number for accuracy"
+    }
+   ],
+   "answer": 1,
+   "why": {
+    "fr": "Des données de santé d'un tiers sont sensibles : on anonymise réellement, ou on s'abstient.",
+    "en": "A third party's health data is sensitive: you truly anonymise it, or you refrain."
+   },
+   "id": "usage-q15",
+   "lesson": "donnees-perso",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Selon le RGPD, à qui s'adresser d'abord pour obtenir une copie de ses données auprès d'un service d'IA ?",
+    "en": "Under the GDPR, whom do you contact first to get a copy of your data from an AI service?"
+   },
+   "choices": [
+    {
+     "fr": "Au responsable du traitement, c'est-à-dire le service lui-même",
+     "en": "The data controller, meaning the service itself"
+    },
+    {
+     "fr": "À un moteur de recherche",
+     "en": "A search engine"
+    },
+    {
+     "fr": "À votre fournisseur d'électricité",
+     "en": "Your electricity supplier"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Le droit d'accès s'exerce auprès du responsable du traitement ; la CNIL intervient en cas de difficulté.",
+    "en": "The right of access is exercised with the data controller; CNIL steps in if there is a problem."
+   },
+   "id": "usage-q16",
+   "lesson": "donnees-perso",
+   "exam": false
+  },
+  {
+   "q": {
+    "fr": "Une collectivité veut que les réponses de Bird soient calculées sur sa propre machine, alimentée par l'énergie disponible sur place, tout en gardant la recherche web. Quel mode ?",
+    "en": "A local authority wants Bird's answers computed on its own machine, powered by the energy available on site, while keeping web search. Which mode?"
+   },
+   "choices": [
+    {
+     "fr": "Bird en ligne",
+     "en": "Bird online"
+    },
+    {
+     "fr": "Bird local",
+     "en": "Bird local"
+    },
+    {
+     "fr": "Le mode sécurisé",
+     "en": "Secure mode"
+    }
+   ],
+   "answer": 1,
+   "why": {
+    "fr": "Bird local calcule sur la machine et passe par un relais de Bird pour ce qui demande une clé serveur.",
+    "en": "Bird local computes on the machine and uses a Bird relay for anything that needs a server key."
+   },
+   "id": "usage-q17",
+   "lesson": "trois-modes",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Pourquoi le hors-ligne du mode sécurisé est-il plus solide qu'une simple promesse ?",
+    "en": "Why is secure mode's offline status stronger than a mere promise?"
+   },
+   "choices": [
+    {
+     "fr": "Parce qu'il est garanti par le système d'exploitation",
+     "en": "Because it is guaranteed by the operating system"
+    },
+    {
+     "fr": "Parce que l'écran est plus sombre",
+     "en": "Because the screen is darker"
+    },
+    {
+     "fr": "Parce qu'il faut un mot de passe plus long",
+     "en": "Because a longer password is required"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Le mode sécurisé est isolé d'internet par le système lui-même : ses conversations ne sortent jamais.",
+    "en": "Secure mode is isolated from the internet by the system itself: its conversations never leave."
+   },
+   "id": "usage-q18",
+   "lesson": "trois-modes",
+   "exam": true
+  }
+ ]
+}

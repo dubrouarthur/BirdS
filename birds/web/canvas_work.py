@@ -458,6 +458,47 @@ NO_NEW_CHECK = ("none of these checks is about this turn's request (« {ask} »)
                 "an earlier turn. Add one that uses what was asked now from start to finish and ends on what only it "
                 "produces; keep at most two of the earlier ones")  # fmt: skip
 
+# The preview runs every <script type="module"> after every classic script, wherever it stands in the page and with
+# or without ``defer`` (canvas-code.js inlines each file: an inline classic script runs at once, a module waits).
+# Live 12/12/2026 (multi-turn journey « mini GTA », after v1): js/scene.js (three.js, a module) defined
+# App.createScene and js/main.js, a classic script after it, called it on load: « App.createScene is not a
+# function » on every check of five turns, and one turn flipped ``defer`` on main.js eight times. The browser's
+# error alone does not say why; the page's own tags do: a fact, said when a classic script fails on load in a page
+# that also has modules.
+LOAD_ORDER = ("load order: in this page the module script(s) {modules} run after every classic script ({classic}), "
+              "whatever their place in {entry} and with or without defer, so {failing} runs before them and cannot "
+              "use what they define. Make the file that starts the page a module too (modules run in their order, "
+              "after the classic ones), or let a module call the classic code")  # fmt: skip
+_SCRIPT_TAG = re.compile(r"<script\b([^>]*)>", re.I)
+_SRC = re.compile(r"""\bsrc\s*=\s*["']?([^"'\s>]+)""", re.I)
+_TYPE = re.compile(r"""\btype\s*=\s*["']?([\w/+-]+)""", re.I)
+
+
+def _load_order_note(doc: dict, errors) -> str:
+    """LOAD_ORDER when a classic script of the entry page fails while the page loads and the page has modules."""
+    files = codefiles.files_of(doc)
+    entry = str(((doc or {}).get("code") or {}).get("entry") or "index.html")
+    html = next((f.get("text") or "" for f in files if f.get("name") == entry), "")
+    modules, classic = [], []
+    for attrs in _SCRIPT_TAG.findall(html):
+        src = _SRC.search(attrs)
+        if not src:
+            continue
+        kind = (_TYPE.search(attrs).group(1) if _TYPE.search(attrs) else "").lower()
+        path = src.group(1).lstrip("./")
+        (modules if kind == "module" else classic if kind in ("", "text/javascript") else []).append(path)
+    if not modules or not classic:
+        return ""
+    for e in errors or ():
+        name = str(getattr(e, "file", "") or "").rsplit("/", 1)[-1]
+        if getattr(e, "phase", "load") == "click" or not name:
+            continue
+        failing = next((c for c in classic if c.rsplit("/", 1)[-1] == name), None)
+        if failing:
+            return LOAD_ORDER.format(modules=", ".join(modules[:4]), classic=", ".join(classic[:6]), entry=entry,
+                                     failing=failing)  # fmt: skip
+    return ""
+
 
 def _stored_checks(token: str) -> list[dict]:
     """The acceptance checks the project keeps from an earlier turn (bird.json): an edit plays them again."""
@@ -560,6 +601,9 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
                                "card": c.card(lang)}
             return f"The page could not be checked ({c.reason}). Carry on; say it was not checked in a browser."
         problems = c.problems(8)
+        order = _load_order_note(doc, c.errors)
+        if order:
+            problems = [*problems[:7], order]
         defects: list[str] = []
         if sees and c.shots:
             lk = pagecheck.look(agent.llm, c, words, source=doc, deadline=time.monotonic() + pagecheck.LOOK_S)

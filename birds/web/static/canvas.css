@@ -2019,6 +2019,33 @@ button.cv-change .cv-change-name {
 .cv-sheet-extra {
   display: contents;
 }
+/* one spreadsheet (12/12/2026): an old canvas sheet is read only, with « Ouvrir dans le Classeur » */
+.cv-sheet-legacy {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 0.85rem;
+}
+.cv-sheet-legacy p {
+  display: flex;
+  flex: 1 1 220px;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+}
+.cv-sheet-legacy .icon {
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+  margin-block-start: 2px;
+}
 .cv-sheet-morebtn {
   display: none;
 }
