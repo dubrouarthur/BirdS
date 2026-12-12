@@ -171,6 +171,9 @@ def attempt(agent, request, ctx, extra, prompt, history, lang, tainted):
     if receipt is not None:
         receipt.end(commits[-1] if commits else None, extra.get("aid"), extra.get("version") or None,
                     bool(run.report.get("engine_failure")), incomplete=bool(run.report.get("atelier_incomplete")))
+    if run.report.get("atelier_recovery_pending"):
+        run.chips = []  # never suggest repeating a command whose outcome is still unknown
+        return run
     if extra.get("new") and not extra.get("base") and not commits:
         # Keep the actual reason (save failure, timeout, etc). A Qwen invocation
         # never ran the classic loop's second attempt.
@@ -352,6 +355,16 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                 run.answer = engine.failure("unavailable", lang)
                 return run, []
             result = active.finish(label="Bird Atelier")
+            recovered, collecting = None, False
+            disconnected = active.run.get("lost") == "down" or active.run.get("harvest_interrupted")
+            if (disconnected and not commits and receipt is not None and not active.run.get("stopped")
+                    and not ctx.cancel.is_set()):
+                # The job may have finished even if output or a snapshot was lost. The relay is
+                # revoked. Never restart Qwen or execute a command to reconstruct its answer.
+                stage = "recover"
+                recovered, collecting = receipt.recover_lost(settings, projects, ctx.seconds_left())
+                if recovered:
+                    commits.append(recovered)
             page = None
             if result.ok and commits and not ctx.cancel.is_set():
                 stage = "page"
@@ -365,11 +378,25 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
             reason = result.reason if result.reason in engine.FAILURES else "failed"
         answer = guard.redact(result.answer.replace(auth, "***").replace(mcp_token, "***"))
         run.answer = voice.scrub(answer, lang, prompt)[0]
+        if recovered:
+            reason = "recovered"
+            run.report["atelier_incomplete"] = True
+            run.answer = ("Une version du projet a été récupérée après la coupure de l’Atelier. "
+                          "Je n’ai pas pu confirmer la fin de la tâche. Vérifiez le résultat." if lang != "en" else
+                          "A project version was recovered after the workspace connection dropped. "
+                          "I couldn’t confirm task completion. Please check the result.")
+        elif collecting:
+            run.report["atelier_recovery_pending"] = True
+            run.answer = ("La connexion à l’Atelier a été coupée. Je ne peux pas encore confirmer la sauvegarde. "
+                          "Vérifiez le projet avant de relancer la tâche." if lang != "en" else
+                          "The workspace connection dropped. I can’t confirm the save yet. "
+                          "Check the project before repeating the task.")
         if web_tools:
             run.sources = atelier_sources.read_sources(db, record)
         save_note = result.saved.note(lang) if result.saved and (result.saved.skipped or result.saved.conflicts) else ""
-        notice = checks.notice(lang, result.denied) if result.ok else ""
         issue = checks.failures or checks.pending or result.denied
+        # A recovered archive does not erase errors already reported by the task.
+        notice = checks.notice(lang, result.denied) if result.ok or (recovered and issue) else ""
         pending = plan and plan.open and reason != "stopped"
         if pending:
             run.report["atelier_plan_open"] = True

@@ -168,6 +168,35 @@ def test_diagnostics_cannot_discard_the_unsaved_work(scenario, capsys):
     assert event["outcome"] == "failed" and event["reason"] == "crash" and "private token" not in str(event)
 
 
+@pytest.mark.parametrize("code,cancel", [("sync", False), ("runner", False), ("down", True), ("down", False)])
+def test_only_transport_loss_can_trigger_collection_of_the_finished_job(scenario, code, cancel):
+    args, _, _, ws = scenario
+    recovered = []
+
+    def failed_harvest(*args_):
+        if cancel:
+            args["ctx"].cancel.set()
+        raise WorkspaceError(code, "private diagnostic")
+
+    def collect(*_):
+        recovered.append("a" * 40)
+        return recovered[0], False
+
+    args["ctx"].atelier_receipt = Obj(started=True, begin=lambda *_: None, track=lambda *_: None,
+                                      saving=lambda: True, recover_lost=collect)
+    _stream(ws, [("run_shell_command", {"command": "private-cmd"}, True)], "All tests passed.")
+    ws.harvest = failed_harvest
+    run, changes = turn.drive(**{**args, "lang": "en"})
+    assert "private" not in str([run.answer, run.report]) and "All tests passed" not in run.answer
+    assert run.report["engine_failure"] == "save"
+    if code == "down" and not cancel:
+        assert changes == recovered == ["a" * 40]
+        assert "Please check the result" in run.answer and "exit code 9" in run.answer
+        assert run.report["atelier_incomplete"]
+    else:
+        assert not recovered and not changes and "recovered" not in run.answer
+
+
 @pytest.mark.parametrize(("words", "redo", "expected"), [
     ("Crée un site web", None, set()),
     ("Cherche sur le web la documentation JSON", None, {"web_search", "read_page"}),

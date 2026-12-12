@@ -42,10 +42,16 @@ Si le stockage chiffré est disponible, un reçu permet pendant 15 minutes de re
 autre instance. Le reçu contient les références du projet, de la version et du canevas, la langue et le statut.
 Il ne contient ni discussion, ni fichiers, ni sortie du terminal. Il suit la purge des sessions moteur à 24 h.
 
-Si le travail continue, la seconde instance attend sa fin dans la limite de la requête. Elle affiche la version
-enregistrée uniquement si elle est toujours en tête du projet et appartient au même utilisateur. Elle ne relance
-jamais le travail. En cas de mise en veille du serveur avant l’enregistrement, le reçu seul ne suffit pas à finir
-la tâche. Un arrêt demandé depuis une autre instance est vérifié toutes les six secondes pendant l’exécution.
+Si les lectures de la sortie ou de l’archive échouent à cause d’une coupure, Bird vérifie la tâche d’origine
+sur le même Atelier isolé. Si la tâche est terminée et que le délai le permet, il récupère les fichiers sans
+relancer Qwen, les commandes ou les tests. Il signale que la fin du travail reste à vérifier. Si la tâche tourne
+encore ou que le délai est trop court, le reçu reste disponible pour une reprise sur une autre instance.
+
+La reprise exige le même propriétaire, la même machine et la même branche. Elle ne peut enregistrer de fichiers
+que sur la version de départ et ne montre une version sauvegardée que si elle est toujours en tête du projet.
+Une seule instance peut collecter le résultat à la fois. Si la machine disparaît avant la sauvegarde, le reçu
+seul ne contient pas les fichiers. Un arrêt demandé depuis une autre instance est vérifié toutes les six
+secondes pendant l’exécution.
 
 ## Sur Vercel
 

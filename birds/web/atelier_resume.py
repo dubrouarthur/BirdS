@@ -31,6 +31,7 @@ class Receipt:
         digest = hmac.new(secret, f"atelier-resume:{uid}:{turn}".encode(), hashlib.sha256).digest()[:16]
         self.id = base64.b32encode(digest).decode().lower().rstrip("=")
         self.started = False
+        self.tracked = False
         self.canvas = (None, None)
         self.progress = None
 
@@ -55,6 +56,7 @@ class Receipt:
             aid, version = self.canvas
             self.store.update_session(self.id, lambda row: {**row, "job": job, "aid": aid, "base": version,
                                                              "recover_after": time.time() + LEASE})
+            self.tracked = True
             ws.before_publish = self._candidate
         except Exception:  # noqa: BLE001 - never fail an already launched task for a missing checkpoint
             pass
@@ -90,6 +92,23 @@ class Receipt:
             self.started = False  # do not end another worker's collection
             return False
         return True
+
+    def recover_lost(self, settings, projects, seconds_left) -> tuple[str | None, bool]:
+        """A lost output stream cannot attest to a clean run. Give up the live worker's lease
+        and use the same guarded collection as a reconnect, now if time allows, later otherwise.
+        Return only the recovered head and whether collection is still pending.
+        """
+        if not self.started or not self.tracked:
+            return None, False
+        try:
+            collect = self._renew(0) and seconds_left >= COLLECT_LEASE
+            row = self.resume(settings, projects) if collect else self.read()
+            if row and row.get("end"):
+                return row.get("head"), False
+            return None, bool(row)
+        finally:
+            # Only _resume's successful collector may close this receipt.
+            self.started = False
 
     def resume(self, settings, projects):
         """A reloaded chat may be on another instance. Never start, stop or replace a machine here."""

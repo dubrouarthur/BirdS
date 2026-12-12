@@ -749,7 +749,11 @@ class EngineTurn:
             cmd = label or (("Bird : " if self.lang != "en" else "Bird: ") + " ".join(str(self.run.get("prompt") or "").split())[:50])
             try:
                 saved = self.ws.harvest(cmd)
-            except WorkspaceError:
+            except WorkspaceError as exc:
+                # Only a broken runner connection before publication can be recovered
+                # from the same task. Never treat a refused or invalid snapshot as a retry.
+                if exc.code == "down":
+                    self.run["harvest_interrupted"] = True
                 reason = "save"
                 saved = None
             self.run["harvested"] = True

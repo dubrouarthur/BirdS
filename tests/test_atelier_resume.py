@@ -104,6 +104,33 @@ def test_live_lease_prevents_takeover_and_renewal_loses_to_another_collector(sce
     assert not ticket.read().get("end")
 
 
+def test_lost_read_with_short_budget_releases_lease_without_collecting(scenario, monkeypatch):
+    _, ticket, _, _, sha = scenario
+    _track(ticket, sha)
+    assert ticket.saving()
+    monkeypatch.setattr(ticket, "resume", lambda *_: pytest.fail("no time for runner calls"))
+    assert ticket.recover_lost(None, None, 5) == (None, True)
+    ticket.end(None, None, None, True)
+    row = ticket.read()
+    assert row["recover_after"] <= time.time() and not row.get("end") and row["job"]["head"] == sha
+
+
+@pytest.mark.parametrize("stopped", [True, False])
+def test_recovery_after_a_lost_read_honours_stop_and_other_collectors(scenario, monkeypatch, stopped):
+    _, ticket, _, _, sha = scenario
+    _track(ticket, sha)
+    monkeypatch.setattr(ticket, "_resume", lambda *_: pytest.fail("must not reach the machine"))
+    if stopped:
+        assert ticket.stop()
+        assert ticket.recover_lost(None, None, 220) == (None, False)
+        assert ticket.read() is None
+    else:
+        ticket.store.update_session(ticket.id, lambda row: {**row, "collecting": True})
+        assert ticket.recover_lost(None, None, 220) == (None, True)
+        ticket.end(None, None, None, True)
+        assert not ticket.read().get("end")
+
+
 def test_recovery_rejects_replaced_machine_or_switched_branch(scenario, monkeypatch):
     from types import SimpleNamespace
 

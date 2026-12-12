@@ -337,6 +337,67 @@ def test_recover_first_qwen_edit_after_worker_dies_before_git(tmp_path, local_ma
         assert len(machine.requests) == 2 and remote.calls.count("commit") == 1
 
 
+@pytest.mark.parametrize("outage", ["output", "archive", "still_running"])
+def test_real_cli_recovers_completed_files_after_runner_read_outage(tmp_path, local_machine, monkeypatch, outage):
+    """Two reads fail. Collect now, or from a new instance once the task has actually stopped."""
+    machine = local_machine
+    req, agent, settings, plan, remote, manager = _isolated_project(machine, monkeypatch)
+    prompt = "Crée un calcul de total et son test dans deux fichiers, puis lance le test."
+    req.messages = [{"role": "user", "content": prompt}]
+    machine.home = tmp_path / "turn"
+    machine.home.mkdir()
+    files = {"prices.py": "def total(q, p):\n    return q * p\n",
+             "check.py": "from prices import total\nassert total(4, 3) == 12\n"
+                         "with open('runs.txt', 'a') as log:\n    log.write('pass\\n')\n"}
+    machine.actions = [("write_file", {"file_path": str(machine.home / "project" / name), "content": content})
+                       for name, content in files.items()]
+    machine.actions += [("run_shell_command", {"command": "python3 -B check.py"}), None]
+    turn_id = "p" * 22
+    events, calls, failures = [], [], []
+    ctx = Obj(seconds_left=lambda: 240, deadline=time.monotonic() + 240, cancel=threading.Event(),
+              emit=events.append, atelier_receipt=atelier_resume.Receipt(machine.db, SECRET, ALICE, turn_id))
+    monkeypatch.setattr(codegit_web, "STORE", instance(remote, tmp_path, "writing"))
+
+    def transport(request):
+        body = json.loads(request.content)
+        if request.url.path == "/v1/bg":
+            calls.append(body["action"])
+            if outage == "still_running" and calls.count("read") == 3:
+                return httpx.Response(200, json={"ok": True, "status": "running"})
+        lost = (body.get("name") == "bird_harvest.zip" and request.url.path == "/v1/file"
+                if outage == "archive" else request.url.path == "/v1/bg" and body["action"] == "read")
+        if lost and len(failures) < 2:
+            failures.append(True)
+            raise httpx.ReadError("outage-private-detail")
+        return local_request(machine, request)
+
+    with httpx.Client(transport=httpx.MockTransport(transport)) as client:
+        monkeypatch.setattr(turn, "Workspace", lambda *a, **kw: Workspace(*a, client=client, **kw))
+        run = canvas_work.run_new(agent, plan, req, ctx, user_sent=prompt, words=prompt, history=[], lang="fr", system=None)
+        assert not machine.actions and len(machine.requests) == 4 and len(failures) == 2
+        assert calls == ["start"] + ["read"] * (2 if outage == "archive" else 3)
+        row = ctx.atelier_receipt.read()
+        reader = atelier_resume.Receipt(machine.db, SECRET, ALICE, turn_id)
+        fresh = instance(remote, tmp_path, "reading")
+        if outage == "still_running":
+            assert not row.get("end") and remote.calls.count("commit") == 0
+            assert run.report["atelier_recovery_pending"] and "confirmer la sauvegarde" in run.answer and not run.chips
+            assert not getattr(run, "canvas", None) and "Terminé" not in run.answer
+            monkeypatch.setattr(manager, "ensure", lambda *_a, **_kw: pytest.fail("must not start another machine"))
+            row = reader.resume(settings, fresh)
+        else:
+            assert "Terminé" not in run.answer and "Vérifiez" in run.answer
+            assert run.canvas["project"]["head"] == row["head"]
+        assert row["end"] and row["failed"] and row["head"] and row["collecting"]
+        assert "outage-private-detail" not in str([row, run.answer, events])
+        assert "python3 -B" not in str(row) and "def total" not in str(row)
+        assert reader.resume(settings, fresh) == row
+        assert "Vérifiez" in reader.events(row, fresh)[-3]["content"]
+        repo = fresh.open(row["project"])
+        assert len(repo.log()) == 1 and remote.calls.count("commit") == 1
+        assert repo.files_at(None) == {**{k: v.encode() for k, v in files.items()}, "runs.txt": b"pass\n"}
+
+
 def test_real_cli_passes_web_design_guide_to_model_for_creation_and_revision(tmp_path, local_machine, monkeypatch):
     """Check the actual system message after the launcher, CLI and relay, not only the turn file."""
     machine = local_machine
