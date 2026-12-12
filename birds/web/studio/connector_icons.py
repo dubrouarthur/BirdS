@@ -54,6 +54,10 @@ _LOCAL_HREF = re.compile(r"^#[A-Za-z0-9_.:-]{1,80}$")
 _VIEWBOX = re.compile(r"^-?[\d.]+(?:e-?\d+)?(?:[\s,]+-?[\d.]+(?:e-?\d+)?){3}$")
 _VALUE = re.compile(r"^[A-Za-z0-9#%.,:;()_\s+\-/]{0,20000}$")  # numbers, colours, path data, ids, transforms
 _BAD = re.compile(r"javascript|data:|expression|@import|\\", re.I)
+# the CSS functions a logo may use (case is ignored by CSS, so here too): a local url(#id), colours and transforms;
+# anything else (image(), image-set(), src(), element(), attr()…) is how a value could reach outside the file
+_FUNCTION = re.compile(r"([A-Za-z_-][A-Za-z0-9_-]*)\s*\(")
+_FUNCTIONS = {"url", "rgb", "rgba", "hsl", "hsla", "matrix", "translate", "scale", "rotate", "skewx", "skewy"}
 
 
 class IconError(ValueError):
@@ -71,8 +75,10 @@ def _safe_value(name: str, value: str) -> str | None:
     v = " ".join(value.split())
     if not _VALUE.match(v) or _BAD.search(v):
         return None
-    if "url(" in v and not _LOCAL_URL.match(v):
-        return None  # a paint server or a clip path of this file only, never an address
+    if any(f.lower() not in _FUNCTIONS for f in _FUNCTION.findall(v)):
+        return None
+    if re.search(r"url\s*\(", v, re.I) and not _LOCAL_URL.match(v):
+        return None  # a paint server or a clip path of this file only, never an address (URL( or Url( alike)
     if name == "href" and not _LOCAL_HREF.match(v):
         return None
     return v

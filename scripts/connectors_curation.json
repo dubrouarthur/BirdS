@@ -126,8 +126,8 @@
    "category": "ai",
    "domain": "cartesia.ai",
    "description": {
-    "fr": "Synthèse et reconnaissance vocales, clonage et gestion de voix.",
-    "en": "Text-to-speech, speech-to-text, voice cloning and voice management."
+    "fr": "Les voix Cartesia : synthèse, transcription et clonage.",
+    "en": "Cartesia voices: synthesis, transcription and cloning."
    }
   },
   "ai.exa/exa": {
@@ -148,8 +148,8 @@
    "category": "documents",
    "domain": "extend.ai",
    "description": {
-    "fr": "Transformer des documents en données : analyser, extraire, classer, découper, remplir des PDF.",
-    "en": "Turn documents into data: parse, extract, classify, split and fill PDF forms."
+    "fr": "Données tirées de documents : analyser, classer, découper, remplir des formulaires PDF.",
+    "en": "Data out of documents: parse, classify, split files, fill PDF forms."
    }
   },
   "ai.fiber/mcp": {
@@ -280,8 +280,8 @@
    "category": "project-management",
    "domain": "linear.app",
    "description": {
-    "fr": "Tickets, projets et documents de votre espace Linear.",
-    "en": "Issues, projects and documents of your Linear workspace."
+    "fr": "Vos tickets, projets et documents Linear : chercher, créer, mettre à jour.",
+    "en": "Your Linear issues, projects and documents: search, create, update."
    }
   },
   "co.axiom/mcp": {
@@ -594,7 +594,7 @@
   },
   "com.cloudinary/analysis-mcp": {
    "id": "cloudinary-analysis",
-   "name": "Cloudinary Analyse",
+   "name": "Cloudinary Analysis",
    "publisher": "Cloudinary",
    "category": "design",
    "domain": "cloudinary.com",
@@ -605,7 +605,7 @@
   },
   "com.cloudinary/asset-management-mcp": {
    "id": "cloudinary-assets",
-   "name": "Cloudinary Médias",
+   "name": "Cloudinary Assets",
    "publisher": "Cloudinary",
    "category": "design",
    "domain": "cloudinary.com",
@@ -627,7 +627,7 @@
   },
   "com.cloudinary/structured-metadata-mcp": {
    "id": "cloudinary-metadata",
-   "name": "Cloudinary Métadonnées",
+   "name": "Cloudinary Metadata",
    "publisher": "Cloudinary",
    "category": "design",
    "domain": "cloudinary.com",
@@ -638,7 +638,7 @@
   },
   "com.cloudinary/video-mcp": {
    "id": "cloudinary-video",
-   "name": "Cloudinary Vidéo",
+   "name": "Cloudinary Video",
    "publisher": "Cloudinary",
    "category": "design",
    "domain": "cloudinary.com",
@@ -677,7 +677,7 @@
    "domain": "coresignal.com",
    "description": {
     "fr": "Données à jour sur les entreprises, salariés et offres d'emploi.",
-    "en": "Fresh company, employee and job records."
+    "en": "Up-to-date data on companies, employees and job postings."
    }
   },
   "com.cryptoquant/mcp-server": {
@@ -709,8 +709,8 @@
    "category": "ai",
    "domain": "deepl.com",
    "description": {
-    "fr": "Traduire, reformuler et corriger des textes avec DeepL.",
-    "en": "Translate, rephrase and correct text with DeepL."
+    "fr": "Traduction, reformulation et correction de textes par DeepL.",
+    "en": "DeepL translation, rewriting and proofreading."
    }
   },
   "com.deliverect/deliverect": {
@@ -764,8 +764,8 @@
    "category": "documents",
    "domain": "docspring.com",
    "description": {
-    "fr": "Remplir des modèles PDF et Word, générer des documents, faire signer.",
-    "en": "Fill PDF and Word templates, generate documents, collect signatures."
+    "fr": "Documents PDF et Word remplis depuis vos modèles, avec signature électronique.",
+    "en": "Filled PDF and Word documents from your templates, with e-signature."
    }
   },
   "com.dynadot/mcp": {
@@ -830,8 +830,8 @@
    "category": "productivity",
    "domain": "evernote.com",
    "description": {
-    "fr": "Chercher et modifier vos notes, pièces jointes et tâches Evernote.",
-    "en": "Search and edit your Evernote notes, attachments and tasks."
+    "fr": "Vos notes, pièces jointes et tâches Evernote : retrouver et modifier.",
+    "en": "Your Evernote notes, attachments and tasks: find and edit."
    }
   },
   "com.everstake/mcp": {
@@ -918,8 +918,8 @@
    "category": "security",
    "domain": "google.com",
    "description": {
-    "fr": "Gestion à distance des appareils et applications Android de l'entreprise.",
-    "en": "Remote management of company Android devices and apps."
+    "fr": "Les appareils, applications et règles de gestion Android de votre entreprise.",
+    "en": "Your company's Android devices, apps and management policies."
    },
    "listing_only": true
   },
@@ -966,8 +966,8 @@
    "category": "cloud",
    "domain": "google.com",
    "description": {
-    "fr": "Lire vos ressources GKE et Kubernetes.",
-    "en": "Read your GKE and Kubernetes resources."
+    "fr": "Vos clusters GKE et les objets Kubernetes qu'ils font tourner.",
+    "en": "Your GKE clusters and the Kubernetes objects they run."
    },
    "listing_only": true
   },
@@ -1002,8 +1002,8 @@
    "category": "documentation",
    "domain": "google.com",
    "description": {
-    "fr": "La documentation publique des développeurs Google.",
-    "en": "Google's public developer documentation."
+    "fr": "Chercher et lire la documentation publique de Google pour les développeurs.",
+    "en": "Search and read Google's public documentation for developers."
    },
    "listing_only": true
   },
@@ -1038,8 +1038,8 @@
    "category": "databases",
    "domain": "google.com",
    "description": {
-    "fr": "Gérer instances et sauvegardes Memorystore pour Valkey.",
-    "en": "Manage Memorystore for Valkey instances and backups."
+    "fr": "Instances Valkey sur Memorystore : créer, lister, sauvegarder.",
+    "en": "Valkey instances on Memorystore: create, list, back up."
    },
    "listing_only": true
   },
@@ -1062,8 +1062,8 @@
    "category": "cloud",
    "domain": "google.com",
    "description": {
-    "fr": "Déployer des applications sur Cloud Run.",
-    "en": "Deploy applications to Cloud Run."
+    "fr": "Déployer sur Cloud Run, puis lister et examiner vos services.",
+    "en": "Deploy to Cloud Run, then list and inspect your services."
    },
    "listing_only": true
   },
@@ -1074,8 +1074,8 @@
    "category": "databases",
    "domain": "google.com",
    "description": {
-    "fr": "Créer, gérer et interroger vos bases Cloud SQL.",
-    "en": "Create, manage and query your Cloud SQL databases."
+    "fr": "Vos instances Cloud SQL : créer, administrer, lancer du SQL.",
+    "en": "Your Cloud SQL instances: create, administer, run SQL."
    },
    "listing_only": true
   },
@@ -1263,8 +1263,8 @@
    "category": "automation",
    "domain": "make.com",
    "description": {
-    "fr": "Construire, lancer et déboguer des scénarios d'automatisation Make.",
-    "en": "Build, run and debug Make automation scenarios."
+    "fr": "Vos scénarios Make : créer, lancer et réparer des automatisations.",
+    "en": "Your Make scenarios: create, run and fix automations."
    }
   },
   "com.medusajs/cloud": {
@@ -1483,8 +1483,8 @@
    "category": "france",
    "domain": "openagenda.com",
    "description": {
-    "fr": "Chercher, analyser et gérer des événements publiés sur OpenAgenda.",
-    "en": "Search, analyse and manage events published on OpenAgenda."
+    "fr": "Les événements d'OpenAgenda : chercher, analyser, gérer.",
+    "en": "Events listed on OpenAgenda: search, analyse, manage."
    }
   },
   "com.openlayer/mcp": {
@@ -1802,8 +1802,8 @@
    "category": "documentation",
    "domain": "stackoverflow.com",
    "description": {
-    "fr": "Les questions et réponses techniques vérifiées de Stack Overflow.",
-    "en": "Stack Overflow's verified technical questions and answers."
+    "fr": "Chercher dans les questions et réponses de Stack Overflow pour coder.",
+    "en": "Search Stack Overflow's questions and answers for coding help."
    }
   },
   "com.statsig/statsig-mcp-server": {
@@ -1890,8 +1890,8 @@
    "category": "communication",
    "domain": "talkjs.com",
    "description": {
-    "fr": "Configurer et gérer la messagerie TalkJS de votre application.",
-    "en": "Configure and manage TalkJS chat in your app."
+    "fr": "Configurer et piloter la messagerie TalkJS intégrée à votre application.",
+    "en": "Set up and run the TalkJS chat built into your app."
    }
   },
   "com.tallyfy/mcp-server": {
@@ -1901,8 +1901,8 @@
    "category": "automation",
    "domain": "tallyfy.com",
    "description": {
-    "fr": "Automatiser tâches, processus et validations.",
-    "en": "Automate tasks, processes and approvals."
+    "fr": "Piloter les workflows Tallyfy : tâches, processus et validations.",
+    "en": "Run Tallyfy workflows: tasks, processes and approvals."
    }
   },
   "com.teamwork/mcp": {
@@ -2066,8 +2066,8 @@
    "category": "automation",
    "domain": "zapier.com",
    "description": {
-    "fr": "Lancer des actions dans plus de 8 000 applications via Zapier.",
-    "en": "Run actions across 8,000+ apps through Zapier."
+    "fr": "Lancer des actions dans des milliers d'applications via Zapier.",
+    "en": "Run actions in thousands of apps through Zapier."
    }
   },
   "com.zigpoll/zigpoll-mcp": {
@@ -2143,8 +2143,8 @@
    "category": "productivity",
    "domain": "craft.do",
    "description": {
-    "fr": "Lire et modifier vos documents Craft.",
-    "en": "Read and edit your Craft documents."
+    "fr": "Vos documents Craft, à lire et modifier.",
+    "en": "Your Craft documents, to read and edit."
    }
   },
   "io.anchorbrowser/anchor-browser": {
@@ -2572,8 +2572,8 @@
    "category": "communication",
    "domain": "zoom.com",
    "description": {
-    "fr": "Réglages du compte, utilisateurs, groupes et droits Zoom.",
-    "en": "Zoom account settings, users, groups and permissions."
+    "fr": "Administrer un compte Zoom : réglages, utilisateurs, groupes, rôles.",
+    "en": "Administer a Zoom account: settings, users, groups, roles."
    }
   },
   "io.github.zoom/zoom-canvas": {
@@ -2622,7 +2622,7 @@
   },
   "io.github.zoom/zoom-productivity": {
    "id": "zoom-productivity",
-   "name": "Zoom Productivité",
+   "name": "Zoom Productivity",
    "publisher": "Zoom",
    "category": "productivity",
    "domain": "zoom.com",
@@ -2754,7 +2754,7 @@
   },
   "io.imagekit/dam": {
    "id": "imagekit-dam",
-   "name": "ImageKit Médiathèque",
+   "name": "ImageKit Media Library",
    "publisher": "ImageKit",
    "category": "design",
    "domain": "imagekit.io",
@@ -2869,8 +2869,8 @@
    "category": "productivity",
    "domain": "raindrop.io",
    "description": {
-    "fr": "Chercher, enregistrer et ranger vos signets.",
-    "en": "Search, save and organise your bookmarks."
+    "fr": "Vos signets Raindrop.io : retrouver, enregistrer et classer.",
+    "en": "Your Raindrop.io bookmarks: find, save and sort."
    }
   },
   "io.sanity.www/mcp": {

@@ -670,6 +670,14 @@
        }
       },
       {
+       "kind": "art",
+       "key": "oiseau-cadres",
+       "caption": {
+        "fr": "Trois variantes sous les yeux : c'est vous qui choisissez.",
+        "en": "Three variants side by side: you are the one who chooses."
+       }
+      },
+      {
        "kind": "p",
        "text": {
         "fr": "Cette auto-critique aide souvent à repérer des maladresses. Elle ne remplace pas une vérification : un modèle qui relit son texte peut confirmer ses propres erreurs avec la même assurance. Pour les faits, les chiffres et les sources, la leçon suivante vous donne la méthode.",
@@ -1104,6 +1112,14 @@
        ]
       },
       {
+       "kind": "art",
+       "key": "obj-checklist",
+       "caption": {
+        "fr": "Quatre gestes simples, toujours les mêmes : la vérification devient un réflexe.",
+        "en": "Four simple moves, always the same: checking becomes a habit."
+       }
+      },
+      {
        "kind": "p",
        "text": {
         "fr": "Le deuxième geste porte un nom : la lecture latérale. Des chercheurs de Stanford ont observé des historiens, des étudiants et des vérificateurs professionnels en train de juger des sites web. Les premiers lisaient la page de haut en bas ; les vérificateurs, eux, quittaient vite la page pour ouvrir d'autres onglets et voir ce que le reste du web disait de la source.",
@@ -1397,8 +1413,8 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Le CLEMI, centre français d'éducation aux médias et à l'information, résume l'essentiel : pour juger une information, il faut identifier sa source, sa fiabilité, sa pertinence et son expertise, puis croiser plusieurs sources. En pratique, quatre questions suffisent dans la plupart des cas.",
-        "en": "CLEMI, the French centre for media and information literacy, sums up the essentials: to judge a piece of information, identify its source, its reliability, its relevance and its expertise, then cross-check several sources. In practice, four questions are enough in most cases."
+        "fr": "Le CLEMI, centre français d'éducation aux médias et à l'information, résume l'essentiel : pour juger une information, il faut identifier sa source et en peser la fiabilité, la pertinence et l'expertise, puis croiser plusieurs sources. En pratique, quatre questions suffisent dans la plupart des cas.",
+        "en": "CLEMI, the French centre for media and information literacy, sums up the essentials: to judge a piece of information, identify its source and weigh its reliability, relevance and expertise, then cross-check several sources. In practice, four questions are enough in most cases."
        }
       },
       {
@@ -1421,6 +1437,13 @@
          "en": "Why? The intention: to inform, persuade, sell, entertain. A page selling a product is not neutral about that product."
         }
        ]
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Le CLEMI ajoute une nuance précieuse : selon l'intention de celui qui publie, même une source fiable peut être utilisée de façon incomplète ou orientée. C'est tout l'intérêt de la quatrième question : elle rappelle qu'un document exact peut servir une démonstration qui ne l'est pas.",
+        "en": "CLEMI adds a valuable nuance: depending on the publisher's intention, even a reliable source can be used incompletely or with a slant. That is the whole point of the fourth question: it reminds you that an accurate document can serve an argument that is not."
+       }
       },
       {
        "kind": "tip",
@@ -1827,7 +1850,7 @@
     "en": "For the question [the effects of remote work on productivity], suggest three sources of different kinds (official, scientific, press), with the author, the date and what each one supports."
    },
    "sources": [
-    "clemi-2025",
+    "clemi-spme-2025",
     "wineburg-2019",
     "bird-securite",
     "unesco-2021"
@@ -2132,8 +2155,8 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Un document joint part avec votre message vers le service qui fait tourner le modèle. Avant de joindre un fichier, demandez-vous si vous avez le droit de le partager : la CNIL rappelle qu'on ne devrait soumettre à un système d'IA que les informations qu'on est autorisé à partager. Un contrat client, un dossier du personnel ou un document classé confidentiel ne se confient pas à n'importe quel service.",
-        "en": "An attached document leaves with your message for the service that runs the model. Before attaching a file, ask yourself whether you are allowed to share it: the French data protection authority, CNIL, recalls that you should only submit to an AI system the information you are authorised to share. A customer contract, a personnel file or a document marked confidential is not handed to just any service."
+        "fr": "Un document joint part avec votre message vers le service qui fait tourner le modèle. Avant de joindre un fichier, demandez-vous si vous avez le droit de le partager : un contrat client, un dossier du personnel ou un document classé confidentiel ne se confient pas à n'importe quel service. La CNIL, dans une affiche réalisée avec son homologue coréenne, invite d'ailleurs à bien choisir son service et à éviter d'y partager des informations privées ou sensibles.",
+        "en": "An attached document leaves with your message for the service that runs the model. Before attaching a file, ask yourself whether you are allowed to share it: a customer contract, a personnel file or a document marked confidential is not handed to just any service. The French data protection authority, CNIL, in a poster made with its Korean counterpart, also advises choosing your service carefully and avoiding sharing private or sensitive information with it."
        }
       },
       {
@@ -2328,7 +2351,7 @@
    },
    "sources": [
     "liu-2024",
-    "cnil-ia-gen-qr",
+    "cnil-pipc-affiche",
     "bird-confidentialite",
     "unesco-2021"
    ]
@@ -2393,8 +2416,8 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Même avec un service respectueux, la meilleure donnée protégée reste celle que l'on n'a pas envoyée. La CNIL, avec son homologue coréenne, a résumé les réflexes dans une affiche destinée au grand public : éviter de partager des informations privées ou sensibles, comme son adresse, ses mots de passe, ses informations bancaires ou ses problèmes personnels. Voici les grandes familles à garder pour vous.",
-        "en": "Even with a respectful service, the best-protected data is the data you never sent. CNIL, together with its Korean counterpart, summed up the right habits in a poster for the general public: avoid sharing private or sensitive information, such as your address, passwords, banking details or personal problems. Here are the main families to keep to yourself."
+        "fr": "Même avec un service respectueux, la meilleure donnée protégée reste celle que l'on n'a pas envoyée. La CNIL, avec son homologue coréenne, a résumé les réflexes dans une affiche de sensibilisation : éviter de partager des informations privées ou sensibles, comme son adresse, ses mots de passe, ses informations bancaires ou ses problèmes personnels. Voici les grandes familles à garder pour vous.",
+        "en": "Even with a respectful service, the best-protected data is the data you never sent. CNIL, together with its Korean counterpart, summed up the right habits in an awareness poster: avoid sharing private or sensitive information, such as your address, passwords, banking details or personal problems. Here are the main families to keep to yourself."
        }
       },
       {
@@ -2421,6 +2444,21 @@
          "en": "Official identifiers: social security, passport or ID numbers."
         }
        ]
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Au travail, une règle de plus s'ajoute : votre organisation a souvent une charte ou une liste d'outils autorisés. Avant de confier un document professionnel à un assistant, vérifiez quels services elle a validés et pour quels usages ; en cas de doute, demandez à votre responsable ou au délégué à la protection des données.",
+        "en": "At work, one more rule applies: your organisation often has a policy or a list of approved tools. Before handing a work document to an assistant, check which services it has approved and for what uses; if in doubt, ask your manager or the data protection officer."
+       }
+      },
+      {
+       "kind": "art",
+       "key": "obj-telephone-cadenas",
+       "caption": {
+        "fr": "Mots de passe, codes et données de santé restent sous clé.",
+        "en": "Passwords, codes and health data stay under lock and key."
+       }
       }
      ]
     },
@@ -2866,7 +2904,6 @@
    "sources": [
     "rgpd",
     "cnil-pipc-affiche",
-    "cnil-ia-gen-qr",
     "cnil-opposition",
     "bird-confidentialite",
     "unesco-2021"
@@ -2971,8 +3008,8 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Le chat s'associe à votre Bird local par un secret propre à votre machine, et les conversations de Bird local ne sont jamais synchronisées. Bird local est aujourd'hui proposé en bêta.",
-        "en": "The chat pairs with your Bird local through a secret unique to your machine, and Bird local conversations are never synced. Bird local is currently offered in beta."
+        "fr": "Le chat s'associe à votre Bird local par un secret propre à votre machine, et les conversations de Bird local ne sont jamais synchronisées. Bird local est aujourd'hui proposé en bêta, sur invitation.",
+        "en": "The chat pairs with your Bird local through a secret unique to your machine, and Bird local conversations are never synced. Bird local is currently offered in beta, by invitation."
        }
       },
       {
@@ -2993,8 +3030,8 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Le mode sécurisé est la troisième façon d'utiliser Bird, et la seule qui accède à votre ordinateur, c'est-à-dire à vos dossiers et à vos fichiers. C'est un mode à part, servi par une page locale, isolé d'internet par le système d'exploitation lui-même : le hors-ligne n'y est pas une promesse du logiciel mais une garantie de la machine. Il lit en lecture seule les dossiers que vous avez choisis, et ses conversations ne sortent jamais : ni vers internet, ni vers Bird local, ni vers le mode en ligne.",
-        "en": "Secure mode is the third way to use Bird, and the only one that accesses your computer, meaning your folders and files. It is a separate mode, served by a local page, isolated from the internet by the operating system itself: offline is not a promise of the software but a guarantee of the machine. It reads only the folders you have chosen, read-only, and its conversations never leave: not to the internet, not to Bird local, not to online mode."
+        "fr": "Le mode sécurisé est la troisième façon d'utiliser Bird, et la seule qui accède à votre ordinateur, c'est-à-dire à vos dossiers et à vos fichiers. C'est un mode à part, servi par une page locale, isolé d'internet par le système d'exploitation lui-même : le hors-ligne n'y est pas une promesse du logiciel mais une garantie de la machine. Il lira, en lecture seule, les seuls dossiers que vous aurez choisis, et ses conversations ne sortiront jamais : ni vers internet, ni vers Bird local, ni vers le mode en ligne.",
+        "en": "Secure mode is the third way to use Bird, and the only one that accesses your computer, meaning your folders and files. It is a separate mode, served by a local page, isolated from the internet by the operating system itself: offline is not a promise of the software but a guarantee of the machine. It will read only the folders you have chosen, read-only, and its conversations will never leave: not to the internet, not to Bird local, not to online mode."
        }
       },
       {

@@ -142,6 +142,10 @@ def plan_for(request, words: str, lang: str, enabled: bool = True, attached: boo
         if file_job_asked(agent, words, lang):
             return None  # the remote computer converts the file; the document itself stays as it is
     p = _plan_for(request, words, lang, enabled, attached, agent, history)
+    if p is not None and p.kind == "sheet" and p.mode in ("create", "patch", "direct"):
+        # one spreadsheet (owner 12/12/2026, birds/harness/workbook/made.py): a table is never made or changed in
+        # the canvas's old mini-sheet any more; the turn's own tools make it and it opens in the Classeur
+        return None
     if p is not None:
         p.pictures = pics
         if p.chips and not getattr(agent, "_job_tiers", None):

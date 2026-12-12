@@ -10,11 +10,15 @@ project in Bird's git (``codegit_web.Store``):
 
  1. the pool is filled (time until its machine is ready), the project's first tool call claims it (time); every
     tool of the image is proven again on that machine (deploy/atelier/toolbox/check.py, 16 checks);
- 2. write_file app.py → run_shell_command « pip install humanize » (the package gate: PyPI only) → run it, its output
-    file committed (« Commande : … »);
- 3. bird-new vite-react (the offline starter) → « npm run dev » in the background → its page read through the
-    machine's PUBLIC DOMAIN (runner /v1/exec joined to the task, as Bird's server previews it) → 200 with
-    <div id="root"> → screenshot_page at 360 px (PNG checked) → task_stop;
+ 2. write_file app.py → read_file → edit with a line hint (the second of two equal lines) → grep_search →
+    run_shell_command « pip install humanize » (the package gate: PyPI only) → run it, its output file committed
+    (« Commande : … »);
+ 3. bird-new vite-react (the offline starter) → « npm run dev » in the background → the turn's task list → its page
+    read through the machine's PUBLIC DOMAIN (runner /v1/exec joined to the task, as Bird's server previews it) → 200
+    with <div id="root"> → screenshot_page at 360 px (PNG checked; ``--save-shot`` keeps it to look at) → task_stop;
+ 3b. a long foreground command (70 s, a line every 5 s): its output streamed to the console hook, the manager's
+    heartbeat counted while it runs (``keepalive_s`` 60 s here); the runner's stream timed INSIDE the machine
+    (chunks arrive while the command runs); another token refused (401) by the machine's runner;
  4. convert_document README.md → README.pdf (bytes checked);
  5. the machine is destroyed under the project: the next command prepares another one and the project comes back
     from git, whole;
@@ -50,7 +54,7 @@ from atelier_pool_live import live, rig  # noqa: E402
 
 from birds.web import codegit_web  # noqa: E402
 from birds.workshop import RUNNER_ENV, agent_tools, lifecycle, policy, railway, store  # noqa: E402
-from birds.workshop.workspace import Workspace, WorkspaceError, manager_connect, png_size  # noqa: E402
+from birds.workshop.workspace import Workspace, WorkspaceError, context_line, manager_connect, png_size  # noqa: E402
 
 CHUNK = 12_000  # characters of base64 per sandboxExec (a command of 16 000 characters passes, 34 000 is refused)
 OUT_CHUNK = 40_000  # characters of base64 read back per sandboxExec (a 60 KB screenshot did not come back whole)
@@ -126,11 +130,28 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--environment", default=os.environ.get(railway.ENVIRONMENT_VAR) or ENVIRONMENT)
     ap.add_argument("--checkpoint", required=True)
+    ap.add_argument("--save-shot", default="", help="where to keep the 360 px screenshot (to look at it)")
     a = ap.parse_args(argv)
     drv, by_url, health = rig(a.checkpoint, a.environment)
+    # every provider call Bird's manager makes, counted (the exec calls of the transport below are this session's
+    # detour, not the product's)
+    counts: dict = {}
+    beats: list[float] = []
+    def counting(name: str, fn):
+        def counted(*args, **kw):
+            counts[name] = counts.get(name, 0) + 1
+            if name == "keepalive":
+                beats.append(time.monotonic())
+            return fn(*args, **kw)
+
+        return counted
+
+    for name in ("create", "status", "start", "keepalive", "destroy"):
+        setattr(drv, name, counting(name, getattr(drv, name)))
     db = store.MemoryStore()
     secret = os.urandom(32)
-    m = lifecycle.Manager(db, drv, secret, pool=1, health=health, idle_min=10, wait_s=90, poll_s=0.5, runner_env=RUNNER_ENV)
+    m = lifecycle.Manager(db, drv, secret, pool=1, health=health, idle_min=10, wait_s=90, poll_s=0.5, runner_env=RUNNER_ENV,
+                          keepalive_s=60)  # fmt: skip
     transport = ExecTransport(drv, by_url)
     client = httpx.Client(transport=transport)
     owner, key = f"user:{store.new_account()}", "cp_" + secrets.token_hex(16)
@@ -175,8 +196,16 @@ def main(argv=None) -> int:
             out["toolbox_check"] = {"passed": res.get("passed"), "total_s": res.get("total_s"),
                                     "mem_low_mb": res.get("mem_low_mb"), "mem_peak_mb": res.get("mem_peak_mb"),
                                     "ms": {k: v.get("ms") for k, v in (res.get("checks") or {}).items()}}  # fmt: skip
+        out["context"] = context_line(facts, "fr") if facts else ""
         step(out, "write_file", lambda: call("write_file", file_path="app.py", content="import humanize\n"
-                                             "print(humanize.intcomma(1234567))\n"))  # fmt: skip
+                                             "print(humanize.intcomma(1234567))\nprint(humanize.intcomma(1234567))\n"))  # fmt: skip
+        step(out, "read_file", lambda: call("read_file", file_path="app.py"))
+        res = step(out, "edit_line_hint", lambda: call("edit", file_path="app.py", line=3,
+                                                       old_string="print(humanize.intcomma(1234567))",
+                                                       new_string="print(humanize.intword(1234567))"))  # fmt: skip
+        out["edited"] = repo.files_at(None).get("app.py", b"").decode().splitlines()[1:]
+        res = step(out, "grep_search", lambda: call("grep_search", pattern="intword", glob="*.py"))
+        out["grep"] = res[0].strip().splitlines()[-1][:80] if res else None
         res = step(out, "pip_install", lambda: call("run_shell_command", command="pip install humanize", timeout=90000))
         out["pip"] = (res[0].split("Exit code:")[1].split("\n")[0].strip() if res else None)
         res = step(out, "run", lambda: call("run_shell_command", command="python3 app.py | tee result.txt"))
@@ -186,6 +215,8 @@ def main(argv=None) -> int:
         res = step(out, "dev_server", lambda: call("run_shell_command", command="npm run dev -- --port 5173",
                                                     directory="app", is_background=True))  # fmt: skip
         tid = res[1]["work"]["id"] if res else ""
+        res = step(out, "task_list", lambda: call("project_output"))
+        out["task_list"] = res[0].splitlines()[:2] if res else None
 
         def preview():
             for _ in range(20):
@@ -201,7 +232,54 @@ def main(argv=None) -> int:
         if res:
             img = base64.b64decode(res[1]["widget"]["images"][0]["data"])
             out["screenshot"] = {"size": png_size(img), "bytes": len(img), "said": res[0].split("\n")[0][:200]}
+            if a.save_shot:
+                Path(a.save_shot).write_bytes(img)
         step(out, "task_stop", lambda: call("task_stop", task_id=tid))
+
+        # a long command in the foreground: streamed to the console hook, the machine kept by the heartbeat
+        chunks: list = []
+        live_hooks["on_output"] = lambda ev: chunks.append((round(time.monotonic(), 2), len(ev.get("text") or "")))
+        before = len(beats)
+        t = time.monotonic()
+        res = step(out, "long_command", lambda: call("run_shell_command", timeout=100000, command=(
+            "python3 -u -c \"import time\nfor i in range(14):\n    print('étape', i + 1, 'sur 14', flush=True)\n"
+            "    time.sleep(5)\""))) # fmt: skip
+        live_hooks.pop("on_output", None)
+        out["long_command"] = {"s": round(time.monotonic() - t, 1), "exit": (res[0].split("Exit code: ")[1][:3].strip() if res and "Exit code: " in res[0] else None),
+                               "heartbeats_while_running": len([b for b in beats[before:] if b <= t + 75]),
+                               "console_chunks": len(chunks), "slow_hint": bool(res and "is_background" in res[0])}  # fmt: skip
+        mid = by_url[ws.target().runner_url]
+
+        def stream_inside():  # the runner's stream timed where it runs: chunks must arrive while the command runs
+            prog = ("import json,os,time,urllib.request as u\n"
+                    "b=json.dumps({'session':'streamprobe','kind':'shell','code':'for i in 1 2 3 4; do echo tick$i; sleep 1; done',"
+                    "'timeout':30,'stream':True}).encode()\n"
+                    "r=u.Request('http://127.0.0.1:8080/v1/exec',data=b,headers={'Content-Type':'application/json',"
+                    "'Authorization':'Bearer '+os.environ['RUNNER_TOKEN']})\n"
+                    "t=time.time();seen=[];res={}\n"
+                    "for ln in u.build_opener(u.ProxyHandler({})).open(r,timeout=30):\n"
+                    "    d=json.loads(ln)\n"
+                    "    if d.get('stream'): seen.append([round(time.time()-t,2),d['text'].strip()])\n"
+                    "    else: res=d\n"
+                    "print('BIRD-STREAM '+json.dumps({'chunks':seen,'exit':res.get('exit_code')}))\n")  # fmt: skip
+            b64 = base64.b64encode(prog.encode()).decode()
+            got = drv.exec(mid, f"echo {b64} | base64 -d | python3 -I -", 45)
+            line = next((ln for ln in got["stdout"].splitlines() if ln.startswith("BIRD-STREAM ")), "")
+            return json.loads(line.split(" ", 1)[1]) if line else {"raw": got["stdout"][-200:]}
+
+        out["stream_inside"] = step(out, "stream_inside", stream_inside)
+
+        def other_token():  # one account's runner answers its own token only (the pool's token proof, again here)
+            got = drv.exec(mid, "curl -s -o /dev/null -w '%{http_code}' -m 10 -H 'Authorization: Bearer not-this-one' "
+                                "-H 'content-type: application/json' -d '{}' http://127.0.0.1:8080/v1/exec; echo; "
+                                "curl -s -o /dev/null -w '%{http_code}' -m 10 -H \"Authorization: Bearer $RUNNER_TOKEN\" "
+                                "http://127.0.0.1:8080/healthz", 30)  # fmt: skip
+            codes = got["stdout"].split()
+            if codes[:2] != ["401", "200"]:
+                raise RuntimeError(f"tokens: {codes}")
+            return codes
+
+        out["tokens"] = step(out, "other_token_refused", other_token)
         res = step(out, "convert_pdf", lambda: call("convert_document", source="README.md", output="README.pdf"))
         pdf = repo.files_at(None).get("README.pdf", b"")
         out["pdf"] = {"bytes": len(pdf), "magic": pdf[:5].decode("latin-1")}
@@ -217,6 +295,7 @@ def main(argv=None) -> int:
                              "output": (res[0].split("Output (stdout and stderr):\n")[1].split("\nExit code")[0][:200] if res else None)}  # fmt: skip
         out["commits"] = [c.subject for c in repo.log(limit=12)]
         out["stats"] = ws.stats
+        out["provider_calls"] = dict(counts)
         out["runner_calls"] = {"railway_calls": transport.calls, "median_ms": round(statistics.median(transport.ms)) if transport.ms else None,
                                "n": len(transport.ms)}  # fmt: skip
     finally:

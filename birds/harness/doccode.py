@@ -160,7 +160,8 @@ databar | scale | top. Python loops are fine to build the rows (12 months). Only
 standard modules; no file, no network. An error comes back with the cell and the fix: correct the script and call \
 again. To CHANGE a workbook made this way (« ajoute un onglet », « ajoute une colonne marge »), give its file name in \
 `path` and the whole new `code` or `replace` (exact replacements in its script): the next version of the same file \
-is made."""
+is made. `path` alone (no code, no replace) shows the workbook again as it is: when the person asks for what it \
+already has (a total, a chart), show it and say where it is."""
 
 
 def schema(kind: str) -> dict:
@@ -479,6 +480,8 @@ def run(agent, args: dict, run_, ctx, kind: str) -> str:
     code = deckcode._unfence(code)
     if not code.strip():
         raise guard.ToolError(f"give the {k['what']}'s script in `code`")
+    if kind == "xlsx" and base is not None and code.strip() == base[3].strip() and not args.get("pdf"):
+        return _show_again(ctx, base)  # « ajoute une ligne Total » to a workbook that has one: shown as it is
     problems = check(code, kind)
     if problems:
         raise guard.ToolError("the script may not run: " + "; ".join(problems)[:800] + ". Fix it and call again.")
@@ -501,6 +504,7 @@ def run(agent, args: dict, run_, ctx, kind: str) -> str:
         res = runner.execute(ctx.config, runnable(code, k["lib"]), timeout=RUN_SECONDS, session=session)
     except runner.RunnerError as e:
         st["unreachable"] = True  # one spreadsheet: said plainly with a « Réessayer » chip (workbook/made.py), no fallback
+        ctx.step_info = {**(getattr(ctx, "step_info", None) or {}), "unreachable": True}
         raise guard.ToolError(f"Bird's computer could not run the script ({e}). Nothing was made: if it fails "
                               "again, tell the person plainly that Bird's computer is unreachable right now and that "
                               "they can try again; never make the file another way.") from None  # fmt: skip
@@ -560,6 +564,36 @@ def run(agent, args: dict, run_, ctx, kind: str) -> str:
                     bool(args.get("pdf")))  # fmt: skip
 
 
+def _show_again(ctx, base: tuple) -> str:
+    """make_excel with ``path`` and no change: the workbook is shown again as it is, in the Classeur, under its own
+    version (no copy made as a new one); the model says where the asked part already is."""
+    from birds.harness.tools.files import OUT_DIR
+    from birds.harness.workbook import made
+
+    src, version, _fam, _code, manifest, data = base
+    root = Path(ctx.workspace).resolve()
+    out = root / OUT_DIR / src.name  # the turn's files are its own folder's (a file the page sent back is elsewhere)
+    if out.resolve() != src.resolve():
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(data)
+    rel = out.relative_to(root).as_posix()
+    if rel not in ctx.files:
+        ctx.files.append(rel)
+    src = out
+    defects = made.check_file(src)
+    card = made.deliver(ctx, src, tool="make_excel", version=version, defects=defects,
+                        title=str(manifest.get("title") or ""), is_sample=bool(manifest.get("sample")))  # fmt: skip
+    ctx.step_info = {**(getattr(ctx, "step_info", None) or {}),
+                     "workbook": {"file": src.name, "version": version, "unchanged": True}}  # fmt: skip
+    lines = [f"Unchanged: {src.name} (version {version}) is shown again to the person"
+             + (" in Bird's spreadsheet (the Classeur)" if card is not None else "") + ", as it is. Its script "
+             "already does what was asked: say in one sentence where it is in the workbook (the sheet, the row or the "
+             "chart). If the person wanted something else, call make_excel again with `path` and the change."]
+    if defects:
+        lines.append("Still seen by Bird's check (say it plainly): " + "; ".join(made.model_text(defects)[:4]) + ".")
+    return "\n".join(lines)
+
+
 def _head(b: dict) -> str:
     """A block's heading for the tool's result: a heading, an article, a CV section, a letter's subject."""
     k = b.get("kind")
@@ -586,6 +620,10 @@ def _deliver(ctx, kind, code, data, manifest, rendered, defects, base, seconds, 
     manifest = {**manifest, "defects": defects, "seconds": round(seconds, 1), "fp": fingerprint(data),
                 "pages": rendered.pages,
                 "pictures": [{**meta, "sha": deckcode._sha(pic)} for meta, pic in pics if meta["id"] in used]}  # fmt: skip
+    if kind == "xlsx":  # « Valeurs d'exemple »: the harness's verdict (workbook/made.sample), never the model's
+        from birds.harness.workbook import made
+
+        manifest["sample"] = made.sample_of_version(data, ctx, None if base is None else base[4])
     data = embed(data, guard.redact(code), manifest, kind)
     if base is not None:
         path, n = _next_version(ctx, base[0], base[2])
@@ -616,7 +654,7 @@ def _deliver(ctx, kind, code, data, manifest, rendered, defects, base, seconds, 
         from birds.harness.workbook import made
 
         card = made.deliver(ctx, path, tool=k["tool"], version=n, defects=st.pop("made", None),
-                            title=str(manifest.get("title") or ""))  # fmt: skip
+                            title=str(manifest.get("title") or ""), is_sample=bool(manifest.get("sample")))  # fmt: skip
     shown = ("opened for the person in Bird's spreadsheet (the Classeur), with its download" if card is not None
              else "shown to the person with its pages as rendered" if rendered.jpegs
              else "handed to the person as a download (its pages could not be rendered for a preview)")  # fmt: skip

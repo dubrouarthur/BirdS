@@ -107,6 +107,14 @@
         "fr": "Les hallucinations reculent à mesure que les modèles progressent, mais aucune méthode connue ne les fait disparaître entièrement. C'est pourquoi les meilleurs outils se construisent autour du modèle : accès à des sources, citations vérifiées, calculs confiés à un programme. Et c'est pourquoi votre regard reste la dernière étape, celle qui ne se délègue pas.",
         "en": "Hallucinations decrease as models improve, but no known method makes them disappear entirely. That is why the best tools are built around the model: access to sources, verified quotes, calculations handed to a program. And that is why your eye remains the last step, the one that cannot be delegated."
        }
+      },
+      {
+       "kind": "art",
+       "key": "robot-bureau",
+       "caption": {
+        "fr": "Grand ou petit, un modèle de langage prédit du texte : ce qu'il affirme se vérifie.",
+        "en": "Big or small, a language model predicts text: what it states gets checked."
+       }
       }
      ]
     },
@@ -136,10 +144,18 @@
        "source": "mata-avianca-2023"
       },
       {
+       "kind": "quote",
+       "source": "mata-avianca-2023",
+       "text": {
+        "fr": "« Il n'y a rien d'intrinsèquement répréhensible à utiliser un outil d'intelligence artificielle fiable pour se faire aider. » Juge P. Kevin Castel, 22 juin 2023 (traduction).",
+        "en": "\"There is nothing inherently improper about using a reliable artificial intelligence tool for assistance.\" Judge P. Kevin Castel, 22 June 2023."
+       }
+      },
+      {
        "kind": "p",
        "text": {
-        "fr": "Le juge l'a dit clairement : utiliser un outil d'IA fiable pour se faire aider n'a rien de répréhensible en soi, mais celui qui signe reste garant de l'exactitude de ce qu'il dépose. La leçon vaut bien au-delà des tribunaux : l'outil propose, la personne vérifie, et c'est elle qui répond de ce qu'elle publie.",
-        "en": "The judge said it clearly: using a reliable AI tool for assistance is nothing improper in itself, but whoever signs remains answerable for the accuracy of what they file. The lesson goes far beyond the courts: the tool proposes, the person checks, and it is the person who answers for what they publish."
+        "fr": "Mais, ajoutait le juge, les règles confient aux avocats un rôle de gardien : c'est à eux de garantir l'exactitude de ce qu'ils déposent. La leçon vaut bien au-delà des tribunaux : l'outil propose, la personne vérifie, et c'est elle qui répond de ce qu'elle publie.",
+        "en": "But, the judge added, the rules give lawyers a gatekeeping role: it is up to them to ensure the accuracy of what they file. The lesson goes well beyond the courts: the tool proposes, the person checks, and that person answers for what they publish."
        }
       }
      ]
@@ -1058,8 +1074,8 @@
         "en": "0.25"
        },
        "caption": {
-        "fr": "Score de Brier de quelqu'un qui répondrait toujours « 50 % » à des questions par oui ou non : c'est le seuil à battre. Un score de 0 est parfait ; être certain et se tromper coûte 1.",
-        "en": "Brier score of someone who always answered \"50%\" to yes-or-no questions: that is the bar to beat. A score of 0 is perfect; being certain and wrong costs 1."
+        "fr": "Score de Brier, dans sa forme usuelle, de quelqu'un qui répondrait toujours « 50 % » à des questions par oui ou non : c'est le seuil à battre. Un score de 0 est parfait ; être certain et se tromper coûte 1.",
+        "en": "Brier score, in its usual form, of someone who always answered \"50 %\" to yes-or-no questions: that is the threshold to beat. A score of 0 is perfect; being certain and wrong costs 1."
        },
        "source": "brier-1950"
       },
@@ -1075,6 +1091,13 @@
        "text": {
         "fr": "Le score de Brier récompense deux qualités à la fois : avoir raison, et savoir quand on risque d'avoir tort. Annoncer 100 % sur tout est la pire stratégie dès qu'on se trompe une fois ; annoncer 60 % quand on hésite vraiment limite la casse.",
         "en": "The Brier score rewards two qualities at once: being right, and knowing when you might be wrong. Announcing 100% on everything is the worst strategy as soon as you are wrong once; announcing 60% when you really hesitate limits the damage."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Une précision pour les curieux : nous utilisons ici la forme la plus répandue aujourd'hui, pour des questions à deux issues, qui va de 0 à 1. La formule d'origine de Brier additionnait les écarts de chaque issue possible et allait donc de 0 à 2 ; les deux versions classent les prévisionnistes dans le même ordre.",
+        "en": "A note for the curious: we use here the most common form today, for two-outcome questions, which runs from 0 to 1. Brier's original formula added up the gaps for every possible outcome and so ran from 0 to 2; both versions rank forecasters in the same order."
        }
       }
      ]
@@ -1880,7 +1903,7 @@
     "wef-2024",
     "vosoughi-2018",
     "viginum-2024",
-    "clemi-2025",
+    "clemi-spme-2025",
     "wineburg-2019",
     "unesco-2021"
    ]
@@ -1915,8 +1938,8 @@
       {
        "kind": "p",
        "text": {
-        "fr": "La technologie a aussi des usages créatifs et utiles : doublage de films, effets spéciaux, restitution de la voix pour des personnes qui l'ont perdue. Le problème naît quand on la détourne pour tromper. Europol a décrit trois usages malveillants majeurs : la désinformation, la pornographie non consentie, et la fraude, y compris sur des documents ou des appels vidéo.",
-        "en": "The technology also has creative and useful uses: film dubbing, special effects, restoring the voice of people who have lost it. The problem arises when it is misused to deceive. Europol described three major malicious uses: disinformation, non-consensual pornography, and fraud, including with documents or video calls."
+        "fr": "La technologie a aussi des usages créatifs et utiles : doublage de films, effets spéciaux, restitution de la voix pour des personnes qui l'ont perdue. Le problème naît quand on la détourne pour tromper. Dans un rapport de 2022, Europol passe en revue ces détournements criminels : désinformation, pornographie non consentie, fraude documentaire, escroquerie au faux dirigeant ou falsification de preuves.",
+        "en": "The technology also has creative and useful uses: film dubbing, special effects, restoring the voice of people who have lost it. The problem arises when it is misused to deceive. In a 2022 report, Europol reviews these criminal misuses: disinformation, non-consensual pornography, document fraud, CEO fraud and evidence tampering."
        }
       },
       {
@@ -2099,8 +2122,8 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Le règlement européen sur l'IA prévoit, à partir du 2 août 2026, des obligations de transparence : les fournisseurs de systèmes qui génèrent des images, des sons, des vidéos ou des textes devront les marquer dans un format lisible par une machine, et ceux qui diffusent un hypertrucage devront indiquer que le contenu a été généré ou manipulé artificiellement.",
-        "en": "From 2 August 2026, the EU AI Act sets out transparency obligations: providers of systems that generate images, audio, video or text must mark them in a machine-readable format, and those who publish a deepfake must disclose that the content has been artificially generated or manipulated."
+        "fr": "Depuis le 2 août 2026, le règlement européen sur l'IA impose des obligations de transparence : les fournisseurs de systèmes qui génèrent des images, des sons, des vidéos ou des textes doivent les marquer dans un format lisible par une machine, et ceux qui diffusent un hypertrucage doivent indiquer que le contenu a été généré ou manipulé artificiellement.",
+        "en": "Since 2 August 2026, the EU AI Act has imposed transparency obligations: providers of systems that generate images, sounds, videos or texts must mark them in a machine-readable format, and those who publish a deepfake must disclose that the content has been artificially generated or manipulated."
        }
       },
       {
@@ -2589,6 +2612,14 @@
        "text": {
         "fr": "Ainsi, même si une page parvient à influencer la rédaction d'une réponse, elle n'obtient ni action ni accès à vos données : ce qui s'affiche reste sous vos yeux, et c'est vous qui décidez de la suite.",
         "en": "So even if a page manages to influence how an answer is written, it gains neither action nor access to your data: what is displayed stays in front of you, and you decide what happens next."
+       }
+      },
+      {
+       "kind": "art",
+       "key": "robot-atelier",
+       "caption": {
+        "fr": "La sécurité se construit dans l'outil, couche après couche.",
+        "en": "Security is built into the tool, layer after layer."
        }
       }
      ]

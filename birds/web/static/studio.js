@@ -2214,7 +2214,10 @@ function wfActions(turn) {
       turn.text = ""; // the turn's sentence is the run's latest (the card keeps the steps)
       turn.chips = null;
       turn.keys.wf = null;
-      run(turn.messages, { workflow: wf }, turn);
+      // the files dropped at launch go again: the resume token is bound to the conversation (its files included),
+      // and a later step may read them (workflow_web.read_inputs)
+      const atts = turn.wfStart?.attachments;
+      run(turn.messages, { workflow: wf, ...(atts?.length ? { attachments: atts } : {}) }, turn);
     },
     edit: () => {
       turn.wfLocal = { editing: true, edits: {} };

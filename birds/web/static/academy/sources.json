@@ -212,8 +212,8 @@
    "fr": "Citation courte avec renvoi",
    "en": "Short quotation with reference"
   },
-  "status": "to-check",
-  "checked": null
+  "status": "verified",
+  "checked": "2026-12"
  },
  "bird-energie": {
   "title": "Énergie et Empreinte",
@@ -332,8 +332,8 @@
    "fr": "Citation courte avec renvoi",
    "en": "Short quotation with reference"
   },
-  "status": "to-check",
-  "checked": null
+  "status": "verified",
+  "checked": "2026-12"
  },
  "bird-wool": {
   "title": "Illustrations en laine feutrée de Bird (générées avec Higgsfield)",
@@ -436,6 +436,18 @@
   "publisher": "CLEMI",
   "year": 2025,
   "url": "https://www.clemi.fr/sites/default/files/2025-09/CLEMI_LesEssentiels_2025.pdf",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "clemi-spme-2025": {
+  "title": "Identifier l'information médiatique (dossier pédagogique de la Semaine de la presse et des médias dans l'école 2025)",
+  "publisher": "CLEMI",
+  "year": 2025,
+  "url": "https://clemi.fr/sites/default/files/clemi/Dossier%20P%C3%A9dagogique/PagesPDF/SPME2025_p6_IDENTIFIER%20L%E2%80%99INFORMATION%20M%C3%89DIATIQUE.pdf",
   "licence": {
    "fr": "Citation courte avec renvoi",
    "en": "Short quotation with reference"
@@ -584,8 +596,8 @@
    "fr": "Citation courte avec renvoi",
    "en": "Short quotation with reference"
   },
-  "status": "to-check",
-  "checked": null
+  "status": "verified",
+  "checked": "2026-12"
  },
  "guo-2017": {
   "title": "On Calibration of Modern Neural Networks",
@@ -752,8 +764,8 @@
    "fr": "Citation courte avec renvoi",
    "en": "Short quotation with reference"
   },
-  "status": "to-check",
-  "checked": null
+  "status": "verified",
+  "checked": "2026-12"
  },
  "shannon-1948": {
   "title": "A Mathematical Theory of Communication",

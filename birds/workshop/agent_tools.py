@@ -69,7 +69,8 @@ DESC = {
     "task_stop": "Stop a background task (its task_id, b…): never pkill or killall. What it wrote is saved.",
     "project_output": "Read output by pages: of a background task (its id, b…), or the whole output of a command "
                       "that was cut (its id, r…). Without offset, the next unread page; wait_s waits up to that many "
-                      "seconds for a running task to print more or end.",
+                      "seconds for a running task to print more or end. Without id: this turn's background tasks and "
+                      "their state.",
     "project_run": "Run one shell command in the open code project on the project's own machine (network: the PyPI "
                    "and npm registries only; its files, node_modules and .venv kept between commands). Returns the "
                    "output and the exit code; files the command writes are saved as a new version. With background: "
@@ -322,8 +323,26 @@ def atelier_tools(store, token: str, ws: Workspace, *, lang: str = "fr", on_comm
                "lost": "lost with its machine"}  # fmt: skip
         return f"Task {tid} (`{t['command'][:120]}`): {how.get(t['status'], t['status'])}."
 
+    def list_tasks() -> str:
+        """The turn's background tasks, their states read again from the machine (one call per running task)."""
+        for tid in ws.poll():
+            emit_task(tid)
+        last.clear()
+        if not ws.tasks():
+            return "No background task in this turn: start one with " + \
+                ("run_shell_command and is_background: true." if arm == "qwen" else "project_run and background: true.")
+        rows = []
+        for tid, t in ws.tasks().items():
+            unread = max(0, int(t.get("size") or 0) - int(t.get("read") or 0))
+            rows.append("- " + state_line(tid) + (f" Folder: project/{t['directory']}." if t.get("directory") else "")
+                        + (f" {unread} bytes of output not read yet." if unread else ""))  # fmt: skip
+        running = sum(t.get("status") == "running" for t in ws.tasks().values())
+        return f"Background tasks of this turn ({running} running):\n" + "\n".join(rows)
+
     def run_output(args: dict) -> str:
         rid = str(args.get("id") or "").strip()
+        if not rid:
+            return list_tasks()
         if re.fullmatch(r"r\d{1,5}", rid):
             return via("project_output", {k: v for k, v in args.items() if k in ("id", "offset")})
         if rid not in ws.tasks():
@@ -574,7 +593,7 @@ def atelier_tools(store, token: str, ws: Workspace, *, lang: str = "fr", on_comm
     rid_s = {"type": "string", "pattern": "^(r[0-9]{1,5}|b[0-9a-f]{8})$"}
     exec_tools = [
         tool("project_output", {"id": rid_s, "offset": {"type": "integer", "minimum": 0},
-                                "wait_s": {"type": "integer", "minimum": 0, "maximum": cg.BG_WAIT_MAX}}, ["id"],
+                                "wait_s": {"type": "integer", "minimum": 0, "maximum": cg.BG_WAIT_MAX}}, [],
              run_output, "read"),
         tool("screenshot_page", {"url": {"type": "string", "maxLength": 300}, "path": path_s,
                                  "width": {"type": "integer", "minimum": 320, "maximum": 1920},

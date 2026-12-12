@@ -90,6 +90,26 @@ def test_the_sanitizer_refuses_what_it_cannot_rebuild_safely(text, why):
     assert not icons.is_clean(text or "")
 
 
+@pytest.mark.parametrize(
+    "attr",
+    [
+        'fill="URL(https://evil.example/a.svg#x)"',  # CSS ignores the case of a function name: so does the sanitizer
+        'mask="Url(//evil.example/m.svg#m)"',
+        'style="fill:uRl(https://evil.example/#a)"',
+        'mask="image-set(evil.example/x.png 1x)"',  # any function outside colours, transforms and url(#id)
+        'fill="image(evil.example/x.png)"',
+        'stroke="attr(data-x)"',
+        'fill="url (https://evil.example/#a)"',
+    ],
+)
+def test_no_case_or_function_trick_takes_a_value_outside_the_file(attr):
+    out = icons.sanitize_svg(f'<svg xmlns="{SVG}" viewBox="0 0 1 1"><path d="M0 0h1v1z" {attr}/></svg>')
+    assert "evil" not in out and "(" not in out and out.endswith('<path d="M0 0h1v1z"/></svg>'), out
+    # what a logo really uses stays: a local paint server, colours, transforms
+    kept = icons.sanitize_svg(f'<svg xmlns="{SVG}" viewBox="0 0 1 1"><path d="M0 0h1v1z" fill="rgb(1,2,3)" transform="matrix(1 0 0 1 0 0) rotate(5)" mask="url(#m)"/></svg>')
+    assert 'fill="rgb(1,2,3)"' in kept and 'transform="matrix(1 0 0 1 0 0) rotate(5)"' in kept and 'mask="url(#m)"' in kept
+
+
 def test_width_and_height_give_a_viewbox_and_iconify_bodies_are_wrapped():
     out = icons.sanitize_svg(f'<svg xmlns="{SVG}" width="32" height="16"><path d="M0 0h32v16z"/></svg>')
     assert 'viewBox="0 0 32 16"' in out and "width" not in out.split(">")[0]

@@ -154,7 +154,7 @@
    "status": "available",
    "auth": {
     "kind": "bearer",
-    "token_url": "https://github.com/github/github-mcp-server",
+    "token_url": "https://github.com/settings/personal-access-tokens/new",
     "token_note": {
      "fr": "Un jeton d'accès personnel GitHub (le registre MCP déclare « PAT or App token » dans l'en-tête Authorization). Donnez-lui les droits les plus étroits possibles.",
      "en": "A GitHub personal access token (the MCP registry declares \"PAT or App token\" in the Authorization header). Give it the narrowest rights you can."
@@ -447,8 +447,8 @@
    },
    "category": "project-management",
    "description": {
-    "fr": "Trouver et gérer les tickets, projets et documents de votre espace Linear.",
-    "en": "Find and manage issues, projects and documents in your Linear workspace."
+    "fr": "Vos tickets, projets et documents Linear : chercher, créer, mettre à jour.",
+    "en": "Your Linear issues, projects and documents: search, create, update."
    },
    "url": "https://mcp.linear.app/mcp",
    "status": "soon",
@@ -594,8 +594,8 @@
    },
    "category": "security",
    "description": {
-    "fr": "Gestion à distance des appareils et applications Android de l'entreprise.",
-    "en": "Remote management of company Android devices and apps."
+    "fr": "Les appareils, applications et règles de gestion Android de votre entreprise.",
+    "en": "Your company's Android devices, apps and management policies."
    },
    "url": "https://androidmanagement.googleapis.com/mcp",
    "transport": "streamable-http",
@@ -702,8 +702,8 @@
    },
    "category": "cloud",
    "description": {
-    "fr": "Déployer des applications sur Cloud Run.",
-    "en": "Deploy applications to Cloud Run."
+    "fr": "Déployer sur Cloud Run, puis lister et examiner vos services.",
+    "en": "Deploy to Cloud Run, then list and inspect your services."
    },
    "url": "https://run.googleapis.com/mcp",
    "transport": "streamable-http",
@@ -738,8 +738,8 @@
    },
    "category": "databases",
    "description": {
-    "fr": "Créer, gérer et interroger vos bases Cloud SQL.",
-    "en": "Create, manage and query your Cloud SQL databases."
+    "fr": "Vos instances Cloud SQL : créer, administrer, lancer du SQL.",
+    "en": "Your Cloud SQL instances: create, administer, run SQL."
    },
    "url": "https://sqladmin.googleapis.com/mcp",
    "transport": "streamable-http",
@@ -954,8 +954,8 @@
    },
    "category": "documentation",
    "description": {
-    "fr": "La documentation publique des développeurs Google.",
-    "en": "Google's public developer documentation."
+    "fr": "Chercher et lire la documentation publique de Google pour les développeurs.",
+    "en": "Search and read Google's public documentation for developers."
    },
    "url": "https://developerknowledge.googleapis.com/mcp",
    "transport": "streamable-http",
@@ -990,8 +990,8 @@
    },
    "category": "cloud",
    "description": {
-    "fr": "Lire vos ressources GKE et Kubernetes.",
-    "en": "Read your GKE and Kubernetes resources."
+    "fr": "Vos clusters GKE et les objets Kubernetes qu'ils font tourner.",
+    "en": "Your GKE clusters and the Kubernetes objects they run."
    },
    "url": "https://container.googleapis.com/mcp",
    "transport": "streamable-http",
@@ -1062,8 +1062,8 @@
    },
    "category": "databases",
    "description": {
-    "fr": "Gérer instances et sauvegardes Memorystore pour Valkey.",
-    "en": "Manage Memorystore for Valkey instances and backups."
+    "fr": "Instances Valkey sur Memorystore : créer, lister, sauvegarder.",
+    "en": "Valkey instances on Memorystore: create, list, back up."
    },
    "url": "https://memorystore.googleapis.com/mcp",
    "transport": "streamable-http",
@@ -1966,9 +1966,9 @@
   },
   {
    "id": "bird-com",
-   "name": "Bird (messagerie)",
-   "publisher": "Bird",
-   "monogram": "BM",
+   "name": "Bird.com",
+   "publisher": "Bird.com (ex-MessageBird)",
+   "monogram": "BC",
    "category": "communication",
    "description": {
     "fr": "Envoyer et recevoir e-mails, SMS, WhatsApp et appels via Bird.com.",
@@ -2363,8 +2363,8 @@
    },
    "category": "ai",
    "description": {
-    "fr": "Synthèse et reconnaissance vocales, clonage et gestion de voix.",
-    "en": "Text-to-speech, speech-to-text, voice cloning and voice management."
+    "fr": "Les voix Cartesia : synthèse, transcription et clonage.",
+    "en": "Cartesia voices: synthesis, transcription and cloning."
    },
    "url": "https://mcp.cartesia.ai/mcp",
    "transport": "streamable-http",
@@ -2601,7 +2601,7 @@
   },
   {
    "id": "cloudinary-analysis",
-   "name": "Cloudinary Analyse",
+   "name": "Cloudinary Analysis",
    "publisher": "Cloudinary",
    "monogram": "CA",
    "icon": {
@@ -2624,6 +2624,45 @@
     "header": "cloudinary-cloud-name"
    },
    "registry": "com.cloudinary/analysis-mcp",
+   "website": "https://cloudinary.com/",
+   "verified": {
+    "date": "2026-12-11",
+    "result": "unverified",
+    "server": "",
+    "tools": null,
+    "read_only": null,
+    "what": {
+     "fr": "Adresse publiée par l'éditeur dans le registre MCP officiel ; pas encore contrôlée par Bird (poignée de main MCP à faire avant de la proposer).",
+     "en": "Address published by the vendor in the official MCP registry; not yet checked by Bird (an MCP handshake is due before it is offered)."
+    }
+   },
+   "docs_url": "https://cloudinary.com/documentation/cloudinary_llm_mcp"
+  },
+  {
+   "id": "cloudinary-assets",
+   "name": "Cloudinary Assets",
+   "publisher": "Cloudinary",
+   "monogram": "CA",
+   "icon": {
+    "file": "si-cloudinary.svg",
+    "kind": "glyph",
+    "color": "3448C5",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
+   "category": "design",
+   "description": {
+    "fr": "Téléverser, organiser, chercher et transformer images et vidéos.",
+    "en": "Upload, organise, search and transform images and videos."
+   },
+   "url": "https://asset-management.mcp.cloudinary.com/mcp",
+   "transport": "streamable-http",
+   "status": "soon",
+   "auth": {
+    "kind": "header",
+    "header": "cloudinary-cloud-name"
+   },
+   "registry": "com.cloudinary/asset-management-mcp",
    "website": "https://cloudinary.com/",
    "verified": {
     "date": "2026-12-11",
@@ -2678,47 +2717,8 @@
    "docs_url": "https://cloudinary.com/documentation/cloudinary_llm_mcp"
   },
   {
-   "id": "cloudinary-assets",
-   "name": "Cloudinary Médias",
-   "publisher": "Cloudinary",
-   "monogram": "CM",
-   "icon": {
-    "file": "si-cloudinary.svg",
-    "kind": "glyph",
-    "color": "3448C5",
-    "source": "simple-icons",
-    "license": "CC0-1.0"
-   },
-   "category": "design",
-   "description": {
-    "fr": "Téléverser, organiser, chercher et transformer images et vidéos.",
-    "en": "Upload, organise, search and transform images and videos."
-   },
-   "url": "https://asset-management.mcp.cloudinary.com/mcp",
-   "transport": "streamable-http",
-   "status": "soon",
-   "auth": {
-    "kind": "header",
-    "header": "cloudinary-cloud-name"
-   },
-   "registry": "com.cloudinary/asset-management-mcp",
-   "website": "https://cloudinary.com/",
-   "verified": {
-    "date": "2026-12-11",
-    "result": "unverified",
-    "server": "",
-    "tools": null,
-    "read_only": null,
-    "what": {
-     "fr": "Adresse publiée par l'éditeur dans le registre MCP officiel ; pas encore contrôlée par Bird (poignée de main MCP à faire avant de la proposer).",
-     "en": "Address published by the vendor in the official MCP registry; not yet checked by Bird (an MCP handshake is due before it is offered)."
-    }
-   },
-   "docs_url": "https://cloudinary.com/documentation/cloudinary_llm_mcp"
-  },
-  {
    "id": "cloudinary-metadata",
-   "name": "Cloudinary Métadonnées",
+   "name": "Cloudinary Metadata",
    "publisher": "Cloudinary",
    "monogram": "CM",
    "icon": {
@@ -2757,7 +2757,7 @@
   },
   {
    "id": "cloudinary-video",
-   "name": "Cloudinary Vidéo",
+   "name": "Cloudinary Video",
    "publisher": "Cloudinary",
    "monogram": "CV",
    "icon": {
@@ -2871,7 +2871,7 @@
    "category": "crm-sales",
    "description": {
     "fr": "Données à jour sur les entreprises, salariés et offres d'emploi.",
-    "en": "Fresh company, employee and job records."
+    "en": "Up-to-date data on companies, employees and job postings."
    },
    "url": "https://mcp.coresignal.com/mcp/v2",
    "transport": "streamable-http",
@@ -2900,8 +2900,8 @@
    "monogram": "Cr",
    "category": "productivity",
    "description": {
-    "fr": "Lire et modifier vos documents Craft.",
-    "en": "Read and edit your Craft documents."
+    "fr": "Vos documents Craft, à lire et modifier.",
+    "en": "Your Craft documents, to read and edit."
    },
    "url": "https://mcp.craft.do/my/mcp",
    "transport": "streamable-http",
@@ -3092,8 +3092,8 @@
    },
    "category": "ai",
    "description": {
-    "fr": "Traduire, reformuler et corriger des textes avec DeepL.",
-    "en": "Translate, rephrase and correct text with DeepL."
+    "fr": "Traduction, reformulation et correction de textes par DeepL.",
+    "en": "DeepL translation, rewriting and proofreading."
    },
    "url": "https://mcp.deepl.com/v1/mcp",
    "transport": "streamable-http",
@@ -3285,8 +3285,8 @@
    "monogram": "Do",
    "category": "documents",
    "description": {
-    "fr": "Remplir des modèles PDF et Word, générer des documents, faire signer.",
-    "en": "Fill PDF and Word templates, generate documents, collect signatures."
+    "fr": "Documents PDF et Word remplis depuis vos modèles, avec signature électronique.",
+    "en": "Filled PDF and Word documents from your templates, with e-signature."
    },
    "url": "https://mcp.docspring.com/mcp",
    "transport": "streamable-http",
@@ -3636,8 +3636,8 @@
    },
    "category": "productivity",
    "description": {
-    "fr": "Chercher et modifier vos notes, pièces jointes et tâches Evernote.",
-    "en": "Search and edit your Evernote notes, attachments and tasks."
+    "fr": "Vos notes, pièces jointes et tâches Evernote : retrouver et modifier.",
+    "en": "Your Evernote notes, attachments and tasks: find and edit."
    },
    "url": "https://mcp.evernote.com/mcp",
    "transport": "streamable-http",
@@ -3765,8 +3765,8 @@
    "monogram": "Ex",
    "category": "documents",
    "description": {
-    "fr": "Transformer des documents en données : analyser, extraire, classer, découper, remplir des PDF.",
-    "en": "Turn documents into data: parse, extract, classify, split and fill PDF forms."
+    "fr": "Données tirées de documents : analyser, classer, découper, remplir des formulaires PDF.",
+    "en": "Data out of documents: parse, classify, split files, fill PDF forms."
    },
    "url": "https://mcp.extend.ai/mcp",
    "transport": "streamable-http",
@@ -4594,7 +4594,7 @@
   },
   {
    "id": "imagekit-dam",
-   "name": "ImageKit Médiathèque",
+   "name": "ImageKit Media Library",
    "publisher": "ImageKit",
    "monogram": "IM",
    "category": "design",
@@ -5240,8 +5240,8 @@
    },
    "category": "automation",
    "description": {
-    "fr": "Construire, lancer et déboguer des scénarios d'automatisation Make.",
-    "en": "Build, run and debug Make automation scenarios."
+    "fr": "Vos scénarios Make : créer, lancer et réparer des automatisations.",
+    "en": "Your Make scenarios: create, run and fix automations."
    },
    "url": "https://mcp.make.com/v2",
    "transport": "streamable-http",
@@ -6186,8 +6186,8 @@
    "monogram": "Op",
    "category": "france",
    "description": {
-    "fr": "Chercher, analyser et gérer des événements publiés sur OpenAgenda.",
-    "en": "Search, analyse and manage events published on OpenAgenda."
+    "fr": "Les événements d'OpenAgenda : chercher, analyser, gérer.",
+    "en": "Events listed on OpenAgenda: search, analyse, manage."
    },
    "url": "https://mcp.openagenda.com/mcp",
    "transport": "streamable-http",
@@ -7247,8 +7247,8 @@
    },
    "category": "productivity",
    "description": {
-    "fr": "Chercher, enregistrer et ranger vos signets.",
-    "en": "Search, save and organise your bookmarks."
+    "fr": "Vos signets Raindrop.io : retrouver, enregistrer et classer.",
+    "en": "Your Raindrop.io bookmarks: find, save and sort."
    },
    "url": "https://api.raindrop.io/rest/v2/ai/mcp",
    "transport": "streamable-http",
@@ -7985,8 +7985,8 @@
    },
    "category": "documentation",
    "description": {
-    "fr": "Les questions et réponses techniques vérifiées de Stack Overflow.",
-    "en": "Stack Overflow's verified technical questions and answers."
+    "fr": "Chercher dans les questions et réponses de Stack Overflow pour coder.",
+    "en": "Search Stack Overflow's questions and answers for coding help."
    },
    "url": "https://mcp.stackoverflow.com",
    "transport": "streamable-http",
@@ -8343,8 +8343,8 @@
    "monogram": "Ta",
    "category": "communication",
    "description": {
-    "fr": "Configurer et gérer la messagerie TalkJS de votre application.",
-    "en": "Configure and manage TalkJS chat in your app."
+    "fr": "Configurer et piloter la messagerie TalkJS intégrée à votre application.",
+    "en": "Set up and run the TalkJS chat built into your app."
    },
    "url": "https://mcp.talkjs.com/mcp",
    "transport": "streamable-http",
@@ -8373,8 +8373,8 @@
    "monogram": "Ta",
    "category": "automation",
    "description": {
-    "fr": "Automatiser tâches, processus et validations.",
-    "en": "Automate tasks, processes and approvals."
+    "fr": "Piloter les workflows Tallyfy : tâches, processus et validations.",
+    "en": "Run Tallyfy workflows: tasks, processes and approvals."
    },
    "url": "https://mcp.tallyfy.com/",
    "transport": "streamable-http",
@@ -9304,8 +9304,8 @@
    },
    "category": "automation",
    "description": {
-    "fr": "Lancer des actions dans plus de 8 000 applications via Zapier.",
-    "en": "Run actions across 8,000+ apps through Zapier."
+    "fr": "Lancer des actions dans des milliers d'applications via Zapier.",
+    "en": "Run actions in thousands of apps through Zapier."
    },
    "url": "https://mcp.zapier.com/api/v1/connect",
    "transport": "streamable-http",
@@ -9471,8 +9471,8 @@
    },
    "category": "communication",
    "description": {
-    "fr": "Réglages du compte, utilisateurs, groupes et droits Zoom.",
-    "en": "Zoom account settings, users, groups and permissions."
+    "fr": "Administrer un compte Zoom : réglages, utilisateurs, groupes, rôles.",
+    "en": "Administer a Zoom account: settings, users, groups, roles."
    },
    "url": "https://mcp.zoom.us/mcp/admin/streamable",
    "transport": "streamable-http",
@@ -9648,7 +9648,7 @@
   },
   {
    "id": "zoom-productivity",
-   "name": "Zoom Productivité",
+   "name": "Zoom Productivity",
    "publisher": "Zoom",
    "monogram": "ZP",
    "icon": {

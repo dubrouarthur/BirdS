@@ -263,10 +263,13 @@ test("logos: most publishers have one, local and credited; the strings that word
     const credit = C.logoCredit(c);
     assert.ok(credit && ["simple-icons", "svg-logos", "lobe-icons", "thesvg", "site"].includes(credit[0]), c.id);
     if (credit[0] !== "site") assert.ok(credit[1], `${c.id}: a package's logo says its licence`);
+    // the sheet shows an SPDX identifier or words, never another code (Simple Icons' « custom » was shown bare)
+    if (credit[0] !== "site") assert.ok(["CC0-1.0", "MIT", "Unlicense", "Apache-2.0", "CC-BY-4.0", "trademark"].includes(credit[1]), `${c.id}: ${credit[1]}`);
     for (const lang of ["fr", "en"]) assert.ok(CONNECTOR_STRINGS[lang][`studio.lib.logo.${credit[0]}`], `${lang} ${credit[0]}`);
   }
   assert.deepEqual(C.logoCredit(byId("github")), ["simple-icons", "CC0-1.0"]);
   assert.equal(C.logoCredit({ icon: null }), null);
+  assert.deepEqual(C.logoCredit({ icon: { source: "simple-icons", license: "custom" } }), ["simple-icons", "trademark"]);
   assert.deepEqual(C.logoCredit({ icon: { source: "site", url: "https://www.example.com/favicon.svg" } }), ["site", "www.example.com"]);
   // the footer credits the sources the catalogue uses, each with its licence, and no other (screenshot 12/12/2026:
   // « sites des éditeurs » was credited while no logo came from one)
@@ -282,6 +285,9 @@ test("logos: most publishers have one, local and credited; the strings that word
     const named = used.map((src) => CONNECTOR_STRINGS[lang][`studio.lib.credit.${src}`]).join(" ");
     assert.ok(/Simple Icons/.test(named) && /CC0/.test(named), lang); // source and licence shown
     if (used.some((s) => s === "lobe-icons" || s === "thesvg")) assert.match(named, /MIT/);
+    // a package's licence is not every logo's (theSVG's carry their brand's terms): the footer sends to the sheet
+    assert.match(credits, lang === "fr" ? /sur sa fiche/ : /on its sheet/);
+    if (CAT.connectors.some((c) => c.icon?.source === "thesvg" && c.icon.license === "trademark")) assert.doesNotMatch(CONNECTOR_STRINGS[lang]["studio.lib.credit.thesvg"], /^theSVG \(MIT\)$/);
     for (const key of ["studio.lib.featured", "studio.lib.sort", "studio.lib.status", "studio.lib.more", "studio.lib.shown", "studio.lib.logo.none", "studio.lib.logo.trademark"]) assert.ok(CONNECTOR_STRINGS[lang][key], `${lang} ${key}`);
     for (const code of C.SORTS) assert.ok(CONNECTOR_STRINGS[lang][`studio.lib.sort.${code}`], `${lang} sort ${code}`);
     for (const code of C.STATUSES) assert.ok(CONNECTOR_STRINGS[lang][`studio.lib.status.${code}`], `${lang} status ${code}`);

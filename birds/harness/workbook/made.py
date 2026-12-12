@@ -31,6 +31,7 @@ log = logging.getLogger("bird.workbook")
 MIN_ROWS = 3  # a column is judged empty or all-zero over at least this many data rows
 MAX_DEFECTS = 8
 CHECK_SECONDS = 2.0
+CHART_CHIPS = ("Fais-en un graphique", "Make it a chart")  # turn.sheet_chips' chart step
 
 WORDS = {
     "fr": {"empty": "Colonne {col} « {head} » vide ({n} lignes)",
@@ -216,40 +217,70 @@ def figures(book, limit: int = 400) -> list[float]:
     return out
 
 
-def sample(book, ctx) -> bool:
-    """True when the workbook's figures are the model's own: none came from the request, the conversation, a file
-    or a page a tool read (the chart's rule, tools/chart.py chart_source). The harness decides, never the model."""
+def source(book, ctx) -> str:
+    """Where the workbook's typed figures come from (tools/chart.py chart_source: request | file | web | answer |
+    example | model), « » when there are none or the context cannot tell."""
     nums = figures(book)
     if not nums or ctx is None:
-        return False
+        return ""
     try:
         from birds.harness.tools.chart import chart_source
 
-        return chart_source({"rows": [["x", v] for v in nums]}, ctx) == "model"
+        return chart_source({"rows": [["x", v] for v in nums]}, ctx)
     except Exception:  # noqa: BLE001 - a context without what the rule reads: no label rather than a wrong one
+        return ""
+
+
+def sample(book, ctx) -> bool:
+    """True when the workbook's figures are the model's own: none came from the request, the conversation, a file
+    or a page a tool read (the chart's rule, tools/chart.py chart_source). The harness decides, never the model."""
+    return source(book, ctx) == "model"
+
+
+def sample_of_version(data: bytes | None, ctx, base_manifest: dict | None) -> bool:
+    """The « Valeurs d'exemple » verdict of a make_excel file, kept in its manifest. A first version: ``sample``. A
+    next version of a sample workbook stays one until the person gives the figures themselves (live 12/12/2026: v2
+    « ajoute une ligne Total » lost the label because its figures were read back from v1, Bird's own example)."""
+    if base_manifest is None:
+        return sample_bytes(data, ctx)
+    if not base_manifest.get("sample"):
         return False
+    import tempfile
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="bird-wb-") as d:
+            p = Path(d) / "book.xlsx"
+            p.write_bytes(data or b"")
+            return source(open_checked(p), ctx) != "request"
+    except Exception:  # noqa: BLE001 - the earlier verdict stands
+        return True
 
 
 # ---------------------------------------------------------------- the card and its next steps
 
 
 def _preview(book) -> tuple[str, list[str], list[list[str]]]:
-    """(sheet, headers, rows as shown) of the workbook's main table, for its next steps."""
+    """(sheet, headers, rows as shown) of the workbook's main table, for its next steps; its total row included,
+    also when it is written under an Excel table (birdsheet's ``total``: live 12/12/2026, « Ajoute une ligne Total »
+    offered under a table that had one, and the model then removed it)."""
     from birds.harness.workbook.model import build_map
 
     g = build_map(book).main_region()
     if g is None:
         return "", [], []
     heads = [str(ci.header) for ci in g.columns]
+    last = g.total_row or (g.r1 + 1 if _totalled(book, g) else g.r1)
     rows = []
-    for r in range(g.r0, (g.total_row or g.r1) + 1):
+    for r in range(g.r0, last + 1):
         rows.append([str(book.display(g.sheet, r, c) or "") for c in range(g.c0, g.c1 + 1)])
+    if last > (g.total_row or g.r1) and rows and not rows[-1][0].strip():
+        rows[-1][0] = "Total"  # an aggregate row with no label of its own is still the table's total
     return g.sheet, heads, rows
 
 
 def chips(book, title: str, defects: list[dict], lang: str) -> list[dict]:
-    """2-3 next steps from the workbook's own columns and rows: fill a column left empty first, then a Total row,
-    a chart, more rows (``turn.sheet_chips``, the same rules as before for a table)."""
+    """2-3 next steps from the workbook's own columns, rows and charts: fill a column left empty first, then a Total
+    row (none yet), a chart (none yet), more rows (``turn.sheet_chips``, the same rules as before for a table)."""
     from birds.canvas import turn
 
     w = WORDS["en" if lang == "en" else "fr"]
@@ -257,13 +288,16 @@ def chips(book, title: str, defects: list[dict], lang: str) -> list[dict]:
     for d in defects:
         if d["code"] in ("empty", "zeros") and len(out) < 1:
             out.append({"label": w["fill"].format(head=d["head"][:28])[:48], "prompt": w["fill_ask"].format(
-                head=d["head"][:40])})  # fmt: skip
+                head=d["head"][:40]), "fix": True})  # fmt: skip
     try:
         _sheet, heads, rows = _preview(book)
     except Exception:  # noqa: BLE001
         heads, rows = [], []
+    charted = any(getattr(s, "charts", None) for s in book.sheets)
     if heads:
         for c in turn.sheet_chips({"title": title, "sheet": {"columns": heads, "rows": rows}}, lang):
+            if charted and c["label"] in CHART_CHIPS:
+                continue  # the workbook already has its chart
             if all(c["label"] != x["label"] for x in out):
                 out.append(c)
     return out[:3]
@@ -293,13 +327,14 @@ def card(path: Path, *, lang: str, tool: str, version: int = 1, defects: list[di
 
 
 def deliver(ctx, path: Path, *, tool: str, version: int = 1, defects: list[dict] | None = None,
-            title: str = "") -> dict | None:
+            title: str = "", is_sample: bool | None = None) -> dict | None:
     """The card of a delivered workbook, put with the turn's widgets (the card comes from the tool's result); None
-    when the file cannot be read back (the file card stays)."""
+    when the file cannot be read back (the file card stays). ``is_sample``: the harness's own verdict when it was
+    already taken (make_excel keeps it in the file's manifest across versions); else read from the figures."""
     try:
         book = open_checked(path)
         c = card(path, lang=str(getattr(ctx, "lang", "fr") or "fr"), tool=tool, version=version, defects=defects,
-                 is_sample=sample(book, ctx), title=title)  # fmt: skip
+                 is_sample=sample(book, ctx) if is_sample is None else bool(is_sample), title=title)  # fmt: skip
     except Exception:  # noqa: BLE001 - never lose the file for its card
         log.debug("made workbook card failed", exc_info=True)
         return None
@@ -332,6 +367,22 @@ def note_sample(path: Path, lang: str) -> None:
         log.debug("sample note not written", exc_info=True)
 
 
+def sample_bytes(data: bytes | None, ctx) -> bool:
+    """``sample`` on a workbook's bytes (make_excel's file before it is delivered: the verdict goes in its manifest)."""
+    if not data:
+        return False
+    import tempfile
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="bird-wb-") as d:
+            p = Path(d) / "book.xlsx"
+            p.write_bytes(data)
+            return sample(open_checked(p), ctx)
+    except Exception:  # noqa: BLE001 - no label rather than a wrong one
+        log.debug("sample verdict failed", exc_info=True)
+        return False
+
+
 def check_bytes(data: bytes | None) -> list[dict]:
     """``check`` on a workbook's bytes (the file the runner made, before it is delivered)."""
     if not data:
@@ -344,18 +395,34 @@ def check_bytes(data: bytes | None) -> list[dict]:
         return check_file(p)
 
 
+def _nextsteps_off() -> bool:
+    import os
+
+    return os.environ.get("BIRD_NEXTSTEPS", "on").strip().lower() in ("off", "0", "false")
+
+
 def finish(run, ctx, lang: str) -> None:
-    """After the turn (canvas_web.adopt_files): the next steps of the workbook Bird made, from its card, or one
-    « Réessayer » when Bird's computer was unreachable and no workbook was made (said plainly, no other tool). The
-    model's own next steps stay first when it wrote some."""
-    if ctx is None or (getattr(run, "chips", None) or []):
-        return
-    cards = [w for w in (getattr(ctx, "widgets", None) or []) if isinstance(w, dict) and w.get("made")]
+    """After the turn (canvas_web.adopt_files): the next steps of the workbook Bird made — the fix of a column its
+    check found empty first, then the model's own next steps (its answer's, or Bird's next-steps call) — or one
+    « Réessayer » when Bird's computer was unreachable and no workbook was made (said plainly, no other tool)."""
+    # the turn's widgets are the run's (agent.py: run.widgets is the tools' ctx.widgets); a web context has none
+    widgets = list(getattr(run, "widgets", None) or []) or list(getattr(ctx, "widgets", None) or [])
+    cards = [w for w in widgets if isinstance(w, dict) and w.get("made")]
+    own = [c for c in getattr(run, "chips", None) or [] if isinstance(c, dict)]
     if cards:
-        run.chips = [c for c in cards[-1].get("chips") or [] if isinstance(c, dict)][:3]
+        mine = [c for c in cards[-1].get("chips") or [] if isinstance(c, dict)]
+        fix = [{k: v for k, v in c.items() if k != "fix"} for c in mine if c.get("fix")]  # a column found empty
+        # the rest is the model's (its own, or Bird's next-steps call fills the row after the answer); the card's
+        # own steps only when that call is switched off
+        rest = own or ([c for c in mine if not c.get("fix")] if _nextsteps_off() else [])
+        run.chips = (fix + [c for c in rest if all(c.get("label") != f.get("label") for f in fix)])[:3]
         return
-    st = (getattr(ctx, "_doccode", None) or {}).get("xlsx") or {}
-    if st.get("unreachable") and not any(str(f).lower().endswith(".xlsx") for f in getattr(run, "files", None) or []):
+    if own:
+        return
+    # Bird's computer did not answer make_excel (doccode.run notes it on the step): no workbook, no other tool
+    down = any(getattr(s, "tool", "") == "make_excel" and (getattr(s, "info", None) or {}).get("unreachable")
+               for s in getattr(run, "steps", None) or [])  # fmt: skip
+    if down and not any(str(f).lower().endswith(".xlsx") for f in getattr(run, "files", None) or []):
         from birds.web.canvas_web import retry_chip
 
         run.chips = [retry_chip(str(getattr(ctx, "request", "") or ""), lang)]

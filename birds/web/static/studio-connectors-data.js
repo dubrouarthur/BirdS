@@ -89,11 +89,12 @@ export const LOGO_SOURCES = ["simple-icons", "svg-logos", "lobe-icons", "thesvg"
 export const logoSources = (catalogue) => LOGO_SOURCES.filter((s) => (catalogue?.connectors || []).some((c) => c?.icon?.source === s));
 
 /** Where a logo comes from, as codes the page words: [source, licence] (licence "" when none is recorded), or null
- *  when the publisher has no logo yet (its monogram is drawn). */
+ *  when the publisher has no logo yet (its monogram is drawn). Simple Icons' « custom » (a brand's own terms) is
+ *  worded like a trademark: never a bare code on the sheet. */
 export function logoCredit(c) {
   const i = c?.icon;
   if (!i || !i.source) return null;
-  return [i.source, i.source === "site" ? hostOf(i.url) : i.license || ""];
+  return [i.source, i.source === "site" ? hostOf(i.url) : i.license === "custom" ? "trademark" : i.license || ""];
 }
 
 /** Does connecting need a token typed by the person? (a token may also be optional: ``optionalToken``) */

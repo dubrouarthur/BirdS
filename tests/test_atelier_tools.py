@@ -108,7 +108,7 @@ def test_each_arm_offers_its_tools_with_strict_schemas(project):
     assert live["examples"]["read_file"] == {"file_path": "src/app.py", "offset": 0, "limit": 200}
     # what the arm costs in the prompt (plan § 7.3, P6: ≤ 2 500 tokens of schemas, ≈ 4 characters a token)
     size = sum(len(json.dumps(t.schema, ensure_ascii=False)) for t in qwen.values())
-    assert size / 4 < 2_500, size  # measured 12/12/2026: 7 939 characters, ≈ 1 984 tokens
+    assert size / 4 < 2_500, size  # measured 12/12/2026: 7 993 characters, ≈ 1 998 tokens (with the task list)
 
 
 def test_the_arm_comes_from_the_deployment():
@@ -134,6 +134,9 @@ def test_refusals_come_before_any_machine(project):
             tools["run_shell_command"].run(args)
     with pytest.raises(guard.ToolError, match="bad_target"):
         tools["screenshot_page"].run({})
+    # no background task yet: the list says how to start one, without asking any machine
+    out = tools["project_output"].run({})
+    assert out.startswith("No background task in this turn") and "is_background: true" in out
     assert ws.stats["execs"] == 0
 
 
@@ -210,6 +213,9 @@ def test_the_qwen_arm_on_the_machine(on_machine, project):
     assert "200" in out
     out, _ = call(tools, "project_output", id=tid, wait_s=2)
     assert f"Task {tid}" in out and "running" in out
+    # without an id: the turn's background tasks, their states read again from the machine
+    out, _ = call(tools, "project_output")
+    assert out.startswith("Background tasks of this turn (1 running):") and f"- Task {tid} (`python3 -m http.server" in out
     if have["shot"]:
         out, card = call(tools, "screenshot_page", url="http://127.0.0.1:8790/", width=360)
         img = card["widget"]["images"][0]
@@ -235,6 +241,8 @@ def test_the_project_arm_on_the_machine(on_machine, project):
     assert 'project_stop {"id": "' + tid + '"}' in out
     out, _ = call(tools, "project_stop", id=tid)
     assert "stopped" in out or "finished" in out
+    out, _ = call(tools, "project_output")
+    assert out.startswith("Background tasks of this turn (0 running):") and f"- Task {tid}" in out
     # the turn's end: nothing left running, the cards follow
     live["bg_end"]([])
     assert ws.running_task() == ""

@@ -351,3 +351,25 @@ def test_an_output_hash_holds_when_the_page_gives_a_whole_float_back_as_an_integ
 
     assert ww.digest({"rows": [{"montant": 12.0, "taux": 0.5}]}) == ww.digest({"rows": [{"montant": 12, "taux": 0.5}]})
     assert ww.digest({"a": 12.5}) != ww.digest({"a": 12})
+
+
+def test_a_file_with_spaces_and_accents_is_read_and_its_run_resumes():
+    # the server folds every attachment's name (« Notes du comité.md » → « Notes-du-comite.md »); the input names
+    # the file as the person picked it. The page sends the files again with the resume (the token is bound to the
+    # conversation, its files included): without them the token belongs to another conversation.
+    notes = "Comité du 3 décembre. Décision : le budget 2027 est validé. Action : Léa envoie le planning."
+    att = [{"name": "Notes du comité.md", "content": notes, "encoding": "text"}]
+    flow = flow_of("minutes_flow")
+    inputs, _ = workflow_web.read_inputs(flow, {"notes": ["Notes du comité.md"]}, [{**att[0], "name": "Notes-du-comite.md"}], "fr")
+    assert inputs["notes"]["text"] and "budget 2027" in inputs["notes"]["text"]
+    with TestClient(create_app(settings())) as c:
+        body = {"messages": [{"role": "user", "content": "Lancer le déroulé"}], "studio": {"agent": agent_of("minutes_flow")},
+                "attachments": att, "workflow": {"start": {"inputs": {"notes": ["Notes du comité.md"]}}}}  # fmt: skip
+        events = sse(c.post("/api/chat", json=body).text)
+        pause = next(e for e in events if e["type"] == "workflow_pause")
+        resume = {"resume": pause["token"], "decision": "ok", "outputs": outputs_of(events)}
+        bare = {k: v for k, v in body.items() if k != "attachments"}
+        r = c.post("/api/chat", json={**bare, "workflow": resume})
+        assert r.status_code == 400 and r.json()["detail"]["code"] == "workflow_token_invalid"
+        done = sse(c.post("/api/chat", json={**body, "workflow": resume}).text)
+        assert next(e for e in done if e["type"] == "workflow_done")["end"] == "done"

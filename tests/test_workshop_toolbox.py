@@ -112,6 +112,29 @@ def test_the_context_says_what_the_machine_offers_in_both_languages():
     assert all(len(ln) < 600 for ln in fr.splitlines())
 
 
+def test_the_network_sentence_follows_what_the_runner_says():
+    # today's machines: the gate lets PyPI and npm through, nothing else (runner /healthz)
+    today = {"network": "isolated", "packages": ["pypi", "npm"]}
+    assert toolbox.network_of(today) == "registries"
+    assert toolbox.network_of({"network": "open", "packages": []}) == "open"
+    for nothing in ({"network": "isolated", "packages": []}, {}, None, {"packages": "pypi"}, {"network": 7}):
+        assert toolbox.network_of(nothing) == "off"  # never more access than stated
+    fr = toolbox.context(SCHEMA2, "fr", network="open").splitlines()
+    assert "internet ouvert" in fr[0] and "registres" not in fr[0]
+    off = toolbox.context(SCHEMA2, "en", network="off")
+    assert "no network" in off.splitlines()[0] and "any other package installs" not in off
+    assert "no network" in toolbox.context(SCHEMA2, "en", network="anything else").splitlines()[0]
+
+
+def test_a_project_environment_keeps_the_machine_packages():
+    # a session writes no file above 50 MB: polars, DuckDB, OpenCV and torch are seen, never copied, by a venv
+    fr, en = toolbox.context(SCHEMA2, "fr"), toolbox.context(SCHEMA2, "en")
+    assert "python3 -m venv --system-site-packages .venv" in fr and "sans les recopier" in fr
+    assert "--system-site-packages" in en and "any other package installs into the project's folder" in en
+    no_python = {**SCHEMA2, "python_packages": {}, "wheelhouse": {}}
+    assert "venv" not in toolbox.context(no_python, "fr")
+
+
 def test_the_context_keeps_whole_lines_under_its_budget():
     full = toolbox.context(SCHEMA2, "fr")
     short = toolbox.context(SCHEMA2, "fr", max_chars=300)

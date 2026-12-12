@@ -283,8 +283,8 @@
   },
   {
    "q": {
-    "fr": "Une réponse de 0,24 Wh sur le réseau mondial moyen (473 g CO₂e/kWh) émet environ…",
-    "en": "A 0.24 Wh answer on the average world grid (473 g CO₂e/kWh) emits about…"
+    "fr": "Une réponse de 0,24 Wh sur le réseau mondial moyen (473 g de CO₂ par kWh) émet environ…",
+    "en": "A 0.24 Wh answer on the average world grid (473 g of CO₂ per kWh) emits about…"
    },
    "choices": [
     {

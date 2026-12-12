@@ -155,8 +155,8 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Même entre langues proches, l'écart existe : la même étude mesure environ 1,6 fois plus de jetons en italien qu'en anglais avec le découpeur d'un assistant très répandu. Plus de jetons, c'est plus de calcul, une réponse plus lente, une fenêtre de contexte remplie plus vite et un coût plus élevé. Voilà pourquoi un modèle conçu en France, avec un vocabulaire pensé pour le français, rend un service très concret à ses utilisateurs.",
-        "en": "Even between close languages, the gap exists: the same study measures about 1.6 times more tokens in Italian than in English with the splitter of a very widespread assistant. More tokens means more computation, a slower answer, a context window that fills up faster and a higher cost. That is why a model designed in France, with a vocabulary built with French in mind, gives its users a very concrete benefit."
+        "fr": "Même entre langues européennes, l'écart existe : avec les découpeurs des grands assistants, le français, l'italien ou l'allemand demandent en général plus de jetons que l'anglais pour le même texte. Plus de jetons, c'est plus de calcul, une réponse plus lente, une fenêtre de contexte remplie plus vite et un coût plus élevé. Voilà pourquoi la langue compte dès la conception : Bird, conçu en France, est pensé d'abord pour le français, et son compteur affiche les jetons réellement lus et écrits, quelle que soit la langue.",
+        "en": "Even between European languages, the gap exists: with the splitters of the major assistants, French, Italian or German generally need more tokens than English for the same text. More tokens means more computation, a slower answer, a context window that fills up faster and a higher cost. That is why language matters from the design stage: Bird, designed in France, is built for French first, and its meter shows the tokens actually read and written, whatever the language."
        }
       },
       {
@@ -818,8 +818,8 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Certaines applications annoncent une « mémoire » qui retient vos préférences d'une conversation à l'autre. Le principe ne change pas : ces notes sont enregistrées à part, puis recopiées dans le contexte au début de chaque nouvelle conversation. Elles occupent donc de la place dans la fenêtre, et elles disent quelque chose de vous : mieux vaut savoir où elles sont gardées. Chez Bird, vos conversations restent dans votre navigateur.",
-        "en": "Some applications advertise a \"memory\" that keeps your preferences from one conversation to the next. The principle does not change: these notes are stored separately, then copied into the context at the start of each new conversation. They therefore take up room in the window, and they say something about you: it is better to know where they are kept. With Bird, your conversations stay in your browser."
+        "fr": "Certaines applications annoncent une « mémoire » qui retient vos préférences d'une conversation à l'autre. Le principe ne change pas : ces notes sont enregistrées à part, puis recopiées dans le contexte au début de chaque nouvelle conversation. Elles occupent donc de la place dans la fenêtre, et elles disent quelque chose de vous : mieux vaut savoir où elles sont gardées. Chez Bird, sans votre accord, vos conversations restent dans votre navigateur ; la mémoire et la synchronisation ne s'activent qu'avec votre consentement.",
+        "en": "Some applications advertise a \"memory\" that keeps your preferences from one conversation to the next. The principle does not change: these notes are stored separately, then copied into the context at the start of each new conversation. They therefore take up room in the window, and they say something about you: it is better to know where they are kept. With Bird, unless you agree otherwise, your conversations stay in your browser; memory and sync are only switched on with your consent."
        }
       }
      ]
@@ -2285,7 +2285,7 @@
        "kind": "p",
        "text": {
         "fr": "Bird est construit sur cette conviction : la bonne taille pour la tâche. Bird S 4B compte 4 milliards de paramètres, environ cent fois moins qu'un grand modèle dense d'environ 400 milliards, et donc, en théorie, jusqu'à cent fois moins de calcul par mot. La famille Bird compte aussi un grand frère pour les demandes plus exigeantes, et le mode Auto laisse Bird choisir l'oiseau selon la demande.",
-        "en": "Bird is built on this conviction: the right size for the task. Bird S 4B has 4 billion parameters, about a hundred times fewer than a large dense model of around 400 billion, and therefore, in theory, up to a hundred times less computation per word. The Bird family also has a big sibling for more demanding requests, and Auto mode lets Bird pick the bird for each request."
+        "en": "Bird is built on this conviction: the right size for the task. Bird S 4B has 4 billion parameters, about a hundred times fewer than a large dense model of around 400 billion, and therefore, in theory, up to a hundred times less computation per word. The Bird family also has a big brother for more demanding requests, and Auto mode lets Bird pick the bird for each request."
        }
       },
       {
@@ -2300,7 +2300,7 @@
        "key": "grand-frere",
        "caption": {
         "fr": "Le grand frère de l'oiseau : plus de paramètres, réservés aux demandes qui le méritent.",
-        "en": "The bird's big sibling: more parameters, kept for the requests that deserve them."
+        "en": "The bird's big brother: more parameters, kept for the requests that deserve them."
        }
       }
      ]

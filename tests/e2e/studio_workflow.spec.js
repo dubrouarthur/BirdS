@@ -140,6 +140,18 @@ async function run(browser, cfg) {
   await shot(page, cfg, "06-done", ".wfc-done");
   const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 20000 }), page.locator(".wfc-deliv-btns .btn", { hasText: tx.word }).first().click()]);
   check(/\.docx$/.test(dl.suggestedFilename()), `the memo downloads as Word (${dl.suggestedFilename()})`);
+  // a file of the person's own (a name with spaces and accents): the pause resumes with it (the resume token is bound
+  // to the conversation, its files included, so the page sends them again)
+  if (mobile) await page.keyboard.press("Control+Shift+K"); // the pane's head (and its button) is hidden on a phone
+  else await page.click("#sd-test-reset");
+  await page.waitForSelector(".wf-launch input[type=file]", { timeout: 10000 });
+  await page.locator(".wf-launch input[type=file]").first().setInputFiles({ name: "Appel d'offres – ville été.md", mimeType: "text/markdown",
+    buffer: Buffer.from("# Appel d'offres\n\nExigence 1 : hébergement en France.\nExigence 2 : support 24/7.\n") });
+  await page.locator(".wf-launch .btn-primary").click();
+  await page.waitForSelector(".wfc-pause", { timeout: 20000 });
+  await page.locator(".wfc-pause .btn", { hasText: tx.ok }).click();
+  await page.waitForSelector(".wfc-done", { timeout: 20000 });
+  check(await page.locator(".wfc-deliv-item").count() >= 1, "a run on the person's own file resumes after its pause");
   check(errors.length === 0, `no script or CSP error ${errors.slice(0, 3).join(" | ")}`);
   check(third.length === 0, `no third-party request ${third.slice(0, 3).join(" ")}`);
   await context.close();

@@ -217,8 +217,8 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Le tableau n'est pas figé, loin de là. Les puces gagnent en efficacité à chaque génération, les logiciels aussi, et les modèles apprennent à faire plus avec moins. Google indique avoir divisé par 33 l'énergie de sa requête médiane en douze mois, en combinant meilleur matériel, meilleurs logiciels et modèles plus efficaces. Côté production, l'AIE prévoit que les énergies renouvelables fournissent la plus grande part de l'électricité supplémentaire des centres de données d'ici 2035.",
-        "en": "The picture is not set in stone, far from it. Chips gain efficiency with each generation, so does software, and models learn to do more with less. Google says it cut the energy of its median prompt by 33 times in twelve months, by combining better hardware, better software and more efficient models. On the supply side, the IEA expects renewables to provide the largest share of data centres' additional electricity by 2035."
+        "fr": "Le tableau n'est pas figé, loin de là. Les puces gagnent en efficacité à chaque génération, les logiciels aussi, et les modèles apprennent à faire plus avec moins. Google indique avoir divisé par 33 l'énergie de sa requête médiane en douze mois, en combinant meilleur matériel, meilleurs logiciels et modèles plus efficaces. Côté production, l'AIE prévoit que les énergies renouvelables couvrent environ la moitié de la hausse de la demande des centres de données d'ici 2030.",
+        "en": "The picture is not set in stone, far from it. Chips gain efficiency with each generation, so does software, and models learn to do more with less. Google says it cut the energy of its median prompt by 33 times in twelve months, by combining better hardware, better software and more efficient models. On the supply side, the IEA expects renewables to cover about half of the growth in data centre demand by 2030."
        }
       },
       {
@@ -1730,8 +1730,8 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Pourquoi préciser « cycle de vie » ? Parce qu'une centrale émet aussi lors de sa construction, de la fabrication de ses équipements et de la préparation de son combustible. En ne comptant que les émissions directes des centrales, l'électricité française descend même autour de 20 grammes par kilowattheure. Les chiffres de cette leçon retiennent la valeur la plus complète.",
-        "en": "Why specify \"life cycle\"? Because a power plant also emits during its construction, the manufacture of its equipment and the preparation of its fuel. Counting only the plants' direct emissions, French electricity even drops to around 20 grams per kilowatt-hour. The figures in this lesson use the most complete value."
+        "fr": "Pourquoi préciser « cycle de vie » ? Parce qu'une centrale émet aussi lors de sa construction, de la fabrication de ses équipements et de la préparation de son combustible. En ne comptant que les émissions directes des centrales, l'électricité française descend même autour de 20 grammes par kilowattheure. Pour la France, cette leçon retient la valeur la plus complète.",
+        "en": "Why specify \"life cycle\"? Because a power plant also emits during its construction, the manufacture of its equipment and the preparation of its fuel. Counting only the plants' direct emissions, French electricity even drops to around 20 grams per kilowatt-hour. For France, this lesson uses the most complete value."
        }
       },
       {
@@ -1742,14 +1742,21 @@
          "en": "France: about 29 g CO₂e/kWh, life cycle included."
         },
         {
-         "fr": "Union européenne : environ 213 g CO₂e/kWh.",
-         "en": "European Union: about 213 g CO₂e/kWh."
+         "fr": "Union européenne : environ 213 g CO₂/kWh en 2024.",
+         "en": "European Union: about 213 g CO₂/kWh in 2024."
         },
         {
-         "fr": "Moyenne mondiale : environ 473 g CO₂e/kWh, avec encore beaucoup de charbon et de gaz.",
-         "en": "World average: about 473 g CO₂e/kWh, with still a lot of coal and gas."
+         "fr": "Moyenne mondiale : environ 473 g CO₂/kWh en 2024, avec encore beaucoup de charbon et de gaz.",
+         "en": "World average: about 473 g CO₂/kWh in 2024, with still a lot of coal and gas."
         }
        ]
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Les valeurs européenne et mondiale, publiées par Ember, comptent le CO₂ émis par les centrales ; la valeur française compte tout le cycle de vie. La comparaison est donc prudente : à périmètre égal, l'écart serait encore plus grand.",
+        "en": "The European and world values, published by Ember, count the CO₂ emitted by power plants; the French value counts the whole life cycle. The comparison is therefore cautious: on the same scope, the gap would be even wider."
+       }
       },
       {
        "kind": "figure",

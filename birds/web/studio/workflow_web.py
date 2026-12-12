@@ -138,8 +138,13 @@ def _read_one(name: str, attachments: list[dict], lang: str) -> dict:
         path = DEMO_DIR / m.group(1)
         text = path.read_text(encoding="utf-8") if path.is_file() else ""
         return {"name": m.group(1), "text": text}
+    from birds.web.backends import sanitize_filename
+
+    # the server folds every attachment's name (« Notes du comité.md » arrives as « Notes-du-comite.md »): the name
+    # the page gave for the input is folded the same way before it is looked for
+    wanted = {name, sanitize_filename(name)}
     for a in attachments or []:
-        if a.get("name") == name or Path(str(a.get("name") or "")).name == name:
+        if a.get("name") in wanted or Path(str(a.get("name") or "")).name in wanted:
             data = base64.b64decode(a["content"]) if a.get("encoding") == "base64" else str(a.get("content") or "")
             try:
                 doc = kn.read_document(name, data, lang)

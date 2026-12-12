@@ -15,6 +15,18 @@ import { CASES_STRINGS } from "./cases-i18n.js";
 
 for (const [l, strings] of Object.entries(CASES_STRINGS)) Object.assign(STRINGS[l], strings);
 
+// the tab's own style sheet, versioned like this module (birds/web/assets.py): in before the first paint, never with
+// the chat; a sheet that fails to load never blocks the tab (4 s at most)
+await new Promise((done) => {
+  if (typeof document === "undefined") return done();
+  const href = new URL("./cases.css", import.meta.url).href;
+  if (document.querySelector(`link[href="${href}"]`)) return done();
+  const link = Object.assign(document.createElement("link"), { rel: "stylesheet", href });
+  link.onload = link.onerror = () => done();
+  setTimeout(done, 4000);
+  document.head.append(link);
+});
+
 const ctx = { note: () => null, busy: (_b, w) => (typeof w === "function" ? w() : w), openAgent: () => {}, backToList: () => {}, layer: () => {} };
 const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
 export const locale = () => (lang() === "en" ? "en-GB" : "fr-FR");

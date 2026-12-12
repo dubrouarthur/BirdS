@@ -422,10 +422,19 @@ export function launchCard(agent, { demo = [], start }) {
       const ta = h("textarea", { class: "sd-input sd-auto", rows: "3", maxlength: "20000", placeholder: t("studio.wf.run.paste", { name: x.label }), "aria-label": x.label, oninput: (e) => (given[x.id] = e.target.value) });
       return h("label", { class: "wf-field" }, h("span", { class: "wf-label", text: x.label }), ta);
     }
-    const pick = h("input", { type: "file", multiple: x.multiple || null, "aria-label": t("studio.wf.run.file", { name: x.label }), onchange: async (e) => {
+    const accept = (x.accept || []).map((e) => `.${e}`).join(",") || null;
+    const pick = h("input", { type: "file", multiple: x.multiple || null, accept, "aria-label": t("studio.wf.run.file", { name: x.label }), onchange: async (e) => {
       const list = [...(e.target.files || [])].slice(0, 10);
-      files[x.id] = await Promise.all(list.map(readFile));
-      given[x.id] = files[x.id].map((a) => a.name);
+      msg.textContent = "";
+      try {
+        files[x.id] = await Promise.all(list.map(readFile));
+        given[x.id] = files[x.id].map((a) => a.name);
+      } catch {
+        delete files[x.id]; // a file over 8 MB: said on the field, never sent half
+        delete given[x.id];
+        e.target.value = "";
+        msg.textContent = t("studio.wf.run.too_large", { name: x.label });
+      }
     } });
     return h("label", { class: "wf-field" }, h("span", { class: "wf-label", text: x.label }), pick);
   });

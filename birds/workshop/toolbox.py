@@ -8,7 +8,9 @@ The golden image writes its manifest at build time from the real installed versi
 - ``context(toolbox, lang) -> str``: the few lines a turn starts with, so that the model knows what the machine
   offers without spending calls to find out (Qwen Code's environment block at the start of a session);
 - ``Toolbox.has(name)`` / ``Toolbox.version(name)``: a command, a Python package, a starter or a Bird command;
-- ``summary(toolbox) -> dict``: counts and main versions, for a panel or a log.
+- ``summary(toolbox) -> dict``: counts and main versions, for a panel or a log;
+- ``network_of(health) -> str``: the network sentence to use, from the runner's own ``/healthz`` (« registries »,
+  « open » or « off »), so that the block never claims a network the machine does not have.
 
 The manifest is read through a session's command (``READ_COMMAND``, absolute paths: a session puts its own
 ``.local/bin`` first on its PATH, so a plain ``cat`` could be the session's). Whatever it says is DATA: names and
@@ -158,20 +160,40 @@ def _short(version: str) -> str:
     return ".".join(parts[:2]) if len(parts) > 2 else version
 
 
-def context(tb, lang: str = "fr", *, max_chars: int = 2400) -> str:
+NETWORKS = {
+    "registries": ("réseau limité aux registres de paquets (PyPI, npm)",
+                   "network limited to package registries (PyPI, npm)"),
+    "open": ("accès à internet ouvert (sauf les réseaux internes)", "Internet access open (internal networks excepted)"),
+    "off": ("sans réseau : seulement ce qui est déjà sur la machine", "no network: only what is already on the machine"),
+}
+
+
+def network_of(health) -> str:
+    """The network a machine's sessions have, from the runner's ``/healthz`` (``network``: « isolated » or « open »;
+    ``packages``: the registries its gate lets through): « open », « registries » or « off ». Anything unknown reads
+    as the narrowest that matches, never as more access than stated."""
+    h = health if isinstance(health, dict) else {}
+    if str(h.get("network") or "").lower() in ("open", "on", "internet"):
+        return "open"
+    pk = h.get("packages")
+    return "registries" if isinstance(pk, list) and any(str(p) in ("pypi", "npm") for p in pk) else "off"
+
+
+def context(tb, lang: str = "fr", *, max_chars: int = 2400, network: str = "registries") -> str:
     """The environment block of a turn on the Atelier: a handful of lines, French or English, at most ``max_chars``
-    (whole lines: the last ones are left out first). ``tb``: a ``Toolbox`` or anything ``parse`` takes. Empty
-    string when the machine said nothing usable. Every sentence is written here; the manifest gives only names and
-    versions, checked by ``parse``."""
+    (whole lines: the last ones are left out first). ``tb``: a ``Toolbox`` or anything ``parse`` takes. ``network``:
+    « registries » (today's machines: PyPI and npm through the gate), « open » or « off » (``network_of`` reads it
+    from the runner). Empty string when the machine said nothing usable. Every sentence is written here; the
+    manifest gives only names and versions, checked by ``parse``."""
     if not isinstance(tb, Toolbox):
         tb = parse(tb)
     if tb.empty:
         return ""
     fr = lang != "en"
     c = tb.commands
+    net = NETWORKS.get(network, NETWORKS["off"])[0 if fr else 1]
     where = f", {tb.os}" if tb.os else ""
-    lines = [f"Machine du projet (Atelier{where}) : réseau limité aux registres de paquets (PyPI, npm)." if fr
-             else f"The project's machine (Atelier{where}): network limited to package registries (PyPI, npm)."]
+    lines = [f"Machine du projet (Atelier{where}) : {net}." if fr else f"The project's machine (Atelier{where}): {net}."]
     for names, label_fr, label_en in LINES:
         items = [f"{LABELS.get(n, n)} {_short(c[n])}" if n in VERSIONED else LABELS.get(n, n) for n in names if n in c]
         if items:
@@ -183,13 +205,19 @@ def context(tb, lang: str = "fr", *, max_chars: int = 2400) -> str:
             parts = list(tb.python)[:60]
         lines.append(("Python, déjà installé (import direct) : " if fr else "Python, already installed (import as is): ")
                      + (" ; " if fr else "; ").join(parts) + ".")  # fmt: skip
-    if tb.wheels:
-        lines.append(f"Ces paquets s'installent aussi hors ligne dans l'environnement d'un projet ({tb.wheels} roues : "
-                     f"uv add …, ou pip install --no-index --find-links {WHEELHOUSE} …) ; tout autre paquet s'installe "
-                     "dans le dossier du projet par la passerelle." if fr else
-                     f"These packages also install offline into a project's own environment ({tb.wheels} wheels: "
-                     f"uv add …, or pip install --no-index --find-links {WHEELHOUSE} …); any other package installs "
-                     "into the project's folder through the gate.")  # fmt: skip
+    if tb.python:
+        # a project's own environment: the system's packages seen at once (no copy: a session writes no file above
+        # 50 MB, and polars, DuckDB, OpenCV, torch carry bigger ones), the machine's wheels offline, others fetched
+        more = ("" if network == "off" else
+                (" ; tout autre paquet s'installe dans le dossier du projet" if fr else
+                 "; any other package installs into the project's folder"))  # fmt: skip
+        wheels = (f" ; {tb.wheels} roues sur la machine, hors ligne : pip install --no-index --find-links {WHEELHOUSE} …"
+                  if fr else f"; {tb.wheels} wheels on the machine, offline: pip install --no-index --find-links "
+                  f"{WHEELHOUSE} …") if tb.wheels else ""  # fmt: skip
+        lines.append(("Environnement propre d'un projet : python3 -m venv --system-site-packages .venv (garde ces "
+                      "paquets, sans les recopier)" if fr else
+                      "A project's own environment: python3 -m venv --system-site-packages .venv (keeps these "
+                      "packages, without copying them)") + wheels + more + ".")  # fmt: skip
     if tb.templates:
         port = tb.preview_port
         lines.append(f"Démarrer un projet sans réseau : bird-new <modèle> <dossier> ({', '.join(tb.templates)}), puis "
