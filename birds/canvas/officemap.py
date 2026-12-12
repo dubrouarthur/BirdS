@@ -21,7 +21,9 @@ no group, and the model rebuilt a new file from them):
 Ids, stable for a given file (they always name the file AS READ, whatever is inserted or deleted meanwhile):
 
 - .docx: ``p<n>`` a body paragraph (n counts body paragraphs from 1), ``t<k>`` a table, ``t<k>.r<i>`` a row,
-  ``t<k>.r<i>.c<j>`` a cell, ``hdr<s>.p<n>`` / ``ftr<s>.p<n>`` a header / footer paragraph of section s;
+  ``t<k>.r<i>.c<j>`` a cell, ``hdr<s>.p<n>`` / ``ftr<s>.p<n>`` a header / footer paragraph of section s.
+  Insert ``.first`` or ``.even`` for first or even pages, then ``.t<k>`` for a paragraph in a header/footer table
+  (e.g. ``hdr1.even.t1.p2``);
 - .pptx: ``s<k>`` a slide, ``s<k>.<shape id>`` a shape (PowerPoint's own id, also inside a group),
   ``s<k>.<shape id>.r<i>.c<j>`` a table cell, ``s<k>.notes``;
 - .xlsx: ``<sheet>!<A1>`` a cell, ``<sheet>!<A1>:<B9>`` a range, ``<sheet>!`` the sheet.
@@ -187,6 +189,34 @@ def _docx_look(p) -> str:
     return ", ".join(out)
 
 
+def _docx_heads(d):
+    """Each header/footer part once. Reading an inherited header's paragraphs could create a new part."""
+    seen = set()
+    for i, sec in enumerate(d.sections, 1):
+        for suffix, hdr, ftr in (("", sec.header, sec.footer),
+                                 (".first", sec.first_page_header, sec.first_page_footer),
+                                 (".even", sec.even_page_header, sec.even_page_footer)):
+            for tag, part in (("hdr", hdr), ("ftr", ftr)):
+                if part.is_linked_to_previous or part._element in seen:
+                    continue
+                seen.add(part._element)
+                yield f"{tag}{i}{suffix}", part
+
+
+def _docx_head_paragraphs(d):
+    """Keep hdr1.p1 / ftr1.p1 stable. Table paragraphs (hdr1.even.t1.p2) count actual XML paragraphs,
+    so a merged cell has a single address."""
+    from docx.oxml.ns import qn
+    from docx.text.paragraph import Paragraph
+
+    for prefix, part in _docx_heads(d):
+        for n, p in enumerate(part.paragraphs, 1):
+            yield f"{prefix}.p{n}", p
+        for k, table in enumerate(part.tables, 1):
+            for n, el in enumerate(table._tbl.iter(qn("w:p")), 1):
+                yield f"{prefix}.t{k}.p{n}", Paragraph(el, part)
+
+
 def _docx_items(data: bytes) -> list[dict]:
     from docx import Document
 
@@ -206,14 +236,9 @@ def _docx_items(data: bytes) -> list[dict]:
             for i, row in enumerate(rows, 1):
                 cells = [c.text for c in row.cells]
                 items.append({"id": f"t{n}.r{i}", "type": "row", "text": " | ".join(cells), "cells": cells})
-    for si, sec in enumerate(d.sections, 1):
-        for tag, part in (("hdr", sec.header), ("ftr", sec.footer)):
-            if part.is_linked_to_previous:
-                continue
-            for n, p in enumerate(part.paragraphs, 1):
-                if p.text.strip():
-                    items.append({"id": f"{tag}{si}.p{n}", "type": "header" if tag == "hdr" else "footer",
-                                  "text": p.text})  # fmt: skip
+    for oid, p in _docx_head_paragraphs(d):
+        if p.text.strip():
+            items.append({"id": oid, "type": "header" if oid.startswith("hdr") else "footer", "text": p.text})
     return items
 
 
@@ -789,9 +814,74 @@ class _TableEdits:
 
 
 def _docx_all_runs(p):
+    from docx.oxml.ns import qn
     from docx.text.run import Run
 
-    return [Run(r, p) for r in p._p.iter("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}r")]
+    # A text box has its own paragraphs inside the drawing. It must not be edited again via the outer one.
+    return [Run(r, p) for r in p._p.iter(qn("w:r")) if next(r.iterancestors(qn("w:p"))) is p._p]
+
+
+def _docx_text_groups(runs):
+    """The visible text children of runs. A match can span style changes, but never a picture, page break
+    or field boundary. Assigning Run.text directly would erase those siblings, even for a one-word change."""
+    from docx.oxml.ns import qn
+
+    tags = {qn(t) for t in ("w:t", "w:tab", "w:ptab", "w:cr", "w:br", "w:noBreakHyphen")}
+    skip = {qn("w:rPr"), qn("w:lastRenderedPageBreak")}
+    group = []
+    for run in runs:
+        for el in run._r:
+            if el.tag in skip:
+                continue
+            if el.tag in tags and str(el):
+                group.append((el, str(el)))
+            elif el.tag != qn("w:t") and group:
+                yield group
+                group = []
+    if group:
+        yield group
+
+
+def _docx_splice(parts, changes):
+    """Apply sorted (start, end, replacement) spans in one pass over the original text. A replacement
+    takes the first matched character's style. Each untouched suffix stays in its own run."""
+    from docx.oxml import OxmlElement
+
+    pos = i = 0
+    for el, text in parts:
+        if i == len(changes):
+            break
+        end = pos + len(text)
+        chunks, cursor = [], 0
+        while i < len(changes):
+            a, b, value = changes[i]
+            if a >= end and not (a == b == end and el is parts[-1][0]):
+                break
+            if a >= pos:
+                chunks.extend((text[cursor:a - pos], value))
+            cursor = min(b, end) - pos
+            if b > end:
+                break
+            i += 1
+        if cursor or chunks:
+            # Use python-docx's text encoding for tabs, line breaks and xml:space, in a temporary run.
+            tmp = OxmlElement("w:r")
+            tmp.text = "".join(chunks) + text[cursor:]
+            for child in list(tmp):
+                el.addprevious(child)
+            el.getparent().remove(el)
+        pos = end
+
+
+def _docx_replace(p, find: str, repl: str) -> int:
+    count = 0
+    for parts in _docx_text_groups(_docx_all_runs(p)):
+        text = "".join(s for _, s in parts)
+        changes = [(m.start(), m.end(), repl) for m in re.finditer(re.escape(find), text)]
+        if changes:
+            _docx_splice(parts, changes)
+            count += len(changes)
+    return count
 
 
 def _docx_new_paragraph(model, text):
@@ -814,6 +904,20 @@ def _docx_new_paragraph(model, text):
     return p
 
 
+def _docx_text_edits(old: str, new: str) -> list[tuple[int, int, str]]:
+    """Keep equal words in their own runs. Treat a price as one token: when « 100 » grows to « 100,50 »,
+    its decimals belong to the amount, not to the following unit with a different style."""
+    from itertools import accumulate
+
+    if len(old) > MAX_TEXT:
+        return [(0, len(old), new)]
+    token = re.compile(r"\d+(?:[., \u00a0\u202f]\d+)*|\w+|\s+|[^\w\s]")
+    before, after = token.findall(old), token.findall(new)
+    offsets = list(accumulate(map(len, before), initial=0))
+    return [(offsets[a], offsets[b], "".join(after[x:y]))
+            for tag, a, b, x, y in difflib.SequenceMatcher(None, before, after).get_opcodes() if tag != "equal"]
+
+
 def _docx_set_text(paragraphs, text):
     """A complete rewrite replaces the label of a single link, or the full mixed text including its links."""
     from docx.oxml.ns import qn
@@ -821,6 +925,8 @@ def _docx_set_text(paragraphs, text):
 
     for i, p in enumerate(paragraphs):
         value = text if i == 0 else ""
+        if value == p.text:
+            continue
         links = p._p.findall(qn("w:hyperlink"))
         runs = [r for r in p.runs if r.text]
         if value and not runs and len(links) == 1:
@@ -831,10 +937,10 @@ def _docx_set_text(paragraphs, text):
                 if rid and rid in p.part.rels:
                     p.part.drop_rel(rid)  # keeps a relationship still in use elsewhere
                 p._p.remove(link)
-        if runs:
-            runs[0].text = value
-            for r in runs[1:]:
-                r.text = ""
+        parts = [part for group in _docx_text_groups(runs) for part in group]
+        if parts:
+            old = "".join(s for _, s in parts)
+            _docx_splice(parts, _docx_text_edits(old, value))
         elif value:
             p.add_run(value)
 
@@ -846,11 +952,9 @@ def _docx_paragraphs(d):
     w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}p"
     for p in d.element.body.iter(w):
         yield Paragraph(p, d)
-    for sec in d.sections:
-        for part in (sec.header, sec.footer):
-            if not part.is_linked_to_previous:
-                for p in part._element.iter(w):
-                    yield Paragraph(p, part)
+    for _, part in _docx_heads(d):
+        for p in part._element.iter(w):
+            yield Paragraph(p, part)
 
 
 def _apply_docx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
@@ -860,6 +964,7 @@ def _apply_docx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
 
     d = Document(io.BytesIO(data))
     paras, tables = {}, {}
+    heads = dict(_docx_head_paragraphs(d))
     for what, n, obj in _docx_body(d):  # ids refer to the file as read, whatever is inserted or deleted meanwhile
         (paras if what == "p" else tables)[n] = obj
     tails: dict[str, object] = {}  # where the next insert_after of an id goes: several land in the order given
@@ -868,23 +973,12 @@ def _apply_docx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
         name, oid = op["op"], str(op.get("id") or "")
         m = re.fullmatch(r"p(\d+)", oid)
         c = re.fullmatch(r"t(\d+)(?:\.r(\d+)(?:\.c(\d+))?)?", oid)
-        hf = re.fullmatch(r"(hdr|ftr)([1-9]\d*)\.p([1-9]\d*)", oid)
+        hf_para = heads.get(oid)
         table = tables.get(int(c.group(1))) if c else None
         if table is not None:
             ri, ci = c.group(2, 3)
             target = edits.target(table, ri, ci)
             if target is None:
-                _wrong(op, "docx", log)
-                continue
-        if hf and name in ("set_text", "replace_text"):
-            try:
-                sec = d.sections[int(hf.group(2)) - 1]
-                part = sec.header if hf.group(1) == "hdr" else sec.footer
-                if part.is_linked_to_previous:  # it has no own id and editing it would rewrite another section
-                    _wrong(op, "docx", log)
-                    continue
-                hf_para = part.paragraphs[int(hf.group(3)) - 1]
-            except IndexError:
                 _wrong(op, "docx", log)
                 continue
         if name == "set_theme":
@@ -899,7 +993,7 @@ def _apply_docx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
         elif name == "replace_text":
             if not oid:
                 scope = _docx_paragraphs(d)
-            elif hf:
+            elif hf_para is not None:
                 scope = [hf_para]
             elif m and int(m.group(1)) in paras and paras[int(m.group(1))]._p.getparent() is not None:
                 scope = [paras[int(m.group(1))]]
@@ -909,7 +1003,7 @@ def _apply_docx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
             else:
                 _wrong(op, "docx", log)
                 continue
-            n = sum(_replace_runs(_docx_all_runs(p), op["find"], op["replace"]) for p in scope)
+            n = sum(_docx_replace(p, op["find"], op["replace"]) for p in scope)
             log.append(f"replace_text « {_short(op['find'], 40)} » -> « {_short(op['replace'], 40)} »: {n} "
                        f"replacement(s){f' in {oid}' if oid else ''}" if n else
                        f"refused replace_text « {_short(op['find'], 40)} »: this text is not in "
@@ -975,7 +1069,7 @@ def _apply_docx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
                 log.append(f"set_text {oid}")
             else:
                 _wrong(op, "docx", log)
-        elif hf and name == "set_text":
+        elif hf_para is not None and name == "set_text":
             if _docx_pictures(hf_para):
                 log.append(f"refused set_text on {oid}: this paragraph holds a picture (use replace_text)")
                 continue
