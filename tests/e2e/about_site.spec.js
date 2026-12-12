@@ -12,6 +12,7 @@ async function check(browser, lang, colorScheme) {
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
   const english = lang === "en";
+  await page.route("**/api/contact", route => route.fulfill({ json: { open: true } }));
   await page.goto(base + (english ? "/a-propos/en/" : "/a-propos/"));
   await page.evaluate(() => document.fonts.ready);
 
@@ -36,6 +37,11 @@ async function check(browser, lang, colorScheme) {
   // The hero diagram and additional guidance work without a pointer.
   for (const width of [1440, 360]) {
     await page.setViewportSize({ width, height: 780 });
+    const island = page.locator(".horizon img");
+    const filename = width < 600 ? "ile-energie-480.webp" : "ile-energie-1024.webp";
+    await page.waitForFunction(url => document.querySelector(".horizon img").currentSrc === url,
+      base + "/a-propos/assets/img/" + filename);
+    await island.evaluate(img => img.decode());
     const toggle = page.locator(".energy-key summary");
     await toggle.focus();
     await page.keyboard.press("Enter");
@@ -81,6 +87,14 @@ async function check(browser, lang, colorScheme) {
   await page.waitForFunction(() => document.querySelector(".feature-controls [role=status]").textContent.includes(" 2 / "));
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   assert.equal(await page.locator(".theme-btn").getAttribute("aria-pressed"), String(colorScheme === "dark"));
+
+  // Both lazy illustrations should load under /a-propos/ even when the static site is mounted.
+  for (const selector of [".academy-link img", ".contact-bird"]) {
+    const art = page.locator(selector);
+    await art.scrollIntoViewIfNeeded();
+    await art.evaluate(img => img.decode());
+    assert.ok(await art.evaluate(img => img.complete && img.naturalWidth > 0 && img.getBoundingClientRect().right <= innerWidth));
+  }
 
   // Never send a learner from a preview to production or to /a-propos/academie.
   const dest = english ? "/en/academy" : "/academie";

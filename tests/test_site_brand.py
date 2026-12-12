@@ -179,17 +179,24 @@ def test_gallery_is_a_tab_stop_only_when_it_scrolls():
     assert "scrollWidth > el.clientWidth" in js and 'removeAttribute("tabindex")' in js
 
 
-# the one exception, asked by the owner on 3 December 2026: the « Bird responsable » manifesto film on the energy page
+# Only the energy page carries the « Bird responsable » manifesto film.
 FILM = {"energie.html": "/assets/film/bird-responsable", "en/energy.html": "/assets/film/bird-responsible"}
+FELT = ("ile-energie-480.webp", "ile-energie-1024.webp", "oiseau-diplome-480.webp", "oiseau-bulle-480.webp")
 
 
 @pytest.mark.parametrize("page", PAGES, ids=lambda p: str(p.relative_to(SITE)))
 def test_no_screenshot_anywhere(page):
     """Owner decision, 2 December 2026: no screenshot on the site (the features are said in words, shown by the HTML
-    scenes). Only drawn SVG, and the manifesto film on the energy page only (FILM)."""
+    scenes). The illustrated home page uses the Academy's original felt artwork."""
     html = text(page)
     film = FILM.get(str(page.relative_to(SITE)))
     allowed = {film + ".mp4", film + "-4x5.mp4"} if film else set()
+    if page.name == "index.html":
+        for name in FELT:
+            src = "/assets/img/" + name
+            assert f'="{src}"' in html
+            assert (SITE / src.lstrip("/")).read_bytes() == (STATIC / "academy" / "img" / name).read_bytes()
+            allowed.add(src)
     assert html.count("<video") == (2 if film else 0)  # 16:9 on wide screens, 4:5 on phones
     for src in re.findall(r'<(?:img|source)\b[^>]*\b(?:src|srcset)="([^"]+)"', html):
         assert src.endswith(".svg") or src in allowed, src
