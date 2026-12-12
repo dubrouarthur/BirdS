@@ -99,6 +99,35 @@ def test_alternate_language_and_robots(client):
         assert 'content="noindex, nofollow"' in client.get(url).text, url
 
 
+@pytest.mark.parametrize(
+    ("path", "resource"),
+    [
+        ("/academie/decouvrir", "courses/decouvrir.json"),
+        ("/en/academy/decouvrir/histoire", "courses/decouvrir.json"),
+        ("/academie/glossaire", "glossary-fr.json"),
+        ("/en/academy/glossary", "glossary-en.json"),
+    ],
+)
+def test_only_the_open_course_or_language_glossary_is_preloaded(client, path, resource):
+    page = client.get(path).text
+    urls = re.findall(
+        r'<link rel="preload" as="fetch" href="(/static/v/[^"]+/academy/(?:courses/|glossary-)[^"]+)" crossorigin>',
+        page,
+    )
+    assert len(urls) == 1 and urls[0].endswith("/academy/" + resource)
+    assert client.get(urls[0]).status_code == 200
+    assert "__PAGE_PRELOAD__" not in page
+
+
+def test_old_exam_links_still_open_review_pages_but_no_exam_api_remains(client):
+    for path, label in (("/academie/examen", "Bilan des parcours"), ("/en/academy/exam", "Course review")):
+        page = client.get(path)
+        assert page.status_code == 200 and f"<title>{label} · Bird Academy</title>" in page.text
+        assert "/academy/courses/" not in page.text and "/academy/glossary-" not in page.text
+    assert client.get("/api/academy/exam").status_code == 404
+    assert client.post("/api/academy/exam", json={}).status_code == 404
+
+
 def test_certificate_switch_follows_signing(client):
     assert 'data-cert="on"' in client.get("/academie").text
     with TestClient(create_app(settings(signing="ephemeral"))) as c:

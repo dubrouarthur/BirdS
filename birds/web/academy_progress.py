@@ -16,7 +16,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import academy_cert as cert
 from . import accounts
-from .academy_content import EXAM_PASS, EXAM_SIZE, QUIZ_PASS, Content
+from .academy_content import EXAM_PASS, EXAM_SIZE, QUIZ_PASS, QUIZ_SIZE, Content
 
 MAX_SAFE_INT = (1 << 53) - 1
 _FIELDS = {"v", "seen", "done", "receipts", "exam"}
@@ -36,18 +36,17 @@ def pass_receipt(token: str, key: bytes, *, exam: bool = False) -> dict | None:
         p = cert.verify(token, key, kind="exam" if exam else "course", ttl=cert.RECEIPT_TTL)
     except cert.BadToken:
         return None
-    if not (_counter(p.get("s")) and _counter(p.get("n")) and 0 < p["s"] <= p["n"]):
-        return None
     if exam:
-        return p if p["n"] >= EXAM_SIZE and p["s"] / p["n"] >= EXAM_PASS else None
-    return p if p["s"] / p["n"] >= QUIZ_PASS else None
+        # Older devices may still sync a signed exam receipt. It grants no new certificate.
+        return p if cert.valid_quiz_score(p, EXAM_SIZE, EXAM_PASS) else None
+    return p if cert.valid_quiz_score(p, QUIZ_SIZE, QUIZ_PASS) else None
 
 
 def _clean(data: Any, store: Callable[[], Content], key: bytes) -> dict:
     """Whitelist the wire format on write and recheck receipts and published lessons on read."""
-    if not isinstance(data, dict) or data.keys() != _FIELDS or type(data["v"]) is not int or data["v"] != 1:
+    if not isinstance(data, dict) or data.keys() | {"exam"} != _FIELDS or type(data["v"]) is not int or data["v"] != 1:
         raise ValueError
-    seen, done, receipts, exam = data["seen"], data["done"], data["receipts"], data["exam"]
+    seen, done, receipts, exam = data["seen"], data["done"], data["receipts"], data.get("exam", "")
     if not (
         isinstance(seen, dict)
         and all(_counter(t) and t > 0 for t in seen.values())

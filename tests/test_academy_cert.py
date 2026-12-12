@@ -1,6 +1,6 @@
 """Bird Academy scoring and certificates (birds/web/academy.py, academy_cert.py, docs/ACADEMY.md § 6-7): answers stay on the
 server until grading, the server grades from a signed ticket, receipts and certificates are HMAC-signed and bound to what
-they say; a forged, altered, replayed or foreign token is refused. The exam and certificate use the eight published courses
+they say; a forged, altered, replayed or foreign token is refused. The certificates use the eight published courses
 and their actual question banks."""
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 
 from birds.web import academy
 from birds.web import academy_cert as cert
-from birds.web.academy_content import ACADEMY_DIR, BANK_DIR, EXAM_SIZE, QUIZ_SIZE, Content
+from birds.web.academy_content import ACADEMY_DIR, BANK_DIR, QUIZ_SIZE, Content
 from birds.web.server import ApiError, RateLimiter, create_app
 from tests.test_web import SECRET, settings
 
@@ -56,14 +56,6 @@ def pass_quiz(client: TestClient, store: Content, cid: str) -> str:
     )
     assert r.status_code == 200 and r.json()["passed"], r.text
     return r.json()["receipt"]
-
-
-def pass_exam(client: TestClient, store: Content, wrong: int = 0) -> dict:
-    served = client.get("/api/academy/exam").json()
-    answers = right_answers(store, served)
-    for i in range(wrong):
-        answers[i] = (answers[i] + 1) % len(served["questions"][i]["choices"])
-    return client.post("/api/academy/exam", json={"ticket": served["ticket"], "answers": answers}).json()
 
 
 # ------------------------------------------------------------------ tokens
@@ -178,6 +170,21 @@ def test_ticket_replay_tamper_and_other_quiz(eight):
     assert r.status_code == 400 and r.json()["detail"]["code"] == "bad_ticket"
 
 
+def test_stale_ticket_cannot_grade_fewer_questions_or_changed_choices(eight):
+    client = make(eight)
+    served = client.get("/api/academy/quiz/usage").json()
+    original = payload(served["ticket"])
+    answers = right_answers(eight, served)
+    for fields in (
+        {"q": original["q"][:1], "o": original["o"][:1]},
+        {"q": [original["q"][0]] * QUIZ_SIZE},
+        {"o": [original["o"][0][:-1], *original["o"][1:]]},
+    ):
+        ticket = cert.sign({**original, **fields}, cert.derive_key(SECRET))
+        refused = client.post("/api/academy/quiz/usage", json={"ticket": ticket, "answers": answers})
+        assert refused.status_code == 400 and refused.json()["detail"]["code"] == "bad_ticket"
+
+
 def test_body_limits_and_unknown_quiz(eight):
     c = make(eight)
     assert (
@@ -197,62 +204,152 @@ def test_rate_limit(eight):
     assert codes[:3] == [200, 200, 200] and codes[3:] == [429, 429]
 
 
-# ------------------------------------------------------------------ exam and certificate
+# ------------------------------------------------------------------ course and final certificates
 
 
-def test_published_programme_opens_the_exam(eight):
+def test_published_programme_offers_eight_quizzes_and_no_separate_exam(eight):
     assert len(eight.plan_ids) == 8
     assert set(eight.plan_ids) == set(eight.courses) == set(eight.banks)
     assert sum(len(c["lessons"]) for c in eight.courses.values()) == 55
-    assert eight.exam_open and eight.catalog()["exam"]["open"]
+    assert eight.certificate_open and eight.catalog()["certificate"]["open"]
+    assert "exam" not in eight.catalog()
     assert all(eight.quiz_open(cid) for cid in eight.plan_ids)
-    assert make(eight).get("/api/academy/exam").status_code == 200
+    client = make(eight)
+    assert client.get("/api/academy/exam").status_code == 404
+    assert client.post("/api/academy/exam", json={}).status_code == 404
 
 
-def test_missing_bank_closes_exam_and_certificate_but_other_quizzes_still_work(eight, tmp_path):
+def test_each_quiz_covers_every_lesson_once_or_more_without_duplicate_questions(eight):
+    client = make(eight)
+    for cid in eight.plan_ids:
+        questions = {q["id"]: q["lesson"] for q in eight.banks[cid]}
+        expected = {lesson["id"] for lesson in eight.courses[cid]["lessons"]}
+        for _ in range(5):
+            served = client.get(f"/api/academy/quiz/{cid}").json()
+            ids = [q["id"] for q in served["questions"]]
+            assert len(ids) == len(set(ids)) == QUIZ_SIZE
+            assert {questions[qid] for qid in ids} == expected
+            assert payload(served["ticket"])["q"] == ids
+
+
+def test_missing_bank_blocks_only_that_course_and_final_certificate(eight, tmp_path):
     for cid in eight.plan_ids:
         if cid != "societe":
             shutil.copy(BANK_DIR / f"{cid}.json", tmp_path)
     partial = Content(ACADEMY_DIR, tmp_path)
     assert set(partial.courses) == set(eight.plan_ids)
-    assert not partial.exam_open and not partial.catalog()["exam"]["open"]
+    assert not partial.certificate_open and not partial.catalog()["certificate"]["open"]
     client = make(partial)
     assert client.get("/api/academy/quiz/societe").status_code == 404
-    assert payload(pass_quiz(client, partial, "travail"))["c"] == "travail"
-    for r in (
-        client.get("/api/academy/exam"),
-        client.post("/api/academy/exam", json={}),
-        client.post("/api/academy/certificate", json={"name": "Camille"}),
-    ):
-        assert r.status_code == 409 and r.json()["detail"]["code"] == "exam_closed"
+    data = {"name": "Camille", "receipts": [pass_quiz(client, partial, "travail")]}
+    assert client.post("/api/academy/certificate", json={**data, "course": "travail"}).status_code == 200
+    assert client.post("/api/academy/certificate", json={**data, "course": "societe"}).status_code == 400
+    blocked = client.post("/api/academy/certificate", json=data)
+    assert blocked.status_code == 409 and blocked.json()["detail"]["code"] == "certificate_closed"
 
 
-def test_exam_draws_from_every_course_and_needs_80_percent(eight):
+def test_eight_course_certificates_then_final_without_exhausting_real_rate_limit(eight):
+    with TestClient(create_app(settings())) as c:
+        receipts = []
+        for i, cid in enumerate(eight.plan_ids):
+            served = c.get(f"/api/academy/quiz/{cid}").json()
+            answers = right_answers(eight, served)
+            wrong = i % 4
+            answers[:wrong] = [None] * wrong
+            result = c.post(f"/api/academy/quiz/{cid}", json={"ticket": served["ticket"], "answers": answers})
+            receipts.append(result.json()["receipt"])
+            data = {"name": "Alex Taylor", "lang": "en", "course": cid, "receipts": [receipts[-1]]}
+            issued = c.post("/api/academy/certificate", json=data)
+            assert issued.status_code == 200, issued.text
+            row = issued.json()
+            assert row["scope"] == "course" and row["course"] == cid
+            assert row["url"] == "/en/academy/certificate/" + row["token"]
+            assert payload(row["token"])["scope"] == "course"
+            check = c.get("/api/academy/certificate/" + row["token"]).json()
+            assert check["valid"] and check["scope"] == "course" and not check["legacy_exam"]
+            assert check["course"] == cid and [q["id"] for q in check["courses"]] == [cid]
+            assert check["score"] == 10 - wrong and check["total"] == 10
+        # The order in the browser need not be the order of the courses in the plan.
+        final = c.post("/api/academy/certificate", json={"name": "Alex Taylor", "receipts": receipts[::-1]})
+        assert final.status_code == 200, final.text
+        check = c.get("/api/academy/certificate/" + final.json()["token"]).json()
+        assert check["valid"] and check["scope"] == "final" and check["course"] is None
+        assert [x["id"] for x in check["courses"]] == eight.plan_ids
+        assert (check["score"], check["total"]) == (68, 80)
+
+
+def test_old_anonymous_passes_and_issued_certificates_keep_their_meaning(eight):
     c = make(eight)
-    served = c.get("/api/academy/exam").json()
-    assert len(served["questions"]) == EXAM_SIZE and served["pass"] == 0.8
-    drawn = {q["id"] for q in served["questions"]}
-    assert len(drawn) == EXAM_SIZE
-    for cid in eight.plan_ids:
-        pool = {q["id"] for q in eight.banks[cid] if q["exam"]}
-        assert len(drawn & pool) >= EXAM_SIZE // len(eight.plan_ids)
-    assert all("answer" not in q and "why" not in q for q in served["questions"])
-    assert pass_exam(c, eight, wrong=7)["passed"] is False  # 23 / 30
-    r = pass_exam(c, eight, wrong=6)  # 24 / 30 = 80 %
-    assert r["passed"] and r["score"] == 24 and cert.verify(r["receipt"], cert.derive_key(SECRET), kind="exam")
+    key = cert.derive_key(SECRET)
+    # The old format had no scope. Its final exam grade is not an aggregate quiz grade.
+    legacy = cert.sign(
+        {
+            "k": "cert",
+            "n": "Charlie Test",
+            "l": "fr",
+            "s": 24,
+            "t": 30,
+            "iat": 1600000000,
+            "c": eight.plan_ids,
+            "p": ["verifier"],
+        },
+        key,
+    )
+    verified = c.get("/api/academy/certificate/" + legacy).json()
+    assert verified["valid"] and verified["legacy_exam"] and verified["scope"] == "final"
+    assert (verified["score"], verified["total"]) == (24, 30)
+    assert verified["id"] == cert.short_id(legacy, key) and verified["url"].endswith(legacy)
+    receipts = [
+        cert.sign({"k": "course", "c": cid, "s": 7, "n": 10, "iat": int(time.time()) - 86400}, key)
+        for cid in eight.plan_ids
+    ]
+    final = c.post("/api/academy/certificate", json={"name": "Charlie Test", "receipts": receipts}).json()
+    checked = c.get("/api/academy/certificate/" + final["token"]).json()
+    assert not checked["legacy_exam"] and (checked["score"], checked["total"]) == (56, 80)
+    one = {"name": "Charlie Test", "receipts": receipts[:1], "course": eight.plan_ids[0]}
+    assert c.post("/api/academy/certificate", json=one).json()["scope"] == "course"
+
+
+def test_course_requires_one_matching_pass_and_cannot_be_upgraded(eight):
+    c = make(eight)
+    first, second = eight.plan_ids[:2]
+    one, two = pass_quiz(c, eight, first), pass_quiz(c, eight, second)
+    data = {"name": "Camille", "receipts": [one]}
+    for fields in (
+        {},
+        {"course": None},
+        {"course": ""},
+        {"course": "unknown"},
+        {"course": second},
+        {"course": first, "receipts": [one, two]},
+        {"course": first, "receipts": []},
+        {"receipts": [one] * 8},
+        {"scope": "final", "score": 80, "total": 80},
+    ):
+        assert c.post("/api/academy/certificate", json={**data, **fields}).status_code == 400
+    issued = c.post("/api/academy/certificate", json={**data, "course": first}).json()
+    p = payload(issued["token"])
+    p.update(scope="final", c=eight.plan_ids)
+    altered = (
+        base64.urlsafe_b64encode(json.dumps(p).encode()).decode().rstrip("=") + "." + issued["token"].split(".")[1]
+    )
+    assert c.get("/api/academy/certificate/" + altered).json() == {"valid": False, "reason": "signature"}
+    assert (
+        c.post("/api/academy/certificate", json={**data, "course": first, "receipts": [issued["token"]]}).status_code
+        == 400
+    )
 
 
 def test_certificate_issue_and_verify(eight):
     c = make(eight)
     receipts = [pass_quiz(c, eight, cid) for cid in eight.plan_ids]
-    exam = pass_exam(c, eight)["receipt"]
     r = c.post("/api/academy/certificate", json={"name": "  Camille   Dupont", "lang": "fr", "receipts": receipts,
-                                                 "exam": exam, "pledges": ["verifier", "sobriete", "humain"]})  # fmt: skip
+                                                 "pledges": ["verifier", "sobriete", "humain"]})  # fmt: skip
     assert r.status_code == 200, r.text
     out = r.json()
     assert out["url"] == f"/academie/certificat/{out['token']}" and out["id"].startswith("BA-")
     v = c.get(f"/api/academy/certificate/{out['token']}").json()
-    assert v["valid"] and v["name"] == "Camille Dupont" and v["score"] == 30 and v["total"] == 30
+    assert v["valid"] and v["name"] == "Camille Dupont" and v["score"] == 80 and v["total"] == 80
     assert v["id"] == out["id"] and [x["id"] for x in v["courses"]] == eight.plan_ids
     assert v["pledges"] == ["verifier", "sobriete", "humain"]
     assert v["url"].endswith(out["url"]) and v["qr"]["size"] >= 21 and v["qr"]["path"].startswith("M")
@@ -271,8 +368,7 @@ def test_certificate_issue_and_verify(eight):
 def test_certificate_refusals(eight, monkeypatch):
     c = make(eight)
     receipts = [pass_quiz(c, eight, cid) for cid in eight.plan_ids]
-    exam = pass_exam(c, eight)["receipt"]
-    base = {"name": "Camille", "receipts": receipts, "exam": exam}
+    base = {"name": "Camille", "receipts": receipts}
 
     def post(**kw):
         return c.post("/api/academy/certificate", json={**base, **kw})
@@ -283,13 +379,17 @@ def test_certificate_refusals(eight, monkeypatch):
     k = cert.derive_key(SECRET)
     weak = cert.sign({"k": "course", "c": eight.plan_ids[0], "s": 6, "n": 10, "iat": int(time.time())}, k)
     assert post(receipts=[weak, *receipts[1:]]).json()["detail"]["code"] == "courses_missing"  # a failed quiz
+    exam = cert.sign({"k": "exam", "s": 30, "n": 30, "iat": int(time.time())}, k)
     assert post(receipts=[exam, *receipts[1:]]).json()["detail"]["code"] == "bad_receipt"  # an exam receipt as a course
     foreign = cert.sign({"k": "course", "c": eight.plan_ids[0], "s": 10, "n": 10, "iat": int(time.time())},
                         cert.derive_key(b"another-secret"))  # fmt: skip
     assert post(receipts=[foreign, *receipts[1:]]).json()["detail"]["code"] == "bad_receipt"
-    low = cert.sign({"k": "exam", "s": 23, "n": 30, "iat": int(time.time())}, k)
-    assert post(exam=low).json()["detail"]["code"] == "bad_exam"
-    assert post(exam=receipts[0]).json()["detail"]["code"] == "bad_exam"
+    assert post(exam=exam, receipts=receipts[1:]).json()["detail"]["code"] == "courses_missing"
+    expired = cert.sign({**payload(receipts[0]), "iat": int(time.time()) - cert.RECEIPT_TTL - 60}, k)
+    assert post(receipts=[expired, *receipts[1:]]).json()["detail"]["code"] == "bad_receipt"
+    for fields in ({"n": 1, "s": 1}, {"n": 10, "s": 11}, {"s": True}, {"s": "10"}):
+        invalid = cert.sign({**payload(receipts[0]), **fields}, k)
+        assert post(receipts=[invalid, *receipts[1:]]).json()["detail"]["code"] == "courses_missing"
     assert post(name="Eve‮esreveR").json()["detail"]["code"] == "name_chars"
     assert post(name="A").json()["detail"]["code"] == "name_length"
     assert post(pledges=["verifier", "verifier"]).json()["detail"]["code"] == "bad_pledges"

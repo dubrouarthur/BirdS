@@ -90,6 +90,19 @@ def verify(
     return payload
 
 
+def valid_quiz_score(payload: dict, size: int, minimum: float) -> bool:
+    """Validate a verified course receipt's marks before counting them toward any certificate."""
+    score, total = payload.get("s"), payload.get("n")
+    return (
+        type(score) is int
+        and type(total) is int
+        and total == size
+        and total > 0
+        and 0 <= score <= total
+        and score / total >= minimum
+    )
+
+
 def short_id(token: str, key: bytes) -> str:
     """« BA-7K2M-Q9XD-4FTP-H3WN »: 80 bits of HMAC(K, "id" + payload) in Crockford base32, four groups of four."""
     head = token.split(".")[0]

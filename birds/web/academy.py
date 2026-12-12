@@ -2,8 +2,8 @@
 
 Pages (``/academie/…`` in French, ``/en/academy/…`` in English) all return the one shell ``static/academy/shell.html``
 with the language set by the address, the page's title and a readable ``<noscript>`` copy of its text; the shell's
-modules draw the rest. The API grades the course quizzes and the final exam on the server (answers never reach the
-browser), returns signed receipts, issues certificates as signed tokens and checks them. The progress API can
+modules draw the rest. The server grades each course quiz and signs its pass receipt. A public certificate covers
+either one passed course or all eight. Earlier certificates retain the score of the retired final exam. The progress API can
 save lesson marks and pass receipts for an account, never the answers or the learner's name.
 """
 
@@ -25,8 +25,8 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from . import academy_cert as cert
-from . import accounts, assets
-from .academy_content import EXAM_PASS, EXAM_SIZE, ID, QUIZ_PASS, QUIZ_SIZE, Content, content
+from . import accounts, assets, quota
+from .academy_content import ID, QUIZ_PASS, QUIZ_SIZE, Content, content
 
 SHELL = assets.STATIC_DIR / "academy" / "shell.html"
 MAX_BODY = 16 * 1024
@@ -37,12 +37,12 @@ WORDS = {
     "fr": {"home": "/academie", "exam": "examen", "cert": "certificat", "glossary": "glossaire",
            "title": "Bird Academy", "tagline": "Comprendre l'IA, bien l'utiliser, savoir ce qu'elle consomme.",
            "noscript": "Les exercices, les quiz et le certificat demandent JavaScript ; le texte des leçons reste lisible ici.",
-           "exam_t": "Examen final", "cert_t": "Certificat", "glossary_t": "Glossaire", "soon": "bientôt",
+           "exam_t": "Bilan des parcours", "cert_t": "Certificat", "glossary_t": "Glossaire", "soon": "bientôt",
            "goal": "Objectif", "takeaways": "Points clés"},
     "en": {"home": "/en/academy", "exam": "exam", "cert": "certificate", "glossary": "glossary",
            "title": "Bird Academy", "tagline": "Understand AI, use it well, know what it consumes.",
            "noscript": "Exercises, quizzes and the certificate need JavaScript; the lessons' text stays readable here.",
-           "exam_t": "Final exam", "cert_t": "Certificate", "glossary_t": "Glossary", "soon": "coming soon",
+           "exam_t": "Course review", "cert_t": "Certificate", "glossary_t": "Glossary", "soon": "coming soon",
            "goal": "Goal", "takeaways": "Key takeaways"},
 }  # fmt: skip
 
@@ -64,11 +64,19 @@ class _Seen:
             return True
 
 
-def _shell(lang: str, title: str, desc: str, body: str, *, noindex: bool, alt: str, cert_on: bool) -> HTMLResponse:
+def _shell(
+    lang: str, title: str, desc: str, body: str, *, noindex: bool, alt: str, cert_on: bool, preload: str = ""
+) -> HTMLResponse:
     page = SHELL.read_text(encoding="utf-8")
     base = f"/static/v/{assets.version()}/academy/"
     other = "en" if lang == "fr" else "fr"
+    link = (
+        f'<link rel="preload" as="fetch" href="{html.escape(base + preload, quote=True)}" crossorigin>'
+        if preload
+        else ""
+    )
     page = (page.replace("__LANG__", lang).replace("__BASE__", base).replace("__STATIC__", base[: -len("academy/")])
+            .replace("__PAGE_PRELOAD__", link)
             .replace("__TITLE__", html.escape(title)).replace("__DESC__", html.escape(desc, quote=True))
             .replace("__ROBOTS__", "noindex, nofollow" if noindex else "index, follow")
             .replace("__ALT__", html.escape(alt, quote=True)).replace("__OTHER__", other)
@@ -138,6 +146,9 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
              api_error: type[Exception], limiter: Any, store: Callable[[], Content] = content) -> None:  # fmt: skip
     """Pages and API of the Academy. ``limiter``: a ``RateLimiter(30)`` of its own; ``store``: the content (tests)."""
     seen = _Seen()
+    # Viewing all nine certificates immediately after completing the eight
+    # quizzes should not exhaust the budget for quiz requests and issuance.
+    verification_budget = accounts.Window(30, 60)
 
     def key() -> bytes:
         return cert.derive_key(s.signing_secret)
@@ -149,7 +160,12 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
         c = store()
         w = WORDS[lang]
         o = WORDS["en" if lang == "fr" else "fr"]
-        title, desc, body, alt = w["title"], w["tagline"], _noscript_home(c, lang), o["home"]
+        title, desc, body, alt = w["title"], w["tagline"], "", o["home"]
+        preload = ""
+        if kind in ("course", "lesson") and cid in c.courses:
+            preload = f"courses/{cid}.json"
+        elif kind == "glossary":
+            preload = f"glossary-{lang}.json"
         noindex = False
         if kind == "course":
             if cid not in c.plan_ids:
@@ -175,7 +191,16 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
                 label, route = ("Attestation partenaire" if lang == "fr" else "Partner attestation"), "attestation"
             title, alt, noindex = f"{label} · {w['title']}", f"{o['home']}/{route}/{token}", True
             body = f"<h1>{label}</h1><p>{_e(w['noscript'])}</p>"
-        return _shell(lang, title, desc, body, noindex=noindex, alt=alt, cert_on=cert_on())
+        return _shell(
+            lang,
+            title,
+            desc,
+            body or _noscript_home(c, lang),
+            noindex=noindex,
+            alt=alt,
+            cert_on=cert_on(),
+            preload=preload,
+        )
 
     def ok_id(value: str) -> str:
         if not ID.match(value or ""):
@@ -253,10 +278,7 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
     academy_programs.register(app, s, same_origin=same_origin, client_ip=client_ip, api_error=api_error,
                               store=store, body_of=body_of, qr=_qr)
 
-    def bank_index(c: Content) -> dict[str, dict]:
-        return {q["id"]: q for qs in c.banks.values() for q in qs}
-
-    def serve(c: Content, scope: str, picked: list[dict], member=None) -> dict:
+    def serve(scope: str, picked: list[dict], member=None) -> dict:
         rnd = secrets.SystemRandom()
         perms = []
         out = []
@@ -273,7 +295,7 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
         ticket = cert.sign(payload, key())
         return {"questions": out, "ticket": ticket, "expires": issued + cert.TICKET_TTL}
 
-    def grade(c: Content, scope: str, data: dict, size_pass: float) -> tuple[int, int, list[dict], dict]:
+    def grade(c: Content, scope: str, data: dict) -> tuple[int, int, list[dict], dict]:
         try:
             t = cert.verify(str(data.get("ticket") or ""), key(), kind="ticket", ttl=cert.TICKET_TTL)
         except cert.BadToken as exc:
@@ -282,13 +304,15 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
             raise api_error(400, "bad_ticket", "this ticket belongs to another quiz")
         answers = data.get("answers")
         ids, perms = t.get("q") or [], t.get("o") or []
+        if len(ids) != QUIZ_SIZE or len(perms) != QUIZ_SIZE or len(set(ids)) != QUIZ_SIZE:
+            raise api_error(400, "bad_ticket", "this quiz changed since it was served: start it again")
         if not isinstance(answers, list) or len(answers) != len(ids):
             raise api_error(400, "bad_answers", "one answer per question")
-        index = bank_index(c)
+        index = {q["id"]: q for q in c.banks[scope]}
         score, details = 0, []
         for qid, perm, ans in zip(ids, perms, answers, strict=True):
             q = index.get(qid)
-            if q is None:
+            if q is None or sorted(perm) != list(range(len(q["choices"]))):
                 raise api_error(400, "bad_ticket", "this quiz changed since it was served: start it again")
             right = perm.index(q["answer"])
             chosen = ans if isinstance(ans, int) and not isinstance(ans, bool) and 0 <= ans < len(perm) else None
@@ -303,8 +327,23 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
         c = store()
         if not ID.match(course) or not c.quiz_open(course):
             raise api_error(404, "not_found", "no quiz for this course yet")
-        picked = secrets.SystemRandom().sample(c.banks[course], QUIZ_SIZE)
-        return {**serve(c, course, picked, accounts.current_user(request)), "pass": QUIZ_PASS}
+        # Cover the full course before drawing the remaining questions. Keep
+        # the lesson order out of the quiz and never ask the same item twice.
+        rnd = secrets.SystemRandom()
+        groups = {lesson["id"]: [] for lesson in c.courses[course]["lessons"]}
+        for question in c.banks[course]:
+            if question["lesson"] in groups:
+                groups[question["lesson"]].append(question)
+        if not groups or len(groups) > QUIZ_SIZE or not all(groups.values()):
+            raise api_error(503, "quiz_unavailable", "the course quiz is incomplete")
+        picked = [rnd.choice(group) for group in groups.values()]
+        chosen = {question["id"] for question in picked}
+        rest = [q for group in groups.values() for q in group if q["id"] not in chosen]
+        if len(rest) < QUIZ_SIZE - len(picked):
+            raise api_error(503, "quiz_unavailable", "the course quiz is incomplete")
+        picked += rnd.sample(rest, QUIZ_SIZE - len(picked))
+        rnd.shuffle(picked)
+        return {**serve(course, picked, accounts.current_user(request)), "pass": QUIZ_PASS}
 
     @app.post("/api/academy/quiz/{course}", include_in_schema=False)
     async def quiz_post(request: Request, course: str):
@@ -313,7 +352,7 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
         c = store()
         if not ID.match(course) or not c.quiz_open(course):
             raise api_error(404, "not_found", "no quiz for this course yet")
-        score, total, details, t = grade(c, course, data, QUIZ_PASS)
+        score, total, details, t = grade(c, course, data)
         passed = total > 0 and score / total >= QUIZ_PASS
         first = seen.first(str(t.get("x")))
         out = {"score": score, "total": total, "passed": passed and first, "explanations": details}
@@ -330,38 +369,6 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
             out["receipt"] = cert.sign(receipt, key())
         return out
 
-    @app.get("/api/academy/exam", include_in_schema=False)
-    def exam_get(request: Request):
-        guard(request)
-        c = store()
-        if not c.exam_open:
-            raise api_error(409, "exam_closed", "the final exam opens once every course is published")
-        rnd = secrets.SystemRandom()
-        pools = {cid: [q for q in c.banks[cid] if q.get("exam")] for cid in c.plan_ids}
-        per = EXAM_SIZE // len(pools)
-        picked = [q for qs in pools.values() for q in rnd.sample(qs, min(per, len(qs)))]
-        rest = [q for qs in pools.values() for q in qs if q not in picked]
-        picked += rnd.sample(rest, min(EXAM_SIZE - len(picked), len(rest)))
-        rnd.shuffle(picked)
-        return {**serve(c, "exam", picked), "pass": EXAM_PASS}
-
-    @app.post("/api/academy/exam", include_in_schema=False)
-    async def exam_post(request: Request):
-        guard(request)
-        data = await body_of(request)
-        c = store()
-        if not c.exam_open:
-            raise api_error(409, "exam_closed", "the final exam opens once every course is published")
-        score, total, details, t = grade(c, "exam", data, EXAM_PASS)
-        passed = total >= EXAM_SIZE and score / total >= EXAM_PASS
-        first = seen.first(str(t.get("x")))
-        out = {"score": score, "total": total, "passed": passed and first, "explanations": details}
-        if passed and first:
-            out["receipt"] = cert.sign({"k": "exam", "s": score, "n": total, "iat": int(time.time())}, key())
-        elif passed:
-            out["note"] = "already_graded"
-        return out
-
     @app.post("/api/academy/certificate", include_in_schema=False)
     async def certificate_post(request: Request):
         guard(request)
@@ -369,47 +376,70 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
         if not cert_on():
             raise api_error(503, "certificate_unavailable", "certificates are not available on this instance")
         c = store()
-        if not c.exam_open:
-            raise api_error(409, "exam_closed", "the certificate opens once every course is published")
+        # Only an explicit, published course ID selects the single-course path.
+        # Omitting it always means all eight quizzes, even if one receipt was supplied.
+        course = data.get("course")
+        if "course" in data:
+            if not isinstance(course, str) or course not in c.plan_ids or not c.quiz_open(course):
+                raise api_error(400, "bad_course", "choose a published course")
+            scope, required = "course", [course]
+        else:
+            if not c.certificate_open or len(set(c.plan_ids)) != 8:
+                raise api_error(409, "certificate_closed", "the full certificate requires all eight quizzes")
+            scope, required = "final", c.plan_ids
         try:
             name = cert.normalize_name(data.get("name"))
         except ValueError as exc:
             raise api_error(400, str(exc), "a name of 2 to 60 letters, without control characters") from exc
         k = key()
-        courses: set[str] = set()
         receipts = data.get("receipts")
-        if not isinstance(receipts, list) or len(receipts) > 16:
+        if not isinstance(receipts, list) or len(receipts) > len(required):
             raise api_error(400, "bad_receipts", "one receipt per course")
-        for r in receipts:
+        scores = {}
+        for receipt in receipts:
             try:
-                p = cert.verify(str(r), k, kind="course", ttl=cert.RECEIPT_TTL)
+                passed = cert.verify(receipt, k, kind="course", ttl=cert.RECEIPT_TTL)
             except cert.BadToken as exc:
                 raise api_error(400, "bad_receipt", f"a course receipt is not valid ({exc.reason})") from exc
-            if p.get("c") in c.plan_ids and p.get("n", 0) > 0 and p.get("s", 0) / p["n"] >= QUIZ_PASS:
-                courses.add(p["c"])
-        missing = [cid for cid in c.plan_ids if cid not in courses]
+            cid, score = passed.get("c"), passed.get("s")
+            if cid in required and cert.valid_quiz_score(passed, QUIZ_SIZE, QUIZ_PASS):
+                scores[cid] = score
+        missing = [cid for cid in required if cid not in scores]
         if missing:
-            raise api_error(400, "courses_missing", "every course quiz must be passed", missing=missing)
-        try:
-            ex = cert.verify(str(data.get("exam") or ""), k, kind="exam", ttl=cert.RECEIPT_TTL)
-        except cert.BadToken as exc:
-            raise api_error(400, "bad_exam", f"the exam receipt is not valid ({exc.reason})") from exc
-        if not (ex.get("n", 0) >= EXAM_SIZE and ex.get("s", 0) / ex["n"] >= EXAM_PASS):
-            raise api_error(400, "bad_exam", "the exam is passed with 80 %")
+            raise api_error(400, "courses_missing", "pass each required course quiz", missing=missing)
         pledges = data.get("pledges") or []
-        if not isinstance(pledges, list) or len(pledges) > 3 or len(set(pledges)) != len(pledges) \
-                or any(p not in PLEDGES for p in pledges):  # fmt: skip
+        if (
+            not isinstance(pledges, list)
+            or len(pledges) > 3
+            or any(p not in PLEDGES for p in pledges)
+            or len(set(pledges)) != len(pledges)
+        ):
             raise api_error(400, "bad_pledges", "up to three pledges of the list")
         lang = "en" if data.get("lang") == "en" else "fr"
-        token = cert.sign({"k": "cert", "n": name, "l": lang, "s": ex["s"], "t": ex["n"], "iat": int(time.time()),
-                           "c": [cid for cid in c.plan_ids], "p": pledges}, k)  # fmt: skip
+        # Sign only the public result. No receipt, subject tag or old exam field enters the token.
+        token = cert.sign(
+            {
+                "k": "cert",
+                "scope": scope,
+                "n": name,
+                "l": lang,
+                "s": sum(scores.values()),
+                "t": QUIZ_SIZE * len(required),
+                "iat": int(time.time()),
+                "c": required,
+                "p": pledges,
+            },
+            k,
+        )
         sid = cert.short_id(token, k)
         path = f"{WORDS[lang]['home']}/{WORDS[lang]['cert']}/{token}"
-        return JSONResponse({"token": token, "id": sid, "url": path})
+        return JSONResponse({"token": token, "id": sid, "url": path, "scope": scope, "course": course})
 
     @app.get("/api/academy/certificate/{token}", include_in_schema=False)
     def certificate_get(request: Request, token: str):
-        guard(request)
+        same_origin(request)
+        if not verification_budget.allow(quota.network(client_ip(request))):
+            raise api_error(429, "rate_limited", "too many requests, wait a minute")
         if not cert_on():
             return JSONResponse({"valid": False, "reason": "unavailable"}, status_code=503)
         k = key()
@@ -424,7 +454,10 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
         titles = {e["id"]: e["title"] for e in c.plan["courses"]}
         lang = "en" if p.get("l") == "en" else "fr"
         url = str(request.base_url).rstrip("/") + f"{WORDS[lang]['home']}/{WORDS[lang]['cert']}/{token}"
+        # Version-one certificates had no scope and displayed the separate exam score.
+        scope = p.get("scope", "final")
         return {"valid": True, "url": url, "qr": _qr(url), "id": sid, "name": p.get("n"), "lang": p.get("l"),
+                "scope": scope, "course": p["c"][0] if scope == "course" else None, "legacy_exam": "scope" not in p,
                 "date": time.strftime("%Y-%m-%d", time.gmtime(p["iat"])), "score": p.get("s"), "total": p.get("t"),
                 "courses": [{"id": cid, "title": titles.get(cid, {"fr": cid, "en": cid})} for cid in p.get("c", [])],
                 "pledges": [x for x in p.get("p", []) if x in PLEDGES]}  # fmt: skip

@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from birds.web import academy_cert as cert
 from birds.web.academy_content import content
-from tests.test_academy_cert import pass_exam, pass_quiz
+from tests.test_academy_cert import pass_quiz
 from tests.test_accounts import EMAIL, KEY, make, sign_in
 
 PATH = "/api/academy/progress"
@@ -139,7 +139,8 @@ def test_only_published_marks_and_signed_unexpired_passes_can_sync():
         assert sign_in(c).status_code == 200
         begin = guard(c.get(PATH).json())
         course = pass_quiz(c, content(), "decouvrir")
-        exam = pass_exam(c, content())["receipt"]
+        # Legacy devices can still sync an existing exam receipt. New devices may omit it.
+        exam = cert.sign({"k": "exam", "s": 25, "n": 30, "iat": int(time.time())}, cert.derive_key(KEY))
         old = cert.sign(
             {"k": "course", "c": "usage", "s": 10, "n": 10, "iat": int(time.time()) - cert.RECEIPT_TTL - 60},
             cert.derive_key(KEY),
@@ -157,7 +158,11 @@ def test_only_published_marks_and_signed_unexpired_passes_can_sync():
         assert c.get(PATH).json()["progress"] == expected
         # A stored pass can expire between visits. Recheck even on read.
         db.rows[next(iter(db.users))] = (2, 0, {**data, "exam": course})
-        assert c.get(PATH).json()["progress"] == {**expected, "exam": ""}
+        read = c.get(PATH).json()
+        assert read["progress"] == {**expected, "exam": ""}
+        no_exam = {field: value for field, value in data.items() if field != "exam"}
+        written = c.put(PATH, json={**guard(read), "progress": no_exam})
+        assert written.status_code == 200 and written.json()["progress"] == {**expected, "exam": ""}
 
 
 def test_storage_failure_is_not_an_empty_snapshot_or_a_guest():
