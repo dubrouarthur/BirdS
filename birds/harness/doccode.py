@@ -98,7 +98,7 @@ d.toc()                                   # contents with page numbers, after th
 d.heading("A title that says the point", 1)   # levels 1-3
 d.para("Full sentences, **bold** key words, a {{field}}.", source=1)
 d.bullets(["…", ("Label", "explanation")], numbered=False)
-d.kpis([("1 240", "membres", "+8 % sur un an"), ("36", "événements")])
+d.kpis([("1 240", "clients", "+8 % sur un an"), ("36", "projets livrés")])
 d.table(["Poste", "Montant (€)"], [["Loyer", 12000], ["Énergie", 3400]], title="what it shows", total=True)
 d.chart("column", ["2024", "2025"], {"Ventes": [120, 150]}, title="the point it shows", unit="€")  # column | bar \
 | line | pie | doughnut | stacked; numbers only
@@ -114,9 +114,9 @@ sentences")
 d.cv_side("Compétences", ["…"]); d.cv_side("Langues", [("Anglais", "B2")])
 d.cv_section("Expérience"); d.cv_entry("Role", "{{Entreprise}}", "{{2024 – 2025}}", bullets=["a verb, a result"])
 # contract (kind="contract")
-d.parties([("le Fournisseur", ["{{Raison sociale}}", "SIRET {{SIRET}}"]), ("le Client", ["…"])])
+d.parties([("le Propriétaire", ["{{Nom}}", "{{Adresse}}"]), ("le Locataire", ["…"])])
 d.article("Objet", ["clause", "…"], items=["…"])     # numbered « Article 1 — Objet » for you
-d.signatures(["Pour le Fournisseur", "Pour le Client"])
+d.signatures(["Le Propriétaire", "Le Locataire"])
 d.save()
 Every block takes source= (a number of sources.json, the pages your tools read, or a short text such as \
 "Chiffres communiqués"); images.json lists the pictures Bird's tools found (ids img1…); the sources and credits are \

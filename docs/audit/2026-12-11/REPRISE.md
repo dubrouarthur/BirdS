@@ -295,3 +295,15 @@ Rien en production avant le verdict chiffré.
   Recommandé au propriétaire : `--parallel 2 -kvu --threads-http 8 -c 262144 -ngl 999 --jinja --alias bird-35b-fast`
   (+ `-ctk q8_0 -ctv q8_0` si la mémoire manque). Veille `b9busqnju` : dès que `/props` montre un autre `n_ctx`,
   mettre `BIRD_MODEL_35B_FAST_CONTEXT` (Vercel, id 65QExhuAyPXDFxn9) à la nouvelle valeur et redéployer.
+
+## 00:25 UTC (12/12) — contexte 256 k en production ; Qwen Code : spike réussi, intégration lancée ; tableur
+
+- Serveur du modèle : `-c 262144 --parallel 2 -kvu` (lu sur `/props` : n_ctx 262144, 2 emplacements). Test en direct :
+  prompt de 81 613 jetons, aiguille retrouvée, 54,8 s. `BIRD_MODEL_35B_FAST_CONTEXT` = 262144 (Vercel), redéployé
+  `dpl_2Fsshu6E9szdMPzNvn89t1iJzjhW` READY (même commit 8edad2c).
+- Qwen Code 0.29.9 : spike OK (`docs/audit/2026-12-11/qwencode-engine-spike.md`) — tâche témoin en 3 tours, 21,6 s,
+  appels d'outils lus tels quels ; télémétrie (*.rum.aliyuncs.com, models.dev) bloquée par la porte. Clé du modèle
+  absente de Railway → relais de préférence sur le serveur de Bird. Lot `wf_12fa98ef-da5` repris avec le script
+  `bird-qwencode-engine-adopt.js` (spike en cache) : Implement → chat → Measure → Review (tâche `wpjnu187q`).
+- Tableur : régression « ancienne version du tableur » en diagnostic (journaux de prod, bisect) : lot
+  `wf_fd6fccc1-d31` (tâche `w1xbq9zhl`).

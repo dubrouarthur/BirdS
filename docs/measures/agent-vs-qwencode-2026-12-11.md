@@ -186,7 +186,10 @@ l'itération suivante), graphique de J8 tenu (avant : ignoré), graphique de J3 
 Sur les 20 tours « après », aucun chiffre inventé. Langue : 20/20 en français.
 
 **Contrôles** : `tests/test_agent_qwencode.py` 21/21 ; `node --test tests/js/*.mjs` 1215/1215 ;
-`ruff check birds tests scripts` propre ; banc des déclenchements **38565/38565** (inchangé) ; suite complète : SUITE.
+`ruff check birds tests scripts` propre ; banc des déclenchements **38565/38565** (inchangé) ; suite complète
+12318 passés, 13 en échec, tous hors de ces changements : 9 déjà en échec avant (pyfix, pystate, tools_mix — runner
+local ; static_css, web payload, tools_reliability) et 4 venus de lots parallèles (air, libellé de `generate_image`,
+icônes de connecteurs).
 
 **Pas fait, et pourquoi.**
 - P8/P9 échantillonnage (`min_p 0`, profil « code », pas de coupe de réflexion) : déjà mesurés en bras A/B dans
