@@ -33,6 +33,25 @@ async function check(browser, lang, colorScheme) {
   assert.ok(await nav.isVisible());
   assert.ok(await page.locator(".feature-controls").isHidden());
 
+  // The hero diagram and additional guidance work without a pointer.
+  for (const width of [1440, 360]) {
+    await page.setViewportSize({ width, height: 780 });
+    const toggle = page.locator(".energy-key summary");
+    await toggle.focus();
+    await page.keyboard.press("Enter");
+    assert.ok(await page.locator(".energy-overview").isVisible());
+    assert.ok(await page.locator(".horizon").isHidden());
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    await page.keyboard.press("Enter");
+    assert.ok(await page.locator(".horizon").isVisible());
+  }
+  for (const summary of await page.locator(".home-fold summary").all()) {
+    await summary.focus();
+    await page.keyboard.press("Enter");
+    assert.ok(await summary.evaluate(s => s.parentElement.open && s.nextElementSibling.offsetHeight > 0));
+    await page.keyboard.press("Enter");
+  }
+
   // Read every card with the buttons, then go back using native horizontal scrolling.
   await page.setViewportSize({ width: 360, height: 780 });
   await nav.waitFor({ state: "hidden" });
@@ -42,7 +61,7 @@ async function check(browser, lang, colorScheme) {
   assert.equal(await gallery.getAttribute("tabindex"), "0");
   assert.equal(await buttons.first().getAttribute("aria-disabled"), "true");
   const names = await gallery.locator(".bt-tag").allTextContents();
-  assert.ok(names.length > 1);
+  assert.equal(names[0], "PowerPoint");
   for (const [i, title] of names.entries()) {
     if (i) await buttons.last().click();
     await page.waitForFunction(

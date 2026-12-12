@@ -651,9 +651,9 @@ Surtitre (micro-label, sans pastille) : Conçu en France · Bird S 4B
 
 # Rapprocher les besoins *de l’énergie disponible.*
 
-Léger. Installé où vous voulez.
+Léger. L’hébergement.
 
-Bird propose de petits modèles pour de *vrais* usages, de la rédaction d’un rapport à la relecture du code. Leur légèreté permet de les installer près de sources d’énergie variées.
+Bird transforme vos notes en présentation, compare deux devis ou vous aide à tester une page web. Demandez une modification dans la même conversation.
 
 [Essayer Bird →]  ·  Notre philosophie de l’énergie → (/energie)
 
@@ -661,7 +661,7 @@ Dessin : le soleil, le vent et l’eau reliés à Bird, le point bleu (celui de 
 vers l’énergie, plutôt que l’inverse. »
 
 (3 décembre 2026, demande du fondateur : « Rapprocher les besoins de l’énergie disponible, c’est ça Bird » devient le
-titre de l’accueil, avec son dessin ; « Léger. Installé où vous voulez. » passe en sous-titre. L’échange rejoué quitte le
+titre de l’accueil, avec son dessin ; « Léger. L’hébergement. » passe en sous-titre. L’échange rejoué quitte le
 héros pour la section suivante.)
 
 ### Accueil — « Bird au travail » (FR)
@@ -693,7 +693,7 @@ Un modèle léger se déplace facilement. Installez Bird chez vous ou dans le ce
 - **Chez vous** — Sur vos propres serveurs, sur site.
 - **Le cloud de votre choix** — Le centre de données que vous choisissez.
 
-Conçu en France, léger par nature : Bird s’installe là où l’énergie vous convient.
+Choisissez un hébergement adapté à votre équipe.
 Parler de votre installation → (si le formulaire ou le lien e-mail est disponible)
 
 ### Home — hero (EN)
@@ -704,7 +704,7 @@ Eyebrow (micro-label, no pill): Designed in France · Bird S 4B
 
 Light. Installed wherever you want.
 
-Bird uses small models for *real* work, from revising reports to reviewing code. Their lightness makes it easier to run them close to varied energy sources.
+Bird turns meeting notes into slides, compares quotes and helps you test a web page. Ask for changes in the same conversation.
 
 [Try Bird →]  ·  Our energy philosophy → (/en/energy)
 
@@ -742,7 +742,7 @@ to clean energy.
 - **On your premises** — On your own servers, on site.
 - **Your choice of cloud** — The data centre you pick.
 
-Designed in France, light by nature: Bird goes where the energy suits you.
+Find a setup that fits your team.
 Talk about your setup → (when the form or email link is available)
 
 ## Mission et ton — refonte éditoriale (décembre 2026) / Mission and tone — editorial redesign (December 2026)
@@ -988,7 +988,7 @@ ajoutée. Aucun chiffre, aucun client, aucun prix, aucune certification, aucun l
 bêta fermée, sur invitation), aucune adresse (le lien « Nous écrire » mène au formulaire ou à la messagerie).
 Les quatre étapes détaillées (Collecter, Entraîner, Évaluer, Déployer) restent sur la page « Entraîner Bird » ; ici
 elles tiennent dans l’étape « Un pilote sur vos cas ». La phrase « Un petit modèle s’entraîne pour un coût bien
-inférieur » passe dans l’atout « Un coût bien inférieur. ».
+inférieur » passe dans l’atout « Le budget. ».
 
 ### FR
 
@@ -996,22 +996,22 @@ Bird dans mon entreprise · conçu en France
 
 ## Un petit modèle, *à la taille* de votre entreprise.
 
-Bird apprend vos documents, vos formats, votre ton et vos procédures, s’installe là où vous le décidez et fait le travail de tous les jours avec une fraction du calcul des géants.
+Commencez par une tâche récurrente, comme classer des demandes ou vérifier des devis. Un pilote sur vos exemples permet de mesurer les résultats avant le déploiement.
 
 [Entraîner Bird sur vos tâches →] (/entrainer)  ·  Nous écrire → (si le formulaire ou le lien e-mail est disponible)
 
-- **Vos données, sous contrôle.** Vous choisissez ce que Bird apprend. Votre version vous est réservée : ce qu’il apprend chez vous reste chez vous.
-- **Installé où vous voulez.** Chez vous ou dans le centre de données de votre choix, au plus près de l’énergie disponible.
-- **Un coût bien inférieur.** Un petit modèle s’entraîne vite, pour un coût bien inférieur à celui d’un grand. Une procédure change ? Il se met à jour sans repartir de zéro.
-- **Sobre et vif.** Moins de calcul à chaque mot : des réponses vives, une empreinte légère.
-- **À votre façon.** Vos modèles de documents, votre vocabulaire, vos procédures, et vos propres agents avec Bird AI Studio.
-- **Fiable, sources à l’appui.** Bird s’appuie sur des outils qui calculent et sur des sources qu’il cite, plutôt que de deviner. Chaque étape reste visible.
+- **Les données autorisées.** Listez les pièces utiles et retirez les données sensibles qui ne sont pas nécessaires à la tâche.
+- **L’hébergement.** Précisez où vos documents peuvent être traités et qui peut y accéder.
+- **Le budget.** Comparez le coût du pilote au temps gagné par votre équipe.
+- **Le délai de réponse.** Testez un petit dossier, puis un dossier volumineux aux heures de pointe.
+- **Le format attendu.** Fournissez un exemple de document validé et les champs que Bird doit toujours renseigner.
+- **Le contrôle qualité.** Gardez des dossiers à part pour le test. Comptez les erreurs et notez les corrections nécessaires.
 
 En trois étapes :
 
-1. **On en parle.** Vos tâches, vos documents, vos contraintes.
-2. **Un pilote sur vos cas.** Quelques exemples collectés, Bird s’entraîne, puis on compare sur vos cas réels, avant toute mise en service.
-3. **Bird chez vous.** Votre version de Bird, prête pour votre équipe, là où vous l’avez décidé, mise en place avec l’équipe Bird.
+1. **Définir la tâche.** Quels documents recevez-vous et quel résultat attendez-vous ?
+2. **Tester sur vos dossiers.** Votre équipe vérifie les résultats sur des cas courants et des exceptions.
+3. **Décider du déploiement.** Si le test est concluant, préparez avec nous l’installation et la prise en main par votre équipe.
 
 ### EN
 
@@ -1019,22 +1019,22 @@ Bird in my company · designed in France
 
 ## A small model, *sized* for your company.
 
-Bird learns your documents, your formats, your tone and your procedures, installs where you decide and does everyday work with a fraction of the giants’ compute.
+Start with a recurring task, such as sorting requests or checking quotes. Run a pilot on your own examples to see how well Bird performs before deployment.
 
 [Train Bird on your tasks →] (/en/training)  ·  Write to us → (when the form or email link is available)
 
-- **Your data, under control.** You choose what Bird learns. Your version is yours alone: what it learns with you stays with you.
-- **Installed where you want.** On your premises or in the data centre you choose, as close as possible to available energy.
-- **A far lower cost.** A small model trains fast, at a far lower cost than a large one. A procedure changes? It updates without starting from scratch.
-- **Frugal and quick.** Less compute for every word: quick answers, a light footprint.
-- **Your way.** Your document templates, your vocabulary, your procedures, and your own agents with Bird AI Studio.
-- **Reliable, sources shown.** Bird relies on tools that compute and on sources it cites, rather than guessing. Every step stays visible.
+- **Allowed data.** Identify the files you need and remove sensitive information that the task does not require.
+- **Hosting.** Specify where your files can be processed and who may access them.
+- **Budget.** Compare the cost of the pilot with the time saved by your team.
+- **Response time.** Test a small file, then a large one at peak hours.
+- **Output format.** Provide an approved sample and list the fields Bird should always fill in.
+- **Quality checks.** Set aside files for testing. Count errors and record any corrections needed.
 
 In three steps:
 
-1. **We talk.** Your tasks, your documents, your constraints.
-2. **A pilot on your cases.** A few examples collected, Bird trains, then we compare on your real cases, before anything goes live.
-3. **Bird, where you want it.** Your own version of Bird, ready for your team, where you decided, set up with the Bird team.
+1. **Define the task.** What files do you receive and what should the result look like?
+2. **Try it on your files.** Your team reviews results on typical examples and unusual cases.
+3. **Decide on deployment.** If the pilot meets your goals, plan the rollout and onboarding with our team.
 
 ## Outils et alignement (9 décembre 2026) / Tools and alignment (9 December 2026)
 

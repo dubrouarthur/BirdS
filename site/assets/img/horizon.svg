@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 700 560">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#87bef6"/><stop offset=".46" stop-color="#f8f2d9"/><stop offset=".77" stop-color="#f1bf83"/>
+    </linearGradient>
+    <linearGradient id="water" x2=".6" y2=".9">
+      <stop stop-color="#ffe2a1"/><stop offset=".35" stop-color="#9adbed"/><stop offset="1" stop-color="#467bd0"/>
+    </linearGradient>
+    <linearGradient id="cliff" x2="1" y2=".6">
+      <stop stop-color="#123068"/><stop offset="1" stop-color="#165699"/>
+    </linearGradient>
+    <linearGradient id="light" x2="0" y2="1">
+      <stop stop-color="#fffae5"/><stop offset="1" stop-color="#ffdb83"/>
+    </linearGradient>
+    <g id="bird" fill="currentColor">
+      <path d="M5 49C15 45.5 26 40.5 36 34.5c3-1.8 5.2-5.1 8.4-7.1 3.9-2.4 8.6-1.5 10.8 1.9L61.5 30.4l-5.6 2.3c-1 3.1-3.4 5.7-6.9 7.4C38 45.2 22 49.5 5 49z"/>
+      <path d="M40.5 31.5C38.5 21 30 10.5 14.5 5.5c4.2 6.8 6.2 14.2 8.2 20.9 1.3 4.3 3.3 8.2 6.8 11.3zM43.5 28.5c.5-7.8 3.8-15.8 10.8-22.3-1 5.9-.3 10.7-.8 15.3-.3 3.2-1.7 5.8-4.6 7.6z"/>
+    </g>
+    <path id="blade" d="M0 0Q-5-10-4-18L-1-83Q2-67 3-37L4-12Z"/>
+    <g id="wind" fill="#fffffa" stroke="#719dc8" stroke-width=".7">
+      <path d="M-1.5 0L-4 129H4L1.5 0Z"/>
+      <use xlink:href="#blade"/><use xlink:href="#blade" transform="rotate(120)"/><use xlink:href="#blade" transform="rotate(240)"/>
+      <circle r="4.3"/>
+    </g>
+    <path id="tree" d="M0 0l-4 16 2-1-7 12 4-2-9 13 7-3-10 14 8-3-11 13 18-3v11h4V56l18 3-11-13 8 3-10-14 7 3-9-13 4 2-7-12 2 1z"/>
+    <g id="wood">
+      <use xlink:href="#tree" transform="translate(0 26) scale(.5 .8)"/>
+      <use xlink:href="#tree" transform="translate(15 14) scale(.55 .95)"/>
+      <use xlink:href="#tree" transform="translate(28 22) scale(.4 .82)"/>
+      <use xlink:href="#tree" transform="translate(41 0) scale(.66 1.25)"/>
+      <use xlink:href="#tree" transform="translate(59 20) scale(.46 .93)"/>
+    </g>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h700v560H0z"/>
+  <g fill="#fffcf0" opacity=".58">
+    <path d="M0 125q64 5 104 17l-74-4q70 12 123 12L0 151zM0 168q61 8 128 9l-128-1zM700 119q-88 8-216 51l109-24-17 8q51-10 124-10zM700 156l-91 15 91-5Z"/>
+    <path d="M254 208q76-15 145-4l-46 1 36 4zM510 189l79-4-52 7z"/>
+  </g>
+  <circle cx="414" cy="210" r="115" fill="url(#light)"/>
+  <g color="#0b2350">
+    <use xlink:href="#bird" transform="translate(155 122) rotate(5) scale(2.07)"/>
+    <use xlink:href="#bird" transform="translate(299 114) rotate(16) scale(.97)"/>
+    <use xlink:href="#bird" transform="translate(372 77) rotate(1) scale(.64)"/>
+    <use xlink:href="#bird" transform="translate(95 230) rotate(9) scale(.67)"/>
+  </g>
+  <path fill="#f3cf9b" d="M0 225l107 48 43-8 43-19 82 25 36-9 30-10 16 1 55-17 68 20 57-28 163 16v169H0z"/>
+  <path fill="#94b7ca" d="M0 259l75 36 30-12 61 14 64-9 18-9 73 17 58-19 51 9 23-10 56-3 71-27 21 5 43-15 56-43v182H0Z"/>
+  <path fill="#6b9dc0" d="M0 257q42-12 82 3l99 32 19 1 115 24 65-10 47-17 39 5 53-18 83 4 98-18v129H0Z"/>
+  <use xlink:href="#wind" transform="translate(350 277) scale(.48)"/>
+  <use xlink:href="#wind" transform="translate(432 248) scale(.67)"/>
+  <use xlink:href="#wind" transform="translate(551 194) scale(1.09)"/>
+  <path fill="#397fb1" d="M0 266q110-4 235 62l48 7 39 15q174-60 247-53t131-37v144H0Z"/>
+  <path fill="#255fb0" d="M307 357q207-19 393-90v126H307Z"/>
+  <path fill="url(#water)" d="M0 356q309-3 700 0v204H0Z"/>
+  <path fill="#fff3c8" d="M303 363h127l-93 2zm50 8h43l-22 2zm61 13l-108 1 30-2zm-55 12l47 2h-96zm12 10l-87 2 55-3zm-113 15l110-3-81 4z"/>
+  <path fill="url(#cliff)" d="M0 279q40 1 73 14l76 30q31 11 67 15l42 19 63 8-153 13 46 12L0 418Z"/>
+  <g fill="#19376d">
+    <use xlink:href="#wood" transform="translate(9 263) scale(.56)"/>
+    <use xlink:href="#wood" transform="translate(39 263) scale(.49)"/>
+    <use xlink:href="#wood" transform="translate(78 280) scale(.38)"/>
+    <use xlink:href="#wood" transform="translate(93 296) scale(.32)"/>
+    <path d="M700 308q-49-2-92 21l-70 31-99 17 164 5-102 21 199 11z"/>
+  </g>
+  <path fill="#368ab1" d="M0 338q84 45 188 63l85 20-102 13 88 17 115 24L0 504Z"/>
+  <path fill="#14468d" d="M700 357q-53 34-181 73l-106 16 48 11-134 19 136 12 237-14Z"/>
+  <g stroke="#c7edee" stroke-width="2" opacity=".61">
+    <path d="M94 394h190m112 38h144m-353 10h85m46 13h68m-151 30h239m-46 28h132m-208-5h73m91 17h131"/>
+  </g>
+  <g fill="#102c60">
+    <use xlink:href="#wood" transform="translate(603 306) scale(.61)"/>
+    <use xlink:href="#wood" transform="translate(643 277) scale(.89)"/>
+    <path d="M0 368q81 66 172 100t295 92H0Z"/>
+  </g>
+  <g fill="#091e49">
+    <use xlink:href="#wood" transform="translate(0 306) scale(1.45)"/>
+    <use xlink:href="#wood" transform="translate(79 393) scale(.96)"/>
+    <use xlink:href="#wood" transform="translate(149 444) scale(.66)"/>
+    <path d="M0 385q160 117 333 144l145 31H0Z"/>
+    <use xlink:href="#wood" transform="translate(480 459) scale(.95)"/>
+    <use xlink:href="#wood" transform="translate(576 352) scale(1.51)"/>
+    <use xlink:href="#wood" transform="translate(645 282) scale(2.14)"/>
+    <path d="M700 358q-33 62-97 100l-78 41-96 35-101 26h372Z"/>
+  </g>
+</svg>
