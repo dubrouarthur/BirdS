@@ -666,6 +666,10 @@ function loadTurns(list) {
                 : {}), // prettier-ignore
             }
           : { steps: [], files: [], ...x, ui: {} };
+      if (out.error?.code === "rate_limited") {
+        delete out.error.detail;
+        delete out.error.message;
+      }
       delete out.alts;
       if (validGroup(x.alts, x.role))
         out.alts = {
@@ -3034,9 +3038,35 @@ function stopWaiting(redraw = true) {
   }
 }
 
+// Manual retry only. Never persist a gateway diagnostic.
+function rateLimitError(detail, response) {
+  const wait = retryAfter(response?.headers.get("retry-after"), retryAfter(detail?.retry_after, 60));
+  return {
+    code: "rate_limited",
+    cause: detail?.code === "concurrency_limit" ? "concurrency_limit" : undefined,
+    retryAt: Date.now() + wait * 1000,
+  };
+}
+
 let rateTimer = 0;
-let rateTick = 0;
-/** After the turn: the model's state for the dot, and the automatic retry once a 429's countdown is over. */
+// One timer for the visible notices, including after reload.
+function rateCountdown(turn) {
+  if (rateTimer || (turn && turn.error?.code !== "rate_limited")) return;
+  for (const el of document.querySelectorAll(".notice[data-error=rate_limited] [data-until]")) {
+    const s = Math.ceil((el.dataset.until - Date.now()) / 1000);
+    if (s > 0) {
+      el.textContent = t("error.rate.wait", { s });
+      rateTimer ||= setTimeout(() => {
+        rateTimer = 0;
+        rateCountdown();
+      }, 1000);
+    } else {
+      el.closest(".notice")?.querySelector("[data-act=retry]")?.removeAttribute("disabled");
+      el.remove();
+    }
+  }
+}
+
 function afterTurn(turn) {
   if (turn.mode === "server" || turn.mode === "user") {
     if (turn.status === "done") state.modelTrouble = null;
@@ -3055,41 +3085,6 @@ function afterTurn(turn) {
     else if (turn.status === "error" && turn.error?.code === "waking") {
       if (state.waitTurn !== turn.id) waitForModel(turn);
     } else if (wakingShown()) closeWaking();
-  }
-  if (turn.status === "error" && turn.error?.retryAt) {
-    const conv = state.conv;
-    clearTimeout(rateTimer);
-    clearInterval(rateTick);
-    announce(
-      t("error.rate.wait", {
-        s: Math.ceil((turn.error.retryAt - Date.now()) / 1000),
-      }),
-    );
-    rateTick = setInterval(() => {
-      for (const el of document.querySelectorAll("[data-until]")) {
-        const s = Math.max(
-          0,
-          Math.ceil((Number(el.dataset.until) - Date.now()) / 1000),
-        );
-        el.textContent = t("error.rate.wait", { s });
-      }
-    }, 1000);
-    rateTimer = setTimeout(
-      () => {
-        clearInterval(rateTick);
-        const i = state.conv === conv ? conv.turns.indexOf(turn) : -1;
-        if (
-          i >= 0 &&
-          i === conv.turns.length - 1 &&
-          turn.status === "error" &&
-          !state.busy
-        ) {
-          announce(t("error.rate.sent"));
-          regenerate(i);
-        } else if (state.conv === conv) renderConversation();
-      },
-      Math.max(0, turn.error.retryAt - Date.now()),
-    );
   }
   updateTop();
 }
@@ -3768,7 +3763,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       break;
     }
     case "error":
-      turn.error = {
+      turn.error = event.code === "rate_limited" ? rateLimitError(event) : {
         code: event.code || "internal",
         message: event.code === "turn_gone" ? t("rs.gone") : String(event.message || t("turn.error")),
         detail: event.detail ? String(event.detail) : "",
@@ -4143,25 +4138,12 @@ async function runTurn(turn, extra = {}, partial = null) {
       // the day's quota has its own code and card (quota.js): no countdown, no automatic resend
       const quotaHit = response.status === 429 && detail?.code === "quota_reached";
       if (quotaHit) quotaRefused(detail, response.headers);
-      turn.error = {
-        code: quotaHit
-          ? "quota_reached"
-          : response.status === 429 && !unpaired
-            ? "rate_limited"
-            : detail?.code || `http_${response.status}`,
+      turn.error = response.status === 429 && !unpaired && !quotaHit ? rateLimitError(detail, response) : {
+        code: quotaHit ? "quota_reached" : detail?.code || `http_${response.status}`,
         message: httpMessage(response.status, detail),
-        // a 429 keeps « rate_limited » (countdown, resend); its cause picks the card's words
-        cause: detail?.code === "concurrency_limit" ? "concurrency_limit" : undefined,
-        // the raw status and the server's own words, folded under « Détails techniques »
-        detail: [`HTTP ${response.status}`, detail?.message]
-          .filter(Boolean)
-          .join(" · "),
+        // Other failures keep diagnostics folded under « Détails techniques ».
+        detail: [`HTTP ${response.status}`, detail?.message].filter(Boolean).join(" · "),
       };
-      if (response.status === 429 && !unpaired && !quotaHit)
-        // a countdown from Retry-After, then the message goes again on its own (announced)
-        turn.error.retryAt =
-          Date.now() +
-          retryAfter(response.headers.get("retry-after"), 30) * 1000;
       if (detail?.code === "confirm_invalid" && turn.confirm) {
         // the approval expired before it was used: nothing was allowed and nothing ran, so the turn never says
         // « Vous avez autorisé cette action » and the waiting step is not shown as a failure
@@ -4354,7 +4336,7 @@ async function runTurn(turn, extra = {}, partial = null) {
       const shownText = document.querySelector(
         `[data-turn="${turn.id}"] .notice-text p`,
       )?.textContent;
-      announce(shownText || turn.error.message);
+      announce(shownText || turn.error.message || errorText(turn.error.code, t));
     }
     if (shown) {
       updateComposer();
@@ -4557,6 +4539,19 @@ function regenerate(at, intent = "retry") {
   if (turns[i]?.role !== "assistant" || turns[i - 1]?.role !== "user") return;
   const failed = turns[i].status === "error";
   const dropped = turns[i];
+  if (dropped.error?.code === "rate_limited") {
+    if (dropped.error.retryAt > Date.now()) return;
+    const user = turns[i - 1];
+    // A thumbnail after a reload cannot replace the original.
+    if ((user.images?.length && !sentImages.get(user)?.length) ||
+        user.attachments?.some(({ name }) => !conv.attachments.some(a => a.name === name && !a.lost && a.content))) {
+      input().value ||= user.content;
+      autosize();
+      updateComposer();
+      input().focus();
+      return toast(t("error.rate.file"), "info");
+    }
+  }
   const turn = newAssistantTurn();
   // « Refaire autrement »: the intent of this version (a bird for « Avec réflexion » / « Plus sobre », a typed
   // request field for the others, birds/harness/redo.py); kept on the version, measured under it (« 412 → 128 mots »)
@@ -5838,7 +5833,7 @@ async function init() {
     onEdit: editLast,
     onEditSend: editSend,
     onEditing: composerWaits,
-    onDrawn: (turn) => (markConvLang(turn), adsMod?.place()), // a redrawn answer keeps its sponsored card
+    onDrawn: (turn) => (markConvLang(turn), rateCountdown(turn), adsMod?.place()), // a redrawn answer keeps its sponsored card
     onContinue: continueAnswer,
     canResume,
     onResumeTurn: resumeTurn,

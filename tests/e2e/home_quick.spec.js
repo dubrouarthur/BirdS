@@ -404,7 +404,7 @@ async function model(browser, opts) {
     `${tag}: « Me prévenir » says it checks every 30 s`,
   );
   await p.locator('[data-act="stop-wait"]').click();
-  // a 429 without a code: words, a countdown, then the message goes again on its own
+  // A 429 without a code pauses the retry button. Only an explicit click may resend the message.
   p.plan = ["429", "down"];
   await p.fill("#composer-input", "Encore");
   await p.keyboard.press("Control+Enter");
@@ -417,7 +417,10 @@ async function model(browser, opts) {
   );
   const n = p.chats.length;
   await p.waitForTimeout(3800);
-  check(p.chats.length > n, `${tag}: sent again after the countdown`);
+  check(p.chats.length === n, `${tag}: no automatic resend after the countdown`);
+  await Promise.all([p.waitForResponse("**/api/chat"), p.locator('.notice [data-act="retry"]').last().click()]);
+  check(p.chats.length === n + 1, `${tag}: retried once on request`);
+  await p.waitForFunction(() => !document.querySelector('.turn-bird[aria-busy="true"]'));
   // answers already running from this network: its own words (not « too many requests »), then the same countdown
   p.plan = ["429c", "down"];
   const before = p.chats.length;
@@ -446,8 +449,8 @@ async function model(browser, opts) {
     !/demandes en peu|requests in a short/.test(rc) && !/HTTP 429/.test(rc.split(fr ? "Détails" : "Technical")[0]) && !!(await p.$(".notice [data-until]")),
     `${tag}: concurrency_limit in its own words, with the countdown`,
   );
-  for (let i = 0; i < 60 && p.chats.length < before + 2; i++) await p.waitForTimeout(100); // the resend, node side
-  check(p.chats.length >= before + 2, `${tag}: sent again after the concurrency countdown`);
+  await p.locator(".notice [data-until]").waitFor({ state: "detached", timeout: 5000 });
+  check(p.chats.length === before + 1, `${tag}: no automatic loop on a busy network`);
   // a friendly code with the server's English text: the French sentence, the raw text folded away
   p.plan = ["422"];
   await p.fill("#composer-input", "Une image");
