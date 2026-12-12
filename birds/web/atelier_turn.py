@@ -386,11 +386,10 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                           "A project version was recovered after the workspace connection dropped. "
                           "I couldn’t confirm task completion. Please check the result.")
         elif collecting:
+            from .atelier_resume import pending_message
+
             run.report["atelier_recovery_pending"] = True
-            run.answer = ("La connexion à l’Atelier a été coupée. Je ne peux pas encore confirmer la sauvegarde. "
-                          "Vérifiez le projet avant de relancer la tâche." if lang != "en" else
-                          "The workspace connection dropped. I can’t confirm the save yet. "
-                          "Check the project before repeating the task.")
+            run.answer = pending_message(lang)
         if web_tools:
             run.sources = atelier_sources.read_sources(db, record)
         save_note = result.saved.note(lang) if result.saved and (result.saved.skipped or result.saved.conflicts) else ""

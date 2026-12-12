@@ -45,7 +45,10 @@ Il ne contient ni discussion, ni fichiers, ni sortie du terminal. Il suit la pur
 Si les lectures de la sortie ou de l’archive échouent à cause d’une coupure, Bird vérifie la tâche d’origine
 sur le même Atelier isolé. Si la tâche est terminée et que le délai le permet, il récupère les fichiers sans
 relancer Qwen, les commandes ou les tests. Il signale que la fin du travail reste à vérifier. Si la tâche tourne
-encore ou que le délai est trop court, le reçu reste disponible pour une reprise sur une autre instance.
+encore ou que le délai est trop court, « Reprendre » reste disponible sur la dernière réponse tant que le reçu
+est valide. Chaque clic envoie une seule lecture authentifiée à `/api/chat/resume?turn=…&project=1`, y compris
+sur l’instance qui a terminé le flux. Si le travail est encore en cours, le bouton reste disponible. Rouvrir la
+conversation ne lance aucune vérification automatique de cette sauvegarde.
 
 La reprise exige le même propriétaire, la même machine et la même branche. Elle ne peut enregistrer de fichiers
 que sur la version de départ et ne montre une version sauvegardée que si elle est toujours en tête du projet.

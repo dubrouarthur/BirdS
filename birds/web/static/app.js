@@ -3886,12 +3886,12 @@ function adsAfter(turn, conv) {
 
 // — answers that pick up (docs/RESUME.md)
 
-const RESUME_WAITS = [400, 1500, 4000, 8000]; // ms before each try to read on (the network often comes back fast)
-const RESUME_OFFLINE_MS = 30000; // offline: how long to wait for the network before showing « Reprendre »
-const RESUME_MAX_AGE_MS = 15 * 60 * 1000; // past this, the server has let the turn go for sure (live_turns.py)
+const RESUME_WAITS = [400, 1500, 4000, 8000];
+const RESUME_OFFLINE_MS = 30000;
+const RESUME_MAX_AGE_MS = 15 * 60 * 1000;
 const KEPT_ON_RESUME = ["id", "role", "mode", "reflexion", "thinking", "studio", "agent", "redo", "alts", "ts"];
 
-/** An AbortController that also aborts when `parent` does (the person's Stop cuts every read of the turn). */
+// Stop cancels all reads.
 function linkedAbort(parent) {
   const a = new AbortController();
   if (parent.signal.aborted) a.abort();
@@ -3899,14 +3899,12 @@ function linkedAbort(parent) {
   return a;
 }
 
-/** Wait `ms`, or until `signal` aborts. */
 const pause = (ms, signal) =>
   new Promise((resolve) => {
     const id = window.setTimeout(resolve, ms);
     signal.addEventListener("abort", () => (window.clearTimeout(id), resolve()), { once: true });
   });
 
-/** Wait for the network (the « online » event), at most `ms`. */
 const backOnline = (ms, signal) =>
   navigator.onLine === false
     ? new Promise((resolve) => {
@@ -3917,23 +3915,21 @@ const backOnline = (ms, signal) =>
       })
     : Promise.resolve();
 
-/** Read on the turn the server keeps (turn.resume = {id, n}): its stream from event n, or null (gone, Stop, or the
- * network did not come back: the « Reprendre » card). `setAttempt` gets the read's own AbortController; `said`, the
- * toast (a dropped connection, or « Reprendre » / a reload: rs.picking). */
+// Resume a stream at frame n. Explicit project checks make one request per click.
 async function reattach(turn, controller, setAttempt, said = "rs.reconnecting") {
   const r = turn.resume;
   if (!r?.id) return null;
   turn.reconnecting = true;
   if (state.conv?.turns.includes(turn)) toast(t(said), "info", { ms: 4000 }); // said once, calmly
   try {
-    for (const wait of RESUME_WAITS) {
+    for (const wait of r.project ? [0] : RESUME_WAITS) {
       await pause(wait, controller.signal);
       await backOnline(RESUME_OFFLINE_MS, controller.signal);
       if (controller.signal.aborted) return null;
       const a = linkedAbort(controller);
       setAttempt(a);
       try {
-        const res = await fetch(`/api/chat/resume?turn=${encodeURIComponent(r.id)}&after=${r.n | 0}`, {
+        const res = await fetch(`/api/chat/resume?turn=${encodeURIComponent(r.id)}&after=${r.n | 0}${r.project ? "&project=1" : ""}`, {
           headers: { ...requestHeaders(), Accept: "text/event-stream" },
           signal: a.signal,
           cache: "no-store",
@@ -3956,25 +3952,22 @@ async function reattach(turn, controller, setAttempt, said = "rs.reconnecting") 
   }
 }
 
-/** Whether « Reprendre » can read this dropped turn on (the server may still keep it). */
 function canResume(turn) {
   return (
     !!CU &&
     turn?.role === "assistant" &&
-    turn.status === "error" &&
-    turn.error?.code === "dropped" &&
+    ((turn.status === "error" && turn.error?.code === "dropped") || (turn.status === "done" && turn.resume?.project)) &&
     !!turn.resume?.id &&
     !turn.resume.gone &&
     Date.now() - (turn.resume.at || 0) < RESUME_MAX_AGE_MS
   );
 }
 
-/** « Reprendre » (and a reload during an answer): the turn the server kept is read again from its first event, in
- * place; what the page had drawn is drawn again from the same events, the rest follows live. No new generation. */
+// Replay in place, without a new generation.
 function resumeTurn(turn) {
   const conv = state.conv;
   if (state.busy || !conv || conv.turns[conv.turns.length - 1] !== turn || !canResume(turn)) return;
-  const key = { id: turn.resume.id, at: turn.resume.at, n: 0 };
+  const key = { id: turn.resume.id, at: turn.resume.at, n: 0, project: turn.resume.project };
   const partial = { ...turn };
   const kept = Object.fromEntries(KEPT_ON_RESUME.filter((k) => turn[k] !== undefined).map((k) => [k, turn[k]]));
   for (const k of Object.keys(turn)) delete turn[k];
@@ -4185,8 +4178,6 @@ async function runTurn(turn, extra = {}, partial = null) {
       return;
     }
     responseVersion(response); // a deployment since this page was loaded: its new cards need the new code
-    // the server keeps this turn going and its events a short time (docs/RESUME.md): a dropped connection, or a
-    // reload, reads on from the event the page had (turn.resume, saved with the turn)
     if (!reattachOnly) {
       const liveId = response.headers.get("x-bird-turn");
       turn.resume = liveId ? { id: liveId, n: 0, at: Date.now() } : null;
@@ -4213,6 +4204,7 @@ async function runTurn(turn, extra = {}, partial = null) {
       } else if (event.type === "final") {
         // the answer and its receipt are in: the turn ends here for the user, late events follow (readLate)
         finished = true;
+        if (turn.resume) turn.resume.project = event.atelier_pending === true;
         if (typeof event.title_ticket === "string") turn.titleTicket = event.title_ticket;
         late = Array.isArray(event.pending) && event.pending.length > 0;
         if (late && event.pending.includes("suggestions") && turn.answer)
@@ -4236,14 +4228,13 @@ async function runTurn(turn, extra = {}, partial = null) {
         // Stop, or a turn the server does not keep (temporary chat, Bird local): as before, below
         if (controller.signal.aborted || !turn.resume) throw error;
       }
-      if (finished || controller.signal.aborted || !turn.resume) break;
-      // the stream ended or was cut before its last event: the same turn, read on from the event it had
+      if (finished || controller.signal.aborted || !turn.resume || turn.resume.project) break;
       response = await reattach(turn, controller, (a) => (attempt = a));
       if (!response) break; // the « Reprendre » card below (or « Réessayer » when the turn is gone)
       stalled = false;
       lastByte = Date.now();
     }
-    if (finished) turn.resume = null; // read to its end: nothing to pick up any more
+    if (finished && !turn.resume?.project) turn.resume = null;
     if (finished && turn.status === "running" && !turn.answer) {
       // the plan card waits for « Lancer »; a long task's slice ended: the next one starts below
       if (
@@ -5316,7 +5307,9 @@ function bind() {
       markScope();
       // a reload while the last answer was being written: the server may still keep it, it goes on by itself
       const turns = state.conv?.turns || [];
-      if (canResume(turns[turns.length - 1])) engine().then(() => resumeTurn(turns[turns.length - 1]), () => {});
+      const last = turns[turns.length - 1];
+      if (last?.resume?.project) renderConversation(); // explicit project checks only
+      else if (canResume(last)) engine().then(() => resumeTurn(last), () => {});
     })
     .catch(() => {});
   import("./model-picker.js")
@@ -5831,7 +5824,7 @@ async function init() {
     onEditing: composerWaits,
     onDrawn: (turn) => (markConvLang(turn), adsMod?.place()), // a redrawn answer keeps its sponsored card
     onContinue: continueAnswer,
-    canResume, // « Reprendre »: the answer the server kept going while the connection was lost (docs/RESUME.md)
+    canResume,
     onResumeTurn: resumeTurn,
     onChange: (turn) => (updateTurn(turn), saveConv()),
     onOpenFootprint: () => showView("footprint"),

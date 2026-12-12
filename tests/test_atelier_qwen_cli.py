@@ -381,7 +381,7 @@ def test_real_cli_recovers_completed_files_after_runner_read_outage(tmp_path, lo
         fresh = instance(remote, tmp_path, "reading")
         if outage == "still_running":
             assert not row.get("end") and remote.calls.count("commit") == 0
-            assert run.report["atelier_recovery_pending"] and "confirmer la sauvegarde" in run.answer and not run.chips
+            assert run.report["atelier_recovery_pending"] and "Reprendre" in run.answer and not run.chips
             assert not getattr(run, "canvas", None) and "Terminé" not in run.answer
             monkeypatch.setattr(manager, "ensure", lambda *_a, **_kw: pytest.fail("must not start another machine"))
             row = reader.resume(settings, fresh)

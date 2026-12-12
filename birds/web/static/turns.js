@@ -2775,6 +2775,8 @@ function fillAssistant(el, turn, isLast) {
     renderFiles(turn),
     renderEmail(turn),
     renderError(turn, isLast),
+    isLast && turn.status === "done" && turn.resume?.project && !busyNow() && handlers.canResume?.(turn) &&
+      button("btn-outline btn-small", "play", t("rs.resume"), () => handlers.onResumeTurn(turn), { "data-act": "resume-turn" }),
     turn.status !== "stopped" &&
       turn.answer?.stop_reason === "repetition" &&
       h(

@@ -78,6 +78,51 @@ def _track(ticket, head=""):
     return ws
 
 
+def test_explicit_project_check_bypasses_the_live_stream_once(scenario, monkeypatch):
+    from birds.web import atelier_turn
+    from tests.test_live_turns import frames
+    from tests.test_web import ScriptedBackend
+
+    client, ticket, repo, token, sha = scenario
+    launches = []
+
+    class Interrupted(ScriptedBackend):
+        def run(self, request, ctx):
+            receipt = ctx.atelier_receipt
+            receipt.begin(token, "fr")
+            launches.append(_track(receipt))
+            receipt.recover_lost(None, None, 2)
+            # A different worker is still collecting. A click must not start a polling loop.
+            receipt.store.update_session(receipt.id, lambda row: {**row, "recover_after": time.time() + 60})
+            ctx.emit({"type": "answer", "content": "Première réponse"})
+            ctx.emit({"type": "final", "pending": ["suggestions"]})
+
+    monkeypatch.setattr(atelier_turn, "bind", lambda *_: True)
+    projects = codegit_web.STORE
+    app = create_app(client.app.state.settings, server_backend=Interrupted())
+    monkeypatch.setattr(codegit_web, "STORE", projects)
+    app.state.accounts.enabled = True
+    app.state.account_of = lambda _: USER
+    app.state.engine["store"] = ticket.store
+    with TestClient(app) as browser:
+        response = browser.post("/api/chat", json={"messages": [{"role": "user", "content": "Crée mon site"}]})
+        url = "/api/chat/resume?turn=" + response.headers["x-bird-turn"]
+        final = next(ev for ev in frames(response.text) if ev["type"] == "final")
+        assert final["atelier_pending"] and final["pending"] == []
+        assert "Première réponse" in browser.get(url).text
+        pending = frames(browser.get(url + "&project=1").text)
+        assert [ev["type"] for ev in pending] == ["answer", "final", "done"]
+        assert pending[1]["atelier_pending"] and "Reprendre" in pending[0]["content"]
+        launches[0].before_publish(sha)
+        app.state.account_of = lambda _: None
+        assert browser.get(url + "&project=1").status_code == 404
+        app.state.account_of = lambda _: USER
+        answer = browser.get(url + "&project=1")
+        assert "no-store" in answer.headers["cache-control"]
+        assert "Temps" in answer.text and "atelier_pending" not in answer.text
+        assert "Première réponse" not in answer.text and len(launches) == len(repo.log()) == 1
+
+
 def test_worker_lost_after_git_push_before_end_replays_only_the_exact_candidate(scenario):
     client, ticket, repo, _, sha = scenario
     ws = _track(ticket)

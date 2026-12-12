@@ -2552,6 +2552,8 @@ def create_app(
                     if event is None:
                         break
                     kind = event.get("type")
+                    if kind == "final" and receipt and receipt.pending:
+                        event = {**event, "atelier_pending": True, "pending": []}
                     if kind == "final" and qp is not None and not refunded:
                         # the page stops its main read at « final » (late events only after it): the refund
                         # goes before it, or a visitor's cookie keeps a mission given back (audit, P1)
@@ -2607,7 +2609,7 @@ def create_app(
             yield _sse({"type": "error", "code": "turn_gone", "message": "this answer can no longer be resumed"})
 
     @app.get("/api/chat/resume")
-    async def chat_resume(request: Request, turn: str = "", after: int = 0) -> StreamingResponse:
+    async def chat_resume(request: Request, turn: str = "", after: int = 0, project: bool = False) -> StreamingResponse:
         """Read on a turn of this instance from frame ``after`` (the page counted the frames it had): the answer
         that was being written when the connection dropped, or the page was reloaded (docs/RESUME.md)."""
         guard_request(request)
@@ -2616,13 +2618,15 @@ def create_app(
             receipt = await asyncio.to_thread(atelier_resume.for_request, request, turn)
             if live and (not receipt or receipt.user != live.account):
                 raise ApiError(404, "turn_gone", "turn unavailable")
-            if live is None and receipt:
-                row = await asyncio.to_thread(receipt.read)
-                if row:
-                    return StreamingResponse(recover_project(receipt, row), media_type="text/event-stream",
+            if (live is None or project) and receipt:
+                # An explicit project check bypasses the completed stream's old "pending" answer.
+                row = (await asyncio.to_thread(receipt.resume, s, codegit_web.STORE) if project
+                       else await asyncio.to_thread(receipt.read))
+                if row and (not project or row.get("job")):
+                    return StreamingResponse(recover_project(receipt, row, once=project), media_type="text/event-stream",
                                              headers={"Cache-Control": "no-store, no-transform",
                                                       "X-Accel-Buffering": "no", "X-Bird-Version": assets.version()})
-        if live is None or after < live.base or after < 0 or after > live.total:
+        if project or live is None or after < live.base or after < 0 or after > live.total:
             raise ApiError(404, "turn_gone", "this answer is no longer kept here: send the message again")
         return StreamingResponse(
             follow_turn(live, after),
@@ -2631,7 +2635,12 @@ def create_app(
                      "X-Bird-Version": assets.version()},
         )  # fmt: skip
 
-    async def recover_project(receipt, row):
+    async def recover_project(receipt, row, *, once=False):
+        if once and not row.get("end"):
+            yield _sse({"type": "answer", "content": atelier_resume.pending_message(row["lang"]), "stop_reason": "answer"})
+            yield _sse({"type": "final", "atelier_pending": True})
+            yield _sse({"type": "done"})
+            return
         # A stopped worker may have left a finished task on its VM. Collect that exact
         # snapshot once. Never rerun Qwen, model tools or the user's command.
         until = time.monotonic() + min(s.max_seconds, 250)

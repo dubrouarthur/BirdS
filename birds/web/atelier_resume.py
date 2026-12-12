@@ -23,6 +23,13 @@ class _Busy(Exception):
     pass
 
 
+def pending_message(lang):
+    return ("La connexion à l’Atelier a été coupée. La sauvegarde reste à confirmer. "
+            "« Reprendre » vérifie le projet sans relancer les commandes." if lang != "en" else
+            "The workspace connection dropped. The save is still unconfirmed. "
+            "“Resume” checks the project without running the commands again.")
+
+
 class Receipt:
     def __init__(self, store, secret, uid, turn):
         self.store = store
@@ -32,6 +39,7 @@ class Receipt:
         self.id = base64.b32encode(digest).decode().lower().rstrip("=")
         self.started = False
         self.tracked = False
+        self.pending = False
         self.canvas = (None, None)
         self.progress = None
 
@@ -105,7 +113,8 @@ class Receipt:
             row = self.resume(settings, projects) if collect else self.read()
             if row and row.get("end"):
                 return row.get("head"), False
-            return None, bool(row)
+            self.pending = bool(row)
+            return None, self.pending
         finally:
             # Only _resume's successful collector may close this receipt.
             self.started = False
