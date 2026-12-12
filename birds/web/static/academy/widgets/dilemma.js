@@ -18,7 +18,7 @@ export const PLEDGES = ["verifier", "sources", "donnees", "juste-taille", "sobri
 
 export const STR = {
   fr: {
-    pick: "Quel(s) principe(s) sont en jeu ? (trois au plus)", reveal: "Révéler", next: "Situation suivante",
+    pick: "Quels principes sont en jeu ? Choisissez-en jusqu’à trois.", reveal: "Voir l’explication", next: "Situation suivante", again: "Recommencer",
     expected: "Principe(s) en jeu :", overlap: (a, b) => `${a} sur ${b} trouvé(s).`, caseOf: (i, n) => `Situation ${i} sur ${n}`,
     paraphrase: "paraphrase", choose3: "Choisissez trois engagements.", chosen: (n) => `${n} sur 3 choisis`,
     saved: "Vos trois engagements sont gardés sur cet appareil ; vous pourrez les afficher sur votre certificat.",
@@ -29,7 +29,7 @@ export const STR = {
     p_apprendre: "Je continue d'apprendre comment fonctionne l'IA.", p_partager: "J'explique ce que j'ai appris à mon entourage.",
   },
   en: {
-    pick: "Which principle(s) are at stake? (three at most)", reveal: "Reveal", next: "Next situation",
+    pick: "Which principles are at stake? Choose up to three.", reveal: "Show explanation", next: "Next situation", again: "Start again",
     expected: "Principle(s) at stake:", overlap: (a, b) => `${a} of ${b} found.`, caseOf: (i, n) => `Situation ${i} of ${n}`,
     paraphrase: "paraphrase", choose3: "Choose three commitments.", chosen: (n) => `${n} of 3 chosen`,
     saved: "Your three commitments are kept on this device; you can show them on your certificate.",
@@ -65,7 +65,7 @@ function dilemma(el, props, ctx, t) {
     const sc = score(chosen, c.principles);
     fill(box,
       h("p", { class: "aw-muted", text: t("caseOf", at + 1, cases.length) }),
-      h("blockquote", { class: "aw-case", text: tr(c.text, lang) }),
+      h("blockquote", { class: "aw-case", tabindex: "-1", text: tr(c.text, lang) }),
       h("p", { class: "aw-prompt", text: t("pick") }),
       h("div", { class: "aw-options aw-principles", role: "group", "aria-label": t("pick") }, PRINCIPLES[lang].map((name, i) => {
         const n = i + 1;
@@ -76,11 +76,14 @@ function dilemma(el, props, ctx, t) {
         h("span", { class: "aw-num", text: String(n) }), name);
       })),
       shown ? h("div", { class: "aw-reveal-box", tabindex: "-1" },
-        h("p", {}, icon(sc.found === sc.total ? "check" : "spark"), " ", h("strong", { text: t("overlap", sc.found, sc.total) }), " ",
+        h("p", {}, icon(sc.found === sc.total && !sc.extra ? "check" : "spark"), " ", h("strong", { text: t("overlap", sc.found, sc.total) }), " ",
           `${t("expected")} ${c.principles.map((p) => PRINCIPLES[lang][p - 1]).join(", ")}.`),
         h("p", { text: tr(c.reveal, lang) }), sourceLine(ctx, "unesco-2021", t("paraphrase"))) : null,
       h("p", { class: "aw-actions" }, !shown ? button(t("reveal"), () => { shown = true; draw(); box.querySelector(".aw-reveal-box")?.focus(); say(tr(c.reveal, lang)); }, { class: "ac-btn", disabled: !chosen.length })
-        : at < cases.length - 1 ? button(t("next"), () => { at += 1; chosen = []; shown = false; draw(); }, { class: "ac-btn" }) : null));
+        : button(t(at < cases.length - 1 ? "next" : "again"), () => {
+          at = (at + 1) % cases.length; chosen = []; shown = false; draw();
+          box.querySelector(".aw-case").focus();
+        }, { class: "ac-btn" })));
   };
   add(el, prompt(tr(props.prompt, lang)), box);
   if (cases.length) draw();
@@ -97,7 +100,7 @@ function pledge(el, props, ctx, t) {
       return h("button", { type: "button", class: "aw-pledge", "aria-pressed": String(on), disabled: !on && chosen.length >= 3,
         on: { click: () => {
           chosen = on ? chosen.filter((x) => x !== p) : [...chosen, p];
-          if (valid(chosen) && ctx.savePledges) ctx.savePledges(chosen);
+          ctx.savePledges?.(chosen);
           draw(); list.children[i].focus();
           say(valid(chosen) ? t("saved") : t("chosen", chosen.length));
         } } }, icon(on ? "check" : "spark"), h("span", { text: pledgeLabel(p, ctx.lang) }));

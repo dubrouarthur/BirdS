@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { complete, grade, percent, retryAnswers } from "../../birds/web/static/academy/js/quiz.js";
+import { complete, grade, percent, readAttempt, retryAnswers } from "../../birds/web/static/academy/js/quiz.js";
 
 const Q = [
   { q: "a", choices: ["x", "y", "z"], answer: 1 },
@@ -52,4 +52,13 @@ test("percentages are rounded down: the pass marks are never shown early", () =>
   assert.equal(percent(23, 30), 76);
   assert.equal(percent(2, 3), 66);
   assert.equal(percent(0, 0), 0);
+});
+
+test("the tab remembers an unfinished quiz only while its questions and ticket are usable", () => {
+  const draft = { quiz: { expires: 10, ticket: "ticket", questions: Array(10).fill(Q[1]) }, at: 2, answers: [1, ...Array(9).fill(null)] };
+  assert.deepEqual(readAttempt(JSON.stringify(draft), 9999), draft);
+  assert.equal(readAttempt(JSON.stringify(draft), 10000), null);
+  for (const change of [{ at: 10 }, { at: -1 }, { answers: [] }, { answers: Array(10).fill(2) }, { quiz: {} }])
+    assert.equal(readAttempt(JSON.stringify({ ...draft, ...change }), 5000), null);
+  assert.equal(readAttempt("{"), null);
 });

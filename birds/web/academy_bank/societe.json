@@ -1,0 +1,425 @@
+{
+ "v": 1,
+ "questions": [
+  {
+   "id": "societe-q01",
+   "lesson": "education",
+   "exam": true,
+   "q": {
+    "fr": "Un assistant cite un discours dans un devoir d’histoire. Quelle vérification soutient une attribution précise ?",
+    "en": "An assistant quotes a speech for a history assignment. Which check supports accurate attribution?"
+   },
+   "choices": [
+    {
+     "fr": "Compter les sites qui reprennent la formule sans source.",
+     "en": "Count websites repeating the phrase without a source."
+    },
+    {
+     "fr": "Retrouver l’extrait dans une édition fiable du discours et lire son contexte.",
+     "en": "Find the passage in a reliable edition of the speech and read it in context."
+    },
+    {
+     "fr": "Demander une version plus brève du discours.",
+     "en": "Ask for a shorter version of the speech."
+    }
+   ],
+   "answer": 1,
+   "why": {
+    "fr": "Le texte d’origine permet de contrôler les mots, la personne qui les a prononcés et les circonstances.",
+    "en": "The original text lets you check the words, who said them and the circumstances."
+   }
+  },
+  {
+   "id": "societe-q02",
+   "lesson": "education",
+   "exam": false,
+   "q": {
+    "fr": "La classe conçoit un assistant de révision. Quel essai mesure son intérêt pédagogique ?",
+    "en": "A class designs a study assistant. Which trial measures its educational value?"
+   },
+   "choices": [
+    {
+     "fr": "Compter les boutons de chaque maquette.",
+     "en": "Count the buttons on each design."
+    },
+    {
+     "fr": "Mesurer la longueur des réponses affichées.",
+     "en": "Measure the length of the answers displayed."
+    },
+    {
+     "fr": "Comparer les exercices que les élèves réussissent ensuite sans aide.",
+     "en": "Compare the exercises learners can then solve unaided."
+    }
+   ],
+   "answer": 2,
+   "why": {
+    "fr": "L’objectif porte sur ce que les élèves apprennent et peuvent refaire par eux-mêmes.",
+    "en": "The goal concerns what learners learn and can do on their own."
+   }
+  },
+  {
+   "id": "societe-q03",
+   "lesson": "education",
+   "exam": false,
+   "q": {
+    "fr": "Un devoir autorise les indices et demande de préciser l’aide utilisée. Que joindre à sa solution ?",
+    "en": "An assignment allows hints and asks students to disclose assistance. What should accompany a solution?"
+   },
+   "choices": [
+    {
+     "fr": "Une brève description de l’indice reçu et du raisonnement personnel.",
+     "en": "A brief account of the hint and the student’s own reasoning."
+    },
+    {
+     "fr": "Le nom du service seul.",
+     "en": "Only the name of the service."
+    },
+    {
+     "fr": "La conversation entière d’une autre élève.",
+     "en": "Another student’s entire conversation."
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Décrire l’aide reçue permet de comprendre la part du travail effectuée par l’élève tout en respectant les autres.",
+    "en": "Describing the help received makes the student’s contribution clear while respecting others."
+   }
+  },
+  {
+   "id": "societe-q04",
+   "lesson": "sante",
+   "exam": true,
+   "q": {
+    "fr": "Quel élément montre que les professionnels gardent une réelle maîtrise de la décision ?",
+    "en": "What shows that professionals retain meaningful control of a decision?"
+   },
+   "choices": [
+    {
+     "fr": "Ils doivent confirmer chaque proposition en un clic.",
+     "en": "They must confirm every suggestion with a click."
+    },
+    {
+     "fr": "Ils reçoivent uniquement la conclusion automatique.",
+     "en": "They receive only the automated conclusion."
+    },
+    {
+     "fr": "Ils disposent du temps et des moyens nécessaires pour contester le résultat.",
+     "en": "They have the time and means to challenge the result."
+    }
+   ],
+   "answer": 2,
+   "why": {
+    "fr": "Un contrôle effectif suppose la possibilité d’examiner les éléments et de s’écarter de la proposition.",
+    "en": "Effective oversight requires the ability to examine the evidence and depart from the suggestion."
+   }
+  },
+  {
+   "id": "societe-q05",
+   "lesson": "sante",
+   "exam": false,
+   "q": {
+    "fr": "Une évaluation donne un score global élevé. Un appareil utilisé localement était absent de l’étude. Que demander ?",
+    "en": "An evaluation reports a high overall score. A device used locally was absent from the study. What should the team request?"
+   },
+   "choices": [
+    {
+     "fr": "Une évaluation adaptée à cet appareil et au contexte local.",
+     "en": "An evaluation suited to that device and local setting."
+    },
+    {
+     "fr": "Un affichage du même score avec plus de décimales.",
+     "en": "The same score displayed with more decimal places."
+    },
+    {
+     "fr": "Le nom commercial du modèle seul.",
+     "en": "Only the model’s trade name."
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Une valeur plus précise en apparence ne renseigne pas sur les performances dans un contexte absent de l’évaluation.",
+    "en": "Extra decimal places cannot establish performance in a setting absent from the evaluation."
+   }
+  },
+  {
+   "id": "societe-q06",
+   "lesson": "sante",
+   "exam": false,
+   "q": {
+    "fr": "Quel support convient pour expliquer la notion de seuil lors d’un atelier ouvert au public ?",
+    "en": "Which material is appropriate for explaining thresholds at a public workshop?"
+   },
+   "choices": [
+    {
+     "fr": "Des captures de l’écran du service entre deux consultations.",
+     "en": "Screenshots from the department between appointments."
+    },
+    {
+     "fr": "Un jeu de scores inventés pour l’exercice.",
+     "en": "A set of scores invented for the exercise."
+    },
+    {
+     "fr": "Les dossiers récents dont les noms ont été masqués.",
+     "en": "Recent records with names covered up."
+    }
+   ],
+   "answer": 1,
+   "why": {
+    "fr": "Des exemples fictifs suffisent pour étudier un seuil et évitent de divulguer des données de santé.",
+    "en": "Fictional examples are sufficient for exploring a threshold and avoid disclosing health data."
+   }
+  },
+  {
+   "id": "societe-q07",
+   "lesson": "culture",
+   "exam": true,
+   "q": {
+    "fr": "Une archive présente une photographie restaurée avec une IA. Quelle pratique permet d’examiner l’intervention ?",
+    "en": "An archive displays a photograph restored with AI. Which practice lets viewers examine the intervention?"
+   },
+   "choices": [
+    {
+     "fr": "Relier la copie fidèle à la version modifiée et identifier les ajouts.",
+     "en": "Link the faithful copy to the edited version and identify additions."
+    },
+    {
+     "fr": "Publier seulement la version la plus nette.",
+     "en": "Publish only the sharpest version."
+    },
+    {
+     "fr": "Classer la version retouchée à la date du tirage sans autre mention.",
+     "en": "File the retouched version under the print date without further explanation."
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Le lien entre les versions et la description des ajouts permettent de distinguer ce qui est conservé de ce qui est proposé.",
+    "en": "Linking versions and describing additions helps viewers distinguish surviving material from suggested details."
+   }
+  },
+  {
+   "id": "societe-q08",
+   "lesson": "culture",
+   "exam": false,
+   "q": {
+    "fr": "Une artiste accepte l’exposition d’une esquisse. Avant de l’utiliser dans un service de génération, que vérifier ?",
+    "en": "An artist agrees to exhibit a sketch. Before using it in a generation service, what should be checked?"
+   },
+   "choices": [
+    {
+     "fr": "La résolution du fichier uniquement.",
+     "en": "The file resolution alone."
+    },
+    {
+     "fr": "L’accord pour cet usage précis et les conditions du service.",
+     "en": "Permission for this specific use and the service terms."
+    },
+    {
+     "fr": "Le nombre de visiteurs de l’exposition.",
+     "en": "The number of exhibition visitors."
+    }
+   ],
+   "answer": 1,
+   "why": {
+    "fr": "Une nouvelle utilisation peut dépasser le périmètre de l’accord initial.",
+    "en": "A new use can fall outside the scope of the original agreement."
+   }
+  },
+  {
+   "id": "societe-q09",
+   "lesson": "culture",
+   "exam": false,
+   "q": {
+    "fr": "Une signature de provenance est valide. Que peut-on en conclure sur une légende historique ?",
+    "en": "A provenance signature is valid. What does this tell us about a historical caption?"
+   },
+   "choices": [
+    {
+     "fr": "Tous les noms cités sont nécessairement exacts.",
+     "en": "Every name mentioned must be correct."
+    },
+    {
+     "fr": "La personne représentée a autorisé toute réutilisation.",
+     "en": "The person pictured has authorised every reuse."
+    },
+    {
+     "fr": "Le fait historique reste à vérifier avec des sources.",
+     "en": "The historical claim still needs checking against sources."
+    }
+   ],
+   "answer": 2,
+   "why": {
+    "fr": "Le contrôle de l’intégrité des informations signées et la vérification d’un fait historique répondent à deux questions différentes.",
+    "en": "Checking the integrity of signed information and verifying a historical fact answer different questions."
+   }
+  },
+  {
+   "id": "societe-q10",
+   "lesson": "environnement",
+   "exam": true,
+   "q": {
+    "fr": "Deux programmes assurent le même service. Quel renseignement manque pour évaluer l’effet d’une hausse de l’autoconsommation solaire ?",
+    "en": "Two schedules provide the same service. What else do you need to assess the effect of using more solar power on site?"
+   },
+   "choices": [
+    {
+     "fr": "Le nombre de recharges effectuées à midi après le changement",
+     "en": "The number of midday charging sessions after the change"
+    },
+    {
+     "fr": "La destination de cette électricité en l’absence du projet",
+     "en": "Where that electricity would have gone without the project"
+    },
+    {
+     "fr": "La puissance nominale des panneaux à elle seule",
+     "en": "The rated capacity of the panels alone"
+    }
+   ],
+   "answer": 1,
+   "why": {
+    "fr": "Une production qui alimentait déjà un autre bâtiment ne représente pas nécessairement une économie supplémentaire.",
+    "en": "Generation that already supplied another building may yield no additional saving."
+   }
+  },
+  {
+   "id": "societe-q11",
+   "lesson": "environnement",
+   "exam": false,
+   "q": {
+    "fr": "Quelle observation aiderait à choisir la fréquence de calcul des prévisions ?",
+    "en": "Which observation would help choose how often to recalculate a forecast?"
+   },
+   "choices": [
+    {
+     "fr": "Le nombre maximal de calculs que le logiciel autorise",
+     "en": "The maximum number of calculations the software permits"
+    },
+    {
+     "fr": "La production totale de l’année précédente",
+     "en": "Total generation over the previous year"
+    },
+    {
+     "fr": "La fréquence à laquelle un nouveau calcul change le programme utilement",
+     "en": "How often a new calculation leads to a useful schedule change"
+    }
+   ],
+   "answer": 2,
+   "why": {
+    "fr": "Une mise à jour utile modifie une décision ou réduit un risque que l’équipe a identifié.",
+    "en": "A useful update changes a decision or reduces a risk the team has identified."
+   }
+  },
+  {
+   "id": "societe-q12",
+   "lesson": "inclusion",
+   "exam": true,
+   "q": {
+    "fr": "Un formulaire signale les erreurs uniquement par une bordure rouge. Quelle amélioration aide à terminer la démarche ?",
+    "en": "A form flags errors only with a red border. Which change helps people finish the task?"
+   },
+   "choices": [
+    {
+     "fr": "Employer une bordure rouge plus épaisse",
+     "en": "Use a thicker red border"
+    },
+    {
+     "fr": "Colorer tous les champs obligatoires en orange",
+     "en": "Colour every required field orange"
+    },
+    {
+     "fr": "Associer à chaque champ concerné un message qui explique la correction",
+     "en": "Add a message to each affected field explaining how to correct it"
+    }
+   ],
+   "answer": 2,
+   "why": {
+    "fr": "La personne peut alors identifier le problème et le résoudre même si elle ne distingue pas les couleurs.",
+    "en": "People can then identify and fix the problem even if they cannot distinguish the colours."
+   }
+  },
+  {
+   "id": "societe-q13",
+   "lesson": "inclusion",
+   "exam": false,
+   "q": {
+    "fr": "Deux groupes ont le même taux d’admission après sélection des exemples. Que faut-il encore vérifier ?",
+    "en": "Two groups have the same acceptance rate after examples are selected. What still needs checking?"
+   },
+   "choices": [
+    {
+     "fr": "Les conditions réelles de dépôt et les raisons des refus",
+     "en": "The actual application conditions and reasons for rejection"
+    },
+    {
+     "fr": "Si les deux barres du graphique sont exactement de la même longueur",
+     "en": "Whether both chart bars are exactly the same length"
+    },
+    {
+     "fr": "Si tous les dossiers rejetés peuvent être exclus de la prochaine analyse",
+     "en": "Whether all rejected records can be excluded from the next analysis"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "La sélection modifie les proportions observées sans établir que chaque personne a eu les mêmes possibilités.",
+    "en": "Selection changes observed proportions without establishing that each person had equal opportunities."
+   }
+  },
+  {
+   "id": "societe-q14",
+   "lesson": "gouvernance",
+   "exam": true,
+   "q": {
+    "fr": "Deux villes souhaitent étudier ensemble une erreur de traduction sans transmettre les dossiers des habitants. Que peuvent-elles partager ?",
+    "en": "Two towns want to study a translation error together without sending residents’ files. What can they share?"
+   },
+   "choices": [
+    {
+     "fr": "Un exemple fictif qui reproduit l’ambiguïté et le sens attendu",
+     "en": "A fictional example reproducing the ambiguity and the intended meaning"
+    },
+    {
+     "fr": "Des demandes originales privées de leur seule signature",
+     "en": "Original applications with only the signature removed"
+    },
+    {
+     "fr": "Une note moyenne de satisfaction pour chaque ville",
+     "en": "An average satisfaction score for each town"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Un exemple construit permet de tester le sens précis de la phrase en évitant les données des habitants.",
+    "en": "A constructed example lets teams test the exact meaning of a sentence while avoiding residents’ data."
+   }
+  },
+  {
+   "id": "societe-q15",
+   "lesson": "gouvernance",
+   "exam": false,
+   "q": {
+    "fr": "Un assistant qui explique des formulaires va désormais classer les candidatures. Que faut-il faire avant ce changement ?",
+    "en": "An assistant that explains forms will now rank applications. What should happen before this change?"
+   },
+   "choices": [
+    {
+     "fr": "Valider le projet sur le seul temps de réponse",
+     "en": "Approve the project based only on response time"
+    },
+    {
+     "fr": "Réexaminer les effets, les règles applicables et le pouvoir de décision",
+     "en": "Reassess the effects, applicable rules and decision-making authority"
+    },
+    {
+     "fr": "Reconduire les contrôles du service d’information à l’identique",
+     "en": "Keep the information service checks unchanged"
+    }
+   ],
+   "answer": 1,
+   "why": {
+    "fr": "Un classement peut modifier les chances des candidats. L’évaluation doit tenir compte de ce nouvel usage.",
+    "en": "Ranking may affect applicants’ chances. The assessment needs to address the new use."
+   }
+  }
+ ]
+}

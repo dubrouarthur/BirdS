@@ -249,9 +249,10 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
             rnd.shuffle(order)
             perms.append(order)
             out.append({"id": q["id"], "q": q["q"], "choices": [q["choices"][i] for i in order]})
+        issued = int(time.time())
         ticket = cert.sign({"k": "ticket", "c": scope, "q": [q["id"] for q in picked], "o": perms,
-                            "iat": int(time.time()), "x": secrets.token_urlsafe(9)}, key())  # fmt: skip
-        return {"questions": out, "ticket": ticket}
+                            "iat": issued, "x": secrets.token_urlsafe(9)}, key())  # fmt: skip
+        return {"questions": out, "ticket": ticket, "expires": issued + cert.TICKET_TTL}
 
     def grade(c: Content, scope: str, data: dict, size_pass: float) -> tuple[int, int, list[dict], dict]:
         try:

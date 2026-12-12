@@ -104,7 +104,7 @@ function valuesRose(el, props, ctx, t) {
     })), s("circle", { r: 16, class: "aw-rose-heart" }));
     fill(buttons, ...values.map((v, i) => h("button", {
       type: "button", class: "aw-opt", "aria-pressed": String(i === at),
-      on: { click: () => { at = i; draw(); say(tr(v.title, lang)); } },
+      on: { click: () => { at = i; draw(); buttons.children[i].focus(); say(tr(v.text, lang)); } },
     }, tr(v.title, lang))));
     fill(panel, at < 0 ? h("p", { class: "aw-muted", text: t("values") })
       : h("div", {}, h("h4", { text: tr(values[at].title, lang) }), h("p", { text: tr(values[at].text, lang) }),
@@ -130,8 +130,12 @@ function balanceSheet(el, props, ctx, t) {
       s("path", { d: "M30 20 l-18 30 h36z", class: "aw-balance-pan is-benefit" }), s("path", { d: "M210 20 l-18 30 h36z", class: "aw-balance-pan is-cost" }));
     fill(cols, ...["benefits", "costs"].map((side) => h("section", { class: `aw-sheet-col is-${side}` },
       h("h4", { text: t(side) }),
-      h("ul", {}, sides[side].slice(0, shown[side]).map((it) => h("li", {}, h("p", { text: tr(it.text, lang) }), it.source ? sourceLine(ctx, it.source) : null))),
-      shown[side] < sides[side].length ? button(t("add"), () => { shown[side] += 1; draw(); say(t("balance", shown.benefits, shown.costs)); }, { class: "ac-btn ac-btn-quiet" }) : null)));
+      h("ul", {}, sides[side].slice(0, shown[side]).map((it) => h("li", { tabindex: "-1" }, h("p", { text: tr(it.text, lang) }), it.source ? sourceLine(ctx, it.source) : null))),
+      shown[side] < sides[side].length ? button(t("add"), () => {
+        shown[side] += 1; draw();
+        cols.querySelector(`.is-${side} li:last-child`).focus();
+        say(t("balance", shown.benefits, shown.costs));
+      }, { class: "ac-btn ac-btn-quiet" }) : null)));
   };
   add(el, prompt(tr(props.prompt, lang)), svg, cols);
   draw();
@@ -149,7 +153,10 @@ function taskSplit(el, props, ctx, t) {
       fill(box, h("h4", { text: tr(job.title, lang) }), h("ul", { class: "aw-cards" }, job.tasks.map((task, i) => h("li", { class: "aw-card" },
         h("p", { class: "aw-card-text", text: tr(task.text, lang) }),
         h("div", { class: "aw-options", role: "group", "aria-label": tr(task.text, lang) }, kinds.map((k) => h("button", {
-          type: "button", class: "aw-opt", "aria-pressed": String(picks[i] === k), on: { click: () => { picks[i] = k; draw(); say(`${tr(task.text, lang)} : ${t(k)}`); } },
+          type: "button", class: "aw-opt", "aria-pressed": String(picks[i] === k), on: { click: () => {
+            picks[i] = k; draw(); box.querySelectorAll(".aw-options")[i].querySelector('[aria-pressed="true"]').focus();
+            say(`${tr(task.text, lang)} : ${t(k)}`);
+          } },
         }, t(k)))),
         compare && task.hint ? h("p", { class: "aw-why", text: t("suggestion", t(task.hint)) + (task.why ? ` · ${tr(task.why, lang)}` : "") }) : null))),
       button(t("compare"), () => { compare = true; draw(); }, { class: "ac-btn ac-btn-quiet" }));

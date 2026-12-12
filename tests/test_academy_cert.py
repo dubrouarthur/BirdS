@@ -1,7 +1,7 @@
-"""Bird Academy scoring and certificates (birds/web/academy.py, academy_cert.py, docs/ACADEMY.md § 6-7): answers never
-reach the browser, the server grades from a signed ticket, receipts and certificates are HMAC-signed and bound to what
-they say; a forged, altered, replayed or foreign token is refused. The exam and certificate need eight written courses:
-a fixture catalogue copies course 1 under the eight ids of the plan."""
+"""Bird Academy scoring and certificates (birds/web/academy.py, academy_cert.py, docs/ACADEMY.md § 6-7): answers stay on the
+server until grading, the server grades from a signed ticket, receipts and certificates are HMAC-signed and bound to what
+they say; a forged, altered, replayed or foreign token is refused. The exam and certificate use the eight published courses
+and their actual question banks."""
 
 from __future__ import annotations
 
@@ -27,23 +27,8 @@ class S:
 
 
 @pytest.fixture(scope="module")
-def eight(tmp_path_factory) -> Content:
-    root = tmp_path_factory.mktemp("academy")
-    site, bank = root / "academy", root / "bank"
-    (site / "courses").mkdir(parents=True)
-    bank.mkdir()
-    shutil.copy(ACADEMY_DIR / "plan.json", site / "plan.json")
-    shutil.copy(ACADEMY_DIR / "sources.json", site / "sources.json")
-    plan = json.loads((ACADEMY_DIR / "plan.json").read_text(encoding="utf-8"))
-    course = json.loads((ACADEMY_DIR / "courses" / "decouvrir.json").read_text(encoding="utf-8"))
-    questions = json.loads((BANK_DIR / "decouvrir.json").read_text(encoding="utf-8"))["questions"]
-    for entry in plan["courses"]:
-        cid = entry["id"]
-        c = {**course, "id": cid, "order": entry["order"], "hero": entry["hero"]}
-        (site / "courses" / f"{cid}.json").write_text(json.dumps(c), encoding="utf-8")
-        qs = [{**q, "id": q["id"].replace("decouvrir", cid)} for q in questions]
-        (bank / f"{cid}.json").write_text(json.dumps({"questions": qs}), encoding="utf-8")
-    return Content(site, bank)
+def eight() -> Content:
+    return Content()
 
 
 def make(store: Content, s: S | None = None, per_minute: int = 0) -> TestClient:
@@ -71,16 +56,6 @@ def pass_quiz(client: TestClient, store: Content, cid: str) -> str:
     )
     assert r.status_code == 200 and r.json()["passed"], r.text
     return r.json()["receipt"]
-
-
-def test_work_course_quiz_does_not_unlock_the_incomplete_programme():
-    store = Content()
-    client = make(store)
-    receipt = pass_quiz(client, store, "travail")
-    assert payload(receipt)["c"] == "travail"
-    if set(store.plan_ids) - set(store.courses):
-        assert not store.exam_open
-        assert client.get("/api/academy/exam").json()["detail"]["code"] == "exam_closed"
 
 
 def pass_exam(client: TestClient, store: Content, wrong: int = 0) -> dict:
@@ -158,6 +133,7 @@ def test_quiz_is_served_without_answers(eight):
     assert '"answer"' not in text and '"why"' not in text and '"exam"' not in text
     t = payload(served["ticket"])  # the ticket holds ids and permutations, never the answers
     assert set(t) == {"k", "c", "q", "o", "iat", "x", "v"}
+    assert served["expires"] == t["iat"] + cert.TICKET_TTL
 
 
 def test_quiz_grading_explanations_and_receipt(eight):
@@ -224,22 +200,43 @@ def test_rate_limit(eight):
 # ------------------------------------------------------------------ exam and certificate
 
 
-def test_exam_closed_until_every_course_is_written():
-    real = Content()
-    if real.exam_open:
-        pytest.skip("every course is written")
-    c = make(real)
-    r = c.get("/api/academy/exam")
-    assert r.status_code == 409 and r.json()["detail"]["code"] == "exam_closed"
-    assert c.post("/api/academy/certificate", json={"name": "Camille"}).status_code == 409
+def test_published_programme_opens_the_exam(eight):
+    assert len(eight.plan_ids) == 8
+    assert set(eight.plan_ids) == set(eight.courses) == set(eight.banks)
+    assert sum(len(c["lessons"]) for c in eight.courses.values()) == 55
+    assert eight.exam_open and eight.catalog()["exam"]["open"]
+    assert all(eight.quiz_open(cid) for cid in eight.plan_ids)
+    assert make(eight).get("/api/academy/exam").status_code == 200
+
+
+def test_missing_bank_closes_exam_and_certificate_but_other_quizzes_still_work(eight, tmp_path):
+    for cid in eight.plan_ids:
+        if cid != "societe":
+            shutil.copy(BANK_DIR / f"{cid}.json", tmp_path)
+    partial = Content(ACADEMY_DIR, tmp_path)
+    assert set(partial.courses) == set(eight.plan_ids)
+    assert not partial.exam_open and not partial.catalog()["exam"]["open"]
+    client = make(partial)
+    assert client.get("/api/academy/quiz/societe").status_code == 404
+    assert payload(pass_quiz(client, partial, "travail"))["c"] == "travail"
+    for r in (
+        client.get("/api/academy/exam"),
+        client.post("/api/academy/exam", json={}),
+        client.post("/api/academy/certificate", json={"name": "Camille"}),
+    ):
+        assert r.status_code == 409 and r.json()["detail"]["code"] == "exam_closed"
 
 
 def test_exam_draws_from_every_course_and_needs_80_percent(eight):
     c = make(eight)
     served = c.get("/api/academy/exam").json()
     assert len(served["questions"]) == EXAM_SIZE and served["pass"] == 0.8
-    courses = {q["id"].rsplit("-q", 1)[0] for q in served["questions"]}
-    assert courses == set(eight.plan_ids)
+    drawn = {q["id"] for q in served["questions"]}
+    assert len(drawn) == EXAM_SIZE
+    for cid in eight.plan_ids:
+        pool = {q["id"] for q in eight.banks[cid] if q["exam"]}
+        assert len(drawn & pool) >= EXAM_SIZE // len(eight.plan_ids)
+    assert all("answer" not in q and "why" not in q for q in served["questions"])
     assert pass_exam(c, eight, wrong=7)["passed"] is False  # 23 / 30
     r = pass_exam(c, eight, wrong=6)  # 24 / 30 = 80 %
     assert r["passed"] and r["score"] == 24 and cert.verify(r["receipt"], cert.derive_key(SECRET), kind="exam")

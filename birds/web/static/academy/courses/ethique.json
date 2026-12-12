@@ -1,0 +1,2923 @@
+{
+ "id": "ethique",
+ "order": 6,
+ "level": 2,
+ "hero": "hero-ethique",
+ "tint": "blue",
+ "title": {
+  "fr": "Éthique et droits",
+  "en": "Ethics and rights"
+ },
+ "lead": {
+  "fr": "La Recommandation de l'UNESCO, l'AI Act, le RGPD, le droit d'auteur et le travail : le cadre qui protège chacun.",
+  "en": "UNESCO's Recommendation, the AI Act, the GDPR, copyright and work: the framework that protects everyone."
+ },
+ "lessons": [
+  {
+   "id": "cadre",
+   "art": "obj-globe",
+   "minutes": 11,
+   "checked": "2026-12",
+   "title": {
+    "fr": "Un cadre mondial pour l’IA",
+    "en": "A global framework for AI"
+   },
+   "goal": {
+    "fr": "À partir d’une décision de bibliothèque, vous saurez expliquer la portée de la Recommandation de l’UNESCO et utiliser ses quatre valeurs pour évaluer un projet.",
+    "en": "You will use a library decision to explain the scope of UNESCO’s Recommendation and apply its four values to a project."
+   },
+   "sections": [
+    {
+     "title": {
+      "fr": "Une place au premier rang",
+      "en": "A seat in the front row"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Une bibliothèque propose des ateliers de lecture très demandés. Pour remplir les places libérées au dernier moment, elle envisage de prédire quelles personnes viendront. Dans notre exemple fictif, un logiciel examine les présences passées et propose un ordre d’appel. La responsable voit moins de chaises vides. Un père de famille, lui, se demande si son absence pendant les vacances scolaires lui coûtera toutes ses prochaines invitations.",
+        "en": "A library runs popular reading workshops. To fill seats that become available at short notice, it is considering predicting who will turn up. In this fictional example, software looks at past attendance and suggests an order for phone calls. The librarian imagines fewer empty chairs. A father wonders whether missing one event during the school holidays will cost him every future invitation."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Imaginez que la prédiction fonctionne bien. La bibliothèque a encore une décision à prendre. Cherche-t-elle à remplir chaque séance, à faire découvrir la lecture à de nouvelles familles ou à entretenir un groupe régulier ? Selon le but retenu, donner systématiquement la priorité aux habitués peut être une réussite ou un échec. La précision du logiciel laisse cette question ouverte.",
+        "en": "Suppose the prediction is accurate. The library still has a decision to make. Does it want full attendance at every session, a chance to introduce new families to reading, or a regular group that gets to know one another? Depending on the goal, always giving priority to familiar faces could be a success or a failure. The accuracy of the software leaves this question open."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Ce que les États ont adopté",
+      "en": "What governments adopted"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Le 23 novembre 2021, à Paris, la Conférence générale de l’UNESCO a adopté la Recommandation sur l’éthique de l’intelligence artificielle. L’UNESCO est l’organisation des Nations Unies pour l’éducation, la science et la culture. Elle propose ici un cadre commun à des pays dont les ressources, les institutions et les choix politiques diffèrent. Le chiffre ci-dessous correspond à la date d’adoption.",
+        "en": "On 23 November 2021 in Paris, UNESCO’s General Conference adopted the Recommendation on the Ethics of Artificial Intelligence. UNESCO is the United Nations Educational, Scientific and Cultural Organization. It offers a shared framework to countries with different resources, institutions and policy choices. The figure below refers to the time of adoption and can differ from the organisation’s membership today."
+       }
+      },
+      {
+       "kind": "figure",
+       "value": {
+        "fr": "193 États membres",
+        "en": "193 Member States"
+       },
+       "caption": {
+        "fr": "Les membres de l’UNESCO qui ont adopté la Recommandation en novembre 2021, selon la présentation historique de l’UNESCO en anglais.",
+        "en": "UNESCO members that adopted the Recommendation in November 2021, according to UNESCO’s English account of its adoption."
+       },
+       "source": "unesco-adoption"
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Le texte invite les États à mettre volontairement ses orientations en pratique. Ils peuvent s’en inspirer pour concevoir une politique publique, une formation ou des critères d’achat. Les règles juridiques qui s’appliquent à la bibliothèque restent à examiner séparément. Écrire « conforme à l’UNESCO » dans le dossier du fournisseur ne donne aucune autorisation de réutiliser les historiques des lecteurs.",
+        "en": "The text invites states to put its guidance into practice voluntarily. They can draw on it when designing public policy, training or procurement criteria. The library still needs to check which laws apply to its project. A supplier might write “UNESCO compliant” in a proposal. Those words give the library no permission to reuse readers’ attendance records."
+       }
+      },
+      {
+       "kind": "tip",
+       "text": {
+        "fr": "Dans la version intégrale, cherchez la partie III. Les valeurs y décrivent ce qui mérite d’être protégé. Les principes aident à choisir comment agir. La partie IV propose des actions dans différents domaines, dont l’éducation et la culture.",
+        "en": "Find Part III of the full text. Its values describe what deserves protection. Its principles help people decide how to act. Part IV suggests actions in several fields, including education and culture."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Quatre regards sur la liste d’attente",
+      "en": "Four ways to look at the waiting list"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Ouvrez chaque pétale. Avant de poursuivre la lecture, notez pour chaque valeur une personne à écouter ou une information à chercher. Si vous travaillez en groupe, comparez vos listes. Il est intéressant de voir qui apparaît uniquement sur la liste de quelqu’un d’autre.",
+        "en": "Open each petal. Before reading on, write down one person to speak to or one piece of information to look for under each value. When working in a group, compare your lists. Notice who appears only on another person’s list and ask what prompted them to include that person."
+       }
+      },
+      {
+       "kind": "widget",
+       "key": "values-rose",
+       "props": {
+        "prompt": {
+         "fr": "Explorez les quatre valeurs. Laquelle vous conduit à modifier la façon de rappeler les familles ?",
+         "en": "Explore the four values. Which one would change the way you contact families?"
+        }
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "La dignité et les droits des personnes concernent déjà le choix des mots. La mention « famille peu fiable », déduite d’une absence, peut suivre un lecteur dans des fichiers consultés par plusieurs équipes. Une absence décrit un événement. Elle dit très peu de la personne. Demandez quelles informations apparaissent à l’écran et qui peut corriger une présence mal enregistrée.",
+        "en": "Human dignity and rights matter even in the words on a screen. A label such as “unreliable family”, inferred from an absence, could follow a reader through records consulted by several teams. An absence describes an event. It says very little about a person. Ask what staff see on screen and who can correct an attendance error."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pour penser à la justice et aux liens entre les habitants, observez les effets cumulés des invitations. Si les mêmes familles se retrouvent toujours ensemble, qui aura encore l’occasion de rencontrer ses voisins ? Écoutez aussi les personnes qui ont cessé de solliciter une place. La liste active ne permet déjà plus de connaître leur expérience.",
+        "en": "To consider fairness and relationships in the neighbourhood, look at the cumulative effects of invitations. If the same families keep meeting each other, who else gets a chance to meet their neighbours? Listen to people who have stopped applying for seats. The current waiting list can no longer tell you about their experience."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "La diversité et l’inclusion invitent à examiner les façons de répondre. Un message rédigé dans une seule langue et valable quelques minutes favorise ceux qui peuvent le lire immédiatement. Essayez un rappel téléphonique et un délai annoncé à l’avance. Demandez à des familles qui travaillent à horaires décalés ce que cette modification changerait.",
+        "en": "Diversity and inclusion draw attention to how people respond. A message in a single language with a very short reply window favours people who can read it immediately. Try a phone call and a deadline announced in advance. Ask families who work shifts what difference this change would make to them."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Le respect de l’environnement et des écosystèmes interroge le choix technique. Que faudrait-il stocker, transmettre et recalculer à chaque désistement ? Comparez ce dispositif à une liste tournante, qui remet à la fin les personnes déjà invitées. Tenez compte de la fabrication des équipements supplémentaires si le projet en demande. Notez les coûts que vous ignorez encore.",
+        "en": "Protecting the environment and ecosystems raises questions about technology. What would the service store, transmit and recalculate every time someone cancels? Compare it with a rotating list that moves anyone already invited to the end. Include the impact of manufacturing additional equipment if the project needs any. Record the costs you still know little about."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Choisir entre deux solutions imparfaites",
+      "en": "Choosing between imperfect options"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Un délai plus long aide les familles peu disponibles. Il peut aussi laisser une place vide si la séance commence bientôt. Testez les deux situations sur papier. Le lundi, il reste plusieurs jours pour rappeler les lecteurs. Le samedi matin, le premier atelier commence dans une heure. Une règle de rappel différente selon le temps disponible devient défendable.",
+        "en": "A longer reply window helps busy families. It can also leave a seat empty if a session is about to start. Try two situations on paper. On Monday there are several days to call readers. On Saturday morning the first session starts in an hour. It may make sense to vary the procedure according to the time available."
+       }
+      },
+      {
+       "kind": "unesco",
+       "principle": 0,
+       "text": {
+        "fr": "Les valeurs peuvent entrer en tension. Pour examiner les solutions possibles, la Recommandation invite à prendre en compte le contexte et à en discuter avec les parties concernées, dans le respect des droits fondamentaux.",
+        "en": "Values can pull in different directions. The Recommendation encourages people to consider the circumstances and discuss possible solutions with those involved while respecting fundamental rights."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Écrire une décision révisable",
+      "en": "Write a decision you can revisit"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Préparez une note pour l’équipe. « Notre objectif est de faciliter une première participation. Pendant le prochain cycle, nous essayons la liste tournante et le rappel téléphonique. La responsable examinera les places restées vides et les demandes de familles jamais invitées. Toute personne pourra lui signaler une erreur au guichet. » Ce texte permet de demander des comptes à une personne précise.",
+        "en": "Write a short note for the team. “Our aim is to help families attend for the first time. During the next cycle we will try a rotating list and phone calls. The librarian will review empty seats and requests from families who have never received an invitation. Anyone can report an error to her at the desk.” People now know who can answer their questions."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Ajoutez le moment où l’équipe reviendra sur son choix et ce qui pourrait la conduire à l’abandonner. Gardez une trace des désaccords. Une famille peut préférer recevoir un message écrit pour éviter les appels pendant son travail. Cette objection fournit déjà le prochain essai à mener.",
+        "en": "Add a date for the team to revisit its choice and a reason it might abandon the approach. Keep a record of disagreements. One family might prefer a written message to avoid calls during working hours. That objection already points to the next thing to test."
+       }
+      }
+     ]
+    }
+   ],
+   "takeaways": [
+    {
+     "fr": "La Recommandation de l’UNESCO propose un cadre international d’application volontaire.",
+     "en": "UNESCO’s Recommendation offers a voluntary international framework."
+    },
+    {
+     "fr": "Les quatre valeurs permettent d’examiner des conséquences que la précision d’une prédiction laisse de côté.",
+     "en": "The four values help you examine consequences beyond prediction accuracy."
+    },
+    {
+     "fr": "Une décision utile précise un objectif, une personne responsable et un rendez-vous de réexamen.",
+     "en": "A practical decision includes a goal, a named lead and a time for review."
+    }
+   ],
+   "glossary": [
+    {
+     "term": {
+      "fr": "Recommandation",
+      "en": "Recommendation"
+     },
+     "def": {
+      "fr": "Instrument qui propose aux États des orientations à mettre en pratique volontairement.",
+      "en": "An instrument offering guidance that states can put into practice voluntarily."
+     }
+    },
+    {
+     "term": {
+      "fr": "Valeur éthique",
+      "en": "Ethical value"
+     },
+     "def": {
+      "fr": "Idéal qui oriente les décisions et indique ce que l’on cherche à préserver.",
+      "en": "An ideal that guides decisions and identifies what we want to protect."
+     }
+    },
+    {
+     "term": {
+      "fr": "Partie prenante",
+      "en": "Stakeholder"
+     },
+     "def": {
+      "fr": "Personne ou groupe qui participe à une décision ou en subit les effets.",
+      "en": "A person or group involved in or affected by a decision."
+     }
+    },
+    {
+     "term": {
+      "fr": "Cycle de vie",
+      "en": "Life cycle"
+     },
+     "def": {
+      "fr": "Ensemble des étapes d’un système, de sa conception à son retrait.",
+      "en": "All stages of a system, from design to retirement."
+     }
+    }
+   ],
+   "check": [
+    {
+     "q": {
+      "fr": "Le fournisseur invoque l’UNESCO. Que reste-t-il à faire avant d’utiliser un historique nominatif ?",
+      "en": "A supplier mentions UNESCO. What still needs to happen before using names and attendance records?"
+     },
+     "choices": [
+      {
+       "fr": "Considérer la réutilisation comme autorisée.",
+       "en": "Treat reuse as authorised."
+      },
+      {
+       "fr": "Vérifier les règles applicables à cet usage.",
+       "en": "Check the rules that apply to this use."
+      },
+      {
+       "fr": "Demander une prédiction plus précise.",
+       "en": "Ask for a more accurate prediction."
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "Le cadre éthique laisse entières les obligations juridiques.",
+      "en": "Legal obligations still apply alongside the ethical framework."
+     }
+    },
+    {
+     "q": {
+      "fr": "Qui risque d’échapper à une enquête auprès des inscrits actuels ?",
+      "en": "Who might a survey of current applicants miss?"
+     },
+     "choices": [
+      {
+       "fr": "Les personnes qui viennent de s’inscrire.",
+       "en": "People who have just joined the list."
+      },
+      {
+       "fr": "Les habitués encore inscrits.",
+       "en": "Regulars still on the list."
+      },
+      {
+       "fr": "Les familles qui ont renoncé à s’inscrire.",
+       "en": "Families who have stopped applying."
+      }
+     ],
+     "answer": 2,
+     "why": {
+      "fr": "Les personnes découragées ont pu disparaître de la liste.",
+      "en": "Discouraged families may have left the list."
+     }
+    },
+    {
+     "q": {
+      "fr": "Quel essai aide à évaluer l’impact environnemental supplémentaire de la prédiction ?",
+      "en": "Which comparison helps assess the extra environmental cost of prediction?"
+     },
+     "choices": [
+      {
+       "fr": "Comparer les ressources utilisées avec celles d’une liste tournante.",
+       "en": "Compare resource use with a rotating list."
+      },
+      {
+       "fr": "Compter seulement les personnes qui apprécient le logiciel.",
+       "en": "Count only people who like the software."
+      },
+      {
+       "fr": "Mesurer la longueur des noms des familles.",
+       "en": "Measure the length of family names."
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "Une autre méthode de rappel fournit un point de comparaison pour le même service.",
+      "en": "Another invitation method provides a reference for the same service."
+     }
+    }
+   ],
+   "tryIt": {
+    "fr": "Pour [un atelier de lecture fictif], compare une liste tournante et un ordre d’appel prédit selon les quatre valeurs de la Recommandation de l’UNESCO sur l’IA. Donne pour chaque valeur une question à poser, une personne à consulter et une limite de la comparaison. N’invente aucun résultat.",
+    "en": "For [a fictional reading workshop], compare a rotating list with a predicted calling order using the four values in UNESCO’s Recommendation on AI. For each value give a question to ask, one person to consult and a limitation of the comparison. Do not invent results."
+   },
+   "sources": [
+    "unesco-2021",
+    "unesco-adoption",
+    "unesco-page"
+   ]
+  },
+  {
+   "id": "principes",
+   "art": "obj-checklist",
+   "minutes": 13,
+   "checked": "2026-12",
+   "title": {
+    "fr": "Dix principes, dix questions",
+    "en": "Ten principles, ten questions"
+   },
+   "goal": {
+    "fr": "Vous saurez repérer le principe en jeu dans une décision et proposer une vérification concrète avant de confier une tâche à une IA.",
+    "en": "You will identify the principle behind a decision and propose a practical check before asking AI to perform a task."
+   },
+   "sections": [
+    {
+     "title": {
+      "fr": "Qui a changé le lieu du rendez-vous ?",
+      "en": "Who changed the meeting point?"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Une régie de transports demande à une IA de simplifier les avis de travaux. Vendredi, un agent prépare une affiche et un message vocal. Le texte initial annonce que le bus s’arrêtera provisoirement devant le marché. La version courte invite les voyageurs à attendre derrière le marché. Personne ne remarque le changement avant le premier départ du samedi.",
+        "en": "A public transport operator asks AI to simplify notices about roadworks. On Friday, a staff member prepares a poster and a voice announcement. The original says the bus will temporarily stop in front of the market. The short version directs passengers to wait behind it. Nobody spots the change before the first bus leaves on Saturday."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Ce cas fictif ouvre plusieurs enquêtes. Comment corriger les annonces déjà diffusées ? Qui peut interrompre leur publication ? Comment savoir si les voyageurs malvoyants ont reçu la correction ? Les dix principes exposés dans la partie III de la Recommandation de l’UNESCO aident à poser des questions différentes à propos du même incident. Nous les parcourons dans l’ordre du texte intégral.",
+        "en": "This fictional incident opens up several lines of enquiry. How can staff correct announcements already in circulation? Who can stop publication? How will they know if passengers with limited vision received the correction? The ten principles in Part III of UNESCO’s Recommendation help us ask different questions about the same incident. We follow the order used in the full text."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Quel moyen choisir et comment prévenir les incidents ?",
+      "en": "Which method fits and how could it fail?"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Première question, quel service faut-il réellement rendre ? La proportionnalité et l’innocuité conduisent à comparer les moyens disponibles et leurs effets indésirables. Si seul le nom de l’arrêt change, une phrase préparée avec un champ à remplir suffit peut-être. Une reformulation plus libre pourrait aider à expliquer un trajet compliqué. Limitez son usage aux passages qui en ont besoin.",
+        "en": "First, what service do people actually need? Proportionality and avoiding harm involve weighing available methods and their possible adverse effects. When only the stop name changes, a prepared sentence with a blank to fill may suffice. A freer rewrite could help explain a complicated route. Limit that approach to passages that would benefit from it."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Deuxième question, comment éviter un dommage accidentel ou délibéré ? La sûreté et la sécurité s’examinent ensemble. Essayez des avis fictifs où seuls les mots « avant » et « après » changent. Vérifiez aussi que seules les personnes autorisées peuvent publier une annonce. Prévoyez un moyen de revenir au texte validé si la diffusion pose problème.",
+        "en": "Second, how could staff prevent accidental or deliberate harm? Consider both safety and security. Try fictional notices that differ only by the words “before” and “after”. Check that only authorised staff can publish an announcement. Provide a way to restore the approved wording if problems arise during distribution."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Qui peut utiliser le service dans la durée ?",
+      "en": "Who can keep using the service?"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Troisième question, pour qui la nouvelle annonce fonctionne-t-elle moins bien ? L’équité et la lutte contre les discriminations demandent de chercher les écarts. Faites suivre le trajet à partir du message vocal seul, puis de l’affiche seule. Si une direction apparaît uniquement sous forme de flèche, sa traduction sonore manque à une partie du public.",
+        "en": "Third, who finds the new announcement less useful? Fairness and preventing discrimination call for examining differences in outcomes. Try following the route from the voice message alone and then from the poster alone. When an arrow is the only indication of direction, some passengers are missing its spoken equivalent."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Quatrième question, que coûtera le maintien du service ? Pour apprécier sa durabilité, suivez le temps de relecture, les ressources informatiques et la capacité de l’équipe à produire des versions accessibles pendant les périodes chargées. Une solution qui dépend de longues corrections bénévoles chaque week-end risque de s’épuiser rapidement.",
+        "en": "Fourth, what will it take to maintain the service? To assess sustainability, track review time, computing resources and the team’s capacity to produce accessible versions during busy periods. A service that depends on volunteers spending hours making corrections each weekend may soon become difficult to sustain."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Cinquième question, quelles informations sur les voyageurs circulent ? Pour protéger la vie privée, rédigez un exemple de trajet fictif. L’histoire personnelle d’une voyageuse qui a signalé un problème peut rester dans le dossier du service compétent. Vérifiez aussi les pièces jointes au document de travail et les commentaires qui y figurent.",
+        "en": "Fifth, what information about passengers travels with the draft? To protect privacy, write a fictional example of a journey. Personal details about a passenger who reported a problem can stay with the team handling her case. Check the attachments to the working document and any comments embedded in it as well."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Qui décide et qui répond des conséquences ?",
+      "en": "Who decides and who answers for the outcome?"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Sixième question, qui peut refuser la proposition ? La personne chargée de la surveillance humaine doit pouvoir consulter l’avis d’origine et la carte des arrêts. Si un message part automatiquement pendant sa lecture, son pouvoir de décision arrive trop tard.",
+        "en": "Sixth, who can reject the suggestion? The person responsible for human oversight needs access to the original notice and a map of the stops. If the message goes out automatically while that person is still reading it, the chance to intervene comes too late."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Septième question, comment comprendre le changement ? La transparence permet de signaler où l’IA intervient. L’explicabilité aide à comprendre comment on aboutit au résultat. Montrez les deux versions côte à côte et soulignez les indications modifiées. Si l’origine d’une erreur reste incertaine, dites-le.",
+        "en": "Seventh, how can people understand the change? Transparency includes disclosing where AI is involved. Explainability helps people understand how a result came about. Put the two versions side by side and highlight changed directions. When the cause of an error remains uncertain, say so."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Huitième question, qui doit rendre des comptes après l’incident ? Confiez à une équipe identifiable la correction de chaque support et la réponse aux voyageurs. Gardez une trace limitée et datée de la décision pour vérifier ensuite que la correction a bien été diffusée.",
+        "en": "Eighth, who must account for the incident? Give an identifiable team responsibility for correcting each channel and responding to passengers. Keep a limited, dated record of the decision so that someone can check later whether the correction reached every channel."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Comment apprendre et faire évoluer les règles ?",
+      "en": "How can people learn and change the rules?"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Neuvième question, que faudrait-il apprendre à repérer ? Pour sensibiliser les équipes, distribuez un avis et sa version simplifiée sans révéler l’erreur. Invitez chaque personne à décrire le trajet à voix haute. Le groupe découvre ainsi la différence entre une phrase facile à lire et une indication fiable.",
+        "en": "Ninth, what should people learn to spot? To build awareness, hand out a notice and its simplified version without revealing the mistake. Invite each person to describe the route aloud. The group can experience the difference between a sentence that reads easily and directions that work on the ground."
+       }
+      },
+      {
+       "kind": "unesco",
+       "principle": 10,
+       "text": {
+        "fr": "Dixième question, qui participe à la révision des règles ? Une gouvernance ouverte à plusieurs parties associe les personnes concernées au fil du projet. Les conducteurs, les rédacteurs et les associations de voyageurs peuvent revoir ensemble la procédure après chaque changement du réseau.",
+        "en": "Tenth, who gets a say in revising the rules? Governance involving multiple groups gives those affected a voice throughout the project. Drivers, writers and passenger associations could review the procedure together after each change to the network."
+       }
+      },
+      {
+       "kind": "tip",
+       "text": {
+        "fr": "Au lieu de demander « Avez-vous relu ? », demandez à la personne de montrer le lieu sur la carte et de lire le nom de la rue. Une divergence entre le geste et la lecture suffit pour déclencher un second contrôle auprès du conducteur.",
+        "en": "Instead of asking whether someone has reviewed the notice, ask that person to point to the location on a map and read the street name aloud. A discrepancy between the gesture and the reading is enough to prompt a second check with the driver."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Essayez sur d’autres décisions",
+      "en": "Try other decisions"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pour chaque carte, cherchez le principe qui guiderait votre premier geste. Le corrigé privilégie une piste. D’autres peuvent aussi mériter une discussion. Après la dernière carte, revenez à l’arrêt du marché et choisissez une mesure vérifiable avant vendredi prochain. Indiquez qui la réalisera et quel résultat vous conduira à suspendre la diffusion.",
+        "en": "For each card, choose the principle that would guide your first action. The feedback highlights one approach. Others may be worth discussing too. After the last card, return to the market stop and pick a measure you could check before next Friday. Say who will carry it out and what result would prompt you to suspend publication."
+       }
+      },
+      {
+       "kind": "widget",
+       "key": "dilemma",
+       "props": {
+        "prompt": {
+         "fr": "Retrouvez le principe au cœur de chaque décision.",
+         "en": "Find the principle at the heart of each decision."
+        },
+        "cases": [
+         {
+          "text": {
+           "fr": "Le catalogue conseille un livre sans indiquer qu’un algorithme le sélectionne.",
+           "en": "A catalogue recommends a book without mentioning that an algorithm selects it."
+          },
+          "principles": [
+           7
+          ],
+          "reveal": {
+           "fr": "Signalez la recommandation automatique et expliquez les critères réellement utilisés.",
+           "en": "Label automated suggestions and explain the actual selection criteria."
+          }
+         },
+         {
+          "text": {
+           "fr": "La transcription réussit en studio et perd des mots pour les personnes qui parlent avec un accent régional.",
+           "en": "Transcription works in the studio but drops words for speakers with regional accents."
+          },
+          "principles": [
+           3
+          ],
+          "reveal": {
+           "fr": "Comparez les erreurs selon les usages et corrigez l’écart avec les personnes concernées.",
+           "en": "Compare errors in different settings and address the gap with the people affected."
+          }
+         },
+         {
+          "text": {
+           "fr": "Pour ajouter la date du jour, une équipe veut faire réécrire tous ses contrats par un modèle.",
+           "en": "A team wants a model to rewrite every contract just to insert today’s date."
+          },
+          "principles": [
+           1
+          ],
+          "reveal": {
+           "fr": "Essayez un champ de date. Cela limite les modifications involontaires.",
+           "en": "Try a date field to reduce unintended changes."
+          }
+         },
+         {
+          "text": {
+           "fr": "Le service et le fournisseur se renvoient les demandes de correction pendant des semaines.",
+           "en": "A service and its supplier pass correction requests back and forth for weeks."
+          },
+          "principles": [
+           8
+          ],
+          "reveal": {
+           "fr": "Désignez qui doit traiter les demandes et expliquer les suites données.",
+           "en": "Identify who must handle requests and account for the outcome."
+          }
+         },
+         {
+          "text": {
+           "fr": "Des notes nominatives restent jointes à un exercice public de traduction.",
+           "en": "Notes containing names are still attached to a public translation exercise."
+          },
+          "principles": [
+           5
+          ],
+          "reveal": {
+           "fr": "Suspendez le partage et traitez l’exposition des données avec l’équipe compétente.",
+           "en": "Pause sharing and address the exposure of personal data with the appropriate team."
+          }
+         },
+         {
+          "text": {
+           "fr": "Lors de la révision du service, seuls ses concepteurs ont voix au chapitre.",
+           "en": "Only the designers have a say in a service review."
+          },
+          "principles": [
+           10
+          ],
+          "reveal": {
+           "fr": "Associez les équipes de terrain et les personnes qui utilisent ou évitent le service.",
+           "en": "Involve frontline teams and people who use or avoid the service."
+          }
+         },
+         {
+          "text": {
+           "fr": "Le projet impose de remplacer chaque année du matériel encore utilisable.",
+           "en": "The project requires replacing working equipment every year."
+          },
+          "principles": [
+           4
+          ],
+          "reveal": {
+           "fr": "Comparez les impacts sur la durée de vie du matériel et étudiez les possibilités de réemploi.",
+           "en": "Compare impacts over the equipment’s life and consider reuse."
+          }
+         },
+         {
+          "text": {
+           "fr": "Une panne transforme des valeurs manquantes en chiffres apparemment fiables.",
+           "en": "An outage turns missing values into apparently reliable numbers."
+          },
+          "principles": [
+           2
+          ],
+          "reveal": {
+           "fr": "Testez les interruptions et prévoyez un message indiquant que les données manquent.",
+           "en": "Test outages and plan a clear missing-data message."
+          }
+         },
+         {
+          "text": {
+           "fr": "Personne dans l’équipe ne sait reconnaître une référence inventée.",
+           "en": "Nobody on the team knows how to spot an invented reference."
+          },
+          "principles": [
+           9
+          ],
+          "reveal": {
+           "fr": "Organisez un exercice de vérification à partir des publications originales.",
+           "en": "Run a verification exercise using the original publications."
+          }
+         },
+         {
+          "text": {
+           "fr": "Une décision part pendant que la personne chargée de la relire cherche le dossier d’origine.",
+           "en": "A decision goes out while the reviewer is looking for the original file."
+          },
+          "principles": [
+           6
+          ],
+          "reveal": {
+           "fr": "Donnez à la personne le temps et le pouvoir d’arrêter le processus.",
+           "en": "Give the reviewer time and authority to stop the process."
+          }
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "takeaways": [
+    {
+     "fr": "Chaque principe invite à poser une question et à chercher un élément de réponse observable.",
+     "en": "Each principle prompts a question and a search for observable evidence."
+    },
+    {
+     "fr": "Le contrôle humain demande du temps, des informations et la possibilité de refuser.",
+     "en": "Human oversight requires time, information and the power to reject a suggestion."
+    },
+    {
+     "fr": "Associez au réexamen du service les personnes qui en subissent les effets.",
+     "en": "Include people affected by the service in its review."
+    }
+   ],
+   "glossary": [
+    {
+     "term": {
+      "fr": "Proportionnalité",
+      "en": "Proportionality"
+     },
+     "def": {
+      "fr": "Adéquation entre un objectif légitime et les moyens employés pour l’atteindre.",
+      "en": "A suitable relationship between a legitimate goal and the means used to reach it."
+     }
+    },
+    {
+     "term": {
+      "fr": "Explicabilité",
+      "en": "Explainability"
+     },
+     "def": {
+      "fr": "Possibilité de rendre compréhensibles un résultat et la manière dont il est obtenu.",
+      "en": "The ability to make a result and how it came about understandable."
+     }
+    },
+    {
+     "term": {
+      "fr": "Redevabilité",
+      "en": "Accountability"
+     },
+     "def": {
+      "fr": "Obligation de rendre compte de ses décisions et d’en assumer les conséquences.",
+      "en": "A duty to account for decisions and take responsibility for their consequences."
+     }
+    },
+    {
+     "term": {
+      "fr": "Gouvernance multipartite",
+      "en": "Multi-stakeholder governance"
+     },
+     "def": {
+      "fr": "Organisation des décisions qui associe plusieurs groupes concernés et tient compte de leurs avis.",
+      "en": "A way to make decisions involving several affected groups and taking their views into account."
+     }
+    }
+   ],
+   "check": [
+    {
+     "q": {
+      "fr": "Quel test permet de repérer une différence d’accès au trajet ?",
+      "en": "Which test can reveal a difference in access to route information?"
+     },
+     "choices": [
+      {
+       "fr": "Relire deux fois la même affiche.",
+       "en": "Read the same poster twice."
+      },
+      {
+       "fr": "Compter le nombre de signes de ponctuation.",
+       "en": "Count punctuation marks."
+      },
+      {
+       "fr": "Suivre séparément les indications audio et visuelles.",
+       "en": "Follow the audio and visual directions separately."
+      }
+     ],
+     "answer": 2,
+     "why": {
+      "fr": "Une indication visuelle peut manquer dans le message vocal.",
+      "en": "A visual direction may be missing from the audio."
+     }
+    },
+    {
+     "q": {
+      "fr": "Quel choix renforce la confidentialité du brouillon ?",
+      "en": "Which choice improves draft privacy?"
+     },
+     "choices": [
+      {
+       "fr": "Utiliser un trajet fictif et vérifier les commentaires.",
+       "en": "Use a fictional journey and check comments."
+      },
+      {
+       "fr": "Inclure le signalement intégral d’une voyageuse.",
+       "en": "Include the passenger’s full complaint."
+      },
+      {
+       "fr": "Reprendre toutes les pièces jointes.",
+       "en": "Copy all attachments."
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "Des détails personnels inutiles peuvent aussi figurer dans les commentaires.",
+      "en": "Comments can also contain unnecessary personal details."
+     }
+    },
+    {
+     "q": {
+      "fr": "Que faut-il donner à la personne chargée de valider l’avis ?",
+      "en": "What does the person approving the notice need?"
+     },
+     "choices": [
+      {
+       "fr": "Une version sans le lieu du rendez-vous.",
+       "en": "A version with the meeting point removed."
+      },
+      {
+       "fr": "La source et le pouvoir de suspendre l’envoi.",
+       "en": "The source and the power to pause publication."
+      },
+      {
+       "fr": "Un accusé après publication seulement.",
+       "en": "Only an acknowledgement after publication."
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "La relecture doit pouvoir modifier le résultat avant diffusion.",
+      "en": "Review needs to be able to change the result before publication."
+     }
+    }
+   ],
+   "tryIt": {
+    "fr": "Invente un avis de transport fictif sur [un arrêt déplacé]. Écris deux versions courtes dont une contient une inversion de lieu. Laisse-moi trouver l’erreur. Après ma réponse seulement, propose une correction et un contrôle humain avant publication.",
+    "en": "Invent a fictional transport notice about [a relocated stop]. Write two short versions and reverse a location in one of them. Let me find the error. Only after I answer, suggest a correction and a human check before publication."
+   },
+   "sources": [
+    "unesco-2021"
+   ]
+  },
+  {
+   "id": "domaines",
+   "art": "obj-puzzle",
+   "minutes": 12,
+   "checked": "2026-12",
+   "title": {
+    "fr": "Des domaines d’action",
+    "en": "Putting principles into practice"
+   },
+   "goal": {
+    "fr": "Vous saurez transformer un principe éthique en une vérification concrète dans six domaines et associer les personnes concernées à l’évaluation du résultat.",
+    "en": "You will learn to turn an ethical principle into a practical check in six different areas and involve the people affected in assessing the result."
+   },
+   "sections": [
+    {
+     "title": {
+      "fr": "Un projet qui traverse plusieurs domaines",
+      "en": "One project touches several areas"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Une maison de quartier prépare des ateliers ouverts à tous. Elle envisage de proposer un assistant qui présente les activités, aide à trouver une formation et explique les démarches d’inscription. Sa première réponse donne les bons horaires. Est-ce suffisant pour savoir si ce service rendra le quartier plus accueillant ?",
+        "en": "A community centre is planning workshops open to everyone. It is considering an assistant that describes activities, helps people find a course and explains how to sign up. Its first answer gives the right opening hours. Is that enough to know whether the service will make the centre more welcoming?"
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Une personne qui lit difficilement le français a besoin d’explications simples. Une animatrice souhaite savoir qui corrigera une erreur sur son atelier. Une famille veut pouvoir continuer à s’inscrire à l’accueil. Chacune apporte une question que la seule vérification des horaires laissait de côté. Leur donner la parole tôt permet encore de modifier le projet.",
+        "en": "Someone who finds French difficult to read needs simple explanations. A workshop leader wants to know who will correct errors about her class. A family wants to keep signing up at the front desk. Each raises a question that checking the timetable alone would miss. Asking them early leaves room to change the project."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "La Recommandation de l’UNESCO sur l’éthique de l’intelligence artificielle organise ses propositions en onze domaines stratégiques. Certains traversent tout le projet, comme l’évaluation de ses effets ou la gestion des données. Nous allons en explorer six à travers la vie de cette maison de quartier. Les situations sont fictives et les exercices proposent une façon locale d’appliquer ces orientations.",
+        "en": "UNESCO’s Recommendation on the Ethics of Artificial Intelligence organises its proposals into eleven policy areas. Some apply throughout the project, including assessment of its effects and management of data. We will explore six through the everyday work of this community centre. The situations are fictional and the exercises offer one way of applying the guidance in a local setting."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Apprendre et faire vivre les cultures",
+      "en": "Support learning and local cultures"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "En éducation, demandez ce que la personne saura faire après avoir utilisé l’outil. Pour un atelier de photographie, l’assistant peut expliquer les réglages de la lumière. Proposez ensuite aux participants de prendre une photo dans un autre lieu et de justifier leur choix de réglages. Le résultat vous renseigne sur ce qu’ils ont appris et sur les explications à reprendre.",
+        "en": "In education, ask what learners will be able to do after using the tool. For a photography workshop, the assistant could explain how to adjust exposure. Then ask participants to take a picture in a different setting and explain their choice of settings. The result tells you what they learned and which explanations need further work."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "En matière de culture, imaginez que l’assistant prépare un parcours consacré à l’histoire du quartier. Il recommande les monuments déjà très documentés et oublie le marché où se réunissent les habitants. Comparez sa sélection aux récits des associations locales. Discutez avec les personnes qui ont partagé leurs souvenirs de ce qu’elles souhaitent voir repris, dans quelle langue et avec quelle attribution.",
+        "en": "For culture, imagine the assistant is preparing a walk about neighbourhood history. It recommends well-documented monuments and overlooks the market where residents gather. Compare the proposed walk with stories gathered by local associations. Ask the people who shared their memories which parts they want included, in what language and how they would like to be credited."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Ouvrir les mêmes possibilités",
+      "en": "Offer the same opportunities"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pour examiner l’égalité des genres, créez deux profils fictifs ayant les mêmes disponibilités, intérêts et expériences. Faites varier uniquement une indication de genre. Si les ateliers de robotique apparaissent dans une seule réponse, notez cette différence. Recommencez avec plusieurs formulations et examinez aussi la place donnée à chaque activité dans la liste.",
+        "en": "To examine gender equality, create two fictional profiles with the same availability, interests and experience. Change only a reference to gender. If robotics workshops appear in just one response, record that difference. Try several versions of the request and also look at how prominently each activity appears in the list."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Un écart isolé invite à poursuivre l’enquête. Vérifiez la description des ateliers et les exemples fournis à l’assistant. Une fiche qui présente toujours les mêmes personnes dans les mêmes rôles peut orienter les suggestions. Après correction, refaites les essais et demandez aux publics concernés si les recommandations leur paraissent réellement ouvertes.",
+        "en": "A single difference is a reason to investigate further. Check the workshop descriptions and the examples given to the assistant. A description that always shows the same people in the same roles may influence suggestions. After making changes, repeat the tests and ask the people affected whether the recommendations genuinely feel open to them."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Regarder les ressources et le travail",
+      "en": "Look at resources and work"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pour l’environnement, comparez deux manières de rendre le même service. Les horaires stables peuvent être affichés dans un tableau accessible, facile à imprimer et à mettre à jour. Réservez l’assistant aux questions qui demandent une explication adaptée. Observez le nombre de demandes répétées et vérifiez que chacun trouve encore les renseignements recherchés.",
+        "en": "To consider the environment, compare two ways of providing the same service. Regular opening times can appear in an accessible table that is easy to print and keep up to date. Save the assistant for questions that need a tailored explanation. Track repeated requests and check that everyone can still find the information they came for."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pour le travail, suivez le parcours d’une inscription du début à la fin. L’accueil passe peut-être moins de temps à répéter les dates, tandis que les animateurs doivent corriger davantage de formulaires incomplets. Réunissez les deux équipes pour identifier où l’erreur se produit, puis examinez ensemble une modification du formulaire.",
+        "en": "For working conditions, follow a registration from start to finish. Front desk staff might spend less time repeating dates while workshop leaders have to fix more incomplete forms. Bring both teams together to find out where the error arises, then review a possible change to the form with them."
+       }
+      },
+      {
+       "kind": "unesco",
+       "principle": 4,
+       "text": {
+        "fr": "Une solution durable tient compte des effets qu’elle produit sur les personnes et sur leur environnement. Continuez à observer ces effets une fois le service ouvert.",
+        "en": "A sustainable solution takes account of its effects on people and their environment. Keep observing those effects after the service opens."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Savoir orienter vers une personne",
+      "en": "Know when to bring in a person"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "L’atelier de marche relève aussi du bien-être. Une personne demande si le parcours convient après une opération. L’assistant peut retrouver des informations vérifiables comme la distance, le dénivelé et la présence de bancs. La question médicale individuelle doit être adressée à un professionnel de santé. Le formulaire d’inscription ordinaire n’a pas besoin de recueillir le détail de l’opération.",
+        "en": "A walking group also raises questions about well-being. Someone asks whether the route is suitable after surgery. The assistant can retrieve verifiable information such as distance, elevation gain and the availability of benches. The individual medical question should go to a health professional. The ordinary registration form has no need to collect details of the operation."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Essayez maintenant de relier chaque domaine à une mesure concrète. Avant d’ouvrir une tuile, imaginez une vérification réalisable dès la prochaine permanence. Comparez votre idée à la proposition, puis réfléchissez à la personne la mieux placée pour constater une amélioration.",
+        "en": "Now try linking each area to a practical action. Before opening a tile, think of a check you could carry out during the next drop-in session. Compare your idea with the suggestion, then consider who would be best placed to notice an improvement."
+       }
+      },
+      {
+       "kind": "widget",
+       "key": "tiles",
+       "props": {
+        "prompt": {
+         "fr": "Ouvrez les six tuiles pour passer d’une orientation à un geste concret.",
+         "en": "Open the six tiles to move from guidance to a practical step."
+        },
+        "tiles": [
+         {
+          "title": {
+           "fr": "Éducation",
+           "en": "Education"
+          },
+          "framework": {
+           "fr": "Favoriser l’apprentissage et l’esprit critique.",
+           "en": "Support learning and critical thinking."
+          },
+          "you": {
+           "fr": "Demandez à une personne de réutiliser une idée dans une situation nouvelle.",
+           "en": "Ask someone to apply an idea in a new situation."
+          }
+         },
+         {
+          "title": {
+           "fr": "Culture",
+           "en": "Culture"
+          },
+          "framework": {
+           "fr": "Préserver la diversité des expressions culturelles.",
+           "en": "Preserve the diversity of cultural expression."
+          },
+          "you": {
+           "fr": "Faites relire les descriptions par les personnes qui ont transmis les récits.",
+           "en": "Ask the people who shared their stories to review the descriptions."
+          }
+         },
+         {
+          "title": {
+           "fr": "Égalité des genres",
+           "en": "Gender equality"
+          },
+          "framework": {
+           "fr": "Repérer les stéréotypes qui limitent les possibilités.",
+           "en": "Identify stereotypes that limit opportunities."
+          },
+          "you": {
+           "fr": "Comparez les ateliers conseillés à deux profils fictifs équivalents.",
+           "en": "Compare the classes suggested to two equivalent fictional profiles."
+          }
+         },
+         {
+          "title": {
+           "fr": "Environnement",
+           "en": "Environment"
+          },
+          "framework": {
+           "fr": "Évaluer les ressources mobilisées par le service.",
+           "en": "Assess the resources used by the service."
+          },
+          "you": {
+           "fr": "Testez un horaire imprimable pour les demandes répétées.",
+           "en": "Try a printable timetable for repeated requests."
+          }
+         },
+         {
+          "title": {
+           "fr": "Travail",
+           "en": "Work"
+          },
+          "framework": {
+           "fr": "Examiner les effets sur les conditions de travail.",
+           "en": "Examine the effects on working conditions."
+          },
+          "you": {
+           "fr": "Demandez qui reprend les inscriptions incomplètes et combien de temps cela prend.",
+           "en": "Ask who fixes incomplete registrations and how long it takes."
+          }
+         },
+         {
+          "title": {
+           "fr": "Santé",
+           "en": "Health"
+          },
+          "framework": {
+           "fr": "Préserver la sécurité des personnes et la place du jugement professionnel.",
+           "en": "Protect people’s safety and preserve professional judgement."
+          },
+          "you": {
+           "fr": "Vérifiez que les demandes médicales personnelles sont orientées vers un professionnel de santé.",
+           "en": "Check that personal medical questions are directed to a health professional."
+          }
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Organiser le retour du terrain",
+      "en": "Arrange feedback from real use"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Choisissez une difficulté observée et désignez une personne chargée du suivi. Prévoyez un moyen de la signaler en ligne et sur place. Décidez quelles informations minimales conserver, quand revoir les signalements et dans quelles circonstances suspendre une fonction. Un message privé ne devrait pas finir affiché sur le tableau public des incidents.",
+        "en": "Choose a problem you have observed and agree who will follow it up. Provide a way to report it both online and in person. Decide what minimum information to keep, when to review reports and when to pause a feature. A private message should never end up on a public incident board."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "À la prochaine réunion, présentez un problème concret, la correction essayée et le résultat constaté. Demandez aux personnes qui avaient signalé la difficulté si elles peuvent désormais terminer leur démarche. Vous saurez alors si la modification a amélioré leur expérience ou simplement déplacé l’obstacle ailleurs.",
+        "en": "At the next meeting, describe a specific issue, the change you tried and the result you observed. Ask the people who reported the problem whether they can now complete the process. You will learn whether the change improved their experience or simply moved the obstacle to a different stage."
+       }
+      }
+     ]
+    }
+   ],
+   "takeaways": [
+    {
+     "fr": "Examinez un projet sous plusieurs angles, avec les personnes concernées.",
+     "en": "Consider a project from several angles with the people affected."
+    },
+    {
+     "fr": "Reliez chaque principe à une observation et à une action réalisable.",
+     "en": "Connect each principle to something observable and a feasible action."
+    },
+    {
+     "fr": "Reprenez les mêmes vérifications après une correction.",
+     "en": "Repeat the same checks after a change."
+    }
+   ],
+   "glossary": [
+    {
+     "term": {
+      "fr": "Domaine stratégique",
+      "en": "Policy area"
+     },
+     "def": {
+      "fr": "Champ d’action dans lequel une orientation générale se traduit en mesures concrètes.",
+      "en": "An area in which broad guidance is translated into concrete measures."
+     }
+    },
+    {
+     "term": {
+      "fr": "Effet indirect",
+      "en": "Indirect effect"
+     },
+     "def": {
+      "fr": "Conséquence qui apparaît ailleurs dans le parcours ou pour une autre personne.",
+      "en": "An outcome that appears elsewhere in the process or affects another person."
+     }
+    },
+    {
+     "term": {
+      "fr": "Profil fictif",
+      "en": "Fictional profile"
+     },
+     "def": {
+      "fr": "Description inventée pour tester une situation sans exposer de personne réelle.",
+      "en": "An invented description used to test a situation without exposing a real person."
+     }
+    },
+    {
+     "term": {
+      "fr": "Signalement",
+      "en": "Issue report"
+     },
+     "def": {
+      "fr": "Information transmise pour qu’une difficulté puisse être examinée et corrigée.",
+      "en": "Information submitted so that a problem can be investigated and addressed."
+     }
+    }
+   ],
+   "check": [
+    {
+     "q": {
+      "fr": "Comment vérifier qu’un atelier a permis un apprentissage ?",
+      "en": "How can you check whether a workshop produced learning?"
+     },
+     "choices": [
+      {
+       "fr": "Inviter le groupe à appliquer la notion dans un exercice nouveau.",
+       "en": "Ask the group to apply the concept in a new exercise."
+      },
+      {
+       "fr": "Compter les paragraphes de la réponse.",
+       "en": "Count the paragraphs in the answer."
+      },
+      {
+       "fr": "Mesurer la taille des illustrations.",
+       "en": "Measure the size of the illustrations."
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "Un nouvel exercice montre ce que les participants arrivent à faire eux-mêmes.",
+      "en": "A new exercise shows what the participants can do themselves."
+     }
+    },
+    {
+     "q": {
+      "fr": "Deux profils équivalents obtiennent des suggestions différentes. Quelle suite donner ?",
+      "en": "Two equivalent profiles receive different suggestions. What should happen next?"
+     },
+     "choices": [
+      {
+       "fr": "Ignorer toute différence.",
+       "en": "Ignore every difference."
+      },
+      {
+       "fr": "Refaire plusieurs essais et examiner les descriptions fournies.",
+       "en": "Repeat the test and review the supplied descriptions."
+      },
+      {
+       "fr": "Conclure immédiatement que tous les résultats sont biaisés.",
+       "en": "Immediately conclude that all results are biased."
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "Un écart mérite une enquête qui distingue une variation ponctuelle d’un phénomène répété.",
+      "en": "A difference merits investigation to separate an isolated variation from a recurring pattern."
+     }
+    },
+    {
+     "q": {
+      "fr": "À qui confier une question médicale individuelle sur une activité ?",
+      "en": "Who should handle an individual medical question about an activity?"
+     },
+     "choices": [
+      {
+       "fr": "Au logiciel d’inscription.",
+       "en": "The booking software."
+      },
+      {
+       "fr": "Au service de communication.",
+       "en": "The communications team."
+      },
+      {
+       "fr": "À un professionnel de santé.",
+       "en": "A health professional."
+      }
+     ],
+     "answer": 2,
+     "why": {
+      "fr": "Les informations pratiques sur un trajet et une appréciation médicale individuelle demandent des compétences différentes.",
+      "en": "Providing route information and making an individual medical assessment require different expertise."
+     }
+    }
+   ],
+   "tryIt": {
+    "fr": "Pour [un atelier de quartier], aide-moi à examiner les effets sur l’apprentissage, la culture, l’égalité, l’environnement, le travail et la santé. Dans chaque domaine, propose une question à poser, une personne à consulter et une vérification simple. Utilise des exemples fictifs.",
+    "en": "For [a community workshop], help me examine effects on learning, culture, equality, the environment, work and health. For each area, suggest a question, a person to consult and a simple check. Use fictional examples."
+   },
+   "sources": [
+    "unesco-2021",
+    "unesco-page",
+    "unesco-competences"
+   ]
+  },
+  {
+   "id": "ai-act",
+   "art": "new-pyramide",
+   "minutes": 12,
+   "checked": "2026-12",
+   "title": {
+    "fr": "L’AI Act en une page",
+    "en": "The AI Act on one page"
+   },
+   "goal": {
+    "fr": "Vous saurez repérer le risque d’un usage de l’IA, identifier qui doit agir et retrouver le calendrier qui s’applique à cet usage.",
+    "en": "You will learn to identify the risk of a particular use of AI, work out who needs to act and find the timetable that applies to that use."
+   },
+   "sections": [
+    {
+     "title": {
+      "fr": "Un centre de formation, trois projets",
+      "en": "One training centre, three projects"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Un centre de formation professionnelle ouvre ses inscriptions. Son équipe aimerait filtrer les courriels indésirables, répondre aux questions sur les horaires et départager les candidats aux vingt dernières places. Le prestataire propose une seule application pour les trois tâches. Faut-il les examiner ensemble ?",
+        "en": "A vocational training centre opens for enrolment. Its team would like to filter out junk email, answer questions about class times and select applicants for the last twenty places. The vendor offers a single application for all three jobs. Should the team assess them together?"
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Imaginez trois erreurs. Un message arrive dans le dossier des indésirables. Un visiteur croit parler à une conseillère. Une candidate perd une place parce que le système comprend mal son diplôme. Le préjudice possible et la manière de le prévenir changent à chaque fois. Commencez par décrire chaque fonction avec un verbe, une personne concernée et une conséquence.",
+        "en": "Imagine three mistakes. An email lands in the junk folder. A visitor thinks they are speaking to a staff member. An applicant loses a place because the system misreads her qualification. The potential harm and the precautions that could prevent it change each time. Start by describing each function with a verb, a person affected and a consequence."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Le règlement européen sur l’intelligence artificielle, aussi appelé AI Act, suit une approche fondée sur les risques. La Commission européenne propose quatre repères pour s’orienter. La pyramide de cette leçon simplifie la lecture du règlement. Des obligations peuvent se cumuler. Les modèles d’IA à usage général font aussi l’objet de règles propres.",
+        "en": "The EU Artificial Intelligence Act, or AI Act, takes a risk-based approach. The European Commission describes four levels to help readers find their way around the rules. The pyramid in this lesson simplifies the regulation. Several obligations can apply together. General-purpose AI models also have their own rules."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Quand faut-il écarter une pratique ?",
+      "en": "When should you rule out a practice?"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pendant la démonstration, le prestataire propose une quatrième fonction. Une caméra analyserait les visages des stagiaires pour deviner leur humeur et mesurer leur enthousiasme en classe. L’article 5 interdit en principe de déduire les émotions des personnes par IA dans les établissements d’enseignement et sur le lieu de travail. Il prévoit une exception pour des raisons médicales ou de sécurité. Mesurer l’enthousiasme en classe ne correspond à aucune de ces raisons.",
+        "en": "During the demonstration the vendor suggests a fourth feature. A camera would analyse trainees’ faces to infer their mood and measure enthusiasm in class. Article 5 generally prohibits AI systems that infer people’s emotions in educational institutions and workplaces. It provides an exception for medical or safety reasons. Measuring enthusiasm in class fits neither purpose."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pour cet usage, afficher une pancarte à l’entrée de la salle laisserait le problème entier. L’équipe écarte la fonction. Si les formateurs veulent savoir quelles parties du cours reprendre, ils peuvent proposer un questionnaire volontaire sur les points qui restent difficiles. La réponse leur donnera directement des indications pédagogiques.",
+        "en": "A sign at the classroom door would leave the underlying problem unresolved. The team drops the feature. If teachers want to know which parts of the course to revisit, they could invite learners to answer a voluntary questionnaire about topics they still find difficult. The answers would give teachers direct feedback on the lesson."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Une décision qui change un parcours",
+      "en": "A decision that changes someone’s prospects"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Revenons aux admissions. L’annexe III vise expressément les systèmes destinés à déterminer l’accès aux établissements d’enseignement ou de formation professionnelle. Un classement qui décide des vingt dernières places relève en principe du haut risque. L’article 6 prévoit une dérogation encadrée pour certaines tâches sans risque important de préjudice, par exemple un travail préparatoire très limité. Un système de l’annexe III qui effectue un profilage de personnes physiques reste à haut risque.",
+        "en": "Back to admissions. Annex III expressly covers systems intended to determine access to educational or vocational training institutions. A ranking that decides who gets the final twenty places is generally high risk. Article 6 provides a narrow exception for certain tasks that pose no significant risk of harm, such as limited preparatory work. An Annex III system that profiles individuals remains high risk."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Dans cet exemple, l’entreprise qui développe et commercialise le système sous son nom est le fournisseur. Le centre qui l’utilise sous sa responsabilité est le déployeur. Les articles 14 et 26 répartissent les responsabilités de contrôle humain. Le fournisseur conçoit un système qui permet un contrôle effectif. Le déployeur confie ce contrôle à des personnes compétentes, formées, soutenues et habilitées à agir.",
+        "en": "In this example, the business developing and marketing the system under its own name is the provider. The centre using it under its authority is the deployer. Articles 14 and 26 divide responsibility for human oversight. The provider designs a system that allows effective oversight. The deployer assigns oversight to people with the necessary competence, training, support and authority to act."
+       }
+      },
+      {
+       "kind": "tip",
+       "text": {
+        "fr": "Pour tester le dispositif, inventez un dossier où deux diplômes équivalents portent des noms différents. La personne chargée de la sélection voit-elle la pièce originale ? Peut-elle corriger le classement avant que les refus partent ? Demandez une démonstration de ces deux gestes.",
+        "en": "To test the setup, create a fictional case in which two equivalent qualifications have different names. Can the person overseeing selection see the original document? Can they override the ranking before rejection notices go out? Ask to see both actions demonstrated."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Qui répond au visiteur ?",
+      "en": "Who is answering the visitor?"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "L’assistant des horaires porte un prénom et écrit comme une personne. Quand la nature artificielle de l’échange ne ressort pas clairement du contexte, l’article 50 prévoit que le fournisseur conçoive le système pour informer les personnes qu’elles interagissent avec une IA. Dans cet exemple, le visiteur doit pouvoir le comprendre au plus tard au premier échange, grâce à une indication claire et accessible.",
+        "en": "The timetable assistant uses a first name and writes like a person. Where the nature of the interaction is not obvious from the context, Article 50 requires providers to design the system so that people know they are interacting with AI. In this example, visitors should be able to tell by the first interaction at the latest, through a clear and accessible notice."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Essayez ce message d’accueil. « Je suis l’assistant IA du centre. Je peux vous renseigner sur les horaires. Pour une question sur votre admission, contactez le secrétariat. » La première phrase identifie l’interlocuteur. Les deux suivantes aident la personne à trouver le bon service.",
+        "en": "Try this greeting. “I’m the centre’s AI assistant. I can help you with timetables. For questions about your admission, please contact the admissions office.” The first sentence identifies the assistant. The next two help visitors find the right service."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Le filtre antispam ordinaire illustre le risque minimal. L’équipe peut quand même prévoir un contrôle régulier du dossier des indésirables pendant les inscriptions. Et si les messages contiennent des données personnelles, les règles de protection des données continuent de s’appliquer.",
+        "en": "An ordinary spam filter illustrates minimal risk. The team can still arrange regular checks of the junk folder during enrolment. And when messages contain personal data, data protection rules continue to apply."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Dix usages à situer",
+      "en": "Place ten uses on the pyramid"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pour chaque carte, repérez le détail qui fait pencher la réponse. Demandez-vous ensuite ce qui changerait si le système se contentait de préparer un dossier ou, au contraire, prenait une décision sur une personne. Ce classement pédagogique aide à préparer les questions à poser à un spécialiste pour un projet réel.",
+        "en": "On each card, look for the detail that tips the balance. Then ask what would change if the system only prepared a file or went further and made a decision about a person. This learning exercise helps you prepare questions to ask a specialist about a real project."
+       }
+      },
+      {
+       "kind": "widget",
+       "key": "risk-sorter",
+       "props": {
+        "prompt": {
+         "fr": "Quel est le principal repère pour cet usage précis ? Choisissez une réponse par situation.",
+         "en": "Which category best describes this specific use? Choose one answer for each situation."
+        },
+        "items": [
+         {
+          "id": "card1",
+          "text": {
+           "fr": "Une messagerie détecte les courriels indésirables ordinaires.",
+           "en": "An email service detects ordinary spam."
+          },
+          "answer": "minimal",
+          "why": {
+           "fr": "La Commission cite le filtre antispam comme exemple de risque minimal.",
+           "en": "The Commission lists spam filtering as an example of minimal risk."
+          }
+         },
+         {
+          "id": "card2",
+          "text": {
+           "fr": "Une IA classe les candidats et détermine qui entre en formation professionnelle.",
+           "en": "AI ranks applicants and determines admission to vocational training."
+          },
+          "answer": "high",
+          "why": {
+           "fr": "L’admission figure à l’annexe III, point 3. Le classement décide ici de l’accès.",
+           "en": "Annex III, point 3 covers admissions. Here the ranking determines access."
+          }
+         },
+         {
+          "id": "card3",
+          "text": {
+           "fr": "Un assistant de billetterie en ligne se présente comme un guichetier humain.",
+           "en": "An online ticket assistant presents itself as a human clerk."
+          },
+          "answer": "transparency",
+          "why": {
+           "fr": "Le public doit pouvoir reconnaître l’interaction avec une IA dès le premier échange, selon l’article 50.",
+           "en": "Under Article 50, people should be able to recognise the AI interaction by the first exchange."
+          }
+         },
+         {
+          "id": "card4",
+          "text": {
+           "fr": "Une entreprise analyse les visages de ses salariés pour noter leur enthousiasme au travail, sans motif médical ou de sécurité.",
+           "en": "An employer analyses staff faces to score enthusiasm at work, with no medical or safety purpose."
+          },
+          "answer": "banned",
+          "why": {
+           "fr": "L’article 5 vise l’inférence des émotions au travail. L’exception ne s’applique pas ici.",
+           "en": "Article 5 addresses emotion inference at work. The exception does not apply here."
+          }
+         },
+         {
+          "id": "card5",
+          "text": {
+           "fr": "Une banque décide d’accorder un prêt à un particulier selon une note de solvabilité calculée par IA.",
+           "en": "A bank decides whether to lend to an individual using an AI credit score."
+          },
+          "answer": "high",
+          "why": {
+           "fr": "L’annexe III, point 5, vise la solvabilité des personnes physiques. La détection des fraudes financières relève d’un cas distinct.",
+           "en": "Annex III, point 5 covers creditworthiness of individuals. Financial fraud detection is a separate case."
+          }
+         },
+         {
+          "id": "card6",
+          "text": {
+           "fr": "Une IA collecte sans ciblage des photos de visages sur internet pour constituer une base de reconnaissance faciale.",
+           "en": "AI scrapes faces indiscriminately from the internet to build a facial recognition database."
+          },
+          "answer": "banned",
+          "why": {
+           "fr": "La collecte non ciblée pour créer ou étendre cette base est visée par l’article 5.",
+           "en": "Article 5 covers untargeted collection to build or expand such a database."
+          }
+         },
+         {
+          "id": "card7",
+          "text": {
+           "fr": "Un jeu ajuste la trajectoire des adversaires virtuels dans une course fictive.",
+           "en": "A game adjusts virtual opponents’ paths in a fictional race."
+          },
+          "answer": "minimal",
+          "why": {
+           "fr": "Cette mécanique de jeu ordinaire illustre le risque minimal décrit par la Commission.",
+           "en": "This ordinary game mechanic illustrates the Commission’s minimal risk category."
+          }
+         },
+         {
+          "id": "card8",
+          "text": {
+           "fr": "Une entreprise publie une vidéo publicitaire réaliste où son dirigeant semble tenir un discours qu’une IA a inventé.",
+           "en": "A company publishes a realistic promotional video that appears to show its director delivering a speech invented by AI."
+          },
+          "answer": "transparency",
+          "why": {
+           "fr": "L’article 50 prévoit de signaler la génération ou la manipulation de cet hypertrucage. D’autres droits peuvent aussi intervenir.",
+           "en": "Article 50 requires disclosure that this deepfake was generated or manipulated. Other rights may also apply."
+          }
+         },
+         {
+          "id": "card9",
+          "text": {
+           "fr": "Une IA hiérarchise les appels d’urgence et détermine l’ordre d’envoi des ambulances.",
+           "en": "AI prioritises emergency calls and determines the order in which ambulances are dispatched."
+          },
+          "answer": "high",
+          "why": {
+           "fr": "L’annexe III, point 5, vise cette décision qui peut retarder les secours.",
+           "en": "Annex III, point 5 covers this decision, which can delay assistance."
+          }
+         },
+         {
+          "id": "card10",
+          "text": {
+           "fr": "Une ville note le comportement social des habitants pendant des mois dans les transports puis refuse des places en crèche aux moins bien notés.",
+           "en": "A city scores residents’ social behaviour on public transport for months, then denies childcare places to low scorers."
+          },
+          "answer": "banned",
+          "why": {
+           "fr": "L’article 5 vise notamment la notation sociale entraînant un traitement défavorable dans un autre contexte sans lien avec le premier.",
+           "en": "Article 5 covers social scoring leading to adverse treatment in a separate, unrelated context."
+          }
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "À quelle date vérifier les règles ?",
+      "en": "When should you check the rules?"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Le règlement est entré en vigueur le 1er août 2024. Ses dispositions s’appliquent par étapes. Le règlement modificatif de 2026 a changé plusieurs échéances. La frise reprend des jalons de l’article 113 dans sa version consolidée du 27 juillet 2026. Pour les systèmes déjà en service, examinez aussi les dispositions transitoires de l’article 111.",
+        "en": "The regulation entered into force on 1 August 2024. Its provisions apply in stages. An amending regulation in 2026 changed several deadlines. The timeline highlights milestones in Article 113 as consolidated on 27 July 2026. For systems already in service, also check the transitional provisions of Article 111."
+       }
+      },
+      {
+       "kind": "widget",
+       "key": "timeline",
+       "props": {
+        "prompt": {
+         "fr": "Sélectionnez une année pour retrouver les dispositions concernées et leur date précise.",
+         "en": "Select a year to find the provisions concerned and their exact dates."
+        },
+        "events": [
+         {
+          "year": "2024",
+          "title": {
+           "fr": "Entrée en vigueur",
+           "en": "Entry into force"
+          },
+          "text": {
+           "fr": "Le 1er août 2024, le règlement entre en vigueur. Certaines obligations s’appliquent plus tard.",
+           "en": "The regulation entered into force on 1 August 2024. Some duties apply later."
+          },
+          "source": "ec-ai-act"
+         },
+         {
+          "year": "2025",
+          "title": {
+           "fr": "Premières interdictions",
+           "en": "First prohibitions"
+          },
+          "text": {
+           "fr": "Le 2 février 2025, les premières interdictions et les règles de maîtrise de l’IA commencent à s’appliquer. Le chapitre V sur les modèles à usage général suit le 2 août 2025, avec des règles transitoires.",
+           "en": "The first prohibitions and rules on AI literacy began applying on 2 February 2025. Chapter V on general-purpose AI models followed on 2 August 2025, subject to transitional rules."
+          },
+          "source": "ai-act"
+         },
+         {
+          "year": "2026",
+          "title": {
+           "fr": "Transparence",
+           "en": "Transparency"
+          },
+          "text": {
+           "fr": "Le 2 août 2026 marque l’application générale du règlement, avec des exceptions. Pour les systèmes de génération déjà commercialisés avant cette date, l’article 111 prévoit une transition jusqu’au 2 décembre 2026 pour le marquage technique de l’article 50, paragraphe 2.",
+           "en": "General application began on 2 August 2026, with exceptions. For generative systems already on the market before that date, Article 111 provides a transition until 2 December 2026 for technical marking under Article 50(2)."
+          },
+          "source": "ai-omnibus"
+         },
+         {
+          "year": "2027",
+          "title": {
+           "fr": "Usages de l’annexe III",
+           "en": "Annex III uses"
+          },
+          "text": {
+           "fr": "Le 2 décembre 2027, les sections 1 à 3 du chapitre III, sauf l’article 6, paragraphe 5, s’appliquent aux systèmes à haut risque de l’annexe III. Les admissions de notre exemple suivent cette voie.",
+           "en": "On 2 December 2027, Chapter III, Sections 1 to 3, except Article 6(5), apply to high-risk systems under Annex III. Admissions in our example follow this route."
+          },
+          "source": "ai-omnibus"
+         },
+         {
+          "year": "2028",
+          "title": {
+           "fr": "Produits de l’annexe I",
+           "en": "Annex I products"
+          },
+          "text": {
+           "fr": "Le 2 août 2028, ces mêmes sections, avec la même exception, s’appliquent aux systèmes à haut risque relevant de l’article 6, paragraphe 1, et de l’annexe I. La fonction de sécurité du produit et les conditions d’évaluation par un tiers comptent ici.",
+           "en": "On 2 August 2028, the same sections, with the same exception, apply to high-risk systems under Article 6(1) and Annex I. The product’s safety function and conditions for third-party assessment matter here."
+          },
+          "source": "ai-omnibus"
+         }
+        ]
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Avant une mise en service, notez la fonction prévue, le rôle de chaque organisation et les articles concernés. Retrouvez le texte consolidé sur EUR-Lex et vérifiez sa date. Pour le centre, cela permet de distinguer la règle de transparence du service d’accueil et les exigences relatives à la sélection des candidats. L’équipe peut déjà former son personnel à ces différences avec les exemples de la leçon.",
+        "en": "Before putting a system into service, record its intended purpose, each organisation’s role and the relevant articles. Find the consolidated text on EUR-Lex and check its date. For the centre, this separates the reception service’s transparency duty from the requirements for selecting applicants. The team can already use the examples in this lesson to train staff to spot the differences."
+       }
+      }
+     ]
+    }
+   ],
+   "takeaways": [
+    {
+     "fr": "Décrivez chaque fonction et ses effets sur les personnes avant de la classer.",
+     "en": "Describe each function and its effects on people before classifying it."
+    },
+    {
+     "fr": "Pour chaque contrôle, précisez qui peut intervenir et comment corriger une erreur.",
+     "en": "For each safeguard, identify who can intervene and how to correct an error."
+    },
+    {
+     "fr": "Vérifiez la version du règlement, l’article concerné et les mesures transitoires.",
+     "en": "Check the version of the regulation, the relevant article and any transitional measures."
+    }
+   ],
+   "glossary": [
+    {
+     "term": {
+      "fr": "Fournisseur",
+      "en": "Provider"
+     },
+     "def": {
+      "fr": "Acteur qui développe ou fait développer un système d’IA et le commercialise ou le met en service sous son nom ou sa marque.",
+      "en": "An actor who develops an AI system or has it developed and places it on the market or puts it into service under their own name or brand."
+     }
+    },
+    {
+     "term": {
+      "fr": "Déployeur",
+      "en": "Deployer"
+     },
+     "def": {
+      "fr": "Acteur qui utilise un système d’IA sous sa propre autorité, hors activité personnelle non professionnelle.",
+      "en": "An actor using an AI system under their own authority, outside personal non-professional activities."
+     }
+    },
+    {
+     "term": {
+      "fr": "Haut risque",
+      "en": "High risk"
+     },
+     "def": {
+      "fr": "Qualification juridique de certains systèmes qui entraîne des exigences particulières de conception, de documentation et de contrôle.",
+      "en": "A legal classification of certain systems that entails specific requirements for design, documentation and oversight."
+     }
+    },
+    {
+     "term": {
+      "fr": "Contrôle humain",
+      "en": "Human oversight"
+     },
+     "def": {
+      "fr": "Possibilité concrète pour une personne compétente de surveiller un système et d’intervenir sur son fonctionnement ou ses résultats.",
+      "en": "A practical way for a competent person to monitor a system and intervene in its operation or outputs."
+     }
+    },
+    {
+     "term": {
+      "fr": "Texte consolidé",
+      "en": "Consolidated text"
+     },
+     "def": {
+      "fr": "Version qui rassemble un acte et ses modifications à une date donnée pour faciliter sa lecture.",
+      "en": "A version combining an act and its amendments as of a particular date for ease of reference."
+     }
+    }
+   ],
+   "check": [
+    {
+     "q": {
+      "fr": "Une caméra déduit l’humeur des élèves pour noter leur motivation. Que change un panneau à la porte ?",
+      "en": "A camera infers pupils’ moods to grade motivation. What difference does a sign on the door make?"
+     },
+     "choices": [
+      {
+       "fr": "Le panneau constitue un contrôle humain.",
+       "en": "The sign counts as human oversight."
+      },
+      {
+       "fr": "La pratique reste interdite dans ce cas.",
+       "en": "The practice remains prohibited in this case."
+      },
+      {
+       "fr": "La pratique devient un simple enjeu de transparence.",
+       "en": "It becomes solely a transparency issue."
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "L’objectif pédagogique décrit ne relève ni de la santé ni de la sécurité.",
+      "en": "The educational aim described does not fall under the medical or safety exception."
+     }
+    },
+    {
+     "q": {
+      "fr": "Qui doit désigner les personnes chargées du contrôle au sein du centre ?",
+      "en": "Who should assign the people responsible for oversight at the centre?"
+     },
+     "choices": [
+      {
+       "fr": "Les personnes candidates.",
+       "en": "The applicants."
+      },
+      {
+       "fr": "Le fabricant des ordinateurs.",
+       "en": "The computer manufacturer."
+      },
+      {
+       "fr": "Le centre qui utilise le système.",
+       "en": "The centre using the system."
+      }
+     ],
+     "answer": 2,
+     "why": {
+      "fr": "Le centre est ici le déployeur. Il peut vérifier leurs compétences et leur donner les moyens d’agir.",
+      "en": "The centre is the deployer here. It can check their competence and give them the means to act."
+     }
+    },
+    {
+     "q": {
+      "fr": "Le visiteur pourrait confondre l’assistant des horaires avec un agent d’accueil. Quand l’informer ?",
+      "en": "A visitor could mistake the timetable assistant for a receptionist. When should the visitor be informed?"
+     },
+     "choices": [
+      {
+       "fr": "Au plus tard lors du premier échange.",
+       "en": "By the first interaction at the latest."
+      },
+      {
+       "fr": "À la fin de l’inscription.",
+       "en": "At the end of enrolment."
+      },
+      {
+       "fr": "Lors du prochain bilan annuel.",
+       "en": "At the next annual review."
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "Une indication dès l’accueil permet au visiteur de choisir comment poursuivre l’échange.",
+      "en": "An upfront notice lets the visitor decide how to continue."
+     }
+    }
+   ],
+   "tryIt": {
+    "fr": "Dans un centre fictif, compare [un assistant qui donne les horaires] et [un outil qui départage les candidatures]. Décris les effets possibles sur les personnes et propose trois questions à vérifier dans le texte officiel avant usage. Signale les faits manquants et évite tout verdict juridique.",
+    "en": "At a fictional centre, compare [a timetable assistant] and [a tool that ranks applicants]. Describe the possible effects on people and suggest three questions to check against the official text before use. Flag missing facts and avoid giving a legal verdict."
+   },
+   "sources": [
+    "ai-act",
+    "ai-omnibus",
+    "ec-ai-act",
+    "ec-art50",
+    "rgpd"
+   ]
+  },
+  {
+   "id": "rgpd",
+   "art": "obj-telephone-cadenas",
+   "minutes": 11,
+   "checked": "2026-12",
+   "title": {
+    "fr": "Vos données, vos droits (RGPD)",
+    "en": "Your data, your rights under the GDPR"
+   },
+   "goal": {
+    "fr": "Vous saurez choisir le droit qui correspond à votre objectif, rédiger une demande précise et repérer les garanties à vérifier face à une décision automatisée.",
+    "en": "You will learn to choose a right that fits your aim, write a specific request and identify safeguards to check when faced with an automated decision."
+   },
+   "sections": [
+    {
+     "title": {
+      "fr": "Un refus en quelques secondes",
+      "en": "A rejection within seconds"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Lina dépose sa candidature pour un emploi de technicienne. Elle reçoit presque aussitôt un refus. Le portail lui indique qu’il lui manque une qualification obligatoire. Elle retrouve pourtant le diplôme dans le fichier qu’elle vient de transmettre. Elle reçoit aussi des offres commerciales de formation sur la même adresse. Par quoi commencer ?",
+        "en": "Lina applies for a job as a technician. Almost immediately, she gets a rejection. The portal says she lacks a required qualification. Yet she can see that qualification in the file she just submitted. She also receives advertisements for training courses at the same email address. Where should she start?"
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Lina note séparément trois faits observables. Elle a déposé un diplôme, reçu un refus motivé par une qualification manquante et reçu de la publicité. La rapidité de la réponse lui fait soupçonner une sélection automatique. Pour l’instant, elle ignore comment la décision a été prise et comment l’annonceur a obtenu son adresse.",
+        "en": "Lina writes down three observable facts separately. She uploaded a qualification, received a rejection citing a missing qualification and got an advertisement. The speed of the reply makes her suspect automatic screening. At this stage she does not know how the decision was made or how the advertiser obtained her address."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Le règlement général sur la protection des données, ou RGPD, lui donne des moyens de poser des questions précises. Une donnée personnelle est une information qui se rapporte à une personne identifiée ou identifiable. Son adresse, le diplôme enregistré et un score de candidature qui lui est associé peuvent donc tous la concerner.",
+        "en": "The General Data Protection Regulation, or GDPR, gives her ways to ask specific questions. Personal data is information relating to an identified or identifiable individual. Her email address, the qualification on file and an application score associated with her can all be personal data."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Identifier la bonne organisation",
+      "en": "Identify the right organisation"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Lina ouvre la notice de confidentialité du formulaire. Elle y cherche le responsable du traitement, l’organisme qui détermine pourquoi et comment les données sont traitées. Elle relève ses coordonnées et celles du délégué à la protection des données, lorsqu’il y en a un. Elle consulte aussi les mentions du message publicitaire. Le recrutement et la prospection peuvent relever de deux organismes différents.",
+        "en": "Lina opens the application form’s privacy notice. She looks for the controller, the organisation that decides why and how the data is processed. She notes its contact details and those of the data protection officer, where one is appointed. She also checks the details in the advertisement. Different organisations may be responsible for recruitment and marketing."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Les articles 13 et 14 précisent les informations à fournir selon que les données viennent de la personne ou d’une autre source. Cherchez notamment l’objectif, la base juridique du traitement, les destinataires et la durée de conservation ou les critères qui la déterminent. Si les informations viennent d’ailleurs, leur provenance est aussi un point à vérifier. Le règlement prévoit des exceptions, notamment lorsque la personne dispose déjà de ces renseignements.",
+        "en": "Articles 13 and 14 set out the information to provide depending on whether the data came from the individual or another source. Look for the purpose, the legal basis for processing, the recipients and the retention period or the criteria used to determine it. When information comes from elsewhere, check its source too. The regulation provides for exceptions, including where the individual already has the information."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Obtenir une copie et corriger le dossier",
+      "en": "Get a copy and correct the record"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "La notice explique le fonctionnement général du portail. Pour connaître les données réellement utilisées dans son cas, Lina exerce son droit d’accès, prévu à l’article 15. Elle demande confirmation du traitement et une copie des données de sa candidature, notamment les qualifications enregistrées et tout score la concernant. La copie doit respecter les droits et libertés des autres personnes.",
+        "en": "The notice explains how the portal generally works. To find out which data was actually used in her case, Lina exercises her right of access under Article 15. She asks for confirmation of processing and a copy of her application data, especially the qualifications on file and any score relating to her. The copy must respect other people’s rights and freedoms."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Imaginons que la copie indique « diplôme absent ». L’article 16 permet de faire rectifier les données inexactes dans les meilleurs délais et de compléter des données incomplètes au regard de la finalité du traitement. Lina indique la rubrique erronée, la valeur correcte et la référence du justificatif déjà fourni. Elle peut aussi demander un nouvel examen de sa candidature. Une correction du dossier ne garantit pas une embauche.",
+        "en": "Suppose the copy says “qualification missing”. Article 16 allows people to have inaccurate data corrected without undue delay and incomplete data completed in light of the purpose of processing. Lina identifies the incorrect field, the correct value and the reference for the evidence already supplied. She can also ask to have her application reviewed again. Correcting her record does not guarantee a job offer."
+       }
+      },
+      {
+       "kind": "tip",
+       "text": {
+        "fr": "Exemple de demande courte. « Ma candidature porte la référence F12. La rubrique Diplôme indique “absent”. Mon attestation figure en page deux du document déposé. Merci de rectifier cette rubrique et de me confirmer la suite donnée à ma demande. »",
+        "en": "Here is a short sample request. “My application reference is F12. The qualification field says ‘missing’. My certificate appears on page two of the document I submitted. Please correct this field and let me know what action you have taken.”"
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Faire cesser la prospection",
+      "en": "Stop direct marketing"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pour les offres commerciales, Lina s’adresse à l’organisme responsable de la prospection. En vertu de l’article 21, elle peut s’opposer à tout moment à l’utilisation de ses données à cette fin, y compris au profilage lié à cette prospection. Elle n’a pas à justifier son choix. Les données ne doivent alors plus servir à cette fin.",
+        "en": "For the advertisements, Lina contacts the organisation responsible for direct marketing. Under Article 21 she may object at any time to the use of her data for that purpose, including profiling related to that marketing. She need not justify her choice. The data must then cease to be used for that purpose."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pour un traitement fondé sur l’intérêt légitime ou sur une mission d’intérêt public ou d’autorité publique, l’opposition s’appuie sur des raisons propres à la situation particulière de la personne. Le responsable doit arrêter le traitement concerné, sauf s’il démontre des motifs légitimes et impérieux qui prévalent ou si le traitement est nécessaire à la constatation, à l’exercice ou à la défense de droits en justice.",
+        "en": "For processing based on legitimate interests or a task in the public interest or exercise of official authority, an objection rests on reasons relating to the individual’s particular situation. The controller must stop that processing unless it demonstrates compelling legitimate grounds that override the person’s interests, rights and freedoms or needs the processing to establish, exercise or defend legal claims."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Qui a vraiment décidé ?",
+      "en": "Who actually decided?"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "L’article 22 vise une décision fondée exclusivement sur un traitement automatisé qui produit des effets juridiques ou affecte la personne de façon aussi significative. Un refus automatique qui ferme l’accès à un emploi peut correspondre à cette situation. Lina demande qui a examiné sa candidature avant le refus et si cette personne pouvait modifier le résultat.",
+        "en": "Article 22 concerns decisions based solely on automated processing that produce legal effects or affect a person in a similarly significant way. An automatic rejection that rules someone out of a job may fit this description. Lina asks who reviewed her application before the rejection and whether that person could change the result."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "En principe, chacun a le droit de ne pas faire l’objet d’une telle décision. Trois exceptions sont prévues, sous conditions. La décision peut être nécessaire pour conclure ou exécuter un contrat, reposer sur un consentement explicite ou être autorisée par le droit de l’Union ou d’un État membre qui prévoit des garanties appropriées. Des conditions supplémentaires encadrent certaines données sensibles.",
+        "en": "In principle, everyone has the right not to be subject to such a decision. There are three exceptions, subject to conditions. The decision may be necessary to enter into or perform a contract, be based on explicit consent, or be authorised by EU or Member State law providing suitable safeguards. Special categories of data are subject to additional conditions."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Dans les cas du contrat ou du consentement explicite, les garanties comprennent au minimum la possibilité d’obtenir une intervention humaine, d’exprimer son point de vue et de contester la décision. Pour les décisions visées à l’article 22, le droit d’accès permet notamment de demander des informations utiles sur la logique du traitement, son importance et ses conséquences prévues.",
+        "en": "In cases involving a contract or explicit consent, the safeguards include at least the right to obtain human intervention, express a point of view and challenge the decision. For decisions covered by Article 22, the right of access includes meaningful information about the logic involved, the significance of the processing and its expected consequences."
+       }
+      },
+      {
+       "kind": "widget",
+       "key": "rights",
+       "props": {
+        "prompt": {
+         "fr": "Quel droit répond le mieux à la demande ? Consultez la démarche proposée après chaque choix.",
+         "en": "Which right best fits the request? Read the suggested next step after each choice."
+        },
+        "columns": [
+         {
+          "id": "info",
+          "label": {
+           "fr": "Information",
+           "en": "Information"
+          }
+         },
+         {
+          "id": "access",
+          "label": {
+           "fr": "Accès",
+           "en": "Access"
+          }
+         },
+         {
+          "id": "fix",
+          "label": {
+           "fr": "Rectification",
+           "en": "Correction"
+          }
+         },
+         {
+          "id": "object",
+          "label": {
+           "fr": "Opposition",
+           "en": "Objection"
+          }
+         },
+         {
+          "id": "review",
+          "label": {
+           "fr": "Intervention humaine",
+           "en": "Human intervention"
+          }
+         }
+        ],
+        "items": [
+         {
+          "id": "card1",
+          "text": {
+           "fr": "Avant de remplir le formulaire, je veux savoir pourquoi on me demande mon adresse.",
+           "en": "Before filling out the form, I want to know why I am asked for my address."
+          },
+          "answer": "info",
+          "why": {
+           "fr": "Consultez la notice et demandez à l’organisme de préciser la finalité de cette collecte.",
+           "en": "Check the privacy notice and ask the organisation to clarify the purpose of collection."
+          }
+         },
+         {
+          "id": "card2",
+          "text": {
+           "fr": "Le portail affiche un diplôme que je n’ai jamais obtenu.",
+           "en": "The portal lists a qualification I have never held."
+          },
+          "answer": "fix",
+          "why": {
+           "fr": "Indiquez le champ à corriger et la valeur exacte par le canal officiel.",
+           "en": "Identify the field to correct and give the right value through the official channel."
+          }
+         },
+         {
+          "id": "card3",
+          "text": {
+           "fr": "Je veux une copie des scores enregistrés à mon sujet pendant la sélection.",
+           "en": "I want a copy of my recorded scores from the selection process."
+          },
+          "answer": "access",
+          "why": {
+           "fr": "Citez la référence de candidature et les scores concernés dans votre demande d’accès.",
+           "en": "Include the application reference and the scores in question in your access request."
+          }
+         },
+         {
+          "id": "card4",
+          "text": {
+           "fr": "J’ai explicitement accepté une décision entièrement automatisée. Elle me prive d’un prêt. Je souhaite expliquer ma situation à une personne.",
+           "en": "I explicitly consented to a fully automated decision. It denied me a loan. I want to explain my situation to a person."
+          },
+          "answer": "review",
+          "why": {
+           "fr": "Si la décision relève de cette exception à l’article 22, demandez un réexamen humain et exposez les éléments à prendre en compte.",
+           "en": "If the decision falls under this Article 22 exception, ask for human review and explain which facts should be considered."
+          }
+         },
+         {
+          "id": "card5",
+          "text": {
+           "fr": "Je veux que mes coordonnées cessent de servir à la prospection commerciale.",
+           "en": "I want my contact details to stop being used for direct marketing."
+          },
+          "answer": "object",
+          "why": {
+           "fr": "Utilisez le mécanisme de désinscription de confiance ou écrivez à l’organisme en précisant l’usage concerné.",
+           "en": "Use a trusted unsubscribe option or write to the organisation naming the use you object to."
+          }
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Suivre sa demande",
+      "en": "Track the request"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Lina utilise le canal officiel, précise la référence et garde une copie datée. Elle évite d’envoyer des pièces d’identité superflues. En cas de doute raisonnable sur son identité, l’organisme peut demander les informations supplémentaires nécessaires pour la confirmer.",
+        "en": "Lina uses the official channel, includes her reference and keeps a dated copy. She avoids sending unnecessary identity documents. If the organisation has reasonable doubts about her identity, it may ask for the extra information needed to confirm it."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "L’article 12 prévoit une réponse dans les meilleurs délais et au plus tard un mois après réception. Une prolongation de deux mois est possible si la complexité ou le nombre de demandes le justifie. L’organisme doit alors prévenir la personne et motiver ce report dans le premier mois.",
+        "en": "Article 12 requires a response without undue delay and within one month of receiving the request. An extension of two months is possible where warranted by the complexity or number of requests. The organisation must then notify the person and explain the delay within the first month."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Si elle estime que ses droits ne sont pas respectés, Lina peut introduire une réclamation auprès d’une autorité de contrôle, comme la CNIL en France. Ses échanges et les dates l’aideront à présenter les faits. Pour une situation réelle, vérifiez les démarches indiquées par l’autorité compétente.",
+        "en": "If Lina believes her rights have been infringed, she can lodge a complaint with a supervisory authority, such as the CNIL in France. Dates and correspondence will help her set out the facts. For a real situation, check the procedures given by the relevant authority."
+       }
+      }
+     ]
+    }
+   ],
+   "takeaways": [
+    {
+     "fr": "Identifiez l’organisme responsable de chaque usage des données.",
+     "en": "Identify the organisation responsible for each use of the data."
+    },
+    {
+     "fr": "Distinguez une demande d’accès, une correction et une opposition à une utilisation précise.",
+     "en": "Distinguish between access, correction and an objection to a specific use."
+    },
+    {
+     "fr": "Avant de contester une décision automatisée, vérifiez son effet et le rôle réel des personnes.",
+     "en": "When challenging an automated decision, check its effect and the actual role people played."
+    },
+    {
+     "fr": "Conservez une copie datée de vos démarches et des réponses reçues.",
+     "en": "Keep a dated copy of your requests and the replies you receive."
+    }
+   ],
+   "glossary": [
+    {
+     "term": {
+      "fr": "Donnée personnelle",
+      "en": "Personal data"
+     },
+     "def": {
+      "fr": "Information qui se rapporte à une personne physique identifiée ou identifiable, directement ou indirectement.",
+      "en": "Information relating to an individual who is identified or identifiable, directly or indirectly."
+     }
+    },
+    {
+     "term": {
+      "fr": "Responsable du traitement",
+      "en": "Controller"
+     },
+     "def": {
+      "fr": "Personne ou organisme qui détermine les finalités et les moyens du traitement, seul ou avec d’autres.",
+      "en": "Person or organisation determining the purposes and means of processing, alone or with others."
+     }
+    },
+    {
+     "term": {
+      "fr": "Profilage",
+      "en": "Profiling"
+     },
+     "def": {
+      "fr": "Traitement automatisé de données personnelles pour évaluer certains aspects d’une personne, par exemple ses préférences ou ses performances au travail.",
+      "en": "Automated processing of personal data to evaluate aspects of an individual, such as preferences or performance at work."
+     }
+    },
+    {
+     "term": {
+      "fr": "Prospection commerciale",
+      "en": "Direct marketing"
+     },
+     "def": {
+      "fr": "Utilisation de coordonnées pour adresser à une personne des offres commerciales ciblées.",
+      "en": "Using contact details to send a person targeted commercial offers."
+     }
+    },
+    {
+     "term": {
+      "fr": "CNIL",
+      "en": "CNIL"
+     },
+     "def": {
+      "fr": "Commission nationale de l’informatique et des libertés, autorité française de protection des données.",
+      "en": "France’s data protection authority, the Commission nationale de l’informatique et des libertés."
+     }
+    }
+   ],
+   "check": [
+    {
+     "q": {
+      "fr": "Lina veut savoir quelle qualification le portail a enregistrée. Quelle demande lui sera utile ?",
+      "en": "Lina wants to know which qualification the portal recorded. Which request would help?"
+     },
+     "choices": [
+      {
+       "fr": "La liste des autres candidatures.",
+       "en": "A list of the other applications."
+      },
+      {
+       "fr": "L’arrêt des messages commerciaux.",
+       "en": "An end to marketing messages."
+      },
+      {
+       "fr": "Une copie des données de sa candidature.",
+       "en": "A copy of her application data."
+      }
+     ],
+     "answer": 2,
+     "why": {
+      "fr": "L’accès permet de vérifier ce que l’organisme traite à son sujet.",
+      "en": "Access lets her check what the organisation processes about her."
+     }
+    },
+    {
+     "q": {
+      "fr": "Que doit justifier Lina pour s’opposer à la prospection commerciale ?",
+      "en": "What reason must Lina give to object to direct marketing?"
+     },
+     "choices": [
+      {
+       "fr": "Aucune raison particulière.",
+       "en": "No specific reason."
+      },
+      {
+       "fr": "Une erreur dans son adresse.",
+       "en": "An error in her address."
+      },
+      {
+       "fr": "Un préjudice financier.",
+       "en": "Financial harm."
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "L’article 21 permet de s’opposer à tout moment à cette utilisation des données.",
+      "en": "Article 21 allows an objection to this use of data at any time."
+     }
+    },
+    {
+     "q": {
+      "fr": "Que prouve un refus reçu en quelques secondes ?",
+      "en": "What does a rejection received within seconds establish?"
+     },
+     "choices": [
+      {
+       "fr": "L’utilisation certaine d’un modèle d’IA.",
+       "en": "The definite use of an AI model."
+      },
+      {
+       "fr": "La rapidité de la réponse.",
+       "en": "The speed of the reply."
+      },
+      {
+       "fr": "L’absence de toute intervention humaine.",
+       "en": "The absence of any human input."
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "Il faut encore vérifier le processus de décision et son effet sur la personne.",
+      "en": "The decision process and the effect on the individual still need to be established."
+     }
+    }
+   ],
+   "tryIt": {
+    "fr": "À partir de ce cas fictif [qualification absente du dossier F12 malgré une attestation jointe], prépare deux demandes courtes, une pour consulter les données et une pour les rectifier. Utilise des champs à compléter, évite toute supposition sur la décision et n’envoie rien.",
+    "en": "Using this fictional case [missing qualification in file F12 despite an attached certificate], draft two short requests, one for access and one for correction. Use placeholders, avoid assumptions about the decision and do not send anything."
+   },
+   "sources": [
+    "rgpd",
+    "cnil-droits",
+    "cnil-decisions",
+    "cnil-plainte"
+   ]
+  },
+  {
+   "id": "creation",
+   "art": "oiseau-chevalet",
+   "minutes": 12,
+   "checked": "2026-12",
+   "title": {
+    "fr": "Droit d’auteur et création",
+    "en": "Copyright and creative work"
+   },
+   "goal": {
+    "fr": "Vous saurez distinguer la fouille de textes et de données, l’utilisation de documents dans une consigne et la publication d’un résultat assisté par IA. Vous pourrez préparer les vérifications à faire avant une diffusion.",
+    "en": "You will learn to distinguish text and data mining, the use of material in a prompt, and the publication of AI-assisted work. You will be able to plan checks before release."
+   },
+   "sections": [
+    {
+     "title": {
+      "fr": "Une affiche, trois questions",
+      "en": "One poster, three questions"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Votre bibliothèque prépare une affiche pour un festival de bande dessinée. Une bénévole souhaite utiliser un assistant pour explorer des compositions. Elle possède un album, a trouvé une reproduction de sa couverture en ligne et dispose de ses propres croquis. Que peut-elle fournir à l’outil ? Que pourra ensuite imprimer la bibliothèque ?",
+        "en": "Your library is preparing a poster for a comics festival. A volunteer would like to use an assistant to explore different layouts. She owns a book, has found a reproduction of its cover online and has sketches of her own. What can she give the tool? What will the library be able to print afterwards?"
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Commencez par séparer trois questions. Comment le fournisseur a-t-il constitué les données d’entraînement du modèle ? Quels documents l’équipe peut-elle confier au service pour ce projet ? Que contient précisément la version qu’elle veut diffuser ? Une réponse favorable à l’une de ces questions ne règle pas automatiquement les deux autres.",
+        "en": "Start by separating three questions. How did the provider put together the training data for its model? Which documents can the team share with the service for this project? What exactly appears in the version the team wants to distribute? A favourable answer to one question does not automatically settle the other two."
+       }
+      },
+      {
+       "kind": "tip",
+       "text": {
+        "fr": "Cette leçon présente des repères généraux pour l’Union européenne. La réponse à une situation particulière dépend notamment du droit national applicable, des contrats, des licences et des faits. Pour une décision engageante, faites examiner le dossier par une personne qualifiée.",
+        "en": "This lesson offers general guidance for the European Union. The answer in an individual situation depends on factors including applicable national law, contracts, licences and the facts of the case. For a decision with significant consequences, ask a qualified professional to review the circumstances."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Comprendre la fouille de textes et de données",
+      "en": "Understand text and data mining"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "La fouille de textes et de données consiste à analyser automatiquement des contenus numériques pour en tirer des informations, par exemple des tendances ou des corrélations. Une équipe de recherche pourrait étudier la fréquence des mots décrivant les saisons dans des albums. L’analyse peut nécessiter des copies ou des extractions. Le droit européen prévoit des exceptions encadrées pour certaines de ces opérations.",
+        "en": "Text and data mining involves analysing digital material automatically to extract information such as trends or correlations. A research team might study how often words describing the seasons appear in picture books. The analysis may require copies or extracts. European law provides specific exceptions with conditions for some of these operations."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "L’article 3 de la directive européenne 2019/790 concerne les organismes de recherche et les institutions du patrimoine culturel qui réalisent une fouille à des fins de recherche scientifique. Il exige notamment un accès licite aux contenus et des mesures de sécurité adaptées pour les copies. Le simple fait de travailler dans une bibliothèque ne suffit donc pas à établir que la création d’une affiche relève de cet article.",
+        "en": "Article 3 of EU Directive 2019/790 covers research organisations and cultural heritage institutions conducting mining for scientific research. Its requirements include lawful access to the material and appropriate security for copies. The fact that someone works in a library is therefore insufficient to establish that designing a festival poster falls within the scope of this article."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "L’article 4 prévoit une exception ou une limitation plus générale pour la fouille de contenus accessibles licitement. Elle suppose notamment que les titulaires de droits n’aient pas expressément réservé cet usage de manière appropriée. Pour les contenus accessibles au public en ligne, la directive cite notamment les procédés lisibles par machine. La conservation des copies est limitée à la durée nécessaire à la fouille.",
+        "en": "Article 4 provides a broader exception or limitation for mining material that is lawfully accessible. Among other conditions, the rights holders must not have expressly reserved that use in an appropriate manner. For content available to the public online, the directive specifically mentions machine-readable means. Copies may be kept only for as long as needed for mining."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pour les fournisseurs de modèles d’IA à usage général, l’article 53 du règlement européen sur l’IA prévoit notamment une politique de respect du droit d’auteur de l’Union et un résumé public du contenu utilisé pour l’entraînement. Un tel résumé ne donne pas à la bibliothèque une autorisation de reproduire une couverture particulière.",
+        "en": "For providers of general-purpose AI models, Article 53 of the EU AI Act includes requirements for a policy on compliance with EU copyright law and a public summary of the material used for training. A summary of that kind does not give the library permission to reproduce a particular cover."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Choisir les documents à confier au service",
+      "en": "Choose what to share with the service"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Revenons à l’affiche. L’équipe peut commencer par décrire son intention avec ses propres mots. Elle souhaite une composition verticale, une entrée de bibliothèque vue de nuit et un espace pour la date. Ces indications permettent déjà de comparer plusieurs compositions sans téléverser la couverture de l’album.",
+        "en": "Back to the poster. The team can start by describing its intentions in its own words. It wants a vertical layout, a library entrance seen at night and space for the date. Those details are enough to compare several layouts without uploading the book cover."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Si la bénévole propose ses croquis, précisez avec elle les utilisations acceptées. Peut-on les envoyer au service choisi, les modifier, en tirer une affiche et la publier sur les réseaux sociaux ? Examinez aussi ce que le fournisseur fait des fichiers reçus. Une autorisation limitée à l’impression dans la bibliothèque laisserait plusieurs de ces questions ouvertes.",
+        "en": "If the volunteer offers her sketches, clarify the intended uses with her. Can the team send them to the chosen service, change them, make a poster from them and publish it on social media? Also look into how the provider handles uploaded files. Permission limited to printing inside the library would leave several questions unanswered."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Examiner ce qui sera réellement publié",
+      "en": "Review what will actually be published"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Placez la proposition retenue à côté des références. Repérez les passages, personnages, détails ou compositions qui ressemblent de près à une œuvre identifiable. Une ressemblance mérite un examen en contexte. Aucun pourcentage de modification ne permet à lui seul de trancher. Si un élément pose problème, envisagez une autre composition ou demandez une autorisation couvrant les usages prévus.",
+        "en": "Place the selected proposal alongside the references. Look for passages, characters, details or arrangements closely resembling an identifiable work. Similarities deserve a review in context. A percentage of changes alone cannot settle the issue. If an element raises concerns, consider a different composition or request permission covering the intended uses."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "La protection éventuelle du résultat lui-même soulève encore une autre question. Conservez les croquis, les essais, les choix de composition et les corrections apportées par les personnes. Ces éléments permettent de décrire leur contribution créative. Ils ne garantissent pas à eux seuls une protection juridique. Les conditions commerciales du service et les droits éventuels de tiers doivent aussi être examinés.",
+        "en": "Whether the result itself might qualify for protection is another question. Keep the sketches, drafts, layout choices and changes made by people. These records help explain their creative contribution. On their own they do not guarantee legal protection. The commercial terms of the service and any rights held by others also need consideration."
+       }
+      },
+      {
+       "kind": "widget",
+       "key": "sort-cards",
+       "props": {
+        "prompt": {
+         "fr": "Pour chaque action, indiquez si le contrôle décrit suffit pour cette étape ou si une vérification manque.",
+         "en": "For each action, decide whether the check is enough for that step or something needs further review."
+        },
+        "columns": [
+         {
+          "id": "ok",
+          "label": {
+           "fr": "Étape possible",
+           "en": "Can proceed"
+          }
+         },
+         {
+          "id": "check",
+          "label": {
+           "fr": "À vérifier",
+           "en": "Check first"
+          }
+         }
+        ],
+        "items": [
+         {
+          "id": "photo",
+          "text": {
+           "fr": "Importer une photo parce qu’elle apparaît dans un moteur de recherche.",
+           "en": "Upload a photo because it appears in search results."
+          },
+          "answer": "check",
+          "why": {
+           "fr": "Le résultat de recherche ne précise pas les usages autorisés.",
+           "en": "Search results do not establish which uses are permitted."
+          }
+         },
+         {
+          "id": "brief",
+          "text": {
+           "fr": "Décrire avec ses propres mots les dimensions de l’affiche et le lieu fictif souhaité.",
+           "en": "Describe the poster dimensions and fictional setting in your own words."
+          },
+          "answer": "ok",
+          "why": {
+           "fr": "Cette étape peut se faire sans transmettre une œuvre à l’outil.",
+           "en": "This step requires no artwork to be shared with the tool."
+          }
+         },
+         {
+          "id": "permit",
+          "text": {
+           "fr": "Diffuser en ligne une image avec une autorisation limitée au papier.",
+           "en": "Publish an image online with permission limited to print."
+          },
+          "answer": "check",
+          "why": {
+           "fr": "Il reste à examiner la diffusion numérique.",
+           "en": "Digital distribution still needs review."
+          }
+         },
+         {
+          "id": "notes",
+          "text": {
+           "fr": "Consigner les décisions de composition prises par l’équipe.",
+           "en": "Record the team’s layout decisions."
+          },
+          "answer": "ok",
+          "why": {
+           "fr": "Cette trace aidera à expliquer la contribution de chacun.",
+           "en": "This record helps describe each person’s contribution."
+          }
+         }
+        ]
+       }
+      },
+      {
+       "kind": "tip",
+       "text": {
+        "fr": "Pour chaque visuel retenu, inscrivez dans le dossier du festival sa provenance, la personne qui a donné son accord et les supports couverts. Ajoutez la date du contrôle. Si une nouvelle édition est prévue, vous saurez où retrouver les conditions convenues.",
+        "en": "For each selected image, record its source, who granted permission and the media covered in the festival files. Add the date of the check. When planning a new edition, you will know exactly where to find the agreed terms."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Expliquer le rôle de l’IA",
+      "en": "Explain the role of AI"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pour informer le public, la bibliothèque pourrait écrire « Composition explorée avec une IA, dessin final et typographie réalisés par l’équipe du festival », si cela correspond au travail effectué. Vérifiez aussi les crédits exigés par les licences. Mentionner le nom d’un artiste ou l’usage de l’IA ne remplace pas une autorisation nécessaire.",
+        "en": "To inform its audience, the library could write “Layouts explored with AI, final drawing and lettering by the festival team”, if that accurately describes the work. Check any credit requirements in the licences as well. Naming an artist or disclosing the use of AI does not replace any permission that may be needed."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "L’article 50 du règlement européen sur l’IA prévoit des obligations de transparence ciblées, notamment pour certains hypertrucages et certains textes publiés pour informer le public sur des questions d’intérêt public. Les conditions et exceptions varient selon le contenu et le rôle de chacun. Pour préparer une publication, identifiez le contexte, vérifiez les règles en vigueur et consultez la politique éditoriale du diffuseur.",
+        "en": "Article 50 of the EU AI Act sets out targeted transparency requirements, including for certain deepfakes and certain texts published to inform the public about matters of public interest. Conditions and exceptions vary depending on the material and each party’s role. When preparing a publication, identify the context, check the rules in force and consult the publisher’s editorial policy."
+       }
+      }
+     ]
+    }
+   ],
+   "takeaways": [
+    {
+     "fr": "Distinguez l’entraînement, les contenus transmis et la version à publier.",
+     "en": "Distinguish between training, material shared with the tool and the final version for publication."
+    },
+    {
+     "fr": "Vérifiez la portée des autorisations pour chaque usage et chaque support.",
+     "en": "Check the scope of permissions for each use and medium."
+    },
+    {
+     "fr": "Documentez les contributions humaines et indiquez fidèlement le rôle de l’IA.",
+     "en": "Document human contributions and describe the role of AI accurately."
+    }
+   ],
+   "glossary": [
+    {
+     "term": {
+      "fr": "Fouille de textes et de données",
+      "en": "Text and data mining"
+     },
+     "def": {
+      "fr": "Analyse automatisée de contenus numériques visant à en dégager des informations.",
+      "en": "Automated analysis of digital material to derive information from it."
+     }
+    },
+    {
+     "term": {
+      "fr": "Titulaire de droits",
+      "en": "Rights holder"
+     },
+     "def": {
+      "fr": "Personne ou organisation qui détient les droits concernés sur un contenu.",
+      "en": "The person or organisation holding the relevant rights in material."
+     }
+    },
+    {
+     "term": {
+      "fr": "Licence",
+      "en": "Licence"
+     },
+     "def": {
+      "fr": "Autorisation d’utiliser un contenu dans des conditions déterminées.",
+      "en": "Permission to use material under specified conditions."
+     }
+    },
+    {
+     "term": {
+      "fr": "Réservation de droits",
+      "en": "Reservation of rights"
+     },
+     "def": {
+      "fr": "Expression par le titulaire de sa volonté de réserver certains usages de ses contenus.",
+      "en": "A rights holder’s express decision to reserve certain uses of their material."
+     }
+    }
+   ],
+   "check": [
+    {
+     "q": {
+      "fr": "Quel point faut-il vérifier avant de transmettre les croquis au service ?",
+      "en": "What needs checking before sharing the sketches with the service?"
+     },
+     "choices": [
+      {
+       "fr": "L’autorisation de cet usage et les conditions du service.",
+       "en": "Permission for this use and the service terms."
+      },
+      {
+       "fr": "Seulement la taille du fichier.",
+       "en": "Only the file size."
+      },
+      {
+       "fr": "Le nombre de couleurs disponibles.",
+       "en": "The number of colours available."
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "La transmission des fichiers fait partie des usages à examiner.",
+      "en": "Sending the files to the service is itself a use to consider."
+     }
+    },
+    {
+     "q": {
+      "fr": "Quelle finalité vise l’article 3 de la directive 2019/790 ?",
+      "en": "What purpose does Article 3 of Directive 2019/790 address?"
+     },
+     "choices": [
+      {
+       "fr": "La diffusion de publicités sur les réseaux sociaux.",
+       "en": "Distributing advertising on social media."
+      },
+      {
+       "fr": "La fouille à des fins de recherche scientifique.",
+       "en": "Mining for scientific research."
+      },
+      {
+       "fr": "L’impression de toute affiche culturelle.",
+       "en": "Printing any cultural poster."
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "L’article concerne des organismes et des finalités précises, avec des conditions d’accès et de sécurité.",
+      "en": "This article covers particular organisations and purposes, with access and security conditions."
+     }
+    },
+    {
+     "q": {
+      "fr": "Une illustration proposée ressemble de près à une couverture connue. Quel réflexe adopter ?",
+      "en": "A proposed illustration closely resembles a familiar cover. What is a sensible response?"
+     },
+     "choices": [
+      {
+       "fr": "Changer uniquement les couleurs pour garantir la conformité.",
+       "en": "Change just the colours to guarantee compliance."
+      },
+      {
+       "fr": "Effacer les fichiers de travail.",
+       "en": "Delete the working files."
+      },
+      {
+       "fr": "Examiner les éléments repris et vérifier les droits avant diffusion.",
+       "en": "Review the elements used and check rights before publication."
+      }
+     ],
+     "answer": 2,
+     "why": {
+      "fr": "La portée de la ressemblance dépend du contexte. Une retouche isolée ne résout pas la question.",
+      "en": "The significance of a similarity depends on the context. A single edit does not settle it."
+     }
+    }
+   ],
+   "tryIt": {
+    "fr": "Pour [une affiche de festival], prépare une liste de questions à poser sur les documents transmis, les autorisations, les crédits et la contribution de l’IA. Distingue les faits établis et les points à faire vérifier. Ne conclus pas à la légalité du projet.",
+    "en": "For [a festival poster], prepare questions about uploaded material, permissions, credits and AI assistance. Separate established facts from issues to check. Do not reach a conclusion about the legality of the project."
+   },
+   "sources": [
+    "ue-dsm-2019",
+    "ai-act",
+    "ec-art50"
+   ]
+  },
+  {
+   "id": "emploi",
+   "art": "obj-mallette",
+   "minutes": 12,
+   "checked": "2026-12",
+   "title": {
+    "fr": "Emploi et travail",
+    "en": "Jobs and work"
+   },
+   "goal": {
+    "fr": "Vous saurez décomposer un métier en tâches, discuter de la place de l’IA dans chacune et proposer un essai qui tienne compte des compétences et des conditions de travail.",
+    "en": "You will learn to break a job down into tasks, discuss the role of AI in each one and propose a trial that considers skills and working conditions."
+   },
+   "sections": [
+    {
+     "title": {
+      "fr": "Que fait une personne au cours de sa journée ?",
+      "en": "What does someone do over a working day?"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "À la réception d’un hôtel, Samira vérifie les arrivées du jour, répond à des demandes dans plusieurs langues, organise les changements de chambre et accueille une famille dont le train a été annulé. Elle aide aussi une nouvelle recrue à comprendre quelles situations demandent l’intervention de la direction. Le mot « réceptionniste » rassemble des activités très différentes.",
+        "en": "At a hotel reception desk, Samira checks the day’s arrivals, answers questions in several languages, organises room changes and welcomes a family whose train was cancelled. She also helps a new colleague understand which situations require a manager’s involvement. The job title “receptionist” brings together activities that differ considerably from one another."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Si vous voulez savoir comment une IA pourrait modifier ce travail, commencez par décrire les gestes de Samira. Quelles informations utilise-t-elle ? Quelles décisions prend-elle ? Que remarque-t-elle quand une personne hésite à poser une question ? Cette observation fait ressortir une partie du travail qui apparaît rarement dans le descriptif d’un poste.",
+        "en": "To understand how AI might change this job, start by describing what Samira does. What information does she use? What decisions does she make? What does she notice when a guest hesitates to ask a question? Observing her work reveals responsibilities that rarely appear in a formal job description."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Comprendre ce que mesure une étude sur l’emploi",
+      "en": "Understand what an employment study measures"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "En 2025, l’Organisation internationale du Travail a publié avec des chercheurs une analyse de l’exposition des métiers à l’IA générative. L’équipe a étudié des tâches, croisé des appréciations humaines avec des estimations obtenues par modèle et regroupé les résultats par profession. L’exposition décrit ici la possibilité que la technologie intervienne dans une partie du travail.",
+        "en": "In 2025, the International Labour Organization published an analysis of occupational exposure to generative AI with researchers. The team examined individual tasks, combined human assessments with estimates from AI models and grouped the results by occupation. In this context, exposure describes the potential for technology to play a part in the work."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Les auteurs estiment que la transformation des emplois est l’effet le plus probable, car la plupart des professions comportent des tâches qui demandent encore une intervention humaine. Cette conclusion globale laisse ouvertes les conséquences pour un établissement particulier. Le choix des outils, les investissements, la formation et la façon de répartir le travail influencent ce qui se produit sur le terrain.",
+        "en": "The authors consider job transformation the most likely effect because most occupations include tasks that still need human input. This overall finding leaves the consequences for any particular workplace open. The tools selected, the investment involved, opportunities for training and decisions about how to share the work all influence what happens in practice."
+       }
+      },
+      {
+       "kind": "tip",
+       "text": {
+        "fr": "Devant une annonce sur les métiers « exposés », cherchez l’unité de mesure. Une proportion de tâches réalisables avec une IA ne donne pas le nombre de contrats qui prendront fin. Vérifiez aussi le pays, la période étudiée et les hypothèses retenues.",
+        "en": "When you see a headline about “exposed” occupations, look for the unit of measurement. A share of tasks that AI could assist with cannot tell you how many employment contracts will end. Check the country, the period studied and the assumptions used as well."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Choisir une répartition des tâches",
+      "en": "Choose how to share the tasks"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Certaines opérations suivent une règle stable. Un logiciel de réservation peut trier les arrivées par heure et mettre en évidence les dossiers incomplets. Une fois la règle vérifiée, une automatisation simple peut suffire. Demandez qui surveille les exceptions, par exemple une arrivée prévue après minuit qui change la date affichée.",
+        "en": "Some operations follow a stable rule. Booking software can sort arrivals by time and highlight incomplete records. Once the rule has been checked, simple automation may be enough. Ask who monitors exceptions, such as a guest arriving after midnight when the date on the screen changes."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pour répondre à un message dans une autre langue, un assistant peut préparer une traduction. Samira vérifie les montants, la date et les conditions du séjour avant de l’envoyer. Si personne dans l’équipe ne peut contrôler une nuance décisive, il faut prévoir une autre ressource linguistique. Le niveau d’aide possible dépend des moyens disponibles pour vérifier la réponse.",
+        "en": "When answering a message in another language, an assistant can draft a translation. Samira checks the prices, date and conditions of the stay before sending it. If nobody on the team can verify an important nuance, the team needs a different source of language support. How much assistance is useful depends on the means available to check the answer."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Décider d’un geste commercial exceptionnel engage l’hôtel et peut affecter d’autres clients. Samira peut demander un résumé de la règle applicable, puis écouter la famille et consulter la personne habilitée à décider. Dans cet exercice, la responsabilité de la décision reste clairement attribuée à une personne.",
+        "en": "Making an exceptional offer of compensation commits the hotel and may affect other guests. Samira can ask for a summary of the relevant policy, listen to the family and consult the person authorised to make the decision. In this exercise, responsibility for that decision remains clearly assigned to a person."
+       }
+      },
+      {
+       "kind": "widget",
+       "key": "task-split",
+       "props": {
+        "prompt": {
+         "fr": "Répartissez les tâches de Samira, puis comparez votre choix aux suggestions. Que changeriez-vous si la réception ne comptait qu’une seule personne la nuit ?",
+         "en": "Assign Samira’s tasks, then compare your choices with the suggestions. What would change if only one person staffed the desk at night?"
+        },
+        "jobs": [
+         {
+          "title": {
+           "fr": "Réception d’un hôtel",
+           "en": "Hotel reception"
+          },
+          "tasks": [
+           {
+            "text": {
+             "fr": "Trier les arrivées confirmées par heure.",
+             "en": "Sort confirmed arrivals by time."
+            },
+            "hint": "auto",
+            "why": {
+             "fr": "Une règle de tri vérifiable suffit.",
+             "en": "A verifiable sorting rule is enough."
+            }
+           },
+           {
+            "text": {
+             "fr": "Préparer une réponse en plusieurs langues.",
+             "en": "Draft a reply in several languages."
+            },
+            "hint": "aug",
+            "why": {
+             "fr": "Le personnel contrôle le sens et les conditions avant envoi.",
+             "en": "Staff check meaning and terms before sending."
+            }
+           },
+           {
+            "text": {
+             "fr": "Décider d’un remboursement exceptionnel.",
+             "en": "Decide on an exceptional refund."
+            },
+            "hint": "human",
+            "why": {
+             "fr": "La décision engage l’établissement et demande une autorité identifiée.",
+             "en": "The decision commits the hotel and requires someone with the right authority."
+            }
+           },
+           {
+            "text": {
+             "fr": "Signaler une référence de réservation manquante.",
+             "en": "Flag a missing booking reference."
+            },
+            "hint": "auto",
+            "why": {
+             "fr": "Le logiciel peut vérifier si le champ requis est vide.",
+             "en": "Software can check whether a required field is empty."
+            }
+           },
+           {
+            "text": {
+             "fr": "Résumer les consignes pour l’équipe suivante.",
+             "en": "Summarise instructions for the next shift."
+            },
+            "hint": "aug",
+            "why": {
+             "fr": "Une personne doit vérifier les exceptions et les urgences.",
+             "en": "A person needs to check exceptions and urgent issues."
+            }
+           },
+           {
+            "text": {
+             "fr": "Accompagner une recrue après un échange difficile.",
+             "en": "Support a new colleague after a difficult conversation."
+            },
+            "hint": "human",
+            "why": {
+             "fr": "La collègue a besoin d’écoute et d’un retour adapté à la situation.",
+             "en": "The colleague needs someone to listen and offer feedback suited to the situation."
+            }
+           }
+          ]
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Préserver les compétences qui permettent de vérifier",
+      "en": "Keep the skills needed to check the work"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Une nouvelle recrue qui reçoit toujours un brouillon déjà rédigé risque de moins pratiquer la recherche d’informations dans les consignes de l’hôtel. Or cette recherche lui permet de reconnaître une promesse impossible à tenir. Prévoyez des exercices où elle construit une réponse à partir du règlement, puis la compare à la proposition de l’assistant.",
+        "en": "A new colleague who always receives a ready-made draft may get less practice looking up information in the hotel’s guidance. Yet that search is what helps them recognise a promise the hotel cannot keep. Plan exercises where the new colleague builds a reply from the policy and then compares it with the assistant’s proposal."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Faites aussi pratiquer les situations inhabituelles. Que faire si la réservation a été modifiée deux fois ou si le service est indisponible ? Une formation utile fournit un moyen de retrouver la dernière information fiable, une procédure de secours et le nom de la personne à contacter. Réservez du temps de travail pour cet apprentissage.",
+        "en": "Practise unusual situations as well. What should happen if a booking has changed twice or the service is unavailable? Useful training provides a way to find the latest reliable information, a fallback procedure and the name of the person to contact. Set aside working time for this learning to take place."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Discuter des conditions de travail",
+      "en": "Discuss working conditions"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Le dialogue social donne aux travailleurs, à leurs représentants et à la direction un espace pour discuter des changements envisagés. Avant l’essai, réunissez aussi les équipes du soir et les personnes qui traitent les réclamations. Elles connaissent des contraintes qui échappent parfois à celles qui choisissent le logiciel.",
+        "en": "Social dialogue gives workers, their representatives and management an opportunity to discuss proposed changes. Before the trial, include staff working late shifts and colleagues handling complaints as well. They know about constraints that the people selecting the software might easily overlook."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Convenez des informations recueillies, des personnes qui y auront accès et de l’usage qui en sera fait. Un relevé de temps destiné à améliorer un processus peut susciter des inquiétudes sur la surveillance individuelle. Expliquez le but de la mesure et recherchez des données collectives adaptées à ce but.",
+        "en": "Agree on what information will be collected, who will have access and how it will be used. Time records intended to improve a process can raise concerns about individual monitoring. Explain the purpose of the measurement and look for suitable information at team level that serves that purpose."
+       }
+      },
+      {
+       "kind": "unesco",
+       "principle": 8,
+       "text": {
+        "fr": "Une personne doit pouvoir répondre des effets d’un système. Indiquez à qui remonter un incident et qui peut interrompre l’essai si les conditions de travail se dégradent.",
+        "en": "Someone must be able to account for the effects of a system. Identify who should receive incident reports and who can pause the trial if working conditions deteriorate."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Décider avec l’équipe",
+      "en": "Decide with the team"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "À la fin de l’essai, comparez les erreurs de réservation, le temps consacré aux corrections, la satisfaction des clients et les interruptions pendant les périodes chargées. Écoutez aussi les témoignages sur la fatigue et les possibilités d’apprendre. Si les réponses courantes sont plus rapides mais que les situations difficiles s’accumulent au même guichet, revoyez la répartition des tâches avant d’étendre le dispositif.",
+        "en": "At the end of the trial, compare booking errors, time spent on corrections, guest satisfaction and interruptions during busy periods. Listen to feedback about fatigue and opportunities to learn as well. If routine replies are faster but difficult cases pile up at one desk, reconsider the division of work before expanding the system."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Invitez enfin chaque équipe à nommer une pratique à conserver et une difficulté à résoudre. Fixez la date à laquelle vous vérifierez si la solution proposée fonctionne.",
+        "en": "Finally, ask each team to identify one practice to keep and one problem to solve. Agree on a date to check whether the proposed solution is working."
+       }
+      }
+     ]
+    }
+   ],
+   "takeaways": [
+    {
+     "fr": "Décrivez les tâches avant d’évaluer l’effet possible de l’IA sur un métier.",
+     "en": "Describe the tasks before assessing the potential impact of AI on a job."
+    },
+    {
+     "fr": "Prévoyez qui vérifie les résultats et comment travailler en cas de panne.",
+     "en": "Decide who checks results and how to continue during an outage."
+    },
+    {
+     "fr": "Associez les équipes aux choix, à la formation et au bilan de l’essai.",
+     "en": "Involve staff in decisions, training and the review of the trial."
+    }
+   ],
+   "glossary": [
+    {
+     "term": {
+      "fr": "Exposition professionnelle à l’IA",
+      "en": "Occupational exposure to AI"
+     },
+     "def": {
+      "fr": "Possibilité que l’IA intervienne dans les tâches d’un métier, selon des hypothèses données.",
+      "en": "The potential for AI to contribute to the tasks in an occupation under given assumptions."
+     }
+    },
+    {
+     "term": {
+      "fr": "Automatisation",
+      "en": "Automation"
+     },
+     "def": {
+      "fr": "Exécution d’une opération par un système selon des règles ou des conditions définies.",
+      "en": "A system carrying out an operation under defined rules or conditions."
+     }
+    },
+    {
+     "term": {
+      "fr": "Tâche assistée",
+      "en": "Assisted task"
+     },
+     "def": {
+      "fr": "Activité pour laquelle une personne utilise un outil et vérifie sa contribution.",
+      "en": "Work in which someone uses a tool and checks its contribution."
+     }
+    },
+    {
+     "term": {
+      "fr": "Dialogue social",
+      "en": "Social dialogue"
+     },
+     "def": {
+      "fr": "Échanges, consultations ou négociations entre les acteurs du monde du travail sur des sujets d’intérêt commun.",
+      "en": "Exchanges, consultations or negotiations among representatives of the world of work on matters of common interest."
+     }
+    },
+    {
+     "term": {
+      "fr": "Procédure de secours",
+      "en": "Fallback procedure"
+     },
+     "def": {
+      "fr": "Façon convenue de poursuivre le travail lorsqu’un outil est indisponible.",
+      "en": "An agreed way to continue working when a tool is unavailable."
+     }
+    }
+   ],
+   "check": [
+    {
+     "q": {
+      "fr": "Que décrit une étude de l’exposition des métiers à l’IA ?",
+      "en": "What does a study of occupational exposure to AI describe?"
+     },
+     "choices": [
+      {
+       "fr": "La rémunération de chaque personne.",
+       "en": "Each individual’s pay."
+      },
+      {
+       "fr": "La possibilité que certaines tâches soient affectées.",
+       "en": "The potential for certain tasks to be affected."
+      },
+      {
+       "fr": "Le nombre exact de licenciements à venir.",
+       "en": "The exact number of future redundancies."
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "L’exposition mesure un potentiel dont les effets dépendent des choix faits dans chaque organisation.",
+      "en": "Exposure measures potential. Its effects depend on decisions made within each organisation."
+     }
+    },
+    {
+     "q": {
+      "fr": "Quelle opération convient à une simple règle de tri ?",
+      "en": "Which operation suits a simple sorting rule?"
+     },
+     "choices": [
+      {
+       "fr": "Évaluer une demande de geste commercial exceptionnel.",
+       "en": "Assessing a request for exceptional compensation."
+      },
+      {
+       "fr": "Soutenir une recrue en difficulté.",
+       "en": "Supporting a struggling new colleague."
+      },
+      {
+       "fr": "Classer les arrivées confirmées par heure.",
+       "en": "Ordering confirmed arrivals by time."
+      }
+     ],
+     "answer": 2,
+     "why": {
+      "fr": "Un horaire fournit un critère de classement explicite et vérifiable.",
+      "en": "Arrival time provides an explicit and verifiable sorting criterion."
+     }
+    },
+    {
+     "q": {
+      "fr": "Comment entraîner une recrue à reconnaître une promesse erronée ?",
+      "en": "How could you train a new colleague to recognise an incorrect promise?"
+     },
+     "choices": [
+      {
+       "fr": "Lui faire retrouver la règle et rédiger sa propre réponse.",
+       "en": "Have them find the rule and draft their own reply."
+      },
+      {
+       "fr": "Lui faire recopier systématiquement les brouillons.",
+       "en": "Always have them copy drafts verbatim."
+      },
+      {
+       "fr": "Masquer les consignes officielles.",
+       "en": "Hide the official guidance."
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "Revenir au document de référence aide à déceler un écart entre le texte proposé et la règle.",
+      "en": "Going back to the source document helps reveal differences between a draft and the actual policy."
+     }
+    }
+   ],
+   "tryIt": {
+    "fr": "Pour le métier de [réceptionniste], propose une liste de tâches et classe-les selon le rôle possible de l’IA. Pour chacune, indique un contrôle, une compétence à conserver et une question à poser à l’équipe avant un essai. Signale les hypothèses.",
+    "en": "For the role of [hotel receptionist], list tasks and group them according to the possible role of AI. For each task, suggest a check, a skill to retain and a question for the team before a trial. Identify your assumptions."
+   },
+   "sources": [
+    "oit-2025",
+    "unesco-2021"
+   ]
+  }
+ ]
+}

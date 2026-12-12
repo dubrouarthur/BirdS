@@ -122,6 +122,32 @@ async function call(url, init) {
   return { body };
 }
 
+const PREFIX = "bird.academy.attempt:";
+function discard(url) {
+  try { sessionStorage.removeItem(PREFIX + url); } catch { /* unavailable */ }
+}
+
+export function clearAttempts() {
+  try {
+    for (const key of Object.keys(sessionStorage)) if (key.startsWith(PREFIX)) sessionStorage.removeItem(key);
+  } catch { /* storage disabled */ }
+}
+
+// Only this tab, only until the server ticket expires. Always submit the original signed ticket for grading.
+export function readAttempt(raw, now = Date.now()) {
+  try {
+    const data = JSON.parse(raw);
+    const { quiz, answers, at } = data;
+    const qs = quiz.questions;
+    if (!Number.isFinite(quiz.expires) || quiz.expires * 1000 <= now || typeof quiz.ticket !== "string" ||
+        !Array.isArray(qs) || !Array.isArray(answers) || ![10, 30].includes(qs.length) ||
+        answers.length !== qs.length || !Number.isInteger(at) || at < 0 || at >= qs.length ||
+        !qs.every((q, i) => q.q && Array.isArray(q.choices) && q.choices.length >= 2 &&
+          (answers[i] === null || (Number.isInteger(answers[i]) && answers[i] >= 0 && answers[i] < q.choices.length)))) return null;
+    return data;
+  } catch { return null; }
+}
+
 /** A course quiz or the final exam, graded by the server: one question at a time, then the explanations. */
 export function remoteQuiz({ url, lang, t, kind = "course", onResult }) {
   const root = h("div", { class: "ac-remote" });
@@ -131,11 +157,18 @@ export function remoteQuiz({ url, lang, t, kind = "course", onResult }) {
   let quiz = null;
   let answers = [];
   let at = 0;
+  const remember = () => {
+    try { sessionStorage.setItem(PREFIX + url, JSON.stringify({ quiz, answers, at })); } catch { /* private browsing */ }
+  };
 
   const fail = (code) => {
     const key = code === "offline" ? "err.offline" : code === "rate_limited" ? "err.rate" : code === "bad_ticket" ? "err.ticket"
       : code === "exam_closed" ? "err.closed" : "err.generic";
-    fill(body, guide("surprised", t(key), { lang }), h("p", {}, button(t("quiz.restart"), start, { class: "ac-btn" })));
+    const retry = quiz && code !== "bad_ticket" && code !== "exam_closed" && complete(quiz.questions, answers);
+    if (!retry) discard(url);
+    fill(body, guide("surprised", t(key), { lang }), h("p", {},
+      retry ? button(t("quiz.retrySend"), send, { class: "ac-btn ac-btn-primary" }) : null,
+      button(t("quiz.restart"), start, { class: "ac-btn" })));
     say(t(key));
   };
 
@@ -144,7 +177,7 @@ export function remoteQuiz({ url, lang, t, kind = "course", onResult }) {
     fill(body, h("p", { class: "ac-muted", text: t("quiz.loading") }));
     const { body: data, error } = await call(url, { method: "GET" });
     body.setAttribute("aria-busy", "false");
-    if (error) return fail(error);
+    if (error || !data) return fail(error || "response");
     quiz = data;
     answers = quiz.questions.map(() => null);
     at = 0;
@@ -165,6 +198,7 @@ export function remoteQuiz({ url, lang, t, kind = "course", onResult }) {
       question();
     });
     const update = () => {
+      remember();
       count.textContent = t("quiz.answered", answers.filter((a) => a !== null).length, n);
       const last = at === n - 1;
       const missing = answers.indexOf(null);
@@ -188,7 +222,8 @@ export function remoteQuiz({ url, lang, t, kind = "course", onResult }) {
     for (const control of body.querySelectorAll("button, input")) control.disabled = true;
     const { body: data, error } = await call(url, { method: "POST", body: JSON.stringify({ ticket: quiz.ticket, answers }) });
     body.setAttribute("aria-busy", "false");
-    if (error) return fail(error);
+    if (error || !data) return fail(error || "response");
+    discard(url);
     results(data);
     onResult?.(data);
   }
@@ -218,6 +253,19 @@ export function remoteQuiz({ url, lang, t, kind = "course", onResult }) {
     say(msg);
   }
 
-  body.append(h("p", {}, button(t(kind === "exam" ? "exam.start" : "quiz.start"), start, { class: "ac-btn ac-btn-primary" })));
+  let saved;
+  try { saved = readAttempt(sessionStorage.getItem(PREFIX + url)); } catch { /* private browsing */ }
+  if (saved) {
+    body.append(h("p", { class: "ac-actions" },
+      button(t("quiz.resume", saved.at + 1, saved.answers.length), () => {
+        if (saved.quiz.expires * 1000 <= Date.now()) return fail("bad_ticket");
+        ({ quiz, answers, at } = saved);
+        question();
+      }, { class: "ac-btn ac-btn-primary" }),
+      button(t("quiz.restart"), start, { class: "ac-btn ac-btn-quiet" })));
+  } else {
+    discard(url);
+    body.append(h("p", {}, button(t(kind === "exam" ? "exam.start" : "quiz.start"), start, { class: "ac-btn ac-btn-primary" })));
+  }
   return root;
 }

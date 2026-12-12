@@ -1,0 +1,425 @@
+{
+ "v": 1,
+ "questions": [
+  {
+   "id": "ethique-q01",
+   "lesson": "cadre",
+   "exam": true,
+   "q": {
+    "fr": "Une mairie veut s’inspirer de la Recommandation de l’UNESCO. Quel usage correspond à sa portée ?",
+    "en": "A council wants to use UNESCO’s Recommendation. Which use fits its scope?"
+   },
+   "choices": [
+    {
+     "fr": "Certifier automatiquement un logiciel très précis.",
+     "en": "Automatically certify highly accurate software."
+    },
+    {
+     "fr": "Préparer des critères d’achat et vérifier les lois en vigueur.",
+     "en": "Develop procurement criteria and check applicable law."
+    },
+    {
+     "fr": "Remplacer les lois locales par une charte du fournisseur.",
+     "en": "Replace local law with a supplier charter."
+    }
+   ],
+   "answer": 1,
+   "why": {
+    "fr": "Le texte guide les politiques publiques et laisse subsister les obligations juridiques.",
+    "en": "It guides public policy while legal obligations continue to apply."
+   }
+  },
+  {
+   "id": "ethique-q02",
+   "lesson": "cadre",
+   "exam": false,
+   "q": {
+    "fr": "Un service juge un usager « peu fiable » après une absence. Quelle correction protège sa dignité ?",
+    "en": "A service labels a user “unreliable” after one absence. What change protects their dignity?"
+   },
+   "choices": [
+    {
+     "fr": "Reporter l’étiquette dans chaque dossier.",
+     "en": "Copy the label into every record."
+    },
+    {
+     "fr": "Masquer l’étiquette tout en la gardant comme critère.",
+     "en": "Hide the label while keeping it as a criterion."
+    },
+    {
+     "fr": "Vérifier le fait enregistré et permettre sa correction.",
+     "en": "Check the recorded event and allow corrections."
+    }
+   ],
+   "answer": 2,
+   "why": {
+    "fr": "Une absence ne suffit pas à caractériser une personne.",
+    "en": "One absence says little about a person’s character."
+   }
+  },
+  {
+   "id": "ethique-q03",
+   "lesson": "principes",
+   "exam": true,
+   "q": {
+    "fr": "Un assistant donne un itinéraire erroné. Quelle mesure permet à l’exploitant de rendre des comptes ?",
+    "en": "An assistant gives the wrong route. How can the operator demonstrate accountability?"
+   },
+   "choices": [
+    {
+     "fr": "Confier le suivi à la même réponse automatique.",
+     "en": "Leave follow-up to the same automated reply."
+    },
+    {
+     "fr": "Publier une nouvelle version sans vérifier sa diffusion.",
+     "en": "Publish a new version without checking distribution."
+    },
+    {
+     "fr": "Désigner une équipe qui suit la correction et répond aux voyageurs.",
+     "en": "Name a team to track the correction and respond to passengers."
+    }
+   ],
+   "answer": 2,
+   "why": {
+    "fr": "Une responsabilité identifiable aide à suivre les conséquences de la décision.",
+    "en": "A clearly assigned responsibility helps track consequences."
+   }
+  },
+  {
+   "id": "ethique-q04",
+   "lesson": "principes",
+   "exam": false,
+   "q": {
+    "fr": "Pour corriger uniquement le nom d’un arrêt, quel essai répond au principe de proportionnalité ?",
+    "en": "For a change to a stop name alone, which test reflects proportionality?"
+   },
+   "choices": [
+    {
+     "fr": "Comparer la réécriture complète à un champ modifiable dans un texte approuvé.",
+     "en": "Compare a full rewrite with an editable field in approved text."
+    },
+    {
+     "fr": "Générer le maximum de versions à chaque changement.",
+     "en": "Generate as many versions as possible for every change."
+    },
+    {
+     "fr": "Demander aux voyageurs leur historique de déplacements.",
+     "en": "Ask passengers for their travel history."
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "La comparaison vérifie quelle intervention suffit au besoin réel.",
+    "en": "The comparison checks what level of intervention meets the need."
+   }
+  },
+  {
+   "id": "ethique-q05",
+   "lesson": "domaines",
+   "exam": true,
+   "q": {
+    "fr": "Le guichet gagne du temps mais les animateurs reprennent plus de dossiers. Quel indicateur étudier ?",
+    "en": "The front desk saves time but instructors have more cases to correct. What should be measured?"
+   },
+   "choices": [
+    {
+     "fr": "Le travail cumulé des équipes pour terminer une inscription.",
+     "en": "The teams’ combined effort to complete a registration."
+    },
+    {
+     "fr": "Le nombre de clics du guichet uniquement.",
+     "en": "Only the number of clicks at the front desk."
+    },
+    {
+     "fr": "La longueur de la page d’accueil.",
+     "en": "The length of the home page."
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Suivre une démarche complète révèle les efforts transférés à d’autres personnes.",
+    "en": "Tracking the entire process reveals work shifted to other people."
+   }
+  },
+  {
+   "id": "ethique-q06",
+   "lesson": "domaines",
+   "exam": false,
+   "q": {
+    "fr": "Un parcours historique proposé par l’IA oublie les lieux de rencontre locaux. Comment améliorer sa représentativité ?",
+    "en": "An AI-generated history walk overlooks local meeting places. How could it become more representative?"
+   },
+   "choices": [
+    {
+     "fr": "Allonger chaque description existante.",
+     "en": "Lengthen each existing description."
+    },
+    {
+     "fr": "Confronter la sélection aux récits des habitants et discuter de leur utilisation.",
+     "en": "Compare the selection with residents’ accounts and discuss how to use them."
+    },
+    {
+     "fr": "Augmenter la résolution des photos.",
+     "en": "Increase the resolution of the photos."
+    }
+   ],
+   "answer": 1,
+   "why": {
+    "fr": "La participation des habitants fait apparaître des lieux peu présents dans les sources consultées.",
+    "en": "Residents’ participation brings out places missing from the sources consulted."
+   }
+  },
+  {
+   "id": "ethique-q07",
+   "lesson": "ai-act",
+   "exam": true,
+   "q": {
+    "fr": "Une école utilise le même logiciel pour filtrer les indésirables et décider des admissions. Que faut-il examiner ?",
+    "en": "A school uses the same software to filter spam and decide admissions. What should it assess?"
+   },
+   "choices": [
+    {
+     "fr": "Le niveau de risque de la fonction la plus utilisée uniquement.",
+     "en": "Only the risk of its most-used function."
+    },
+    {
+     "fr": "La finalité et les effets de chaque fonction.",
+     "en": "The purpose and effects of each function."
+    },
+    {
+     "fr": "Le nombre total de licences achetées.",
+     "en": "The total number of licences purchased."
+    }
+   ],
+   "answer": 1,
+   "why": {
+    "fr": "Le classement dépend notamment de l’usage prévu. Une décision d’admission et un filtrage ordinaire ont des conséquences différentes.",
+    "en": "The classification depends in part on intended use. An admissions decision and ordinary spam filtering have different consequences."
+   }
+  },
+  {
+   "id": "ethique-q08",
+   "lesson": "ai-act",
+   "exam": false,
+   "q": {
+    "fr": "Deux guides donnent des dates différentes pour les exigences du haut risque. Quelle vérification faire ?",
+    "en": "Two guides give different dates for high-risk requirements. What should you check?"
+   },
+   "choices": [
+    {
+     "fr": "La date de sortie du logiciel uniquement.",
+     "en": "Only the software release date."
+    },
+    {
+     "fr": "La date de la première présentation publique du règlement.",
+     "en": "The date of the regulation’s first public presentation."
+    },
+    {
+     "fr": "L’article 113 à jour et l’annexe qui vise cet usage.",
+     "en": "The current Article 113 and the annex covering that use."
+    }
+   ],
+   "answer": 2,
+   "why": {
+    "fr": "Le calendrier varie selon la disposition et la voie de classement. Des mesures transitoires peuvent aussi intervenir.",
+    "en": "The timetable depends on the provision and classification route. Transitional measures may also apply."
+   }
+  },
+  {
+   "id": "ethique-q09",
+   "lesson": "rgpd",
+   "exam": true,
+   "q": {
+    "fr": "Un service a enregistré une année de naissance incorrecte. Quelle démarche correspond directement au besoin ?",
+    "en": "A service recorded the wrong year of birth. Which request directly addresses the problem?"
+   },
+   "choices": [
+    {
+     "fr": "Demander uniquement la durée de conservation.",
+     "en": "Ask only for the retention period."
+    },
+    {
+     "fr": "S’opposer aux offres promotionnelles.",
+     "en": "Object to promotional offers."
+    },
+    {
+     "fr": "Demander la rectification en indiquant l’année correcte.",
+     "en": "Request correction and specify the right year."
+    }
+   ],
+   "answer": 2,
+   "why": {
+    "fr": "La rectification porte sur les données personnelles inexactes ou incomplètes.",
+    "en": "Rectification addresses inaccurate or incomplete personal data."
+   }
+  },
+  {
+   "id": "ethique-q10",
+   "lesson": "rgpd",
+   "exam": false,
+   "q": {
+    "fr": "Un organisme justifie une prolongation de deux mois par la complexité d’une demande d’accès. Quand doit-il annoncer ce report et ses motifs ?",
+    "en": "An organisation needs two extra months because an access request is complex. When must it announce and explain the extension?"
+   },
+   "choices": [
+    {
+     "fr": "Dans le premier mois suivant la réception.",
+     "en": "Within one month of receipt."
+    },
+    {
+     "fr": "À la fin du troisième mois.",
+     "en": "At the end of the third month."
+    },
+    {
+     "fr": "Lors du prochain renouvellement du compte.",
+     "en": "At the next account renewal."
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "L’article 12 distingue le délai pour annoncer la prolongation du délai supplémentaire pour traiter la demande.",
+    "en": "Article 12 distinguishes the time for announcing an extension from the extra time for handling the request."
+   }
+  },
+  {
+   "id": "ethique-q11",
+   "lesson": "creation",
+   "exam": true,
+   "q": {
+    "fr": "Une licence autorise un dépliant imprimé. Le groupe souhaite en faire une vidéo publique. Que vérifier ?",
+    "en": "A licence permits a printed leaflet. The group wants to turn it into a public video. What should it check?"
+   },
+   "choices": [
+    {
+     "fr": "Si la licence couvre l’adaptation et la diffusion de la vidéo.",
+     "en": "Whether the licence covers adapting the material and releasing the video."
+    },
+    {
+     "fr": "Si les deux supports ont le même titre.",
+     "en": "Whether both formats have the same title."
+    },
+    {
+     "fr": "Si le dépliant a été imprimé en couleur.",
+     "en": "Whether the leaflet was printed in colour."
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Les usages et les supports visés par une autorisation peuvent être limités.",
+    "en": "Permission may be limited to particular uses and media."
+   }
+  },
+  {
+   "id": "ethique-q12",
+   "lesson": "creation",
+   "exam": false,
+   "q": {
+    "fr": "Une équipe invoque l’article 4 de la directive 2019/790 pour une fouille. Quelle vérification est pertinente en plus de l’accès licite ?",
+    "en": "A team refers to Article 4 of Directive 2019/790 for mining. Which check is relevant alongside lawful access?"
+   },
+   "choices": [
+    {
+     "fr": "Le choix de la police de caractères.",
+     "en": "The choice of typeface."
+    },
+    {
+     "fr": "Une éventuelle réservation expresse et appropriée par les titulaires de droits.",
+     "en": "Any express and appropriate reservation by rights holders."
+    },
+    {
+     "fr": "La longueur moyenne des documents.",
+     "en": "The average length of the documents."
+    }
+   ],
+   "answer": 1,
+   "why": {
+    "fr": "Cette disposition tient compte de la façon dont les titulaires ont pu réserver cet usage.",
+    "en": "This provision takes account of how rights holders may have reserved that use."
+   }
+  },
+  {
+   "id": "ethique-q13",
+   "lesson": "emploi",
+   "exam": true,
+   "q": {
+    "fr": "Un assistant traduit un engagement contractuel que personne dans l’équipe ne peut relire. Que prévoir ?",
+    "en": "An assistant translates a contractual commitment that no team member can review. What should be arranged?"
+   },
+   "choices": [
+    {
+     "fr": "Une mise en page plus formelle.",
+     "en": "More formal formatting."
+    },
+    {
+     "fr": "Une vérification par une personne compétente dans la langue concernée.",
+     "en": "Review by someone proficient in the language concerned."
+    },
+    {
+     "fr": "Une réponse plus longue dans la même langue.",
+     "en": "A longer answer in the same language."
+    }
+   ],
+   "answer": 1,
+   "why": {
+    "fr": "Un contrôle exige de comprendre le sens des conditions communiquées.",
+    "en": "Checking the terms requires understanding what they mean."
+   }
+  },
+  {
+   "id": "ethique-q14",
+   "lesson": "emploi",
+   "exam": false,
+   "q": {
+    "fr": "Le temps moyen de réponse baisse mais une équipe reçoit toutes les réclamations complexes. Quelle mesure ajouter ?",
+    "en": "Average response time falls but one team receives all the complex complaints. Which measure should be added?"
+   },
+   "choices": [
+    {
+     "fr": "La taille des icônes de l’application.",
+     "en": "The size of the application icons."
+    },
+    {
+     "fr": "Le nombre de langues proposées dans le menu.",
+     "en": "The number of languages in the menu."
+    },
+    {
+     "fr": "La répartition des dossiers difficiles et la charge ressentie par équipe.",
+     "en": "The distribution of difficult cases and the workload reported by each team."
+    }
+   ],
+   "answer": 2,
+   "why": {
+    "fr": "La moyenne générale peut masquer une concentration des difficultés sur quelques collègues.",
+    "en": "An overall average can hide the concentration of difficult work among a few colleagues."
+   }
+  },
+  {
+   "id": "ethique-q15",
+   "lesson": "emploi",
+   "exam": false,
+   "q": {
+    "fr": "Lors d’un essai, le personnel s’inquiète des relevés de durée. Quelle réponse favorise le dialogue ?",
+    "en": "During a trial, staff are concerned about time tracking. Which response promotes dialogue?"
+   },
+   "choices": [
+    {
+     "fr": "Discuter ensemble de la finalité des relevés, de leur accès et de leur utilisation.",
+     "en": "Discuss the purpose of the records, access to them and how they will be used."
+    },
+    {
+     "fr": "Publier un classement individuel par défaut.",
+     "en": "Publish an individual ranking by default."
+    },
+    {
+     "fr": "Reporter toute discussion après le déploiement.",
+     "en": "Postpone discussion until after rollout."
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Clarifier la mesure avant le lancement permet aux personnes concernées d’en discuter les effets.",
+    "en": "Clarifying measurement before the trial lets the people affected discuss its consequences."
+   }
+  }
+ ]
+}

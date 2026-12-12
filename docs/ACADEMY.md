@@ -3,15 +3,9 @@
 _« Comprendre l'IA, bien l'utiliser, savoir ce qu'elle consomme. »_ — sous le titre de marque **« Rapprocher les
 besoins de l'énergie disponible »**, une académie **conçue en France**.
 
-État au 12 décembre 2026 : **moteur livré** (routes FR/EN, coquille, accueil, parcours, leçon, quiz et examen notés
-serveur, certificat signé, impression, vérification publique, 41 composants interactifs, illustrations en laine, liens
-du chat et du site) et **parcours 1 « Découvrir l'IA » entièrement rédigé** comme référence ; parcours 2 à 8 annoncés
-« Bientôt ». Voir § 13 « État de la réalisation ». Ce document fixe le programme (8 parcours, 55 leçons,
-quiz, examen final, certificat vérifiable), l'architecture, le format des données, les composants interactifs,
-l'identité visuelle en laine feutrée (avec la table des illustrations), l'accessibilité, les tests et les sources.
-Résumé anglais en fin de document. Il remplace le premier brouillon (7 parcours, SVG maison, attestation locale) :
-le programme, l'architecture, les sources et l'accessibilité de ce brouillon sont repris ; l'identité visuelle et le
-certificat sont refaits.
+**Programme complet au 12 décembre 2026.** Les huit parcours proposent 55 leçons en français et en anglais.
+Les huit banques permettent la notation des quiz et l’ouverture de l’examen final. La délivrance d’un certificat
+vérifiable exige aussi une clé de signature durable. Le § 13 résume l’état des livrables et des contrôles.
 
 ---
 
@@ -28,7 +22,7 @@ certificat sont refaits.
 | Énergie | Les composants énergie **importent `footprint-data.js`** (`GRIDS`, `WATER`, `REFERENCES`, `FLOPS`, `EQUIVALENTS`) | Une seule vérité des chiffres d'énergie dans Bird |
 | UNESCO | Idées **paraphrasées dans nos mots**, citations très courtes avec renvoi, lien vers le texte officiel | La Recommandation est sous **CC BY-NC-SA 3.0 IGO** (et non CC BY-SA) : clause non commerciale, on ne reproduit ni n'adapte le texte |
 | Quiz de leçon | Notés dans le navigateur (formatifs, réponses dans les données) | Retour immédiat, hors ligne |
-| Quiz de parcours + examen | **Notés côté serveur** ; les réponses ne sont jamais envoyées au navigateur ; le serveur rend un **reçu signé** (HMAC) | Le score ne peut pas être forgé dans le navigateur ; anti-triche proportionné |
+| Quiz de parcours + examen | **Notés côté serveur** ; la correction est communiquée après notation ; le serveur rend un **reçu signé** (HMAC) | Le score ne peut pas être forgé dans le navigateur ; anti-triche proportionné |
 | Certificat | **Jeton signé sans état** (HMAC-SHA-256, clé dérivée de `BIRD_SIGNING_SECRET`) ; **aucune donnée personnelle stockée** ; page publique `/academie/certificat/<jeton>` qui vérifie la signature | Vérifiable par un recruteur ou une école ; rien à purger, rien à fuiter ; pas de nouvelle table Supabase |
 | Progression | `localStorage` (`bird.academy.v1`) ; synchronisation au compte **optionnelle, phase 2** (table `academy_progress` par `user.id`) | Confidentialité par défaut ; fonctionne sans compte |
 | « Essayer dans Bird » | Lien `/?academie=<parcours>.<leçon>` : le chat remplit la zone de saisie avec la consigne du catalogue **sans l'envoyer** ; seule une clé est lue, jamais du texte de l'URL | Même garde que `/?qa=<clé>` (`quickFromLink`, `app.js`) : aucune injection par URL |
@@ -49,12 +43,11 @@ certificat sont refaits.
 le 23 novembre 2021 par les 193 États membres, publiée en 2022 (unesdoc `pf0000380455_fre`, réf. SHS/BIO/PI/2021/1) ;
 page « Éthique de l'intelligence artificielle » (`unesco.org/fr/artificial-intelligence/recommendation-ethics`).
 
-> Note de conception : `unesdoc.unesco.org` et `www.unesco.org` ne sont pas joignables depuis l'environnement de
-> conception (réseau restreint ; ces deux hôtes doivent être autorisés pour relire en ligne). La structure ci-dessous
-> vient de la connaissance du texte, recoupée par recherche (fiches OECD.AI, brochure de la Commission néerlandaise pour
-> l'UNESCO, copies unesdoc d'autres langues). **Licence confirmée par recherche : CC BY-NC-SA 3.0 IGO** (conditions :
-> `unesco.org/open-access/terms-use-ccbyncsa-en`). **Avant publication, chaque paraphrase est relue sur le texte
-> officiel** (champ `checked` par leçon, § 9).
+> En décembre 2026, les parcours « Éthique et droits » et « L’IA et la société, demain » ont été relus à partir
+> du [texte officiel de l’UNESCO](https://www.unesco.org/fr/legal-affairs/recommendation-ethics-artificial-intelligence).
+> Le nombre de 193 États membres se rapporte à l’adoption, comme l’indique la
+> [présentation historique de l’UNESCO](https://www.unesco.org/en/artificial-intelligence/recommendation-ethics).
+> L’ordre des principes suit le texte intégral, partie III.2. Les cas pratiques de l’Académie sont originaux.
 
 ### 2.1 Quatre valeurs (paraphrase)
 
@@ -85,7 +78,7 @@ coopération internationale ; **environnement et écosystèmes** ; **égalité d
 recherche** ; communication et information ; **économie et travail** ; **santé et bien-être social**. (En gras : ceux
 qui structurent le parcours 8.) Outils cités en lien seulement : méthodologie d'évaluation de l'état de préparation
 (RAM), évaluation de l'impact éthique (EIA). Pour la littératie, les **référentiels de compétences en IA de l'UNESCO
-pour les élèves et pour les enseignants** (2024) sont cités en « pour aller plus loin » (à relire avant publication).
+pour les élèves et pour les enseignants** (2024) figurent dans les sources de la leçon 8.1.
 
 ### 2.4 Ce que l'Académie en fait
 
@@ -168,7 +161,7 @@ Câblage minimal (relire chaque fichier juste avant de l'éditer ; rien dans `st
 
 ## 4. Programme
 
-**8 parcours, 55 leçons**, du débutant à l'utilisateur éclairé ; ≈ 9 h au total (leçon 8-12 min).
+**8 parcours, 55 leçons**, du débutant à l'utilisateur éclairé ; 604 minutes indicatives de leçons, hors quiz de parcours et examen.
 
 ### 4.1 Gabarit d'une leçon
 
@@ -185,12 +178,13 @@ Chaque leçon (données, § 7) contient, dans cet ordre :
 7. **Essayer dans Bird** (consigne pré-remplie).
 8. **Sources** de la leçon.
 
-Chaque **parcours** se termine par un **quiz de 10 questions** (8 minimum) noté côté serveur, avec explication par
+Chaque **parcours** se termine par un **quiz de 10 questions** noté côté serveur, avec explication par
 question après notation ; réussi à **70 %** ; reprise illimitée (questions tirées d'une banque de 15-20 par parcours,
 ordre et choix mélangés).
 
-Le rédactionnel des 55 leçons (≈ 55 000 mots FR + EN) est écrit à l'implémentation dans les fichiers de données, à
-partir des plans ci-dessous ; aucune leçon n'est publiée sans ses sources et sa relecture.
+Les fichiers de cours bilingues donnent les titres, les illustrations et les activités de chaque leçon. Les tableaux
+ci-dessous conservent le plan de conception. Pour contrôler la relecture, consulter le champ `checked` de la leçon
+et le registre des sources.
 
 ### 4.2 Les parcours
 
@@ -267,7 +261,7 @@ Jamais de nombre de cartes, jamais d'énergie d'entraînement de Bird, jamais le
 | 6.1 | Un cadre mondial | Recommandation UNESCO 2021, 193 États, 4 valeurs | `values-rose` | `obj-globe` |
 | 6.2 | Dix principes, dix questions | Les 10 principes (§ 2.2) en situations | `dilemma` (cartes qui révèlent le principe UNESCO) | `obj-checklist` |
 | 6.3 | Des domaines d'action | Éducation, environnement, genre, culture, travail, santé | `tiles` | `obj-puzzle` |
-| 6.4 | L'AI Act en une page | Règlement (UE) 2024/1689 : inacceptable, haut risque, transparence, minimal ; calendrier (dates revérifiées à la publication) | `risk-sorter` (pyramide, 10 exemples) | `new-pyramide` |
+| 6.4 | L'AI Act en une page | Règlement (UE) 2024/1689 modifié par le règlement (UE) 2026/1744, risques et calendrier | `risk-sorter` (10 exemples) et `timeline` (5 jalons) | `new-pyramide` |
 | 6.5 | Vos données, vos droits (RGPD) | Information, accès, rectification, opposition, décision automatisée ; CNIL | `rights` | `obj-telephone-cadenas` |
 | 6.6 | Droit d'auteur et création | Œuvres d'entraînement, exceptions de fouille de textes, sorties, mention de l'IA | `sort-cards` cas pratiques | `oiseau-chevalet` |
 | 6.7 | Emploi et travail | Tâches transformées plutôt que métiers effacés, compétences, dialogue social | `task-split` (métier → tâches automatisables / augmentées / humaines) | `obj-mallette` |
@@ -297,10 +291,15 @@ Jamais de nombre de cartes, jamais d'énergie d'entraînement de Bird, jamais le
 
 ### 4.3 Examen final et certificat
 
-- **Examen final : 30 questions** tirées par le serveur dans les banques des 8 parcours (3 à 5 par parcours,
-  difficulté mêlée), **≥ 80 % (24/30) pour réussir**, 45 min indicatives (pas de chronomètre bloquant :
-  accessibilité), reprise après 10 minutes, explications après notation.
-- **Conditions du certificat** : les 8 quiz de parcours réussis (reçus signés valides) + l'examen réussi.
+- **Examen final de 30 questions.** Le serveur tire trois questions dans chacune des huit banques parmi les
+  questions marquées `exam`, puis complète le tirage avec six questions distinctes. Il faut 24 réponses justes
+  sur 30 (80 %) pour réussir. Les explications apparaissent après la notation.
+- **Reprise.** L’onglet conserve les réponses en cours dans `sessionStorage` si le navigateur le permet. Après un
+  rechargement, on peut reprendre la tentative avec son ticket d’origine jusqu’à son expiration au bout de deux
+  heures. Une tentative terminée peut être suivie d’un nouveau tirage.
+- **Certificat.** Les huit reçus de quiz réussis et le reçu d’examen réussi sont nécessaires. La réussite de
+  l’examen seule ne suffit pas. Si une banque manque ou contient moins de dix questions, les autres quiz restent
+  accessibles, tandis que l’examen et la délivrance du certificat renvoient `409 exam_closed`.
 
 ---
 
@@ -367,9 +366,9 @@ Le **guide oiseau** (`guide.js`) accompagne : astuce (oiseau neutre), bonne rép
 
 | Méthode | Chemin | Rôle |
 | --- | --- | --- |
-| `GET` | `/api/academy/quiz/{parcours}` | Tire 10 questions de la banque, **sans réponses** ; rend `{questions, ticket}` où `ticket` = jeton signé `{c, ids, seed, iat}` (questions servies, valable 2 h) |
+| `GET` | `/api/academy/quiz/{parcours}` | Tire 10 questions de la banque, **sans réponses** ; rend `{questions, ticket, expires, pass}`. Le ticket signé associe les questions à leur ordre de réponses pour 2 h |
 | `POST` | `/api/academy/quiz/{parcours}` | `{ticket, answers}` → vérifie le ticket, note côté serveur, rend `{score, total, passed, explanations, receipt}` ; `receipt` = jeton signé `{k:"course", c, s, n, iat}` si réussi |
-| `GET` | `/api/academy/exam` | 30 questions tirées dans les 8 banques, sans réponses, + ticket |
+| `GET` | `/api/academy/exam` | 30 questions tirées dans les 8 banques, sans réponses, avec ticket signé et expiration `expires` en secondes Unix |
 | `POST` | `/api/academy/exam` | Notation ; reçu `{k:"exam", s, n, iat}` si ≥ 24/30 |
 | `POST` | `/api/academy/certificate` | `{name, lang, receipts[8], exam, pledges?}` → vérifie les 9 reçus (signature, types, 8 parcours distincts, âge ≤ 1 an), rend `{token, id, url}` |
 | `GET` | `/api/academy/certificate/{jeton}` | `{valid, name, date, score, courses, id}` ou `{valid:false, reason}` |
@@ -385,14 +384,13 @@ contrôle et bidi refusés, espaces repliés), aucun journal du nom. Erreurs via
 - **ID court** affiché : `BA-` + 4 groupes de 4 caractères base32 Crockford des 10 premiers octets de
   `HMAC(K, "id" + payload)` (ex. `BA-7K2M-Q9XD-4FTP-H3WN`).
 - Si `s.signing == "ephemeral"` (pas de secret configuré) : l'API certificat répond 503
-  (« Le certificat n'est pas disponible sur cette instance ») ; l'apprenant garde un aperçu imprimable marqué « non
-  vérifiable ». Les instances publiques configurent `BIRD_SIGNING_SECRET` (déjà requis par les comptes).
+  (« Le certificat n'est pas disponible sur cette instance ») ; les instances publiques configurent `BIRD_SIGNING_SECRET` (déjà requis par les comptes).
 - **Aucune donnée stockée** : le nom ne vit que dans le jeton que l'apprenant détient et choisit de partager. Pas de
   table Supabase (décision) ; révocation exceptionnelle par liste d'ID dans `BIRD_ACADEMY_REVOKED` (env).
 - Phase 2 facultative : si connecté, la progression (pas le nom) se synchronise dans `academy_progress` (par
   `user.id`, migration dédiée).
 
-Anti-triche proportionné : réponses jamais envoyées au navigateur pour les quiz de parcours et l'examen ; tickets liant
+Anti-triche proportionné : réponses communiquées après notation pour les quiz de parcours et l'examen ; tickets liant
 questions servies et réponses ; reçus non forgeables sans la clé ; limitation de débit. On n'empêche pas de chercher
 une réponse dans le cours : c'est un certificat de compréhension, pas un examen surveillé (mention sur le certificat :
 « certificat de suivi et de réussite, non diplômant »).
@@ -651,9 +649,10 @@ Héros par parcours : 1 `hero-decouvrir` (NEW), 2 `oiseau-bulle`, 3 `ile-energie
 | Niveau | Contenu |
 | --- | --- |
 | `tests/test_academy_routes.py` | 200 sur `/academie`, `/en/academy`, une leçon FR/EN, examen, certificat ; 404 sur identifiant inconnu ; CSP identique à `/` ; `lang` ; coquille sans `http(s)://` dans `src`/`href` de ressources ; HEAD |
-| `tests/test_academy_cert.py` | Quiz servi sans réponses ; notation exacte ; ticket expiré ou altéré refusé ; reçu forgé, rejoué sur un autre parcours, ou d'une autre clé refusé ; certificat refusé s'il manque un parcours ou si examen < 24/30 ; nom normalisé, bidi/contrôle refusés ; vérification d'un jeton valide / altéré d'un octet / révoqué ; 503 en signature éphémère ; limitation de débit ; aucun nom dans les journaux |
+| `tests/test_academy_cert.py` | Huit cours réels, examen ouvert et refus si une banque manque ; quiz servi sans réponses ; notation exacte ; ticket expiré ou altéré refusé ; reçu forgé, rejoué sur un autre parcours, ou d'une autre clé refusé ; certificat refusé s'il manque un parcours ou si examen < 24/30 ; nom normalisé, bidi/contrôle refusés ; vérification d'un jeton valide / altéré d'un octet / révoqué ; 503 en signature éphémère ; limitation de débit ; aucun nom dans les journaux |
 | `tests/js/academy-data.test.mjs` | Schéma § 7, parité FR/EN, nombres de mots, sources, `tryIt`, registre, illustrations présentes, mots interdits, message de marque, « conçu en France », aucune réponse de banque dans `static/` |
 | `tests/js/academy-widgets.test.mjs` | `tokenize` déterministe (FR/EN, ponctuation, emoji, vide, borne 10 000), `softmax` (somme 1, T→0 argmax), `fit`, `forward`, `yearly` = calcul manuel avec `footprint-data.js`, `waterFor`, `brier`, `check(order)`, `advise`, `train/predict` |
+| `tests/e2e/academy_exam.spec.js` | Démonstration locale avec clé éphémère de test configurée, huit quiz, reprise, examen, certificat et vérification en FR ou EN |
 | `tests/js/academy-progress.test.mjs` | Valeurs corrompues, migration, bornes, export / effacement |
 | `app.js` | `academyFromLink` n'accepte qu'une clé du catalogue, ne lit aucun texte libre, n'envoie rien |
 | `scripts/academy_build.py` | Échoue sur toute incohérence ; vérifie l'alpha des WebP (`wool/`) |
@@ -666,13 +665,14 @@ Héros par parcours : 1 `hero-decouvrir` (NEW), 2 `oiseau-bulle`, 3 `ile-energie
 
 ## 11. Sources
 
-Liens sortants (navigation de l'utilisateur), jamais chargés par la page : la CSP reste intacte.
+Le registre à jour se trouve dans `birds/web/static/academy/sources.json`. Les principales références sont listées
+ici. Les liens externes s’ouvrent à la demande du lecteur.
 
 | Id | Source | Utilisée pour | URL | Licence / réutilisation | État |
 | --- | --- | --- | --- | --- | --- |
-| `unesco-2021` | UNESCO, _Recommandation sur l'éthique de l'IA_ (2021, publ. 2022) | Valeurs, principes, domaines (parcours 6, 8, encarts) | https://unesdoc.unesco.org/ark:/48223/pf0000380455_fre | **CC BY-NC-SA 3.0 IGO** : paraphrase, citations courtes attribuées, lien ; pas de reproduction | Licence confirmée par recherche ; texte à relire (hôte bloqué en conception) |
-| `unesco-page` | UNESCO, page « Éthique de l'IA — Recommandation » | Pour aller plus loin, RAM, EIA | https://www.unesco.org/fr/artificial-intelligence/recommendation-ethics | Lien | À vérifier |
-| `unesco-competences` | UNESCO, référentiels de compétences en IA pour élèves / enseignants (2024) | Leçon 8.1, littératie | https://www.unesco.org/fr/digital-education/ai-future-learning/competency-frameworks | Lien | À vérifier |
+| `unesco-2021` | UNESCO, _Recommandation sur l'éthique de l'IA_ (2021, publ. 2022) | Valeurs, principes, domaines (parcours 6, 8, encarts) | https://www.unesco.org/fr/legal-affairs/recommendation-ethics-artificial-intelligence | **CC BY-NC-SA 3.0 IGO** : paraphrase, citations courtes attribuées, lien ; pas de reproduction | Texte officiel relu en décembre 2026 |
+| `unesco-page` | UNESCO, page « Éthique de l'IA — Recommandation » | Pour aller plus loin, RAM, EIA | https://www.unesco.org/fr/artificial-intelligence/recommendation-ethics | Lien | Vérifiée en décembre 2026 |
+| `unesco-competences` | UNESCO, référentiels de compétences en IA pour élèves / enseignants (2024) | Leçon 8.1, littératie | https://www.unesco.org/fr/digital-education/ai-future-learning/competency-frameworks | Lien | Vérifiée en décembre 2026 |
 | `oecd-ai-unesco` | OECD.AI, fiche de la Recommandation | Recoupement de la structure | https://oecd.ai/en/dashboards/policy-initiatives/recommendation-on-the-ethics-of-artificial-intelligence | Citation | Trouvée par recherche |
 | `iea-2025` | AIE, _Energy and AI_ (2025) | 415 TWh (2024, ≈ 1,5 %), 945 TWh (2030) | https://www.iea.org/reports/energy-and-ai/executive-summary | Citation | Vérifiée (Bird) |
 | `google-2025` | Google, _Measuring the environmental impact of AI inference_ (2025) | 0,24 Wh, 0,26 mL par requête médiane | https://cloud.google.com/blog/products/infrastructure/measuring-the-environmental-impact-of-ai-inference | Citation | Vérifiée (`footprint-data.js`) |
@@ -684,8 +684,9 @@ Liens sortants (navigation de l'utilisateur), jamais chargés par la page : la C
 | `ademe-impactco2` | ADEME, Impact CO2 (2026) | Équivalences | https://impactco2.fr | Réutilisation avec mention ADEME | Vérifiée |
 | `epa-2026` | US EPA, _GHG Equivalencies Calculator_ | 19 Wh par charge de smartphone | https://www.epa.gov/energy/greenhouse-gas-equivalencies-calculator-calculations-and-references | Domaine public | Vérifiée |
 | `lbnl-2024` | LBNL, _United States Data Center Energy Usage Report_ (2024) | Ordre de grandeur des centres de données américains (leçon 3.4) | https://eta.lbl.gov/publications/2024-lbnl-data-center-energy-usage-report | Citation | À vérifier |
-| `ai-act` | Règlement (UE) 2024/1689, EUR-Lex | Niveaux de risque, calendrier | https://eur-lex.europa.eu/eli/reg/2024/1689/oj | Réutilisation avec mention | **À vérifier** à la publication (reports proposés) |
-| `rgpd` | Règlement (UE) 2016/679, EUR-Lex | Droits (6.5) | https://eur-lex.europa.eu/eli/reg/2016/679/oj | Idem | À vérifier |
+| `ai-act` | Règlement (UE) 2024/1689, EUR-Lex | Niveaux de risque, calendrier | https://eur-lex.europa.eu/eli/reg/2024/1689/oj | Réutilisation avec mention | Vérifié en décembre 2026 |
+| `ai-omnibus` | Règlement (UE) 2026/1744, EUR-Lex | Calendrier modifié (6.4) | https://eur-lex.europa.eu/eli/reg/2026/1744/oj | Lien et paraphrase | Vérifié en décembre 2026 |
+| `rgpd` | Règlement (UE) 2016/679, EUR-Lex | Droits (6.5) | https://eur-lex.europa.eu/eli/reg/2016/679/oj | Lien et paraphrase | Vérifié en décembre 2026 |
 | `cnil` | CNIL, « Intelligence artificielle », « Vos droits » | Démarches | https://www.cnil.fr/fr/intelligence-artificielle | Licence Ouverte 2.0 (à confirmer) | À vérifier |
 | `bird-energie` | Bird, pages Énergie et Empreinte | Message de marque, panneau Empreinte | `/a-propos/energie`, `/a-propos/empreinte` | Nôtre | Vérifiée |
 | `bird-wool` | Bird, illustrations en laine feutrée (Higgsfield) | Toutes les illustrations | — | Générations du propriétaire | Vérifiée |
@@ -729,8 +730,14 @@ Les probabilités du « mot suivant », les données du jeu de biais, les fiches
   (CC BY-NC-SA 3.0 IGO) au pied de chaque page.
 - Liens : menu latéral du chat (« Bird Academy », FR/EN), « Essayer dans Bird » (`/?academie=<parcours>.<leçon>`,
   remplit la zone de saisie seulement si elle est vide, **n'envoie rien**), pied de page des 22 pages du site.
-- **Parcours 1 « Découvrir l'IA »** : 6 leçons rédigées FR + EN (700-1 200 mots FR), banque serveur de 18 questions
-  dont 9 d'examen ; c'est la référence du format (§ 7).
+- **Huit parcours complets.** Les 55 leçons comprennent 200 questions de vérification locale. Les huit banques
+  contiennent 136 questions distinctes, dont 68 utilisables pour l’examen final. Toutes les leçons ont une
+  consigne à essayer dans Bird.
+- **Navigation.** L’accueil donne un accès direct à la rédaction d’une consigne, aux documents, au code et à
+  l’énergie. Les parcours indiquent les vérifications effectuées. Dans une leçon, les repères numérotés
+  permettent de changer de leçon et le plan interactif suit la lecture sur ordinateur. Le plan se déplie sur
+  mobile. Les raccourcis mènent à l’exercice, aux points clés et au quiz. Le glossaire propose de retrouver la
+  définition de chaque terme avant de la révéler.
 
 **Format du contenu.** § 7, avec les blocs `p | list | figure | tip | unesco | quote | widget | art`. Chaque parcours
 est validé par `birds/web/academy_content.py` (`Content().problems()`), puis `scripts/academy_build.py` régénère
@@ -741,14 +748,20 @@ dans les textes (on cite un identifiant de `sources.json`).
 composants regroupés en 8 modules au lieu d'un fichier par composant ; QR de vérification ajouté au certificat ;
 illustrations dans `static/academy/img/`.
 
-**Reste à faire.** Rédaction des parcours 2 à 8 et de leurs banques (l'examen et le certificat s'ouvrent quand les 8
-parcours sont publiés) ; relecture UNESCO / AI Act sur les textes officiels (`checked` encore à `null`) ; relais de
-notation pour Bird local ; audit Lighthouse et parcours clavier complet par parcours ; poids affichés dans les pieds
-de page du site à remesurer (+≈ 90 octets par page).
+**Contrôles à poursuivre.** Les 13 leçons des parcours 6 et 8 portent la date de relecture `2026-12`. Les
+42 leçons des autres parcours gardent `checked: null`. Poursuivre la relecture de leurs références, le relais
+de notation pour Bird local, l’audit Lighthouse et le parcours clavier de chaque cours.
 
-**Vérifications.** `pytest` : 66 tests Académie (routes 23, certificat et notation 25, contenu 18) ; `node --test` :
-22 tests Académie (données, progression, quiz, composants) ; `ruff` propre ; banc des déclenchements inchangé
-(38 565/38 565). Captures regardées : `docs/screenshots/academy/`.
+**Vérifications locales.** La suite Python de l’Académie couvre les huit banques livrées, dont le cas où une banque
+manque sur le disque. Les contrôles Chromium ont parcouru 66 vues en français sur mobile et 66 vues en anglais sur
+ordinateur, puis exercé les 14 activités des deux derniers parcours dans les deux langues. Pour revérifier les
+données et les tests depuis la racine du dépôt, exécuter les commandes suivantes.
+
+```sh
+python scripts/academy_build.py --check
+python -m pytest -q tests/test_academy*.py
+node --test tests/js/academy*.mjs
+```
 
 ---
 
@@ -766,7 +779,7 @@ builder, spot-the-hallucination, bias sorting, deepfake clues, UNESCO dilemma ca
 project-framing canvases), key takeaways, glossary, a 3-5 question check, "Try in Bird" (pre-fills the composer from
 the catalogue, never from URL text, sends nothing) and sources. Content is data: one JSON file per course, FR and EN
 side by side. Each course ends with a 10-question quiz and the academy with a **30-question final exam (≥ 80 %)**,
-both **graded server-side** (answers never reach the browser) and returning HMAC-signed receipts. The **certificate**
+both **graded server-side** (answers revealed after grading) and returning HMAC-signed receipts. The **certificate**
 ("Bird Academy Certificate — Understanding and using artificial intelligence": name, date, courses, score, short ID,
 wool bird, signature line; A4 landscape print CSS, PNG download) is a **stateless signed token** (key derived from
 `BIRD_SIGNING_SECRET`, no personal data stored, no new table) verified by the public page
@@ -780,7 +793,8 @@ CSP, server grading, signature forgery and replay, data schema and FR/EN parity,
 forbidden words, pure widget logic and progress; screenshots at 360 px and desktop in light and dark are reviewed
 before delivery.
 
-**Status (12 December 2026):** the engine is delivered (routes, shell, server-graded quizzes and exam, signed
-certificate with QR code, print and public verification, 41 interactive components, wool illustrations, chat and
-corporate-site links) with course 1 "Discover AI" fully written in FR and EN as the reference; courses 2-8 are
-announced as "coming soon" and remain to be written (§ 13).
+**Status on 12 December 2026.** All eight bilingual courses and their banks are available. The 55 lessons contain
+200 local check questions. The server draws quizzes from 136 questions, including 68 eligible for the final exam.
+Users can resume an unfinished quiz or exam in the same tab while the signed ticket remains valid. Certificate
+issuance requires eight passed course quizzes, a passed final exam and a configured signing key. If a course bank
+is missing, that quiz, the exam and certificate issuance are unavailable. Other course quizzes still work.

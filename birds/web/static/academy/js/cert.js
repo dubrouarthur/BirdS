@@ -67,21 +67,6 @@ function load(src) {
   });
 }
 
-function wrap(ctx, text, x, y, max, lh) {
-  const words = String(text).split(/\s+/);
-  let line = "";
-  for (const w of words) {
-    const test = line ? `${line} ${w}` : w;
-    if (ctx.measureText(test).width > max && line) {
-      ctx.fillText(line, x, y);
-      line = w;
-      y += lh;
-    } else line = test;
-  }
-  if (line) ctx.fillText(line, x, y);
-  return y + lh;
-}
-
 /** The certificate as a PNG (A4 landscape at 300 dpi: 3508 × 2480), drawn from local files only. */
 export async function certificatePNG(c, { lang, t, staticBase }) {
   const verifyUrl = shortUrl(c.url || location.href);
@@ -132,7 +117,14 @@ export async function certificatePNG(c, { lang, t, staticBase }) {
     size -= 10;
     g.font = `800 ${size}px 'Plus Jakarta Sans', system-ui, sans-serif`;
   }
-  g.fillText(c.name, x, 1100);
+  if (g.measureText(c.name).width > 2000 && c.name.includes(" ")) {
+    // Split near the middle without breaking a surname. Reserve the right column for the illustration.
+    const spaces = [...c.name.matchAll(/ /g)].map(m => m.index);
+    const mid = c.name.length / 2;
+    const cut = spaces.sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid))[0];
+    g.fillText(c.name.slice(0, cut), x, 1000, 2000);
+    g.fillText(c.name.slice(cut + 1), x, 1100, 2000);
+  } else g.fillText(c.name, x, 1100, 2000);
   g.fillStyle = muted;
   g.font = "500 58px 'DM Sans', system-ui, sans-serif";
   g.fillText(`${t("cert.date", fmtDate(c.date, lang))} · ${t("cert.score", c.score, c.total, pct(c.score, c.total))}`, x, 1220);
@@ -146,15 +138,18 @@ export async function certificatePNG(c, { lang, t, staticBase }) {
     g.fillStyle = blue;
     g.fillText("✓", x + col * 1050, 1450 + row * 80);
     g.fillStyle = ink;
-    g.fillText((co.title && co.title[lang]) || co.id, x + 70 + col * 1050, 1450 + row * 80);
+    g.fillText((co.title && co.title[lang]) || co.id, x + 70 + col * 1050, 1450 + row * 80, 930);
   });
-  let y = 1450 + Math.ceil(c.courses.length / 2) * 80 + 30;
+  let y = 1450 + Math.ceil(c.courses.length / 2) * 80;
   if (c.pledges && c.pledges.length) {
     g.font = "700 46px 'DM Sans', system-ui, sans-serif";
     g.fillText(t("cert.pledgesTitle").toUpperCase(), x, y);
-    g.font = "500 46px 'DM Sans', system-ui, sans-serif";
-    y += 64;
-    for (const p of c.pledges) y = wrap(g, `· ${pledgeLabel(p, lang)}`, x, y, 2100, 60);
+    g.font = "500 40px 'DM Sans', system-ui, sans-serif";
+    y += 50;
+    for (const p of c.pledges) {
+      g.fillText(`· ${pledgeLabel(p, lang)}`, x, y, 2100);
+      y += 48;
+    }
   }
   if (bird) g.drawImage(bird, 2500, 520, 720, (720 * bird.height) / bird.width);
   if (seal) g.drawImage(seal, 2440, 1420, 380, (380 * seal.height) / seal.width);
@@ -164,7 +159,7 @@ export async function certificatePNG(c, { lang, t, staticBase }) {
   g.lineCap = "round";
   g.beginPath();
   const sx = x;
-  const sy = 2060;
+  const sy = 2080;
   g.moveTo(sx, sy);
   g.bezierCurveTo(sx + 120, sy - 160, sx + 200, sy - 160, sx + 170, sy - 30);
   g.bezierCurveTo(sx + 260, sy + 40, sx + 330, sy - 120, sx + 420, sy - 80);
@@ -180,7 +175,7 @@ export async function certificatePNG(c, { lang, t, staticBase }) {
   g.font = "500 46px 'DM Sans', system-ui, sans-serif";
   g.fillText(t("cert.sign"), sx, sy + 110);
   if (qrOk(c.qr)) {
-    const q = 300;
+    const q = Math.floor(360 / c.qr.size) * c.qr.size;
     const k = q / c.qr.size;
     g.fillStyle = "#ffffff";
     g.fillRect(W - 260 - q, 1560, q, q);

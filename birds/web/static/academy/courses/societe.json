@@ -1,0 +1,2127 @@
+{
+ "id": "societe",
+ "order": 8,
+ "level": 2,
+ "hero": "hero-societe",
+ "tint": "blue",
+ "title": {
+  "fr": "L'IA et la société, demain",
+  "en": "AI and society, tomorrow"
+ },
+ "lead": {
+  "fr": "Éducation, santé, culture, environnement, inclusion et gouvernance : l'IA que nous choisissons ensemble.",
+  "en": "Education, health, culture, environment, inclusion and governance: the AI we choose together."
+ },
+ "lessons": [
+  {
+   "id": "education",
+   "art": "oiseau-sage",
+   "minutes": 12,
+   "checked": "2026-12",
+   "title": {
+    "fr": "Apprendre avec l’IA",
+    "en": "Learning with AI"
+   },
+   "goal": {
+    "fr": "Vous saurez demander un indice adapté, vérifier un raisonnement et montrer ce que vous avez appris une fois l’écran fermé.",
+    "en": "You will learn to ask for a useful hint, check a line of reasoning and show what you have learned once the screen is off."
+   },
+   "sections": [
+    {
+     "title": {
+      "fr": "Une frise à poursuivre",
+      "en": "Extending a pattern"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Sur la table d’un atelier, chaque groupe dispose de carreaux bleus et blancs. Un motif comporte trois carreaux bleus et deux blancs. Vous voulez prolonger la frise en répétant ce motif à l’identique. Vous avez douze carreaux bleus à utiliser. Combien de blancs faut-il prévoir ? Avant de lire la suite, dessinez le premier motif et écrivez votre réponse sur une feuille.",
+        "en": "At a workshop, each group has a supply of blue and white tiles. A pattern consists of three blue tiles and two white ones. You want to extend the border by repeating the pattern exactly. You have twelve blue tiles to use up. How many white ones will you need? Before reading on, draw the first pattern and write your answer on a piece of paper."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Imaginez que Bird vous réponde « huit » et que votre feuille porte le même nombre. Le résultat est juste. Vous pourriez avoir compté les carreaux un à un, reconnu une situation de proportionnalité ou simplement deviné. Pour savoir ce que vous maîtrisez, il reste une question utile. Comment expliqueriez-vous à quelqu’un d’autre que huit carreaux blancs suffisent exactement ?",
+        "en": "Imagine Bird replies “eight” and you have the same number on your sheet. The answer is correct. You might have counted the tiles one by one, recognised a proportional relationship or simply guessed. One useful question remains if you want to understand what you have mastered. How would you explain to someone else why exactly eight white tiles are needed?"
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Choisir la partie du travail que l’on veut apprendre",
+      "en": "Choose the part you want to learn"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Si vous préparez réellement la commande de carreaux, un calcul rapide et vérifié peut vous suffire. Pendant un cours de mathématiques, votre objectif pourrait être de comprendre pourquoi deux quantités doivent changer dans la même proportion. Énoncez ce que vous voulez savoir faire avant d’ouvrir le dialogue. Cette phrase vous aidera à décider quelles opérations garder en main.",
+        "en": "If you are actually ordering tiles, a quick calculation that you have checked may be all you need. During a maths lesson, your goal might be to understand why two quantities have to change in the same proportion. State what you want to be able to do before you open the chat. That sentence will help you decide which parts to do yourself."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Essayez cette consigne si les règles de votre cours permettent ce type d’aide. « Je cherche combien de motifs entiers je peux former. Pose-moi une seule question pour me faire avancer. Attends ma réponse et garde le résultat pour la fin. » Vous pouvez demander un dessin si la première question reste abstraite, ou expliquer exactement à quelle étape vous hésitez.",
+        "en": "Try this prompt if your course rules allow this kind of support. “I am working out how many complete patterns I can make. Ask me one question to help me move forward. Wait for my reply and save the answer for the end.” You can ask for a drawing if the first question feels abstract, or explain exactly which step you are unsure about."
+       }
+      },
+      {
+       "kind": "tip",
+       "text": {
+        "fr": "Si l’outil donne la solution trop tôt, cachez-la. Changez le nombre de carreaux disponibles, reprenez votre dessin et cherchez une méthode que vous pourriez expliquer à voix haute.",
+        "en": "If the tool gives the solution away too soon, hide it. Change the number of tiles available, go back to your drawing and look for a method you could explain aloud."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Faire la preuve avec des objets",
+      "en": "Prove it with objects"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Voici le raisonnement. Chaque motif prend trois carreaux bleus. Avec douze bleus, vous pouvez donc former quatre motifs complets. Chacun prend aussi deux blancs. Quatre groupes de deux donnent huit blancs. Une vérification possible consiste à tracer quatre cases et à y répartir vos carreaux. Dans chaque case, les deux couleurs doivent retrouver leur place dans le motif initial.",
+        "en": "Here is the reasoning. Each pattern takes three blue tiles. With twelve blue tiles, you can make four complete patterns. Each also takes two white tiles. Four groups of two give eight white tiles. One way to check is to draw four boxes and distribute the tiles among them. In each box both colours should be in their original places in the pattern."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Une réponse fictive propose dix blancs. Son explication paraît régulière. « On a ajouté neuf bleus aux trois du départ, donc on ajoute neuf blancs aux deux du départ. » Repérez les deux erreurs. Deux et neuf font onze. Même après cette correction, onze blancs ne se répartissent pas en quatre groupes de deux. Une simple addition vérifiée laisse donc subsister une erreur de méthode.",
+        "en": "A fictional answer suggests ten white tiles. The reasoning sounds consistent. “We added nine blue tiles to the original three, so we add nine white tiles to the original two.” Spot the two mistakes. Two plus nine makes eleven. Even after this correction, eleven white tiles cannot be arranged into four groups of two. Checking the addition alone would leave the underlying mistake in place."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pour comparer une réponse au cours, cherchez dans votre manuel la propriété utilisée. Ici, on multiplie les deux quantités par le même facteur. En histoire, une vérification prendra une autre forme. Si un assistant attribue une phrase à une personnalité, retrouvez le passage dans une édition identifiable, lisez les phrases voisines et relevez la page. Une citation introuvable reste à vérifier.",
+        "en": "To compare an answer with your course, look up the rule in your textbook. Here, you multiply both quantities by the same factor. In history, checking will look different. If an assistant attributes a sentence to a historical figure, locate the passage in an identifiable edition, read the surrounding sentences and record the page. A quotation you cannot find still needs checking."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Quels usages soutiennent le travail personnel ?",
+      "en": "Which uses support independent work?"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pour l’exercice, une classe peut demander des indices et comparer plusieurs méthodes. Chacun doit rédiger sa solution et justifier chaque étape. Les copies des autres élèves restent privées. Classez les gestes proposés en vous demandant ce que l’élève aura encore à faire et quelles informations quitteront son cahier.",
+        "en": "For this exercise, a class may ask for hints and compare different methods. Each learner must write their own solution and justify each step. Other learners’ work stays private. Sort the actions below by considering what the learner will still have to do and what information will leave their notebook."
+       }
+      },
+      {
+       "kind": "widget",
+       "key": "sort-cards",
+       "props": {
+        "prompt": {
+         "fr": "Que permettent les règles de cet exercice ?",
+         "en": "What do the rules of this exercise allow?"
+        },
+        "columns": [
+         {
+          "id": "ok",
+          "label": {
+           "fr": "Autorisé",
+           "en": "Allowed"
+          }
+         },
+         {
+          "id": "revoir",
+          "label": {
+           "fr": "À revoir",
+           "en": "Needs a change"
+          }
+         }
+        ],
+        "items": [
+         {
+          "id": "indice",
+          "text": {
+           "fr": "Demander une question sur le nombre de motifs.",
+           "en": "Ask for a question about the number of patterns."
+          },
+          "answer": "ok",
+          "why": {
+           "fr": "La question laisse le calcul et sa justification à l’élève.",
+           "en": "The learner still has to do the calculation and explain it."
+          }
+         },
+         {
+          "id": "copie",
+          "text": {
+           "fr": "Recopier une solution et remplacer les noms des couleurs.",
+           "en": "Copy a solution and change the colour names."
+          },
+          "answer": "revoir",
+          "why": {
+           "fr": "Changer deux mots ne montre pas comment on a raisonné.",
+           "en": "Changing two words does not show how you reasoned."
+          }
+         },
+         {
+          "id": "voisin",
+          "text": {
+           "fr": "Envoyer la photo de la copie d’un camarade pour comparer les résultats.",
+           "en": "Upload a photo of a classmate’s work to compare answers."
+          },
+          "answer": "revoir",
+          "why": {
+           "fr": "Les copies sont privées. On peut comparer des solutions fictives.",
+           "en": "Classwork is private. You can compare fictional solutions."
+          }
+         },
+         {
+          "id": "preuve",
+          "text": {
+           "fr": "Demander un autre exemple, puis le résoudre seul.",
+           "en": "Ask for another example, then solve it independently."
+          },
+          "answer": "ok",
+          "why": {
+           "fr": "Une nouvelle situation permet de vérifier que la méthode est acquise.",
+           "en": "A new situation lets you check whether you have learned the method."
+          }
+         }
+        ]
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Les règles peuvent varier selon le devoir. Quand un enseignant demande un travail sans assistance, gardez l’outil fermé. Quand il autorise une aide, décrivez précisément son rôle. « J’ai demandé une question sur les groupes de trois. J’ai dessiné les groupes et vérifié le calcul. » Cette trace donne à l’enseignant un point de départ pour vous aider.",
+        "en": "Rules may vary by assignment. When a teacher asks for unaided work, keep the tool closed. When assistance is allowed, describe its role precisely. “I asked for a question about groups of three. I drew the groups and checked the calculation.” This record gives the teacher a starting point for helping you."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Ce que proposent les référentiels de l’UNESCO",
+      "en": "What the UNESCO frameworks offer"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "En 2024, l’UNESCO a publié des référentiels de compétences en IA pour les élèves et les enseignants. Pour les élèves, quatre domaines se complètent. Garder la maîtrise de ses choix et examiner leurs effets sur les autres relèvent des dimensions humaine et éthique. Comprendre les techniques et les applications aide à reconnaître les limites de l’outil. Concevoir un système demande de réfléchir aux besoins de ses utilisateurs.",
+        "en": "In 2024, UNESCO published AI competency frameworks for students and teachers. The student framework covers four complementary areas. Keeping control of your choices and considering their effects on others address the human and ethical dimensions. Understanding techniques and applications helps you recognise the tool’s limits. Designing a system involves thinking about what its users need."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Imaginez que votre classe dessine un assistant de révision sur papier. Une personne propose un bouton « Donner la réponse ». Une autre propose « Montrer un indice », puis « Vérifier mon essai ». Testez les deux maquettes avec des volontaires et observez ce que chacun arrive ensuite à refaire seul. Vous venez de relier une décision de conception à un objectif d’apprentissage.",
+        "en": "Imagine your class sketches a study assistant on paper. One person suggests a “Give me the answer” button. Another suggests “Show a hint” followed by “Check my attempt”. Try both designs with volunteers and observe what each person can then do independently. You have just linked a design decision to a learning goal."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Le référentiel destiné aux enseignants aborde aussi la pédagogie et la formation professionnelle continue. Un enseignant peut tester les indices avant la séance, préparer une version sur papier pour les élèves sans accès à l’outil et discuter des erreurs observées avec ses collègues. Il garde la responsabilité d’évaluer les acquis et d’adapter la suite du cours.",
+        "en": "The teacher framework also covers teaching methods and continuing professional development. A teacher could try out the hints before class, prepare a paper version for learners without access to the tool and discuss the mistakes they observed with colleagues. The teacher remains responsible for assessing learning and adapting the next lesson."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Recommencer sans assistance",
+      "en": "Try again without assistance"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Le lendemain, reprenez la frise avec quinze carreaux au total, toutes couleurs confondues. Fermez la conversation. Combien faut-il de bleus ? Expliquez d’abord pourquoi vous divisez cette fois par cinq. Chaque motif contient cinq carreaux en tout. Quinze permettent trois motifs, donc neuf bleus et six blancs. Si vous savez justifier ce changement de diviseur, vous avez su adapter la méthode à une nouvelle question.",
+        "en": "The next day, return to the border with fifteen tiles in total, counting both colours. Close the chat. How many blue tiles will you need? First explain why you divide by five this time. Each pattern contains five tiles in total. Fifteen allow three patterns, so you need nine blue tiles and six white ones. If you can justify that change of divisor, you have adapted the method to a new question."
+       }
+      }
+     ]
+    }
+   ],
+   "takeaways": [
+    {
+     "fr": "Définissez ce que vous voulez savoir faire seul avant de demander de l’aide.",
+     "en": "Define what you want to do independently before asking for help."
+    },
+    {
+     "fr": "Vérifiez le calcul et la méthode avec une représentation ou une source de confiance.",
+     "en": "Check the calculation and the method with a diagram or trusted source."
+    },
+    {
+     "fr": "Respectez les consignes du cours et décrivez l’aide reçue.",
+     "en": "Follow course instructions and describe the assistance you used."
+    }
+   ],
+   "glossary": [
+    {
+     "term": {
+      "fr": "Indice",
+      "en": "Hint"
+     },
+     "def": {
+      "fr": "Question ou indication qui aide à franchir une étape en laissant la recherche à l’élève.",
+      "en": "A question or cue that helps a learner take a step while leaving them to work it out."
+     }
+    },
+    {
+     "term": {
+      "fr": "Proportionnalité",
+      "en": "Proportionality"
+     },
+     "def": {
+      "fr": "Relation où multiplier une quantité par un facteur multiplie l’autre par le même facteur.",
+      "en": "A relationship where multiplying one quantity by a factor multiplies the other by the same factor."
+     }
+    },
+    {
+     "term": {
+      "fr": "Référentiel de compétences",
+      "en": "Competency framework"
+     },
+     "def": {
+      "fr": "Ensemble organisé de connaissances, de savoir-faire et d’attitudes que l’on peut développer.",
+      "en": "An organised set of knowledge, skills and attitudes that people can develop."
+     }
+    },
+    {
+     "term": {
+      "fr": "Transfert",
+      "en": "Transfer"
+     },
+     "def": {
+      "fr": "Capacité à réutiliser une méthode dans une situation différente.",
+      "en": "The ability to apply a method in a different situation."
+     }
+    }
+   ],
+   "check": [
+    {
+     "q": {
+      "fr": "Quelle demande laisse à l’élève le calcul de la frise ?",
+      "en": "Which prompt leaves the learner to calculate the tile counts?"
+     },
+     "choices": [
+      {
+       "fr": "« Rédige ma justification à rendre. »",
+       "en": "“Write the explanation I will submit.”"
+      },
+      {
+       "fr": "« Pose-moi une question sur les groupes. »",
+       "en": "“Ask me a question about the groups.”"
+      },
+      {
+       "fr": "« Remplis mon tableau de résultats. »",
+       "en": "“Fill in my results table.”"
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "Un indice aide à choisir une étape et laisse à l’élève la responsabilité du calcul.",
+      "en": "A hint helps the learner choose a step while leaving them responsible for the calculation."
+     }
+    },
+    {
+     "q": {
+      "fr": "Pourquoi onze blancs ne conviennent-ils pas pour douze bleus ?",
+      "en": "Why do eleven white tiles fail to match twelve blue ones?"
+     },
+     "choices": [
+      {
+       "fr": "Il faut autant de blancs que de bleus.",
+       "en": "Both colours need equal numbers of tiles."
+      },
+      {
+       "fr": "Le nombre de bleus doit être impair.",
+       "en": "The number of blue tiles must be odd."
+      },
+      {
+       "fr": "Quatre motifs utilisent huit blancs.",
+       "en": "Four patterns use eight white tiles."
+      }
+     ],
+     "answer": 2,
+     "why": {
+      "fr": "Chaque groupe de trois bleus demande deux blancs. Douze bleus forment quatre groupes.",
+      "en": "Each group of three blue tiles needs two white ones. Twelve blue tiles form four groups."
+     }
+    },
+    {
+     "q": {
+      "fr": "Quel geste montre le mieux que vous pouvez transférer la méthode ?",
+      "en": "Which action best shows that you can transfer the method?"
+     },
+     "choices": [
+      {
+       "fr": "Résoudre une variante seul en justifiant les étapes.",
+       "en": "Solve a variation independently and justify the steps."
+      },
+      {
+       "fr": "Relire plusieurs fois le corrigé.",
+       "en": "Reread the solution several times."
+      },
+      {
+       "fr": "Obtenir deux réponses identiques dans le dialogue.",
+       "en": "Get two matching replies in the chat."
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "Une variante demande de reconnaître la relation entre les quantités dans une autre situation.",
+      "en": "A variation requires you to recognise the relationship between quantities in a different setting."
+     }
+    }
+   ],
+   "tryIt": {
+    "fr": "J’apprends à raisonner sur [les proportions]. Propose un problème fictif court. Pose une seule question à la fois et attends mes tentatives. Si je bloque, donne un indice sans révéler la réponse. Termine par une variante à résoudre seul.",
+    "en": "I am learning to reason about [proportions]. Set a short fictional problem. Ask one question at a time and wait for my attempts. If I get stuck, give a hint without revealing the answer. Finish with a variation for me to solve independently."
+   },
+   "sources": [
+    "unesco-competences",
+    "unesco-2021",
+    "cnil-ia-gen-qr"
+   ]
+  },
+  {
+   "id": "sante",
+   "art": "new-stethoscope",
+   "minutes": 12,
+   "checked": "2026-12",
+   "title": {
+    "fr": "Qui décide quand une IA analyse une image médicale ?",
+    "en": "Who decides when AI analyses a medical image?"
+   },
+   "goal": {
+    "fr": "Vous saurez distinguer une alerte d’une décision médicale, lire les erreurs d’un outil sur un exemple fictif et protéger les données de santé.",
+    "en": "You will learn to distinguish a flag from a medical decision, interpret a tool’s errors in a fictional example and protect health data."
+   },
+   "sections": [
+    {
+     "title": {
+      "fr": "Un repère sur une image",
+      "en": "A marker on an image"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Vous représentez les usagers lors d’une réunion dans un hôpital fictif. Le service d’imagerie présente un logiciel qui dessine un cadre autour de certaines zones d’une radiographie. Le cadre attire immédiatement votre regard. Une personne demande si le logiciel vient de poser un diagnostic. Une autre demande ce qui se passe quand aucun cadre ne s’affiche. Les deux questions méritent une réponse avant toute décision d’utilisation.",
+        "en": "You represent patients at a meeting in a fictional hospital. The imaging department demonstrates software that draws a box around certain areas of an X-ray. The box immediately catches your eye. Someone asks whether the software has just made a diagnosis. Another person asks what happens when no box appears. Both questions deserve answers before anyone decides whether to use the software."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Dans cette démonstration, le système a appris à repérer des ressemblances avec des exemples annotés. Des spécialistes avaient indiqué sur des images d’entraînement les zones présentant une caractéristique précise. Le logiciel produit un score et affiche une alerte si ce score atteint un seuil. Cette alerte signale une zone à examiner. La signification du score dépend de la manière dont le système a été conçu et évalué.",
+        "en": "In this demonstration, the system has learned to recognise similarities to labelled examples. Specialists marked areas showing a particular feature on the training images. The software produces a score and displays a flag if that score reaches a threshold. A flag draws attention to an area for review. The score’s meaning depends on how the system was designed and evaluated."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Une radiologue examine l’image entière, tient compte de la question posée par l’équipe soignante et consulte les éléments utiles du dossier. Elle peut écarter une alerte ou remarquer quelque chose en dehors de la zone marquée. L’équipe chargée des soins explique ses conclusions et discute des décisions avec la personne concernée. L’absence de marque à l’écran laisse ce travail de lecture tout aussi nécessaire.",
+        "en": "A radiologist examines the entire image, considers the question from the care team and consults relevant records. She can dismiss a flag or notice something outside the marked area. The care team explains its conclusions and discusses decisions with the person concerned. When no marker appears on screen, that professional review is just as important."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Compter deux types d’erreurs",
+      "en": "Count two kinds of error"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Le comité reçoit un exercice sur cent images imaginaires. Les nombres servent uniquement à apprendre à lire une évaluation. Ils ne décrivent aucun appareil réel. Des spécialistes ont relu les images selon une procédure commune qui sert ici de référence. Ils ont retenu la caractéristique recherchée dans dix images et constaté son absence dans quatre-vingt-dix autres.",
+        "en": "The committee receives an exercise based on a hundred imaginary images. These numbers serve only to teach you how to read an evaluation. They describe no actual device. Specialists reviewed the images using an agreed procedure that serves as the reference for this exercise. They found the feature of interest in ten images and recorded its absence in the other ninety."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Le logiciel signale quatorze images. Sur ces quatorze, huit présentent bien la caractéristique selon la référence. Les six autres alertes sont des faux positifs. Regardez maintenant les images sans alerte. Parmi les dix images où les spécialistes ont relevé la caractéristique, seules huit ont été signalées. Les deux restantes sont des faux négatifs. Pour les retrouver, le comité a dû examiner aussi les images que le logiciel avait laissées de côté.",
+        "en": "The software flags fourteen images. Of those fourteen, eight show the feature according to the reference. The other six flags are false positives. Now consider the images without a flag. Of the ten images where specialists found the feature, only eight were flagged. The remaining two are false negatives. To find them, the committee had to look at images that the software had passed over."
+       }
+      },
+      {
+       "kind": "tip",
+       "text": {
+        "fr": "Dessinez deux colonnes sur une feuille, « avec alerte » et « sans alerte ». Répartissez les dix images où la caractéristique est présente, puis les quatre-vingt-dix autres. Vous devez retrouver quatorze images dans la première colonne et quatre-vingt-six dans la seconde.",
+        "en": "Draw two columns on paper, labelled “flagged” and “unflagged”. Place the ten images where the feature is present, then the remaining ninety. You should end up with fourteen images in the first column and eighty-six in the second."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Que cache la moyenne ?",
+      "en": "What can an average hide?"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Sur les quatre-vingt-six images sans alerte, quatre-vingt-quatre concordent avec la référence. Si vous ajoutez les huit alertes confirmées, vous obtenez quatre-vingt-douze classements concordants sur cent. Ce total masque la différence entre les six alertes injustifiées et les deux omissions. Chaque erreur soulève une question différente pour le service. Combien de vérifications supplémentaires faudra-t-il faire ? Comment repérer ce qui a échappé au logiciel ?",
+        "en": "Of the eighty-six unflagged images, eighty-four agree with the reference. Add the eight confirmed flags and you get ninety-two classifications out of a hundred that agree. This total hides the difference between the six false alarms and the two missed findings. Each kind of error raises a different question for the department. How much extra checking will be needed? How will staff notice what the software missed?"
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Demandez ensuite d’où viennent les images d’évaluation. Si un établissement utilise un autre appareil ou reçoit des publics peu représentés dans l’étude, les résultats peuvent changer. Le comité peut demander des résultats séparés par appareil et par groupe pertinent, avec les effectifs correspondants. Lorsque les exemples sont rares, l’incertitude doit rester visible. Les cent images fictives ne permettraient pas de conclure à la sécurité d’un usage réel.",
+        "en": "Next, ask where the evaluation images came from. Results can change if a facility uses different equipment or serves people poorly represented in the study. The committee can request separate results for each device and relevant group, along with the number of examples in each. Where examples are scarce, the uncertainty should remain visible. A hundred fictional images could never establish that real use would be safe."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Garder la possibilité de contester une alerte",
+      "en": "Keep the ability to challenge a flag"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "L’Organisation mondiale de la Santé invite à examiner les responsabilités et les risques éthiques associés à l’IA en santé. Dans notre réunion, un bouton « Valider » ne suffit guère à établir que le contrôle humain fonctionne. La personne qui relit doit disposer du temps nécessaire, pouvoir consulter l’original, contredire le logiciel et demander un autre avis. Il faut aussi savoir qui examinera un incident signalé.",
+        "en": "The World Health Organization calls for attention to responsibility and ethical risks in the use of AI in health. At our meeting, an “Approve” button offers little evidence that human oversight actually works. A reviewer needs time to examine the original, disagree with the software and ask for another opinion. Staff also need to know who will investigate a reported incident."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Dans les situations suivantes, choisissez les principes de la Recommandation de l’UNESCO qui répondent le plus directement au problème. Après chaque choix, cherchez une modification concrète de l’organisation du service qui rendrait ce principe applicable.",
+        "en": "In the following situations, choose the principles in UNESCO’s Recommendation that most directly address the problem. After each choice, think of a practical change in the way the department works that would put the principle into practice."
+       }
+      },
+      {
+       "kind": "widget",
+       "key": "dilemma",
+       "props": {
+        "prompt": {
+         "fr": "Le comité examine trois situations fictives.",
+         "en": "The committee examines three fictional situations."
+        },
+        "cases": [
+         {
+          "text": {
+           "fr": "Le logiciel marque les dossiers comme examinés dès qu’il ne trouve rien. Aucun professionnel ne peut rouvrir ces dossiers.",
+           "en": "The software marks records as reviewed whenever it finds nothing. No professional can reopen those records."
+          },
+          "principles": [
+           6,
+           2
+          ],
+          "reveal": {
+           "fr": "L’équipe doit pouvoir examiner chaque dossier et corriger une omission. Un processus sûr prévoit une relecture même en l’absence d’alerte.",
+           "en": "The team needs to be able to review each record and correct a missed finding. A safe process allows review even when no flag appears."
+          }
+         },
+         {
+          "text": {
+           "fr": "Pour préparer une démonstration publique, un membre de l’équipe copie des images portant les noms des patients.",
+           "en": "A team member copies images bearing patients’ names for a public demonstration."
+          },
+          "principles": [
+           5,
+           1
+          ],
+          "reveal": {
+           "fr": "Un exemple inventé suffit pour expliquer une interface. La démonstration ne justifie pas l’exposition de données personnelles.",
+           "en": "An invented example can explain an interface. The demonstration does not justify exposing personal data."
+          }
+         },
+         {
+          "text": {
+           "fr": "Un groupe de patients apparaît rarement dans l’évaluation. Le rapport publie uniquement le score global et tait cette limite.",
+           "en": "A patient group rarely appears in the evaluation. The report publishes only the overall score and omits this limitation."
+          },
+          "principles": [
+           3,
+           7
+          ],
+          "reveal": {
+           "fr": "Il faut rendre les limites visibles et examiner les écarts entre groupes pour éviter de laisser certaines personnes moins bien protégées.",
+           "en": "The report should disclose limitations and examine differences across groups to avoid leaving some people less well protected."
+          }
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Les informations autour de l’image",
+      "en": "Information around the image"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Dans l’Union européenne, les données concernant la santé font partie des catégories particulières de données personnelles que protège le règlement général sur la protection des données. Une image peut porter un nom dans un coin. Son fichier peut aussi contenir une date, un identifiant ou le nom du service. Masquer un nom visible laisse parfois assez d’indices pour retrouver une personne.",
+        "en": "In the European Union, data concerning health are among the special categories of personal data protected by the General Data Protection Regulation. An image may have a name in one corner. Its file may also contain a date, an identifier or the name of the department. Covering a visible name can leave enough clues to identify someone."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pour un atelier public, créez un exercice entièrement fictif comme celui de cette leçon. Gardez les images et les comptes rendus réels dans les circuits approuvés par les professionnels concernés. Avant d’autoriser un usage dans un établissement, ses responsables doivent notamment préciser la finalité du traitement, les accès nécessaires, la durée de conservation et les garanties applicables. Une nouvelle utilisation demande son propre examen.",
+        "en": "For a public workshop, create a fully fictional exercise like the one in this lesson. Keep actual images and reports within channels approved by the professionals involved. Before allowing a use at a facility, those responsible need to clarify its purpose, necessary access, retention period and applicable safeguards. Any new use needs its own review."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Revenir à la personne concernée",
+      "en": "Return to the person concerned"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "À la fin de la réunion, proposez une phrase pour le livret d’accueil de cet hôpital fictif. « Un logiciel peut signaler une zone sur une image. Un professionnel examine l’image entière. Vous pouvez demander à l’équipe comment elle a utilisé cet outil. » Vérifiez auprès du service que chaque phrase correspond à une pratique réelle et qu’une personne est disponible pour répondre aux questions.",
+        "en": "At the end of the meeting, suggest a line for this fictional hospital’s welcome booklet. “Software may flag an area on an image. A professional examines the entire image. You can ask the team how they used the tool.” Check with the department that every sentence reflects what actually happens and that someone is available to answer questions."
+       }
+      }
+     ]
+    }
+   ],
+   "takeaways": [
+    {
+     "fr": "Une alerte attire l’attention sur une zone. L’équipe soignante conserve la responsabilité de l’interprétation.",
+     "en": "A flag draws attention to an area. The care team remains responsible for interpretation."
+    },
+    {
+     "fr": "Comptez séparément les fausses alertes et les omissions.",
+     "en": "Count false alarms and missed findings separately."
+    },
+    {
+     "fr": "Utilisez des exemples fictifs pour les démonstrations publiques.",
+     "en": "Use fictional examples for public demonstrations."
+    }
+   ],
+   "glossary": [
+    {
+     "term": {
+      "fr": "Annotation",
+      "en": "Annotation"
+     },
+     "def": {
+      "fr": "Indication ajoutée à une image pour décrire une caractéristique ou sa position.",
+      "en": "A label added to an image to describe a feature or its location."
+     }
+    },
+    {
+     "term": {
+      "fr": "Seuil",
+      "en": "Threshold"
+     },
+     "def": {
+      "fr": "Valeur à partir de laquelle le système déclenche une alerte.",
+      "en": "The value at which the system triggers a flag."
+     }
+    },
+    {
+     "term": {
+      "fr": "Faux positif",
+      "en": "False positive"
+     },
+     "def": {
+      "fr": "Alerte alors que la référence indique l’absence de la caractéristique recherchée.",
+      "en": "A flag when the reference records the feature as absent."
+     }
+    },
+    {
+     "term": {
+      "fr": "Faux négatif",
+      "en": "False negative"
+     },
+     "def": {
+      "fr": "Absence d’alerte alors que la référence indique la présence de la caractéristique recherchée.",
+      "en": "No flag when the reference records the feature as present."
+     }
+    },
+    {
+     "term": {
+      "fr": "Métadonnées",
+      "en": "Metadata"
+     },
+     "def": {
+      "fr": "Informations associées à un fichier, comme la date de création ou l’appareil utilisé.",
+      "en": "Information associated with a file, such as the creation date or the device used."
+     }
+    }
+   ],
+   "check": [
+    {
+     "q": {
+      "fr": "Dans l’exercice fictif, huit alertes sur quatorze sont confirmées. Combien y a-t-il de faux positifs ?",
+      "en": "In the fictional exercise, eight of fourteen flags are confirmed. How many false positives are there?"
+     },
+     "choices": [
+      {
+       "fr": "Deux.",
+       "en": "Two."
+      },
+      {
+       "fr": "Quatorze.",
+       "en": "Fourteen."
+      },
+      {
+       "fr": "Six.",
+       "en": "Six."
+      }
+     ],
+     "answer": 2,
+     "why": {
+      "fr": "Les six autres images signalées ne présentent pas la caractéristique selon la référence.",
+      "en": "The other six flagged images lack the feature according to the reference."
+     }
+    },
+    {
+     "q": {
+      "fr": "Que permet une relecture de toutes les images sans alerte ?",
+      "en": "What can a review of all unflagged images reveal?"
+     },
+     "choices": [
+      {
+       "fr": "Repérer des omissions possibles.",
+       "en": "Potential missed findings."
+      },
+      {
+       "fr": "Connaître l’identité des concepteurs.",
+       "en": "The identity of the developers."
+      },
+      {
+       "fr": "Confirmer que le logiciel convient à tous les appareils.",
+       "en": "Proof that the software works on all equipment."
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "La comparaison avec la référence permet de trouver des faux négatifs parmi ces images.",
+      "en": "Comparing these images with the reference can uncover false negatives."
+     }
+    },
+    {
+     "q": {
+      "fr": "Pourquoi cacher le nom affiché sur une image peut-il être insuffisant ?",
+      "en": "Why might hiding the name on an image be insufficient?"
+     },
+     "choices": [
+      {
+       "fr": "Le fichier devient automatiquement public.",
+       "en": "The file automatically becomes public."
+      },
+      {
+       "fr": "D’autres informations du fichier peuvent identifier la personne.",
+       "en": "Other information in the file may identify the person."
+      },
+      {
+       "fr": "Le nom est le seul identifiant possible.",
+       "en": "A name is the only possible identifier."
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "Une date, un identifiant et d’autres indices peuvent permettre une identification indirecte.",
+      "en": "A date, identifier and other clues can make indirect identification possible."
+     }
+    }
+   ],
+   "tryIt": {
+    "fr": "Prépare un exercice de statistiques sur [des objets triés par couleur]. Invente un petit tableau avec des alertes correctes, des fausses alertes et des omissions. Demande-moi de retrouver chaque nombre avant de présenter la correction. Utilise uniquement des données fictives.",
+    "en": "Prepare a statistics exercise about [objects sorted by colour]. Invent a small table with correct flags, false alarms and missed cases. Ask me to find each count before you give the solution. Use only fictional data."
+   },
+   "sources": [
+    "who-health-2021",
+    "unesco-2021",
+    "rgpd",
+    "cnil-ia-gen-qr"
+   ]
+  },
+  {
+   "id": "culture",
+   "art": "oiseau-cadres",
+   "minutes": 12,
+   "checked": "2026-12",
+   "title": {
+    "fr": "Créer et transmettre sans effacer les voix locales",
+    "en": "Creating and sharing work while preserving local voices"
+   },
+   "goal": {
+    "fr": "Vous saurez préparer une exposition avec l’aide de l’IA, respecter le travail des artistes et distinguer un document d’archive de sa reconstitution.",
+    "en": "You will learn to prepare an exhibition with AI assistance, respect artists’ work and distinguish an archive record from a reconstruction."
+   },
+   "sections": [
+    {
+     "title": {
+      "fr": "Une photographie dont le bord a disparu",
+      "en": "A photograph with a missing edge"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Imaginez une médiathèque qui prépare une exposition sur les bals du quartier. Une habitante lui prête une photographie. À gauche, on distingue des musiciens. Au centre, des couples dansent. Une déchirure emporte le coin droit. Un bénévole propose de confier à un logiciel le soin de compléter l’image. Sur la version obtenue, une enseigne lumineuse annonce « Café des Tilleuls ». Le nom du café entre déjà dans le brouillon du catalogue.",
+        "en": "Imagine a library preparing an exhibition about neighbourhood dances. A resident lends a photograph. You can make out musicians on the left. Couples dance in the middle. A tear has taken away the right corner. A volunteer suggests using software to fill in the missing area. In the resulting version a bright sign reads “Café des Tilleuls”. The café name has already made its way into the draft catalogue."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "D’où vient ce nom ? L’équipe retourne au tirage et ne trouve aucune lettre lisible. Le logiciel a produit une enseigne plausible à partir de la scène. Toutes les personnes qui travaillent sur l’exposition savent qu’il s’agit d’une invention. Dans cinq ans, quelqu’un qui consulte uniquement le catalogue aura-t-il les moyens de le comprendre ?",
+        "en": "Where did the name come from? The team returns to the print and finds no legible letters. The software produced a plausible sign based on the scene. Everyone working on the exhibition knows the name was invented. Five years from now, will someone looking only at the catalogue have enough information to tell?"
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Préserver les traces du travail",
+      "en": "Keep a record of the work"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Commencez par conserver une copie numérique fidèle du tirage, avec la déchirure visible. Donnez-lui une référence stable. Dans la notice, indiquez qui a confié la photographie, ce que vous savez de sa date et les questions en suspens. Si cette personne préfère garder l’anonymat, convenez avec elle des mentions publiques. Limitez l’accès aux renseignements privés nécessaires pour gérer le prêt.",
+        "en": "Start by keeping a faithful digital copy of the print, with the tear visible. Give it a stable reference. In the record, note who lent the photograph, what you know about its date and any open questions. If the lender prefers anonymity, agree with them on the public credit. Restrict access to private information needed to manage the loan."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Si la reconstitution présente un intérêt pour la visite et que les autorisations le permettent, exposez les deux versions ensemble. Une légende peut indiquer « Coin droit imaginé avec un outil d’IA pour cette exposition. Le nom du café reste inconnu. » Conservez cette précision dans le fichier de diffusion et près de l’image, y compris dans sa description accessible.",
+        "en": "If the reconstruction adds something to the visit and the necessary permissions are in place, display the two versions together. A caption could read “Right corner imagined with an AI tool for this exhibition. The café’s name remains unknown.” Keep this information in the file prepared for sharing and beside the image, including in its accessible description."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Des outils compatibles avec la norme C2PA peuvent joindre à un fichier des informations signées sur sa provenance et certaines modifications. Vérifier la signature aide à savoir si les informations signées sont restées intactes. Établir le nom du café demande toujours une enquête. Une autre photographie datée ou un programme de bal portant une adresse pourrait fournir un indice à recouper.",
+        "en": "Tools compatible with the C2PA standard can attach signed information about a file’s origin and certain edits. Checking the signature helps establish whether the signed information remains intact. Finding the café’s name still takes research. Another dated photograph or a dance programme bearing an address could offer a clue to check against other records."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Écouter les mots du quartier",
+      "en": "Listen to the neighbourhood’s words"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Une ancienne danseuse accepte de raconter la soirée dans la langue qu’elle parlait chez elle. Un outil de transcription transforme un surnom local en un nom de ville beaucoup plus courant. La phrase obtenue se lit très bien. Elle déplacerait pourtant le bal dans une autre commune. Comment repérer cette erreur quand on découvre la langue ?",
+        "en": "A former dancer agrees to describe the evening in the language she spoke at home. A transcription tool turns a local nickname into a much more familiar town name. The resulting sentence reads beautifully. Yet it would move the dance to another town. How can you spot such an error when you are new to the language?"
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Avec l’accord de la narratrice, écoutez le passage avec elle et une personne qui connaît cette variété de langue. Demandez comment écrire le surnom, ce qu’il évoque et si une traduction lui convient. Proposez au public l’enregistrement original lorsque sa diffusion est autorisée, la transcription relue et une traduction accompagnée d’une courte note. Chaque visiteur peut ainsi entendre le mot et comprendre son usage.",
+        "en": "With the narrator’s agreement, listen to the passage with her and someone familiar with this variety of the language. Ask how to spell the nickname, what it means to her and whether a translation feels appropriate. Offer visitors the original recording where sharing is authorised, a reviewed transcript and a translation with a short note. Visitors can then hear the word and understand how people use it."
+       }
+      },
+      {
+       "kind": "tip",
+       "text": {
+        "fr": "Quand deux personnes se souviennent différemment d’un même lieu, conservez les deux témoignages avec leur contexte et les accords nécessaires. Signalez ce qui reste incertain. Une exposition peut donner à voir la manière dont se construit la mémoire collective.",
+        "en": "When two people remember a place differently, keep both accounts with their context and the necessary permissions. Mark what remains uncertain. An exhibition can show how a community builds its collective memory."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Ajoutez un repère de temps à la transcription au moment où le surnom apparaît. Demandez à une personne qui découvre le témoignage de retrouver ce passage à l’oreille. Si elle doit réécouter tout l’entretien, rapprochez le bouton de lecture de la note explicative et indiquez la durée de l’extrait.",
+        "en": "Add a timestamp to the transcript where the nickname occurs. Ask someone new to the account to find that passage in the audio. If they have to listen to the entire interview, move the play button closer to the explanatory note and show the length of the clip."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Faire une place aux artistes dans les décisions",
+      "en": "Give artists a say in decisions"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pour l’affiche, une illustratrice propose de dessiner les instruments visibles sur le tirage. Discutez du travail attendu, du prix, des supports de diffusion et de la manière de la créditer. Si quelqu’un souhaite téléverser ses croquis dans un outil de génération, vérifiez d’abord avec elle les usages convenus et les conditions du service. Une autorisation d’afficher un dessin à la médiathèque ne suffit pas à établir que cet autre usage est permis.",
+        "en": "For the poster, an illustrator suggests drawing the instruments visible in the print. Discuss the work, fee, places of publication and how to credit her. If someone wants to upload her sketches to a generation tool, first review the agreed uses and the service terms with her. Permission to display a drawing at the library does not establish that this other use is allowed."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "La Recommandation de l’UNESCO sur l’éthique de l’IA encourage la participation des artistes, la préservation du patrimoine et l’attention aux nuances linguistiques. Ouvrez les fiches pour relier ces orientations à une décision concrète de l’équipe. Pour chaque décision, identifiez une personne que vous inviteriez à relire le résultat.",
+        "en": "UNESCO’s Recommendation on the Ethics of AI encourages artists’ participation, preservation of heritage and attention to linguistic nuances. Open the cards to connect these aims with practical decisions by the team. For each decision, identify someone you would invite to review the result."
+       }
+      },
+      {
+       "kind": "widget",
+       "key": "tiles",
+       "props": {
+        "prompt": {
+         "fr": "Qui inviter à préparer la visite ?",
+         "en": "Who should help prepare the tour?"
+        },
+        "tiles": [
+         {
+          "title": {
+           "fr": "L’affiche",
+           "en": "The poster"
+          },
+          "framework": {
+           "fr": "Les artistes peuvent participer au choix des outils qui concernent leur travail.",
+           "en": "Artists can help choose tools that affect their work."
+          },
+          "you": {
+           "fr": "Demandez à l’illustratrice comment elle veut travailler et convenez des usages de ses croquis.",
+           "en": "Ask the illustrator how she wants to work and agree on the uses of her sketches."
+          }
+         },
+         {
+          "title": {
+           "fr": "Le surnom",
+           "en": "The nickname"
+          },
+          "framework": {
+           "fr": "Une traduction automatique peut perdre les nuances d’une expression locale.",
+           "en": "An automatic translation can lose the nuances of a local expression."
+          },
+          "you": {
+           "fr": "Faites écouter le passage à la narratrice et validez avec elle une note pour les visiteurs.",
+           "en": "Play the passage back to the narrator and agree on a note for visitors."
+          }
+         },
+         {
+          "title": {
+           "fr": "Le tirage",
+           "en": "The print"
+          },
+          "framework": {
+           "fr": "Une collection accessible doit rester compréhensible pour les publics futurs.",
+           "en": "An accessible collection should remain understandable to future audiences."
+          },
+          "you": {
+           "fr": "Avec la personne chargée des archives, reliez la copie fidèle et la version imaginée par une référence commune.",
+           "en": "Work with the archivist to link the faithful copy and imagined version with a shared reference."
+          }
+         },
+         {
+          "title": {
+           "fr": "Les morceaux à écouter",
+           "en": "Music to explore"
+          },
+          "framework": {
+           "fr": "Les recommandations peuvent aider le public à découvrir des créations locales.",
+           "en": "Recommendations can help audiences discover local work."
+          },
+          "you": {
+           "fr": "Invitez des musiciens à proposer une sélection commentée et vérifiez les droits de diffusion.",
+           "en": "Invite musicians to curate a selection with notes and check the rights to share it."
+          }
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Examiner ce que le public découvre",
+      "en": "Look at what visitors discover"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "La borne d’écoute présente en premier les morceaux les plus joués. Les titres déjà connus gagnent ainsi de nouvelles écoutes. Un enregistrement local peut rester invisible alors que la médiathèque a obtenu l’autorisation de le diffuser. Faites l’essai sur un écran d’accueil vierge. Combien de gestes faut-il pour trouver une chanson du quartier si vous ignorez son titre ?",
+        "en": "The listening station shows the most frequently played songs first. Familiar titles gain more plays. A local recording may remain invisible even though the library has permission to share it. Try the station from a fresh home screen. How many steps does it take to find a neighbourhood song if you do not know its title?"
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Préparez un deuxième parcours avec des entrées par lieu, langue et instrument. Invitez des visiteurs à trouver un morceau inconnu, puis à expliquer qui l’a interprété et comment il a rejoint la collection. Leurs hésitations vous indiqueront où améliorer une légende ou ajouter un lien. Avant l’ouverture, prévoyez aussi un moyen simple de signaler une erreur et désignez la personne qui donnera suite.",
+        "en": "Prepare a second route into the collection, organised by place, language and instrument. Invite visitors to find an unfamiliar song, then explain who performed it and how it entered the collection. Their hesitations will show you where to improve a caption or add a link. Before opening, also provide an easy way to report mistakes and name the person who will follow up."
+       }
+      }
+     ]
+    }
+   ],
+   "takeaways": [
+    {
+     "fr": "Conservez une copie fidèle et indiquez clairement chaque partie imaginée.",
+     "en": "Keep a faithful copy and clearly identify every imagined part."
+    },
+    {
+     "fr": "Associez les personnes concernées aux choix de langue, de crédit et de diffusion.",
+     "en": "Include those involved in decisions about language, credits and publication."
+    },
+    {
+     "fr": "Vérifiez que le public peut découvrir les créations locales sans en connaître le titre.",
+     "en": "Check that visitors can discover local work without knowing its title."
+    }
+   ],
+   "glossary": [
+    {
+     "term": {
+      "fr": "Provenance",
+      "en": "Provenance"
+     },
+     "def": {
+      "fr": "Informations sur l’origine d’un document et les étapes de son histoire.",
+      "en": "Information about the origin of a record and its history."
+     }
+    },
+    {
+     "term": {
+      "fr": "Reconstitution",
+      "en": "Reconstruction"
+     },
+     "def": {
+      "fr": "Version qui propose une représentation de ce qui manque, à partir de sources ou d’hypothèses signalées.",
+      "en": "A version suggesting what missing material might have looked like, based on sources or stated assumptions."
+     }
+    },
+    {
+     "term": {
+      "fr": "Transcription",
+      "en": "Transcript"
+     },
+     "def": {
+      "fr": "Version écrite de paroles enregistrées, dans la langue utilisée par la personne qui parle.",
+      "en": "A written version of recorded speech in the speaker’s language."
+     }
+    },
+    {
+     "term": {
+      "fr": "Patrimoine immatériel",
+      "en": "Intangible heritage"
+     },
+     "def": {
+      "fr": "Pratiques, expressions et savoir-faire que des communautés reconnaissent et transmettent, comme une danse.",
+      "en": "Practices, expressions and skills that communities recognise and pass on, such as a dance."
+     }
+    }
+   ],
+   "check": [
+    {
+     "q": {
+      "fr": "Quel statut donner au nom du café généré dans le coin manquant ?",
+      "en": "How should the café name generated in the missing corner be treated?"
+     },
+     "choices": [
+      {
+       "fr": "Un détail imaginé à signaler au public.",
+       "en": "An imagined detail to disclose to visitors."
+      },
+      {
+       "fr": "Une identification certaine du lieu.",
+       "en": "A confirmed identification of the venue."
+      },
+      {
+       "fr": "Un témoignage de la personne qui prête le tirage.",
+       "en": "An account from the lender."
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "Le nom provient de la reconstitution. Le tirage conservé ne permet pas de le lire.",
+      "en": "The name came from the reconstruction. It cannot be read in the surviving print."
+     }
+    },
+    {
+     "q": {
+      "fr": "Qui peut expliquer le sens local du surnom dans le témoignage ?",
+      "en": "Who can explain the local meaning of the nickname in the account?"
+     },
+     "choices": [
+      {
+       "fr": "Le correcteur orthographique seul.",
+       "en": "The spelling checker alone."
+      },
+      {
+       "fr": "La narratrice et des personnes familières de cette variété de langue.",
+       "en": "The narrator and people familiar with that variety of the language."
+      },
+      {
+       "fr": "Le classement des villes les plus citées.",
+       "en": "A ranking of the most frequently mentioned towns."
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "Le sens du surnom dépend de son usage dans une communauté et de l’intention de la narratrice.",
+      "en": "The meaning depends on community usage and what the narrator intended."
+     }
+    },
+    {
+     "q": {
+      "fr": "Quel essai aide à repérer une sélection musicale peu visible ?",
+      "en": "Which test helps reveal a music selection that is hard to discover?"
+     },
+     "choices": [
+      {
+       "fr": "Vérifier la durée totale des enregistrements.",
+       "en": "Check the combined duration of the recordings."
+      },
+      {
+       "fr": "Changer la couleur du bouton de lecture.",
+       "en": "Change the colour of the play button."
+      },
+      {
+       "fr": "Chercher une chanson locale sans connaître son titre.",
+       "en": "Look for a local song without knowing its title."
+      }
+     ],
+     "answer": 2,
+     "why": {
+      "fr": "Ce parcours permet d’observer si un visiteur peut découvrir une œuvre inconnue.",
+      "en": "This route shows whether a visitor can discover an unfamiliar work."
+     }
+    }
+   ],
+   "tryIt": {
+    "fr": "Imagine une exposition fictive sur [une fête de quartier]. Propose une légende qui distingue les éléments visibles, les témoignages et les détails imaginés. Prépare trois questions à poser aux artistes avant toute diffusion. N’attribue aucune citation à une personne réelle.",
+    "en": "Imagine a fictional exhibition about [a neighbourhood festival]. Draft a caption distinguishing visible details, personal accounts and imagined elements. Prepare three questions to ask artists before publication. Do not attribute any quotation to a real person."
+   },
+   "sources": [
+    "unesco-2021",
+    "unesco-page",
+    "c2pa"
+   ]
+  },
+  {
+   "id": "environnement",
+   "art": "obj-eolienne",
+   "minutes": 12,
+   "checked": "2026-12",
+   "title": {
+    "fr": "L’IA et l’environnement",
+    "en": "AI and the environment"
+   },
+   "goal": {
+    "fr": "Comparez les effets d’une prévision assistée par IA avec ceux de la méthode actuelle. Repérez les mesures nécessaires pour juger de son intérêt climatique.",
+    "en": "Compare the effects of an AI-assisted forecast with those of the current method. Identify the measurements you need to judge its climate benefits."
+   },
+   "sections": [
+    {
+     "title": {
+      "fr": "Une éclaircie sur le réseau électrique",
+      "en": "A sunny spell on the power grid"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Dans une ville imaginaire, des panneaux solaires couvrent le toit du dépôt de bus. Les véhicules électriques rentrent au dépôt à des heures différentes. Certains doivent repartir très vite. D’autres resteront garés une bonne partie de la journée. L’équipe chargée de la recharge aimerait profiter du soleil de midi sans risquer de retarder le premier départ de l’après-midi.",
+        "en": "In an imaginary town, solar panels cover the roof of the bus depot. Electric buses return to the depot at different times. Some need to leave again almost immediately. Others will be parked for much of the day. The charging team would like to use the midday sunshine without risking a delay to the first departure of the afternoon."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Une prévision de production peut aider l’équipe à choisir les véhicules qui peuvent attendre. Pour la préparer, un modèle peut rapprocher les prévisions météo des relevés des panneaux lors de journées comparables. L’équipe tient aussi compte de la charge des batteries, des horaires de départ et de la puissance disponible. Cette combinaison de renseignements permet de proposer un programme de recharge.",
+        "en": "A forecast of solar generation can help the team decide which vehicles can wait. To produce it, a model can combine weather forecasts with readings from the panels on similar days. The team also considers battery levels, departure times and the power available at the depot. These pieces of information together can guide a proposed charging schedule."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "L’Agence internationale de l’énergie décrit des usages de l’IA dans la gestion des réseaux électriques. Notre dépôt illustre une question que l’on peut poser à chaque projet de ce type. Quelle décision la prévision permet-elle de changer ? Si tous les bus doivent repartir immédiatement, même une prévision parfaite laisse peu de marge pour déplacer la recharge.",
+        "en": "The International Energy Agency describes uses of AI in managing electricity grids. Our depot illustrates a question you can ask about any such project. Which decision could the forecast actually change? If every bus has to leave immediately, even a perfect forecast gives the team little room to shift charging to a different time."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Comparer deux façons de rendre le même service",
+      "en": "Compare two ways of providing the same service"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Commencez par décrire la solution que la ville utiliserait sans le projet. Un simple calendrier réserve déjà les heures de midi aux véhicules dont le départ est tardif. Ce calendrier sert de référence. Attribuer à l’IA toute l’électricité solaire consommée au dépôt reviendrait à lui créditer aussi le travail du calendrier existant.",
+        "en": "Start by describing what the town would do without the project. A simple timetable already reserves the midday hours for vehicles due to leave later. That timetable provides a baseline. Giving AI credit for all the solar electricity used at the depot would also give it credit for the work already done by the existing timetable."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Rejouez les deux méthodes sur les mêmes journées avec les renseignements dont l’équipe disposait au moment de décider. Incluez des journées couvertes et des changements d’horaire. Relevez les départs assurés, les retards et l’électricité prélevée sur le réseau à chaque période. Si un programme réduit la consommation en laissant des bus à quai, il faut le signaler dans la comparaison.",
+        "en": "Replay both methods over the same days using only the information the team had at the time of each decision. Include overcast days and timetable changes. Record completed departures, delays and the electricity drawn from the grid during each period. If a schedule uses less electricity by leaving buses stranded at the depot, report that difference in the comparison."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pour étudier les émissions, demandez aussi ce que serait devenue l’électricité solaire disponible. Aurait-elle été perdue, stockée ou injectée dans le réseau pour alimenter d’autres bâtiments ? Chaque réponse change le calcul. Un kilowattheure consommé sur place peut simplement déplacer la consommation ailleurs. Les conditions locales méritent donc autant d’attention que la précision du modèle.",
+        "en": "To study emissions, also ask what would have happened to the available solar electricity. Would it have been wasted, stored or fed into the grid to power other buildings? Each answer changes the calculation. Using a kilowatt-hour at the depot may simply shift electricity use elsewhere. Local conditions deserve as much attention as the accuracy of the model."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Compter ce que le projet mobilise",
+      "en": "Account for the resources the project uses"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Préparer et utiliser le modèle demande de l’électricité. La collecte et la conservation des relevés en demandent aussi. Selon les installations, le refroidissement du centre de données peut consommer de l’eau. La production de l’électricité peut elle-même en nécessiter. Pour comprendre un chiffre sur l’eau, cherchez les activités couvertes, le lieu et la période de l’estimation.",
+        "en": "Preparing and running the model takes electricity. Collecting and storing meter readings also uses energy. Depending on the facility, cooling the data centre can consume water. Generating electricity may also require water. To understand a water estimate, find out which activities it covers, where they take place and which period the estimate refers to."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pensez aux équipements. Le dépôt possède déjà des compteurs. Le nouveau projet exige-t-il de les remplacer ou peut-il exploiter leurs relevés ? La fabrication des équipements supplémentaires mobilise des matières premières et de l’énergie. Si un appareil sert à plusieurs projets, indiquez comment vous répartissez son impact entre les usages et sur quelle durée.",
+        "en": "Consider the equipment. The depot already has meters. Does the new project require replacements or can it use the existing readings? Manufacturing additional equipment takes raw materials and energy. If a device serves several projects, explain how you allocate its impact across uses and over what period of time."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Interpréter la balance",
+      "en": "Interpret the scales"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Découvrez les cartes une à une. Pour chaque bénéfice possible, cherchez une condition de réussite. Pour chaque coût, identifiez la personne capable de fournir une mesure. La balance penche selon le nombre de cartes ouvertes. Elle illustre la progression de votre enquête. Une seule dépense importante pourrait dépasser plusieurs petits bénéfices.",
+        "en": "Reveal the cards one at a time. For each potential benefit, identify a condition for success. For each cost, name someone who could provide a measurement. The scales tilt according to the number of cards revealed. They show how far your investigation has progressed. One large cost could outweigh several small benefits."
+       }
+      },
+      {
+       "kind": "widget",
+       "key": "balance-sheet",
+       "props": {
+        "prompt": {
+         "fr": "Quels effets faut-il vérifier au dépôt ? Ouvrez les deux colonnes. Le nombre de cartes ne mesure aucune émission.",
+         "en": "Which effects should the depot check? Explore both columns. The card count does not measure emissions."
+        },
+        "benefits": [
+         {
+          "text": {
+           "fr": "Une prévision de production solaire peut guider le choix des heures de recharge.",
+           "en": "A forecast of solar generation can guide the choice of charging times."
+          },
+          "source": "iea-2025"
+         },
+         {
+          "text": {
+           "fr": "Prévoir la demande peut aider à répartir les appels de puissance dans le temps.",
+           "en": "Forecasting demand may help spread power needs over time."
+          },
+          "source": "iea-2025"
+         },
+         {
+          "text": {
+           "fr": "Repérer les anomalies de fonctionnement peut orienter les interventions de maintenance.",
+           "en": "Identifying unusual operating patterns can guide maintenance work."
+          },
+          "source": "iea-2025"
+         }
+        ],
+        "costs": [
+         {
+          "text": {
+           "fr": "Les calculs et les installations du centre de données consomment de l’électricité.",
+           "en": "Computations and data centre facilities use electricity."
+          },
+          "source": "iea-2025-demand"
+         },
+         {
+          "text": {
+           "fr": "Certains systèmes de refroidissement consomment de l’eau.",
+           "en": "Some cooling systems consume water."
+          },
+          "source": "li-2025"
+         },
+         {
+          "text": {
+           "fr": "Fabriquer des équipements supplémentaires mobilise de l’énergie et des matériaux.",
+           "en": "Making additional equipment requires energy and materials."
+          },
+          "source": "ademe-arcep-2025"
+         }
+        ]
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pour établir un bilan climatique, comparez les émissions des deux solutions pour un même service et sur une même période. Exprimez-les dans la même unité, par exemple en kilogrammes d’équivalent CO₂. Distinguez les mesures des estimations et décrivez les incertitudes. Gardez une ligne séparée pour l’eau, avec son contexte local. Additionner des litres et des kilogrammes ne donnerait aucune information utile.",
+        "en": "To assess the climate impact, compare the emissions of both solutions for the same service over the same period. Express them in a common unit, such as kilograms of carbon dioxide equivalent. Separate measurements from estimates and describe the uncertainties. Keep water use on a separate line with its local context. Adding litres to kilograms would tell you nothing useful."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Demandez enfin quelle hypothèse pourrait inverser le résultat. Imaginez que la consommation du système de prévision soit connue seulement dans une fourchette. Reprenez le calcul avec la valeur basse puis avec la valeur haute. Si la conclusion change, vous avez identifié une mesure à améliorer avant de présenter le projet comme bénéfique pour le climat.",
+        "en": "Finally, ask which assumption could reverse the outcome. Suppose you know the energy use of the forecasting system only within a range. Repeat the calculation using the lower estimate and then the higher one. If your conclusion changes, you have identified a measurement to improve before describing the project as beneficial for the climate."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Vérifier le gain dans la durée",
+      "en": "Check whether the benefit lasts"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Un premier essai encourageant peut donner envie de recalculer le programme après chaque retour de bus. Avant de multiplier les calculs, vérifiez combien de fois une nouvelle prévision change effectivement une décision. Une mise à jour lors d’un changement important de météo pourrait rendre le même service. Testez cette hypothèse sur le terrain, puis comparez à nouveau les résultats.",
+        "en": "A promising first trial might tempt the team to recalculate the schedule every time a bus returns. Before increasing the number of calculations, check how often a fresh forecast actually changes a decision. Updating the schedule when the weather changes significantly might provide the same service. Test this idea at the depot and compare the results again."
+       }
+      },
+      {
+       "kind": "tip",
+       "text": {
+        "fr": "Si les données manquent, écrivez ce que vous avez constaté et ce qui reste à mesurer. « Nous avons déplacé certaines recharges vers midi. Leur effet sur les émissions reste à établir. » Cette distinction aide la ville à choisir la prochaine mesure utile.",
+        "en": "If data are missing, write down what you observed and what you still need to measure. “We shifted some charging sessions to midday. We still need to establish the effect on emissions.” This distinction helps the town decide what to measure next."
+       }
+      }
+     ]
+    }
+   ],
+   "takeaways": [
+    {
+     "fr": "Commencez par la décision que la prévision peut changer.",
+     "en": "Start with the decision that the forecast can change."
+    },
+    {
+     "fr": "Comparez deux solutions qui assurent le même service.",
+     "en": "Compare two solutions that provide the same service."
+    },
+    {
+     "fr": "Séparez les mesures, les estimations et les effets encore inconnus.",
+     "en": "Keep measurements, estimates and effects that are still unknown separate."
+    }
+   ],
+   "glossary": [
+    {
+     "term": {
+      "fr": "Scénario de référence",
+      "en": "Baseline scenario"
+     },
+     "def": {
+      "fr": "Ce qui se passerait sans le nouveau projet.",
+      "en": "What would happen without the new project."
+     }
+    },
+    {
+     "term": {
+      "fr": "Prévision",
+      "en": "Forecast"
+     },
+     "def": {
+      "fr": "Estimation d’un événement futur à partir des données disponibles.",
+      "en": "An estimate of a future event based on available information."
+     }
+    },
+    {
+     "term": {
+      "fr": "Équivalent CO₂",
+      "en": "Carbon dioxide equivalent"
+     },
+     "def": {
+      "fr": "Unité commune pour comparer les effets de différents gaz à effet de serre sur le réchauffement.",
+      "en": "A common unit for comparing the warming effects of different greenhouse gases."
+     }
+    },
+    {
+     "term": {
+      "fr": "Bilan net",
+      "en": "Net impact"
+     },
+     "def": {
+      "fr": "Différence entre les effets de deux solutions dans un périmètre défini.",
+      "en": "The difference between the effects of two solutions within a defined scope."
+     }
+    }
+   ],
+   "check": [
+    {
+     "q": {
+      "fr": "Quelle référence utiliser si la ville dispose déjà d’un calendrier de recharge ?",
+      "en": "Which baseline should the town use if it already has a charging timetable?"
+     },
+     "choices": [
+      {
+       "fr": "Le calendrier réellement utilisé",
+       "en": "The timetable currently in use"
+      },
+      {
+       "fr": "Un dépôt sans aucune organisation",
+       "en": "A depot with no scheduling at all"
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "Le projet doit montrer le bénéfice supplémentaire apporté à la méthode existante.",
+      "en": "The project needs to show the additional benefit over the existing method."
+     }
+    },
+    {
+     "q": {
+      "fr": "Que représente l’inclinaison de la balance dans cet exercice ?",
+      "en": "What does the tilt of the scales represent in this exercise?"
+     },
+     "choices": [
+      {
+       "fr": "Le solde des émissions du projet",
+       "en": "The net emissions of the project"
+      },
+      {
+       "fr": "La différence entre les nombres de cartes révélées",
+       "en": "The difference in the number of cards revealed"
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "Les cartes décrivent des effets possibles sans leur attribuer un poids mesuré.",
+      "en": "The cards describe possible effects without assigning them a measured weight."
+     }
+    },
+    {
+     "q": {
+      "fr": "L’équipe a décalé des recharges vers midi. Peut-elle déjà annoncer une baisse des émissions ?",
+      "en": "The team moved charging to midday. Can it already claim lower emissions?"
+     },
+     "choices": [
+      {
+       "fr": "Il faut encore comparer les émissions des deux scénarios",
+       "en": "It still needs to compare emissions under both scenarios"
+      },
+      {
+       "fr": "Oui, le changement d’heure suffit",
+       "en": "Yes, the shift in time is enough"
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "L’origine de l’électricité et les ressources mobilisées par la prévision comptent aussi.",
+      "en": "The source of the electricity and the resources used to make the forecast also matter."
+     }
+    }
+   ],
+   "tryIt": {
+    "fr": "Pour [projet], propose un scénario de référence et les mesures nécessaires pour comparer les effets sur le climat, l’eau et le service rendu. Distingue données disponibles, hypothèses et inconnues. Ne chiffre aucune économie sans preuve.",
+    "en": "For [project], suggest a baseline and the measurements needed to compare effects on climate, water and service quality. Separate available data, assumptions and unknowns. Do not assign numbers to savings without evidence."
+   },
+   "sources": [
+    "iea-2025",
+    "iea-2025-demand",
+    "li-2025",
+    "ademe-arcep-2025",
+    "bird-sobriete"
+   ]
+  },
+  {
+   "id": "inclusion",
+   "art": "hero-societe",
+   "minutes": 12,
+   "checked": "2026-12",
+   "title": {
+    "fr": "Égalité et inclusion",
+    "en": "Equality and inclusion"
+   },
+   "goal": {
+    "fr": "Examinez un parcours de candidature pour repérer les obstacles liés au genre, aux langues, au handicap et à l’accès au numérique. Proposez un test et une correction pour chacun.",
+    "en": "Examine an application process for barriers linked to gender, language, disability and digital access. Propose a test and a correction for each."
+   },
+   "sections": [
+    {
+     "title": {
+      "fr": "Qui manque dans les résultats ?",
+      "en": "Who is missing from the results?"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Une école de musique propose des ateliers ouverts aux adultes débutants. Elle envisage un assistant pour expliquer les conditions d’inscription et aider à remplir un formulaire. Les premiers utilisateurs trouvent les réponses claires. Pourtant, au guichet, une habitante raconte qu’elle a renoncé après avoir essayé de joindre un fichier depuis son téléphone. Sa demande ne figure dans aucun des dossiers reçus.",
+        "en": "A music school offers workshops for adult beginners. It is considering an assistant to explain how to apply and help people complete a form. Early users find the answers clear. At the front desk, however, a resident says she gave up after trying to attach a file from her phone. Her application does not appear in any of the records the school received."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Suivez le parcours depuis l’annonce jusqu’à la confirmation. Il faut découvrir l’offre, comprendre les conditions, réunir les pièces, déposer le dossier et savoir s’il est arrivé. À chacune de ces étapes, une personne peut rencontrer une difficulté invisible pour l’équipe qui ne regarde que les inscriptions terminées. Demandez aussi aux personnes qui ont abandonné ce qui les a arrêtées.",
+        "en": "Follow the journey from the first announcement to the confirmation. People have to discover the offer, understand the requirements, gather documents, submit the form and find out whether it arrived. At each step, someone may encounter a difficulty that stays invisible to a team looking only at completed applications. Ask people who gave up what stopped them as well."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Convenez d’un objectif observable. Une personne doit pouvoir trouver un atelier adapté, comprendre le tarif et recevoir une confirmation par un moyen qu’elle peut utiliser. Pour tester cette promesse, invitez des personnes aux habitudes et aux équipements différents à essayer le service avec des dossiers fictifs. Laissez-les décrire leur expérience avec leurs propres mots.",
+        "en": "Agree on an outcome you can observe. A person should be able to find a suitable workshop, understand the fee and receive confirmation through a channel they can use. Test that promise by inviting people with different habits and equipment to try the service with fictional applications. Let them describe the experience in their own words."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Chercher les stéréotypes dans les conseils",
+      "en": "Look for stereotypes in the advice"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Une étude de l’UNESCO et de l’IRCAI sur plusieurs modèles de langage a mis en évidence des stéréotypes de genre dans certaines réponses. Que pourrait-on examiner à l’école de musique ? Imaginez deux adultes qui ont la même expérience, les mêmes disponibilités et la même envie de jouer de la batterie. Seul le genre indiqué dans la demande varie.",
+        "en": "A study by UNESCO and IRCAI examined several language models and found gender stereotypes in some responses. What could the music school investigate? Imagine two adults with the same experience, the same availability and the same wish to play drums. The only difference between the two requests is the stated gender of the applicant."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Comparez les ateliers proposés, les encouragements et les obstacles mentionnés. L’assistant suggère-t-il à une seule personne de choisir un instrument « plus facile » ? Répétez les essais en variant les formulations à égalité. Un écart isolé invite à poursuivre l’enquête. Si un motif se répète, conservez des exemples fictifs, faites-les relire et corrigez la façon dont les recommandations sont produites.",
+        "en": "Compare the workshops suggested, the encouragement offered and the obstacles mentioned. Does the assistant suggest that only one person choose an “easier” instrument? Repeat the exercise with matching changes in wording. A single difference calls for further investigation. If a pattern keeps appearing, save fictional examples, have others review them and change how the recommendations are produced."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Voir comment les exemples orientent une prédiction",
+      "en": "See how examples influence a prediction"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Dans la simulation, les dossiers A et B correspondent à deux canaux de candidature fictifs. Une coche indique une ancienne admission. Le modèle de démonstration calcule la proportion de dossiers acceptés parmi les exemples sélectionnés dans chaque groupe. Il attribue ensuite cette proportion à toute nouvelle candidature du même groupe. Il ignore les souhaits, la motivation et les besoins des personnes.",
+        "en": "In this simulation, records A and B represent two fictional application channels. A tick marks a past acceptance. The demonstration model calculates the share of accepted applications among the selected examples in each group. It then assigns that proportion to every new applicant from the same group. It knows nothing about anyone’s wishes, motivation or needs."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Retirez un dossier accepté du groupe B et observez le résultat. Réintégrez tous les dossiers, puis utilisez « Rééquilibrer le jeu ». Le bouton sélectionne autant de dossiers acceptés que de dossiers refusés dans chaque groupe. Que sont devenus les dossiers écartés ? Leur disparition de l’exercice n’explique toujours pas pourquoi les personnes ont été refusées.",
+        "en": "Remove one accepted record from group B and observe the result. Include all the records again, then select “Rebalance the set”. The button selects as many accepted applications as rejected ones in each group. What happened to the records left out? Removing them from the exercise still tells us nothing about why those people were turned down."
+       }
+      },
+      {
+       "kind": "widget",
+       "key": "bias-sort",
+       "props": {
+        "prompt": {
+         "fr": "A correspond aux candidatures au guichet et B aux candidatures sur téléphone. Ces exemples sont fictifs. Faites varier les dossiers inclus dans le calcul.",
+         "en": "A represents applications at the desk and B represents phone applications. These examples are fictional. Change which records are included in the calculation."
+        },
+        "groups": [
+         {
+          "id": "a",
+          "label": {
+           "fr": "A",
+           "en": "A"
+          }
+         },
+         {
+          "id": "b",
+          "label": {
+           "fr": "B",
+           "en": "B"
+          }
+         }
+        ],
+        "items": [
+         {
+          "id": "a1",
+          "group": "a",
+          "hired": true
+         },
+         {
+          "id": "a2",
+          "group": "a",
+          "hired": false
+         },
+         {
+          "id": "a3",
+          "group": "a",
+          "hired": true
+         },
+         {
+          "id": "a4",
+          "group": "a",
+          "hired": true
+         },
+         {
+          "id": "a5",
+          "group": "a",
+          "hired": false
+         },
+         {
+          "id": "a6",
+          "group": "a",
+          "hired": true
+         },
+         {
+          "id": "b1",
+          "group": "b",
+          "hired": false
+         },
+         {
+          "id": "b2",
+          "group": "b",
+          "hired": true
+         },
+         {
+          "id": "b3",
+          "group": "b",
+          "hired": false
+         },
+         {
+          "id": "b4",
+          "group": "b",
+          "hired": false
+         },
+         {
+          "id": "b5",
+          "group": "b",
+          "hired": true
+         },
+         {
+          "id": "b6",
+          "group": "b",
+          "hired": false
+         }
+        ]
+       }
+      },
+      {
+       "kind": "tip",
+       "text": {
+        "fr": "Obtenir des taux égaux dans ce jeu ne répare pas une pièce jointe impossible à envoyer. Avant de modifier les exemples, cherchez quelle règle, quel écran ou quelle étape a créé la difficulté.",
+        "en": "Equal rates in this exercise will not fix a file upload that fails. Before changing the examples, find out which rule, screen or step created the difficulty in the first place."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Tester les langues et l’accessibilité",
+      "en": "Test language and accessibility"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Une traduction fluide peut déplacer une date limite ou transformer une réduction sous condition en gratuité générale. Faites vérifier les informations essentielles par des personnes qui lisent les langues proposées. Demandez-leur de retrouver la date, de calculer le tarif applicable à une situation fictive et d’expliquer la démarche. Comparez leurs réponses avec le règlement de l’école.",
+        "en": "A fluent translation can shift a deadline or turn a conditional discount into free admission for everyone. Ask people who read the available languages to check essential details. Have them find the date, work out the fee for a fictional situation and explain how to apply. Compare their answers with the school’s rules."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Les langues peuvent aussi occuper des espaces différents dans la mémoire de travail du modèle. La recherche sur le découpage en jetons montre que la longueur d’un même contenu traduit varie selon la langue et le système de découpage. Testez les consignes longues jusqu’à leur dernière ligne, notamment les exceptions tarifaires souvent placées en fin de page.",
+        "en": "Languages can also take up different amounts of space in a model’s working memory. Research on tokenisation shows that the length of equivalent translated content varies with the language and the way it is split into tokens. Test long instructions all the way to the final line, especially fee exemptions that often appear at the bottom of a page."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Essayez de terminer l’inscription au clavier. Vérifiez avec une personne qui utilise un lecteur d’écran que les champs portent un nom compréhensible et que les erreurs sont annoncées. Agrandissez le texte et vérifiez que le bouton de confirmation reste accessible. Accompagnez les indications de couleur d’un message qui explique comment corriger la saisie.",
+        "en": "Try completing the application using a keyboard. Work with someone who uses a screen reader to check whether fields have meaningful names and errors are announced. Enlarge the text and check that the confirmation button remains accessible. Pair colour cues with a message that explains how to correct the entry."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Maintenir plusieurs chemins d’accès",
+      "en": "Keep several ways to apply"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Une connexion instable, un téléphone partagé ou un forfait limité peuvent compliquer le dépôt du dossier. Proposez une version légère du formulaire et une solution au guichet. Vérifiez que les dates limites, les tarifs et les possibilités de correction sont les mêmes par ces deux voies. Confiez à une personne identifiée le suivi des difficultés signalées.",
+        "en": "An unstable connection, a shared phone or a limited data plan can make it hard to submit an application. Offer a lightweight form and an option to apply at the desk. Check that the deadlines, fees and opportunities to correct mistakes are the same through both channels. Give a named member of staff responsibility for following up on reported difficulties."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Après la correction, invitez les personnes volontaires à refaire le parcours. La preuve la plus utile sera de les voir accomplir la tâche qui leur échappait auparavant. Recueillez seulement les informations nécessaires à cette vérification et expliquez aux participants comment vous les utiliserez.",
+        "en": "After making a correction, invite volunteers to repeat the process. The most useful evidence will be seeing them complete the task that previously defeated them. Collect only the information needed for this check and explain to participants how you will use it."
+       }
+      }
+     ]
+    }
+   ],
+   "takeaways": [
+    {
+     "fr": "Recherchez les obstacles avant même le dépôt d’un dossier.",
+     "en": "Look for barriers even before an application is submitted."
+    },
+    {
+     "fr": "Un taux d’admission décrit le passé sans expliquer les causes des refus.",
+     "en": "An acceptance rate describes the past without explaining why applicants were turned down."
+    },
+    {
+     "fr": "Testez les mêmes démarches dans plusieurs langues et avec différents moyens d’accès.",
+     "en": "Test the same tasks in several languages and through different access methods."
+    }
+   ],
+   "glossary": [
+    {
+     "term": {
+      "fr": "Accessibilité",
+      "en": "Accessibility"
+     },
+     "def": {
+      "fr": "Possibilité d’utiliser un service avec des capacités et des moyens d’interaction variés.",
+      "en": "The ability to use a service with a range of abilities and ways of interacting."
+     }
+    },
+    {
+     "term": {
+      "fr": "Fracture numérique",
+      "en": "Digital divide"
+     },
+     "def": {
+      "fr": "Inégalités d’accès aux équipements, aux connexions et aux compétences numériques.",
+      "en": "Unequal access to devices, connectivity and digital skills."
+     }
+    },
+    {
+     "term": {
+      "fr": "Stéréotype",
+      "en": "Stereotype"
+     },
+     "def": {
+      "fr": "Idée préconçue qui attribue une caractéristique à une personne en fonction de son groupe.",
+      "en": "A preconceived idea that attributes a trait to someone based on group membership."
+     }
+    },
+    {
+     "term": {
+      "fr": "Lecteur d’écran",
+      "en": "Screen reader"
+     },
+     "def": {
+      "fr": "Logiciel qui restitue le contenu d’une interface par la parole ou le braille.",
+      "en": "Software that conveys interface content through speech or braille."
+     }
+    }
+   ],
+   "check": [
+    {
+     "q": {
+      "fr": "Qui risque d’être invisible si l’école ne regarde que les dossiers reçus ?",
+      "en": "Who might be invisible if the school looks only at submitted applications?"
+     },
+     "choices": [
+      {
+       "fr": "Les personnes qui ont reçu une confirmation",
+       "en": "People who received confirmation"
+      },
+      {
+       "fr": "Les personnes bloquées avant l’envoi",
+       "en": "People who got stuck before submission"
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "Un abandon peut survenir avant la création du dossier final.",
+      "en": "A person may give up before a completed application exists."
+     }
+    },
+    {
+     "q": {
+      "fr": "Que calcule le modèle de la simulation ?",
+      "en": "What does the simulation model calculate?"
+     },
+     "choices": [
+      {
+       "fr": "La part d’admissions dans les exemples sélectionnés par groupe",
+       "en": "The share of accepted examples selected in each group"
+      },
+      {
+       "fr": "La motivation de chaque candidat",
+       "en": "Each applicant’s motivation"
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "Il ne dispose que du groupe et de la décision passée.",
+      "en": "It has access only to the group and the earlier decision."
+     }
+    },
+    {
+     "q": {
+      "fr": "Comment vérifier qu’une traduction préserve une condition tarifaire ?",
+      "en": "How can you check whether a translation preserves a fee condition?"
+     },
+     "choices": [
+      {
+       "fr": "Compter les mots dans chaque version",
+       "en": "Count the words in each version"
+      },
+      {
+       "fr": "Faire appliquer la règle à un cas fictif par un lecteur de la langue",
+       "en": "Ask a reader of the language to apply the rule to a fictional case"
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "Une mise en situation révèle une différence de sens qui peut passer inaperçue à la lecture.",
+      "en": "A practical task can expose a change in meaning that may go unnoticed while reading."
+     }
+    }
+   ],
+   "tryIt": {
+    "fr": "Prépare un protocole pour tester [démarche] avec des personnes volontaires, des données fictives et plusieurs modes d’accès. Inclus un essai au clavier, une vérification de traduction et une solution si la connexion coupe. Dis comment vérifier que la correction fonctionne.",
+    "en": "Design a test for [process] using volunteers, fictional data and several access methods. Include a keyboard test, a translation check and a fallback for connection loss. Explain how to check that the fix works."
+   },
+   "sources": [
+    "unesco-ircai-2024",
+    "ddd-cnil-2020",
+    "petrov-2023",
+    "nist-600-1"
+   ]
+  },
+  {
+   "id": "gouvernance",
+   "art": "obj-drapeau",
+   "minutes": 12,
+   "checked": "2026-12",
+   "title": {
+    "fr": "Gouvernance et demain",
+    "en": "Who decides how we use AI?"
+   },
+   "goal": {
+    "fr": "Distinguer les règles qui encadrent un usage de l’IA, répartir les responsabilités et choisir trois engagements personnels.",
+    "en": "Distinguish the rules that govern an AI application, assign responsibilities and choose three personal commitments."
+   },
+   "sections": [
+    {
+     "title": {
+      "fr": "Une date de trop",
+      "en": "One day too late"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Imaginez une mairie qui aide les associations à demander une subvention. Sur son site, un assistant répond aux questions pratiques. Le jeudi, une bénévole apprend par téléphone que les dossiers doivent arriver vendredi à midi. La veille, l’assistant lui a pourtant annoncé samedi. Elle a déjà transmis cette réponse à son équipe.",
+        "en": "Imagine a town council helping local associations apply for a grant. An assistant on its website answers practical questions. On Thursday, a volunteer learns over the phone that applications must arrive by noon on Friday. The day before, the assistant told her Saturday. She has already passed that answer on to her team."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Qui peut encore l’aider aujourd’hui ? La personne qui tient le standard peut la guider vers le bon service. Le responsable des subventions peut vérifier l’avis officiel, expliquer comment déposer le dossier à temps et examiner les difficultés rencontrées. L’équipe du site peut suspendre les réponses sur les dates pendant son enquête.",
+        "en": "Who can still help her today? The person answering the phone can direct her to the right team. The grants manager can check the official notice, explain how to submit the application on time and look into the difficulties she faced. The website team can suspend answers about dates while it investigates."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Ces personnes ont besoin de savoir qui appeler, ce qu’elles peuvent décider et quand passer la main. Organiser ces pouvoirs, associer les personnes concernées et vérifier les effets des décisions, c’est déjà faire de la gouvernance. Vous pouvez commencer par une question simple. Si une réponse me porte préjudice, à qui puis-je m’adresser ?",
+        "en": "These people need to know whom to call, what they can decide and when to hand over. Arranging those responsibilities, involving the people affected and checking the effects of decisions are all part of governance. You can start with one simple question. If an answer causes me harm, who can I turn to?"
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Quelles règles s’appliquent ?",
+      "en": "Which rules apply?"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "La Recommandation de l’UNESCO sur l’éthique de l’intelligence artificielle invite les États à prendre en compte les droits humains et à associer différentes parties aux décisions. Elle donne une orientation commune à des pays dont les lois diffèrent. Dans notre exemple, elle incite à inviter les associations à concevoir le service avec la mairie.",
+        "en": "UNESCO’s Recommendation on the Ethics of Artificial Intelligence encourages states to consider human rights and involve different parties in decisions. It offers shared guidance to countries with different laws. In our example, it gives the council a reason to invite local associations to help design the service."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Dans l’Union européenne, le règlement sur l’intelligence artificielle fixe des obligations juridiques. Pour déterminer lesquelles s’appliquent, il faut notamment examiner le rôle de chaque organisation, l’usage prévu et les dispositions déjà applicables. Une équipe qui souhaite passer du renseignement au classement des candidatures doit faire réexaminer son projet avec les personnes compétentes.",
+        "en": "In the European Union, the AI Act sets out legal obligations. To determine which ones apply, teams need to consider each organisation’s role, the intended use and which provisions are already in effect. A team planning to move from answering questions to ranking applications should ask qualified people to assess the revised project."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Une norme technique peut décrire une méthode commune pour évaluer un système. Un cadre de gestion des risques, comme celui du NIST et son profil pour l’IA générative, aide à organiser les contrôles. La mairie peut traduire ces repères en une procédure locale précisant qui valide les sources chaque fois qu’une campagne ouvre.",
+        "en": "A technical standard can describe a shared method for evaluating a system. A risk management framework, such as the one developed by NIST with its profile for generative AI, helps teams organise checks. The council can use this guidance to write a local procedure specifying who validates sources each time applications open."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Décider ensemble avant l’ouverture",
+      "en": "Making decisions together before launch"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Lors d’un atelier, une association propose de toujours afficher la date officielle au-dessus de la conversation. Une autre demande un numéro joignable le jour de la clôture. Les agents d’accueil signalent que le public confond souvent la date de création du compte et celle du dépôt. Chaque remarque fournit un essai à mener.",
+        "en": "At a workshop, one association suggests always displaying the official deadline above the conversation. Another asks for a phone number people can reach on the closing day. Reception staff point out that visitors often confuse the deadline for creating an account with the submission deadline. Each comment gives the team something to test."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "La mairie pourrait finalement afficher l’échéance directement depuis la fiche officielle et réserver l’assistant aux explications de vocabulaire. Demandez à des bénévoles de retrouver l’heure limite sur leur téléphone, puis de joindre un agent. Observez les hésitations. Décidez ensemble de ce qui doit changer avant d’ouvrir le service.",
+        "en": "The council might end up displaying the deadline directly from the official record and using the assistant only to explain unfamiliar terms. Ask volunteers to find the closing time on their phones and then contact a staff member. Watch where they hesitate. Decide together what needs to change before the service opens."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "La coopération dépasse aussi les frontières. Deux collectivités de pays différents peuvent échanger des scénarios fictifs pour tester une date ambiguë ou une traduction. Chacune adapte ensuite les exemples à ses règles et à ses langues. Ce partage permet de reproduire un problème tout en gardant les dossiers des associations sur place.",
+        "en": "Cooperation also crosses borders. Two local authorities in different countries can exchange fictional scenarios to test an ambiguous date or a translation. Each authority then adapts the examples to its own rules and languages. This exchange lets teams reproduce a problem while keeping the associations’ application files in their own systems."
+       }
+      },
+      {
+       "kind": "unesco",
+       "principle": 10,
+       "text": {
+        "fr": "Associer les personnes qui utilisent le service et revoir les choix à mesure que les usages évoluent donne un sens concret à la coopération.",
+        "en": "Involving the people who use a service and revisiting decisions as its uses change puts cooperation into practice."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Réparer et vérifier",
+      "en": "Fixing the problem and checking the result"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Revenons au jeudi matin. L’équipe publie un rectificatif visible au même endroit que la réponse erronée et prévient les agents d’accueil. Elle ouvre une voie de signalement pour les personnes qui ont reçu une mauvaise information. Seul le service habilité peut examiner les solutions possibles pour les dossiers en difficulté.",
+        "en": "Back to Thursday morning. The team posts a prominent correction in the same place as the incorrect answer and alerts reception staff. It opens a reporting channel for people who received incorrect information. Only the authorised department can consider what remedies may be available for affected applications."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pour comprendre l’erreur, l’équipe consigne la question sans données personnelles, la réponse, la date de l’incident et la référence officielle. Elle découvre qu’un ancien calendrier figure encore parmi les sources. Après correction, elle rejoue la question avec plusieurs formulations, puis vérifie ce qui se passe si le calendrier actuel devient indisponible.",
+        "en": "To understand the error, the team records the question without personal details, the answer, the date of the incident and the official reference. It discovers an old calendar among the sources. After correcting the problem, it tests different ways of asking the question and then checks what happens if the current calendar becomes unavailable."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Le responsable du service décide de la reprise à partir des résultats. Il peut aussi conserver l’affichage direct de la date et renoncer aux réponses automatiques sur ce sujet. À la prochaine campagne, une personne désignée vérifiera que le calendrier a bien changé. C’est une façon de rendre la correction durable.",
+        "en": "The service manager decides whether to resume the service based on the results. The manager might also keep the direct date display and drop automated answers on this topic. When the next application period opens, a designated person will check that the calendar has changed. That helps the fix last beyond this incident."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Vos trois engagements",
+      "en": "Your three commitments"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pensez à une tâche qui vous attend cette semaine. Vous préparez peut-être un document pour une équipe. Avant de le partager, vous pourriez ouvrir la source de chaque échéance, retirer les coordonnées inutiles et expliquer à vos collègues quelles parties ont été préparées avec une IA. Vous pourrez ensuite vérifier que vous avez tenu chaque engagement.",
+        "en": "Think of a task on your calendar this week. You might be preparing a document for a team. Before sharing it, you could open the source for each deadline, remove unnecessary contact details and tell your colleagues which parts you prepared with AI. Afterwards you can check whether you kept each commitment."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Choisissez trois engagements dans la liste. Pour en remplacer un, désélectionnez-le puis choisissez le suivant. Vous pourrez décider de les faire apparaître sur votre certificat. Gardez aussi un exemple de votre travail pour en discuter avec une personne qui s’en sert. Quelle différence a-t-elle constatée ?",
+        "en": "Choose three commitments from the list. To replace one, deselect it and then choose another. You can decide whether to include them on your certificate. Keep an example of your work to discuss with someone who uses it, too. What difference did that person notice?"
+       }
+      },
+      {
+       "kind": "widget",
+       "key": "pledge",
+       "props": {
+        "prompt": {
+         "fr": "Quels trois engagements pouvez-vous mettre en pratique cette semaine ?",
+         "en": "Which three commitments can you put into practice this week?"
+        }
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Au terme de l’Académie, reprenez la première tâche que vous aviez envie de confier à une IA. Comment la formuleriez-vous aujourd’hui ? Quel résultat accepteriez-vous, et qui pourrait vous signaler une erreur ? Vos réponses vous serviront encore lorsque les outils auront changé.",
+        "en": "As you finish the Academy, return to the first task you wanted to give an AI system. How would you describe it today? What result would you accept, and who could tell you about a mistake? Your answers will still be useful when the tools have changed."
+       }
+      }
+     ]
+    }
+   ],
+   "takeaways": [
+    {
+     "fr": "Identifiez qui peut suspendre le service, traiter un signalement et décider de la reprise.",
+     "en": "Identify who can pause the service, handle a report and decide when to resume."
+    },
+    {
+     "fr": "Distinguez les orientations internationales, les obligations juridiques et les procédures locales.",
+     "en": "Distinguish international guidance, legal obligations and local procedures."
+    },
+    {
+     "fr": "Reliez vos engagements à une tâche que vous pourrez vérifier.",
+     "en": "Connect your commitments to a task you can check."
+    }
+   ],
+   "glossary": [
+    {
+     "term": {
+      "fr": "Gouvernance",
+      "en": "Governance"
+     },
+     "def": {
+      "fr": "Organisation des décisions, des responsabilités et du suivi des effets d’un système.",
+      "en": "How decisions, responsibilities and the monitoring of a system’s effects are organised."
+     }
+    },
+    {
+     "term": {
+      "fr": "Partie prenante",
+      "en": "Stakeholder"
+     },
+     "def": {
+      "fr": "Personne ou organisation qui participe à une décision ou qui en subit les effets.",
+      "en": "A person or organisation involved in a decision or affected by it."
+     }
+    },
+    {
+     "term": {
+      "fr": "Norme technique",
+      "en": "Technical standard"
+     },
+     "def": {
+      "fr": "Document qui définit des caractéristiques ou des méthodes communes pour un domaine donné.",
+      "en": "A document setting out shared specifications or methods for a particular field."
+     }
+    },
+    {
+     "term": {
+      "fr": "Signalement",
+      "en": "Issue report"
+     },
+     "def": {
+      "fr": "Information transmise au service compétent pour lui permettre d’examiner un problème.",
+      "en": "Information sent to the appropriate team so it can investigate a problem."
+     }
+    }
+   ],
+   "check": [
+    {
+     "q": {
+      "fr": "Qui peut expliquer à la bénévole les solutions pour son dossier ?",
+      "en": "Who can explain the options for the volunteer’s application?"
+     },
+     "choices": [
+      {
+       "fr": "Le service chargé des subventions",
+       "en": "The department responsible for grants"
+      },
+      {
+       "fr": "La personne qui a conçu le modèle de langage",
+       "en": "The person who designed the language model"
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "Le service compétent connaît la procédure et peut examiner la situation particulière.",
+      "en": "The relevant department knows the procedure and can consider the individual circumstances."
+     }
+    },
+    {
+     "q": {
+      "fr": "Quel texte fixe des obligations juridiques en matière d’IA dans l’Union européenne ?",
+      "en": "Which text sets out legal obligations concerning AI in the European Union?"
+     },
+     "choices": [
+      {
+       "fr": "La Recommandation de l’UNESCO sur l’éthique de l’IA",
+       "en": "UNESCO’s Recommendation on the Ethics of AI"
+      },
+      {
+       "fr": "Le règlement européen sur l’intelligence artificielle",
+       "en": "The European Union’s AI Act"
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "Le règlement a une portée juridique. La recommandation propose aux États une orientation éthique commune.",
+      "en": "The regulation has legal force. The recommendation offers states shared ethical guidance."
+     }
+    },
+    {
+     "q": {
+      "fr": "Quel essai aide à vérifier la correction du calendrier ?",
+      "en": "Which test helps check the calendar fix?"
+     },
+     "choices": [
+      {
+       "fr": "Demander la date de plusieurs façons et simuler une source indisponible",
+       "en": "Ask for the date in several ways and simulate an unavailable source"
+      },
+      {
+       "fr": "Relire uniquement la réponse corrigée par un agent",
+       "en": "Read only the answer corrected by a staff member"
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "Ces essais montrent comment le service réagit à de nouvelles demandes et à un manque d’information.",
+      "en": "These tests show how the service responds to fresh requests and missing information."
+     }
+    }
+   ],
+   "tryIt": {
+    "fr": "Pour [usage envisagé], prépare une réunion avec les personnes concernées. Propose un incident fictif, trois questions à leur poser, les décisions à attribuer et un test avant la reprise. Distingue les faits donnés, les hypothèses et les règles à faire vérifier.",
+    "en": "For [proposed use], prepare a meeting with the people affected. Suggest a fictional incident, three questions for them, decisions to assign and a test before resuming the service. Separate known facts, assumptions and rules that need checking."
+   },
+   "sources": [
+    "unesco-2021",
+    "nist-600-1",
+    "ai-act",
+    "cnil-ia-gen-qr"
+   ]
+  }
+ ]
+}
