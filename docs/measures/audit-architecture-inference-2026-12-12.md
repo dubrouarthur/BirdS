@@ -152,6 +152,30 @@ Le 12 décembre vers 12 h UTC, le [banc d’inférence](../../scripts/bench_infe
 
 Sur l’entrée longue du tableau, une deuxième requête simultanée ralentit chaque flux, mais le débit global du lot, temps d’attente compris, passe de 43 à 55 jetons/s pour les préfixes distincts et de 86 à 129 jetons/s en rejeu. Le premier appel court est aussi le premier appel de la série. Il ne faut pas en déduire que les petites entrées sont intrinsèquement plus lentes. Le serveur ne donne aucune durée de file. Ces douze générations n’ont pas reproduit l’attente de 62 secondes.
 
+### Entrée de la taille d’une demande Office
+
+Le [second relevé](hf-bird-fast-long-2026-12-12.json) ajoute six générations de 64 jetons, sur des entrées synthétiques de 5 862 à 5 863 jetons. Un seul passage par condition, même endpoint et même contexte.
+
+| Requêtes simultanées | Premier jeton, nouveau préfixe | Premier jeton, rejeu | Débit de génération par flux, nouveau / rejeu |
+|---|---:|---:|---:|
+| 1 | 1,98 s | 0,19 s | 108 / 108 jetons/s |
+| 2 | 3,33 s | 0,38 s | 69 / 88 jetons/s |
+
+En solo, le moteur a réutilisé 13 jetons sur la première demande et 5 859 sur la suivante. Le temps au premier jeton dépend sensiblement de l’entrée réellement traitée et de la concurrence. La taille maximale de la fenêtre est restée constante sur ce banc. Ces mesures ne permettent donc pas d’attribuer les lenteurs aux 160 000 jetons ni de chiffrer le bénéfice d’une réduction.
+
+### Scénarios avec le vrai modèle Bird 35B Fast
+
+Pour les parcours avec compte, le navigateur s’est connecté à une instance locale de Supabase Auth et PostgreSQL avec un compte éphémère. Le serveur Bird de test a appelé le modèle de production. Les fichiers sont fictifs, le Runner local tourne dans Docker sans réseau et les comptes de test sont supprimés après déconnexion. Ces mesures incluent les étapes de l’agent et les aperçus quand ils sont demandés. Elles ne mesurent pas la latence de la VM Railway.
+
+| Scénario | Dernier essai observé | Vérification |
+|---|---|---|
+| Corriger une invitation | 4,4 s puis 2,42 s | Le second tour remplace 14 h par 15 h sans réécrire le reste. |
+| Réviser une diapositive depuis une version antérieure | 12,35 s | Une lecture, une édition. Les trois diapositives affichent 130, 150 et 120 après les deux corrections ciblées. Les notes conservent 120. |
+| Transformer les ventes Excel en présentation | 42,86 s | 11 contrôles sur 11 du [banc Office](../../scripts/bench_office_chat.py), après trois corrections du script. Quatre diapositives, graphique à deux séries, tableau natif, écarts, cumul et mention du T4. Le banc ne note pas la pertinence commerciale du conseil. |
+| Illustrer un Word puis réutiliser sa couverture dans un PowerPoint | 25,79 s puis 10,66 s | Un seul appel au fournisseur **simulé**. Le modèle a piloté les outils. Les deux fichiers Office contiennent l’image témoin. Aucune conclusion sur la qualité visuelle du fournisseur externe. |
+
+Avec Qwen Code 0.29.9, le lanceur local et le relais Bird ont effectué cinq générations sur le même endpoint pour deux tours. Le premier a écrit un fichier contenant « Couleur : Bleu ». Le second a repris la session avec `--resume`, lu ce fichier et remplacé « Bleu » par « Vert ». Contenu et absence de fichier supplémentaire contrôlés sur disque. Le banc local limitait les outils à la lecture, l’écriture et la modification, et adaptait la réponse JSON au flux attendu par le client. Le démarrage de l’Atelier depuis le chat administrateur sur Railway reste à vérifier séparément.
+
 ## Expérience suivante sur Hugging Face
 
 1. **Compléter le témoin.** Corréler l’heure de chaque forte attente avec la charge, la mémoire GPU, le taux de cache, les redémarrages et le nombre de requêtes en file. Le relevé du 10 décembre indiquait un emplacement. Deux sont disponibles le 12.
