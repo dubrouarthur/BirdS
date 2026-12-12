@@ -438,3 +438,79 @@ def test_real_cli_failed_check_unrelated_success_and_retry(tmp_path, local_machi
     assert "Terminé." not in results[0] and "commande" in results[0] and "code 4" in results[0]
     assert "Terminé." not in results[1] and "Aucun fichier modifié." in results[1]
     assert "nouvel essai" in results[2] and "1 échec sur 2 commandes" in results[2]
+
+
+def test_real_cli_uses_only_project_web_sources_until_disabled(tmp_path, local_machine, monkeypatch):
+    """Set BIRD_TEST_ATELIER_LIVE_DOCS=1 to also read a real page from docs.python.org via the server."""
+    from contextlib import ExitStack
+
+    from birds.envs import public_web
+    from birds.harness import guard
+    from birds.harness.tools import search
+    from birds.web.server import fetch_client
+    from tests.test_codegit_store import make
+
+    machine = local_machine
+    machine.backend.search = object()
+    request, agent, _, plan, remote, _ = _isolated_project(machine, monkeypatch)
+    agent._allowed = lambda: {"calculator", "lookup_entity", "get_statistics", "web_search", "read_page"}
+    prefs = instance(remote, tmp_path, "preferences")
+    token = make(prefs, {"main.py": b"print(0)\n"}, owner="user:" + ALICE)
+    doc = canvas_work.files_doc({"main.py": "print(0)\n"})
+    request.canvas = {"project": {"id": token, "head": prefs.open(token).ref()}, "doc": doc}
+    plan = Plan(mode="patch", kind="code", aid=plan.aid, base=doc, version=1)
+    words = "Cherche sur le web la documentation Python."
+    request.messages = [{"role": "user", "content": words}]
+    host = "docs.python.org"
+    url = "https://" + host + "/3/library/functions.html"
+    lookups, pages = [], []
+    live = os.getenv("BIRD_TEST_ATELIER_LIVE_DOCS") == "1"
+    original = guard.fetch
+
+    def lookup(_, terms, *a, **kw):
+        lookups.extend(terms)
+        return [{"url": "https://other.org/python", "title": "Rejected", "snippet": "Other source"},
+                {"url": url, "title": "Python", "snippet": "Official documentation"}], {}
+
+    def fetch(ctx, target, **kw):
+        pages.append(target)
+        if live:
+            assert target == url
+            return original(ctx, target, **kw)
+        return target, "text/plain", b"The print function writes strings to the standard output stream."
+
+    monkeypatch.setattr(search, "search_many", lookup)
+    monkeypatch.setattr(guard, "fetch", fetch)
+    with httpx.Client(transport=httpx.MockTransport(lambda req: local_request(machine, req))) as client, ExitStack() as stack:
+        if live and os.getenv("BIRD_PIN_DNS") == "0":  # filtering HTTP proxy, as configured for the web server
+            machine.backend.config = {"pin_dns": False}
+            machine.backend.http = stack.enter_context(fetch_client(Obj(pin_dns=False)))
+        monkeypatch.setattr(turn, "Workspace", lambda *a, **kw: Workspace(*a, client=client, **kw))
+        for mode, hosts in [("hosts", [host]), ("off", [])]:
+            prefs.write_meta(token, {**prefs.meta(token), public_web.KEY: {"mode": mode, "hosts": hosts}})
+            projects = instance(remote, tmp_path, "cache-" + mode)
+            monkeypatch.setattr(codegit_web, "STORE", projects)
+            machine.home = tmp_path / ("machine-" + mode)
+            machine.home.mkdir()
+            machine.actions = [("mcp__bird__web_search", {"query": "Python"}),
+                               ("mcp__bird__read_page", {"url": url}), None] if hosts else [None]
+            ctx = Obj(seconds_left=lambda: 240, deadline=time.monotonic() + 240,
+                      cancel=threading.Event(), emit=lambda _: None)
+            before = len(machine.requests)
+            run = canvas_work.run_work(agent, plan, request, ctx, user_sent=words, words=words, history=[],
+                                       lang="fr", system=None)
+            assert not run.report.get("engine_failure") and not machine.actions
+            if hosts:
+                assert len(run.sources) == 1 and run.sources[0].startswith(f"https://{host}/")
+            else:
+                assert not run.sources
+            assert len(machine.requests) > before
+            for body in machine.requests[before:]:
+                names = {tool["function"]["name"] for tool in body["tools"]}
+                assert not names & {"web_fetch", "web_search", "mcp__bird__lookup_entity", "mcp__bird__get_statistics"}
+                assert ("mcp__bird__read_page" in names) == bool(hosts)
+                assert ("mcp__bird__web_search" in names) == bool(hosts)
+                system = str([msg for msg in body["messages"] if msg["role"] == "system"])
+                assert (host in system) == bool(hosts)
+                assert "https://other.org" not in str(body)
+    assert any("site:" + host in q for q in lookups) and pages == [url]

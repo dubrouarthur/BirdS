@@ -268,13 +268,15 @@ def pinned_stream(http, method: str, u: httpx.URL, ips: list[str], *, pin: bool,
 
 
 @contextmanager
-def _hops(http, cfg, url: str, headers: dict, timeout: float, deadline: _Deadline):
+def _hops(http, cfg, url: str, headers: dict, timeout: float, deadline: _Deadline, *, public_web=None):
     """Open a GET, following redirects by hand: every hop goes through check_url and, with pin_dns, connects to the
     address that was validated. Every hop counts against ``deadline``. Yields (final URL, open streamed response)."""
     for _ in range(cfg.max_redirects + 1):
         left = deadline.left()
         if left <= 0 or deadline.expired:
             raise TooSlow("too slow")
+        if public_web is not None and not public_web.permits(url):
+            raise Blocked("page outside the project's public web policy")
         ips = check_url(url, cfg)
         u = httpx.URL(url)
         hdrs = dict(headers)
@@ -318,7 +320,8 @@ def fetch(ctx, url: str, *, extra_types: dict | None = None, full_type: bool = F
     headers = {"User-Agent": USER_AGENT, "Accept": accept}
     deadline = _Deadline(2 * cfg.http_timeout)
     try:
-        with _hops(ctx.http, cfg, url, headers, cfg.http_timeout, deadline) as (final, r):
+        with _hops(ctx.http, cfg, url, headers, cfg.http_timeout, deadline,
+                   public_web=getattr(ctx, "public_web", None)) as (final, r):
             if r.status_code >= 400:
                 raise ToolError(f"HTTP {r.status_code}")
             ctype = _ctype(r)

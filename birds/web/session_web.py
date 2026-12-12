@@ -1,4 +1,4 @@
-"""The Session panel's server side: one stateless snapshot route (env-DECISION.md § 5.2, § 5.3).
+"""The Session panel's snapshot and private per-project public Web setting.
 
 ``POST /api/session/state`` answers what the server alone knows about the work of a conversation: the environment
 that serves it (its policy, and the runner's own statement read from ``/healthz``) and, for a code project, its
@@ -19,7 +19,7 @@ from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from birds.canvas.gitrepo import GitError
-from birds.envs import model, route, snapshot
+from birds.envs import model, public_web, route, snapshot
 
 SWITCH = "BIRD_SESSION_PANEL"
 
@@ -33,6 +33,12 @@ class StateBody(BaseModel):
     project: str | None = Field(default=None, max_length=80)
     lang: str = Field(default="fr", max_length=8)
     have: dict[str, str] | None = None
+
+
+class PublicWebBody(BaseModel):
+    project: str = Field(max_length=80)
+    mode: str
+    hosts: list = Field(default_factory=list)
 
 
 def register(app: FastAPI, settings, *, guard_request, check_access, store=None, client_ip=None, admin_emails=(),
@@ -64,6 +70,42 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
 
     def not_found() -> HTTPException:
         return HTTPException(404, {"code": "not_found", "message": "not found"})
+
+    def can_manage_web(request, st, token, ident, is_owner, env):
+        from . import atelier_turn
+
+        return (public_web.enabled() and ident.user_id and route.allowed(SWITCH, owner=is_owner)
+                and getattr(app.state, "bird_local", None) is None and env.kind == "dedicated"
+                and st.owner(token) == "user:" + ident.user_id and atelier_turn.bind(request, settings) is not None)
+
+    @app.post("/api/session/public-web")
+    def set_public_web(body: PublicWebBody, request: Request) -> dict:
+        # A person's explicit setting only. The project tree, model, tools and chat body cannot write it.
+        guard_request(request)
+        check_access(request)
+        ident = identity_of(request)
+        is_owner = bool(ident.email and str(ident.email).lower() in owners)
+        st = store if store is not None else getattr(app.state, "code_projects", None)
+        if not st or not ident.user_id or not route.allowed("BIRD_ATELIER", owner=is_owner):
+            raise not_found()
+        try:
+            policy = public_web.validate(body.mode, body.hosts)
+        except ValueError:
+            raise HTTPException(400, {"code": "invalid_web_policy"}) from None
+        try:
+            with st.lock(body.project):
+                st.open(body.project)
+                meta = st.meta(body.project)
+                env = model.from_meta(meta.get("env"), "atelier") if route.allowed("BIRD_ENVIRONMENTS", owner=is_owner) \
+                    else model.BUILTINS["atelier"]
+                if not can_manage_web(request, st, body.project, ident, is_owner, env):
+                    raise not_found()
+                st.write_meta(body.project, {**meta, public_web.KEY: {"mode": policy.mode, "hosts": list(policy.hosts)}})
+        except GitError as e:
+            if e.code in ("store_error", "conflict", "quota"):
+                raise HTTPException(409 if e.code == "conflict" else 503, {"code": e.code}) from None
+            raise not_found() from None
+        return {"public_web": policy.public()}
 
     @app.post("/api/session/state")
     def session_state(body: StateBody, request: Request) -> dict:
@@ -119,4 +161,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
                                                       project=project),  # fmt: skip
             "changes": changes,
         }
+        if body.project and can_manage_web(request, st, body.project, ident, is_owner, env):
+            blocks["environment"]["public_web"] = public_web.load(meta).public()
+            blocks["environment"]["etag"] = snapshot.etag(blocks["environment"])
         return snapshot.build(blocks, have=body.have)

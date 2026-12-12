@@ -175,8 +175,17 @@ class Turn:
         ctx.home, ctx.search_scope, ctx.recall, ctx.knowledge, ctx.connectors = None, None, None, None, []
         self.project_web = session.get("mode") == "atelier" and session.get("web") == "bird"
         if self.project_web:
+            from birds.envs import public_web
             from birds.harness.tools import scope
 
+            ctx.public_web = public_web.load(session.get("context") or {})
+            # A headless browser can follow subresources outside the user's exact list.
+            if ctx.public_web.mode == "hosts":
+                cfg.browser_url = None
+                # Direct connections retain DNS pinning. Only the operator's configured filtering
+                # proxy (server.fetch_client) may resolve the validated hostname itself.
+                if getattr(backend, "http", None) is None:
+                    cfg.pin_dns = True
             # Qwen can read untrusted files on its VM before its very first MCP call. Apply the same
             # egress restrictions as a chat that has already read a file, even for concurrent calls.
             if not tainted(ctx):
@@ -476,7 +485,13 @@ class Executor:
             turn.ctx.page_source_number = lambda url: self._page_number(session["tid"], url)
         if turn.project_web and tool.bird == "web_search":
             args = _public_terms(turn.ctx.request, args)
-        if turn.project_web and tool.bird == "web_search" and args is None:
+        if (turn.project_web and tool.bird in ("web_search", "read_page", "lookup_entity", "get_statistics")
+                and turn.ctx.public_web.mode == "off"):
+            from birds.harness.agent import Step
+
+            step = Step(int(st.get("calls") or 0), tool.bird, {}, decision="denied", error="web_disabled")
+            result = "Accès Web désactivé pour cet Atelier." if lang == "fr" else "Web access is off for this workspace."
+        elif turn.project_web and tool.bird == "web_search" and args is None:
             from birds.harness.agent import Step
 
             step = Step(int(st.get("calls") or 0), tool.bird, {}, decision="denied", error="private_query")

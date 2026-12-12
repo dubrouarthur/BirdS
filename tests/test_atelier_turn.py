@@ -38,7 +38,8 @@ def scenario(monkeypatch):
     monkeypatch.setattr(turn.runner, "health", lambda *_: dict(ready=True, network="isolated",
                                                                sessions="separated", bird_relay=2, background={"max_s": 7200}))
     monkeypatch.setattr(turn.runner, "put_file", lambda t, sid, name, data, **kw: record.update(json.loads(data)))
-    args = dict(settings=Obj(signing_secret=SECRET), owner=OWNER, projects=Obj(owner=lambda _: OWNER),
+    projects = Obj(owner=lambda _: OWNER, meta=lambda _: {"name": "Sample"})
+    args = dict(settings=Obj(signing_secret=SECRET), owner=OWNER, projects=projects,
                 state=Obj(engine_relay=lambda: gw, engine={"store": db}), agent=Obj(_allowed=lambda: set()),
                 token="project1", request=Obj(), lang="fr", prompt="Ajoute une page",
                 history=[{"role": "user", "content": "Mon projet"}],

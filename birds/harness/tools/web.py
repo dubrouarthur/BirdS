@@ -355,6 +355,13 @@ def web_search(args: dict, ctx) -> str:
     scope = SC.parse(getattr(ctx, "search_scope", None))
     n = SC.count(_count(args.get("max_results")), scope)
     asked = list(SC.queries(query, alt, scope))
+    policy = getattr(ctx, "public_web", None)
+    if policy and policy.hosts:
+        # A retrieval hint only. The provider may ignore it. Enforce the exact list below before
+        # anything reaches the model, the list of trusted links or the source cards.
+        sites = " OR ".join("site:" + host for host in policy.hosts)
+        restriction = "(" + sites + ")" if len(policy.hosts) > 1 else sites
+        asked = [f"{q} {restriction}" if q else q for q in asked]
     relaxed = None
     try:
         deadline = S.Deadline()
@@ -391,6 +398,8 @@ def web_search(args: dict, ctx) -> str:
 
     if scope:  # only the chosen sources, whatever the engine did with the site: hint
         results = [r for r in results if SC.allowed(r.get("url"), scope)]
+    if policy:
+        results = [r for r in results if policy.permits(r.get("url"))]
     results = safety.clean_results(results)[:n]  # adult sites never reach the model nor the page (then the cut)
     tried = info.pop("tried", None) or []
     ctx.step_info = {k: v for k, v in info.items() if k in ("backend", "label", "engines", "down", "via", "cached",
@@ -1319,6 +1328,9 @@ def read_page(args: dict, ctx) -> str:
 
     raw = str(args.get("url") or "")
     target = normalize_page_arg(raw, ctx)
+    policy = getattr(ctx, "public_web", None)
+    if policy is not None and not policy.permits(target):
+        raise guard.Blocked("page outside the project's public web policy")
     if safety.is_adult_url(target):
         raise PageError("adult", _ADULT)
     on = browser.configured(ctx.config)
