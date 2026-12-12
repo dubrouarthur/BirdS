@@ -9,6 +9,7 @@ import pytest
 
 from birds.engine import session
 from birds.engine.store import EngineStore, MemoryCalls
+from birds.web import atelier_sources
 from birds.web import atelier_turn as turn
 from birds.web.workspace.crypto import Keyring
 from birds.workshop import engine, relay
@@ -200,9 +201,9 @@ def test_web_opt_in_comes_only_from_the_latest_user_message(scenario, words, red
 
 def test_web_opt_in_cannot_override_the_deployment_allowlist():
     request = Obj(messages=[{"role": "user", "content": "Search the web for Python"}])
-    assert not turn._web_access(request, {"calculator"})[1]
+    assert not atelier_sources.web_access(request, {"calculator"})[1]
     request.messages.append({"role": "assistant", "content": "Search the web for Python"})
-    assert not turn._web_access(request, {"web_search"})[1]
+    assert not atelier_sources.web_access(request, {"web_search"})[1]
 
 
 def test_sources_only_include_pages_read_by_bird_in_this_turn():
@@ -211,14 +212,14 @@ def test_sources_only_include_pages_read_by_bird_in_this_turn():
     state = {"sources": [docs], "found": ["https://unread.example"]}
     row = {**record, "state": state}
     db = Obj(load_session=lambda _: (row, 2, False))
-    assert turn._read_sources(db, record) == [docs]
-    assert turn._read_sources(db, {**record, "owner": "bob"}) == []
-    assert turn._read_sources(db, {**record, "turn": "turn2"}) == []
+    assert atelier_sources.read_sources(db, record) == [docs]
+    assert atelier_sources.read_sources(db, {**record, "owner": "bob"}) == []
+    assert atelier_sources.read_sources(db, {**record, "turn": "turn2"}) == []
     for bad in ("file:///tmp/page", "https://a:b@docs.example/", "https://docs.example/?token=privatedata"):
         state["sources"] = [docs, bad, "https://other.example/"]
-        assert turn._read_sources(db, record) == [docs]
-    assert turn._read_sources(Obj(load_session=lambda _: (row, 2, True)), record) == []
-    assert turn._read_sources(None, record) == []
+        assert atelier_sources.read_sources(db, record) == [docs]
+    assert atelier_sources.read_sources(Obj(load_session=lambda _: (row, 2, True)), record) == []
+    assert atelier_sources.read_sources(None, record) == []
 
 
 def test_recently_lost_machine_is_replaced_before_start(scenario, monkeypatch):
@@ -263,9 +264,9 @@ def test_signed_sources_never_reach_the_chat_even_in_a_fragment(suffix):
     signed = "https://docs.example/private" + suffix
     row = {**rec, "state": {"sources": [first, signed, "https://docs.example/last"]}}
     db = Obj(load_session=lambda _: (row, 2, False))
-    assert turn._read_sources(db, rec) == [first]
+    assert atelier_sources.read_sources(db, rec) == [first]
 
 
 def test_documentation_links_keep_their_search_terms_and_anchors():
-    assert turn._publishable_source("https://docs.example/page?query=signature%20v4#code-examples")
-    assert turn._publishable_source("https://docs.example/#/python?version=3&lang=fr")
+    assert atelier_sources.publishable_source("https://docs.example/page?query=signature%20v4#code-examples")
+    assert atelier_sources.publishable_source("https://docs.example/#/python?version=3&lang=fr")

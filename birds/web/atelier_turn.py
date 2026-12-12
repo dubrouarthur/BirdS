@@ -5,11 +5,9 @@ import hashlib
 import hmac
 import json
 import os
-import re
 import secrets
 import time
 from types import SimpleNamespace
-from urllib.parse import unquote, urlsplit
 
 from birds import workshop
 from birds.engine import extras, modes, session, skills, voice
@@ -17,6 +15,7 @@ from birds.envs import route
 from birds.harness import guard, runner
 from birds.harness.agent import Run, Step
 from birds.harness.tools import scope
+from birds.web import atelier_sources
 from birds.workshop import engine, relay, relay_gate, store
 from birds.workshop.workspace import Workspace, WorkspaceError, manager_connect
 
@@ -80,89 +79,6 @@ def attempt(agent, request, ctx, extra, prompt, history, lang, tainted):
     return canvas_work.finish(run, loop, ctx, lang)
 
 
-# These are opt-ins, not topic routing. Never obtain a permission or a URL from a project,
-# an earlier turn, a system instruction or the browser's persisted source preferences.
-_ASK_WEB = re.compile(
-    r"^(?:please |merci de |peux-tu |pourrais-tu |tu peux |can you |could you )?"
-    r"(?:(?:(?:re)?cherche(?:r|z)?|(?:faire|fais) une recherche|consult(?:e|er)|v[ée]rifi(?:e|er)) "
-    r"(?:en ligne|sur (?:le web|internet))|(?:(?:faire|fais) une )?recherche web|"
-    r"(?:utilise|utiliser|consulte|consulter) (?:le web|internet)|search (?:the web|online|the internet)|"
-    r"use the web|look up online)\b", re.I
-)
-_NO_WEB = re.compile(
-    r"\b(?:hors ligne|offline|sans (?:le )?(?:web|internet|recherche|accès)|ne (?:cherche|consulte|va|fais) "
-    r"(?:pas|rien)|no (?:web|internet|search)|do not|don['’]t)\b", re.I
-)
-
-
-def _web_access(request, offered: set[str]) -> tuple[str, set[str]]:
-    messages = getattr(request, "messages", None) or []
-    last = messages[-1] if messages and isinstance(messages[-1], dict) else {}
-    words = last.get("content") if last.get("role") == "user" else None
-    if not isinstance(words, str) or not words.strip() or _NO_WEB.search(words):
-        return "", set()
-    words = " ".join(words.split())
-    tools = set()
-    if getattr(request, "redo", None) == "web" or _ASK_WEB.match(words):
-        tools.update(("web_search", "read_page"))
-    elif re.search(r"https?://[^\s]+", words, re.I):
-        tools.add("read_page")
-    return words, tools & offered
-
-
-# A source card is also an outbound link. Never expose a signed download, an OAuth redirect or
-# a sharing credential. Values may be short or numeric, so secret detection on the value alone is not enough.
-_PRIVATE_FIELDS = {
-    "sig", "signature", "xamzsignature", "xgoogsignature", "xamzcredential", "xgoogcredential",
-    "xamzsecuritytoken", "awsaccesskeyid", "googleaccessid", "keypairid", "signedurl",
-    "token", "accesstoken", "idtoken", "refreshtoken", "oauthtoken", "auth", "authorization", "jwt",
-    "apikey", "xapikey", "key", "accesskey", "authkey", "secret", "clientsecret", "password", "code",
-    "xsignature", "oauthsignature", "hmac", "sas", "sastoken", "xaccesstoken",
-}
-
-
-def _publishable_source(url: str) -> bool:
-    if not isinstance(url, str) or not re.fullmatch(r"https?://[^\s\\]{1,2040}", url):
-        return False
-    try:
-        parts = urlsplit(url)
-        if not parts.hostname or parts.username is not None:
-            return False
-    except ValueError:
-        return False
-    # Inspect the query and fragment, including encoded keys and a nested redirect URL. Never rewrite a
-    # link (dropping a signature might turn it into a different or unusable resource).
-    for _ in range(4):
-        if guard.redact(url) != url or re.search(r"[\x00-\x1f\x7f]", url):
-            return False
-        for field in re.split(r"[?#&;]", url)[1:]:
-            name, sep, _value = field.partition("=")
-            if sep and re.sub(r"[+\s_.-]", "", name.lstrip("/").casefold()) in _PRIVATE_FIELDS:
-                return False
-        decoded = unquote(url)
-        if decoded == url:
-            return True
-        url = decoded
-    return False
-
-
-def _read_sources(db, record) -> list[str]:
-    """Only sources retained by Bird's tools, before the MCP session is closed. Never parse model output."""
-    try:
-        row, _, revoked = db.load_session(record["tid"])
-        if revoked or any(row[k] != record[k] for k in ("tid", "turn", "owner", "cid")):
-            return []
-        urls = []
-        for url in row["state"]["sources"]:
-            # Keep source numbering intact. Never renumber a later reference after filtering an address.
-            if not _publishable_source(url):
-                break
-            urls.append(url)
-        return urls
-    except Exception:  # an unavailable source list cannot turn a completed project into a failed run
-        return []
-
-
 def drive(*, settings, owner, state, agent, request, ctx, projects, token, prompt, history, lang):
     """Only fall back before launch. A new jail per turn avoids stale uploads and concurrent writers
     sharing a token file. Git plus the recent conversation are the continuation across VM replacements."""
@@ -223,7 +139,7 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
             return None
         stage = "session"
         offered = set(agent._allowed())
-        words, web_tools = _web_access(request, offered)
+        words, web_tools = atelier_sources.web_access(request, offered)
         allowed = (offered & {"calculator", "get_statistics", "lookup_entity"}) | web_tools
         refs = extras.refs(getattr(request, "connectors", None))
         mcp_token, record = session.open_session(
@@ -295,7 +211,7 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         answer = guard.redact(result.answer.replace(auth, "***").replace(mcp_token, "***"))
         run.answer = voice.scrub(answer, lang, prompt)[0]
         if web_tools:
-            run.sources = _read_sources(db, record)
+            run.sources = atelier_sources.read_sources(db, record)
         if result.saved and (result.saved.skipped or result.saved.conflicts):
             run.answer += "\n" + result.saved.note(lang)
         if result.usage:
