@@ -58,12 +58,16 @@ export function certificateText(lang, t, data) {
 /** Partner awards never assert an exam score, a diploma, or completion of all eight public courses. */
 export function awardText(lang, t, data) {
   const fr = lang !== "en";
+  const independent = data?.self_service === true;
   const words = {
     "cert.heading": fr ? "Attestation de réussite" : "Programme completion award",
     "cert.sub": data?.title,
     "cert.awarded": fr ? "décernée à" : "awarded to",
     "cert.courses": fr ? "Parcours validés" : "Courses completed",
-    "cert.mention": fr ? "Attestation de parcours, non diplômante." : "Programme award, not an academic degree.",
+    "cert.mention": independent
+      ? (fr ? "Parcours créé par un tiers. Attestation non diplômante." : "Programme created by a third party. Not an academic degree.")
+      : (fr ? "Attestation de parcours, non diplômante." : "Programme award, not an academic degree."),
+    "cert.organisation": independent ? t("cert.organisation", data.partner) : data?.partner,
     "cert.valid": fr ? "Attestation vérifiée et signée par Bird" : "Award verified and signed by Bird",
     "cert.invalid": fr ? "Cette attestation n’est pas valide" : "This award is invalid",
     "cert.reason.revoked": fr ? "Cette attestation a été révoquée." : "This award has been revoked.",
@@ -83,7 +87,7 @@ export function certificateView(c, { lang, t, staticBase }) {
   return h("article", { class: c.program_id ? "ac-cert ac-award" : "ac-cert ac-public", "aria-label": t("cert.heading") },
     h("div", { class: "ac-cert-frame" },
       h("header", { class: "ac-cert-head" }, logo(false), logo(true),
-        c.program_id ? h("div", { class: "ac-award-partner" }, h("strong", { text: c.partner }), partnerLogo(c.logo))
+        c.program_id ? h("div", { class: "ac-award-partner" }, h("strong", { text: t("cert.organisation") }), partnerLogo(c.logo))
           : h("p", { class: "ac-cert-made", text: t("app.made") })),
       h("div", { class: "ac-cert-body" },
         h("div", { class: "ac-cert-text" },
@@ -104,7 +108,8 @@ export function certificateView(c, { lang, t, staticBase }) {
           h("p", { class: "ac-cert-url" },
             h("a", { href: url.href, rel: "noreferrer", text: t("cert.verifyAt", url.host) }),
             qr ? " " + t("cert.scan") : ""),
-          h("p", { text: t("cert.mention") })))),
+          h("p", { text: t("cert.mention") }),
+          c.self_service && h("p", { text: t("cert.independent") })))),
       h("p", { class: "ac-cert-brand", text: `${t("app.brand")} · ${t("app.made")} · ${t("foot.credit")}` })));
 }
 
@@ -151,8 +156,8 @@ export async function certificatePNG(c, { lang, t, staticBase }) {
   g.font = "500 56px 'DM Sans', system-ui, sans-serif";
   g.textAlign = "right";
   if (c.program_id) {
-    const partner = partnerLogo(c.logo);
-    if (partner) await partner.decode();
+    let partner = partnerLogo(c.logo);
+    if (partner) await partner.decode().catch(() => { partner = null; });
     if (partner) {
       const scale = Math.min(256 / partner.naturalWidth, 190 / partner.naturalHeight);
       const width = partner.naturalWidth * scale, height = partner.naturalHeight * scale;
@@ -160,7 +165,7 @@ export async function certificatePNG(c, { lang, t, staticBase }) {
     }
     g.font = "700 64px 'Plus Jakarta Sans', system-ui, sans-serif";
     g.fillStyle = "#193e63";
-    g.fillText(c.partner, W - (partner ? 570 : 260), 350, 1640);
+    g.fillText(t("cert.organisation"), W - (partner ? 570 : 260), 350, 1900);
     g.strokeStyle = "#e3d8c0";
     g.strokeRect(260, 460, W - 520, 1);
   } else g.fillText(t("app.made"), W - 260, 330);
@@ -269,7 +274,8 @@ export async function certificatePNG(c, { lang, t, staticBase }) {
   g.fillStyle = muted;
   g.font = "500 40px 'DM Sans', system-ui, sans-serif";
   g.fillText(t(hasQr ? "cert.scanAt" : "cert.noQr", host), W - 260, 2070, 1750);
-  g.fillText(t("cert.mention"), W - 260, 2130);
+  g.fillText(t("cert.mention"), W - 260, 2130, 1750);
+  if (c.self_service) g.fillText(t("cert.independent"), W - 260, 2190, 1750);
   g.textAlign = "center";
   g.font = "500 38px 'DM Sans', system-ui, sans-serif";
   g.fillText(`${t("app.brand")} · ${t("app.made")} · ${t("foot.credit")}`, W / 2, H - 190);

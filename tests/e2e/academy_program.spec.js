@@ -165,6 +165,30 @@ async function learner(browser, lang) {
   await guest.goto(url);
   await guest.locator(".ac-banner.is-good").waitFor();
   assert.equal(await guest.locator(".ac-cert-name").innerText(), learner);
+  // Model the self-service fields only, using the same real signature and bundled QR.
+  await guest.route("**/api/academy/program/verify/**", async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), self_service:true, logo:null } });
+  }, { times:1 });
+  await guest.setViewportSize({ width, height:840 });
+  await guest.reload();
+  await guest.locator(".ac-award").waitFor();
+  assert.equal(await guest.locator(".ac-partner-logo").count(), 0);
+  assert.match(await guest.locator(".ac-award-partner").innerText(), /citée|Named organisation/);
+  assert.match(await guest.locator(".ac-cert-verify").innerText(), /tiers|third party/);
+  assert.match(await guest.locator(".ac-cert-verify").innerText(), /validation officielle|official endorsement/);
+  await shot(guest, lang + "-independent-award");
+  const independent = await guest.pdf({ preferCSSPageSize:true, printBackground:true });
+  assert.equal((independent.toString("latin1").match(/\/Type\s*\/Page\b/g) || []).length, 1);
+  assert.ok(independent.toString("latin1").includes("/URI (" + url + ")"));
+  const waiting = guest.waitForEvent("download");
+  await guest.locator(".ac-cert-actions button").nth(1).click();
+  const image = await waiting;
+  assert.equal(await image.failure(), null);
+  if (out) {
+    fs.writeFileSync(path.join(out, lang + "-independent-print.pdf"), independent);
+    await image.saveAs(path.join(out, lang + "-independent-export.png"));
+  }
   const token = url.split("/").pop();
   await guest.goto(base + "/attestation/" + (token[0] === "A" ? "B" : "A") + token.slice(1));
   await guest.locator(".ac-banner.is-bad").waitFor();

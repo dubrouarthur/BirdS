@@ -2,10 +2,24 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { awardText } from "../../birds/web/static/academy/js/cert.js";
+import { translator } from "../../birds/web/static/academy/js/i18n.js";
 import { invitationCode, logoURL, programmeSteps } from "../../birds/web/static/academy/js/program.js";
 import * as P from "../../birds/web/static/academy/js/progress.js";
 
 const token = fields => Buffer.from(JSON.stringify(fields)).toString("base64url") + "." + "s".repeat(22);
+
+test("a self-service award identifies its third-party origin and does not imply official endorsement", () => {
+  for (const lang of ["fr", "en"]) {
+    const data = { partner: "Exemple", self_service: true };
+    const words = awardText(lang, translator(lang), data);
+    assert.match(words("cert.mention"), /tiers|third party/);
+    assert.match(words("cert.independent"), /validation officielle|official endorsement/);
+    assert.match(words("cert.organisation"), /citée · Exemple|organisation · Exemple/);
+    const managed = awardText(lang, translator(lang), { ...data, self_service:false });
+    assert.equal(managed("cert.organisation"), data.partner);
+    assert.doesNotMatch(managed("cert.mention"), /tiers|third party/);
+  }
+});
 
 test("programme codes are case- and presentation-insensitive, with no ambiguous letters", () => {
   assert.equal(invitationCode("abcd 12EF-34gh-5678"), "ABCD-12EF-34GH-5678");
