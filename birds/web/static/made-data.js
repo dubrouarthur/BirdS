@@ -5,6 +5,8 @@
 // The server trusts nothing of this beyond « a file of this conversation »: names, types, sizes and count are
 // checked again there, and the content is data.
 
+import { familyOf } from "./workbook-family.js";
+
 export const MADE_MAX = 8; // files sent back with one message
 export const MADE_SUFFIX = /\.(?:docx|pptx|xlsx|xlsm|pdf|png|jpe?g|webp|gif|csv|tsv|json|txt|md|zip)$/i;
 const B64 = /^[A-Za-z0-9+/=]+$/;
@@ -28,6 +30,17 @@ function office(name) {
   const base = suffix ? raw.slice(0, -suffix.length) : raw;
   const stem = (/^_/.test(base) ? "doc-" + base : base).slice(0, 110);
   return { family: (stem + ext).toLowerCase(), version: suffix ? Number(suffix.slice(2)) : 1, stem, suffix, ext };
+}
+
+export function nextOfficeName(conv, file) {
+  const { family, stem, ext } = office(file.name);
+  if (!family) return null;
+  let version = 1;
+  for (const f of [...(conv.attachments || []), ...conv.turns.filter(visible).flatMap(t => t.files)]) {
+    const other = office(f?.name);
+    if (other.family === family) version = Math.max(version, other.version);
+  }
+  return version >= 99 ? null : stem + "-v" + (version + 1) + ext;
 }
 
 export function reviewName(conv, file) {
@@ -108,6 +121,7 @@ function reviewFiles(turns, target, budget, max) {
     if (!visible(turns[i])) continue;
     for (const f of turns[i].files) {
       const { family, version } = office(f?.name);
+      if (target.file.nativeEdit && version < target.version) continue;
       if (family === target.family && version !== target.version && !others.has(version))
         others.set(version, { name: f.name, content: f.data, turn: Math.min(i, 9998) });
     }
@@ -147,7 +161,7 @@ export function madeFiles(turns, { budget = 0, stale = () => false, max = MADE_M
         const name = String(img?.name || "");
         if (!m || !MADE_SUFFIX.test(name) || seen.has(name) || (target && office(name).family === target.family)) continue;
         seen.add(name);
-        if (m[1].length > left) continue;
+        if (m[1].length > left || stale(turn, img)) continue;
         left -= m[1].length;
         out.push({ name: name.slice(0, 160), content: m[1], turn: Math.min(i, 9998) });
       }
@@ -218,11 +232,25 @@ export function madePayload(conv, turn, { target, docs, images, health, canvas, 
       health?.tools?.includes("generate_image") && editIntent(lastUser?.content || "")) return payload;
   const aid = payload.canvas?.doc ? payload.canvas.aid : null;
   const budget = room(health, docs, images);
+  // A second copy under made would reopen an unpatched workbook or a newer -vN.
+  const books = new Set(docs.filter(a => a.workbookSource).map(a => familyOf(a.name)));
+  // Keep the older cards available to the user. For an ordinary follow-up, avoid
+  // sending a stale generator or using the old document if the new one cannot fit.
+  const prior = conv.turns.slice(0, Math.max(0, conv.turns.indexOf(turn)));
+  const edited = new Map();
+  if (!target && !/\b(?:compar\w*|versions?|original\w*|v\d+)\b|\.(?:docx|pptx)\b/i.test(lastUser?.content || "")) {
+    for (const t of prior) if (visible(t)) for (const f of t.files) if (f?.nativeEdit) {
+      const {family,version} = office(f.name);
+      if (family) edited.set(family,Math.max(edited.get(family)||0,version));
+    }
+  }
   const media = aid && namesFormat(lastUser?.content) ? canvas.mediaFor?.(conv, budget / 2) || {} : {};
   if (Object.keys(media).length) payload.canvas_media = media;
-  const made = resend && !target ? [] : madeFiles(conv.turns.slice(0, Math.max(0, conv.turns.indexOf(turn))), {
+  const made = resend && !target ? [] : madeFiles(prior, {
     budget: budget - Object.values(media).reduce((n, d) => n + d.length, 0),
-    stale: (tn, f) => !!canvas?.fileStale?.(conv, tn, f.name, aid),
+    stale: (tn, f) => (books.size && books.has(familyOf(f.name))) ||
+      (edited.size && office(f.name).version < edited.get(office(f.name).family)) ||
+      !!canvas?.fileStale?.(conv, tn, f.name, aid),
     sent,
     target,
   });

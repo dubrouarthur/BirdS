@@ -14,6 +14,7 @@ const K = await import("../../birds/web/static/workbook-core.js");
 const APP = readFileSync(new URL("../../birds/web/static/app.js", import.meta.url), "utf8");
 
 test("runTurn sends each workbook attachment's patch log", () => {
+  assert.match(APP, /\.workbookDocs\(conv, docs, lastUser\)/);
   assert.match(APP, /attachments: docs\.map\(\(\{ name, content, encoding, ocr, wb \}\)/);
   assert.match(APP, /\.\.\.\(wb\?\.patches\?\.length \? \{ patches: wb\.patches \} : \{\}\)/);
 });
@@ -46,6 +47,7 @@ test("a message typed in the message box carries the selection of the sheet open
   assert.match(APP, /\.\.\.\(sheetSel \? \{ sel: sheetSel \} : \{\}\),/);
   // only for a file of this conversation
   assert.match(APP, /\(conv\.attachments \|\| \[\]\)\.some\(\(a\) => a\.name === sc\.name && !a\.lost\)/);
+  assert.match(APP, /state\.conv !== conv \|\| !sc \|\| \(!d\.workbookSource &&/);
   assert.match(WB, /document\.addEventListener\("bird:selection-request", \(e\) => \{\n\s+const scope = K\.openSelection\(viewer, /);
   const sel = { kind: "workbook", name: "v.xlsx", sheet: "Ventes", range: "E4:E5", ranges: ["E12:E13", "E4:E5", "x"] };
   assert.deepEqual(selectionOf({ sel }, "v.xlsx"), { selection: { sheet: "Ventes", range: "E4:E5", ranges: ["E12:E13", "E4:E5"], soft: true } });
@@ -144,11 +146,15 @@ test("a panel question leaves the quotes and files of the message box for the ne
 });
 
 // docs/measures/multiturn-docs-2026-12-11.md: a version the agent delivered (edit_office_file) is what the grid shows
-test("the grid opens and follows the newest version Bird delivered, read only, said above the grid", () => {
+test("the grid follows the delivered file, allows editing and protects detached versions", () => {
   assert.match(WB, /const newer = K\.newestDelivered\(state\.conv\?\.turns, name\);/); // openViewer
   assert.match(WB, /document\.addEventListener\("bird:turn", \(e\) => \{\n\s+const v = viewer;/);
   assert.match(WB, /export async function openDelivered\(file/);
-  // every edit path of the grid refuses with a word on a delivered version
+  assert.match(WB, /K\.setOpenWorkbook\(v\.owner, v\.att\)/);
+  assert.match(WB, /K\.workbookRecord\(file, got\.version, family\)/);
+  assert.match(WB, /if \(!this\.locked\) return false/);
+  assert.match(WB, /this\.locked \? \[\] : \[versionSel, this\.undoBtn\]/);
+  // Every edit path refuses a detached file.
   for (const fn of ["commit", "redo", "undo"]) assert.match(WB, new RegExp(`async ${fn}\\([^)]*\\) \\{\\n(?:.*\\n){0,2}\\s+if \\(this\\.readOnly\\(\\)\\) return`));
   assert.match(WB, /if \(!n \|\| n === this\.version \|\| this\.readOnly\(\)\) return;/);
   assert.match(WB, /h\("p", \{ class: "wb-delivered", role: "note" \}/);

@@ -82,3 +82,95 @@
   .dr textarea { font-size: 1rem; }
   .dr .dr-presets button { padding-inline: 9px; }
 }
+/* Native documents live inside the shared resizable canvas. The stage absorbs
+   the available height. A narrow panel stacks the notes below the page. */
+.dr.dr-side[open] {
+  position:relative; inset:auto; margin:0; border-radius:0; width:100%; height:100%; min-height:0;
+  flex:1; container: office / inline-size; grid-template-columns:auto minmax(0,1fr);
+  grid-template-rows:auto auto minmax(0,1fr) auto; overflow:hidden;
+}
+.dr-side [hidden] {display:none!important}
+.dr-side header {padding:9px 13px; flex-wrap:nowrap}
+.dr-side .dr-title small {font-size:.77rem}
+.dr-side nav {grid-row:3; width:84px; padding:10px 5px}
+.dr-side .dr-stage {grid-column:2; grid-row:3; min-width:0; padding:14px}
+.dr-side .dr-stage:focus-visible {outline-offset:-3px}
+.dr-side aside {
+  grid-column:1/-1; grid-row:4; display:flex; max-height:46dvh; padding:10px 14px;
+  border-top:1px solid var(--line); gap:7px; min-width:0
+}
+.dr-side aside textarea {width:100%; min-height:60px; height:76px; resize:vertical}
+.dr-side .dr-actions {background:var(--surface); position:sticky; bottom:0}
+.dr-side .dr-page {flex:1}
+.dr-side .dr-presets button {padding-inline:9px}
+.dr-side .dr-title small:empty {display:none}
+.ne-top {grid-row:2; grid-column:1/-1; min-width:0; border-bottom:1px solid var(--line); padding:7px 12px}
+.ne-tools,.ne-mode {display:flex; align-items:center; gap:5px; flex-wrap:wrap}
+.ne-mode .ne-save {margin-left:auto}
+.ne-mode .ne-edit {background:var(--accent-soft); color:var(--accent)}
+.ne-tools {margin-top:7px}
+.ne-tools button,.ne-tools input,.ne-mode select {
+  font:500 .9rem var(--sans); background:var(--surface); color:var(--ink); min-width:34px;
+  height:35px; border:1px solid var(--line); border-radius:9px; padding:3px 6px; cursor:pointer;
+}
+.ne-tools button[aria-pressed=true] {background:var(--accent-soft); border-color:var(--accent)}
+.ne-tools .ne-bold {font-weight:750}
+.ne-tools .ne-italic {font-style:italic}
+.ne-tools input[type=number] {width:60px; cursor:text}
+.ne-tools input[type=color] {width:36px; padding:3px}
+.ne-tools button:disabled,.ne-tools input:disabled {opacity:.48; cursor:default}
+.ne-info {grid-row:4; grid-column:1/-1; padding:9px 14px; font-size:.8rem; color:var(--ink-2)}
+.ne-paper,.ne-slide {
+  color-scheme:light; background:white; width:100%; flex:none; margin:auto; position:relative;
+  border-radius:3px; box-shadow:0 2px 12px #1424411f; color:#182536;
+}
+.ne-paper {padding:7%; min-height:100%}
+.ne-slide {container-type:inline-size}
+.ne-slide img {position:absolute; inset:0; width:100%; height:100%; pointer-events:none}
+.ne-block {position:relative; border-radius:2px; min-height:4px}
+.ne-slide .ne-block {position:absolute}
+.ne-paper .ne-block + .ne-block {margin-top:5px}
+.dr .ne-block textarea,.ne-object {
+  display:block; font-family:Arial,sans-serif; line-height:1.26; border:0; padding:3px;
+  background:transparent; min-height:0; height:100%; width:100%; border-radius:2px; resize:none; box-shadow:none;
+}
+.ne-object {font-size:11px; color:#546074; border:1px dashed #74809a; background:#f3f5fa; overflow:hidden; padding:0}
+.ne-paper .ne-block textarea {overflow:hidden; min-height:1.6em}
+.ne-shot .ne-block:not(.ne-active,.ne-changed) > :is(.ne-object,.ne-text) {opacity:0}
+.ne-slide .ne-block.ne-active,.ne-slide .ne-block.ne-changed {background:white}
+.ne-block:hover {outline:1px dashed #6076c3}
+.ne-block.ne-active {outline:2px solid #335ef5; z-index:2}
+.ne-block .ne-text:focus {outline:none}
+.ne-move,.ne-resize {
+  position:absolute; width:29px; height:29px; border:1px solid white; border-radius:50%;
+  color:white; background:#2549c4; padding:0; z-index:2; touch-action:none; font-size:17px
+}
+.ne-move {left:-11px; top:-26px; cursor:move}
+.ne-resize {bottom:-15px; right:-10px; cursor:nwse-resize}
+.ne-resize svg {vertical-align:middle; transform:scaleX(-1)}
+.ne-paper .ne-move {left:-30px; top:0; width:28px; color:#3356b4; background:white}
+.ne-paper .ne-before {box-shadow:0 -3px #315aff}
+.ne-paper .ne-after {box-shadow:0 3px #315aff}
+.ne-paper img.ne-thumbnail {margin:4px 0; max-width:100%; max-height:190px; width:auto}
+.ne-slide img.ne-thumbnail {object-fit:contain; pointer-events:auto; box-shadow:none}
+.ne-shot .ne-block:not(.ne-active,.ne-changed) .ne-thumbnail {opacity:0}
+.ne-paper .ne-block {scroll-margin-block:25px}
+.ne-paper {padding-inline-start:max(7%,32px)}
+.dr-side .ne-status:not(:empty) {font-size:.74rem; margin-top:1px}
+.ne-ready .dr-stage > img {cursor:text}
+.ne-table > .ne-object {font-size:0}
+.ne-table .ne-cell {border:1px solid #7086a4}
+.ne-table:has(.ne-active) > :is(.ne-move,.ne-resize) {display:block}
+.ne-table .ne-active {z-index:1}
+.ne-slide .ne-block:has(> .ne-thumbnail) {background:transparent}
+.ne-block:not(.ne-active):not(:has(.ne-active)) > :is(.ne-move,.ne-resize) {display:none}
+.ne-slide .ne-table:is(.ne-active,.ne-changed) .ne-cell > .ne-text {opacity:1}
+.ne-table .ne-move,.ne-table .ne-resize {z-index:4}
+@container office (max-width:530px) {
+  .dr-side nav {display:none}
+  .dr-side .ne-top {padding-inline:8px}
+  .dr-side .ne-mode {gap:3px}
+  .ne-mode .btn {padding-inline:7px}
+  .ne-tools .ne-add .btn-label {position:absolute; clip-path:inset(50%); width:1px}
+  .dr-side aside {padding-inline:8px}
+}

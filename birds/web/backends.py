@@ -4550,7 +4550,7 @@ class HarnessBackend:
                                          mode="server", attached=joined or back == "file", single=bool(back))  # fmt: skip
                         office_run = None
                         if (af and self.model_key in ("bird-35b-fast", "bird-35b") and cplan is None and not edit_image
-                                and not joined and not old_names and not kept and request.atelier_turn):
+                                and not joined and not old_names and (not kept or request.made) and request.atelier_turn):
                             from . import office_turn
 
                             agent._search_scope = request.search

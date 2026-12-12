@@ -1,0 +1,294 @@
+// BIRD_URL=http://127.0.0.1:9241/ node tests/e2e/native_coedit.spec.js
+// Run against scripts/serve.py --demo. Simulate only chat SSE and desktop preview pixels.
+// The browser reads/patches real OOXML through /api/office/native and Python reopens the bytes sent back to chat.
+const { chromium } = require("playwright");
+const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
+const { createHash } = require("node:crypto");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const base = new URL(process.env.BIRD_URL || "http://127.0.0.1:9241/");
+assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(base.hostname), "Local demo only");
+const python = path.resolve(__dirname, "../../.venv/bin/python");
+const original = "Bilan 2024";
+const untouched = "Mars · 405 commandes";
+const third = "Avril · 413 commandes";
+const digest = data => createHash("sha256").update(Buffer.from(data, "base64")).digest("hex");
+
+// Generate in memory and reopen independently of Bird's own parser. No fixture files or user data.
+function office(ext, data = "", geometry = false) {
+  const script = `
+import base64, io, json, sys
+from docx import Document
+from pptx import Presentation
+from pptx.util import Inches
+
+ext, title, note, third, geometry = sys.argv[1:]
+data = sys.stdin.buffer.read()
+if data:
+    f = io.BytesIO(base64.b64decode(data, validate=True))
+    if ext == "pptx":
+        deck = Presentation(f)
+        shapes = [s for slide in deck.slides for s in slide.shapes if s.has_text_frame]
+        texts = [s.text for s in shapes]
+        if geometry == "true":
+            texts = [dict(text=s.text, x=s.left/deck.slide_width, y=s.top/deck.slide_height,
+                          w=s.width/deck.slide_width, h=s.height/deck.slide_height) for s in shapes]
+    else:
+        texts = [p.text for p in Document(f).paragraphs]
+    print(json.dumps(texts))
+else:
+    if ext == "pptx":
+        doc = Presentation()
+        slide = doc.slides.add_slide(doc.slide_layouts[6])
+        for top, text in [(1, title), (3, note)]:
+            slide.shapes.add_textbox(Inches(1), Inches(top), Inches(8), Inches(1)).text = text
+    else:
+        doc = Document()
+        doc.add_heading(title, 0)
+        doc.add_paragraph(note)
+        doc.add_paragraph(third)
+    f = io.BytesIO()
+    doc.save(f)
+    print(base64.b64encode(f.getvalue()).decode("ascii"))
+`;
+  const result = execFileSync(python, ["-I", "-c", script, ext, original, untouched, third, String(geometry)],
+    { input: data, encoding: "utf8", env: { PATH: process.env.PATH, LANG: "C.UTF-8" } }).trim();
+  return data ? JSON.parse(result) : result;
+}
+
+function rendered({ ext, original, untouched, third }) {
+  const deck = ext === "pptx", canvas = document.createElement("canvas");
+  canvas.width = deck ? 1280 : 640;
+  canvas.height = deck ? 960 : 900;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#143853";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "#fff";
+  ctx.font = "bold 42px sans-serif";
+  ctx.fillText(original, deck ? 142 : 50, deck ? 182 : 106);
+  ctx.font = "24px sans-serif";
+  ctx.fillText(untouched, deck ? 142 : 50, deck ? 424 : 210);
+  if (!deck) ctx.fillText(third, 50, 255);
+  const media = { cover: canvas.toDataURL("image/jpeg").split(",")[1] };
+  const page = { img: "cover", alt: original };
+  return {
+    kind: deck ? "slides" : "document", v: 2, title: original, total: 1, media, rendered: true,
+    ...(deck ? { slides: [{ n: 1, shapes: [{ ...page, x: 0, y: 0, w: 1280, h: 960 }] }] } : { pages: [page] }),
+  };
+}
+
+async function openEditor(browser, width, ext, data) {
+  const mobile = width < 600, lang = mobile ? "fr" : "en";
+  const page = await browser.newPage({ viewport: { width, height: mobile ? 780 : 900 },
+    isMobile: mobile, hasTouch: mobile, locale: lang, colorScheme: mobile ? "light" : "dark", serviceWorkers: "block" });
+  page.setDefaultTimeout(10000);
+  const errors = [], sent = [], writes = [];
+  const file = { name: "Rapport." + ext, data, size: Buffer.from(data, "base64").length };
+  if (!mobile) file.preview = await page.evaluate(rendered, { ext, original, untouched, third });
+  page.on("pageerror", e => errors.push(e.message));
+  page.on("response", r => {
+    if (new URL(r.url()).pathname === "/api/office/native" && r.status() !== 200)
+      console.error("Native Office request failed", r.status(), ext, width);
+  });
+  page.on("request", r => {
+    const url = new URL(r.url());
+    if (url.pathname === "/api/office") errors.push("legacy regeneration");
+    if (url.pathname === "/api/office/native" && r.method() === "POST") {
+      const body = r.postDataJSON();
+      if (body.edits?.length) writes.push(body);
+    }
+  });
+  await page.addInitScript(lang => localStorage.setItem("bird.prefs", JSON.stringify({ lang, welcomed: true })), lang);
+  await page.route("**/*", route => {
+    const url = new URL(route.request().url());
+    if (url.origin === base.origin || ["blob:", "data:"].includes(url.protocol)) return route.continue();
+    errors.push("unexpected external request");
+    return route.abort();
+  });
+  await page.route("**/api/chat", route => {
+    sent.push(route.request().postDataJSON());
+    const answer = { type: "answer", content: "OK", stop_reason: "answer", files: sent.length === 1 ? [file] : [] };
+    return route.fulfill({ contentType: "text/event-stream",
+      body: [answer, { type: "done" }].map(e => "data: " + JSON.stringify(e) + "\n\n").join("") });
+  });
+  await page.goto(base.href);
+  await page.waitForSelector("#starters .starter");
+  const input = page.locator("#composer-input");
+  const send = async text => {
+    const next = sent.length + 1;
+    if (text !== undefined) await input.fill(text);
+    await input.press("Control+Enter");
+    await page.waitForFunction(n => document.querySelectorAll(".turn-bird").length === n &&
+      !document.querySelector('.turn-bird[aria-busy="true"]'), next);
+  };
+  await send(mobile ? "Prépare le bilan." : "Prepare the report.");
+  const inspected = page.waitForResponse(r => new URL(r.url()).pathname === "/api/office/native");
+  await page.locator('.file-card [data-act="open-office"]').click();
+  const panel = page.locator("#canvas.is-hosted dialog.dr[open]");
+  await panel.waitFor();
+  assert.equal(await page.locator("dialog.dr[open]").count(), 1);
+  if (file.preview) await panel.locator(".ne-edit").click();
+  const title = panel.locator("textarea.ne-text").first();
+  await title.waitFor();
+  assert.equal(await title.inputValue(), original);
+  const source = await (await inspected).json();
+  return { page, panel, input, title, send, sent, errors, writes, source, file, mobile, lang, width, ext };
+}
+
+async function check(browser, width, ext, data) {
+  const session = await openEditor(browser, width, ext, data);
+  const { page, panel, title, mobile } = session;
+  const updated = mobile ? "Bilan révisé 2026" : "Updated report 2026";
+  const inserted = "New quarterly target";
+  await title.fill(updated);
+  await page.evaluate(() => document.fonts.ready);
+  assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1), "editor should fit its panel");
+  if (ext === "pptx" && mobile) {
+    const slide = await panel.locator(".ne-slide").boundingBox();
+    assert.ok(Math.abs(slide.width / slide.height - 4 / 3) < 0.01, "respect original slide size without a render");
+  }
+  if (process.env.SHOTS) {
+    fs.mkdirSync(process.env.SHOTS, { recursive: true });
+    await page.screenshot({path: path.join(process.env.SHOTS, "coedit-" + width + "-" + ext + ".png")});
+  }
+  if (!mobile) {
+    await panel.locator(".ne-bold").click();
+    await panel.locator(".ne-add").click();
+    await panel.locator(".ne-text:focus").fill(inserted);
+    await panel.getByRole("button", { name: "Undo", exact: true }).click();
+    await panel.getByRole("button", { name: "Redo", exact: true }).click();
+    assert.equal(await panel.locator(".ne-active textarea").inputValue(), inserted);
+  }
+  const { saved, source } = await saveAndReuse(session);
+  assert.ok(saved.blocks.some(b => b.text === updated));
+  if (!mobile) assert.ok(saved.blocks.some(b => b.text === updated && b.bold === true));
+  const expected = mobile ? [updated, untouched] :
+    ext === "pptx" ? [updated, untouched, inserted] : [updated, inserted, untouched];
+  if (ext === "docx") expected.push(third);
+  assert.deepEqual(office(ext, source.content), expected);
+}
+
+async function saveAndReuse(session, resume = false) {
+  const { page, panel, title, input, sent, send, file, mobile, lang, width, ext, writes, errors } = session;
+  const { data } = file;
+  const followup = mobile ? "Résume ce document." : "Summarize this document.";
+  if (resume) {
+    await input.fill(followup);
+    await input.press("Control+Enter");
+    await page.locator("#toasts .toast").filter({ hasText: /Save your document first/i }).waitFor();
+    assert.equal(sent.length, 1, "an unsaved file must not be sent to chat");
+    assert.equal(await input.inputValue(), followup);
+    assert.ok(await panel.locator(".ne-save").isEnabled());
+  }
+  const [response] = await Promise.all([
+    page.waitForResponse(r => new URL(r.url()).pathname === "/api/office/native" &&
+      r.request().method() === "POST" && !!r.request().postDataJSON().edits?.length),
+    panel.locator(".ne-save").click(),
+  ]);
+  assert.equal(response.status(), 200);
+  const saved = await response.json();
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].sha256, digest(data));
+  assert.equal(digest(writes[0].data), digest(data));
+  assert.equal(saved.sha256, digest(saved.data));
+  assert.notEqual(saved.sha256, digest(data));
+  assert.equal(sent.length, 1, "manual save must not invoke the chat");
+  // The host can replace the dialog after saving. Resolve the visible close button in the new instance.
+  await page.waitForFunction(() => {
+    const buttons = document.querySelectorAll("#canvas.is-hosted dialog.dr[open] .ne-close");
+    return buttons.length === 1 && !buttons[0].disabled;
+  });
+  if (!saved.preview) {
+    await title.waitFor();
+    assert.equal(await title.inputValue(), saved.blocks[0].text, "saved version must reopen in the same panel");
+  }
+  await panel.locator(".ne-close").click();
+  await panel.waitFor({ state: "hidden" });
+  if (resume) assert.equal(await input.inputValue(), followup, "the unsent request must survive saving");
+  await send(resume ? undefined : followup);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].messages.at(-1).content, followup);
+  const source = sent[1].made?.find(f => f.name.toLowerCase().endsWith("." + ext));
+  assert.ok(source, "the next message must carry the edited Office file");
+  assert.match(source.name, /-v2\.(pptx|docx)$/i, "manual save must preserve version 1");
+  assert.equal(digest(source.content), saved.sha256, "the newest file must be the one selected by default");
+  assert.deepEqual(errors, []);
+  console.log("native co-edit", lang, width, file.name, resume ? "move" : "edit", "saved, closed, reused and reopened");
+  await page.close();
+  return { saved, source };
+}
+
+async function drag(page, handle, dx, dy) {
+  await handle.hover();
+  const b = await handle.boundingBox();
+  const x = Math.round(b.x + b.width / 2), y = Math.round(b.y + b.height / 2);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + dx, y + dy, { steps: 6 });
+  await page.mouse.up();
+}
+
+async function checkMovement(browser, ext, data) {
+  const session = await openEditor(browser, 1280, ext, data);
+  const { panel, page, title, source: initial } = session;
+  await title.click();
+  const move = panel.locator(".ne-active .ne-move");
+  if (ext === "pptx") {
+    const resize = panel.locator(".ne-active .ne-resize");
+    const block = panel.locator(".ne-block").first();
+    const before = await block.boundingBox();
+    await move.press("ArrowRight");
+    await resize.press("ArrowDown");
+    const keyed = await block.boundingBox();
+    assert.ok(keyed.x > before.x && keyed.height > before.height, "both arrow key controls work");
+    await drag(page, move, 14, 11);
+    await drag(page, resize, -21, 12);
+    // The dirty-state label can change the panel's height. Compare in the final slide frame.
+    const slide = await panel.locator(".ne-slide").boundingBox();
+    const after = await block.boundingBox();
+    for (const [k, delta] of Object.entries({ x:14, y:11, width:-21, height:12 })) {
+      assert.ok(Math.abs(after[k] - keyed[k] - delta) <= 1, "drag must update " + k);
+    }
+    const { source } = await saveAndReuse(session, true);
+    const [changed, stable] = office(ext, source.content, true);
+    assert.equal(changed.text, original);
+    const expected = { x:(after.x-slide.x)/slide.width, y:(after.y-slide.y)/slide.height,
+      w:after.width/slide.width, h:after.height/slide.height };
+    for (const k of Object.keys(expected)) {
+      assert.ok(Math.abs(changed[k] - expected[k]) <= 0.001, "native shape matches editor " + k);
+    }
+    assert.deepEqual(stable, { text:untouched, x:0.1, y:0.4, w:0.8, h:1/7.5 });
+  } else {
+    const [a, b, c] = initial.blocks;
+    assert.ok(a.moveGroup != null && a.moveGroup === b.moveGroup && b.moveGroup === c.moveGroup);
+    const order = () => panel.locator("textarea.ne-text").evaluateAll(nodes => nodes.map(n => n.value));
+    await move.press("ArrowDown");
+    assert.deepEqual(await order(), [untouched, original, third]);
+    await panel.getByRole("button", { name: "Undo", exact: true }).click();
+    assert.deepEqual(await order(), [original, untouched, third]);
+    assert.ok(await panel.locator(".ne-save").isDisabled());
+    await title.click();
+    const target = await panel.locator(".ne-block").nth(1).boundingBox();
+    const start = await move.boundingBox();
+    await drag(page, move, 0, Math.round(target.y + target.height * 0.8 - start.y - start.height / 2));
+    assert.deepEqual(await order(), [untouched, original, third]);
+    // The last paragraph keeps its original rank but must still be included in the move.
+    const corrected = "Avril · 419 commandes";
+    await panel.locator("textarea.ne-text").last().fill(corrected);
+    const { source } = await saveAndReuse(session, true);
+    assert.deepEqual(office(ext, source.content), [untouched, original, corrected]);
+  }
+}
+
+(async () => {
+  const browser = await chromium.launch();
+  try {
+    for (const ext of ["pptx", "docx"]) {
+      const data = office(ext);
+      for (const width of [360, 1280]) await check(browser, width, ext, data);
+      await checkMovement(browser, ext, data);
+    }
+  } finally { await browser.close(); }
+})().catch(err => { console.error(err); process.exitCode = 1; });

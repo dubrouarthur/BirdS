@@ -759,18 +759,26 @@ def test_static_payload_budget():
         "studio-connectors.js", "studio-connectors.css", "studio-connectors-i18n.js", "studio-connectors-data.js",
     )}
     assert sum(p.stat().st_size for p in studio_ui) < 303_000
-    # These are deferred until the first message / a review. Bound them individually,
-    # and keep the remaining app below its earlier budget minus their previous weight.
-    revisions = {STATIC_DIR / name for name in ("made-data.js", "doc-review.js", "doc-review.css")}
-    # Transfer 2,300 bytes from the chat budget below. The base styles of the
-    # review dialog now load only when the user opens a Word file or slide deck.
-    assert sum(p.stat().st_size for p in revisions) < 28_500
+    # Keep the first-message transport separate from on-demand Office editors.
+    # Native editing must never be fetched by a plain conversation.
+    revisions = {STATIC_DIR / "made-data.js", STATIC_DIR / "workbook-family.js"}
+    assert sum(p.stat().st_size for p in revisions) < 17_500
+    direct = {STATIC_DIR / name for name in ("doc-review.js", "doc-review.css", "native-editor.js", "native-order.js")}
+    assert sum(p.stat().st_size for p in direct) < 46_000
+    revisions |= direct
     # Only imported on the local dev sign-in panel. No dev form is loaded by the public chat.
     dev_form = STATIC_DIR / "account-dev.js"
     assert dev_form.stat().st_size < 2_500
     # Image cards come with the first rich answer. The edit dialog only loads on explicit request.
     image_ui = {STATIC_DIR / name for name in ("image-card.js", "image-card.css", "image-edit.js", "image-edit.css")}
-    assert sum(p.stat().st_size for p in image_ui) < 36_500
+    # Split the conversational image cards from the editor loaded on user action.
+    assert sum(p.stat().st_size for p in image_ui if p.stem == "image-card") < 30_000
+    assert sum(p.stat().st_size for p in image_ui if p.stem == "image-edit") < 9_500
+    # Workbook I/O is loaded only with a spreadsheet. Move the previous 182,282 bytes
+    # from the overall budget. Keep a separate cap on the editor and patch replay.
+    workbook_ui = {STATIC_DIR / name for name in ("workbook.js", "workbook-core.js")}
+    assert sum(p.stat().st_size for p in workbook_ui) < 191_000
+    revisions |= workbook_ui
     files = [p for p in files if p != dev_form and p not in image_ui]
     total = sum(p.stat().st_size for p in files if p not in connector_assets | studio_ui | revisions
                 and not {fonts, vendor, brand_type, media, academy} & set(p.parents))
@@ -1214,7 +1222,7 @@ def test_static_payload_budget():
     # 282,634 bytes of Studio assets moved above. Allow 5 kB for checkout media and sidebar navigation.
     # Session controls and bilingual project network policy (+11 kB, including validation and errors).
     # Image UI split out above, with 3 kB reserved for chat routing and local recovery.
-    assert total < 5_213_700, f"static payload is {total} bytes"
+    assert total < 5_034_000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

@@ -1,3 +1,6 @@
+import { officeFamily, familyOf } from "./workbook-family.js";
+export { officeFamily };
+
 // The workbook module's pure code (« Classeur », birds/harness/workbook): A1 references up to XFD1048576, the
 // virtual window of the grid, the patch log kept with the file, the diff model, TSV copy, the selection's status
 // line and the FR / EN strings. No DOM here: tests/js/workbook-core.test.mjs.
@@ -744,13 +747,77 @@ export function madeFiles(turn) {
 
 // -- the versions Bird delivered (edit_office_file)
 
-/** « ventes-v3.xlsx » → {stem: "ventes", ext: ".xlsx", n: 3}; a name without « -vN » is version 1 (the person's own
- * file). The same rule as the server's (birds/harness/officetools.py family). */
-export function officeFamily(name) {
-  const m = /^(.*?)(\.[A-Za-z0-9]{1,5})$/.exec(String(name || ""));
-  const [stem, ext] = m ? [m[1], m[2].toLowerCase()] : [String(name || ""), ""];
-  const v = /^(.+?)-v([1-9]\d?)$/.exec(stem);
-  return v ? { stem: v[1].toLowerCase(), ext, n: Number(v[2]) } : { stem: stem.toLowerCase(), ext, n: 1 };
+const visibleDelivery = t => t?.role === "assistant" && !t.hidden && !t.shared && Array.isArray(t.files);
+const excel = f => /\.xls[xm]?$/i.test(f?.name) && typeof f.data === "string" && f.data;
+const openWorkbooks = new WeakMap();
+const sources = new WeakMap();
+
+/** Search by identity when the card supplied its own file. Never substitute a later homonym. */
+export function deliveredFile(conv, name, source = null, data = null) {
+  for (let i = (conv?.turns?.length || 0) - 1; i >= 0; i--) {
+    const turn = conv.turns[i];
+    if (!visibleDelivery(turn)) continue;
+    const file = turn.files.find(f => f?.name === name && excel(f) &&
+      (!source || f === source) && (!data || f.data === data));
+    if (file) return file;
+  }
+  return null;
+}
+
+/** Keep a single patch log on the answer's actual file. Its original bytes never change. */
+export function workbookRecord(file, version = officeFamily(file.name).n, family = familyOf(file.name)) {
+  const att = {
+    name: file.name, content: file.data, encoding: "base64", sent: true, workbookSource: true,
+    delivered: { version, family },
+    get wb() { return file.wb; },
+    set wb(value) { file.wb = value; },
+  };
+  sources.set(att, file);
+  return att;
+}
+
+export const workbookFileOf = att => sources.get(att);
+export function setOpenWorkbook(conv, att) {
+  if (!conv) return;
+  if (att) openWorkbooks.set(conv, att);
+  else openWorkbooks.delete(conv);
+}
+
+/** A selected delivery, or the most recent edited workbook after the panel closed.
+ * A fresh upload or newer delivered version takes priority over an older log. */
+export function workbookDocs(conv, docs, lastUser) {
+  const scope = lastUser?.scope || lastUser?.sel;
+  if (scope && scope.kind !== "workbook") return docs;
+  const active = openWorkbooks.get(conv);
+  if (active && !active.workbookSource && (!scope?.name || scope.name === active.name)) return docs;
+  // A prior upload is already included in a newer delivery. Do not replay old patches on it.
+  const stale = a => a?.sent && logOf(a).length && a.name !== scope?.name &&
+    !lastUser?.attachments?.some(x => x.name === a.name) &&
+    newestDelivered(conv?.turns, a.name)?.version > officeFamily(a.name).n;
+  if (docs.some(stale)) docs = docs.filter(a => !stale(a));
+  const source = workbookFileOf(active);
+  let file = null;
+  if (source && (!scope?.name || source.name === scope.name)) {
+    file = deliveredFile(conv, source.name, source);
+    if (!file) return docs;
+  } else if (scope?.name) {
+    file = deliveredFile(conv, scope.name);
+  } else {
+    const seen = new Set();
+    for (let i = (conv?.turns?.length || 0) - 1; i >= 0 && !file; i--) {
+      const turn = conv.turns[i];
+      if (!visibleDelivery(turn)) continue;
+      for (const f of turn.files) {
+        if (!/\.xls[xm]?$/i.test(f?.name) || seen.has(familyOf(f.name))) continue;
+        seen.add(familyOf(f.name));
+        if (excel(f) && logOf(f).length) { file = f; break; }
+      }
+    }
+  }
+  if (!file) return docs;
+  const related = a => familyOf(a?.name) === familyOf(file.name);
+  if (lastUser?.attachments?.some(related) || docs.some(a => related(a) && !a.sent)) return docs;
+  return [workbookRecord(file), ...docs.filter(a => !related(a))];
 }
 
 /** The newest version of the family of `name` that Bird delivered in `turns` (the answers' files, with their data):
@@ -760,7 +827,7 @@ export function newestDelivered(turns, name) {
   const want = officeFamily(name);
   let best = null;
   for (const turn of Array.isArray(turns) ? turns : []) {
-    if (!turn || turn.role !== "assistant") continue;
+    if (!visibleDelivery(turn)) continue;
     for (const f of Array.isArray(turn.files) ? turn.files : []) {
       if (!f || typeof f.name !== "string" || typeof f.data !== "string" || !f.data) continue;
       const fam = officeFamily(f.name);
@@ -799,6 +866,8 @@ export const WORDS = {
     calcCount: "{numbers} nombres sur {cells} cellules, calculé par Bird.",
     before: "avant", after: "après", changed: "Changements", explain: "Formule de {ref}", value: "Valeur", precedents: "Antécédents",
     busyEdit: "Le classeur a changé. Vérifiez la nouvelle version et réessayez.",
+    rateWait: "Le tableur a reçu trop de demandes. Réessayez dans {n} s.",
+    refreshFirst: "Cliquez sur « Réessayer » pour afficher la version à jour avant de la modifier.",
     englishNames: "Noms anglais", nameBox: "Cellule", formulaBar: "Formule ou valeur", close: "Fermer", sheetsTabs: "Feuilles",
     sum: "Somme", mean: "Moyenne", count: "Nb", askBird: "Demander à Bird", askPrefix: "Sur {range} : ", loading: "Ouverture du classeur…",
     saved: "Version {n} : {title}", rejected: "Formule refusée", sortAsc: "Trier de A à Z", sortDesc: "Trier de Z à A",
@@ -884,6 +953,8 @@ export const WORDS = {
     calcCount: "{numbers} numbers out of {cells} cells, computed by Bird.",
     before: "before", after: "after", changed: "Changes", explain: "Formula of {ref}", value: "Value", precedents: "Precedents",
     busyEdit: "This workbook changed. Check the latest version and try again.",
+    rateWait: "The spreadsheet received too many requests. Try again in {n} s.",
+    refreshFirst: "Click “Try again” to load the latest version before editing.",
     englishNames: "English names", nameBox: "Cell", formulaBar: "Formula or value", close: "Close", sheetsTabs: "Sheets",
     sum: "Sum", mean: "Average", count: "Count", askBird: "Ask Bird", askPrefix: "On {range}: ", loading: "Opening the workbook…",
     saved: "Version {n}: {title}", rejected: "Formula rejected", sortAsc: "Sort A to Z", sortDesc: "Sort Z to A",

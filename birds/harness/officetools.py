@@ -182,9 +182,22 @@ def resolve_for(ctx, asked: str, *, write: bool = False) -> tuple[Path, int, dic
     Other files and earlier versions remain readable as references. All versions
     stay in the numbering map so a revision of v1 never overwrites an existing v2.
     """
+    from birds.harness.tools.files import OUT_DIR
+
     selected = review_request(ctx)
     if not selected:
-        return resolve(ctx.workspace, asked)
+        got = resolve(ctx.workspace, asked)
+        if got and got[0].suffix.lower() in (".docx", ".pptx"):
+            # A kept workspace can still contain the original Bird delivery.
+            # A browser edit reuses its name. Only an output from THIS turn wins.
+            path, version, family_paths = got
+            root = Path(ctx.workspace).resolve()
+            outputs = getattr(ctx, "files", None) or []
+            if (path.parent == root / OUT_DIR and path.relative_to(root).as_posix() not in outputs
+                    and (source := _review_source(ctx, path.name))):
+                family_paths[version] = source
+                return source, version, family_paths
+        return got
     name = re.split(r"[\\/]", str(asked or "").strip())[-1]
     stem, ext, original = family(selected)
     base, suffix, wanted = family(name)
@@ -200,8 +213,6 @@ def resolve_for(ctx, asked: str, *, write: bool = False) -> tuple[Path, int, dic
         raise guard.ToolError(f"The selected original « {selected} » is unavailable. Ask to reopen the exact file.")
     got = versions(ctx.workspace, selected)
     got[original] = source
-    from birds.harness.tools.files import OUT_DIR
-
     made = set(getattr(ctx, "files", None) or [])
     root = Path(ctx.workspace).resolve()
     allowed = {original}
@@ -225,6 +236,24 @@ def context_families(ctx) -> list[dict]:
         return families(ctx.workspace)
     name = review_target(ctx)
     return [{"name": name, "latest": name, "versions": [family(name)[2]]}] if name else []
+
+
+def original_context(ctx, path: Path, lang: str) -> str:
+    """A previous delivery with no matching generator must be revised from its actual Office bytes."""
+    from birds.harness.tools.actions import MADE_DIR
+
+    if path.parent.parent != Path(ctx.workspace).resolve() / MADE_DIR:
+        return ""
+    if review_request(ctx) and getattr(ctx, "office", None):
+        # Reuse the native writer's fingerprint check for the focused tool list.
+        ctx.office["edit_original"] = path.name
+    name = " ".join(re.sub(r"[«»\"()\[\]<>{}]", " ", path.name).split())[:120]
+    tool = "make_word" if path.suffix.lower() == ".docx" else "make_deck"
+    if lang == "en":
+        return (f"To revise {name}, preserve manual edits. No matching source script. Read the actual file "
+                f"with read_file and change it with edit_office_file. Do not regenerate it with {tool}.")
+    return (f"Pour réviser {name}, conserve les retouches manuelles. Aucun script à jour. Lis le fichier réel "
+            f"avec read_file et modifie-le avec edit_office_file. Ne le recrée pas avec {tool}.")
 
 
 def _read(path: Path) -> bytes:
@@ -366,15 +395,15 @@ def context_line(ctx, lang: str) -> str:
 def _next_path(ctx, src: Path, got: dict[int, Path]) -> tuple[Path, int]:
     from birds.harness.tools.files import OUT_DIR
 
-    stem, ext, _ = family(src.name)
+    stem, ext, current = family(src.name)
     n = max(got) + 1
-    if max(got) == 1 and ext == ".xlsx":
+    if ext == ".xlsx":
         # the person's workbook already changed in the Classeur (its card said « version 2, 3… »: the browser's
         # patch log, replayed on this copy by workbook/hooks._as_seen): the file's next version comes after those,
         # never a second « version 2 » (journey MB, 11/12/2026)
         from birds.harness.workbook import agenttool
 
-        n = max(n, agenttool.patch_count(ctx.workspace, got[1].name) + 2)
+        n = max(n, current + agenttool.patch_count(ctx.workspace, src.name) + 1)
     if n > MAX_VERSIONS:
         raise guard.ToolError("this file already has 99 versions")
     out = Path(ctx.workspace).resolve() / OUT_DIR
@@ -483,7 +512,7 @@ def model_text(entry: dict) -> str:
 # ---------------------------------------------------------------- the tools
 
 
-_MAKERS = {"make_slides": ".pptx", "make_document": ".docx", "make_sheet": ".xlsx"}
+_MAKERS = {"make_slides": ".pptx", "make_deck": ".pptx", "make_document": ".docx", "make_sheet": ".xlsx"}
 
 
 def no_rebuild(ctx, tool: str) -> None:

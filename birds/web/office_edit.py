@@ -16,12 +16,24 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 MAX_FILE_B64 = 4_200_000
 MAX_UPLOADS = 6
 MAX_UPLOAD_B64 = 2_800_000
 MAX_SLIDES, MAX_SECTIONS, MAX_TEXT = 60, 40, 200_000
+
+
+class NativeBody(BaseModel):
+    """The original bytes belong to this request only. An edit must also identify the inspected version."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+    name: str = Field(min_length=6, max_length=180)
+    data: str = Field(min_length=1, max_length=MAX_FILE_B64)
+    edits: list[dict] = Field(default_factory=list, max_length=200)
+    sha256: str | None = Field(default=None, pattern=r"^[a-fA-F0-9]{64}$")
+    lang: Literal["fr", "en"] = "fr"
+    runner_ask: bool | None = None
 
 
 class Upload(BaseModel):
@@ -138,6 +150,14 @@ def rebuild_media(body: OfficeBody, workdir: Path) -> list:
 
 def make_router(settings, guard_request, check_access) -> APIRouter:
     router = APIRouter()
+
+    @router.post("/api/office/native")
+    def office_native(body: NativeBody, request: Request) -> dict:
+        guard_request(request)
+        check_access(request)
+        from . import native_office
+
+        return native_office.apply(body, settings)
 
     @router.post("/api/office")
     def office_edit(body: OfficeBody, request: Request) -> dict:

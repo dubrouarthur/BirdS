@@ -294,7 +294,7 @@ def embedded(data: bytes) -> tuple[str, dict] | None:
         root = ET.fromstring(raw)
         code = root.findtext(f"{{{NS}}}script") or ""
         man = json.loads(root.findtext(f"{{{NS}}}manifest") or "{}")
-        return (code, man) if code.strip() else None
+        return (code, man) if code.strip() and isinstance(man, dict) else None
     except (KeyError, zipfile.BadZipFile, ET.ParseError, ValueError):
         return None
 
@@ -485,6 +485,10 @@ def _base(ctx, path: str, kind: str) -> tuple[Path, int, dict, str, dict, bytes]
     if found is None:
         if officetools.review_request(ctx):
             raise guard.ToolError(f"« {src.name} » has no current script. Use edit_office_file on that exact file.")
+        if kind == "docx":
+            raise guard.ToolError(f"« {src.name} » has no make_word script that still makes it (a file given in the "
+                                  "conversation, manually edited or changed with edit_office_file since). Preserve "
+                                  "its changes: use read_file then edit_office_file on this file.")  # fmt: skip
         raise guard.ToolError(f"« {src.name} » has no {k['tool']} script that still makes it (a file given in the "
                               "conversation, or changed with edit_office_file since): change it with "
                               f"edit_office_file, or make a new one with {k['tool']} and no path")  # fmt: skip
@@ -831,6 +835,9 @@ def context_line(ctx, lang: str) -> str:
             if got is None:
                 continue
             found = current(ctx, got[0])  # Bird's own file, unchanged since: never a third party's « script »
+            if kind == "docx" and not found and (note := officetools.original_context(ctx, got[0], lg)):
+                out.append(note)
+                break
             if found and len(found[0]) <= CONTEXT_CODE:
                 out.append(CONTEXT[lg].format(what=WHAT[lg][kind], tool=KINDS[kind]["tool"], name=f["name"], v=got[1],
                                               code=found[0]))  # fmt: skip

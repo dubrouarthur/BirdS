@@ -422,3 +422,60 @@ test("chart anchors snap to variable widths, respect frozen panes and allow plac
   assert.deepEqual(K.chartAnchor(edges, 28, -40, -100, 2, 1), { r: 2, c: 3 });
   assert.deepEqual(K.chartAnchor(edges, 28, 1e9, 1e9), { r: K.MAX_ROW, c: K.MAX_COL });
 });
+
+test("the card, grid, conversation and next prompt share a restorable delivery log", () => {
+  const file = { name: "Ventes-v2.xlsx", data: "base" };
+  const conv = { turns: [{ role: "assistant", files: [file] }] };
+  const grid = K.workbookRecord(file);
+  const card = K.workbookRecord(file);
+  const docs = [{ name: "notes.txt" }, { name: "ventes.xlsx", sent: true }];
+  const change = { id: "p1", ops: [K.editOp("Ventes", 3, 4, "=B3*C3")] };
+  assert.equal(K.workbookDocs(conv, docs, {}), docs);
+  K.setOpenWorkbook(conv, grid);
+  assert.equal(K.workbookDocs(conv, docs, {})[0].content, "base");
+  assert.ok(K.appendPatch(grid, change, 2));
+  assert.equal(K.logOf(card)[0], change);
+  K.setOpenWorkbook(conv, null);
+  const saved = JSON.parse(JSON.stringify(conv));
+  const [book, other, ...rest] = K.workbookDocs(saved, docs, {});
+  assert.equal(book.name, "Ventes-v2.xlsx");
+  assert.equal(book.content, "base");
+  assert.equal(book.encoding, "base64");
+  assert.ok(book.sent && book.workbookSource);
+  assert.deepEqual(book.wb.patches, [change]);
+  assert.equal(other, docs[0]);
+  assert.deepEqual(rest, []);
+  assert.ok(K.undoPatch(book));
+  assert.equal(K.appendPatch(book, change, 2), false);
+  assert.ok(K.appendPatch(book, change, 2, { redo: true }));
+  K.restoreVersion(book, 1);
+  assert.deepEqual(saved.turns[0].files[0].wb.patches, []);
+  assert.equal(saved.turns[0].files[0].data, "base");
+});
+
+test("open delivery wins among homonyms, hidden branches, fresh uploads and other conversations stay isolated", () => {
+  const file = { name: "Ventes.xlsx", data: "older", wb: { patches: [{ id: "p" }] } };
+  const current = { name: file.name, data: "today" };
+  const conv = { turns: [file, current].map(f => ({ role: "assistant", files: [f] })) };
+  assert.deepEqual(K.workbookDocs(conv, [], {}), []);
+  const scope = { kind: "workbook", name: file.name };
+  assert.equal(K.workbookDocs(conv, [], { scope })[0].content, "today");
+  K.setOpenWorkbook(conv, K.workbookRecord(file));
+  assert.equal(K.workbookDocs(conv, [], { sel: scope })[0].content, "older");
+  assert.deepEqual(K.workbookDocs(conv, [], { scope: { kind: "photo" } }), []);
+  assert.deepEqual(K.workbookDocs({ turns: [] }, [], { scope }), []);
+  const docs = [{ name: "ventes-v3.xlsx", content: "mine", sent: true }];
+  assert.equal(K.workbookDocs(conv, docs, { attachments: docs }), docs);
+  for (const prop of ["shared", "hidden"]) {
+    conv.turns[0][prop] = true;
+    assert.equal(K.deliveredFile(conv, file.name, file), null);
+    assert.deepEqual(K.workbookDocs(conv, [], { scope }), []);
+    conv.turns[0][prop] = false;
+  }
+  K.setOpenWorkbook(conv, null);
+  current.name = "Ventes-v2.xlsx";
+  assert.deepEqual(K.workbookDocs(conv, [], {}), []);
+  const original = { name: file.name, sent: true, wb: file.wb };
+  assert.deepEqual(K.workbookDocs(conv, [original], {}), []);
+  assert.equal(K.workbookDocs(conv, [], { scope })[0].content, "older");
+});

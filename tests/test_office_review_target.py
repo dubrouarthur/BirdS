@@ -1,5 +1,6 @@
 """Revisions from the chat's native editor keep the selected source even if the model drops -v1."""
 
+import base64
 import io
 from types import SimpleNamespace
 
@@ -107,6 +108,60 @@ def test_original_script_context_and_refusal_to_rebuild(selection):
     assert not ctx.files
 
 
+@pytest.mark.parametrize(("kind", "tool", "lang"), [("docx", "make_word", "fr"), ("pptx", "make_deck", "en")])
+@pytest.mark.parametrize("keep_script", [True, False])
+def test_agent_preserves_manual_changes_in_browser_delivery(tmp_path, kind, tool, lang, keep_script):
+    from birds.web import made
+    from tests.test_office_edit_tools import agent_for, call, offered
+
+    name = "Plan." + kind
+    original = package(kind, "Original 2024")
+    # Simulate both a manual save keeping custom XML and an editor stripping it.
+    module = doccode if kind == "docx" else deckcode
+    result = io.BytesIO()
+    stream = io.BytesIO(original) if keep_script else None
+    if kind == "docx":
+        doc = Document(stream)
+        p = doc.paragraphs[0] if keep_script else doc.add_paragraph()
+        p.text = "Retouche 2024"
+        p.runs[0].bold = True
+    else:
+        doc = Presentation(stream)
+        slide = doc.slides[0] if keep_script else doc.slides.add_slide(doc.slide_layouts[0])
+        slide.shapes.title.text = "Retouche 2024"
+        slide.notes_slide.notes_text_frame.text = "Notes privées"
+    doc.save(result)
+    edited = result.getvalue()
+    if keep_script:
+        code, manifest = module.embedded(edited)
+        assert "Original 2024" in code and manifest["fp"] != module.fingerprint(edited)
+    else:
+        assert not module.embedded(edited)
+    made.write(tmp_path, [{"name": name, "turn": 1, "content": base64.b64encode(edited)}])
+    prompt = (f"Modifie « {name} ».\nPage 1 — Remplace 2024 par 2026.\n"
+              "Conserve le reste et fournis une nouvelle version modifiable." if lang == "fr" else
+              f"Edit « {name} ».\nSlide 1 — Change 2024 to 2026.\nPreserve the rest and return a new editable version.")
+    agent, llm = agent_for([
+        call("read_file", path=name),
+        call("edit_office_file", path=name, operations=[{"op": "replace_text", "find": "2024", "replace": "2026"}]),
+        "OK.",
+    ], tmp_path, runner_url="http://runner.invalid", runner_token="fixture")
+    run = agent.run(prompt, lang=lang)
+    assert "Original 2024" not in llm.prompts[0]
+    assert ("retouches manuelles" if lang == "fr" else "manual edits") in llm.prompts[0]
+    assert tool not in offered(llm) and {"read_file", "edit_office_file", "run_office_script"} <= set(offered(llm))
+    assert "Retouche 2024" in llm.prompts[1]
+    assert run.files == ["bird_out/Plan-v2." + kind]
+    revision = tmp_path / run.files[0]
+    if kind == "docx":
+        p = Document(revision).paragraphs[0]
+        assert p.text == "Retouche 2026" and p.runs[0].bold
+    else:
+        slide = Presentation(revision).slides[0]
+        assert slide.shapes.title.text == "Retouche 2026"
+        assert slide.notes_slide.notes_text_frame.text == "Notes privées"
+
+
 def test_script_receives_the_exact_original(selection, monkeypatch):
     ctx, old, latest, bare = selection
     sent = {}
@@ -140,6 +195,35 @@ def test_ordinary_follow_up_and_bare_card_are_distinct(selection):
     assert not officetools.review_target(ctx)
     assert "Other 2025" in files.read_file({"path": bare}, ctx)
     assert officetools.resolve_for(ctx, bare, write=True)[0] == latest
+
+
+def test_unpinned_follow_up_prefers_manual_save_over_kept_output_with_same_name(selection):
+    ctx, _, latest, bare = selection
+    ctx.request = "Remplace 2025 par 2026 dans le fichier."
+    ctx.office = {"files": True, "runner": True}
+    out = ctx.workspace / files.OUT_DIR
+    out.mkdir()
+    (out / latest.name).write_bytes(latest.read_bytes())
+    word = latest.suffix == ".docx"
+    module, extra = (doccode, ("docx",)) if word else (deckcode, ())
+    doc = Document(latest) if word else Presentation(latest)
+    if word:
+        doc.paragraphs[0].text = "Retouche 2025"
+    else:
+        doc.slides[0].shapes.title.text = "Retouche 2025"
+    doc.save(latest)
+    assert module.current(ctx, latest) is None
+    assert module.current(ctx, out / latest.name)
+    assert "retouches manuelles" in module.context_line(ctx, "fr")
+    assert "Retouche 2025" in files.read_file({"path": bare}, ctx)
+    with pytest.raises(guard.ToolError, match="edit_office_file"):
+        module.run(None, {"path": bare, "code": "old_script()"}, RUN, ctx, *extra)
+    args = {"path": bare, "operations": [{"op": "replace_text", "find": "2025", "replace": "2026"}]}
+    officetools.edit(None, args, RUN, ctx)
+    assert "Retouche 2026" in files.read_file({"path": bare}, ctx)
+    with pytest.raises(guard.ToolError, match="being edited in place"):
+        module.run(None, {"code": "new()"}, RUN, ctx, *extra)
+    assert ctx.files == ["bird_out/Plan-v3" + latest.suffix]
 
 
 def test_review_header_does_not_match_an_example_or_truncate_a_version_suffix(tmp_path):

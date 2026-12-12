@@ -69,7 +69,7 @@ def office_driver(tmp_path, local_machine, cfg, monkeypatch):  # noqa: F811
         workspace=workspace,
         agent_first=True,
         runner_ask=False,
-        allowed_tools=("calculator", "make_slides", "make_document"),
+        allowed_tools=("calculator", "make_slides", "make_document", "read_file"),
     )
     # Simulate the account already resolved by middleware. Keep identity lookup, access gates
     # and binding of the Office capability to the signed-in account on their actual web path.
@@ -100,10 +100,14 @@ def office_driver(tmp_path, local_machine, cfg, monkeypatch):  # noqa: F811
         llm = SimpleNamespace(generate=lambda *a, **kw: pytest.fail("unexpected classic generation"))
         agent = Agent(llm, None, config, http=client, search=False)
 
-        def invoke(prompt, actions, final=FINAL):
+        def invoke(prompt, actions, final=FINAL, made=None):
             machine.actions = [*actions, None]
             monkeypatch.setattr(cli, "stream_reply", _narrated(cli.stream_reply, final))
-            request = backends.ChatRequest(messages=[{"role": "user", "content": prompt}], runner_ask=False)
+            messages = [{"role": "user", "content": prompt}]
+            if made:
+                messages[:0] = [{"role": "user", "content": "Crée un document."},
+                                {"role": "assistant", "content": "Voici la première version."}]
+            request = backends.ChatRequest(messages=messages, runner_ask=False, made=made)
             request.atelier_turn = atelier_turn.bind(web_request, settings)
             assert callable(request.atelier_turn.office)
             events = []
@@ -120,6 +124,59 @@ def office_driver(tmp_path, local_machine, cfg, monkeypatch):  # noqa: F811
             return run, events, machine, workspace
 
         yield invoke
+
+
+@pytest.mark.parametrize("ext", ["docx", "pptx"])
+@pytest.mark.parametrize("script", [False, True])
+def test_office_cli_preserves_the_manual_revision(office_driver, ext, script):
+    from tests.test_office_review_target import package
+
+    original = package(ext, "Initial 2024")
+    source = io.BytesIO(original)
+    if ext == "docx":
+        doc = Document(source)
+        doc.paragraphs[0].runs[0].text = "Retouche 2024"
+    else:
+        doc = Presentation(source)
+        doc.slides[0].shapes.title.text = "Retouche 2024"
+        doc.slides[0].notes_slide.notes_text_frame.text = "Notes conservées"
+    edited = io.BytesIO()
+    doc.save(edited)
+    name = "Plan-v2." + ext
+    made = [{"name": "Plan-v1." + ext, "turn": 1, "content": base64.b64encode(original).decode()},
+            {"name": name, "turn": 2, "content": base64.b64encode(edited.getvalue()).decode()}]
+    prompt = (f"Modifie « {name} ».\nPage 1 — Remplace 2024 par 2026.\n"
+              "Conserve le reste et fournis une nouvelle version modifiable.")
+    actions = [("mcp__bird__read_attachment", {"path": name}),
+               ("mcp__bird__edit_office_file", {"path": name, "operations": [
+                   {"op": "replace_text", "find": "2024", "replace": "2026"}]})]
+    if script:
+        # A map read taints the turn. Use a self-contained native script, then verify the actual output.
+        code = ('import docx\nd = docx.Document("in.docx")\nr = d.paragraphs[0].runs[0]\n'
+                'r.text = r.text.replace("2024", "2026")\nd.save("out.docx")' if ext == "docx" else
+                'from pptx import Presentation\nd = Presentation("in.pptx")\nr = d.slides[0].shapes.title\n'
+                'r.text = r.text.replace("2024", "2026")\nd.save("out.pptx")')
+        actions = [("mcp__bird__run_office_script", {"path": name, "code": code}),
+                   ("mcp__bird__read_attachment", {"path": "Plan-v3." + ext})]
+    run, _, machine, workspace = office_driver(prompt, actions, "Année corrigée.", made=made)
+    if script:
+        assert "Retouche 2026" in str(machine.requests[2]["messages"]), str(machine.requests[1]["messages"][-1])[:500]
+    else:
+        assert "Retouche 2024" in str(machine.requests[1]["messages"])
+    tools = {t["function"]["name"] for t in machine.requests[0]["tools"]}
+    assert "mcp__bird__run_office_script" in tools
+    assert not tools.intersection({"mcp__bird__make_word", "mcp__bird__make_deck", "mcp__bird__web_search"})
+    assert run.files == ["bird_out/Plan-v3." + ext]
+    assert delivery_previews.delivered_previews(run)[1] == run.files[0]
+    assert "Aperçu indisponible" not in run.answer
+    dest = workspace / run.files[0]
+    if ext == "docx":
+        p = Document(dest).paragraphs[0]
+        assert p.text == "Retouche 2026" and p.runs[0].bold
+    else:
+        slide = Presentation(dest).slides[0]
+        assert slide.shapes.title.text == "Retouche 2026"
+        assert slide.notes_slide.notes_text_frame.text == "Notes conservées"
 
 
 @pytest.mark.parametrize(

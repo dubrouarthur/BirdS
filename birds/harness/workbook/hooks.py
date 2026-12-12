@@ -17,6 +17,7 @@ import json
 import logging
 import re
 import secrets
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -170,28 +171,39 @@ def _newer_version(workspace: Path, name: str) -> bool:
     try:
         from birds.harness import officetools
 
-        return name.lower().endswith(".xlsx") and max(officetools.versions(Path(workspace), name) or {1: None}) > 1
+        current = officetools.family(name)[2]
+        return name.lower().endswith(".xlsx") and max(officetools.versions(Path(workspace), name), default=0) > current
     except Exception:  # noqa: BLE001
         return False
 
 
-def _as_seen(path: Path, st) -> None:
+def _as_seen(path: Path, st) -> bool:
     """Before the agent loop takes the turn: the request's own copy of an .xlsx becomes the workbook as the person
     sees it, the browser's patch log replayed (``st``). The loop's office tools (read_file, edit_office_file,
     run_office_script) open the file on disk: without this they started again from the file as first attached and
     the changes of the earlier turns were lost in the version they delivered (live 11/12/2026, « ventes-2025.xlsx »:
     turn 1's « Synthèse » sheet and chart were missing from turn 2's file). Only a file with a patch log (a web
     request, whose workspace is its own temporary copy); never raises."""
+    temp = None
     try:
         if not st.history or path.suffix.lower() != ".xlsx":
-            return
+            return True
         from birds.harness.workbook import export as E
 
-        data = E.save(st, "xlsx")[0]
-        if data:
-            path.write_bytes(data)
-    except Exception:  # noqa: BLE001 - the loop then reads the file as attached
-        log.warning("workbook not materialized for the agent loop", exc_info=True)
+        data, _, _, report = E.save(st, "xlsx")
+        if not data or report.get("lost"):
+            return False
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+            temp = Path(f.name)
+            f.write(data)
+        temp.replace(path)
+        return True
+    except Exception:  # noqa: BLE001 - never leave part of the workbook on disk
+        log.warning("workbook not materialized for the agent loop")
+        return False
+    finally:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
 
 
 def _hand_over(why: str, meta: dict) -> ToAgent:
@@ -253,10 +265,36 @@ def _blocked(st, lang: str, reason: str) -> WbPrep:
     return _prep(st, card, "refused", lang, {"why": reason}, [], None, {"source": "history"})
 
 
+def stage_xlsx(workspace, names, patches, selection, lang):
+    """Replay only the active attachment before even the plain table reader opens it.
+
+    The web request has its own copy. Keep the replayed state for the planner, so a chart
+    move or an insertion does not run twice. A different version cannot inherit this log.
+    """
+    if not patches:
+        return None
+    from birds.harness import officetools
+
+    path = next((workspace / n for n in names if handles(n) and (workspace / n).is_file()), None)
+    if path is None or path.suffix.lower() != ".xlsx":
+        return None
+    log_entries = _patches_for(patches, path.name)
+    if not log_entries or (selection and _selection_for(selection, path.name) is None):
+        return None
+    root = workspace.resolve()
+    if path.is_symlink() or path.parent.is_symlink() or path.resolve().parent not in (root, root / "pieces-jointes"):
+        return None
+    st, error = load(path, path.name, log_entries, lang)
+    versions = officetools.versions(workspace, path.name)
+    if error or versions.get(max(versions, default=0)) != path.resolve() or not _as_seen(path, st):
+        return _blocked(st, lang, HISTORY_ERROR[lang])
+    return st
+
+
 def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, llm=None, tok=None, history=None,
             mode: str = "rules", structured: str = "", budget: float | None = None, cache_salt: str | None = None,
             fresh: list[str] | None = None, patches: dict | None = None,
-            frame=None, selection: dict | None = None) -> WbPrep | Handoff | None:  # fmt: skip
+            frame=None, selection: dict | None = None, staged=None) -> WbPrep | Handoff | None:  # fmt: skip
     """The workbook turn; a ``Handoff`` when the turn is a plain computation (or none) for the data card; None when
     there is no workbook. ``frame``: the main table as the data card reads it (the analysis part of the schema).
     ``selection``: {file name: {"sheet", "range"}}, the range selected in the workbook's Bird panel (a turn sent from
@@ -276,7 +314,11 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
     name = path.name
     new = fresh is None or name in {Path(n).name for n in fresh}
     try:
-        st, replay_err = load(path, name, _patches_for(patches, name), lang)
+        if staged is None:
+            staged = stage_xlsx(workspace, names, patches, selection, lang)
+        if isinstance(staged, WbPrep):
+            return staged
+        st, replay_err = (staged, "") if staged is not None else load(path, name, _patches_for(patches, name), lang)
         if replay_err:
             return _blocked(st, lang, HISTORY_ERROR[lang])
         findings = A.run(st.book, st.map, lang)
@@ -308,10 +350,8 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
         # never a silent partial plan: what the model could not plan is not replaced by the rules' guess of an edit
         # (live 11/12/2026, three changes asked: the refused model plan fell back to rules that made none of them)
         if plan is not None and plan["intent"] == planner.AGENT:
-            _as_seen(path, st)
             raise _hand_over("the planner handed over", meta)
         if planned.source == "fallback" and (meta.get("invalid") or (plan is not None and plan["intent"] == "edit")):
-            _as_seen(path, st)
             raise _hand_over(str(meta.get("fallback") or "no model plan"), meta)
     if plan is None or plan["intent"] in ("none", "formula_help") or (
             plan["intent"] == "query" and not plan["query"] and not plan.get("calc")):  # fmt: skip
@@ -333,10 +373,7 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
     if got.planned.get("source") == "history":
         return got
     if to_agent and got.card.get("error") and plan["intent"] == "edit":
-        try:  # the refused patch may have half-changed ``st``: the file as the person sees it is read again
-            _as_seen(path, load(path, name, _patches_for(patches, name), lang)[0])
-        except Exception:  # noqa: BLE001
-            log.debug("workbook not materialized", exc_info=True)
+        # A refused operation can mutate st. The staged file still has only the user's edits.
         raise _hand_over("the patch was refused when applied: " + str(got.card["error"]), meta)
     if to_agent and (got.card.get("patch") or {}).get("applied") and got.note.endswith("]"):
         # a model that can call tools is told the work is done (live 11/12/2026, Bird 35B: after the patch was

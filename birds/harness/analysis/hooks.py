@@ -177,12 +177,15 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
         fecs = {p.name for p in ledger_hooks.find_fecs(workspace, names)}
         names = [n for n in names if Path(n).name not in fecs]
     try:
+        staged = workbook_hooks.stage_xlsx(workspace, names, patches, selection, lang)
+        if isinstance(staged, workbook_hooks.WbPrep):
+            return staged
         loaded = _load(workspace, names, words)
         if loaded is None:
             # a workbook the table reader cannot shape (no header row…) is still the workbook module's
             wb = workbook_hooks.prepare(workspace, names, words, lang, llm=llm, tok=tok, history=history, mode=mode,
                                         structured=structured, budget=budget, cache_salt=cache_salt, fresh=fresh,
-                                        patches=patches, selection=selection)  # fmt: skip
+                                        patches=patches, selection=selection, staged=staged)  # fmt: skip
             return wb if isinstance(wb, workbook_hooks.WbPrep) else None
         name, table, origin = loaded
         new = origin == "pasted" or fresh is None or name in {Path(n).name for n in fresh}
@@ -199,7 +202,7 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
             # back here (``handoff``) with the analysis spec the same call chose
             wb = workbook_hooks.prepare(workspace, names, words, lang, llm=llm, tok=tok, history=history, mode=mode,
                                         structured=structured, budget=budget, cache_salt=cache_salt, fresh=fresh,
-                                        patches=patches, frame=f, selection=selection)  # fmt: skip
+                                        patches=patches, frame=f, selection=selection, staged=staged)  # fmt: skip
             if isinstance(wb, workbook_hooks.WbPrep):
                 return wb
             planned = _from_handoff(wb, f, question or "", history, lang)

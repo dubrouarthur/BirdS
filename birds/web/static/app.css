@@ -5454,7 +5454,7 @@ body.is-page-drop .page-drop {
   }
 }
 @media (min-width: 1180px) {
-  .file-card.file-slides {
+  html:not(.cv-open) .file-card.file-slides {
     margin-inline: min(0px, calc((100% - var(--deck-w) - 20px) / 2));
   }
 }

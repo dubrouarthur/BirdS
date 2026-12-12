@@ -202,6 +202,12 @@ class Turn:
             if k in CARRY:
                 setattr(ctx, k, v)
         ctx.office = agentfirst.office_on(ctx, cfg)
+        # tools/list and tools/call build the catalogue before restore() writes the sealed files.
+        revision = (session.get("context") or {}).get("office_revision")
+        if session.get("mode") == "work-docs" and revision in own and "read_file" in self.agent._allowed():
+            from birds.harness import runner
+
+            ctx.office = {"files": True, "runner": runner.configured(cfg)}
         deck, docs = agentfirst.deck_on(ctx, cfg), agentfirst.docs_on(ctx, cfg)
         self.agent._meta = agentfirst.schemas([], False, ctx.office, deck=deck, docs=docs)
         self.ctx = ctx

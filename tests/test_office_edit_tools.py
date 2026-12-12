@@ -1020,6 +1020,74 @@ def test_the_agent_loop_gets_the_workbook_as_the_person_sees_it(tmp_path):
     assert wb_hooks._newer_version(tmp_path, "ventes.xlsx") is False
     (tmp_path / "ventes-v2.xlsx").write_bytes(path.read_bytes())
     assert wb_hooks._newer_version(tmp_path, "ventes.xlsx") is True
+    assert not wb_hooks._newer_version(tmp_path, "ventes-v2.xlsx")
+
+
+def test_user_chart_move_survives_the_next_agent_edit_on_a_delivered_file(tmp_path, monkeypatch):
+    from openpyxl import load_workbook
+    from openpyxl.chart import BarChart, Reference
+
+    from birds.harness.analysis import hooks
+
+    path = tmp_path / "ventes-v2.xlsx"
+    wb = load_workbook(io.BytesIO(xlsx_bytes()))
+    chart = BarChart()
+    chart.add_data(Reference(wb.active, min_col=2, min_row=1, max_row=5), titles_from_data=True)
+    wb.active.add_chart(chart, "E1")
+    wb.save(path)
+    move = {"op": "move_chart", "sheet": "Ventes", "index": 0, "from": "E1", "at": "H13"}
+    monkeypatch.setattr(wb_hooks, "agent_profile", lambda llm: True)
+    llm = Scripted([json.dumps({"intent": "agent"})])
+    assert hooks.prepare(tmp_path, [path.name], "Ajoute aussi un total", llm=llm, tok=Tok(), mode="hybrid",
+                         patches={path.name: [{"ops": [move]}]}, structured="json") is None
+    assert llm.prompts  # v2 is the active version, not an outdated attachment
+    ctx = ctx_for(tmp_path)
+    officetools.edit(None, {"path": "ventes.xlsx", "operations": [
+        {"op": "set_value", "id": "Ventes!B6", "value": "=SUM(B2:B5)"}]}, RunStub(), ctx)
+    ws = load_workbook(tmp_path / "bird_out" / "ventes-v4.xlsx").active
+    assert ws["B6"].value == "=SUM(B2:B5)"
+    (chart,) = ws._charts
+    assert (chart.anchor._from.row, chart.anchor._from.col) == (12, 7)
+
+
+def test_analysis_and_read_file_use_the_same_changed_attachment(tmp_path):
+    from birds.harness.analysis import hooks
+
+    folder = tmp_path / "pieces-jointes"
+    folder.mkdir()
+    name = "ventes.xlsx"
+    original = xlsx_bytes()
+    (folder / name).write_bytes(original)
+    (folder / "other.xlsx").write_bytes(original)
+    patch = {"ops": [{"op": "set_values", "range": "Ventes!B2", "values": [[8654]]}]}
+    prep = hooks.prepare(tmp_path, ["pieces-jointes/" + name, "pieces-jointes/other.xlsx"], "Bonjour",
+                         patches={name: [patch], "other.xlsx": [patch]})
+    assert "8654" in str(prep.frame.col("Ventes").values)
+    assert "8654" in files_tool.read_file({"path": name}, ctx_for(tmp_path))
+    assert (folder / "other.xlsx").read_bytes() == original
+
+
+@pytest.mark.parametrize("failure", ["newer", "bad_patch", "shadow", "export"])
+def test_never_overwrite_an_ambiguous_or_partly_replayed_workbook(tmp_path, monkeypatch, failure):
+    from birds.harness.analysis import hooks
+    from birds.harness.workbook import export
+
+    path = tmp_path / "ventes-v2.xlsx"
+    original = xlsx_bytes()
+    path.write_bytes(original)
+    patches = [{"ops": [{"op": "set_values", "range": "Ventes!B2", "values": [[45]]}]}]
+    if failure == "newer":
+        (tmp_path / "ventes-v3.xlsx").write_bytes(original)
+    elif failure == "bad_patch":
+        patches.append({"ops": [{"op": "invalid"}]})
+    elif failure == "shadow":
+        (tmp_path / "bird_out").mkdir()
+        (tmp_path / "bird_out" / path.name).write_bytes(original)
+    elif failure == "export":
+        monkeypatch.setattr(export, "save", lambda *_: (b"", "", "", {}))
+    got = hooks.prepare(tmp_path, [path.name], "analyse", patches={path.name: patches})
+    assert got.card["error"] and "patch" not in got.card
+    assert all(p.read_bytes() == original for p in tmp_path.rglob("*.xlsx"))
 
 
 # ---------------------------------------------------------------- second lot, 11/12/2026: excel-charts turn 2

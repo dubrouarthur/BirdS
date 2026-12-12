@@ -6,12 +6,27 @@ import { test } from "node:test";
 
 import {
   MADE_MAX, madeFiles, mediaWithin, namesFormat, bindReview, madePayload,
-  reviewDocs, reviewError, reviewFor, reviewName, selectForReview,
+  reviewDocs, reviewError, reviewFor, reviewName, selectForReview, nextOfficeName,
 } from "../../birds/web/static/made-data.js";
+import { workbookDocs, workbookRecord, setOpenWorkbook } from "../../birds/web/static/workbook-core.js";
 
 const file = (name, data = "QUJD") => ({ name, data, mime: "application/octet-stream" });
 const bird = (...files) => ({ role: "assistant", content: "", files });
 const me = (content) => ({ role: "user", content });
+
+test("the native revision replaces stale sources unless both versions are requested", () => {
+  const before = file("Plan.pptx"), after = {...file("Plan-v2.pptx","QUJE"),nativeEdit:true};
+  const lastUser = me("Change le titre"), turn = bird();
+  const conv = {turns:[bird(after,before),lastUser,turn]};
+  assert.equal(nextOfficeName(conv,before),"Plan-v3.pptx");
+  const send = () => madePayload(conv,turn,{docs:[],lastUser}).made?.map(f=>f.name);
+  assert.deepEqual(send(),[after.name]);
+  after.data = null;
+  assert.equal(send(),undefined);
+  after.data = "QUJE";
+  lastUser.content = "Compare les versions";
+  assert.deepEqual(send(),[after.name,before.name]);
+});
 
 const ui = { prefs: { lang: "fr" }, health: { limits: { max_binary_chars: 200_016 } } };
 function prepare(conv, selected) {
@@ -102,6 +117,35 @@ test("binary room includes attachments and images, excludes old duplicate source
     source.data = data;
     assert.match(reviewError(prepare(conv, source).target, conv, ui), /Rouvrez/);
   }
+});
+
+test("the selected workbook travels once as the attachment, with no older or newer family member in made", () => {
+  const source = file("Budget-v2.xlsx", "YQ==");
+  source.wb = { patches: [{ id: "p1" }] };
+  const user = me("Calculate the selected total");
+  user.sel = { kind: "workbook", name: source.name, sheet: "Ventes", range: "B3:B6" };
+  const turn = bird();
+  const conv = { turns: [
+    bird(file("Budget.xlsx"), source, file("Budget-v2.xlsm")), me("Retouche"),
+    bird(file("BUDGET-v3.XLSX"), file("Annexe.xlsx"), file("Outdated.docx")), user, turn,
+  ] };
+  setOpenWorkbook(conv, workbookRecord(source));
+  const docs = workbookDocs(conv, [{ name: "Budget.xlsx", sent: true }], user);
+  assert.deepEqual(docs.map(d => [d.name, d.content, d.wb]), [[source.name, source.data, source.wb]]);
+  const payload = madePayload(conv, turn, {
+    docs, lastUser: user, health: { limits: { max_binary_chars: 200_016 } },
+    canvas: { payload: () => ({}), fileStale: (_, __, name) => name === "Outdated.docx" },
+    sent: () => ["Budget-v4.xlsx", "logo.jpg"].map(name => ({ name, url: "data:image/png;base64,QUJD" })),
+  });
+  assert.deepEqual(payload.made.map(f => f.name), ["logo.jpg", "Annexe.xlsx", "Budget-v2.xlsm"]);
+});
+
+test("an ordinary attachment leaves earlier deliveries available as references", () => {
+  const turn = bird();
+  const conv = { turns: [bird(file("Ventes-v3.xlsx")), me("Compare"), turn] };
+  const docs = [{ name: "Ventes.xlsx", content: "YWJj", encoding: "base64" }];
+  const payload = madePayload(conv, turn, { docs });
+  assert.deepEqual(payload.made.map(f => f.name), ["Ventes-v3.xlsx"]);
 });
 
 test("the newest file of each name is sent, with the turn it came from", () => {

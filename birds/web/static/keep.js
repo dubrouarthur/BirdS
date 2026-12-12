@@ -5,6 +5,9 @@
 
 export const KEEP_BYTES = 40_000_000;
 export const KEEP_DAYS = 30;
+export const KEEP_FILE_B64 = 400_000;
+const GENERATED_IMAGE = /^bird-image-[0-9a-f]{8}-v\d{1,3}\.jpg$/;
+const OFFICE = /\.(?:docx|pptx)$/i;
 const DB = "bird-files";
 const STORE = "files";
 
@@ -58,12 +61,39 @@ export async function keep(conv, kind, name, value) {
   return !!ok;
 }
 
+// Two revisions can share a filename and even the same turn. Store an opaque local
+// reference with the file, never an index that would move when a revision is added.
+export function generatedKey(turn, file) {
+  if (!turn?.id || turn.shared || !file?.name) return "";
+  const name = `${turn.id}:${file.name}`;
+  if (GENERATED_IMAGE.test(file.name)) return name; // previous versions used this key
+  return OFFICE.test(file.name) && /^[a-f0-9]{32}$/.test(file.localRevision || "")
+    ? `${name}:${file.localRevision}` : "";
+}
+
+export async function keepGenerated(conv, turn, file) {
+  if (!conv?.id || conv.temp || !turn?.id || turn.shared || !file?.data || typeof file.data !== "string") return false;
+  if (file.data.length <= KEEP_FILE_B64) return true; // saveConv keeps smaller files inline
+  if (OFFICE.test(file.name)) {
+    if (!globalThis.crypto?.getRandomValues) return false;
+    file.localRevision = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, "0")).join("");
+  }
+  const key = generatedKey(turn, file);
+  return !!key && keep(conv.id, "generated", key, { content: file.data });
+}
+
 /** Every record of a conversation, by kind/name (their last use is refreshed). */
 export async function load(conv) {
-  const rows = await run("readonly", (s) => s.index("conv").getAll(conv));
+  // Refresh within the same transaction so a concurrent delete cannot be undone.
+  const rows = await run("readwrite", (s) => {
+    const req = s.index("conv").getAll(conv);
+    req.onsuccess = () => {
+      const now = Date.now();
+      for (const r of req.result) s.put({ ...r, at: now });
+    };
+    return req;
+  });
   if (!Array.isArray(rows)) return new Map();
-  const now = Date.now();
-  run("readwrite", (s) => rows.forEach((r) => s.put({ ...r, at: now })));
   return new Map(rows.map((r) => [`${r.kind}/${r.name}`, r.value]));
 }
 

@@ -944,7 +944,7 @@ def review_tools(offered: list[dict], target: str, steps: list, ctx) -> list[dic
     Names alone are enough to discover the rest. Leave each visible tool's schema intact.
     """
     native = "make_word" if target.lower().endswith(".docx") else "make_deck"
-    keep = _REVIEW_STEPS | {native}
+    keep = _REVIEW_STEPS if ctx.office.get("edit_original") == target else _REVIEW_STEPS | {native}
     if any(s.error or s.decision != "allow" or s.tool not in keep for s in steps):
         return offered
     names = {t["function"]["name"] for t in offered}

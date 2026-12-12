@@ -1076,12 +1076,19 @@ function fileActions(file, conv) {
   const ext = suffix.slice(1).toUpperCase();
   const p = file.preview || {};
   const type = file.mime || "application/octet-stream";
-  const save = file.data ? () => download(name, type, new Blob([b64ToBytes(file.data)], { type })) : null;
+  const save = file.data ? () => {
+    if (/^XLS[XM]?$/.test(ext) && file.wb?.patches?.length) {
+      return import("./workbook.js").then(m => state.conv === conv && m.downloadWorkbook(file));
+    }
+    return download(name, type, new Blob([b64ToBytes(file.data)], { type }));
+  } : null;
   // A generated Office file has a native source, even in older chats without a page
   // render. Importing it as a new canvas or rebuilding its plan loses the design.
   const office = ext === "DOCX" || ext === "PPTX";
   const review = (office && file.data) || (p.rendered && (p.pages?.length || p.slides?.length))
-    ? () => import("./doc-review.js").then(m => state.conv === conv && m.openReview(file, save, conv)) : null;
+    ? () => import("./doc-review.js").then(m => state.conv === conv && m.openReview(file, save, conv, {
+        onChange: turn => handlers.onChange?.(turn), download: next => fileActions(next, conv).save,
+      })) : null;
   const sheet = /^(XLSX|XLSM|XLS)$/.test(ext) && file.data && !file.workbook_too_large &&
     (activeMode() !== "server" || file.data.length <= 2800000)
     ? () => import("./workbook.js").then(m => state.conv === conv && m.openDelivered(file.name, { source: file })) : null;

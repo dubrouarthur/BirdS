@@ -269,8 +269,6 @@ const STALL_MS = 35000;
 state.agent = loadAgentMode(globalThis.localStorage, globalThis.sessionStorage);
 
 const PASTE_AS_FILE = 3000; // characters: longer pasted text becomes an attached document
-const GENERATED = /^bird-image-[0-9a-f]{8}-v\d{1,3}\.jpg$/;
-const KEEP_FILE_B64 = 400_000; // larger generated files are not kept in localStorage
 
 // — conversations (localStorage)
 
@@ -521,7 +519,7 @@ function slimTurn(turn) {
   return {
     ...rest,
     files: (rest.files || []).map((f) =>
-      f.data && f.data.length > KEEP_FILE_B64 ? { ...f, data: null } : f,
+      f.data && f.data.length > kept.KEEP_FILE_B64 ? { ...f, data: null } : f,
     ),
   };
 }
@@ -764,8 +762,9 @@ function keepThumbs(conv, user) {
 /** What this browser kept of the conversation's files (IndexedDB): the PDFs and office files come back, and the
  * images of earlier messages get their thumbnails back; what is gone stays « à joindre de nouveau ». */
 async function restoreKept(conv) {
+  if (pz.isTemp(conv)) return;
   const lost = (conv.attachments || []).filter((a) => a.lost);
-  const ghosts = [], pictures = [];
+  const ghosts = [], generated = [];
   const walk = (list) => {
     for (const turn of list || []) {
       if (turn.role === "user" && turn.id)
@@ -773,13 +772,13 @@ async function restoreKept(conv) {
           if (!img.thumb) ghosts.push([turn, img]);
       if (turn.role === "assistant" && !turn.shared)
         for (const f of turn.files || [])
-          if (!f.data && GENERATED.test(f.name)) pictures.push([turn, f]);
+          if (!f?.data && kept.generatedKey(turn, f)) generated.push([turn, f]);
       for (const tail of turn.alts?.list || [])
         if (Array.isArray(tail)) walk(tail);
     }
   };
   walk(conv.turns);
-  if (!lost.length && !ghosts.length && !pictures.length) return;
+  if (!lost.length && !ghosts.length && !generated.length) return;
   const map = await kept.load(conv.id);
   let changed = false;
   for (const doc of lost) {
@@ -794,9 +793,9 @@ async function restoreKept(conv) {
       changed = true;
     }
   }
-  for (const [turn, f] of pictures) {
-    const data = map.get(`generated/${turn.id}:${f.name}`)?.content;
-    if (data) { f.data = data; changed = true; }
+  for (const [turn, f] of generated) {
+    const data = map.get(`generated/${kept.generatedKey(turn, f)}`)?.content;
+    if (!f.data && data) { f.data = data; changed = true; }
   }
   for (const [turn, img] of ghosts) {
     const blob = map.get(`img/${turn.id}:${img.name}`)?.blob;
@@ -3750,10 +3749,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       if (event.plan !== undefined) turn.plan = PL.cleanPlan(event.plan); // the final checklist, or none
       lazy.mods.canvas?.onAnswer(conv, turn, event.canvas);
       turn.files.push(...(event.files || []));
-      if (!pz.isTemp(conv))
-        for (const f of event.files || [])
-          if (GENERATED.test(f.name) && f.data?.length > KEEP_FILE_B64)
-            kept.keep(conv.id, "generated", `${turn.id}:${f.name}`, { content: f.data });
+      for (const f of event.files || []) kept.keepGenerated(conv, turn, f);
       turn.text = "";
       if (turn.resume?.id && turn.files.length) {
         saveConv(conv);
@@ -4090,7 +4086,9 @@ async function prepareTurn(conv, turn, extra, resend, headers, agent, model) {
   const lastUser = conv.turns.filter((x) => x.role === "user").pop();
   const photo = lastUser?.scope?.kind === "photo";
   const target = photo ? null : MA.reviewFor(lastUser, lastUser?.content);
-  const docs = photo ? [] : MA.reviewDocs(conv.attachments, target);
+  let docs = photo ? [] : MA.reviewDocs(conv.attachments, target);
+  if (!photo && !target && conv.turns.some(t => Array.isArray(t.files) && t.files.some(f => /\.xls[xm]?$/i.test(f?.name))))
+    docs = (await import("./workbook-core.js")).workbookDocs(conv, docs, lastUser);
   const inProject = !photo && prj ? prj.turnExtras(conv, docs) : { attachments: [], payload: {} };
   if (target) inProject.attachments = MA.reviewDocs(inProject.attachments, target, true);
   // Retrieve matching passages on this device.
@@ -4492,12 +4490,16 @@ function openSheetSelection(conv, panel = null) {
   const d = panel ? { any: true } : {}; // from the workbook's own panel: full screen too, for that file only
   document.dispatchEvent(new CustomEvent("bird:selection-request", { detail: d }));
   const sc = d.scope;
-  if (!sc || !(conv.attachments || []).some((a) => a.name === sc.name && !a.lost)) return null;
+  if (state.conv !== conv || !sc || (!d.workbookSource && !(conv.attachments || []).some((a) => a.name === sc.name && !a.lost))) return null;
   if (panel && sc.name !== panel.name) return null;
   return Object.keys(selectionOf({ sel: sc }, sc.name)).length ? sc : null;
 }
 
 function send(text, opts = {}) {
+  if (!opts.scope && !opts.queued && document.querySelector(".dr[data-modified]")) {
+    return toast(state.prefs.lang === "en" ? "Save your document first so Bird can use your changes." :
+      "Enregistrez d’abord le document pour que Bird voie vos modifications.");
+  }
   // Hold only the last send while loading. Read the draft again when ready.
   if (!T) {
     const first = !sendWaits;
@@ -5949,6 +5951,9 @@ async function init() {
     afterSignOut: (remove) => {
       pending.drop();
       stopWaiting(false);
+      const owner = wsp.owner();
+      if (remove && owner)
+        for (const entry of state.convs) if (entry.own === owner) kept.drop(entry.id);
       wsp.signedOut(remove);
     },
     typed: () => input().value.trim(),

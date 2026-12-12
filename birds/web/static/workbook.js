@@ -2,6 +2,7 @@
 // Each request replays that log on a stateless server.
 import { activeMode, announce, h, icon, state, toast } from "./core.js";
 import { renderChart2 } from "./charts2.js";
+import { retryAfter } from "./errors.js";
 import * as lazy from "./lazy.js"; // the canvas, which hosts the grid beside the chat
 import * as K from "./workbook-core.js";
 
@@ -69,20 +70,20 @@ function glyph(name) {
 }
 
 const langOf = (card) => (card?.lang === "en" ? "en" : state.prefs?.lang === "en" ? "en" : "fr");
-// a version Bird delivered by editing the person's file (« ventes-v3.xlsx », officeedit.js): shown in the grid, read
-// only (its edits would be kept nowhere: the next turn starts from the delivered file, never from the grid's log)
-const deliveredByConversation = new WeakMap();
-function records() {
-  const key = state.conv || state;
-  if (!deliveredByConversation.has(key)) deliveredByConversation.set(key, new Map());
-  return deliveredByConversation.get(key);
+// The grid and cards share a log on the original delivery, scoped to this conversation.
+function record(name) {
+  const active = viewer?.att;
+  if (active?.workbookSource && active.name === name && K.deliveredFile(state.conv, name, K.workbookFileOf(active))) return active;
+  const attached = state.conv?.attachments?.find(a => a.name === name);
+  if (attached) return attached;
+  const file = K.deliveredFile(state.conv, name);
+  return file ? K.workbookRecord(file) : null;
 }
-const record = (name) => (state.conv?.attachments || []).find((a) => a.name === name) || records().get(name) || null;
 /** The record of a delivered version: the answer's file as the grid reads it. */
-function deliveredRecord(got, family) {
-  const rec = { name: got.name, content: got.data, encoding: "base64", wb: { patches: [] }, delivered: { version: got.version, family } };
-  records().set(got.name, rec);
-  return rec;
+function deliveredRecord(got, family, source = null) {
+  const file = K.deliveredFile(state.conv, got.name, source, got.data);
+  return file ? K.workbookRecord(file, got.version, family)
+    : { name: got.name, content: got.data, encoding: "base64", delivered: { version: got.version, family } };
 }
 const usable = (att) => att && att.content && !att.lost;
 const save = () => document.dispatchEvent(new CustomEvent("bird:saveconv"));
@@ -106,7 +107,19 @@ function body(att, lang, extra = {}) {
   return new Blob(['{"content":', files.get(att).blob, ",", JSON.stringify(params).slice(1)]);
 }
 
+// A 429 applies to all workbook routes. Honour the server's deadline without replaying
+// the user's edits, repeating the upload or scheduling a background retry.
+const waitUntil = new WeakMap();
+function rateError(seconds, lang) {
+  const err = new Error(fill(L(lang).rateWait, { n: seconds }));
+  err.retryAfter = seconds;
+  return err;
+}
+
 async function call(path, att, lang, extra, signal) {
+  const key = state.conv || K.workbookFileOf(att) || att;
+  const remaining = Math.ceil(((waitUntil.get(key) || 0) - Date.now()) / 1000);
+  if (remaining > 0) throw rateError(remaining, lang);
   const res = await fetch(`/api/workbook/${path}`, {
     method: "POST",
     headers: headers(),
@@ -115,11 +128,18 @@ async function call(path, att, lang, extra, signal) {
   });
   if (!res.ok) {
     let msg = String(res.status);
+    let wait;
     try {
       const data = await res.json();
       msg = data.detail?.message || data.error?.message || msg;
+      wait = data.detail?.retry_after ?? data.retry_after;
     } catch {
       /* not JSON */
+    }
+    if (res.status === 429) {
+      const seconds = retryAfter(res.headers.get("Retry-After") || wait);
+      waitUntil.set(key, Math.max(waitUntil.get(key) || 0, Date.now() + seconds * 1000));
+      throw rateError(seconds, lang);
     }
     throw new Error(msg);
   }
@@ -132,6 +152,12 @@ async function applyEdit(att, lang, args) {
   if (base !== att.wb?.patches || (res.ok && !args.dry_run && !K.appendPatch(att, res.patch, res.version)))
     throw new Error(L(lang).busyEdit);
   return res;
+}
+
+/** Chat and Livrables export the same edited version as the grid. */
+export async function downloadWorkbook(file, lang = langOf({})) {
+  if (!file?.data || !K.deliveredFile(state.conv, file.name, file)) return toast(L(lang).fileGone, "info");
+  return download(K.workbookRecord(file), lang);
 }
 
 async function download(att, lang, fmt = "xlsx", sheet = null) {
@@ -191,17 +217,17 @@ function header(card, lang, att) {
     card.version > 1 ? chip(fill(w.version, { n: card.version }), "wb-ver") : null,
     h("div", { class: "wb-actions" },
       can ? h("button", { type: "button", class: `btn ${made ? "btn-outline" : "btn-quiet"} wb-btn wb-open`,
-        onclick: () => (made ? openDelivered(card.name, { lang }) : openViewer(card.name, { lang })) },
+        onclick: () => (made ? openDelivered(card.name, { lang, source: K.workbookFileOf(att) }) : openViewer(card.name, { lang })) },
         icon("expand"), h("span", { text: made ? w.openIn : w.open })) : null,
       can ? downloadMenu(att, lang, card.sheets?.[0]?.name) : null)); // prettier-ignore
 }
 
-// A generated file opens read-only.
+// Match the exact answer even if another answer used the same file name.
 function madeRecord(card, turn) {
   const f = (Array.isArray(turn?.files) ? turn.files : []).find((x) => x?.name === card.made.file && typeof x.data === "string" && x.data);
-  if (!f) return records().get(card.made.file) || null;
+  if (!f) return null;
   const fam = K.officeFamily(f.name);
-  return deliveredRecord({ name: f.name, data: f.data, version: card.made.version || fam.n }, fam.n > 1 ? `${fam.stem}${fam.ext}` : f.name);
+  return deliveredRecord({ name: f.name, data: f.data, version: card.made.version || fam.n }, fam.n > 1 ? `${fam.stem}${fam.ext}` : f.name, f);
 }
 
 function formulaText(f) {
@@ -482,7 +508,9 @@ let viewer = null;
 if (typeof document !== "undefined")
   document.addEventListener("bird:selection-request", (e) => {
     const scope = K.openSelection(viewer, { any: !!e.detail?.any });
-    if (scope && e.detail && typeof e.detail === "object") e.detail.scope = scope;
+    if (!scope || !e.detail || typeof e.detail !== "object" || viewer.owner !== state.conv) return;
+    if (viewer.att.workbookSource && !viewer.locked) e.detail.workbookSource = true;
+    e.detail.scope = scope;
   });
 let seq = 0;
 let openSeq = 0; // two quick clicks on two cards: only the last one opens
@@ -531,17 +559,26 @@ if (typeof document !== "undefined")
     refreshViewer(act.name, act.patch.diff?.changed, null, actOf(card, att));
   });
 // a turn of the chat delivered a new version of the workbook open beside the chat (edit_office_file,
-// run_office_script): the grid moves to it at once, said aloud, and stays read only there
+// run_office_script): continue on the new base while keeping the previous version’s changes.
 if (typeof document !== "undefined")
   document.addEventListener("bird:turn", (e) => {
     const v = viewer;
     const turns = e.detail?.conv?.turns;
-    if (!v?.root?.isConnected || !v.sheet || !Array.isArray(turns) || turns[turns.length - 1] !== e.detail?.turn) return;
+    if (!v?.root?.isConnected || !v.sheet || v.owner !== state.conv || e.detail?.conv !== state.conv ||
+        !Array.isArray(turns) || turns[turns.length - 1] !== e.detail?.turn) return;
     const shown = v.att.delivered?.version || 1;
     const newer = K.newestDelivered([e.detail.turn], v.att.name);
     if (!newer || newer.version <= shown || newer.name === v.att.name) return;
     v.att = deliveredRecord(newer, v.att.delivered?.family || v.att.name);
-    v.reload({ focus: false }).then(() => {
+    K.setOpenWorkbook(v.owner, v.att);
+    v.redos = [];
+    if (v.assist) {
+      v.assist.name = v.att.name;
+      v.assist.ctx = null;
+      v.assist.redraw();
+    }
+    v.reload({ focus: false }).then((ok) => {
+      if (ok === false) return;
       const msg = fill(v.w.deliveredShown, { n: newer.version });
       if (v.live) v.live.textContent = msg;
       announce(msg);
@@ -551,7 +588,8 @@ if (typeof document !== "undefined")
 // Auto-open a new workbook once on desktop. On mobile the card opens it.
 const madeShown = new Set();
 function showMade(turn, turns) {
-  if (!turn || turn.status !== "done" || !Array.isArray(turns) || turns[turns.length - 1] !== turn) return;
+  if (!turn || turn.hidden || turn.shared || turn.status !== "done" || !Array.isArray(turns) ||
+      turns !== state.conv?.turns || turns[turns.length - 1] !== turn) return;
   const card = K.madeCard(turn);
   const key = card && `${turn.id}|${card.made.file}`;
   if (!card || madeShown.has(key) || !splitFits()) return;
@@ -559,7 +597,8 @@ function showMade(turn, turns) {
   const v = viewer;
   const fam = K.officeFamily(card.made.file);
   if (v?.root?.isConnected && K.officeFamily(v.att.name).stem === fam.stem && K.officeFamily(v.att.name).ext === fam.ext) return;
-  openDelivered(card.made.file, { lang: card.lang === "en" ? "en" : "fr" }).catch(() => {});
+  const source = turn.files?.find(f => f?.name === card.made.file);
+  if (source) openDelivered(card.made.file, { lang: card.lang === "en" ? "en" : "fr", source }).catch(() => {});
 }
 if (typeof document !== "undefined") {
   document.addEventListener("bird:turn", (e) => showMade(e.detail?.turn, e.detail?.conv?.turns));
@@ -576,13 +615,12 @@ if (typeof document !== "undefined") {
 export async function openDelivered(file, { lang = langOf({}), source = null } = {}) {
   const fam = K.officeFamily(file);
   const got = K.newestDelivered(state.conv?.turns, file);
-  const all = (state.conv?.turns || []).flatMap((t) => (t?.role === "assistant" && Array.isArray(t.files) ? t.files : []));
-  const exact = all.reverse().find((f) => (!source || f === source) && f?.name === file && typeof f.data === "string" && f.data);
+  const exact = K.deliveredFile(state.conv, file, source);
   if (source && !exact) return toast(L(lang).fileGone, "info");
   if (!exact && !got) return toast(L(lang).fileGone, "info");
   const att = (state.conv?.attachments || []).find((a) => { const x = K.officeFamily(a.name); return x.stem === fam.stem && x.ext === fam.ext; });
-  deliveredRecord(exact ? { name: file, data: exact.data, version: fam.n } : got, att?.name || `${fam.stem}${fam.ext}`);
-  return openViewer(exact ? file : got.name, { lang, exactFile: !!exact });
+  const exactFile = deliveredRecord(exact ? { name: file, data: exact.data, version: fam.n } : got, att?.name || `${fam.stem}${fam.ext}`, exact);
+  return openViewer(exactFile.name, { lang, exactFile });
 }
 
 const FULL_KEY = "bird.wb.full";
@@ -613,7 +651,7 @@ async function canvasHost() {
 }
 
 /** Open the user's workbook, beside the chat on a large screen (full screen on a phone). `at`: {sheet, ref}. */
-export async function openViewer(name, { lang = langOf({}), at = null, changed = null, exactFile = false } = {}) {
+export async function openViewer(name, { lang = langOf({}), at = null, changed = null, exactFile = null } = {}) {
   const owner = state.conv;
   const my = ++openSeq;
   await ensureCss();
@@ -622,10 +660,9 @@ export async function openViewer(name, { lang = langOf({}), at = null, changed =
   // the person's file that Bird has since edited: the grid opens the newest delivered version, never the old one
   const newer = K.newestDelivered(state.conv?.turns, name);
   if (!exactFile && newer && newer.name !== name && K.officeFamily(newer.name).n > K.officeFamily(name).n) {
-    deliveredRecord(newer, K.officeFamily(name).n === 1 ? name : record(name)?.delivered?.family || name);
-    name = newer.name;
+    exactFile = deliveredRecord(newer, K.officeFamily(name).n === 1 ? name : record(name)?.delivered?.family || name);
   }
-  const att = exactFile ? records().get(name) : record(name);
+  const att = exactFile || record(name);
   if (!usable(att)) return toast(w.fileGone, "info");
   const opener = document.activeElement;
   const cv = splitFits() ? await canvasHost() : null;
@@ -643,6 +680,7 @@ export async function openViewer(name, { lang = langOf({}), at = null, changed =
 class Viewer {
   constructor(att, lang, at) {
     this.att = att;
+    this.owner = state.conv;
     this.lang = lang;
     this.w = L(lang);
     this.at = at;
@@ -666,7 +704,10 @@ class Viewer {
 
   async open(mode) {
     const w = this.w;
-    this.mount(mode, [h("p", { class: "wb-loading", text: w.loading })]);
+    const loading = h("p", { class: "wb-loading", text: w.loading });
+    if (this.root?.isConnected) this.root.replaceChildren(loading);
+    else this.mount(mode, [loading]);
+    if (viewer === this) K.setOpenWorkbook(this.owner, this.att);
     try {
       this.openRead = new AbortController();
       const data = await (await call("open", this.att, this.lang, { quick: true, r0: 1, r1: 160 }, this.openRead.signal)).json();
@@ -681,7 +722,8 @@ class Viewer {
       this.grid.focus({ preventScroll: true });
       if (data.quick) this.analyse();
     } catch (err) {
-      this.root?.replaceChildren(h("p", { class: "wb-error" }, icon("alert"), h("span", { text: String(err.message || err) })),
+      this.root?.replaceChildren(h("p", { class: "wb-error", role: "alert" }, icon("alert"), h("span", { text: String(err.message || err) })),
+        h("button", { type: "button", class: "btn btn-quiet", text: w.assist.retry, onclick: () => this.open(mode) }),
         h("button", { type: "button", class: "btn btn-quiet", text: w.close, onclick: () => this.close() })); // prettier-ignore
     }
   }
@@ -860,7 +902,10 @@ class Viewer {
     clearTimeout(this.selTimer);
     this.setMore(false);
     this.root = null;
-    if (viewer === this) viewer = null;
+    if (viewer === this) {
+      K.setOpenWorkbook(this.owner, null);
+      viewer = null;
+    }
   }
 
   /** Viewer shortcuts. Escape dismisses the innermost open control first. */
@@ -952,7 +997,8 @@ class Viewer {
   }
 
   // The row map identifies a single workbook version or preview.
-  resetRows() {
+  resetRows(switching = false) {
+    if (!switching) this.sheetWindows = new Map();
     this.openRead?.abort();
     this.rowRequest?.abort();
     this.retryRows?.remove();
@@ -966,6 +1012,13 @@ class Viewer {
 
   take(win) {
     if (!win || win.sheet !== this.sheet?.name) return;
+    // Keep only the first window of the last three sheets in this version. Frequent
+    // tab changes then need no new file upload. Any edit, preview or reload clears them.
+    if (win.r0 === 1 && this.sheetWindows) {
+      this.sheetWindows.delete(win.sheet);
+      this.sheetWindows.set(win.sheet, win);
+      if (this.sheetWindows.size > 3) this.sheetWindows.delete(this.sheetWindows.keys().next().value);
+    }
     for (let r = win.r0; r <= win.r1; r++) if (!this.rows.has(r)) this.rows.set(r, new Map());
     for (const row of win.rows || []) {
       const m = new Map();
@@ -1011,7 +1064,7 @@ class Viewer {
     this.tools = h("div", { class: "wb-vtools", id: toolsId,
       // a narrow pane: the popover closes once one of its actions is used (not while the download list opens)
       onclick: (e) => e.target.closest?.(".wb-btn, .wb-dl-item") && !e.target.closest("summary") && this.setMore(false) },
-      ...(this.att.delivered ? [] : [versionSel, this.undoBtn]), downloadMenu(this.att, this.lang, this.sheet.name)); // prettier-ignore
+      ...(this.locked ? [] : [versionSel, this.undoBtn]), downloadMenu(this.att, this.lang, this.sheet.name)); // prettier-ignore
     this.moreBtn = h("button", { type: "button", class: "btn btn-quiet btn-icon wb-more", "aria-label": w.tools, title: w.tools,
       "aria-expanded": "false", "aria-controls": toolsId, onclick: () => this.setMore(!this.top.classList.contains("is-wbmore")) },
       icon("more")); // prettier-ignore
@@ -1019,7 +1072,7 @@ class Viewer {
     this.top = h("header", { class: "wb-vtop" },
       h("span", { class: "wb-badge", "aria-hidden": "true" }, icon("make_sheet")),
       h("h2", { class: "wb-vtitle", text: this.att.name }),
-      chip(fill(w.version, { n: this.att.delivered?.version || this.version }), "wb-ver"),
+      chip(fill(w.version, { n: this.locked ? this.att.delivered.version : this.version }), "wb-ver"),
       this.tools,
       (this.askBtn = h("button", { type: "button", class: `btn btn-quiet wb-btn wb-ask${this.assistOpen ? " is-on" : ""}`,
         "aria-expanded": String(!!this.assistOpen), "aria-controls": "wb-assist", "aria-keyshortcuts": "Control+I Meta+I",
@@ -1041,14 +1094,13 @@ class Viewer {
       "aria-expanded": String(!!this.fmtOpen), "aria-controls": fmtId, onclick: () => this.setFmt(!this.fmtOpen) }, glyph("format")); // prettier-ignore
     this.fbar.addEventListener("focus", () => this.placeFloat()); // typing in a cell: the selection's button steps aside
     this.fbar.addEventListener("blur", () => this.placeFloat());
-    // a version Bird delivered: said above the formula line (read only, how to change it), in place of « Mise en forme »
-    const note = this.att.delivered
+    const note = this.locked
       ? h("p", { class: "wb-delivered", role: "note" }, icon("info"), h("span", { text: fill(w.delivered, { n: this.att.delivered.version }) }))
       : null;
     const fbar = h("div", { class: `wb-formula${this.fmtOpen ? " is-fmtopen" : ""}` },
       this.importNotice && h("p", { class: "wb-delivered", role: "note" }, icon("info"), h("span", { text: this.importNotice })),
       note || this.fmtBar,
-      h("div", { class: "wb-fline" }, this.nameBox, h("span", { class: "wb-fx", "aria-hidden": "true", text: "fx" }), this.fbar, this.att.delivered ? null : this.fmtBtn, names)); // prettier-ignore
+      h("div", { class: "wb-fline" }, this.nameBox, h("span", { class: "wb-fx", "aria-hidden": "true", text: "fx" }), this.fbar, this.locked ? null : this.fmtBtn, names)); // prettier-ignore
     this.fwrap = fbar;
     this.grid = h("div", { class: "wb-grid", role: "grid", tabindex: "0", "aria-multiselectable": "true",
       onkeydown: (e) => this.key(e), onscroll: () => this.paint(true) }); // prettier-ignore
@@ -1333,8 +1385,8 @@ class Viewer {
     if (!this.previewing) return;
     try {
       await this.reload(); // keep the banner and its log until the saved version is back
-    } catch {
-      this.rowError(() => this.endPreview());
+    } catch (error) {
+      this.rowError(() => this.endPreview(), error);
     }
   }
 
@@ -1432,7 +1484,7 @@ class Viewer {
           box.showModal();
         } }, icon("expand"));
       fig.querySelector(".c2-title-row")?.append(zoom);
-      const local = this.att.delivered || this.previewing || !Number.isInteger(ch.index);
+      const local = this.locked || this.previewing || !Number.isInteger(ch.index);
       const handle = h("div", { class: "wb-chartmove", tabindex: "0", role: "group", title: w.moveChartHint,
         "aria-label": w.moveChartHint, "aria-keyshortcuts": "ArrowUp ArrowDown ArrowLeft ArrowRight" },
         local ? w.moveChartView : w.moveChart, h("span", { text: ch.at }));
@@ -1832,18 +1884,19 @@ class Viewer {
     return w;
   }
 
-  rowError(retry) {
+  rowError(retry, error = null) {
     if (!this.root?.isConnected) return;
     this.retryRows?.remove();
     const box = this.retryRows = h("div", { class: "wb-preview", role: "alert" }, icon("alert"),
-      h("span", { text: this.lang === "en" ? "Could not load these rows." : "Impossible de charger ces lignes." }),
+      h("span", { text: error?.retryAfter ? error.message :
+        this.lang === "en" ? "Could not load these rows." : "Impossible de charger ces lignes." }),
       h("button", { type: "button", class: "btn btn-quiet wb-btn", text: this.w.assist.retry,
         onclick: () => { box.remove(); this.failures = 0; this.grid.focus(); retry(); } }));
     this.banner.after(box);
   }
 
   async fetch(r0, r1) {
-    if (this.fetching || this.failures >= 3) return;
+    if (this.staleRead || this.fetching || this.failures >= 3) return;
     const rows = this.rows;
     this.rowRequest = new AbortController();
     for (let r = r0; r <= r1; r++) if (!this.rows.has(r)) this.rows.set(r, null); // placeholder: asked once
@@ -1854,11 +1907,11 @@ class Viewer {
         this.take(win);
         this.failures = 0;
       })
-      .catch(() => {
-        if (rows !== this.rows) return;
+      .catch((error) => {
+        if (rows !== this.rows || this.staleRead) return;
         for (let r = r0; r <= r1; r++) if (this.rows.get(r) === null) this.rows.delete(r);
-        this.failures = (this.failures || 0) + 1;
-        if (this.failures === 3) this.rowError(() => this.paint());
+        this.failures = error?.retryAfter ? 3 : (this.failures || 0) + 1;
+        if (this.failures === 3) this.rowError(() => this.paint(), error);
       })
       .finally(() => {
         if (rows !== this.rows) return;
@@ -2262,10 +2315,12 @@ class Viewer {
   }
 
   async switchSheet(name) {
+    if (this.staleRead) return toast(this.w.refreshFirst, "info");
     const sh = this.sheets.find((s) => s.name === name);
     if (!sh || sh === this.sheet) return;
     this.sheet = sh;
-    this.resetRows();
+    this.resetRows(true);
+    this.take(this.sheetWindows?.get(name));
     this.extra = [];
     this.changed = null;
     const rows = this.rows;
@@ -2277,7 +2332,7 @@ class Viewer {
 
   setEnglish(on) {
     this.english = on;
-    if (on && !this.enCache) {
+    if (on && !this.enCache && this.lang !== "en") {
       const rows = this.rows;
       this.readRows(1, Math.min(this.sheet.rows, 500), "en")
         .then((win) => {
@@ -2290,14 +2345,23 @@ class Viewer {
             }
           this.select(this.cur, false, false);
         })
-        .catch(() => {});
+        .catch(error => { if (rows === this.rows && error?.retryAfter) toast(error.message, "info"); });
     } else this.select(this.cur, false, false);
   }
 
   // -- changes: every one is a patch (the formula gate refuses an error), then a new version
-  // Changes to a delivered file cannot be saved here.
+  // A detached card must never write to a different delivery or conversation.
+  get locked() {
+    return !!this.att?.delivered && (!this.att.workbookSource || this.owner !== state.conv ||
+      !K.deliveredFile(this.owner, this.att.name, K.workbookFileOf(this.att)));
+  }
+
   readOnly() {
-    if (!this.att?.delivered) return false;
+    if (this.staleRead) {
+      toast(this.w.refreshFirst, "info");
+      return true;
+    }
+    if (!this.locked) return false;
     toast(this.w.deliveredOnly, "info");
     return true;
   }
@@ -2402,9 +2466,18 @@ class Viewer {
 
   /** The record of the file read again (the conversation may have been loaded anew): false when it is gone. */
   rebind() {
-    const att = record(this.att.name);
+    let att;
+    if (this.att.workbookSource) {
+      const source = this.owner === state.conv ? K.workbookFileOf(this.att) : null;
+      const file = K.deliveredFile(state.conv, this.att.name, source, this.att.content);
+      if (!file) return false;
+      att = K.workbookRecord(file, this.att.delivered.version, this.att.delivered.family);
+    } else att = record(this.att.name);
     if (!usable(att)) return false;
+    if (this.owner !== state.conv) K.setOpenWorkbook(this.owner, null);
+    this.owner = state.conv;
     this.att = att;
+    if (viewer === this) K.setOpenWorkbook(this.owner, att);
     return true;
   }
 
@@ -2420,8 +2493,18 @@ class Viewer {
     const left = this.grid?.scrollLeft || 0;
     const had = !!this.root?.contains(document.activeElement);
     const sheet = at?.sheet || chartSheet || this.sheet.name;
-    const d = await (await call("open", this.att, this.lang, { sheet, r0: 1, r1: 160 })).json();
+    let d;
+    try {
+      d = await (await call("open", this.att, this.lang, { sheet, r0: 1, r1: 160 })).json();
+    } catch (error) {
+      if (my !== this.reloads || !this.root) return false;
+      this.staleRead = true;
+      this.rowRequest?.abort();
+      this.rowError(() => this.reload({ changed, at, chartSheet, focus, say, act }), error);
+      return false;
+    }
     if (my !== this.reloads || !this.root) return; // a newer reload, or closed meanwhile
+    this.staleRead = false;
     if (d.replay_error) return this.recover(d);
     const M = cursor ? await cursor : null;
     if (my !== this.reloads || !this.root) return;
@@ -2629,7 +2712,7 @@ class Viewer {
     if (!back || back.at !== K.logOf(this.att).length) return (this.redos = []), undefined;
     if (!K.appendPatch(this.att, back.patch, back.at + 2, { redo: true })) return;
     save();
-    await this.reload();
+    if (await this.reload() === false) return;
     const msg = fill(this.w.redone, { n: this.version });
     this.live.textContent = msg;
     announce(msg);
@@ -2641,7 +2724,7 @@ class Viewer {
     if (!gone) return;
     (this.redos ||= []).push({ patch: gone, at: K.logOf(this.att).length }); // Ctrl+Y brings it back, until something else is done
     save();
-    await this.reload();
+    if (await this.reload() === false) return;
     const msg = fill(this.w.undone, { n: this.version + 1, m: this.version });
     this.live.textContent = msg;
     announce(msg);

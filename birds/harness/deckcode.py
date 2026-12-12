@@ -490,7 +490,7 @@ def embedded(data: bytes) -> tuple[str, dict] | None:
         root = ET.fromstring(raw)
         code = root.findtext(f"{{{NS}}}script") or ""
         man = json.loads(root.findtext(f"{{{NS}}}manifest") or "{}")
-        return (code, man) if code.strip() else None
+        return (code, man) if code.strip() and isinstance(man, dict) else None
     except (KeyError, zipfile.BadZipFile, ET.ParseError, ValueError):
         return None
 
@@ -673,8 +673,8 @@ def _base(ctx, path: str) -> tuple[Path, int, dict, str, dict, bytes]:
         if officetools.review_request(ctx):
             raise guard.ToolError(f"« {src.name} » has no current script. Use edit_office_file on that exact file.")
         raise guard.ToolError(f"« {src.name} » has no make_deck script that still makes it (a file given in the "
-                              "conversation, or changed with edit_office_file since): change it with "
-                              "edit_office_file, or make a new deck with make_deck and no path")  # fmt: skip
+                              "conversation, manually edited or changed with edit_office_file since). Preserve "
+                              "its changes: use read_file then edit_office_file on this file.")  # fmt: skip
     return src, version, fam, found[0], found[1], found[2]
 
 
@@ -711,6 +711,8 @@ def run(agent, args: dict, run_, ctx) -> str:
     if not path and (selected := officetools.review_request(ctx)):
         if not (edits and runs and getattr(ctx, "_deck_path", "")):
             raise officetools.review_error(selected)
+    if not path and getattr(ctx, "office_reports", None):
+        officetools.no_rebuild(ctx, "make_deck")
     base = None
     if path:
         base = _base(ctx, path)
@@ -920,6 +922,8 @@ def context_line(ctx, lang: str) -> str:
         if got is None:
             continue
         found = current(ctx, got[0])  # Bird's own deck, unchanged since: never a third party's « script »
+        if not found and (note := officetools.original_context(ctx, got[0], lang)):
+            return note
         if found and len(found[0]) <= CONTEXT_CODE:
             return CONTEXT["en" if lang == "en" else "fr"].format(name=f["name"], v=got[1], code=found[0])
     return ""

@@ -34,7 +34,10 @@ export function reviewPages(p, slides) {
   }).filter(x => x.url);
 }
 
-export function openReview(file, save, conv) {
+export async function openReview(file, save, conv, hooks = {}, inspected = null) {
+  if (conv !== state.conv || document.querySelector("dialog.dr[open]")) return;
+  const opener = document.activeElement;
+  const {canvas} = await (await import("./lazy.js")).load();
   if (conv !== state.conv || document.querySelector("dialog.dr[open]")) return;
   const href = new URL("./doc-review.css", import.meta.url).href;
   if (!document.querySelector('link[href="' + href + '"]'))
@@ -57,7 +60,8 @@ export function openReview(file, save, conv) {
   const answers = (conv?.turns || []).filter(t => t.role === "assistant");
   const n = answers.findIndex(t => t.files?.includes(file)) + 1;
   const subtitle = [n && t("cx.deliv.answer",{n}), file.name !== title && file.name].filter(Boolean).join(" · ");
-  const box = h("dialog",{class:pages.length ? "dr" : "dr dr-no-pages", "aria-label":title});
+  const box = h("dialog",{class:pages.length ? "dr dr-side" : "dr dr-side dr-no-pages", "aria-label":title});
+  let slot, editor;
   const btn = (label, fn, cls="btn-quiet") => button(cls+" btn-small", null, label, fn);
   const unit = slides ? L("Diapositive","Slide") : "Page";
   const stage = h("div",{class:"dr-stage",tabindex:0});
@@ -164,8 +168,9 @@ export function openReview(file, save, conv) {
       start:note.selectionStart,end:note.selectionEnd});
   }
   function close(){
+    if (editor && !editor.canLeave()) return;
     remember(); // a closed dialog no longer has a scrollable viewport
-    box.close();
+    slot.close();
   }
   function go(i){
     remember();
@@ -194,6 +199,7 @@ export function openReview(file, save, conv) {
     tabs[at]?.scrollIntoView({block:"nearest",inline:"nearest"});
     stage.scrollTo(0,0);
     refresh();
+    editor?.page(pg);
   }
   tabs.forEach((b,i)=>b.onclick=()=>go(i));
   note.oninput = ()=>{
@@ -218,20 +224,50 @@ export function openReview(file, save, conv) {
       },"btn-outline"))),note,list,warning,h("div",{class:"dr-actions"},browse,apply)] : [warning];
   box.append(h("header",{},h("div",{class:"dr-title"},
       h("strong",{text:title,title}), subtitle && h("small",{text:subtitle,title:subtitle})),
-    save && btn(L("Télécharger","Download"),save),
-    btn(L("Fermer","Close"),close,"btn-outline")));
+    save && button("btn-quiet btn-icon dr-download","download",L("Télécharger","Download"),save),
+    button("btn-quiet btn-icon ne-close","cross",L("Fermer","Close"),close)));
   if (pages.length) box.append(rail);
   box.append(stage,h("aside",{},
     h("div",{},pages.length ? [prev,count,next,zoom] : count),
     pages.length > 0 && total > pages.length && h("small",{class:"dr-part",text:L("Aperçu partiel","Partial preview")}),
     controls));
   box.onkeydown = e=>{
-    if (!pages.length || e.target === note || e.target === count || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      if (!list.hidden) showList(false);
+      else close();
+      return;
+    }
+    if (editor?.key(e) || !pages.length || e.target === note || e.target === count || e.altKey || e.ctrlKey || e.metaKey) return;
     if (["ArrowLeft","ArrowRight"].includes(e.key)) { e.preventDefault(); go(at+(e.key==="ArrowLeft"?-1:1)); }
   };
-  box.oncancel = e=>{ if (!list.hidden) { e.preventDefault(); showList(false); } else remember(); };
-  box.onclose = ()=>box.remove();
-  document.body.append(box);
-  box.showModal();
+  // The same resizable panel as the grid. Desktop chat remains usable while editing.
+  box.open = true;
+  slot = canvas.host({ node:box, label:title, opener,
+    onClose:()=>{ editor?.dispose(); box.open = false; },
+    onConversation:()=>{ if (state.conv !== conv) slot.close(false); },
+  });
   go(pages.findIndex(pg=>pg.n===draft.page));
+  box.querySelector(".ne-close").focus({preventScroll:true});
+  const turn = answers[n-1];
+  if (!native || !file.data?.startsWith("UEs") || !turn || turn.shared || turn.hidden || !hooks.onChange) return;
+  const ready = () => slot.here() && state.conv === conv && conv.turns.includes(turn) && turn.files.includes(file);
+  const status = h("small",{class:"ne-status",role:"status",text:L("Ouverture…","Opening…")});
+  box.querySelector(".dr-title").append(status);
+  try {
+    const m = await import("./native-editor.js");
+    if (!ready()) return;
+    const source = inspected || await m.inspect(file);
+    if (!ready()) return;
+    editor = m.mount({ box, stage, file, conv, turn, source, slides, L, status, draft, pages, ready,
+      activePage:()=>pages[at], go, onSave:(next, result)=>{
+        drafts.set(next,{ notes:new Map(notes), positions:new Map(), page:draft.page, slide:draft.slide });
+        drafts.delete(file);
+        slot.close(false);
+        hooks.onChange(turn);
+        openReview(next, hooks.download(next), conv, hooks, result);
+      } });
+  } catch {
+    if (ready()) status.textContent = L("Édition directe indisponible","Direct editing unavailable");
+  }
 }
