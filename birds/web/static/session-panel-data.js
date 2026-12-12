@@ -6,19 +6,15 @@ import { outputsOf } from "./conversation-data.js";
 export { outputsOf };
 
 export const ORDER = ["environment", "context", "connectors", "outputs", "changes", "tasks"];
-// Where the panel stands. Beside an open canvas it never covers the preview: with room for three columns (the chat
-// keeps 420 px, the canvas 480, the rail 320) it is a rail after the canvas; with less, a drawer over the chat.
+// Room for chat (420), canvas (480), rail (320).
 export const SHARE_MIN = 1220;
-/** "sheet" | "drawer" | "rail" from the window ({phone, wide}), the canvas beside the chat, and the px right of the sidebar. */
 export function panelMode({ phone = false, wide = false, canvas = false, room = 0 } = {}) {
   if (phone) return "sheet";
   if (!wide) return "drawer";
   return !canvas || room >= SHARE_MIN ? "rail" : "drawer";
 }
-/** Opens by itself: Bird works on a project, a wide window, no canvas open, once per conversation, never after a « × ». */
 export const opensByItself = ({ run = false, mode = "", canvasOpen = false, already = false, quiet = false } = {}) =>
   !!run && mode === "rail" && !canvasOpen && !already && !quiet;
-/** The canvas has just opened: a panel that opened by itself steps aside; one the person opened stays. */
 export const closesForCanvas = ({ open = false, byAuto = false, canvasWas = false, canvasNow = false } = {}) =>
   open && byAuto && canvasNow && !canvasWas;
 export const SHOWN_OUTPUTS = 5; // newest first; the rest behind « Afficher les fichiers précédents »
@@ -30,12 +26,8 @@ const WORKING = new Set(["running", "slice", "confirm"]);
 const str = (v, n = 200) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, n) : "");
 const int = (v) => (Number.isFinite(Number(v)) ? Math.max(0, Math.round(Number(v))) : 0);
 
-// ------------------------------------------------------------------ small formats
-
-/** The one predicate the chip's dot and the rows' spinners share. */
 export const isRunning = (task) => !!task && task.status === "running";
 
-/** « 42 s », « 12 min », « 1 h 05 min » (elapsed time of a task, from milliseconds). */
 export function fmtElapsed(ms, lang) {
   const s = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
   if (s < 60) return tr(lang, "t.s", { n: s });
@@ -43,7 +35,6 @@ export function fmtElapsed(ms, lang) {
   return tr(lang, "t.h", { h: Math.floor(s / 3600), m: String(Math.floor((s % 3600) / 60)).padStart(2, "0") });
 }
 
-/** « à l'instant », « il y a 2 min »… from two times in milliseconds; "" without a real date. */
 export function fmtAgo(at, now, lang) {
   if (!(Number(at) > 1e11)) return ""; // not a date (an older turn kept its rank instead)
   const s = Math.max(0, (now - at) / 1000);
@@ -53,7 +44,6 @@ export function fmtAgo(at, now, lang) {
   return tr(lang, "ago.d", { n: Math.floor(s / 86400) });
 }
 
-/** A long path keeps its start and its end (« src/compo…/Menu.tsx »): the file's name is what a person looks for. */
 export function midTruncate(text, max = 34) {
   const s = String(text ?? "");
   if (s.length <= max) return s;
@@ -62,10 +52,7 @@ export function midTruncate(text, max = 34) {
 }
 
 const MINUS = "−";
-/** « +40 −2 » (a real minus sign; the row keeps it on one line). */
 export const fmtDiff = (add, del) => `+${int(add)} ${MINUS}${int(del)}`;
-
-// ------------------------------------------------------------------ what the page holds
 
 /** The code project of the conversation: the open canvas artifact's, else another artifact's, else the connected
  *  repository (repo-picker.js). {id, name, branch, github} or null. */
@@ -80,7 +67,6 @@ export function projectOf(conv) {
   return null;
 }
 
-/** The window of the model that answered ``turn`` (what /api/health says its engine serves), or 0 when unknown. */
 export function windowOf(health, modelId) {
   const models = Array.isArray(health?.models) ? health.models : [];
   const m = models.find((x) => x && x.id === modelId) || models.find((x) => x && x.default) || null;
@@ -125,9 +111,7 @@ const cardsOf = (turn) => [
   ...(turn?.steps || []).map((s) => (s?.info?.widget ? { ...s.info.widget, step: s.index } : null)),
 ];
 
-/** Block 6: the commands Bird started in the background (the console cards that carry ``bg``), with the state the
- *  harness read from the runner (terminal-data.js bgOf). A task of a turn that ended is stopped: none outlives
- *  its turn today. Newest first, the running ones on top. */
+// Background tasks belong to their turn. Running first, newest first.
 export function tasksOf(conv, now = Date.now()) {
   const out = new Map();
   for (const turn of conv?.turns || []) {
@@ -156,22 +140,32 @@ export function tasksOf(conv, now = Date.now()) {
 }
 const isRunningStatus = (s) => s === "running";
 
-/** Bird's work in progress on a project or on its remote computer, in the turn that runs: {turn, step} or null.
- *  A plain answer being written is not a run (live turn of 11/12/2026: the chip flashed « Calcul » during an
- *  ordinary answer when any running turn counted). */
+// Only server tool events in this reply can attest to the agent used.
+const atelier = (s) => s?.info?.engine === true;
+const classic = (s) => s?.info?.studio?.project === true;
+function executionOf(conv) {
+  const turn = [...(conv?.turns || [])].reverse().find((x) => x?.role === "assistant");
+  if (!turn || turn.copied || turn.shared) return "";
+  const steps = turn.steps || [];
+  if (steps.some(atelier)) return "atelier";
+  const project = steps.find(classic)?.info.studio;
+  if (!project) return "";
+  const reason = project.atelier_fallback;
+  return ["confirmation", "untrusted", "unavailable"].includes(reason) ? reason : "classic";
+}
+
+// A plain answer being written is not a run.
 export function runOf(conv) {
   const turn = [...(conv?.turns || [])].reverse().find((x) => x?.role === "assistant" && WORKING.has(x.status));
-  if (!turn) return null;
+  if (!turn || turn.copied || turn.shared) return null;
   const steps = turn.steps || [];
-  const works = !!turn.workStep || !!turn.steerRun || steps.some((s) => s?.info?.project || (s?.info?.runner && !s.info.internal));
+  const works = !!turn.workStep || !!turn.steerRun || steps.some((s) => atelier(s) || classic(s) || s?.info?.project || (s?.info?.runner && !s.info.internal));
   return works ? { turn: turn.id, step: int(turn.workStep?.n) || steps.length || 0 } : null;
 }
 
-/** Whether a runner ever ran something in this conversation (the environment block then has something to say). */
 export const ranSomething = (conv) =>
   (conv?.turns || []).some((x) => (x?.steps || []).some((s) => s?.info?.runner && !s.info.internal));
 
-/** Everything the page holds, in one object (``view``'s second argument). ``connectors``: [{id, name, state}]. */
 export function pageOf(conv, { health = null, connectors = [], now = Date.now(), lang = "fr" } = {}) {
   return {
     lang: lang === "en" ? "en" : "fr",
@@ -181,6 +175,7 @@ export function pageOf(conv, { health = null, connectors = [], now = Date.now(),
     outputs: outputsOf(conv),
     tasks: tasksOf(conv, now),
     run: runOf(conv),
+    execution: executionOf(conv),
     ran: ranSomething(conv),
     connectors: (Array.isArray(connectors) ? connectors : [])
       .map((c) => ({ id: str(c?.id, 80), name: str(c?.name || c?.label, 60), state: c?.state === "signin" ? "signin" : "connected" }))
@@ -188,9 +183,6 @@ export function pageOf(conv, { health = null, connectors = [], now = Date.now(),
   };
 }
 
-// ------------------------------------------------------------------ the snapshot (server blocks)
-
-/** A new snapshot over the one held: a block answered ``{etag, same: true}`` keeps the block already here. */
 export function mergeSnapshot(prev, next) {
   if (!next || typeof next !== "object") return prev || null;
   const out = { v: next.v, generated_at: next.generated_at };
@@ -204,11 +196,8 @@ export function mergeSnapshot(prev, next) {
   return out;
 }
 
-/** The etags of the blocks held, for the next request's ``have``. */
 export const haveOf = (snap) =>
   Object.fromEntries(Object.entries(snap || {}).filter(([, b]) => b && typeof b === "object" && typeof b.etag === "string").map(([k, b]) => [k, b.etag]));
-
-// ------------------------------------------------------------------ the view
 
 // Each line is a host, never a URL. Never reduce a path, wildcard or subdomain to a wider permission.
 export function webHosts(text, max = 8) {
@@ -242,7 +231,11 @@ export function webPolicy(raw) {
 function environmentBlock(env, page) {
   const L = page.lang;
   if (!env) return null;
-  if (!page.project && !page.ran && !page.tasks.length && !page.run) return null; // a plain chat: nothing ran
+  if (!page.project && !page.execution && !page.ran && !page.tasks.length && !page.run) return null; // a plain chat: nothing ran
+  const execution = page.execution && { kind: "note", text: tr(L, "env.last") + " · " + tr(L, "env.via." + page.execution) };
+  // Before the first commit there is no project to query. A shared default says nothing about this machine.
+  if (page.execution === "atelier" && !page.project)
+    return { id: "environment", title: tr(L, "b.environment"), summary: tr(L, "env.via.atelier"), tone: "idle", state: "unknown", rows: [execution] };
   const state = ["ready", "unavailable", "not_configured", "none"].includes(env.state) ? env.state : "unknown";
   const net = env.network || {};
   const level = ["none", "packages", "hosts"].includes(net.level) ? net.level : "none";
@@ -255,10 +248,11 @@ function environmentBlock(env, page) {
   const tools = (env.tools || []).map((k) => tr(L, `env.tool.${k}`)).filter((s) => !s.startsWith("env.tool."));
   const rows = [];
   if (state !== "not_configured") rows.push({ kind: "place", text: str(env.place, 120) }); // no computer: no place to describe
+  if (execution) rows.push(execution);
   if (env.mode === "local") rows.push({ kind: "note", text: tr(L, "env.mode.local") });
   if (env.fallback) rows.push({ kind: "warn", text: tr(L, "env.fallback") });
   if (state === "not_configured") rows.push({ kind: "warn", text: tr(L, "env.not_configured") });
-  if (state === "unavailable") rows.push({ kind: "warn", text: tr(L, "env.unavailable"), retry: true });
+  if (state === "unavailable") rows.push({ kind: "warn", text: tr(L, env.issue && env.issue !== "not_ready" ? "env.incompatible" : "env.unavailable"), retry: true });
   if (p) rows.push({ kind: "pair", icon: p.github ? "github" : "folder", label: tr(L, "env.project"), value: str(p.github || p.name, 140) });
   if (p?.branch)
     rows.push({ kind: "pair", icon: "branch", label: tr(L, "env.branch"), value: str(p.branch, 100), mono: true,
@@ -270,7 +264,8 @@ function environmentBlock(env, page) {
   if (tools.length && state === "ready") rows.push({ kind: "pair", icon: "tools", label: tr(L, "env.tools"), value: tools.join(", "), wrap: true });
   if (env.kind === "dedicated" && int(env.limits?.idle_min)) rows.push({ kind: "note", text: tr(L, "env.idle", { n: int(env.limits.idle_min) }) });
   if (env.kind !== "secure") rows.push({ kind: "note", icon: "key", text: tr(L, "env.keys") });
-  return { id: "environment", title: tr(L, "b.environment"), summary: `${str(env.name, 40)} · ${tr(L, `env.state.${state}`)}`,
+  const status = tr(L, env.kind === "dedicated" && state === "ready" ? "env.machine" : "env.state." + state);
+  return { id: "environment", title: tr(L, "b.environment"), summary: `${str(env.name, 40)} · ${status}`,
     state, tone: state === "ready" ? "ok" : state === "none" ? "idle" : "warn", rows }; // prettier-ignore
 }
 
@@ -359,11 +354,9 @@ function tasksBlock(page) {
     live: running.length > 0 || !!run }; // prettier-ignore
 }
 
-/** What the panel draws: {show, chip, blocks}. ``show`` false in a plain chat (no project, no output, no task, no
- *  run): the chip is then absent. A block with nothing in it is not in ``blocks``. */
 export function view(snapshot, page) {
   const L = page.lang;
-  const show = !!(page.project || page.outputs.length || page.tasks.length || page.run || page.ran);
+  const show = !!(page.project || page.outputs.length || page.tasks.length || page.run || page.ran || page.execution);
   const made = { environment: environmentBlock(snapshot?.environment, page), context: contextBlock(page), connectors: connectorsBlock(page),
     outputs: outputsBlock(page), changes: changesBlock(snapshot?.changes, page), tasks: tasksBlock(page) }; // prettier-ignore
   const blocks = show ? ORDER.map((id) => made[id]).filter(Boolean) : [];

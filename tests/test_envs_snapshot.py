@@ -130,3 +130,18 @@ def test_blocks_the_page_already_holds_come_back_as_same():
     again = snapshot.build({"environment": block}, have={"environment": block["etag"]})
     assert again["environment"] == {"etag": block["etag"], "same": True}
     assert snapshot.build({"environment": block}, have={"environment": "autre"})["environment"] is block
+
+
+def test_shared_health_cache_cannot_certify_a_private_machine():
+    from birds.web.atelier_turn import runner_issue
+
+    snapshot._FACTS.clear()
+    target = route.runner_for(Cfg)
+
+    def health(cfg, client):
+        return {**HEALTH, "version": "bad"}
+
+    assert snapshot.runner_facts(target, health=health)["state"] == "ready"
+    strict = snapshot.runner_facts(target, health=health, atelier_check=runner_issue)
+    assert strict["state"] == "unavailable" and strict["issue"] == "relay_version" and not strict["tools"]
+    assert snapshot.runner_facts(target, health=health)["state"] == "ready"

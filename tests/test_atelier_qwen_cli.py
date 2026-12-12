@@ -195,7 +195,7 @@ def test_qwen_real_cli_edit_resume_and_read_only(tmp_path, local_machine, monkey
     manager = lifecycle.Manager(store.MemoryStore(), driver, SECRET, health=driver.health, poll_s=0.01)
     monkeypatch.setattr(turn.workshop, "build", lambda _: manager)
     monkeypatch.setattr(turn, "ORIGIN", "https://relay.test")
-    health = dict(ready=True, network="isolated", sessions="separated", background={"max_s": 7200},
+    health = dict(ok=True, ready=True, network="isolated", sessions="separated", background={"max_s": 7200},
                   bird_relay=relay_gate.VERSION)
     monkeypatch.setattr(turn.runner, "health", lambda _: health)
     monkeypatch.setattr(engine, "served_context", lambda _: 32768)
@@ -281,7 +281,7 @@ def _isolated_project(local_machine, monkeypatch):
     manager = lifecycle.Manager(store.MemoryStore(), driver, SECRET, health=driver.health, poll_s=0.01)
     monkeypatch.setattr(turn.workshop, "build", lambda _: manager)
     monkeypatch.setattr(turn, "ORIGIN", "https://relay.test")
-    health = dict(ready=True, network="isolated", sessions="separated", background={"max_s": 7200},
+    health = dict(ok=True, ready=True, network="isolated", sessions="separated", background={"max_s": 7200},
                   bird_relay=relay_gate.VERSION)
     monkeypatch.setattr(turn.runner, "health", lambda _: health)
     monkeypatch.setattr(engine, "served_context", lambda _: 32768)

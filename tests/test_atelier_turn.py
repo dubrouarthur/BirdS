@@ -35,7 +35,7 @@ def scenario(monkeypatch):
     monkeypatch.setattr(turn.workshop, "build", lambda *_: manager)
     monkeypatch.setattr(engine, "available", lambda *_: {"verified": True})
     monkeypatch.setattr(engine, "served_context", lambda *_: 32768)
-    monkeypatch.setattr(turn.runner, "health", lambda *_: dict(ready=True, network="isolated",
+    monkeypatch.setattr(turn.runner, "health", lambda *_: dict(ok=True, ready=True, network="isolated",
                                                                sessions="separated", bird_relay=2, background={"max_s": 7200}))
     monkeypatch.setattr(turn.runner, "put_file", lambda t, sid, name, data, **kw: record.update(json.loads(data)))
     projects = Obj(owner=lambda _: OWNER, meta=lambda _: {"name": "Sample"})
@@ -64,9 +64,16 @@ def test_wrong_owner_and_open_network_never_launch(scenario, monkeypatch):
     args, record, *_ = scenario
     assert turn.drive(**{**args, "owner": "anon:test"}) is None
     assert turn.drive(**{**args, "owner": OWNER[:-1]+"d"}) is None
-    monkeypatch.setattr(turn.runner, "health", lambda *_: dict(ready=True, network="open", sessions="separated"))
+    monkeypatch.setattr(turn.runner, "health", lambda *_: dict(ok=True, ready=True, network="open", sessions="separated"))
     assert turn.drive(**args) is None
     assert not record
+
+
+def test_unverified_cached_engine_is_not_launched(scenario, monkeypatch, capsys):
+    args, record, *_ = scenario
+    monkeypatch.setattr(engine, "available", lambda *_: {"verified": False})
+    assert turn.drive(**args) is None and not record
+    assert _last_event(capsys)["reason"] == "unverified"
 
 
 def test_no_replay_after_uncertain_start(scenario):
@@ -118,7 +125,7 @@ def test_rejected_health_is_never_retried(scenario, monkeypatch, capsys):
 
     def unsafe(*_):
         calls.append(True)
-        return dict(ready=True, network="open", sessions="separated")
+        return dict(ok=True, ready=True, network="open", sessions="separated")
 
     monkeypatch.setattr(turn.runner, "health", unsafe)
     assert turn.drive(**args) is None
@@ -417,3 +424,65 @@ def test_new_project_failure_keeps_explanation_and_honours_consent():
     req.runner_ask = False
     run = turn.attempt(*call)
     assert run.answer == "Le paquet n’est pas disponible.\n\nAucun fichier n’a été enregistré dans le projet."
+
+
+def test_steps_follow_previous_chat_actions(scenario, tmp_path):
+    from birds.web.backends import ChatRequest, HarnessBackend, RunContext
+    from tests.test_web import FakeClient, _Tok, _tool_call
+
+    args, _, _, ws = scenario
+    events = []
+    ctx = args["ctx"] = RunContext(events.append, threading.Event(), str, time.monotonic() + 240)
+    (tmp_path / "notes.txt").write_text("Bonjour")
+    model = FakeClient([_tool_call("read_file", path="notes.txt"), "Bonjour"])
+    backend = HarnessBackend(model, _Tok(), model="m", workspace=tmp_path)
+    backend.run(ChatRequest(messages=[{"role": "user", "content": "Lis notes.txt"}]), ctx)
+    assert ctx.next_step == 1
+    _stream(ws, [("run_shell_command", {"command": "private-cmd"}, False),
+                 ("write_file", {"file_path": "private-path", "content": "body"}, False)], "OK")
+    run, _ = turn.drive(**args)
+    steps = [e for e in events if e.get("type") == "step"]
+    assert [s["index"] for s in steps] == [0, 0, 1, 1, 2, 2]
+    assert all(s["info"]["engine"] and s["arguments"] == {} for s in steps[2:])
+    assert len(run.steps) == 2 and all(s.info["engine"] for s in run.steps)
+
+
+@pytest.mark.parametrize("stopped_elsewhere", [True, False])
+def test_failed_upload_can_fall_back_before_any_launch(scenario, monkeypatch, capsys, stopped_elsewhere):
+    from birds.web import atelier_resume
+
+    args, record, db, ws = scenario
+    receipt = args["ctx"].atelier_receipt = atelier_resume.Receipt(db, SECRET, OWNER[5:], "turn12")
+    def fail(*a, **kw):
+        if stopped_elsewhere:
+            assert receipt.stop()
+        raise WorkspaceError("down", "private token")
+
+    monkeypatch.setattr(turn.runner, "put_file", fail)
+    ws.start = lambda *a, **kw: pytest.fail("nothing uploaded")
+    assert turn.drive(**args) is None and not record
+    event = _last_event(capsys)
+    assert event["stage"] == "upload" and event["outcome"] == ("cancelled" if stopped_elsewhere else "fallback")
+    assert not receipt.started and not receipt.read()
+    assert args["ctx"].cancel.is_set() is stopped_elsewhere
+    assert "private token" not in str(event)
+
+
+@pytest.mark.parametrize("reason", ["confirmation", "studio", "untrusted"])
+def test_policy_fallback_noted_without_private_data(reason, capsys):
+    request = Obj(atelier_turn=lambda **kw: pytest.fail("forbidden"), runner_ask=reason == "confirmation",
+                  studio="private-studio" if reason == "studio" else None)
+    extra = {}
+    out = turn.attempt(Obj(cfg=Obj()), request, Obj(), extra, "private-prompt", [], "fr", reason == "untrusted")
+    assert out is None and extra == {"atelier_fallback": reason}
+    event = _last_event(capsys)
+    assert event["reason"] == reason and event["stage"] == "policy" and "private" not in str(event)
+
+
+def test_stop_during_preparation_cannot_restart_a_classic_run():
+    from birds.harness.llm import Cancelled
+
+    ctx = Obj(cancel=threading.Event())
+    request = Obj(atelier_turn=lambda **kw: ctx.cancel.set(), runner_ask=False)
+    with pytest.raises(Cancelled):
+        turn.attempt(Obj(cfg=Obj()), request, ctx, {"token": "p"}, "x", [], "fr", False)

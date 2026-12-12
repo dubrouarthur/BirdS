@@ -393,3 +393,17 @@ def test_empty_game_uses_independent_canvas_writer(store, tmp_path, monkeypatch)
     assert run is None  # run_canvas continues with its independent single-page writer
     assert not list(store.root.iterdir())
     assert not [e for e in ctx.events if e["type"] in ("canvas", "project")]
+
+
+@pytest.mark.usefixtures("fake_runner")
+@pytest.mark.parametrize("reason", ["confirmation", "unavailable"])
+def test_classic_project_steps_keep_the_fallback_reason(store, tmp_path, monkeypatch, reason):
+    script_checks(monkeypatch, [checked()])
+    req = Req()
+    req.runner_ask = reason == "confirmation"
+    req.atelier_turn = lambda **kw: pytest.fail("must honour confirmation") if req.runner_ask else None
+    run = canvas_work.run_new(agent_for(tmp_path, build_texts()), plan(), req, Ctx(),
+                              user_sent="Un kanban", words="Un kanban", system=None, history=[], lang="fr")
+    writes = [s for s in run.steps if s.tool == "project_write"]
+    assert writes and all(s.info["studio"]["atelier_fallback"] == reason for s in writes)
+    assert all(s.info["studio"]["project"] is True and "engine" not in s.info for s in writes)

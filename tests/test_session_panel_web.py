@@ -223,3 +223,50 @@ def test_panel_finds_the_chat_machine_without_launching_another(tmp_path, monkey
     assert response.json()["environment"]["id"] == "atelier"
     assert seen[0][0] == alice.owner and len(seen[0][1]) == 24
     assert "private" not in response.text and "machine.invalid" not in response.text
+
+
+@pytest.mark.parametrize(("changes", "reason"), [
+    ({"ready": False}, "not_ready"), ({"ok": False}, "not_ready"),
+    ({"network": "open"}, "isolation"), ({"sessions": "shared"}, "isolation"),
+    ({"background": None}, "background"), ({"bird_relay": 0}, "relay_version"),
+    ({}, ""),
+])
+def test_private_runner_must_also_be_usable_by_chat(tmp_path, monkeypatch, changes, reason):
+    from types import SimpleNamespace
+
+    from birds.web import atelier_turn
+    from birds.web.studio import identity
+
+    calls = []
+
+    def health(cfg, client):
+        calls.append(True)
+        return {**HEALTH, "bird_relay": atelier_turn.relay_gate.VERSION, **changes}
+
+    c, _ = make(tmp_path, health=health)
+    alice = identity.Identity("11111111-1111-4111-8111-111111111111", "owner@example.com", None)
+    monkeypatch.setattr(identity, "current", lambda request: alice)
+    monkeypatch.setenv("BIRD_ATELIER", "owner")
+    monkeypatch.setenv("BIRD_ENGINE_MODES", "atelier:owner")
+    monkeypatch.setenv("BIRD_ATELIER_RAILWAY_ENVIRONMENT", atelier_turn.ENVIRONMENT)
+    machine = SimpleNamespace(ready=True, url="https://machine.invalid", token="private")
+    monkeypatch.setattr(atelier_turn, "manager_for", lambda settings: SimpleNamespace(peek=lambda *_: machine))
+    c.app.state.engine_relay = lambda: SimpleNamespace(health=lambda: {"upstream": True})
+    c.app.state.engine = {"store": object()}
+    token = new_project(c, 1)
+
+    def state(tag=""):
+        body = {"project": token, "have": {"environment": tag} if tag else {}}
+        return c.post("/api/session/state", json=body).json()["environment"]
+
+    first = state()
+    if reason:
+        assert first["issue"] == reason and first["state"] == "unavailable" and not first["tools"]
+        return
+    assert first["state"] == "ready" and "issue" not in first
+    c.app.state.engine["store"] = None
+    changed = state(first["etag"])
+    assert changed["state"] == "unavailable" and changed["issue"] == "no_store"
+    c.app.state.engine_relay = None
+    assert state(changed["etag"])["issue"] == "no_relay"
+    assert len(calls) == 1  # recheck configuration even when the machine facts are cached

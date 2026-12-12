@@ -340,3 +340,44 @@ test("domain names are exact, normalized and bounded without silently widening a
   assert.equal(D.webHosts("     ").error, "empty");
   assert.equal(D.webHosts("a.org\nb.org", 1).error, "limit");
 });
+
+test("machine availability and the latest agent are distinct facts", () => {
+  const conv = codeConv({ running: false });
+  const reply = conv.turns.at(-1);
+  const environment = { ...SNAP.environment, kind: "dedicated", name: "Atelier" };
+  const view = (lang = "fr", over = {}) => D.view({ environment: { ...environment, ...over } }, D.pageOf(conv, { lang })).blocks[0];
+  const last = (lang) => view(lang).rows.find((r) => /Dernière réponse|Latest reply/.test(r.text))?.text;
+  assert.equal(view().summary, "Atelier · En ligne");
+  assert.equal(last(), undefined);
+  reply.steps = [{ info: { engine: true } }];
+  assert.equal(last(), "Dernière réponse · Agent de l’Atelier");
+  assert.equal(last("en"), "Latest reply · Workshop agent");
+  for (const prop of ["copied", "shared"]) {
+    reply[prop] = true;
+    assert.equal(last(), undefined);
+    delete reply[prop];
+  }
+  for (const reason of ["confirmation", "untrusted", "unavailable", "studio", "other"]) {
+    reply.steps = [{ info: { studio: { project: true, atelier_fallback: reason } } }];
+    assert.match(last(), /Agent classique/);
+    assert.match(last("en"), /Classic agent/);
+    if (reason === "confirmation") assert.match(last(), /confirmation/);
+    if (reason === "unavailable") assert.match(last(), /pas pu démarrer/);
+    assert.doesNotMatch(last(), /other/);
+  }
+  const bad = view("fr", { state: "unavailable", issue: "no_store" });
+  assert.match(bad.rows.find((r) => r.retry).text, /ne peut pas démarrer/);
+  conv.turns.push({ role: "assistant", steps: [], status: "done" });
+  assert.equal(last(), undefined);
+});
+
+test("a running Workshop before the first save never reports a shared machine", () => {
+  const conv = { turns: [{ id: "a1", role: "assistant", status: "running", steps: [{ info: { engine: true } }] }] };
+  const page = D.pageOf(conv);
+  assert.equal(page.run.turn, "a1");
+  const block = D.view(SNAP, page).blocks[0];
+  assert.equal(block.id, "environment");
+  assert.doesNotMatch(JSON.stringify(block), /Calcul|partagé/);
+  conv.turns[0].status = "done";
+  assert.equal(D.view(SNAP, D.pageOf(conv)).show, true);
+});

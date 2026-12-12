@@ -135,11 +135,12 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
         default = model.select(project=repo is not None, signed_in=bool(ident.user_id), atelier=atelier)
         env = model.from_meta((meta or {}).get("env"), default) if route.allowed("BIRD_ENVIRONMENTS", owner=is_owner) \
             else model.BUILTINS[default]  # fmt: skip
+        if env.kind == "dedicated":
+            from . import atelier_turn
+
         registry = workspaces if atelier else None
         if registry is None and atelier and repo and env.kind == "dedicated" and ident.user_id:
             from birds.workshop.lifecycle import Registry
-
-            from . import atelier_turn
 
             if atelier_turn.bind(request, settings):
                 manager = atelier_turn.manager_for(settings)
@@ -148,7 +149,16 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
         target = route.runner_for(settings, env, owner=who(request),
                                   project_key=project_key(body.project) if body.project else "",
                                   workspaces=registry)  # fmt: skip
-        facts = snapshot.runner_facts(target, health=health)
+        private = env.kind == "dedicated" and not target.fallback
+        facts = snapshot.runner_facts(target, health=health, atelier_check=atelier_turn.runner_issue if private else None)
+        if private and facts["state"] == "ready":
+            # /healthz is about the machine. The chat needs a model relay and a session store too.
+            try:
+                issue = atelier_turn.services(app.state)[2]
+            except Exception:  # noqa: BLE001 - keep project history available when configuration is faulty
+                issue = "unavailable"
+            if issue:
+                facts = {**facts, "state": "unavailable", "tools": [], "issue": issue}
         changes, ahead, project = None, None, None
         if repo is not None:
             try:

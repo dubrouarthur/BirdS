@@ -133,6 +133,38 @@ def project_key(secret, token):
     return hmac.new(secret, ("code-project:" + token).encode(), hashlib.sha256).hexdigest()[:24]
 
 
+def runner_issue(health):
+    """Same requirements in the read-only Session panel and immediately before launching a task."""
+    if not isinstance(health, dict) or health.get("ready") is not True or health.get("ok") is not True:
+        return "not_ready"
+    if health.get("network") != "isolated" or health.get("sessions") != "separated":
+        return "isolation"
+    if not isinstance(health.get("background"), dict) or not health["background"]:
+        return "background"
+    if health.get("bird_relay") != relay_gate.VERSION:
+        return "relay_version"
+    return ""
+
+
+def services(state):
+    """Local configuration only. No model request or sandbox launch on a panel read."""
+    get_relay = getattr(state, "engine_relay", None)
+    gateway = get_relay() if get_relay else None
+    db = (getattr(state, "engine", None) or {}).get("store")
+    if not gateway or not gateway.health().get("upstream"):
+        return gateway, db, "no_relay"
+    return gateway, db, "no_store" if db is None else ""
+
+
+def _trace(stage, outcome, reason, *, ms=0, steps=0, commits=0):
+    # Never include account, project, prompt, output, address or exception text.
+    try:
+        print(json.dumps({"event": "atelier_turn", "stage": stage, "outcome": outcome, "reason": reason,
+                          "ms": ms, "steps": steps, "commits": commits}), flush=True)
+    except OSError:
+        pass
+
+
 def bind(request, settings):
     from .studio import identity
 
@@ -154,10 +186,21 @@ def bind(request, settings):
 
 
 def attempt(agent, request, ctx, extra, prompt, history, lang, tainted):
+    from birds.harness.llm import Cancelled
+
     from . import canvas_web, canvas_work, codegit_web
 
     execute = getattr(request, "atelier_turn", None)
-    if not execute or tainted or canvas_work.asks_runs(request, agent.cfg) or getattr(request, "studio", None):
+    if not execute:
+        return None
+    cancel = getattr(ctx, "cancel", None)
+    if cancel is not None and cancel.is_set():
+        raise Cancelled
+    reason = ("untrusted" if tainted else "confirmation" if canvas_work.asks_runs(request, agent.cfg)
+              else "studio" if getattr(request, "studio", None) else "")
+    if reason:
+        _trace("policy", "fallback", reason)
+        extra["atelier_fallback"] = reason
         return None
     receipt = getattr(ctx, "atelier_receipt", None)
     if receipt is not None:
@@ -165,6 +208,10 @@ def attempt(agent, request, ctx, extra, prompt, history, lang, tainted):
     result = execute(agent=agent, request=request, ctx=ctx, projects=codegit_web.STORE,
                      token=extra["token"], prompt=prompt, history=history, lang=lang)
     if result is None:
+        # A stop during preparation must never start the classic loop.
+        if cancel is not None and cancel.is_set():
+            raise Cancelled
+        extra["atelier_fallback"] = "unavailable"
         return None
     run, commits = result
     notice = run.report.get("atelier_notice")
@@ -224,9 +271,8 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         if ctx.seconds_left() < 100 or ctx.cancel.is_set():
             return None
         stage = "relay"
-        gateway = state.engine_relay()
-        db = state.engine["store"]
-        if not gateway or not gateway.health()["upstream"] or db is None:
+        gateway, db, reason = services(state)
+        if reason:
             return None
         stage = "configuration"
         manager = manager_for(settings)
@@ -250,16 +296,13 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
             # A recently used machine can disappear while the manager still trusts its address. Have it
             # recheck the cached machine (twice) and replace it only if necessary, before any work starts.
             manager.doubt(owner, project)
-        if not health or not health.get("ready"):
-            return None
-        stage = "isolation"
-        if health.get("network") != "isolated" or health.get("sessions") != "separated":
-            return None
-        stage = "runner"
-        if not health.get("background") or health.get("bird_relay") != relay_gate.VERSION:
+        reason = runner_issue(health)
+        if reason:
+            stage = {"not_ready": "health", "isolation": "isolation"}.get(reason, "runner")
             return None
         stage = "engine"
-        if not engine.available(ws):
+        if not (engine.available(ws) or {}).get("verified"):
+            reason = "unverified"
             return None
         stage = "budget"
         budget = modes.budget("atelier")
@@ -324,6 +367,7 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
             if receipt is not None and receipt.started:
                 receipt.track(ws, turn_id, active.run["tid"])
             stage = "poll"
+            step_base = getattr(ctx, "next_step", 0)
             end = min(ctx.deadline - 25, time.monotonic() + seconds)
             while not active.done:
                 if receipt is not None and time.monotonic() >= next_stop_check:
@@ -345,10 +389,12 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                         label = plan.summary(lang)
                         if receipt is not None:
                             receipt.progress = plan
-                    ctx.emit({**event, "arguments": {}, "summary": label, "preview": "", "info": {"engine": True}})
+                    info = {"engine": True}
+                    ctx.emit({**event, "index": step_base + event["index"], "arguments": {},
+                              "summary": label, "preview": "", "info": info})
                     if event["status"] != "running":
                         run.steps.append(Step(len(run.steps), event["tool"], {}, result=label,
-                                              seconds=event["seconds"], error=event.get("code")))
+                                              seconds=event["seconds"], error=event.get("code"), info=info))
             stage = "finish"
             if receipt is not None and receipt.started and not receipt.saving():
                 reason = run.report["engine_failure"] = "unavailable"
@@ -427,21 +473,28 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                 reason = exc.message
             elif exc.code in ("down", "runner", "unavailable", "sync", "too_large", "bg_full"):
                 reason = exc.code
+        if started and stage == "launch" and active.run.get("upload_failed"):
+            started = False  # spec upload failed, before the launch request, safe to fall back
+            stage = "upload"
+            if receipt is not None and receipt.started:
+                if receipt.stopped():  # a stop on another worker is also binding in the classic loop
+                    ctx.cancel.set()
+                else:
+                    receipt.stop()
+                receipt.started = False
         if not started:
             return None
         run.report["engine_failure"] = "unavailable"
         run.answer = engine.failure("unavailable", lang)
     finally:
-        # Fixed stages and allowlisted reasons only. No account, project, prompt, output or exception text.
         outcome = "fallback" if not started else "failed" if reason else "completed"
+        if not started and ctx.cancel.is_set():
+            outcome, reason = "cancelled", "stopped"
+        elif not started and not reason:
+            reason = {"budget": "time_left", "owner": "wrong_owner", "configuration": "no_manager"}.get(stage, "unavailable")
         if run.report.get("atelier_incomplete"):
             outcome = "partial"
-        try:
-            print(json.dumps({"event": "atelier_turn", "stage": stage, "outcome": outcome, "reason": reason,
-                              "ms": int((time.monotonic() - since) * 1000), "steps": len(run.steps),
-                              "commits": len(commits)}), flush=True)
-        except OSError:
-            pass
+        _trace(stage, outcome, reason, ms=int((time.monotonic() - since) * 1000), steps=len(run.steps), commits=len(commits))
         if active is not None:
             if not active.done:
                 active.cancel()

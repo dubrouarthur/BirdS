@@ -18,7 +18,7 @@ from . import model, route
 FACTS_TTL = 60.0  # the runner's statement is read at most once a minute per address
 DOWN_TTL = 15.0  # a runner that did not answer is asked again sooner (it may be waking)
 LOG_WINDOW = 60  # versions read for the totals
-_FACTS: dict[str, tuple[float, dict]] = {}
+_FACTS: dict[tuple[str, bool], tuple[float, dict]] = {}
 _LOCK = threading.Lock()
 
 
@@ -38,7 +38,10 @@ def facts_of(health: dict | None) -> dict:
     """The runner's own statement, reduced to what a person can be told: its state and what it can do."""
     if not isinstance(health, dict) or not health.get("ok"):
         return {"state": "unavailable", "tools": [], "network": None}
-    v = int(health.get("version") or 0)
+    try:
+        v = int(health.get("version") or 0)
+    except (TypeError, ValueError, OverflowError):
+        v = 0
     tools = ["python"]
     if v >= 5:
         tools.append("commands")
@@ -52,7 +55,7 @@ def facts_of(health: dict | None) -> dict:
     return {"state": "ready" if health.get("ready", True) else "unavailable", "tools": tools, "network": net}
 
 
-def runner_facts(target: route.Target, *, client=None, now: float | None = None, health=None) -> dict:
+def runner_facts(target: route.Target, *, client=None, now: float | None = None, health=None, atelier_check=None) -> dict:
     """Capability discovery of the runner of ``target``: ``not_configured`` (said honestly, nothing is asked), else
     its ``/healthz`` read with a short cache. ``health``: the reader (tests), default ``birds.harness.runner.health``."""
     if target.env == "secure":
@@ -60,7 +63,7 @@ def runner_facts(target: route.Target, *, client=None, now: float | None = None,
     if not target.configured:
         return {"state": "not_configured", "tools": [], "network": None}
     now = time.monotonic() if now is None else now
-    key = str(target.url)
+    key = (str(target.url), atelier_check is not None)
     with _LOCK:
         got = _FACTS.get(key)
     if got is not None and now - got[0] < (FACTS_TTL if got[1]["state"] == "ready" else DOWN_TTL):
@@ -73,7 +76,10 @@ def runner_facts(target: route.Target, *, client=None, now: float | None = None,
     class _Cfg:
         runner_url, runner_token = target.url, target.token
 
-    facts = facts_of(health(_Cfg, client))
+    response = health(_Cfg, client)
+    facts = facts_of(response)
+    if atelier_check and (reason := atelier_check(response)):
+        facts.update(state="unavailable", tools=[], issue=reason)
     with _LOCK:
         _FACTS[key] = (now, facts)
     return facts
@@ -100,6 +106,8 @@ def environment_block(env: model.Environment, target: route.Target, facts: dict,
         "tools": list(facts.get("tools") or []),
         "project": project,
     }
+    if facts.get("issue"):
+        out["issue"] = facts["issue"]
     out["etag"] = etag(out)
     return out
 

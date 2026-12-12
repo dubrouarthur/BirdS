@@ -673,8 +673,13 @@ class EngineTurn:
                 "skills": dict(skills or {}), "partial": self.partial, **self._args(resume)}  # fmt: skip
         from birds.harness import runner
 
-        with self.ws._calling():
-            runner.put_file(t, self.ws.session, TURN_FILE, json.dumps(spec).encode(), client=self.ws._client)
+        try:
+            with self.ws._calling():
+                runner.put_file(t, self.ws.session, TURN_FILE, json.dumps(spec).encode(), client=self.ws._client)
+        except Exception:
+            # Only this failure is safe to retry. Once start is called a lost response is ambiguous.
+            self.run["upload_failed"] = True
+            raise
         got = self.ws.start(f"exec {LAUNCHER} {TURN_FILE}", timeout_s=min(7200, self.budget_s + 300))
         self.run["tid"] = got["id"]
         self.run["pre_saved"] = bool(got.get("saved") and getattr(got["saved"], "sha", None))
