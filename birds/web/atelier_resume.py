@@ -247,11 +247,14 @@ class Receipt:
             repo = projects.open(token)
             if projects.owner(token) != self.user or repo.ref() != head:
                 return []
+            branch = repo.head_branch()
+            if row.get("job") and row["job"]["branch"] != branch:
+                return []
             files = canvas_work._tree_text(repo)
             doc = canvas_work.page_doc(files, lang=lang) or canvas_work.files_doc(files, lang)
-            if repo.ref() != head:
+            if repo.ref() != head or repo.head_branch() != branch:
                 return []
-            project = {"id": token, "head": head, "branch": repo.head_branch(),
+            project = {"id": token, "head": head, "branch": branch,
                        "name": projects.meta(token).get("name") or "Projet"}
         except Exception:  # noqa: BLE001
             return []

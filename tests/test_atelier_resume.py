@@ -136,6 +136,19 @@ def test_worker_lost_after_git_push_before_end_replays_only_the_exact_candidate(
     assert ticket.resume(None, codegit_web.STORE) is None
 
 
+def test_already_saved_project_does_not_follow_a_branch_switch_at_the_same_commit(scenario):
+    client, ticket, repo, _, sha = scenario
+    _track(ticket)
+    ticket.end(sha, *ticket.canvas, False)
+    assert "Temps" in client.get(URL + "&project=1").text
+    repo.create_branch("other")
+    repo.set_head("other")
+    assert repo.ref() == sha
+    for query in ("", "&project=1"):
+        response = client.get(URL + query)
+        assert "turn_gone" in response.text and "Temps" not in response.text
+
+
 def test_live_lease_prevents_takeover_and_renewal_loses_to_another_collector(scenario):
     _, ticket, _, _, sha = scenario
     _track(ticket, sha)
