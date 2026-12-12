@@ -312,8 +312,14 @@ def structure_problems(request: str, manifest: dict, previous: dict | None = Non
     if target and len(slides) != target:
         hint = (" Keep credits and references in notes with d.save(sources_slide=False)."
                 if any(s.get("layout") == "sources" for s in slides) else "")
+        if (len(slides) == target + 1 and target > 1 and slides[-1].get("layout") == "closing"
+                and slides[-2].get("layout") in ("chart", "table", "compare", "kpis")):
+            # Changing save(sources_slide=False) cannot remove an authored slide.
+            hint = (f" Move the key recommendation into message= on d.{slides[-2]['layout']}() "
+                    f"(slide {target}) and delete the d.closing() call (slide {target + 1}). "
+                    "Keep the data. Changing d.save() alone cannot fix this.")
         problems.append(f"expected exactly {target} slides including the cover and any sources, got {len(slides)}. "
-                        "Do not pad the deck or add an unrequested d.closing()." + hint)
+                        + (hint.strip() if hint else "Do not pad the deck or add an unrequested d.closing()."))
     if last and slides and last not in str(slides[-1].get("title") or "").lower():
         hint = ("Use d.save(sources_slide=False) to keep credits and references in notes"
                 if slides[-1].get("layout") == "sources" else "Remove a redundant trailing d.closing()")

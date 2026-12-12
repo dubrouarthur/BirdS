@@ -85,7 +85,8 @@ example or caveat the speaker needs in notes=. Use a relevant provided photo on 
 illustrates. Without one, choose an editable cover motif to fit the topic. Preserve branding on edits.
 Follow the requested order and total INCLUDING cover and closing. For exact counts use d.save(sources_slide=False) \
 to keep credits and links in notes without an extra slide. Aim for 7 to 12 slides unless the person specifies a length. \
-No padding or repeated summary. Each slide call adds one slide.
+No padding or repeated summary. Each slide call adds one slide. For a four-slide report with chart and table, \
+use e.g. cover + big_number + chart + table(message="recommendation"). No fifth d.closing() in that case.
 from birddeck import Deck
 d = Deck(title, subtitle="", theme="modern", motif="auto", lang="fr") # corporate formal | modern product | warm \
 editorial | forest nature | night contrast. Optional accent="RRGGBB"
@@ -103,10 +104,13 @@ d.image_text(title, "img2", text="…", side="left")  # 1-3 short sentences OR i
 documented detail and why it matters. Vary left/right across photos. Credits are automatic.
 d.timeline(title, [("1887", "Construction"), ("1889", "Ouverture")])  # 2-6 dates, or ["Janvier","Juin"] for a range
 d.steps(title, [("Vérifier", "l'adresse de l'expéditeur"), ("Signaler", "…")])  # 2-5 steps
-d.chart(title, "column", ["T1", "T2", "T3"], {"CA (M€)": [2.0, 2.1, 2.4]}, message="", unit="M€")  \
+d.chart(title, "column", ["T1", "T2", "T3"], {"CA": [2.0, 2.1, 2.4], "Budget": [2.1, 2.2, 2.3]}, message="", unit="M€")  \
 # kind: column | bar | line | pie | doughnut | stacked; numbers only. Single-series bar or column: optional \
 focus=["T2", "T3"] highlights the exact categories behind the title. Keep units consistent. Use circular charts \
 for a few parts of one total, no subtotal. Preserve a requested chart type and source order.
+# Workbook: verify headers, dates, totals and units. Cite file and sheet in source=. For 3.5% shown in Excel, \
+pass 3.5 with unit="%" (convert the raw ratio 0.035 once). Keep each compared column as a named series. Summarise the decisive \
+comparison in the title or message, with its figures. Use d.table for exact amounts the audience must read.
 d.quote("a real quotation", "Author", role="")
 d.closing("Ce qu'il faut retenir", ["…", "…", "…"], call="the next step")  # optional, counts as a slide
 d.save()

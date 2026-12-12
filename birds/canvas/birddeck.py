@@ -33,7 +33,13 @@ import re
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData
 from pptx.dml.color import RGBColor
-from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION, XL_LEGEND_POSITION, XL_TICK_LABEL_POSITION
+from pptx.enum.chart import (
+    XL_CHART_TYPE,
+    XL_LABEL_POSITION,
+    XL_LEGEND_POSITION,
+    XL_MARKER_STYLE,
+    XL_TICK_LABEL_POSITION,
+)
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
 from pptx.oxml import parse_xml
@@ -187,7 +193,9 @@ def _balanced_width(text: str, width: float, size: float) -> float:
 
 
 def _words(text) -> int:
-    return len(str(text or "").split())
+    # French spacing gives a colon, currency symbol or percent sign its own
+    # token. Let text_height check their actual width instead of counting words.
+    return sum(any(c.isalnum() for c in piece) for piece in str(text or "").split())
 
 
 def _copy_key(text: str) -> str:
@@ -223,13 +231,35 @@ def _repeats_metrics(message, items) -> bool:
 
 
 def _decimals(series) -> int:
-    """Decimals the chart's labels need (0-2): as many as the most precise value holds."""
-    dec = 0
-    for vals in series:
-        for v in vals or []:
-            if isinstance(v, float) and not v.is_integer():
-                dec = max(dec, min(2, len(repr(round(v, 2)).split(".")[1])))
-    return dec
+    """Keep normal amounts concise without rendering distinct small rates as the same number."""
+    values = {round(v, 6) for vals in series for v in vals}
+    # Include zero even when absent: a nonzero measurement should not be labelled as zero.
+    values.add(0)
+    for places in range(7):
+        if all(round(v, places) == v for v in values):
+            return places
+        if places >= 2 and len({round(v, places) for v in values}) == len(values):
+            return places
+    return 6
+
+
+def _chart_spacing(categories, series, decimals, unit):
+    """Approximate each numeric column and the table's equally narrow series key, in inches."""
+    size = 12 if len(categories) > 9 else 14
+    # Arial's digits have a common width. Measure the longest amount once.
+    label = max((f"{v:,.{decimals}f} {unit}".rstrip() for vals in series.values() for v in vals), key=len)
+    key = max(text_width(str(name), size) for name in series) + 0.26
+    column = (W - 2 * M - 0.35) / (len(categories) + 1)
+    return max(key, text_width(label, size) + 0.12) <= column, text_width(label, 14, True)
+
+
+def _axis_format(kind, series, unit):
+    """Show units when the table cannot fit. A tight trend may need decimals even at a high absolute value."""
+    values = [value for vals in series.values() for value in vals]
+    low, high = min(values), max(values)
+    span = high - low if kind == "line" else max(high, 0) - min(low, 0)
+    places = max(0, min(6, math.ceil(1 - math.log10(span or abs(high) or 1))))
+    return "#,##0" + ("." + "0" * places if places else "") + (f' "{unit}"' if unit else "")
 
 
 def _rgb(hexa: str) -> RGBColor:
@@ -1241,36 +1271,48 @@ class Deck:
                                      "Use the same spelling or remove focus.")
         if not cats or not ser:
             self.problems.append(f"{where}: a chart needs categories and at least one series")
+        ok = bool(cats and ser)
         for name, vals in ser.items():
-            vals = list(vals or [])
+            vals = ser[name] = list(vals or [])
             if len(vals) != len(cats):
                 self.problems.append(f"{where}: series « {name} » has {len(vals)} values for {len(cats)} categories")
-            if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in vals):
-                self.problems.append(f"{where}: series « {name} » must hold numbers only (no text, no %)")
+                ok = False
+            if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in vals):
+                self.problems.append(f"{where}: series « {name} » must hold finite numbers only (no text, NaN or %)")
+                ok = False
         if kind in ("pie", "doughnut") and len(ser) != 1:
             self.problems.append(f"{where}: a {kind} chart takes exactly one series")
+            ok = False
         if len(cats) > 12:
             self.problems.append(f"{where}: {len(cats)} categories, at most 12")
-        ok = cats and ser and all(len(list(v or [])) == len(cats) and all(isinstance(x, (int, float)) and
-                                                                         not isinstance(x, bool) for x in v)
-                                  for v in ser.values())  # fmt: skip
+            ok = False
         if ok and kind in ("pie", "doughnut"):
             values = next(iter(ser.values()))
             if min(values) < 0 or max(values) <= 0:
                 self.problems.append(f"{where}: {kind} needs nonnegative parts with a positive total. "
                                      "Use bar or column to show negative values")
                 ok = False
-        # Adjacent columns, overlapping lines and small stacks cannot all fit labels.
-        # Use the chart's own live data table, not a second, soon-out-of-date copy.
-        grid = (kind in ("column", "line", "stacked") and len(ser) <= 5
-                and (len(ser) > 1 or len(cats) >= 8))
-        # Give long category labels room without squeezing the plot or detaching a number from its unit.
-        wide = grid or (kind in ("bar", "pie", "doughnut") and
-                        any(text_width(c, 14) > 2.8 for c in cats))
+        wide = kind in ("bar", "pie", "doughnut") and any(text_width(c, 14) > 2.8 for c in cats)
+        grid = axis_only = False
+        if ok:
+            dec = _decimals(ser.values())
+            negative = any(v < 0 for vals in ser.values() for v in vals)
+            if kind in ("column", "line", "stacked", "bar"):
+                table_fits, label_width = _chart_spacing(cats, ser, dec, unit)
+                if kind == "bar":
+                    # Adjacent grouped bars can be shorter than a line of type.
+                    axis_only = len(ser) * len(cats) > 10
+                    wide = wide or axis_only or label_width > 1.4
+                elif len(ser) > 1 or len(cats) >= 8 or (label_width + 0.12) * len(cats) > 6.7:
+                    # Use a live data table when labels would overlap. Impress places it at
+                    # zero (over negative columns) and splits overlong keys into fragments.
+                    # Fall back to a keyed plot with units on the axis in those cases.
+                    wide = True
+                    grid = table_fits and not negative and len(ser) <= 5
+                    axis_only = not grid
         cw = 7.9 if message and not wide else W - 2 * M
         ch = 3.8 if message and wide else 4.6
         if ok:
-            dec = _decimals(ser.values())
             num = "#,##0" + ("." + "0" * dec if dec else "")
             fmt = num + (f' "{unit}"' if unit else "")
             # python-pptx interpolates the number format into the chart XML verbatim.
@@ -1285,7 +1327,7 @@ class Deck:
                 for code in gf.chart._chartSpace.xpath(".//c:numCache/c:formatCode"):
                     code.text = fmt
             self._style_chart(gf.chart, str(kind), fmt, len(ser), grid=grid,
-                              negative=any(v < 0 for vals in ser.values() for v in vals))
+                              negative=negative, axis_fmt=_axis_format(kind, ser, unit) if axis_only else None)
             if kind == "doughnut":
                 _ring_labels(gf.chart, cw, ch, self.c["ink"])
             if selected and kind in ("bar", "column") and len(ser) == 1:
@@ -1310,7 +1352,8 @@ class Deck:
                            self.accent_ink, True, anchor="m", role="message")
         self._footer(e)
 
-    def _style_chart(self, chart, kind: str, fmt: str, nser: int, *, grid: bool, negative: bool) -> None:
+    def _style_chart(self, chart, kind: str, fmt: str, nser: int, *, grid: bool, negative: bool,
+                     axis_fmt: str | None) -> None:
         colors = self.c["chart"].split(",")
         chart.has_title = False
         chart.font.name, chart.font.size = FONT, Pt(14)
@@ -1337,7 +1380,7 @@ class Deck:
                     label.font.size, label.font.bold = Pt(14), True
                     label.font.color.rgb = _rgb(_ink_on(fill))
             return
-        chart.has_legend = nser > 1 and not grid
+        chart.has_legend = (nser > 1 or bool(axis_fmt)) and not grid
         if chart.has_legend:
             chart.legend.position = XL_LEGEND_POSITION.BOTTOM
             chart.legend.include_in_layout = False
@@ -1348,6 +1391,11 @@ class Deck:
                 s.format.line.color.rgb = _rgb(_legible(str(col), self.c["bg"], 3.0))
                 s.format.line.width = Pt(3)
                 s.smooth = False
+                if nser > 1:
+                    symbols = (XL_MARKER_STYLE.CIRCLE, XL_MARKER_STYLE.DIAMOND, XL_MARKER_STYLE.TRIANGLE,
+                               XL_MARKER_STYLE.SQUARE)
+                    s.marker.style = symbols[i % len(symbols)]
+                    s.marker.size = 7
             else:
                 # With the Office default, some Impress versions flip negative bars
                 # *and their labels* above zero. Set the native series flag explicitly.
@@ -1361,10 +1409,10 @@ class Deck:
                     plot.overlap = 100
             except AttributeError:
                 pass
-        plot.has_data_labels = not grid
+        plot.has_data_labels = not (grid or axis_fmt)
         if grid:
             _chart_table(chart, len(plot.series[0].values))
-        else:
+        elif not axis_fmt:
             dl = plot.data_labels
             dl.number_format, dl.number_format_is_linked = fmt, False
             dl.font.size, dl.font.bold = Pt(14), True
@@ -1374,7 +1422,7 @@ class Deck:
             elif kind == "line":
                 dl.position = XL_LABEL_POSITION.ABOVE
         va, ca = chart.value_axis, chart.category_axis
-        direct = kind == "bar" and not negative and nser == 1
+        direct = kind == "bar" and not negative and nser == 1 and not axis_fmt
         va.has_major_gridlines = not direct
         if kind == "bar":
             # PowerPoint's default plots the first item at the bottom, contradicting a ranked list.
@@ -1390,7 +1438,7 @@ class Deck:
         va.format.line.fill.background()
         va.tick_labels.font.size = Pt(12)
         va.tick_labels.font.color.rgb = _rgb(self.c["muted"])
-        va.tick_labels.number_format, va.tick_labels.number_format_is_linked = "General", False
+        va.tick_labels.number_format, va.tick_labels.number_format_is_linked = axis_fmt or "General", False
         ca.tick_labels.font.size = Pt(14)
         ca.format.line.color.rgb = _rgb(self.c["hair"])
 
