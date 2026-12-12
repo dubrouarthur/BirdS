@@ -187,3 +187,17 @@ ci-dessus, une clé `.p8` dont Supabase tire un secret à **renouveler tous les 
 - `tests/e2e/sso.spec.js` : le vrai serveur (`tests/fixtures/account_server.py --sso google,azure`), le trajet complet
   dans Chrome (Supabase intercepté joue l'écran de consentement), à 360 et 1440 px, clair et sombre, français et
   anglais ; captures `sso-*.png`.
+
+## Connexion de développement
+
+Sur une instance de test locale, définir `BIRD_DEV_MODE=1` et `BIRD_DEV_PASSWORD_EMAIL` avec l’adresse
+d’un compte de test confirmé par Supabase Auth sur le domaine réservé `example.invalid`. Utiliser un projet
+de test, une clé de signature dédiée et un mot de passe aléatoire. Le panneau du compte affiche alors
+« Compte de test · Développement ». Supabase vérifie le mot de passe et Bird ouvre sa session habituelle.
+Le formulaire ne crée aucun utilisateur et n’accorde aucun droit supplémentaire.
+
+Le serveur ne monte pas la route sans activation explicite, sur Vercel ou dans un déploiement Railway.
+La connexion exige une requête locale directe de même origine, sans en-tête de proxy. Les essais sont
+limités par compte et par réseau. Une fois la recette terminée, fermer la session, supprimer le compte
+jetable dans le projet de test et relancer sans ces deux variables. Les tests de non-régression figurent
+dans `tests/test_dev_password.py`.

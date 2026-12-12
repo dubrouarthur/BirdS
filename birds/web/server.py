@@ -1515,7 +1515,7 @@ def create_app(
             getattr(app.state, "bird_local", None) is None else {"sync": False, "memory": False},
             # « Lien de partage » offered on this deployment (the person's own right: GET /api/share/state)
             "share": bool(getattr(app.state, "share", None) and app.state.share.deploy(app)),
-            "auth": sso.public(),  # how a person signs in: {"email": bool, "sso": ["google", "azure"]}
+            "auth": {**sso.public(), "dev_password": True} if accounts.dev_local(request) else sso.public(),
             "images": bool(getattr(shown, "images", False)),
             "site_url": "/a-propos/" if (SITE_DIR / "index.html").is_file() else None,
             "images_modes": {

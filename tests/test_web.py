@@ -763,6 +763,10 @@ def test_static_payload_budget():
     # and keep the remaining app below its earlier budget minus their previous weight.
     revisions = {STATIC_DIR / name for name in ("made-data.js", "doc-review.js", "doc-review.css")}
     assert sum(p.stat().st_size for p in revisions) < 26_200
+    # Only imported on the local dev sign-in panel. No dev form is loaded by the public chat.
+    dev_form = STATIC_DIR / "account-dev.js"
+    assert dev_form.stat().st_size < 2_500
+    files = [p for p in files if p != dev_form]
     total = sum(p.stat().st_size for p in files if p not in connector_assets | studio_ui | revisions
                 and not {fonts, vendor, brand_type, media, academy} & set(p.parents))
     # the brand film of the « Bird est en bêta » dialog (static/media: bird-beta.mp4 960x540 H.264 without sound,

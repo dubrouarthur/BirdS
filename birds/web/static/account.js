@@ -1,10 +1,4 @@
-// Free accounts on the page (docs/QUOTAS.md § Comptes gratuits): the soft sign-up wall and the account panel.
-// Far from the limit: nothing. From 3 messages left without an account: one discreet line under the message box with
-// « Créer un compte gratuit ». At the limit: a calm card in the conversation (never a modal over everything), the
-// email field, then the 6-digit code; the message being typed stays in the box and goes once signed in. In the
-// sidebar: « Créer un compte », or the signed-in address, which opens the panel (today's use, sign out, delete).
-// Every call goes to Bird's own server (/api/auth/*): the page never talks to Supabase (strict CSP).
-// account-data.js holds the pure logic (tests/js/account.test.mjs), account-i18n.js the strings.
+// Sign-in, quota prompts and the account panel. Auth stays on Bird’s own server.
 
 import { $, activeMode, announce, button, h, icon, state, t, toast } from "./core.js";
 import { STRINGS } from "./i18n.js";
@@ -197,6 +191,10 @@ async function checkCode() {
     setFlow({ busy: false, error: authError(status, data?.detail?.code), code: "" });
     return focusField();
   }
+  completeLogin(data);
+}
+
+function completeLogin(data) {
   acc = accountState({ enabled: true, account: data?.account, offer: acc.offer });
   accQuota = data?.quota || null;
   personChanged();
@@ -215,6 +213,12 @@ async function checkCode() {
 
 function field(id, attrs) {
   return h("input", { id, class: "acct-input", ...attrs });
+}
+
+function devPanel() {
+  const slot = h("div");
+  import("./account-dev.js").then(({ devSignIn }) => slot.append(devSignIn({ field, call, completeLogin })));
+  return slot;
 }
 
 function form(where) {
@@ -734,6 +738,7 @@ function paintPanel() {
       h("p", { class: "acct-lead", text: t(sso ? "account.panel.lead.sso" : "account.panel.lead.anon") }),
       benefitList(),
       h("div", { class: "acct-slot", "data-where": "panel" }, signInBlock("panel")),
+      state.health?.auth?.dev_password === true && devPanel(),
       legalLine(),
       h("p", { class: "acct-fine", text: t(`account.fine${sso}`) }),
     ];

@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from fastapi import Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 
 from . import quota as quota_mod
 from . import tokens
@@ -204,6 +204,21 @@ class SupabaseAuth:
             raise self._fail(r, "unavailable")
         return self._session(r)
 
+    def dev_password(self, email: str, password: str) -> dict:
+        """Only for the explicitly enabled local test account. Supabase still checks the password."""
+        r = self._call("POST", "/auth/v1/token?grant_type=password", body={"email": email, "password": password})
+        if r.status_code == 429:
+            raise AuthError("busy")
+        if 400 <= r.status_code < 500:
+            raise AuthError("invalid_credentials")
+        if r.status_code != 200:
+            raise AuthError("unavailable")
+        session = self._session(r)
+        user = session["user"]
+        if not user.get("email_confirmed_at") or clean_email(str(user.get("email") or "")) != email:
+            raise AuthError("invalid_credentials")
+        return session
+
     def refresh(self, refresh_token: str) -> dict | None:
         """A new session from the refresh token; None when Supabase refuses it (signed out, deleted, reused)."""
         r = self._call("POST", "/auth/v1/token?grant_type=refresh_token", body={"refresh_token": refresh_token})
@@ -293,6 +308,8 @@ class Accounts:
     def __init__(self, s, auth: SupabaseAuth | None, *, monotonic=time.monotonic):
         self.auth = auth
         self.enabled = auth is not None and bool(getattr(s, "accounts", True)) and s.signing != "ephemeral"
+        dev_email = clean_email(getattr(s, "dev_password_email", ""))
+        self.dev_email = dev_email if self.enabled and dev_email and dev_email.endswith("@example.invalid") else None
         self.key = hmac.new(s.signing_secret, b"bird-account-v1", hashlib.sha256).digest()
         self.tz = quota_mod.valid_tz(s.quota_tz)
         self.caps = {
@@ -313,6 +330,15 @@ class Accounts:
             "verify_ip": Window(10, 60),
             "verify_mail": Window(8, 600),
         }
+
+    def dev_local(self, request: Request) -> bool:
+        """Opt-in, direct loopback requests only. No reverse proxy, forwarded host or public domain."""
+        local = ("127.0.0.1", "::1")
+        return bool(self.dev_email and request.client and request.client.host in local
+                    and request.url.hostname in (*local, "localhost")
+                    and not any(h in request.headers for h in (
+                        "forwarded", "x-forwarded-host", "x-forwarded-for", "x-forwarded-proto", "x-real-ip"
+                    )))
 
     # --- tiers
     def policy(self, member: Member) -> quota_mod.Policy | None:
@@ -564,6 +590,7 @@ def from_settings(s, *, client=None) -> Accounts:
 # ---------------------------------------------------------------- the routes
 
 GENERIC = {
+    "invalid_credentials": "invalid credentials",
     "invalid_email": "this does not look like an email address",
     "invalid_code": "this code is not valid or has expired",
     "busy": "too many attempts, try again in a few minutes",
@@ -578,6 +605,10 @@ class StartBody(BaseModel):
 class VerifyBody(BaseModel):
     email: str = Field(max_length=EMAIL_MAX + 10)
     code: str = Field(max_length=20)
+
+
+class DevPasswordBody(StartBody):
+    password: SecretStr = Field(min_length=1, max_length=512)
 
 
 class DeleteBody(BaseModel):
@@ -672,6 +703,30 @@ def register(app, acc: Accounts, *, same_origin, client_ip, api_error, usage_of)
         pending(request, sealed)
         request.state.bird_member = found
         return {"account": found.public(), "quota": usage_of(request, found)}
+
+    if acc.dev_email:
+        @app.post("/api/auth/dev/password")
+        def dev_password(body: DevPasswordBody, request: Request) -> dict:
+            if not acc.dev_local(request):
+                raise api_error(404, "not_found", "not found")
+            guard(request)
+            if request.headers.get("origin") != f"{request.url.scheme}://{request.url.netloc}":
+                raise api_error(403, "cross_origin", "same origin required")
+            if not w["verify_ip"].allow(quota_mod.network(client_ip(request))) or not w["verify_mail"].allow(
+                _digest("code|" + acc.dev_email)
+            ):
+                raise refuse(429, "busy", {"Retry-After": "60"})
+            if clean_email(body.email) != acc.dev_email:
+                raise refuse(401, "invalid_credentials")
+            try:
+                session = acc.auth.dev_password(acc.dev_email, body.password.get_secret_value())
+                found, sealed = acc.sign_in(session, time.time(), via="email")
+            except AuthError as e:
+                status = {"invalid_credentials": 401, "busy": 429}.get(e.code, 503)
+                raise refuse(status, e.code, {"Retry-After": "60"} if status == 429 else None) from None
+            pending(request, sealed)
+            request.state.bird_member = found
+            return {"account": found.public(), "quota": usage_of(request, found)}
 
     @app.get("/api/auth/me")
     def auth_me(request: Request) -> dict:
