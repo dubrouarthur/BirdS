@@ -398,3 +398,27 @@ def test_concurrent_requests_one_machine_serialised():
         th.join()
     assert sorted(got) == [200, 200] and peak[0] == 1
     assert next(clock) == 0
+
+
+def test_http_upstream_stream_keeps_every_event_past_the_blank_separators():
+    """The real model server separates SSE events with a blank line: the relay passes them ALL through (found live,
+    12/12/2026: a blank line was read as the stream's end, so the engine got only the first event and retried)."""
+    import httpx
+
+    raw = b"".join(x + b"\n\n" for x in STREAM)
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, content=raw, headers={"content-type": "text/event-stream"})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    ep = Endpoint("https://m.invalid/v1", "bird-35b-fast", "k")
+    r, clock = make(R.http_upstream(ep, client=client))
+    body = json.dumps({"model": "bird-code", "stream": True, "messages": [{"role": "user", "content": "x"}]}).encode()
+    out = b"".join(r.complete("Bearer " + tok(now=clock()), body).stream)
+    events = [x for x in out.split(b"\n\n") if x.startswith(b"data: ")]
+    assert len(events) == len(STREAM) and events[-1] == b"data: [DONE]"
+    assert seen[0]["stream"] is True
+    u = r.counters.usage("turn-0001")
+    assert (u["prompt"], u["completion"]) == (7838, 75)

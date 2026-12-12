@@ -573,6 +573,9 @@ def context_line(facts: dict, lang: str = "fr") -> str:
     lines = [("Machine du projet (Atelier) : " if fr else "The project's machine (Workshop): ") + (tools or "shell"),
              ("Paquets Python déjà là : " if fr else "Python packages already there: ") + py if py else "",
              ("Commandes de Bird : " if fr else "Bird's commands: ") + bird if bird else "",
-             (f"Réseau : registres de paquets seulement ({nets}) ; délai d'une commande : {facts.get('timeout_s')} s."
-              if fr else f"Network: package registries only ({nets}); a command's time limit: {facts.get('timeout_s')} s.")]  # fmt: skip
+             ((f"Réseau : internet ouvert (réseaux internes de Bird fermés) ; délai d'une commande : {facts.get('timeout_s')} s."
+               if fr else f"Network: the internet (Bird's internal networks closed); a command's time limit: {facts.get('timeout_s')} s.")
+              if facts.get("network") == "open" else
+              (f"Réseau : registres de paquets seulement ({nets}) ; délai d'une commande : {facts.get('timeout_s')} s."
+               if fr else f"Network: package registries only ({nets}); a command's time limit: {facts.get('timeout_s')} s."))]  # fmt: skip
     return "\n".join(x for x in lines if x)

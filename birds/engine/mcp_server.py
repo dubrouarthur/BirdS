@@ -8,8 +8,9 @@ Every request needs the turn's token (``Authorization: Bearer bm1.…``, ``sessi
   ``serverInfo`` « bird »; an ``Mcp-Session-Id`` derived from the turn (stateless: the token is the session);
 - ``notifications/*``: 202, no body;
 - ``ping``: ``{}``;
-- ``tools/list``: the turn's tools (``catalog.build``), one page;
-- ``tools/call``: ``execute.Executor.call``; the call id comes from ``params._meta["bird/call_id"]`` (the model's
+- ``tools/list``: the turn's tools on this endpoint (``catalog.PARTS``: « core » Bird's tools and a Studio agent's,
+  always loaded; « more » the person's connectors, deferred behind the engine's tool search), one page;
+- ``tools/call``: ``execute.Executor.call``, for a tool of this endpoint only; the call id comes from ``params._meta["bird/call_id"]`` (the model's
   ``tool_use.id``, fork change M2) or is made here, and goes back in ``_meta["bird/call"]``. The result holds the
   text for the model and the pictures a tool made, ``isError`` for a failure or a refusal, never the card.
 
@@ -33,6 +34,7 @@ from dataclasses import dataclass, field
 from birds.harness import guard
 
 from . import session as session_mod
+from .catalog import PARTS
 from .execute import Executor, UnknownTool, image_content
 from .store import StoreError
 
@@ -94,8 +96,11 @@ class Server:
             raise session_mod.TokenError("missing")
         return session_mod.authenticate(self.store, self.key, token, now=self.clock())
 
-    def handle(self, raw: bytes, headers) -> Reply:  # noqa: C901 - one branch per method, the protocol's order
+    def handle(self, raw: bytes, headers, part: str = "core") -> Reply:  # noqa: C901 - one branch per method
+        """One JSON-RPC message on the endpoint ``part`` (``catalog.PARTS``)."""
         t0 = time.monotonic()
+        if part not in PARTS:
+            return _error(None, -32600, "unknown endpoint", 404)
         if _header(headers, "origin"):
             return _error(None, -32600, "browser requests are not accepted", 403)
         if len(raw or b"") > MAX_BODY:
@@ -135,13 +140,13 @@ class Server:
             return _ok(rid, {}, sid)
         if method == "tools/list":
             try:
-                tools = self.executor.tools(sess)
+                tools = self.executor.tools(sess, part)
             except Exception:  # noqa: BLE001 - never a stack trace to the client
                 self._log(event="engine_mcp", method="tools/list", status="error")
                 return _error(rid, -32603, "internal error")
             lang = "en" if sess.get("lang") == "en" else "fr"
             listed = [t.mcp(lang) for t in tools]
-            self._log(event="engine_mcp", method="tools/list", status="ok", tools=len(listed),
+            self._log(event="engine_mcp", method="tools/list", part=part, status="ok", tools=len(listed),
                       seconds=round(time.monotonic() - t0, 3))  # fmt: skip
             return _ok(rid, {"tools": listed}, sid)
         if method == "tools/call":
@@ -154,7 +159,7 @@ class Server:
             if not isinstance(args, dict):
                 return _error(rid, -32602, "invalid params: arguments must be an object")
             try:
-                out = self.executor.call(sess, name, args, meta.get("bird/call_id"))
+                out = self.executor.call(sess, name, args, meta.get("bird/call_id"), part)
             except UnknownTool:
                 self._log(event="engine_mcp", method="tools/call", tool=name[:64], status="unknown_tool")
                 return _error(rid, -32602, f"unknown tool: {name[:64]}")

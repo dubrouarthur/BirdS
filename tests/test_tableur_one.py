@@ -267,6 +267,20 @@ def test_birds_computer_unreachable_is_said_plainly_with_a_retry_and_no_other_to
     assert run.chips == [{"label": "Réessayer", "prompt": OWNER}]
 
 
+def test_every_script_refused_by_its_checks_leaves_a_retry_first():
+    # live 12/12/2026 (budget-asso): three make_excel refused (#NAME?), no file, « Je reprends… » and no way to
+    failed = [SimpleNamespace(tool="make_excel", error="the workbook was not made", info={}) for _ in range(3)]
+    own = [{"label": "Ajoute un onglet", "prompt": "Ajoute un onglet."}]
+    run = SimpleNamespace(widgets=[], chips=list(own), steps=failed, files=[])
+    made.finish(run, SimpleNamespace(request="Fais un tableau de suivi du budget"), "fr")
+    assert run.chips == [{"label": "Réessayer", "prompt": "Fais un tableau de suivi du budget"}, *own]
+    # one script refused, the next one delivered: nothing to retry
+    ok = SimpleNamespace(tool="make_excel", error=None, info={})
+    run = SimpleNamespace(widgets=[], chips=[], steps=[failed[0], ok], files=["budget.xlsx"])
+    made.finish(run, SimpleNamespace(request="x"), "fr")
+    assert run.chips == []
+
+
 # ---------------------------------------------------------------- one system: the model is offered one table tool
 
 
@@ -344,3 +358,29 @@ def test_the_owners_prompt_is_an_evaluation_case_of_the_one_spreadsheet():
     assert owner["want"] == ["make_excel"] and {"make_sheet", "canvas:sheet"} <= set(owner["never"])
     assert owner["follow"] == ["ajoute une ligne Total", "fais-en un graphique"]
     assert sum(1 for c in cases if not c.get("owner")) >= 3 and {c["lang"] for c in cases} == {"fr", "en"}
+
+
+def test_the_grid_shows_each_formulas_value_computed_by_bird_and_the_bar_the_formula(tmp_path):
+    """A workbook written in code has no cached values (openpyxl writes none, Excel computes them on opening): the
+    Classeur's grid still shows each formula's result, computed by Bird's bounded engine, and its formula bar the
+    formula (workbook_api.window: [col, display text, flags, edit text])."""
+    from birds.harness.workbook import hooks
+    from birds.web import workbook_api
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Ventes"
+    ws.append(["Mois", "Quantité", "Prix", "CA"])
+    ws.append(["Janvier", 120, 12.5, "=B2*C2"])
+    ws.append(["Février", 80, 12.5, "=B3*C3"])
+    ws.append(["Total", "=SUM(B2:B3)", None, "=SUM(D2:D3)"])
+    p = tmp_path / "ventes.xlsx"
+    wb.save(p)
+    st, _err = hooks.load(p, p.name, [], "fr")
+    win = workbook_api.window(st, "Ventes", 1, 10, "fr")
+    cells = {(row["r"], c[0]): c for row in win["rows"] for c in row["cells"]}
+    assert cells[(2, 4)][1] == "1500"  # the General format: the number as Excel shows it
+    assert cells[(2, 4)][3] == "=B2*C2"
+    assert cells[(4, 4)][1] == "2500"
+    assert cells[(4, 2)][1] == "200" and cells[(4, 4)][3] == "=SOMME(D2:D3)"  # French names in a French bar
+    assert "f" in cells[(4, 4)][2]

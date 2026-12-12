@@ -2227,7 +2227,7 @@ function wfActions(turn) {
     },
     retry: () => turn.wfStart && !view.test.busy && ((turn.text = ""), (turn.chips = null), run(turn.messages, turn.wfStart, turn)),
     exportStep: async (step, format, btn) => {
-      const x = WC.exportDoc(step.kind, turn.wf.outputs[step.id], format, lang());
+      const x = WC.exportDoc(step.kind, turn.wf.outputs[step.id], format, lang(), step.title);
       if (!x) return note(t("studio.wf.export.failed"), "error");
       await busy(btn, async () => {
         try {
@@ -2266,7 +2266,7 @@ function history() {
     .map((x) => ({ role: x.role, content: x.role === "user" ? x.sent || x.content : x.text }));
 }
 
-function send(text) {
+function send(text, attachments = null) {
   const ui = view.ui;
   const words = String(text ?? ui?.input.value ?? "").trim();
   if (!words || view.test.busy) return;
@@ -2284,7 +2284,22 @@ function send(text) {
     ui.log.querySelector(".sd-test-empty")?.remove();
     paintTurn(turn);
   }
-  run(history());
+  run(history(), attachments?.length ? { attachments } : {});
+}
+
+/** A déroulé's next step (the harness's chip): an export downloads the step's file and a retry relaunches the run,
+ *  here; the others go as a message with that step's validated output as a document: the agent's ordinary turn sees
+ *  the answer line only, and would otherwise claim a change it cannot make (live check 12/12/2026). */
+function wfChip(turn, c, btn) {
+  const act = wfActions(turn);
+  const step = c.step ? turn.wf?.steps.find((s) => s.id === c.step) : null;
+  if (c.kind === "workflow_retry" && turn.wfStart) return act.retry();
+  if (c.kind === "workflow_export" && step && c.format && turn.wf.outputs[step.id] != null) return act.exportStep(step, c.format, btn);
+  const value = step ? turn.wf.outputs[step.id] : null;
+  const text = value == null ? "" : typeof value === "string" ? value : JSON.stringify(value, null, 2);
+  if (!text || text.length > 60000) return send(c.prompt);
+  const name = `${String(step.title || step.id).replace(/[\\/:*?"<>|]+/g, " ").trim().slice(0, 80) || step.id}.${typeof value === "string" ? "md" : "json"}`;
+  send(c.prompt, [{ name, content: text, encoding: "text" }]);
 }
 
 function decide(turn, allow) {
@@ -2383,7 +2398,7 @@ function paintAssistant(turn) {
         button("btn-quiet btn-icon btn-small", "retry", t("studio.test.regen"), () => regenerate(turn))) : "",
       // the next steps the harness proposed after a déroulé (continuity: 2-3 concrete chips)
       turn.done && turn.chips?.length ? h("div", { class: "sd-chips", role: "group", "aria-label": t("studio.wf.card.title") },
-        ...turn.chips.map((c) => h("button", { class: "sd-chip sd-next", type: "button", onclick: () => send(c.prompt), text: c.label }))) : "");
+        ...turn.chips.map((c) => h("button", { class: "sd-chip sd-next", type: "button", onclick: (e) => wfChip(turn, c, e.currentTarget), text: c.label }))) : "");
   }
 }
 

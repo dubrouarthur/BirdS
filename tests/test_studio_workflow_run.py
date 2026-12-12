@@ -210,6 +210,12 @@ def test_demo_turn_pauses_resumes_and_offers_next_steps():
         assert doc["output"]["value"]["doc"]["kind"] == "doc"  # a canvas document, exportable as Word
         chips = next(e for e in done if e["type"] == "suggestions")["items"]
         assert 2 <= len(chips) <= 3 and "Word" in chips[0]["label"]
+        # each names its step: the page exports the file itself (a .docx, never words) and joins the step's output to
+        # the others (the agent's ordinary turn sees only the answer line)
+        assert chips[0]["kind"] == "workflow_export" and chips[0]["step"] == "s4" and chips[0]["format"] == "docx"
+        assert all(c["step"] in {s["id"] for s in agent_of("tender")["workflow"]["steps"]} for c in chips)
+        answer = next(e for e in done if e["type"] == "answer")
+        assert answer["demo_next"] == chips  # one set of chips, whole, wherever the page reads them
         again = c.post("/api/chat", json=resume)
         assert again.status_code == 409  # a validated pause runs once
 

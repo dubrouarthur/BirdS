@@ -1,0 +1,58 @@
+[
+ {
+  "tag": "sc-1280-light",
+  "hasFig": true,
+  "toc": false,
+  "tocPages": [],
+  "figures": 1,
+  "breaks": 0,
+  "lists": 1,
+  "chips": [
+   "↳En faire une présentation"
+  ],
+  "hscroll": false,
+  "errors": []
+ },
+ {
+  "tag": "sc-1280-dark",
+  "hasFig": true,
+  "toc": false,
+  "tocPages": [],
+  "figures": 1,
+  "breaks": 0,
+  "lists": 1,
+  "chips": [
+   "↳En faire une présentation"
+  ],
+  "hscroll": false,
+  "errors": []
+ },
+ {
+  "tag": "sc-360-light",
+  "hasFig": true,
+  "toc": false,
+  "tocPages": [],
+  "figures": 1,
+  "breaks": 0,
+  "lists": 1,
+  "chips": [
+   "↳En faire une présentation"
+  ],
+  "hscroll": false,
+  "errors": []
+ },
+ {
+  "tag": "sc-360-dark",
+  "hasFig": true,
+  "toc": false,
+  "tocPages": [],
+  "figures": 1,
+  "breaks": 0,
+  "lists": 1,
+  "chips": [
+   "↳En faire une présentation"
+  ],
+  "hscroll": false,
+  "errors": []
+ }
+]

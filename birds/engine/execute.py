@@ -177,7 +177,9 @@ class Turn:
         # extra tools already used in this turn (extras.call counts them against its cap)
         self.run.steps = [Step(generation=0, tool=n, arguments={}) for n in st.get("extra_done") or []
                           if n in self.agent.extras]  # fmt: skip
-        self.tools = catalog.build(self.agent, ctx, session) + _extra_tools(self.agent, session)
+        own = catalog.build(self.agent, ctx, session)
+        names = {t.name for t in own}
+        self.tools = own + [t for t in _extra_tools(self.agent, session) if t.name not in names]
 
 
 class _NoModel:
@@ -199,7 +201,7 @@ def _extra_tools(agent, session: dict) -> list[catalog.Tool]:
         out.append(catalog.Tool(name=t.name, bird=t.name, description=str(fn.get("description") or ""),
                                 schema=fn.get("parameters") or {"type": "object", "properties": {}},
                                 title={"fr": t.label or t.name, "en": t.label or t.name}, read_only=bool(t.read_only),
-                                open_world=True))  # fmt: skip
+                                open_world=True, defer=bool((t.info or {}).get("chat"))))  # fmt: skip
     return out
 
 
@@ -279,6 +281,18 @@ def _renamed(text: str, turn: Turn) -> str:
         if t.name != t.bird:
             text = re.sub(rf"\b{re.escape(t.bird)}\b", t.name, text)
     return text
+
+
+def _about(turn: Turn, tool: catalog.Tool) -> dict:
+    """What the confirmation card of a connector's or a Studio agent's tool names (its server, its title, whether it
+    only reads): the card's words come from Bird's own tables (``chat_connectors.REASON``, ``runner.REASON*``)."""
+    extra = turn.agent.extras.get(tool.bird)
+    if extra is None:
+        return {}
+    info = extra.info or {}
+    return {"about": {"server": str(info.get("server") or "")[:60], "title": str(info.get("title") or info.get("tool")
+                      or tool.name)[:80], "read_only": bool(extra.read_only), "chat": bool(info.get("chat")),
+                      "suspicious": bool(info.get("suspicious"))}}  # fmt: skip
 
 
 def _status(step) -> str:
@@ -378,13 +392,15 @@ class Executor:
         extras = self.extras_of(session) if self.extras_of is not None else None
         return Turn(session, self.backend_of(session.get("model")), workspace, extras=extras, timeout_s=self.timeout_s)
 
-    def tools(self, session: dict) -> list[catalog.Tool]:
+    def tools(self, session: dict, part: str = "all") -> list[catalog.Tool]:
+        """The turn's tools on one of its two MCP servers (``catalog.PARTS``), or all of them."""
         with tempfile.TemporaryDirectory(prefix="bird-engine-") as tmp:
-            return self._turn(session, Path(tmp)).tools
+            return catalog.part(self._turn(session, Path(tmp)).tools, part)
 
-    def call(self, session: dict, name: str, args, call_id: str | None = None) -> Outcome:
-        """One ``tools/call``. ``UnknownTool`` for a name that is not this turn's; every other failure is an
-        ``Outcome`` with ``is_error`` (the model reads it and goes on)."""
+    def call(self, session: dict, name: str, args, call_id: str | None = None, part: str = "all") -> Outcome:
+        """One ``tools/call``. ``UnknownTool`` for a name that is not this turn's (or not on the server ``part``
+        the engine called); every other failure is an ``Outcome`` with ``is_error`` (the model reads it and goes
+        on)."""
         lang = lang_of(session)
         call_id = call_id if isinstance(call_id, str) and CALL_ID.match(call_id) else new_call_id()
         tid, owner = session["tid"], session["owner"]
@@ -396,7 +412,7 @@ class Executor:
         with tempfile.TemporaryDirectory(prefix="bird-engine-") as tmp:
             ws = Path(tmp)
             turn = self._turn(session, ws)
-            tool = catalog.find(turn.tools, name)
+            tool = catalog.find(catalog.part(turn.tools, part), name)
             if tool is None:
                 raise UnknownTool(name)
             if not self.store.hit(tid, int(limits.get("per_minute") or 60)):
@@ -427,7 +443,7 @@ class Executor:
             pending = {"tool": tool.bird, "name": tool.name, "arguments": _plain(step.arguments), "at": int(time.time())}
             text = PENDING[lang]
             rec = _record(tool.name, tool.bird, call_id, step, text, turn, n0, [], 0)
-            rec["pending"] = {"tool": tool.bird, "arguments": pending["arguments"]}
+            rec["pending"] = {"tool": tool.bird, "arguments": pending["arguments"], **_about(turn, tool)}
             self.store.put_call(session["owner"], session["tid"], call_id, rec, replace=replace)
 
             def hold(r: dict) -> dict:
@@ -485,6 +501,110 @@ class Executor:
         if approved and not out.is_error:
             out.text = APPROVED[lang] + out.text
         return out
+
+
+# ---------------------------------------------------------------- the engine's own web tools
+
+# the engine's own web tools (run from the person's sandbox, owner 12/12/2026) and Bird's step they read as
+ENGINE_WEB = {"web_search": "web_search", "web_fetch": "read_page"}
+_URL = re.compile(r"https?://[^\s<>\"')\]]+", re.I)
+MAX_RESULTS = 10
+
+
+def _clean_results(results, text: str) -> list[dict]:
+    """The search results as Bird's step keeps them (``tools/web.py``: title, url, snippet, date); without a
+    structured list, the addresses the tool's text gives, in its order (a parse of the tool's output, never of the
+    model's words)."""
+    out, seen = [], set()
+    items = results if isinstance(results, list) else [{"url": u} for u in _URL.findall(text or "")]
+    for r in items:
+        if not isinstance(r, dict):
+            continue
+        url = str(r.get("url") or "").rstrip(".,;:")
+        if not url.lower().startswith(("http://", "https://")) or len(url) > 2000 or url in seen:
+            continue
+        seen.add(url)
+        out.append({"title": " ".join(str(r.get("title") or "").split())[:150], "url": url,
+                    "snippet": " ".join(str(r.get("snippet") or "").split())[:300],
+                    "date": str(r.get("date") or "")[:32]})  # fmt: skip
+        if len(out) >= MAX_RESULTS:
+            break
+    return out
+
+
+def observe(store: EngineStore, session: dict, call_id: str, tool: str, text: str, *, query: str = "",
+            url: str = "", results=None, failed: bool = False) -> dict | None:  # fmt: skip
+    """The engine searched or read a page itself (its own ``web_search`` / ``web_fetch``, from the sandbox): the
+    result enters Bird's state of the turn as Bird's own web tools would leave it, so every rule that reads it holds
+    (owner 12/12/2026: « chaque recherche du moteur est aussi montrée comme cartes sources de Bird »):
+
+    - the turn is **tainted** (content Bird did not write: read_page's rule after untrusted text, the connectors'
+      confirmation), an **injection** seen in it flags the turn (every connector tool asks from then on);
+    - the pages **found** and **read** join the turn's lists: ``make_chart`` accepts figures read there, the answer's
+      ``[n]`` and the sources' check vouch for them;
+    - a **call record** shaped like Bird's step (``web_search``: ``info.results``; ``read_page``: ``info.page``) is
+      stored under the call id of the engine's stream: the chat draws Bird's source cards from it
+      (``widgets.enrich_sources``), never from the model's text.
+
+    Runs nothing, fetches nothing. Returns the record, or None (an unknown tool or call id, a call already seen)."""
+    from birds.harness.agent import Step
+
+    bird = ENGINE_WEB.get(str(tool or ""))
+    if bird is None or not isinstance(call_id, str) or not CALL_ID.match(call_id):
+        return None
+    raw = guard.redact(str(text or ""))[:FETCHED_CHARS * 4]
+    flagged = bool(raw) and guard.scan_injection(raw)
+    found = _clean_results(results, raw) if bird == "web_search" and not failed else []
+    page = str(url or "").strip()
+    if bird == "read_page" and (not page.lower().startswith(("http://", "https://")) or len(page) > 2000):
+        page = ""
+    q = " ".join(str(query or "").split())[:300]
+    step = Step(generation=0, tool=bird, arguments={"query": q} if bird == "web_search" else {"url": page},
+                decision="allow")  # fmt: skip
+    step.info = {"engine": True, "label": "sandbox"}
+    if bird == "web_search":
+        step.info["results"] = [{k: r[k] for k in ("title", "url", "snippet", "date")} for r in found[:5]]
+        step.info["seen"] = found
+    elif page and not failed:
+        step.info["page"] = {"url": page}
+    if failed:
+        step.error = "the engine's own tool failed"
+    if flagged:
+        step.flags.append("possible_injection")
+        step.flagged_excerpt = guard.injection_excerpt(raw)
+    step.chars, step.result = len(raw), raw[:200]
+    s = asdict(step)
+    s["arguments"] = guard.short_args(s["arguments"], 2000)
+    rec = {"v": 1, "call_id": call_id, "tool": str(tool), "bird": bird, "status": "error" if failed else "done",
+           "step": _plain(s), "text": guard.truncate(raw, 6000), "images": 0, "charts": [], "widgets": [],
+           "drafts": [], "pages": [], "sources": [page] if page and not failed else [], "web_images": [],
+           "files": [], "flagged": flagged, "engine": True, "at": int(time.time())}  # fmt: skip
+    if not failed and bird == "read_page":
+        from birds.harness import facts
+
+        rec["figures"] = [list(x) for x in facts.key_figures(raw, 6)]
+    if not store.put_call(session["owner"], session["tid"], call_id, rec):
+        return None
+    new_found = [r["url"] for r in found]
+    read = [page] if page and not failed else []
+
+    def change(r: dict) -> dict:
+        st = r["state"]
+        if raw and not failed:
+            st["fetched"] = [*(st.get("fetched") or []), ["web", raw[:FETCHED_CHARS]]][-MAX_FETCHED:]
+            st["tainted"] = True
+        st["flagged"] = bool(st.get("flagged")) or flagged
+        st["found"] = _dedupe([*(st.get("found") or []), *new_found, *read], MAX_LIST)
+        st["sources"] = _dedupe([*(st.get("sources") or []), *read], MAX_LIST)
+        st["used"] = [*(st.get("used") or []), bird][-MAX_LIST:]
+        if q and bird == "web_search":
+            st["last_query"] = q
+            st["query_of"] = dict(list({**(st.get("query_of") or {}), **{u: q for u in new_found}}.items())[-MAX_LIST:])
+        st["engine_web"] = int(st.get("engine_web") or 0) + 1
+        return r
+
+    store.update_session(session["tid"], change)
+    return rec
 
 
 # ---------------------------------------------------------------- what the chat reads

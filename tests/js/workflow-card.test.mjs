@@ -65,6 +65,8 @@ test("exports: a document as Word, a deck as PowerPoint, a table or a sheet as E
   const t = C.exportDoc("table", { rows: [{ a: 1, b: null }] }, "xlsx");
   assert.deepEqual(t.doc.sheet, { columns: ["a", "b"], rows: [["1", ""]] });
   assert.equal(C.exportDoc("sheet", { title: "S", columns: ["x"], rows: [["1"]] }, "xlsx").doc.kind, "sheet");
+  assert.equal(C.exportDoc("table", { rows: [{ a: 1 }] }, "xlsx", "en", "Compliance matrix").doc.title, "Compliance matrix"); // the step's name
+  assert.equal(C.exportDoc("table", { rows: [{ a: 1 }] }, "xlsx", "en").doc.title, "Table");
   assert.equal(C.exportDoc("text", "hello", "docx"), null);
   assert.equal(C.exportDoc("document", { md: "not built" }, "docx"), null); // only a document Bird built
 });

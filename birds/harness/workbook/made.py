@@ -465,8 +465,9 @@ def said(answer: str, card: dict, lang: str) -> str:
 
 def finish(run, ctx, lang: str) -> None:
     """After the turn (canvas_web.adopt_files): the next steps of the workbook Bird made — the fix of a column its
-    check found empty first, then the model's own next steps (its answer's, or Bird's next-steps call) — or one
-    « Réessayer » when Bird's computer was unreachable and no workbook was made (said plainly, no other tool)."""
+    check found empty first, then the model's own next steps (its answer's, or Bird's next-steps call) — or
+    « Réessayer » when no workbook was made: Bird's computer unreachable (said plainly, no other tool), or every
+    script refused by its checks."""
     # the turn's widgets are the run's (agent.py: run.widgets is the tools' ctx.widgets); a web context has none
     widgets = list(getattr(run, "widgets", None) or []) or list(getattr(ctx, "widgets", None) or [])
     cards = [w for w in widgets if isinstance(w, dict) and w.get("made")]
@@ -481,12 +482,17 @@ def finish(run, ctx, lang: str) -> None:
         rest = own or ([c for c in mine if not c.get("fix")] if _nextsteps_off() else [])
         run.chips = (fix + [c for c in rest if all(c.get("label") != f.get("label") for f in fix)])[:3]
         return
-    if own:
+    steps = [s for s in getattr(run, "steps", None) or [] if getattr(s, "tool", "") == "make_excel"]
+    if not steps or any(str(f).lower().endswith(".xlsx") for f in getattr(run, "files", None) or []):
         return
-    # Bird's computer did not answer make_excel (doccode.run notes it on the step): no workbook, no other tool
-    down = any(getattr(s, "tool", "") == "make_excel" and (getattr(s, "info", None) or {}).get("unreachable")
-               for s in getattr(run, "steps", None) or [])  # fmt: skip
-    if down and not any(str(f).lower().endswith(".xlsx") for f in getattr(run, "files", None) or []):
-        from birds.web.canvas_web import retry_chip
+    from birds.web.canvas_web import retry_chip
 
-        run.chips = [retry_chip(str(getattr(ctx, "request", "") or ""), lang)]
+    retry = retry_chip(str(getattr(ctx, "request", "") or ""), lang)
+    # Bird's computer did not answer make_excel (doccode.run notes it on the step): no workbook, no other tool
+    if any((getattr(s, "info", None) or {}).get("unreachable") for s in steps):
+        run.chips = [retry] if not own else own
+        return
+    # every script failed its checks (live 12/12/2026, budget-asso: three rounds, no file, « Je reprends… » and no
+    # way to): « Réessayer » first, the model's own next steps after it
+    if all(getattr(s, "error", None) for s in steps):
+        run.chips = [retry, *[c for c in own if c.get("prompt") != retry["prompt"]]][:3]

@@ -734,7 +734,12 @@ def test_static_payload_budget():
     academy = STATIC_DIR / "academy"
     academy_img = academy / "img"
     logos = STATIC_DIR / "connectors" / "icons"
-    total = sum(p.stat().st_size for p in files if not {fonts, vendor, brand_type, media, academy, logos} & set(p.parents))
+    cases = STATIC_DIR / "studio-cases"
+    total = sum(p.stat().st_size for p in files if not {fonts, vendor, brand_type, media, academy, logos, cases} & set(p.parents))
+    # Bird AI Studio « Cas d'usage » and the public page of a shared trial version (static/studio-cases,
+    # docs/STUDIO_WORKFLOWS.md chantier 2): imported only when the Studio's tab opens or by /p/<id>, never with the
+    # chat: their own budget; 9 files measured 203780 bytes (12/12/2026), ceiling 240000
+    assert sum(p.stat().st_size for p in cases.rglob("*") if p.is_file()) < 240_000
     # the logos of the connector library (static/connectors/icons, docs/MCP.md « Logos de la bibliothèque »):
     # sanitized SVGs (and the vendors' own 96 px PNGs once scripts/connector_icons.py site has run), each fetched lazily
     # by the card that shows it, never with the chat: their own budget; 114 files measured 120454 bytes (11/12/2026),

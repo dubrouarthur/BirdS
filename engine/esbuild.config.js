@@ -9,7 +9,10 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { wasmLoader } from 'esbuild-plugin-wasm';
-import { isStubbedSdkNodeExporterImport } from './scripts/sdk-node-exporter-stub.js';
+import {
+  workspaceSourcePlugin,
+  stripVendorHostsPlugin,
+} from './bird/esbuild-plugins.js';
 
 let esbuild;
 try {
@@ -26,6 +29,10 @@ const pkg = require(path.resolve(__dirname, 'package.json'));
 
 // Clean dist directory (cross-platform)
 rmSync(path.resolve(__dirname, 'dist'), { recursive: true, force: true });
+
+// Bird: the workspace packages are bundled from their TypeScript sources (no
+// per-package tsc build), see bird/esbuild-plugins.js.
+const birdPlugins = [workspaceSourcePlugin(__dirname), stripVendorHostsPlugin()];
 
 /**
  * Resolve `import X from '*.wasm?binary'` imports to an inline Uint8Array.
@@ -82,74 +89,8 @@ const openccLicensePlugin = {
   },
 };
 
-// `@opentelemetry/sdk-node` eagerly require()s every exporter package to
-// support `OTEL_*_EXPORTER` env-based auto-configuration, which would drag
-// both OTLP protocol chains (~2 MiB) back into the sdk-impl static closure
-// and defeat the per-protocol dynamic imports in
-// `packages/core/src/telemetry/sdk-{impl,exporters-grpc,exporters-http}.ts`
-// (issue #7264). From sdk-node 0.221 the env auto-configuration helpers were
-// additionally extracted into `@opentelemetry/configuration` and the two
-// `otlp-*exporter-base` packages, which sdk-node requires eagerly; they get
-// the same treatment. qwen-code always passes explicit `spanProcessors` /
-// `logRecordProcessors` to NodeSDK, so those env code paths are unreachable
-// for traces and logs. Stub the packages ONLY when imported by
-// sdk-node itself — our own protocol modules keep resolving the real ones.
-// The stubbed constructors throw so an unexpectedly reached env path (e.g.
-// `OTEL_METRICS_EXPORTER=otlp`) fails loudly instead of exporting nowhere;
-// NodeSDK.start() is wrapped in try/catch in `sdk.ts`. The resolve decision
-// lives in scripts/sdk-node-exporter-stub.js so it stays unit-testable.
-const sdkNodeExporterStubPlugin = {
-  name: 'sdk-node-exporter-stub',
-  setup(build) {
-    build.onResolve(
-      {
-        filter:
-          /^@opentelemetry\/(exporter-|configuration$|otlp-(grpc-)?exporter-base$)/,
-      },
-      (args) => {
-        if (!isStubbedSdkNodeExporterImport(args.path, args.importer)) {
-          return null;
-        }
-        return { path: args.path, namespace: 'sdk-node-exporter-stub' };
-      },
-    );
-    build.onLoad(
-      { filter: /.*/, namespace: 'sdk-node-exporter-stub' },
-      (args) => ({
-        contents: `
-          const throwStubbed = (name) => {
-            throw new Error(
-              'qwen-code bundles @opentelemetry/sdk-node without ' +
-                ${JSON.stringify(args.path)} + ' (env-based exporter ' +
-                'selection is unsupported; configure telemetry via ' +
-                'qwen-code settings instead). Attempted to construct: ' + name,
-            );
-          };
-          const handler = {
-            // Module interop and thenable probes must see a plain, non-callable
-            // namespace: a bundler or await import() reads then and __esModule
-            // (Symbol.* keys are already covered by the typeof check), and
-            // constructing those as "exporters" would throw a confusing error.
-            get: (_t, prop) => {
-              if (
-                typeof prop !== 'string' ||
-                prop === 'then' ||
-                prop === '__esModule'
-              ) {
-                return undefined;
-              }
-              return function stubbedExporter() {
-                throwStubbed(prop);
-              };
-            },
-          };
-          module.exports = new Proxy({}, handler);
-        `,
-        loader: 'js',
-      }),
-    );
-  },
-};
+// Bird: the OpenTelemetry SDK and its exporters were removed from the engine,
+// so the upstream sdk-node exporter stub plugin is gone with them.
 
 const syncFileEncodingTreeShakePlugin = {
   name: 'sync-file-encoding-tree-shake',
@@ -186,7 +127,6 @@ const external = [
   '@lydell/node-pty-linux-x64',
   '@lydell/node-pty-win32-arm64',
   '@lydell/node-pty-win32-x64',
-  '@qwen-code/audio-capture',
   '@teddyzhu/clipboard',
   '@teddyzhu/clipboard-darwin-arm64',
   '@teddyzhu/clipboard-darwin-x64',
@@ -270,7 +210,7 @@ const mainBuild = esbuild.build({
   },
   loader: { '.node': 'file' },
   plugins: [
-    sdkNodeExporterStubPlugin,
+    ...birdPlugins,
     syncFileEncodingTreeShakePlugin,
     wasmBinaryPlugin,
     openccLicensePlugin,
@@ -297,6 +237,7 @@ const workerBuild = esbuild.build({
   target: 'node22',
   external,
   packages: 'bundle',
+  plugins: birdPlugins,
   // Bundled CJS dependencies need the same require()-shim the main bundle uses for
   // CJS interop in ESM output.
   inject: [path.resolve(__dirname, 'scripts/esbuild-shims.js')],
@@ -319,6 +260,7 @@ const codeModeHostBuild = esbuild.build({
   format: 'esm',
   target: 'node22',
   packages: 'bundle',
+  plugins: birdPlugins,
   inject: [path.resolve(__dirname, 'scripts/esbuild-shims.js')],
   banner: { js: `"use strict";` },
   write: true,
@@ -332,39 +274,28 @@ const sandboxWorkersBuild = esbuild.build({
     sandboxFileWorker: 'packages/core/src/sandbox/file-worker.ts',
   },
   bundle: true,
+  plugins: birdPlugins,
   outdir: 'dist',
   platform: 'node',
   format: 'esm',
   target: 'node22',
 });
 
-const mem0Build = esbuild.build({
-  entryPoints: {
-    main: 'integrations/external-context/src/bundled-mem0.ts',
-    'write-confirmation':
-      'integrations/external-context/src/write-confirmation.ts',
-  },
-  bundle: true,
-  outdir: 'dist/mem0',
-  platform: 'node',
-  format: 'esm',
-  target: 'node22',
-  banner: {
-    js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);",
-  },
-});
+// Bird: the external-memory (mem0) bundle was removed.
 
 Promise.all([
   mainBuild,
   workerBuild,
   codeModeHostBuild,
   sandboxWorkersBuild,
-  mem0Build,
 ])
   .then(([{ metafile }]) => {
-    if (process.env.DEV === 'true') {
-      writeFileSync('./dist/esbuild.json', JSON.stringify(metafile, null, 2));
-    }
+    // Bird: the main bundle's metafile is always kept beside dist/ (not in it):
+    // build.sh reads it for the manifest (bundled packages and their inputs).
+    writeFileSync(
+      path.resolve(__dirname, 'esbuild-meta.json'),
+      JSON.stringify(metafile),
+    );
   })
   .catch((error) => {
     console.error('esbuild build failed:', error);

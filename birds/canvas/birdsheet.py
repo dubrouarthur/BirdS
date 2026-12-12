@@ -514,6 +514,8 @@ class Book:
 
         def sub(m):
             tname, tcol, prev, this = m.group(1), m.group(2), m.group(3), m.group(4)
+            if this is not None:  # [@Quantité], [@"Prix unitaire"]: Excel's own « this row », read as [Quantité]
+                this = this.strip().lstrip("@").strip().strip('"').strip() or this
             if this is not None and this.strip() in self.names and not (table and this.strip() in table["columns"]):
                 return this.strip()  # [taux_tva]: an input written like a column, read as the input
             if tname is not None:
@@ -548,13 +550,17 @@ class Book:
         except ValueError as e:
             self.problems.append(f"{where}: {e}")
             return formula
-        bare = re.sub(r'"[^"]*"', "", out)
-        for word in re.findall(r"(?<![\w.$:'!])([A-Za-z_][A-Za-z0-9_]{2,})(?![\w(!'])", bare):
+        bare = re.sub(r'"[^"]*"|\'[^\']*\'!', "", out)  # a text, a sheet named with spaces ('Ventes par mois'!E5)
+        # any word, accents included (live 12/12/2026: « =Réalisé-Prévu » passed this check and LibreOffice gave #NAME?
+        # in 26 cells, three rounds without a workbook)
+        for word in re.findall(r"(?<![\w.$:'!])([^\W\d]\w{2,})(?![\w(!'])", bare):
             if CELLISH.match(word) or word.upper() in ("TRUE", "FALSE", "VRAI", "FAUX"):
                 continue
             if word not in self.names:
+                fix = f"write [{word}] for this row's {word}" if table and word in table["columns"] else \
+                    "use an input of b.inputs, [Column] or Table[Column]"  # fmt: skip
                 self.problems.append(f"{where}: « {word} » in {formula!r} is neither an input name ({', '.join(self.names) or 'none'}) "
-                                     "nor a function: use an input of b.inputs, [Column] or Table[Column]")  # fmt: skip
+                                     f"nor a function: {fix}")  # fmt: skip
         if out.count("(") != out.count(")"):
             self.problems.append(f"{where}: unbalanced parentheses in {formula!r}")
         return out

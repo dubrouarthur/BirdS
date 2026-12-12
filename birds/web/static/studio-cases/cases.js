@@ -664,7 +664,8 @@ async function exportNote(btn) {
       const { doc } = await noteDoc();
       const res = await fetch("/api/canvas/export", { method: "POST", headers: { ...L.hooks.headers(), "Content-Type": "application/json" }, body: JSON.stringify({ doc, format: "docx" }) });
       if (!res.ok) throw new CaseError(`http_${res.status}`);
-      const name = /filename\*?=(?:UTF-8'')?"?([^";]+)/i.exec(res.headers.get("Content-Disposition") || "")?.[1];
+      const cd = res.headers.get("Content-Disposition") || "";
+      const name = (/filename\*=UTF-8''([^;]+)/i.exec(cd) || /filename="?([^";]+)/i.exec(cd))?.[1]; // the UTF-8 name first (accents kept)
       download(name ? decodeURIComponent(name) : `${model.open.name || "cadrage"}.docx`, res.headers.get("Content-Type") || "application/octet-stream", await res.blob());
       ctx.note(t("case.export.done"), "ok");
     } catch (e) {

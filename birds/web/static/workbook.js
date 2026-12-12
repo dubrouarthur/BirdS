@@ -449,7 +449,7 @@ export function renderWorkbookCard(card, turn) {
   if (card.query) parts.push(querySection(card, lang, att, live));
   if (card.calc) parts.push(calcSection(card, lang));
   if (card.intent !== "audit" && card.audit?.line && !card.patch?.confirm) parts.push(auditSection(card, lang, false));
-  const keep = K.preservationLines(card.preservation, lang);
+  const keep = card.made ? [] : K.preservationLines(card.preservation, lang); // what is kept of the person's own file
   if (keep.length) parts.push(h("div", { class: "wb-keep" }, keep.map((x) => h("p", null, icon("info"), h("span", { text: x })))));
   parts.push(nextChips(card, lang));
   if (!card.made) parts.push(h("p", { class: "wb-foot" }, icon("shield"), h("span", { text: w.privacy })));
@@ -556,20 +556,27 @@ if (typeof document !== "undefined")
 // the chat at once on a laptop or a desktop (never on a phone: its card has « Ouvrir dans le Classeur »), once a turn;
 // a newer version of the workbook already open is the listener above's (the grid moves to it)
 const madeShown = new Set();
-if (typeof document !== "undefined")
-  document.addEventListener("bird:turn", (e) => {
-    const turn = e.detail?.turn;
-    const turns = e.detail?.conv?.turns;
-    if (!turn || turn.status !== "done" || !Array.isArray(turns) || turns[turns.length - 1] !== turn) return;
-    const card = K.madeCard(turn);
-    const key = card && `${turn.id}|${card.made.file}`;
-    if (!card || madeShown.has(key) || !splitFits()) return;
-    madeShown.add(key);
-    const v = viewer;
-    const fam = K.officeFamily(card.made.file);
-    if (v?.root?.isConnected && K.officeFamily(v.att.name).stem === fam.stem && K.officeFamily(v.att.name).ext === fam.ext) return;
-    openDelivered(card.made.file, { lang: card.lang === "en" ? "en" : "fr" }).catch(() => {});
+function showMade(turn, turns) {
+  if (!turn || turn.status !== "done" || !Array.isArray(turns) || turns[turns.length - 1] !== turn) return;
+  const card = K.madeCard(turn);
+  const key = card && `${turn.id}|${card.made.file}`;
+  if (!card || madeShown.has(key) || !splitFits()) return;
+  madeShown.add(key);
+  const v = viewer;
+  const fam = K.officeFamily(card.made.file);
+  if (v?.root?.isConnected && K.officeFamily(v.att.name).stem === fam.stem && K.officeFamily(v.att.name).ext === fam.ext) return;
+  openDelivered(card.made.file, { lang: card.lang === "en" ? "en" : "fr" }).catch(() => {});
+}
+if (typeof document !== "undefined") {
+  document.addEventListener("bird:turn", (e) => showMade(e.detail?.turn, e.detail?.conv?.turns));
+  // this module loads with the first card that needs it, which may come after its turn's last « bird:turn »: the
+  // turn that just ended (sent in the last minutes, never a conversation reopened later) is read once here
+  queueMicrotask(() => {
+    const turns = state.conv?.turns;
+    const last = Array.isArray(turns) ? turns[turns.length - 1] : null;
+    if (last && Date.now() - (last.started || 0) < 10 * 60e3) showMade(last, turns);
   });
+}
 
 /** Open a version Bird delivered (the « Ouvrir dans le tableur » of its card, officeedit.js). */
 export async function openDelivered(file, { lang = langOf({}) } = {}) {

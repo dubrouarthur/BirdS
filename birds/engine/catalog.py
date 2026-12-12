@@ -17,7 +17,8 @@ model reads in Bird's loop (``agent.tools`` after ``agentfirst.adapt``, and Bird
   renamed (``RENAMES``), in its own description and in every other description that names it.
 
 Each tool carries its MCP annotations (``readOnlyHint``: the engine may run reads side by side, M8; an acting tool
-runs alone), a title in French and English (what Bird shows people for it), and ``_meta["bird/tool"]``.
+runs alone), a title in French and English (what Bird shows people for it), ``_meta["bird/tool"]`` and
+``_meta["bird/defer"]`` (a connector's tool, served on the deferred endpoint: ``PARTS``).
 """
 
 from __future__ import annotations
@@ -63,6 +64,8 @@ class Tool:
     read_only: bool = True
     open_world: bool = False
     destructive: bool = False
+    # served on the deferred endpoint (``PARTS``): the engine's own tool search finds it when the request needs it
+    defer: bool = False
 
     def mcp(self, lang: str = "fr") -> dict:
         """The tool as MCP's ``tools/list`` gives it (protocol 2025-06-18)."""
@@ -75,7 +78,7 @@ class Tool:
             "annotations": {"title": self.title.get(lg) or self.name, "readOnlyHint": self.read_only,
                             "destructiveHint": self.destructive, "idempotentHint": self.read_only,
                             "openWorldHint": self.open_world},
-            "_meta": {"bird/tool": self.bird, "bird/label": dict(self.title)},
+            "_meta": {"bird/tool": self.bird, "bird/label": dict(self.title), "bird/defer": self.defer},
         }  # fmt: skip
 
 
@@ -148,3 +151,16 @@ def build(agent, ctx, session: dict) -> list[Tool]:
 
 def find(tools: list[Tool], name: str) -> Tool | None:
     return next((t for t in tools if t.name == name), None)
+
+
+# The two MCP servers of one turn (the engine's settings, ``session.mcp_settings``): « core » is always loaded (Bird's
+# tools, a Studio agent's own tools); « more » holds the person's connectors, deferred behind the engine's tool search
+# (``alwaysLoadTools`` off): the model finds a connector's tool by its name and description when the request needs
+# it, whatever the number of tools (orchestrator 12/12/2026, decision 2). No list is cut by a rule of Bird's.
+PARTS = ("core", "more")
+
+
+def part(tools: list[Tool], which: str) -> list[Tool]:
+    if which == "all":
+        return list(tools)
+    return [t for t in tools if t.defer == (which == "more")]

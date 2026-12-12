@@ -111,6 +111,19 @@ def test_each_arm_offers_its_tools_with_strict_schemas(project):
     assert size / 4 < 2_500, size  # measured 12/12/2026: 7 993 characters, ≈ 1 998 tokens (with the task list)
 
 
+def test_the_commands_say_the_network_the_machine_has(project):
+    st, token, _ = project
+    for arm, name in (("qwen", "run_shell_command"), ("project", "project_run")):
+        today, _, _, _ = build(project, arm)
+        assert agent_tools.REGISTRIES_ONLY in today[name].schema["function"]["description"]
+        ws = Workspace(unreachable, session="t" * 40, store=st, token=token, state={})
+        opened = {t.name: t for t in agent_tools.atelier_tools(st, token, ws, arm=arm, network="open")}
+        text = opened[name].schema["function"]["description"]
+        assert agent_tools.OPEN_NET in text and "registries only" not in text
+        assert today["read_file" if arm == "qwen" else "project_read"].schema == \
+            opened["read_file" if arm == "qwen" else "project_read"].schema  # fmt: skip
+
+
 def test_the_arm_comes_from_the_deployment():
     assert agent_tools.toolset({}) == "project" and agent_tools.toolset({"BIRD_WORK_TOOLSET": "qwen"}) == "qwen"
     assert agent_tools.toolset({"BIRD_WORK_TOOLSET": "claude"}) == "project"

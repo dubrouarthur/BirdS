@@ -154,10 +154,24 @@ def qwen_text(text: str) -> str:
     return text
 
 
+REGISTRIES_ONLY = "the PyPI and npm registries only"
+OPEN_NET = "the internet (Bird's internal networks closed)"
+
+
+def described(name: str, network: str = "packages") -> str:
+    """A tool's description for a machine whose network is ``network``: the registries-only sentence (the policy
+    « packages », byte for byte the measured schema) or the open internet."""
+    text = DESC[name]
+    return text.replace(REGISTRIES_ONLY, OPEN_NET) if network == "open" else text
+
+
 def atelier_tools(store, token: str, ws: Workspace, *, lang: str = "fr", on_commit=None, live: dict | None = None,
-                  state: dict | None = None, arm: str | None = None, env=None) -> list[ExtraTool]:  # fmt: skip
+                  state: dict | None = None, arm: str | None = None, env=None,
+                  network: str = "packages") -> list[ExtraTool]:  # fmt: skip
     """The tools of one work-loop turn on the project's Atelier machine (see the module's text). ``live`` and
-    ``state``: as ``codegit_tools.work_tools`` (the loop's hooks; the turn's state, mutated in place)."""
+    ``state``: as ``codegit_tools.work_tools`` (the loop's hooks; the turn's state, mutated in place). ``network``:
+    the machine's network as its policy states it (``packages`` today; ``open`` once a machine has the internet), so
+    the commands' description never tells the model a network it does not have."""
     from birds.harness import guard
     from birds.harness.tools.actions import terminal_card
     from birds.web import codegit_tools as cg
@@ -586,7 +600,7 @@ def atelier_tools(store, token: str, ws: Workspace, *, lang: str = "fr", on_comm
                  "atelier": True}  # fmt: skip
         if risk == "exec":
             shown["runner"] = {"remote": True}
-        return ExtraTool(name, cg._schema(name, DESC[name], props, required), wrap(fn), read_only=risk == "read",
+        return ExtraTool(name, cg._schema(name, described(name, network), props, required), wrap(fn), read_only=risk == "read",
                          label=lab_fr if fr else lab_en, origin="project", risk=risk, after=after, info=shown)  # fmt: skip
 
     path_s = {"type": "string", "maxLength": gitrepo.MAX_PATH}

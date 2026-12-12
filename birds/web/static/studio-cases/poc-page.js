@@ -350,7 +350,8 @@ function wfActions(tr) {
       try {
         const res = await fetch("/api/canvas/export", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(x) });
         if (!res.ok) throw new Error(String(res.status));
-        const name = /filename\*?=(?:UTF-8'')?"?([^";]+)/i.exec(res.headers.get("Content-Disposition") || "")?.[1];
+        const cd = res.headers.get("Content-Disposition") || "";
+        const name = (/filename\*=UTF-8''([^;]+)/i.exec(cd) || /filename="?([^";]+)/i.exec(cd))?.[1]; // the UTF-8 name first (accents kept)
         download(name ? decodeURIComponent(name) : `${step.title || "Bird"}.${x.format}`, res.headers.get("Content-Type") || "application/octet-stream", await res.blob());
       } catch {
         status(t("studio.wf.export.failed"));

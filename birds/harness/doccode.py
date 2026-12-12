@@ -135,7 +135,8 @@ the .xlsx. Make a workbook a person works with: an assumptions sheet (inputs) th
 formulas (never a total typed by hand), a format on every number column, a total row, a highlight where a value \
 matters (a negative balance), charts whose title says the point, a summary sheet with key figures first. The \
 person's own figures when given; otherwise realistic illustrative values, each input's note saying « exemple à \
-remplacer » — never presented as facts, never all zeros, never a question first.
+remplacer » — never presented as facts, never all zeros, never a question first. Every word the person reads \
+(sheets, tables, headers, titles, notes, key figures) in the person's language, with lang="en" for English.
 Script:
 from birdsheet import Book
 b = Book(title, theme="corporate", lang="fr")   # theme: corporate | modern | warm | forest | night

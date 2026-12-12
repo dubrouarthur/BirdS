@@ -3,6 +3,8 @@
 - ``POST``: one MCP JSON-RPC message (``birds/engine/mcp_server.Server.handle``), the turn's ``bm1`` token in the
   ``Authorization`` header; ``GET``: 405 (no server stream); ``DELETE``: 204 (the MCP session ends; the turn's
   token is revoked by its driver at the end of the turn, never by the engine).
+- ``/api/engine/mcp`` serves Bird's tools (always loaded by the engine), ``/api/engine/mcp/more`` the person's
+  connectors (deferred behind the engine's own tool search): same token, same rules (``catalog.PARTS``).
 - Same host as the relay: the machine's gate opens no extra host.
 - Closed unless a mode of ``BIRD_ENGINE_MODES`` is on (404): nothing to reach in production until a mode passes its
   bench and its review (D11).
@@ -86,7 +88,7 @@ def register(app: FastAPI, settings, *, backend_of, store=None, client_ip=None, 
     executor = Executor(st, backend_of, extras_of=extras_of) if st is not None else None
     server = Server(st, key, executor, log=log) if st is not None else None
     refusals = _Refusals()
-    state = {"store": st, "key": key, "executor": executor, "server": server}
+    state = {"store": st, "key": key, "executor": executor, "server": server, "extras": extras_of}
     app.state.engine = state
 
     def ip_of(request: Request) -> str:
@@ -101,8 +103,7 @@ def register(app: FastAPI, settings, *, backend_of, store=None, client_ip=None, 
             return JSONResponse({"code": "store_missing", "message": "unavailable"}, status_code=503)
         return None
 
-    @app.post(PATH, include_in_schema=False)
-    async def engine_mcp(request: Request):
+    async def mcp_post(request: Request, part: str):
         shut = closed()
         if shut is not None:
             return shut
@@ -115,32 +116,43 @@ def register(app: FastAPI, settings, *, backend_of, store=None, client_ip=None, 
             return JSONResponse({"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "too large"}},
                                 status_code=413)  # fmt: skip
         raw = await request.body()
-        reply = await asyncio.to_thread(server.handle, raw, dict(request.headers))
+        reply = await asyncio.to_thread(server.handle, raw, dict(request.headers), part)
         if reply.status == 401:
             refusals.add(ip)
         if reply.body is None:
             return Response(status_code=reply.status, headers=reply.headers)
         return JSONResponse(reply.body, status_code=reply.status, headers=reply.headers)
 
-    @app.get(PATH, include_in_schema=False)
-    async def engine_mcp_stream():
+    async def mcp_stream():
         shut = closed()
         if shut is not None:
             return shut
         return Response(status_code=405, headers={"Allow": "POST, DELETE"})
 
-    @app.delete(PATH, include_in_schema=False)
-    async def engine_mcp_end(request: Request):
+    async def mcp_end(request: Request):
         shut = closed()
         if shut is not None:
             return shut
+        if request.headers.get("origin"):
+            return Response(status_code=403)
         try:
             await asyncio.to_thread(server.authenticate, dict(request.headers))
         except session_mod.TokenError:
             refusals.add(ip_of(request))
             return Response(status_code=401, headers={"WWW-Authenticate": 'Bearer realm="bird"'})
-        if request.headers.get("origin"):
-            return Response(status_code=403)
         return Response(status_code=204)
+
+    # « core » (Bird's tools, always loaded) and « more » (the person's connectors, deferred behind the engine's
+    # tool search): two MCP servers of the engine's settings for one turn (``session.mcp_settings``)
+    def poster(part: str):
+        async def post(request: Request):
+            return await mcp_post(request, part)
+
+        return post
+
+    for path, part in ((PATH, "core"), (PATH + "/more", "more")):
+        app.add_api_route(path, poster(part), methods=["POST"], include_in_schema=False)
+        app.add_api_route(path, mcp_stream, methods=["GET"], include_in_schema=False)
+        app.add_api_route(path, mcp_end, methods=["DELETE"], include_in_schema=False)
 
     return state

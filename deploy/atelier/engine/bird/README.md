@@ -6,7 +6,7 @@ Fichiers **générés** par `birds/engine/voice.py` (`.venv/bin/python -m birds.
 | Fichier | Dans l'image | Rôle |
 |---|---|---|
 | `settings.bird.json` | fusionné dans les réglages **System** du moteur (`/etc/bird-engine/settings.json`, variable du chemin des réglages système) | Seulement les compétences de Bird (dossier de la session `~/.bird/skills`, aucune du projet, du paquet ni d'une extension), pas de mémoire ni de compétence écrite par le moteur lui-même, aucun fichier de contexte de l'espace de travail, pas de suggestions de suite du moteur (Bird a les siennes), pas de télémétrie. |
-| `identity.md` | `/etc/bird-engine/identity.md`, chemin donné à la variable d'identité du moteur | **Secours seulement** : remplace la phrase d'identité du prompt par défaut si un démarrage oublie `--system-prompt`. |
+| `identity.md` | `/etc/bird-engine/identity.md`, chemin donné par le lanceur à la variable d'identité du moteur (`QWEN_SYSTEM_IDENTITY_MD` dans la source amont, `packages/core/src/core/prompts.ts` ; renommée par le rebaptême M5) | **Secours seulement** : remplace la phrase d'identité du prompt par défaut si un démarrage oublie `--system-prompt`. Le lanceur ne pose **jamais** la variable du prompt système complet (`QWEN_SYSTEM_MD` amont) : réglée à `1`, elle lirait `.qwen/system.md` dans l'espace de travail. |
 
 Pour chaque tour, le pilote :
 

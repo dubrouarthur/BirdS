@@ -8,7 +8,8 @@
 //   - keyboard reorder on a handle: Space, ↓, Escape puts it back, announced in the live region;
 //   - « Tester » → « Lancer le déroulé » with the sample: the card shows the steps, pauses on the matrix (its table
 //     from the event), « Valider et continuer » goes on to the memo, the deliverable offers its Word export, and
-//     the export really downloads a .docx; the harness's next-step chips are there;
+//     the export really downloads a .docx; the harness's next-step chips act (export chips download, the column chip
+//     joins its step's table);
 // No CSP or script error, no third-party request, no horizontal scroll. Screenshots: look at them.
 const { chromium } = require("playwright");
 const { navTo } = require("./nav-ui");
@@ -140,6 +141,19 @@ async function run(browser, cfg) {
   await shot(page, cfg, "06-done", ".wfc-done");
   const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 20000 }), page.locator(".wfc-deliv-btns .btn", { hasText: tx.word }).first().click()]);
   check(/\.docx$/.test(dl.suggestedFilename()), `the memo downloads as Word (${dl.suggestedFilename()})`);
+  // the chips act: an export chip downloads the file itself (never a message the agent cannot act on), another goes
+  // with its step's validated output joined (the agent works on the real table)
+  const chip = page.locator(".sd-next");
+  const [dl2] = await Promise.all([page.waitForEvent("download", { timeout: 20000 }), chip.nth(0).click()]);
+  check(/\.docx$/.test(dl2.suggestedFilename()), `the export chip downloads Word (${dl2.suggestedFilename()})`);
+  const [dl3] = await Promise.all([page.waitForEvent("download", { timeout: 20000 }), chip.nth(1).click()]);
+  check(/\.xlsx$/.test(dl3.suggestedFilename()), `the table's chip downloads Excel (${dl3.suggestedFilename()})`);
+  const bots = await page.locator(".sd-msg-bot").count();
+  const [req] = await Promise.all([page.waitForRequest((r) => r.url().endsWith("/api/chat") && r.method() === "POST", { timeout: 20000 }), chip.nth(2).click()]);
+  const sentBody = JSON.parse(req.postData() || "{}");
+  const joined = (sentBody.attachments || [])[0];
+  check(joined && /\.json$/.test(joined.name) && joined.content.includes("rows"), `the column chip joins the step's table (${joined?.name})`);
+  await page.waitForFunction((n) => [...document.querySelectorAll(".sd-msg-bot")].slice(n).some((x) => x.classList.contains("sd-msg-done")), bots, { timeout: 20000 });
   // a file of the person's own (a name with spaces and accents): the pause resumes with it (the resume token is bound
   // to the conversation, its files included, so the page sends them again)
   if (mobile) await page.keyboard.press("Control+Shift+K"); // the pane's head (and its button) is hidden on a phone

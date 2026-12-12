@@ -8,6 +8,9 @@ nft list table inet bird >/dev/null 2>&1 || {
   nft add table inet bird &&
   nft add chain inet bird out '{ type filter hook output priority 0; policy accept; }' &&
   nft add rule inet bird out oifname eth0 meta skuid != 0 counter drop; } || { echo "nft-failed"; exit 1; }
+# 1b. Bird's engine, when the image has it: its installed tree checked against its manifest (sha256), the seal written
+#     only when it matches (docs/ENGINE.md « Image »); without the seal the engine is never started
+[ -x /opt/bird-engine/verify.sh ] && { /opt/bird-engine/verify.sh >/dev/null 2>&1 || echo "engine-not-verified"; }
 # 2. the runner, detached, output redirected (a held output would keep the command, and the machine, alive); its
 #    settings and its own token come from the sandbox's variables, given at create
 #    its log names the sessions and the hosts they asked for: root only (a jailed run sees the VM's /var/log)

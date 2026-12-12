@@ -1421,7 +1421,7 @@ class _DemoRun:
         picture_subject="",
     ) -> None:
         """``next_steps``: [(label, prompt)] offered as clickable next steps (a demo answer that found nothing points
-        to what the demo has)."""
+        to what the demo has), or whole chip dicts (a déroulé's, with their step)."""
         from .widgets import enrich_sources
 
         cut = getattr(self, "cut", "")
@@ -1444,7 +1444,8 @@ class _DemoRun:
                 **({"memo": m} if (m := self._memo(charts)) else {}),
                 **({"plan": plan} if plan else {}),
                 **({"picture_subject": picture_subject} if picture_subject else {}),
-                **({"demo_next": [{"label": x[0], "prompt": x[1], **({"kind": x[2]} if len(x) > 2 and x[2] else {})}
+                **({"demo_next": [dict(x) if isinstance(x, dict) else  # a déroulé's chips come whole (workflow_web)
+                                   {"label": x[0], "prompt": x[1], **({"kind": x[2]} if len(x) > 2 and x[2] else {})}
                                    for x in next_steps]} if next_steps else {}),  # fmt: skip
                 **({"canvas": self.adopted} if getattr(self, "adopted", None) else {}),  # the file, in the canvas too
                 **({"reflexion": rx} if (rx := self.reflexion(content)) else {}),

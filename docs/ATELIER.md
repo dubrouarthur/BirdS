@@ -35,7 +35,7 @@ dans le chat : tout passe par `Workspace` et `agent_tools.atelier_tools`, prêts
 | Sujet | État | Chiffres **[V]** |
 |---|---|---|
 | Machine dorée **avec boîte à outils** | **un seul** point de reprise : `bird-runner-v10-d5c6d8ae-toolbox` (`scripts/atelier_golden.py --toolbox`) ; l'ancien `bird-runner-v10-35126aab-browser` est supprimé | 16 preuves depuis une vraie session, sous les limites d'une personne : **16/16** à la construction, **16/16 à nouveau sur une machine restaurée** de ce point (27,1 s ; mémoire disponible la plus basse 1 476 Mio, pic 1 969 Mio) ; machine restaurée prête en **2,4 s** ; disque 6 941 Mo utilisés sur 29 665 |
-| Exécuteur (`birds/workshop/workspace.py`) | la machine du projet comme exécutant : prise dans la réserve au premier appel, battement de cœur autour de chaque appel, copie du projet synchronisée avec git, tâches de fond, aperçu d'un serveur de dev, capture, conversion ; machine perdue = la commande suivante en prépare une autre | parcours réel ci-dessous : **15/15 étapes**, 0 machine laissée |
+| Exécuteur (`birds/workshop/workspace.py`) | la machine du projet comme exécutant : prise dans la réserve au premier appel, battement de cœur autour de chaque appel, copie du projet synchronisée avec git, tâches de fond, aperçu d'un serveur de dev, capture, conversion ; machine perdue = la commande suivante en prépare une autre | parcours réels ci-dessous : **15/15** puis **22/22 étapes** (passage étendu), 0 machine laissée |
 | Outils de l'agent (`birds/workshop/agent_tools.py`) | deux bras mesurables (`BIRD_WORK_TOOLSET`) : `qwen` (noms et arguments de Qwen Code) et `project` (outils `project_*` d'aujourd'hui, défaut) | schémas : `qwen` 14 outils, 7 939 caractères ≈ **1 984 jetons** ; `project` 15 outils, 9 025 ≈ 2 256 ; outils de travail d'aujourd'hui 6 313 ≈ 1 578 |
 | Synchronisation (`birds/envs/sync.py`) | git reste la vérité ; envoi des seuls changements, récolte d'une commande = **un** commit « Commande : `…` » | parcours réel : 4 envois (2 complets, 37 549 octets en tout), 3 récoltes, 3 commits |
 | Console et vue de travail | `terminal-data.js`, `work-data.js`, `work-view.js` connaissent les nouveaux noms ; la capture arrive dans la carte de la console (images du résultat de l'outil, jamais du texte du modèle) | carte regardée en clair / sombre, 360 et 1 280 px, FR / EN : 0 débordement, 0 erreur de page, 0 requête tierce |
@@ -135,7 +135,24 @@ session ne joint pas `*.up.railway.app` : chaque appel au runner part **de la ma
 | machine détruite sous le projet | 1ʳᵉ commande : refus clair « down » (fichiers en sûreté dans l'historique) ; 2ᵉ : nouvelle machine, projet renvoyé en entier |
 | fin | 5 commits (`Importe`, `Écrire app.py`, 3 « Commande : … ») ; **0 machine de l'essai restante** |
 
-Tests : `tests/test_envs_sync.py` (11), `tests/test_workshop_workspace.py` (14, réponses enregistrées et vrai runner
+**Second passage, étendu (12/12/2026, 01:04–01:08 UTC) : 22/22 étapes, 3 min 49 s, même point de reprise.**
+
+| Étape | Résultat |
+|---|---|
+| réserve remplie, prise au premier appel | prête en 5,4 s ; prise **1,1 s**, machine de la réserve ; 16 preuves de la boîte à outils **16/16** en 32,2 s (mémoire disponible la plus basse 1 492 Mio, pic 1 875 Mio) |
+| `write_file` → `read_file` → `edit` avec numéro de ligne (la 2ᵉ de deux lignes égales) → `grep_search` | seule la ligne 3 changée (`intcomma` → `intword`), retrouvée par `grep_search` (`app.py:3`) |
+| `pip install humanize` puis `python3 app.py \| tee result.txt` | code 0 en 6,9 s ; sortie `1,234,567` / `1.2 million` ; `result.txt` commité |
+| `bird-new vite-react app`, `npm run dev -- --port 5173` en fond, liste des tâches du tour | 7 fichiers commités ; « 1 running », dossier `project/app` |
+| page du serveur de dev lue par le domaine public de la machine | **200**, `<div id="root">`, 38 ms |
+| `screenshot_page` à 360 px, puis `task_stop` | PNG 360 × 740, 11 414 octets, 0 débordement, 0 erreur de page |
+| commande longue au premier plan (70 s, une ligne toutes les 5 s) | code 0 en 73,5 s ; **1 battement de cœur pendant la commande** (`keepalive_s` 60 s pour l'essai), 17 morceaux de sortie reçus par la console, conseil « commande lente » donné |
+| flux du runner chronométré dans la machine | morceaux reçus à 0,12 / 1,08 / 2,09 / 3,09 s (pendant la commande, pas à la fin) |
+| jeton d'un autre compte sur le runner de la machine | **401** ; le sien : 200 |
+| `convert_document README.md → README.pdf` | 27 517 octets, `%PDF-`, commité |
+| machine détruite sous le projet | 1ʳᵉ commande : refus clair « down » ; 2ᵉ : nouvelle machine, projet renvoyé en entier (`README.pdf`, `app/`, `app.py`, `result.txt`) |
+| fin | 6 commits (`Importe`, `Écrire app.py`, `Modifier app.py`, 3 « Commande : … ») ; synchro : 4 envois (2 complets, 37 579 octets), 3 récoltes ; Railway : 2 créations, 5 battements, 2 destructions ; **0 machine de l'essai restante** |
+
+Tests : `tests/test_envs_sync.py` (11), `tests/test_workshop_workspace.py` (15, réponses enregistrées et vrai runner
 local), `tests/test_atelier_tools.py` (30), `tests/js/atelier-tools.test.mjs` (3).
 
 ### Reste à faire
@@ -148,6 +165,12 @@ local), `tests/test_atelier_tools.py` (30), `tests/js/atelier-tools.test.mjs` (3
   stricte) ; aujourd'hui seuls le modèle et la capture la voient.
 - `request_environment` (demander une machine plus grande) et la cascade de correspondance des modifications (P4).
 - Prochaine image : dates réelles dans les modèles (`bird-new` copie aujourd'hui des fichiers de 1970, sans effet).
+- **Internet dans les machines** (décision du propriétaire du 12/12, « laisse accès à internet à la machine ») : les
+  parcours ci-dessus ont été faits avec la passerelle « registres seulement » du point de reprise actuel. L'ouverture
+  (réseaux internes, adresse de métadonnées et ports d'envoi de mail fermés), l'interrupteur « Accès à internet » par
+  machine et les interrupteurs admin restent à faire, avec la boîte à outils v2 et le paquet 2. Les outils de l'agent
+  sont prêts : la description des commandes suit le réseau de la politique (`atelier_tools(..., network="open")`) et
+  le bloc d'environnement celui que le runner annonce (`/healthz` `network`), jamais « registres seulement » à tort.
 
 ## Résultat du 11/12/2026, 21:50 UTC : l'Atelier fonctionne sur les bacs à sable Railway
 

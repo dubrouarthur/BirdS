@@ -678,3 +678,71 @@ enregistre sans `v` garde le déroulé stocké).
 - **Limites** : dans une étape, un outil qui écrit hors de Bird est refusé (pas encore de confirmation par appel) ;
   une entrée longue est tronquée avec une note (pas encore d'indexation éphémère) ; le chat principal envoie l'agent
   sans lancer son déroulé (le lancement se fait depuis *Tester*).
+
+## 12. Cas d'usage (chantier 2 de `docs/STUDIO_WORKFLOWS.md`, 12/12/2026)
+
+Un onglet *Cas d'usage* du Studio mène un projet de bout en bout : **Cadrer → Prototyper → Évaluer et partager**.
+
+- **Cadrer** : la personne décrit son projet en quelques phrases ; *Compléter avec Bird* remplit la **Note de
+  cadrage** (besoin, utilisateurs, valeur attendue, données, contraintes, risques et éthique, effort, critères de
+  décision) par une sortie structurée validée par schéma (`birds/web/studio/cadrage_draft.py`), qui n'écrase jamais
+  un champ écrit par la personne et ne garde un chiffre que s'il figure dans sa description ; un bandeau dit ce que
+  Bird a rempli, avec *Annuler*. Trois exemples (`cadrage_examples.json`) ouvrent une note déjà remplie.
+- **Maturité** (`cadrage.score`, miroir page `static/studio-cases/cases-data.js`, fixtures partagées
+  `tests/data/studio_cases/score_cases.json`) : cinq jauges (besoin, valeur, données, risques, faisabilité) en
+  `role="meter"`, un total sur 100, un verdict et les 3 points à reprendre, cliquables vers le champ. Le niveau AI Act
+  proposé doit être vérifié par la personne (*J'ai vérifié*) ; un usage interdit bloque le prototype, un risque élevé
+  impose une validation humaine. L'encart *Énergie et crédits estimés* part des mesures de Bird et cite sa source.
+- **La note** s'exporte en Word (document du canevas, `/api/canvas/export`) ou s'imprime.
+- **Prototyper** (`birds/web/studio/poc.py`) : un agent de la bibliothèque relié au cas (avec son déroulé quand il en
+  faut un) et un jeu d'évaluation tiré de la note ; outils bornés par la sensibilité des données et le mode ; une
+  nouvelle version garde les cas écrits ou importés par la personne.
+- **Évaluer** (`birds/web/studio/evals.py`, `POST /api/studio/eval/run` en SSE) : chaque cas passe par le chemin du
+  chat (conversation temporaire, pauses validées « ok », 8 reprises au plus, 2 cas en parallèle) ; les vérifications
+  simples sont faites **par le code** (contient, ne contient pas, durée, type de livrable, schéma, chiffres présents
+  dans les entrées, citations) ; le **correcteur** (modèle, sortie structurée, ordre des critères mélangé, sortie de
+  l'agent enveloppée comme donnée) ne valide un critère qu'avec une **citation exacte** de la sortie, sinon
+  « non vérifié » ; correcteur indisponible : « non vérifié », jamais « réussi ». Les pouces de la personne priment et
+  mesurent l'accord du correcteur. Tableau de bord : taux de réussite (un cas non vérifié est dit à part), temps
+  médian et p95, Wh, jetons, étapes en échec, critères go/no-go, comparaison avec l'exécution précédente, export CSV
+  (aucune cellule ne commence par `=`, `+`, `-`, `@`), import CSV/XLSX. Quota : une mission par tranche de 5 cas.
+- **Stockage** : dans le navigateur, ou dans le compte (migration `0024`, cadrage et jeux scellés, chiffres seuls en
+  clair).
+- **Interrupteur** : `BIRD_STUDIO_CASES=1|0` (allumé en démo et en local sans réglage) ; `BIRD_STUDIO_EVAL_CASES`
+  (30 cas par jeu par défaut, 100 au plus).
+- **Fichiers** : `birds/web/studio/{cadrage,cadrage_draft,poc,evals,cases_store,cases_api}.py`,
+  `static/studio-cases/{cases,cases-data,cases-i18n,evals,share}.js`, `cases.css` (chargé avec l'onglet, jamais avec
+  le chat ; budget propre dans `tests/test_web.py`).
+- **Tests** : `tests/test_studio_cadrage.py`, `tests/test_studio_evals.py`, `tests/js/studio-cadrage.test.mjs`,
+  `tests/e2e/studio_cases.spec.js` (serveur de test `tests/e2e/studio_cases_server.py`, captures
+  `docs/screenshots/studio-cases-2026-12-12/`).
+
+## 13. Partager une version d'essai (lien public `/p/<id>`)
+
+Depuis *Évaluer et partager*, *Partager une version d'essai* crée un lien public vers une **mini-version bornée** de
+l'agent (`birds/web/studio/poc_share.py`, `poc_store.py`, migration `0025`).
+
+- **Ce qui part** est construit côté serveur par liste blanche, à partir de l'agent **stocké** de la personne : nom,
+  description, consignes (exécutées, jamais montrées), amorces, compétences, outils de Bird moins ceux qui touchent à
+  la personne (mémoire, brief, ordinateur distant, nouvelle connexion), déroulé ; un serveur MCP seulement s'il est
+  **coché**, sans authentification et avec ses seuls outils en lecture ; les documents seulement **cochés un à un**
+  (5 documents, 3 Mo). Jamais les clés, jetons, connecteurs privés, la mémoire ou les sources non cochées. *Vérifier*
+  montre ce qui part et ce qui est exclu, avec la raison.
+- **Scellé** (AES-256-GCM, données associées liant le propriétaire, le type et l'id du lien) : la base ne lit que des
+  compteurs et des dates.
+- **Le lien** : 128 bits aléatoires, expiration 7, 30 ou 90 jours, révocation en un clic (contenu effacé, `410`
+  ensuite) ; 10 liens actifs et 5 créations par heure par personne.
+- **Borné** : plafond de tours par jour fixé par l'auteur (20 par défaut, 200 au plus, sur son budget), 5 tours par
+  visiteur et par jour (empreinte HMAC du jour, jamais l'adresse), un déroulé compte une fois (ses reprises sont
+  gratuites), limites de débit par adresse sur la page, le chat, les avis et les signalements.
+- **La page** (`static/studio-cases/poc-page.js`, `poc-data.js`, `poc.css`) : CSP stricte (aucun script en ligne,
+  aucun tiers, pas de cadre), `noindex`, `no-store` ; le chat réduit de Bird (Markdown échappé par construction, carte
+  du déroulé tirée des événements, suites proposées par le harnais), jusqu'à deux fichiers texte lus pour le tour et
+  jamais gardés, avis (pouce et commentaire scellé, vus par l'auteur), *Signaler*. Le tour du visiteur passe par le
+  chemin du chat, en conversation temporaire, sans mémoire ni connecteur ; les consignes de l'auteur sont le texte
+  d'une autre personne (cadre commun de Bird d'abord, documents comme données).
+- **Interrupteur** : `BIRD_STUDIO_POC_SHARE=1|0` (éteint par défaut ; `404 poc_share_off`, les liens existants disent
+  « indisponible »). À n'allumer qu'une fois `0024` et `0025` appliquées.
+- **Tests** : `tests/test_studio_poc_share.py` (liste blanche, révocation, plafonds, champs refusés),
+  `tests/js/poc-page.test.mjs` (corps de requête borné comme le serveur, reprise avec les fichiers du tour,
+  parité FR/EN), parcours visiteur et révocation dans `tests/e2e/studio_cases.spec.js`.

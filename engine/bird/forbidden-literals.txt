@@ -1,0 +1,73 @@
+# Bird's engine: strings that must not appear in the built bundle (dist/**/*.js, *.mjs, *.cjs, *.json).
+# One literal per line, matched case-insensitively as plain text. Each one names a host or endpoint the
+# hardened build removed (telemetry, updates, vendor model services, marketplaces, CDNs, cloud metadata).
+# build.sh fails when one is found; tests/test_engine_bundle.py checks the recorded scan.
+# --- usage statistics / telemetry
+rum.aliyuncs.com
+gb4w8c3ygj
+localhost:4317
+localhost:4318
+# --- model catalogue, assets, self-update, installers
+models.dev
+qwen-code-assets
+ghcr.io/qwenlm
+registry.npmjs.org
+registry.npmmirror.com
+# --- vendor model services, OAuth and presets
+dashscope
+aliyuncs.com
+chat.qwen.ai
+auth.qwen.ai
+api.qwen.ai
+qwencloudapi.com
+qianwenaiapi.com
+alibaba-inc.com
+aliyun-inc.com
+alicloudapi.com
+openrouter.ai
+requesty.ai
+api.deepseek.com
+minimax.io
+minimaxi.com
+moonshot.ai
+moonshot.cn
+api.z.ai
+bigmodel.cn
+api.x.ai
+modelscope.cn
+api.cerebras.ai
+api.fireworks.ai
+api.mistral.ai
+xiaomimimo.com
+api.openai.com
+api.anthropic.com
+generativelanguage.googleapis.com
+aiplatform.googleapis.com
+oauth2.googleapis.com
+iamcredentials.googleapis.com
+sts.googleapis.com
+metadata.google.internal
+169.254.169.254
+# --- extension / skill marketplaces and downloads
+api.github.com
+codeload.github.com
+raw.githubusercontent.com
+claudemarketplaces.com
+geminicli.com
+marketplace.visualstudio.com
+open-vsx.org
+# --- CDNs loaded by generated HTML, browser-opened vendor pages
+unpkg.com
+cdn.jsdelivr.net
+qwenlm.github.io
+github.com/qwenlm
+# --- other integrations
+api.mem0.ai
+api.telegram.org
+open.feishu.cn
+larksuite.com
+dingtalk.com
+weixin.qq.com
+sgroup.qq.com
+bots.qq.com
+host.docker.internal

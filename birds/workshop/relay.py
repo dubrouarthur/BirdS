@@ -415,9 +415,12 @@ def http_upstream(endpoint, *, read_timeout_s: float = 280.0, client=None):
             return Upstream(r.status_code, body=data)
 
         def lines():
+            # SSE separates events with a blank line, and b"" is this iterator's END: a blank line is skipped here
+            # (the relay writes the separator back after each line), else the stream stopped after its first event
             try:
                 for ln in r.iter_lines():
-                    yield ln.encode() if isinstance(ln, str) else ln
+                    if ln:
+                        yield ln.encode() if isinstance(ln, str) else ln
             except httpx.HTTPError:
                 pass
             yield b""

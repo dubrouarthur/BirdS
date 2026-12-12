@@ -130,3 +130,34 @@ def test_a_cell_address_in_a_row_formula_goes_back_once_per_table(tmp_path):
     ws = openpyxl.load_workbook(ok.save())["Charges"]
     flat = [x.value for row in ws.iter_rows() for x in row if isinstance(x.value, str) and x.value.startswith("=")]
     assert "=SUM(C5:D5)" in flat and any("'Ventes'!C" in f for f in flat)
+
+
+def test_a_column_written_without_its_brackets_is_named_with_its_fix_accents_included(tmp_path):
+    # live 12/12/2026 (tableur): « =Réalisé-Prévu » passed the check and LibreOffice gave #NAME? in 26 cells: three
+    # rounds and no workbook for « un tableau de suivi du budget mensuel d'une association »
+    b = Book("Budget", folder=str(tmp_path))
+    s = b.sheet("Suivi", title="Suivi")
+    s.table("Budget", ["Mois", "Prévu", "Réalisé", "Écart"], [["Janvier", 1500, 1400, "=Réalisé-Prévu"],
+                                                              ["Février", 1500, 1600, "=[Réalisé]-[Prévu]"]])
+    with pytest.raises(BookError) as e:
+        b.save()
+    said = str(e.value)
+    assert "« Réalisé » in '=Réalisé-Prévu'" in said and "write [Réalisé] for this row's Réalisé" in said
+    assert "write [Prévu] for this row's Prévu" in said and "Suivi!E6" not in said  # the bracketed row is fine
+
+
+def test_excels_this_row_and_a_sheet_named_with_spaces_are_read_as_meant(tmp_path):
+    # live 12/12/2026 (tableur): « =[@Quantité]*[@Prix unitaire] » refused twice (no workbook for a bike shop's
+    # stock), and a summary of the sheet « Ventes par mois » refused for « par » (no workbook for the owner's prompt)
+    b = Book("Stock", folder=str(tmp_path))
+    s = b.sheet("Stock par article", title="Stock")
+    s.table("Stock", ["Article", "Quantité", "Prix unitaire", "Valeur"],
+            [["VTT", 18, 780, "=[@Quantité]*[@Prix unitaire]"], ["Casque", 60, 35, '=[@Quantité]*[@"Prix unitaire"]']],
+            formats={"Valeur": "eur"}, total=True)
+    r = b.sheet("Synthèse", title="Synthèse", first=True)
+    r.kpis([("Valeur du stock", "=SUM(Stock[Valeur])", "eur")])
+    wb = openpyxl.load_workbook(b.save())
+    flat = [c.value for ws in wb.worksheets for row in ws.iter_rows() for c in row
+            if isinstance(c.value, str) and c.value.startswith("=")]  # fmt: skip
+    assert "=C5*D5" in flat and "=C6*D6" in flat
+    assert any(f.startswith("=SUM('Stock par article'!$E$5:$E$6") for f in flat), flat

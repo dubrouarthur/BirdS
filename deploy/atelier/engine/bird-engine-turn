@@ -1,0 +1,239 @@
+#!/usr/bin/python3 -I
+"""bird-engine-turn: one turn of Bird's engine, headless, in the session's jail (docs/ENGINE.md « Un tour »).
+
+Installed at /usr/local/bin/bird-engine-turn by the image step (deploy/atelier/engine/install.sh); started by Bird's
+driver (birds/workshop/engine.py) as a runner BACKGROUND task, in the session's ``project/`` folder, under the
+session's own uid, network namespace and limits. Standard library only.
+
+    bird-engine-turn <name>          the turn's file, put by the driver in the session's folder ($HOME/<name>)
+    bird-engine-turn --check         the engine answers (its version), no model call: the image's proof
+
+1. reads the turn's file and REMOVES it at once (it holds the turn's relay token);
+2. refuses to start an engine that is not the one verified at boot (/opt/bird-engine/.verified must hold the
+   manifest's sha256, written by verify.sh as root);
+3. writes the turn's settings where the engine reads its SYSTEM settings (they win over a project's own), merged
+   UNDER the image's fixed ones (/etc/bird-engine/settings.json: telemetry, updates, memory… — the image wins);
+4. starts the engine with a machine-readable stream (stream-json) on stdout, its stderr in
+   $HOME/.bird/engine/<turn>/stderr.log (read by the driver to classify a failure, never shown), the token only in
+   its environment (never in an argument, never in a file);
+5. prints one last line ``{"type": "bird_exit", "code": N}`` with the engine's exit code.
+
+Exit codes of its own: 64 (a bad turn file), 69 (no verified engine on this machine).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+
+ROOT = "/opt/bird-engine"
+MANIFEST = ROOT + "/manifest.json"
+VERIFIED = ROOT + "/.verified"
+FIXED = "/etc/bird-engine/settings.json"
+IDENTITY = "/etc/bird-engine/identity.md"
+NAME = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+TURN = re.compile(r"^[A-Za-z0-9_-]{8,48}$")
+UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+SKILL = re.compile(r"^[a-z0-9][a-z0-9-]{0,47}$")
+MODEL = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+ARG_BYTES = 100_000  # an argument's bytes (the kernel takes 128 KiB): beyond, the head of the prompt goes on stdin
+# the engine's environment names (its manifest may rename them: Bird's own build)
+ENV = {"api_key": "OPENAI_API_KEY", "base_url": "OPENAI_BASE_URL", "model": "OPENAI_MODEL", "home": "QWEN_HOME",
+       "system_settings": "QWEN_CODE_SYSTEM_SETTINGS_PATH", "max_output": "QWEN_CODE_MAX_OUTPUT_TOKENS",
+       "quiet": "QWEN_CODE_SUPPRESS_YOLO_WARNING", "no_relaunch": "QWEN_CODE_NO_RELAUNCH",
+       "no_lsp": "QWEN_CODE_DISABLE_LSP", "no_cron": "QWEN_CODE_DISABLE_CRON",
+       "catalog": "QWEN_CODE_MODELS_DEV_REFRESH"}  # fmt: skip
+# what the engine must never inherit from the session (a provider's key, another endpoint, a debug switch)
+DROP = re.compile(r"^(OPENAI_|ANTHROPIC_|GEMINI_|GOOGLE_|DASHSCOPE_|QWEN_|BIRD_ENGINE_|OTEL_|NODE_OPTIONS$|DEBUG$)")
+
+
+def say(**kw) -> None:
+    sys.stdout.write(json.dumps({"type": "bird_exit", **kw}, separators=(",", ":")) + "\n")
+    sys.stdout.flush()
+
+
+def deep(base: dict, over: dict) -> dict:
+    """``over`` merged into ``base`` (objects merged key by key, anything else replaced): the last word is over's."""
+    out = dict(base)
+    for k, v in over.items():
+        out[k] = deep(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def manifest() -> dict | None:
+    """The engine this machine verified at boot, or None."""
+    try:
+        with open(MANIFEST, encoding="utf-8") as f:
+            man = json.load(f)
+        with open(VERIFIED, encoding="ascii") as f:
+            seal = f.read().strip()
+    except (OSError, ValueError):
+        return None
+    if not isinstance(man, dict) or not re.fullmatch(r"[0-9a-f]{64}", str(man.get("sha256") or "")):
+        return None
+    if seal != man["sha256"] or not os.path.isfile(str(man.get("entry") or "")):
+        return None
+    return man
+
+
+def names(man: dict) -> dict:
+    got = man.get("env") if isinstance(man.get("env"), dict) else {}
+    return {k: str(got.get(k) or v) for k, v in ENV.items()}
+
+
+def node(man: dict) -> list[str]:
+    return [str(man.get("node") or "/usr/bin/node"), "--max-old-space-size=" + str(int(man.get("heap_mb") or 768)),
+            str(man["entry"])]
+
+
+def check() -> int:
+    man = manifest()
+    if man is None:
+        say(code=69, error="engine_unverified")
+        return 69
+    env = {**{k: v for k, v in os.environ.items() if not DROP.match(k)}, "NO_COLOR": "1"}
+    got = subprocess.run([*node(man), "--version"], capture_output=True, text=True, timeout=60, check=False, env=env)
+    version = (got.stdout or "").strip().splitlines()[-1:] or [""]
+    print(json.dumps({"type": "bird_check", "ok": got.returncode == 0, "version": version[0][:40],
+                      "sha256": man["sha256"], "build": str(man.get("build") or "")[:40]}))  # fmt: skip
+    return 0 if got.returncode == 0 else 1
+
+
+def read_turn(name: str) -> dict:
+    home = os.environ.get("HOME") or ""
+    if not NAME.match(name) or not home.startswith("/"):
+        raise ValueError("bad_name")
+    path = os.path.join(home, name)
+    try:
+        with open(path, encoding="utf-8") as f:
+            spec = json.load(f)
+    finally:
+        try:
+            os.unlink(path)  # the token is in it: gone before anything else runs
+        except OSError:
+            pass
+    if not isinstance(spec, dict) or not TURN.match(str(spec.get("turn") or "")):
+        raise ValueError("bad_turn")
+    if not UUID.match(str(spec.get("session") or "")):
+        raise ValueError("bad_session")
+    if not str(spec.get("relay") or "").startswith("https://") or not str(spec.get("token") or ""):
+        raise ValueError("bad_relay")
+    if not str(spec.get("prompt") or "").strip():
+        raise ValueError("bad_prompt")
+    return spec
+
+
+def private_dir(path: str) -> str:
+    os.makedirs(path, mode=0o700, exist_ok=True)
+    os.chmod(path, 0o700)
+    return path
+
+
+def write_private(path: str, data: str) -> None:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(data)
+
+
+def skills(home: str, given) -> None:
+    """The turn's skills (Bird's own, written by the driver): $HOME/.bird/skills/<name>/SKILL.md, replaced."""
+    if not isinstance(given, dict) or not given:
+        return
+    root = private_dir(os.path.join(private_dir(os.path.join(home, ".bird")), "skills"))
+    for name, text in list(given.items())[:40]:
+        if SKILL.match(str(name)) and isinstance(text, str) and len(text) <= 40_000:
+            write_private(os.path.join(private_dir(os.path.join(root, name)), "SKILL.md"), text)
+
+
+def command(man: dict, spec: dict, system_prompt: str) -> tuple[list[str], bytes]:
+    """The engine's arguments, and what goes on its stdin (the head of a prompt too long for one argument)."""
+    prompt = str(spec["prompt"])
+    raw = prompt.encode("utf-8")
+    stdin = b""
+    if len(raw) > ARG_BYTES:  # the engine reads stdin, then « \n\n », then the prompt argument
+        cut = raw.rfind(b"\n\n", 0, len(raw) - ARG_BYTES + 4000)
+        cut = cut if cut > 0 else len(raw) - ARG_BYTES
+        stdin, prompt = raw[:cut], raw[cut:].decode("utf-8", "ignore").lstrip("\n")
+    model = str(spec.get("model") or "bird-code")
+    if not MODEL.match(model):
+        model = "bird-code"
+    args = [*node(man), "-p", prompt, "--output-format", "stream-json", "--approval-mode", "yolo",
+            "--auth-type", "openai", "--model", model,
+            "--max-wall-time", str(spec.get("max_wall") or "1800s"),
+            "--max-session-turns", str(int(spec.get("max_turns") or 60)),
+            "--max-tool-calls", str(int(spec.get("max_tools") or 120)),
+            "--system-prompt", system_prompt]  # fmt: skip
+    args += ["--resume", spec["session"]] if spec.get("resume") else ["--session-id", spec["session"]]
+    if spec.get("partial"):
+        args.append("--include-partial-messages")
+    return args, stdin
+
+
+def run(name: str) -> int:
+    try:
+        spec = read_turn(name)
+    except (OSError, ValueError) as e:
+        say(code=64, error=str(e)[:40] if isinstance(e, ValueError) else "unreadable")
+        return 64
+    man = manifest()
+    if man is None:
+        say(code=69, error="engine_unverified")
+        return 69
+    home = os.environ["HOME"]
+    turn_dir = private_dir(os.path.join(private_dir(os.path.join(private_dir(os.path.join(home, ".bird")), "engine")),
+                                        spec["turn"]))  # fmt: skip
+    engine_home = private_dir(os.path.join(home, ".bird", "engine", "home"))
+    try:
+        with open(FIXED, encoding="utf-8") as f:
+            fixed = json.load(f)
+    except (OSError, ValueError):
+        say(code=69, error="no_fixed_settings")
+        return 69
+    turn_settings = spec.get("settings") if isinstance(spec.get("settings"), dict) else {}
+    system_file = os.path.join(turn_dir, "system.json")
+    write_private(system_file, json.dumps(deep(turn_settings, fixed), indent=1))
+    skills(home, spec.get("skills"))
+    system_prompt = str(spec.get("system_prompt") or "").strip()
+    if not system_prompt:  # never the engine's own identity: Bird's, from the image
+        try:
+            with open(IDENTITY, encoding="utf-8") as f:
+                system_prompt = f.read().strip()
+        except OSError:
+            system_prompt = "You are Bird."
+    n = names(man)
+    env = {k: v for k, v in os.environ.items() if not DROP.match(k)}
+    env.update({n["api_key"]: str(spec["token"]), n["base_url"]: str(spec["relay"]).rstrip("/"),
+                n["model"]: str(spec.get("model") or "bird-code"), n["home"]: engine_home,
+                n["system_settings"]: system_file, n["max_output"]: str(int(spec.get("output") or 8192)),
+                n["quiet"]: "1", n["no_relaunch"]: "1", n["no_lsp"]: "1", n["no_cron"]: "1", n["catalog"]: "off",
+                "NO_COLOR": "1", "NO_BROWSER": "1", "TERM": "dumb", "CI": "1"})  # fmt: skip
+    args, stdin = command(man, spec, system_prompt)
+    spec.clear()  # the token stays only in the engine's environment
+    with open(os.path.join(turn_dir, "stderr.log"), "ab") as err:
+        os.chmod(err.name, 0o600)
+        p = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=None, stderr=err, env=env)  # noqa: S603
+        try:
+            if stdin:
+                p.stdin.write(stdin)
+            p.stdin.close()
+        except BrokenPipeError:
+            pass
+        code = p.wait()
+    say(code=code)
+    return 0 if code == 0 else code if 0 < code < 126 else 1
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) == 2 and argv[1] == "--check":
+        return check()
+    if len(argv) != 2:
+        say(code=64, error="usage")
+        return 64
+    return run(argv[1])
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

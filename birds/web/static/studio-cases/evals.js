@@ -269,7 +269,7 @@ export function mount(box, uc, deps) {
     const tile = (label, value, sub = null) => h("div", { class: "uc-kpi" }, h("p", { class: "uc-kpi-l", text: label }), h("p", { class: "uc-kpi-v num", text: value }), sub ? h("p", { class: "uc-kpi-s", text: sub }) : null);
     const kpis = m ? h("div", { class: "uc-kpis" },
       tile(t("case.r.rate"), m.pass_rate === null ? t("case.r.rate.none") : `${num(m.pass_rate, 1)} %`, [t("case.r.passed", { passed: m.passed, n: m.cases }), m.unverified ? t("case.r.unverified", { n: m.unverified }) : ""].filter(Boolean).join(" · ")),
-      tile(t("case.r.p50"), m.latency_p50 === null ? "—" : `${num(m.latency_p50, 1)} s`, m.latency_p95 === null ? null : `${t("case.r.p95")} : ${num(m.latency_p95, 1)} s`),
+      tile(t("case.r.p50"), m.latency_p50 === null ? "—" : `${num(m.latency_p50, 1)} s`, m.latency_p95 === null ? null : t("case.r.p95.v", { s: num(m.latency_p95, 1) })),
       tile(t("case.r.wh"), m.wh ? `${num(m.wh.mean, 3)} Wh` : "—", m.wh ? t("case.r.wh.range", { lo: num(m.wh.low, 3), hi: num(m.wh.high, 3) }) : null),
       tile(t("case.r.tokens"), m.tokens ? num(m.tokens.in + m.tokens.out) : "—", m.tokens ? t("case.r.tokens.v", { i: num(m.tokens.in), o: num(m.tokens.out) }) : null),
       tile(t("case.r.failed_steps"), num(m.failed_steps || 0))) : null;

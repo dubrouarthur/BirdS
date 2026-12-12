@@ -286,3 +286,36 @@ Captures du passage `review_prodpatch_article`, rejoué dans la page de producti
 360 px) : `docs/screenshots/doc-turn-2026-12-11/review-prodpatch/`. « Au 1 janvier 2024 » y vient de la conversion de
 la page HTML de Wikipédia faite pour la mesure (l'exposant « er » perdu), pas du produit ; « l'architecte J. » est la
 coupe corrigée ensuite (`article.cut`).
+
+## Deuxième relecture avant production (12/12/2026, production `9421de1`)
+
+Le correctif seul, appliqué sur l'arbre de production actuel (`9421de1`, qui a reçu entre-temps « agent vs Qwen Code »),
+sans les autres lots.
+
+**Renvoi « document demandé, pas fait » (`docturn.missing`), faux déclenchements.** Jeu fixe de 29 demandes FR/EN
+(`MISSING_CASES` dans `tests/test_doc_turn_quality.py`) : 14 demandent un document, 15 n'en demandent pas (pièces
+d'une démarche, texte que la personne écrit elle-même, questions sur un document).
+
+| | Documents demandés trouvés | Demandes sans document laissées telles quelles | Faux renvois |
+| --- | --- | --- | --- |
+| Avant le garde-fou | 14/14 | 9/15 | 6 (« donne-moi les documents nécessaires pour une carte grise », « I have to write a report…, any tips? »…) |
+| Après | 14/14 | 15/15 | 0 |
+
+Hors du jeu, 9 variantes écrites après coup : 9/9. Le garde-fou (`NOT_ASKED`, `OWN_WRITING`) ne fait que retirer un
+renvoi, jamais en ajouter : un cas manqué retombe sur le comportement de production. L'article par défaut
+(`asks_document`) suit la même lecture.
+
+**Passage en direct** (`review2`, bird-35b-fast, même banc, même grille ; Wikipédia a répondu cette fois) :
+
+| Cas | Étapes | Document | Note |
+| --- | --- | --- | --- |
+| SC | fiche + article (13 111 caractères), série Insee, `make_document` | **7 sections, 730 mots** (présentation, histoire, géographie, population analysée, économie, culture et patrimoine, transport), courbe Insee 1968-2023 depuis zéro dans « Population » et dans le .docx, 2 sources en notes, pas de sommaire, 3 suites du modèle | **16/16** |
+| QA « Que peux-tu me dire sur la ville de Saint-Cloud ? » | fiche seule (974 caractères, pas d'article) | aucun (réponse de chat de 3 phrases, 2 suites) | – |
+
+Chaque fait du document SC a été retrouvé dans l'article ou dans la série (Noviocentum, 1589, 1658, 1793, « 29 560
+en 2020 », lignes de bus…). Captures rejouées dans la page (clair et sombre, 1280 et 360 px) :
+`docs/screenshots/doc-turn-2026-12-11/review2/`.
+
+Contrôles sur l'arbre de production corrigé : pytest complet 98 échecs, les mêmes 98 que la production seule (runner,
+numpy absent ici), 11 998 réussis ; node 1187/1187 (production 1179/1179) ; banc des déclenchements 38565/38565 ;
+`test_static_payload_budget` réussi.

@@ -46,6 +46,8 @@ from .workspace import Workspace, WorkspaceError
 
 LAUNCHER = "bird-engine-turn"  # the image's launcher (deploy/atelier/engine/bird-engine-turn)
 MANIFEST = "/opt/bird-engine/manifest.json"  # what the image installed (version, sha256), read once per machine
+SEAL = "/opt/bird-engine/.verified"  # written at boot (verify.sh, root) when the installed tree matches the manifest
+RELAY_PATH = "/api/atelier/relay/v1"  # the relay's base on Bird's server (birds/web/engine_relay_web.py)
 TURN_FILE = "bird_engine_turn.json"  # put in the session's folder by the driver, removed by the launcher at once
 ALIAS = relay_mod.ALIAS
 COMPACT_AT = 0.7  # of the window: the engine summarises its history there (spike § 2.3: 0.85 left ~1 900 tokens)
@@ -133,22 +135,26 @@ def output_tokens(win: int, env=None) -> int:
 
 
 def settings(win: int, *, web: bool = True, mcp: dict | None = None, profile: str = "code",
-             voice_settings: dict | None = None) -> dict:  # fmt: skip
+             voice_settings: dict | None = None, web_search: bool = False) -> dict:  # fmt: skip
     """The engine's settings for one turn (the session's own file; the image's system file holds what never
     changes: telemetry, updates, providers, ``deploy/atelier/engine/settings.system.json``).
 
     ``profile``: « code » (shell, files, edits) or « chat » (no shell, no file tool: Bird's tools through MCP, todo,
     skills). ``web``: the machine's « Accès à internet » (the Atelier's switch, read at the turn's start): off, the
     engine's own web_search and web_fetch are not offered. ``mcp``: {"url", "token"} of Bird's MCP gateway for the
-    turn (the only MCP server)."""
+    turn (the only MCP server). ``web_search``: the engine on the machine has Bird's search backend (its manifest's
+    feature ``web_search_bird``, searches made FROM the machine); without it the engine's web_search stays off
+    (its only other backends send the person's queries to its vendor's cloud), web_fetch alone follows ``web``."""
     deny = [] if web else ["web_fetch", "web_search"]
+    if web and not web_search:
+        deny.append("web_search")
     eager = ["run_shell_command", "read_file", "write_file", "edit", "glob", "grep_search"]
     if profile == "chat":
         eager = []
         deny += ["run_shell_command", "write_file", "edit", "read_file", "glob", "grep_search", "list_directory",
                  "notebook_edit"]  # fmt: skip
     if web:
-        eager += ["web_fetch", "web_search"]
+        eager += ["web_fetch", "web_search"] if web_search else ["web_fetch"]
     out = {
         "security": {"auth": {"selectedType": "openai"}},
         "model": {"name": ALIAS, "catalogRefresh": False,
@@ -164,15 +170,33 @@ def settings(win: int, *, web: bool = True, mcp: dict | None = None, profile: st
         "experimental": {"emitToolUseSummaries": False},
     }  # fmt: skip
     if mcp and mcp.get("url") and mcp.get("token"):
-        out["mcpServers"] = {"bird": {"httpUrl": str(mcp["url"]), "trust": False, "timeout": 120000,
-                                      "headers": {"Authorization": "Bearer " + str(mcp["token"])}}}  # fmt: skip
-        out["mcp"] = {"allowed": ["bird"]}
+        # Bird's tools always loaded; with ``more`` (the turn has connectors) a second, deferred server behind the
+        # engine's own tool search (birds/engine/session.mcp_settings)
+        from birds.engine.session import mcp_settings
+
+        gw = mcp_settings(str(mcp["url"]), str(mcp["token"]), more=bool(mcp.get("more")))
+        out["mcpServers"], out["mcp"] = gw["mcpServers"], gw["mcp"]
+        out["tools"]["toolSearch"] = gw["tools"]["toolSearch"]
     for k, v in (voice_settings or {}).items():
         if isinstance(v, dict) and isinstance(out.get(k), dict):
             out[k] = {**out[k], **v}
         else:
             out[k] = v
     return out
+
+
+def relay_base(public_url: str) -> str:
+    """The relay's OpenAI-compatible base for the engine: Bird's public address + ``RELAY_PATH``."""
+    return str(public_url).rstrip("/") + RELAY_PATH
+
+
+def turn_token(relay: relay_mod.Relay, *, secret: bytes, account: str, machine_address: str, turn: str,
+               mode: str = "atelier", budget_s: int = 1800, now: float | None = None) -> str:  # fmt: skip
+    """The token of ONE turn on ONE machine for ONE account (``relay.mint``): it lives the turn's budget plus a
+    margin (never more than the relay's ``MAX_TTL``) and is revoked when the turn ends (``EngineTurn.finish``)."""
+    return relay_mod.mint(relay.cfg.key, machine=relay_mod.machine_key(machine_address),
+                          account=relay_mod.account_key(secret, account), turn=turn, mode=mode,
+                          ttl_s=int(budget_s) + 600, now=now)  # fmt: skip
 
 
 def wall_time(seconds: int) -> str:
@@ -460,8 +484,15 @@ class Mapper:
         self.st["result"] = {"ok": ok, "subtype": str(ev.get("subtype") or "")[:40], "turns": ev.get("num_turns"),
                              "ms": ev.get("duration_ms"), "api_ms": ev.get("duration_api_ms"), "text": text,
                              "error": str(err.get("message") or "")[:400],
-                             "denied": len(ev.get("permission_denials") or [])}  # fmt: skip
+                             "denied": len(ev.get("permission_denials") or []), "usage": _usage(ev.get("usage"))}  # fmt: skip
         return []
+
+
+def _usage(u) -> dict:
+    """The engine's own count of a turn's tokens (its ``result`` event): input, cached, output."""
+    u = u if isinstance(u, dict) else {}
+    out = {"prompt": u.get("input_tokens"), "cached": u.get("cache_read_input_tokens"), "completion": u.get("output_tokens")}
+    return {k: int(v) for k, v in out.items() if isinstance(v, int) and not isinstance(v, bool) and v >= 0}
 
 
 # ------------------------------------------------------------------ failures in calm words
@@ -580,8 +611,10 @@ class EngineTurn:
     def __init__(self, ws: Workspace, *, relay_url: str, token: str, turn_id: str, state: dict, lang: str = "fr",
                  mode: str = "atelier", budget_s: int = 1800, max_turns: int = 60, max_tools: int = 120,
                  win: int | None = None, web: bool = True, mcp: dict | None = None, profile: str = "code",
-                 env=None, counters: relay_mod.Counters | None = None, clock=time.monotonic):  # fmt: skip
+                 web_search: bool = False, partial: bool = False, env=None,
+                 counters: relay_mod.Counters | None = None, clock=time.monotonic):  # fmt: skip
         self.ws, self.relay_url, self._token, self.turn_id = ws, str(relay_url).rstrip("/"), token, turn_id
+        self.web_search, self.partial = bool(web_search), bool(partial)
         self.lang, self.mode, self.budget_s = ("en" if lang == "en" else "fr"), mode, int(budget_s)
         self.max_turns, self.max_tools, self.web, self.mcp, self.profile = max_turns, max_tools, web, mcp, profile
         self.env = os.environ if env is None else env
@@ -605,7 +638,7 @@ class EngineTurn:
                 "output": output_tokens(self.win, self.env), "resume": resume, "session": self.st["session"]}  # fmt: skip
 
     def start(self, prompt: str, *, system_prompt: str | None = None, history: list[dict] | None = None,
-              voice_settings: dict | None = None) -> None:  # fmt: skip
+              voice_settings: dict | None = None, skills: dict | None = None) -> None:  # fmt: skip
         """Put the turn's file on the machine and start the engine in the background. Raises WorkspaceError
         (« unavailable », « down »…) when the machine cannot take it: the caller falls back to Bird's own loop."""
         t = self.ws.target()
@@ -621,9 +654,9 @@ class EngineTurn:
         self.mapper = Mapper(self.lang, self.run["mapper"], clock=self.clock)
         spec = {"turn": self.turn_id, "prompt": text, "system_prompt": system_prompt or "",
                 "settings": settings(self.win, web=self.web, mcp=self.mcp, profile=self.profile,
-                                     voice_settings=voice_settings),
+                                     voice_settings=voice_settings, web_search=self.web_search),
                 "relay": self.relay_url, "token": self._token, "model": ALIAS, "lang": self.lang,
-                **self._args(resume)}  # fmt: skip
+                "skills": dict(skills or {}), "partial": self.partial, **self._args(resume)}  # fmt: skip
         from birds.harness import runner
 
         with self.ws._calling():
@@ -723,6 +756,8 @@ class EngineTurn:
                 usage = self.counters.usage(self.turn_id)
             except Exception:  # noqa: BLE001
                 usage = {}
+        if not any(usage.values()) and res.get("usage"):  # the relay's count is the truth; else the engine's own
+            usage = {**res["usage"], "source": "engine"}
         answer = res.get("text") or ""
         if reason and reason != "no_session":
             answer = failure(reason, self.lang) if not answer or reason in ("stopped", "auth", "relay_down", "crash") \
@@ -743,9 +778,8 @@ def available(ws: Workspace) -> dict | None:
     if cached and cached.get("machine") == t.machine:
         return cached.get("engine")
     try:
-        got = ws._exec(t, f"cat {MANIFEST} 2>/dev/null && echo && test -f /opt/bird-engine/.verified && "
-                          "echo BIRD-ENGINE-VERIFIED; command -v " + LAUNCHER + " >/dev/null && echo BIRD-ENGINE-LAUNCHER",
-                       20.0, None, "")  # fmt: skip
+        got = ws._exec(t, f"cat {MANIFEST} 2>/dev/null; echo; echo BIRD-ENGINE-SEAL $(cat {SEAL} 2>/dev/null); "
+                          f"command -v {LAUNCHER} >/dev/null && echo BIRD-ENGINE-LAUNCHER", 20.0, None, "")  # fmt: skip
         out = str(got.get("stdout") or "")
         brace = out.find("{")
         man = json.loads(out[brace : out.rfind("}") + 1]) if brace >= 0 else {}
@@ -753,8 +787,11 @@ def available(ws: Workspace) -> dict | None:
         man, out = {}, ""
     engine = None
     if man and "BIRD-ENGINE-LAUNCHER" in out:
+        seal = re.search(r"^BIRD-ENGINE-SEAL ([0-9a-f]{64})\s*$", out, re.M)
         engine = {"version": str(man.get("version") or "")[:40], "sha256": str(man.get("sha256") or "")[:64],
-                  "build": str(man.get("build") or "")[:40], "verified": "BIRD-ENGINE-VERIFIED" in out}  # fmt: skip
+                  "build": str(man.get("build") or "")[:40],
+                  "verified": bool(seal and seal.group(1) == str(man.get("sha256") or "")),
+                  "features": [str(f)[:40] for f in (man.get("features") or [])[:20] if isinstance(f, str)]}  # fmt: skip
         if not engine["verified"]:
             engine = None
     ws.st["engine_facts"] = {"machine": t.machine, "engine": engine}

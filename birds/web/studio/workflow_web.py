@@ -501,52 +501,56 @@ def demo_script(agent: dict, inputs: dict, lang: str) -> dict | None:
 
 # ---------------------------------------------------------------- next steps and the answer line
 
-CHIPS = {
+CHIPS = {  # the page sends redo / column / explain with the step's output joined (studio.js wfChip)
     "fr": {"export": ("Exporter « {t} » en {fmt}", "Exporte « {t} » en {fmt}."),
-           "redo": ("Refaire l'étape {n} plus détaillée", "Refais l'étape {n} « {t} » du déroulé, plus détaillée."),
-           "column": ("Ajouter une colonne au tableau", "Ajoute une colonne « Commentaire » au tableau de l'étape {n} « {t} »."),
+           "redo": ("Refaire l'étape {n} plus détaillée", "Reprends le résultat joint de l'étape {n} « {t} » et rends-le plus détaillé."),
+           "column": ("Ajouter une colonne au tableau", "Ajoute une colonne « Commentaire » au tableau joint (étape {n} « {t} ») et réaffiche-le en entier."),
            "retry": ("Réessayer l'étape {n}", "Réessaie l'étape {n} « {t} » du déroulé."),
-           "explain": ("Expliquer la décision", "Explique la décision de l'étape {n} « {t} » en 3 points.")},
-    "en": {"export": ("Export « {t} » as {fmt}", "Export « {t} » as {fmt}."),
-           "redo": ("Redo step {n} in more detail", "Redo step {n} « {t} » of the workflow, in more detail."),
-           "column": ("Add a column to the table", "Add a « Comment » column to the table of step {n} « {t} »."),
-           "retry": ("Retry step {n}", "Retry step {n} « {t} » of the workflow."),
-           "explain": ("Explain the decision", "Explain the decision of step {n} « {t} » in 3 points.")},
+           "explain": ("Expliquer la décision", "Explique en 3 points la décision de l'étape {n} « {t} », d'après son résultat joint.")},
+    "en": {"export": ("Export “{t}” as {fmt}", "Export “{t}” as {fmt}."),
+           "redo": ("Redo step {n} in more detail", "Take the attached result of step {n} “{t}” and make it more detailed."),
+           "column": ("Add a column to the table", "Add a “Comment” column to the attached table (step {n} “{t}”) and show it in full."),
+           "retry": ("Retry step {n}", "Retry step {n} “{t}” of the workflow."),
+           "explain": ("Explain the decision", "Explain in 3 points the decision of step {n} “{t}”, from its attached result.")},
 }  # fmt: skip
 FORMAT = {"document": "Word", "deck": "PowerPoint", "table": "Excel", "sheet": "Excel"}
+EXPORT_FORMAT = {"document": "docx", "deck": "pptx", "table": "xlsx", "sheet": "xlsx"}  # the card's export (POST /api/canvas/export)
 
 
 def chips(flow: dict, state: dict, lang: str) -> list[dict]:
     """2-3 next steps from the run itself (the harness's, never the model's wording): export the deliverable, redo
-    a step in more detail, add a column, or retry. After the turn's budget the card's « Continuer » goes on (a chip
-    would only send words, the run would not resume)."""
+    a step in more detail, add a column, or retry. Each names its ``step``: the page exports or relaunches itself, and
+    sends the others with that step's validated output as a document (the agent's ordinary turn never sees a run's
+    outputs otherwise, and would answer « c'est fait » with nothing). After the turn's budget the card's « Continuer »
+    goes on (a chip would only send words, the run would not resume)."""
     lg = "en" if lang == "en" else "fr"
     c = CHIPS[lg]
     idx = {s["id"]: i + 1 for i, s in enumerate(flow["steps"])}
     by = {s["id"]: s for s in flow["steps"]}
     out = []
 
-    def add(key, **kw):
+    def add(key, step, extra=None, **kw):
         label, prompt = c[key]
-        out.append({"label": label.format(**kw), "prompt": prompt.format(**kw), "kind": f"workflow_{key}"})
+        out.append({"label": label.format(**kw), "prompt": prompt.format(**kw), "kind": f"workflow_{key}", "step": step,
+                    **(extra or {})})  # fmt: skip
 
     failed = next((s for s in flow["steps"] if state["status"].get(s["id"]) == "failed"), None)
     if failed:
-        add("retry", n=idx[failed["id"]], t=failed["title"])
+        add("retry", failed["id"], n=idx[failed["id"]], t=failed["title"])
     done = [d for d in flow["deliverable"] if state["status"].get(d) == "done"]
     for d in done:
         kind = by[d]["output"]["kind"]
         if kind in FORMAT and len(out) < 2:
-            add("export", t=by[d]["title"], fmt=FORMAT[kind])
+            add("export", d, {"format": EXPORT_FORMAT[kind]}, t=by[d]["title"], fmt=FORMAT[kind])
     tables = [s for s in flow["steps"] if s["output"]["kind"] == "table" and state["status"].get(s["id"]) == "done"]
     if tables and len(out) < 3:
-        add("column", n=idx[tables[-1]["id"]], t=tables[-1]["title"])
+        add("column", tables[-1]["id"], n=idx[tables[-1]["id"]], t=tables[-1]["title"])
     decision = next((s for s in flow["steps"] if s["output"]["kind"] == "json" and state["status"].get(s["id"]) == "done"), None)
     if decision and len(out) < 3:
-        add("explain", n=idx[decision["id"]], t=decision["title"])
+        add("explain", decision["id"], n=idx[decision["id"]], t=decision["title"])
     if len(out) < 2 and done:
         d = by[done[0]]
-        add("redo", n=idx[d["id"]], t=d["title"])
+        add("redo", d["id"], n=idx[d["id"]], t=d["title"])
     return out[:3]
 
 
@@ -713,6 +717,7 @@ def run_demo(drun, request) -> None:
                 if lang != "en" else "*Demo mode: outputs written in advance for this template, checked by the harness "
                 "as for real.*")  # fmt: skip
         items = chips(flow, state, lang) if state["end"] != "paused" else []
-        drun.finish(note + "\n\n" + answer_line(flow, state, lang), next_steps=[(c["label"], c["prompt"]) for c in items] or None)
+        # the chips whole (their step and format: the page exports, relaunches or joins the step's output itself)
+        drun.finish(note + "\n\n" + answer_line(flow, state, lang), next_steps=items or None)
     finally:
         st.close()

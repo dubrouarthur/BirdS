@@ -27,6 +27,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import json
 import re
 import secrets
 import time
@@ -128,12 +129,14 @@ def open_session(store: EngineStore, secret: bytes, *, owner: str, cid: str, tur
                  lang: str, request: str, tools, model: str | None = None, tz: str | None = None,
                  message: str | None = None, said: str = "", web: str = "engine", runner_ask: bool | None = None,
                  context: dict | None = None, engine_tools=(), budget: modes.Budget | None = None,
-                 now: float | None = None) -> tuple[str, dict]:  # fmt: skip
+                 extras: dict | None = None, now: float | None = None) -> tuple[str, dict]:  # fmt: skip
     """Write the turn's session record and mint its token: (token, record). Called by the turn's driver when it
     starts the engine. ``tools``: the Bird tools this person may use for this request (the chat's allowlist for
     this account, or a Studio agent's); ``engine_tools``: the names the engine itself registers for this turn
     (a Bird tool of the same name is renamed, ``catalog.RENAMES``); ``context``: what the conversation shows now
-    (the previous chart, drawing, diagram, the email draft), checked again by each tool's own reader."""
+    (the previous chart, drawing, diagram, the email draft), checked again by each tool's own reader; ``extras``:
+    the references of the person's connectors and of a Studio agent's MCP servers (``birds.engine.extras.refs``:
+    never a secret in clear; the session itself is sealed)."""
     if mode not in modes.MODES:
         raise ValueError("unknown engine mode")
     if not OWNER.match(str(owner or "")):
@@ -155,11 +158,43 @@ def open_session(store: EngineStore, secret: bytes, *, owner: str, cid: str, tur
         "said": _text(said or (message if message is not None else request), MAX_WORDS),
         "runner_ask": runner_ask if isinstance(runner_ask, bool) else None,
         "context": context if isinstance(context, dict) else {},
+        "extras": _extras(extras),
         "limits": {"calls": b.calls, "per_minute": b.per_minute, "file_bytes": b.file_bytes},
         "exp": exp, "created": int(now), "state": new_state(),
     }  # fmt: skip
     store.create_session(rec)
     return mint(token_key(secret), tid, exp), rec
+
+
+def _extras(raw) -> dict:
+    """The session's extras references: only the known kinds, JSON only (a connector's sealed value stays sealed)."""
+    if not isinstance(raw, dict):
+        return {}
+    out = {k: v for k, v in raw.items() if k in ("connectors", "studio") and isinstance(v, dict)}
+    try:
+        if len(json.dumps(out, ensure_ascii=False)) > 400_000:
+            return {}
+    except (TypeError, ValueError):
+        return {}
+    return out
+
+
+MORE = "connectors"  # the deferred server's name in the engine's settings (``catalog.PARTS`` « more »)
+
+
+def mcp_settings(url: str, token: str, *, more: bool = False, timeout_ms: int = 120_000) -> dict:
+    """The engine's settings for Bird's MCP gateway of one turn: « bird » (Bird's tools, always loaded) and, when the
+    turn has connectors, « connectors » on ``<url>/more``, deferred behind the engine's own tool search (the server
+    entry without ``alwaysLoadTools``; the search is switched on only then). Nothing else may connect (``mcp.allowed``)."""
+    if not str(url or "").startswith(("https://", "http://")) or not token:
+        raise ValueError("the gateway needs an address and the turn's token")
+    head = {"Authorization": "Bearer " + str(token)}
+    base = {"trust": False, "timeout": int(timeout_ms), "headers": head}
+    servers = {"bird": {"httpUrl": str(url), **base, "alwaysLoadTools": True}}
+    if more:
+        servers[MORE] = {"httpUrl": str(url).rstrip("/") + "/more", **base, "headers": dict(head),
+                         "alwaysLoadTools": False}  # fmt: skip
+    return {"mcpServers": servers, "mcp": {"allowed": list(servers)}, "tools": {"toolSearch": {"enabled": bool(more)}}}
 
 
 def authenticate(store: EngineStore, key: bytes, token: str, *, now: float | None = None) -> dict:

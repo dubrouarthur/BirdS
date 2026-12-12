@@ -75,14 +75,16 @@ export function resumeBody(card, decision, edited = undefined) {
   return { resume: card.pause.token, decision, ...(decision === "edit" ? { edited } : {}), ...(Object.keys(outputs).length ? { outputs } : {}) };
 }
 
-/** The canvas document a step's value exports as ({doc, format} for POST /api/canvas/export), or null. */
-export function exportDoc(kind, value, format, lang = "fr") {
+/** The canvas document a step's value exports as ({doc, format} for POST /api/canvas/export), or null. ``title``: the
+ *  step's (the file's name; a table's value has none). */
+export function exportDoc(kind, value, format, lang = "fr", title = "") {
   if (!value || typeof value !== "object") return null;
+  const name = (fallback) => value.title || title || fallback[lang === "en" ? 1 : 0];
   if ((kind === "document" || kind === "deck") && value.doc?.blocks) return { doc: value.doc, format };
-  if (kind === "sheet" && Array.isArray(value.columns)) return { doc: { v: 1, kind: "sheet", title: value.title || "Classeur", lang, blocks: [], sheet: { columns: value.columns, rows: value.rows || [] } }, format: "xlsx" };
+  if (kind === "sheet" && Array.isArray(value.columns)) return { doc: { v: 1, kind: "sheet", title: name(["Classeur", "Workbook"]), lang, blocks: [], sheet: { columns: value.columns, rows: value.rows || [] } }, format: "xlsx" };
   if (kind === "table" && Array.isArray(value.rows) && value.rows.length) {
     const keys = Object.keys(value.rows[0]);
-    return { doc: { v: 1, kind: "sheet", title: value.title || "Tableau", lang, blocks: [], sheet: { columns: keys, rows: value.rows.map((r) => keys.map((k) => (r[k] === null || r[k] === undefined ? "" : String(r[k])))) } }, format: "xlsx" };
+    return { doc: { v: 1, kind: "sheet", title: name(["Tableau", "Table"]), lang, blocks: [], sheet: { columns: keys, rows: value.rows.map((r) => keys.map((k) => (r[k] === null || r[k] === undefined ? "" : String(r[k])))) } }, format: "xlsx" };
   }
   return null;
 }

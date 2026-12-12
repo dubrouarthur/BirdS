@@ -199,6 +199,10 @@ def test_the_environment_block_says_what_the_machine_offers():
     assert "Python 3.14.4" in fr and "Node.js 22.22.1" in fr and "LibreOffice" in fr and "pandas" in fr
     assert "registres de paquets seulement (pypi, npm)" in fr and "600 s" in fr
     assert en.startswith("The project's machine (Workshop): ") and "http" not in fr + en
+    # a machine with the internet (owner's decision of 12/12) is said as such, never as « registries only »
+    opened = {**facts, "network": "open"}
+    fr, en = context_line(opened, "fr"), context_line(opened, "en")
+    assert "internet ouvert" in fr and "seulement" not in fr and "the internet" in en and "only" not in en
 
 
 # ================================================================== the real runner, locally

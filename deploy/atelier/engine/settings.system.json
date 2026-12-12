@@ -1,0 +1,39 @@
+{
+  "security": {
+    "auth": {
+      "selectedType": "openai"
+    }
+  },
+  "privacy": {
+    "usageStatisticsEnabled": false
+  },
+  "telemetry": {
+    "enabled": false
+  },
+  "general": {
+    "enableAutoUpdate": false,
+    "batchAutoCollect": false
+  },
+  "model": {
+    "catalogRefresh": false
+  },
+  "ide": {
+    "enabled": false
+  },
+  "memory": {
+    "enableManagedAutoMemory": false,
+    "enableManagedAutoDream": false,
+    "enableAutoSkill": false
+  },
+  "ui": {
+    "enableFollowupSuggestions": false
+  },
+  "experimental": {
+    "emitToolUseSummaries": false
+  },
+  "tools": {
+    "shell": {
+      "enableInteractiveShell": false
+    }
+  }
+}

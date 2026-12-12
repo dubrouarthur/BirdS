@@ -803,6 +803,12 @@ textarea.uc-input,
 .uc-points li.is-alert > .icon {
   color: var(--danger-ink);
 }
+@media (pointer: coarse) {
+  /* a touch screen pads « button.link » to 44 px (app.css): the mark follows the first line */
+  .uc-points li > .icon {
+    margin-block-start: 14px;
+  }
+}
 .uc-pt {
   color: var(--ink);
   text-align: start;
@@ -1036,14 +1042,11 @@ textarea.uc-input,
   list-style: none;
 }
 .uc-gng-list li {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--sp-2);
   font-size: var(--fs-s);
-}
-.uc-gng-list li > span:first-of-type {
-  flex: 1 1 12rem;
 }
 .uc-gng-list li > .icon {
   color: var(--muted);
@@ -1212,6 +1215,28 @@ textarea.uc-input,
 .uc-thumbs .btn.is-on {
   background: var(--accent-soft);
   color: var(--accent);
+}
+.uc-output > summary,
+.uc-fb-fold > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.uc-output > summary::before,
+.uc-fb-fold > summary::before {
+  content: "";
+  flex: none;
+  inline-size: 0.45rem;
+  block-size: 0.45rem;
+  border-block-end: 2px solid currentcolor;
+  border-inline-end: 2px solid currentcolor;
+  color: var(--muted);
+  transform: rotate(-45deg);
+  transition: transform var(--dur-1) var(--ease);
+}
+.uc-output[open] > summary::before,
+.uc-fb-fold[open] > summary::before {
+  transform: rotate(45deg);
 }
 .uc-output > summary {
   min-block-size: 40px;
@@ -1515,12 +1540,21 @@ textarea.uc-input,
   .uc-res-detail {
     padding-inline: var(--sp-3);
   }
+  /* a phone: the verdict and the thumbs on one line, the criterion's words below at full width */
   .uc-res-crit {
     grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--sp-1) var(--sp-2);
   }
   .uc-res-crit > .uc-pill {
-    grid-column: 1 / -1;
+    grid-area: 1 / 1;
     justify-self: start;
+    align-self: center;
+  }
+  .uc-res-crit > .uc-thumbs {
+    grid-area: 1 / 2;
+  }
+  .uc-res-crit > .uc-res-ctext {
+    grid-column: 1 / -1;
   }
   .uc-days {
     grid-auto-flow: row;
