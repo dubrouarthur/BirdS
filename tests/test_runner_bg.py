@@ -7,12 +7,13 @@ import shutil
 import socket
 import subprocess
 import sys
-import tempfile
 import time
 from pathlib import Path
 
 import httpx
 import pytest
+
+from tests.runner_workdir import runner_workdir
 
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN = "test-token-0123456789abcdefgh"
@@ -27,8 +28,7 @@ def _port() -> int:
 
 @pytest.fixture(scope="module")
 def computer():
-    work = Path(tempfile.mkdtemp(prefix="bird-runner-bg-", dir="/var/tmp" if os.path.isdir("/var/tmp") else None))
-    os.chmod(work, 0o711)
+    work = runner_workdir("bird-runner-bg-")
     port = _port()
     env = {"PATH": os.environ.get("PATH", ""), "RUNNER_TOKEN": TOKEN, "RUNNER_WORK": str(work), "PORT": str(port),
            "RUNNER_CONCURRENCY": "3", "RUNNER_BG_PER_SESSION": "2", "RUNNER_BG_MAX_S": "20"}  # fmt: skip

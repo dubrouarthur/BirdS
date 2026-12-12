@@ -14,7 +14,6 @@ import shutil
 import socket
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from pathlib import Path
@@ -24,6 +23,7 @@ import pytest
 
 from birds.canvas import pagecheck
 from birds.web.canvas_web import FRAME_CSP, FRAME_HTML
+from tests.runner_workdir import runner_workdir
 
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN = "test-token-0123456789abcdefgh"
@@ -49,8 +49,7 @@ def _port() -> int:
 
 
 def start(**env_extra) -> tuple[subprocess.Popen, str, Path]:
-    work = Path(tempfile.mkdtemp(prefix="bird-runner-check-", dir="/var/tmp" if os.path.isdir("/var/tmp") else None))
-    os.chmod(work, 0o711)
+    work = runner_workdir("bird-runner-check-")
     port = _port()
     env = {"PATH": os.environ.get("PATH", ""), "RUNNER_TOKEN": TOKEN, "RUNNER_WORK": str(work), "PORT": str(port),
            "RUNNER_CONCURRENCY": "3", "RUNNER_UID_BASE": str(UID_BASE), "RUNNER_UID_POOL": "1000",

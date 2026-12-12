@@ -5,7 +5,7 @@ import json
 import pytest
 
 from birds.harness.agent import Run, Step
-from birds.web import canvas_work
+from birds.web import atelier_turn, canvas_work
 from birds.workshop.engine import Mapper, classify, failure
 
 
@@ -17,6 +17,29 @@ def step(name, args, text, failed=False, lang="fr"):
     events = mapper.feed(json.dumps({"type": "user", "message": {"content": [result]}}))
     assert running["status"] == "running" and running["index"] == events[0]["index"]
     return events[0]
+
+
+@pytest.mark.parametrize(("body", "other", "fixed"), [
+    ("ok…", "ok…", True),
+    ("a" * 2300, "a" * 2300, True),
+    ("a" * 2300, "a" * 2300 + "b", False),
+])
+def test_retry_compares_full_edits_without_putting_identity_on_wire(body, other, fixed):
+    checks = atelier_turn._Checks()
+    mapper = Mapper()
+    mapper.on_tool_start = checks.record_start
+    for i, text in enumerate([body, other]):
+        use = {"type": "tool_use", "name": "edit", "id": str(i),
+               "input": {"file_path": "note.txt", "old_string": "x", "new_string": text}}
+        result = {"type": "tool_result", "tool_use_id": str(i), "content": "result", "is_error": i == 0}
+        [start] = mapper.feed(json.dumps({"type": "assistant", "message": {"content": [use]}}))
+        [end] = mapper.feed(json.dumps({"type": "user", "message": {"content": [result]}}))
+        assert len(start["arguments"]["new_string"]) <= 2001
+        assert "fingerprint" not in json.dumps(start) and "retry_key" not in json.dumps(start)
+        checks.observe(start)
+        checks.observe(end)
+    assert checks.recovered is fixed and bool(checks.failures) is not fixed
+    assert not checks.pending and not checks._keys
 
 
 def test_shell_errors_have_an_error_code_in_the_saved_conversation():
@@ -98,3 +121,42 @@ def test_comparison_without_a_reported_exit_never_invents_zero():
     event = step("run_shell_command", {"command": "diff x y"}, "1c1\n< old\n---\n> new")
     assert event["status"] == "done" and event["info"]["work"]["exit"] is None
     assert event["summary"] == "Comparaison effectuée"
+
+
+@pytest.mark.parametrize(("tool", "code", "exit_code", "family", "cause"), [
+    ("run_shell_command", "engine_tool", 192, "shell", "nonzero_exit"),
+    ("run_shell_command", "timeout", 192, "shell", "timeout"),
+    ("run_shell_command", "cancelled", None, "shell", "cancelled"),
+    ("edit", "private-reason", None, "file_write", "failed"),
+    ("mcp__private-connector", "private-error", 192, "other", "failed"),
+])
+def test_unresolved_tool_telemetry_only_emits_fixed_categories(capsys, tool, code, exit_code, family, cause):
+    checks = atelier_turn._Checks()
+    args = {"file_path": "/private/project/secret", "command": "private-command", "content": "private-text"}
+    checks.observe(dict(index=0, status="running", tool=tool, arguments=args))
+    checks.observe(dict(index=0, status="error", tool=tool, code=code, summary="private-results",
+                        info={"work": {"exit": exit_code, "path": "/private/report"}}))
+    checks.observe(dict(index=1, status="running", tool="read_file", arguments=args))
+    atelier_turn._trace("finished", "partial", "tool_error", checks=checks, denied=10000)
+    assert json.loads(capsys.readouterr().out) == {
+        "event": "atelier_turn", "stage": "finished", "outcome": "partial", "reason": "tool_error",
+        "ms": 0, "steps": 0, "commits": 0, "tool_family": family, "tool_cause": cause,
+        "tool_failures": 1, "tool_pending": 1, "tool_denied": 999,
+    }
+
+
+def test_unresolved_tool_telemetry_excludes_retries_and_counts_only_outstanding_actions():
+    checks = atelier_turn._Checks()
+    read = dict(tool="read_file", arguments={"file_path": "/private/project/secret"})
+    assert checks.incident() == {}
+    for i, status in enumerate(("error", "error", "done")):
+        checks.observe(dict(read, index=i, status="running"))
+        if i == 0:
+            assert checks.incident() == {"tool_family": "file_read", "tool_cause": "missing_result",
+                                         "tool_failures": 0, "tool_pending": 1, "tool_denied": 0}
+        checks.observe(dict(read, index=i, status=status))
+        if status == "error":
+            assert checks.incident()["tool_failures"] == 1
+    assert checks.incident() == {}
+    assert checks.incident(2) == {"tool_family": "unknown", "tool_cause": "denied", "tool_failures": 0,
+                                  "tool_pending": 0, "tool_denied": 2}

@@ -9,7 +9,6 @@ import socket
 import statistics
 import subprocess
 import sys
-import tempfile
 import time
 from pathlib import Path
 
@@ -20,6 +19,7 @@ from birds.harness import pyfix, pystate, runner
 from birds.harness.config import Config, Context
 from birds.harness.tools import actions
 from birds.harness.tools.actions import run_python
+from tests.runner_workdir import runner_workdir
 
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN = "pystate-" + secrets.token_hex(16)
@@ -33,8 +33,7 @@ def _port() -> int:
 
 @pytest.fixture(scope="module")
 def service():
-    work = Path(tempfile.mkdtemp(prefix="bird-runner-", dir="/var/tmp" if os.path.isdir("/var/tmp") else None))
-    os.chmod(work, 0o711)
+    work = runner_workdir()
     port = _port()
     env = {"PATH": os.environ.get("PATH", ""), "RUNNER_TOKEN": TOKEN, "RUNNER_WORK": str(work), "PORT": str(port),
            "RUNNER_CONCURRENCY": "2"}  # fmt: skip

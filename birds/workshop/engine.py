@@ -317,6 +317,8 @@ class Mapper:
         self.st.setdefault("partial", "")
         self.st.setdefault("bad_lines", 0)
         self.offset, self.clock = offset, clock
+        # Optional, process-local observer. Never put full arguments or a retry key on a UI event.
+        self.on_tool_start = None
 
     def t(self, key: str, **kw) -> str:
         return SUMMARY[self.lang][key].format(**kw)
@@ -400,8 +402,10 @@ class Mapper:
         args = b.get("input") if isinstance(b.get("input"), dict) else {}
         shown = {k: (_rel(v) if k in ("file_path", "path", "absolute_path", "directory", "dir_path") else v)
                  for k, v in args.items()}  # fmt: skip
-        shown = _clip(shown, 2000 if name in WRITE_TOOLS else ARG_MAX)
         index = self.st["steps"] + self.offset
+        if self.on_tool_start is not None:
+            self.on_tool_start(index, name, args)
+        shown = _clip(shown, 2000 if name in WRITE_TOOLS else ARG_MAX)
         self.st["steps"] += 1
         cid = str(b.get("id") or f"call_{index}")[:80]
         info: dict = {"engine": True}

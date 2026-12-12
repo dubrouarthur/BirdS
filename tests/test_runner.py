@@ -1,6 +1,7 @@
 """Bird Runner (deploy/runner/runner.py) and its client (birds/harness/runner.py): the remote computer of
 run_python. The service is started for real on a local port; nothing here needs a network."""
 
+import errno
 import json
 import os
 import shutil
@@ -18,6 +19,7 @@ from birds.harness import runner
 from birds.harness.config import Config, Context, python_on
 from birds.harness.guard import ToolError
 from birds.harness.tools.actions import run_python
+from tests.runner_workdir import runner_workdir
 
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN = "test-token-0123456789abcdefgh"
@@ -29,12 +31,37 @@ def _port() -> int:
         return s.getsockname()[1]
 
 
+def test_runner_workdir_falls_back_on_read_only_mount(tmp_path, monkeypatch):
+    create = tempfile.mkdtemp
+
+    def make(*, prefix, dir=None):
+        if dir == "/var/tmp":
+            raise OSError(errno.EROFS, "read-only mount")
+        return create(prefix=prefix, dir=dir)
+
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(tempfile, "mkdtemp", make)
+    work = runner_workdir("bird-runner-check-")
+    assert work.parent == tmp_path and work.name.startswith("bird-runner-check-")
+    assert work.stat().st_mode & 0o777 == 0o711
+
+
+def test_runner_workdir_does_not_hide_unrelated_errors(monkeypatch):
+    def make(*, prefix, dir):
+        assert dir == "/var/tmp"
+        raise OSError(errno.ENOSPC, "disk full")
+
+    monkeypatch.setattr(tempfile, "mkdtemp", make)
+    with pytest.raises(OSError) as exc:
+        runner_workdir()
+    assert exc.value.errno == errno.ENOSPC
+
+
 @pytest.fixture(scope="module")
 def service():
     # the sessions live where every session's own user can reach them, like /work in the image (v5: one unprivileged
     # uid per session when the service is root; a 0700 pytest folder would lock them out)
-    work = Path(tempfile.mkdtemp(prefix="bird-runner-", dir="/var/tmp" if os.path.isdir("/var/tmp") else None))
-    os.chmod(work, 0o711)
+    work = runner_workdir()
     port = _port()
     env = {"PATH": os.environ.get("PATH", ""), "RUNNER_TOKEN": TOKEN, "RUNNER_WORK": str(work), "PORT": str(port),
            "RUNNER_CONCURRENCY": "2"}  # fmt: skip

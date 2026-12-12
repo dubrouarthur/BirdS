@@ -20,6 +20,8 @@ from zoneinfo import ZoneInfo
 import httpx
 import pytest
 
+from tests.runner_workdir import runner_workdir
+
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN = "test-token-0123456789abcdefgh"
 
@@ -31,10 +33,8 @@ def _port() -> int:
 
 
 def _start(**env):
-    """A real runner with ``env``; (url, work folder, log file, process). Its sessions live under /var/tmp, like /work
-    in the image: a folder every session's own user can reach."""
-    work = Path(tempfile.mkdtemp(prefix="bird-runner-", dir="/var/tmp" if os.path.isdir("/var/tmp") else None))
-    os.chmod(work, 0o711)
+    """A real runner with ``env``; (url, work folder, log file, process)."""
+    work = runner_workdir()
     log = work.with_suffix(".log")
     port = _port()
     full = {"PATH": os.environ.get("PATH", ""), "RUNNER_TOKEN": TOKEN, "RUNNER_WORK": str(work), "PORT": str(port),

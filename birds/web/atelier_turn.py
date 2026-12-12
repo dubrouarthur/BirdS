@@ -22,6 +22,16 @@ from birds.workshop.workspace import Workspace, WorkspaceError, manager_connect
 ORIGIN = "https://www.askbird.io"
 ENVIRONMENT = "7c63619a-f7e4-4c9e-8883-63dd4fafd923"
 
+# Only these coarse categories may leave the process. A CLI tool can have a user-defined name.
+_TOOL_FAMILIES = {
+    "run_shell_command": "shell",
+    "write_file": "file_write", "edit": "file_write",
+    "read_file": "file_read", "read_many_files": "file_read",
+    "glob": "file_search", "grep_search": "file_search", "list_directory": "file_search",
+    "web_search": "web", "read_page": "web",
+    "todo_write": "plan", "task_stop": "task",
+}
+
 
 class _Checks:
     """Track unresolved tool failures privately. The CLI can exit successfully after failed actions."""
@@ -29,11 +39,12 @@ class _Checks:
     def __init__(self):
         self.pending = {}
         self.failures = {}
+        self._keys = {}
         self.recovered = False
         self.wrote = False
 
     @staticmethod
-    def _key(event):
+    def _key(event, *, complete=False):
         tool, args = event["tool"], dict(event.get("arguments") or {})
         if tool == "run_shell_command":
             args.pop("description", None)
@@ -43,14 +54,18 @@ class _Checks:
             # A full replacement can fix the previous write with different content.
             args = {"file_path": args["file_path"]}
         raw = json.dumps(args, sort_keys=True, ensure_ascii=False)
-        if not args or "…" in raw:  # an argument clipped by the mapper cannot prove an exact retry
+        if not args or (not complete and "…" in raw):  # a display-only excerpt cannot prove an exact retry
             return tool, event["index"]
         return tool, hashlib.sha256(raw.encode("utf-8", "surrogatepass")).digest()
+
+    def record_start(self, index, tool, args):
+        # Called before clipping. Keep only the identity, until the corresponding step is observed.
+        self._keys[index] = self._key({"index": index, "tool": tool, "arguments": args}, complete=True)
 
     def observe(self, event):
         i, tool, status = event["index"], event["tool"], event["status"]
         if status == "running":
-            key = self._key(event)
+            key = self._keys.pop(i, None) or self._key(event)
             self.pending[i] = key, self.failures.get(key)
             return
         key, prior = self.pending.pop(i, ((tool, i), None))
@@ -63,6 +78,30 @@ class _Checks:
             if prior and self.failures.get(key) == prior:
                 del self.failures[key]
                 self.recovered = True
+
+    def incident(self, denied=0):
+        """One bounded summary per turn, never individual tools, arguments, hashes, codes or paths."""
+        denied = min(999, max(0, denied)) if type(denied) is int else 0
+        if not (self.failures or self.pending or denied):
+            return {}
+        # Report one representative cause. A confirmed failure takes precedence over a missing result.
+        family, cause = "unknown", "denied"
+        if self.failures:
+            (tool, _), (_, code, exit_code) = max(self.failures.items(), key=lambda item: item[1][0])
+            family = _TOOL_FAMILIES.get(tool, "other")
+            if code == "timeout":
+                cause = "timeout"
+            elif code == "cancelled":
+                cause = "cancelled"
+            elif family == "shell" and type(exit_code) is int and exit_code:
+                cause = "nonzero_exit"
+            else:
+                cause = "failed"
+        elif self.pending:
+            (tool, _), _ = self.pending[max(self.pending)]
+            family, cause = _TOOL_FAMILIES.get(tool, "other"), "missing_result"
+        return {"tool_family": family, "tool_cause": cause, "tool_failures": min(999, len(self.failures)),
+                "tool_pending": min(999, len(self.pending)), "tool_denied": denied}
 
     def notice(self, lang, denied=False):
         fr = lang != "en"
@@ -172,11 +211,12 @@ def services(state):
     return gateway, db, "no_store" if db is None else ""
 
 
-def _trace(stage, outcome, reason, *, ms=0, steps=0, commits=0):
+def _trace(stage, outcome, reason, *, ms=0, steps=0, commits=0, checks=None, denied=0):
     # Never include account, project, prompt, output, address or exception text.
     try:
+        incident = checks.incident(denied) if checks is not None else {}
         print(json.dumps({"event": "atelier_turn", "stage": stage, "outcome": outcome, "reason": reason,
-                          "ms": ms, "steps": steps, "commits": commits}), flush=True)
+                          "ms": ms, "steps": steps, "commits": commits, **incident}), flush=True)
     except OSError:
         pass
 
@@ -305,6 +345,7 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
     run = Run(lang=lang, stop_reason="answer")
     run.report["engine_mode"] = "atelier"
     checks = _Checks()
+    denied = 0
     plan = None
     since = time.monotonic()
     stage, reason = "owner", ""
@@ -410,6 +451,8 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
             cli_settings = voice.settings()
             cli_settings.setdefault("tools", {})["todoWrite"] = {"enabled": True}
             active.start(prompt, history=history, system_prompt=system, voice_settings=cli_settings, skills=guides)
+            if isinstance(getattr(active, "mapper", None), engine.Mapper):
+                active.mapper.on_tool_start = checks.record_start
             if receipt is not None and receipt.started:
                 receipt.track(ws, turn_id, active.run["tid"])
             stage = "poll"
@@ -447,6 +490,7 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                 run.answer = engine.failure("unavailable", lang)
                 return run, []
             result = active.finish(label="Bird Atelier")
+            denied = result.denied
             recovered, collecting = None, False
             disconnected = active.run.get("lost") == "down" or active.run.get("harvest_interrupted")
             if (disconnected and not commits and receipt is not None and not active.run.get("stopped")
@@ -542,7 +586,8 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
             reason = {"budget": "time_left", "owner": "wrong_owner", "configuration": "no_manager"}.get(stage, "unavailable")
         if run.report.get("atelier_incomplete"):
             outcome = "partial"
-        _trace(stage, outcome, reason, ms=int((time.monotonic() - since) * 1000), steps=len(run.steps), commits=len(commits))
+        _trace(stage, outcome, reason, ms=int((time.monotonic() - since) * 1000), steps=len(run.steps),
+               commits=len(commits), checks=checks, denied=denied)
         if active is not None:
             if not active.done:
                 active.cancel()
