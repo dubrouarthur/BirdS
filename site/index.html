@@ -40,7 +40,7 @@
     <a class="brand" href="/" aria-label="Bird, accueil"><svg class="mark" viewBox="0 0 64 56" aria-hidden="true" focusable="false"><g fill="currentColor"><path d="M5 49C15 45.5 26 40.5 36 34.5c3-1.8 5.2-5.1 8.4-7.1 3.9-2.4 8.6-1.5 10.8 1.9L61.5 30.4l-5.6 2.3c-1 3.100-3.400 5.7-6.900 7.400C38 45.2 22 49.5 5 49z"/><path d="M40.5 31.5C38.5 21 30 10.5 14.5 5.5c4.2 6.8 6.2 14.2 8.2 20.900 1.3 4.3 3.3 8.2 6.8 11.3z"/><path d="M43.5 28.5c.5-7.8 3.8-15.8 10.8-22.3-1 5.900-.3 10.7-.8 15.3-.3 3.2-1.7 5.8-4.6 7.6z"/></g></svg><span class="brand-name">Bird</span></a>
     <button class="icon-btn menu-btn" type="button" aria-expanded="false" aria-controls="nav" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M4 9h16M4 15h16"/></svg></button>
     <nav class="nav" id="nav" aria-label="Navigation principale">
-      <ul><li class="nav-extra nav-home"><a href="/" aria-current="page">Accueil</a></li><li><a href="/entrainer">Entraîner Bird</a></li><li><a href="/energie">Énergie</a></li><li><a href="/demarche">Notre démarche</a></li><li><a href="/recherche">Recherche</a></li><li><a href="/empreinte">Sobriété</a></li><li><a href="/documents">API</a></li><li class="nav-extra"><a href="/securite">Sécurité</a></li><li class="nav-extra"><a href="/presse">Presse</a></li><li class="nav-extra" data-contact-only hidden><a href="#contact">Contact</a></li></ul>
+      <ul><li class="nav-extra nav-home"><a href="/" aria-current="page">Accueil</a></li><li><a href="/entrainer">Entraîner Bird</a></li><li><a href="/energie">Énergie</a></li><li><a href="/demarche">Notre démarche</a></li><li><a href="/recherche">Recherche</a></li><li><a href="/empreinte">Sobriété</a></li><li><a href="/documents">API</a></li><li class="nav-extra"><a href="/securite">Sécurité</a></li><li class="nav-extra"><a href="/presse">Presse</a></li><li data-contact-only hidden><a href="#contact">Contact</a></li></ul>
     </nav>
     <div class="header-end"><a class="lang-link" href="/en/" hreflang="en" lang="en" aria-label="EN, English version">EN</a><a class="btn btn-sm header-cta" href="#essayer" data-try>Essayer Bird</a></div>
   </div>
@@ -53,8 +53,15 @@
       <h1 class="display" id="hero-h">Rapprocher les besoins <em>de l’énergie disponible.</em></h1>
       <p class="hero-sub">Léger. Installé où vous voulez.</p>
       <p class="lede">Bird propose de petits modèles pour de <em>vrais</em> usages, de la rédaction d’un rapport à la relecture du code. Leur légèreté permet de les installer près de sources d’énergie variées.</p>
-      <div class="cta-row"><a class="btn btn-lg" href="#essayer" data-try>Essayer Bird <span aria-hidden="true">→</span></a><a class="link-arrow" href="/energie">Notre philosophie de l’énergie <span aria-hidden="true">→</span></a></div>
+      <div class="cta-row"><a class="btn btn-lg" href="#essayer" data-try>Essayer Bird <span aria-hidden="true">→</span></a><a class="link-arrow" href="/energie">Pourquoi l’énergie ? <span aria-hidden="true">→</span></a></div>
     </div>
+    <nav class="about-links" aria-label="Sur cette page">
+    <a href="#fonctions"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 4h16v12H9l-5 4zm4 4h8m-8 4h5"/></svg>Usages</a>
+    <a href="#installer"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Installation</a>
+    <a href="#documents"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 7l-5 5 5 5m8-10 5 5-5 5M14 4l-4 16"/></svg>API</a>
+    <a href="#entreprises"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 21V4h10v17M15 10h5v11H3m6-13h2m-2 4h2m-2 4h2"/></svg>Entreprises</a>
+    <a href="#contact" data-contact-only hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 5h18v14H3zm0 1 9 7 9-7"/></svg>Contact</a>
+    </nav>
     <figure class="hero-visual hero-energy">
       <svg class="en-ill" viewBox="0 0 360 270" role="img" aria-labelledby="home-en-ill-t" focusable="false"><title id="home-en-ill-t">Le soleil, le vent et l’eau reliés à un petit point bleu, Bird : le besoin rapproché de l’énergie disponible.</title><g class="en-src"><circle cx="58" cy="52" r="13"/><path d="M58 25v6M58 73v6M31 52h6M79 52h6M39 33l4 4M73 67l4 4M39 71l4-4M73 37l4-4"/><circle cx="58" cy="128" r="3"/><path d="M58 125V97M60.6 129.5l24 14M55.4 129.5l-24 14M58 131v34M48 165h20"/><path d="M28 206c7-5.5 14-5.5 21 0s14 5.5 21 0 14-5.5 21 0M28 222c7-5.5 14-5.5 21 0s14 5.5 21 0 14-5.5 21 0"/></g><path class="rse-link" d="M96 56 C 170 64, 220 118, 268 130"/><path class="rse-link" d="M96 134 C 170 134, 220 134, 268 134"/><path class="rse-link" d="M100 212 C 170 202, 220 150, 268 138"/><circle class="rse-dot" cx="284" cy="134" r="12"/><text class="rse-t rse-t-bird" x="284" y="104" text-anchor="middle">Bird</text><text class="rse-t rse-t-k" x="284" y="170" text-anchor="middle">le besoin</text><text class="rse-t rse-t-k" x="62" y="258" text-anchor="middle">l’énergie disponible</text></svg>
       <figcaption>Léger, Bird va vers l’énergie, plutôt que l’inverse.</figcaption>
@@ -67,7 +74,7 @@
     <div class="rse-copy">
       <p class="eyebrow">Bird au travail</p>
       <h2 class="h2" id="demo-h">Petit modèle, <em>vrais</em> usages.</h2>
-      <p class="section-sub">Un mail à écrire, une réunion à décaler&nbsp;: Bird prépare le brouillon, vous relisez, vous envoyez. Et chaque réponse affiche ce qu’elle a coûté.</p>
+      <p class="section-sub">Vous devez décaler une réunion ? Bird rédige un message. Relisez-le, ajustez le ton et envoyez-le quand il vous convient.</p>
       <div class="cta-row"><a class="link-arrow" href="#installer">Où installer Bird <span aria-hidden="true">→</span></a></div>
       <a class="academy-link" href="https://www.askbird.io/academie" rel="noopener" data-academy>
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 6Q7 2 2 5v14q5-3 10 1 5-4 10-1V5q-5-3-10 1v14"/></svg>
@@ -147,7 +154,7 @@
 
 <section class="section section-alt" id="fonctions" aria-labelledby="ft-h">
   <div class="wrap">
-    <div class="section-head"><p class="eyebrow">Bird en action</p><h2 class="h2" id="ft-h">Tout le travail, <em>dans</em> la conversation.</h2><p class="section-sub">Cartes, graphiques, fichiers Office, code. Bird répond par le résultat lui-même.</p></div>
+    <div class="section-head"><p class="eyebrow">Bird en action</p><h2 class="h2" id="ft-h">Tout le travail, <em>dans</em> la conversation.</h2><p class="section-sub">Créez un document, corrigez du code ou comparez des données. Demandez ensuite les modifications dans le même fil.</p></div>
     <div class="feature-controls" hidden>
       <button class="icon-btn" type="button" aria-controls="features" aria-label="Fonction précédente"><span aria-hidden="true">←</span></button>
       <span role="status" aria-atomic="true"></span>
@@ -195,43 +202,40 @@
   <div class="wrap"><h2 class="notes-h" id="notes-h">Sources et méthode</h2><ol class="notes-list"><li id="note-1">Taille : Bird S 4B compte 4 milliards de paramètres ; un grand modèle dense en compte environ 400 milliards. En théorie, le calcul par mot généré suit le nombre de paramètres.</li></ol></div>
 </section>
 
-<section class="section webinar section-alt" id="webinaire" aria-labelledby="webinar-h" data-webinar>
-  <div class="wrap webinar-grid">
-    <div class="webinar-copy">
-      <p class="eyebrow">Webinaire</p>
-      <h2 class="h2" id="webinar-h">Découvrez Bird en direct.</h2>
-      <p class="prose">Une présentation de Bird S 4B par l’équipe qui le conçoit : ce qu’il fait, où l’installer, comment il reste sobre. Inscrivez-vous : nous vous envoyons la date et le lien de connexion.</p>
+<section class="section contact" id="contact" aria-labelledby="contact-h" data-contact-only hidden>
+  <div class="wrap message-grid">
+    <div class="message-copy">
+      <p class="eyebrow">Contact</p>
+      <h2 class="h2" id="contact-h">Écrire à <em>l’équipe Bird.</em></h2>
+      <p class="section-sub">Une question, un projet ou un problème avec Bird ? Dites-nous ce dont vous avez besoin.</p>
+      <p class="prose" data-reply-hint hidden>Pour recevoir une réponse, laissez votre adresse e-mail.</p>
+      <a class="contact-mail" href="#contact" data-contact hidden>Nous écrire <span aria-hidden="true">→</span></a>
     </div>
-    <form class="webinar-form" data-webinar-form novalidate>
-      <div class="wf-row">
-        <label class="wf-field"><span class="wf-label">E-mail professionnel</span><input type="email" name="email" autocomplete="email" inputmode="email" required maxlength="254" placeholder="vous@entreprise.fr"></label>
-      </div>
-      <div class="wf-row wf-two">
-        <label class="wf-field"><span class="wf-label">Nom <span class="wf-opt">facultatif</span></span><input type="text" name="name" autocomplete="name" maxlength="120"></label>
-        <label class="wf-field"><span class="wf-label">Organisation <span class="wf-opt">facultatif</span></span><input type="text" name="organisation" autocomplete="organization" maxlength="160"></label>
-      </div>
-      <label class="wf-hp" aria-hidden="true">Site web<input type="text" name="website" tabindex="-1" autocomplete="off"></label>
-      <label class="wf-consent"><input type="checkbox" name="consent" required><span>J’accepte que Bird conserve mon adresse pour m’envoyer l’invitation au webinaire. Rien d’autre, jamais revendue ; désinscription sur simple demande.</span></label>
-      <div class="wf-actions"><button class="btn" type="submit">S’inscrire au webinaire</button><p class="wf-status" role="status" aria-live="polite"></p></div>
+    <form class="message-form" method="post" data-message-form aria-labelledby="contact-h" novalidate hidden>
+      <fieldset>
+        <label class="wf-field">
+          <span class="wf-label">Votre message</span>
+          <textarea name="message" rows="5" required minlength="10" maxlength="4000" aria-describedby="message-length contact-status" placeholder="Votre demande en quelques mots…"></textarea>
+        </label>
+        <p id="message-length">10 caractères minimum <span><span data-length>0</span> / 4 000</span></p>
+        <div class="wf-row">
+          <label class="wf-field"><span class="wf-label">Nom <span class="wf-opt">(facultatif)</span></span><input type="text" name="name" autocomplete="name" maxlength="120"></label>
+          <label class="wf-field"><span class="wf-label">E-mail <span class="wf-opt">(facultatif)</span></span><input type="email" name="email" autocomplete="email" inputmode="email" aria-describedby="contact-status" maxlength="254"></label>
+        </div>
+        <label class="wf-hp" aria-hidden="true">Site web<input type="text" name="website" tabindex="-1" autocomplete="off" maxlength="200"></label>
+        <p class="wf-note">Évitez les informations sensibles. <a href="/confidentialite#d-contact" target="_blank" rel="noopener">Confidentialité</a></p>
+        <button class="btn" type="submit">Envoyer le message <span aria-hidden="true">→</span></button>
+      </fieldset>
+      <p id="contact-status" class="wf-status" role="status" aria-live="polite" aria-atomic="true"></p>
     </form>
   </div>
 </section>
 <section class="section final on-dark" id="essayer" aria-labelledby="fc-h">
   <div class="wrap final-inner">
     <svg class="final-mark" viewBox="0 0 64 56" aria-hidden="true" focusable="false"><g fill="currentColor"><path d="M5 49C15 45.5 26 40.5 36 34.5c3-1.8 5.2-5.1 8.4-7.1 3.9-2.4 8.6-1.5 10.8 1.9L61.5 30.4l-5.6 2.3c-1 3.100-3.400 5.7-6.900 7.400C38 45.2 22 49.5 5 49z"/><path d="M40.5 31.5C38.5 21 30 10.5 14.5 5.5c4.2 6.8 6.2 14.2 8.2 20.900 1.3 4.3 3.3 8.2 6.8 11.3z"/><path d="M43.5 28.5c.5-7.8 3.8-15.8 10.8-22.3-1 5.900-.3 10.7-.8 15.3-.3 3.2-1.7 5.8-4.6 7.6z"/></g></svg>
-    <p class="eyebrow final-mojo">Faire de l’IA un vrai outil d’avenir.</p>
-    <h2 class="display" id="fc-h">On change le monde, une étape à la fois.</h2>
-    <p class="final-p">L’étape d’aujourd’hui s’appelle Bird S 4B. Essayez-le sur vos mails, vos fichiers et vos recherches.</p>
-    <div class="cta-row"><a class="btn btn-lg" href="#essayer" data-try>Essayer Bird <span aria-hidden="true">→</span></a><a class="btn btn-lg btn-ghost" href="/entrainer">Entraîner Bird sur vos tâches</a></div>
-  </div>
-</section>
-<section class="section contact" id="contact" aria-labelledby="contact-h" data-contact-only hidden>
-  <div class="wrap contact-grid">
-    <div><p class="eyebrow">Contact</p><h2 class="h2" id="contact-h">Parlons-en.</h2></div>
-    <div class="contact-body">
-      <p class="prose">Entreprises, partenaires, presse : parlons de votre projet.</p>
-      <p><a class="contact-mail" href="#contact" data-contact>Nous écrire <span aria-hidden="true">→</span></a></p>
-    </div>
+    <h2 class="display" id="fc-h">À vous d’essayer Bird.</h2>
+    <p class="final-p">Commencez par un fichier à relire ou une idée à explorer.</p>
+    <div class="cta-row"><a class="btn btn-lg" href="#essayer" data-try>Essayer Bird <span aria-hidden="true">→</span></a></div>
   </div>
 </section>
 </main>
@@ -255,7 +259,7 @@
       </div>
     </div>
     <div class="footer-bar">
-      <div class="weight"><p class="weight-fig"><span class="weight-lead">Cette page pèse</span> <strong class="weight-num">212&nbsp;Ko</strong></p><p class="weight-note">Mesuré : images comprises, 8 requêtes. Aucun traceur, aucune police externe, aucun cookie.</p></div>
+      <div class="weight"><p class="weight-fig"><span class="weight-lead">Cette page pèse</span> <strong class="weight-num">215&nbsp;Ko</strong></p><p class="weight-note">Mesuré : images comprises, 8 requêtes. Aucun traceur, aucune police externe, aucun cookie.</p></div>
       <div class="prefs" role="group" aria-label="Préférences"><p class="langs"><span class="visually-hidden">Langue : </span><a href="/" hreflang="fr" lang="fr" aria-current="true">FR</a><span aria-hidden="true"> / </span><a href="/en/" hreflang="en" lang="en">EN</a></p><button class="theme-btn" type="button" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></g></svg><svg class="moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg><span>Thème sombre</span></button></div>
     </div>
   </div>

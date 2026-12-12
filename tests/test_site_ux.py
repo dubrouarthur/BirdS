@@ -30,7 +30,7 @@ def ids(p: Path) -> str:
 # Hooks: a page or section name, a grid modifier or a script target, never meant to carry a rule of its own.
 HOOKS = {
     "p-approach", "p-docs", "p-energy", "p-footprint", "p-home", "p-safety", "p-train", "biz", "brief-home", "contact",
-    "docs-teaser", "where", "webinar", "section-alt", "eyebrow-leaf", "has-scene", "b-2", "b-3", "bt-text",
+    "docs-teaser", "where", "section-alt", "eyebrow-leaf", "has-scene", "b-2", "b-3", "bt-text",
     "brand-name", "header-cta", "rse-h", "rse-more", "rse-receipt", "rse-small", "weight-lead",
     "weight-note",
 }  # fmt: skip
@@ -216,18 +216,29 @@ def test_the_spec_and_the_font_licences_are_served_and_config_files_are_not():
     assert f'content="{ORIGIN}assets/og/bird-og-fr.png"' in page  # absolute URLs are left as they are
 
 
-# ------------------------------------------------------------------ theme and webinar, script side (tests/js/site.test.mjs)
+# ------------------------------------------------------------------ theme and contact, script side (tests/js/site.test.mjs)
 
 
-def test_site_script_shares_the_theme_with_the_app_and_folds_a_closed_webinar():
+def test_site_script_shares_the_theme_with_the_app_and_checks_contact_availability():
     js = text(SITE / "assets" / "site.js")
     assert '"bird.prefs"' in js and "saveTheme(localStorage, next)" in js
-    assert 'a[href="#webinaire"]' in js and "section.hidden = true" in js
+    assert 'fetch("/api/contact"' in js and "data.open !== true" in js and "/api/webinar" not in js
     assert "/api/health" not in js  # the site never announces the opening date (tests/test_launch.py)
 
 
 @pytest.mark.parametrize("page", [SITE / "index.html", SITE / "en" / "index.html"], ids=ids)
-def test_a_closed_webinar_never_promises_very_soon(page):
-    """Closed sign-ups fold the whole section (site.js): no « très bientôt » notice left in the markup, shown or not."""
+def test_about_has_one_contact_form_and_shortcuts_with_valid_targets(page):
     s = text(page)
-    assert "wf-closed" not in s and "très bientôt" not in s and "very soon" not in s
+    assert "très bientôt" not in s and "very soon" not in s
+    assert s.count('id="contact"') == 1
+    links = re.search(r'<nav class="about-links".*?</nav>', s, re.S).group(0)
+    targets = re.findall(r'href="#([^"]+)"', links)
+    assert len(targets) == 5 and targets[-1] == "contact"
+    assert all(s.count(f'id="{target}"') == 1 for target in targets)
+    form = re.search(r'<form class="message-form".*?</form>', s, re.S).group(0)
+    assert 'method="post"' in form and 'role="status"' in form and 'name="website"' in form
+    assert 'name="message" rows="5" required minlength="10" maxlength="4000"' in form
+    assert form.count("required") == 1 and 'name="name"' in form and 'name="email"' in form
+    privacy = "en/privacy" if page.parent.name == "en" else "confidentialite"
+    assert f'href="/{privacy}#d-contact"' in form
+    assert 'id="d-contact"' in text(SITE / f"{privacy}.html")

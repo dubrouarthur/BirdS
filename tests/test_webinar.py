@@ -1,5 +1,5 @@
 """Webinar sign-ups (birds/web/webinar.py, docs/WEBINAR.md): validation, consent, honeypot, no enumeration, the store
-called with clean values only, the key never in an answer, same origin and rate limit, the site's form."""
+called with clean values only, the key never in an answer, same origin and rate limit, retired form."""
 
 from __future__ import annotations
 
@@ -130,9 +130,8 @@ def test_the_store_calls_the_rpc_with_the_secret_key_only_in_headers():
     assert seen["headers"]["apikey"] == "sb_secret_k" and seen["json"] == {"reg": {"email": "a@b.fr"}}
 
 
-def test_the_site_has_the_form_in_french_and_english():
+def test_the_site_no_longer_invites_signups():
     for page in (SITE / "index.html", SITE / "en" / "index.html"):
         html = page.read_text(encoding="utf-8")
-        assert 'id="webinaire"' in html and "data-webinar" in html, page
-        assert 'name="website"' in html and 'name="consent"' in html, page
-        assert "style=" not in html.split('id="webinaire"', 1)[1].split("</section>", 1)[0]
+        assert "webinar" not in html.lower() and "webinaire" not in html.lower()
+        assert "data-message-form" in html and 'name="consent"' not in html

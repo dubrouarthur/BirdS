@@ -90,8 +90,7 @@
         ? cfg.CONTACT_EMAIL
         : "";
     if (mail) {
-      // Sans adresse, la section Contact et les boutons qui y mènent restent cachés (aucun lien « Nous écrire »
-      // qui ne permette pas d'écrire). Avec une adresse, ils apparaissent et ouvrent un mail.
+      // Une adresse configurée permet aussi de nous écrire sur la version statique du site.
       var only = document.querySelectorAll("[data-contact-only]");
       for (var o = 0; o < only.length; o++) only[o].removeAttribute("hidden");
       // [data-contact-href] : boutons « Nous écrire », seul le lien change.
@@ -103,6 +102,7 @@
         );
       var cs = document.querySelectorAll("[data-contact]");
       for (var c = 0; c < cs.length; c++) {
+        cs[c].hidden = false;
         cs[c].setAttribute("href", "mailto:" + mail);
         cs[c].setAttribute("title", mail);
       }
@@ -391,79 +391,113 @@
       ).observe(scene);
     });
   }
-  // Webinaire : le formulaire écrit à Bird (POST /api/webinar), qui enregistre côté serveur. Le navigateur ne parle
-  // qu'à Bird ; sur un domaine sans l'API (site seul), le formulaire se ferme avec une phrase calme.
-  function webinar() {
-    var form = document.querySelector("[data-webinar-form]");
+  // La page autonome peut fonctionner sans API. Ne proposer le formulaire qu'une fois le service disponible.
+  function contact() {
+    var form = document.querySelector("[data-message-form]");
     if (!form || !window.fetch) return;
     var en = document.documentElement.lang === "en";
     var T = en
-      ? { bad: "Check the email address.", consent: "Tick the box to sign up.", wait: "Sending…",
-          ok: "You are signed up. The invitation will reach you by email.", fail: "Sign-ups are unavailable right now; try again in a moment.",
-          busy: "Too many tries: wait a minute." }
-      : { bad: "Vérifiez l’adresse e-mail.", consent: "Cochez la case pour vous inscrire.", wait: "Envoi…",
-          ok: "C’est noté. L’invitation vous arrivera par e-mail.", fail: "Les inscriptions sont indisponibles pour l’instant ; réessayez dans un moment.",
-          busy: "Trop d’essais : patientez une minute." }; // prettier-ignore
+      ? {
+          bad: "Check your email address or leave it blank.",
+          short: "Please write at least 10 characters.",
+          wait: "Sending…",
+          ok: "Thank you. Your message has been sent to the Bird team.",
+          fail: "We couldn’t confirm delivery. Your message is still here. Try again in a moment.",
+          busy: "Please wait a minute before trying again.",
+        }
+      : {
+          bad: "Vérifiez votre adresse e-mail ou laissez ce champ vide.",
+          short: "Écrivez au moins 10 caractères.",
+          wait: "Envoi en cours…",
+          ok: "Merci, votre message a été transmis à l’équipe Bird.",
+          fail: "Envoi non confirmé. Votre message est toujours ici. Réessayez dans un instant.",
+          busy: "Patientez une minute avant de réessayer.",
+        };
+    var fields = form.querySelector("fieldset");
     var status = form.querySelector(".wf-status");
-    var button = form.querySelector("button[type=submit]");
+    var count = form.querySelector("[data-length]");
+    var message = form.elements.message;
+    var email = form.elements.email;
+
     function say(text, kind) {
       status.textContent = text;
       status.setAttribute("data-kind", kind || "");
     }
-    // Inscriptions fermées : la section et les liens qui y mènent disparaissent (jamais un lien vers une promesse
-    // « très bientôt »). Le site n'annonce pas de date d'ouverture : c'est l'application qui le fait (règle du
-    // propriétaire, tests/test_launch.py).
-    function close() {
-      var section = form.closest("[data-webinar]");
-      if (section) section.hidden = true;
-      var links = document.querySelectorAll('a[href="#webinaire"]');
-      for (var k = 0; k < links.length; k++) links[k].hidden = true;
+    function invalid(field, text) {
+      say(text, "error");
+      field.setAttribute("aria-invalid", "true");
+      field.focus();
     }
-    fetch("/api/webinar", { cache: "no-store" })
-      .then(function (r) { return r.ok ? r.json() : { open: false }; })
-      .then(function (d) { if (!d || d.open !== true) close(); })
-      .catch(close); // prettier-ignore
-    form.addEventListener("submit", function (ev) {
+    function refresh() {
+      count.textContent = String(Array.from(message.value.trim()).length);
+      message.removeAttribute("aria-invalid");
+      email.removeAttribute("aria-invalid");
+      say("");
+    }
+
+    form.addEventListener("input", refresh);
+    form.addEventListener("submit", async function (ev) {
       ev.preventDefault();
-      var email = form.elements.email.value.trim();
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
-        say(T.bad, "error");
-        form.elements.email.focus();
-        return;
+      if (fields.disabled || form.hidden) return;
+      var text = message.value.trim();
+      var address = email.value.trim();
+      if (Array.from(text).length < 10) return invalid(message, T.short);
+      if (address && !/^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$/.test(address)) return invalid(email, T.bad);
+      fields.disabled = true;
+      say(T.wait);
+      try {
+        var response = await fetch("/api/contact", {
+          signal: window.AbortSignal && window.AbortSignal.timeout ? window.AbortSignal.timeout(25000) : undefined,
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            message: text,
+            email: address,
+            name: form.elements.name.value.trim(),
+            website: form.elements.website.value,
+            lang: en ? "en" : "fr",
+          }),
+        });
+        if (response.ok && (await response.json()).ok === true) {
+          form.reset();
+          refresh();
+          say(T.ok, "ok");
+        } else if (response.status === 422) {
+          var detail = (await response.json()).detail;
+          var code = detail && detail.code;
+          say(code === "bad_email" ? T.bad : code === "message_short" ? T.short : T.fail, "error");
+        } else {
+          say(response.status === 429 ? T.busy : T.fail, "error");
+        }
+      } catch (_) {
+        say(T.fail, "error");
+      } finally {
+        fields.disabled = false;
+        if (status.scrollIntoView && form.getBoundingClientRect().bottom > 0 &&
+            form.getBoundingClientRect().top < window.innerHeight)
+          status.scrollIntoView({ block: "nearest" });
       }
-      if (!form.elements.consent.checked) {
-        say(T.consent, "error");
-        form.elements.consent.focus();
-        return;
-      }
-      button.disabled = true;
-      say(T.wait, "");
-      fetch("/api/webinar", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: email,
-          name: form.elements.name.value,
-          organisation: form.elements.organisation.value,
-          website: form.elements.website.value,
-          consent: true,
-          lang: en ? "en" : "fr",
-        }),
-      })
-        .then(function (r) {
-          if (r.ok) {
-            say(T.ok, "ok");
-            form.reset();
-            form.classList.add("is-done");
-          } else say(r.status === 429 ? T.busy : r.status === 422 ? T.bad : T.fail, "error");
-        })
-        .catch(function () { say(T.fail, "error"); })
-        .then(function () { button.disabled = false; }); // prettier-ignore
     });
+
+    fetch("/api/contact", { cache: "no-store" })
+      .then(function (response) {
+        return response.ok ? response.json() : null;
+      })
+      .then(function (data) {
+        if (!data || data.open !== true) return;
+        form.hidden = false;
+        refresh();
+        var links = document.querySelectorAll("[data-contact-only], [data-reply-hint]");
+        for (var i = 0; i < links.length; i++) links[i].hidden = false;
+        // Le navigateur a pu chercher l’ancre avant la réponse du serveur.
+        if (window.location && window.location.hash === "#contact")
+          form.closest("#contact").scrollIntoView();
+      })
+      .catch(function () {}); // Le site autonome conserve son lien e-mail s’il est configuré.
   }
   function start() {
     ready();
-    webinar();
+    contact();
   }
   if (document.readyState === "loading")
     document.addEventListener("DOMContentLoaded", start);

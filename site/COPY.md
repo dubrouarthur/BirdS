@@ -305,14 +305,14 @@ En pratique, l'énergie ne suit pas un pour un : le matériel, le taux d'occupat
 
 ## Section — « Contact »
 
-## Parlons-en.
+## Écrire à l’équipe Bird.
 
-Une question, une idée, une méthode plus juste ? Écrivez-nous.
+Une question, un projet ou un problème avec Bird ? Dites-nous ce dont vous avez besoin.
 
-**Nous écrire →** (ouvre un mail vers `CONTACT_EMAIL` de `config.js`)
-Tant qu’aucune adresse n’est renseignée, cette section, le lien « Contact » des menus et les boutons « Nous écrire » /
-« Parler de votre projet » / « Parler de votre installation » restent cachés : aucun lien ne promet d’écrire sans le
-permettre.
+Pour recevoir une réponse, laissez votre adresse e-mail.
+
+**Envoyer le message →** (formulaire de l’accueil, ouvert selon `/api/contact`).
+**Nous écrire →** (lien e-mail si une adresse publique est configurée).
 
 ---
 
@@ -602,13 +602,14 @@ In practice, energy doesn't follow one-to-one: hardware, utilisation, answer len
 
 ## Section — "Contact"
 
-## Let's talk.
+## Contact the Bird team.
 
-A question, an idea, a better method? Write to us.
+Have a question, a project in mind or an issue with Bird? Tell us how we can help.
 
-**Write to us →** (opens an email to `CONTACT_EMAIL` in `config.js`)
-Until an address is set, this section, the menu “Contact” links and the “Write to us” / “Tell us about your project” /
-“Talk about your setup” buttons stay hidden: no link promises a way to write that it cannot open.
+Include your email address if you’d like a reply.
+
+**Send message →** (home page form when `/api/contact` is open).
+**Write to us →** (email link when a public address is configured).
 
 ---
 
@@ -693,7 +694,7 @@ Un modèle léger se déplace facilement. Installez Bird chez vous ou dans le ce
 - **Le cloud de votre choix** — Le centre de données que vous choisissez.
 
 Conçu en France, léger par nature : Bird s’installe là où l’énergie vous convient.
-Parler de votre installation → (affiché seulement si `CONTACT_EMAIL` est renseignée)
+Parler de votre installation → (si le formulaire ou le lien e-mail est disponible)
 
 ### Home — hero (EN)
 
@@ -742,7 +743,7 @@ to clean energy.
 - **Your choice of cloud** — The data centre you pick.
 
 Designed in France, light by nature: Bird goes where the energy suits you.
-Talk about your setup → (shown only when `CONTACT_EMAIL` is set)
+Talk about your setup → (when the form or email link is available)
 
 ## Mission et ton — refonte éditoriale (décembre 2026) / Mission and tone — editorial redesign (December 2026)
 
@@ -984,7 +985,7 @@ Accueil FR / EN, section `#entreprises` (ancien bloc « Pour les entreprises · 
 la section « Bird dans mon entreprise » d’« À propos » dans l’application. Objectif : donner envie d’avoir un petit
 modèle dans son entreprise. Composants existants seulement (`.biz-copy`, `.cards`, `.card`, `.ico`) : aucune règle CSS
 ajoutée. Aucun chiffre, aucun client, aucun prix, aucune certification, aucun lien d’installation (Bird local est en
-bêta fermée, sur invitation), aucune adresse (le lien « Nous écrire » reste caché tant que `CONTACT_EMAIL` est vide).
+bêta fermée, sur invitation), aucune adresse (le lien « Nous écrire » mène au formulaire ou à la messagerie).
 Les quatre étapes détaillées (Collecter, Entraîner, Évaluer, Déployer) restent sur la page « Entraîner Bird » ; ici
 elles tiennent dans l’étape « Un pilote sur vos cas ». La phrase « Un petit modèle s’entraîne pour un coût bien
 inférieur » passe dans l’atout « Un coût bien inférieur. ».
@@ -997,7 +998,7 @@ Bird dans mon entreprise · conçu en France
 
 Bird apprend vos documents, vos formats, votre ton et vos procédures, s’installe là où vous le décidez et fait le travail de tous les jours avec une fraction du calcul des géants.
 
-[Entraîner Bird sur vos tâches →] (/entrainer)  ·  Nous écrire → (seulement avec une adresse de contact)
+[Entraîner Bird sur vos tâches →] (/entrainer)  ·  Nous écrire → (si le formulaire ou le lien e-mail est disponible)
 
 - **Vos données, sous contrôle.** Vous choisissez ce que Bird apprend. Votre version vous est réservée : ce qu’il apprend chez vous reste chez vous.
 - **Installé où vous voulez.** Chez vous ou dans le centre de données de votre choix, au plus près de l’énergie disponible.
@@ -1020,7 +1021,7 @@ Bird in my company · designed in France
 
 Bird learns your documents, your formats, your tone and your procedures, installs where you decide and does everyday work with a fraction of the giants’ compute.
 
-[Train Bird on your tasks →] (/en/training)  ·  Write to us → (only with a contact address)
+[Train Bird on your tasks →] (/en/training)  ·  Write to us → (when the form or email link is available)
 
 - **Your data, under control.** You choose what Bird learns. Your version is yours alone: what it learns with you stays with you.
 - **Installed where you want.** On your premises or in the data centre you choose, as close as possible to available energy.
