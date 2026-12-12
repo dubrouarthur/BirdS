@@ -1,0 +1,164 @@
+"""Organise a completed, generated web page without a model round trip.
+
+The frame can implicitly load unlinked CSS/JS, whereas a ZIP opened on disk cannot. Give
+the two the same entry point. Keep source bytes and execution order; never split a streaming
+draft, a template, a data script or a module (file:// does not load external ES modules).
+"""
+from __future__ import annotations
+
+import re
+from html.parser import HTMLParser
+
+from . import code
+
+_ONE = re.compile(
+    r"\b(?:mono[- ]?fichier|(?:un|1) (?:fichier (?:html )?(?:unique|autonome)|(?:seul|unique) fichier|"
+    r"seul (?:index\.)?html)|fichier unique|(?:tout )?(?:dans|en) (?:un |1 )(?:fichier|index\.html)|"
+    r"tout[- ]en[- ]un|(?:index\.)?html autonome|(?:one|single|standalone|self[- ]contained)[- ](?:single )?"
+    r"(?:html[- ])?(?:file|document)|(?:standalone|self[- ]contained) html|single[- ]page html file|inline (?:css|js))\b", re.I)
+_MANY = re.compile(
+    r"\b(?:multi[- ]?(?:fichiers?|files?)|(?:plusieurs|[2-9]|deux|trois|several|multiple|two|three) "
+    r"(?:fichiers|files)|(?:fichiers|files) (?:distincts|séparés|separes|separately)|"
+    r"(?:s[ée]par\w*|d[ée]coup\w*|separate|split)\b[^.?!\n]{0,60}\b(?:fichiers?|files?|css|javascript|scripts?|js)|"
+    r"(?:css|javascript|scripts?|js) (?:s[ée]par[ée]s?|separately))\b", re.I)
+
+
+def single_file(words: str) -> bool:
+    return bool(_ONE.search(words or ""))
+
+
+def separate(words: str) -> bool:
+    return bool(_MANY.search(words or "")) and not single_file(words)
+
+
+class _Page(HTMLParser):
+    """Only collect source ranges. Serialising an HTML tree would alter unrelated lines."""
+    def __init__(self, src: str):
+        super().__init__(convert_charrefs=False)
+        self.starts = [0, *(m.end() for m in re.finditer("\n", src))]
+        self.skip = []
+        self.pending = None
+        self.inline = []
+        self.links = {}
+        self.ends = {}
+        self.head = 0
+        self.unsafe = False
+        self.feed(src)
+        self.close()
+
+    def pos(self):
+        line, col = self.getpos()
+        return self.starts[line - 1] + col
+
+    def handle_starttag(self, tag, attrs):
+        if tag in {"template", "svg", "math", "textarea", "title", "noscript", "xmp", "iframe"}:
+            self.skip.append(tag)
+        if self.skip:
+            return
+        attrs = dict(attrs)
+        if tag in {"head", "html"}:
+            self.head = self.pos() + len(self.get_starttag_text())
+        if tag == "base" or (attrs.get("http-equiv") or "").lower() == "content-security-policy":
+            self.unsafe = True
+        if tag == "script" or tag == "link" and "stylesheet" in (attrs.get("rel") or "").lower().split():
+            ref = attrs.get("src" if tag == "script" else "href") or ""
+            if ref:
+                path = re.split("[?#]", ref, 1)[0].removeprefix("./")
+                self.links[path] = self.get_starttag_text() + ("</script>" if tag == "script" else "")
+        if tag in {"script", "style"} and not attrs.keys() - {"type"}:
+            mime = (attrs.get("type") or "").lower().strip()
+            if not mime or mime in ({"text/css"} if tag == "style" else {"text/javascript", "application/javascript"}):
+                start = self.pos()
+                self.pending = (tag, start, start + len(self.get_starttag_text()))
+
+    def handle_endtag(self, tag):
+        if self.skip:
+            if self.skip[-1] == tag:
+                self.skip.pop()
+            return
+        if tag in {"head", "body", "html"}:
+            self.ends[tag] = self.pos()
+        if self.pending and self.pending[0] == tag:
+            self.inline.append((*self.pending, self.pos()))
+            self.pending = None
+
+
+def organize(files: list[dict], words: str, *, before: list[dict] | None = None,
+             force_split: bool = False) -> list[dict]:
+    """Return original files on any ambiguity. Only generated root pages are candidates."""
+    pages = [f for f in files if f["lang"] == "html"]
+    if len(pages) != 1 or "/" in pages[0]["name"] or single_file(words):
+        return files
+    page = pages[0]
+    src = page["text"]
+    old = {f["name"]: f["text"] for f in before or []}
+    asked = force_split or separate(words)
+    if not asked and old.get(page["name"]) == src:
+        return files
+    try:
+        tags = _Page(src)
+        previous = _Page(old[page["name"]]) if page["name"] in old else None
+    except (AssertionError, ValueError):
+        return files
+    if tags.unsafe or tags.pending or tags.skip:
+        return files
+    assets = [f for f in files if f["lang"] in ("css", "js") and code.safe_name(f["name"]) == f["name"]]
+    occupied = {f["name"].lower() for f in files} | {s.lower() for s in tags.links}
+    # A revision keeps the previous structure. A small isolated example stays easy to copy.
+    substantial = len(src) >= 1800 or src.count("\n") >= 45 or len(re.findall(r"<section\b", src, re.I)) >= 3
+    split = asked or (substantial and (not old or any(f["name"] in old for f in assets)))
+    changes, added = [], []
+    if split:
+        for tag, start, a, b in tags.inline:
+            end = src.find(">", b)
+            body = src[a:b]
+            if end < 0 or not body.strip() or tag == "script" and "currentScript" in body:
+                continue
+            lang = "css" if tag == "style" else "js"
+            matched = next((f["name"] for f in assets if f["lang"] == lang and f["name"] not in tags.links
+                            and f["text"].strip() == body.strip()), None)
+            if matched:
+                # The answer repeated a whole existing file inline. Run that source exactly once.
+                tags.links[matched] = _tag(matched, lang)
+                changes.append((start, end + 1, tags.links[matched]))
+                continue
+            if len(files) + len(added) >= code.MAX_FILES:
+                break
+            name = code.DEFAULT_NAME[lang]
+            n = 1
+            while name in occupied:
+                n += 1
+                name = f"{'style' if lang == 'css' else 'script'}-{n}.{lang}"
+            occupied.add(name)
+            added.append({"name": name, "lang": lang, "text": body})
+            changes.append((start, end + 1, _tag(name, lang)))
+    # Explicitly link standalone fences too. Preserve a revision's original defer and query
+    # string. Don't promote test helpers, modules, or arbitrary extra repository scripts.
+    for lang in ("css", "js"):
+        siblings = [f for f in assets if f["lang"] == lang]
+        insert = []
+        for f in siblings:
+            name = f["name"]
+            if name in tags.links or not f["text"].strip():
+                continue
+            prior = previous.links.get(name) if previous else None
+            if prior:
+                insert.append(prior)
+            elif (name not in old and len(siblings) == 1 and not name.endswith((".mjs", ".test.js", ".spec.js"))
+                  and not re.search(r"(?m)^\s*(?:export|import)\s", f["text"])):
+                insert.append(_tag(name, lang))
+        if insert:
+            pos = tags.ends.get("head", tags.head) if lang == "css" else tags.ends.get("body", tags.ends.get("html", len(src)))
+            changes.append((pos, pos, "\n".join(insert) + "\n"))
+    if not changes:
+        return files
+    for start, end, replacement in sorted(changes, reverse=True):
+        src = src[:start] + replacement + src[end:]
+    out = [{**f, "text": src} if f is page else f for f in files] + added
+    if len(src) > code.MAX_FILE or sum(len(f["text"]) for f in out) > code.MAX_TOTAL:
+        return files
+    return out
+
+
+def _tag(name, lang):
+    return f'<link rel="stylesheet" href="{name}">' if lang == "css" else f'<script src="{name}"></script>'
