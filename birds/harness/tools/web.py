@@ -1299,7 +1299,8 @@ def _finish(ctx, target: str, r: dict):
             add_image(ctx, found["src"], url, r["title"], found["alt"], "page")
     # the page's number in the sources panel, as every data tool gives it (fx, weather, entity): the model cites
     # this number, never the position of the search result it came from
-    n_src = ctx.sources.index(url) + 1
+    number = getattr(ctx, "page_source_number", None)  # parallel MCP reads share a turn across workers
+    n_src = number(url) if number is not None else ctx.sources.index(url) + 1
     cite = f"Source à citer : [{n_src}]" if getattr(ctx, "lang", "fr") != "en" else f"Source to cite: [{n_src}]"
     head.append(cite)
     out = "\n".join(head) + "\n\n" + text

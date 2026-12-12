@@ -248,3 +248,24 @@ def test_recently_lost_machine_is_replaced_before_start(scenario, monkeypatch):
     run, _ = turn.drive(**args)
     assert record and run.answer == "Terminé."
     assert len(seen) == 2 and seen[0] != seen[1]
+
+
+@pytest.mark.parametrize("suffix", [
+    "?sig=1", "?v=1&X-Amz-Signature=12345", "#Signature=s", "?X-Goog-Signature=s",
+    "?%73ig%3D42", "?a=b;%2573ig=2", "#/oauth?access_token=9", "#id_token=2",
+    "?next=https%3A%2F%2Ffiles.example%2Fdownload%3Fsig%3Dabc", "#refresh-token=1",
+    "?code=a&state=123", "#X-Amz-Credential=42", "?api_key=123", "?Key-Pair-Id=1",
+    "#/sig=42", "?hmac=2", "#oauth_signature=123", "?X-Api-Key=9",
+])
+def test_signed_sources_never_reach_the_chat_even_in_a_fragment(suffix):
+    rec = dict(tid="one", turn="turn1", owner="alice", cid="project")
+    first = "https://docs.example/api?version=3#signature"
+    signed = "https://docs.example/private" + suffix
+    row = {**rec, "state": {"sources": [first, signed, "https://docs.example/last"]}}
+    db = Obj(load_session=lambda _: (row, 2, False))
+    assert turn._read_sources(db, rec) == [first]
+
+
+def test_documentation_links_keep_their_search_terms_and_anchors():
+    assert turn._publishable_source("https://docs.example/page?query=signature%20v4#code-examples")
+    assert turn._publishable_source("https://docs.example/#/python?version=3&lang=fr")

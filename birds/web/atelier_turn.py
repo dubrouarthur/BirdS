@@ -110,6 +110,42 @@ def _web_access(request, offered: set[str]) -> tuple[str, set[str]]:
     return words, tools & offered
 
 
+# A source card is also an outbound link. Never expose a signed download, an OAuth redirect or
+# a sharing credential. Values may be short or numeric, so secret detection on the value alone is not enough.
+_PRIVATE_FIELDS = {
+    "sig", "signature", "xamzsignature", "xgoogsignature", "xamzcredential", "xgoogcredential",
+    "xamzsecuritytoken", "awsaccesskeyid", "googleaccessid", "keypairid", "signedurl",
+    "token", "accesstoken", "idtoken", "refreshtoken", "oauthtoken", "auth", "authorization", "jwt",
+    "apikey", "xapikey", "key", "accesskey", "authkey", "secret", "clientsecret", "password", "code",
+    "xsignature", "oauthsignature", "hmac", "sas", "sastoken", "xaccesstoken",
+}
+
+
+def _publishable_source(url: str) -> bool:
+    if not isinstance(url, str) or not re.fullmatch(r"https?://[^\s\\]{1,2040}", url):
+        return False
+    try:
+        parts = urlsplit(url)
+        if not parts.hostname or parts.username is not None:
+            return False
+    except ValueError:
+        return False
+    # Inspect the query and fragment, including encoded keys and a nested redirect URL. Never rewrite a
+    # link (dropping a signature might turn it into a different or unusable resource).
+    for _ in range(4):
+        if guard.redact(url) != url or re.search(r"[\x00-\x1f\x7f]", url):
+            return False
+        for field in re.split(r"[?#&;]", url)[1:]:
+            name, sep, _value = field.partition("=")
+            if sep and re.sub(r"[+\s_.-]", "", name.lstrip("/").casefold()) in _PRIVATE_FIELDS:
+                return False
+        decoded = unquote(url)
+        if decoded == url:
+            return True
+        url = decoded
+    return False
+
+
 def _read_sources(db, record) -> list[str]:
     """Only sources retained by Bird's tools, before the MCP session is closed. Never parse model output."""
     try:
@@ -119,10 +155,7 @@ def _read_sources(db, record) -> list[str]:
         urls = []
         for url in row["state"]["sources"]:
             # Keep source numbering intact. Never renumber a later reference after filtering an address.
-            if not isinstance(url, str) or not re.fullmatch(r"https?://[^\s\\]{1,2040}", url):
-                break
-            parts = urlsplit(url)
-            if not parts.hostname or parts.username is not None or guard.redact(unquote(url)) != unquote(url):
+            if not _publishable_source(url):
                 break
             urls.append(url)
         return urls

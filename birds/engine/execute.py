@@ -452,6 +452,17 @@ class Executor:
                 turn = self._turn(fresh, ws)
                 return self._run(fresh, turn, tool, args, call_id, ws, None)
 
+    def _page_number(self, tid: str, url: str) -> int:
+        """Parallel reads can start with the same snapshot. Reserve the URL in the shared list before
+        emitting a citation or recording the call for replay. The later state merge deduplicates this URL."""
+        def reserve(rec):
+            state = rec["state"]
+            state["sources"] = _dedupe([*(state.get("sources") or []), url], MAX_LIST)
+            return rec
+
+        saved = self.store.update_session(tid, reserve)
+        return saved["state"]["sources"].index(url) + 1
+
     def _run(self, session: dict, turn: Turn, tool: catalog.Tool, args, call_id: str, ws: Path, forced: str | None,
              *, replace: bool = False) -> Outcome:  # fmt: skip
         lang, st = turn.lang, session["state"]
@@ -461,6 +472,8 @@ class Executor:
                                                    "own_reads")}  # fmt: skip
         files_before = len(turn.ctx.files)
         extra = tool.bird in turn.agent.extras
+        if turn.project_web and tool.bird == "read_page":
+            turn.ctx.page_source_number = lambda url: self._page_number(session["tid"], url)
         if turn.project_web and tool.bird == "web_search":
             args = _public_terms(turn.ctx.request, args)
         if turn.project_web and tool.bird == "web_search" and args is None:

@@ -395,3 +395,33 @@ def test_project_web_cannot_read_private_addresses_even_when_typed():
     _, ex, _, rec = world(["read_page"], "Consulte http://127.0.0.1:8000", mode="atelier", web="bird")
     response = ex.call(rec, "read_page", {"url": "http://127.0.0.1:8000"}, "private")
     assert response.is_error
+
+
+@pytest.mark.parametrize("same_page", [False, True])
+def test_parallel_atelier_reads_cite_the_right_source_even_on_replay(monkeypatch, same_page):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    pages = ["https://docs.example/first", "https://docs.example/first" if same_page else "https://docs.example/second"]
+    store, ex, token, rec = world(["read_page"], "Consulte " + " et ".join(pages), mode="atelier", web="bird")
+    gate = threading.Barrier(2)
+    reads = []
+
+    def fetch(ctx, target, **kw):
+        reads.append(target)
+        gate.wait(timeout=5)  # both workers fetched the same session state before the pages arrived
+        return target, "text/plain", b"Python writes strings to the standard output stream."
+
+    monkeypatch.setattr(guard, "fetch", fetch)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(ex.call, rec, "read_page", {"url": url}, f"page{i}") for i, url in enumerate(pages)]
+        results = [f.result(timeout=10) for f in futures]
+    current = fresh(store, token)
+    sources = current["state"]["sources"]
+    assert current["state"]["calls"] == 2 and sorted(sources) == sorted(set(pages))
+    for url, result in zip(pages, results, strict=True):
+        assert not result.is_error
+        assert f"Source à citer : [{sources.index(url) + 1}]" in result.text
+        replay = ex.call(current, "read_page", {"url": url}, result.call_id)
+        assert replay.replayed and replay.text == result.text
+    assert len(reads) == 2
