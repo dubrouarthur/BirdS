@@ -12,6 +12,7 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import re
 import time
 import unicodedata
@@ -25,6 +26,16 @@ CLOCK_SKEW = 300
 CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 NAME_MIN, NAME_MAX = 2, 60
 _SPACES = re.compile(r"\s+")
+
+
+def public_url(base_url, path: str) -> str:
+    """Keep printed links tied to the public site even behind a serverless proxy."""
+    host = os.getenv("BIRD_CANONICAL_HOST", "").strip().lower()
+    if os.getenv("VERCEL_ENV") == "production":
+        host = host or "www.askbird.io"
+    if re.fullmatch(r"[a-z0-9][a-z0-9.-]*\.[a-z]{2,}", host):
+        return "https://" + host + path
+    return str(base_url).rstrip("/") + path
 
 
 class BadToken(ValueError):

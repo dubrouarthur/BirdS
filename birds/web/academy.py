@@ -21,7 +21,7 @@ from collections.abc import Callable
 from typing import Any
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
 from . import academy_cert as cert
@@ -185,6 +185,11 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
             noindex = kind == "cert"
         elif kind in ("verify", "attestation"):
             if not TOKEN_PATH.match(token):
+                # Older printed awards displayed a shortened URL with an ellipsis.
+                # A fragment is never sufficient to identify or verify a person.
+                if re.fullmatch(r"[A-Za-z0-9._…-]{1,4065}", token):
+                    return RedirectResponse(f"{w['home']}/{w['cert']}?link=incomplete", status_code=303,
+                                            headers={"Cache-Control": "no-store"})
                 raise api_error(404, "not_found", "not a certificate")
             label, route = w["cert_t"], o["cert"]
             if kind == "attestation":
@@ -215,6 +220,9 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
             return page(request, lang, "exam")
 
         def p_cert(request: Request):
+            canonical = f"{WORDS[lang]['home']}/{WORDS[lang]['cert']}"
+            if request.url.path.rstrip("/") != canonical:
+                return RedirectResponse(canonical, status_code=308)
             return page(request, lang, "cert")
 
         def p_glossary(request: Request):
@@ -242,6 +250,8 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
         app.add_api_route(home + "/", p_home, **opts)
         app.add_api_route(f"{home}/{w['exam']}", p_exam, **opts)
         app.add_api_route(f"{home}/{w['cert']}", p_cert, **opts)
+        app.add_api_route(f"{home}/{w['cert']}s", p_cert, **opts)
+        app.add_api_route(f"{home}/attestation", p_cert, **opts)
         app.add_api_route(f"{home}/{w['glossary']}", p_glossary, **opts)
         app.add_api_route(f"{home}/{w['cert']}/{{token}}", p_verify, **opts)
         app.add_api_route(f"{home}/attestation/{{token}}", p_attestation, **opts)
@@ -453,7 +463,7 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
         c = store()
         titles = {e["id"]: e["title"] for e in c.plan["courses"]}
         lang = "en" if p.get("l") == "en" else "fr"
-        url = str(request.base_url).rstrip("/") + f"{WORDS[lang]['home']}/{WORDS[lang]['cert']}/{token}"
+        url = cert.public_url(request.base_url, f"{WORDS[lang]['home']}/{WORDS[lang]['cert']}/{token}")
         # Version-one certificates had no scope and displayed the separate exam score.
         scope = p.get("scope", "final")
         return {"valid": True, "url": url, "qr": _qr(url), "id": sid, "name": p.get("n"), "lang": p.get("l"),

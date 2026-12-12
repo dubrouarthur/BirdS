@@ -320,7 +320,7 @@ def register(
         if p.get("d") != _fingerprint(program):
             return {"valid": False, "reason": "program_changed"}
         lang = p["l"]
-        url = str(request.base_url).rstrip("/") + _path(lang, token)
+        url = cert.public_url(request.base_url, _path(lang, token))
         titles = {item["id"]: item["title"] for item in store().plan["courses"]}
         return {
             "valid": True,

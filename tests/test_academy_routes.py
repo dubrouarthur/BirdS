@@ -79,6 +79,35 @@ def test_head_and_unknown_pages(client):
         assert client.get(url).status_code == 404, url
 
 
+@pytest.mark.parametrize(("base", "name"), [("/academie", "certificat"), ("/en/academy", "certificate")])
+def test_certificate_bookmarks_and_old_printed_links(client, base, name):
+    correct = f"{base}/{name}"
+    for path in (correct + "s", base + "/attestation"):
+        r = client.get(path, follow_redirects=True)
+        assert r.status_code == 200 and r.url.path == correct
+        assert r.headers["content-type"].startswith("text/html")
+    for route in (correct, base + "/attestation"):
+        for short in ("eyJhYmNkZWZnaA…abcd1234", "eyJhYmN...abcd1234", "BA-ABCD1234"):
+            r = client.get(f"{route}/{short}", follow_redirects=True)
+            assert r.status_code == 200 and r.url.path == correct
+            assert r.url.params["link"] == "incomplete"
+            assert short not in r.text and short not in str(r.url)
+        assert not client.get(route + "/abcdefgh.ijklmnop").history
+
+
+def test_printed_links_use_canonical_host_behind_proxy(monkeypatch):
+    from birds.web.academy_cert import public_url
+
+    path = "/academie/certificat/abcdefghi.jklmnopq"
+    monkeypatch.delenv("BIRD_CANONICAL_HOST", raising=False)
+    monkeypatch.setenv("VERCEL_ENV", "production")
+    assert public_url("http://gateway.invalid/", path) == "https://www.askbird.io" + path
+    monkeypatch.setenv("VERCEL_ENV", "preview")
+    assert public_url("https://test.invalid/", path) == "https://test.invalid" + path
+    monkeypatch.setenv("BIRD_CANONICAL_HOST", "www.example.org")
+    assert public_url("http://gateway.invalid/", path) == "https://www.example.org" + path
+
+
 def test_noscript_copy_is_readable_and_escaped(client):
     html = client.get("/academie/decouvrir/une-idee").text
     nos = re.search(r"<noscript>(.*)</noscript>", html, re.S).group(1)
