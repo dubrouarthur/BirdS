@@ -90,11 +90,32 @@ def _rounded(values: set[float]) -> set[float]:
     return out
 
 
+def researched(run) -> bool:
+    """The turn looked its subject up: a real source cited, or a series of open data drawn. A document written
+    from the conversation or the person's words alone (a recipe, a letter, a training plan) is never checked here,
+    as before this module (review 12/12/2026: « 250 g de farine » and a whole « Préparation » dropped from a recipe,
+    because make_document's own result and the harness's notes counted as tool results)."""
+    if any(str(u).startswith(("https://", "http://")) for u in getattr(run, "sources", None) or []):
+        return True
+    return any(isinstance(c, dict) and c.get("source") == "data" for c in getattr(run, "charts", None) or [])
+
+
+def said_before(run) -> list[str]:
+    """The conversation's own words: every message of the person, and Bird's answers of the earlier turns (checked
+    when they were given; their tool results are not in the history) — never a draft of this turn. Review
+    12/12/2026: « mets-le dans un document » after « Lyon compte 522 250 habitants (Insee) » lost every figure."""
+    msgs = [m for m in getattr(run, "messages", None) or [] if isinstance(m, dict)]
+    first_tool = next((i for i, m in enumerate(msgs) if m.get("role") == "tool"), len(msgs))
+    turn_at = max((i for i, m in enumerate(msgs[:first_tool]) if m.get("role") == "user"), default=-1)
+    return [m["content"] for i, m in enumerate(msgs) if isinstance(m.get("content"), str) and
+            (m.get("role") == "user" or (m.get("role") == "assistant" and i < turn_at))]  # fmt: skip
+
+
 def check(doc: dict, words: str, results: list[str], run) -> int:
     """The model's figures against the turn's: progressive.check_figures on every block (the harness's chart
-    parts are never checked: their origin says where they come from). Nothing is checked when no tool returned
-    anything (a note written from the conversation is the conversation's)."""
-    if not results:
+    parts are never checked: their origin says where they come from). Only on a turn that looked its subject up
+    (``researched``); ``words``: the person's words, the earlier answers and the open deliverable (``complete``)."""
+    if not results or not researched(run):
         return 0
     from birds.harness import crew_checks as cc
 
@@ -104,6 +125,7 @@ def check(doc: dict, words: str, results: list[str], run) -> int:
               for c in getattr(run, "charts", None) or [] if isinstance(c, dict) and c.get("source") != "model"]
     allowed = cc.allowed_figures(words, *results, *series)
     allowed |= _rounded(allowed)
+    allowed |= cc.derived_figures(words)  # a total or a growth of the person's own table (progressive.check)
     return sum(check_figures(b, allowed, "doc") for b in doc.get("blocks") or [])
 
 
