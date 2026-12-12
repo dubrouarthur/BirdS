@@ -154,6 +154,32 @@ def test_the_models_checks_are_played_their_failure_goes_back_and_the_fixed_page
 
 
 @pytest.mark.usefixtures("fake_runner")
+@pytest.mark.parametrize("next_step", ["correct", "answer", "repeat"])
+def test_repeated_uninformative_check_has_one_reminder_and_leaves_a_corrected_check_open(store, tmp_path, monkeypatch, next_step):
+    seen = script_checks(monkeypatch, [checked()])
+    inconclusive = acceptance.parse({"ok": True, "accept": [
+        {"name": c["name"], "ran": True, "pass": True, "facts": {"text_at_start": not i}}
+        for i, c in enumerate(CHECKS)]}, checks=CHECKS)
+    played = script_accept(monkeypatch, [inconclusive, result(True, True)])
+    same = call("check_page", checks=CHECKS)
+    changed = call("check_page", checks=[{**CHECKS[0], "expect": {"changed": True}}, CHECKS[1]])
+    texts = [WRITE, same, same, same]
+    if next_step == "correct":
+        texts.append(changed)
+    if next_step == "repeat":
+        texts.append(same)
+    run = new(agent_for(tmp_path, [*texts, say("La liste est créée.")]))
+    reports = [m["content"] for m in run.messages if m["role"] == "tool"]
+    assert sum("proves nothing" in t for t in reports) == 1
+    assert "corrected" in reports[2] and "not verified" in reports[3] and len(reports[3]) < 100
+    assert len(played) == len(seen) == (2 if next_step == "correct" else 1)
+    assert sum(s.tool == "check_page" for s in run.steps) == len(played) + 1
+    assert run.report["work"]["reason"] == ("no_progress" if next_step == "repeat" else "answer")
+    assert ("2/2" if next_step == "correct" else "1/2") in run.answer
+    assert run.report["work"]["gates"] == 0
+
+
+@pytest.mark.usefixtures("fake_runner")
 def test_a_page_whose_checks_still_fail_is_said_with_the_failing_scenario_never_called_verified(store, tmp_path, monkeypatch):
     script_checks(monkeypatch, [checked()])
     script_accept(monkeypatch, [result(False, True)])

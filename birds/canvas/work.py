@@ -334,6 +334,12 @@ WRAP_UP = {
         "en": "The work no longer moves forward. Without calling any tool, say what is "
               "done, what blocks you, and what the user could clarify.",
     },
+    "inconclusive": {
+        "fr": "Sans outil, résume ce qui a été fait et précise quel comportement reste à vérifier. "
+              "Le scénario répété ne démontre pas ce comportement.",
+        "en": "Without tools, summarize the work and say which behavior remains unverified. "
+              "The repeated scenario does not establish that behavior.",
+    },
 }  # fmt: skip
 
 _INSTALL = re.compile(r"\b(?:npm\s+(?:i|install|ci|add)|yarn\s+add|pnpm\s+(?:i|install|add)|pip3?\s+install|"
@@ -1282,6 +1288,10 @@ class Loop:
             return {id(c): r for (c, _, _), r in zip(batch, got, strict=True)}
 
         pre: dict = {}
+        # A check_page tool can report that it reused an inconclusive check. Keep its original evidence, not
+        # six copies of the report. Like the tool's own cache, this marker never crosses a segment boundary.
+        unproven_page = repeated_call = None
+        repeated_batches = 0
         context_retries = gap_chars = 0
         while True:
             if hooks.cancel is not None and hooks.cancel.is_set():
@@ -1295,6 +1305,8 @@ class Loop:
                     mem["steers"] = [*mem["steers"], said][-STEER_MAX:]
                     mem["idle"], mem["nudged"], mem["gates"], mem["todo_told"] = 0, False, 0, False
                     mem["conts"], mem["partial"] = 0, ""
+                    unproven_page = repeated_call = None
+                    repeated_batches = 0
                 told = self._background_notes()
                 if told:
                     messages.append({"role": "user", "content": harness_note(told)})
@@ -1424,7 +1436,7 @@ class Loop:
                         content, mem["partial"] = join_cut(mem["partial"], content), ""
                     if mem["steer_pending"] or (box is not None and box.waiting()):
                         continue  # the person wrote meanwhile: never « done » before reading it
-                    gate = self._gate(mem, budget_left())
+                    gate = self._gate(mem, budget_left(), unproven_page)
                     if gate is None:
                         return finish("answer", content)
                     mem["gates"] += 1
@@ -1459,6 +1471,7 @@ class Loop:
                 mem["idle"] = 0 if progress else mem["idle"] + 1
             # ---- run the calls of the last generation
             wrote_now = False
+            batch_size, refused_checks = len(queue), 0
             while queue:
                 c = queue[0]
                 name, args = c["name"], c.get("arguments") if isinstance(c.get("arguments"), dict) else {}
@@ -1494,6 +1507,14 @@ class Loop:
                     continue
                 head = self.head() if callable(self.head) else None
                 key = _call_key(name, args)
+                if (name == "check_page" and repeated_call == (key, head) and not c.get("gate")
+                        and self.project.get("last_page") is unproven_page):
+                    queue.pop(0)
+                    mem["runs_refused"] += 1
+                    refused_checks += 1
+                    messages.append({"role": "tool", "content": (
+                        "Not rerun. Send a corrected check only, or conclude with what is not verified.")})
+                    continue
                 same = [h for h in mem["hist"] if h[0] == key and h[1] == head]
                 grade = None
                 if tool.kind != "write" and len(same) >= policy.same_result and len({h[2] for h in same}) == 1 \
@@ -1562,6 +1583,15 @@ class Loop:
                 if c.get("gate"):
                     step.info["auto"] = True
                     step.info["gate"] = True
+                if name == "check_page":
+                    unproven_page = repeated_call = None
+                    page = self.project.get("last_page") or {}
+                    if (not step.error and step.info.get("reused") is True and tool.origin == "project"
+                            and head and page.get("head") == head and page.get("browser_ok") and not page.get("ok")):
+                        unproven_page, repeated_call = page, (key, head)
+                        result = ("Not rerun. The expected text was already present before the action. Send only a "
+                                  "corrected test of the effect, or finish and state what remains unverified.")
+                        looks = False
                 # ---- tool errors as data (qwen-code): what was wrong, a valid call, and a stop after three alike
                 if step.decision == "rejected":
                     result += example_of(tool, self.live.get("examples"))
@@ -1667,6 +1697,10 @@ class Loop:
                     offered = [t.schema for t in self.tools.values()]
                     offered_names = set(self.tools)
             pre = {}
+            # Count generations, not calls in a batch. Let a corrected test or an edit in the same batch run.
+            repeated_batches = repeated_batches + 1 if batch_size and refused_checks == batch_size else 0
+            if repeated_batches >= 2 and not mem["steer_pending"] and not (box and box.waiting()):
+                return finish("no_progress", wrap_up("inconclusive"))
             if wrote_now:
                 mem["idle"] = 0
             remind = self._todo_reminder(mem, gen)
@@ -1816,7 +1850,7 @@ class Loop:
             wall = max(5.0, min(float(want), wall))
         return wall + 10.0
 
-    def _gate(self, mem: dict, spent: str) -> tuple[str, str] | None:
+    def _gate(self, mem: dict, spent: str, unproven_page=None) -> tuple[str, str] | None:
         """What stands between the model's « done » and the end of the turn: ('note', text) to send back, ('rerun',
         command) for the harness to run the last check again itself, or None (the turn may end)."""
         if spent or self.policy.end_gates <= 0:
@@ -1845,7 +1879,8 @@ class Loop:
             page = self.project.get("last_page") or {}
             if not page or page.get("head") != head:
                 return "check", ""
-            if page.get("checked") and not page.get("ok"):
+            # The model was already asked to correct this exact test or say what remains unverified.
+            if page.get("checked") and not page.get("ok") and page is not unproven_page:
                 return "note", GATE_PAGE[lang].format(problems="; ".join(page.get("problems") or [])[:600] or "?")
         if left and not mem.get("todo_told"):
             mem["todo_told"] = True
