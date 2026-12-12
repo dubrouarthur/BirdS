@@ -20,15 +20,14 @@ from birds.harness.analysis.ask import clarify, refers_to_table
 from birds.harness.analysis.card import build_card, explain, profile_text, result_text
 from birds.harness.analysis.cells import plain
 from birds.harness.analysis.charts import chart_from_result
-from birds.harness.analysis.ledger_hooks import MARKERS as LEDGER_MARKERS
 from birds.harness.analysis.profile import Frame, frame_of, profile_table
 from birds.harness.analysis.query import QueryError, _ordinal, result_numbers, run_query
 from birds.harness.analysis.suggest import relevant, slim_result, suggestions
 from birds.harness.analysis.table import TableError, is_tabular, looks_like_table, read_table, read_text_table
 from birds.harness.analysis.verify import check_numbers
+from birds.harness.data_notes import MARKERS, strip_note
 from birds.harness.guard import ToolError
 from birds.harness.textcodec import read_text
-from birds.harness.workbook.hooks import MARKERS as WORKBOOK_MARKERS
 
 log = logging.getLogger(__name__)
 
@@ -92,18 +91,6 @@ def _quotes_file(text: str, allowed: list[float]) -> bool:
                if not (float(v).is_integer() and (0 <= v <= 12 or 1900 <= v <= 2100))]  # fmt: skip
     # each figure as written (« 124 158 € » is 124 157,54 rounded), never re-printed with a tighter precision
     return any(not check_numbers(raw, allowed) for raw in figures)
-
-
-MARKERS = ("\n\n[Bird a analysé « ", "\n\n[Bird analysed '", "\n\n[Bird a lu « ", "\n\n[Bird read '",
-           *WORKBOOK_MARKERS,  # the workbook module's notes (birds/harness/workbook/hooks.py)
-           *LEDGER_MARKERS)  # « Mes comptes » (birds/harness/analysis/ledger_hooks.py)
-
-
-def strip_note(text: str) -> str:
-    """``text`` without the data note added to it (always last): a regenerated turn never gets it twice, and the
-    user's own words never include it."""
-    cut = min((i for i in (text.find(m) for m in MARKERS) if i >= 0), default=-1)
-    return text if cut < 0 else text[:cut]
 
 
 @dataclass
@@ -174,6 +161,8 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
     this message (a follow-up edits the previous turn's analysis). ``fresh``: the attachments this message brings
     (``brought``), None for all of them; a table brought by an earlier message is only used when the planner asks
     for an analysis of it (« Quelle est la population de Canberra ? » next is answered by the model alone)."""
+    if not names and not looks_like_table(words):
+        return None  # a text-only turn needs neither Excel nor accounting
     lang = "en" if lang == "en" else "fr"
     from birds.harness.analysis import ledger_hooks
     from birds.harness.workbook import hooks as workbook_hooks

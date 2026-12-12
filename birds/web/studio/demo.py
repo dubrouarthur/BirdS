@@ -40,7 +40,7 @@ def run(drun, request) -> None:
 
     lang = drun.lang
     st = runner.for_request(request.studio)
-    drun.lead = 0.1  # the demo's scripted waits stay short: the Studio's Tester feels live (first word < 350 ms)
+    drun.lead = 0  # Studio has already shown its agent and tool activity. Stream the answer immediately.
     try:
         if request.resume is not None:
             return _resume(drun, request, st, lang)
@@ -54,9 +54,9 @@ def run(drun, request) -> None:
 
         if knowledge_demo.match(request, words):  # the agent's sources (or a « # » base): the real search, cited
             return knowledge_demo.run(drun, words)
-        drun.pause(0.1)
         tool = None
         if st.extras:
+            drun.pause(0.1)  # let the tester see the tool selection
             writes = [t for t in st.extras if not t.read_only]
             reads = [t for t in st.extras if t.read_only]
             tool = (writes or reads)[0] if _WRITE.search(words) and writes else (reads or writes)[0]

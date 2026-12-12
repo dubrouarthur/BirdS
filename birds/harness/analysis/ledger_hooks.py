@@ -30,10 +30,10 @@ from birds.harness.analysis import ledger_sig as S
 from birds.harness.analysis.ledger_check import reconcile_figures
 from birds.harness.analysis.ledger_fec import LedgerError, detect, read_fec
 from birds.harness.analysis.ledger_report import merge_pools, numbers, summarize
+from birds.harness.data_notes import LEDGER_MARKERS as MARKERS
 
 log = logging.getLogger("bird.ledger")
 
-MARKERS = ("\n\n[Bird a lu le FEC « ", "\n\n[Bird read the FEC '")
 FEC_EXT = (".txt", ".csv", ".tsv", ".fec", ".dat")
 
 NOTE = {

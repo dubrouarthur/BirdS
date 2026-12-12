@@ -20,6 +20,7 @@ import secrets
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from birds.harness.data_notes import WORKBOOK_MARKERS as MARKERS
 from birds.harness.workbook import audit as A
 from birds.harness.workbook import formula as F
 from birds.harness.workbook import steps as STEPS
@@ -41,10 +42,6 @@ HISTORY_FULL = {
     "fr": "Le classeur a atteint la limite de 200 modifications. Téléchargez la dernière version puis rouvrez-la",
     "en": "The workbook reached the limit of 200 changes. Download the latest version and reopen it",
 }
-MARKERS = ("\n\n[Bird a modifié « ", "\n\n[Bird modified '", "\n\n[Bird propose ", "\n\n[Bird proposes ",
-           "\n\n[Bird a vérifié « ", "\n\n[Bird checked '", "\n\n[Bird a lu la formule", "\n\n[Bird read the formula",
-           "\n\n[Bird a calculé sur « ", "\n\n[Bird computed on '", "\n\n[La modification demandée",
-           "\n\n[The change asked")  # fmt: skip
 
 NOTES = {
     "edit": {"fr": "\n\n[Bird a modifié « {name} » : version {version}. Changements appliqués par Bird :\n{lines}\n"

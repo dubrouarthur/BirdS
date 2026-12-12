@@ -1395,11 +1395,9 @@ def evidence_of(messages: list[dict], steps=(), widgets=(), sources=(), lang: st
 
 def _split_note(text: str) -> tuple[str, str]:
     """(the person's own words, the data note the harness added after them)."""
-    try:
-        from birds.harness.analysis import hooks
-    except Exception:  # noqa: BLE001 — the check never depends on the analysis package
-        return text, ""
-    words = hooks.strip_note(text)
+    from birds.harness.data_notes import strip_note
+
+    words = strip_note(text)
     return words, text[len(words) :]
 
 

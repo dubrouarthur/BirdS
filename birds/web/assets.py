@@ -16,8 +16,10 @@ local server picks up an edit at the next page load; a deployment computes it on
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import threading
+from dataclasses import dataclass
 from pathlib import Path
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -27,31 +29,65 @@ REVALIDATE = "public, max-age=0, s-maxage=86400, must-revalidate"
 # static imports only (``import x from``, ``export … from``, bare ``import "./x.js"``), never ``import("./x.js")``
 _STATIC_IMPORT = re.compile(r'^\s*(?:import|export)\b[^;()]*?["\'](\./[\w.-]+\.js)["\']', re.M)
 _LOCK = threading.Lock()
-_CACHE: dict[Path, tuple[tuple, str, str, str]] = {}  # root -> (stat signature, version, index.html, bundle)
+
+
+@dataclass(slots=True)
+class _Assets:
+    signature: tuple
+    version: str
+    html: str | None = None
+    english: str | None = None
+    bundle: str | None = None
+
+
+_CACHE: dict[Path, _Assets] = {}
 
 
 def _signature(root: Path) -> tuple:
-    files = sorted(p for p in root.rglob("*") if p.is_file())
-    return tuple((p.relative_to(root).as_posix(), st.st_size, st.st_mtime_ns) for p in files for st in [p.stat()])
+    # One stat per file. Keep Path's component-wise sort order, including for e.g. "a/b.js" vs "a.js".
+    files = []
+
+    def scan(directory, parts):
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                name = (*parts, entry.name)
+                if entry.is_dir(follow_symlinks=False):
+                    scan(entry.path, name)
+                elif entry.is_file():
+                    st = entry.stat()
+                    files.append((name, st.st_size, st.st_mtime_ns))
+
+    scan(root, ())
+    return tuple(("/".join(parts), size, mtime) for parts, size, mtime in sorted(files))
 
 
 def _hash(root: Path, sig: tuple) -> str:
     digest = hashlib.sha256()
     for rel, *_ in sig:
-        digest.update(rel.encode() + b"\0" + (root / rel).read_bytes())
+        digest.update(rel.encode() + b"\0")
+        digest.update((root / rel).read_bytes())
     return digest.hexdigest()[:12]
 
 
 def static_graph(entry: str, root: Path = STATIC_DIR) -> list[str]:
     """The modules ``entry`` loads before it runs, in discovery order (lazy ``import()`` excluded)."""
+    return _graph(entry, root, {})
+
+
+def _graph(entry: str, root: Path, imports: dict[str, list[str]]) -> list[str]:
     seen: list[str] = []
     todo = [entry]
     while todo:
         name = todo.pop(0)
-        if name in seen or not (root / name).is_file():
+        if name in seen:
             continue
+        if name not in imports:
+            path = root / name
+            if not path.is_file():
+                continue
+            imports[name] = [m[2:] for m in _STATIC_IMPORT.findall(path.read_text(encoding="utf-8"))]
         seen.append(name)
-        todo.extend(m[2:] for m in _STATIC_IMPORT.findall((root / name).read_text(encoding="utf-8")))
+        todo.extend(imports[name])
     return seen
 
 
@@ -77,7 +113,7 @@ def _bundle(root: Path) -> str:
 def _render(root: Path, ver: str) -> str:
     html = (root / "index.html").read_text(encoding="utf-8")
     b = f"/static/v/{ver}/"
-    names = sheets(root)
+    names = _SHEET.findall(html)
     if names:  # one request for the style sheets instead of one each (SYS-03); data-bundle lists what it holds
         first = _SHEET.search(html)
         held = f'data-bundle="{" ".join(names)}"'
@@ -87,57 +123,54 @@ def _render(root: Path, ver: str) -> str:
             one = f'    <link rel="stylesheet" href="/static/{BUNDLE}" {held} />\n'
         html = html[: first.start()] + one + _SHEET.sub("", html[first.start() :])
     html = re.sub(r'((?:href|src)=")/static/', rf"\g<1>{b}", html)
-    eager = static_graph("app.js", root)
+    imports: dict[str, list[str]] = {}  # shared dependencies are parsed once per page build
+    eager = _graph("app.js", root, imports)
     preload = "".join(f'\n    <link rel="modulepreload" href="{b}{m}" />' for m in eager[1:])
-    later = [m for e in ENGINE for m in static_graph(e, root) if m not in eager]
+    later = [m for e in ENGINE for m in _graph(e, root, imports) if m not in eager]
     later = list(dict.fromkeys(later))
     if later:  # fetched together when app.js asks for the conversation's modules (never before)
         preload += f'\n    <meta name="bird-engine" content="{" ".join(later)}" />'
     return html.replace("</head>", f"{preload}\n  </head>", 1)
 
 
-def _state(root: Path) -> tuple[str, str, str]:
-    sig = _signature(root)
+def _state(root: Path) -> _Assets:
+    """A chat or health response needs the version, never the HTML import graph or CSS."""
     with _LOCK:
+        sig = _signature(root)
         cached = _CACHE.get(root)
-        if cached is None or cached[0] != sig:
-            ver = _hash(root, sig)
-            cached = _CACHE[root] = (sig, ver, _render(root, ver), _bundle(root))
-        return cached[1], cached[2], cached[3]
+        if cached is None or cached.signature != sig:
+            cached = _CACHE[root] = _Assets(sig, _hash(root, sig))
+        return cached
 
 
 def version(root: Path = STATIC_DIR) -> str:
     """12 hex characters that change whenever any served file changes (name or content)."""
-    return _state(root)[0]
+    return _state(root).version
 
 
 def current(root: Path = STATIC_DIR) -> str:
     """The version the last page was given, without reading the directory again (a header on every API answer)."""
     cached = _CACHE.get(root)
-    return cached[1] if cached else version(root)
+    return cached.version if cached else version(root)
 
 
 def served(ver: str, root: Path = STATIC_DIR) -> bool:
     """``ver`` is the version the last page was given (no new hash: a file request must stay cheap)."""
-    cached = _CACHE.get(root)
-    return ver == (cached[1] if cached else version(root))
+    return ver == current(root)
 
 
 def index_html(root: Path = STATIC_DIR, lang: str = "fr") -> str:
     """index.html with versioned URLs, one style sheet and a modulepreload per first-screen module; in English, its
     words already in English (``in_lang``)."""
-    ver, html, _ = _state(root)
-    if lang != "en":
-        return html
-    key = (root, ver)
+    state = _state(root)
     with _LOCK:
-        if key not in _EN:
-            _EN.clear()
-            _EN[key] = in_lang(html, ui_strings(root, "en"))
-        return _EN[key]
-
-
-_EN: dict[tuple, str] = {}
+        if state.html is None:
+            state.html = _render(root, state.version)
+        if lang != "en":
+            return state.html
+        if state.english is None:
+            state.english = in_lang(state.html, ui_strings(root, "en"))
+        return state.english
 # a key of the dictionary: « "empty.title": "…" » or « skip: "…" », its value one JSON-compatible string literal
 _ENTRY = re.compile(r'^\s*(?:"([\w.-]+)"|([A-Za-z_]\w*))\s*:\s*("(?:[^"\\]|\\.)*")\s*,?\s*$', re.M)
 _MULTI = re.compile(r'^\s*(?:"([\w.-]+)"|([A-Za-z_]\w*))\s*:\s*\n\s*("(?:[^"\\]|\\.)*")\s*,?\s*$', re.M)
@@ -220,5 +253,8 @@ def page_lang(accept: str | None) -> str:
 
 def bundle_css(root: Path = STATIC_DIR) -> str:
     """The first screen's style sheets, concatenated in their order."""
-    cached = _CACHE.get(root)
-    return cached[3] if cached else _state(root)[2]
+    state = _CACHE.get(root) or _state(root)
+    with _LOCK:
+        if state.bundle is None:
+            state.bundle = _bundle(root)
+        return state.bundle

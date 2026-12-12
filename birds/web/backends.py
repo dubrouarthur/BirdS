@@ -3311,7 +3311,7 @@ IMAGE_TEXT_CHARS = 6000  # hard cap of one image transcription (a dense A4 page)
 def own_words(content: str) -> str:
     """The user's own text of a turn, without the attachment notes and image transcriptions added to it (a
     regenerated turn comes back as the exact text sent before, notes included)."""
-    from birds.harness.analysis.hooks import strip_note
+    from birds.harness.data_notes import strip_note
 
     content = strip_note(content)  # the data analysis note (a computed result), when a table came with the turn
     cut = len(content)
