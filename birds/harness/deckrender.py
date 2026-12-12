@@ -280,6 +280,29 @@ def _metric_edit(text, old, slides):
     return ""
 
 
+_CONCLUSION = re.compile(
+    r"(?:^|[.!?;]\s+)(?:conclu(?:s|ez)|termin(?:e|ez)|finish|end|conclude) "
+    r"(?:avec|par|with) (?:une? |a )?(?:recommandation|recommendation|action|plan) "
+    r"(?:pour |for |du )?(?:le )?([tq])\s?([1-4])\b", re.I)
+
+
+def _quarter_at_end(text, slides):
+    """A count correction must not silently remove an explicitly requested closing period."""
+    hit = _CONCLUSION.search(text)
+    if not hit or not slides:
+        return ""
+    n = int(hit[2])
+    ordinal = ("premier|first|1er|1st", "deuxième|second|2e|2nd", "troisième|third|3e|3rd",
+               "quatrième|fourth|4e|4th")[n-1]
+    pattern = rf"\b(?:[qt]\s?{n}|(?:{ordinal})\s+(?:trimestre|quarter)|(?:trimestre|quarter)\s+{n})\b"
+    last = next((s for s in reversed(slides) if s.get("layout") != "sources"), {})
+    labels = [str(last.get("title") or "")] + [str(b.get("text") or "") for b in last.get("boxes", [])
+                                              if b.get("role") not in ("chart", "table", "number", "source")]
+    if any(re.search(pattern, label, re.I) for label in labels):
+        return ""
+    return hit[1].upper() + hit[2]
+
+
 def structure_problems(request: str, manifest: dict, previous: dict | None = None) -> list[str]:
     """Only enforce unambiguous lengths. An insertion is relative to the original, including its cover."""
     slides = manifest.get("slides") or []
@@ -315,11 +338,16 @@ def structure_problems(request: str, manifest: dict, previous: dict | None = Non
         if (len(slides) == target + 1 and target > 1 and slides[-1].get("layout") == "closing"
                 and slides[-2].get("layout") in ("chart", "table", "compare", "kpis")):
             # Changing save(sources_slide=False) cannot remove an authored slide.
-            hint = (f" Move the key recommendation into message= on d.{slides[-2]['layout']}() "
+            period = _quarter_at_end(text, slides[:-1])
+            keep = f" for {period} (name {period} explicitly)" if period else ""
+            hint = (f" Move the key recommendation{keep} into message= on d.{slides[-2]['layout']}() "
                     f"(slide {target}) and delete the d.closing() call (slide {target + 1}). "
                     "Keep the data. Changing d.save() alone cannot fix this.")
         problems.append(f"expected exactly {target} slides including the cover and any sources, got {len(slides)}. "
                         + (hint.strip() if hint else "Do not pad the deck or add an unrequested d.closing()."))
+    elif not old and (period := _quarter_at_end(text, slides)):
+        problems.append(f"Keep the recommendation for {period} visible on the final content slide. Name {period} "
+                        "and state the proposed action in its message or title. Do not add a slide")
     if last and slides and last not in str(slides[-1].get("title") or "").lower():
         hint = ("Use d.save(sources_slide=False) to keep credits and references in notes"
                 if slides[-1].get("layout") == "sources" else "Remove a redundant trailing d.closing()")

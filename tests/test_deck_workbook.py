@@ -92,3 +92,24 @@ def test_four_slide_report_fits_french_punctuation_without_losing_data(tmp_path)
     manifest["slides"].append({"layout": "closing"})
     issue, = deckrender.structure_problems(request, manifest)
     assert "message= on d.table()" in issue and "delete the d.closing()" in issue
+
+@pytest.mark.parametrize("conclusion,wording", [
+    ("Conclus avec une recommandation pour T4.", "T4 · Vérifier les écarts chaque semaine"),
+    ("End with a recommendation for Q4.", "Review variances every week in the fourth quarter"),
+])
+def test_shortening_a_deck_does_not_remove_the_requested_conclusion(conclusion, wording):
+    prompt = "4 slides. " + conclusion
+    slides = [{"layout": "cover"}, {"layout": "big_number"}, {"layout": "chart"},
+              {"layout": "table", "boxes": [{"role": "message", "text": "105 vs 100"}]}]
+    manifest = {"slides": slides + [{"layout": "closing", "title": wording}]}
+    problem, = deckrender.structure_problems(prompt, manifest)
+    assert "name " in problem and "4 explicitly" in problem
+    manifest["slides"].pop()
+    problem, = deckrender.structure_problems(prompt, manifest)
+    assert "Do not add a slide" in problem
+    assert not deckrender.structure_problems("4 slides. Ne conclus pas par une recommandation pour T4.", manifest)
+    slides[-1]["notes"] = wording
+    assert deckrender.structure_problems(prompt, manifest)
+    slides[-1]["boxes"][0]["text"] = wording
+    manifest["slides"].append({"layout": "sources"})
+    assert not deckrender.structure_problems(conclusion, manifest)
