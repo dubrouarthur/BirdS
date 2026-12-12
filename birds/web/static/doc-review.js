@@ -21,8 +21,9 @@ export function openReview(file, save, conv) {
     return { n:i+1, url:mediaUrl(p.media, shot?.img), text:shot?.alt || pg.title || "" };
   }).filter(x => x.url);
   if (!pages.length) return;
-  const notes = drafts.get(file) || new Map();
-  drafts.set(file, notes);
+  const draft = drafts.get(file) || {at:0, notes:new Map()};
+  const {notes} = draft;
+  drafts.set(file, draft);
   const title = p.title || file.name;
   const box = h("dialog",{class:"dr", "aria-label":title});
   const btn = (label, fn, cls="btn-quiet") => button(cls+" btn-small", null, label, fn);
@@ -54,11 +55,16 @@ export function openReview(file, save, conv) {
   const tabs = pages.map(({n,url})=>h("button",{type:"button","aria-label":unit+" "+n},
     h("img",{src:url,alt:"",loading:"lazy"}), h("span",{text:n})));
   const rail = h("nav",{"aria-label":L("Aperçus","Previews")},tabs);
-  const prev = btn(L("Précédente","Previous"),()=>go(at-1));
-  const next = btn(L("Suivante","Next"),()=>go(at+1));
+  const nav = (label,delta)=>button("btn-outline btn-icon btn-small","chevron",label,()=>go(at+delta));
+  const prev = nav(L(unit+" précédente","Previous "+unit.toLowerCase()),-1);
+  const next = nav(L(unit+" suivante","Next "+unit.toLowerCase()),1);
   const zoom = btn("150 %",()=>{
-    zoom.textContent = stage.classList.toggle("dr-zoom") ? "100 %" : "150 %";
+    const active = stage.classList.toggle("dr-zoom");
+    zoom.textContent = active ? "100 %" : "150 %";
+    zoom.setAttribute("aria-pressed",String(active));
   });
+  zoom.title = "Zoom";
+  zoom.setAttribute("aria-pressed","false");
   function refresh(){
     apply.disabled = !notes.size || !file.data;
     warning.textContent = !file.data ? L("Fichier indisponible","File unavailable") :
@@ -71,6 +77,7 @@ export function openReview(file, save, conv) {
   }
   function go(i){
     at = Math.max(0,Math.min(pages.length-1,i));
+    draft.at = at;
     const pg = pages[at];
     count.textContent = unit+" "+pg.n+" / "+(p.total || pages.length);
     image.src = pg.url;
@@ -95,8 +102,8 @@ export function openReview(file, save, conv) {
     [L("Relire","Proofread"),L("Corrige les fautes en gardant mon ton.","Proofread while keeping my tone.")]];
   box.append(h("header",{},h("strong",{text:title}),save && btn(L("Télécharger","Download"),save),
     btn(L("Fermer","Close"),()=>box.close(),"btn-outline")),rail,stage,
-    h("aside",{},h("div",{},count,zoom),h("div",{},prev,next),
-      p.total>pages.length && h("small",{text:L("Aperçu partiel","Partial preview")}),
+    h("aside",{},h("div",{},prev,count,next,zoom),
+      p.total>pages.length && h("small",{class:"dr-part",text:L("Aperçu partiel","Partial preview")}),
       h("div",{},presets.map(([label,txt])=>btn(label,()=>{
         note.value = [note.value,txt].filter(Boolean).join(" ").slice(0,1200);
         note.oninput(); note.focus();
@@ -108,5 +115,5 @@ export function openReview(file, save, conv) {
   box.onclose = ()=>box.remove();
   document.body.append(box);
   box.showModal();
-  go(0);
+  go(draft.at);
 }

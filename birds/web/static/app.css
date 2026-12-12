@@ -13993,11 +13993,13 @@ html[data-first] #btn-new {
 .dr nav button {display:block;width:100%;margin-bottom:10px;border:2px solid transparent;border-radius:8px;padding:4px;background:transparent;color:inherit;cursor:pointer}
 .dr nav button[aria-current=true] {border-color:currentColor}
 .dr img {display:block;width:100%;height:auto;background:white;box-shadow:0 2px 12px #1424411f}
-.dr-stage {background:rgb(125 142 165 / .16);padding:20px}
-.dr-stage img {margin:auto;max-width:980px}
+.dr-stage {display:flex;background:rgb(125 142 165 / .16);padding:20px}
+.dr-stage img {flex:none;margin:auto;max-width:980px}
 .dr-zoom img {width:150%;max-width:none}
 .dr aside {display:flex;flex-direction:column;gap:12px}
-.dr aside > div:first-child {justify-content:space-between}
+.dr aside > div:first-child {justify-content:space-between;gap:4px}
+.dr aside > div:first-child button:first-child svg {transform:rotate(180deg)}
+.dr aside > div:first-child strong {font-size:.9rem}
 .dr textarea {font:inherit;color:inherit;background:var(--surface);padding:10px;border:1px solid var(--line);border-radius:10px;min-height:84px;resize:vertical}
 .dr small {color:var(--muted)}
 @media(max-width:850px){
@@ -14005,8 +14007,7 @@ html[data-first] #btn-new {
 .dr[open] {grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}
 .dr nav {display:none}
 .dr aside {display:grid;grid-template-columns:1fr auto;gap:6px;max-height:43dvh}
-.dr aside > div,.dr textarea {grid-column:1/-1}
-.dr aside > div:nth-child(2) {justify-content:space-between}
+.dr aside > div,.dr textarea,.dr-part {grid-column:1/-1}
 .dr aside small {align-self:center}
 .dr textarea {min-height:56px;height:68px}
 }

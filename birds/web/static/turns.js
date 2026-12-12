@@ -1126,7 +1126,8 @@ function renderFiles(turn) {
       const word = ext === "DOCX" && file.data;
       const conv = state.conv;
       const actions = (review || word) && h("div", { class: "file-actions" },
-        review ? button("btn-outline btn-small", "expand", en ? "Review by page" : "Réviser par page",
+        review ? button("btn-outline btn-small", "expand", p.kind === "slides"
+          ? (en ? "Review by slide" : "Réviser par diapositive") : (en ? "Review by page" : "Réviser par page"),
           () => import("./doc-review.js").then(m => m.openReview(file, save, conv))) : null,
         word ? button("btn-outline btn-small", "edit", en ? "Edit in Bird" : "Modifier dans Bird",
           () => lazy.load().then(m => m.canvas.openDocx(conv, {name: file.name, size: file.size, encoding: "base64", content: file.data}))) : null);
