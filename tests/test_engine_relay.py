@@ -422,3 +422,33 @@ def test_http_upstream_stream_keeps_every_event_past_the_blank_separators():
     assert seen[0]["stream"] is True
     u = r.counters.usage("turn-0001")
     assert (u["prompt"], u["completion"]) == (7838, 75)
+
+
+def test_relay_uses_chat_inference_credentials_and_keeps_them_on_provider():
+    import httpx
+
+    from birds.web.settings import Settings
+
+    env = {"BIRD_BASE_URL": "https://a.endpoints.huggingface.cloud/v1", "BIRD_API_KEY": "shared",
+           "BIRD_MODEL_35B_FAST_BASE_URL": "https://b.endpoints.huggingface.cloud/v1"}
+    seen = []
+
+    def serve(request):
+        seen.append(request.headers.get("authorization"))
+        return httpx.Response(200, json=answer())
+
+    def send():
+        cfg = R.config_from(env, KEY)
+        assert cfg.upstream == Settings.from_env(env).model_endpoints["bird-35b-fast"]
+        with httpx.Client(transport=httpx.MockTransport(serve)) as client:
+            R.http_upstream(cfg.upstream, client=client)({"messages": []})
+
+    send()
+    env["BIRD_MODEL_35B_FAST_API_KEY"] = "dedicated"
+    send()
+    del env["BIRD_MODEL_35B_FAST_API_KEY"]
+    for url in ("http://b.endpoints.huggingface.cloud", "https://b.endpoints.huggingface.cloud.example.org",
+                "https://model.example.org", "https://b.endpoints.huggingface.cloud:8888"):
+        env["BIRD_MODEL_35B_FAST_BASE_URL"] = url
+        send()
+    assert seen == ["Bearer shared", "Bearer dedicated", None, None, None, None]

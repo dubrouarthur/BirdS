@@ -652,25 +652,10 @@ def _served(value: str | None) -> str:
 
 def _model_endpoints(env: Mapping[str, str]) -> dict:
     """The endpoints of the models other than the default one (birds/harness/models.py), configured in ``env``."""
-    import dataclasses
-    from urllib.parse import urlsplit
-
     from birds.harness import models
 
-    def hf(url: str | None) -> bool:
-        host = (urlsplit(url or "").hostname or "").lower()
-        return urlsplit(url or "").scheme == "https" and host.endswith(".endpoints.huggingface.cloud")
-
-    out = {}
-    for key, m in models.REGISTRY.items():
-        if key != models.DEFAULT and (ep := models.endpoint(m, env)) is not None:
-            # two Inference Endpoints of the same account take the same access token: without a key of its own, a
-            # second model hosted there uses the default model's (never sent to any other kind of host)
-            own_key = (env.get("BIRD_API_KEY") or "").strip()
-            if ep.api_key is None and own_key and hf(ep.base_url) and hf(env.get("BIRD_BASE_URL")):
-                ep = dataclasses.replace(ep, api_key=own_key)
-            out[key] = ep
-    return out
+    return {key: ep for key, m in models.REGISTRY.items()
+            if key != models.DEFAULT and (ep := models.endpoint(m, env)) is not None}
 
 
 def _zone(value: str | None) -> str:

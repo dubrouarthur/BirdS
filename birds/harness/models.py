@@ -418,6 +418,17 @@ class Endpoint:
 ROUTES = ("raw", "chat", "auto")
 
 
+def _inference_endpoint(url: str | None) -> bool:
+    from urllib.parse import urlsplit
+
+    try:
+        parts = urlsplit(url or "")
+        return (parts.scheme == "https" and parts.username is None and parts.port in (None, 443)
+                and (parts.hostname or "").endswith(".endpoints.huggingface.cloud"))
+    except ValueError:
+        return False
+
+
 def endpoint(m: ModelSpec, env: Mapping[str, str]) -> Endpoint | None:
     """The endpoint configured for ``m`` in ``env``, or None (not configured)."""
     get = lambda k: (env.get(k) or "").strip() or None  # noqa: E731
@@ -427,8 +438,12 @@ def endpoint(m: ModelSpec, env: Mapping[str, str]) -> Endpoint | None:
     route = (get(m.env_route) or "").lower() if m.env_route else ""
     ctx = get(m.env_context) if m.env_context else None
     context = int(ctx) if ctx and ctx.isdigit() and int(ctx) >= 1024 else None
-    return Endpoint(base, get(m.env_model) or m.served, get(m.env_key), route if route in ROUTES else m.route,
-                    context)
+    # Chat, Atelier's relay and its context probe must authenticate identically.
+    # A model's own key always wins. Only two HF inference endpoints share the default key.
+    key = get(m.env_key)
+    if not key and _inference_endpoint(base) and _inference_endpoint(get("BIRD_BASE_URL")):
+        key = get("BIRD_API_KEY")
+    return Endpoint(base, get(m.env_model) or m.served, key, route if route in ROUTES else m.route, context)
 
 
 # what one request needs besides the system message, the history and the answer: this turn's own message, the note
