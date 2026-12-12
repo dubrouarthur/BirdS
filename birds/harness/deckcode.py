@@ -99,7 +99,8 @@ d.kpis(title, [("2,4 M€", "chiffre d'affaires", "+12 % sur un an"), ("18 %", "
 d.two_columns(title, ("Avant", ["…", "…"]), ("Après", ["…", "…"]), message="")
 d.compare(title, ["Solaire", "Éolien"], [("Coût", "…", "…"), ("Emprise", "…", "…")], message="")  # 2-6 rows
 d.table(title, ["Col 1", "Col 2", "Col 3"], [["…", "…", "…"]], message="")
-d.image_text(title, "img2", text="≤ 70 words", side="left")   # or items=[…]
+d.image_text(title, "img2", text="…", side="left")  # 1-3 short sentences OR items=[…] (2-4). Explain one \
+documented detail and why it matters. Vary left/right across photos. Credits are automatic.
 d.timeline(title, [("1887", "Construction"), ("1889", "Ouverture")])  # 2-6 dates, or ["Janvier","Juin"] for a range
 d.steps(title, [("Vérifier", "l'adresse de l'expéditeur"), ("Signaler", "…")])  # 2-5 steps
 d.chart(title, "column", ["T1", "T2", "T3"], {"CA (M€)": [2.0, 2.1, 2.4]}, message="", unit="M€")  \

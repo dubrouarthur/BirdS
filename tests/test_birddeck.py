@@ -50,6 +50,47 @@ def test_the_palettes_are_birds_design_tokens():
         assert pal["chart"] == tokens.PRESETS[name]["office"]["CHART"]
 
 
+@pytest.mark.parametrize("width,height", [(1920, 720), (1600, 900), (600, 1100)])
+def test_complete_native_visual_and_credit_survive_every_image_layout(tmp_path, width, height):
+    from PIL import Image
+    from pptx.enum.shapes import MSO_SHAPE_TYPE
+
+    from birds.harness.deckrender import _overlap
+
+    _assets(tmp_path)
+    Image.new("RGB", (width, height), "white").save(tmp_path / "img1.jpg")
+    meta = json.loads((tmp_path / "images.json").read_text())[0]
+    credit = "Graphique du trimestre — " + "Auteurs et prestataires, " * 6 + "CC BY-SA 4.0"
+    # A revision can bring a new file under the same id with outdated dimensions.
+    meta.update(kind="chart", w=800, h=800, credit=credit)
+    (tmp_path / "images.json").write_text(json.dumps([meta]))
+    d = Deck("Ventes", subtitle="Deuxième trimestre", folder=str(tmp_path))
+    d.cover(image="img1", kicker="Librairie")
+    d.image_text("La presse progresse", "img1", text="Les ventes augmentent en juin.", source=1)
+    d.image_text("Le livre reprend", "img1", items=["Vérifier le stock", ("Priorité", "Réassort")], side="right")
+    d.save(sources_slide=False)
+    prs = Presentation(tmp_path / "out.pptx")
+    manifest = json.loads((tmp_path / "deck.json").read_text())
+    for i, slide in enumerate(prs.slides):
+        pic = next(s for s in slide.shapes if s.shape_type == MSO_SHAPE_TYPE.PICTURE)
+        assert pic.image.blob == (tmp_path / "img1.jpg").read_bytes()
+        assert pic.width / pic.height == pytest.approx(width / height, abs=1e-5)
+        assert not any((pic.crop_left, pic.crop_right, pic.crop_top, pic.crop_bottom))
+        assert pic._element.nvPicPr.cNvPr.get("descr") == meta["alt"]
+        assert credit in slide.notes_slide.notes_text_frame.text
+        assert credit in [s.text for s in slide.shapes if s.has_text_frame]
+        boxes = manifest["slides"][i]["boxes"]
+        image = next(b for b in boxes if b["role"] == "image")
+        assert all(_overlap(image, b) < 0.001 for b in boxes if b.get("pt"))
+        if i == 0 and width / height > 2.5:
+            assert pic.width == prs.slide_width
+            assert slide.shapes.title.top > pic.top + pic.height
+        elif i == 1:
+            assert pic.left + pic.width < slide.shapes.title.left
+        elif i == 2:
+            assert pic.left > slide.shapes.title.left + slide.shapes.title.width
+
+
 def test_every_layout_builds_and_reopens_as_a_real_editable_deck(tmp_path):
     _assets(tmp_path)
     d = _full(tmp_path)
@@ -86,6 +127,9 @@ def test_every_layout_builds_and_reopens_as_a_real_editable_deck(tmp_path):
     (lambda d: d.bullets("T", ["un deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze"]),
      "15 words"),
     (lambda d: d.bullets("T", list("abcdefg")), "7 items"),
+    (lambda d: d.image_text("T", "img1", items=list("abcde")), "5 items"),
+    (lambda d: d.image_text("T", "", text="Légende"), "image id"),
+    (lambda d: d.image_text("T", "img1", text="Détails", items=["A", "B"]), "choose text= or items="),
     (lambda d: d.cover(image="eiffel_tower.jpg"), "image 'eiffel_tower.jpg' is unknown"),
     (lambda d: d.big_number("330 m", "haut", source=7), "source 7 is unknown"),
     (lambda d: d.timeline("T", [(str(1880 + i), "x") for i in range(8)]), "8 dates"),

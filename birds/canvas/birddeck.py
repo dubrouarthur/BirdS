@@ -72,7 +72,7 @@ LINE = 1.2  # line height, in font sizes
 LAYOUTS = ("cover", "section", "bullets", "big_number", "kpis", "two_columns", "compare", "table", "image_text",
            "timeline", "steps", "chart", "quote", "closing", "custom", "sources")  # fmt: skip
 MAX_ITEMS = {"bullets": 5, "kpis": 4, "timeline": 6, "steps": 5, "compare_rows": 6, "table_rows": 8,
-             "closing": 4, "column_items": 5}  # fmt: skip
+             "closing": 4, "column_items": 5, "image_text": 4}  # fmt: skip
 MAX_WORDS = {"item": 14, "message": 22, "title": 14, "cell": 12, "quote": 45, "text": 70}
 PLACEHOLDER = re.compile(
     r"(?i)\b(?:[àa]\s+(?:pr[ée]ciser|compl[ée]ter|chiffrer|d[ée]finir|confirmer|venir|d[ée]terminer)|tbd|tbc|todo|"
@@ -440,7 +440,11 @@ class Deck:
             return None
         if image not in self.credited:
             self.credited.append(str(image))
-        return m
+        # A revision can replace the file without refreshing dimensions in images.json.
+        from PIL import Image
+
+        with Image.open(m["path"]) as actual:
+            return {**m, "ratio": actual.width / actual.height}
 
     # ------------------------------------------------------------ drawing primitives
 
@@ -574,27 +578,55 @@ class Deck:
             self._text(entry, x, y, W - 2 * M, 0.3, str(text).upper(), (14, 12), color or self.accent_ink, True,
                        role="kicker")  # fmt: skip
 
-    def _picture(self, entry, m, x, y, w, h, focus=0.4):
-        """The picture ``m`` filling x, y, w, h (cut to the frame, never stretched)."""
-        pic = entry["_slide"].shapes.add_picture(m["path"], Inches(x), Inches(y), Inches(w), Inches(h))
-        iw, ih = pic.image.size
-        ri, rb = iw / max(1, ih), w / h
-        if ri > rb:
-            cut = (1 - rb / ri) / 2
-            pic.crop_left = pic.crop_right = cut
-        elif ri < rb:
-            cut = 1 - ri / rb
-            pic.crop_top, pic.crop_bottom = cut * focus, cut * (1 - focus)
+    def _picture(self, entry, m, x, y, w, h, *, caption_below=True):
+        """Fit the entire picture in its slot, including screenshot edges, chart axes and logo lettering.
+
+        Read the embedded file, not just the optional dimensions in images.json. Keep the original media
+        and its credit separately editable. Never place a caption over busy or unknown image colours.
+        """
+        caption = str(m.get("credit") or "")
+        caption_h = text_height([caption], w - M, 10) + 0.06 if caption and caption_below else 0
+        available = h - (caption_h + 0.12 if caption_h else 0)
+        ph = min(available, w / m["ratio"])
+        pw = ph * m["ratio"]
+        px = x + (w - pw) / 2
+        py = y + (available - ph) / 2
+        pic = entry["_slide"].shapes.add_picture(m["path"], Inches(px), Inches(py), Inches(pw), Inches(ph))
         if m.get("alt"):
             pic._element.nvPicPr.cNvPr.set("descr", str(m["alt"])[:250])
-        entry["images"].append({"id": m["id"], "credit": str(m.get("credit") or "")})
-        entry["boxes"].append({"role": "image", "x": x, "y": y, "w": w, "h": h})
-        return pic
+        entry["images"].append({"id": m["id"], "credit": caption})
+        entry["boxes"].append({"role": "image", "x": px, "y": py, "w": pw, "h": ph})
+        if caption_h:
+            color = self.c["on-dark"] if entry.get("_dark") else self.c["muted"]
+            self._text(entry, x + M / 2, py + ph + 0.12, w - M, caption_h, caption, (10,), color,
+                       align="c", role="credit")
 
-    def _credit(self, entry, m, x, y, w, color=None):
-        if m.get("credit"):
-            self._text(entry, x, y, w, 0.25, str(m["credit"])[:140], (10, 9), color or self.c["muted"],
-                       role="credit")  # fmt: skip
+    def _panorama(self, e, m, kicker, subtitle):
+        """A wide photograph can span the whole cover with speaker text in two columns underneath."""
+        height = W / m["ratio"]
+        if height > 5.45 or height < 3.2:
+            return False
+        # The credit stays in the dark area, away from the image. Let a long headline use a side layout.
+        caption = str(m.get("credit") or "")
+        cap_h = text_height([caption], W - 2 * M, 10) + 0.1 if caption else 0
+        top = height + 0.22
+        room = H - top - cap_h - 0.18
+        title_y = top + (0.38 if kicker else 0)
+        tw = 7.5 if subtitle else W - 2 * M
+        if (text_height([self.title], tw, 36, True) > room - (title_y - top)
+                or (subtitle and text_height([subtitle], W - 3 * M - tw, 18) > room)
+                or (kicker and text_width(str(kicker).upper(), 14, True) > tw)):
+            return False
+        self._picture(e, m, 0, 0, W, height, caption_below=False)
+        if caption:
+            self._text(e, M, H - cap_h - 0.1, W - 2 * M, cap_h, caption, (10,), self.c["on-dark"], role="credit")
+        if kicker:
+            self._text(e, M, top, tw, 0.32, str(kicker).upper(), (14,), self.c["on-dark"], True, role="kicker")
+        self._title(e, self.title, M, title_y, tw, room - (title_y - top), "FFFFFF", (56, 50, 44, 40, 36), anchor="m")
+        if subtitle:
+            self._text(e, tw + 2 * M, top, W - 3 * M - tw, room, subtitle, (24, 22, 20, 18),
+                       self.c["on-dark"], anchor="m", role="subtitle")
+        return True
 
     def _items(self, entry, items, x, y, w, h, sizes=(22, 20, 18), marker=True, color=None, head_color=None,
                center=False, ruled=False):  # fmt: skip
@@ -645,14 +677,14 @@ class Deck:
             fx = entry.get("_fx", M)
             self._text(entry, fx, 6.98, W - M - fx - 0.8, 0.28, (line + " · ".join(cites))[:170], (11, 10), color,
                        role="source")  # fmt: skip
-        if entry["layout"] not in ("cover",) and not entry.get("_no_number"):
+        if entry["layout"] != "cover":
             self._text(entry, W - M - 0.6, 6.98, 0.6, 0.28, str(entry["n"]), (11,), color, align="r", role="number")
 
     # ------------------------------------------------------------ the layouts
 
     def cover(self, image: str | None = None, kicker: str = "", notes: str | None = None) -> None:
         """The title slide: the deck's title and subtitle on the dark colour; ``image`` (an id of images.json)
-        fills the right part; ``kicker``: one short line above the title (an event, a date, a team)."""
+        sits above or beside the title; ``kicker``: one short line above the title (an event, a date, a team)."""
         e = self._new("cover", self.title, notes, kicker=kicker, bg="dark")
         e["_dark"] = True
         # A description of the format and the audience already named above the title
@@ -669,8 +701,14 @@ class Deck:
                and text_height([subtitle], 7.15, 20) <= 1.6)
         tw = 6.6 if m else 7.15 if art else W - 2 * M
         if m:
-            self._picture(e, m, 7.6, 0, W - 7.6, H)
-            self._credit(e, m, 7.75, H - 0.38, W - 7.9, "FFFFFF")
+            if self._panorama(e, m, kicker, subtitle):
+                return
+            # Give a short heading more room for its illustration without squeezing a longer subtitle.
+            if (m["ratio"] > 1 and text_height([self.title], 5.1, 40, True) <= 2.6
+                    and (not subtitle or text_height([subtitle], 5.1, 20) <= 1.6)
+                    and (not kicker or text_width(str(kicker).upper(), 14, True) <= 5.1)):
+                tw = 5.1
+            self._picture(e, m, 2 * M + tw, 0.15, W - (2 * M + tw), H - 0.3)
         sizes = (60, 54, 48, 44, 40, 36)
         if not subtitle and not m:
             sizes = (76, 68, *sizes)
@@ -996,33 +1034,62 @@ class Deck:
 
     def image_text(self, title: str, image: str, text: str = "", items: list | None = None, side: str = "left",
                    kicker: str = "", source=None, notes: str | None = None) -> None:  # fmt: skip
-        """A picture (an id of images.json) on one ``side`` (left | right) of the slide, full height, its credit
-        under it; the title and a short ``text`` (≤ 70 words) or 2-4 ``items`` on the other side."""
+        """An uncropped picture beside a short text or 2-4 items. The copy and visual share an optical centre."""
         e = self._new("image_text", title, notes, source, kicker)
         m = self._image(e["_where"], image)
-        pw = 5.6
         left = side != "right"
-        px = 0 if left else W - pw
-        tx = pw + 0.6 if left else M
-        tw = W - pw - 0.6 - M
-        e["_fx"] = tx
-        e["_no_number"] = not left
-        if m:
-            self._picture(e, m, px, 0, pw, H)
-            self._fill(e["_slide"], px, H - 0.42, pw, 0.42, "000000", e, role="credit-band")
-            self._credit(e, m, px + 0.15, H - 0.36, pw - 0.3, "FFFFFF")
-        else:
-            self._fill(e["_slide"], px, 0, pw, H, self.c["tint"], e)
-        if kicker:
-            self._text(e, tx, 0.45, tw, 0.3, str(kicker).upper(), (14, 12), self.accent_ink, True, role="kicker")
-        self._title(e, title, tx, 0.75, tw, 1.5, sizes=(32, 30, 28, 26))
+        if image in (None, ""):
+            self.problems.append(f"{e['_where']}: use an image id from images.json or a layout without a picture")
         if text:
+            if items:
+                self.problems.append(f"{e['_where']}: choose text= or items=, move extra details to notes=")
             self._check_text(e["_where"], "text", text, MAX_WORDS["text"])
-            self._text(e, tx, 2.5, tw, 3.9, text, (22, 20, 18), self.c["ink"], role="text")
-        elif items:
-            self._items(e, list(items)[:4], tx, 2.5, tw, 3.9, sizes=(20, 18))
-        else:
+            lines = [text]
+        elif not items:
             self.problems.append(f"{e['_where']}: give text= or items= beside the picture")
+            lines = []
+        else:
+            items = list(items)
+            limit = MAX_ITEMS["image_text"]
+            if len(items) > limit:
+                self.problems.append(f"{e['_where']}: {len(items)} items, at most {limit}: merge or split over two slides")
+                items = items[:limit]
+            lines = [" — ".join(map(str, it)) if isinstance(it, (list, tuple)) else str(it) for it in items]
+
+        def copy_height(width, size):
+            return text_height(lines, width if text else width - 0.38, size, gap=0.9 * size)
+
+        # A roomy landscape or chart gets the larger side of the spread. Yield room to longer copy before
+        # stepping down font size. Keep the footer clear across the whole slide, whichever side holds the image.
+        tw = W - 5.6 - 2 * M
+        widths = (4.55, 5.15, 5.85) if m and m["ratio"] > 1 else ()
+        for width in widths:
+            if (text_height([title], width, 30, True) > 1.55
+                    or (kicker and text_width(str(kicker).upper(), 14, True) > width)):
+                continue
+            if copy_height(width, 20) <= 3.9:
+                tw = width
+                break
+        pw = W - 2 * M - tw
+        px = 0 if left else W - pw
+        tx = pw + M if left else M
+        if m:
+            self._picture(e, m, px, 0.3, pw, 6.4)
+        # Centre the actual lines, not a box sized for the longest possible text.
+        sizes = (36, 34, 32, 30, 28, 26)
+        max_h = 1.55 if kicker else 2.02
+        th = next((h for pt in sizes if (h := text_height([title], tw, pt, True)) <= max_h), max_h)
+        bh = min(3.9, copy_height(tw, 22 if text else 21))
+        y = 3.5 - (th + 0.27 + bh + (0.47 if kicker else 0)) / 2
+        if kicker:
+            self._text(e, tx, y, tw, 0.35, str(kicker).upper(), (14, 12), self.accent_ink, True, role="kicker")
+            y += 0.47
+        self._title(e, title, tx, y, tw, th, sizes=sizes)
+        y += th + 0.27
+        if text:
+            self._text(e, tx, y, tw, bh, text, (22, 20, 18), self.c["ink"], role="text")
+        elif items:
+            self._items(e, items, tx, y, tw, bh, sizes=(21, 20, 18))
         self._footer(e)
 
     def timeline(self, title: str, events: list, kicker: str = "", source=None, notes: str | None = None) -> None:
