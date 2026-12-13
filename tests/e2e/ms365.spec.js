@@ -54,7 +54,9 @@ async function pane(browser,origin,host,width,language="fr-FR",boot="normal",cha
         "if(window.preparationError)throw Error(window.preparationError);"+
         "const apply=async()=>{if(window.applyError)throw Error(window.applyError);window.writes.push(actions)};"+
         "apply.revise=next=>{actions=next};return apply;}"});
+    if(nativeAdapter && url===root+"excel-context.js")return route.fulfill({contentType:mime.js,path:path.join(folder,"excel-context.js")});
     if (url===root+"excel-context.js") return route.fulfill({contentType:"text/javascript",body:
+      "export async function captureExcelTarget(){return {}}"+
       "export async function captureRange(){window.reads++;if(window.refuse)throw Error(window.refuse);"+
       "return {address:'Budget!B2:B3',values:[['42,50 €'],['124 €']]}}"+
       "export async function verifyRange(){if(window.changed)throw Error('changed')}"});
@@ -697,6 +699,107 @@ async function longBudgetHistory(browser,oversized){
   await p.close();
 }
 
+// The user changes worksheet while a follow-up is still at the agent. Its
+// response must not be approved against the newly active sheet by accident.
+async function cancelExcelRead(browser,width,lang){
+  const fr=lang==="fr";
+  const {p,state,requests,errors}=await pane(browser,hosted,"Excel",width,fr?"fr-FR":"en-US","normal",true,true);
+  const press=selector=>width<=320?p.tap(selector):p.press(selector,"Enter");
+  await p.clock.install();
+  await p.evaluate(async()=>{
+    const {host}=await import("./test-host.js");
+    window.book=host();
+    const run=Excel.run;
+    let reads=0;
+    window.held=[];
+    // Hold the first two captures, then the third turn's read-only preview check.
+    Excel.run=fn=>[1,2,4].includes(++reads)
+      ? new Promise(resolve=>window.held.push(()=>resolve(run(fn)))) : run(fn);
+  });
+  const draft=fr?"Écris un titre en A1.":"Write a title in A1.";
+  const answer=title=>({json:{engine:"qwen-code",message:title,
+    actions:[{op:"write_table",sheet:"",address:"A1",rows:[[title]]}]}});
+  state.reply=answer("Old");
+  await p.fill("#goal",draft);
+  for(const n of [1,2,3]){
+    await press("#plan");
+    await p.waitForFunction(count=>window.held.length===count,n);
+    if(n===2)await p.clock.fastForward(115001);
+    else await press("#plan-stop");
+    await p.waitForSelector("#goal:enabled");
+    assert.equal(await p.inputValue("#goal"),draft);
+    assert.match(await p.innerText("#status"),n===2?/indisponible|unavailable/:(fr?/Demande annulée/:/Request cancelled/));
+    assert.equal(requests.length,n===3?1:0);
+    assert.ok(await p.isHidden("#preview"));
+  }
+  await view(p,"excel-stop-"+lang);
+  const next=fr?"Écris Budget en A1.":"Write Budget in A1.";
+  state.reply=answer("Budget");
+  await p.fill("#goal",next);
+  await press("#plan");
+  await p.waitForSelector("#apply-plan:enabled");
+  await p.evaluate(()=>{for(const release of window.held.reverse())release()});
+  await press("#apply-plan");
+  await p.waitForSelector("#goal:enabled");
+  assert.equal(await p.evaluate(()=>window.book.cell(0,0).value),"Budget");
+  assert.deepEqual(requests.map(r=>r.body),[{host:"excel",lang,instruction:draft},{host:"excel",lang,instruction:next}]);
+  assert.deepEqual(errors,[]);
+  await p.close();
+}
+
+async function switchWhileThinking(browser,width,lang){
+  const fr=lang==="fr";
+  const {p,state,requests,errors}=await pane(browser,hosted,"Excel",width,fr?"fr-FR":"en-US","normal",true,true);
+  const press=selector=>width<=320?p.tap(selector):p.press(selector,"Enter");
+  await p.evaluate(async()=>{
+    const {host}=await import("./test-host.js");
+    const excel=window.book=host();
+    excel.active.name="Private ledger";
+    excel.state.sheets.push(excel.sheet("Private notes"));
+  });
+  const first=fr?"Propose un titre pour mon suivi.":"Suggest a title for my tracker.";
+  const title=fr?"Mes dépenses":"My spending";
+  const instruction=fr?"Écris ce titre en A1.":"Write this title in A1.";
+  state.reply={json:{engine:"qwen-code",message:title,actions:[]}};
+  await p.fill("#goal",first);
+  await press("#plan");
+  await p.getByText(title,{exact:true}).waitFor();
+  state.reply={json:{engine:"qwen-code",message:"OK",actions:[{op:"write_table",sheet:"",address:"A1",rows:[[title]]}]}};
+  state.hold=true;
+  const pending=new Promise(resolve=>state.notified=resolve);
+  await p.fill("#goal",instruction);
+  await press("#plan");
+  await pending;
+  await p.evaluate(()=>{window.book.state.active=window.book.state.sheets[1]});
+  state.hold=false;
+  await state.release();
+  await p.waitForSelector("#goal:enabled");
+  await view(p,"excel-switch-"+lang);
+  if(await p.isEnabled("#apply-plan")){
+    await press("#apply-plan");
+    await p.waitForSelector("#goal:enabled");
+  }
+  assert.deepEqual(await p.evaluate(()=>window.book.state.writes),[],"the follow-up cannot write to the new sheet");
+  assert.ok(await p.isHidden("#preview"));
+  assert.ok(await p.isDisabled("#apply-plan"));
+  assert.match(await p.innerText("#status"),fr?/a changé.*feuille active/:/changed.*active worksheet/);
+  assert.equal(await p.inputValue("#goal"),instruction);
+
+  // Retry on the intended sheet. No workbook identifier or rejected proposal
+  // may leave the pane or replace the conversation's previous response.
+  await p.evaluate(()=>{window.book.state.active=window.book.active});
+  await press("#plan");
+  await p.waitForSelector("#apply-plan:enabled");
+  await press("#apply-plan");
+  await p.waitForSelector("#goal:enabled");
+  assert.deepEqual(await p.evaluate(()=>window.book.state.sheets.map(s=>window.book.cell(0,0,s).value)),[title,""]);
+  const followup={host:"excel",lang,instruction,history:[{role:"user",content:first},{role:"assistant",content:title}]};
+  assert.deepEqual(requests.map(r=>r.body),[{host:"excel",lang,instruction:first},followup,followup]);
+  assert.deepEqual(errors,[]);
+  await p.close();
+  console.log("Excel",width,lang,"held follow-up, changed sheet, private retry OK");
+}
+
 // Real Excel adapter, queued synthetic host. Only the follow-up may reach the mock server.
 async function budgetShares(browser,width,lang){
   const fr=lang==="fr";
@@ -977,6 +1080,8 @@ async function revisePreview(browser,host,width,language){
 (async()=>{
   const browser=await chromium.launch();
   try {
+    for (const [width,lang] of [[320,"fr"],[400,"en"]]) await cancelExcelRead(browser,width,lang);
+    for (const [width,lang] of [[320,"fr"],[400,"en"]]) await switchWhileThinking(browser,width,lang);
     for (const [width,lang] of [[320,"fr"],[400,"en"]]) await styleCover(browser,width,lang);
     for (const [width,lang] of [[320,"fr"],[400,"en"]]) await budgetShares(browser,width,lang);
     for (const [width,fr] of [[320,true],[400,false]]) await revisedBudgetHistory(browser,width,fr);
