@@ -275,9 +275,8 @@ function fileTitle(step) {
   return typeof title === "string" ? title.trim().replace(/\s+/g, " ") : "";
 }
 
-// A different file is never proof that this one arrived. Keep only the latest
-// failed attempt at the same target and retire it after a matching success.
-function missingFiles(turn) {
+// An empty draft is still missing, but supersedes the previous retry.
+function unresolvedFiles(turn) {
   const pending = new Map();
   if (turn.status === "running" || turn.shared) return [];
   for (const s of turn.steps || []) {
@@ -285,15 +284,15 @@ function missingFiles(turn) {
     const title = fileTitle(s).toLowerCase();
     const key = s.tool + "/" + (title ? "t" + title : s.index);
     if (s.status === "done" || s.status === "denied" || s.retried) pending.delete(key);
-    else if (s.status === "error") pending.set(key, s);
+    else if (s.status === "error" || s.status === "empty") pending.set(key, s);
   }
   return [...pending.values()];
 }
 
-// Reconcile the checklist only when the last failed file of this kind was recovered.
+// Complete the group only after the last recovery.
 export function recovered(turn, tool) {
   const plan = turn.plan;
-  if (!plan?.partial || !plan.final || !Array.isArray(plan.items) || missingFiles(turn).some(s => s.tool === tool) ||
+  if (!plan?.partial || !plan.final || !Array.isArray(plan.items) || unresolvedFiles(turn).some(s => s.tool === tool) ||
       turn.steps.some(s => s.tool === tool && s.status === "denied")) return;
   const kind = tool.slice(5);
   const item = plan.items.find(i => i.kind === kind && i.status === "failed");
@@ -506,7 +505,7 @@ function stepRow(turn, raw, asking) {
         h("p", { class: "hint step-trail", text: t("steps.trail", { trail: step.info.trail }) }),
       (step.repairs || []).length > 0 &&
         h("p", { class: "step-repairs" }, icon("check"), t("steps.repaired", { n: step.repairs.length })),
-      step.status === "error" && missingFiles(turn).includes(raw) &&
+      step.status === "error" && unresolvedFiles(turn).includes(raw) &&
         retryButton(turn, raw, "btn-outline btn-small", { "data-retry-step": String(raw.index) }),
     ),
   );
@@ -2764,12 +2763,19 @@ function fillAssistant(el, turn, isLast) {
   if (hasText) paintMarkdown(turn, entry);
   const mode = turn.mode || activeMode();
   const planEl = renderPlan(turn);
-  const missing = missingFiles(turn);
+  const pending = unresolvedFiles(turn);
+  const missing = pending.filter(s => s.status === "error");
   const left = turn.plan?.items?.filter(i => i.status !== "done");
-  if (left?.length === 1 && missing.some(s => s.tool === "make_" + left[0].kind))
-    planEl?.querySelector(".tplan-missing")?.remove();
-  // a failed answer says it once (C8): the error card is the one alert, the checklist above it turns neutral grey
-  // and folded (still there to open; the card itself says how many steps were done)
+  const warning = planEl?.querySelector(".tplan-missing");
+  if (warning && left?.length === 1) {
+    const sameKind = pending.filter(s => s.tool === "make_" + left[0].kind);
+    const drafts = sameKind.filter(s => s.status === "empty");
+    // Retry cards already name their own file.
+    if (drafts.length === 1 && fileTitle(drafts[0]))
+      warning.querySelector("span").textContent = t("plan.draft.empty", { title: fileTitle(drafts[0]).slice(0, 140) });
+    else if (!drafts.length && sameKind.length) warning.remove();
+  }
+  // A failed answer has one alert. Keep its checklist folded.
   const planBox = turn.status === "error" ? planEl?.querySelector("details.tplan") : null;
   if (planBox) {
     planBox.classList.add("tplan-failed");

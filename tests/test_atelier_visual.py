@@ -82,6 +82,36 @@ def test_review_only_accepts_bounded_observations_and_preserves_playwright_facts
         assert report["ok"] and not card["looked"] and "review" not in card
 
 
+@pytest.mark.parametrize("case,expected", [
+    ("duplicate", ["360", "360-dark", "1280"]), ("no_mobile_measurement", ["1280"]), ("no_measurement", []),
+])
+def test_review_only_sends_distinct_views_with_a_browser_measurement(case, expected):
+    def shot(width, scheme, color):
+        data = io.BytesIO()
+        Image.new("RGB", (min(width, 640), 240), color).save(data, format="JPEG")
+        return {"width": width, "scheme": scheme, "jpeg": base64.b64encode(data.getvalue()).decode()}
+
+    row = {"rendered": True, "overflow_px": 0}
+    widths = {360: row, 1280: row} if case == "duplicate" else {1280: row} if case == "no_mobile_measurement" else {}
+    result = pagecheck.parse({"ok": True, "widths": widths, "shots": [
+        shot(360, "light", "green"), shot(360, "light", "red"),
+        shot(360, "dark", "green"), shot(1280, "light", "green"),
+    ]})
+    report = {"card": result.preview_card("en"), "ok": result.ok, "problems": []}
+    ctx = Obj(seconds_left=lambda: 180, cancel=threading.Event())
+    images = []
+
+    def review(messages, *a, **kw):
+        images.extend(_images(messages))
+        return {"text": '{"issues":[]}'}
+
+    atelier_visual.review(Obj(chat=review, router_structured=""), result, ctx, report)
+    assert report["card"]["looked"] == expected
+    assert report["card"]["review_state"] == ("complete" if expected else "skipped")
+    assert [w for w, _ in images] == [640 if key == "1280" else 360 for key in expected]
+    assert all(g > r for _, (r, g, _) in images)
+
+
 def test_no_visual_inference_or_receipt_when_budget_is_short_or_cancelled():
     check = pagecheck.PageCheck("checked", shots=(pagecheck.Shot(360, "light", "local"),))
     ctx = Obj(seconds_left=lambda: 10, cancel=threading.Event())

@@ -283,16 +283,19 @@ _INTRO_LENGTH = re.compile(
 
 def word_problems(request: str, manifest: dict, previous: dict | None) -> list[str]:
     """Explicit constraints take priority over a report's usual target length."""
+    from birds.harness import wordbody
+
     errors = []
     # Guard empty shells without requiring a word count. A table, image, form or explicitly requested outline
     # can stand alone. Missing block metadata in an older revision is not evidence that its body is blank.
     if "blocks" in manifest:
         body = [b for b in (manifest["blocks"] or []) if b.get("kind") not in ("cover", "toc", "page_break")
-                and (b.get("kind") not in ("para", "heading") or str(b.get("text") or "").strip())]
-        if not body:
-            errors.append("the document is empty — add the requested content")
-        elif (not previous and all(b.get("kind") == "heading" for b in body)
-              and not re.search(r"\b(?:plan|outline|structure|sommaire|titres?|headings?|template|modèle)\b", request, re.I)):
+                and (b.get("kind") not in ("para", "heading") or wordbody.visible(str(b.get("text") or "")))]
+        cover_only = [b.get("kind") for b in manifest["blocks"] or []] == ["cover"]
+        if not body and not (cover_only and wordbody.cover_requested(request, previous)):
+            errors.append("the document is empty — restore the requested body content")
+        elif (body and not previous and all(b.get("kind") == "heading" for b in body)
+              and not wordbody.outline_requested(request) and not wordbody.cover_requested(request)):
             errors.append("the document contains only headings — add the requested content under them")
     if previous:
         for keep in _PRESERVE.finditer(request.lower()):

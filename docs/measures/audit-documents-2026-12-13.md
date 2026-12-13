@@ -64,6 +64,13 @@ Le chat propose de retrouver le fichier manquant, conserve les autres et prévie
 ne peut pas les garder. Les essais PowerPoint portent sur les liens, sauts de ligne et objets
 masqués après traduction. L’Atelier vérifie que le résultat des tests correspond à la version enregistrée.
 
+## Corps du rapport et reprise du chat
+
+Le [cycle de 7 h 30](cycle-2026-12-13-0730.md) distingue un rapport vide d’une page de garde demandée seule.
+Il protège le corps d’un document contre une suppression involontaire lors d’une retouche de couverture.
+Après la récupération d’un autre rapport, le chat garde le nom du brouillon manquant et le plan incomplet.
+Dans Excel pour Microsoft 365, une estimation sans montants appelle désormais une précision avant insertion.
+
 ## Prochaines vérifications
 
 Le [cycle de 5 h 30](cycle-2026-12-13-0530.md) couvre la séquence édition, traduction puis nouvelle modification en Word et corrige les formules françaises dans Excel. Restent à comparer les documents complexes dans Microsoft 365 et les demandes de réécriture libre qui suivent une autre voie.

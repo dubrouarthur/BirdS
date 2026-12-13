@@ -125,6 +125,52 @@ def test_a_part_fetched_from_outside_is_refused(tmp_path):
 
 
 @LO
+@pytest.mark.parametrize("lang,request_text", [
+    ("fr", "Crée seulement la page de garde de mon dossier."),
+    ("en", "Make just a cover page for my report."),
+])
+def test_cover_only_when_requested_and_no_trailing_page(cfg, tmp_path, lang, request_text):
+    code = 'from birddoc import Doc\nd = Doc("Orion", kind="memo", lang="' + lang + '")\nd.cover()\nd.save()'
+    ctx = _ctx(cfg, tmp_path, request_text)
+    ctx.lang = lang
+    doccode.run(None, {"code": code, "pdf": True}, _Run(), ctx, "docx")
+    assert ctx.step_info["document"]["pages"] == 1
+    docx = tmp_path / ctx.files[0]
+    assert "Orion" in [p.text for p in Document(docx).paragraphs]
+    prior = docx.read_bytes()
+    other = _ctx(cfg, tmp_path, "Rédige un rapport complet avec une page de garde.")
+    with pytest.raises(guard.ToolError, match="empty"):
+        doccode.run(None, {"code": code}, _Run(), other, "docx")
+    assert not other.files and docx.read_bytes() == prior
+
+
+@LO
+def test_cover_edit_does_not_drop_the_body_or_prevent_standalone_export(cfg, tmp_path):
+    ctx = _ctx(cfg, tmp_path, "Crée un rapport Word.")
+    code = ('from birddoc import Doc\nd = Doc("Orion", kind="memo", lang="fr")\n'
+            'd.cover()\nd.para("Corps à garder.")\nd.save()')
+    doccode.run(None, {"code": code}, _Run(), ctx, "docx")
+    first = tmp_path / ctx.files[0]
+    original = first.read_bytes()
+    change = {"path": first.name, "replace": [{"old": 'd.para("Corps à garder.")', "new": ""}]}
+    edit = _ctx(cfg, tmp_path, "Modifie uniquement la page de garde.")
+    with pytest.raises(guard.ToolError, match="body"):
+        doccode.run(None, change, _Run(), edit, "docx")
+    assert not edit.files and original == first.read_bytes()
+    extract = _ctx(cfg, tmp_path, "Extrais uniquement la page de garde.")
+    doccode.run(None, change, _Run(), extract, "docx")
+    assert extract.files[0].endswith("-v2.docx") and original == first.read_bytes()
+    translate = _ctx(cfg, tmp_path, "Translate to English, then export to PDF.")
+    doccode.run(None, {"path": Path(extract.files[0]).name, "pdf": True,
+                       "replace": [{"old": 'lang="fr"', "new": 'lang="en"'}]}, _Run(), translate, "docx")
+    assert translate.files[0].endswith("-v3.docx") and translate.step_info["document"]["pages"] == 1
+    assert len(translate.files) == 2 and original == first.read_bytes()
+    # English month day, year regardless of the calendar date on the runner.
+    cover = Document(tmp_path / translate.files[0])
+    assert any(", " in p.text and p.text[-4:].isdigit() for p in cover.paragraphs)
+
+
+@LO
 def test_a_document_is_made_rendered_and_then_changed_as_its_next_version(cfg, tmp_path):
     ctx = _ctx(cfg, tmp_path)
     text = doccode.run(None, {"code": WORD, "pdf": True}, _Run(), ctx, "docx")

@@ -361,7 +361,7 @@ def bind(request, settings, model_key=None):
 def attempt(agent, request, ctx, extra, prompt, history, lang, tainted):
     from birds.harness.llm import Cancelled
 
-    from . import canvas_web, canvas_work, codegit_web
+    from . import canvas_work, codegit_web
 
     execute = getattr(request, "atelier_turn", None)
     if not execute:
@@ -392,6 +392,23 @@ def attempt(agent, request, ctx, extra, prompt, history, lang, tainted):
             extra["atelier_limit"] = limit
         return None
     run, commits = result
+    # Only the final project read can confirm that the displayed revision is
+    # still the one we checked. Save that result for a reload on another worker.
+    finished = False
+    try:
+        run = _finalize(run, commits, agent, ctx, extra, lang)
+        finished = True
+        return run
+    finally:
+        if receipt is not None:
+            receipt.end(commits[-1] if commits else None, extra.get("aid"), extra.get("version") or None,
+                        bool(run.report.get("engine_failure")),
+                        incomplete=not finished or bool(run.report.get("atelier_incomplete")))
+
+
+def _finalize(run, commits, agent, ctx, extra, lang):
+    from . import canvas_web, canvas_work
+
     run.report["engine_mode"] = "atelier"
     page = run.report.pop("atelier_page", None)
     expected = commits[-1] if commits else extra.get("base")
@@ -399,9 +416,6 @@ def attempt(agent, request, ctx, extra, prompt, history, lang, tainted):
     if stale_page or (extra.get("new") and not extra.get("base") and not commits):
         run.report["atelier_incomplete"] = True
     notice = run.report.get("atelier_notice")
-    if receipt is not None:
-        receipt.end(commits[-1] if commits else None, extra.get("aid"), extra.get("version") or None,
-                    bool(run.report.get("engine_failure")), incomplete=bool(run.report.get("atelier_incomplete")))
     if run.report.get("atelier_recovery_pending"):
         run.chips = []  # never suggest repeating a command whose outcome is still unknown
         return run
@@ -424,6 +438,8 @@ def attempt(agent, request, ctx, extra, prompt, history, lang, tainted):
     # revision and flags that change, even on a read-only turn. Preserve its summary.
     incomplete = run.report.get("atelier_incomplete")
     run = canvas_work.finish(run, loop, ctx, lang)
+    if run.report.get("project_error"):
+        run.report["atelier_incomplete"] = True
     if stale_page or (not incomplete and run.report.get("atelier_incomplete")):
         run.answer = _without_verdict(run.answer, unsaved=False)
     # A picture receipt can replace the model's answer during finalization.
@@ -636,9 +652,13 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                 _check_stop(ctx, receipt)
             page = None
             head = commits[-1] if commits else None
-            if (not head and result.ok and not result.saved and not ctx.cancel.is_set()
-                    and any(s.tool == "check_page" and not s.error for s in run.steps)):
-                head = ws.st["sync"].get("commit")
+            previewed = any(s.tool == "check_page" and not s.error for s in run.steps)
+            # A successful CLI preview can accompany a README-only commit or an
+            # identical harvest. Neither prepares an HTML snapshot at save time.
+            # Re-read only the accepted revision, never another writer's live tree.
+            if (previewed and result.ok and not ctx.cancel.is_set() and not snapshot.head
+                    and not (result.saved and (result.saved.conflicts or result.saved.skipped))):
+                head = head or ws.st["sync"].get("commit")
                 snapshot.unchanged(projects, token, head)
             if result.ok and head and not ctx.cancel.is_set():
                 stage = "page"
@@ -647,12 +667,12 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                                        client=ws._client, health=health, ctx=ctx,
                                        reviewer=agent.llm if vision else None)
                 _check_stop(ctx, receipt)
-                if page:
-                    page["head"] = head
-                    run.report["atelier_page"] = page
         if result.ok and ctx.cancel.is_set():
-            # A stop can arrive during the final read or file harvest. Keep the commit and usage.
+            # Keep the commit and usage, but never publish screenshots from a cancelled review.
             result.ok, result.reason, result.answer = False, "stopped", engine.failure("stopped", lang)
+        elif page:
+            page["head"] = head
+            run.report["atelier_page"] = page
         if not result.ok:
             run.report["engine_failure"] = result.reason
             reason = result.reason if result.reason in engine.FAILURES else "failed"
@@ -680,9 +700,17 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         if pending:
             run.report["atelier_plan_open"] = True
             notice = " ".join(filter(None, (notice, plan.notice(lang))))
-        if page and page["problems"] and reason != "stopped":
+        if not reason and page and page["problems"]:
             notice = " ".join(filter(None, (notice, *page["problems"])))
             reason = "page_issue"
+        elif not reason and previewed and result.ok and not (page and page["checked"]) and not save_note:
+            # An explicit preview step needs a receipt for the saved tree. A
+            # missing or expired final check stays partial, including after reload.
+            reason = "page_issue"
+            if not page:
+                warning = ("Je n’ai pas pu vérifier le rendu de la version enregistrée." if lang != "en" else
+                           "I couldn’t verify the rendering of the saved version.")
+                notice = " ".join(filter(None, (notice, warning)))
         # A concurrent edit can merge without a conflict. sync.accept lists the paths
         # that differ from the machine in resend, including server-side page splits.
         # Only the later browser check can still cover this exact Git tree.

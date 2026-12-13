@@ -62,8 +62,14 @@ class Batch:
 
     def conflicts(self, content, files):
         """Return the contradicted sentences only."""
+        if content.lstrip().startswith(("{", "[")):
+            return []
+        if self.failed and not self.done and not files:
+            # No file at all. A useful answer in chat can still be ready to copy.
+            # Do not treat a bare "ready", an Office product or inline instructions as a receipt.
+            return [s for s, prose in _parts(content) if prose and _absent_file_claim(s)]
         counts = self.counts(files)
-        if not counts or content.lstrip().startswith(("{", "[")):
+        if not counts:
             return []
         return [s for s, prose in _parts(content) if prose and self._contradicted(s, counts, len(files))]
 
@@ -94,7 +100,9 @@ class Batch:
         if not bad:
             return content
         labels = ", ".join(_LABEL[k] for k in self.failed)
-        if len(self.failed) > 1:
+        if not files:
+            note = ("Aucun fichier n’a été créé." if lang == "fr" else "No file was created.")
+        elif len(self.failed) > 1:
             note = (f"Certains fichiers n’ont pas pu être créés ({labels}). Les autres restent disponibles."
                     if lang == "fr" else f"Some files could not be created ({labels}). The others are still available.")
         elif labels:
@@ -110,6 +118,32 @@ class Batch:
         remove = set(bad)
         kept = "".join(s for s, prose in _parts(content) if not prose or s not in remove)
         return (note + "\n\n" + kept.lstrip("\r\n")).rstrip()
+
+
+_FILE = (
+    r"(?:fichiers?|rapports?|documents?|classeurs?|tableurs?|pr[ée]sentations?|diaporamas?|trames?|"
+    r"files?|reports?|workbooks?|spreadsheets?|presentations?|decks?|templates?|docx|xlsx|pptx)"
+)
+_ATTACHED = re.compile(
+    rf"\b{_FILE}\b(?:\s+(?:word|excel|powerpoint))?\s+"
+    r"(?:est|sont|a été|ont été|is|are|has been|have been)\s+(?:(?:now|bien|désormais|maintenant)\s+){0,2}"
+    r"(?:pr[êe]te?s?|cr[ée][ée]e?s?|générée?s?|disponibles?|joints?|ready|attached|created|available|generated)\b|"
+    rf"\b(?:voici|voilà|here (?:is|are)|j['’]ai (?:créé|joint|généré)|i (?:have )?(?:created|attached|generated))\s+"
+    rf"(?:(?:le|la|les|votre|vos|ton|ta|tes|the|your|word|excel|powerpoint)\s+){{0,3}}{_FILE}\b"
+)
+_INLINE = re.compile(
+    r"\b(?:copier|coller|ci-dessous|dans le chat|en texte|à remplir ici|copy|paste|below|in (?:the )?chat|"
+    r"as (?:plain )?text|inline|example|exemple|à traduire|to translate)\b"
+)
+
+
+def _absent_file_claim(sentence):
+    words = sentence.casefold().replace("*", "").strip()
+    # A quotation or the introduction to an inline answer can mention a report
+    # without promising an attachment. Never discard that text.
+    return bool(not words.endswith("?") and not re.search(r'["«»“”]|(?:[:：]|\s[—–-])\s*\S', words)
+                and not _LIMIT.search(words) and not _INLINE.search(words)
+                and _ATTACHED.search(words))
 
 
 def _parts(content):

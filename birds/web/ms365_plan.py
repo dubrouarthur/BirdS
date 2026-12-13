@@ -196,6 +196,22 @@ def expand_budget(actions):
     return steps
 
 
+def empty_budget(actions):
+    """Match only the validated Excel preview generated for a budget, never a zero balance."""
+    if len(actions) != 8 or actions[0]["op"] != "add_sheet" or actions[1]["op"] != "write_table":
+        return False
+    header, *rows = actions[1]["rows"]
+    if not rows or any(len(row) != 2 or row[1] != 0 for row in rows):
+        return False
+    # A model can emit either create_budget or the eight native actions directly.
+    try:
+        return actions == expand_budget([{
+            "op": "create_budget", "name": actions[0]["name"], "headers": header, "rows": rows,
+        }])
+    except ValueError:
+        return False
+
+
 def _word(actions):
     paragraph = None
     for a in actions:

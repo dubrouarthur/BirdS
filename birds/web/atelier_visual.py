@@ -60,11 +60,18 @@ def review(llm, check, ctx, report):
     from birds.harness import router
 
     card = report["card"]
-    shots = check.shots[:3]
+    # Keep the first view of each kind, as on the preview card. A duplicate
+    # mobile frame must not displace the desktop view. A width with no usable
+    # measurement can still have a partial frame after a browser error.
+    views = {}
+    for shot in check.shots:
+        if shot.width in check.overflow and (shot.width, shot.scheme) in pagecheck.PREVIEW_VIEWS:
+            views.setdefault(shot.key, shot)
+    shots = tuple(views.values())
     card["review_state"] = "skipped"
     # A slow browser may have taken a picture while the page was still loading.
     # Keep the partial measurements and thumbnail, but skip a verdict on this frame.
-    if (not shots or check.timed_out or ctx.cancel.is_set()
+    if (not check.checked or not shots or check.timed_out or ctx.cancel.is_set()
             or ctx.seconds_left() < 24 or not hasattr(llm, "chat")):
         return
     card["review_state"] = "unavailable"

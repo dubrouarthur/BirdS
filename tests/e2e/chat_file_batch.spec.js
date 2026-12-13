@@ -120,6 +120,57 @@ async function check(browser, lang, width, colorScheme) {
   await p.evaluate(() => document.querySelectorAll(".turn-bird details").forEach(d => d.open = true));
   assert.equal(await p.locator('[data-retry-step="0"],[data-retry-step="2"]').count(),0);
   assert.deepEqual(await p.evaluate(() => window.calls), []);
+  // A newer empty draft supersedes the broken arguments. Fixing a different
+  // report must not tick the whole document group as delivered.
+  const draft = [
+    step(0, {...paris, arguments:{title:paris.arguments.title}}, "error"),
+    {...step(1, {tool:"make_document", arguments:{title:paris.arguments.title, sections:[]}}, "empty"),
+      summary:fr ? "Brouillon Word sans contenu écarté" : "Word draft with no content set aside"},
+    step(2, lyon, "error"), step(3, costs, "done"),
+    {type:"plan",final:true,partial:true,missing:["document"],items:[
+      {kind:"document",label:"document",status:"failed"},
+      {kind:"sheet",label:fr ? "tableur" : "spreadsheet",status:"done"},
+    ]},
+    {type:"answer",content:fr ? "Seul le budget est prêt." : "Only the budget is ready.",files:[good[1]]}, {type:"done"},
+  ];
+  await p.evaluate(events => { window.events = events; window.calls = []; window.finish = null; }, draft);
+  await p.fill("#composer-input", fr ? "Reprends les deux rapports et le budget." : "Revise both reports and the budget.");
+  await p.press("#composer-input","Control+Enter");
+  const last = p.locator("#conversation:not(.is-busy) .turn-bird").last();
+  await last.locator(".tplan-partial").waitFor();
+  const repair = last.locator("[data-retry]");
+  assert.equal(await repair.count(), 1, "do not replay an obsolete draft");
+  assert.match(await last.locator(".tplan-missing").innerText(), /Paris/);
+  assert.match(await repair.getAttribute("aria-label"), /Lyon/);
+  if (mobile) await repair.tap(); else await repair.press("Enter");
+  await p.waitForFunction(() => !!window.finish);
+  assert.deepEqual(await p.evaluate(() => window.calls), [{...lyon, lang}]);
+  await p.evaluate(() => window.finish());
+  await last.locator(".file-card [data-recovered]").waitFor();
+  await p.reload();
+  await last.locator(".file-card [data-recovered]").waitFor();
+  assert.equal(await last.locator(".tplan-partial").count(),1,"the Paris report is still missing");
+  assert.match(await last.locator(".tplan-missing").innerText(), /Paris/);
+  assert.ok(await last.locator(".tplan-missing").evaluate(n => n.scrollWidth <= n.clientWidth));
+  assert.equal(await last.locator(".file-card").count(),2);
+  assert.equal(await last.locator("[data-retry], [data-retry-step]").count(),0);
+  const toggle = last.locator(".tplan-partial > summary");
+  // Let Chromium restore the scroll position after reload before tapping the summary.
+  await toggle.scrollIntoViewIfNeeded();
+  const initial = await toggle.evaluate(t => t.parentElement.open);
+  for (const open of [!initial, initial]) {
+    if (mobile) await toggle.tap(); else await toggle.press("Enter");
+    await last.locator(open ? ".tplan-partial[open]" : ".tplan-partial:not([open])").waitFor();
+  }
+  assert.match(await last.locator(".tplan-missing").innerText(), fr ? /reste à compléter/ : /still needs content/);
+  if (shots) {
+    await last.locator(".tplan-partial").evaluate(plan => plan.scrollIntoView({block:"start", behavior:"instant"}));
+    await p.waitForFunction(() => {
+      const rect = Array.from(document.querySelectorAll(".tplan-missing")).at(-1)?.getBoundingClientRect();
+      return rect?.top >= 0 && rect.bottom <= document.querySelector("#composer-input").getBoundingClientRect().top;
+    });
+    await p.screenshot({path:path.join(shots,lang+width+"-draft.png")});
+  }
   assert.deepEqual(errors, []);
   console.log(lang,width,colorScheme,"two Word files, one workbook, one targeted retry, reload intact");
   await context.close();

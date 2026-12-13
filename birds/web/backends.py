@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
-from birds.harness import brandguard, codearms, guard, models
+from birds.harness import brandguard, codearms, guard, models, wordbody
 from birds.harness.llm import Cancelled, accepts  # Cancelled: the client went away or pressed stop
 from birds.web.tidy import code_checks, tidy
 
@@ -5222,6 +5222,10 @@ class HarnessBackend:
         if decision.startswith("denied"):
             status = "denied"
             summary = _t(lang, *_DENIED_SUMMARY.get(decision, _DENIED_SUMMARY["denied_unconfirmed"]))
+        elif step.tool == "make_document" and step.error == wordbody.EMPTY_WORD:
+            # Replaying the exact arguments via /api/tool cannot supply the missing body.
+            status = "empty"
+            summary = _t(lang, "Brouillon Word sans contenu écarté", "Word draft with no content set aside")
         elif step.error and step.tool == "make_sheet" and str(step.error).startswith(_EMPTY_SHEET):
             # the harness set aside a sheet with no row (tools/files.EMPTY_SHEET): a neutral mark, never « Le
             # fichier n'a pas été créé » with a retry of the empty sheet (live 04/12/2026)

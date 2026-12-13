@@ -7,6 +7,7 @@ import time
 import unicodedata
 from pathlib import Path
 
+from birds.harness import wordbody
 from birds.harness.guard import Blocked, ToolError
 
 # the files of a code page in the canvas are text too (live 02/12/2026: « Lecture du document canvas/kit.css —
@@ -566,10 +567,12 @@ def _options(args: dict, ctx=None) -> dict:
     return out
 
 
-def _added_note(added: list[str], media: list, lang: str) -> str:
+def _added_note(added: list[str], media: list, lang: str, *, document: bool = False) -> str:
     names = {"agenda": "an agenda", "sources": "a sources slide", "credits": "an image credits slide",
              "closing": "a closing slide", "chart": "a chart slide", "map": "a map", "grid": "a picture grid",
              "image": "a picture slide"}  # fmt: skip
+    if document:
+        names.update(sources="a sources section", credits="an image credits section")
     parts = [names[a] for a in dict.fromkeys(added) if a in names]
     kinds = [m.kind for m in media]
     if kinds.count("user"):
@@ -620,7 +623,6 @@ def _ground(tool: str, args: dict, ctx) -> tuple[dict, str]:
     return out, ""
 
 
-_PICTURE_LINE = re.compile(r"^[ \t]*!\[([^\]\n]{0,200})\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)[ \t]*$", re.M)
 NAMED_PICTURES = 6  # pictures of the conversation one document places by name
 
 
@@ -668,7 +670,7 @@ def named_pictures(sections: list[dict], ctx) -> tuple[list[dict], list]:
             ids.append(placed[hit[0]].id)
             return ""
 
-        content = _PICTURE_LINE.sub(take, str(s.get("content") or ""))
+        content = wordbody.PICTURE_LINE.sub(take, str(s.get("content") or ""))
         if ids:
             figures = [*(f for f in s.get("figures") or [] if isinstance(f, str)), *dict.fromkeys(ids)]
             out.append({**s, "content": re.sub(r"\n{3,}", "\n\n", content).strip(), "figures": figures})
@@ -804,7 +806,7 @@ def make_document(args: dict, ctx) -> str:
                     if isinstance(s, dict) and "figures" in s else s for s in sections]
     p = _new_path(ctx, args["title"], ".docx")
     preview: dict = {}
-    stats = build_docx(p, args["title"], sections, args.get("subtitle") or "", preview, media=media,
+    stats = build_docx(p, args["title"], sections, args.get("subtitle") or "", preview, media=media, review_body=True,
                        theme=args.get("theme"), sources=args.get("sources") or read_sources(ctx), lang=lang,
                        request=getattr(ctx, "request", "") or "", options=_options(args, ctx))  # fmt: skip
     _show(ctx, preview)
@@ -814,7 +816,7 @@ def make_document(args: dict, ctx) -> str:
     tables = f", {stats['tables']} table(s)" if stats["tables"] else ""
     figs = f", {stats['figures']} figure(s)" if stats.get("figures") else ""
     return _done(ctx, p, f"{len(args['sections'])} sections{tables}{figs}") + _added_note(
-        stats.get("added", []), media, lang
+        stats.get("added", []), media, lang, document=True
     ) + grounded
 
 

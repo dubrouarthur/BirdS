@@ -11,6 +11,8 @@ import io
 import re
 
 from birds.harness import office as o
+from birds.harness import wordbody
+from birds.harness.guard import ToolError
 from birds.harness.office import C
 from birds.harness.office_media import Media, chart_png, cropped
 from birds.harness.office_plan import SOURCES_TITLE, expand_doc, number
@@ -247,7 +249,6 @@ def _cover_page(doc, title: str, subtitle: str, cover: Media | None, logo: Media
         doc.add_paragraph(date, style="Bird Cover Date")
     else:
         doc.add_paragraph(date, style="Subtitle")
-    _page_break(doc)
 
 
 def _sources(doc, content: str, lang: str) -> None:
@@ -273,18 +274,29 @@ def _sources(doc, content: str, lang: str) -> None:
             link(par, m.group(3), re.sub(r"^https?://(www\.)?", "", m.group(3))[:90], C.MUTED)
 
 
+def _body_block(block, outline: bool) -> bool:
+    if block.kind == "table":
+        return True
+    if block.kind == "heading" and not outline:
+        return False
+    if block.kind == "para" and (o._RULE.fullmatch(block.text) or wordbody.PICTURE_LINE.fullmatch(block.text)):
+        return False
+    return wordbody.visible(o.plain(block.text))
+
+
 def build(path, title: str, sections: list[dict], subtitle: str = "", preview: dict | None = None, *,
           media: list[Media] | None = None, theme: str | None = None, sources: list | None = None, lang: str = "fr",
-          request: str = "", options: dict | None = None) -> dict:  # fmt: skip
+          request: str = "", options: dict | None = None, review_body: bool = False) -> dict:  # fmt: skip
     name = o.pick_theme(request + " " + title, theme)
     token = o._THEME.set(o.THEMES[name])
     try:
-        return _build(path, title, sections, subtitle, preview, media or [], name, sources, lang, options or {})
+        review = request if review_body and request.strip() and not wordbody.cover_requested(request) else ""
+        return _build(path, title, sections, subtitle, preview, media or [], name, sources, lang, options or {}, review)
     finally:
         o._THEME.reset(token)
 
 
-def _build(path, title, sections, subtitle, preview, media, theme, sources, lang, options) -> dict:
+def _build(path, title, sections, subtitle, preview, media, theme, sources, lang, options, review) -> dict:
     from docx import Document
     from docx.oxml.ns import qn
     from docx.shared import RGBColor
@@ -316,6 +328,8 @@ def _build(path, title, sections, subtitle, preview, media, theme, sources, lang
     full = cover is not None or (toc and not short)
     if full:
         _cover_page(doc, title, subtitle, cover, logo, lang)
+        if secs or toc:
+            _page_break(doc)
     else:
         if logo is not None:
             from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -331,15 +345,23 @@ def _build(path, title, sections, subtitle, preview, media, theme, sources, lang
     charts = 0
     colors = o.chart_colors()
     placed: dict[int, list[str]] = {}
+    # Work with the actual blocks, before writing a file. Automatically appended credits, headings,
+    # the date and a table of contents are not evidence of the requested report.
+    has_body = not review
+    outline = wordbody.outline_requested(review)
     for i, s in enumerate(secs):
         heading = o.plain(str(s.get("heading") or ""))
         h = doc.add_heading(heading, level=1)
         _bookmark(h, f"_bird_s{i}", 100 + i)
         content = str(s.get("content") or "")
         if SOURCES_TITLE.match(heading):
+            if i < len(sections) and wordbody.visible(str(sections[i].get("content") or "")):
+                has_body = True
             _sources(doc, content, lang)
         else:
             blocks = o.parse_markdown(content)
+            if not has_body:
+                has_body = (outline and wordbody.visible(heading)) or any(_body_block(b, outline) for b in blocks)
             stats["tables"] += sum(b.kind == "table" for b in blocks)
             stats["items"] += sum(b.kind in ("bullet", "number") for b in blocks)
             # a table of figures is followed by its chart
@@ -386,6 +408,8 @@ def _build(path, title, sections, subtitle, preview, media, theme, sources, lang
             _caption(doc, fig, caption, credit, url, lang)
             placed.setdefault(i, []).append(m.id)
     stats["figures"] = fig
+    if not has_body and not fig:
+        raise ToolError(wordbody.EMPTY_WORD)
     o._finish(doc)
     doc.save(str(path))
     plan = {

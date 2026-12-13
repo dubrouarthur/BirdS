@@ -135,3 +135,93 @@ def test_invalid_or_mixed_budget_has_no_partial_proposal(office, monkeypatch, an
     assert response.status_code == 422 and response.json()["detail"]["code"] == "invalid"
     assert MESSAGE not in response.text and BUDGET["name"] not in response.text
     office.accounts.adjust.assert_called_once_with(USER, -1, 0, 1024)
+
+
+@pytest.mark.parametrize("expanded", [False, True])
+@pytest.mark.parametrize(
+    "instruction,lang,expected",
+    [
+        ("Estime un mois de courses pour une famille de quatre personnes.", "en", "estimation"),
+        ("Propose un budget estimatif pour deux personnes.", "en", "estimation"),
+        ("Prépare un budget mensuel chiffré pour quatre personnes.", "en", "estimation"),
+        ("Estimate a monthly grocery budget for a family of four.", "fr", "estimate"),
+        ("Crée un budget avec le pain à 0,75 € et le riz à 2 €.", "en", "montants"),
+        ("Répartis un budget de 1 200,50 euros pour les courses.", "en", "montants"),
+        ("Create a grocery budget with €12 for bread and €10 for milk.", "fr", "amounts"),
+        ("Create a budget with EUR12.50 for bread.", "fr", "amounts"),
+    ],
+)
+def test_empty_grid_cannot_stand_in_for_figures(office, monkeypatch, expanded, instruction, lang, expected):  # noqa: F811
+    actions = plan.expand_budget([BUDGET]) if expanded else [BUDGET]
+    answer = json.dumps({"message": "Estimated monthly groceries 650 €", "actions": actions})
+    run = Mock(return_value=answer)
+    monkeypatch.setattr(ms, "_run", run)
+    response = office.send(PATH, json=dict(ASK, instruction=instruction, lang=lang))
+    assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+    proposal = response.json()
+    assert proposal["actions"] == [] and proposal["engine"] == "qwen-code"
+    assert expected in proposal["message"].casefold() and "?" in proposal["message"]
+    assert "650" not in response.text and BUDGET["name"] not in response.text
+    run.assert_called_once()
+    office.accounts.charge.assert_called_once()
+
+
+@pytest.mark.parametrize("instruction", [
+    "Crée une grille de budget estimatif à remplir, sans montants.",
+    "Build a blank budget template for monthly estimates.",
+    "Crée une feuille de suivi avec les dépenses à 0,00 €.",
+    "Crée une grille de suivi pour janvier 2026. 0 euro par ligne.",
+    "Use B2 euros as the header of my budget.",
+    "Fais un budget sans les chiffres et sans aucune estimation.",
+    "Create a budget with no estimated figures.",
+    "Create a budget tracker for four. Do not estimate costs.",
+    "Calcul de budget, famille de 4, mois de janvier 2026.",
+])
+def test_blank_budget_and_household_size_are_not_amounts(office, monkeypatch, instruction):  # noqa: F811
+    monkeypatch.setattr(ms, "_run", Mock(return_value=_answer(BUDGET)))
+    data = dict(ASK, instruction=instruction, history=[
+        {"role": "user", "content": "Estime mon précédent budget à 800 €."},
+        {"role": "assistant", "content": "Estimated limit of 800 €."},
+    ], selection={"address": "A1", "values": [["Create an estimate for €600."]]})
+    response = office.send(PATH, json=data)
+    assert response.json() == {"message": MESSAGE, "actions": plan.expand_budget([BUDGET]), "engine": "qwen-code"}
+
+
+def test_budget_with_given_amounts_retains_exact_values_and_native_sum(office, monkeypatch):  # noqa: F811
+    proposed = dict(BUDGET, rows=[["Pain", 12.5], ["Riz", 0], ["Lait", 7.25]])
+    monkeypatch.setattr(ms, "_run", Mock(return_value=_answer(proposed)))
+    response = office.send(PATH, json=dict(ASK, instruction="Budget avec pain à 12,50 € et lait à 7,25 €."))
+    assert response.json() == {"message": MESSAGE, "actions": plan.expand_budget([proposed]), "engine": "qwen-code"}
+
+
+def test_preserve_the_agents_own_question(office, monkeypatch):  # noqa: F811
+    reply = {"message": "Which local prices should I use?", "actions": []}
+    monkeypatch.setattr(ms, "_run", Mock(return_value=json.dumps(reply)))
+    response = office.send(PATH, json=dict(ASK, instruction="Estimate my monthly grocery budget."))
+    assert response.json() == {**reply, "engine": "qwen-code"}
+
+
+@pytest.mark.parametrize("instruction,message,word", [
+    ("Crée une grille de budget à remplir.", "Voici un budget estimé à 600 €.", "grille"),
+    ("Build a grocery budget for May.", "Here is my estimated budget.", "template"),
+])
+def test_a_blank_grid_stays_available_without_a_false_estimate(office, monkeypatch, instruction, message, word):  # noqa: F811
+    answer = json.dumps({"message": message, "actions": [BUDGET]})
+    monkeypatch.setattr(ms, "_run", Mock(return_value=answer))
+    response = office.send(PATH, json=dict(ASK, instruction=instruction))
+    assert response.json()["actions"] == plan.expand_budget([BUDGET])
+    assert word in response.json()["message"] and "600" not in response.text
+
+
+def test_a_zero_balance_is_not_a_blank_sheet():
+    data = dict(BUDGET, rows=[["Courses", 125], ["Remboursement", -125]])
+    assert not plan.empty_budget(plan.expand_budget([data]))
+    assert plan.empty_budget(plan.expand_budget([BUDGET]))
+
+
+def test_a_user_confirmed_assumption_can_be_used_for_an_estimate(office, monkeypatch):  # noqa: F811
+    data = dict(BUDGET, rows=[["Courses", 120]])
+    reply = {"message": "J’estime les courses à 120 € pour deux semaines à 60 €.", "actions": [data]}
+    monkeypatch.setattr(ms, "_run", Mock(return_value=json.dumps(reply)))
+    response = office.send(PATH, json=dict(ASK, instruction="Estime les courses sur deux semaines à 60 € par semaine."))
+    assert response.json() == dict(reply, engine="qwen-code", actions=plan.expand_budget([data]))

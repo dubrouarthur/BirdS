@@ -763,6 +763,7 @@ class Doc:
             self._runs(fp, value, SIZE["body"], self.c["ink"])
         brk = self._p()
         brk.add_run().add_break(WD_BREAK.PAGE)
+        self._cover_break = brk._p
         self._block("cover", title=self.title, image=used, facts=len(rows))
 
     def _front_page(self, where, kicker, facts, image, summary) -> None:
@@ -798,7 +799,9 @@ class Doc:
             p.paragraph_format.space_after = Pt(4)
             self._runs(p, label.upper() + "   ", SIZE["meta"], self.c["muted"], bold=True)
             self._runs(p, value)
-        self._p().add_run().add_break(WD_BREAK.PAGE)
+        brk = self._p()
+        brk.add_run().add_break(WD_BREAK.PAGE)
+        self._cover_break = brk._p
         self._block("cover", title=self.title, image=used, facts=len(rows), text=str(summary))
 
     def toc(self) -> None:
@@ -1787,7 +1790,13 @@ class Doc:
                 self.problems.append("toc: no headings found. Add d.heading() after d.toc() or remove d.toc()")
             self._toc_fill()
         content = [b for b in self.blocks if b["kind"] not in ("cover", "toc", "page_break")]
-        if not content:
+        if len(self.blocks) == 1 and self.blocks[0]["kind"] == "cover":
+            # A standalone cover needs no trailing blank page. The host checks the
+            # original request before accepting a cover as the whole deliverable.
+            parent = self._cover_break.getparent()
+            if parent is not None:
+                parent.remove(self._cover_break)
+        elif not content:
             self.problems.append("Doc: the document is empty")
         if self.problems:
             raise DocError("\n".join(dict.fromkeys(self.problems)))

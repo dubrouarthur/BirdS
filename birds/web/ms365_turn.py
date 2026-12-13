@@ -19,6 +19,7 @@ from decimal import Decimal
 from birds.engine import modes, session, voice
 from birds.envs import route
 from birds.harness import guard, runner
+from birds.harness.lang import first_lang
 from birds.workshop import engine, relay, store
 from birds.workshop.workspace import WorkspaceError, manager_connect
 
@@ -180,6 +181,56 @@ def valid_reply(reply, host):
     )
 
 
+_ESTIMATE = re.compile(
+    r"\b(?:estim(?:e[rz]?|[ée]e?s?|ations?|ati(?:f|ve)s?|ates?|ated|ating)|chiffr(?:e[rz]?|[ée]e?s?)|"
+    r"ballpark|rough costs?|approximate costs?)\b", re.I,
+)
+_TEMPLATE = re.compile(
+    r"\b(?:[aà] (?:remplir|compl[ée]ter)|(?:feuille|budget|grille|tableau|mod[eè]le) (?:vierge|vide)|"
+    r"sans (?:(?:aucune?|les) )?(?:montants?|chiffres?|estimations?)|n['’]estime pas|blank|empty|to fill in|"
+    r"(?:no|without) (?:amounts?|estimates?|estimated figures)|(?:do not|don['’]t) estimate)\b", re.I,
+)
+_VALUE = r"[0-9]+(?:[., \u00a0\u202f][0-9]{3})*(?:[.,][0-9]+)?"
+_PRICE = re.compile(rf"(?:€|\beur(?:os?)?)\s*({_VALUE})|(?<!\w)({_VALUE})\s*(?:€|eur(?:os?)?\b)", re.I)
+
+
+def _amounts(text):
+    """Flag nonzero euro amounts without inferring a locale or parsing cell addresses as prices."""
+    return [bool(re.search(r"[1-9]", a or b)) for a, b in _PRICE.findall(text)]
+
+
+def _budget_reply(reply, instruction, lang):
+    """A validated grid is useful on its own, but cannot substantiate an estimate."""
+    if not ms365_plan.empty_budget(reply["actions"]):
+        return reply
+    # Never infer an amount from the size of a household, an earlier turn or a cell label.
+    prices = _amounts(instruction)
+    supplied = any(prices)
+    template = bool(_TEMPLATE.search(instruction)) or (bool(prices) and not supplied)
+    fr = first_lang(instruction, lang) == "fr"
+    if not template and (supplied or _ESTIMATE.search(instruction)):
+        if supplied:
+            message = (
+                "Les montants indiqués n’ont pas été repris. Dois-je les reporter tels quels ou les répartir par poste ?"
+                if fr else "The amounts you gave were left out. Should I use them as given or split them by category?"
+            )
+        else:
+            message = (
+                "Il me manque une base pour cette estimation. Voulez-vous partir de vos dépenses habituelles "
+                "ou d’un exemple avec des hypothèses explicites ?"
+                if fr else "I need a basis for this estimate. Should I use your usual spending "
+                "or an example with clearly stated assumptions?"
+            )
+        return {"message": message, "actions": []}
+    if any(_amounts(reply["message"])) or _ESTIMATE.search(reply["message"]):
+        # Keep the usable blank template, without claiming to have put money in it.
+        return {**reply, "message": (
+            "Je propose une grille à remplir. Les montants commencent à zéro et le total se mettra à jour."
+            if fr else "I propose a blank template. The amounts start at zero and the total will update as you type."
+        )}
+    return reply
+
+
 def chat(*, settings, state, owner, host, instruction, lang, cancel, history=None, selection=None) -> dict:
     """The HTTP boundary validates the complete transcript and optional range before charging."""
     if selection is not None:
@@ -206,7 +257,7 @@ def chat(*, settings, state, owner, host, instruction, lang, cancel, history=Non
         raise Unavailable("invalid") from None
     if not valid_reply(reply, host):
         raise Unavailable("invalid")
-    return reply
+    return _budget_reply(reply, instruction, lang) if host == "excel" else reply
 
 
 def _chat_prompt(host, lang):
@@ -238,10 +289,13 @@ def _chat_prompt(host, lang):
         + (
             " When the user asks to CREATE a new budget or expense tracker in euros use only ONE create_budget action. "
             'Exact example of syntax: {"op":"create_budget","name":"Travel","headers":["Category","Amount (€)"],'
-            '"rows":[["Train",0],["Hotel",0]]}. Choose a short worksheet name, the two headers, and 3-12 distinct '
-            "categories tailored to the user's specific purpose. Each row has exactly two fields, a category and a "
-            "JSON number, never a string for money. Use numeric 0 for each amount not provided unless "
-            "estimates are explicitly requested. Do not ask for a total to get started. Do not include totals or "
+            '"rows":[["Train",0],["Hotel",0]]}. Choose a short worksheet name, two headers and distinct categories '
+            "tailored to the request. Each row has a category and a JSON number, never a string for money. "
+            "Preserve supplied amounts, including explicit zeros. For a tracker or an unspecified budget, "
+            "use numeric 0 for missing amounts, describe it as a template to fill in, and do not ask for a total. "
+            "For an explicit estimate, explain the assumptions and label estimated values. If you cannot supply "
+            "figures, ask a useful question with actions empty. Never present placeholders as an estimate. "
+            "Do not include totals or "
             "formats in the actions: Excel will add a live total formula and format this sheet automatically. "
             "In the message, describe the proposal and editable amounts in future tense. Do not claim it was "
             "already applied. For all creation tasks choose a sensible destination yourself. Answer and name things "
