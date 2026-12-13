@@ -80,6 +80,12 @@ l’historique retenu, les descriptions des outils et les résultats inclus dans
 externe via Hugging Face Inference Providers. Bird utilise exclusivement `Qwen/Qwen4-35B-A3B` sur
 `https://router.huggingface.co/v1/chat/completions`. L’adresse, le modèle et la route sont fixes.
 
+Le nom du modèle est visible dans la barre de saisie. Ouvrir son menu permet de consulter la
+destination des messages et fichiers de contexte. Le client indique le modèle affiché lors de
+l’envoi. Si le serveur doit utiliser Factory alors que le navigateur affichait un autre modèle,
+il interrompt l’envoi avant tout transfert au fournisseur. Le brouillon et les pièces jointes
+restent disponibles. La personne peut vérifier le modèle, modifier son message ou le renvoyer.
+
 **Configuration serveur.** Bird lit la première valeur non vide parmi `BIRD_MODEL_35B_FACTORY_API_KEY`,
 `HF_TOKEN` et `HF`, dans cet ordre. Une clé installée pour Bird Image dans `HF_TOKEN` peut donc aussi
 configurer Factory. La clé générique `BIRD_API_KEY` reste exclue. Sans clé compatible, le profil est

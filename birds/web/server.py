@@ -2232,8 +2232,11 @@ def create_app(
             if model_key == models_web.FACTORY:
                 if not selector.on(model_key):
                     raise ApiError(503, "models_disabled", ep.explain("models_disabled", "en"))
-                if request.headers.get("x-bird-factory-notice") != model_key:
-                    # A stale tab may still show an internal model. Refresh the notice before any
+                # The request carries the displayed route, never an assertion of consent. Older
+                # clients used the name of the banner for this header.
+                displayed = request.headers.get("x-bird-displayed-model", request.headers.get("x-bird-factory-notice"))
+                if displayed != model_key:
+                    # A stale tab may still show an internal model. Refresh the label before any
                     # transfer, quota debit or consumption of a single-use resume token.
                     raise ApiError(409, "factory_notice_required", "Review the backup provider before sending.")
             if model_key != models_web.DEFAULT:

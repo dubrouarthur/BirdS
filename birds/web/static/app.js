@@ -308,10 +308,10 @@ function renderQueue() {
 }
 
 /** Put `text` in the queue of the open conversation (an answer is being written). True when it was queued. */
-function enqueueMessage(text, disclosed) {
+function enqueueMessage(text, displayedModel) {
   if (!CU) return false;
   const conv = state.conv;
-  if (!CU.Q.enqueue(conv, text, disclosed)) {
+  if (!CU.Q.enqueue(conv, text, displayedModel)) {
     toast(t("qu.full", { n: CU.Q.MAX_QUEUE }), "info");
     return true; // the text stays in the box
   }
@@ -332,9 +332,18 @@ function sendQueued(id = null) {
   if (!CU || !conv || state.busy) return;
   const item = id ? CU.Q.queueOf(conv).find((q) => q.id === id) : CU.Q.peek(conv);
   if (!item) return;
+  // An answer may finish in a background tab. Keep the next draft in its queue
+  // if the displayed model cannot be checked until the chat is back on screen.
+  const displayedModel = displayedFactory();
+  if (MP?.factory() && !displayedModel) {
+    conv.queuePaused = true;
+    saveConv(conv);
+    renderQueue();
+    return;
+  }
   delete conv.queuePaused;
   const before = conv.turns.length;
-  send(item.text, { queued: true });
+  send(item.text, { queued: true }, displayedModel);
   if (conv.turns.length > before) {
     CU.Q.remove(conv, item.id); // it left: out of the queue (never before, so a refusal keeps it)
     saveConv(conv);
@@ -4282,15 +4291,15 @@ async function prepareTurn(conv, turn, extra, resend, headers, agent, model, rep
   return { body, docs };
 }
 
-// Capture disclosure before any async preparation. A newly selected provider needs another user action.
-function factoryNotice() {
-  const notice = $("factory-notice");
-  return !document.hidden && state.view === "chat" && notice && !notice.hidden && notice.offsetWidth
-    ? MP?.factory() || "" : "";
+// Bind a draft to the model displayed when Send was pressed, before any async preparation.
+function displayedFactory() {
+  const pill = $("md-button"), route = MP?.factory();
+  return route && !document.hidden && state.view === "chat" && pill?.dataset.model === route &&
+    pill.dataset.mode === "server" && !pill.hidden && pill.offsetWidth ? route : "";
 }
 
-async function runTurn(turn, extra = {}, partial = null, disclosed = factoryNotice()) {
-  if (disclosed) $("factory-held").hidden = true;
+async function runTurn(turn, extra = {}, partial = null, displayedModel = displayedFactory()) {
+  if (displayedModel) $("factory-held").hidden = true;
   const conv = state.conv, owner = accountEmail(), headers = requestHeaders();
   const repo = conv.repo; // A later choice applies to the next message.
   const agent = turn.agent || state.agent, model = state.prefs.hostedModel;
@@ -4374,8 +4383,8 @@ async function runTurn(turn, extra = {}, partial = null, disclosed = factoryNoti
       : await fetch("/api/chat", {
           method: "POST",
           headers: { ...current, Accept: "text/event-stream",
-            ...(disclosed && disclosed === factoryNotice() && (!body.model || body.model === disclosed)
-              ? { "X-Bird-Factory-Notice": disclosed } : {}) },
+            ...(displayedModel && displayedModel === displayedFactory() && (!body.model || body.model === displayedModel)
+              ? { "X-Bird-Displayed-Model": displayedModel } : {}) },
           body: JSON.stringify(body),
           signal: attempt.signal,
         });
@@ -4692,7 +4701,7 @@ function openSheetSelection(conv, panel = null) {
   return Object.keys(selectionOf({ sel: sc }, sc.name)).length ? sc : null;
 }
 
-function send(text, opts = {}, disclosed = factoryNotice()) {
+function send(text, opts = {}, displayedModel = displayedFactory()) {
   if (!opts.scope && !opts.queued && document.querySelector(".dr[data-modified]")) {
     return toast(state.prefs.lang === "en" ? "Save your document first so Bird can use your changes." :
       "Enregistrez d’abord le document pour que Bird voie vos modifications.");
@@ -4700,14 +4709,14 @@ function send(text, opts = {}, disclosed = factoryNotice()) {
   // Hold only the last send while loading. Read the draft again when ready.
   if (!T) {
     const first = !sendWaits;
-    sendWaits = { text, opts, disclosed, typed: text === input().value, conv: state.conv, repo: state.conv?.repo?.id, owner: accountEmail(), mode: activeMode() };
+    sendWaits = { text, opts, displayedModel, typed: text === input().value, conv: state.conv, repo: state.conv?.repo?.id, owner: accountEmail(), mode: activeMode() };
     if (first)
       engine().then(
         () => {
           const w = sendWaits;
           sendWaits = null;
           if (w.conv !== state.conv || w.repo !== state.conv?.repo?.id || w.owner !== accountEmail() || w.mode !== activeMode()) return;
-          send(w.typed ? input().value : w.text, w.opts, w.disclosed);
+          send(w.typed ? input().value : w.text, w.opts, w.displayedModel);
         },
         () => ((sendWaits = null), needEngine()),
       );
@@ -4721,7 +4730,7 @@ function send(text, opts = {}, disclosed = factoryNotice()) {
     if (problem) return toast(problem, "error");
   }
   // written while Bird answers: the message waits in the queue above the box (chatux.js), sent once the answer ends
-  if (state.busy && !panel && !opts.queued && String(text ?? "").trim() && enqueueMessage(text, disclosed)) return;
+  if (state.busy && !panel && !opts.queued && String(text ?? "").trim() && enqueueMessage(text, displayedModel)) return;
   // Queued messages leave the current draft and its attachments alone.
   const scope = panel || (opts.queued ? { kind: "queued" } : null);
   const images = scope ? [] : readyImages();
@@ -4837,7 +4846,7 @@ function send(text, opts = {}, disclosed = factoryNotice()) {
   // Show the queued message on an open wake sheet.
   if (turn.mode === "server" && modelState() === "waking" && wakingShown()) openWaking({ queued: true });
   const owner = accountEmail();
-  runTurn(turn, payload.length ? { images: payload } : {}, null, disclosed).then(() => {
+  runTurn(turn, payload.length ? { images: payload } : {}, null, displayedModel).then(() => {
     if (!edited && !scope && owner === accountEmail() && restoreRefusedDraft(conv, turn, content, images, newDocs) && review)
       MA.bindReview(conv, review);
   });

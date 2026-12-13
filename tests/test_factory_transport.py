@@ -110,9 +110,11 @@ def test_live_switch_between_health_and_chat_never_silently_exports_a_conversati
         assert c.post("/api/title", json={"question": "Bonjour"}).json()["source"] == "none"
         refused = c.post("/api/chat", json=body)
         assert refused.status_code == 409 and refused.json()["detail"]["code"] == "factory_notice_required"
+        stale = {"X-Bird-Displayed-Model": "bird-35b", **NOTICE}
+        assert c.post("/api/chat", json=body, headers=stale).status_code == 409
         assert not calls and not four.prompts and not big.prompts
         ident = {"messages": [{"role": "user", "content": "Tu t’appelles Qwen ?"}]}
-        named = c.post("/api/chat", json=ident, headers=NOTICE)
+        named = c.post("/api/chat", json=ident, headers={"X-Bird-Displayed-Model": FACTORY})
         assert "Bird" in _of(_sse(named), "answer")[0]["content"] and not calls
         body["messages"][0]["content"] = "Écris le mot bonjour."
         r = c.post("/api/chat", json=body, headers=NOTICE)
