@@ -74,13 +74,16 @@ class Batch:
         return [s for s, prose in _parts(content) if prose and self._contradicted(s, counts, len(files))]
 
     def _contradicted(self, sentence, counts, total):
-        words = sentence.casefold().replace("*", "").strip()
-        if words.endswith("?") or _LIMIT.search(words) or not _SUCCESS.search(words):
+        words = _claim_text(sentence)
+        if not words or not _SUCCESS.search(words):
             return False
         named = {kind for kind, pattern in _NOUN.items() if pattern.search(words)}
         if self.failed and _ALL.search(words) and not named:
             return True
-        if any(not counts[kind] for kind in named & self.failed.keys()):
+        # A product being available, or a document created by someone else,
+        # is not the agent claiming a delivery.
+        receipt = _ATTACHED.search(words) or (_OUTPUT.search(words) and _HAS_STATUS.search(words))
+        if receipt and any(not counts[kind] for kind in named & self.failed.keys()):
             return True
         for m in _NUMBER.finditer(words):
             count = _NUM.get(m[1], int(m[1]) if m[1].isdigit() else 0)
@@ -124,26 +127,57 @@ _FILE = (
     r"(?:fichiers?|rapports?|documents?|classeurs?|tableurs?|pr[ée]sentations?|diaporamas?|trames?|"
     r"files?|reports?|workbooks?|spreadsheets?|presentations?|decks?|templates?|docx|xlsx|pptx)"
 )
+_STATE = (
+    r"(?:pr[êe]te?s?|disponibles?|cr[ée][ée]e?s?|générée?s?|livrée?s?|terminée?s?|préparée?s?|jointe?s?|"
+    r"ready|available|created|generated|delivered|prepared|done|complete[sd]?|attached)"
+)
+_STATUS = (
+    r"(?:est|sont|(?:a|ont) (?:bien )?été|is|are|has been|have been)\s+"
+    r"(?:(?:now|bien|désormais|maintenant|successfully)\s+){0,2}" + _STATE
+)
+_ACTION = (
+    r"(?:voici|voilà|ci-jointe?s?|here (?:is|are)|attached (?:is|are)|j['’]ai (?:créé|joint|généré|préparé|terminé)|"
+    r"i (?:have )?(?:created|attached|generated|prepared|completed))"
+)
+_SUCCESS = re.compile(rf"\b(?:{_STATE}|voici|voilà|here (?:is|are))\b")
+_HAS_STATUS = re.compile(rf"\b{_STATUS}\b")
+_OUTPUT = re.compile(rf"\b(?:{_FILE}|budgets?|feuilles?|sheets?)\b")
 _ATTACHED = re.compile(
-    rf"\b{_FILE}\b(?:\s+(?:word|excel|powerpoint))?\s+"
-    r"(?:est|sont|a été|ont été|is|are|has been|have been)\s+(?:(?:now|bien|désormais|maintenant)\s+){0,2}"
-    r"(?:pr[êe]te?s?|cr[ée][ée]e?s?|générée?s?|disponibles?|joints?|ready|attached|created|available|generated)\b|"
-    rf"\b(?:voici|voilà|here (?:is|are)|j['’]ai (?:créé|joint|généré)|i (?:have )?(?:created|attached|generated))\s+"
-    rf"(?:(?:le|la|les|votre|vos|ton|ta|tes|the|your|word|excel|powerpoint)\s+){{0,3}}{_FILE}\b"
+    rf"\b{_FILE}\b(?:\s+(?:word|excel|powerpoint))?\s+{_STATUS}\b|"
+    rf"\b{_ACTION}\s+(?:(?:le|la|les|votre|vos|ton|ta|tes|the|your|word|excel|powerpoint|un|une|a|an)\s+){{0,3}}{_FILE}\b"
 )
 _INLINE = re.compile(
-    r"\b(?:copier|coller|ci-dessous|dans le chat|en texte|à remplir ici|copy|paste|below|in (?:the )?chat|"
+    r"\b(?:copier|coller|dans le chat|en texte|à remplir ici|copy|paste|in (?:the )?chat|"
     r"as (?:plain )?text|inline|example|exemple|à traduire|to translate)\b"
 )
+_APP_REFERENCE = re.compile(
+    r"\b(?:dans|sous|avec|pour|for|in|into|with|using|via)\s+(?:microsoft\s+)?(?:word|excel|powerpoint)\b"
+)
+_QUOTED = re.compile(r'"[^"]*"|«[^«»]*»|“[^“”]*”|‘[^‘’]*’')
+
+
+def _claim_text(sentence):
+    # Check for inline data before masking quotes, including a table written as
+    # a quoted CSV row after a colon or dash.
+    if re.search(r"(?:[:：]|\s[—–-])\s*\S", sentence):
+        return ""
+    # Ignore the quoted example or title, not an actual receipt around it.
+    words = _QUOTED.sub(" ", sentence).casefold().replace("*", "").strip()
+    # Protect inline answers for both total and partial failures. An unnecessary
+    # correction round can rerun a writer as well as removing the user's data.
+    if words.endswith("?") or _LIMIT.search(words) or _INLINE.search(words) or re.search(r'["«»“”]', words):
+        return ""
+    # "The Word files are ready to import into Excel" promises no workbook.
+    return _APP_REFERENCE.sub("", words)
 
 
 def _absent_file_claim(sentence):
-    words = sentence.casefold().replace("*", "").strip()
-    # A quotation or the introduction to an inline answer can mention a report
-    # without promising an attachment. Never discard that text.
-    return bool(not words.endswith("?") and not re.search(r'["«»“”]|(?:[:：]|\s[—–-])\s*\S', words)
-                and not _LIMIT.search(words) and not _INLINE.search(words)
-                and _ATTACHED.search(words))
+    words = _claim_text(sentence)
+    # "Here is the report below" can introduce an inline answer. "The report
+    # is attached below" explicitly promises a downloadable file.
+    claim = _ATTACHED.search(words)
+    return bool(claim and (not re.search(r"\b(?:ci-dessous|below)\b", words)
+                           or re.search(r"\b(?:jointe?s?|attached)\b", claim[0])))
 
 
 def _parts(content):
@@ -161,18 +195,27 @@ def _parts(content):
         elif line.startswith(("    ", "\t")) or stripped.startswith((">", "|")) or "`" in line:
             yield line, False
         else:
-            for part in _SENTENCE.split(line):
-                yield part, bool(part.strip())
+            start = 0
+            for match in _SENTENCE.finditer(line):
+                if match[1]:
+                    # Quoted sentences belong to their introduction. A receipt after the
+                    # closing quote must not take the whole example with it.
+                    if match[1][:-1].rstrip().endswith((".", "!", "?")):
+                        yield line[start:match.end()], False
+                        start = match.end()
+                    continue
+                if start < match.start():
+                    yield line[start:match.start()], True
+                yield match[0], False
+                start = match.end()
+            if start < len(line):
+                yield line[start:], True
 
 
-_SENTENCE = re.compile(r"((?<=[.!?])\s+|\n+)")
+_SENTENCE = re.compile(rf"({_QUOTED.pattern})|(?<=[.!?])\s+|\n+")
 _LIMIT = re.compile(
     r"\b(?:pas|sans|seuls?|seules?|aucun\w*|manqu\w*|échec|échou\w*|impossible|sauf|hormis|mais|si|"
     r"partiel\w*|refus\w*|not|no|only|except|but|without|fail\w*|missing|unable|cannot|partial\w*|if|would)\b|n['’]t\b"
-)
-_SUCCESS = re.compile(
-    r"\b(?:pr[êe]te?s?|disponibles?|cr[ée][ée]e?s?|générée?s?|livrée?s?|terminée?s?|préparée?s?|voici|voilà|"
-    r"ready|available|created|generated|delivered|prepared|done|complete[sd]?|attached|here (?:is|are))\b"
 )
 _ALL = re.compile(
     r"\b(?:tout (?:est|a été)|(?:tous les|toutes les|all(?: the)?) (?:fichiers|documents|files|livrables|outputs|"
@@ -181,11 +224,11 @@ _ALL = re.compile(
 _NOUN = {
     "sheet": re.compile(r"\b(?:excel|xlsx|tableurs?|classeurs?|workbooks?|spreadsheets?)\b"),
     "document": re.compile(r"\b(?:word|docx)\b"),
-    "slides": re.compile(r"\b(?:powerpoint|pptx|pr[ée]sentations?|decks?)\b"),
+    "slides": re.compile(r"\b(?:powerpoint|pptx|pr[ée]sentations?|diaporamas?|decks?)\b"),
 }
 _NUM = {"deux": 2, "trois": 3, "quatre": 4, "both": 2, "two": 2, "three": 3, "four": 4}
 _NUMBER = re.compile(
     r"\b(\d{1,3}|" + "|".join(_NUM) + r")\s+((?:fichiers|documents|files)(?:\s+(?:word|excel|powerpoint))?|"
     r"(?:(?:word|excel|powerpoint)\s+)?(?:files|documents|classeurs|tableurs|spreadsheets|workbooks|"
-    r"présentations|presentations|decks))\b"
+    r"présentations|presentations|diaporamas|decks))\b"
 )

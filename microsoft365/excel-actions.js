@@ -1,4 +1,6 @@
 // ExcelApi 1.16. Plans contain data and fixed operations only, never executable model output.
+import { budgetTable, sumExcel } from './action-preview.js';
+
 const formats = { currency: '#,##0.00 "€"', percent: '0.00%' };
 const navy = '#153462';
 const white = '#FFFFFF';
@@ -83,6 +85,18 @@ function compile(actions) {
     boxes.push(box);
     steps.push({ op, box, input, source, style, data });
   }
+  // Keep the approved display formats together with the copied values. Only
+  // input rows of a new budget can need more decimals than its total.
+  const budget = budgetTable(actions);
+  for (const step of steps) {
+    const format = formats[step.style];
+    if (!format) continue;
+    step.numbers = Array.from({ length: step.box.height }, (_, i) => {
+      const amount = budget?.rows[i + 1]?.[1];
+      const precise = Number.isFinite(amount) && Number(amount.toFixed(2)) !== amount;
+      return Array(step.box.width).fill(precise ? '#,##0.00#### "€"' : format);
+    });
+  }
   return { names, steps, boxes };
 }
 
@@ -156,22 +170,23 @@ function project(plan, cells) {
     check(cell.formula === cell.value && (cell.type !== 'String' || literal(cell.value)));
     expected.set(key, { value: cell.value, type: cell.type });
   }
-  for (const { op, box, input, source, data, style } of plan.steps) {
-    let total = 0;
+  for (const { op, box, input, source, data, style, numbers } of plan.steps) {
+    const values = [];
     if (input) each(input, key => {
       const n = expected.get(key)?.value;
       check(Number.isFinite(n));
-      total += n;
-      check(Number.isFinite(total));
+      values.push(n);
     });
+    const total = input ? sumExcel(values) : 0;
+    check(Number.isFinite(total));
     each(box, (key, i, j) => {
       const cell = expected.get(key) || { value: '', type: 'Empty' };
       if (op === 'format_range') {
         if (style === 'header') Object.assign(cell, { bold: true, color: white, fill: navy });
         if (style === 'bold') cell.bold = true;
-        if (formats[style]) {
-          check(!cell.number || cell.number === formats[style]);
-          cell.number = formats[style];
+        if (numbers) {
+          check(!cell.number || cell.number === numbers[i][j]);
+          cell.number = numbers[i][j];
         }
       } else {
         check(cell.type === 'Empty');
@@ -192,7 +207,7 @@ function write(ctx, plan, targets) {
     added.set(name, sheet);
     targets.set(name, sheet);
   }
-  for (const { op, box, source, style, data } of plan.steps) {
+  for (const { op, box, source, style, data, numbers } of plan.steps) {
     const r = range(targets, box);
     if (op === 'write_table') {
       r.valuesAsJson = data.map(row => row.map(basicValue => ({
@@ -202,9 +217,8 @@ function write(ctx, plan, targets) {
       r.formulas = [['=SUM(' + source + ')']];
       r.calculate();
     } else if (style === 'autofit') r.format.autofitColumns();
-    else if (formats[style]) {
-      r.numberFormat = Array.from({ length: box.height }, () => Array(box.width).fill(formats[style]));
-    } else {
+    else if (numbers) r.numberFormat = numbers;
+    else {
       r.format.font.bold = true;
       if (style === 'header') {
         r.format.fill.color = navy;
@@ -222,6 +236,12 @@ function verify(expected, cells) {
     check(actual.type === type || (type === 'Double' && actual.type === 'Integer'));
     if (formula) {
       check(actual.formula === formula && Math.abs(actual.value - value) <= 1e-12 * Math.max(1, Math.abs(value)));
+      // The relative tolerance alone can hide whole euros in a large budget.
+      // Check the cents shown in the pane too, ignoring the sign of rounded zero.
+      if (actual.number === formats.currency && actual.value !== value) {
+        const euros = new Intl.NumberFormat('en', { style: 'currency', currency: 'EUR', signDisplay: 'exceptZero' });
+        check(euros.format(actual.value) === euros.format(value));
+      }
     } else check(actual.value === value && actual.formula === value);
     for (const [prop, wanted] of Object.entries(style)) check(actual[prop] === wanted);
   }

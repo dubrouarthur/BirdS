@@ -562,6 +562,77 @@ async function textChat(browser,host){
   console.log(host,"chat, explicit selection, bullets, table and stale target OK");
 }
 
+async function preciseBudget(browser,width,fr){
+  const {p,state,errors}=await pane(browser,hosted,"Excel",width,fr?"fr-FR":"en-US","normal",true);
+  const sheet=fr?"Consommation":"Usage";
+  const rows=[[fr?"Poste":"Item",fr?"Montant (€)":"Amount (€)"],
+    [fr?"Heures pleines":"Peak",0.01],[fr?"Heures creuses":"Off-peak",0.075]];
+  const actions=[
+    {op:"add_sheet",name:sheet},{op:"write_table",sheet,address:"A1",rows},
+    {op:"write_table",sheet,address:"A4",rows:[["Total"]]},
+    {op:"sum",sheet,address:"B4",source:"B2:B3"},
+    ...[["A1:B1","header"],["B2:B4","currency"],["A4:B4","bold"],["A1:B4","autofit"]]
+      .map(([address,style])=>({op:"format_range",sheet,address,style})),
+  ];
+  state.reply={json:{engine:"qwen-code",message:fr?"Je conserve les deux tarifs.":"Both rates are preserved.",actions}};
+  const prompt=fr?"Compare 0,01 € et 0,075 € dans une feuille.":"Compare €0.01 and €0.075 in a worksheet.";
+  await p.fill("#goal",prompt);
+  if(width===320) await p.tap("#plan"); else await p.press("#goal","Enter");
+  await p.waitForSelector("#apply-plan:enabled");
+  const table=p.locator("#preview .ec-budget");
+  const amounts=await table.locator("td:last-child").allTextContents();
+  await view(p,"precision-"+(fr?"fr":"en")+"-"+width);
+  assert.equal(amounts.length,3);
+  assert.match(amounts[1],/0[.,]075/);
+  assert.match(amounts[2],/0[.,]09/);
+  assert.match(await table.innerText(),fr?/avant arrondi/:/before rounding/);
+  assert.ok(await table.evaluate(el=>el.clientWidth>=el.scrollWidth));
+  assert.deepEqual(await p.evaluate(()=>window.writes),[]);
+  if(width===320) await p.tap("#apply-plan"); else await p.press("#apply-plan","Enter");
+  await p.waitForSelector(".ec-result:not(:empty)");
+  assert.deepEqual(await p.evaluate(()=>window.writes),[actions]);
+  assert.deepEqual(errors,[]);
+  await p.close();
+  console.log("Budget precision",width,fr?"fr":"en","source values, total and explicit approval OK");
+}
+
+async function longBudgetHistory(browser,oversized){
+  const {p,state,errors,requests}=await pane(browser,hosted,"Excel",320,oversized?"fr-FR":"en-US","normal",true);
+  const sheet="Voyage", headers=["Poste","Montant (€)"];
+  const rows=Array.from({length:48},(_,n)=>[(oversized?"Déplacement pour une formation à distance du site ":"Déplacement en train n° ")+(n+1),n+1]);
+  const plan=[
+    {op:"add_sheet",name:sheet},{op:"write_table",sheet,address:"A1",rows:[headers,...rows]},
+    {op:"write_table",sheet,address:"A50",rows:[["Total"]]},
+    {op:"sum",sheet,address:"B50",source:"B2:B49"},
+    ...[["A1:B1","header"],["B2:B50","currency"],["A50:B50","bold"],["A1:B50","autofit"]]
+      .map(([address,style])=>({op:"format_range",sheet,address,style})),
+  ];
+  assert.ok(JSON.stringify(plan).length>2000);
+  state.reply={json:{engine:"qwen-code",message:"Voici les 48 trajets.",actions:plan}};
+  await p.fill("#goal","Prépare une feuille de frais de voyage.");
+  await p.press("#goal","Enter");
+  await p.waitForSelector("#apply-plan:enabled");
+  await p.tap("#apply-plan");
+  await p.waitForSelector(".ec-result:not(:empty)");
+  state.reply={json:{engine:"qwen-code",message:"Voyage",actions:[]}};
+  await p.fill("#goal","Quel est le nom de la feuille ?");
+  await p.press("#goal","Enter");
+  await p.locator(".ec-turn").nth(1).locator(".ec-reply").waitFor();
+  const history=requests[1].body.history[1].content;
+  assert.ok(history.length<=2000 && !history.endsWith("…"),"never send a truncated plan");
+  if(oversized){
+    assert.match(history,/Appliqué et vérifié dans Excel/);
+    assert.match(history,/sélection/);
+    assert.doesNotMatch(history,/Déplacement|write_table/);
+  }else{
+    assert.match(history,/Applied and checked in Excel/);
+    assert.deepEqual(JSON.parse(history.split("\n").at(-1)),[{op:"create_budget",name:sheet,headers,rows}]);
+  }
+  assert.deepEqual(await p.evaluate(()=>window.writes),[plan]);
+  assert.deepEqual(errors,[]);
+  await p.close();
+}
+
 async function budgetChat(browser,width){
   const {p,state,errors,requests}=await pane(browser,hosted,"Excel",width,"en-US","normal",true);
   const instruction="cree un budjet courses d'un mois pour une famille de 4";
@@ -605,7 +676,9 @@ async function budgetChat(browser,width){
 (async()=>{
   const browser=await chromium.launch();
   try {
+    for (const oversized of [false,true]) await longBudgetHistory(browser,oversized);
     for (const width of [400,320]) await budgetChat(browser,width);
+    for (const width of [400,320]) for (const fr of [true,false]) await preciseBudget(browser,width,fr);
     for (const host of ["Word","PowerPoint"]) await textChat(browser,host);
     for (const width of [400,320]) await testChat(browser,width);
     await exerciseStartup(browser);

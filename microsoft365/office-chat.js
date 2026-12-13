@@ -1,6 +1,7 @@
 // A conversation belongs to one open task pane. No workbook or chat data goes into web storage.
 import {captureRange,verifyRange} from "./excel-context.js";
 import {renderReply} from "./chat-reply.js";
+import {budgetTable,sumExcel} from "./action-preview.js";
 
 const glyphs={
   add:"M12 5v14M5 12h14",send:"M12 19V5m-6 6 6-6 6 6",stop:"M6 6h12v12H6z",
@@ -32,36 +33,53 @@ function control(el,name,label){
 // Compact the exact native budget sequence only. Every underlying operation
 // remains available in the preview, including its target and unrounded values.
 function budgetPreview(actions,tr){
-  if(actions.length!==8)return null;
-  const [sheet,table,total,sum,header,money,bold,width]=actions;
-  if(sheet.op!=="add_sheet" || actions.slice(1).some(a=>a.sheet!==sheet.name) ||
-     table.op!=="write_table" || table.address!=="A1" || table.rows.length<2 ||
-     table.rows[0].length!==2 || table.rows.some(row=>row.length!==2) ||
-     table.rows.slice(1).some(row=>!Number.isFinite(row[1])) ||
-     total.op!=="write_table" || JSON.stringify(total.rows)!=='[["Total"]]' ||
-     sum.op!=="sum" || actions.slice(4).some(a=>a.op!=="format_range"))return null;
-  const end=table.rows.length+1;
-  if(total.address!=="A"+end || sum.address!=="B"+end || sum.source!=="B2:B"+(end-1) ||
-     header.style!=="header" || header.address!=="A1:B1" ||
-     money.style!=="currency" || money.address!=="B2:B"+end ||
-     bold.style!=="bold" || bold.address!=="A"+end+":B"+end ||
-     width.style!=="autofit" || width.address!=="A1:B"+end)return null;
+  const table=budgetTable(actions);
+  if(!table)return null;
+  const [sheet,,,sum]=actions;
   const card=node("div","ec-budget");
   card.append(node("strong","",tr("Nouvelle feuille · ","New worksheet · ")+sheet.name));
   const wrap=node("div","ec-table"),grid=node("table");
   wrap.tabIndex=0;
-  const euros=new Intl.NumberFormat(document.documentElement.lang,{style:"currency",currency:"EUR"});
+  const currency={style:"currency",currency:"EUR"};
+  const euros=new Intl.NumberFormat(document.documentElement.lang,currency);
+  const rates=new Intl.NumberFormat(document.documentElement.lang,{...currency,maximumFractionDigits:6});
   const rows=table.rows.slice(1);
-  const value=rows.reduce((n,row)=>n+row[1],0);
+  const value=sumExcel(rows.map(row=>row[1]));
   if(!Number.isFinite(value))return null;
+  let precise=false;
   for(const [i,[category,amount]] of [...table.rows,["Total",value]].entries()){
     const tag=i?"td":"th";
     const tr=grid.insertRow();
-    tr.append(node(tag,"",category),node(tag,"",i?euros.format(amount):amount));
+    let text=amount;
+    if(i===table.rows.length)text=euros.format(Math.abs(amount)<.005?0:amount);
+    else if(i){
+      text=rates.format(amount);
+      if(text!==euros.format(amount))precise=true;
+    }
+    tr.append(node(tag,"",category),node(tag,"",text));
   }
   wrap.append(grid);
-  card.append(wrap,node("p","note",tr("Total automatique en ","Automatic total in ")+sum.address+" · "+sum.source));
+  const note=precise?tr("Somme avant arrondi · ","Sum before rounding · "):tr("Total automatique en ","Automatic total in ");
+  card.append(wrap,node("p","note",note+sum.address+" · "+sum.source));
   return card;
+}
+
+// History has a 2,000 UTF-16 unit limit per message. A partial list of actions
+// can make a follow-up silently drop the last rows or reapply an earlier edit.
+function proposalHistory(label,message,actions,tr){
+  const prefix=label+" "+message;
+  let context="\n"+JSON.stringify(actions);
+  if(prefix.length+context.length<=2000)return prefix+context;
+  const table=budgetTable(actions);
+  if(table){
+    const [headers,...rows]=table.rows;
+    context="\n"+JSON.stringify([{op:"create_budget",name:actions[0].name,headers,rows}]);
+    if(prefix.length+context.length<=2000)return prefix+context;
+  }
+  if(label.length+context.length<=2000)return label+context;
+  const note=tr("Détails omis. Demander la sélection si nécessaire, sans inventer de valeurs.",
+    "Details omitted. Ask for the selection if needed, never infer missing values.");
+  return (prefix.length+1+note.length<=2000?prefix:label)+"\n"+note;
 }
 
 export function officeChat({$,tr,app,host,hint,capture,check,reset}){
@@ -304,10 +322,8 @@ export function officeChat({$,tr,app,host,hint,capture,check,reset}){
       const assistant={role:"assistant",content:message};
       const meta=actions.length?tr("Proposition non appliquée.","Proposal not applied."):"";
       // Include recent proposals for revision, never any raw range/excerpt or Office proxy.
-      const context=actions.length?"\n"+JSON.stringify(actions):"";
       function record(label){
-        const content=label+" "+message+context;
-        assistant.content=content.length<=2000?content:content.slice(0,1998).replace(/[\ud800-\udbff]$/,"")+"…";
+        assistant.content=proposalHistory(label,message,actions,tr);
       }
       if(meta)record(meta);
       history.push({role:"user",content:text.trim()},assistant);

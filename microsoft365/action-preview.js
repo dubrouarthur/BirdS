@@ -18,6 +18,44 @@ function label(choices,key){
   return choices[key];
 }
 
+// Keep refunds and half-cent ties consistent between the preview and the Excel
+// read-back. Never round an input just to fit the fixed-point calculation.
+export function sumExcel(values){
+  const native=()=>values.reduce((total,n)=>total+n,0);
+  if(typeof BigInt!=="function")return native();
+  let units=BigInt(0), scale=0;
+  for(const n of values){
+    const [text,exponent="0"]=String(n).split("e");
+    const [whole,fraction=""]=text.split(".");
+    const power=Number(exponent)-fraction.length;
+    if(power<scale){
+      units*=BigInt(10)**BigInt(scale-power);
+      scale=power;
+    }
+    units+=BigInt(whole+fraction)*BigInt(10)**BigInt(power-scale);
+  }
+  return Number(units+"e"+scale);
+}
+
+// Only compact and adapt the exact native budget plan, after validating its actions.
+export function budgetTable(actions){
+  if(actions.length!==8)return null;
+  const [sheet,table,total,sum,header,money,bold,width]=actions;
+  if(sheet.op!=="add_sheet" || actions.slice(1).some(a=>a.sheet!==sheet.name) ||
+     table.op!=="write_table" || table.address!=="A1" || table.rows.length<2 ||
+     table.rows.some(row=>row.length!==2 || typeof row[0]!=="string") ||
+     typeof table.rows[0][1]!=="string" || table.rows.slice(1).some(row=>!Number.isFinite(row[1])) ||
+     total.op!=="write_table" || JSON.stringify(total.rows)!=='[["Total"]]' ||
+     sum.op!=="sum" || actions.slice(4).some(a=>a.op!=="format_range"))return null;
+  const end=table.rows.length+1;
+  if(total.address!=="A"+end || sum.address!=="B"+end || sum.source!=="B2:B"+(end-1) ||
+     header.style!=="header" || header.address!=="A1:B1" ||
+     money.style!=="currency" || money.address!=="B2:B"+end ||
+     bold.style!=="bold" || bold.address!=="A"+end+":B"+end ||
+     width.style!=="autofit" || width.address!=="A1:B"+end)return null;
+  return table;
+}
+
 export function previewActions(host,actions,lang){
   requireValue(Array.isArray(actions) && actions.length>=1 && actions.length<=8);
   const tr=(fr,en)=>lang==="en"?en:fr;

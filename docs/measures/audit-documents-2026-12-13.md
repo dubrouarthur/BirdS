@@ -71,6 +71,13 @@ Il protège le corps d’un document contre une suppression involontaire lors d�
 Après la récupération d’un autre rapport, le chat garde le nom du brouillon manquant et le plan incomplet.
 Dans Excel pour Microsoft 365, une estimation sans montants appelle désormais une précision avant insertion.
 
+## Livraisons partielles, budgets et titres avec lien
+
+Le [cycle de 8 h](cycle-2026-12-13-0800.md) préserve les données à copier quand un fichier manque.
+Sur 44 demandes rejouées, les 24 relances injustifiées ont disparu et les 10 fausses annonces restent détectées.
+Le volet Excel conserve les tarifs fractionnaires et évite de renvoyer un budget tronqué dans la conversation.
+La traduction des titres PowerPoint tient compte du texte inchangé d’un lien après une retouche manuelle.
+
 ## Prochaines vérifications
 
 Le [cycle de 5 h 30](cycle-2026-12-13-0530.md) couvre la séquence édition, traduction puis nouvelle modification en Word et corrige les formules françaises dans Excel. Restent à comparer les documents complexes dans Microsoft 365 et les demandes de réécriture libre qui suivent une autre voie.

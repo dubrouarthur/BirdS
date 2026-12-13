@@ -154,19 +154,17 @@ def _units(root):
             yield [element]  # literal chart labels only, never formulas, string caches or numeric values
 
 
-def _fit(nodes, values, *, slide, review):
-    """Fit one whole fixed paragraph. An inline edit may split a word across several runs."""
-    if nodes[0].tag != A + "t":
-        return None
-    first = nodes[0].getparent()
-    paragraph = first.getparent()
+def _fit(paragraph, edits, *, slide, review):
+    """Measure all runs together after translation, including unchanged link labels."""
     body = paragraph.getparent()
-    # A link boundary, field or manual break can split a paragraph into several translation units.
-    # Never treat only one of those units as if it had the entire box to itself.
-    if (body.tag != P + "txBody" or paragraph.find(A + "r") is not first
+    # A field or manual break cannot be measured like an ordinary line of text.
+    if (body.tag != P + "txBody"
             or body.find(A + "p") is not paragraph or len(body.findall(A + "p")) != 1
-            or len(paragraph.findall(A + "r")) != len(nodes)
             or any(e.tag not in (A + "pPr", A + "r", A + "endParaRPr") for e in paragraph)):
+        return None
+    # The native editor can retain empty runs to hold the style for future typing.
+    nodes = [n for n in paragraph.iterfind(f"{A}r/{A}t") if n.text]
+    if not nodes:
         return None
     box = body.find(A + "bodyPr")
     extent = body.find(f"../{P}spPr/{A}xfrm/{A}ext")
@@ -245,7 +243,7 @@ def _fit(nodes, values, *, slide, review):
             used += word + (gap if used else 0)
         return True
 
-    lengths = measure(values)
+    lengths = measure(edits.get(n, n.text) for n in nodes)
     if fits(lengths, size):
         return None  # The source may overflow even though the translation fits.
     # Search half-point steps on the largest run, preserving the line grid and
@@ -285,7 +283,11 @@ def _scan(archive, changes, review):
             if value != text:
                 pieces = office_text.divide(nodes, value)
                 edits.update((n, v) for n, v in zip(nodes, pieces, strict=True) if n.text != v)
-                if root.tag == P + "sld" and (fit := _fit(nodes, pieces, slide=int(prefix[1:]), review=review)):
+        if edits and root.tag == P + "sld":
+            # Links split translation units, not layout. Measure each changed paragraph just once.
+            paragraphs = dict.fromkeys(n.getparent().getparent() for n in edits if n.tag == A + "t")
+            for paragraph in paragraphs:
+                if fit := _fit(paragraph, edits, slide=int(prefix[1:]), review=review):
                     edits.update(fit)
         if edits:
             parts[path] = office_text.patch(raw, root, edits)

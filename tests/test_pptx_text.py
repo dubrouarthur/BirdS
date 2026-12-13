@@ -385,6 +385,81 @@ def test_fit_preserves_unknown_metrics_and_never_measures_a_hyperlink_in_isolati
     assert _parts(linked)["ppt/slides/_rels/slide1.xml.rels"] == _parts(updated)["ppt/slides/_rels/slide1.xml.rels"]
 
 
+def _linked_title():
+    prs = Presentation(io.BytesIO(_fixed_title()))
+    paragraph = prs.slides[0].shapes[0].text_frame.paragraphs[0]
+    link = paragraph.runs[0]
+    link.text = "Six services"
+    link.hyperlink.address = "https://example.invalid/services"
+    tail = paragraph.add_run()
+    tail.text = " for the finance team"
+    tail.font.name, tail.font.bold, tail.font.size = "Arial", True, Pt(60)
+    buf = io.BytesIO()
+    prs.save(buf)
+    return buf.getvalue()
+
+
+@pytest.mark.parametrize(("label", "detail"), [
+    ("Six services", " pour les équipes financières"),  # only the unlinked suffix changes
+    ("Notre portefeuille", " pour les équipes locales"),
+    ("Finance", " team"),  # shorter than the source
+])
+def test_hyperlinked_title_fits_the_complete_translated_line(label, detail):
+    source = _linked_title()
+    before = _parts(source)
+    changes = {"s1.p2": detail}
+    if label != "Six services":
+        changes["s1.p1"] = label
+    review = set()
+    result = pptx_text.replace_text(source, changes, review_slides=review)
+    assert not review
+    assert pptx_text.map_text(result) == {"s1.p1": label, "s1.p2": detail}
+    runs = Presentation(io.BytesIO(result)).slides[0].shapes[0].text_frame.paragraphs[0].runs
+    assert [run.hyperlink.address for run in runs] == ["https://example.invalid/services", None]
+    # The link changes the translation boundary but not the available line width.
+    plain = pptx_text.replace_text(_fixed_title(), {"s1.p1": label + detail})
+    size = Presentation(io.BytesIO(plain)).slides[0].shapes[0].text_frame.paragraphs[0].runs[0].font.size
+    assert [run.font.size for run in runs] == [size, size]
+    if label == "Six services":
+        assert size.pt == 51.5  # Three lines at 60 pt collide with the caption in LibreOffice.
+    after = _parts(result)
+    part = "ppt/slides/slide1.xml"
+    assert before.keys() == after.keys()
+    assert [name for name in before if before[name] != after[name]] == [part]
+    mask = rb'<a:t>.*?</a:t>|sz="\d+"'
+    assert re.sub(mask, b"", before[part]) == re.sub(mask, b"", after[part])
+    assert _parts(source) == before
+
+
+def test_unresolved_linked_title_reports_the_slide_without_losing_text():
+    source = _linked_title()
+    detail = " pour les équipes chargées de la comptabilité et de la planification financière" * 3
+    review = set()
+    result = pptx_text.replace_text(source, {"s1.p2": detail}, review_slides=review)
+    assert review == {1}
+    assert pptx_text.map_text(result) == {"s1.p1": "Six services", "s1.p2": detail}
+    assert _parts(source)["ppt/slides/_rels/slide1.xml.rels"] == _parts(result)["ppt/slides/_rels/slide1.xml.rels"]
+
+
+def test_translation_after_erasing_styled_text_preserves_link_and_empty_style():
+    source = _linked_title()
+    key = native_slides.process(source, [])[1][0]["id"]
+    marked, _ = native_slides.process(source, [
+        dict(id=key, inline=[dict(start=17, end=20, color="#154ACC")]),
+    ])
+    # The editor keeps the empty styled run when the word "the" is erased.
+    edited, _ = native_slides.process(marked, [dict(id=key, text="Six services for finance teams")])
+    assert pptx_text.map_text(edited) == {"s1.p1": "Six services", "s1.p2": " for finance teams"}
+    translated = pptx_text.replace_text(edited, {"s1.p2": " pour les équipes financières"})
+    runs = Presentation(io.BytesIO(translated)).slides[0].shapes[0].text_frame.paragraphs[0].runs
+    assert [r.font.size.pt for r in runs if r.text] == [51.5, 51.5, 51.5]
+    blank, = [r for r in runs if not r.text]
+    assert str(blank.font.color.rgb) == "154ACC" and blank.font.size.pt == 60
+    revised, _ = native_slides.process(translated, [dict(id=key, text="Six services pour la finance")])
+    assert pptx_text.map_text(revised) == {"s1.p1": "Six services", "s1.p2": " pour la finance"}
+    assert _parts(source)["ppt/slides/_rels/slide1.xml.rels"] == _parts(revised)["ppt/slides/_rels/slide1.xml.rels"]
+
+
 @pytest.mark.parametrize(("label", "body"), [
     ("Prévision — ", "Les prévisions sont revues chaque lundi."),
     ("Rapport — ", "À la fin du mois, les équipes font le point."),

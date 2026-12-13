@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { budgetTable, sumExcel } from '../../microsoft365/action-preview.js';
 import { prepareExcel } from '../../microsoft365/excel-actions.js';
 
 const nativeExcel = globalThis.Excel;
@@ -104,6 +105,7 @@ function host(t) {
               const value = cell(i, 1, s).value;
               if (typeof value === 'number') target.value += value;
             }
+            if (state.sumValue !== undefined) target.value = state.sumValue;
             if (state.flatten) delete target.formula;
           });
         },
@@ -119,7 +121,7 @@ function host(t) {
       return loadable(() => s, {
         protection: loadable(() => s),
         getRangeByIndexes: (...args) => range(s, ...args),
-        activate() { enqueue('activate', () => { state.active = s; }); },
+        activate() { enqueue('activate', () => { state.active = s; state.afterWrite?.(s); }); },
       });
     }
     const workbook = loadable(() => state, {
@@ -228,6 +230,122 @@ test('monthly groceries: a static zero is not a verified formula and the write c
   const writes = [...state.writes];
   await assert.rejects(apply(), { message: 'changed' });
   assert.deepEqual(state.writes, writes);
+});
+
+test('the preview preserves fractional cents and refunds without rounding each line', () => {
+  assert.equal(sumExcel([0.01, 0.075]), 0.085);
+  assert.equal(sumExcel([0.01, -0.015]), -0.005);
+  assert.equal(sumExcel([0.1, 0.2, -0.3]), 0);
+  assert.equal(sumExcel([1e12, 0.000001, -1e12]), 0.000001);
+  assert.equal(sumExcel([0.1234567]), 0.1234567);
+  assert.equal(sumExcel([1e-7, 1e-7]), 2e-7);
+  assert.equal(sumExcel([0.01, 0.075, 1e-7, -1e-7]), 0.085);
+  assert.equal(sumExcel([1e21, 0.01, -1e21]), 0.01);
+});
+
+test('only new budget lines with fractional cents get extra decimals, never the live sum', async t => {
+  const { state, cell } = host(t);
+  const actions = monthlyBudget();
+  const values = [0.075, -0.015, 0.000001, 10.25];
+  values.forEach((amount, i) => { actions[1].rows[i + 1][1] = amount; });
+  const apply = await prepareExcel(actions);
+  actions[1].rows[1][1] = 0;
+  assert.deepEqual(state.writes, []);
+  await apply();
+  for (const [i, amount] of values.entries()) {
+    const item = cell(i + 1, 1, state.active);
+    assert.equal(item.value, amount);
+    assert.equal(item.number, i === 3 ? '#,##0.00 "€"' : '#,##0.00#### "€"');
+  }
+  assert.equal(cell(5, 1, state.active).number, '#,##0.00 "€"');
+  assert.equal(cell(5, 1, state.active).formula, '=SUM(B2:B5)');
+});
+
+test('a correct sum cannot hide a changed sixth decimal or a missing rate format', async t => {
+  for (const corrupt of [
+    item => { item.value = 10_000_000.123457; },
+    item => { item.number = '#,##0.00 "€"'; },
+  ]) {
+    const { state, cell } = host(t);
+    const actions = monthlyBudget();
+    actions[1].rows[1][1] = 10_000_000.123456;
+    state.afterWrite = sheet => corrupt(cell(1, 1, sheet));
+    const apply = await prepareExcel(actions);
+    await assert.rejects(apply(), { message: 'verify' });
+    assert.equal(cell(5, 1, state.active).value, 10_000_000.123456);
+    await assert.rejects(apply(), { message: 'changed' });
+    assert.equal(state.writes.filter(op => op === 'add').length, 1);
+  }
+});
+
+test('ordinary currency formatting stays at two decimals even on similar tables or active sheets', async t => {
+  for (const [i, j] of [[0, 1], [1, 0]]) {
+    const numeric = monthlyBudget();
+    numeric[1].rows[i][j] = 0;
+    assert.equal(budgetTable(numeric), null);
+  }
+  const { cell, state } = host(t);
+  const different = monthlyBudget();
+  different[1].rows[1][1] = 0.075;
+  different[2].rows[0][0] = 'Balance';
+  await (await prepareExcel(different))();
+  assert.equal(cell(1, 1, state.active).number, '#,##0.00 "€"');
+  cell(8, 1, state.active).value = 0.075;
+  await (await prepareExcel([fmt('B9', 'currency')]))();
+  assert.equal(cell(8, 1, state.active).number, '#,##0.00 "€"');
+});
+
+test('an older host without BigInt can still sum the original numbers', () => {
+  const saved = globalThis.BigInt;
+  try {
+    globalThis.BigInt = undefined;
+    assert.equal(sumExcel([12.5, -3.125]), 9.375);
+  } finally {
+    globalThis.BigInt = saved;
+  }
+});
+
+test('a live sum is not verified when Excel reports a different euro amount, even at large scales', async t => {
+  for (const [amount, reported] of [
+    [12_500_000_000, 12_500_000_000.01],
+    [-12_500_000_000, -12_500_000_000.01],
+    [2_000_000_000_002.50, 2_000_000_000_003.50],
+    [10_000_000_000.004, 10_000_000_000.006], // under half a cent, but a visibly different total
+  ]) {
+    const { state, cell } = host(t);
+    const actions = monthlyBudget();
+    actions[1].rows[1][1] = amount;
+    const apply = await prepareExcel(actions);
+    state.sumValue = reported;
+    await assert.rejects(apply(), { message: 'verify' });
+    assert.equal(cell(5, 1, state.active).formula, '=SUM(B2:B5)');
+    assert.equal(cell(5, 1, state.active).value, reported);
+    const writes = [...state.writes];
+    await assert.rejects(apply(), { message: 'changed' });
+    assert.deepEqual(state.writes, writes);
+  }
+});
+
+test('currency verification tolerates floating-point noise without relaxing numeric checks', async t => {
+  for (const [a, b, reported] of [
+    [0.1, 0.2, 0.1 + 0.2], [0.3, -0.30000000000000004, 0],
+    [0.01, 0.075, 0.085], [0.01, -0.015, -0.005],
+  ]) {
+    const { state, cell } = host(t);
+    cell(1, 1).value = a;
+    cell(2, 1).value = b;
+    state.sumValue = reported;
+    const apply = await prepareExcel([sum(), fmt('B4', 'currency')]);
+    await apply();
+    assert.equal(cell(1, 1).value, a);
+    assert.equal(cell(2, 1).value, b);
+    assert.equal(cell(3, 1).value, reported);
+    assert.equal(cell(3, 1).formula, '=SUM(B2:B3)');
+  }
+  const { state } = host(t);
+  state.sumValue = 20.001; // same displayed cents but not a rounding error
+  const apply = await prepareExcel([table(), sum(), fmt('B4', 'currency')]);
+  await assert.rejects(apply(), { message: 'verify' });
 });
 
 test('monthly groceries: reject injected cells, circular totals, model shorthand and other Office hosts', async t => {
