@@ -29,6 +29,7 @@ _PARAM = re.compile(
 _PARAM_END = re.compile(r"</parameter[^>]*>\s*\Z")
 _THINK = re.compile(r"<think>(.*?)</think>", re.S)
 _CALL_START = re.compile(r"\s*(?:<function\b|[{\[]|\Z)")
+_CALL_MARKER = re.compile(r"<tool_call>\s*(?:<function\b)?|<function\b")
 TOOL_OPEN = "<tool_call>"
 
 
@@ -58,9 +59,9 @@ def _json_args(body: str):
     return v if isinstance(v, dict) else None
 
 
-def _calls(text: str) -> tuple[list[dict], int | None]:
-    """(calls, position of the first one). Only whole calls: see the module docstring."""
-    calls, first, pos = [], None, 0
+def _calls(text: str, truncated: bool) -> tuple[list[dict], int | None, bool]:
+    """Keep offsets through the *last* call. A valid prefix is not a valid batch."""
+    calls, first, pos, through = [], None, 0, 0
     while m := _OPEN.search(text, pos):
         pos = m.end()
         if _inline_example(text, m.start()):
@@ -70,22 +71,30 @@ def _calls(text: str) -> tuple[list[dict], int | None]:
             body, pos = text[m.end() : end.start()], end.end()
         else:  # never closed: whole only if its last value was closed
             body = text[m.end() : nxt.start() if nxt else len(text)]
-            if not _PARAM_END.search(body):
-                continue
+            if not _PARAM_END.search(body) or (truncated and not nxt):
+                return [], None, True
+            pos = nxt.start() if nxt else len(text)
         params = _PARAM.findall(body)
         if params:
             args = {k.strip(): _value(v) for k, v in params}
         elif body.strip().startswith("{"):
             args = _json_args(body)
             if args is None:
-                continue
+                return [], None, True
         elif body.strip():
-            continue  # something else than parameters: not a call this parser can vouch for
+            return [], None, True
         else:
             args = {}
+        if dangling_call(text[through:m.start()]) is not None:
+            return [], None, True
         calls.append({"name": m.group(1).strip(), "arguments": args})
+        through = pos
         first = m.start() if first is None else first
-    return calls, first
+    if calls:
+        rest = text[through:]
+        if dangling_call(rest) is not None or (truncated and rest.strip()):
+            return [], None, True
+    return calls, first, False
 
 
 def dangling_call(content: str) -> int | None:
@@ -100,8 +109,19 @@ def dangling_call(content: str) -> int | None:
     return m.start() if m else None
 
 
+def multiple_calls(content: str) -> bool:
+    """Include malformed calls and bare function tags, but not inline examples."""
+    starts = (m for m in _CALL_MARKER.finditer(content) if not _inline_example(content, m.start()))
+    return next(starts, None) is not None and next(starts, None) is not None
+
+
 def parse_output(text: str) -> dict:
     """{'reasoning': str, 'content': str, 'tool_calls': [{'name', 'arguments'}]} from raw generated text."""
+    return parse_step(text)[0]
+
+
+def parse_step(text: str, *, truncated: bool = False) -> tuple[dict, bool]:
+    """Also tell the chat loop whether any native call failed, before attempting alternative syntaxes."""
     text = text.replace("<|im_end|>", "")
     reasoning = ""
     if "</think>" in text:
@@ -115,6 +135,6 @@ def parse_output(text: str) -> dict:
             reasoning, text = reasoning[:cut].strip(), reasoning[cut:]
     elif text.lstrip().startswith("<think>"):  # opened, never closed: the tag itself is never part of an answer
         text = text.lstrip()[len("<think>") :]
-    calls, first = _calls(text)
+    calls, first, broken = _calls(text, truncated)
     content = text[:first].strip() if calls else text.strip()
-    return {"reasoning": reasoning, "content": content, "tool_calls": calls}
+    return {"reasoning": reasoning, "content": content, "tool_calls": calls}, broken

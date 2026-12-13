@@ -52,6 +52,13 @@ Les essais du lanceur utilisent une copie temporaire avec le chemin de l’insta
 - La construction locale du tableau Word de 60 lignes est passée de 430 à 55 ms en médiane sur cinq essais avec le même XML. Cette mesure exclut le modèle et les autres étapes.
 - Sur 18 exécutions locales alternées de Chromium, 27 captures sur 27 et les neuf rapports concordent. La médiane globale passe de 5 390 à 5 043 ms. La capture seule passe de 647 à 704 ms et trois paires sur neuf sont plus lentes. Ce test ne suffit pas à promettre un gain sur Railway. Le code du lanceur requiert son propre déploiement.
 
+## Suite du contrôle des conversations longues
+
+Le [cycle de 6 h](cycle-2026-12-13-0600.md) couvre trois pertes distinctes.
+Une série d’appels coupée pouvait produire une partie des fichiers, une relecture légitime
+pouvait être refusée et un fichier livré pouvait disparaître au rechargement. Le contrôle
+Word vérifie aussi les sections continues et les textes masqués après traduction puis retouche.
+
 ## Prochaines vérifications
 
 Le [cycle de 5 h 30](cycle-2026-12-13-0530.md) couvre la séquence édition, traduction puis nouvelle modification en Word et corrige les formules françaises dans Excel. Restent à comparer les documents complexes dans Microsoft 365 et les demandes de réécriture libre qui suivent une autre voie.

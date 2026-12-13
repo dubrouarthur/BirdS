@@ -41,6 +41,9 @@ class _Checks:
         self.pending = {}
         self.failures = {}
         self._keys = {}
+        self._plans = {}
+        self._foreground = set()
+        self.ran_command = False
         self.recovered = False
         self.wrote = False
 
@@ -70,7 +73,9 @@ class _Checks:
         return tool, hashlib.sha256(raw.encode("utf-8", "surrogatepass")).digest()
 
     def record_start(self, index, tool, args):
-        # Called before clipping. Keep only the identity, until the corresponding step is observed.
+        # The display mapper clips lists at 80 entries. Count the full snapshot, never keep its text.
+        if tool == "todo_write":
+            self._plans[index] = atelier_plan.Progress.from_args(args)
         self._keys[index] = self._key({"index": index, "tool": tool, "arguments": args}, complete=True)
 
     def observe(self, event):
@@ -78,17 +83,31 @@ class _Checks:
         if status == "running":
             key = self._keys.pop(i, None) or self._key(event)
             self.pending[i] = key, self.failures.get(key)
+            if tool == "run_shell_command" and _foreground_run(event.get("arguments") or {}):
+                self._foreground.add(i)
             return
         key, prior = self.pending.pop(i, ((tool, i), None))
+        work = (event.get("info") or {}).get("work") or {}
+        if i in self._foreground:
+            self._foreground.remove(i)
+            if status == "done" and work.get("exit") == 0:
+                self.ran_command = True
         if status == "error":
-            work = (event.get("info") or {}).get("work") or {}
             self.failures[key] = i, event.get("code"), work.get("exit")
         elif status == "done":
-            self.wrote |= tool in engine.WRITE_TOOLS
+            if tool in engine.WRITE_TOOLS:
+                # Results already in flight cannot attest to a subsequent edit.
+                self.wrote = True
+                self.ran_command = False
+                self._foreground.clear()
             # A success already in flight at the time of failure is not a retry.
             if prior and self.failures.get(key) == prior:
                 del self.failures[key]
                 self.recovered = True
+        if i in self._plans:
+            progress = self._plans.pop(i)
+            return progress if atelier_plan.Progress.accepted(event) else None
+        return atelier_plan.Progress.from_step(event)
 
     def incident(self, denied=0):
         """One bounded summary per turn, never individual tools, arguments, hashes, codes or paths."""
@@ -132,7 +151,10 @@ class _Checks:
         files = sum(tool in engine.WRITE_TOOLS for tool, _ in self.failures)
         if files:
             lines.append("Une modification de fichier a échoué." if fr else "A file change failed.")
-        if len(self.failures) > len(shell) + files:
+        plans = sum(tool == "todo_write" for tool, _ in self.failures)
+        if plans:
+            lines.append("Le plan n’a pas pu être mis à jour." if fr else "The plan could not be updated.")
+        if len(self.failures) > len(shell) + files + plans:
             lines.append("Une action de l’Atelier a échoué." if fr else "A workspace action failed.")
         if self.pending:
             lines.append("Le résultat d’une action reste inconnu." if fr else "An action returned no result.")
@@ -144,10 +166,21 @@ class _Checks:
         return " ".join(lines)
 
 
+def _foreground_run(args):
+    """A completed command is necessary evidence for a test claim. Never infer test coverage from it."""
+    command = args.get("command")
+    if not isinstance(command, str) or not command.strip() or args.get("is_background", False) is not False:
+        return False
+    # A bare informational command cannot run a test. Keep compound commands and custom runners possible.
+    return not re.fullmatch(r"\s*(?:echo|printf|pwd|ls|cat|true|git\s+status)(?=\s|$)[^;&|$<>()`\n]*", command)
+
+
 # Remove unsupported stock verdicts, preserving explanations, suggestions and code.
 _DONE = re.compile(
-    r"^(?:terminé|fini|c[’']est fait|tout (?:fonctionne|est prêt|est passé)|done|completed|all done|everything (?:works|passed)|"
-    r"(?:tous )?les tests (?:passent|ont réussi|sont passés)|(?:all )?(?:tests|checks) (?:pass(?:ed)?|are passing))"
+    r"^(?:terminé|fini|c[’']est fait|tout (?:fonctionne|est prêt)|done|completed|all done|everything works|"
+    r"(?P<tests>(?:tous )?les tests (?:passent|ont réussi|sont passés)|tests (?:réussis|passés)|"
+    r"(?:all )?tests (?:pass(?:ed)?|are passing))|"
+    r"(?P<checks>tout est passé|everything passed|(?:all )?checks (?:pass(?:ed)?|are passing)))"
     r"(?:\s*[*!.✅]+\s*|$)", re.I)
 _SAVED = re.compile(
     r"^(?:j[’']ai (?:ajouté|modifié|corrigé|enregistré|créé|mis à jour)|"
@@ -156,24 +189,38 @@ _SAVED = re.compile(
     r"(?:the )?files? (?:was |were |has been |have been )?saved)\b", re.I)
 
 
-def _without_verdict(text, *, unsaved):
+def _without_verdict(text, *, unsaved, only_unverified=False, page_checked=False):
     kept, fenced = [], False
+    unverified = False
     for line in text.splitlines():
         if line.lstrip().startswith(("```", "~~~")):
             fenced = not fenced
         elif not fenced:
             body = line.lstrip(" #*✅-")
-            # A denied edit may be followed by another stock verdict on the same
-            # line. Stop at the first explanation, never search inside it.
+            # A denied edit may be followed by another stock verdict on the same line.
             while body:
                 if hit := _DONE.match(body):
+                    if hit["tests"] or (hit["checks"] and not page_checked):
+                        unverified = True
                     line = body = body[hit.end():]
                 elif unsaved and _SAVED.match(body):
                     parts = re.split(r"(?<=[.!?])\s+", body, maxsplit=1)
                     line = body = parts[1] if len(parts) > 1 else ""
                 else:
                     break
+            # Keep the explanation before a standalone verdict. Don't parse quoted
+            # snippets, inline code or a qualified statement such as "tests passed before the edit".
+            if "`" not in line:
+                parts = re.split(r"(?<=[.!?])(?=[ \t])", line)
+                for i in range(1, len(parts)):
+                    claim = _DONE.fullmatch(parts[i].lstrip(" \t*✅"))
+                    if claim and (claim["tests"] or (claim["checks"] and not page_checked)):
+                        unverified = True
+                        parts[i] = ""
+                line = "".join(parts)
         kept.append(line)
+    if only_unverified and not unverified:
+        return text
     return "\n".join(kept).strip()
 
 
@@ -460,7 +507,8 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                    "You decide when to end the turn. Saving a file or passing a check is not a stop signal. "
                    "Inspect the current files before editing. Keep the requested goal and acceptance checks in "
                    "your plan. Test the changed behavior. Never weaken a test to pass. After a failure, fix its "
-                   "cause and rerun the same check. Report unresolved failures. Do not claim a save or a commit. "
+                   "cause and rerun the same check. A test before a later edit or a background launch cannot "
+                   "verify that edit. Report unresolved failures. Do not claim a save or a commit. "
                    "When resuming, compare the original request with the current files and continue only the "
                    "unfinished work. Before answering, match each requested outcome to actual files or test "
                    "results. Update todo_write if used. Leave unverified items open and say what remains.")
@@ -504,10 +552,14 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                 for event in active.poll(wait_s=2):
                     if event["type"] != "step":
                         continue
-                    checks.observe(event)
+                    if (event["tool"] == "todo_write" and event["status"] == "done"
+                            and not atelier_plan.Progress.accepted(event)):
+                        # The CLI can encode a veto in an ordinary result. Never expose the hook's text.
+                        event = {**event, "status": "error", "code": "engine_tool",
+                                 "summary": "Plan inchangé" if lang != "en" else "Plan unchanged"}
+                    progress = checks.observe(event)
                     # Tool stdout, arguments and file contents may contain project secrets.
                     label = guard.redact(event["summary"].replace(auth, "***").replace(mcp_token, "***"))[:200]
-                    progress = atelier_plan.Progress.from_step(event)
                     if progress is not None:
                         plan = progress
                         label = plan.summary(lang)
@@ -596,6 +648,15 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         if page and page["problems"] and reason != "stopped":
             notice = " ".join(filter(None, (notice, *page["problems"])))
             reason = "page_issue"
+        if result.ok and not (issue or save_note or reason or checks.ran_command):
+            reviewed = _without_verdict(run.answer, unsaved=False, only_unverified=True,
+                                        page_checked=bool(page and page["checked"]))
+            if reviewed != run.answer:
+                run.answer = reviewed
+                reason = "unverified"
+                warning = ("Je ne peux pas confirmer les tests sur la version actuelle." if lang != "en" else
+                           "I can't confirm the test results for the current version.")
+                notice = " ".join(filter(None, (notice, warning)))
         if result.ok and (issue or save_note or pending or reason):
             reason = "tool_error" if issue else "partial_save" if save_note else reason or "open_plan"
             run.report["atelier_incomplete"] = True

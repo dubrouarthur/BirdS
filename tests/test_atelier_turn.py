@@ -373,6 +373,76 @@ def _stream(ws, actions, answer, denied=False):
     ws.read = lambda *a, **kw: {"text": "\n".join(map(json.dumps, events)), "status": "done", "exit_code": 0}
 
 
+@pytest.mark.parametrize("lang,verdict,warning", [
+    ("en", "All tests passed.", "confirm"),
+    ("fr", "Tous les tests passent.", "confirmer"),
+])
+@pytest.mark.parametrize("following,verified", [
+    ([], False), ([("read_file", {"file_path": "private-path"}, False)], False),
+    ([("run_shell_command", {"command": "pytest", "is_background": True}, False)], False),
+    ([("run_shell_command", {"command": "echo OK"}, False)], False),
+    ([("run_shell_command", {"command": "python3 -m pytest"}, False)], True),
+])
+def test_verdict_requires_a_result_after_last_edit(scenario, monkeypatch, lang, verdict, warning, following, verified):
+    args, _, _, ws = scenario
+
+    def workspace(*a, on_commit, **kw):
+        ws.harvest = lambda _: on_commit("a" * 40)
+        return ws
+
+    monkeypatch.setattr(turn, "Workspace", workspace)
+    actions = [("run_shell_command", {"command": "python3 -m pytest"}, False),
+               ("edit", {"file_path": "private-path"}, False), *following]
+    _stream(ws, actions, f"**Done.** {verdict} Notes.\n```\n{verdict}\n```")
+    run, commits = turn.drive(**{**args, "lang": lang})
+    assert commits == ["a" * 40]
+    assert len(run.steps) == len(actions)
+    assert run.answer.endswith(f"Notes.\n```\n{verdict}\n```")
+    assert (verdict in run.answer.split("Notes.")[0]) is verified
+    assert (warning in run.answer) is not verified
+    assert bool(run.report.get("atelier_incomplete")) is not verified
+    assert "private-path" not in str(run.report)
+
+
+def test_command_in_flight_cannot_validate_an_intervening_edit():
+    checks = turn._Checks()
+    shell = {"tool": "run_shell_command", "arguments": {"command": "./private-local-check"}}
+    checks.observe(dict(shell, index=0, status="running"))
+    checks.observe(dict(index=1, tool="write_file", status="running"))
+    checks.observe(dict(index=1, tool="write_file", status="done"))
+    checks.observe(dict(shell, index=0, status="done", info={"work": {"exit": 0}}))
+    assert not checks.ran_command
+    for i, exit_code in enumerate([1, None, 0], 2):
+        checks.observe(dict(shell, index=i, status="running"))
+        checks.observe(dict(shell, index=i, status="done", info={"work": {"exit": exit_code}}))
+        assert checks.ran_command is (exit_code == 0)
+    assert not checks.pending and not checks._foreground and "private-local-check" not in str(vars(checks))
+
+
+@pytest.mark.parametrize("answer", [
+    "All tests passed before the change. Rerun them.", "No tests passed.", "All tests passed?",
+    "The message is 'All tests passed.'", "Example\n~~~\nAll tests passed.\n~~~", "Done. Next steps.",
+])
+def test_a_description_or_example_is_not_a_test_verdict(scenario, answer):
+    args, _, _, ws = scenario
+    _stream(ws, [], answer)
+    run, _ = turn.drive(**{**args, "lang": "en"})
+    assert run.answer == answer and not run.report.get("atelier_incomplete")
+
+
+@pytest.mark.parametrize("lang,text,expected", [
+    ("en", "The page is ready. All tests passed. Check the content.", "The page is ready. Check the content."),
+    ("fr", "Script produit. **Tous les tests passent.**", "Script produit."),
+    ("en", "All tests passed.", ""), ("fr", "Tests réussis.", ""),
+])
+def test_an_unsubstantiated_test_claim_does_not_hide_the_useful_answer(scenario, lang, text, expected):
+    args, _, _, ws = scenario
+    _stream(ws, [], text)
+    run, _ = turn.drive(**{**args, "lang": lang})
+    assert run.report["atelier_incomplete"]
+    assert run.answer == (run.report["atelier_notice"] + "\n\n" + expected).strip()
+
+
 def test_unresolved_failure_preserves_diagnostic_without_exposing_arguments(scenario, capsys):
     args, _, _, ws = scenario
     events = []

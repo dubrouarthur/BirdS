@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import inspect
 import json
 import logging
@@ -48,7 +49,7 @@ from birds.harness.llm import STOP, EndpointError, accepts
 from birds.harness.models import close_reasoning, label_of, sampling_of, spec_of
 from birds.harness.tools import TOOLS, make_search
 from birds.harness.tools import places as places_tool
-from birds.parse import dangling_call, parse_output
+from birds.parse import dangling_call, multiple_calls, parse_output, parse_step
 from birds.recall_schemas import RECALL_NAMES
 from birds.render import prompt as render_prompt
 from birds.sources.identity import DEFAULT_SYSTEM  # same text as docs/PERSONA.md
@@ -57,7 +58,10 @@ from birds.tools import EXTRA_TOOL_NAMES, PRODUCT_TOOLS
 # calm, actionable endings (birds/harness/giveup.py): never harness jargon, never « reformulez »
 FALLBACK = giveup.GIVE_UP
 OUT_OF_TIME = giveup.OUT_OF_TIME
-MAX_SAME_FILE = 2  # make_* calls of one tool in a turn: then the tool is withdrawn for the rest of the run
+# The same writer may have several distinct deliverables or a corrected call. Keep
+# the schema visible. The exact call stays marked, and the action budget still applies.
+_DOCUMENT_WRITERS = frozenset({"make_document", "make_slides", "make_sheet", "make_deck", "make_word",
+                               "make_excel", "edit_office_file", "run_office_script", "edit_workbook"})
 # The repeat guard decides call by call (unsloth2 lot A, 10/12/2026). A call counts as done only once it ran without a
 # passing failure (toolerrors.transient). The same test, command or file read is new work again after anything that
 # may have changed files or results since (« pytest » → fix → « pytest »): CHANGING_TOOLS clear the keys of
@@ -1624,6 +1628,44 @@ def context_gap(error: EndpointError, prompt: str, output: int) -> int:
     return int((gap + min(256, 32 + gap // 20)) * min(6.0, max(1.0, len(prompt) / used)))
 
 
+def _result_groups(messages, turn_at):
+    """Only pair complete batches. A steer or a reminder is not the result of a tool."""
+    for i in range(turn_at + 1, len(messages)):
+        step = messages[i]
+        calls = step.get("tool_calls")
+        if step.get("role") != "assistant" or not calls:
+            continue
+        results = messages[i + 1:i + 1 + len(calls)]
+        if len(results) == len(calls) and all(m.get("role") == "tool" for m in results):
+            yield calls, results
+
+
+def _office_reads(messages, turn_at, seen, memory):
+    """Index the last successful, still-current native reads before compacting this turn."""
+    latest = {}
+    for calls, results in _result_groups(messages, turn_at):
+        for call, result in zip(calls, results, strict=True):
+            fn = call.get("function", {})
+            args = fn.get("arguments")
+            if fn.get("name") != "read_file" or not isinstance(args, dict):
+                continue
+            text = result.get("content")
+            if (isinstance(text, str) and "\nbase_revision=v" in text[:512]
+                    and str(args.get("path", "")).lower().endswith((".docx", ".pptx", ".xlsx"))):
+                key = repair.canonical("read_file", args)
+                if key in seen and key in memory:
+                    latest[key] = (result, len(text))
+    return latest
+
+
+def _excerpt(text, limit):
+    # A native map starts with the untrusted-data warning, file name, version and
+    # fingerprint. The cursor for the next page (or an error) is at the other end.
+    if "\nbase_revision=v" in text[:512]:
+        return guard.truncate_both(text, max(limit, 800), head_share=0.65)
+    return guard.truncate_both(text, limit)
+
+
 def _shrink_gap(messages: list[dict], turn_at: int, gap: int, thinking: bool) -> bool:
     """Recover the measured deficit in one pass. Keep indexes, call/result pairing, the latest
     parallel batch, user instructions (including steers) and the conversation before this turn."""
@@ -1641,15 +1683,11 @@ def _shrink_gap(messages: list[dict], turn_at: int, gap: int, thinking: bool) ->
                     return True
     # The work loop records file reads by message index. Elide payloads, never the messages
     # themselves. Both ends matter: the untrusted-data notice and the failure at the bottom.
-    groups = [(i, m["tool_calls"]) for i, m in steps if m.get("tool_calls")]
-    for i, calls in groups[:-1]:
-        results = messages[i + 1 : i + 1 + len(calls)]
-        if len(results) != len(calls) or any(m.get("role") != "tool" for m in results):
-            continue
+    for _, results in list(_result_groups(messages, turn_at))[:-1]:
         for result in results:
             text = result.get("content")
             if isinstance(text, str) and len(text) > SHRUNK_TURN:
-                result["content"] = guard.truncate_both(text, max(SHRUNK_TURN, len(text) - left))
+                result["content"] = _excerpt(text, max(SHRUNK_TURN, len(text) - left))
                 left -= len(text) - len(result["content"])
                 if left <= 0:
                     return True
@@ -1660,23 +1698,27 @@ def shrink_messages(messages: list[dict], turn_at: int = 0, *, gap_chars: int = 
     """Make a conversation that overflowed the model's context smaller, in place. If measured, recover
     the gap from older steps. Otherwise use the existing tiers, returning False when exhausted:
     the reasoning of the turn's older tool steps (all but the last THINK_KEEP) is cut to its end,
-    then dropped (``trim_reasoning``); every tool result but the last is cut to SHRUNK_RESULT characters; then the
-    last one to twice that; then the earlier turns (before ``turn_at``, the current request) keep their first lines
+    then dropped (``trim_reasoning``); shorten older results before the last parallel batch, keeping both ends;
+    then the earlier turns (before ``turn_at``, the current request) keep their first lines
     only. The system message, the request and the order of the messages never change (indexes stay valid)."""
     if gap_chars > 0:
         return _shrink_gap(messages, turn_at, gap_chars, thinking)
     if trim_reasoning(messages, turn_at, whole=True):
         return True
-    tools = [m for m in messages if m.get("role") == "tool" and isinstance(m.get("content"), str)]
+    groups = [results for _, results in _result_groups(messages, turn_at)]
+    if not groups:  # Older transcripts may contain only individual tool messages.
+        groups = [[m] for m in messages[turn_at + 1:] if m.get("role") == "tool"]
+    for batches, limit in ((groups[:-1], SHRUNK_RESULT), (groups[-1:], 2 * SHRUNK_RESULT)):
+        changed = False
+        for batch in batches:
+            for result in batch:
+                text = result.get("content")
+                if isinstance(text, str) and len(text) > limit:
+                    result["content"] = _excerpt(text, limit)
+                    changed = True
+        if changed:
+            return True
     changed = False
-    for m in tools[:-1]:
-        if len(m["content"]) > SHRUNK_RESULT + len(_SHRUNK_MARK):
-            m["content"], changed = m["content"][:SHRUNK_RESULT] + _SHRUNK_MARK, True
-    if changed:
-        return True
-    if tools and len(tools[-1]["content"]) > 2 * SHRUNK_RESULT + len(_SHRUNK_MARK):
-        tools[-1]["content"] = tools[-1]["content"][: 2 * SHRUNK_RESULT] + _SHRUNK_MARK
-        return True
     for m in messages[:turn_at]:
         if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str) \
                 and len(m["content"]) > SHRUNK_TURN + len(_SHRUNK_MARK):  # fmt: skip
@@ -3592,6 +3634,10 @@ class Agent:
 
         steer_box = getattr(self, "_steer_box", None) if af else None  # « Envoyer maintenant à l'agent »
         context_retries = 0
+        reopened_reads = set(st.get("reopened_reads", [])) if resume is not None else set()
+        writer_reminders = set(st.get("writer_reminders", [])) if resume is not None else set()
+        batch_retry = bool(st.get("batch_retry")) if resume is not None else False
+        awaiting_batch = False
         while True:
             if not queue:  # ---- ask the model
                 if steer_box is not None:
@@ -3706,7 +3752,14 @@ class Agent:
                         break
                     if e.kind in ("context_full", "context_too_long") and context_retries < MAX_CONTEXT_RETRIES:
                         gap = context_gap(e, prompt, cfg.max_tokens + (self._extra_tokens if step_thinking else 0))
+                        old_reads = _office_reads(messages, turn_at, seen, memory) if af else {}
                         if shrink_messages(messages, turn_at, gap_chars=gap, thinking=step_thinking):
+                            # The old result is no longer available in full. Let the model
+                            # request it once, subject to the same permissions and read budget.
+                            for key, (result, size) in old_reads.items():
+                                if len(result["content"]) < size and key not in reopened_reads:
+                                    seen.discard(key)
+                                    reopened_reads.add(key)
                             context_retries += 1
                             run.shrunk += 1
                             if self._live is not None and self._live.streamed and hooks.on_reset:
@@ -3761,11 +3814,11 @@ class Agent:
                     # was closed is still the model's decision: only what precedes it is reasoning
                     cut = dangling_call(text) if ("<function" in text or _TOOL_OPEN in text) else None
                     text = "<think>" + text + "</think>" if cut is None else "<think>" + text[:cut] + "</think>" + text[cut:]
-                parsed = parse_output(text)
+                parsed, incomplete = parse_step(text, truncated=out.get("finish_reason") == "length")
                 if (out.get("finish_reason") == "length" and not parsed["tool_calls"]
-                        and dangling_call(parsed["content"]) is not None):  # fmt: skip
+                        and (incomplete or dangling_call(parsed["content"]) is not None)):
                     text, out = self._continue_call(messages, offered, text, out, run, deadline)
-                    parsed = parse_output(text)
+                    parsed, incomplete = parse_step(text, truncated=out.get("finish_reason") == "length")
                 content, run.reasoning = guard.redact(parsed["content"]), parsed["reasoning"]
                 if parsed["reasoning"]:
                     reasonings.append(parsed["reasoning"])
@@ -3777,7 +3830,7 @@ class Agent:
                 over = parsed["tool_calls"][cfg.max_calls_per_step :]  # never run: each gets a short result (OVER_CAP)
                 offered_names = {t["function"]["name"] for t in offered}
                 salvage_note = ""
-                if not calls and parsed["content"]:
+                if not incomplete and not calls and parsed["content"]:
                     # « <tool_call>{"name": …, "arguments": …}</tool_call> », a bare JSON call or « read_file(path=…) »
                     # in the text: the trained parser reads none of them (repair.salvage_calls)
                     got, before, salvage_note = repair.salvage_calls(
@@ -3794,14 +3847,34 @@ class Agent:
                 # a call opened and never finished (cut, or unreadable), or tool markup no parser could read: never
                 # shown as the answer. « <tool_call> » named in a sentence or shown between backticks is text
                 broken = None if calls else dangling_call(content)
-                if broken is None and not calls and repair.RAW_CALL.match(content):
+                bad_batch = salvage_note == repair.INCOMPLETE_BATCH or (
+                    (incomplete or broken is not None) and multiple_calls(parsed["content"]))
+                if broken is None and not calls and (bad_batch or incomplete or repair.RAW_CALL.match(content)):
                     broken = 0
                 if stream is not None:
-                    if calls or broken is not None:
+                    if calls or broken is not None or awaiting_batch:
                         if stream.streamed and hooks.on_reset:
                             self._reset("tool")  # some text was shown before the model called a tool
                     else:
                         stream.finish(whole=True)
+                # The parser rejected the batch before *any* tool ran. Ask for a
+                # clean generation once. Never send the broken arguments back or
+                # let a text-only salvage claim those operations succeeded.
+                if not calls and (awaiting_batch or bad_batch):
+                    if not batch_retry and gen + 2 < cfg.max_steps + spare and deadline - time.monotonic() > 20:
+                        batch_retry = awaiting_batch = True
+                        messages.append({"role": "assistant", "content": ""})
+                        messages.append({"role": "tool", "content": (
+                            "Incomplete tool batch. These calls were not executed. Send complete, corrected calls "
+                            "for this step only. You may send one at a time. Do not repeat earlier successful steps."
+                        )})
+                        gen += 1
+                        continue
+                    run.stop_reason = "malformed_output"
+                    content = ("Cette étape était incomplète. Aucune de ses actions n’a été exécutée."
+                               if run.lang == "fr" else "This step was incomplete. None of its actions ran.")
+                    break
+                awaiting_batch = False
                 if not calls:
                     if broken is not None:
                         content, run.stop_reason = content[:broken].strip(), "malformed_output"
@@ -4522,15 +4595,22 @@ class Agent:
                 ladder_owns = reps.exempt(keys)  # a stateful runner call repeated: the ladder decides, not one strike
                 # the very call already done: only that call is refused
                 again = [k in seen and k not in ladder_owns for k in keys]
+                # One reminder per distinct document call. Never store another
+                # copy of the document in the checkpoint or replay a write.
+                duplicates = [(c["name"], k) for c, k, a in zip(calls, keys, again, strict=True) if a]
+                repeated_writes = {hashlib.sha256(k.encode("utf-8", "surrogatepass")).hexdigest() for name, k in duplicates
+                                   if name in _DOCUMENT_WRITERS}
+                other_repeat = any(name not in _DOCUMENT_WRITERS for name, _ in duplicates)
                 if all(again):
-                    if nudged:
+                    if (not other_repeat or nudged) and repeated_writes <= writer_reminders:
                         run.stop_reason = "loop"  # the same call with the same arguments again, after a reminder
                         break
                     # A small model sometimes repeats a call it already made. Tell it once, withdraw that tool for
                     # the rest of the run (so the next generation must use the result), then go on. A test, a command
                     # or a file read stays offered: after a change it is new work again (RERUN_AFTER_WORK)
-                    nudged = True
-                    withdrawn.update(c["name"] for c in calls if c["name"] not in RERUN_AFTER_WORK)
+                    writer_reminders.update(repeated_writes)
+                    nudged |= other_repeat
+                    withdrawn.update(c["name"] for c in calls if c["name"] not in RERUN_AFTER_WORK | _DOCUMENT_WRITERS)
                     messages.append(
                         {
                             "role": "assistant",
@@ -4545,15 +4625,10 @@ class Agent:
                     gen += 1
                     continue
                 if any(again):  # new calls and a repeat in one generation: the new ones run, the repeat is refused
-                    nudged = True
+                    writer_reminders.update(repeated_writes)
+                    nudged |= other_repeat
                     withdrawn.update(c["name"] for c, a in zip(calls, again, strict=True)
-                                     if a and c["name"] not in RERUN_AFTER_WORK)  # fmt: skip
-                for c in calls:  # at most MAX_SAME_FILE files of one kind per turn (live 29/11/2026: make_document x3)
-                    if c["name"].startswith("make_") and c["name"] != "make_chart":
-                        made = sum(s.tool == c["name"] and not s.error for s in run.steps) + sum(
-                            x["name"] == c["name"] for x in calls)  # fmt: skip
-                        if made >= MAX_SAME_FILE:
-                            withdrawn.add(c["name"])
+                                     if a and c["name"] not in RERUN_AFTER_WORK | _DOCUMENT_WRITERS)  # fmt: skip
                 written = [*calls, *({"name": str(x.get("name") or ""), "arguments": x.get("arguments")
                                       if isinstance(x.get("arguments"), dict) else {}} for x in over)]  # fmt: skip
                 messages.append(
@@ -4747,6 +4822,9 @@ class Agent:
                     "thinking": thinking,
                     "messages": toolresult.without_images(messages),  # pictures are never kept in a state
                     "seen": sorted(seen),
+                    "reopened_reads": sorted(reopened_reads),
+                    "writer_reminders": sorted(writer_reminders),
+                    "batch_retry": batch_retry,
                     "queue": queue,
                     "budget": budget,
                     "side_effects": side_effects,

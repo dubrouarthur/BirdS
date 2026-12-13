@@ -1276,6 +1276,8 @@ function renderFiles(turn) {
           h(
             "div",
             { class: "card-title" },
+            file.recoveredByRetry && file.data && !file.nativeEdit &&
+              h("p", { class: "step-repairs", "data-recovered": "" }, icon("check"), t("retry.recovered")),
             h("p", { class: "card-name", text: title, title }),
             h("p", {
               class: "card-meta",

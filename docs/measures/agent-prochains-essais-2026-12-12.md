@@ -4,6 +4,11 @@ Les quatre pistes ci-dessous complètent la note du 12 décembre 2026. Elles s�
 
 ## Gemini CLI
 
+**Mise à jour du 13 décembre.** Le [premier essai de relecture](cycle-2026-12-13-0600.md)
+retrouve la valeur et la révision sur 30 séquences locales avec un modèle simulé.
+La relecture augmente le volume de texte envoyé. Le gain éventuel de temps et de jetons
+reste à mesurer avec une lecture ciblée et un modèle réel.
+
 ### 1. Donner la priorité aux résultats utiles dans une tâche longue
 
 Pendant une révision, Bird doit pouvoir retrouver un chiffre lu vingt étapes plus tôt. Dans `birds/harness/agent.py`, `_fit_window` réduit le raisonnement ancien. Les résultats d’outils peuvent ensuite être raccourcis par `shrink_messages` en cas de dépassement.

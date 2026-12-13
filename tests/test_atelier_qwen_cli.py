@@ -60,7 +60,10 @@ def prepare_launcher(root):
 
 def stream_reply(request, number, action):
     content = {"role": "assistant"}
-    if action:
+    if isinstance(action, str):
+        content["content"] = action
+        action = None
+    elif action:
         name, args = action
         assert name in {tool["function"]["name"] for tool in request["tools"]}
         content["tool_calls"] = [{"index": 0, "type": "function", "id": f"call_{number}",
@@ -537,6 +540,45 @@ def test_real_cli_verifies_a_lost_git_reply_without_replaying_the_write(
         repo = projects.open(row["project"])
         assert repo.ref() == row["head"] == row["candidate"] and remote.calls.count("commit") == 1
         assert repo.files_at(None)["main.py"] == b"print('OK')\n"
+
+
+@pytest.mark.parametrize("rerun", [False, True])
+def test_real_cli_only_keeps_verdict_after_rerunning_current_revision(tmp_path, local_machine, monkeypatch, rerun):
+    machine = local_machine
+    req, agent, _, plan, remote, _ = _isolated_project(machine, monkeypatch)
+    machine.home = tmp_path / "turn"
+    machine.home.mkdir()
+    path = {"file_path": str(machine.home / "project/main.py")}
+    command = ("run_shell_command", {"command": "python3 main.py"})
+    claim = "Tous les tests passent."
+    prompt = "Écris un script puis change le message et vérifie la dernière version."
+    req.messages = [{"role": "user", "content": prompt}]
+    todos = [{"content": f"private-task-{i}", "id": str(i),
+              "status": "completed" if i < 80 or rerun else "in_progress"} for i in range(81)]
+    machine.actions = [
+        ("write_file", {**path, "content": "print('A')\n"}), command, ("read_file", path),
+        ("edit", {**path, "old_string": "print('A')", "new_string": "print('B')"}),
+        *([command] if rerun else []), ("todo_write", {"todos": todos}), claim,
+    ]
+    count = len(machine.actions)
+    events = []
+    receipt = atelier_resume.Receipt(machine.db, SECRET, ALICE, "1" * 22)
+    ctx = Obj(seconds_left=lambda: 240, deadline=time.monotonic() + 240, cancel=threading.Event(),
+              emit=events.append, atelier_receipt=receipt)
+    projects = instance(remote, tmp_path, "writing")
+    monkeypatch.setattr(codegit_web, "STORE", projects)
+    with httpx.Client(transport=httpx.MockTransport(lambda req: local_request(machine, req))) as client:
+        monkeypatch.setattr(turn, "Workspace", lambda *a, **kw: Workspace(*a, client=client, **kw))
+        run = canvas_work.run_new(agent, plan, req, ctx, user_sent=prompt, words=prompt, history=[], lang="fr", system=None)
+    assert not machine.actions and len(machine.requests) == count
+    assert projects.open(run.canvas["project"]["id"]).files_at(None)["main.py"] == b"print('B')\n"
+    assert remote.calls.count("commit") == 1
+    row = receipt.read()
+    assert row["plan"] == {"done": 81 if rerun else 80, "total": 81}
+    assert row["end"] and not row["failed"] and row["incomplete"] is not rerun
+    assert (claim in run.answer) is rerun
+    assert ("confirmer les tests" in run.answer) is not rerun
+    assert "private-task-" not in str([row, events, run.answer, run.report, run.chips])
 
 
 def test_real_cli_failed_check_unrelated_success_and_retry(tmp_path, local_machine, monkeypatch):

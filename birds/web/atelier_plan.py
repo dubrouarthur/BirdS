@@ -11,13 +11,20 @@ class Progress:
 
     @classmethod
     def from_step(cls, step):
-        if step["tool"] != "todo_write" or step["status"] != "done":
+        if not cls.accepted(step):
             return None
+        return cls.from_args(step.get("arguments") or {})
+
+    @staticmethod
+    def accepted(step):
         # A Qwen hook may veto a change in a regular tool result.
-        if str(step.get("preview") or "").startswith(("Todo creation blocked:", "Todo completion blocked:",
-                                                      "Failed to modify todos.")):
-            return None
-        todos = (step.get("arguments") or {}).get("todos")
+        return (step["tool"] == "todo_write" and step["status"] == "done"
+                and not str(step.get("preview") or "").startswith(
+                    ("Todo creation blocked:", "Todo completion blocked:", "Failed to modify todos.")))
+
+    @classmethod
+    def from_args(cls, args):
+        todos = args.get("todos")
         if not isinstance(todos, list) or not all(isinstance(t, dict) for t in todos):
             return None
         done = sum(t.get("status") in ("completed", "done") for t in todos)

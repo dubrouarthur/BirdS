@@ -48,6 +48,24 @@ test("large Office revisions get unique keys synchronously even if IndexedDB is 
   }
 });
 
+test("a large generated PDF keeps a separate local key per version and never syncs its bytes", async () => {
+  const file = { name: "Rapport.PDF", mime: "application/pdf", data: "JVBERi0" + data };
+  const other = { ...file };
+  for (const sample of [file, other]) {
+    assert.equal(await K.keepGenerated(conv, turn, sample), false); // no IndexedDB in Node
+    const stored = { ...sample, data: null };
+    assert.ok(K.generatedKey(turn, stored));
+    assert.equal(K.generatedKey(turn, { ...stored, mime: "text/plain" }), "");
+    assert.equal(K.generatedKey(turn, { ...stored, name: "Rapport.pdf.exe" }), "");
+    assert.deepEqual(slimForSync({ turns: [{ ...turn, files: [stored] }] }).turns[0].files, []);
+  }
+  assert.notEqual(K.generatedKey(turn, file), K.generatedKey(turn, other));
+  const fresh = { ...file, localRevision: undefined };
+  assert.equal(await K.keepGenerated({ ...conv, temp: true }, turn, fresh), false);
+  assert.equal(await K.keepGenerated(conv, { ...turn, shared: true }, fresh), false);
+  assert.equal(fresh.localRevision, undefined);
+});
+
 test("temporary and shared files stay out of the store, old image keys remain valid", async () => {
   const file = { name: "Budget.docx", data };
   assert.equal(await K.keepGenerated({ ...conv, temp: true }, turn, file), false);

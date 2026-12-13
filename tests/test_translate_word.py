@@ -6,6 +6,7 @@ import zipfile
 
 import pytest
 from docx import Document
+from docx.enum.section import WD_SECTION
 from docx.enum.style import WD_STYLE_TYPE
 from docx.opc.constants import RELATIONSHIP_TYPE
 from docx.oxml import OxmlElement
@@ -141,7 +142,149 @@ def test_skip_hidden_styles_and_preserve_explicit_visible_run():
     hidden.font.hidden = True
     p = doc.add_paragraph("Internal", style=hidden)
     p.add_run("Public caption").font.hidden = False
-    assert list(docx_text.map_text(_save(doc)).values()) == ["Public title", "Public caption"]
+    raw = _save(doc)
+    assert list(docx_text.map_text(raw).values()) == ["Public title", "Public caption"]
+    blocks = native_word.process(raw, [])[1]
+    assert [b["text"] for b in blocks] == ["Public title", "Public caption"]
+    assert all("mapId" not in b for b in blocks)
+
+
+@pytest.mark.parametrize("kind", ["header", "footer"])
+def test_translate_only_enabled_headers_and_footers_including_inherited_ones(kind):
+    doc = Document()
+    doc.add_paragraph("First section")
+    sec = doc.sections[0]
+    getattr(sec, kind).paragraphs[0].text = "Standard"
+    getattr(sec, "first_page_" + kind).paragraphs[0].text = "Special"
+    getattr(sec, "even_page_" + kind).paragraphs[0].text = "Verso"
+    raw = _save(doc)
+    assert list(docx_text.map_text(raw).values()) == ["First section", "Standard"]
+    sec = doc.add_section()
+    doc.add_paragraph("Second section")
+    sec.different_first_page_header_footer = True
+    expected = {"First section", "Second section", "Special", "Standard"}
+    assert set(docx_text.map_text(_save(doc)).values()) == expected
+    doc.settings.odd_and_even_pages_header_footer = True
+    assert set(docx_text.map_text(_save(doc)).values()) == expected | {"Verso"}
+    # An explicit replacement on section two makes section one's disabled first page private again.
+    current = getattr(sec, "first_page_" + kind)
+    current.is_linked_to_previous = False
+    current.paragraphs[0].text = "Replacement"
+    assert set(docx_text.map_text(_save(doc)).values()) == expected - {"Special"} | {"Verso", "Replacement"}
+
+
+@pytest.mark.parametrize("unit", ["row", "cell"])
+def test_deleted_table_content_stays_in_word_but_out_of_translation_and_the_editor(unit):
+    doc = Document()
+    table = doc.add_table(rows=2, cols=1)
+    table.cell(0, 0).text = "Title"
+    table.cell(1, 0).text = "Withdrawn"
+    deletion = OxmlElement("w:del" if unit == "row" else "w:cellDel")
+    deletion.set(qn("w:id"), "42")
+    deletion.set(qn("w:author"), "Example")
+    if unit == "row":
+        table.rows[1]._tr.get_or_add_trPr().append(deletion)
+    else:
+        table.cell(1, 0)._tc.get_or_add_tcPr().append(deletion)
+    raw = _save(doc)
+    mapping = docx_text.map_text(raw)
+    assert list(mapping.values()) == ["Title"]
+    translated = docx_text.replace_text(raw, {next(iter(mapping)): "Titre"})
+    assert [b["text"] for b in native_word.process(translated, [])[1]] == ["Titre"]
+    assert b"Withdrawn" in _parts(translated)["word/document.xml"]
+
+
+def test_paragraph_and_character_defaults_are_not_interchangeable():
+    doc = Document()
+    doc.styles["Normal"].font.hidden = True
+    doc.styles["Heading 1"].font.hidden = False
+    doc.add_paragraph("Internal")
+    doc.add_heading("Heading", level=1)
+    raw = _save(doc)
+    assert list(docx_text.map_text(raw).values()) == ["Heading"]
+    assert [b["text"] for b in native_word.process(raw, [])[1]] == ["Heading"]
+
+
+def test_native_edit_after_translation_does_not_consume_a_hidden_run_or_misplace_sections():
+    doc = Document()
+    p = doc.add_paragraph()
+    p.add_run("Internal").font.hidden = True
+    p.add_run("Pilot project").bold = True
+    doc.add_section(WD_SECTION.CONTINUOUS)
+    doc.add_paragraph("Plant")
+    doc.add_section(WD_SECTION.NEW_PAGE)
+    doc.add_paragraph("Measurement")
+    doc.add_page_break()
+    doc.add_paragraph("Source")
+    raw = _save(doc)
+    terms = ["Projet pilote", "Usine", "Mesure", "Source"]
+    translated = docx_text.replace_text(raw, dict(zip(docx_text.map_text(raw), terms, strict=True)))
+    _, blocks = native_word.process(translated, [])
+    updated, fresh = native_word.process(translated, [{"id": blocks[0]["id"], "text": "Mars 2030"}])
+    assert [b["page"] for b in fresh] == [1, 1, 2, 3]
+    assert [b["text"] for b in fresh] == ["Mars 2030", *terms[1:]]
+    assert "mapId" not in fresh[0] and fresh[0]["bold"]
+    hidden, visible = Document(io.BytesIO(updated)).paragraphs[0].runs
+    assert hidden.font.hidden and hidden.text == "Internal"
+    assert visible.bold and visible.text == "Mars 2030"
+    assert list(docx_text.map_text(updated).values())[0] == "Mars 2030"
+    assert native_word.process(updated, []) == (updated, fresh)
+
+
+@pytest.mark.parametrize("kind", ["ins", "moveTo", "comment"])
+def test_translated_words_cannot_drift_outside_their_revision_or_comment(kind):
+    doc = Document()
+    p = doc.add_paragraph("Revenue ")
+    if kind == "comment":
+        for marker in ("commentRangeStart", "commentRangeEnd"):
+            anchor = OxmlElement("w:" + marker)
+            anchor.set(qn("w:id"), "17")
+            p._p.append(anchor)
+            if marker == "commentRangeStart":
+                p.add_run("EU ")
+    else:
+        revision = OxmlElement("w:" + kind)
+        revision.set(qn("w:id"), "17")
+        revision.set(qn("w:author"), "Example")
+        revision.append(p.add_run("EU ")._r)
+        p._p.append(revision)
+    p.add_run("2026")
+    raw = _save(doc)
+    mapping = docx_text.map_text(raw)
+    assert list(mapping.values()) == ["Revenue ", "EU ", "2026"]
+    out = docx_text.replace_text(raw, dict(zip(mapping, ["CA ", "Union européenne ", "2026"], strict=True)))
+    root = ET.fromstring(_parts(out)["word/document.xml"])
+    if kind == "comment":
+        start = next(root.iter(qn("w:commentRangeStart")))
+        assert start.getnext().find(qn("w:t")).text == "Union européenne "
+        assert start.getnext().getnext().tag == qn("w:commentRangeEnd")
+    else:
+        revision = next(root.iter(qn("w:" + kind)))
+        assert "".join(revision.itertext()) == "Union européenne "
+        revision.getparent().remove(revision)
+        assert "".join(root.itertext()).strip() == "CA 2026"
+
+
+def test_native_paragraph_style_change_keeps_hidden_runs_private_and_the_title_visible():
+    doc = Document()
+    custom = doc.styles.add_style("Internal", WD_STYLE_TYPE.PARAGRAPH)
+    custom.font.hidden = True
+    p = doc.add_paragraph("Internal", style=custom)
+    p.add_run("Public").font.hidden = False
+    doc.add_paragraph("Another heading")
+    doc.styles["Heading 2"].font.hidden = True
+    raw = _save(doc)
+    _, blocks = native_word.process(raw, [])
+    updated, fresh = native_word.process(raw, [
+        {"id": blocks[0]["id"], "paragraphStyle": "heading1"},
+        {"id": blocks[1]["id"], "paragraphStyle": "heading2"},
+    ])
+    assert [b["text"] for b in fresh] == ["Public", "Another heading"]
+    assert [b["paragraphStyle"] for b in fresh] == ["heading1", "heading2"]
+    assert list(docx_text.map_text(updated).values()) == ["Public", "Another heading"]
+    paras = Document(io.BytesIO(updated)).paragraphs
+    assert paras[0].runs[0].font.hidden is True
+    assert paras[1].runs[0].font.hidden is False
 
 
 @pytest.mark.parametrize("kind", ["footnote", "endnote"])

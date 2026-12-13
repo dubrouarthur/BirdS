@@ -484,6 +484,7 @@ function slimTurns(list) {
           turn.status !== "running" ||
           turn.crew?.checkpoint ||
           turn.resume?.id ||
+          turn.cont ||
           turn.alts,
       )
       .map((turn) => {
@@ -517,7 +518,7 @@ function slimTurn(turn) {
         sent,
       })),
     };
-  const { ui, live, text, thinkingLive, thinkDrawn, workFrom, ...rest } = turn; // transient: never stored
+  const { ui, live, text, thinkingLive, thinkDrawn, workFrom, cont, stepBase, ...rest } = turn; // transient: never stored
   return {
     ...rest,
     files: (rest.files || []).map((f) =>
@@ -3589,6 +3590,15 @@ function endWake(turn) {
   }
 }
 
+// A file can arrive with an answer, before approval or through an individual retry.
+// Assign its local key before saveConv strips large payloads from the text history.
+function addGenerated(conv, turn, files) {
+  for (const file of files || []) {
+    turn.files.push(file);
+    kept.keepGenerated(conv, turn, file);
+  }
+}
+
 function handleEvent(turn, event, conv = state.conv, docs = []) {
   if (turn.wakeStart && event.type !== "status") endWake(turn);
   switch (event.type) {
@@ -3735,7 +3745,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
         token: event.token,
         ...(event.label ? { label: String(event.label).slice(0, 120) } : {}), // a Studio agent's MCP tool
       };
-      turn.files.push(...(event.files || []));
+      addGenerated(conv, turn, event.files);
       turn.status = "confirm";
       announce(t("live.confirm"));
       break;
@@ -3800,8 +3810,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       };
       if (event.plan !== undefined) turn.plan = PL.cleanPlan(event.plan); // the final checklist, or none
       lazy.mods.canvas?.onAnswer(conv, turn, event.canvas);
-      turn.files.push(...(event.files || []));
-      for (const f of event.files || []) kept.keepGenerated(conv, turn, f);
+      addGenerated(conv, turn, event.files);
       turn.text = "";
       if (turn.resume?.id && turn.files.length) {
         saveConv(conv);
@@ -4084,7 +4093,8 @@ function canResume(turn) {
 const replays = new WeakMap();
 function keepReplay(turn, prior) {
   if ((prior.answer?.content?.length || 0) > (turn.answer?.content?.length || 0)) turn.answer = prior.answer;
-  if (!turn.files.length) turn.files = prior.files || [];
+  if (prior.files?.length > turn.files.length) turn.files = prior.files;
+  if (prior.steps?.length > turn.steps.length) turn.steps = prior.steps;
   if (!turn.canvasMade && prior.canvasMade) turn.canvasMade = prior.canvasMade;
 }
 
@@ -4096,6 +4106,20 @@ function resumeTurn(turn) {
   const partial = { ...turn };
   replays.set(turn, partial);
   const kept = Object.fromEntries(KEPT_ON_RESUME.filter((k) => turn[k] !== undefined).map((k) => [k, turn[k]]));
+  // Only the last request is replayed. A confirmation, refusal or continuation
+  // never delivers the previous files again. Manual Office revisions are local.
+  const base = turn.resume.base;
+  const files = turn.files || [];
+  kept.files = files.filter(f => f.nativeEdit);
+  if (base && Number.isInteger(base.files) && base.files >= 0 && Number.isInteger(base.steps) && base.steps >= 0) {
+    key.base = base;
+    kept.steps = turn.steps.slice(0, base.steps);
+    kept.files.push(...files.filter(f => !f.nativeEdit).slice(0, base.files));
+    if (Number.isInteger(base.chars) && base.chars > 0 && turn.answer?.content?.length >= base.chars) {
+      kept.text = kept.cont = turn.answer.content.slice(0, base.chars);
+      kept.stepBase = base.steps;
+    }
+  }
   for (const k of Object.keys(turn)) delete turn[k];
   Object.assign(turn, newAssistantTurn(), kept, { resume: key });
   renderChat();
@@ -4282,6 +4306,9 @@ async function runTurn(turn, extra = {}, partial = null) {
     if (!reattachOnly) {
       const liveId = response.headers.get("x-bird-turn");
       turn.resume = liveId ? { id: liveId, n: 0, at: Date.now() } : null;
+      if (liveId && (turn.cont || turn.files.length || turn.steps.length)) turn.resume.base = {
+        chars: turn.cont?.length || 0, steps: turn.steps.length, files: turn.files.filter(f => !f.nativeEdit).length,
+      };
       if (liveId) saveConv(conv); // a reload from here on finds the turn to read on
     }
     lastByte = Date.now();
@@ -4801,6 +4828,7 @@ function continueAnswer(turn) {
     { role: "assistant", content: partial, interrupted: true },
     { role: "user", content: t("cx.continue.prompt") },
   ];
+  turn.resume = null; // Never attach a new continuation to the previous request.
   turn.cont = partial;
   turn.text = partial;
   turn.answer = null;
@@ -4832,12 +4860,14 @@ function showVersion(i, j) {
 
 /** Run a file step again on the server (same validation and generator, no model call). */
 async function retryStep(turn, step) {
+  const conv = state.conv, owner = accountEmail();
+  const { index, tool } = step, args = JSON.stringify(step.arguments || {});
   // a second failure never shows the tool's raw error (often English, technical): one calm sentence and the next
   // action, Bird writing the file again from the conversation; the raw text only for one's own server (details)
-  const failed = (raw) => {
-    step.retryFailed = turn.mode === "user" ? String(raw || "").slice(0, 400) : "";
-    step.retryFailedOnce = true;
-    updateTurn(turn);
+  const failed = (current, retry, raw) => {
+    retry.retryFailed = current.mode === "user" ? String(raw || "").slice(0, 400) : "";
+    retry.retryFailedOnce = true;
+    updateTurn(current);
     toast(t("retry.failed"), "error", {
       action: { label: t("retry.ask"), run: () => send(t("retry.ask.prompt")) },
     });
@@ -4848,13 +4878,14 @@ async function retryStep(turn, step) {
       method: "POST",
       headers: requestHeaders(),
       body: JSON.stringify({
-        tool: step.tool,
+        tool,
         arguments: step.arguments || {},
-        lang: state.conv?.lang || state.prefs.lang,
+        lang: conv.lang || state.prefs.lang,
       }),
     });
   } catch {
-    return toast(t(state.online ? "error.network" : "toast.offline"), "error");
+    if (state.conv === conv && owner === accountEmail()) toast(t(state.online ? "error.network" : "toast.offline"), "error");
+    return;
   }
   let data = null;
   try {
@@ -4862,15 +4893,30 @@ async function retryStep(turn, step) {
   } catch {
     data = null;
   }
-  if (!response.ok) return toast(httpMessage(response.status, data?.detail), "error");
-  if (!data?.ok) return failed(data?.error);
-  turn.files.push(...(data.files || []));
-  step.retried = true;
-  step.status = "done";
-  step.summary = t("retry.done");
-  updateTurn(turn);
-  saveConv();
-  toast(t("retry.done"), "ok");
+  // The user can leave, reopen or delete the chat while the generator runs.
+  // Resolve its latest copy without writing a stale conversation back.
+  if (owner !== accountEmail()) return;
+  const shown = state.conv?.id === conv.id;
+  if (!shown && !state.convs.some(c => c.id === conv.id && !c.remote)) return;
+  const target = shown ? state.conv : running.get(conv.id)?.conv || loadConv(conv.id);
+  const current = target?.turns.find(t => t === turn || (turn.id && t.id === turn.id));
+  const retry = current?.steps?.find(s => Number.isInteger(index) ? s.index === index : s === step);
+  if (retry?.status !== "error" || retry.tool !== tool || JSON.stringify(retry.arguments || {}) !== args) return;
+  const files = Array.isArray(data?.files)
+    ? data.files.filter(f => f?.name && !f.error && typeof f.data === "string" && f.data) : [];
+  if (!response.ok || !data?.ok || !files.length) {
+    if (shown) return response.ok ? failed(current, retry, data?.error) : toast(httpMessage(response.status, data?.detail), "error");
+    return;
+  }
+  addGenerated(target, current, files.map(file => ({ ...file, recoveredByRetry: true })));
+  retry.retried = true;
+  retry.status = "done";
+  retry.summary = t("retry.done");
+  saveConv(target);
+  if (shown) {
+    updateTurn(current);
+    toast(t("retry.done"), "ok");
+  }
 }
 
 /** A chart's data as an .xlsx, made by the existing make_sheet generator on the server (no model call). */

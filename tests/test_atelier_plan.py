@@ -19,6 +19,19 @@ def _tasks(*statuses):
                                      for i, status in enumerate(statuses)]})
 
 
+@pytest.mark.parametrize("lang,end,done", [("en", "pending", 80), ("fr", "in_progress", 80), ("en", "completed", 81)])
+def test_plan_counts_come_from_acknowledged_tasks_before_display_clipping(scenario, lang, end, done):  # noqa: F811
+    args, _, _, ws = scenario
+    events = []
+    args["ctx"].emit = events.append
+    _stream(ws, [(*_tasks(*(["completed"] * 80 + [end])), False)], "Done. Notes.")
+    run, _ = atelier_turn.drive(**{**args, "lang": lang})
+    assert run.steps[-1].result == f"Plan · {done} / 81"
+    assert bool(run.report.get("atelier_plan_open")) is (done != 81)
+    assert ("Done." in run.answer) is (done == 81)
+    assert "private-task-" not in str([run.steps, run.answer, run.report, events])
+
+
 def test_atelier_offers_plan_even_without_tool_search_and_rejects_failed_completion(scenario):  # noqa: F811
     args, spec, _, ws = scenario
     actions = [(*_tasks("completed", "pending"), False), (*_tasks("completed", "completed"), True)]
@@ -30,6 +43,30 @@ def test_atelier_offers_plan_even_without_tool_search_and_rejects_failed_complet
     assert run.report["atelier_plan_open"] and run.report["atelier_incomplete"]
     assert "1 of 2" in run.answer and "Check the latest edit." in run.answer
     assert "Done." not in run.answer and "private-task-" not in str([run.steps, run.answer, run.report])
+
+
+@pytest.mark.parametrize("reason", ["Todo creation blocked:", "Todo completion blocked:", "Failed to modify todos."])
+@pytest.mark.parametrize("retry", [False, True])
+def test_veto_in_a_normal_cli_tool_reply_is_not_a_saved_plan(scenario, reason, retry):  # noqa: F811
+    args, _, _, ws = scenario
+    events = []
+    args["ctx"].emit = events.append
+    _stream(ws, [(*_tasks("completed"), False)] * (1 + retry), "Done. Notes.")
+    read = ws.read
+
+    def blocked(*a, **kw):
+        response = read(*a, **kw)
+        response["text"] = response["text"].replace("private-output", reason + " private-reason", 1)
+        return response
+
+    ws.read = blocked
+    run, _ = atelier_turn.drive(**{**args, "lang": "en"})
+    assert run.steps[0].error and "Plan updated" not in run.steps[0].result
+    assert events[1]["status"] == "error"
+    assert bool(run.report.get("atelier_incomplete")) is not retry
+    assert ("Done." in run.answer) is retry
+    assert ("Plan · 1 / 1" in str(events)) is retry
+    assert "private-reason" not in str([run.steps, run.answer, run.report, events])
 
 
 @pytest.mark.skipif(not CLI, reason="set BIRD_TEST_QWEN_CLI to the pinned Qwen Code entry")

@@ -25,12 +25,15 @@ _RID = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
 _REL = "{http://schemas.openxmlformats.org/package/2006/relationships}Relationship"
 _MAIN = "word/document.xml"
 _SKIP = {_W + tag for tag in ("del", "moveFrom", "fldSimple", "pPrChange", "rPrChange", "sectPrChange", "sdtPr")}
-_REFS = {_W + kind + "Reference": kind for kind in ("header", "footer", "footnote", "endnote")}
-_BOUNDARY = {_W + tag for tag in (
-    "p", "hyperlink", "br", "tab", "cr", "sym", "drawing", "object", "fldChar", "instrText", "footnoteReference",
+_NOTES = {_W + kind + "Reference": kind for kind in ("footnote", "endnote")}
+_HEADERS = {_W + kind + "Reference": kind for kind in ("header", "footer")}
+# Do not move words into or out of a tracked edit when translating a longer label.
+_SPANS = {_W + tag for tag in ("p", "hyperlink", "ins", "moveTo", "sdt")}
+_BOUNDARY = _SPANS | {_W + tag for tag in (
+    "br", "tab", "cr", "sym", "drawing", "object", "fldChar", "instrText", "footnoteReference",
     "endnoteReference", "bookmarkStart", "bookmarkEnd", "noBreakHyphen", "softHyphen", "commentReference",
+    "commentRangeStart", "commentRangeEnd", "moveToRangeStart", "moveToRangeEnd",
 )}
-_HIDDEN = {_W + tag for tag in ("vanish", "webHidden", "specVanish")}
 _INVALID = re.compile(r"[\x00-\x1f\ud800-\udfff\ufffe\uffff]")
 _LIMIT = 1_000_000
 
@@ -42,7 +45,27 @@ def _root(raw):
     return root
 
 
-def _stories(archive):
+def _header_refs(body, settings):
+    # Word keeps disabled cover / even-page headers and footers in the file.
+    # They may become active again in a later section that inherits them.
+    refs = {kind: set() for kind in _HEADERS.values()}
+    inherited = {}
+    even = native_word._on(settings.find(_W + "evenAndOddHeaders"))
+    for _, section in native_word._sections(body):
+        first = section is not None and native_word._on(section.find(_W + "titlePg"))
+        for node in section if section is not None else ():
+            if node.tag in _HEADERS:
+                which = node.get(_W + "type", "default")
+                if which not in ("first", "even", "default"):
+                    raise ValueError("unsupported Word header type")
+                inherited[_HEADERS[node.tag], which] = node.get(_RID)
+        for (kind, which), rid in inherited.items():
+            if which == "default" or (which == "first" and first) or (which == "even" and even):
+                refs[kind].add(rid)
+    return refs
+
+
+def _stories(archive, rels):
     raw = archive.read(_MAIN)
     doc = _root(raw)
     body = doc.find(_W + "body")
@@ -50,11 +73,12 @@ def _stories(archive):
         raise ValueError("missing Word body")
     # Only follow references encountered by the visible body reader, never an orphan,
     # a reference in a deleted revision, or a copy in the previous section properties.
-    refs = {kind: set() for kind in _REFS.values()}
+    _, settings = native_word._related_xml(archive, rels, "settings")
+    refs = _header_refs(body, settings)
+    refs.update({kind: set() for kind in _NOTES.values()})
     yield "body", _MAIN, raw, doc, [body], refs
     if not any(refs.values()):
         return
-    rels = _root(archive.read("word/_rels/document.xml.rels"))
     seen = set()
     for rel in rels.iter(_REL):
         kind = rel.get("Type", "").rsplit("/", 1)[-1]
@@ -87,48 +111,6 @@ def _stories(archive):
         raise ValueError("missing Word story")
 
 
-def _hidden(props, inherited=frozenset()):
-    if props is None:
-        return inherited
-    flags = set(inherited)
-    for n in props:
-        if n.tag in _HIDDEN:
-            if native_word._on(n):
-                flags.add(n.tag)
-            else:
-                flags.discard(n.tag)
-    return frozenset(flags)
-
-
-def _hidden_styles(archive):
-    if "word/styles.xml" not in archive.NameToInfo:
-        return {}
-    root = _root(archive.read("word/styles.xml"))
-    hidden = {None: _hidden(root.find(f"{_W}docDefaults/{_W}rPrDefault/{_W}rPr"))}
-    children, styles, defaults = {}, {}, []
-    for style in root.findall(_W + "style"):
-        name = style.get(_W + "styleId")
-        if not name:
-            continue
-        styles[name] = style
-        if style.get(_W + "default") in ("1", "true") and style.get(_W + "type") in ("paragraph", "character"):
-            defaults.append(name)
-    for name, style in styles.items():
-        parent = native_word._val(style, "basedOn")
-        children.setdefault(parent if parent in styles else None, []).append(name)
-    pending = [None]
-    while pending:
-        parent = pending.pop()
-        for name in children.get(parent, []):
-            hidden[name] = _hidden(styles[name].find(_W + "rPr"), hidden[parent])
-            pending.append(name)
-    if len(hidden) != len(styles) + 1:
-        raise ValueError("circular Word style inheritance")
-    for name in defaults:
-        hidden[None] |= hidden[name]
-    return hidden
-
-
 def _units(story, hidden, refs):
     # Fields can span several runs and even paragraphs. Neither their instructions
     # nor their cached results are prose. Keep each link separate from its label.
@@ -142,16 +124,14 @@ def _units(story, hidden, refs):
                 paragraphs.pop()
             elif tag == _W + "r":
                 concealed.pop()
-            if runs and tag in (_W + "p", _W + "hyperlink"):
+            if runs and tag in _SPANS:
                 yield runs
                 runs = []
             continue
-        skip = tag in _SKIP
+        skip = tag in _SKIP or native_word._deleted_table_part(node)
         if tag == _W + "r":
-            props = node.find(_W + "rPr")
-            inherited = paragraphs[-1] | hidden.get(native_word._val(props, "rStyle"), frozenset())
             # A hidden field delimiter still controls whether the next runs are cached field output.
-            concealed.append(concealed[-1] or bool(_hidden(props, inherited)))
+            concealed.append(concealed[-1] or bool(native_word._run_hidden(node, paragraphs[-1], hidden)))
         elif tag == _W + "p":
             style = native_word._val(node.find(_W + "pPr"), "pStyle")
             paragraphs.append(hidden.get(style, frozenset()))
@@ -166,9 +146,8 @@ def _units(story, hidden, refs):
             runs = []
         if skip:
             walk.skip_subtree()
-        elif refs is not None and tag in _REFS and not fields and not concealed[-1]:
-            kind = _REFS[tag]
-            refs[kind].add(node.get(_RID if kind in ("header", "footer") else _W + "id"))
+        elif refs is not None and tag in _NOTES and not fields and not concealed[-1]:
+            refs[_NOTES[tag]].add(node.get(_W + "id"))
         elif tag == _W + "fldChar":
             what = node.get(_W + "fldCharType")
             if what == "begin":
@@ -192,8 +171,11 @@ def _process(data, changes):
     try:
         native_office._check_package(data, "docx")
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            hidden = _hidden_styles(archive)
-            for prefix, path, raw, root, stories, refs in _stories(archive):
+            rels = (_root(archive.read(native_word._RELS)) if native_word._RELS in archive.NameToInfo
+                    else ET.Element("Relationships"))
+            _, styles = native_word._related_xml(archive, rels, "styles")
+            hidden = native_word._hidden_styles(styles)
+            for prefix, path, raw, root, stories, refs in _stories(archive, rels):
                 edits = {}
                 for n, story in enumerate(stories, 1):
                     for i, nodes in enumerate(_units(story, hidden, refs), 1):
