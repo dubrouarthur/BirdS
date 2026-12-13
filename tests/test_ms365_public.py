@@ -21,6 +21,7 @@ PUBLIC = "https://www.askbird.io" + BASE
 FILES = {"panel.css", "panel.js", "excel.js", "word.js", "powerpoint.js"}
 FILES |= {"action-preview.js", "excel-actions.js", "word-actions.js", "powerpoint-actions.js"}
 FILES |= {"office-chat.js", "chat-reply.js", "excel-context.js"}
+FILES |= {"pair.js", "connect.js", "connect.css"}
 FRAME = {"Sec-Fetch-Dest": "iframe"}
 
 
@@ -102,6 +103,14 @@ def test_public_files_are_only_the_static_addin_and_brand(client):
         assert client.post(BASE + name, json={}).status_code in (404, 405)
 
 
+def test_browser_pairing_is_a_private_top_level_page_without_office_runtime(client):
+    r = client.get(BASE + "connect.html")
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    assert r.headers["x-frame-options"] == "DENY" and r.headers["content-security-policy"] == CSP
+    assert "office.js" not in r.text and "./connect.js" in r.text
+    assert client.get(BASE + "connect.html", headers=FRAME).status_code == 403
+
+
 def test_chat_and_non_html_routes_keep_all_frame_protections(client):
     for path in ("/", "/api/health", "/static/app.js", BASE + "panel.js", BASE + "manifest.xml",
                  BASE + "icon-32.png", BASE + "serve.py", BASE + "index.html.not"):
@@ -118,7 +127,7 @@ def test_vercel_uploads_only_the_public_files_of_the_local_pilot():
     assert lines.index("!microsoft365/") < lines.index("microsoft365/*")
     allowed = {line.removeprefix("!microsoft365/") for line in lines[lines.index("microsoft365/*") + 1:]
                if line.startswith("!microsoft365/")}
-    assert allowed == FILES | {"index.html", "manifest.xml", "launch-windows.cmd",
+    assert allowed == FILES | {"index.html", "connect.html", "manifest.xml", "launch-windows.cmd",
                                "install-windows.ps1", "install-mac.command"}
     blocked = json.loads((ROOT / "vercel.json").read_text())["functions"]["app.py"]["excludeFiles"]
     assert {"microsoft365/*.py", "microsoft365/*.md"} <= set(blocked.strip("{}").split(","))

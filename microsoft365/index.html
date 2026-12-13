@@ -16,14 +16,23 @@
       <button type="button" id="actions-tab" role="tab" aria-selected="false" aria-controls="actions" tabindex="-1">Agir</button>
     </div>
     <section id="access" hidden aria-labelledby="access-title">
-      <strong id="access-title">Associer votre compte Bird</strong>
-      <p class="note" id="access-hint">Dans Bird, choisissez « Copier un code de connexion ». Ce code expire après 15 minutes.</p>
-      <a id="signin" href="https://www.askbird.io/?office=1" target="_blank" rel="noopener noreferrer">Obtenir un code dans Bird</a>
-      <label id="code-label" for="code">Code temporaire</label>
-      <div class="row">
-        <input id="code" type="password" dir="ltr" spellcheck="false" autocapitalize="off" autocomplete="off" data-lpignore="true" data-1p-ignore>
-        <button type="button" id="forget">Oublier</button>
+      <strong id="access-title" role="status">Connexion à Bird</strong>
+      <div id="pair-actions" class="row">
+        <a id="pair" href="https://www.askbird.io/?office=1" target="_blank" rel="noopener noreferrer">Se connecter à Bird</a>
+        <button type="button" id="manual" aria-expanded="false" aria-controls="manual-fields">Avec un code</button>
       </div>
+      <div id="pair-wait" hidden>
+        <div class="row"><strong id="pair-number" dir="ltr"></strong>
+          <button type="button" id="pair-stop">Annuler</button></div>
+        <p id="pair-note" class="note">Vérifiez ce numéro dans Bird et confirmez la connexion.</p>
+      </div>
+      <p id="pair-status" role="status"></p>
+      <div id="manual-fields" hidden>
+        <a id="signin" href="https://www.askbird.io/?office=1" target="_blank" rel="noopener noreferrer">Obtenir un code dans Bird</a>
+        <label id="code-label" for="code">Code temporaire</label>
+        <input id="code" type="password" dir="ltr" spellcheck="false" autocapitalize="off" autocomplete="off" data-lpignore="true" data-1p-ignore>
+      </div>
+      <button type="button" id="forget" hidden>Oublier</button>
     </section>
     <div id="rewrite" role="tabpanel" aria-labelledby="rewrite-tab">
       <h1 id="heading">Connexion à Microsoft 365</h1>

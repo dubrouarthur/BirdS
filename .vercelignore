@@ -18,6 +18,10 @@ microsoft365/*
 !microsoft365/manifest.xml
 !microsoft365/panel.css
 !microsoft365/panel.js
+!microsoft365/pair.js
+!microsoft365/connect.html
+!microsoft365/connect.js
+!microsoft365/connect.css
 !microsoft365/word.js
 !microsoft365/excel.js
 !microsoft365/office-chat.js

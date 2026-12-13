@@ -29,7 +29,7 @@ import json
 import logging
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import httpx
@@ -110,6 +110,7 @@ class PageCheck:
     seconds: float = 0.0
     timing_ms: dict[str, int] = field(default_factory=dict)  # diagnostics only, never on a card or in the prompt
     clicked: int = 0  # only completed clicks
+    outcomes: tuple[dict, ...] = ()  # optional same-run checks, no page text or diagnostics
 
     @property
     def checked(self) -> bool:
@@ -371,7 +372,7 @@ def parse(got: dict, seconds: float = 0.0) -> PageCheck:
 
 
 def check(cfg, doc: dict, frame: tuple[str, str], *, session: str = "", shot: int = 1280, timeout: float = CHECK_S,
-          client=None, shots: bool = False) -> PageCheck:  # fmt: skip
+          client=None, shots: bool = False, checks=()) -> PageCheck:  # fmt: skip
     """Run ``doc`` (a code canvas document) on Bird Runner's browser. Never raises. ``shots``: ask for the
     screenshots a model with vision looks at (``look``)."""
     ok, why = available(cfg, client)
@@ -382,6 +383,8 @@ def check(cfg, doc: dict, frame: tuple[str, str], *, session: str = "", shot: in
     t0 = time.monotonic()
     try:
         body = request_body(doc, frame, session or runner.session_of(cfg), shot, timeout, shots=shots)
+        if checks:
+            body.update(accept=checks, clicks=False)
     except OSError:
         return unavailable("failed")  # Bird's own bundler is missing from this install
     url = str(cfg.runner_url).rstrip("/") + "/v1/check-page"
@@ -410,6 +413,16 @@ def check(cfg, doc: dict, frame: tuple[str, str], *, session: str = "", shot: in
         _LOG.info("page check refused: HTTP %s %s", r.status_code, code)
         return unavailable(reason)
     out = parse(got, time.monotonic() - t0)
+    rows = got.get("accept")
+    if (checks and isinstance(rows, list) and len(rows) == len(checks)
+            and all(isinstance(row, dict) and isinstance(test, dict) and isinstance(test.get("name"), str)
+                    and row.get("name") == test["name"] and type(row.get("pass")) is bool
+                    for row, test in zip(rows, checks, strict=True))):
+        out = replace(out, outcomes=tuple({
+            "name": test["name"], "ran": row.get("ran") is True, "pass": row.get("pass") is True,
+            "timeout": row.get("timeout", False) is not False,
+            "facts": {"text_changed": isinstance(row.get("facts"), dict) and row["facts"].get("text_changed") is True},
+        } for row, test in zip(rows, checks, strict=True)))
     _LOG.info("page check: rendered=%s errors=%d fits_360=%s csp=%d clicks=%d/%d %.1fs", out.rendered,
               out.errors_total, out.fits_360, len(out.csp_blocked), out.click_errors, out.clicks_tried, out.seconds)
     return out

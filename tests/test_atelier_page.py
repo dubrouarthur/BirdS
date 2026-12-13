@@ -198,3 +198,53 @@ def test_skips_scripts_and_attached_repositories(tmp_path):
     snapshot = atelier_page.Snapshot("fr", rename=False)
     snapshot.prepare(repo, sync.Accepted(head, changed=["main.py"]), {"source": {"kind": "bird"}})
     assert snapshot.doc is None
+
+
+@pytest.mark.parametrize("lang", ["fr", "en"])
+@pytest.mark.parametrize("case", ["passed", "failed", "timeout", "wrong_order", "old_runner", "missing", "no_change"])
+def test_last_usage_check_replayed_in_the_same_browser_call_without_exposing_inputs_or_page_text(
+        lang, case, monkeypatch):
+    snapshot = atelier_page.Snapshot(lang, rename=False)
+    snapshot.doc = canvas_work.page_doc({"index.html": "<h1>Home</h1>", "shop.html": "<button>Buy</button>"})
+    snapshot.head = "saved"
+    track = atelier_turn._Checks()
+    args = {"entry": "missing.html" if case == "missing" else "shop.html",
+            "flow": {"steps": [{"do": "click", "target": "private-target"}], "appears": "private-expectation"}}
+    for i, tool in enumerate(("check_page", "edit", "check_page")):
+        event = {"index": i, "tool": tool, "arguments": args if not i else {}}
+        track.observe({**event, "status": "running"})
+        track.observe({**event, "status": "done"})
+    requests = []
+
+    def transport(request):
+        data = json.loads(request.content)
+        requests.append(data)
+        assert data["widths"] == [360, 1280] and data["shots"] == [360, 1280]
+        if case in ("old_runner", "missing"):
+            assert "accept" not in data and data.get("clicks", True)
+        else:
+            assert data["clicks"] is False
+            assert [x["page"] for x in data["accept"]] == ["shop.html"] * 2
+            assert data["accept"][0]["steps"] == [] and data["accept"][1]["steps"] == args["flow"]["steps"]
+        rows = [{"name": "before", "ran": True, "pass": True},
+                {"name": "after", "ran": True, "pass": case != "failed", "timeout": case == "timeout",
+                 "facts": {"text_changed": case != "no_change", "text_after": "private-text"}}]
+        if case == "wrong_order":
+            rows.reverse()
+        return httpx.Response(200, json={"ok": True, "widths": {str(w): {"overflow_px": 0, "rendered": True}
+                                                               for w in (360, 1280)}, "accept": rows})
+
+    monkeypatch.setattr(pagecheck, "available", lambda *a: (True, ""))
+    health = {"browser": True, "check": {} if case == "old_runner" else {"accept": {}}}
+    ctx = Obj(seconds_left=lambda: 120, cancel=threading.Event())
+    target = Obj(runner_url="https://test.invalid", runner_token="test")
+    with httpx.Client(transport=httpx.MockTransport(transport)) as client:
+        report = snapshot.verify(head="saved", target=target, client=client, session="isolated",
+                                 health=health, ctx=ctx, layout="", flow=track.flow)
+    assert len(requests) == 1 and "private-" not in str(report)
+    assert report["ok"] is (case == "passed") and bool(report["problems"]) is not report["ok"]
+    assert report["card"]["status"] == ("verified" if case == "passed" else "issues")
+    if case in ("passed", "failed"):
+        assert report["accept"] == {"status": "ran", "total": 1, "passed": int(case == "passed")}
+    else:
+        assert "accept" not in report

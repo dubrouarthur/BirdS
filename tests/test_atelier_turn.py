@@ -793,3 +793,42 @@ def test_final_success_after_lost_steps_is_not_a_verdict(scenario, broken_save):
     run, _ = turn.drive(**args)
     assert run.report["engine_failure"] == ("save" if broken_save else "incomplete")
     assert "Terminé." not in run.answer
+
+
+@pytest.mark.parametrize("command", ["npm run build", "node --check app.js", "python3 -m py_compile main.py",
+                                     "python3 -m pytest --collect-only", "pytest --version", "pytest -q || node -v"])
+def test_a_build_or_test_collection_cannot_attest_to_passing_tests(scenario, command):
+    args, _, _, ws = scenario
+    _stream(ws, [("run_shell_command", {"command": command}, False)], "All tests passed.")
+    run, _ = turn.drive(**{**args, "lang": "en"})
+    assert "All tests passed." not in run.answer and run.report["atelier_incomplete"]
+
+
+@pytest.mark.parametrize("command,verified", [
+    ("node --test", True), ("python3 -m unittest discover", True), ("cd app && npm run test:unit", True),
+    ("python -m pytest tests/test_calc.py", True), ("pnpm exec vitest run", True), ("./run_tests.sh", True),
+    ("python main.py", False), ("node --check test.js", False), ("npm run build", False),
+    ("echo pytest", False), ("npm test | tee result", False), ("pytest && echo OK", False),
+    ("npm test -- --listTests", False), ("python -m unittest --help", False), ("pytest --collect-only", False),
+])
+@pytest.mark.parametrize("lang,claim", [("fr", "Les tests unitaires passent."), ("en", "All unit tests passed.")])
+def test_unit_verdict_requires_a_test_invocation(scenario, command, verified, lang, claim):
+    args, _, _, ws = scenario
+    _stream(ws, [("run_shell_command", {"command": command}, False)], claim + " Notes.")
+    run, _ = turn.drive(**{**args, "lang": lang})
+    assert (claim in run.answer) is verified
+    assert bool(run.report.get("atelier_incomplete")) is not verified
+    assert run.answer.endswith("Notes.")
+
+
+@pytest.mark.parametrize("output", ["Ran 0 tests in 0.000s OK", "# tests 0", "ℹ tests 0", "No tests found"])
+def test_empty_suite_cannot_attest_to_a_fix_but_a_real_rerun_can(output):
+    checks = turn._Checks()
+    shell = {"tool": "run_shell_command", "arguments": {"command": "node --test"}}
+    for i, preview in enumerate((output, "ℹ tests 5")):
+        checks.observe(dict(shell, index=i, status="running"))
+        checks.observe(dict(shell, index=i, status="done", info={"work": {"exit": 0}}, preview=preview))
+        assert checks.ran_tests is checks.ran_command is bool(i)
+        assert checks.empty_suite is not bool(i)
+    checks.observe(dict(index=2, tool="edit", status="done"))
+    assert not checks.ran_tests

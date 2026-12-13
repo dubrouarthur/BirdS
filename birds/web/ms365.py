@@ -22,6 +22,10 @@ _INSTALLERS = {
     "mac.zip": ("Bird-Mac", {"Bird-Mac.command": "install-mac.command"}),
 }
 _FILES = {
+    "connect.html": "text/html",
+    "connect.css": "text/css",
+    "connect.js": "text/javascript",
+    "pair.js": "text/javascript",
     "panel.css": "text/css",
     "panel.js": "text/javascript",
     "word.js": "text/javascript",
@@ -188,4 +192,5 @@ def register(app: FastAPI) -> None:
         if name not in _FILES:
             return Response(status_code=404)
         path = (_BRAND if name == "mark.svg" else _ROOT) / name
-        return Response(path.read_bytes(), media_type=_FILES[name], headers=headers)
+        return Response(path.read_bytes(), media_type=_FILES[name],
+                        headers={"Cache-Control": "no-store"} if name == "connect.html" else headers)

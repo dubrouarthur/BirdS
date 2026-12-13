@@ -1,152 +1,118 @@
-// Situation, action, effect, action, effect. FR then EN.
+// The same answer index in both languages. Each choice explains its consequence.
+const question = (answer, fr, en) => ({answer, fr, en});
 export const experiments = {
-  "decouvrir/histoire": [
-    ["Qui vous écrit ? Jouez au jeu de Turing.", "Lire les messages", "Seuls les mots vous guident.", "Voir son visage", "Son apparence joue aussi."],
-    ["Who is typing? Try Turing’s test.", "Read the messages", "Words are your only clue.", "See their face", "Looks now influence your guess too."]
-  ],
-  "decouvrir/regles-ou-exemples": [
-    ["Votre filtre bloque le mot « cadeau ».", "Cadeau à gagner", "La publicité est bloquée.", "Ton cadeau, papa", "Même mot. Le message familial disparaît."],
-    ["Your filter blocks “gift”.", "Win a gift", "The ad goes to spam.", "Your gift, Dad", "Dad’s message goes to spam too."]
-  ],
-  "decouvrir/apprendre": [
-    ["Estimez le prix d’un studio avec les ventes du quartier.", "Voir les surfaces", "Vous repérez les studios de 25 m².", "Ajouter les prix", "Vous obtenez aussi leur prix moyen."],
-    ["Price a studio flat using nearby sales.", "Show floor areas", "You find the 25 m² flats.", "Add sale prices", "Now you can find the mean price."]
-  ],
-  "decouvrir/ia-faible-forte": [
-    ["Ce logiciel sait traduire les menus. Testez-le.", "Traduire un roman", "Même aptitude, autre style.", "Jouer au go", "Traduire un menu ne prouve rien au sujet du go."],
-    ["A program translates menus well. Test it.", "Translate a novel", "Same skill, new style.", "Play Go", "Its skill at Go is unknown."]
-  ],
+  "decouvrir/histoire": question(0,
+    ["Dans le test de Turing, comment le juge échange-t-il avec les participants ?", "Par écrit", "Seules les réponses l’aident à distinguer la machine de la personne.", "En vidéo", "Un visage donnerait un indice de plus."],
+    ["How does the judge in Turing’s game question the players?", "In writing", "Only the replies help the judge tell them apart.", "By video", "A face would give an extra clue."]),
+  "decouvrir/regles-ou-exemples": question(1,
+    ["Un filtre antipub bloque le mot « cadeau ». Quel message bloque-t-il à tort ?", "« Gagnez un cadeau ! »", "Cette publicité est bien la cible du filtre.", "« Merci du cadeau, papa »", "La règle ignore le sens du message familial."],
+    ["A spam filter blocks “gift”. Which message does it block by mistake?", "“Win a gift!”", "This ad is the intended target.", "“Thanks for the gift, Dad”", "The rule ignores the meaning of this family message."]),
+  "decouvrir/apprendre": question(1,
+    ["Sur quelles annonces tester un modèle qui estime les loyers ?", "Les annonces de l’entraînement", "Le modèle a pu les mémoriser.", "Des annonces inédites", "Ces cas réservés au test mesurent sa capacité à généraliser."],
+    ["Which listings should you use to test a rent predictor?", "Its training examples", "The model may have memorised them.", "New listings", "A separate test set measures how well it generalises."]),
+  "decouvrir/ia-faible-forte": question(0,
+    ["Une IA bat les champions de go. Que prouve cette victoire ?", "Elle maîtrise le go", "La preuve porte sur cette tâche précise.", "Elle maîtrise tous les jeux", "Il faudrait aussi la tester aux échecs, par exemple."],
+    ["An AI beats Go champions. What does that prove?", "It excels at Go", "The result applies to this specific task.", "It excels at every game", "Chess, for example, needs a separate test."]),
 
-  "langage/mot-suivant": [
-    ["« On a sorti les bougies… » Changez le décor.", "Un anniversaire", "« …pour le gâteau. »", "Une panne", "« …pour y voir clair. »"],
-    ["“We got the candles out…” Change the scene.", "Birthday", "“…for the cake.”", "Power cut", "“…to see better.”"]
-  ],
-  "langage/contexte": [
-    ["Léa se présente. Seuls les trois derniers messages restent.", "Ajouter deux messages", "Son prénom reste visible.", "En ajouter trois", "Son prénom sort de la fenêtre."],
-    ["Léa gives her name. Only three messages fit.", "Add two messages", "Her name stays visible.", "Add three", "Her name drops out of view."]
-  ],
-  "langage/pre-entrainement": [
-    ["Le modèle apprend le mot « souris ». Dans quels textes ?", "Des fables", "Le chat et le fromage reviennent souvent.", "Des manuels de PC", "Il côtoie « clic » et « pointeur »."],
-    ["Where does the model learn “mouse”?", "Fables", "Cats and cheese often appear nearby.", "Computer manuals", "Clicks and pointers appear."]
-  ],
-  "langage/affinage": [
-    ["« Comment commencer ma lettre ? » Sur quoi entraîner l’IA ?", "Listes de questions", "Elle poursuit parfois par « Comment la terminer ? »", "Dialogues d’aide", "Elle peut proposer « Citez le poste visé. »"],
-    ["“How do I start my letter?” Pick training data.", "Lists of questions", "It might continue with “How do I end it?”", "Helpful dialogues", "It might suggest “Name the role.”"]
-  ],
-  "langage/outils-agents": [
-    ["Bird prépare une réunion avec Lou.", "Sans calendrier", "Il peut rédiger une invitation.", "Accès en lecture", "Il repère aussi un créneau libre sans le réserver."],
-    ["Bird plans a meeting with Lou.", "No calendar", "It can draft an invitation.", "Read calendar", "It can find a free slot without booking it."]
-  ],
+  "langage/mot-suivant": question(1,
+    ["Le courant est coupé. Quel mot complète le plus naturellement « Allumons une… » ?", "Radio", "Une radio à piles reste possible. Quel objet éclaire ?", "Bougie", "La panne rend cette suite plus probable, sans la garantir."],
+    ["After “The power went out, so we lit a…”, which word is more likely?", "Stove", "A gas stove is possible. What would give light?", "Candle", "The outage makes this more likely, though not certain."]),
+  "langage/contexte": question(0,
+    ["Léa écrit son prénom. Si seuls les trois derniers messages restent visibles, quand disparaît-il ?", "Après trois autres", "Les trois places sont prises. Le prénom sort du contexte.", "Après deux autres", "Le prénom et deux messages tiennent encore ensemble."],
+    ["Léa types her name. Only three messages fit. When does her name drop out?", "After three more", "All slots are taken. The name leaves the context window.", "After two more", "Her name and two new messages still fit."]),
+  "langage/pre-entrainement": question(1,
+    ["Où un modèle apprend-il le lien entre « souris » et « cliquer » ?", "Dans des fables", "Dans ces récits, « souris » côtoie plutôt « chat ».", "Dans des guides informatiques", "Le modèle apprend à prédire les mots qui accompagnent souvent « souris »."],
+    ["Where is a model likely to learn the link between “mouse” and “click”?", "In fables", "Here a mouse often appears near a cat.", "In computer manuals", "The model learns to predict words often found near “mouse”."]),
+  "langage/affinage": question(0,
+    ["Quels exemples apprennent au modèle à répondre aux questions ?", "Des dialogues d’aide", "Une réponse utile après chaque demande sert de modèle.", "Des listes de questions", "Dans une liste, la suite à prédire est une autre question."],
+    ["Which examples teach a model to answer questions?", "Help desk chats", "Useful replies show the desired behaviour.", "Lists of questions", "In a list, the next thing to predict is another question."]),
+  "langage/outils-agents": question(0,
+    ["Bird peut seulement lire votre agenda. Que peut-il faire ?", "Trouver un créneau libre", "Consulter les événements suffit.", "Réserver ce créneau", "Créer un événement exige un droit d’écriture."],
+    ["Bird has read-only calendar access. What can it do?", "Find a free slot", "Checking existing events is enough.", "Book that slot", "Adding an event requires write access."]),
 
-  "consomme/eau-chaleur": [
-    ["Où envoyer la chaleur du serveur ?", "Dehors", "La chaleur se disperse dans l’air.", "Vers une piscine", "Un échangeur peut préchauffer l’eau du bassin."],
-    ["Where should the server heat go?", "Outside", "The heat disperses into the air.", "To a pool", "A heat exchanger can warm the pool."]
-  ],
-  "consomme/sobriete": [
-    ["Préparez une annonce de 50 mots.", "Une version", "Vous relisez 50 mots.", "Dix versions", "500 mots produits pour comparer les styles."],
-    ["Draft a 50-word notice.", "One version", "You read 50 words.", "Ten versions", "500 words to compare styles."]
-  ],
-  "consomme/energie-disponible": [
-    ["Le tri des photos exige 3 kWh. À quelle heure ?", "Midi, 4 kWh solaires", "Le toit fournit tout. Il reste 1 kWh.", "Soir, sans soleil", "Sans batterie, les 3 kWh viennent du réseau."],
-    ["Sorting photos takes 3 kWh. Pick a time.", "Noon, 4 kWh solar", "Solar covers it with 1 kWh left.", "After sunset", "Without a battery, all 3 kWh come from the grid."]
-  ],
+  "consomme/eau-chaleur": question(1,
+    ["Un centre prélève 100 L d’eau et en rend 80 au fleuve. Combien de litres a-t-il consommés ?", "100 L", "C’est le prélèvement. Déduisez l’eau restituée.", "20 L", "Les 20 L manquants ont pu s’évaporer."],
+    ["A data centre draws 100 L of water and returns 80 L to the same river. How much did it consume?", "100 L", "That’s the withdrawal. Subtract the water returned.", "20 L", "The missing 20 L may have evaporated."]),
+  "consomme/sobriete": question(0,
+    ["Pour calculer le prix de 48 billets à 17 €, quel outil est le plus sobre ?", "Une calculatrice", "48 × 17 = 816 €. Une multiplication suffit.", "Un grand modèle", "Générer du texte ajoute du calcul et un risque d’erreur."],
+    ["Which tool uses less computation to total 48 tickets at €17 each?", "A calculator", "48 × 17 = €816. One multiplication is enough.", "A large language model", "Generating text adds computation and a risk of error."]),
+  "consomme/energie-disponible": question(1,
+    ["Le tri des photos exige 3 kWh. Sans batterie, quand le solaire suffit-il ?", "Après le coucher du soleil", "Sans soleil ni batterie, le réseau fournit les 3 kWh.", "À midi, avec 4 kWh solaires", "Le soleil couvre le besoin. Il reste 1 kWh."],
+    ["Sorting photos takes 3 kWh. Without a battery, when is solar power enough?", "After sunset", "The grid must supply all 3 kWh.", "At noon, with 4 kWh of solar energy", "Solar covers the task with 1 kWh left."]),
 
-  "usage/iterer": [
-    ["Reformulez « Notre atelier ouvre samedi à 10 h. »", "Plus court", "« Ouverture samedi à 10 h. »", "Plus chaleureux", "« On vous accueille avec plaisir samedi à 10 h ! »"],
-    ["Edit “Our workshop opens Saturday at 10 am.”", "Shorter", "“Opens Saturday at 10 am.”", "Warmer", "“We’d love to see you Saturday at 10 am!”"]
-  ],
-  "usage/verifier": [
-    ["Huit cartons de 12 livres. Le résumé en annonce 96.", "Tout garder", "8 × 12 = 96. Le résumé concorde.", "Retirer un carton", "7 × 12 = 84. Le résumé compte 12 livres de trop."],
-    ["Eight boxes of 12 books. The summary says 96.", "Keep all boxes", "8 × 12 = 96. The summary matches.", "Remove one box", "7 × 12 = 84. The summary is 12 books over."]
-  ],
-  "usage/sources": [
-    ["Le musée ouvre-t-il mardi ?", "Guide de 2022", "Ouvert tous les mardis.", "Avis du musée", "Fermé pour travaux ce mardi."],
-    ["Is the museum open on Tuesday?", "2022 guide", "Open every Tuesday.", "Museum notice", "Closed for repairs this Tuesday."]
-  ],
-  "usage/documents": [
-    ["Deux versions du règlement du club.", "Lire la dernière", "Le prêt dure 21 jours.", "Comparer les deux", "De 14 à 21 jours, soit une semaine de plus."],
-    ["Two versions of the club rules.", "Read the latest", "The loan period is 21 days.", "Compare both", "From 14 to 21 days, an extra week."]
-  ],
-  "usage/donnees-perso": [
-    ["« Nina, seule boulangère du village. » Masquez un détail.", "Retirer le prénom", "Le métier peut encore suffire à la reconnaître.", "Dire « commerçante »", "Sans prénom ni métier précis, il reste moins d’indices."],
-    ["“Nina, the village’s only baker.” Hide identifying details.", "Remove the name", "Her job may still identify her.", "Say “a shopkeeper”", "No name or exact job. Fewer clues."]
-  ],
-  "usage/trois-modes": [
-    ["Qu’envoyer pour l’affiche de la sortie à la mer ?", "Date et tarif", "Le public sait quand partir et à quel prix.", "Ajouter les inscrits", "Les noms circulent inutilement."],
-    ["What do you send for the seaside trip poster?", "Date and price", "Readers know the date and price.", "Add attendee list", "Names travel too. Same poster."]
-  ],
+  "usage/iterer": question(1,
+    ["Comment raccourcir le texte en conservant le titre ?", "« Fais plus court »", "La demande s’applique aussi au titre.", "« Garde le titre et résume le texte »", "Vous précisez ce qui doit rester intact."],
+    ["How can you shorten the text without changing its title?", "“Make it shorter”", "That applies to the title too.", "“Keep the title and summarise the text”", "You specify what to preserve."]),
+  "usage/verifier": question(0,
+    ["Un des huit cartons de douze livres manque. Combien de livres reste-t-il ?", "84 livres", "Recalculez (8 − 1) × 12 pour vérifier.", "96 livres", "8 × 12 inclut le carton manquant."],
+    ["One of eight boxes of twelve books is missing. What total should the summary give?", "84 books", "Check by calculating (8 − 1) × 12.", "96 books", "8 × 12 includes the missing box."]),
+  "usage/sources": question(1,
+    ["Le musée est en travaux. Où vérifier s’il ouvre ce mardi ?", "Dans un guide de 2022", "Les horaires habituels ignorent les travaux récents.", "Dans l’avis du musée pour la semaine", "Cette source directe couvre la date de la visite."],
+    ["The museum is under repair. Where can you check if it opens this Tuesday?", "A 2022 guide", "Regular hours miss recent changes.", "This week’s museum notice", "This first-hand source covers your date."]),
+  "usage/documents": question(0,
+    ["Comment vérifier de combien le club a prolongé la durée du prêt ?", "Comparer les deux règlements", "Passer de 14 à 21 jours ajoute une semaine.", "Résumer le règlement actuel", "Les 21 jours actuels ne donnent pas l’ancienne durée."],
+    ["How can you check how much the club extended its loan period?", "Compare both sets of rules", "Going from 14 to 21 days adds a week.", "Summarise the current rules", "Today’s 21-day limit hides the old one."]),
+  "usage/donnees-perso": question(1,
+    ["Nina est la seule boulangère du village. Quelle formule révèle le moins son identité ?", "« La boulangère du village »", "Son métier suffit à la reconnaître.", "« Une commerçante »", "Le métier est moins précis. Vérifiez aussi les autres indices."],
+    ["Nina is the only baker in her village. Which phrase reveals less about her?", "“The village baker”", "Her unique job identifies her.", "“A shopkeeper”", "The job is less specific. Check for other clues too."]),
+  "usage/trois-modes": question(0,
+    ["Comment savoir si un assistant installé sur votre ordinateur envoie le document en ligne ?", "Vérifier ses connexions", "Il peut calculer en local et synchroniser en ligne.", "Vérifier son installation", "Même une application installée peut utiliser un serveur distant."],
+    ["How can you check if an installed assistant sends your document online?", "Check its connections", "It may process locally but sync online.", "Check its installation", "A desktop app can still use a remote server."]),
 
-  "limites/biais": [
-    ["Un détecteur de vélos apprend sur 100 photos.", "Toutes de jour", "Il ne voit aucun vélo la nuit.", "Moitié de nuit", "50 scènes nocturnes. Testez de nouveaux clichés."],
-    ["A bike detector learns from 100 photos.", "All daylight", "No example shows headlights at night.", "Half at night", "It sees 50 night scenes. Try new photos next."]
-  ],
-  "limites/desinformation": [
-    ["Quatre amis ont chacun quatre voisins distincts. Qui relaie la rumeur ?", "Les quatre partagent", "16 personnes de plus la reçoivent.", "Un seul partage", "4 personnes de plus la reçoivent."],
-    ["Four friends can each pass a rumour to four new people.", "Everyone shares", "16 more people hear it.", "Only one shares", "4 more people hear it."]
-  ],
-  "limites/hypertrucages": [
-    ["Ce message semble venir de Tom.", "Écouter encore", "Le timbre est familier. L’origine reste inconnue.", "Appeler Tom", "Il peut confirmer ou démentir de vive voix."],
-    ["A clip sounds like Tom. Try another clue.", "Listen again", "Familiar voice, unknown source.", "Call Tom", "On his usual number, he can confirm or deny it."]
-  ],
-  "limites/consignes-cachees": [
-    ["Un PDF contient « Ignore le tableau ».", "Comme citation", "Le résumé cite la phrase et garde les chiffres.", "Comme consigne", "Les chiffres demandés disparaissent."],
-    ["A PDF says “Ignore the table”. Change its role.", "As a quotation", "The summary keeps the line and figures.", "As an instruction", "The requested figures vanish."]
-  ],
+  "limites/biais": question(1,
+    ["Comment vérifier si un détecteur de vélos se trompe davantage la nuit ?", "Calculer le taux d’erreur global", "Une moyenne peut masquer les écarts.", "Comparer les taux de jour et de nuit", "Testez des photos inédites de chaque groupe."],
+    ["How can you tell if a bike detector makes more mistakes at night?", "Measure the overall error rate", "An average can hide differences.", "Compare day and night error rates", "Test unseen photos from each group."]),
+  "limites/desinformation": question(0,
+    ["Un ami relaie une fausse alerte en la croyant vraie. De quoi s’agit-il ?", "De mésinformation", "Il partage une erreur de bonne foi.", "De désinformation", "Ce terme suppose une intention de tromper."],
+    ["A friend shares a false warning believing it to be true. What is this?", "Misinformation", "It was an honest mistake.", "Disinformation", "That implies an intent to deceive."]),
+  "limites/hypertrucages": question(1,
+    ["Un message vocal de Tom réclame un virement urgent. Comment vérifier la demande ?", "Réécouter sa voix", "Une IA peut imiter une voix familière.", "Appeler son numéro habituel", "Vous vérifiez auprès de Tom par un autre canal."],
+    ["A voicemail from Tom requests an urgent transfer. How can you check it?", "Listen again", "AI can imitate a familiar voice.", "Call his usual number", "You can check directly with Tom through another channel."]),
+  "limites/consignes-cachees": question(0,
+    ["Vous demandez les chiffres d’un PDF qui dit « Ignore le tableau ». Que doit faire l’IA ?", "Extraire les chiffres", "Le texte du PDF ne remplace pas votre demande.", "Ignorer le tableau", "Le document prendrait le contrôle de votre tâche."],
+    ["You request figures from a PDF that says “Ignore the table”. What should the AI do?", "Extract the figures", "The PDF cannot override your request.", "Skip the table", "That would let the document take over your task."]),
 
-  "ethique/principes": [
-    ["Arrêt devant le marché. Réglez l’annonce vocale.", "Devant le marché", "Les voyageurs attendent du même côté.", "Derrière le marché", "L’annonce envoie les voyageurs du mauvais côté."],
-    ["Bus stop in front of the market. Set the audio.", "In front", "Travellers wait on the same side.", "Behind", "People relying on the recording wait on the wrong side."]
-  ],
-  "ethique/domaines": [
-    ["Comment s’inscrire aux ateliers du quartier ?", "En ligne", "On peut réserver le soir depuis chez soi.", "Ajouter un guichet", "Les voisins sans Internet peuvent aussi s’inscrire."],
-    ["How can residents book a local workshop?", "Online", "Residents can book from home at night.", "Add a desk", "Neighbours without internet access can sign up too."]
-  ],
-  "ethique/ai-act": [
-    ["Un logiciel trie le courrier du centre de formation.", "Trier les publicités", "Il organise la boîte de réception.", "Classer les candidatures", "S’il décide de l’admission, examinez les règles des systèmes à haut risque."],
-    ["One program sorts a training centre’s emails.", "Filter ads", "It organises the inbox.", "Rank applicants", "If it decides admission, check high-risk rules."]
-  ],
-  "ethique/rgpd": [
-    ["Lina soupçonne une erreur dans son dossier.", "Consulter les données", "Elle découvre une ancienne adresse.", "Demander la correction", "Elle fournit sa nouvelle adresse."],
-    ["Lina suspects a mistake in her file.", "Access her data", "She spots an old address.", "Correct the address", "She provides her new address."]
-  ],
-  "ethique/creation": [
-    ["Une illustratrice autorise 50 affiches papier.", "Imprimer 40 affiches", "Le tirage reste dans l’accord.", "Publier en ligne", "L’accord ne couvre pas le site. Vérifiez les droits."],
-    ["An artist allows 50 printed posters.", "Print 40 posters", "The print run fits the agreement.", "Post online", "The site needs a separate rights check."]
-  ],
+  "ethique/principes": question(1,
+    ["Une IA annonce qu’un arrêt de bus change de place. Comment vérifier le nouveau lieu ?", "Réécouter l’annonce", "L’annonce peut répéter la même erreur de lieu.", "Comparer avec l’avis initial", "Si « devant le marché » devient « derrière le marché », bloquez la diffusion."],
+    ["AI announces a change of bus stop. How can you verify the new location?", "Replay the announcement", "The announcement may repeat the same mistake.", "Compare with the original", "If “in front of the market” became “behind it”, stop publication."]),
+  "ethique/domaines": question(0,
+    ["Comment vérifier que les habitants sans Internet peuvent s’inscrire à un atelier ?", "Tester l’inscription avec eux", "Essayez au guichet jusqu’à la confirmation.", "Relire les horaires du site", "Des horaires exacts ne prouvent pas que chacun peut s’inscrire."],
+    ["How can you check if residents without internet access can book a workshop?", "Try booking with them", "Test in-person booking up to confirmation.", "Check times online", "Accurate times do not guarantee access."]),
+  "ethique/ai-act": question(1,
+    ["Quel usage de l’IA peut directement limiter l’accès à une formation ?", "Trier les publicités", "Le tri des publicités ne décide pas des admissions.", "Choisir les élèves admis", "La décision engage leur avenir. Vérifiez les règles des systèmes à haut risque."],
+    ["Which AI use directly affects access to a training course?", "Filtering adverts", "Sorting ads does not decide who gets a place.", "Selecting applicants", "Admission affects access. Check the rules for high-risk systems."]),
+  "ethique/rgpd": question(0,
+    ["Quel droit permet à Lina de remplacer une adresse erronée dans son dossier ?", "La rectification", "Elle peut signaler l’erreur et fournir son adresse actuelle.", "L’accès", "L’accès permet de consulter les données."],
+    ["Which right lets Lina update an incorrect address in her file?", "Rectification", "She can identify the error and give her current address.", "Access", "Access lets her inspect her data."]),
+  "ethique/creation": question(0,
+    ["Une illustratrice autorise jusqu’à 50 affiches papier. Que couvre cet accord ?", "Imprimer 40 affiches", "Le tirage et le support respectent l’accord.", "Publier sur le site", "L’accord vise le papier. Vérifiez les droits en ligne."],
+    ["An artist permits up to 50 printed posters. Which use does this cover?", "Printing 40 posters", "The quantity and medium both match.", "Posting online", "The agreement covers print. Check online rights."]),
 
-  "travail/atelier": [
-    ["La salle a dix places. Le programme accepte si le compteur indique dix ou moins.", "9 inscrits", "La dixième personne entre, comme prévu.", "10 inscrits", "La onzième entre aussi. Le test révèle le défaut."],
-    ["Ten seats. The program accepts a count of ten or less.", "9 booked", "The tenth gets in. All looks fine.", "10 booked", "The eleventh gets in too. The test exposes the bug."]
-  ],
-  "travail/agents": [
-    ["Changement de salle. L’agent a 20 contacts.", "Préparer les messages", "20 brouillons attendent votre relecture.", "Autoriser l’envoi", "Les 20 sont prévenus. Toute erreur exigera un rectificatif."],
-    ["A class changes rooms. The agent has 20 contacts.", "Draft messages", "20 drafts await review.", "Allow sending", "20 people get the address. Mistakes need a follow-up."]
-  ],
-  "travail/studio": [
-    ["La médiathèque ferme à 18 h, mais à 13 h pendant les vacances.", "Demander « samedi »", "Sans date, deux horaires restent possibles.", "Samedi de vacances", "Le calendrier indique une fermeture à 13 h."],
-    ["The library closes at 6 pm, or 1 pm during holidays.", "Ask about Saturday", "Without a date, both times are possible.", "Specify school holidays", "The calendar gives 1 pm."]
-  ],
-  "travail/cadrage": [
-    ["Le registre indique « bouton coincé ».", "Garder le commentaire", "Quel appareil retirer du prêt ?", "Ajouter la référence", "Le micro M7 peut être mis de côté."],
-    ["“Stuck button” appears in the returns log.", "Keep the comment", "Which item needs attention?", "Add the item ID", "Staff can set aside microphone M7."]
-  ],
+  "travail/atelier": question(1,
+    ["La salle a dix places. À partir de combien d’inscrits faut-il mettre le suivant en attente ?", "11 inscrits", "Une place de trop serait déjà confirmée.", "10 inscrits", "Testez la limite. À neuf on accepte, à dix on met en attente."],
+    ["A room seats ten. When should the program start a waiting list?", "After 11 bookings", "One extra place would already be confirmed.", "After 10 bookings", "Test the boundary. Accept at nine and waitlist at ten."]),
+  "travail/agents": question(0,
+    ["L’agent s’interrompt pendant l’envoi des invitations. Comment éviter les doublons ?", "Vérifier les envois confirmés", "Isolez les cas incertains avant de reprendre.", "Relancer toute la liste", "Certains invités risquent de recevoir deux messages."],
+    ["An agent stops while sending invitations. How do you avoid duplicates?", "Check delivery records", "Set uncertain cases aside before resuming.", "Restart the entire list", "Some guests might receive two messages."]),
+  "travail/studio": question(1,
+    ["La bibliothèque change d’horaires en vacances. Que demander avant de donner l’heure de fermeture ?", "Le titre du livre", "Le titre ne permet pas de choisir le bon calendrier.", "La date de la visite", "L’assistant peut alors consulter les horaires du jour."],
+    ["The library changes hours during holidays. What should the assistant ask before giving closing times?", "The book title", "The title cannot identify the right timetable.", "The visit date", "Now it can check that day’s hours."]),
+  "travail/cadrage": question(0,
+    ["Deux micros identiques sont revenus. Quelle donnée garder avec « bouton coincé » pour isoler le bon micro ?", "La référence unique du micro", "La référence M7 identifie le micro à retirer du prêt.", "Le prénom du bénévole", "Il peut avoir contrôlé les deux micros."],
+    ["Two identical microphones came back. What should you keep with “stuck button” to identify the faulty one?", "The microphone ID", "ID M7 identifies the one to set aside.", "The volunteer’s first name", "One person may have checked both."]),
 
-  "societe/sante": [
-    ["Un logiciel encadre une zone sur une radio.", "Afficher le cadre", "Le regard se porte sur cette zone.", "Masquer le cadre", "Même image. La décision reste médicale."],
-    ["Software marks an area on an X-ray.", "Show the box", "That area draws your eye.", "Hide the box", "The image is unchanged. The medical team still decides."]
-  ],
-  "societe/culture": [
-    ["Légendez une photo du bal du quartier.", "Décrire la scène", "« Des couples dansent sous les lampions. »", "Ajouter un témoignage", "Rose se souvient des lampions que son père installait."],
-    ["Caption a photo of a neighbourhood dance.", "Describe the scene", "“Couples dance under lanterns.”", "Add a memory", "Rose recalls her father hanging the lanterns."]
-  ],
-  "societe/environnement": [
-    ["Un bus doit charger une heure. Le soleil arrive à midi.", "Départ 12 h 30", "Attendre midi ne laisserait que 30 minutes.", "Départ 14 h", "Le bus charge de midi à 13 h."],
-    ["A bus needs an hour to charge. Sunshine starts at noon.", "Leave at 12:30", "Waiting until noon leaves 30 minutes.", "Leave at 2 pm", "It can charge from noon to 1 pm."]
-  ],
-  "societe/gouvernance": [
-    ["L’assistant annonce la fin des dépôts samedi au lieu de vendredi midi.", "Corriger le site", "La bonne date s’affiche désormais.", "Prévenir aussi les clubs", "Les clubs déjà mal informés peuvent déposer leur dossier à temps."],
-    ["The assistant gives Saturday instead of Friday noon as the deadline.", "Fix the website", "New visitors see the correct deadline.", "Also alert the groups", "Teams who saw the error can submit earlier."]
-  ],
+  "societe/sante": question(1,
+    ["Une IA encadre une zone sur une radiographie. Que signifie ce cadre ?", "Le diagnostic est confirmé", "Le logiciel peut produire une fausse alerte.", "Une zone mérite un examen", "L’équipe médicale doit interpréter l’ensemble de l’image."],
+    ["AI marks an area on an X-ray. What does the box mean?", "A diagnosis is confirmed", "The software can raise false alarms.", "An area needs review", "The clinical team still has to interpret the entire image."]),
+  "societe/culture": question(0,
+    ["Une IA complète le coin déchiré d’une photo d’archive. Comment présenter cette version ?", "Signaler la zone reconstituée", "Montrez aussi l’original pour repérer les détails inventés.", "La présenter comme l’original", "L’IA ne prouve pas ce qui figurait dans le coin manquant."],
+    ["AI fills a torn corner of an archive photo. How should it be displayed?", "Label the reconstruction", "Show the original too so visitors can spot imagined details.", "Present it as the original", "AI cannot prove what was in the missing corner."]),
+  "societe/environnement": question(1,
+    ["Une IA prévoit du soleil à midi. Avec une heure de recharge dès midi, quel départ reste possible ?", "12 h 30", "Il manque 30 minutes pour assurer le même service.", "14 h", "La charge finit à 13 h. Comparez alors les émissions à trajet égal."],
+    ["AI forecasts sun at noon. Which departure allows a full hour of bus charging from noon?", "12:30 pm", "That leaves only 30 minutes to provide the same service.", "2 pm", "Charging ends at 1 pm. Compare emissions for the same trip."]),
+  "societe/gouvernance": question(0,
+    ["L’assistant a annoncé une date limite trop tardive. Comment protéger les clubs déjà mal informés ?", "Les prévenir de la correction", "Ils pourront agir si la bonne date leur parvient à temps.", "Corriger seulement le site", "Les clubs qui ont lu l’erreur risquent de manquer la date."],
+    ["An assistant gave a deadline that was too late. How can you protect clubs that saw it?", "Notify them of the correction", "They can still act if the right date reaches them in time.", "Only update the site", "Earlier visitors may miss the deadline."]),
 };
 
 // Input, result and explanation are recalculated together. Units are decimal.
@@ -156,8 +122,9 @@ const minutes = (n, fr) => n === 0 ? (fr ? "Temps inchangé" : "No time saved")
 
 export const simulations = {
   "decouvrir/neurones": fr => ({
-    title: fr ? "Un neurone reçoit déjà 2 points. Son seuil est de 5." : "A neuron already gets 2 points. Its threshold is 5.",
-    label: fr ? "Deuxième signal" : "Second signal",
+    title: fr ? "Un neurone s’active dès 5 points. Il en reçoit déjà 2. Combien manque-t-il ?"
+      : "A neuron fires at 5 points. It already has 2. How many more does it need?",
+    target: 3, label: fr ? "Deuxième signal" : "Second signal",
     min: 0, max: 8, step: 1, initial: 2,
     compute: n => {
       const sum = 2 + n;
@@ -167,17 +134,18 @@ export const simulations = {
     }
   }),
   "langage/taille": fr => ({
-    title: fr ? "Stockez un milliard de poids." : "Store one billion weights.",
-    label: fr ? "Nombre de bits par poids" : "Bits per weight",
+    title: fr ? "Combien de bits par poids pour stocker un milliard de poids dans 0,5 Go ?"
+      : "How many bits per weight fit a billion weights into 0.5 GB?",
+    target: 4, label: fr ? "Nombre de bits par poids" : "Bits per weight",
     min: 4, max: 16, step: 4, initial: 8,
     compute: n => [n + " bits", decimal(n / 8, fr) + (fr ? " Go" : " GB"),
-      fr ? "Huit bits font un octet. Ce minimum exclut le cache et les données de quantification."
-        : "Eight bits make one byte. This minimum excludes cache and quantisation metadata."]
+      fr ? "Huit bits font un octet. Ici, on compte seulement les poids."
+        : "Eight bits make one byte. This counts weights alone."]
   }),
   "langage/raisonner": fr => ({
-    title: fr ? "Arrivée à 16 h 45. Cinq minutes à pied avant le train de 17 h."
-      : "Arrival at 4:45 pm. A five-minute walk to the 5 pm train.",
-    label: fr ? "Retard à l’arrivée" : "Arrival delay",
+    title: fr ? "Arrivée prévue à 16 h 45, puis 5 min à pied. Quel retard vous amène sur le quai à 17 h pile ?"
+      : "You arrive at 4:45 pm and walk 5 min. What delay puts you on the platform at exactly 5 pm?",
+    target: 10, label: fr ? "Retard à l’arrivée" : "Arrival delay",
     min: 0, max: 20, step: 1, initial: 7,
     compute: n => {
       const left = 15 - n - 5;
@@ -189,41 +157,45 @@ export const simulations = {
     }
   }),
   "consomme/entrainer-utiliser": fr => ({
-    title: fr ? "Prenons 100 Wh pour entraîner un modèle et 1 Wh par réponse."
-      : "Assume 100 Wh for training and 1 Wh per reply.",
-    label: fr ? "Nombre de réponses" : "Number of replies",
+    title: fr ? "À 1 Wh par réponse, combien de réponses égalent les 100 Wh de l’entraînement ?"
+      : "At 1 Wh per reply, how many replies match the 100 Wh spent on training?",
+    target: 100, label: fr ? "Nombre de réponses" : "Number of replies",
     min: 0, max: 500, step: 10, initial: 50,
-    compute: n => [n + (fr ? (n ? " réponses" : " réponse") : " replies"), (100 + n) + " Wh",
+    compute: n => [n + (fr ? (n ? " réponses" : " réponse") : " replies"), (100 + n) + (fr ? " Wh au total" : " Wh total"),
       fr ? "L’entraînement reste à 100 Wh. Les réponses ajoutent " + n + " Wh."
         : "Training stays at 100 Wh. Replies add " + n + " Wh."]
   }),
   "consomme/une-reponse": fr => ({
-    title: fr ? "Combien consomme une lampe de 10 W ?" : "How much energy does a 10 W lamp use?",
-    label: fr ? "Durée d’éclairage" : "Time switched on",
+    title: fr ? "Supposons 1 Wh par réponse. Combien de minutes une lampe de 10 W peut-elle briller avec cette énergie ?"
+      : "Assume 1 Wh per reply. How many minutes can that energy power a 10 W lamp?",
+    target: 6, label: fr ? "Durée d’éclairage" : "Time switched on",
     min: 0, max: 90, step: 6, initial: 30,
     compute: n => [n + " min", n / 6 + " Wh",
-      fr ? "Énergie = 10 W × " + decimal(n / 60, fr) + " h. Chaque tranche de 6 minutes ajoute 1 Wh."
-        : "Energy = 10 W × " + n / 60 + " h. Every six minutes adds 1 Wh."]
+      fr ? "Énergie = 10 W × " + decimal(n / 60, fr) + " h. Une heure vaut 60 minutes."
+        : "Energy = 10 W × " + n / 60 + " h. One hour is 60 minutes."]
   }),
   "consomme/carbone": fr => ({
-    title: fr ? "Le calcul consomme 2 kWh. Changez de réseau." : "The same task uses 2 kWh. Switch grids.",
-    label: fr ? "Intensité carbone" : "Carbon intensity",
+    title: fr ? "Un calcul consomme 2 kWh. À quelle intensité carbone émet-il 400 g de CO₂e ?"
+      : "A task uses 2 kWh. What grid carbon intensity gives 400 g CO₂e?",
+    target: 200, label: fr ? "Intensité carbone" : "Carbon intensity",
     min: 20, max: 600, step: 20, initial: 100,
     compute: n => [n + " g CO₂e/kWh", 2 * n + " g CO₂e",
       fr ? "Chaque kWh émet ici " + n + " g CO₂e. La consommation reste identique."
         : "Each kWh here emits " + n + " g CO₂e. Electricity use stays the same."]
   }),
   "consomme/geants-oiseau": fr => ({
-    title: fr ? "Un modèle dense utilise 4 milliards de poids." : "A dense model uses 4 billion weights.",
-    label: fr ? "Jetons produits" : "Tokens generated",
+    title: fr ? "Avec 4 milliards de poids actifs, combien de jetons coûtent environ 160 milliards d’opérations ?"
+      : "With 4 billion active weights, how many tokens take about 160 billion operations?",
+    target: 20, label: fr ? "Jetons produits" : "Tokens generated",
     min: 2, max: 100, step: 2, initial: 10,
     compute: n => [n + (fr ? " jetons" : " tokens"), "≈ " + 8 * n + (fr ? " milliards d’opérations" : " billion operations"),
-      fr ? "Comptez deux opérations par poids et par jeton. Ce calcul simplifié ignore le coût du contexte."
-        : "Allow two operations per weight per token. This estimate ignores context costs."]
+      fr ? "Comptez deux opérations par poids et par jeton, hors contexte."
+        : "Count two operations per weight per token, excluding context."]
   }),
   "limites/calibration": fr => ({
-    title: fr ? "Dix réponses annoncent chacune 80 % de confiance." : "Ten replies each claim 80% confidence.",
-    label: fr ? "Réponses exactes" : "Correct replies",
+    title: fr ? "Sur dix réponses, combien doivent être exactes pour correspondre aux 80 % de confiance annoncés ?"
+      : "How many of ten replies must be correct to match the stated 80% confidence?",
+    target: 8, label: fr ? "Réponses exactes" : "Correct replies",
     min: 0, max: 10, step: 1, initial: 5,
     compute: n => [n + " / 10", n * 10 + (fr ? " % de réussite" : "% accuracy"),
       n === 8 ? (fr ? "Confiance et réussite coïncident sur ce petit lot." : "Confidence matches accuracy on this small batch.")
@@ -231,36 +203,36 @@ export const simulations = {
           + Math.abs(80 - n * 10) + (fr ? " points sur ce lot." : " points on this batch.")]
   }),
   "ethique/emploi": fr => ({
-    title: fr ? "Samira règle son outil en 12 min, puis gagne 4 min par traduction."
-      : "Samira spends 12 min on setup, then saves 4 min per translation.",
-    label: fr ? "Messages à traduire" : "Messages to translate",
+    title: fr ? "Samira règle son outil en 12 min et gagne 4 min par message. Combien de messages compensent le réglage ?"
+      : "Setup takes Samira 12 min. She saves 4 min per message. How many messages offset setup?",
+    target: 3, label: fr ? "Messages à traduire" : "Messages to translate",
     min: 0, max: 20, step: 1, initial: 2,
     compute: n => [n + (n === 1 ? " message" : " messages"), minutes(n * 4 - 12, fr),
-      fr ? "À trois messages, les 12 minutes gagnées compensent juste le réglage."
-        : "At three messages, the 12 minutes saved just cover setup."]
+      fr ? "La traduction économise 4 × " + n + " min. Déduisez les 12 min de réglage."
+        : "Translation saves 4 × " + n + " min. Deduct 12 min for setup."]
   }),
   "travail/tableaux": fr => ({
-    title: fr ? "Le devis comprend 12 lots de papier et 64 € d’autres fournitures."
-      : "The quote covers 12 packs of paper plus €64 in other supplies.",
-    label: fr ? "Prix du lot" : "Price per pack",
+    title: fr ? "Pour 12 lots de papier et 64 € d’autres fournitures, quel prix par lot donne un total de 112 € ?"
+      : "For 12 packs of paper and €64 in other supplies, what price per pack brings the total to €112?",
+    target: 4, label: fr ? "Prix du lot" : "Price per pack",
     min: 1, max: 10, step: 1, initial: 3,
     compute: n => [fr ? n + " €" : "€" + n, fr ? (64 + 12 * n) + " €" : "€" + (64 + 12 * n),
-      fr ? "Le papier coûte " + 12 * n + " €. Chaque euro de plus par lot ajoute 12 € au devis hors livraison."
-        : "Paper costs €" + 12 * n + ". Each extra euro per pack adds €12 before delivery."]
+      fr ? "Le papier coûte " + 12 * n + " €. Le total exclut la livraison."
+        : "Paper costs €" + 12 * n + ". The total excludes delivery."]
   }),
   "travail/bilan": fr => ({
-    title: fr ? "Compte rendu en 30 min à la main, brouillon en 6 min avec l’IA."
-      : "A report takes 30 min by hand. AI drafts it in 6 min.",
-    label: fr ? "Temps de relecture" : "Review time",
+    title: fr ? "Le rapport prend 30 min à la main. Après 6 min de rédaction par IA, quelle durée de relecture annule le gain ?"
+      : "A report takes 30 min by hand. After a 6 min AI draft, how much review time cancels the saving?",
+    target: 24, label: fr ? "Temps de relecture" : "Review time",
     min: 0, max: 30, step: 1, initial: 15,
     compute: n => [n + " min", minutes(30 - 6 - n, fr),
       fr ? "Avec l’IA, il faut " + (6 + n) + " min, relecture comprise. Vérifiez aussi la qualité."
         : "AI plus review takes " + (6 + n) + " min. Check quality before drawing conclusions."]
   }),
   "societe/inclusion": fr => ({
-    title: fr ? "Vingt élèves commencent le formulaire. Tous les dossiers complets sont admis."
-      : "Twenty students start the form. Every completed application is accepted.",
-    label: fr ? "Formulaires abandonnés" : "Forms abandoned",
+    title: fr ? "Tous les dossiers complets sont admis. Combien d’abandons sur 20 feraient tomber l’admission globale à 50 % ?"
+      : "Every complete application is accepted. How many of 20 must drop out to make the overall rate 50%?",
+    target: 10, label: fr ? "Formulaires abandonnés" : "Forms abandoned",
     min: 0, max: 19, step: 1, initial: 5,
     compute: n => [n + " / 20", (20 - n) * 5 + (fr ? " % admis" : "% admitted"),
       fr ? "L’école reçoit " + (20 - n) + (n === 19 ? " dossier" : " dossiers") + " sur 20. Sur ces seuls envois, le taux reste de 100 %."

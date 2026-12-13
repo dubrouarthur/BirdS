@@ -1,4 +1,5 @@
 import {readExcel} from "./excel.js";
+import {openBrowser,pairing} from "./pair.js";
 import {captureExcelTarget} from "./excel-context.js";
 import {officeChat} from "./office-chat.js";
 import {budgetColumn,sharesPreview,slideFormat} from "./action-preview.js";
@@ -222,8 +223,9 @@ function mount(host){
       "examples-label":"See examples",plan:"Prepare actions","plan-stop":"Cancel request","discard-plan":"Cancel",
       "action-privacy":"Bird receives your instruction, language and app name. The document stays on your device.",
       "review-note":"Review each action before applying it to the open document.",
-      ask:"Suggest a revision",stop:"Cancel request","access-title":"Connect your Bird account",
-      "access-hint":"Open Bird in your browser and choose “Copy sign-in code”. The code expires after 15 minutes.",
+      ask:"Suggest a revision",stop:"Cancel request","access-title":"Sign in to Bird",
+      pair:"Sign in to Bird",manual:"Use a code","pair-stop":"Cancel",
+      "pair-note":"Check this number in Bird and confirm the connection.",
       signin:"Get a code in Bird","code-label":"Temporary code",forget:"Forget","instruction-label":"Your instruction",
       privacy:"Only the text shown above and your instruction will be sent to Bird.",
       "proposal-label":"Your version",apply:"Replace selection",cancel:"Cancel",continue:"Continue"}))
@@ -257,13 +259,7 @@ function mount(host){
       },!!$("goal").value || !!prepared);
       $("examples").append(button);
     }
-    $("signin").onclick=event=>{
-      // Some desktop hosts open ordinary anchors within the task pane.
-      try {
-        Office.context.ui.openBrowserWindow($("signin").href);
-        event.preventDefault();
-      } catch { /* The regular link still works without OpenBrowserWindowApi. */ }
-    };
+    $("signin").onclick=event=>openBrowser(event,$("signin").href);
     $("intent").add(new Option(tr("Autre consigne…","Custom instruction…"),"custom"));
     $("privacy").textContent=tr(
       "Compte Bird requis. L’agent reçoit le texte affiché, la consigne et le nom de l’application.",
@@ -278,6 +274,24 @@ function mount(host){
   $("action-guide").setAttribute("aria-live","polite");
   let selection, busy=false, spent=false, pending, controller, revision=0, expiry;
   let planning=false, prepared=null, planRevision=0, hostIssue=null, chat, linked=false;
+  let connection, grant="";
+  function connected(){
+    linked=true;
+    $("access").classList.add("linked");
+    $("access-title").textContent=tr("Compte Bird associé","Bird account linked");
+    $("forget").hidden=false;
+    connection.manual(false);
+  }
+  function receive(code,remaining){
+    clearTimeout(expiry);
+    $("code").value="";
+    grant=code;
+    expiry=setTimeout(forget,remaining);
+    connected();
+    status("");
+    refresh();
+    $(planning?"goal":selection?"ask":"read").focus();
+  }
   function invalidate(restore=false){
     if(restore && chat && prepared && !$("goal").value)$("goal").value=prepared.instruction;
     chat?.dismissEditor();
@@ -288,16 +302,19 @@ function mount(host){
     $("apply-plan").disabled=true;
   }
   function forget(){
+    connection?.end();
+    grant="";
     linked=false;
     chat?.forget();
     invalidate(true);
     clearTimeout(expiry);
     $("access").classList.remove("linked");
     $("access-title").textContent=accessTitle;
+    $("forget").hidden=true;
     $("code").value="";
     refresh();
   }
-  $("forget").onclick=()=>{ forget(); $("code").focus() };
+  $("forget").onclick=()=>{ forget(); $("pair").focus() };
   $("code").oninput=()=>{
     if(linked)chat?.forget();
     linked=false;
@@ -312,7 +329,9 @@ function mount(host){
     if (text) $("status").scrollIntoView({block:"nearest"});
   }
   function refresh(){
-    const text=$("proposal").value, locked=busy || !!pending;
+    const text=$("proposal").value, locked=busy || !!pending || !!connection?.waiting();
+    $("pair").setAttribute("aria-disabled",String(locked));
+    $("manual").disabled=locked;
     $("apply").disabled=locked || spent || !selection || !validText(app,text) || text===selection.text;
     $("ask").classList.toggle("secondary",!!text);
     $("read").disabled=locked;
@@ -322,7 +341,7 @@ function mount(host){
     $("stop").hidden=!controller;
     $("custom").hidden=$("intent").value!=="custom";
     $("instruction").disabled=$("code").disabled=locked;
-    $("forget").disabled=locked || !$("code").value;
+    $("forget").disabled=locked || !linked;
     $("read").hidden=!!selection;
     $("workspace").hidden=!selection;
     $("guide").hidden=!!selection;
@@ -352,7 +371,7 @@ function mount(host){
     status(""); refresh();
   }
   async function perform(label,fn,failure){
-    if (busy || pending) return;
+    if (busy || pending || connection?.waiting()) return;
     const turn=revision;
     busy=true; refresh(); status(label);
     try { await fn(turn) }
@@ -444,7 +463,7 @@ function mount(host){
   $("stop").onclick=$("plan-stop").onclick=()=>controller?.abort();
 
   async function askAgent(request,turn,intent){
-    const code=$("code").value.trim();
+    const code=grant || $("code").value.trim();
     if (code && (code.length>512 || !/^bo1_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/.test(code) ||
         JSON.stringify(request).includes(code))) throw new Error("code");
     const task=new AbortController();
@@ -472,10 +491,8 @@ function mount(host){
       if(turn!==revision || task.signal.aborted)throw new Error("cancelled");
       const response=await officeRequest({request,intent,code,signal:task.signal,plan:planning});
       if (turn!==revision || task.signal.aborted) throw new Error("cancelled");
-      if (code && $("code").value.trim()===code){
-        linked=true;
-        $("access").classList.add("linked");
-        $("access-title").textContent=tr("Compte Bird associé","Bird account linked");
+      if (code && (grant || $("code").value.trim())===code){
+        connected();
       } else if (!code) $("access").hidden=true;
       if (!planning) return response;
       const result=response.actions;
@@ -653,6 +670,8 @@ function mount(host){
     refresh();
   });
   if(hosted){
+    connection=pairing({$,tr,app,lang,refresh,receive});
+    $("access").hidden=false;
     chat=officeChat({$,tr,app,host,capture,hint,check:checkHost,reset:run=>confirmDraft(document.querySelector(".ec-new"),
       tr("Effacer la discussion et le brouillon ?","Clear chat and draft?"),run,true)});
     switchMode(true,false);

@@ -12,8 +12,10 @@ const path = require("node:path");
     const errors = [], reads = [];
     page.setDefaultTimeout(7500);
     page.on("pageerror", e => errors.push(e.message));
-    await page.goto(process.env.BIRD_URL || "http://127.0.0.1:9716/", { waitUntil: "networkidle" });
-    if (await page.locator("#welcome-start").isVisible()) await page.click("#welcome-start");
+    // Wait for the chat to be interactive, independently of background asset requests.
+    await page.addInitScript(() => localStorage.setItem("bird.prefs", JSON.stringify({ lang: "fr", welcomed: true })));
+    await page.goto(process.env.BIRD_URL || "http://127.0.0.1:9716/", { waitUntil: "domcontentloaded" });
+    await page.locator("#starters .starter").first().waitFor();
     let limit = "open";
     await page.route("**/api/workbook/*", r => {
       const kind = r.request().url().split("/").pop();

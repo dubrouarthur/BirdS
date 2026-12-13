@@ -30,8 +30,10 @@ sys.stdout.buffer.write(out.getvalue())
       return route.fulfill({ contentType: "text/event-stream",
         body: events.map(event => "data: " + JSON.stringify(event) + "\n\n").join("") });
     });
-    await page.goto(process.env.BIRD_URL || "http://127.0.0.1:9716/", { waitUntil: "networkidle" });
-    if (await page.locator("#welcome-start").isVisible()) await page.click("#welcome-start");
+    // Wait for the chat to be interactive, independently of background asset requests.
+    await page.addInitScript(() => localStorage.setItem("bird.prefs", JSON.stringify({ lang: "fr", welcomed: true })));
+    await page.goto(process.env.BIRD_URL || "http://127.0.0.1:9716/", { waitUntil: "domcontentloaded" });
+    await page.locator("#starters .starter").first().waitFor();
     const send = async text => {
       await page.fill("#composer-input", text);
       await page.press("#composer-input", "Control+Enter");

@@ -3,6 +3,69 @@
 import copy
 import io
 import math
+import re
+
+
+def field_segments(paragraph, text):
+    """Split an edit around the original a:fld nodes. None means a field would be lost or ambiguous."""
+    from pptx.oxml.ns import qn
+
+    from birds.canvas.native_runs import matches
+
+    old = paragraph.text
+    spans = iter(matches(old, text))
+    start, at, length = next(spans)
+    segments, nodes = [], []
+    offset = cursor = 0
+    for node in paragraph._p.content_children:
+        value = node.text
+        if node.tag != qn("a:fld"):
+            nodes.append(node)
+            offset += len(value)
+            continue
+        while length and start + length <= offset:
+            start, at, length = next(spans)
+        # A page number can also occur in a label, a price, or a date. Match its original
+        # context first and accept an isolated occurrence only when it is unambiguous.
+        index = at + offset - start
+        if not value:
+            index = len(text) if offset == len(old) else 0 if not offset else index
+            if offset not in (0, len(old)) and not start <= offset < start + length:
+                return None
+        else:
+            if len(value) > len(text) - cursor:
+                return None
+            pattern = r"(?<!\d)" if value[0].isdigit() and not old[offset - 1:offset].isdigit() else ""
+            pattern += re.escape(value)
+            end = offset + len(value)
+            if value[-1].isdigit() and not old[end:end + 1].isdigit():
+                pattern += r"(?!\d)"
+            token = re.compile(pattern)
+            anchored = start <= offset and end <= start + length and index >= cursor and token.match(text, index)
+            if not anchored or old == value:
+                hits = token.finditer(text, cursor)
+                hit = next(hits, None)
+                if hit is None or next(hits, None) is not None:
+                    return None
+                index = hit.start()
+            elif end == len(old) and start and old[start - 1].isalnum() and token.match(text, len(text) - len(value)):
+                # A word fragment ("e 1" in "Groupe 1 – Diapositive 1") is not a stronger
+                # anchor than the original final position. A complete label still takes priority.
+                index = len(text) - len(value)
+        if index < cursor:
+            return None
+        segments.append((nodes, text[cursor:index], node))
+        nodes = []
+        cursor = index + len(value)
+        offset += len(value)
+    segments.append((nodes, text[cursor:], None))
+    return segments
+
+
+def clear_copied_refs(element):
+    """A new paragraph or table row inherits the style, not the original links or live field IDs."""
+    for node in element.xpath(".//a:fld|.//a:hlinkClick|.//a:hlinkMouseOver"):
+        node.getparent().remove(node)
 
 
 def write_piece(node, value):

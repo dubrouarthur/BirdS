@@ -42,9 +42,12 @@ class _Checks:
         self.failures = {}
         self._keys = {}
         self._plans = {}
-        self._foreground = set()
+        self._foreground = {}
         self._shell_edits = set()
+        self.flow = None
         self.ran_command = False
+        self.ran_tests = False
+        self.empty_suite = False
         self.recovered = False
         self.wrote = False
 
@@ -85,27 +88,44 @@ class _Checks:
             key = self._keys.pop(i, None) or self._key(event)
             self.pending[i] = key, self.failures.get(key)
             if tool == "run_shell_command":
-                changes, runs = _shell_effect(event.get("arguments") or {})
+                changes, runs, tests = _shell_effect(event.get("arguments") or {})
                 if changes:
                     self._shell_edits.add(i)
                 if runs:
-                    self._foreground.add(i)
+                    self._foreground[i] = tests
             return
         key, prior = self.pending.pop(i, ((tool, i), None))
         work = (event.get("info") or {}).get("work") or {}
-        can_verify = i in self._foreground and work.get("exit") == 0
+        tests = self._foreground.pop(i, None)
+        can_verify = tests is not None and type(work.get("exit")) is int and work["exit"] == 0
         changes = tool in engine.WRITE_TOOLS or i in self._shell_edits
-        self._foreground.discard(i)
         self._shell_edits.discard(i)
         if status == "error":
             self.failures[key] = i, event.get("code"), work.get("exit")
         elif status == "done":
+            if tool == "check_page" and "flow" in (event.get("arguments") or {}):
+                from birds.workshop import preview_stdio
+
+                args = event["arguments"]
+                try:
+                    entry = preview_stdio._path(args.get("entry", "index.html"), (".html", ".htm"))
+                    self.flow = entry, preview_stdio.flow_checks(args["flow"])
+                except ValueError:
+                    self.flow = None
             if changes:
                 # Results already in flight cannot attest to a subsequent edit.
                 self.wrote |= tool in engine.WRITE_TOOLS
                 self.ran_command = False
+                self.ran_tests = False
+                self.empty_suite = False
                 self._foreground.clear()
+            if can_verify and tests:
+                # unittest and node --test can exit successfully with nothing discovered.
+                self.empty_suite = bool(_EMPTY_SUITE.search(event.get("preview") or ""))
+                if self.empty_suite:
+                    can_verify = self.ran_tests = self.ran_command = False
             self.ran_command |= can_verify
+            self.ran_tests |= can_verify and tests is True
             # A success already in flight at the time of failure is not a retry.
             if prior and self.failures.get(key) == prior:
                 del self.failures[key]
@@ -180,6 +200,20 @@ _INFO = re.compile(
 _WRITES = re.compile(
     r"(?:cp|mv|rm|tee|touch|install|sed\s+(?:-i\S*|--in-place\S*)|git\s+(?:restore|checkout|reset)|"
     r"(?:npm|pnpm|yarn)\s+(?:install|add|ci|i)|(?:python[\d.]*\s+-m\s+)?pip3?\s+install)(?=\s|$)")
+_NO_TEST = re.compile(
+    r"(?:^|\s)(?:--(?:version|help|collect-only|co|listTests|list|dry-run|if-present)|-[hV])(?=\s|$)|"
+    r"^(?:node\s+(?:--check|-c|-v)|python[\d.]*\s+-m\s+(?:py_compile|compileall)|"
+    r"(?:npm|pnpm|yarn)\s+(?:run\s+)?(?:build|lint|typecheck))(?=\s|$)")
+_UNIT = re.compile(
+    r"^(?:(?:[\w./-]+/)?(?:"
+    r"python[\d.]*\s+(?:-[BIq]+\s+)*-m\s+(?:pytest|unittest)|pytest|"
+    r"node\s+--test|(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?test(?::unit)?|"
+    r"(?:(?:npx|pnpm\s+exec|yarn)\s+)?(?:jest|vitest|mocha)|"
+    r"(?:go|cargo|dotnet|deno)\s+test)|"
+    r"(?:(?:bash|sh|python[\d.]*|node)\s+)?(?:[\w.-]+/)*(?:run[_-]?)?tests?(?:_\w+)?\.(?:sh|py|[cm]?js)"
+    r")(?=\s|$)")
+_EMPTY_SUITE = re.compile(
+    r"(?:\b(?:ran 0 tests|no tests (?:found|ran)|collected 0 items|0 passing)|(?:#|ℹ) tests 0)\b", re.I)
 
 
 def _shell_effect(args):
@@ -189,7 +223,7 @@ def _shell_effect(args):
     """
     command = args.get("command")
     if not isinstance(command, str) or len(command) > engine.ARG_MAX:
-        return False, False  # a clipped command cannot attest to its final exit
+        return False, False, False  # a clipped command cannot attest to its final exit
     edits, runs = False, False
     # Exclude data (including here-document bodies) and descriptor duplication
     # before considering separators. An output file is not a test result.
@@ -202,13 +236,16 @@ def _shell_effect(args):
         writes = _WRITES.match(part)
         if writes or (info and ">" in part):
             edits = True
-        runs = bool(part and not (writes or info))
-    return edits, runs and args.get("is_background", False) is False
+        runs = bool(part and not (writes or info or _NO_TEST.search(part)))
+    foreground = runs and args.get("is_background", False) is False
+    return edits, foreground, foreground and bool(_UNIT.match(part))
 
 
 # Remove unsupported stock verdicts, preserving explanations, suggestions and code.
 _DONE = re.compile(
     r"^(?:terminé|fini|c[’']est fait|tout (?:fonctionne|est prêt)|done|completed|all done|everything works|"
+    r"(?P<unit>(?:(?:tous )?les )?tests unitaires (?:passent|ont réussi|sont passés|réussis|passés)|"
+    r"(?:all )?unit tests (?:pass(?:ed)?|are passing))|"
     r"(?P<tests>(?:tous )?les tests (?:passent|ont réussi|sont passés)|tests (?:réussis|passés)|"
     r"(?:all )?tests (?:pass(?:ed)?|are passing))|"
     r"(?P<checks>tout est passé|everything passed|(?:all )?checks (?:pass(?:ed)?|are passing)))"
@@ -220,7 +257,10 @@ _SAVED = re.compile(
     r"(?:the )?files? (?:was |were |has been |have been )?saved)\b", re.I)
 
 
-def _without_verdict(text, *, unsaved, only_unverified=False, page_checked=False):
+def _without_verdict(text, *, unsaved, only_unverified=False, page_checked=False, command_checked=False):
+    def unsupported(hit):
+        return hit["unit"] or (not command_checked and (hit["tests"] or (hit["checks"] and not page_checked)))
+
     kept, fenced = [], False
     unverified = False
     for line in text.splitlines():
@@ -231,7 +271,7 @@ def _without_verdict(text, *, unsaved, only_unverified=False, page_checked=False
             # A denied edit may be followed by another stock verdict on the same line.
             while body:
                 if hit := _DONE.match(body):
-                    if hit["tests"] or (hit["checks"] and not page_checked):
+                    if unsupported(hit):
                         unverified = True
                     line = body = body[hit.end():]
                 elif unsaved and _SAVED.match(body):
@@ -245,7 +285,7 @@ def _without_verdict(text, *, unsaved, only_unverified=False, page_checked=False
                 parts = re.split(r"(?<=[.!?])(?=[ \t])", line)
                 for i in range(1, len(parts)):
                     claim = _DONE.fullmatch(parts[i].lstrip(" \t*✅"))
-                    if claim and (claim["tests"] or (claim["checks"] and not page_checked)):
+                    if claim and unsupported(claim):
                         unverified = True
                         parts[i] = ""
                 line = "".join(parts)
@@ -568,7 +608,11 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                    "Reuse existing files and assets. Avoid repeated searches for the same missing image. "
                    "You decide when to end the turn. Saving a file or passing a check is not a stop signal. "
                    "Inspect the current files before editing. Keep the requested goal and acceptance checks in "
-                   "your plan. Test the changed behavior. Never weaken a test to pass. After a failure, fix its "
+                   "your plan. For logic changes, inspect the existing tests. Add a focused regression test "
+                   "when appropriate, reproduce the bug, fix it, then rerun the test and relevant suite in the "
+                   "foreground. Use the project's runner, or built-in node --test or python3 -m unittest if suitable. "
+                   "Check how many tests ran. Compilation and rendering do not verify unit behavior. "
+                   "Never weaken a test to pass. After a failure, fix its "
                    "cause and rerun the same check. A test before a later edit or a background launch cannot "
                    "verify that edit. Report unresolved failures. Do not claim a save or a commit. "
                    "When resuming, compare the original request with the current files and continue only the "
@@ -678,7 +722,7 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                 page = snapshot.verify(head=head, target=target, layout=layout if commits else "",
                                        session=route.session_for(secret, owner, project + turn_id + "-page"),
                                        client=ws._client, health=health, ctx=ctx,
-                                       reviewer=agent.llm if vision else None, visual_edit=visual_edit)
+                                       reviewer=agent.llm if vision else None, visual_edit=visual_edit, flow=checks.flow)
                 _check_stop(ctx, receipt)
         if result.ok and ctx.cancel.is_set():
             # Keep the commit and usage, but never publish screenshots from a cancelled review.
@@ -728,9 +772,15 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         # that differ from the machine in resend, including server-side page splits.
         # Only the later browser check can still cover this exact Git tree.
         changed_at_save = bool(result.saved and result.saved.resend)
-        if result.ok and not (issue or save_note or reason) and (not checks.ran_command or changed_at_save):
+        if result.ok and checks.empty_suite and not (issue or save_note or reason):
+            reason = "unverified"
+            warning = ("La dernière commande de test n’a exécuté aucun test." if lang != "en" else
+                       "The last test command ran no tests.")
+            notice = " ".join(filter(None, (notice, warning)))
+        if result.ok and not (issue or save_note or reason) and (not checks.ran_tests or changed_at_save):
             reviewed = _without_verdict(run.answer, unsaved=False, only_unverified=True,
-                                        page_checked=bool(page and page["checked"]))
+                                        page_checked=bool(page and page["checked"]),
+                                        command_checked=checks.ran_command and not changed_at_save)
             if reviewed != run.answer:
                 run.answer = reviewed
                 reason = "unverified"
