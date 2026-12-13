@@ -2097,6 +2097,7 @@ def create_app(
             raise
 
     async def chat_turn(body: ChatBody, request: Request, slot: int) -> StreamingResponse:
+        admitted = time.monotonic()
         search_stats.flush_soon(store, quota_mod.day_of(time.time(), quota_zone))  # the last turns' search counters
         outbound_stats.flush_soon(stats_rpc(), quota_mod.day_of(time.time(), quota_zone))  # services called
         repeat_stats.flush_soon(store)  # the repeat counters of the last turns (HMACs only)
@@ -2453,7 +2454,7 @@ def create_app(
             emit,
             cancel,
             sign,
-            time.monotonic() + s.max_seconds,
+            s.chat_deadline(admitted, time.monotonic()),
             s.max_inline_file_bytes,
             sign_image=lambda u: tokens.sign_image_url(u, s.signing_secret, s.image_ttl),
             secret=s.signing_secret,
@@ -2577,10 +2578,12 @@ def create_app(
                 yield ": bird\n\n"  # first bytes at once, so proxies open the stream
                 if qp is not None:  # what is left today, for the page's discreet line
                     yield _sse({"type": "quota", "quota": quota_mod.public(qp, q_state, app.state.quota_clock())})
+                cutoff = ctx.deadline + s.chat_overrun_seconds
                 while True:
                     if live is not None and live.abandoned() and not cancel.is_set() and not (receipt and receipt.started):
                         cancel.set()  # nobody has read this turn for a while (the page is gone): it stops here
-                    if time.monotonic() > ctx.deadline + s.chat_overrun_seconds:
+                    remaining = cutoff - time.monotonic()
+                    if remaining <= 0:
                         # the worker is stuck past its budget (a call that ignores it): end the stream now, the
                         # refund below applies as for any failed turn (audit P2)
                         failed = True
@@ -2589,9 +2592,10 @@ def create_app(
                         yield _sse({"type": "error", "code": "timeout", "message": CHAT_TIMEOUT[reply_lang()]})
                         break
                     try:
-                        event = await asyncio.wait_for(queue.get(), timeout=s.heartbeat_seconds)
+                        event = await asyncio.wait_for(queue.get(), timeout=min(remaining, s.heartbeat_seconds))
                     except TimeoutError:
-                        yield ": keep-alive\n\n"  # SSE comment: keeps idle proxies from closing the connection
+                        if time.monotonic() < cutoff:
+                            yield ": keep-alive\n\n"  # keep idle proxies from closing the connection
                         continue
                     if event is None:
                         break

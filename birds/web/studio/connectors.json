@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "reviewed": "2026-12-12",
+  "reviewed": "2026-12-13",
   "categories": [
     {
       "id": "productivity",
@@ -2739,6 +2739,228 @@
         "what": {
           "fr": "Connexion requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
           "en": "Sign-in required. OAuth discovery and registration URL checked. Tools to be confirmed after connecting in chat."
+        }
+      }
+    },
+    {
+      "id": "notion-docs",
+      "name": "Notion Docs",
+      "publisher": "Notion",
+      "monogram": "ND",
+      "category": "documentation",
+      "description": {
+        "fr": "Consulter les guides publics de l’API Notion, sans accéder à votre espace privé.",
+        "en": "Read the public Notion API guides without accessing your private workspace."
+      },
+      "example": {
+        "fr": "Comment créer une page avec un tableau de suivi via l’API Notion ?",
+        "en": "How do I create a page with a tracking table using the Notion API?"
+      },
+      "url": "https://developers.notion.com/mcp",
+      "status": "available",
+      "auth": {
+        "kind": "none"
+      },
+      "registry": null,
+      "docs_url": "https://developers.notion.com/",
+      "sends": {
+        "fr": "les mots recherchés, les requêtes de lecture et, après confirmation, le chemin de page et votre commentaire",
+        "en": "search terms, read queries and, after confirmation, the page path and your feedback"
+      },
+      "verified": {
+        "date": "2026-12-13",
+        "result": "open",
+        "server": "Notion Docs 1.0.0",
+        "tools": 3,
+        "read_only": 2,
+        "what": {
+          "fr": "Connexion anonyme et liste des outils vérifiées. Aucun outil exécuté.",
+          "en": "Anonymous connection and tool listing checked. No tools were run."
+        }
+      }
+    },
+    {
+      "id": "zapier-docs",
+      "name": "Zapier Docs",
+      "publisher": "Zapier",
+      "monogram": "ZD",
+      "category": "documentation",
+      "description": {
+        "fr": "Lire les guides de Zapier sur les déclencheurs et les automatisations, sans exécuter de Zap.",
+        "en": "Look up Zapier triggers and automation guides without running a Zap."
+      },
+      "example": {
+        "fr": "Quel déclencheur utiliser pour suivre les nouvelles lignes d’un tableur ?",
+        "en": "Which trigger should I use to track new rows in a spreadsheet?"
+      },
+      "url": "https://docs.zapier.com/mcp",
+      "status": "available",
+      "auth": {
+        "kind": "none"
+      },
+      "registry": null,
+      "docs_url": "https://docs.zapier.com/",
+      "sends": {
+        "fr": "les mots recherchés, les requêtes de lecture et, après confirmation, le chemin de page et votre commentaire",
+        "en": "search terms, read queries and, after confirmation, the page path and your feedback"
+      },
+      "verified": {
+        "date": "2026-12-13",
+        "result": "open",
+        "server": "Zapier 1.0.0",
+        "tools": 3,
+        "read_only": 2,
+        "what": {
+          "fr": "Connexion anonyme et liste des outils vérifiées. Aucun outil exécuté.",
+          "en": "Anonymous connection and tool listing checked. No tools were run."
+        }
+      }
+    },
+    {
+      "id": "mintlify-docs",
+      "name": "Mintlify Docs",
+      "publisher": "Mintlify",
+      "monogram": "MD",
+      "category": "documentation",
+      "description": {
+        "fr": "Trouver les composants et les règles de publication d’un guide en MDX.",
+        "en": "Look up components and publishing rules for an MDX guide."
+      },
+      "example": {
+        "fr": "Montre-moi comment organiser les chapitres et ajouter des exemples de code dans un guide.",
+        "en": "Show me how to organize chapters and include code examples in a guide."
+      },
+      "url": "https://www.mintlify.com/docs/mcp",
+      "status": "available",
+      "auth": {
+        "kind": "none"
+      },
+      "registry": "com.mintlify/searchmcp",
+      "docs_url": "https://www.mintlify.com/docs",
+      "sends": {
+        "fr": "les mots recherchés, les requêtes de lecture et, après confirmation, le chemin de page et votre commentaire",
+        "en": "search terms, read queries and, after confirmation, the page path and your feedback"
+      },
+      "verified": {
+        "date": "2026-12-13",
+        "result": "open",
+        "server": "Mintlify 1.0.0",
+        "tools": 3,
+        "read_only": 2,
+        "what": {
+          "fr": "Connexion anonyme et liste des outils vérifiées. Aucun outil exécuté.",
+          "en": "Anonymous connection and tool listing checked. No tools were run."
+        }
+      }
+    },
+    {
+      "id": "wikimedia-docs",
+      "name": "Wikimedia Enterprise Docs",
+      "publisher": "Wikimedia Enterprise",
+      "monogram": "WE",
+      "category": "documentation",
+      "description": {
+        "fr": "Lire les guides et les schémas de données de l’API Wikimedia Enterprise.",
+        "en": "Read the Wikimedia Enterprise API guides and data schemas."
+      },
+      "example": {
+        "fr": "Quels champs de l’API permettent de citer un article et d’indiquer sa date de mise à jour ?",
+        "en": "Which API fields identify an article and its last update for a citation?"
+      },
+      "url": "https://enterprise.wikimedia.com/mcp",
+      "status": "available",
+      "auth": {
+        "kind": "none"
+      },
+      "registry": "com.wikimedia.enterprise/docs",
+      "docs_url": "https://enterprise.wikimedia.com/docs/agents/",
+      "sends": {
+        "fr": "les mots recherchés, les identifiants des guides et les noms ou chemins des opérations de l’API",
+        "en": "search terms, guide IDs and API operation names or paths"
+      },
+      "verified": {
+        "date": "2026-12-13",
+        "result": "open",
+        "server": "wikimedia-enterprise-docs 2.0.3",
+        "tools": 4,
+        "read_only": 4,
+        "what": {
+          "fr": "Connexion anonyme et liste des outils vérifiées. Aucun outil exécuté.",
+          "en": "Anonymous connection and tool listing checked. No tools were run."
+        }
+      }
+    },
+    {
+      "id": "artbook-society",
+      "name": "Artbook Society",
+      "publisher": "Artbook Society",
+      "monogram": "AS",
+      "category": "public-data",
+      "description": {
+        "fr": "Trouver des livres d’art, des artistes, des éditeurs et les prochains événements du catalogue.",
+        "en": "Discover art books, artists, publishers and upcoming events in the public catalogue."
+      },
+      "example": {
+        "fr": "Trouve des livres sur la photographie et compare leurs éditions dans un tableau.",
+        "en": "Find photography books and compare their editions in a table."
+      },
+      "url": "https://www.artbooksociety.com/mcp",
+      "status": "available",
+      "auth": {
+        "kind": "none"
+      },
+      "registry": "com.artbooksociety/public-catalog",
+      "docs_url": "https://www.artbooksociety.com/en/legal/mcp",
+      "sends": {
+        "fr": "les termes de recherche, les critères de prix et d’édition et les identifiants des fiches consultées",
+        "en": "search terms, price and edition filters, and IDs of public entries requested"
+      },
+      "verified": {
+        "date": "2026-12-13",
+        "result": "open",
+        "server": "Artbook Society — Public Catalog 1.0.0",
+        "tools": 5,
+        "read_only": 5,
+        "what": {
+          "fr": "Connexion anonyme et liste des outils vérifiées. Aucun outil exécuté.",
+          "en": "Anonymous connection and tool listing checked. No tools were run."
+        }
+      }
+    },
+    {
+      "id": "most-recommended-books",
+      "name": "Most Recommended Books",
+      "publisher": "Most Recommended Books",
+      "monogram": "MRB",
+      "category": "public-data",
+      "description": {
+        "fr": "Explorer des listes de lecture par thème, les recommandations sourcées et l’ordre de parution des sagas.",
+        "en": "Explore reading lists by topic, sourced recommendations and the publication order of a series."
+      },
+      "example": {
+        "fr": "Prépare une liste de lecture sur le design avec les sources des recommandations.",
+        "en": "Create a reading list about design with sources for the recommendations."
+      },
+      "url": "https://mostrecommendedbooks.com/api/mcp",
+      "status": "available",
+      "auth": {
+        "kind": "none"
+      },
+      "registry": "com.mostrecommendedbooks/books",
+      "docs_url": "https://mostrecommendedbooks.com/",
+      "sends": {
+        "fr": "les titres, les thèmes, les noms d’auteurs ou de personnalités recherchés",
+        "en": "book and series titles, topics, author names and public figures in the search"
+      },
+      "verified": {
+        "date": "2026-12-13",
+        "result": "open",
+        "server": "most-recommended-books 2.0.1",
+        "tools": 6,
+        "read_only": 6,
+        "what": {
+          "fr": "Connexion anonyme et liste des outils vérifiées. Aucun outil exécuté.",
+          "en": "Anonymous connection and tool listing checked. No tools were run."
         }
       }
     }

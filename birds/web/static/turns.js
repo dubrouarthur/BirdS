@@ -3228,8 +3228,7 @@ function globalKey() {
   } catch {
     prefs = String(Date.now()); // unreadable: never reuse
   }
-  // the conversation's language (code blocks, read aloud) and the health are read too (a receipt's grid intensity and
-  // energy sources): a turn drawn before /api/health answered is not kept once it has (error turns never are, turnKey)
+  // Language and health affect the drawing, including after a late health response.
   return [
     state.conv?.id,
     state.conv?.lang || "",
@@ -3305,8 +3304,7 @@ let growing = 0;
 function windowStart(turns) {
   const conv = state.conv;
   if (drawn.conv === conv) return Math.min(drawn.from, turns.length);
-  // a fresh copy of the conversation already on screen in full (synced from another device: workspace reopen):
-  // drawn in full again, never cut back to its end under the eyes of someone reading an older exchange
+  // Keep the entire visible history across a sync.
   if (conv?.id && drawn.id === conv.id && !drawn.from) {
     drawn = { conv, id: conv.id, from: 0 };
     return 0;
@@ -3351,6 +3349,10 @@ export function drawAll() {
 export function renderConversation() {
   const root = $("conversation");
   const turns = state.conv?.turns || [];
+  // Thumbnails and health may replace a question between focus and Enter.
+  const user = document.activeElement?.closest?.(".turn-user");
+  const key = user && focusKey(user);
+  const focused = key && turns.find(t => rendered.get(t)?.el === user);
   const keep = new Set(
     turns.filter((x) => x.role === "assistant").map((x) => x.id),
   );
@@ -3378,6 +3380,8 @@ export function renderConversation() {
   const banner = handlers.onOpenConv && bannerFor(state.conv);
   reconcile(root, banner ? [banner, ...nodes] : nodes);
   root.classList.toggle("is-busy", busy);
+  const replacement = focused && rendered.get(focused)?.el;
+  if (replacement?.isConnected && document.activeElement === document.body) restoreFocus(replacement, key);
   handlers.onEditing?.(!!editingTurn && !busyNow() && turns.includes(editingTurn));
   handlers.onDrawn?.(); // every path that draws (an idle slice of a long conversation too): the messages' language
 }

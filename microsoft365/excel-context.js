@@ -3,6 +3,30 @@
 const identities = new WeakMap();
 class Refusal extends Error {}
 
+// Remember where the user sent the message, before waiting for a model.
+// No cell or selection is read here. Keep this identity out of the request.
+export async function captureExcelTarget(snapshot) {
+  // An attached selection was just verified. Do not query another active
+  // worksheet between that check and sending the approved snapshot.
+  if (snapshot) return identities.get(snapshot)?.scope ?? null;
+  const api = globalThis.Excel;
+  try {
+    return await api.run(async ctx => {
+      const book = ctx.workbook, sheet = book.worksheets.getActiveWorksheet();
+      book.load("name");
+      book.properties.load("creationDate");
+      sheet.load("id,name");
+      await ctx.sync();
+      const created = book.properties.creationDate.getTime();
+      if (!book.name || !sheet.id || !sheet.name || !Number.isFinite(created)) return null;
+      return Object.freeze({ api, book: book.name, created, id: sheet.id, sheet: sheet.name });
+    });
+  } catch {
+    // A conversational reply can still be displayed. A write needs a known target.
+    return null;
+  }
+}
+
 function a1(row, column) {
   let letters = "";
   for (let i = column + 1; i; i = Math.floor((i - 1) / 26)) {
@@ -43,7 +67,7 @@ function selection(book) {
     visible(range);
     const id = worksheet.id;
     const key = JSON.stringify([book.name, created, id, worksheet.name, address, r, c, rows, cols]);
-    return { key, id, address, r, c, rows, cols };
+    return { key, id, address, r, c, rows, cols, book: book.name, created, sheet: worksheet.name };
   };
 }
 
@@ -98,7 +122,8 @@ export async function captureRange() {
     const api = globalThis.Excel;
     const { target, values } = await read(api);
     const snapshot = Object.freeze({ address: target.address, values });
-    identities.set(snapshot, { api, key: target.key });
+    const { book, created, id, sheet } = target;
+    identities.set(snapshot, { api, key: target.key, scope: Object.freeze({ api, book, created, id, sheet }) });
     return snapshot;
   } catch (error) {
     throw new Error(error instanceof Refusal ? error.message : "unsupported");

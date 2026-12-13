@@ -75,6 +75,12 @@ const services = [
   ["https://mcp.contentful.com/mcp", "c-7b88e30e343ca326", "contentful"],
   ["https://mcp.prisma.io/mcp", "c-68ebc7c075a371aa", "prisma"],
   ["https://mcp.pscale.dev/mcp/planetscale-insights-only", "c-9a84c75670420d26", "planetscale-insights"],
+  ["https://developers.notion.com/mcp", "c-80680b8937108af3", "notion-docs"],
+  ["https://docs.zapier.com/mcp", "c-85759f8a168001e6", "zapier-docs"],
+  ["https://www.mintlify.com/docs/mcp", "c-149ead61bcec3bdd", "mintlify-docs"],
+  ["https://enterprise.wikimedia.com/mcp", "c-0500af7a70d71546", "wikimedia-docs"],
+  ["https://www.artbooksociety.com/mcp", "c-0d06364c654c1aa4", "artbook-society"],
+  ["https://mostrecommendedbooks.com/api/mcp", "c-ca5f2a7d10d559ca", "most-recommended-books"],
 ].map(([url, id, key]) => ({ url, id, key, host: new URL(url).hostname }));
 
 export function markKey(c) {

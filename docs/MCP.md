@@ -94,6 +94,26 @@ Captures (360 et 1280 px, clair et sombre, FR et EN) : `docs/screenshots/connect
 - Migration `0019` : appliquée deux fois puis `deploy/supabase/smoke/0019_chat_connectors_smoke.sql` sur un
   Postgres 16 local jetable ; **jamais appliquée en production**.
 
+### Ajouts du 13 décembre 2026
+
+Le [catalogue](../birds/web/studio/connectors.json) passe de 74 à **80 services**, dont **22 sans compte**.
+Les six nouveaux services sont accessibles depuis le chat et la bibliothèque du Studio. Pour les trouver,
+rechercher par exemple « livres d’art », « liste de lecture » ou « automatisation webhook ».
+
+| Service | Usage | Outils déclarés en lecture seule | Autres outils |
+| --- | --- | ---: | --- |
+| Artbook Society | Livres d’art, artistes, éditeurs et événements | 5 | Aucun |
+| Most Recommended Books | Recommandations, listes et ordre des tomes | 6 | Aucun |
+| Wikimedia Enterprise Docs | Documentation des données et des API | 4 | Aucun |
+| Notion Docs | Documentation publique de l’API | 2 | Envoyer un commentaire |
+| Zapier Docs | Guides des automatisations | 2 | Envoyer un commentaire |
+| Mintlify Docs | Guides de rédaction et de publication | 2 | Envoyer un commentaire |
+
+Bird a vérifié la connexion anonyme et la liste des outils de ces six serveurs avec
+`initialize` et `tools/list`. Aucun outil distant n’a été exécuté pendant cette vérification.
+Un commentaire exige une confirmation. Une demande explicite « Connecte la documentation de Notion »
+propose uniquement **Notion Docs**. L’accès à l’espace privé se demande séparément avec **Notion**.
+
 ### Vérification du 12 décembre 2026
 
 Le [catalogue](../birds/web/studio/connectors.json) regroupe 74 services dans 12 catégories.

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { captureRange, verifyRange } from "../../microsoft365/excel-context.js";
+import { captureExcelTarget, captureRange, verifyRange } from "../../microsoft365/excel-context.js";
 
 // Match Office.js's deferred reads. Only the pinned, visible view exposes text.
 const original = globalThis.Excel;
@@ -76,6 +76,12 @@ test("the public snapshot holds only formatted text and its address, never workb
   assert.throws(() => { snapshot.values[0][0] = "Other"; }, TypeError);
   assert.equal(await verifyRange(snapshot), undefined);
   assert.equal(await verifyRange(snapshot), undefined);
+  const syncs = state.syncs;
+  const target = await captureExcelTarget(snapshot);
+  assert.equal(target.book, state.name);
+  assert.equal(target.id, state.id);
+  assert.equal(await captureExcelTarget({ ...snapshot }), null);
+  assert.equal(state.syncs, syncs);
   for (const { kind, fields } of state.loads) {
     assert.ok(fields.every(f => !/formula|value|addressLocal/i.test(f)));
     if (fields.includes("text")) assert.equal(kind, "view");

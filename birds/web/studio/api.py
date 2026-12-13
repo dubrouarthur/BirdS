@@ -8,12 +8,14 @@ servers, and a token typed by the person comes back to the browser sealed at mos
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import hmac
 import json
+import re
 import time
 from dataclasses import dataclass
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -23,10 +25,47 @@ from . import identity, mcp, seal, spec
 from . import store as store_mod
 
 MAX_TOKEN = 4096
+MAX_IMPORT_BYTES = 8 * 1024 * 1024  # enough for the complete browser library, including JSON escapes
 
 
 def fail(status: int, code: str, message: str = "") -> HTTPException:
     return HTTPException(status, {"code": code, "message": message or code})
+
+
+def _unique_keys(pairs: list) -> dict:
+    values = dict(pairs)
+    if len(values) != len(pairs):
+        raise ValueError("duplicate key")
+    return values
+
+
+async def _import_body(request: Request, email: str | None) -> dict:
+    # Parse here rather than echoing the rejected input (which could include browser credentials).
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > MAX_IMPORT_BYTES:
+            raise fail(413, "too_large")
+        data.extend(chunk)
+    # A full library can contain several MB of multilingual text and a hundred SKILL.md files.
+    return await asyncio.to_thread(_parse_import, data, email)
+
+
+def _parse_import(data: bytearray, email: str | None) -> dict:
+    try:
+        raw = json.loads(data.decode("utf-8"), object_pairs_hook=_unique_keys)
+        if not isinstance(raw, dict) or set(raw) != {"owner", "agents", "skills"}:
+            raise ValueError
+        stamp = raw["owner"]
+        if not isinstance(stamp, str) or not re.fullmatch(r"[0-9a-f]{16}", stamp):
+            raise ValueError
+        # Same consent scope as sync-data.js ownerOf(). The authenticated session alone chooses the UUID.
+        address = (email or "").strip().lower()
+        current = hashlib.sha256(("bird-owner|" + address).encode()).hexdigest()[:16]
+        if not address or not hmac.compare_digest(current, stamp):
+            raise fail(409, "owner_changed")
+        return spec.clean_import(raw)
+    except (ValueError, RecursionError):
+        raise fail(422, "invalid_import") from None
 
 
 class SkillCheckBody(BaseModel):
@@ -51,6 +90,7 @@ class AgentSaveBody(BaseModel):
 
 class RestoreBody(BaseModel):
     version: int = Field(ge=1, le=1_000_000)
+    expected_version: int | None = Field(default=None, ge=0)
 
 
 class ConnectBody(BaseModel):
@@ -145,7 +185,9 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_
         try:
             return await asyncio.to_thread(st.call, op, owner, args)
         except store_mod.StoreError as e:
-            status = 404 if e.code == "not_found" else 409 if e.code.startswith("limit_") else 502
+            status = 404 if e.code == "not_found" else 502
+            if e.code.startswith("limit_") or e.code == "import_conflict":
+                status = 409
             raise fail(status, e.code) from None
         except Exception:  # noqa: BLE001 - network or database: never the details to the browser
             raise fail(502, "store_unreachable") from None
@@ -316,6 +358,38 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_
         me, st = account(request)
         return await library_of(me, st)
 
+    @app.post("/api/studio/import")
+    async def import_library(request: Request) -> dict:
+        guard_request(request)
+        me, st = account(request)
+        data = await _import_body(request, me.email)
+        receipt = {"ok": True, **{kind: [item["id"] for item in rows] for kind, rows in data.items()}}
+        got = await store_call(st, "library_import", me.user_id, data)
+        if not isinstance(got, dict) or got.get("ok") is not True or got != receipt:
+            raise fail(502, "store_error")
+        return receipt
+
+    async def write_agent(st, uid, op, args, expected):
+        # The store compares the version and writes in the same critical section.
+        # Existing clients that omit the precondition retain their original contract.
+        if expected is not None:
+            args["expected_version"] = expected
+        got = await store_call(st, op, uid, args)
+        version = got.get("version")
+        if got.get("code") == "version_conflict":
+            raise HTTPException(409, {"code": "version_conflict", "version": version})
+        if op == "agent_delete":
+            if got.get("ok") is not True:
+                raise fail(502, "store_error")
+        elif (type(version) is not int or version < 1 or got.get("ok") is False
+              or (expected is not None and version != expected + 1)):
+            raise fail(502, "store_error")
+        elif op == "agent_restore":
+            restored = got.get("agent")
+            if not isinstance(restored, dict) or restored.get("id") != args["id"] or not restored.get("name"):
+                raise fail(502, "store_error")
+        return got
+
     @app.put("/api/studio/agents/{agent_id}")
     async def agent_save(agent_id: str, body: AgentSaveBody, request: Request) -> dict:
         guard_request(request)
@@ -324,25 +398,14 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_
             agent = spec.clean_agent({**body.agent, "id": agent_id})
         except spec.SpecError as e:
             raise fail(422, e.code, e.field) from None
-        if body.expected_version is not None:  # a draft made on v2 never silently overwrites a v3 published since
-            try:
-                listed = await store_call(st, "agent_versions", me.user_id, {"id": agent["id"]})
-            except HTTPException as e:
-                if e.status_code != 404:
-                    raise
-                listed = {"versions": []}
-            latest = max((v.get("version") or 0 for v in listed.get("versions") or []), default=0)
-            if latest > body.expected_version:
-                raise HTTPException(409, {"code": "version_conflict", "message": "a newer version was published",
-                                          "version": latest})  # fmt: skip
-        got = await store_call(st, "agent_save", me.user_id, {"agent": agent})
+        got = await write_agent(st, me.user_id, "agent_save", {"agent": agent}, body.expected_version)
         return {"agent": agent, "version": got.get("version"), "updated_at": got.get("updated_at")}
 
     @app.delete("/api/studio/agents/{agent_id}")
-    async def agent_delete(agent_id: str, request: Request) -> dict:
+    async def agent_delete(agent_id: str, request: Request, expected_version: int | None = Query(None, ge=0)) -> dict:
         guard_request(request)
         me, st = account(request)
-        await store_call(st, "agent_delete", me.user_id, {"id": spec.check_id(agent_id)})
+        await write_agent(st, me.user_id, "agent_delete", {"id": spec.check_id(agent_id)}, expected_version)
         return {"ok": True}
 
     @app.get("/api/studio/agents/{agent_id}/versions")
@@ -355,7 +418,8 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_
     async def agent_restore(agent_id: str, body: RestoreBody, request: Request) -> dict:
         guard_request(request)
         me, st = account(request)
-        return await store_call(st, "agent_restore", me.user_id, {"id": spec.check_id(agent_id), "version": body.version})
+        args = {"id": spec.check_id(agent_id), "version": body.version}
+        return await write_agent(st, me.user_id, "agent_restore", args, body.expected_version)
 
     @app.put("/api/studio/skills/{skill_id}")
     async def skill_save(skill_id: str, body: SkillSaveBody, request: Request) -> dict:

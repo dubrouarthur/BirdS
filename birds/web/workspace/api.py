@@ -518,19 +518,21 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
 
     @app.delete("/api/workspace/convs", include_in_schema=False)
     async def ws_wipe(body: WipeBody, request: Request) -> dict:
-        """« Effacer mes conversations synchronisées »: every server copy goes and the sync stops (the epoch moves:
-        the other devices stop too and keep their own copies)."""
+        """Acknowledge the new conversation epoch and report any unconfirmed project erasure separately."""
         member = gate(request, "write")
         if not body.confirm:
             raise fail(400, "confirm")
         got = await call("wipe", member.id, {"stop": body.stop})
-        projects = True
+        epoch = got.get("epoch") if isinstance(got, dict) else None
+        if type(epoch) is not int or epoch < 1 or got.get("ok") is not True:
+            raise fail(502, "store_error")
         try:
-            await call("proj_wipe", member.id, {})  # « Projets » go with them (the epoch moved: no device sends them)
+            receipt = await call("proj_wipe", member.id, {})
+            projects = isinstance(receipt, dict) and receipt.get("ok") is True
         except HTTPException:  # 0013 not applied yet, or the database is away: the conversations' wipe did happen
             projects = False
-        print(json.dumps({"event": "workspace_wipe", "ok": True, "projects": projects}), flush=True)
-        return {"ok": True, "epoch": got.get("epoch", 0), **({} if projects else {"incomplete": ["projects"]})}
+        print(json.dumps({"event": "workspace_wipe", "ok": projects, "projects": projects}), flush=True)
+        return {"ok": True, "epoch": epoch, **({} if projects else {"incomplete": ["projects"]})}
 
     # ------------------------------------------------------------ « Projets » (docs/PROJECTS.md)
 

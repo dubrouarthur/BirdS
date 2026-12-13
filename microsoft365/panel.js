@@ -1,4 +1,5 @@
 import {readExcel} from "./excel.js";
+import {captureExcelTarget} from "./excel-context.js";
 import {officeChat} from "./office-chat.js";
 import {budgetColumn,sharesPreview,slideFormat} from "./action-preview.js";
 import {readWord} from "./word.js";
@@ -75,10 +76,10 @@ export function planRequest(host,instruction,lang){
   return {host,instruction,lang};
 }
 
-async function prepare(host,actions){
+async function prepare(host,actions,excelTarget){
   switch(host){
     case "word": return (await import("./word-actions.js")).prepareWord(actions);
-    case "excel": return (await import("./excel-actions.js")).prepareExcel(actions);
+    case "excel": return (await import("./excel-actions.js")).prepareExcel(actions,excelTarget);
     case "powerpoint": return (await import("./powerpoint-actions.js")).preparePowerPoint(actions);
     default: throw new Error("unsupported");
   }
@@ -199,7 +200,10 @@ function mount(host){
       "This document is read-only. Open it in editing mode to use these actions."),
     version:tr("Cette version d’Office ne prend pas en charge ces actions. Mettez Office à jour ou utilisez Microsoft 365 sur le web.",
       "This Office version does not support these actions. Update Office or use Microsoft 365 on the web."),
-    changed:tr("Le document a changé. Préparez un nouvel aperçu.","The document changed. Prepare a new preview."),
+    changed:app==="excel"
+      ? tr("Le document a changé. Vérifiez la feuille active avant de renvoyer votre demande.",
+        "The document changed. Check the active worksheet before sending your request again.")
+      : tr("Le document a changé. Préparez un nouvel aperçu.","The document changed. Prepare a new preview."),
     unsupported:tr("Ces actions ne sont pas possibles ici. Vérifiez la sélection, la destination et la version d’Office.",
       "These actions are unavailable here. Check your selection, the target and your Office version."),
     verify:tr("Certaines actions ont pu être appliquées. Vérifiez le document avant de recommencer.",
@@ -448,7 +452,24 @@ function mount(host){
     refresh();
     let timedOut=false;
     const timer=setTimeout(()=>{ timedOut=true; task.abort() },115000);
+    // Office.js cannot cancel a queued Excel read. Stop waiting for it, without
+    // letting a late result send a request or replace the next turn's preview.
+    // Never detach an actual write: its outcome must still be checked.
+    async function read(pending){
+      if(app!=="excel")return pending;
+      const {signal}=task;
+      let stop;
+      const cancelled=new Promise((_,reject)=>{
+        stop=()=>reject(new Error("cancelled"));
+        if(signal.aborted)stop();
+        else signal.addEventListener("abort",stop,{once:true});
+      });
+      try { return await Promise.race([pending,cancelled]) }
+      finally { signal.removeEventListener("abort",stop) }
+    }
     try {
+      const excelTarget=planning && app==="excel" ? await read(captureExcelTarget(request.selection)) : undefined;
+      if(turn!==revision || task.signal.aborted)throw new Error("cancelled");
       const response=await officeRequest({request,intent,code,signal:task.signal,plan:planning});
       if (turn!==revision || task.signal.aborted) throw new Error("cancelled");
       if (code && $("code").value.trim()===code){
@@ -463,7 +484,7 @@ function mount(host){
       const preview=previewActions(app,result,lang);
       if (task.signal.aborted) throw new Error("cancelled");
       status(tr("Vérification dans ","Checking in ")+host+"…");
-      const apply=await prepare(app,result);
+      const apply=await read(prepare(app,result,excelTarget));
       if (typeof apply!=="function") throw new Error("unsupported");
       if (task.signal.aborted) throw new Error("cancelled");
       return {apply,preview,count:result.length,message:response.message,actions:result};

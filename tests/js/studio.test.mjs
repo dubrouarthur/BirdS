@@ -46,6 +46,9 @@ test("SKILL.md: valid, folded description, and the server's error codes", () => 
   };
   for (const [text, code] of Object.entries(cases)) assert.equal(D.parseSkill(text).code, code, text.slice(0, 20));
   assert.equal(D.parseSkill(D.skillText(ok.skill)).skill.body, ok.skill.body);
+  const licensed = D.parseSkill(D.skillText({ ...ok.skill, license: "Apache-2.0" })).skill;
+  assert.equal(licensed.license, "Apache-2.0");
+  assert.equal(licensed.body, ok.skill.body);
   assert.ok(D.parseSkill(D.SKILL_TEMPLATE.fr).ok && D.parseSkill(D.SKILL_TEMPLATE.en).ok);
 });
 
@@ -165,6 +168,10 @@ test("version summary and the instructions diff", () => {
   assert.deepEqual(D.versionSummary(null, v1), [{ code: "created" }]);
   assert.deepEqual(D.versionSummary(v1, v1), [{ code: "same" }]);
   assert.deepEqual(D.lineDiff("a\nb", "a\nc").map((x) => x.op + x.text), ["=a", "-b", "+c"]);
+  const prefix = "a\n".repeat(410);
+  const diff = D.lineDiff(prefix + "b", prefix + "c");
+  assert.ok(diff.some(x => x.op === "-" && x.text.endsWith("b")));
+  assert.ok(diff.some(x => x.op === "+" && x.text.endsWith("c")));
 });
 
 test("drafts: written as typed, read back, gone after 30 days, 20 at most", () => {
@@ -206,8 +213,56 @@ test("browser storage: a full storage is said, never « enregistré »; history 
   assert.equal((await L.versions(a.id))[0].version, 1);
   await assert.rejects(L.saveAgent({ ...a, instructions: "x".repeat(7000) }), (e) => e.code === "quota");
   assert.equal(L.findAgent(a.id).instructions, "court"); // nothing changed in the page either
+  // Room for history alone, then a failed library write must roll back the history.
+  room = 4800;
+  await assert.rejects(L.saveAgent({ ...a, instructions: "x".repeat(3000) }), {code:"quota"});
+  assert.deepEqual((await L.versions(a.id)).map(v => v.version), [1]);
   room = 1e9;
   assert.equal((await L.saveAgent({ ...a, instructions: "x".repeat(7000) })).version, 2);
+  await assert.rejects(L.removeAgent(a.id, {expected:1}), {code:"version_conflict"});
+  await assert.rejects(L.restore(a.id, 1, 1), {code:"version_conflict"});
+  const current = JSON.parse(data["bird.studio.v1"]);
+  current.agents = [];
+  data["bird.studio.v1"] = JSON.stringify(current);
+  await assert.rejects(L.saveAgent(a, 2), {code:"version_conflict"});
+  assert.deepEqual(JSON.parse(data["bird.studio.v1"]).agents, []);
+  const writes = [
+    () => L.saveSkill({id:"skill-123456", ...D.parseSkill(SKILL).skill}),
+    () => L.saveServer({id:"server-123456", url:"https://example.invalid", label:"Local"}),
+    () => L.removeSkill("skill-123456"),
+    () => L.removeServer("server-123456"),
+    () => L.importAgent({format:"bird-agent",v:1,agent:a}),
+  ];
+  for (const [i, write] of writes.entries()) {
+    const dataNow = JSON.parse(data["bird.studio.v1"]);
+    dataNow.agents = [{...saved,name:"Remote",version:i+2}];
+    data["bird.studio.v1"] = JSON.stringify(dataNow);
+    await write();
+    assert.equal(L.findAgent(a.id)?.name, "Remote");
+    assert.equal(L.findAgent(a.id)?.version, i+2);
+  }
+});
+
+test("version checks on restore and delete, incomplete acknowledgements leave the account intact", async t => {
+  const L = await import("../../birds/web/static/studio-lib.js");
+  const old = { ...L.lib }, original = globalThis.fetch;
+  t.after(() => { Object.assign(L.lib,old); globalThis.fetch = original; });
+  const a = { ...D.emptyAgent(), name:"Agent", instructions:"Edition", version:2 };
+  L.lib.storage = "account";
+  L.lib.data = { agents:[a], skills:[], servers:[] };
+  let response = {version:3,agent:{id:a.id,name:a.name}};
+  globalThis.fetch = async (url,opts) => {
+    if (opts.method === "DELETE") assert.ok(url.endsWith("?expected_version=2"));
+    else assert.deepEqual(JSON.parse(opts.body), {version:1,expected_version:2});
+    return Response.json(response);
+  };
+  await assert.rejects(L.restore(a.id,1), {code:"generic"});
+  await assert.rejects(L.removeAgent(a.id), {code:"generic"});
+  assert.equal(L.findAgent(a.id), a);
+  response = {agent:a,version:4};
+  await assert.rejects(L.restore(a.id,1), {code:"generic"});
+  response.version = 3;
+  assert.equal((await L.restore(a.id,1)).version,3);
 });
 
 test("templates: valid agents, FR and EN, tools limited to the deployment", () => {

@@ -36,7 +36,7 @@ test("strings: French and English have the same keys, none empty", () => {
   assert.equal(PROJECT_STRINGS.fr["prj.side"], "Projets");
 });
 
-test("create, update, remove: names cleaned, the quota, tombstones only for what the server knows", () => {
+test("create, update, remove: names, quota, tombstones for confirmed and pending account writes", () => {
   assert.deepEqual(D.create([], { name: "   " }), { error: "name" });
   const a = D.create([], { name: "  Thèse\n chapitre 3 ", emoji: "🎓", color: "violet" }, 100, "pAAAA1");
   assert.equal(a.project.name, "Thèse chapitre 3");
@@ -51,6 +51,8 @@ test("create, update, remove: names cleaned, the quota, tombstones only for what
   assert.equal(list[0].instructions.length, D.MAX_INSTRUCTIONS);
   assert.ok(list[0].updated > 100); // the clock always moves forward
   assert.deepEqual(D.remove(list, "pAAAA1"), []); // never sent: simply gone
+  const pending = D.remove(list.map(p => ({...p, own:"0123456789abcdef"})), "pAAAA1", 999);
+  assert.equal(D.toSend(D.readProjects(pending), "0123456789abcdef")[0]?.deleted, 999);
   list = list.map((p) => ({ ...p, rev: 7 }));
   const tomb = D.remove(list, "pAAAA1", 999)[0];
   assert.equal(tomb.deleted, 999);
@@ -99,6 +101,39 @@ test("turn: the project's files follow the conversation's own within the attachm
   assert.deepEqual(tight.attachments.map((a) => a.name), ["a.txt"]);
   assert.deepEqual(D.turnPayload(project, ["a.txt"]), { project: { name: "P", instructions: "Cite le CCTP.", files: ["a.txt"] } });
   assert.deepEqual(D.turnPayload(null), {});
+});
+
+test("project files follow review and revision choices before counting the upload budget", () => {
+  const files = ["Plan.pptx", "Notes.docx"].map(name => ({name}));
+  const data = new Map(files.map(f => [f.name, {content:"QUJD", encoding:"base64"}]));
+  const select = (turns, text, target, max_attachments = 2) => {
+    const result = D.turnFiles({files}, [], data, {max_attachments}, {turns, text, target});
+    assert.deepEqual(result.skipped, []);
+    return result.attachments.map(a => a.name);
+  };
+  const v2 = { role:"assistant", files:[{ name:"Plan-v2.pptx" }] };
+  const both = files.map(f => f.name);
+  assert.deepEqual(select([v2], "Change la couleur", undefined, 1), ["Notes.docx"]);
+  assert.deepEqual(select([v2], "Modifie la v1"), both);
+  assert.deepEqual(select([v2], "Compare versions"), both);
+  for (const key of ["hidden", "shared"]) assert.deepEqual(select([{...v2, [key]:true}], ""), both);
+  const edit = { name:"Draft.docx", nativeEdit:true, originalUpload:"Notes.docx" };
+  assert.deepEqual(select([{role:"assistant",files:[edit]}], "Change it"), ["Plan.pptx"]);
+  const previous = {name:"Plan.pptx"};
+  const target = {family:"plan.pptx",version:1,file:previous};
+  assert.deepEqual(select([], "Compare versions", target, 1), ["Notes.docx"]);
+  const review = {...target, version:2, file:v2.files[0]};
+  assert.deepEqual(select([v2], "Corrige le titre", review, 1), ["Notes.docx"]);
+  assert.deepEqual(select([v2], "Compare versions", review), both);
+});
+
+test("a selected workbook does not bring the original back at the expense of an annex", () => {
+  const files = ["Budget.xlsx", "Budget.xlsm", "Notes.docx"].map(name => ({name}));
+  const data = new Map(files.map(f => [f.name, {content:"QUJD", encoding:"base64"}]));
+  const active = {name:"Budget-v2.xlsx", workbookSource:true, delivered:{family:"budget.xlsx"}};
+  const result = D.turnFiles({files}, [active], data, {max_attachments:3});
+  assert.deepEqual(result.attachments.map(a => a.name), ["Budget.xlsm","Notes.docx"]);
+  assert.deepEqual(result.skipped, []);
 });
 
 test("sync: forSync sends text files' words only; mergeRemote is last write wins", () => {
@@ -224,6 +259,17 @@ test("ids: 12 characters from the platform's cryptographic source", () => {
   assert.equal(ids.size, 200);
   for (const id of ids) assert.ok(D.isId(id) && id.length === 13);
   assert.equal(D.newId((n) => new Uint8Array(n)), "paaaaaaaaaaaa");
+});
+
+test("an unavailable text file cannot overwrite the server copy, even across saves and reloads", () => {
+  const old = new Map([["a.txt", {content:"old", encoding:"text"}]]);
+  const p = {id:"pTEST1",name:"Test",updated:1,rev:1,own:"0123456789abcdef",
+    files:[{name:"a.txt", encoding:"text",unavailable:true}]};
+  const stored = D.readProjects(JSON.stringify(D.update([p], p.id, {instructions:"Hello"}, 2)));
+  assert.equal(D.forSync(stored[0], old).project.files[0].content, undefined);
+  const retry = D.mergeRemote([{...stored[0], dirty:false}], [{id:p.id, updated:2, rev:1,
+    project:{...p, files:[{name:"a.txt", encoding:"text", content:"current"}]}}], p.own);
+  assert.deepEqual(retry.files, [[p.id,"a.txt","current"]]);
 });
 
 test("a text file this device lacks goes without its words (the server keeps its own), never as empty words", () => {

@@ -11,7 +11,27 @@ première ouverture de la bibliothèque de connecteurs, § 9), `studio-chip.css`
 `scripts/studio_perf.js`, `scripts/studio_draft_eval.py`. Tests : `tests/test_studio.py`,
 `tests/test_studio_connectors.py`, `tests/js/studio.test.mjs`, `tests/js/studio-connectors.test.mjs`,
 `tests/e2e/studio.spec.js`, `tests/e2e/studio_connectors.spec.js`. Base :
-`deploy/supabase/migrations/0003_studio.sql`.
+`deploy/supabase/migrations/0003_studio.sql`, puis
+[`20261213033000_studio_write_order.sql`](../deploy/supabase/migrations/20261213033000_studio_write_order.sql)
+et [`20261213040000_studio_library_import.sql`](../deploy/supabase/migrations/20261213040000_studio_library_import.sql)
+avant de mettre à jour l’API. Ces deux migrations remplacent la fonction de publication sans réécrire les données.
+Les contrôles de concurrence sont dans `tests/test_studio_concurrency_sql.py` et `tests/e2e/studio_conflicts.spec.js`.
+
+### Copier les agents du navigateur
+
+Le [choix de transfert](SYNC.md#consentement) porte sur les agents enregistrés et leurs compétences liées.
+La copie conserve la licence des compétences. Elle exclut les définitions des connecteurs, leurs jetons,
+les références aux sources locales, les brouillons, l’historique et les compétences inutilisées.
+Le navigateur conserve ses originaux. Les consignes et le texte des compétences font partie de la copie.
+
+`POST /api/studio/import` vérifie que la session correspond au compte présent lors du choix.
+Seule la session authentifiée détermine le propriétaire en base. PostgreSQL traite tout le lot en une transaction.
+Une reprise avec le même contenu conserve les versions. Un identifiant présent avec un contenu différent
+ou un quota dépassé annule tout le lot. Le navigateur vérifie le reçu complet des agents et des compétences
+avant de marquer le transfert comme terminé. Le marqueur historique ne bloque pas l’import manuel.
+
+Les tests se trouvent dans `tests/test_studio_import.py`, `tests/test_studio_import_sql.py` et
+`tests/e2e/workspace_studio.spec.js`. Le dernier utilise un serveur local et un compte fictif.
 
 ## 1. Ce que voit la personne
 
@@ -369,12 +389,20 @@ instantanée ; avant d'envoyer un tour dont l'agent n'est pas encore connu, la p
 `bird.studio.drafts.v1:account:<empreinte de l'e-mail>` (brouillons, par rangement et par personne, 20 au plus,
 30 jours ; jamais une version, jamais envoyé ; ceux d'un compte partent à la déconnexion et à la suppression du
 compte, avec la copie de session ; la liste n'affiche un brouillon orphelin qu'une fois sa bibliothèque chargée).
-Un brouillon garde la version dont il part : si une version plus récente a été publiée depuis (autre onglet, autre
-appareil), un bandeau le dit (*Comparer*, *Garder mon brouillon*, *Prendre la version N*) et *Publier* envoie
-`expected_version` (409 `version_conflict` côté compte, vérifié aussi dans le navigateur). Restaurer une version
-garde les modifications non publiées : *Annuler* les remet. Un stockage plein retire d'abord les
-vieilles versions puis le dit (« Le navigateur est plein : rien n'a été enregistré ») : jamais « Version N
-enregistrée » sans écriture.
+Le brouillon garde son numéro de départ, même après fermeture de l’éditeur. En cas de conflit,
+*Comparer* affiche les différences avec la publication reçue. *Garder mon brouillon* permet de continuer
+à modifier le texte. Il faut encore choisir *Publier*. *Prendre la version N* reprend la version publiée.
+Si un autre appareil a supprimé l’agent, le bandeau indique que le brouillon reste disponible.
+Après une restauration, *Annuler* conserve en priorité le texte saisi depuis la restauration.
+
+Le Studio envoie `expected_version` pour publier, restaurer et supprimer. La valeur zéro désigne une création.
+Le compte vérifie la version dans la transaction qui écrit et répond `409 version_conflict` en cas de décalage.
+Les anciennes opérations sans condition restent disponibles. Une base non migrée refuse les opérations
+`*_checked` afin d’éviter un écrasement silencieux. Dans le navigateur, le Studio relit la bibliothèque avant
+d’écrire. Web Locks ordonne les publications et une transaction IndexedDB vérifie que le numéro de révision
+de la bibliothèque est visible dans l’onglet qui va écrire. Seul ce numéro est conservé dans cette base.
+Sans IndexedDB, Web Locks seul ne garantit pas la synchronisation entre deux processus. Si le stockage est plein, le Studio essaie de réduire
+l’historique, conserve la saisie visible et signale l’échec si la nouvelle version ne tient toujours pas.
 
 **Serveur** : les serveurs MCP d'un agent sont listés côte à côte sous **un** délai (12 s pour tous, pas 12 s
 chacun) ; une liste de plus de 10 min (moins d'une heure) répond tout de suite et se rafraîchit en arrière-plan ;
@@ -496,6 +524,9 @@ de la bibliothèque : jamais avec le chat, jamais avec le premier écran du Stud
   restent décochés ; une ligne donne « n outils choisis · environ X jetons ajoutés à chaque tour (estimation) » ;
   *Ajouter à l'agent (n outils)*. Un connecteur à jeton se connecte d'abord, puis montre sa liste à cocher.
 - **OAuth seulement** : carte en pointillés « bientôt », fiche sans *Connecter*, qui dit pourquoi (§ 10).
+
+Le [contrôle du 13 décembre](MCP.md#ajouts-du-13-décembre-2026) détaille les six accès publics ajoutés
+à la bibliothèque et les actions pour lesquelles le chat et les agents demandent une confirmation.
 
 ### Le catalogue du 09/12/2026
 

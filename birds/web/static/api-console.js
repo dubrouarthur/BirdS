@@ -7,6 +7,7 @@
 //
 // Everything comes from the server (/api/account/api*): the page draws, it decides nothing. Pure logic in
 // api-console-data.js (tests/js/api-console.test.mjs); strings in api-console-i18n.js (FR first, EN parity).
+import { sheet } from "./lazy.js";
 import { accountEmail, openPanel } from "./account.js";
 import { createDialog, requestCard, send } from "./api-keys.js";
 import * as K from "./api-keys-data.js";
@@ -58,14 +59,6 @@ document.addEventListener("bird:account", (e) => {
   if (root?.isConnected) renderApiConsole();
 });
 
-function sheet() {
-  for (const name of ["./api-keys.css", "./api-console.css"]) {
-    const href = new URL(name, import.meta.url).href; // versioned like this file (birds/web/assets.py)
-    if (!document.querySelector(`link[href="${href}"]`))
-      document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href }));
-  }
-}
-
 async function getJSON(path) {
   try {
     const r = await fetch(path, { cache: "no-store", credentials: "same-origin" });
@@ -83,7 +76,8 @@ async function getJSON(path) {
 
 /** Draws the console in #view-api-body (each visit asks the server again: a sign-in or a grant shows at once). */
 export async function renderApiConsole() {
-  sheet();
+  sheet("api-keys.css");
+  sheet("api-console.css");
   root = $("view-api-body");
   if (!root) return;
   const who = accountEmail();
@@ -314,8 +308,8 @@ function chart(days) {
   let current = items.length - 1;
   const draw = () => {
     const W = Math.max(240, Math.floor(wrap.clientWidth || 640));
-    const H = 168;
-    const top = 18;
+    const H = 180;
+    const top = 30; // leave room for the error dots below the scale
     const bottom = 22;
     const plot = H - top - bottom;
     const slot = W / items.length;
@@ -324,7 +318,7 @@ function chart(days) {
       "aria-label": t("apic.chart") });  // prettier-ignore
     el.append(
       svg("line", { class: "chart-grid", x1: 0, x2: W, y1: top + 0.5, y2: top + 0.5 }),
-      svg("text", { class: "chart-scale", x: 0, y: top - 6 }, document.createTextNode(t("apic.chart.max", { n: credits(max) }))),
+      svg("text", { class: "chart-scale", x: 0, y: 12 }, document.createTextNode(t("apic.chart.max", { n: credits(max) }))),
       svg("line", { class: "chart-axis", x1: 0, x2: W, y1: H - bottom + 0.5, y2: H - bottom + 0.5 }),
     );
     const every = Math.ceil(items.length / Math.max(2, Math.floor(W / 64)));
@@ -332,7 +326,9 @@ function chart(days) {
       const x = Math.round(i * slot + (slot - barW) / 2);
       const bh = d.credits ? Math.max(2, d.ratio * plot) : d.calls ? 1 : 0;
       const g = svg("g", { class: "chart-bar", role: "img", "aria-label": label(d), tabindex: i === current ? "0" : "-1" });
-      g.append(svg("rect", { class: "chart-hit", x: Math.round(i * slot), y: 0, width: Math.ceil(slot), height: H }));
+      const left = Math.max(1, Math.round(i * slot));
+      const right = Math.min(W - 1, Math.round((i + 1) * slot));
+      g.append(svg("rect", { class: "chart-hit", x: left, y: top - 10, width: right - left, height: plot + 11 }));
       if (bh) g.append(svg("rect", { class: "apic-bar", x, y: H - bottom - bh, width: barW, height: bh, rx: Math.min(3, barW / 2) }));
       if (d.errors) g.append(svg("circle", { class: "apic-err-dot", cx: x + barW / 2, cy: H - bottom - bh - 5, r: 2.2 }));
       const show = () => {

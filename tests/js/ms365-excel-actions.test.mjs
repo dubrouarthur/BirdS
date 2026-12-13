@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { budgetTable, sumExcel, budgetColumn } from '../../microsoft365/action-preview.js';
 import { prepareExcel, prepareShares } from '../../microsoft365/excel-actions.js';
+import { captureExcelTarget } from '../../microsoft365/excel-context.js';
 import { host, budgetHost } from './ms365-excel-host.mjs';
 
 const add = (name = 'Budget') => ({ op: 'add_sheet', name });
@@ -9,6 +10,39 @@ const table = (address = 'A1', rows = [['Poste', 'Euros'], ['A', 12], ['B', 8]],
   ({ op: 'write_table', sheet, address, rows });
 const fmt = (address, style, sheet = '') => ({ op: 'format_range', sheet, address, style });
 const sum = (address = 'B4', source = 'B2:B3', sheet = '') => ({ op: 'sum', sheet, address, source });
+
+test('active worksheet edits are bound to the sheet and workbook at send time, even before preview', async t => {
+  for (const change of [
+    ({ state, sheet }) => { state.active = sheet('Original'); state.sheets.push(state.active); },
+    ({ active }) => { active.name = 'Renamed'; },
+    ({ state }) => { state.created++; },
+    ({ state }) => { state.name = 'Other.xlsx'; },
+    () => { host(t); },
+  ]) {
+    const h = host(t);
+    const target = await captureExcelTarget();
+    assert.equal(h.state.reads, 0);
+    change(h);
+    await assert.rejects(prepareExcel([table()], target), /^Error: changed$/);
+    assert.deepEqual(h.state.writes, []);
+  }
+});
+
+test('a new worksheet can follow a tab switch but never a workbook switch or failed capture', async t => {
+  const { state, sheet } = host(t);
+  const target = await captureExcelTarget();
+  state.active = sheet('Other');
+  state.sheets.push(state.active);
+  await (await prepareExcel([add()], target))();
+  assert.equal(state.active.name, 'Budget');
+  state.created++;
+  await assert.rejects(prepareExcel([add('More')], target), /^Error: changed$/);
+  state.created = NaN;
+  const unavailable = await captureExcelTarget();
+  state.created = 1;
+  await assert.rejects(prepareExcel([add('More')], unavailable), /^Error: unsupported$/);
+  assert.equal(state.sheets.length, 3);
+});
 
 test('budget shares: only explicit, single-column requests take the local path', () => {
   for (const prompt of [

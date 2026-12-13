@@ -148,11 +148,17 @@ function selectedCell(book) {
   };
 }
 
-async function inspect(ctx, plan, previous, added) {
+class TargetChanged extends Error {}
+
+async function inspect(ctx, plan, {previous, added, requested} = {}) {
   const book = ctx.workbook, sheets = book.worksheets;
   const selected = plan.anchor && selectedCell(book);
   const current = sheets.getActiveWorksheet();
-  const active = previous ? sheets.getItem(previous.id) : current;
+  // Only edits on the active worksheet depend on it. A new worksheet can be
+  // created after switching tabs, but never in a different workbook.
+  const original = requested && plan.boxes.some(box => !box.sheet) ? requested : null;
+  const pin = previous || original;
+  const active = pin ? sheets.getItem(pin.id) : current;
   const targets = new Map([['', active], ...(added || [])]);
   book.load('name,readOnly');
   book.properties.load('creationDate');
@@ -167,6 +173,8 @@ async function inspect(ctx, plan, previous, added) {
   const scans = plan.boxes.filter(box => targets.has(box.sheet)).map(box => scan(cells, box, range(targets, box)));
   await ctx.sync();
   const created = book.properties.creationDate.getTime();
+  if ((requested && (book.name !== requested.book || created !== requested.created)) ||
+      (original && (current.id !== original.id || current.name !== original.sheet))) throw new TargetChanged();
   check(book.name && Number.isFinite(created) && book.readOnly === false && book.protection.protected === false);
   check(conflicts.every(s => s.isNullObject === true));
   for (const [name, sheet] of targets) {
@@ -362,19 +370,21 @@ export async function prepareShares(column) {
   }
 }
 
-export async function prepareExcel(actions) {
+export async function prepareExcel(actions, requested) {
   let plan, before;
   try { plan = compile(actions); } catch { throw new Error('invalid'); }
   const sameScope = revisionScope(actions);
   const api = globalThis.Excel;
+  if (requested === null) throw new Error('unsupported');
+  if (requested && requested.api !== api) throw new Error('changed');
   try {
     const requirements = globalThis.Office?.context?.requirements;
     if (requirements) check(requirements.isSetSupported('ExcelApi', '1.16'));
     before = await api.run(async ctx => {
-      const { id, identity, cells } = await inspect(ctx, plan);
+      const { id, identity, cells } = await inspect(ctx, plan, { requested });
       return { id, identity, snapshot: JSON.stringify([...cells]), expected: project(plan, cells) };
     });
-  } catch { throw new Error('unsupported'); }
+  } catch (e) { throw new Error(e instanceof TargetChanged ? 'changed' : 'unsupported'); }
   return oneShot(api, before, plan, sameScope);
 }
 
@@ -386,13 +396,13 @@ function oneShot(api, before, plan, sameScope) {
     let writing = false;
     try {
       await api.run(async ctx => {
-        const state = await inspect(ctx, plan, before);
+        const state = await inspect(ctx, plan, { previous: before });
         check(before.snapshot === JSON.stringify([...state.cells]));
         // Office.js does not offer a conditional transaction. Never retry a possibly partial batch.
         writing = true;
         const added = write(ctx, plan, state.targets);
         await ctx.sync();
-        const after = await inspect(ctx, plan, before, added);
+        const after = await inspect(ctx, plan, { previous: before, added });
         verify(before.expected, after.cells);
       });
     } catch { throw new Error(writing ? 'verify' : 'changed'); }

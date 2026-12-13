@@ -4277,23 +4277,29 @@ async function runTurn(turn, extra = {}, partial = null) {
   let late = false; // « final » came with events still to read (readLate)
   let events = null;
   const ticker = window.setInterval(tick, 1000);
-  let stalled = false, lastByte, lastFrame, attempt, watchdog;
+  let stalled = false, posting = false, lastByte, lastFrame, attempt, watchdog;
+  // The host can still be uploading files or admitting the request. Allow its full
+  // advertised budget plus closing time. Heartbeats alone must not extend it forever.
+  const budgetMs = ((Number(state.health?.limits?.max_seconds) || 300) + 45) * 1000;
+  let due;
   const onVisible = () => {
-    if (!document.hidden) lastByte = Date.now();
+    if (!document.hidden) lastByte = lastFrame = Date.now();
   };
   // Each GET gets its own silence window, including the wait for headers.
   const watch = next => {
     attempt = next;
     lastByte = lastFrame = Date.now();
     if (watchdog) return;
+    due = lastByte + budgetMs;
     document.addEventListener("visibilitychange", onVisible);
     watchdog = window.setInterval(() => {
       if (document.hidden) return;
-      if (Date.now() - lastByte > STALL_MS) {
+      const now = Date.now();
+      if ((!posting && now - lastByte > STALL_MS) || (now >= due && now - lastFrame > STALL_MS)) {
         stalled = true;
         attempt.abort();
-      } else if (!finished && !turn.answer && !turn.ui?.streamNotice && turn.status === "running" && Date.now() - lastFrame >= 60000)
-        streamNotice(turn, "rs.waiting");
+      } else if (!finished && !turn.answer && !turn.ui?.streamNotice && turn.status === "running" && now - lastFrame >= 60000)
+        streamNotice(turn, posting ? "rs.sending" : "rs.waiting");
     }, 5000);
   };
   try {
@@ -4315,6 +4321,10 @@ async function runTurn(turn, extra = {}, partial = null) {
       return;
     }
     attempt = linkedAbort(controller);
+    if (!reattachOnly) {
+      posting = true;
+      watch(attempt);
+    }
     let response = reattachOnly
       ? await reattach(turn, controller, watch, "rs.picking")
       : await fetch("/api/chat", {
@@ -4323,6 +4333,12 @@ async function runTurn(turn, extra = {}, partial = null) {
           body: JSON.stringify(body),
           signal: attempt.signal,
         });
+    if (posting) {
+      posting = false;
+      due = Date.now() + budgetMs;
+      lastByte = lastFrame = Date.now();
+      streamNotice(turn);
+    }
     if (!response) {
       controller.signal.throwIfAborted();
       turn.status = "error";
@@ -4447,7 +4463,11 @@ async function runTurn(turn, extra = {}, partial = null) {
       turn.error = { code: "dropped", message: t("error.dropped") };
   } catch (error) {
     if (controller.signal.aborted) turn.status = "stopped";
-    else if (stalled) {
+    else if (posting && stalled) {
+      // We have neither a turn id nor proof that the server did not start a write.
+      turn.status = "error";
+      turn.error = { code: "unconfirmed", message: t("error.unconfirmed") };
+    } else if (stalled) {
       turn.status = "error";
       turn.error = { code: "dropped", message: t("error.dropped") };
     } else if (turn.mode === "local" && !finished && state.online) {
@@ -6658,8 +6678,8 @@ async function init() {
     if (state.view === "chat" && !state.busy && !paused() && !document.querySelector("dialog[open]")) V.openWelcome();
   }, needEngine);
   else {
-    // Avoid opening the keyboard on touch screens.
-    if (!linked && !window.matchMedia("(pointer: coarse)").matches) input().focus();
+    if (!linked && document.activeElement === document.body && !window.matchMedia("(pointer: coarse)").matches)
+      input().focus();
   }
   if (state.health?.model_state === "probing") settleProbe();
 }

@@ -868,6 +868,7 @@ export const STRINGS = {
     "unit.mb": "Mo",
     "unit.b": "octets",
     "error.network": "Connexion au serveur impossible.",
+    "error.unconfirmed": "Le serveur n’a pas confirmé la réception. Votre message est conservé. Vérifiez le résultat avant de réessayer.",
     "error.dropped":
       "La connexion s'est interrompue avant la fin de la réponse.",
     "error.health": "Le serveur ne répond pas. Vérifiez qu'il est lancé.",
@@ -2462,6 +2463,7 @@ export const STRINGS = {
     "unit.mb": "MB",
     "unit.b": "bytes",
     "error.network": "Cannot reach the server.",
+    "error.unconfirmed": "The server didn’t confirm receipt. Your message is saved. Check the result before retrying.",
     "error.dropped": "The connection dropped before the end of the answer.",
     "error.health": "The server is not responding. Check that it is running.",
     "error.waking.title": "Bird is taking a little longer to wake up",

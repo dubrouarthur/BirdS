@@ -18,7 +18,7 @@ import { renderKnowledge } from "./knowledge-card.js";
 
 for (const [l, strings] of Object.entries(STUDIO_STRINGS)) Object.assign(STRINGS[l], strings); // with the page only
 
-const view = { mode: "list", tab: "agents", key: null, draft: null, base: null, pane: "edit", test: null, ui: null, query: "", idea: "", tried: false };
+const view = { mode: "list", tab: "agents", key: null, draft: null, revision: 0, base: null, pane: "edit", test: null, ui: null, query: "", idea: "", tried: false };
 const tests = new Map(); // agent id → its Tester conversation (kept while the page lives)
 const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
 const locale = () => (lang() === "en" ? "en-GB" : "fr-FR");
@@ -28,7 +28,6 @@ const errText = (e) => {
   return s === key ? t("studio.err.generic") : s;
 };
 const TOKEN_CODES = ["unauthorized", "token_required", "token_lost"];
-/** A tool's badge and, for a suspicious one, why (studio-data.js toolState). */
 const toolBadge = (x) => {
   const st = D.toolState(x);
   return h("span", { class: `sd-badge${st === "readonly" ? "" : " is-write"}`, text: t(`studio.server.${st}`) });
@@ -45,7 +44,7 @@ const baseTitle = document.title;
 const setTitle = (text) => document.title !== text && (document.title = text);
 const backBtn = (shown) => $("btn-back") && ($("btn-back").hidden = !shown); // one back affordance in the workspace
 
-/** A Studio message: one at a time (a new one replaces the last), gone when the page is left (app.js). */
+// Only one Studio message at a time.
 function note(text, kind = "info", opts = {}) {
   for (const old of document.querySelectorAll('#toasts [data-scope="studio"]')) old.remove();
   const el = toast(text, kind, opts);
@@ -53,9 +52,7 @@ function note(text, kind = "info", opts = {}) {
   return el;
 }
 
-/** An async action on a button: inert while it runs (a double click does it once: dataset.busy), aria-busy and
- *  aria-disabled, a spinner. Never `disabled`: a browser blurs a focused button it disables, the focus fell on the
- *  page and Escape then left the Studio with the form typed in (audit 4). The focus stays where the person is. */
+/** Guard double clicks without disabling the button: losing focus would let Escape close the editor. */
 async function busy(btn, work) {
   if (btn?.dataset.busy) return undefined;
   if (btn) {
@@ -75,13 +72,12 @@ async function busy(btn, work) {
     }
   }
 }
-// a click on a busy button does nothing (its action is already running): caught before any handler of the button
 document.addEventListener("click", (e) => {
   const b = e.target instanceof Element ? e.target.closest("button[data-busy]") : null;
   if (b) (e.preventDefault(), e.stopImmediatePropagation());
 }, true);
 
-/** The page's own style sheet, versioned like this module (birds/web/assets.py): with the page, never with the chat. */
+// Load the versioned stylesheet on demand.
 const styled = new Promise((done) => {
   const href = new URL("./studio.css", import.meta.url).href;
   if (document.querySelector(`link[href="${href}"]`)) return done();
@@ -145,7 +141,7 @@ export function leaveStudio() {
   for (const old of document.querySelectorAll('#toasts [data-scope="studio"]')) old.remove();
 }
 
-// ------------------------------------------------------------------ menus and popovers (top layer)
+// menus and popovers (top layer)
 
 /** A small popover anchored to ``trigger``: in the top layer, clamped to the viewport, closed on Escape and outside
  *  click, focus back to the trigger. ``build(close)`` returns its content. Menus get arrow keys, Home and End. */
@@ -214,7 +210,7 @@ function moreButton(label, items, id) {
   return btn;
 }
 
-// ------------------------------------------------------------------ the list
+// the list
 
 function infoLine() {
   const account = L.lib.storage === "account";
@@ -343,15 +339,25 @@ function describeForm(where) {
   const go = button(`${list ? "btn-primary" : "btn-outline"} btn-small sd-describe-go`, "spark", t(list ? "studio.describe.go" : "studio.refine.go"), null, { type: "submit", id: `${id}-go` });
   return h("form", { class: `sd-describe${list ? "" : " sd-refine"}`, onsubmit: async (e) => {
     e.preventDefault();
-    const text = input.value.trim();
+    const raw = input.value, text = raw.trim();
     if (!text) return input.focus();
     if (go.hasAttribute("data-busy")) return;
-    const owner = view.draft;
+    const { draft: owner, revision } = view;
+    // Typing changes the draft in place. Its identity alone cannot protect a newer edit.
+    const current = () => {
+      if (!input.isConnected || input.closest("[hidden]") || input.value !== raw || owner !== view.draft) return false;
+      if (list || revision === view.revision) return true;
+      note(t("studio.refine.changed"));
+      return false;
+    };
     await busy(go, async () => {
       try {
-        const got = await L.draftAgent(text, list ? null : view.draft, lang());
-        // A late answer must not replace another editor or erase a newer request.
-        if (!input.isConnected || input.closest("[hidden]") || input.value.trim() !== text || owner !== view.draft) return;
+        const got = await L.draftAgent(text, list ? null : owner, lang());
+        if (!current()) return;
+        if (!AI_FIELDS.every((f) => {
+          const v = got?.agent?.[f];
+          return f === "tools" || f === "starters" ? Array.isArray(v) && v.every((s) => typeof s === "string") : typeof v === "string";
+        })) return note(t("studio.err.draft_failed"), "error");
         if (list) {
           view.idea = "";
           fromDescription(got);
@@ -360,7 +366,7 @@ function describeForm(where) {
           input.value = "";
         }
       } catch (err) {
-        if (!input.isConnected || input.closest("[hidden]") || owner !== view.draft) return;
+        if (!current()) return;
         // the server tried again and still changed nothing: said in the banner, with requests that would
         // (422 « draft_unchanged »: the server's sentence says why; the tries come from what this agent lacks)
         if (!list && ["draft_unchanged", "unchanged", "no_change", "same"].includes(err?.code)) {
@@ -503,7 +509,7 @@ function agentCard(a, { draft = false, at = 0 } = {}) {
 /** A draft of an agent never published goes (with « Annuler »: written back as it was). */
 function removeDraft(id) {
   const kept = L.getDraft(id);
-  L.dropDraft(id);
+  L.dropDraft(id, kept?.agent);
   tests.delete(id);
   drawList();
   $("sd-new")?.focus({ preventScroll: true });
@@ -520,10 +526,11 @@ async function duplicate(a) {
   }
 }
 
-// a deletion waits 5 s behind « Annuler », then goes to the storage (page left: at once). Meanwhile the agent is only
-// hidden (L.hideAgent: the list and the composer's picker); the stored library keeps it, whatever else is saved.
+// Hide during the undo window. Only delete the selected version.
 const pendingDeletes = new Map();
 function removeWithUndo(a) {
+  const scope = L.draftsKey();
+  const draft = L.getDraft(a.id)?.agent || a;
   L.hideAgent(a.id);
   if (state.conv?.studio === a.id) useAgent(null);
   const finish = () => {
@@ -531,8 +538,12 @@ function removeWithUndo(a) {
     if (!p) return;
     pendingDeletes.delete(a.id);
     clearTimeout(p.timer);
-    L.removeAgent(a.id, { keepalive: true })
-      .catch((e) => note(errText(e), "error"))
+    if (scope !== L.draftsKey()) return L.hideAgent(a.id, false);
+    L.removeAgent(a.id, { keepalive: true, expected: a.version, draft })
+      .catch(async (e) => {
+        if (e.code === "version_conflict") await L.load({ force: true });
+        note(errText(e), "error");
+      })
       .finally(() => L.hideAgent(a.id, false));
   };
   pendingDeletes.set(a.id, { timer: setTimeout(finish, 5000), finish });
@@ -607,7 +618,7 @@ function serversPanel() {
   return [sw, lead, list];
 }
 
-// ------------------------------------------------------------------ the connector library (studio-connectors.js)
+// the connector library (studio-connectors.js)
 
 /** Offered by this deployment (BIRD_STUDIO_LIBRARY, /api/studio): otherwise the tab is today's, address only. */
 const libraryOffered = () => !!L.lib.info?.connectors;
@@ -737,14 +748,14 @@ function linkToAgent(id, s) {
   linkServer(s);
 }
 
-// ------------------------------------------------------------------ the editor: open, close, address
+// the editor: open, close, address
 
 function testFor(id) {
   if (!tests.has(id)) tests.set(id, { agentKey: id, turns: [], busy: false, cid: null, controller: null, sig: "" });
   return tests.get(id);
 }
 
-/** Open the workspace on an agent (``id``), a new blank agent (null) or a template's agent (``seed``). */
+// Open an agent, a blank draft or a template.
 function edit(id, seed = null) {
   const saved = id ? L.findAgent(id) : null;
   const local = id ? L.getDraft(id) : null;
@@ -761,9 +772,9 @@ function edit(id, seed = null) {
   view.key = draft.id;
   view.tried = false;
   view.resumed = local && saved && D.changedFields(local.agent, saved).length ? local : null;
-  // a draft started on an older version than the one published since (another tab, another device)
-  view.stale = view.resumed && (local.base || 0) < (saved.version || 0) ? { base: local.base || 0, v: saved.version } : null;
-  view.draftBase = view.resumed ? local.base || 0 : saved?.version ?? null;
+  const v = saved?.version || 0;
+  view.draftBase = local && (!saved || view.resumed) ? local.base || 0 : v;
+  view.stale = view.draftBase !== v ? { v } : null;
   view.pristine = !!seed && !local && !saved; // a template only looked at is not a draft (dropPristine)
   view.ai = null;
   view.savedAt = local ? local.at : 0;
@@ -806,7 +817,7 @@ function dropPristine() {
   if (view.mode !== "edit" || !view.pristine || view.base) return;
   clearTimeout(view.draftTimer);
   view.draftTimer = 0;
-  L.dropDraft(view.key);
+  L.dropDraft(view.key, view.draft);
   tests.delete(view.key);
   const skill = view.tplSkill; // view.pristine stays: flushDraft writes nothing for it
   view.tplSkill = null;
@@ -814,6 +825,7 @@ function dropPristine() {
 }
 
 function leaveEditor(byButton = true) {
+  document.querySelector('#toasts .toast-error[data-scope="studio"]')?.remove();
   dropPristine();
   flushDraft();
   view.test?.controller?.abort();
@@ -824,7 +836,7 @@ function leaveEditor(byButton = true) {
 }
 const closeEditor = () => leaveEditor(true);
 
-// ------------------------------------------------------------------ the editor: drawn once
+// the editor: drawn once
 
 function drawEditor() {
   const body = $("view-studio-body");
@@ -896,7 +908,7 @@ function paneTabs() {
   return list;
 }
 
-/** Configurer / Tester on a phone: a class and aria-selected, nothing redrawn; each pane keeps its scroll. */
+// Keep each pane mounted when switching tabs.
 function setPane(p, focusTab = false) {
   const ui = view.ui;
   if (!ui || view.pane === p) return;
@@ -925,10 +937,10 @@ function banner() {
   const st = view.stale;
   if (!r && !err && !ai && !st) return old?.remove();
   const el = st
-    ? h("div", { class: "sd-banner sd-warn", id: "sd-banner", role: "alert" }, icon("alert"), h("span", { text: t("studio.draft.stale", { base: st.base, v: st.v }) }),
-        button("btn-quiet btn-small sd-keep", "eye", t("studio.draft.stale.diff"), (e) => versionsDialog(e.currentTarget), { id: "sd-stale-diff" }),
+    ? h("div", { class: "sd-banner sd-warn", id: "sd-banner", role: "alert" }, icon("alert"), h("span", { text: t(st.v ? "studio.draft.stale" : "studio.draft.removed", st) }),
+        !!st.v && button("btn-quiet btn-small sd-keep", "eye", t("studio.draft.stale.diff"), (e) => aiDiffDialog(e.currentTarget, true), { id: "sd-stale-diff", "aria-haspopup": "dialog" }),
         button("btn-quiet btn-small sd-keep", null, t("studio.draft.stale.mine"), keepMine, { id: "sd-stale-mine" }),
-        button("btn-outline btn-small", "retry", t("studio.draft.stale.take", { v: st.v }), revertToBase, { id: "sd-stale-take" }))
+        !!st.v && button("btn-outline btn-small", "retry", t("studio.draft.stale.take", { v: st.v }), revertToBase, { id: "sd-stale-take" }))
     : ai && !ai.fields.length && ai.prev
     ? aiSameBanner(ai)
     : ai
@@ -964,30 +976,45 @@ function aiSameBanner(ai) {
     button("btn-quiet btn-icon btn-small", "cross", t("studio.ai.same.close"), () => ((view.ai = null), banner(), $("sd-refine")?.focus()), { id: "sd-ai-close" }));
 }
 
-/** What « Améliorer » changed, before and after, field by field (the instructions as a line diff). */
-function aiDiffDialog(trigger) {
-  const ai = view.ai;
-  if (!ai?.prev) return;
-  const label = (f) => t(`studio.f.${f}`);
+/** Compare a proposal or a local draft against its published version. */
+function aiDiffDialog(trigger, compare = false) {
+  const prev = compare ? view.base : view.ai?.prev;
+  if (!prev) return;
+  const label = (f) => t(f === "knowledge" ? "studio.src.title" : f === "mcp" ? "studio.f.servers" : `studio.f.${f}`);
   const line = (kind, text) => h("div", { class: `sd-diff-line is-${kind}` }, h("span", { class: "sd-diff-op", "aria-hidden": "true", text: kind === "add" ? "+" : kind === "del" ? "−" : " " }),
     h("span", { class: "sr-only", text: kind === "add" ? t("studio.diff.add") : kind === "del" ? t("studio.diff.del") : "" }), h("span", { text: text || " " }));
   const shown = (f, v) => (f === "reflexion" ? (v === "auto" ? t("rf.level.auto") : t(`rf.level.${v}.label`)) : v);
-  const blocks = D.aiChanges(ai.prev, view.draft).map((c) => {
+  const changes = D.aiChanges(prev, view.draft).filter((c) => !compare || c.field !== "starters");
+  if (compare) {
+    const names = (a, f) => f === "color" ? a.color : a[f].map((x) => {
+      if (f === "starters") return x;
+      if (f === "skills") return L.lib.data.skills.find((s) => s.id === x)?.name || x;
+      if (f === "mcp") return [L.lib.data.servers.find((s) => s.id === x.server)?.label || x.server, ...x.tools].join(" · ");
+      return x.name;
+    }).join("\n");
+    for (const field of D.changedFields(view.draft, prev))
+      if (!changes.some((c) => c.field === field))
+        changes.push({ field, before: names(prev, field), after: names(view.draft, field) });
+  }
+  const blocks = changes.map((c) => {
     let body;
-    if (c.diff) body = c.diff.filter((x) => x.op !== "=" || x.text.trim()).slice(0, 200).map((x) => line(x.op === "+" ? "add" : x.op === "-" ? "del" : "same", x.text));
+    if (c.diff) body = c.diff.filter((x) => x.op !== "=" || x.text.trim()).map((x) => line(x.op === "+" ? "add" : x.op === "-" ? "del" : "same", x.text));
     else if (c.field === "tools")
       body = [...c.toolsAdded.map((x) => line("add", toolLabel(x))), ...c.toolsRemoved.map((x) => line("del", toolLabel(x)))];
     else if (c.added) body = [...c.added.map((x) => line("add", x)), ...c.removed.map((x) => line("del", x))];
     else body = [c.before && line("del", shown(c.field, c.before)), line("add", shown(c.field, c.after))].filter(Boolean);
-    return h("section", { class: "sd-ai-block" }, h("h3", { class: "sd-ai-field", text: label(c.field) }), h("div", { class: "sd-diff" }, ...body));
+    return h("section", { class: "sd-ai-block" }, h("h3", { class: "sd-ai-field", text: label(c.field) }), h("div", { class: compare ? "sd-diff sd-compare" : "sd-diff" }, ...body));
   });
-  dialog(t("studio.ai.diff.title"), trigger, h("p", { class: "sd-hint", text: t("studio.ai.diff.lead") }), ...blocks).classList.add("sd-dialog-wide");
+  dialog(t(compare ? "studio.draft.stale.diff" : "studio.ai.diff.title"), trigger,
+    h("p", { class: "sd-hint", text: t(compare ? "studio.draft.compare" : "studio.ai.diff.lead", { v: prev.version }) }), ...blocks).classList.add("sd-dialog-wide");
 }
 
-/** « Garder mon brouillon »: the person has seen the newer version; their draft is published over it knowingly. */
+// Only an explicit choice rebases a draft.
 function keepMine() {
   view.stale = null;
-  view.draftBase = view.base?.version ?? null;
+  view.resumed = null;
+  view.draftBase = view.base?.version || 0;
+  flushDraft();
   banner();
   $("sd-instructions")?.focus();
 }
@@ -995,7 +1022,7 @@ function keepMine() {
 function revertToBase() {
   if (!view.base) return;
   Object.assign(view.draft, D.cleanAgent(view.base));
-  L.dropDraft(view.key);
+  L.dropDraft(view.key, view.draft);
   view.resumed = null;
   view.stale = null;
   view.draftBase = view.base.version;
@@ -1008,14 +1035,14 @@ function revertToBase() {
 function discardNew() {
   view.pristine = true;
   dropPristine();
-  L.dropDraft(view.key);
+  L.dropDraft(view.key, view.draft);
   tests.delete(view.key);
   clearTimeout(view.draftTimer);
   view.draftTimer = 0;
   closeEditor();
 }
 
-/** The form again from the draft (after « Revenir à la version », a restore): the panes and the Tester stay. */
+// Keep the Tester and scroll position.
 function redrawForm() {
   const ui = view.ui;
   if (!ui) return;
@@ -1026,7 +1053,7 @@ function redrawForm() {
   refresh();
 }
 
-// ------------------------------------------------------------------ the form
+// the form
 
 function section(id, title, hint, ...children) {
   return h("section", { class: "sd-sec", "aria-labelledby": id }, h("div", { class: "sd-sec-head" }, h("h3", { class: "sd-sec-title", id, text: title }), hint && h("p", { class: "sd-hint", text: hint })), ...children);
@@ -1034,8 +1061,7 @@ function section(id, title, hint, ...children) {
 
 const fieldSizing = typeof CSS !== "undefined" && CSS.supports?.("field-sizing", "content");
 
-/** A labelled field. ``oneLine``: a text that grows on two lines or more while it stays one paragraph (Enter and
- *  pasted line breaks become spaces), so a 200-character description is read whole while edited. */
+/** A growing oneLine field folds pasted line breaks into spaces. */
 function textField(id, label, value, max, onInput, { multiline = false, oneLine = false, placeholder = "", rows = 8, hint = "", labelHidden = false } = {}) {
   const counter = h("span", { class: "sd-count num", id: `${id}-count`, hidden: true });
   const msg = h("p", { class: "sd-field-msg", id: `${id}-msg` });
@@ -1225,7 +1251,6 @@ function reflexionControl() {
   return group;
 }
 
-/** A switch (app.css .switch): role=switch, its whole row is the label. */
 function sw(id, on, labelledby) {
   return h("button", { id, class: "switch", type: "button", role: "switch", "aria-checked": String(on), "aria-labelledby": labelledby }, h("span", { class: "switch-track", "aria-hidden": "true" }, h("span", { class: "switch-thumb" })));
 }
@@ -1572,7 +1597,7 @@ function serverEditor(server, { agent = null, onDone = () => {} } = {}) {
   return card;
 }
 
-// ------------------------------------------------------------------ live state: status, problems, autosave
+// live state: status, problems, autosave
 
 function touch() {
   if (!view.ui) return;
@@ -1580,13 +1605,15 @@ function touch() {
     view.ai = null;
     banner();
   }
-  if (!view.aiHold) view.pristine = false; // the person changed something: a draft from now on
+  if (!view.aiHold) {
+    view.pristine = false;
+    view.revision++;
+  }
   if (!view.raf) view.raf = requestAnimationFrame(refresh);
   scheduleDraft();
 }
 
-/** Once per frame at most: the tile, the status, the publish button, the problems, the counts. Each setter writes
- *  only what changed (typing a letter changes the counter at most). */
+// Patch changed fields once per frame.
 function refresh() {
   view.raf = 0;
   const ui = view.ui;
@@ -1670,13 +1697,13 @@ function flushDraft() {
   if (!view.draft || view.mode !== "edit" || view.pristine) return; // a template only looked at is no draft
   const differs = !view.base || D.changedFields(view.draft, view.base).length > 0;
   if (!differs) {
-    L.dropDraft(view.key);
+    L.dropDraft(view.key, view.draft);
     view.draftOk = true;
     return;
   }
   const empty = !view.base && !view.draft.name.trim() && !view.draft.instructions.trim() && !view.draft.description.trim();
   if (empty) return;
-  view.draftOk = L.putDraft(view.draft, view.base?.version || 0);
+  view.draftOk = L.putDraft(view.draft, view.draftBase || 0);
   if (view.draftOk) {
     view.savedAt = Date.now();
     view.ui?.check.classList.remove("is-pop");
@@ -1688,7 +1715,7 @@ window.addEventListener("beforeunload", (e) => {
   if (view.mode === "edit" && view.dirty && view.draftOk === false) e.preventDefault(); // the browser cannot keep it
 });
 
-// ------------------------------------------------------------------ publish, use, export
+// publish, use, export
 
 function nameFromInstructions(text) {
   const line = String(text || "").split("\n").map((x) => x.replace(/^[#>*\-\d.\s]+/, "").trim()).find(Boolean) || "";
@@ -1715,21 +1742,23 @@ async function publish() {
   }
   if (!view.dirty) return view.base;
   if (view.stale) {
-    note(t("studio.err.version_conflict"), "error");
     $("sd-banner")?.querySelector("button")?.focus();
     return null;
   }
   const snap = JSON.parse(JSON.stringify(a));
+  const current = () => view.ui === ui && !ui.save.closest("[hidden]");
   return busy(ui.save, async () => {
     try {
-      const saved = await L.saveAgent(snap, view.base ? view.draftBase ?? view.base.version : null);
+      const saved = await L.saveAgent(snap, view.draftBase || 0);
+      // After navigation only reconcile the original draft, never recreate a discarded one.
+      if (!current() && D.changedFields(a, L.getDraft(a.id)?.agent).length) return null;
+      if (D.changedFields(a, snap).length) L.putDraft(a, saved.version);
+      else L.dropDraft(a.id, a);
+      if (!current()) return null;
       view.base = saved;
       view.draftBase = saved.version;
       view.resumed = null;
       banner();
-      const later = D.changedFields(view.draft, snap).length > 0; // typed during the save: kept, still a draft
-      if (later) L.putDraft(view.draft, saved.version);
-      else L.dropDraft(saved.id);
       view.test.agentKey = saved.id;
       refresh();
       ui.check.classList.remove("is-pop");
@@ -1738,29 +1767,31 @@ async function publish() {
       $("sd-test-status") && setText($("sd-test-status"), t("studio.published", { v: saved.version }));
       return saved;
     } catch (e) {
-      if (e?.code === "version_conflict") await conflict();
-      note(errText(e), "error");
+      if (current() && e?.code === "version_conflict" && await conflict(current)) return null;
+      if (current()) note(errText(e), "error");
       return null;
     }
   });
 }
 
-/** A newer version was published elsewhere: the library is read again, the draft kept, the choice offered. */
-async function conflict() {
-  const from = view.draftBase ?? view.base?.version ?? 0;
-  await L.load({ force: true }).catch(() => {});
-  const saved = L.findAgent(view.key);
-  if (!view.ui || !saved) return;
-  view.base = saved;
-  view.stale = { base: from, v: saved.version };
+/** Reload the library but keep local edits. */
+async function conflict(current) {
+  const scope = L.draftsKey();
+  await L.load({ force: true });
+  if (!current() || L.lib.error || !L.lib.loaded || scope !== L.draftsKey()) return false;
+  view.base = L.findAgent(view.key);
+  view.stale = { v: view.base?.version || 0 };
   refresh();
+  flushDraft();
   banner();
+  $("sd-banner")?.querySelector("button")?.focus();
+  return true;
 }
 
 /** « Utiliser dans le chat »: published first when there is something to publish. */
 async function useFromEditor() {
-  const saved = view.dirty || !view.base ? await publish() : view.base;
-  if (!saved) return;
+  const saved = await publish();
+  if (!saved || view.dirty) return;
   flushDraft();
   view.test?.controller?.abort();
   cx.closedLayer("studio-editor");
@@ -1773,7 +1804,7 @@ function exportIt(agent) {
   download(`${D.slugify(agent.name || "agent") || "agent"}.bird-agent.json`, "application/json", JSON.stringify(data, null, 2));
 }
 
-// ------------------------------------------------------------------ dialogs (skills, versions, keys)
+// dialogs (skills, versions, keys)
 
 function dialog(title, trigger, ...content) {
   const dlg = h("dialog", { class: "modal sd-dialog", "aria-labelledby": "sd-dlg-title" });
@@ -1821,7 +1852,7 @@ function versionsDialog(trigger) {
       const diffBox = h("div", { class: "sd-diff", hidden: true });
       const showDiff = button("btn-quiet btn-small", "eye", t("studio.version.diff"), () => {
         if (diffBox.hidden && !diffBox.childElementCount)
-          diffBox.append(...D.lineDiff(view.draft.instructions, v.spec?.instructions || "").filter((x) => x.op !== "=" || x.text.trim()).slice(0, 200)
+          diffBox.append(...D.lineDiff(view.draft.instructions, v.spec?.instructions || "").filter((x) => x.op !== "=" || x.text.trim())
             .map((x) => h("div", { class: `sd-diff-line is-${x.op === "+" ? "add" : x.op === "-" ? "del" : "same"}` }, h("span", { class: "sd-diff-op", "aria-hidden": "true", text: x.op === "=" ? " " : x.op }),
               h("span", { class: "sr-only", text: x.op === "+" ? t("studio.diff.add") : x.op === "-" ? t("studio.diff.del") : "" }), h("span", { text: x.text || " " }))));
         diffBox.hidden = !diffBox.hidden;
@@ -1839,48 +1870,50 @@ function versionsDialog(trigger) {
 }
 
 async function restoreVersion(version, btn, dlg) {
-  const before = view.base.version;
-  const id = view.base.id;
-  // unpublished edits are never lost to a restore: « Annuler » brings them back as the draft they were
-  const unsaved = view.dirty ? { agent: JSON.parse(JSON.stringify(view.draft)), base: view.draftBase ?? before } : null;
+  const { ui, revision, base: { id, version: before } } = view;
+  const current = () => view.ui === ui && view.mode === "edit";
+  const unsaved = view.dirty ? structuredClone(view.draft) : null;
+  async function failed(e) {
+    if (!current()) return;
+    if (e.code === "version_conflict") {
+      dlg.close();
+      if (await conflict(current)) return;
+    }
+    note(errText(e), "error");
+  }
   await busy(btn, async () => {
     try {
-      const got = await L.restore(id, version);
-      applyRestored(got);
-      dlg?.close();
+      const got = await L.restore(id, version, before);
+      dlg.close();
+      if (!current()) return;
+      applyRestored(got, revision !== view.revision && view.draft);
       note(t("studio.version.restored.undo", { v: version }), "ok", {
         ms: 10000,
         action: { label: t("studio.undo"), run: async () => {
+          if (!current()) return;
           try {
-            applyRestored(await L.restore(id, before));
-            if (unsaved && view.mode === "edit" && view.key === id) {
-              Object.assign(view.draft, unsaved.agent);
-              view.draftBase = view.base.version;
-              L.putDraft(view.draft, view.base.version);
-              redrawForm();
-              note(t("studio.restore.kept"), "ok");
-            }
+            const restored = await L.restore(id, before, got.version);
+            if (current()) applyRestored(restored, view.dirty || revision !== view.revision ? view.draft : unsaved);
           } catch (e) {
-            note(errText(e), "error");
+            await failed(e);
           }
         } },
       });
     } catch (e) {
-      note(errText(e), "error");
+      await failed(e);
     }
   });
 }
 
-function applyRestored(got) {
-  if (view.mode !== "edit" || view.key !== got.id) return;
+function applyRestored(got, draft) {
   view.base = got;
   view.draftBase = got.version;
-  Object.assign(view.draft, D.cleanAgent(got));
-  L.dropDraft(got.id);
-  view.resumed = null;
-  view.stale = null;
+  if (draft !== view.draft) Object.assign(view.draft, draft || D.cleanAgent(got));
+  view.resumed = view.stale = view.ai = null;
   redrawForm();
+  flushDraft();
   banner();
+  if (draft && view.dirty) note(t("studio.restore.kept"), "ok");
 }
 
 function keysDialog(trigger) {
@@ -2004,7 +2037,7 @@ function skillDialog(skill, { attach = false, trigger = null, example = false } 
   title.focus();
 }
 
-// ------------------------------------------------------------------ « Tester »: one node per turn, painted per frame
+// « Tester »: one node per turn, painted per frame
 
 function tester() {
   const ui = view.ui;
@@ -2514,7 +2547,7 @@ function apply(turn, ev) {
   }
 }
 
-// ------------------------------------------------------------------ keyboard
+// keyboard
 
 /** Escape in the Studio, before the app's own (which leaves any page for the chat): a test answer being written
  *  stops; a field lets go of the focus (autocomplete, an IME, a half-typed starter: the workspace stays); else one

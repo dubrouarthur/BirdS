@@ -122,20 +122,54 @@ def set_background(slide, width, height, color):
     return ""
 
 
+def _between(right, bottom, margin, w, h, obstacles):
+    """Find a slot between objects; 'obstacles' includes the gutter and is sorted by top edge."""
+    x = margin
+    while x + w <= right:
+        y = margin
+        advance = right
+        for top, left, end, base in obstacles:
+            if y + h <= top:
+                break
+            if x + w <= left or end <= x or base <= y:
+                continue
+            # Slide below the obstacle. Until one of these blockers ends, a shift to the
+            # right cannot expose new space above, so skip directly to that edge.
+            y = base
+            advance = min(advance, end)
+            if y + h > bottom:
+                break
+        if y + h <= bottom:
+            # Balance the remaining whitespace, first horizontally and then vertically.
+            edge = min((left for top, left, _, base in obstacles
+                        if left >= x + w and top < y + h and base > y), default=right)
+            x = (x + min(right, edge) - w) // 2
+            edge = min((top for top, left, end, _ in obstacles
+                        if top >= y + h and left < x + w and end > x), default=bottom)
+            return x, (y + min(bottom, edge) - h) // 2, w, h
+        x = advance
+    return None
+
+
 def _spot(width, height, ratio, occupied):
     """Fit the complete picture into free space, never covering existing text, tables or figures."""
-    margin = min(width, height) * .045
+    margin = math.ceil(min(width, height) * .045)
+    boxes = ((math.floor(y - margin), math.floor(x - margin), math.ceil(x + w + margin),
+              math.ceil(y + h + margin)) for x, y, w, h in occupied)
+    # Among aligned shapes, use the furthest blocking edge first to skip an entire row at once.
+    obstacles = sorted(boxes, key=lambda box: (box[0], -box[2]))
     max_w = min(width - 2 * margin, (height - 2 * margin) * ratio)
     for scale in range(20, 4, -1):
         w = int(max_w * scale / 20)
         h = int(w / ratio)
         if min(w, h) <= 0:
             break
-        for x in ((width - w) / 2, width - margin - w, margin):
-            for y in ((height - h) / 2, height - margin - h, margin):
-                if all(x + w + margin <= left or left + dx + margin <= x or
-                       y + h + margin <= top or top + dy + margin <= y for left, top, dx, dy in occupied):
-                    return int(x), int(y), w, h
+        for x in ((width - w) // 2, width - margin - w, margin):
+            for y in ((height - h) // 2, height - margin - h, margin):
+                if all(x + w <= left or end <= x or y + h <= top or base <= y for top, left, end, base in obstacles):
+                    return x, y, w, h
+        if slot := _between(width - margin, height - margin, margin, w, h, obstacles):
+            return slot
     return None
 
 

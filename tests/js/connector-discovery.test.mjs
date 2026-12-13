@@ -37,6 +37,10 @@ test("service names come before mentions, abbreviations are handled without cros
 
 test("the new catalogue services are discoverable by task", () => {
   for (const [q, id] of [
+    ["base de données Notion", "notion-docs"], ["automatisation webhook", "zapier-docs"],
+    ["publishing MDX", "mintlify-docs"], ["dataset schema", "wikimedia-docs"],
+    ["livres d’art", "artbook-society"], ["photography", "artbook-society"],
+    ["liste de lecture", "most-recommended-books"], ["reading lists", "most-recommended-books"],
     ["tableau blanc", "mural"], ["organigramme", "lucid"], ["tâches", "basecamp"],
     ["réseaux sociaux", "buffer"], ["motion design", "lottiefiles"], ["website", "framer"],
     ["cms", "contentful"], ["database", "prisma"], ["frontend", "svelte"],

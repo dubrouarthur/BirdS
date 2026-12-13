@@ -14,6 +14,7 @@
 //   - Réglages' « Bird API » block opens the console; the sidebar entry; tabs move with the arrow keys.
 // No CSP or script error, no third party, no horizontal scroll. Screenshots: look at them.
 const { chromium } = require("playwright");
+const { settingsSection } = require("./nav-ui");
 const { spawn } = require("child_process");
 const path = require("path");
 const fs = require("fs");
@@ -82,6 +83,28 @@ async function openConsole(page) {
   await page.waitForFunction(() => !document.querySelector("#view-api-body .hint[role=status]"));
 }
 
+async function checkChartFocus(page) {
+  const layout = await page.locator(".apic-svg").evaluate((svg) => {
+    const bounds = (selector) => [...svg.querySelectorAll(selector)].map((el) => el.getBoundingClientRect());
+    const chart = svg.getBoundingClientRect();
+    const [scale] = bounds(".chart-scale");
+    const labels = bounds(".chart-tick");
+    const ticks = Math.min(...labels.map((r) => r.top));
+    const active = svg.querySelector(".chart-bar:focus-visible .chart-hit");
+    const style = active && getComputedStyle(active);
+    const inset = parseFloat(style?.strokeWidth) / 2;
+    return {
+      visible: !!active && style.stroke !== "none" && inset > 0,
+      inside: labels.length > 0 && bounds(".chart-hit").every((r) =>
+        r.left - inset >= chart.left && r.right + inset <= chart.right &&
+        r.top - inset > scale.bottom && r.bottom + inset < ticks),
+      dots: bounds(".apic-err-dot").every((r) => r.top > scale.bottom && r.bottom < ticks),
+    };
+  });
+  check(layout.visible && layout.inside, "visible keyboard focus stays inside the chart and clear of labels");
+  check(layout.dots, "error markers leave the maximum and dates readable");
+}
+
 async function journey(browser, cfg) {
   await post("/__test/reset");
   const { name, lang, ...options } = cfg;
@@ -93,7 +116,13 @@ async function journey(browser, cfg) {
   const third = [];
   page.on("console", (m) => m.type() === "error" && !/status of (4\d\d)/.test(m.text()) && errors.push(m.text()));
   page.on("pageerror", (e) => errors.push(String(e)));
-  page.on("request", (r) => !r.url().startsWith(BASE) && !/^(data|blob):/.test(r.url()) && third.push(r.url()));
+  page.on("response", (r) => {
+    if (r.status() >= 500) errors.push(`${r.status()} ${new URL(r.url()).pathname}`);
+  });
+  await page.route((url) => url.origin !== BASE && !["data:", "blob:"].includes(url.protocol), (route) => {
+    third.push(new URL(route.request().url()).origin);
+    return route.abort();
+  });
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE });
   await page.addInitScript((l) => {
     try {
@@ -148,6 +177,7 @@ async function journey(browser, cfg) {
   await page.keyboard.press("ArrowLeft");
   const read = await page.locator(".apic-chart .chart-readout").innerText();
   check(/\d/.test(read) && read.length > 10, `the bars read out by keyboard (${read})`);
+  await checkChartFocus(page);
   check(await noScroll(page), "no horizontal scroll (overview)");
   await scrollShot(page, `api-overview-${name}.png`);
   const before = await page.locator(".apic-tile").nth(3).innerText();
@@ -158,6 +188,9 @@ async function journey(browser, cfg) {
   await page.selectOption("#apic-f-days", "7");
   await page.waitForFunction(() => document.querySelectorAll(".apic-chart .chart-bar").length === 7);
   check(true, "the period changes the chart (7 bars)");
+  await page.locator(".apic-chart .chart-bar[tabindex='0']").focus();
+  await page.keyboard.press("Home");
+  await checkChartFocus(page);
 
   // tabs by keyboard
   await page.locator(".apic-tab.is-on").focus();
@@ -242,9 +275,16 @@ async function journey(browser, cfg) {
   // Réglages' block and the sidebar entry
   await page.goto("about:blank");
   await page.goto(BASE + "/#reglages");
+  await page.waitForSelector("#reglages-api", { state: "attached" });
+  if (cfg.isMobile) {
+    check(await page.locator('.set-rail-item[data-set-section="account"]').isVisible()
+      && await page.locator("#reglages-api").isHidden(), "mobile settings open on the section list");
+  }
+  await settingsSection(page, "#reglages-api");
   await page.waitForSelector("#reglages-api .btn-primary");
   check((await page.locator("#reglages-api .btn-primary").innerText()).trim() === T.open, "Réglages: « open the API console »");
   await page.locator("#reglages-api").scrollIntoViewIfNeeded();
+  check(await noScroll(page), "no horizontal scroll (API settings)");
   await page.locator("#reglages-api").screenshot({ path: path.join(OUT, `api-reglages-${name}.png`) });
   await page.locator("#reglages-api .btn-primary").click();
   await page.waitForSelector("#view-api:not([hidden])");

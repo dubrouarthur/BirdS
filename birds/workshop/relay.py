@@ -890,8 +890,22 @@ class Relay:
         up = None
         keepalives = 0
         stopped = threading.Event()
+        # A proxy can keep the socket alive indefinitely with comments. Bound the
+        # entire stream, including queueing, and never release an unfinished tool batch.
+        end = t0 + self.cfg.read_timeout_s
+
+        def remaining():
+            ttl = c.exp - self.clock()
+            if ttl <= 0:
+                raise Refused(401, "expired")
+            left = min(ttl, end - self.monotonic())
+            if left <= 0:
+                raise Refused(504, "timeout")
+            return left
+
         try:
-            deadline = self.monotonic() + self.cfg.slot_wait_s
+            remaining()
+            deadline = min(end, self.monotonic() + self.cfg.slot_wait_s)
             held = self._try_hold(c)
             last = self.monotonic()
             while held is None and self._pause_before_retry(deadline, rec):
@@ -899,6 +913,7 @@ class Relay:
                     keepalives += 1
                     last = self.monotonic()
                     yield b": keep-alive\n\n"
+                remaining()
                 held = self._try_hold(c, retry=True)
             rec["waited_ms"] = int((self.monotonic() - t0) * 1000)
             if held is None:
@@ -906,7 +921,9 @@ class Relay:
                 rec["refused"] = "busy"
                 yield _sse_error(Refused(429, "busy"))
                 return
-            up = self._infer(c, out, rec, min(deadline, t0 + self.cfg.read_timeout_s), sent=bool(keepalives))
+            remaining()
+            up = self._infer(c, out, rec, deadline, sent=bool(keepalives))
+            remaining()
             if up.status != 200 or up.lines is None:
                 try:
                     ans = json.loads(up.body or b"{}")
@@ -943,13 +960,15 @@ class Relay:
             last_sent = self.monotonic()
             while True:
                 try:
-                    ln = q.get(timeout=KEEPALIVE_S)
+                    ln = q.get(timeout=min(KEEPALIVE_S, remaining()))
                 except queue.Empty:
+                    remaining()
                     keepalives += 1
                     self.counters.refresh(held)
                     last_sent = self.monotonic()
                     yield b": keep-alive\n\n"
                     continue
+                remaining()
                 if not ln:
                     break
                 s = ln.strip()
@@ -978,8 +997,14 @@ class Relay:
                         if not isinstance(ch, dict) or not isinstance(ch.get("delta") or {}, dict):
                             raise Refused(502, "upstream_incomplete")
                         d = ch.get("delta") or {}
-                        if first is None and (d.get("content") or d.get("reasoning_content") or d.get("tool_calls")):
+                        # vLLM may emit reasoning long before any text or tool. Only log timings.
+                        if first is None and (d.get("content") or d.get("reasoning_content")
+                                              or d.get("reasoning") or d.get("tool_calls")):
                             first = self.monotonic()
+                        if "first_content_ms" not in rec and d.get("content"):
+                            rec["first_content_ms"] = int((self.monotonic() - t0) * 1000)
+                        if "first_tool_ms" not in rec and d.get("tool_calls"):
+                            rec["first_tool_ms"] = int((self.monotonic() - t0) * 1000)
                         if not isinstance(d.get("tool_calls") or [], list):
                             raise Refused(502, "upstream_incomplete")
                         choice = ch.get("index", 0)
@@ -1021,6 +1046,7 @@ class Relay:
                 raise Refused(502, "upstream_incomplete")
             for (choice, _), fragments in tools.items():
                 fragments.validate(finishes.get(choice))
+            remaining()
             rec.update(status=200, finish=finish, n_tool_calls=len(tools),
                        ttft_ms=int((first - t0) * 1000) if first is not None else None)  # fmt: skip
             for line in buffered:

@@ -661,7 +661,7 @@ def _relay_refusal(text: str) -> str:
 
 def classify(exit_code: int | None, result: dict | None, stderr: str = "", stopped: bool = False) -> str:
     """The calm reason of a turn that did not end well ('' when it did): stopped | budget | quota | busy | auth |
-    relay_down | context | incomplete | crash. Read from the engine's own exit and words, never shown raw."""
+    timeout | relay_down | context | incomplete | crash. Read from the engine's own exit and words, never shown raw."""
     if stopped:
         return "stopped"
     if result and result.get("ok"):
@@ -672,6 +672,8 @@ def classify(exit_code: int | None, result: dict | None, stderr: str = "", stopp
     text = _diagnostic(result, stderr)
     if exit_code in EXIT_BUDGET or (result or {}).get("subtype") == "error_max_turns":
         return "budget"
+    if re.search(r"\brelay:\s*timeout\b", text):
+        return "timeout"
     refusal = _relay_refusal(text)
     if refusal:
         return "quota" if refusal in _QUOTAS else refusal

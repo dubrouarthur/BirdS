@@ -61,6 +61,7 @@ export const ACCOUNT_STRINGS = {
     "account.reset": "Remise à zéro {when}.",
     "account.logout": "Se déconnecter",
     "account.logout.done": "Vous êtes déconnecté.",
+    "account.logout.error": "Déconnexion non confirmée. Réessayez avant de quitter cet appareil.",
     "account.delete": "Supprimer mon compte",
     "account.delete.title": "Supprimer votre compte ?",
     "account.delete.body":
@@ -165,6 +166,7 @@ export const ACCOUNT_STRINGS = {
     "account.reset": "Resets {when}.",
     "account.logout": "Sign out",
     "account.logout.done": "You are signed out.",
+    "account.logout.error": "Sign-out unconfirmed. Try again before leaving this device.",
     "account.delete": "Delete my account",
     "account.delete.title": "Delete your account?",
     "account.delete.body":

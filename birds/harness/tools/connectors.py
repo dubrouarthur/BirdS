@@ -24,6 +24,8 @@ import hashlib
 import re
 import unicodedata
 
+from birds.harness.connector_intents import public_docs_name
+
 from .opendata import http
 
 REGISTRY = "https://registry.modelcontextprotocol.io/v0/servers"
@@ -76,12 +78,16 @@ GENERIC_SENDS = {
 # ---------------------------------------------------------------- Bird's checked catalogue
 
 
-def _catalogue() -> list[dict]:
+def _catalogue(*, linked_docs: bool = False) -> list[dict]:
     try:
         from birds.web.studio import connectors as catalogue
     except ImportError:  # the harness alone (no web package): the registry and addresses only
         return []
     try:
+        # A previously connected public guide can still be removed by its exact
+        # URL-derived id after it leaves the allowlist. Never offer it for addition.
+        if linked_docs:
+            return catalogue.load()
         shown, only = catalogue.setting()
         if not shown:
             return []
@@ -289,16 +295,22 @@ def connect_mcp(args: dict, ctx) -> str:
     request = " ".join(str(getattr(ctx, "request", "") or "").split())
     name = " ".join(str(args.get("name") or "").split())[:120]
     address = url_in(name) or url_in(request)
+    docs = "" if address or action == "list" else public_docs_name(request) or public_docs_name(name)
+    name = docs or name
     mine = _mine(ctx)
     w: dict = {"type": "connector", "mode": action, "query": (address or name)[:120], "mine": mine}
     if action in ("remove", "list"):
         if action == "remove":
             # A host may serve several distinct connectors, e.g. Wix and Wixel.
-            ids = {connector_id(e["url"]) for e in _catalogue() if _score(name, e["name"], e["id"]) == 3}
+            ids = {connector_id(e["url"]) for e in _catalogue(linked_docs=bool(docs))
+                   if _score(name, e["name"], e["id"]) == 3}
             hits = [c for c in mine if c["id"] in ids]
-            if not hits:
+            if docs:
+                # The UI otherwise offers all linked accounts when there is no match.
+                w["mine"] = hits
+            elif not hits:
                 hits = [c for c in mine if _score(name, c["label"]) >= (3 if ids else 2)]
-            if not hits and not ids:
+            if not docs and not hits and not ids:
                 hits = [c for c in mine if _score(name, c["host"].split(".")[-2] if "." in c["host"] else c["host"]) >= 2]
             w["match"] = hits if len(hits) == 1 else []
         w["asks"] = _asks(action, name, lang)
@@ -310,10 +322,14 @@ def connect_mcp(args: dict, ctx) -> str:
     else:
         # A product name takes precedence over another product from the same publisher.
         cat = [(max(_score(name, e["name"], e["id"]), min(2, _score(name, e["publisher"]))), e) for e in _catalogue()]
-        cat = [(s, e) for s, e in cat if s >= 2]
+        # An exact product is enough. Never pair "Notion Docs" with access to private Notion pages.
+        threshold = 3 if docs or any(s == 3 for s, _ in cat) else 2
+        cat = [(s, e) for s, e in cat if s >= threshold]
         cat.sort(key=lambda x: -x[0])
         found += [_from_catalogue(e, lang) for _, e in cat[:2]]
-        if name and not any(s == 3 or _score(name, e["publisher"]) == 3 for s, e in cat):
+        if docs and not found:
+            w["docs_unavailable"] = True
+        elif name and not any(s == 3 or _score(name, e["publisher"]) == 3 for s, e in cat):
             hosts = {c["host"] for c in found}
             got = search_registry(ctx, name, lang)
             if got is None:
@@ -346,6 +362,8 @@ def _result(w: dict, lang: str) -> str:
                 "remove one on the card or in Settings › Connectors.")  # fmt: skip
     if mode == "remove":
         if not w.get("match"):
+            if not w["mine"]:
+                return _t(lang, "Aucun connecteur correspondant à retirer.", "No matching connector to remove.")
             return ("Aucun connecteur de la personne ne correspond : la carte montre ceux qu'elle a. Dis-le en une "
                     "phrase." if fr else "None of the person's connectors matches: the card shows the ones they "
                     "have. Say so in one sentence.")  # fmt: skip
@@ -355,6 +373,9 @@ def _result(w: dict, lang: str) -> str:
                 "removed until the person clicks; tell them in one sentence to confirm on the card.")  # fmt: skip
     cands = w.get("candidates") or []
     if not cands:
+        if w.get("docs_unavailable"):
+            return _t(lang, "Cette documentation publique est indisponible dans le catalogue. Rien n'est connecté.",
+                      "This public documentation is unavailable in the catalogue. Nothing is connected.")
         if w.get("registry_down"):
             status = ("Le registre MCP officiel ne répond pas et le catalogue vérifié de Bird n'a pas ce nom. "
                       "Propose de réessayer." if fr else

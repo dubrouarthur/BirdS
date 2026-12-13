@@ -81,6 +81,12 @@ async function run(browser, width, lang, colorScheme) {
   await checkCatalogue(".cn-tile img.cn-mono");
   assert.equal(await page.locator(".cn-tile .is-data-gouv").innerText(), "FR");
   await shot("catalogue");
+  const search = page.locator('.cn-query input');
+  await search.fill(lang === "fr" ? "livres d’art" : "photography");
+  await page.waitForFunction(() => document.querySelectorAll(".cn-tile").length === 1);
+  await check('.cn-tile img[src$="#artbook-society"]', 1);
+  await shot("artbooks");
+  await search.fill("");
   await page.locator('[data-host="api.githubcopilot.com"].cn-tile').click();
   await check('.cn-detail img[src$="#github"]', 1);
   await shot("detail");
@@ -94,6 +100,12 @@ async function run(browser, width, lang, colorScheme) {
   await checkCatalogue(".sdc-card img.sdc-mono");
   await page.locator(".sdc-card").first().evaluate((el) => el.scrollIntoView({ block: "center" }));
   await shot("studio");
+  await page.fill("#sdc-search", lang === "fr" ? "liste de lecture" : "reading lists");
+  await page.waitForFunction(() => document.querySelectorAll(".sdc-card").length === 1);
+  await check('.sdc-card img[src$="#most-recommended-books"]', 1);
+  await shot("reading");
+  await page.locator("#sdc-search").press("Escape");
+  assert.equal(await page.locator("#sdc-search").inputValue(), "");
   await page.click("#sdc-open-github");
   await check('.sdc-sheet img[src$="#github"]', 1);
   if (width === 320) {

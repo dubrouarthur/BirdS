@@ -506,6 +506,67 @@ STREAM = [
 ]  # fmt: skip
 
 
+@pytest.mark.parametrize("cut", ["heartbeat", "tool", "admission", "silent"])
+def test_stream_deadline_releases_slot_without_replaying_or_publishing_tools(cut):
+    from birds.workshop.engine import classify
+
+    clock = Clock()
+    logs, calls, closed = [], [], threading.Event()
+    body = json.dumps({**json.loads(BODY), "stream": True}).encode()
+
+    def frames():
+        yield STREAM[1]
+        if cut == "silent":
+            closed.wait(timeout=1)
+        else:
+            clock.sleep(3)
+        if cut == "heartbeat":
+            yield b": ping"
+        yield from STREAM[2:]
+
+    def produce(out):
+        calls.append(out)
+        return R.Upstream(200, lines=frames(), close=closed.set)
+
+    r, _ = make(produce, clock, logs, read_timeout_s=0.15 if cut == "silent" else 2, slots=1)
+    if cut == "silent":
+        # A silent connection must respect the same deadline, even with no incoming bytes.
+        r.monotonic = time.monotonic
+    auth = "Bearer " + tok(now=clock())
+    response = r.complete(auth, body)
+    if cut == "admission":
+        clock.sleep(3)
+    result = b"".join(response.stream)
+    assert b"relay: timeout" in result and b"[DONE]" not in result and b"write_file" not in result
+    assert classify(1, None, result.decode()) == "timeout"
+    assert len(calls) == int(cut != "admission") and (not calls or closed.is_set())
+    assert json.loads(logs[-1])["status"] == 504
+    hold = r._try_hold(r.claims(auth))
+    assert hold
+    r._release(hold)
+
+
+def test_stream_latency_separates_reasoning_text_and_tool_without_recording_them():
+    logs = []
+    up = FakeUpstream(lines=[
+        sse({"choices": [{"delta": {"reasoning": "private reasoning"}}]}),
+        sse({"choices": [{"delta": {"content": "private answer"}}]}),
+        *STREAM[1:],
+    ])
+    r, clock = make(up, logs=logs)
+    auth = "Bearer " + tok(now=clock())
+    response = r.complete(auth, json.dumps({**json.loads(BODY), "stream": True}).encode())
+    clock.sleep(0.125)
+    assert b"private reasoning" in next(response.stream)
+    clock.sleep(0.25)
+    assert b"private answer" in next(response.stream)
+    clock.sleep(0.5)
+    assert b"write_file" in b"".join(response.stream)
+    rec = json.loads(logs[-1])
+    assert (rec["ttft_ms"], rec["first_content_ms"], rec["first_tool_ms"]) == (125, 375, 875)
+    assert "private" not in logs[-1] and "write_file" not in logs[-1]
+
+
 def test_stream_passed_through_with_alias_and_usage(monkeypatch):
     monkeypatch.setattr(R, "KEEPALIVE_S", 0.05)
     up = FakeUpstream(lines=STREAM, delay=0.12)  # silent longer than the keep-alive period: comments in between

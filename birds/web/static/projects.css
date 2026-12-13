@@ -222,6 +222,9 @@
 .prj-said:empty {
   display: none;
 }
+.prj-said.is-error {
+  color: var(--danger-ink);
+}
 .prj-files {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));

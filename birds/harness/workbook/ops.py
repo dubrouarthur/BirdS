@@ -20,6 +20,7 @@ import re
 from collections import Counter
 
 from birds.harness.workbook import audit as A
+from birds.harness.workbook import chartcache
 from birds.harness.workbook import formula as F
 from birds.harness.workbook import values as V
 from birds.harness.workbook.model import Book, Region, WorkbookError, book_from_openpyxl, build_map
@@ -920,6 +921,8 @@ def _shift_ref(ref: str, axis: str, at: int, count: int) -> str | None:
     """A1 text (no sheet) shifted for rows (``axis`` « r ») or columns (« c ») inserted (count > 0) or deleted
     (count < 0) at ``at``. None when the reference is deleted entirely."""
     try:
+        if ":" not in ref:
+            parse_cell(ref)  # a defined name can look like a bare column label
         a = parse_area(ref)
     except RefError:
         return ref
@@ -981,6 +984,21 @@ def shift_formula(formula: str, home: str, target: str, axis: str, at: int, coun
     return "".join(out)
 
 
+def _chart_refs(wb, sheet):
+    """Only direct links to this sheet. A dashboard can live on a different sheet from its data."""
+    seen = set()
+    for home, _, ref, _ in chartcache.sources(wb):
+        source, address = split_sheet(ref.f)
+        if (source or home).lower() != sheet.lower() or id(ref) in seen:
+            continue
+        try:
+            parse_area(address)
+        except RefError:
+            continue
+        seen.add(id(ref))
+        yield ref, source, address
+
+
 def _shift_everything(state: State, sheet: str, axis: str, at: int, count: int) -> int:
     """Formulas of every sheet, defined names, tables, merged cells, conditional formats and validations of
     ``sheet``, charts' references, frozen panes: shifted for the rows / columns inserted or deleted."""
@@ -1033,12 +1051,17 @@ def _shift_everything(state: State, sheet: str, axis: str, at: int, count: int) 
         from openpyxl.worksheet.cell_range import MultiCellRange as MCR
 
         dv.sqref = MCR(" ".join(r for r in rngs if r) or "A1")
-    for ch in getattr(ws, "_charts", []):
-        for s in getattr(ch, "series", []):
-            for ref_obj in (getattr(s, "val", None), getattr(s, "cat", None), getattr(s, "tx", None)):
-                num = getattr(ref_obj, "numRef", None) or getattr(ref_obj, "strRef", None)
-                if num is not None and num.f:
-                    num.f = shift_formula("=" + num.f, sheet, sheet, axis, at, count)[1:]
+    for ref, _, address in _chart_refs(state.wb, sheet):
+        shifted = _shift_ref(address, axis, at, count)
+        if shifted is None:
+            # Nothing remains to refresh on export. Don't keep displaying deleted data.
+            ref.f = "#REF!"
+            if hasattr(ref, "numCache"):
+                ref.numCache = None
+            else:
+                ref.strCache = None
+        elif shifted != address:
+            ref.f = ref.f[: -len(address)] + shifted
     if ws.freeze_panes:
         new = _shift_ref(ws.freeze_panes, axis, at, count) if count > 0 else ws.freeze_panes
         ws.freeze_panes = new
@@ -1363,10 +1386,11 @@ def op_rename_sheet(state, op, touched):
         raise PatchError(f"sheet {new!r} exists", f"la feuille « {new} » existe déjà")
     from openpyxl.formula.tokenizer import Token, Tokenizer
 
+    escaped = old.replace("'", "''").lower()
     for ws in state.wb.worksheets:
         for cell in ws._cells.values():
             v = cell.value
-            if cell.data_type == "f" and isinstance(v, str) and v.startswith("=") and old.lower() in v.lower():
+            if cell.data_type == "f" and isinstance(v, str) and v.startswith("=") and escaped in v.lower():
                 try:
                     items = Tokenizer(v).items
                 except Exception:  # noqa: BLE001
@@ -1384,7 +1408,14 @@ def op_rename_sheet(state, op, touched):
         sh, ref = split_sheet(dn.attr_text or "")
         if sh and sh.lower() == old.lower():
             dn.attr_text = f"{quote_sheet(new)}!{ref}"
-    state.wb[old].title = new
+    for link, source, address in _chart_refs(state.wb, old):
+        if source:
+            link.f = f"{quote_sheet(new)}!{address}"
+    ws = state.wb[old]
+    if old != new and old.lower() == new.lower():
+        # Openpyxl otherwise treats the sheet itself as a duplicate and appends "1".
+        ws.title = "_rename" if old.lower() != "_rename" else "_rename_"
+    ws.title = new
     return {"kind": "rename_sheet", "name": old, "new_name": new}
 
 

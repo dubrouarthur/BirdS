@@ -16,7 +16,8 @@ from birds.harness.intents import Intent
 # a connecting verb must go with it (« Linear vs Jira » is a comparison, « régression linéaire » is maths)
 KNOWN = (
     "jira et confluence", "monday.com", "data.gouv.fr", "cloudflare docs", "documentation openai",
-    "langchain docs", "firecrawl docs", "perplexity docs",
+    "langchain docs", "firecrawl docs", "perplexity docs", "notion docs", "zapier docs", "mintlify docs",
+    "wikimedia enterprise docs", "artbook society", "most recommended books",
     "notion", "linear", "sentry", "github", "gitlab", "stripe", "slack", "jira", "confluence", "atlassian", "asana",
     "hubspot", "figma", "canva", "context7", "hugging face", "huggingface", "cloudflare", "deepwiki", "airtable",
     "monday", "todoist", "intercom", "paypal", "square", "dropbox", "box", "zapier", "google drive", "gmail",
@@ -30,6 +31,12 @@ KNOWN = (
     "planetscale insights", "planetscale", "nuxt ui", "svelte", "documentation astro", "astro docs",
 )  # fmt: skip
 _KNOWN = re.compile(r"\b(?:" + "|".join(re.escape(k) for k in KNOWN) + r")\b", re.I)
+# Keep a request for a public guide distinct from a request to connect a private account.
+_DOC_BRAND = r"Notion|Zapier|Mintlify|Wikimedia Enterprise"
+_PUBLIC_DOCS = re.compile(
+    rf"\b(?:({_DOC_BRAND})(?:'s)?[ -](?:public )?(?:API )?(?:docs|documentation)|"
+    rf"(?:API )?(?:docs|documentation) (?:publique )?(?:(?:de|for) )?(?:l'API )?({_DOC_BRAND}))\b", re.I,
+)
 CUE = re.compile(r"\b(?:connecteurs?|connectors?|serveurs?\s+mcp|mcp\s+servers?|mcp)\b", re.I)
 _URL = re.compile(r"\bhttps?://\S{3,}", re.I)
 _ADD = re.compile(
@@ -72,19 +79,31 @@ _HARDWARE = re.compile(r"\b(?:usb|usb-c|hdmi|jack|rj45|c[âa]ble|prise|fiche|bro
                        re.I)  # fmt: skip
 _DOC_EDIT = re.compile(r"\b(?:dans|du|de\s+la|de\s+ma|au|[àa]\s+la|[àa]\s+ma)\s+(?:le\s+|la\s+|ma\s+|mon\s+)?"
                        r"(?:document|doc|pr[ée]sentation|diapo\w*|slides?|tableau|liste|paragraphe|section|texte|mail|"
-                       r"courriel|graphique|sch[ée]ma|site|page|fichier|code)\b|\b(?:in|from|to)\s+(?:the|my)\s+"
-                       r"(?:document|doc|deck|slides?|table|list|paragraph|section|text|email|chart|page|file)\b",
+                       r"courriel|graphique|sch[ée]ma|site|page|fichier|code|bibliographie)\b|\b(?:in|from|to)\s+(?:the|my)\s+"
+                       r"(?:document|doc|deck|slides?|table|list|paragraph|section|text|email|chart|page|file|bibliography|reading list)\b",
                        re.I)  # fmt: skip
 # a part of a deliverable as the object (« supprime le paragraphe sur Slack »): an edit, never a connector
 _DOC_PART = re.compile(r"\b(?:paragraphes?|sections?|diapos?|diapositives?|slides?|lignes?|colonnes?|phrases?|chapitres?|"
                        r"titres?|puces?|paragraphs?|rows?|columns?|sentences?|chapters?|bullets?|headings?)\b",
                        re.I)  # fmt: skip
 _MATHS = re.compile(r"\b(?:r[ée]gression|regression|alg[èe]bre|algebra|lin[ée]aire\b|equation|[ée]quation|notion\s+de|"
-                    r"notions?\s+(?:d['’]|de\s+base|en)|a\s+notion|the\s+notion)\b", re.I)  # fmt: skip
+                    r"notions?\s+(?:d['’]|de\s+base|en)|(?:a|the)\s+notion(?!\s+docs\b))\b", re.I)  # fmt: skip
 
 
 def _clean(text: str) -> str:
-    return " ".join(str(text or "").replace("’", "'").split())
+    t = " ".join(str(text or "").replace("’", "'").split())
+    if _URL.search(t):
+        return t
+    return _PUBLIC_DOCS.sub(lambda m: (m[1] or m[2]) + " Docs", t)
+
+
+def public_docs_name(text: str) -> str:
+    """Keep the exact public service when the person named only its documentation."""
+    t = _clean(text)
+    m = _PUBLIC_DOCS.search(t)
+    if not m or _URL.search(t) or _KNOWN.search(_PUBLIC_DOCS.sub(" ", t)):
+        return ""
+    return m[0]
 
 
 def _fold(text: str) -> str:
@@ -151,6 +170,8 @@ def veto(text: str) -> str:
         return "connectors false trigger (an edit of a document, a table or a list)"
     if _DOC_PART.search(t) and not named:
         return "connectors false trigger (a part of a document or a deck to edit)"
+    if not named and re.search(r"\b(?:add|remove|delete) the most recommended books\b", t, re.I):
+        return "connectors false trigger (books to add to a list)"
     if _MATHS.search(t) and not named:
         return "connectors false trigger (maths or a figure of speech)"
     if not named and re.search(
@@ -193,6 +214,8 @@ def ground(args: dict, text: str) -> str:
     t = _clean(text)
     if name.lower().startswith(("http://", "https://")):
         return "" if name.rstrip("/") in t or name in t else "address not in the user's words"
+    if re.fullmatch(_DOC_BRAND, name, re.I):
+        t = _PUBLIC_DOCS.sub(" ", t)  # A separate mention of the workspace still counts.
     words = [w for w in re.findall(r"[a-z0-9]+", _fold(name)) if len(w) >= 2]
     said = set(re.findall(r"[a-z0-9]+", _fold(t)))
     joined = _fold(t).replace(" ", "")

@@ -32,6 +32,7 @@ export const CHATUX_STRINGS = {
     // an answer that picks up after a dropped connection
     "rs.reconnecting": "Connexion perdue. Reprise de la réponse…",
     "rs.waiting": "En attente de la suite depuis plus d’une minute…",
+    "rs.sending": "En attente d’une confirmation du serveur…",
     "rs.picking": "Reprise de la réponse en cours…",
     "rs.resumed": "Réponse reprise là où elle s'était arrêtée.",
     "rs.lost": "La connexion a coupé pendant la réponse.",
@@ -96,6 +97,7 @@ export const CHATUX_STRINGS = {
     "qu.steer.seen": "The agent read your message.",
     "rs.reconnecting": "Connection lost. Reconnecting…",
     "rs.waiting": "Waiting for an update for over a minute…",
+    "rs.sending": "Waiting for the server to confirm receipt…",
     "rs.picking": "Picking the answer up again…",
     "rs.resumed": "Answer picked up where it stopped.",
     "rs.lost": "The connection dropped during the answer.",
