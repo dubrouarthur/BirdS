@@ -1430,7 +1430,9 @@ def pick_kit(agent, words: str, lang: str, ctx=None) -> dict | None:
             # never a default kit for a model that codes freely (owner 10/12/2026: « ça charge encore les kits par
             # défaut, il faut laisser le modèle coder »): the rules' guess or a failed call gives no template, no
             # kit.css, no snippets; the pictures, the subject's research and the data sources Bird chose stay
-            out.update(template=codekit.NONE, patterns=[], free=True, open=True,
+            # A free design can still use standalone examples explicitly selected by the model.
+            examples = [n for n in picked.patterns if n in codekit.WEB_PATTERNS] if picked.source == "model" else []
+            out.update(template=codekit.NONE, patterns=examples, free=True, open=True,
                        forced_free=picked.template in codekit.BY_NAME)  # fmt: skip
         from birds.harness import codearms
 

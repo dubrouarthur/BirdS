@@ -46,10 +46,11 @@ let hooks = {}; // { typed() -> text in the box, send(), localOffered(), onUseLo
 // the sign-in flow, shared by the card and the panel: kept across repaints (renderQuota runs at every keystroke)
 const flow = { step: "email", email: "", code: "", sentAt: 0, busy: false, error: "", note: "" };
 let panelView = "main"; // "main" | "delete"
+let resumeOffice; // signing in from the add-in must never send a draft
 let tick = 0;
 let back = null; // the way back from Google / Microsoft (« ?signin=… »), settled once /api/auth/me has answered
 let ssoError = ""; // a calm sentence under the provider buttons
-const DRAFT = "bird.signin.draft"; // the message in the box, kept across the trip to the provider (this tab only)
+const DRAFT = "bird.signin.draft"; // this tab only
 
 const online = () => !!state.health?.accounts && activeMode() === "server";
 const signedIn = () => online() && !!acc.account;
@@ -92,7 +93,7 @@ function takeDraft() {
   }
 }
 
-/** Back from the provider: welcome (and the kept message goes), or a calm sentence where the buttons are. */
+/** Back from the provider. */
 function settleReturn() {
   const was = back;
   back = null;
@@ -102,6 +103,7 @@ function settleReturn() {
     box.value = draft;
     box.dispatchEvent(new Event("input", { bubbles: true }));
   }
+  if (was.url === "/?office=1") return;
   if (was.outcome === "ok" && acc.account) {
     hooks.refresh?.(); // what the server offers this person now (Bird local's closed beta…)
     toast(t(draft ? "account.welcome.sent" : "account.welcome"), "ok");
@@ -186,15 +188,16 @@ async function checkCode() {
   const code = codeDigits(flow.code, CODE_SIZE);
   if (code.length !== CODE_SIZE || flow.busy) return;
   setFlow({ busy: true, error: "", note: "" });
+  const office = resumeOffice;
   const { ok, status, data } = await call("/api/auth/verify", { email: flow.email.trim(), code });
   if (!ok) {
     setFlow({ busy: false, error: authError(status, data?.detail?.code), code: "" });
     return focusField();
   }
-  completeLogin(data);
+  completeLogin(data, office);
 }
 
-function completeLogin(data) {
+function completeLogin(data, office = resumeOffice) {
   acc = accountState({ enabled: true, account: data?.account, offer: acc.offer });
   accQuota = data?.quota || null;
   personChanged();
@@ -203,12 +206,13 @@ function completeLogin(data) {
   if (data?.quota) setQuota(data.quota);
   else refreshQuota();
   paintSide();
+  hooks.refresh?.();
+  if (office) return loadAccount(true);
   const typed = !!hooks.typed?.();
-  hooks.refresh?.(); // what the server offers this person now (Bird local's closed beta…)
   toast(t(typed ? "account.welcome.sent" : "account.welcome"), "ok");
   if (typed) hooks.send?.(); // the message kept in the box goes now
   else $("composer-input")?.focus({ preventScroll: true });
-  loadAccount(true); // the person's workspace: the consent sheet, or their conversations from another device
+  loadAccount(true);
 }
 
 function field(id, attrs) {
@@ -327,7 +331,7 @@ function ssoButtons(where, providers) {
       return h("a", {
         class: "acct-sso-btn",
         id: `acct-sso-${p}-${where}`,
-        href: ssoHref(p, here),
+        href: ssoHref(p, where === "panel" && resumeOffice ? "/?office=1" : here),
         "data-provider": p,
         "aria-describedby": ssoError ? `acct-sso-err-${where}` : null,
         onclick: (e) => {
@@ -622,6 +626,9 @@ function panel() {
     dlg = h("dialog", { id: "account-panel", class: "modal acct-modal", "aria-labelledby": "account-panel-title" });
     dlg.addEventListener("close", () => {
       panelView = "main";
+      const resume = resumeOffice;
+      resumeOffice = null;
+      if (resume && acc.account) return resume();
       const nav = $("nav-account"); // back where the panel was opened, or to the message box (drawer closed)
       if (nav && !nav.closest("[inert]") && nav.offsetParent) nav.focus({ preventScroll: true });
       else $("composer-input")?.focus({ preventScroll: true });
@@ -631,7 +638,8 @@ function panel() {
   return dlg;
 }
 
-export function openPanel() {
+export function openPanel(office) {
+  resumeOffice = office;
   hooks.closeSide?.(); // on a phone, the drawer steps aside for the panel
   const dlg = panel();
   panelView = "main";

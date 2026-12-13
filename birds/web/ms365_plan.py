@@ -41,7 +41,11 @@ _EXAMPLES = {
         'add_textbox: {"op":"add_textbox","text":"Budget","style":"heading"}. '
         "Styles: heading, body, caption. Text up to 140 characters. "
         'align_shape: {"op":"align_shape","position":"center"}. Positions: left, center, right. '
-        "At most one add_textbox and one align_shape. Both target the original selection, never a new slide."
+        "At most one add_textbox and one align_shape. Both target the original selection, never a new slide. "
+        "Use add_slide only for explicit creation. Never recreate, restyle or duplicate the current slide "
+        "by appending another. Do not simulate a photo with text. These actions cannot insert images, "
+        "change backgrounds or set fonts. If needed, leave actions empty and explain the limitation in chat. "
+        "For a photo the user can choose a local image in the pane. Never claim an image was found or added."
     ),
 }
 
@@ -271,6 +275,55 @@ def _powerpoint(actions):
         else:
             return False
     return True
+
+
+_SLIDE = r"(?:slide|diapo(?:sitive)?)"
+_ONE_SLIDE = re.compile(rf"\b(?:une?|an?|one|1) (?:(?:nouvelle|new|single|seule) )?{_SLIDE}\b")
+_PHOTO = r"(?:photo(?:graphie)?|image|picture|illustration|visuel)s?"
+_FORMAT = r"(?:fonts?|police|fond|background|arri[èe]re-plan)"
+
+
+def powerpoint_conflict(instruction, actions):
+    """Reject an incompatible *whole* proposal, never rewrite its target or infer consent from history."""
+    text = " ".join(unicodedata.normalize("NFKC", instruction).casefold().replace("’", "'").split())
+    slides = [a for a in actions if a["op"] == "add_slide"]
+    if actions and actions[0]["op"] == "align_shape" and len(actions) == 1 and re.match(
+        r"(?:(?:please|merci de) )?(?:align\w*|centr\w*|center\w*)\b", text,
+    ):
+        return None  # positioning an existing photo does not require the image file
+    # Keep actions after a topic ("about climate change with a photo"), not the topic itself.
+    requested = re.sub(
+        rf"\b(?:{_SLIDE}s?|pr[ée]sentations?|deck|diaporama) (?:about|on|sur) .*?(?=\b(?:with|avec|"
+        r"including|add|ajoute|insert|ins[èe]re|use|utilise)\b|[.;]|$)", "", text,
+    )
+    requested = re.sub(
+        rf"\b(?:without|sans) (?:(?:une?|an?|the) )?(?:{_PHOTO}|{_FORMAT})\b", "", requested,
+    )
+    if re.search(rf"\b{_PHOTO}\b", requested):
+        return "photo"
+    if re.search(
+        rf"\b{_FORMAT}\b|#[0-9a-f]{{6}}\b|\b{_SLIDE} (?:orange|rouge|noire?|blanc|blanche|bleue?|verte?)\b",
+        requested,
+    ):
+        return "format"
+    if not slides:
+        return None
+    one = _ONE_SLIDE.search(text)
+    if len(slides) > 1:
+        contents = {tuple(" ".join(a[k].casefold().split()) for k in ("title", "body")) for a in slides}
+        singular = one and len(re.findall(rf"\b{_SLIDE}s?\b", text)) == 1
+        if len(contents) != len(slides) or (singular and not re.search(r"\b(?:par|per|each|chaque)\b", text)):
+            return "repeat"
+    if re.search(r"\b(?:pas de|sans|no|don't|do not|never) (?:cr[ée]er? |add |create )?"
+                 rf"(?:une? |a )?(?:nouvelle |new )?{_SLIDE}s?\b", text):
+        return "edit"
+    if not one and re.search(
+        rf"\b(?:(?:la|cette|ma|current|selected|existing|the|this) {_SLIDE}|{_SLIDE} (?:\d+|actuelle|s[ée]lectionn[ée]e)|"
+        r"modifie[rz]?|retouche[rz]?|corrige[rz]?|remplace[rz]?|mets?-la|reformule[rz]?|change[rz]?|"
+        r"edit|update|rewrite|replace|restyle|redesign|make it|set the)\b", requested,
+    ):
+        return "edit"
+    return None
 
 
 def validate(actions, host):

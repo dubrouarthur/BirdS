@@ -28,6 +28,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
+from birds.canvas.codekit import lucide
+from birds.canvas.codekit.web_patterns import project_guide
 from birds.engine import voice
 from birds.harness import deckcode, doccode, docturn
 
@@ -179,12 +181,12 @@ N’invente aucun chiffre. Pour chaque comparaison, vérifie la période, l’un
 Rédige aussi les en-têtes et légendes dans la langue demandée. Conserve les noms propres. Pour comparer des \
 options, aligne-les dans d.compare avec un critère commun par ligne. Chaque diapo apporte un élément nouveau. \
 Une puce déjà lue peut devenir un exemple concret ou une conséquence, si les faits le permettent.
-2. Écris un script birddeck avec {{{FACTS['deck']}}}. Conçois la couverture autour du sujet. Utilise une photo \
-vérifiée et créditée si elle éclaire le propos. Sinon, soigne le titre et l’espace libre. Choisis une palette \
-liée au sujet et réserve l’accent au détail décisif. Aligne les éléments et varie leur échelle. \
-Chaque titre porte un constat que le visuel permet de vérifier. Montre les chiffres demandés. \
-Choisis un graphique modifiable pour une tendance, un schéma légendé avec d.custom, d.draw et d.label pour \
-un mécanisme. Explique ce que le public doit y repérer. Alterne vues d’ensemble et détails selon le récit. \
+2. Écris un script birddeck avec {{{FACTS['deck']}}}. En couverture, choisis une photo vérifiée et créditée \
+si elle sert le sujet. Aère le titre. Adapte la palette au sujet et réserve l’accent au détail décisif. \
+Aligne les éléments et varie leur échelle. Étaye chaque titre par un visuel et les chiffres demandés. \
+Pour une tendance, crée un graphique modifiable. Pour un mécanisme, légende un schéma avec d.custom, \
+d.draw et d.label. Pour plusieurs photos, utilise d.custom(title, notes=...) et un d.photo avec caption= \
+par image. Recadre uniquement sur demande. Alterne vues d’ensemble et détails. \
 Évite les grilles de cartes répétées. Garde tous les éléments demandés visibles. Compte les suites de d.bullets dans le total. Cite les preuves avec source=.
 3. Respecte le total demandé, couverture comprise. Sinon, adapte-le au contenu et au public. \
 En traduction, conserve le nombre, l’ordre et la mise en page sauf demande contraire. \
@@ -206,7 +208,9 @@ show a concrete example or implication if the evidence supports it.
 verified photo if it explains the point. Otherwise rely on a strong title and space. Pick a palette from the \
 subject and reserve the accent for the decisive detail. Align elements and vary scale. Each headline states \
 a finding the visual supports. Show the requested figures. Choose an editable chart for a trend or a labelled \
-diagram with d.custom, d.draw and d.label for a mechanism. Explain where to look. Vary overview and detail \
+diagram with d.custom, d.draw and d.label for a mechanism. For multiple photos use d.custom(title, notes=...) \
+and one d.photo per image with caption=. Keep whole pictures unless cropping was requested. \
+Explain where to look. Vary overview and detail \
 as the story warrants. Avoid recurring grids of cards. Keep all requested items visible. Count any continuation slides from d.bullets. Cite evidence with source=.
 3. Respect the requested total including the cover. Otherwise, choose the slide count to fit the content and audience. \
 For a translation, preserve the slide count, order and layout unless asked otherwise. \
@@ -287,6 +291,18 @@ never guessed; read the output before you write a result.
 4. Your answer: the key results with the computed figures, and what you checked (rows read, missing values, filters \
 applied).
 """},
+    ),
+    Skill(
+        "bird-web-icons", ("read_file", "write_file", "edit"), True,
+        {"fr": "Six icônes SVG Lucide facultatives, intégrées hors ligne avec leur licence.",
+         "en": "Six optional inline Lucide SVG icons with their licence, usable offline."},
+        {lang: lucide.guide(lang) for lang in LANGS},
+    ),
+    Skill(
+        "bird-web-patterns", ("read_file", "write_file", "edit"), True,
+        {"fr": "Exemples HTML/CSS facultatifs hors ligne pour navigation multipage, magazine, sommaire et comparatif.",
+         "en": "Optional offline HTML/CSS for multi-page navigation, magazine layouts, chapter links and comparisons."},
+        {lang: project_guide(lang) for lang in LANGS},
     ),
     Skill(
         "bird-code-project", ("run_shell_command", "edit"), True,
@@ -385,7 +401,12 @@ def offered(skill: Skill, names: dict[str, str], machine: bool) -> bool:
 
 def body(name: str, lang: str, names: dict[str, str]) -> str:
     """The instructions alone, for drivers that supply a skill through the model's system prompt."""
-    return _fill(BY_NAME[name].body["en" if lang == "en" else "fr"], names)
+    text = _fill(BY_NAME[name].body["en" if lang == "en" else "fr"], names)
+    if name == "bird-code-project" and offered(BY_NAME["bird-web-patterns"], names, True):
+        text += ("- Optional HTML/CSS examples for a multi-page site or editorial layouts in bird-web-patterns.\n"
+                 if lang == "en" else
+                 "- Pour un site multipage ou éditorial, exemples HTML/CSS facultatifs dans bird-web-patterns.\n")
+    return text
 
 
 def render(name: str, lang: str = "fr", names: dict[str, str] | None = None) -> str:

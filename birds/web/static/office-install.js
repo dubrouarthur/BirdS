@@ -1,19 +1,26 @@
 import {installers} from "./office-steps.js";
-import {button, h, icon, state} from "./core.js";
+import {openPanel} from "./account.js";
+import {$,button,h,icon,state,t} from "./core.js";
 import {sheet} from "./lazy.js";
 
-export async function openOffice(){
+export async function openOffice(pair){
   await sheet("office-install.css");
   if (document.querySelector("dialog[open]")) return;
   const L=(fr,en)=>state.prefs.lang==="en"?en:fr;
   const link=(text,href)=>h("a",{href,target:"_blank",rel:"noopener noreferrer",text});
-  const modal=h("dialog",{id:"office-install","aria-labelledby":"oi-title"});
-  const close=button("btn-quiet btn-icon","cross",L("Fermer","Close"),()=>modal.close());
+  const modal=h("dialog",{id:"office-install",class:"modal","aria-labelledby":"oi-title"});
+  const close=button("btn-quiet btn-icon","cross",t("close"),()=>modal.close());
   modal.onclose=()=>{
     modal.remove();
-    const nav=document.getElementById("nav-office");
-    (nav.getClientRects().length && getComputedStyle(nav).visibility!=="hidden"?nav:document.getElementById("btn-menu"))?.focus();
+    const nav=$("nav-office");
+    (nav.getClientRects().length && getComputedStyle(nav).visibility!=="hidden"?nav:$("btn-menu"))?.focus();
   };
+  const title=h("h2",{id:"oi-title",text:pair?L("Code Bird pour Office","Bird code for Office"):
+    L("Installer dans Microsoft 365","Install in Microsoft 365")});
+  modal.append(h("header",{class:"modal-head"},title,close));
+  document.body.append(modal);
+  modal.showModal();
+  if(pair)return connect(modal,L);
   const manifest="/microsoft365/manifest.xml";
   const download=button("btn-primary","download",L("Télécharger le XML","Download XML"),async()=>{
     download.disabled=true;
@@ -41,22 +48,6 @@ export async function openOffice(){
     if(document.activeElement===document.body) btn.focus({preventScroll:true});
     status.scrollIntoView({block:"nearest"});
   }
-  const pair=button("btn-outline btn-small","copy",L("Copier un code de connexion","Copy sign-in code"),async()=>{
-    pair.disabled=true;
-    try {
-      const r=await fetch("/api/microsoft365/link",{method:"POST",headers:{"X-Bird-Office":"1"},cache:"no-store",redirect:"error"});
-      if(r.status===401){
-        status.textContent=L("Connectez-vous à Bird dans le chat, puis revenez ici.","Sign in to Bird in chat, then return here.");
-        return;
-      }
-      if(!r.ok) throw Error();
-      const {code}=await r.json();
-      if(!/^bo1_[\w.-]{32,508}$/.test(code)||!modal.open) throw Error();
-      await navigator.clipboard.writeText(code);
-      status.textContent=L("Code copié. Collez-le dans le volet Bird d’Office.","Code copied. Paste it in the Bird pane in Office.");
-    } catch {status.textContent=L("Copie impossible. Vérifiez vos autorisations.","Could not copy. Check your permissions.")}
-    finally {restore(pair)}
-  });
   const copy=button("btn-outline btn-small","copy",L("Copier le lien du complément","Copy add-in link"),async()=>{
     const url="https://www.askbird.io"+manifest;
     try {await navigator.clipboard.writeText(url); status.textContent=L("Lien copié.","Link copied.")}
@@ -66,17 +57,9 @@ export async function openOffice(){
     state.health?.models?.length>0 && !state.health.models.some(m=>m.available);
   const setup=installers({L,modal,status,restore,download,link});
   modal.append(
-    h("header",{},h("span",{class:"oi-mark"},icon("make_document")),
-      h("span",{text:L("Complément Bird · Pilote","Bird add-in · Pilot")}),close),
-    h("h2",{id:"oi-title",text:L("Installer dans Microsoft 365","Install in Microsoft 365")}),
-    h("p",{text:L("Choisissez où vous utilisez Office.",
-      "Choose where you use Office.")}),
     h("div",{class:"oi-apps"},[["Word","make_document"],["Excel","make_sheet"],["PowerPoint","make_slides"]]
       .map(([text,name])=>h("span",{},icon(name),text))),
     ...setup,status,
-    h("details",{},h("summary",{text:L("Se connecter à Bird dans Office","Sign in to Bird in Office")}),
-      h("p",{},L("Si Office vous le demande, ce code autorise les suggestions avec votre compte pendant 15 minutes. Gardez-le privé.",
-        "If prompted by Office, use this private code to allow suggestions on your account for 15 minutes.")),pair),
     h("details",{},h("summary",{text:L("Mon organisation bloque l’installation","My organization blocks installation")}),
       h("p",{},L("Votre administrateur peut déployer le complément dans les ","Your admin can deploy the add-in through "),
         link(L("applications intégrées","Integrated apps"),"https://admin.microsoft.com/#/Settings/IntegratedApps"),L(" de Microsoft 365."," in Microsoft 365.")),copy),
@@ -85,6 +68,70 @@ export async function openOffice(){
     unavailable ? h("p",{class:"oi-off",text:L("Suggestions IA momentanément indisponibles. L’édition manuelle reste accessible.",
       "AI suggestions are temporarily unavailable. Manual editing is still available.")}) : "",
   );
-  document.body.append(modal);
-  modal.showModal();
+}
+
+function connect(modal,L){
+  const task=new AbortController(),status=h("p",{role:"status"}),footer=h("footer");
+  modal.append(status,footer);
+  modal.addEventListener("close",()=>task.abort());
+  function action(label,fn,glyph){
+    const btn=button("btn-primary",glyph,label,fn);
+    footer.replaceChildren(btn);
+    btn.focus();
+  }
+  async function load(){
+    modal.querySelector("button").focus();
+    footer.replaceChildren();
+    status.textContent=L("Création du code…","Getting your code…");
+    const start=Date.now();
+    try{
+      const r=await fetch("/api/microsoft365/link",{method:"POST",headers:{"X-Bird-Office":"1"},
+        cache:"no-store",redirect:"error",signal:task.signal});
+      if(!modal.open)return;
+      if(r.status===401){
+        status.textContent=L("Connectez-vous pour obtenir le code.","Sign in to get your code.");
+        return action(t("account.side.join"),()=>{
+          modal.close();
+          openPanel(()=>openOffice(true));
+        });
+      }
+      if(!r.ok)throw Error();
+      const {code,expires_in:ttl}=await r.json();
+      if(typeof code!=="string"||!/^bo1_[\w-]{1,464}\.[\w-]{43}$/.test(code)||
+        !Number.isInteger(ttl)||ttl<1||ttl>900)throw Error();
+      if(!modal.open)return;
+      const field=h("textarea",{rows:6,readonly:true,autocomplete:"off",spellcheck:"false",
+        "aria-labelledby":"oi-title",onclick:()=>field.select()});
+      const end=start+ttl*1000;
+      const expire=()=>{
+        clearTimeout(timer);
+        field.value="";
+        field.remove();
+        status.textContent=L("Code expiré.","Code expired.");
+        action(L("Nouveau code","New code"),load);
+      };
+      const timer=setTimeout(expire,end-Date.now());
+      task.signal.onabort=()=>{clearTimeout(timer);field.value=""};
+      field.value=code;
+      status.before(field);
+      status.textContent=L("Code privé · Valable ","Private code · Valid for ")+Math.ceil(ttl/60)+" min";
+      action(t("act.copy"),async()=>{
+        if(Date.now()>=end)return expire();
+        try{
+          await navigator.clipboard.writeText(code);
+          if(field.isConnected)status.textContent=t("code.copied")+L(" Collez-le dans Office."," Paste it in Office.");
+        }catch{
+          if(!field.isConnected)return;
+          field.focus();
+          field.select();
+          status.textContent=L("Copiez le code sélectionné.","Copy the selected code.");
+        }
+      },"copy");
+    }catch{
+      if(!modal.open)return;
+      status.textContent=L("Code indisponible.","Code unavailable.");
+      action(t("turn.retry"),load);
+    }
+  }
+  load();
 }

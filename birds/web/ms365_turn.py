@@ -157,9 +157,12 @@ def plan(*, settings, state, owner, host, instruction, lang, cancel) -> list[dic
         selection=None,
     )
     try:
-        return ms365_plan.parse(answer, host)
+        actions = ms365_plan.parse(answer, host)
     except ValueError:
         raise Unavailable("invalid") from None
+    if host == "powerpoint" and ms365_plan.powerpoint_conflict(instruction, actions):
+        raise Unavailable("invalid")
+    return actions
 
 
 def _chat_message(text):
@@ -341,6 +344,54 @@ def _budget_reply(reply, instruction, lang, *, has_selection=False):
     return reply
 
 
+def _powerpoint_reply(reply, instruction, lang):
+    claims_success = re.match(
+        r"(?i)(?:applied and checked|j['’]ai (?:ajouté|modifié|inséré)|i (?:have )?(?:added|changed|inserted))\b",
+        reply["message"],
+    )
+    if not reply["actions"] and not claims_success:
+        return reply  # advice or a clarifying question
+    issue = ms365_plan.powerpoint_conflict(instruction, reply["actions"])
+    if not issue and not claims_success:
+        return reply
+    fr = first_lang(instruction, lang) == "fr"
+    if not issue and reply["actions"]:
+        return {**reply, "message": (
+            "Vérifiez les modifications proposées avant de les appliquer."
+            if fr else "Review the proposed changes before applying them."
+        )}
+    if issue == "photo":
+        message = (
+            "Sélectionnez la diapositive à modifier. Dans le volet Bird, utilisez « Choisir une photo » "
+            "pour joindre le fichier local et vérifiez la mise en forme avant de valider."
+            if fr else
+            "Select the slide to edit. In the Bird pane, use “Choose a photo” to attach a local file "
+            "and check the formatting before applying."
+        )
+    elif not reply["actions"]:
+        message = "Aucun changement n’a été appliqué." if fr else "No changes have been applied."
+    elif issue == "repeat":
+        message = (
+            "La proposition ajouterait des diapositives en double ou en trop. Quel contenu souhaitez-vous sur chacune ?"
+            if fr else "The proposal would add duplicate or extra slides. What should each slide contain?"
+        )
+    elif issue == "format":
+        message = (
+            "La proposition ne reprend pas la mise en forme demandée. Pour conserver la diapositive, "
+            "sélectionnez-la et réglez directement le fond ou la police dans PowerPoint."
+            if fr else "The proposal misses the requested formatting. To keep the slide, "
+            "select it and set its background or font in PowerPoint."
+        )
+    else:
+        message = (
+            "La proposition ajouterait du contenu sans modifier la diapositive comme demandé. "
+            "Sélectionnez la diapositive à modifier et précisez l’élément à changer."
+            if fr else "The proposal would add content without making the requested edit. "
+            "Select the slide and specify which element to change."
+        )
+    return {"actions": [], "message": message}
+
+
 def chat(*, settings, state, owner, host, instruction, lang, cancel, history=None, selection=None) -> dict:
     """The HTTP boundary validates the complete transcript and optional range before charging."""
     if selection is not None:
@@ -367,6 +418,8 @@ def chat(*, settings, state, owner, host, instruction, lang, cancel, history=Non
         raise Unavailable("invalid") from None
     if not valid_reply(reply, host):
         raise Unavailable("invalid")
+    if host == "powerpoint":
+        return _powerpoint_reply(reply, instruction, lang)
     return _budget_reply(reply, instruction, lang, has_selection=selection is not None) if host == "excel" else reply
 
 

@@ -145,7 +145,7 @@ def test_read_only_request_out_of_time_does_not_claim_a_save(scenario, tmp_path,
 
 @pytest.mark.parametrize("lang", ["fr", "en"])
 @pytest.mark.parametrize("case", [
-    "notes", "same", "expired", "moved", "partial", "optional", "stop_unavailable", "stop_complete",
+    "notes", "same", "visual", "expired", "moved", "partial", "optional", "stop_unavailable", "stop_complete",
 ])
 def test_page_check_follows_the_accepted_tree(
         scenario, tmp_path, monkeypatch, capsys, lang, case):  # noqa: F811
@@ -173,7 +173,7 @@ def test_page_check_follows_the_accepted_tree(
 
     def workspace(*args, on_commit, **kwargs):
         def harvest(*_):
-            if case == "same":
+            if case in ("same", "visual"):
                 return sync.Accepted(None)
             sha, _ = repo.commit({"index.html": b"<h1>Saved</h1>", "notes.md": b"Notes"}, "Save")
             saved = sync.Accepted(sha, changed=["notes.md"])
@@ -193,12 +193,14 @@ def test_page_check_follows_the_accepted_tree(
     monkeypatch.setattr(atelier_turn, "Workspace", workspace)
     monkeypatch.setattr(pagecheck, "check", check)
     verdict = "Terminé." if lang == "fr" else "Done."
-    steps = [] if case == "optional" else [("mcp__preview__check_page", {"entry": "index.html"}, False)]
+    steps = [] if case in ("optional", "visual") else [("mcp__preview__check_page", {"entry": "index.html"}, False)]
     _stream(ws, steps, verdict)
     req.runner_ask = False
     req.atelier_turn = lambda **kw: atelier_turn.drive(**{**args, **kw})
     agent.cfg = Obj()
     extra = {"base": base, "token": args["token"], "names": ["index.html"]}
+    if case == "visual":
+        extra.update(visual_edit=True, words="Tout le site en orange")
     run = atelier_turn.attempt(agent, req, ctx, extra, args["prompt"], [], lang, False)
     event, receipt = _last_event(capsys), ctx.atelier_receipt.read()
     cards = [w for w in run.widgets if w["type"] == "pagecheck"]
@@ -212,9 +214,9 @@ def test_page_check_follows_the_accepted_tree(
     assert bool(run.report.get("atelier_incomplete")) is partial
     assert receipt["end"] and not receipt["failed"] and receipt["incomplete"] is partial
     assert event["outcome"] == ("partial" if partial else "completed")
-    assert seen == ([repo.ref()] if case in ("notes", "same") else [])
-    assert (verdict in run.answer) is not partial
-    if case in ("notes", "same"):
+    assert seen == ([repo.ref()] if case in ("notes", "same", "visual") else [])
+    assert (verdict in run.answer) == (not partial and case != "visual")
+    if case in ("notes", "same", "visual"):
         assert len(cards) == 1 and cards[0]["status"] == "verified"
     elif case == "expired":
         assert len(cards) == 1 and cards[0]["status"] == "unverified" and cards[0]["reason"] == "time"

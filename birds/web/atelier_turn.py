@@ -380,8 +380,9 @@ def attempt(agent, request, ctx, extra, prompt, history, lang, tainted):
         receipt.canvas = (extra.get("aid"), extra.get("version") or None)
     if hasattr(ctx, "atelier_capacity"):
         del ctx.atelier_capacity  # a previous attempt is not evidence about this project
+    review = {"visual_edit": extra["words"]} if extra.get("visual_edit") else {}
     result = execute(agent=agent, request=request, ctx=ctx, projects=codegit_web.STORE,
-                     token=extra["token"], prompt=prompt, history=history, lang=lang)
+                     token=extra["token"], prompt=prompt, history=history, lang=lang, **review)
     if result is None:
         # A stop during preparation must never start the classic loop.
         if cancel is not None and cancel.is_set():
@@ -427,7 +428,13 @@ def _finalize(run, commits, agent, ctx, extra, lang):
                        "Aucun fichier n’a été enregistré dans le projet.")
             details = _without_verdict(run.answer, unsaved=True)
             run.answer = (details + "\n\n" if details else "") + no_file
-        run.chips = [canvas_web.retry_chip(extra["words"], lang)]
+        retry = canvas_web.retry_chip(extra["words"], lang)
+        if run.report.get("engine_failure") == "timeout":
+            # There is no saved revision to resume. Let the person inspect or
+            # amend the original request before they start another run.
+            run.chips = [{**retry, "kind": "fill"}, atelier_plan.timeout_choices(lang)[1]]
+        else:
+            run.chips = [retry]
         return run
     # Never replay an already started task through the conventional loop.
     loop = SimpleNamespace(agent=agent, extra={**extra, "reasked": True, "page": False},
@@ -445,7 +452,9 @@ def _finalize(run, commits, agent, ctx, extra, lang):
     # A picture receipt can replace the model's answer during finalization.
     if notice and not run.answer.startswith(notice) and not run.report.get("project_error"):
         run.answer = notice + "\n\n" + run.answer
-    if run.report.get("atelier_plan_open") and not run.report.get("project_error"):
+    if run.report.get("engine_failure") == "timeout" and not run.report.get("project_error"):
+        run.chips = atelier_plan.timeout_choices(lang)
+    elif run.report.get("atelier_plan_open") and not run.report.get("project_error"):
         run.chips = [atelier_plan.resume_chip(lang), *(run.chips or [])[:2]]
     return run
 
@@ -456,7 +465,7 @@ def _check_stop(ctx, receipt):
         ctx.cancel.set()
 
 
-def drive(*, settings, owner, state, agent, request, ctx, projects, token, prompt, history, lang):
+def drive(*, settings, owner, state, agent, request, ctx, projects, token, prompt, history, lang, visual_edit=""):
     """Only fall back before launch. A new jail per turn avoids stale uploads and concurrent writers
     sharing a token file. Git plus the recent conversation are the continuation across VM replacements."""
     from birds.harness.agent import Run, Step
@@ -555,6 +564,8 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                                web="on" if web_tools else "off-admin")
         system += atelier_sources.instructions(web_tools, policy)
         system += (f"\nBudget: {seconds}s, {budget.generations} turns, {budget.calls} tool calls. "
+                   "For a large follow-up, save the first useful change early, then work incrementally. "
+                   "Reuse existing files and assets. Avoid repeated searches for the same missing image. "
                    "You decide when to end the turn. Saving a file or passing a check is not a stop signal. "
                    "Inspect the current files before editing. Keep the requested goal and acceptance checks in "
                    "your plan. Test the changed behavior. Never weaken a test to pass. After a failure, fix its "
@@ -652,7 +663,9 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                 _check_stop(ctx, receipt)
             page = None
             head = commits[-1] if commits else None
-            previewed = any(s.tool == "check_page" and not s.error for s in run.steps)
+            # A request to correct the rendering needs evidence even if the CLI
+            # concludes that the source already contains the desired style.
+            previewed = bool(visual_edit) or any(s.tool == "check_page" and not s.error for s in run.steps)
             # A successful CLI preview can accompany a README-only commit or an
             # identical harvest. Neither prepares an HTML snapshot at save time.
             # Re-read only the accepted revision, never another writer's live tree.
@@ -665,7 +678,7 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                 page = snapshot.verify(head=head, target=target, layout=layout if commits else "",
                                        session=route.session_for(secret, owner, project + turn_id + "-page"),
                                        client=ws._client, health=health, ctx=ctx,
-                                       reviewer=agent.llm if vision else None)
+                                       reviewer=agent.llm if vision else None, visual_edit=visual_edit)
                 _check_stop(ctx, receipt)
         if result.ok and ctx.cancel.is_set():
             # Keep the commit and usage, but never publish screenshots from a cancelled review.
@@ -732,6 +745,8 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
             run.report["atelier_incomplete"] = True
         if reason or (not commits and (checks.wrote or _SAVED.match(run.answer.lstrip(" #*✅-")))):
             run.answer = _without_verdict(run.answer, unsaved=not commits or bool(save_note))
+            if visual_edit and reason == "page_issue":
+                run.answer = ""
         elif page and not page["checked"]:
             run.answer = _without_verdict(run.answer, unsaved=not commits)
             if not run.answer and commits:

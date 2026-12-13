@@ -21,6 +21,8 @@ from uuid import NAMESPACE_URL, uuid5
 from lxml import etree as ET
 from PIL import Image, ImageDraw
 
+from birds.canvas import native_runs
+
 P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
 A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
@@ -576,30 +578,8 @@ def _replace_runs(p, br, runs, text):
     if len(nodes) == 1:
         _write_run(nodes[0], text)
         return
-    old = "".join(t.text for t in nodes)
-    # Bound the quadratic diff for long pastes, as in the Word editor.
-    if len(old) * len(text) <= 1_000_000:
-        matches = SequenceMatcher(None, old, text).get_matching_blocks()
-    else:
-        start = end = 0
-        while start < min(len(old), len(text)) and old[start] == text[start]:
-            start += 1
-        while end < min(len(old), len(text)) - start and old[-1 - end] == text[-1 - end]:
-            end += 1
-        matches = [(0, 0, start), (len(old) - end, len(text) - end, end), (len(old), len(text), 0)]
-    # A pasted replacement may be tiny compared with the source. Store one
-    # boundary per run rather than allocating an owner for every old character.
-    ends = list(accumulate(len(node.text) for node in nodes))
-    pieces = [[] for _ in nodes]
-    i = j = 0
-    for start, at, length in matches:
-        if at > j:
-            pieces[bisect_right(ends, min(i, len(old) - 1))].append(text[j:at])
-        for offset in range(start, start + length):
-            pieces[bisect_right(ends, offset)].append(old[offset])
-        i, j = start + length, at + length
-    for node, chunks in zip(nodes, pieces, strict=True):
-        _write_run(node, "".join(chunks))
+    for node, value in zip(nodes, native_runs.rewrite([n.text for n in nodes], text), strict=True):
+        _write_run(node, value)
 
 
 def _plain_run(props, text):

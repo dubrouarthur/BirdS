@@ -425,7 +425,7 @@ export function officeChat({$,tr,app,host,hint,capture,check,reset}){
         });
       };
     }
-    const deck=apply.slides?.();
+    const deck=apply?.slides?.();
     let slide=0;
     actions.forEach((action,i)=>{
       const step=steps.children[i];
@@ -490,7 +490,7 @@ export function officeChat({$,tr,app,host,hint,capture,check,reset}){
       if(history.length)body.history=history.slice(-6);
       return body;
     },
-    answer(text,message,actions){
+    answer(text,message,actions,local=false){
       const reply=node("div","ec-reply");
       reply.append(renderReply(message,app));
       const note=node("small","ec-result");
@@ -502,8 +502,11 @@ export function officeChat({$,tr,app,host,hint,capture,check,reset}){
         assistant.content=proposalHistory(label,message,actions,tr);
       }
       if(meta)record(meta);
-      history.push({role:"user",content:text.trim()},assistant);
-      if(history.length>6)history.splice(0,2);
+      // A local worksheet operation must never become part of a later request.
+      if(!local){
+        history.push({role:"user",content:text.trim()},assistant);
+        if(history.length>6)history.splice(0,2);
+      }
       last={assistant,note,record};pending=null;
       while(log.childElementCount>24)log.firstElementChild.remove();
       goal.value="";goal.style.height="";

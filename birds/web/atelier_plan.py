@@ -66,3 +66,18 @@ def resume_chip(lang):
     return {"label": "Reprendre le plan",
             "prompt": "Reprends ce projet. Compare les fichiers enregistrés à ma dernière demande, termine "
                       "uniquement les étapes restantes et vérifie le résultat."}
+
+
+def timeout_choices(lang, *, office=False):
+    """Offer an editable next request. Never replay a command or a write on timeout."""
+    if lang == "en":
+        resume = ("Resume my last document request from the latest available file. Keep my edits, finish only "
+                  "the missing changes and check the result." if office else resume_chip(lang)["prompt"])
+        return [{"label": "Resume", "kind": "fill", "prompt": resume},
+                {"label": "Review progress", "kind": "fill",
+                 "prompt": "Without changing anything, show what was saved and what remains to be done."}]
+    resume = ("Reprends ma demande sur le dernier fichier disponible. Conserve mes retouches, termine uniquement "
+              "les modifications manquantes et vérifie le résultat." if office else resume_chip(lang)["prompt"])
+    return [{"label": "Reprendre", "kind": "fill", "prompt": resume},
+            {"label": "Faire le point", "kind": "fill",
+             "prompt": "Sans rien modifier, indique ce qui a été enregistré et ce qui reste à faire."}]

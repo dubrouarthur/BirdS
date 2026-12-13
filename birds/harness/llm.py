@@ -356,15 +356,22 @@ class CompletionsClient:
 
     def _post(
         self, body: dict, read_timeout: float, on_piece, url: str | None = None, meta: dict | None = None,
-        piece=None,
+        piece=None, *, deadline=None, cancel=None,
     ) -> tuple[int | None, int | None]:
         import httpx
+
+        def check_wait():
+            if cancel is not None and cancel.is_set():
+                raise Cancelled
+            if deadline is not None and time.monotonic() >= deadline:
+                raise EndpointError("timeout", "the model endpoint did not answer in time")
 
         target, headers, ext = self._target(url)
         piece = piece or _piece  # the chat route reads reasoning and tool calls too (chatroute.ChatDeltas)
         timeout = httpx.Timeout(read_timeout, connect=min(15.0, read_timeout))
         try:
             with self.http.stream("POST", target, json=body, headers=headers, extensions=ext, timeout=timeout) as r:
+                check_wait()
                 if meta is not None:
                     meta["headers_at"] = time.monotonic()
                     meta["sse"] = "text/event-stream" in r.headers.get("content-type", "")
@@ -380,6 +387,7 @@ class CompletionsClient:
                     raise _Renamed(alias)
                 if "text/event-stream" not in r.headers.get("content-type", ""):
                     raw = r.read() or b"{}"  # the server answered in one piece
+                    check_wait()
                     try:
                         data = json.loads(raw)
                     except ValueError:
@@ -396,6 +404,9 @@ class CompletionsClient:
                     return _usage(data)
                 tin = tout = None
                 for line in r.iter_lines():
+                    # HTTPX limits idle socket reads only. Even blank lines and keepalives can
+                    # keep a generation open past the caller's deadline without reaching on_piece.
+                    check_wait()
                     if not line.startswith("data:"):
                         continue
                     payload = line[5:].strip()
@@ -419,7 +430,10 @@ class CompletionsClient:
                         break
                 return tin, tout
         except _Renamed as e:
-            return self._post({**body, "model": e.alias}, read_timeout, on_piece, url, meta, piece)
+            check_wait()
+            remaining = read_timeout if deadline is None else min(read_timeout, deadline - time.monotonic())
+            return self._post({**body, "model": e.alias}, remaining, on_piece, url, meta, piece,
+                              deadline=deadline, cancel=cancel)
         except httpx.TimeoutException:
             raise EndpointError("timeout", "the model endpoint did not answer in time") from None
         except httpx.HTTPError as e:
@@ -560,7 +574,7 @@ class CompletionsClient:
                 raise EndpointError("timeout", "no time left to call the model endpoint")
             try:
                 tin, tout = self._post(body, min(self.timeout, left), on_piece, _url, meta,
-                                       conv.feed if conv is not None else None)
+                                       conv.feed if conv is not None else None, deadline=deadline, cancel=cancel)
                 if conv is not None and not cutter.done:
                     conv.finish = conv.finish or meta.get("finish_reason")
                     on_piece(conv.flush())  # held content, the reasoning closed, the calls in the model's format

@@ -9,7 +9,7 @@ Essayer d’abord sur une copie. Le complément demande à Office l’autorisati
 ### Windows et Mac
 
 1. Enregistrer ses documents et quitter Word, Excel et PowerPoint. Sur Mac, ouvrir chaque application installée au moins une fois pour initialiser son profil, puis la quitter avec **⌘Q**.
-2. Ouvrir [Installer dans Microsoft 365](https://www.askbird.io/?office=1), choisir Windows ou Mac, puis **Copier la commande**. Coller la ligne dans Windows PowerShell ou dans Terminal sur Mac et appuyer sur Entrée. La commande télécharge le script sur www.askbird.io, vérifie son empreinte SHA-256 et ouvre le menu. Si la vérification échoue, rouvrir le guide et copier la commande à jour.
+2. Ouvrir [Installer dans Microsoft 365](https://www.askbird.io/?office=install), choisir Windows ou Mac, puis **Copier la commande**. Coller la ligne dans Windows PowerShell ou dans Terminal sur Mac et appuyer sur Entrée. La commande télécharge le script sur www.askbird.io, vérifie son empreinte SHA-256 et ouvre le menu. Si la vérification échoue, rouvrir le guide et copier la commande à jour.
 
    Pour installer Bird manuellement, télécharger et extraire le ZIP adapté au poste, puis ouvrir le lanceur avec le compte utilisateur habituel.
 
@@ -44,7 +44,7 @@ Le manifeste public porte l’identifiant `0264b839-7b44-42ac-b713-61cc3600fe69`
 
 La discussion et les suggestions hébergées nécessitent un compte Bird connecté.
 
-Si Office ne partage pas la session du navigateur, suivre **Obtenir un code dans Bird**. Dans [Bird](https://www.askbird.io/?office=1), se connecter puis choisir **Copier un code de connexion**. Coller ce code temporaire dans le champ masqué du volet et renvoyer la demande. Le code est réservé à cet usage pendant 15 minutes. Il est transmis dans l’en-tête `X-Bird-Office-Code` et reste en mémoire dans le volet. **Oublier** le retire du volet. Le volet le retire aussi à la fermeture ou après un refus d’authentification. Ne jamais coller de clé API.
+Si Office ne partage pas la session du navigateur, suivre **Obtenir un code dans Bird**. Dans [Bird](https://www.askbird.io/?office=1), se connecter puis choisir **Copier**. Coller ce code temporaire dans le champ masqué du volet et renvoyer la demande. Le code est réservé à cet usage pendant 15 minutes. Il est transmis dans l’en-tête `X-Bird-Office-Code` et reste en mémoire dans le volet. **Oublier** le retire du volet. Le volet le retire aussi à la fermeture ou après un refus d’authentification. Ne jamais coller de clé API.
 
 ## Discuter avec Bird
 

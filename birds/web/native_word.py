@@ -16,13 +16,14 @@ import unicodedata
 import zipfile
 from copy import copy
 from dataclasses import dataclass, field
-from difflib import SequenceMatcher
 from heapq import heappop, heappush
 from itertools import groupby, pairwise
 from urllib.parse import unquote
 
 from lxml import etree as ET
 from PIL import Image, ImageOps
+
+from birds.canvas import native_runs
 
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _WP = "{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}"
@@ -812,35 +813,9 @@ def _set_text(node, text):
 
 
 def _rewrite(block, text):
-    old = block.info["text"]
     parts = [_content(n) for n in block.nodes]
-    if len(parts) == 1 or not old:
-        block.nodes[:1] = _set_text(block.nodes[0], text)
-        return
-    # Keep every matching character on its own run. Bound the quadratic diff on
-    # long paragraphs by matching their unchanged prefix and suffix instead.
-    owners = [i for i, s in enumerate(parts) for _ in s]
-    if len(old) * len(text) <= 1_000_000:
-        matches = SequenceMatcher(None, old, text).get_matching_blocks()
-    else:
-        end = min(len(old), len(text))
-        a = b = 0
-        while a < end and old[a] == text[a]:
-            a += 1
-        while b < end - a and old[-b - 1] == text[-b - 1]:
-            b += 1
-        matches = [(0, 0, a), (len(old) - b, len(text) - b, b), (len(old), len(text), 0)]
-    result = [[] for _ in parts]
-    i = j = 0
-    for start, at, length in matches:
-        if at > j:
-            result[owners[min(i, len(old) - 1)]].append(text[j:at])
-        for k in range(length):
-            result[owners[start + k]].append(old[start + k])
-        i, j = start + length, at + length
     nodes = []
-    for node, previous, chunks in zip(block.nodes, parts, result, strict=True):
-        updated = "".join(chunks)
+    for node, previous, updated in zip(block.nodes, parts, native_runs.rewrite(parts, text), strict=True):
         nodes.extend(_set_text(node, updated) if updated != previous else [node])
     block.nodes = nodes
 

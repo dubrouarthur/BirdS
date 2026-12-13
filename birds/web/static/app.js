@@ -1470,6 +1470,7 @@ function trapDrawer(e) {
   }
 }
 const closeDrawer = () => isNarrow() && setSidebar(false);
+const showOffice = pair => import("./office-install.js").then(m=>m.openOffice(pair),needEngine);
 
 // — the profile row (N3)
 // One row pinned at the foot of the sidebar: the person's initials and name, « Se connecter », or « Sur cet appareil »
@@ -3962,6 +3963,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       break;
     }
     case "error":
+      if (event.code === "turn_gone") turn.resume = null;
       turn.error = event.code === "rate_limited" ? rateLimitError(event) : {
         code: event.code || "internal",
         message: event.code === "turn_gone" ? t("rs.gone") : String(event.message || t("turn.error")),
@@ -4081,14 +4083,20 @@ const backOnline = (ms, signal) =>
       })
     : Promise.resolve();
 
-// Resume a stream at frame n. Explicit project checks make one request per click.
+function streamNotice(turn, key) {
+  if (turn.ui?.streamNotice === key) return;
+  (turn.ui ||= {}).streamNotice = key;
+  if (state.conv?.turns.includes(turn)) updateTurn(turn);
+}
+
+// Explicit project checks make one request per click.
 async function reattach(turn, controller, setAttempt, said = "rs.reconnecting") {
   const r = turn.resume;
   if (!r?.id) return null;
-  turn.reconnecting = true;
-  const notice = !r.tries && state.conv?.turns.includes(turn) ? toast(t(said)) : null;
+  streamNotice(turn, said);
+  if (!r.tries && state.conv?.turns.includes(turn)) announce(t(said));
   try {
-    // A proxy can return 200 and immediately close the stream. Only a new frame resets the backoff.
+    // Only a new frame resets the backoff.
     for (const wait of r.project ? [0] : RESUME_WAITS.slice(r.tries || 0)) {
       await pause(wait, controller.signal);
       controller.signal.throwIfAborted();
@@ -4104,7 +4112,7 @@ async function reattach(turn, controller, setAttempt, said = "rs.reconnecting") 
           cache: "no-store",
         });
         if (res.status === 404) {
-          r.gone = true; // ended long ago, or asked of another instance: « Réessayer » runs it again
+          r.gone = true;
           return null;
         }
         if (res.ok && res.body) return res;
@@ -4114,8 +4122,7 @@ async function reattach(turn, controller, setAttempt, said = "rs.reconnecting") 
     }
     return null;
   } finally {
-    notice?.remove();
-    turn.reconnecting = false;
+    streamNotice(turn);
   }
 }
 
@@ -4270,16 +4277,26 @@ async function runTurn(turn, extra = {}, partial = null) {
   let late = false; // « final » came with events still to read (readLate)
   let events = null;
   const ticker = window.setInterval(tick, 1000);
-  // A silent stream has missed several 10 s heartbeats.
-  let stalled = false;
-  let lastByte = Date.now();
-  let watchdog = 0;
-  let attempt = null; // the AbortController of the current read, linked to `controller` (the person's Stop)
+  let stalled = false, lastByte, lastFrame, attempt, watchdog;
   const onVisible = () => {
-    if (!document.hidden) lastByte = Date.now(); // a background tab's reads were paused, not lost
+    if (!document.hidden) lastByte = Date.now();
+  };
+  // Each GET gets its own silence window, including the wait for headers.
+  const watch = next => {
+    attempt = next;
+    lastByte = lastFrame = Date.now();
+    if (watchdog) return;
+    document.addEventListener("visibilitychange", onVisible);
+    watchdog = window.setInterval(() => {
+      if (document.hidden) return;
+      if (Date.now() - lastByte > STALL_MS) {
+        stalled = true;
+        attempt.abort();
+      } else if (!finished && !turn.answer && !turn.ui?.streamNotice && turn.status === "running" && Date.now() - lastFrame >= 60000)
+        streamNotice(turn, "rs.waiting");
+    }, 5000);
   };
   try {
-    // reattach: a turn the server still runs (a reload during the answer): read on, nothing sent again
     const { resend, reattach: reattachOnly, ...rest } = extra;
     extra = rest;
     if (!conv.cid) conv.cid = randomId();
@@ -4299,7 +4316,7 @@ async function runTurn(turn, extra = {}, partial = null) {
     }
     attempt = linkedAbort(controller);
     let response = reattachOnly
-      ? await reattach(turn, controller, (a) => (attempt = a), "rs.picking")
+      ? await reattach(turn, controller, watch, "rs.picking")
       : await fetch("/api/chat", {
           method: "POST",
           headers: { ...current, Accept: "text/event-stream" },
@@ -4353,22 +4370,18 @@ async function runTurn(turn, extra = {}, partial = null) {
       };
       if (liveId) saveConv(conv); // a reload from here on finds the turn to read on
     }
-    lastByte = Date.now();
-    document.addEventListener("visibilitychange", onVisible);
-    watchdog = window.setInterval(() => {
-      if (!document.hidden && Date.now() - lastByte > STALL_MS) {
-        stalled = true;
-        attempt.abort(); // this read only: the turn reads on from where it was (reattach below)
-      }
-    }, 5000);
+    watch(attempt);
     for (;;) {
       events = sseEvents(response.body.getReader(), () => (lastByte = Date.now()));
       try {
         for (;;) {
           const { value: event, done } = await events.next();
           if (done) break;
+          lastFrame = Date.now();
+          streamNotice(turn);
           if (turn.resume) {
-            if (turn.resume.tries && state.conv === conv) announce(t("rs.resumed"));
+            if (turn.resume.tries && state.conv === conv && !["done", "error"].includes(event.type))
+              announce(t("rs.resumed"));
             turn.resume.tries = 0;
             turn.resume.n++;
           }
@@ -4407,8 +4420,8 @@ async function runTurn(turn, extra = {}, partial = null) {
         if (controller.signal.aborted || !turn.resume) throw error;
       }
       if (finished || controller.signal.aborted || !turn.resume || turn.resume.project) break;
-      response = await reattach(turn, controller, (a) => (attempt = a));
-      if (!response) break; // the « Reprendre » card below (or « Réessayer » when the turn is gone)
+      response = await reattach(turn, controller, watch);
+      if (!response) break;
       stalled = false;
       lastByte = Date.now();
     }
@@ -4458,6 +4471,7 @@ async function runTurn(turn, extra = {}, partial = null) {
     }
   } finally {
     window.clearInterval(ticker);
+    if (turn.ui) delete turn.ui.streamNotice;
     const stopWatch = () => {
       window.clearInterval(watchdog);
       document.removeEventListener("visibilitychange", onVisible);
@@ -5557,10 +5571,7 @@ function bind() {
   });
   for (const id of ["nav-connectors", "plus-connectors"]) $(id).prepend(icon("connect_mcp"));
   $("nav-office").prepend(icon("make_document"));
-  $("nav-office").onclick=()=>{
-    closeDrawer();
-    import("./office-install.js").then(m=>m.openOffice(),needEngine);
-  };
+  $("nav-office").onclick = () => { closeDrawer(); showOffice(); };
   $("nav-connectors").addEventListener("click", () => {
     closeDrawer();
     openChatConnectors($(isNarrow() ? "btn-menu" : "nav-connectors"));
@@ -5937,16 +5948,15 @@ function bind() {
     if (history.state?.birdLayer) return;
     openFromHash();
   });
-  window.addEventListener("online", () => {
-    state.online = true;
-    toast(t("toast.online"), "ok", { key: "network" }); // replaces « Hors ligne » (C4): one network toast at a time
+  const connectivity = online => {
+    state.online = online;
+    toast(t(online ? "toast.online" : "toast.offline"), online ? "ok" : "error", { key: "network" });
     updateComposer();
-  });
-  window.addEventListener("offline", () => {
-    state.online = false;
-    offlineNotice();
-    updateComposer();
-  });
+    const last = state.conv?.turns.at(-1);
+    if (last?.error) updateTurn(last);
+  };
+  window.addEventListener("online", () => connectivity(true));
+  window.addEventListener("offline", () => connectivity(false));
   window
     .matchMedia("(prefers-color-scheme: dark)")
     .addEventListener("change", applyTheme);
@@ -6160,7 +6170,8 @@ async function init() {
     onChange: () => updateComposer(), // Send held or free again (quotaHold) as soon as the state changes
   });
   initAccount({
-    onAccount: (account, workspace) => wsp.initWorkspace(account, workspace),
+    // Leave the sync prompt for a chat visit.
+    onAccount: (account, ws) => wsp.initWorkspace(account, office && ws ? {...ws, ask:false} : ws),
     beforeSignOut: () => wsp.signingOut(),
     afterSignOut: (remove) => {
       pending.drop();
@@ -6180,6 +6191,7 @@ async function init() {
     closeSide: () => isNarrow() && setSidebar(false),
     refresh: () => loadHealth().then(() => state.health && refreshAll()),
   });
+  const office = location.search === "?office=1";
   onEngine(({ turns }) => turns.setHandlers({
     onConfirm: answerConfirm,
     onRegenerate: (turn) => regenerate(state.conv.turns.indexOf(turn)),
@@ -6631,12 +6643,14 @@ async function init() {
   const sharedIn = /[?&]partage=/.test(location.search);
   if (sharedIn) engine().then(() => V.share.resume(), needEngine);
   if (openFromHash()) return; // a reloaded or shared #reglages / #empreinte opens that page
-  const office = location.search === "?office=1";
-  const catalog = office || location.search === "?connecteurs=1";
+  const install = location.search === "?office=install";
+  const catalog = office || install || location.search === "?connecteurs=1";
   if (catalog) {
     history.replaceState(history.state, "", location.pathname + location.hash);
-    if (office) $("nav-office").click();
-    else openChatConnectors($(isNarrow() ? "btn-menu" : "nav-connectors"));
+    if (office || install) {
+      if (paused()) betaSeen = true;
+      showOffice(office);
+    } else openChatConnectors($(isNarrow() ? "btn-menu" : "nav-connectors"));
   }
   const linked = catalog || quickFromLink() || academyFromLink();
   if (!state.prefs.welcomed && !sharedIn && !catalog && !paused()) engine().then(() => {

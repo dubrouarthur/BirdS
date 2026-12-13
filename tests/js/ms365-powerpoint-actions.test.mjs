@@ -1,133 +1,12 @@
-// The simulated host commits commands at sync. Every getItem resolves a fresh proxy by ID.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { mock, shape, slide } from "./ms365-powerpoint-host.mjs";
 
-import { preparePowerPoint } from "../../microsoft365/powerpoint-actions.js";
+import { preparePowerPoint, prepareFormat } from "../../microsoft365/powerpoint-actions.js";
 
 const page = (style = "content") => ({ op:"add_slide", style, title:"Un nouveau marché", body:"Les ventes ont augmenté de 12 %." });
 const box = (style = "body") => ({ op:"add_textbox", style, text:"Les données couvrent les douze derniers mois." });
 const align = (position = "center") => ({ op:"align_shape", position });
-const prior = globalThis.PowerPoint;
-const slide = (id, index) => ({ id, index, shapes:[], background:{} });
-const shape = (id, type, rect) => ({ id, type, creationId:"created-"+id, name:type+" "+id, visible:true, level:0,
-  rotation:0, ...rect, frame:{range:{font:{},paragraph:{}}}, fill:{}, line:{} });
-
-function mock(t) {
-  t.after(() => { globalThis.PowerPoint = prior; });
-  const doc = { id:"one", size:{slideWidth:960,slideHeight:540}, properties:{ revisionNumber:2 },
-    slides:[slide("240",0),slide("261",1)], masters:[{id:"A", layouts:[{id:"L",type:"Title"}]},
-      {id:"B", layouts:[{id:"M",type:"Blank"}]}] };
-  const existing = shape("45","TextBox",{left:20,top:15,width:280,height:90});
-  existing.frame.range.text = "À conserver";
-  doc.slides[0].shapes.push(existing);
-  const host = { doc, existing, selected:["240"], selectedShapes:["45"], syncs:0, runs:0, writes:[], next:68 };
-  globalThis.PowerPoint = { async run(callback) {
-    host.runs++;
-    const pending = [];
-    function mutate(op, apply) {
-      pending.push(() => {
-        host.writes.push(op);
-        if (host.ignore !== op) apply();
-      });
-    }
-    function proxy(read, methods = {}, writable = []) {
-      const obj = { ...methods, load(fields) {
-        const keys = Array.isArray(fields) ? fields : fields.split(",");
-        pending.push(() => {
-          const values = read();
-          if (!values) throw new Error("Missing host object");
-          if ("isNullObject" in values) obj.isNullObject = values.isNullObject;
-          if (!obj.isNullObject) for (const key of keys) {
-            assert.ok(key in values, "Unsupported property " + key);
-            obj[key] = values[key];
-          }
-        });
-        return this;
-      } };
-      return new Proxy(obj, { set(target,key,value) {
-        assert.ok(writable.includes(key), "Unsupported setter " + String(key));
-        target[key] = value;
-        mutate(key, () => { read()[key] = value; });
-        return true;
-      } });
-    }
-    function collection(source, item, extra = {}) {
-      return { ...extra, getItem(id) { return item(() => source().find(x => x.id === id)); },
-        load(fields) {
-          const names = (Array.isArray(fields) ? fields : fields.split(",")).map(k => k.replace(/^items\//,""));
-          pending.push(() => {
-            this.items = source().map(value => {
-              const data = Object.fromEntries(names.map(k => {
-                assert.ok(k in value,"Unknown collection field "+k);
-                return [k,value[k]];
-              }));
-              return item === master ? { ...data, layouts:collection(() => value.layouts,proxy) } : data;
-            });
-          });
-        } };
-    }
-    const master = read => proxy(read);
-    function makeShape(read) {
-      const font = proxy(() => read().frame.range.font, {}, ["name","size","bold","color"]);
-      const paragraphFormat = proxy(() => read().frame.range.paragraph, {}, ["horizontalAlignment"]);
-      const textRange = proxy(() => read().frame.range, {font,paragraphFormat});
-      const textFrame = proxy(() => read().frame,{textRange}, ["leftMargin","rightMargin","topMargin","bottomMargin",
-        "wordWrap","autoSizeSetting","verticalAlignment"]);
-      const lineFormat = proxy(() => read().line, {}, ["visible"]);
-      const fill = proxy(() => read().fill, {
-        clear:() => mutate("clearFill",() => {read().fill={};}),
-        setSolidColor:color => mutate("solid",() => {read().fill.foregroundColor=color;}),
-      });
-      return proxy(read,{textFrame,fill,lineFormat},["left","isDecorative"]);
-    }
-    function makeSlide(read) {
-      function add(type,rect,values) {
-        let added;
-        mutate("addShape",() => {
-          added=shape(String(host.next++),type,rect);
-          if (values.text && host.ignore!=="text") added.frame.range.text=values.text;
-          if (values.kind) added.kind=values.kind;
-          read().shapes.push(added);
-        });
-        return makeShape(()=>added);
-      }
-      const shapes=collection(()=>read().shapes,makeShape,{
-        addGeometricShape:(kind,rect)=>add("GeometricShape",rect,{kind}),
-        addTextBox:(text,rect)=>add("TextBox",rect,{text}),
-      });
-      const background=proxy(()=>read().background,{fill:{
-        setSolidFill:({color})=>mutate("bg",()=>{read().background.color=color;}),
-        getSolidFillOrNullObject:()=>proxy(()=>({isNullObject:!read().background.color,color:read().background.color})),
-      }},["areBackgroundGraphicsHidden"]);
-      return proxy(read,{shapes,background});
-    }
-    const slides=collection(()=>doc.slides,makeSlide,{add(options) {
-      // PowerPointApi SlideCollection.add returns void, unlike ShapeCollection.addTextBox.
-      mutate("addSlide",()=>{
-        assert.deepEqual(options,{slideMasterId:"B",layoutId:"M"});
-        const s=slide("new-"+doc.slides.length,doc.slides.length);
-        doc.slides.push(s);
-        host.selected=[s.id]; host.selectedShapes=[];
-      });
-    }});
-    const presentation=proxy(()=>doc,{
-      pageSetup:proxy(()=>doc.size),properties:proxy(()=>doc.properties),slides,
-      slideMasters:collection(()=>doc.masters,master),
-      getSelectedSlides:()=>collection(()=>doc.slides.filter(s=>host.selected.includes(s.id)),makeSlide),
-      getSelectedShapes:()=>collection(()=>doc.slides.filter(s=>host.selected.includes(s.id))
-        .flatMap(s=>s.shapes.filter(x=>host.selectedShapes.includes(x.id))),makeShape),
-    });
-    const answer=await callback({presentation,async sync(){
-      host.syncs++;
-      host.before?.(host);
-      for(const op of pending.splice(0)) op();
-    }});
-    assert.equal(pending.length,0);
-    return answer;
-  }};
-  return host;
-}
-
 test("all actions stay native, target the original selection, and are applied once after approval",async t=>{
   const h=mock(t);
   const actions=[page("cover"),box("heading"),page("content"),align(),page("highlight")];
@@ -293,4 +172,162 @@ test("slide edits use the preview geometry and never switch to a different prese
   pending.revise([page("cover")]);
   await assert.rejects(pending(),{message:"changed"});
   assert.deepEqual(other.writes,[]);
+});
+
+const style = { background:"#FF7900", font:"Georgia" };
+const photo = { width:1, height:1, base64:"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" };
+
+test("restyle the selected Bird cover in place, preserving text, layout and other slides",async t=>{
+  const h=mock(t);
+  await (await preparePowerPoint([page("cover")]))();
+  const cover=h.doc.slides.at(-1), earlier=JSON.stringify(h.doc.slides.slice(0,2));
+  const copy=cover.shapes.filter(s=>s.type==="TextBox");
+  const original=copy.map(s=>s.frame.range.text);
+  const local={...photo};
+  h.writes=[];
+  const {apply,target}=await prepareFormat(style,local);
+  assert.deepEqual(target,{slideNumber:3,textCount:2,hasPhoto:true});
+  assert.deepEqual(h.writes,[]);
+  local.base64="changed";
+  const summary=await apply();
+  assert.deepEqual(summary,{slidesAdded:0,slidesFormatted:1,textsFormatted:2,photosAdded:1});
+  assert.equal(h.doc.slides.length,3);
+  assert.equal(JSON.stringify(h.doc.slides.slice(0,2)),earlier);
+  assert.equal(cover.background.color,style.background);
+  assert.ok(copy.every(s=>s.frame.range.font.name==="Georgia"));
+  assert.deepEqual(copy.map(s=>s.frame.range.text),original);
+  const picture=cover.shapes.at(-1);
+  assert.equal(picture.fill.base64,photo.base64);
+  assert.equal(picture.width,picture.height);
+  assert.ok(picture.left > Math.max(...copy.map(s=>s.left+s.width)));
+  assert.equal(h.writes.filter(op=>op==="addShape").length,1);
+  await assert.rejects(apply(),{message:"changed"});
+});
+
+test("font and background also work separately, including mixed fonts, empty placeholders and photos",async t=>{
+  const h=mock(t);
+  h.selectedShapes=[];
+  const s=h.doc.slides[0];
+  s.background={type:"Gradient"};
+  h.existing.frame.range.font.name=null;
+  const empty=shape("104","Placeholder",{left:330,top:15,width:300,height:140});
+  empty.frame.isNullObject=true;
+  s.shapes.push(empty,shape("105","Image",{left:680,top:100,width:190,height:150}));
+  const apply=await preparePowerPoint([{op:"format_slide",font:"Georgia"}]);
+  assert.deepEqual(apply.target,{slideNumber:1,textCount:1,hasPhoto:false});
+  await apply();
+  assert.deepEqual(h.writes,["name"]);
+  assert.equal(h.existing.frame.range.font.name,"Georgia");
+  h.selected=["261"];
+  await (await prepareFormat({background:style.background})).apply();
+  assert.deepEqual(h.writes,["name","bg"]);
+  assert.equal(h.doc.slides[1].background.color,style.background);
+  await assert.rejects(prepareFormat(style),{message:"unsupported"});
+});
+
+test("a stale slide, background, font, selection or text stops the whole format before writing",async t=>{
+  for (const change of [h=>h.doc.id="other",h=>h.selected=["261"],h=>h.selected=["240","261"],
+    h=>h.doc.slides[0].background.color="#F00000",h=>h.existing.frame.range.text+="!",
+    h=>h.existing.frame.range.font.name="Arial",h=>h.existing.width++,
+    h=>h.before=h=>{ if(h.syncs===8) h.selected=["261"]; },
+    h=>h.before=h=>{ if(h.syncs===8) h.doc.slides[0].background.color="#000000"; }]) {
+    const h=mock(t);
+    const {apply}=await prepareFormat(style,photo);
+    change(h);
+    await assert.rejects(apply(),{message:"changed"});
+    assert.deepEqual(h.writes,[]);
+  }
+});
+
+test("never report success on a dropped write, different picture geometry, or a duplicate slide",async t=>{
+  for (const fail of [h=>h.ignore="name", h=>h.ignore="bg", h=>h.ignore="photo",
+    h=>h.before=h=>{if(h.syncs===10) h.doc.slides[0].shapes.at(-1).width++;},
+    h=>h.before=h=>{if(h.syncs===10) h.doc.slides.push(slide("extra",2));},
+    h=>h.before=h=>{if(h.syncs===10) h.existing.frame.range.text="changed";}]) {
+    const h=mock(t);
+    const {apply}=await prepareFormat(style,photo);
+    fail(h);
+    await assert.rejects(apply(),{message:"verify"});
+    const count=h.writes.length;
+    await assert.rejects(apply(),{message:"changed"});
+    assert.equal(h.writes.length,count);
+    assert.ok(!h.writes.includes("addSlide"));
+  }
+});
+
+test("invalid styles, embedded image data, unsupported files and no available space fail closed",async t=>{
+  const h=mock(t);
+  for (const options of [{},{background:"orange"},{font:"Georgia\nArial"},{font:5},{...style,photo}])
+    await assert.rejects(prepareFormat(options),{message:"invalid"});
+  for (const item of [{...photo,width:0},{...photo,height:5000},{...photo,base64:"https://example.invalid/photo"}])
+    await assert.rejects(prepareFormat(style,item),{message:"photo"});
+  await assert.rejects(preparePowerPoint([{op:"format_slide",...style},page()]),{message:"invalid"});
+  assert.equal(h.runs,0);
+  h.noPhoto=true;
+  await assert.rejects(prepareFormat(style,photo),{message:"photo"});
+  h.noPhoto=false;
+  Object.assign(h.existing,{left:0,top:0,width:960,height:540});
+  await assert.rejects(prepareFormat(style,photo),{message:"photo"});
+  assert.deepEqual(h.writes,[]);
+});
+
+test("the photo picker preserves the original cover and consumes only the superseded draft",async t=>{
+  const h=mock(t);
+  await (await preparePowerPoint([page("cover")]))();
+  h.writes=[];
+  const first=await prepareFormat(style);
+  assert.equal(first.target.hasPhoto,false);
+  await assert.rejects(first.withPhoto({...photo,base64:"not an image"}),{message:"photo"});
+  const attached=await first.withPhoto(photo);
+  assert.deepEqual(attached.target,{slideNumber:3,textCount:2,hasPhoto:true});
+  await assert.rejects(first.apply(),{message:"changed"});
+  const removed=await attached.withPhoto(null);
+  assert.deepEqual(removed.target,first.target);
+  await assert.rejects(attached.apply(),{message:"changed"});
+  const final=await removed.withPhoto(photo);
+  assert.deepEqual(h.writes,[]);
+  await final.apply();
+  assert.equal(h.doc.slides.at(-1).shapes.at(-1).fill.base64,photo.base64);
+  assert.equal(h.writes.filter(op=>op==="photo").length,1);
+  await assert.rejects(final.withPhoto(photo),{message:"changed"});
+});
+
+test("photo selection and approval independently reject a change of target, content or selection",async t=>{
+  for (const change of [h=>h.doc.id="other",h=>h.selected=["261"],h=>h.selected=[],h=>h.existing.frame.range.text+="!"]) {
+    const h=mock(t);
+    const draft=await prepareFormat(style);
+    change(h);
+    await assert.rejects(draft.withPhoto(photo),{message:"changed"});
+    await assert.rejects(draft.apply(),{message:"changed"});
+    assert.deepEqual(h.writes,[]);
+    const later=mock(t);
+    const updated=await (await prepareFormat(style)).withPhoto(photo);
+    change(later);
+    await assert.rejects(updated.apply(),{message:"changed"});
+    assert.deepEqual(later.writes,[]);
+  }
+});
+
+test("two simultaneous image choices cannot produce two active apply handles",async t=>{
+  const h=mock(t);
+  const draft=await prepareFormat(style);
+  const choices=await Promise.allSettled([draft.withPhoto(photo),draft.withPhoto(photo)]);
+  assert.equal(choices.filter(c=>c.status==="fulfilled").length,1);
+  assert.equal(choices.find(c=>c.status==="rejected").reason.message,"changed");
+  await choices.find(c=>c.status==="fulfilled").value.apply();
+  assert.equal(h.writes.filter(op=>op==="photo").length,1);
+});
+
+test("photo-only preview captures the selected slide before the file picker, with no empty write",async t=>{
+  const h=mock(t);
+  const draft=await prepareFormat({},null);
+  assert.equal(draft.apply,null);
+  assert.equal(draft.target.slideNumber,1);
+  await assert.rejects(draft.withPhoto(null),{message:"photo"});
+  const attached=await draft.withPhoto(photo);
+  assert.deepEqual(h.writes,[]);
+  assert.deepEqual(await attached.apply(),{slidesAdded:0,slidesFormatted:1,textsFormatted:0,photosAdded:1});
+  assert.equal(h.doc.slides[0].shapes.at(-1).fill.base64,photo.base64);
+  assert.equal(h.existing.frame.range.font.name,"Calibri");
+  assert.equal(h.doc.slides[0].background.color,"#FFFFFF");
 });

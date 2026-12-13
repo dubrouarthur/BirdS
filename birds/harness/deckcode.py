@@ -132,6 +132,11 @@ d.custom(title)
 d.draw("arrow", 36, 40, 28, 16, color="accent")  # rect, circle, oval, triangle, trapezoid, arrow or up_arrow
 d.label("Cause", 0, 34, 34, 28, size=22, bold=True)
 d.label("Effet", 66, 34, 34, 28)  # size=20, color="ink", align="center" or left/right
+# Alternative photo spread. Keep the two captions editable below the images, without overlay labels.
+d.custom(title, notes="…")
+d.photo("img1", 0, 0, 48, 100, caption="Avant")
+d.photo("img2", 52, 0, 48, 100, caption="Après")
+# Photos: caption optional. Full image by default. For a requested crop only, fit="cover", focus=(50,50) in %.
 d.chart(title, "column", ["T1", "T2", "T3"], {"CA": [2.0, 2.1, 2.4], "Budget": [2.1, 2.2, 2.3]}, message="", unit="M€")  \
 # kind: column | bar | line | pie | doughnut | stacked; numbers only. Single-series bar or column: optional \
 focus=["T2", "T3"] highlights the exact categories behind the title. Keep units consistent. Use circular charts \
@@ -260,7 +265,7 @@ def _media(ctx) -> list:
 
 def _image_args(code: str, *, word=False):
     """Literal picture references only. A title, caption or note never requests a file."""
-    slots = {"cover": 2, "lead": 2, "image": 0} if word else {"cover": 0, "image_text": 1}
+    slots = {"cover": 2, "lead": 2, "image": 0} if word else {"cover": 0, "image_text": 1, "photo": 0}
     for call in ast.walk(ast.parse(code)):
         if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr in slots):
             continue
@@ -356,6 +361,8 @@ def fresh_pictures(ctx, code: str, *, word=False) -> list[tuple[dict, bytes]]:
         meta = {"id": f"img{i}", "file": f"img{i}.{'png' if m.fmt == 'png' else 'jpg'}", "alt": alt[:160],
                 "credit": (m.credit or ("Graphique : " + (m.title or "Bird") if m.kind == "chart" else ""))[:200],
                 "kind": m.kind, "w": m.w, "h": m.h}
+        if m.logo:
+            meta["logo"] = True
         if m.alias:
             meta["alias"] = m.alias
             if m.alias == latest and m.kind == "generated":

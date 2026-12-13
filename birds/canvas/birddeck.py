@@ -724,7 +724,7 @@ class Deck:
                 f.name, f.size, f.bold, f.italic = FONT, Pt(chosen), bool(b), italic
                 f.color.rgb = _rgb(color or self.c["ink"])
         entry["boxes"].append({"role": role, "x": round(x, 3), "y": round(y, 3), "w": round(w, 3), "h": round(h, 3),
-                               "pt": chosen, "text": " / ".join(flat)[:200]})  # fmt: skip
+                               "pt": chosen, "text": " / ".join(flat) if role == "text" else " / ".join(flat)[:200]})  # fmt: skip
         return tb
 
     def _title(self, entry, title, x=M, y=0.75, w=W - 2 * M, h=1.0, color=None, sizes=(34, 32, 28), align="l",
@@ -739,20 +739,33 @@ class Deck:
             self._text(entry, x, y, W - 2 * M, 0.3, str(text).upper(), (14, 12), color or self.accent_ink, True,
                        role="kicker")  # fmt: skip
 
-    def _picture(self, entry, m, x, y, w, h, *, caption_below=True):
+    def _picture(self, entry, m, x, y, w, h, *, caption_below=True, crop=None):
         """Fit the entire picture in its slot, including screenshot edges, chart axes and logo lettering.
 
         Read the embedded file, not just the optional dimensions in images.json. Keep the original media
         and its credit separately editable. Never place a caption over busy or unknown image colours.
         """
         caption = str(m.get("credit") or "")
+        if caption and caption_below and w <= M:
+            self.problems.append(f"{entry['_where']}: widen the picture slot to fit its credit")
+            return None
         caption_h = text_height([caption], w - M, 10) + 0.06 if caption and caption_below else 0
         available = h - (caption_h + 0.12 if caption_h else 0)
-        ph = min(available, w / m["ratio"])
-        pw = ph * m["ratio"]
+        if available <= 0:
+            self.problems.append(f"{entry['_where']}: enlarge the picture slot to fit its credit")
+            return None
+        ph = min(available, w / m["ratio"]) if crop is None else available
+        pw = ph * m["ratio"] if crop is None else w
         px = x + (w - pw) / 2
         py = y + (available - ph) / 2
         pic = entry["_slide"].shapes.add_picture(m["path"], Inches(px), Inches(py), Inches(pw), Inches(ph))
+        if crop is not None:
+            # DrawingML stores fractions of the original media. PowerPoint's
+            # crop tool can reveal it again, including after a later edit.
+            dx = max(0, 1 - (pw / ph) / m["ratio"])
+            dy = max(0, 1 - m["ratio"] / (pw / ph))
+            pic.crop_left, pic.crop_right = dx * crop[0], dx * (1 - crop[0])
+            pic.crop_top, pic.crop_bottom = dy * crop[1], dy * (1 - crop[1])
         if m.get("alt"):
             pic._element.nvPicPr.cNvPr.set("descr", str(m["alt"])[:250])
         entry["images"].append({"id": m["id"], "credit": caption})
@@ -761,6 +774,7 @@ class Deck:
             color = self.c["on-dark"] if entry.get("_dark") else self.c["muted"]
             self._text(entry, x + M / 2, py + ph + 0.12, w - M, caption_h, caption, (10,), color,
                        align="c", role="credit")
+        return pic
 
     def _panorama(self, e, m, kicker, subtitle):
         """A wide photograph can span the whole cover with speaker text in two columns underneath."""
@@ -2360,7 +2374,7 @@ class Deck:
     def _custom_box(self, x, y, w, h, color):
         """Resolve the current drawing surface, its percentage grid and an opaque solid colour."""
         if not self.slides or self.slides[-1]["layout"] != "custom":
-            self.problems.append("Deck: call d.custom(title) immediately before drawing with d.draw or d.label")
+            self.problems.append("Deck: call d.custom(title) before d.draw, d.label or d.photo")
             return None
         e = self.slides[-1]
         if (not all(type(v) in (int, float) and 0 <= v <= 100 for v in (x, y, w, h))
@@ -2373,6 +2387,45 @@ class Deck:
             return None
         left, top, width, height = self.area
         return e, left + width * x / 100, top + height * y / 100, width * w / 100, height * h / 100, rgb.lstrip("#")
+
+    def photo(self, image, x, y, w, h, *, caption="", fit="contain", focus=(50, 50)):
+        """One editable picture in a custom layout. Keep the whole image by default.
+
+        For an explicit cover crop, focus=(0, 50) preserves the left edge, (100, 50) the right.
+        Registered credits and alt text follow the picture. No filenames or URLs are opened here.
+        """
+        box = self._custom_box(x, y, w, h, "ink")
+        if box is None:
+            return None
+        e, x, y, w, h, _ = box
+        if (fit not in ("contain", "cover") or not isinstance(focus, (tuple, list)) or len(focus) != 2
+                or not all(type(v) in (int, float) and 0 <= v <= 100 for v in focus)):
+            self.problems.append(f"{e['_where']}: d.photo needs fit='contain' or 'cover' and focus=(x, y) in 0–100 %")
+            return None
+        if not image:
+            self.problems.append(f"{e['_where']}: d.photo needs an available image id")
+            return None
+        m = self._image(e["_where"], image)
+        if not m:
+            return None
+        crop = None
+        if fit == "cover" and not m.get("logo") and m.get("kind") not in ("chart", "map"):
+            crop = (focus[0] / 100, focus[1] / 100)
+        caption = str(caption or "").strip()
+        if caption:
+            self._check_text(e["_where"], "caption", caption)
+            for size in (18, 16, 14):
+                if any(text_width(word, size, True) > w for word in caption.split()):
+                    continue
+                height = text_height([caption], w, size, True)
+                if height + .16 < h:
+                    break
+            else:
+                self.problems.append(f"{e['_where']}: enlarge the picture slot to fit its caption")
+                return None
+            self._text(e, x, y + h - height, w, height, caption, (size,), self.c["ink"], True, "c", "m", role="text")
+            h -= height + .16
+        return self._picture(e, m, x, y, w, h, crop=crop)
 
     def draw(self, shape, x, y, w, h, color="accent"):
         """Place an editable PowerPoint shape on the current custom slide. A circle fits centred in its box."""
@@ -2404,10 +2457,17 @@ class Deck:
             self.problems.append(f"{e['_where']}: d.label size must be between {FLOOR} and 120 pt")
             return None
         text = str(text if text is not None else "").strip()
-        if not text or len(text) > 200:
-            self.problems.append(f"{e['_where']}: give d.label a short text of 1–200 characters")
+        if not text:
+            self.problems.append(f"{e['_where']}: give d.label non-empty text")
             return None
         self._check_text(e["_where"], "label", text)
+        # A contain-fit photo can leave a plain margin where the author expected
+        # a dark image. Only correct contrast on a known, unobstructed background.
+        if e["images"] and _contrast(rgb, self.c["bg"]) < 3:
+            surfaces = (b for b in e["boxes"] if b["role"] in ("image", "drawing"))
+            if not any(x < b["x"] + b["w"] and b["x"] < x + w and
+                       y < b["y"] + b["h"] and b["y"] < y + h for b in surfaces):
+                rgb = _legible(rgb, self.c["bg"])
         # A tall, narrow box must not disguise an over-wide word by stacking individual letters.
         bold = bool(bold)
         sizes = [size, *range(math.ceil(size) - 1, FLOOR - 1, -1)]
@@ -2421,6 +2481,11 @@ class Deck:
 
     def _notes(self, e, *, include_references=False) -> str:
         given = e.get("_notes")
+        if e.get("_custom") and e["_slide"].has_notes_slide:
+            # A script can use the python-pptx slide returned by custom() directly.
+            frame = e["_slide"].notes_slide.notes_text_frame
+            if frame is not None and frame.text and frame.text != e["notes"]:
+                given = e["_notes"] = frame.text
         if given and not include_references and not (e["sources"] and e["layout"] in ("cover", "section")):
             return str(given)
         texts = [b.get("text") for b in e["boxes"] if b.get("role") in ("message", "value", "label", "item", "event",

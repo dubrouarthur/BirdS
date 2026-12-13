@@ -47,7 +47,7 @@ function deck(p) {
 }
 
 function selection(p, plan) {
-  const slides = plan.box || plan.align ? p.getSelectedSlides() : null;
+  const slides = plan.box || plan.align || plan.format ? p.getSelectedSlides() : null;
   const shapes = plan.align ? p.getSelectedShapes() : null;
   slides?.load("items/id");
   shapes?.load("items/id,items/type,items/level");
@@ -155,21 +155,24 @@ function compose({ title, body, style }, w, h) {
   ] };
 }
 
-function placement(box, w, h, occupied) {
-  const scale = Math.min(w/960, h/540);
-  const heading = box.style === "heading", caption = box.style === "caption";
-  const size = heading ? 34 : caption ? 15 : 22;
-  const lines = Math.ceil(box.text.length * size * scale * .62 / (w * .85));
-  const height = Math.min(h*.45, (Math.max(1, lines)*size*1.35 + 18) * scale);
-  const pad = 8*scale;
+function clearance(occupied, pad) {
   const areas = occupied.filter(s => s.visible).map(s => {
     const theta = s.rotation * Math.PI / 180;
     const width = Math.abs(Math.cos(theta))*s.width + Math.abs(Math.sin(theta))*s.height;
     const height = Math.abs(Math.sin(theta))*s.width + Math.abs(Math.cos(theta))*s.height;
     return { left:s.left+(s.width-width)/2, top:s.top+(s.height-height)/2, width, height };
   });
-  const free = rect => areas.every(a => rect.left >= a.left+a.width+pad || rect.left+rect.width+pad <= a.left ||
+  return rect => areas.every(a => rect.left >= a.left+a.width+pad || rect.left+rect.width+pad <= a.left ||
     rect.top >= a.top+a.height+pad || rect.top+rect.height+pad <= a.top);
+}
+
+function placement(box, w, h, occupied) {
+  const scale = Math.min(w/960, h/540);
+  const heading = box.style === "heading", caption = box.style === "caption";
+  const size = heading ? 34 : caption ? 15 : 22;
+  const lines = Math.ceil(box.text.length * size * scale * .62 / (w * .85));
+  const height = Math.min(h*.45, (Math.max(1, lines)*size*1.35 + 18) * scale);
+  const free = clearance(occupied, 8*scale);
   const positions = Array.from({length:41}, (_,i) => i/40);
   if (caption) positions.reverse();
   if (box.style === "body") positions.sort((a,b) => Math.abs(a-.5)-Math.abs(b-.5));
@@ -268,7 +271,175 @@ async function verify(ctx, state, result, ids, drawn) {
   ensure(same(deck(p), { id:state.id, w:state.w, h:state.h, ids }) && checks.every(check => check()));
 }
 
-export async function preparePowerPoint(actions) {
+// The photo belongs to the local approval only. Never accept URLs, Office object
+// references or image bytes embedded in a plan returned by the model.
+function localPhoto(photo) {
+  if (photo == null) return null;
+  const { base64, width, height } = photo;
+  if (![width,height].every(n => Number.isInteger(n) && n > 0 && n <= 4096) ||
+      typeof base64 !== "string" || base64.length > 4*1024*1024 || base64.length % 4 ||
+      !/^(?:iVBORw0KGgo|\/9j\/)[A-Za-z0-9+/]+={0,2}$/.test(base64)) throw new Error("photo");
+  return { base64, width, height };
+}
+
+function photoPlacement(photo, { w,h,shapes,decorative,texts }) {
+  // A Bird cover has diagonal decorative accents on the right. They may sit
+  // behind the photo, but never cover existing text, photos or other content.
+  const occupied = shapes.filter(s => !decorative.includes(s.id) || texts.some(t => t.id === s.id));
+  const free = clearance(occupied, .018*h);
+  const fit = Math.min(.44*w/photo.width, .82*h/photo.height);
+  for (let step=20; step>=7; step--) {
+    const width = photo.width*fit*step/20, height = photo.height*fit*step/20;
+    for (const x of [1,0,.5,.75,.25]) for (const y of [.5,0,1,.25,.75]) {
+      const rect = { left:.045*w+x*(.91*w-width), top:.06*h+y*(.88*h-height), width, height };
+      if (free(rect)) return rect;
+    }
+  }
+  throw new Error("photo");
+}
+
+async function inspectFormat(ctx, photo, pictureId) {
+  const plan = { slides:[], format:true };
+  const state = await inspect(ctx, plan);
+  const p = ctx.presentation, slide = p.slides.getItem(state.target.slideId);
+  const frames = [], decorations = [];
+  if (photo && (typeof slide.shapes.addGeometricShape !== "function" ||
+      (state.shapes.length && typeof slide.shapes.getItem(state.shapes[0].id).fill?.setImage !== "function")))
+    throw new Error("photo");
+  for (const item of state.shapes) {
+    if (!item.visible || item.level !== 0) continue;
+    const shape = slide.shapes.getItem(item.id);
+    if (item.type === "GeometricShape") decorations.push(shape);
+    if (textTypes.includes(item.type) || ["Callout","Freeform"].includes(item.type)) {
+      const frame = shape.getTextFrameOrNullObject();
+      frame.load("hasText");
+      frames.push({ id:item.id, frame });
+    }
+  }
+  await ctx.sync();
+  for (const shape of decorations) shape.load("id,isDecorative");
+  const fill = slide.background.fill, solid = fill.getSolidFillOrNullObject();
+  fill.load("type");
+  solid.load("color,transparency");
+  const pictureFill = pictureId && slide.shapes.getItem(pictureId).fill;
+  pictureFill?.load("type");
+  const ranges = frames.filter(({ frame }) => !frame.isNullObject && frame.hasText).map(({ id,frame }) => {
+    const range = frame.textRange;
+    range.load("text");
+    range.font.load("name");
+    return { id, range };
+  });
+  // Resolve by stable IDs and recheck the selected slide after reading the text.
+  const target = selection(p,plan), geometry = queueTarget(p,state.target);
+  queueDeck(p);
+  p.properties.load("revisionNumber");
+  await ctx.sync();
+  ensure(same(target(),state.target) && same(geometry().shapes,state.shapes) &&
+    same(deck(p),{ id:state.id, w:state.w, h:state.h, ids:state.ids }) && p.properties.revisionNumber === state.revision);
+  if (pictureFill) ensure(pictureFill.type === "PictureAndTexture");
+  const background = solid.isNullObject ? { type:fill.type } :
+    { type:fill.type, color:colorOf(solid.color), transparency:solid.transparency };
+  const decorative = decorations.filter(s => s.isDecorative).map(s => s.id);
+  const texts = ranges.map(({ id,range }) => {
+    ensure(typeof range.text === "string" && (range.font.name === null || typeof range.font.name === "string"));
+    return { id, text:range.text, font:range.font.name };
+  });
+  return { ...state, background, decorative, texts };
+}
+
+export async function prepareFormat(options, photo) {
+  if (!options || typeof options !== "object" || Array.isArray(options) ||
+      Object.keys(options).some(k => !["background","font"].includes(k))) throw new Error("invalid");
+  const { background, font } = options;
+  const image = localPhoto(photo);
+  if ((!background && !font && photo === undefined) ||
+      (background != null && (typeof background !== "string" || !/^#[0-9a-f]{6}$/i.test(background))) ||
+      (font != null && (typeof font !== "string" || !/^\p{L}[\p{L}\p{M}\p{N} -]{0,63}$/u.test(font) ||
+        font.trim() !== font))) throw new Error("invalid");
+  let before;
+  try {
+    before = await globalThis.PowerPoint.run(ctx => inspectFormat(ctx,image));
+    if (font) ensure(before.texts.length);
+  } catch (e) { throw new Error(e?.message === "photo" ? "photo" : "unsupported"); }
+  return formatDraft(before,background,font,image);
+}
+
+function formatDraft(before, background, font, image) {
+  const rect = image && photoPlacement(image,before);
+  const { slideId } = before.target;
+  const target = Object.freeze({ slideNumber:before.ids.indexOf(slideId)+1, textCount:before.texts.length, hasPhoto:!!image });
+  let spent = false;
+  async function withPhoto(photo) {
+    if (spent) throw new Error("changed");
+    const next = localPhoto(photo);
+    if (!next && !background && !font) throw new Error("photo");
+    // A file picker can stay open while the active deck or slide changes.
+    // Never rebind the approved operation to a fresh target.
+    try {
+      const current = await globalThis.PowerPoint.run(ctx => inspectFormat(ctx,next));
+      ensure(!spent && same(before,current));
+    } catch (e) {
+      if (e?.message === "photo") throw new Error("photo");
+      spent = true;
+      throw new Error("changed");
+    }
+    const draft = formatDraft(before,background,font,next);
+    spent = true;
+    return draft;
+  }
+  async function apply() {
+    if (spent) throw new Error("changed");
+    spent = true;
+    let writing = false;
+    try {
+      return await globalThis.PowerPoint.run(async ctx => {
+        ensure(same(before,await inspectFormat(ctx,image)));
+        const slide = ctx.presentation.slides.getItem(slideId);
+        writing = true;
+        // ImageCoercion targets the current selection. Instead fill a rectangle
+        // by approved slide ID (PowerPointApi 1.8), in the same native batch.
+        let picture;
+        if (image) {
+          picture = slide.shapes.addGeometricShape("Rectangle",rect);
+          picture.fill.setImage(image.base64);
+          picture.lineFormat.visible = false;
+          picture.load("id");
+        }
+        if (background) slide.background.fill.setSolidFill({ color:background, transparency:0 });
+        if (font) for (const { id } of before.texts) slide.shapes.getItem(id).textFrame.textRange.font.name = font;
+        await ctx.sync();
+
+        // Reacquire from the presentation. A successful sync alone doesn't
+        // prove that PowerPoint saved the requested font, background or image.
+        const after = await inspectFormat(ctx,image,picture?.id);
+        ensure(after.id === before.id && after.w === before.w && after.h === before.h &&
+          same(after.ids,before.ids) && after.target.slideId === slideId &&
+          same(after.shapes.filter(s => s.id !== picture?.id),before.shapes) &&
+          same(after.texts,before.texts.map(t => font ? { ...t, font } : t)) &&
+          same(after.background,background ? { type:"Solid", color:colorOf(background), transparency:0 } : before.background));
+        if (picture) {
+          const saved = after.shapes.find(s => s.id === picture.id);
+          ensure(saved?.visible && saved.type === "GeometricShape" && !saved.rotation &&
+            Object.keys(rect).every(k => close(saved[k],rect[k])));
+        }
+        return { slidesAdded:0, slidesFormatted:1, textsFormatted:font ? target.textCount : 0, photosAdded:Number(!!image) };
+      });
+    } catch { throw new Error(writing ? "verify" : "changed"); }
+  }
+  // An explicit null is the photo-only picker's initial, read-only snapshot.
+  if (!background && !font && !image) return { apply:null, target, withPhoto };
+  apply.target = target;
+  return { apply, target, withPhoto };
+}
+
+export async function preparePowerPoint(actions, photo) {
+  if (Array.isArray(actions) && actions.length === 1 && actions[0]?.op === "format_slide") {
+    const { op, ...options } = actions[0];
+    const { apply } = await prepareFormat(options,photo);
+    if (!apply) throw new Error("invalid");
+    return apply;
+  }
+  if (photo != null) throw new Error("invalid");
   let plan = parse(actions);
   const sameScope = revisionScope(actions);
   let snapshot, result;

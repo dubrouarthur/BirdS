@@ -10,7 +10,7 @@ if not exist "%~dp0Bird-Windows.ps1" (
 if errorlevel 1 (
   echo Installation interrompue. Si les scripts sont bloques, contactez votre administrateur.
   echo Installation interrupted. If scripts are restricted, contact your administrator.
-  echo https://www.askbird.io/?office=1
+  echo https://www.askbird.io/?office=install
   pause
   exit /b 1
 )

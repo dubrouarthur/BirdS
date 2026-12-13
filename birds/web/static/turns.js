@@ -2222,9 +2222,9 @@ function renderError(turn, isLast) {
   const calm = code === "waking" || down;
   const config = CONFIG_ERRORS.has(code);
   const http = /^http_(\d+)$/.exec(code);
-  const gone = code === "dropped" && turn.resume?.gone;
+  const gone = code === "turn_gone" || (code === "dropped" && turn.resume?.gone);
   const received = gone && turn.answer?.stop_reason === "answer";
-  const text = gone ? t("rs.gone") : down
+  const text = gone ? t("rs.gone") : code === "dropped" && !state.online ? t("toast.offline") : down
     ? t(ownDown ? "error.pause.own" : "error.pause")
     : http
       ? Number(http[1]) >= 502 && Number(http[1]) <= 504
@@ -2235,8 +2235,7 @@ function renderError(turn, isLast) {
       : code === "rate_limited" && turn.error.cause === "concurrency_limit"
         ? t("error.concurrency_limit") // answers already running from this network: not « too many requests »
         : errorText(code, t, turn.mode);
-  // the server's own sentence (often English, for an administrator) is only a technical detail; for the hosted
-  // model, where the visitor can do nothing about it, it is not shown at all
+  // Keep the diagnostic folded.
   const raw =
     gone || (down && turn.mode !== "user") // only one's own server's administrator can act on its sentence
       ? ""
@@ -2247,7 +2246,7 @@ function renderError(turn, isLast) {
       ? h("p", { class: "notice-steps", text: t(done === 1 ? "error.steps.one" : "error.steps.many", { n: done }) })
       : null;
   const waiting = state.waitTurn === turn.id;
-  // the connection dropped while the server went on with the answer (docs/RESUME.md): « Reprendre » reads it on
+  // Resume reads the saved stream. Continue generates a new suffix.
   const live = isLast && !busyNow() && state.online !== false && !!handlers.canResume?.(turn);
   const resume = isLast && !busyNow() && !calm && !config && state.online !== false && continuable(turn) && !live;
   const until = turn.error.retryAt && turn.error.retryAt > Date.now() ? turn.error.retryAt : 0;
@@ -2331,14 +2330,11 @@ function renderError(turn, isLast) {
         button("btn-outline btn-small", "play", t("rs.resume"), () => handlers.onResumeTurn(turn), {
           "data-act": "resume-turn",
         }),
-      // the words already written are kept: « Continuer » picks them up (first, outlined: .notice-error .btn keeps
-      // the ink colour), « Réessayer » starts over (quiet)
       resume &&
         button("btn-outline btn-small", "send", t("cx.continue"), () => handlers.onContinue(turn), {
           "data-act": "continue",
         }),
-      // any failed turn can be tried again, even after later messages (« ‹ 1/2 › »); never when the cause is the
-      // configuration (it would fail the same way), and secondary when the model is paused
+      // Retry starts over.
       !busyNow() &&
         !config &&
         button(
@@ -2346,7 +2342,7 @@ function renderError(turn, isLast) {
           "retry",
           t("turn.retry"),
           () => handlers.onRetry(turn),
-          { "data-act": "retry", ...(until ? { disabled: "" } : {}) },
+          { "data-act": "retry", disabled: !!until || (isLast && !state.online) },
         ),
     ),
   );

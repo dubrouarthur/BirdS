@@ -1,0 +1,160 @@
+// Local demo, synthetic streams. A reconnect must never resubmit a prompt.
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const { chromium } = require("playwright");
+const root = new URL(process.env.BIRD_URL || "http://127.0.0.1:9411/");
+assert.equal(root.hostname, "127.0.0.1");
+
+function intercept(lang) {
+  localStorage.setItem("bird.prefs", JSON.stringify({lang,welcomed:true}));
+  let online = true, current;
+  Object.defineProperty(navigator, "onLine", { get: () => online });
+  window.network = up => {
+    online = up;
+    window.dispatchEvent(new Event(up ? "online" : "offline"));
+  };
+  const enc = new TextEncoder();
+  const original = window.fetch.bind(window);
+  const calls = window.calls = { sends:0, cancels:0, reads:[], timedOut:0 };
+  const stream = signal => new Response(new ReadableStream({
+    start(c) {
+      current = c;
+      signal.addEventListener("abort", () => c.error(signal.reason));
+    },
+  }), {headers: {"Content-Type":"text/event-stream","X-Bird-Turn":"a".repeat(22)}});
+  window.emit = event => current.enqueue(enc.encode(event ? "data: " + JSON.stringify(event) + "\n\n" : ": ping\n\n"));
+  window.end = () => current.close();
+  window.fetch = async (input, init) => {
+    const url = new URL(input, location.href);
+    if (url.pathname === "/api/chat") {
+      calls.sends++;
+      return stream(init.signal);
+    }
+    if (url.pathname === "/api/chat/cancel") {
+      calls.cancels++;
+      return Response.json({});
+    }
+    if (url.pathname !== "/api/chat/resume") return original(input,init);
+    calls.reads.push([init.method || "GET", url.searchParams.get("after")]);
+    return new Promise((resolve,reject) => {
+      const timeout = () => {
+        calls.timedOut++;
+        reject(init.signal.reason);
+      };
+      init.signal.addEventListener("abort",timeout);
+      window.respond = events => {
+        init.signal.removeEventListener("abort",timeout);
+        resolve(stream(init.signal));
+        events.forEach(window.emit);
+        window.end();
+      };
+    });
+  };
+}
+
+async function exercise(browser,lang) {
+  const mobile = lang === "fr", errors = [];
+  const page = await browser.newPage({viewport:{width:mobile ? 360 : 1280,height:800},
+    hasTouch:mobile, isMobile:mobile, colorScheme:mobile ? "dark" : "light"});
+  page.setDefaultTimeout(10000);
+  await page.clock.install();
+  await page.addInitScript(intercept,lang);
+  await page.route("**/*",route=>new URL(route.request().url()).origin === root.origin ? route.continue() : route.abort());
+  page.on("pageerror",err=>errors.push(err.message));
+  await page.goto(root.href);
+  const input = page.locator("#composer-input"), turn = page.locator("#conversation .turn-bird").last();
+  const send = async n => {
+    await input.fill((mobile ? "Prépare le rapport " : "Prepare report ") + n);
+    await input.press("Control+Enter");
+    await page.waitForFunction(n => window.calls.sends === n,n);
+  };
+  const shot = async name => {
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+1));
+    if (process.env.SHOTS) await page.screenshot({animations:"disabled",path:path.join(process.env.SHOTS,lang+"-"+name+".png")});
+  };
+  const read = n => page.waitForFunction(n => window.calls.reads.length === n,n);
+  const activate = loc => mobile ? loc.tap() : loc.press("Enter");
+  await send(1);
+  await page.evaluate(()=>{
+    for (let index=0; index<4; index++)
+      window.emit({type:"step",index,tool:"search_images",status:"done",arguments:{query:"Test " + index}});
+  });
+  const now = turn.locator(".act-now");
+  await now.filter({hasText:mobile ? "lit les résultats" : "reading the results"}).waitFor();
+  // Heartbeats keep the connection open. They do not prove that the model made progress.
+  for (let i=0;i<8;i++) {
+    await page.clock.fastForward(10000);
+    await page.evaluate(()=>window.emit());
+  }
+  await now.filter({hasText:mobile ? "une minute" : "a minute"}).waitFor();
+  assert.equal(await turn.locator(".act-slow:visible").count(),0);
+  assert.deepEqual(await page.evaluate(()=>window.calls.reads),[]);
+  await shot("waiting");
+  await page.clock.fastForward(41000);
+  await read(1);
+  await now.filter({hasText:mobile ? "Connexion perdue" : "Connection lost"}).waitFor();
+  await page.clock.fastForward(9000);
+  assert.equal(await page.evaluate(()=>window.calls.timedOut),0,"the old stream timer killed a fresh read");
+  await shot("recovering");
+  await page.evaluate(()=>window.respond([{type:"answer",content:"Recovered result"},{type:"done"}]));
+  await turn.getByText("Recovered result").waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.calls),{sends:1,cancels:0,reads:[["GET","4"]],timedOut:0});
+
+  await send(2);
+  await page.evaluate(()=>window.emit({type:"delta",content:"Partial result"}));
+  await turn.getByText("Partial result").waitFor();
+  await input.fill("Unsent draft");
+  await page.evaluate(()=>{window.network(false);window.end()});
+  await now.filter({hasText:mobile ? "Connexion perdue" : "Connection lost"}).waitFor();
+  await page.clock.fastForward(1000);
+  await page.clock.fastForward(31000);
+  const retry = turn.locator('[data-act="retry"]'), resume = turn.locator('[data-act="resume-turn"]');
+  await retry.waitFor();
+  assert(await retry.isDisabled());
+  await page.evaluate(()=>window.network(true));
+  await resume.waitFor();
+  assert.equal(await input.inputValue(),"Unsent draft");
+  await shot("resume");
+  await activate(resume);
+  await read(2);
+  // A manual replay needs a timer even before the first response headers.
+  await page.clock.fastForward(41000);
+  await read(3);
+  assert.equal(await page.evaluate(()=>window.calls.timedOut),1);
+  await page.evaluate(()=>{
+    const live = document.getElementById("live");
+    window.speech = [];
+    new MutationObserver(()=>window.speech.push(live.textContent)).observe(live,{childList:true});
+  });
+  await page.evaluate(()=>window.respond([{type:"error",code:"turn_gone"},{type:"done"}]));
+  await turn.getByText(mobile ? /plus disponible/ : /no longer available/).waitFor();
+  await page.clock.fastForward(100);
+  assert.doesNotMatch(await page.evaluate(()=>window.speech.join(" ")),/Réponse reprise là|Answer picked up/);
+  await turn.locator('[data-act="continue"]').waitFor();
+  assert.equal(await resume.count(),0);
+  assert.match(await turn.innerText(),/Partial result/);
+  assert.equal(await input.inputValue(),"Unsent draft");
+  assert.deepEqual(await page.evaluate(()=>window.calls.reads),[["GET","4"],["GET","0"],["GET","0"]]);
+  await shot("expired");
+
+  await send(3);
+  await page.evaluate(()=>window.end());
+  await read(4);
+  await activate(page.locator("#btn-stop"));
+  await page.clock.fastForward(60000);
+  const calls = await page.evaluate(()=>window.calls);
+  assert.equal(calls.cancels,1);
+  assert.equal(calls.reads.length,4);
+  assert.equal(calls.sends,3);
+  assert.deepEqual(errors,[]);
+  await page.close();
+  console.log("Chat resume",lang,"heartbeat, silence, offline, timeout, lost stream and Stop passed");
+}
+
+(async()=>{
+  const browser = await chromium.launch();
+  try {
+    await exercise(browser,"fr");
+    await exercise(browser,"en");
+  } finally { await browser.close(); }
+})().catch(err=>{console.error(err); process.exitCode=1;});

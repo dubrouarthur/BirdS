@@ -32,6 +32,8 @@ from pathlib import Path
 
 from .patterns import PATTERNS
 from .sources import APIS, LICENCE_SHORT, REF
+from .web_patterns import STANDALONE as WEB_PATTERNS
+from .web_patterns import snippet
 
 log = logging.getLogger("bird.codekit")
 
@@ -231,6 +233,11 @@ _T_ORDER = (
     *((n, rx) for n, rx in _T_HINTS.items() if n not in _T_DOES),
 )
 _P_HINTS = {
+    "lucide-links": r"\b(?:lucide|icones? (?:de navigation|svg|integrees?)|(?:inline|navigation|svg) icons?)\b",
+    "page-nav": r"\b(?:multi[- ]?pages?|(?:plusieurs|several|multiple|[2-9]|[1-9]\d+|deux|trois|quatre|cinq|two|three|four|five) pages)\b",
+    "editorial": r"\b(?:editorial\w*|magazine|carnet de voyage|travel journal|photo essay)\b",
+    "chapter-map": r"\b(?:sommaire|table des matieres|chapitres|table of contents|chapters|long read)\b",
+    "compare-routes": r"\b(?:tableau comparatif|comparaison cote a cote|comparison table|side[- ]by[- ]side comparison)\b",
     "data-table": r"\b(?:tableau de donnees|tri(?:er)?|sort\w*|filtre\w*|filter\w*|recherche)\b",
     "tabs": r"\bonglets?\b|\btabs?\b",
     "modal": r"\b(?:modale?|popup|pop-up|dialog\w*)\b",
@@ -653,9 +660,9 @@ _FREE_DESIGN = {
           "texte secondaire, accent, bordure) et redéfini dans @media (prefers-color-scheme: dark), pour un thème "
           "clair et un thème sombre ; contraste AA (4,5:1) pour tout texte et tout bouton, dans les deux thèmes ; "
           "police système (system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif) et une échelle de tailles "
-          "fluide (clamp) ; espacements réguliers (multiples de 4 ou 8 px), coins arrondis et ombres discrètes ; un "
-          "site a un en-tête, une section d'ouverture (titre, phrase, appel à l'action, illustration SVG ou emoji), "
-          "des sections et un pied de page ; une application s'ouvre sur un état utile (des éléments de départ "
+          "fluide (clamp) ; espacements réguliers ; varie la composition selon le sujet (ouverture de magazine, "
+          "index, récit illustré…) avec une action claire. Sur plusieurs pages, relie chaque fichier et signale "
+          "la page active. Une application s'ouvre sur un état utile (des éléments de départ "
           "vraisemblables, jamais un écran vide) ; un tableau a son thead, des lignes alternées, les nombres alignés "
           "à droite, et défile horizontalement à 360 px ; focus visible ; un graphique est dessiné dans son "
           "conteneur, à sa largeur.",
@@ -664,8 +671,8 @@ _FREE_DESIGN = {
           "text, accent, border) and redefined in @media (prefers-color-scheme: dark), for a light and a dark theme; "
           "AA contrast (4.5:1) for every text and every button, in both themes; the system font (system-ui, "
           "-apple-system, \"Segoe UI\", Roboto, sans-serif) and a fluid type scale (clamp); regular spacing "
-          "(multiples of 4 or 8 px), rounded corners and soft shadows; a site has a header, an opening section "
-          "(title, sentence, call to action, an SVG or emoji illustration), sections and a footer; an app opens on a "
+          "and a layout suited to the subject (magazine opening, index, visual story…) with one clear action. "
+          "On multi-page sites, link each file and mark the active page. An app opens on a "
           "useful state (plausible starting items, never an empty screen); a table has its thead, striped rows, "
           "numbers aligned right, and scrolls horizontally at 360 px; visible focus; a chart is drawn inside its "
           "container, at its width.",
@@ -769,10 +776,13 @@ def context(picked: Picked | dict | None, lang: str = "fr") -> str:
                     else f"[Template \"{t}\"] Starting point to adapt (structure, classes, script):")  # fmt: skip
         files = "\n".join(f"```{f['lang']} {f['name']}\n{f['text'].rstrip()}\n```" for f in template_files(t))
         parts.append(head + "\n" + files)
-    for n in c.get("patterns") or []:
+    for n in (c.get("patterns") or [])[:MAX_PATTERNS]:
         p = PATTERNS.get(n)
         if p:
-            parts.append(f"[Composant {n}] {p[lg]} :\n```html\n{p['code']}\n```")
+            label = "Composant"
+            if n in WEB_PATTERNS:
+                label = "Optional example" if lg == "en" else "Exemple facultatif"
+            parts.append(f"[{label} {n}] {p[lg]} :\n```html\n{snippet(p, lg)}\n```")
     parts += [_api_entry(n, lg) for n in (c.get("apis") or [])[:MAX_APIS] if n in APIS]
     if free and not lean:
         sep = " : " if lg == "fr" else ": "

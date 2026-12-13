@@ -182,6 +182,11 @@ textarea {resize:vertical; min-height:105px}
 .ec-feed #preview-title {font-size:.92rem; color:var(--leaf); margin:0;outline:none}
 .ec-feed #steps {font-size:.84rem;padding-left:18px}
 .ec-feed #steps li::marker {color:var(--leaf)}
+.ec-feed #steps:has(.ec-style) {padding:0;list-style:none}
+.ec-swatch {display:inline-block;width:1em;height:1em;border-radius:4px;box-shadow:0 0 0 1px var(--line);vertical-align:-.15em;margin-right:.45em}
+.ec-photo {display:flex;align-items:center;gap:8px;margin-top:8px}
+.ec-photo canvas {max-width:28%;height:auto;border-radius:6px}
+.ec-photo button {min-width:0;min-height:42px}
 .ec-feed #steps p {font-size:.82rem}
 .ec-feed #steps td {min-width:3.7rem;padding:5px}
 .ec-feed #apply-plan {background:var(--accent);color:white;border:none}

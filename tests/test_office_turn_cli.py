@@ -178,6 +178,53 @@ def test_office_cli_preserves_the_manual_revision(office_driver, ext, script):
         assert slide.shapes.title.text == "Retouche 2026"
         assert slide.notes_slide.notes_text_frame.text == "Notes conservées"
 
+    # A follow-up without the review header must use the actual latest bytes, not reopen the manual source.
+    machine.requests.clear()
+    latest = dest.name
+    made.insert(0, {"name": latest, "turn": 3, "content": base64.b64encode(dest.read_bytes()).decode()})
+    actions = [("mcp__bird__read_attachment", {"path": latest}),
+               ("mcp__bird__edit_office_file", {"path": latest, "operations": [
+                   {"op": "replace_text", "find": "2026", "replace": "2027"}]})]
+    run, _, machine, workspace = office_driver("Remplace 2026 par 2027 dans le titre.", actions, "Corrigé.", made=made)
+    assert "Retouche 2026" in str(machine.requests[1]["messages"])
+    assert run.files == ["bird_out/Plan-v4." + ext]
+    if ext == "docx":
+        p = Document(workspace / run.files[0]).paragraphs[0]
+        assert p.text == "Retouche 2027" and p.runs[0].bold
+    else:
+        slide = Presentation(workspace / run.files[0]).slides[0]
+        assert slide.shapes.title.text == "Retouche 2027"
+        assert slide.notes_slide.notes_text_frame.text == "Notes conservées"
+
+
+@pytest.mark.parametrize("duplicate", [False, True])
+def test_office_cli_does_not_confirm_a_missing_photo_or_send_a_duplicate_slide(office_driver, duplicate):
+    from tests.test_office_review_target import package
+    from tests.test_office_visual_revision import CLAIM, REQUEST
+
+    name = "Mode-v1.pptx"
+    made = [{"name": name, "turn": 1, "content": base64.b64encode(package("pptx", "Collection")).decode()}]
+    actions = [("mcp__bird__read_attachment", {"path": name}),
+               ("mcp__bird__edit_office_file", {"path": name, "operations": [
+                   {"op": "set_theme", "id": "s1", "background": "F37021"},
+                   {"op": "format_text", "id": "s1", "font": "Georgia"}]})]
+    if duplicate:
+        code = ('from pptx import Presentation\nd = Presentation("in.pptx")\n'
+                's = d.slides.add_slide(d.slide_layouts[0])\ns.shapes.title.text = "Collection"\n'
+                'd.save("out.pptx")')
+        actions = [("mcp__bird__run_office_script", {"path": name, "code": code})]
+    run, _, _, workspace = office_driver(REQUEST, actions, CLAIM, made=made)
+    if duplicate:
+        assert len(Presentation(workspace / "bird_out/Mode-v2.pptx").slides) == 2  # Rejected after checking bytes.
+        assert not run.files and delivery_previews.delivered_previews(run) == ({}, None)
+        assert run.report["atelier_incomplete"] and "diapositives" in run.answer and CLAIM not in run.answer
+        return
+    assert run.files == ["bird_out/Mode-v2.pptx"] and run.report["atelier_incomplete"]
+    assert "photo" in run.answer and CLAIM not in run.answer
+    slide, = Presentation(workspace / run.files[0]).slides
+    assert str(slide.background.fill.fore_color.rgb) == "F37021"
+    assert slide.shapes.title.text_frame.paragraphs[0].runs[0].font.name == "Georgia"
+
 
 @pytest.mark.parametrize(
     "subject,format_name,script,ext",

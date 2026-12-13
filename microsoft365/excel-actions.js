@@ -125,7 +125,8 @@ function scan(cells, box, r) {
         (data.basicValue === undefined || data.basicValue === '');
       check(empty || (data.basicValue === value &&
         ((data.type === 'String' && type === 'String' && typeof value === 'string') ||
-         (data.type === 'Double' && ['Double', 'Integer'].includes(type) && Number.isFinite(value)))));
+         ((data.type === 'Double' || (data.type === 'FormattedNumber' && data.numberFormat === r.numberFormat[i][j])) &&
+          ['Double', 'Integer'].includes(type) && Number.isFinite(value)))));
       cells.set(key, { value, type, formula: r.formulas[i][j], number: r.numberFormat[i][j],
         bold: format.font.bold, color: format.font.color?.toUpperCase(), fill: format.fill.color?.toUpperCase(),
         pattern: format.fill.pattern, width });
@@ -133,8 +134,23 @@ function scan(cells, box, r) {
   };
 }
 
+// Read the selection's shape before touching any formula. A whole column or
+// a disjoint selection must never cause an unbounded workbook read.
+function selectedCell(book) {
+  const selected = book.getSelectedRange();
+  selected.load('rowIndex,columnIndex,rowCount,columnCount');
+  selected.worksheet.load('id,visibility');
+  return () => {
+    const { rowIndex: r, columnIndex: c, rowCount, columnCount, worksheet } = selected;
+    check(rowCount === 1 && columnCount === 1 && worksheet.visibility === 'Visible' && worksheet.id);
+    check(Number.isInteger(r) && r >= 2 && r < 10000 && Number.isInteger(c) && c > 0 && c < 51);
+    return { r, c, id: worksheet.id };
+  };
+}
+
 async function inspect(ctx, plan, previous, added) {
   const book = ctx.workbook, sheets = book.worksheets;
+  const selected = plan.anchor && selectedCell(book);
   const current = sheets.getActiveWorksheet();
   const active = previous ? sheets.getItem(previous.id) : current;
   const targets = new Map([['', active], ...(added || [])]);
@@ -158,6 +174,10 @@ async function inspect(ctx, plan, previous, added) {
   }
   const visible = targets.get(added && plan.names.length ? plan.names[0] : '');
   check(current.id === visible.id && current.name === visible.name);
+  if (selected) {
+    const { r, c, id } = selected();
+    check(r === plan.anchor.r && c === plan.anchor.c && id === plan.anchor.id && id === current.id);
+  }
   for (const read of scans) read();
   const identity = JSON.stringify([book.name, created, active.id, active.name]);
   if (previous) check(previous.identity === identity);
@@ -222,14 +242,14 @@ function write(ctx, plan, targets) {
     added.set(name, sheet);
     targets.set(name, sheet);
   }
-  for (const { op, box, source, style, data, numbers } of plan.steps) {
+  for (const { op, box, source, style, data, numbers, formulas } of plan.steps) {
     const r = range(targets, box);
     if (op === 'write_table') {
       r.valuesAsJson = data.map(row => row.map(basicValue => ({
         type: typeof basicValue === 'number' ? 'Double' : 'String', basicValue,
       })));
-    } else if (op === 'sum') {
-      r.formulas = [['=SUM(' + source + ')']];
+    } else if (op === 'sum' || op === 'shares') {
+      r.formulas = op === 'sum' ? [['=SUM(' + source + ')']] : formulas;
       r.calculate();
     } else if (style === 'autofit') r.format.autofitColumns();
     else if (numbers) r.numberFormat = numbers;
@@ -257,8 +277,88 @@ function verify(expected, cells) {
         const euros = new Intl.NumberFormat('en', { style: 'currency', currency: 'EUR', signDisplay: 'exceptZero' });
         check(euros.format(actual.value) === euros.format(value));
       }
+      if (actual.number === formats.percent && actual.value !== value) {
+        const percent = new Intl.NumberFormat('en', { style: 'percent', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        check(percent.format(actual.value) === percent.format(value));
+      }
     } else check(actual.value === value && actual.formula === value);
     for (const [prop, wanted] of Object.entries(style)) check(actual[prop] === wanted);
+  }
+}
+
+// Local, single-purpose operation. The agent's plan compiler accepts neither
+// "shares" nor arbitrary formulas. Only a pinned, adjacent SUM supplies references.
+export async function prepareShares(column) {
+  const api = globalThis.Excel;
+  const requirements = globalThis.Office?.context?.requirements;
+  if (requirements && !requirements.isSetSupported('ExcelApi', '1.16')) throw new Error('version');
+  let issue = 'shareSelection';
+  try {
+    return await api.run(async ctx => {
+      const book = ctx.workbook;
+      const selection = selectedCell(book);
+      await ctx.sync();
+      const anchor = selection();
+      const { r, c } = anchor;
+      check(typeof column === 'string' && /^A?[A-Z]$/.test(column) && point(column + '1')[1] === c + 1);
+      const total = book.worksheets.getItem(anchor.id).getRangeByIndexes(r, c, 1, 1);
+      total.load('formulas');
+      await ctx.sync();
+      const formula = total.formulas[0][0];
+      const match = /^=(?:SUM|SOMME)\(\s*\$?(A?[A-Z])\$?([1-9]\d{0,4})\s*:\s*\$?\1\$?([1-9]\d{0,4})\s*\)$/i.exec(formula);
+      check(match);
+      const col = match[1].toUpperCase(), first = Number(match[2]);
+      const source = col + first + ':' + col + r, address = column + first + ':' + column + r;
+      const denominator = col + (r + 1);
+      check(first >= 2 && Number(match[3]) === r && point(col + first)[1] === c);
+      const target = area('', address, 'range');
+      const plan = { anchor, names: [], boxes: [
+        { sheet: '', r: first - 2, c: c - 1, height: 1, width: 3 },
+        { sheet: '', r: first - 1, c: c - 1, height: target.height, width: 3 },
+        { sheet: '', r, c: c - 1, height: 1, width: 2 },
+      ] };
+      issue = 'shareData';
+      const { id, identity, cells, targets } = await inspect(ctx, plan);
+      const key = (i, j) => '\0' + i + ':' + j;
+      const read = (i, j) => cells.get(key(i, j));
+      const label = (i, j) => String(read(i, j).value).normalize('NFKC').trim();
+      const header = first - 2;
+      check(/^(?:categor(?:y|ies)|(?:cat[ée]gorie|poste|item|expense|d[ée]pense)s?)$/i.test(label(header, c - 1)));
+      check(/^(?:amount|montant|budget|cost|coût|euros?)(?:\s*\(?(?:€|eur|\$|usd|gbp|£)\)?)?$/i.test(label(header, c)));
+      check(/^total(?: général| budget)?$/i.test(label(r, c - 1)));
+      check(/^(?:%|% (?:du )?(?:budget|total)|% of (?:the )?(?:budget|total)|budget %|pourcentage(?: du budget)?|percentage)?$/i.test(label(header, c + 1)));
+      const sum = read(r, c);
+      check(sum.formula === formula && Number.isFinite(sum.value));
+      const amounts = [], formulas = [];
+      for (let i = first - 1; i < r; ++i) {
+        const dest = read(i, c + 1);
+        if (dest.type !== 'Empty' || dest.formula !== '') throw new Error('shareOccupied');
+        const amount = read(i, c).value;
+        check(typeof read(i, c - 1).value === 'string' && label(i, c - 1) && Number.isFinite(amount));
+        amounts.push(amount);
+        formulas.push('=' + col + (i + 1) + '/$' + col + '$' + (r + 1));
+      }
+      const value = sumExcel(amounts);
+      check(Number.isFinite(value) && Math.abs(sum.value - value) <= 1e-12 * Math.abs(value));
+      if (!value || !sum.value) throw new Error('shareZero');
+      const ratios = amounts.map(amount => amount / sum.value);
+      check(ratios.every(Number.isFinite));
+      const inputs = new Map(cells);
+      inputs.delete(key(r, c));
+      const expected = project({ steps: [] }, inputs);
+      expected.set(key(r, c), sum);
+      ratios.forEach((value, i) => expected.set(key(i + first - 1, c + 1),
+        { value, type: 'Double', formula: formulas[i], number: formats.percent }));
+      plan.steps = [
+        { op: 'shares', box: target, formulas: formulas.map(f => [f]) },
+        { op: 'format_range', box: target, numbers: formulas.map(() => [formats.percent]) },
+      ];
+      const before = { id, identity, snapshot: JSON.stringify([...cells]), expected };
+      const apply = oneShot(api, before, plan);
+      return { apply, sheet: targets.get('').name, address, source, denominator, formulas, ratios };
+    });
+  } catch (e) {
+    throw new Error(['shareZero', 'shareOccupied'].includes(e?.message) ? e.message : issue);
   }
 }
 
@@ -275,6 +375,10 @@ export async function prepareExcel(actions) {
       return { id, identity, snapshot: JSON.stringify([...cells]), expected: project(plan, cells) };
     });
   } catch { throw new Error('unsupported'); }
+  return oneShot(api, before, plan, sameScope);
+}
+
+function oneShot(api, before, plan, sameScope) {
   let used = false;
   const apply = async () => {
     if (used || globalThis.Excel !== api) throw new Error('changed');
@@ -293,7 +397,7 @@ export async function prepareExcel(actions) {
       });
     } catch { throw new Error(writing ? 'verify' : 'changed'); }
   };
-  apply.revise = next => {
+  if (sameScope) apply.revise = next => {
     if (used) throw new Error('changed');
     const updated = compile(next);
     sameScope(next);

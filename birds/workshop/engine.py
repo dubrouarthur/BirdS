@@ -637,8 +637,8 @@ FAILURES = {
                    "The workspace log is incomplete. I could not confirm the outcome of every command."),
     "unavailable": ("L’Atelier est indisponible pour le moment. Réessayez dans un instant.",
                     "The workspace is unavailable. Try again in a moment."),
-    "timeout": ("Le travail a dépassé le temps prévu pour ce tour. Dites « continue » pour reprendre.",
-                "The task took longer than this turn allows. Say “continue” to resume."),
+    "timeout": ("Le délai de ce tour est écoulé. La demande reste inachevée.",
+                "This turn ran out of time. The request is unfinished."),
 }  # fmt: skip
 
 

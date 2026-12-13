@@ -1,156 +1,128 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { budgetTable, sumExcel } from '../../microsoft365/action-preview.js';
-import { prepareExcel } from '../../microsoft365/excel-actions.js';
+import { budgetTable, sumExcel, budgetColumn } from '../../microsoft365/action-preview.js';
+import { prepareExcel, prepareShares } from '../../microsoft365/excel-actions.js';
+import { host, budgetHost } from './ms365-excel-host.mjs';
 
-const nativeExcel = globalThis.Excel;
 const add = (name = 'Budget') => ({ op: 'add_sheet', name });
 const table = (address = 'A1', rows = [['Poste', 'Euros'], ['A', 12], ['B', 8]], sheet = '') =>
   ({ op: 'write_table', sheet, address, rows });
 const fmt = (address, style, sheet = '') => ({ op: 'format_range', sheet, address, style });
 const sum = (address = 'B4', source = 'B2:B3', sheet = '') => ({ op: 'sum', sheet, address, source });
 
-// A queued host. Excel.run contexts are disposable, the workbook outlives each context.
-function host(t) {
-  t.after(() => { if (nativeExcel) globalThis.Excel = nativeExcel; else delete globalThis.Excel; });
-  let serial = 0;
-  const sheet = name => ({ name, id: 'sheet-' + ++serial, cells: new Map(), widths: new Map(), protected: false });
-  const active = sheet('Original');
-  const state = { name: 'Budget.xlsx', created: 1, protected: false, readOnly: false,
-    active, sheets: [active], writes: [], reads: 0 };
-  const cell = (r, c, s = active) => {
-    const key = r + ':' + c;
-    if (!s.cells.has(key)) s.cells.set(key, { value: '', bold: false, color: '#000000', fill: '',
-      number: 'General', hidden: false });
-    return s.cells.get(key);
-  };
-  function run(fn) {
-    const pending = [];
-    const enqueue = (op, action) => pending.push(() => {
-      state.writes.push(op);
-      if (state.fail === op) throw new Error('confidential host error');
-      if (state.ignore !== op) action();
-    });
-    function loadable(read, api = {}) {
-      api.load = fields => {
-        pending.push(() => {
-          const values = read();
-          for (const field of fields.split(',')) {
-            assert.ok(Object.hasOwn(values, field), field);
-            api[field] = values[field];
-          }
-        });
-        return api;
-      };
-      return api;
-    }
-    function range(s, r, c, h, w) {
-      const matrix = cb => Array.from({ length: h }, (_, i) =>
-        Array.from({ length: w }, (_, j) => cb(cell(r + i, c + j, s), i, j)));
-      const some = prop => matrix(x => x[prop]).flat().some(Boolean);
-      const type = x => x.value === '' ? 'Empty' : typeof x.value === 'number' ? 'Double' : 'String';
-      const result = cb => {
-        const temp = {};
-        pending.push(() => { temp.value = cb(); });
-        return temp;
-      };
-      const style = field => value => enqueue(field, () => matrix(x => { x[field] = value; }));
-      const api = {
-        load(keys) {
-          pending.push(() => {
-            state.reads++;
-            const props = {
-              values: matrix(x => x.value), valueTypes: matrix(x => x.type ?? type(x)),
-              valuesAsJson: matrix(x => x.json ?? { type: type(x), basicValue: x.value }),
-              formulas: matrix(x => x.formula ?? x.value), numberFormat: matrix(x => x.number),
-              hasSpill: some('spill'), savedAsArray: some('array'),
-            };
-            for (const key of keys.split(',')) Object.defineProperty(api, key, {
-              get: () => props[key], set: Object.getOwnPropertyDescriptor(api, key)?.set, configurable: true,
-            });
-          });
-        },
-        getMergedAreasOrNullObject() {
-          const areas = {};
-          pending.push(() => { areas.isNullObject = !some('merged'); });
-          return areas;
-        },
-        getCellProperties(opts) {
-          assert.ok(opts.hyperlink && opts.hidden && opts.format.font.bold && opts.format.fill.color);
-          return result(() => matrix(x => ({ hyperlink: x.link, hidden: x.hidden, format: {
-            font: { color: x.color, bold: x.bold }, fill: { color: x.fill, pattern: x.fill ? 'Solid' : 'None' },
-          } })));
-        },
-        getColumnProperties(opts) {
-          assert.ok(opts.format.columnWidth);
-          return result(() => Array.from({ length: w }, (_, j) => ({ format: { columnWidth: s.widths.get(c + j) ?? 60 } })));
-        },
-        set valuesAsJson(data) {
-          enqueue('table', () => matrix((x, i, j) => {
-            const entry = data[i][j];
-            assert.equal(entry.type, typeof entry.basicValue === 'string' ? 'String' : 'Double');
-            x.value = entry.basicValue;
-          }));
-        },
-        set numberFormat(data) { enqueue('number', () => matrix((x, i, j) => { x.number = data[i][j]; })); },
-        set formulas(data) { enqueue('formula', () => { cell(r, c, s).formula = data[0][0]; }); },
-        calculate() {
-          enqueue('calculate', () => {
-            const target = cell(r, c, s);
-            // Deliberately support only a vertical native SUM in column B, never evaluate model text.
-            const source = /^=SUM\(B(\d+):B(\d+)\)$/.exec(target.formula);
-            assert.ok(source && +source[1] >= 1 && +source[1] <= +source[2] && +source[2] <= r);
-            target.value = 0;
-            for (let i = +source[1] - 1; i < +source[2]; i++) {
-              const value = cell(i, 1, s).value;
-              if (typeof value === 'number') target.value += value;
-            }
-            if (state.sumValue !== undefined) target.value = state.sumValue;
-            if (state.flatten) delete target.formula;
-          });
-        },
-        format: {
-          font: { set bold(v) { style('bold')(v); }, set color(v) { style('color')(v); } },
-          fill: { set color(v) { style('fill')(v); } },
-          autofitColumns() { enqueue('fit', () => { for (let j = c; j < c + w; j++) s.widths.set(j, state.fitWidth ?? 82); }); },
-        },
-      };
-      return api;
-    }
-    function proxy(s) {
-      return loadable(() => s, {
-        protection: loadable(() => s),
-        getRangeByIndexes: (...args) => range(s, ...args),
-        activate() { enqueue('activate', () => { state.active = s; }); },
-      });
-    }
-    const workbook = loadable(() => state, {
-      properties: loadable(() => ({ creationDate: new Date(state.created) })),
-      protection: loadable(() => state),
-      worksheets: {
-        getActiveWorksheet: () => proxy(state.active),
-        getItem: id => proxy(state.sheets.find(s => s.id === id)),
-        getItemOrNullObject(name) {
-          const obj = {};
-          pending.push(() => { obj.isNullObject = !state.sheets.some(s => s.name.toUpperCase() === name.toUpperCase()); });
-          return obj;
-        },
-        add(name) {
-          const s = sheet(name);
-          enqueue('add', () => state.sheets.push(s));
-          return proxy(s);
-        },
-      },
-    });
-    return fn({ workbook, async sync() {
-      const count = state.writes.length;
-      for (const command of pending.splice(0)) command();
-      if (state.writes.length !== count) state.afterWrite?.(state.active);
-    } });
+test('budget shares: only explicit, single-column requests take the local path', () => {
+  for (const prompt of [
+    'calcule le % du budget en colonne c', 'Peux-tu calculer le pourcentage du budget dans la colonne C ?',
+    'Calcule les parts du budget en colonne C, stp.', 'Please calculate the budget percentage in column C.',
+    'Show the % of the total budget in column C', 'Calculate the percentage of the budget in column C',
+  ]) assert.equal(budgetColumn(prompt), 'C');
+  for (const prompt of [
+    'explique comment calculer le % du budget en colonne C', 'Ne calcule pas le % du budget en colonne C',
+    'calcule le % du budget en colonne C et D', 'calcule le % du budget en colonne C et trie',
+    'calcule le % du budget en colonne C2', 'do not calculate the budget % in column C',
+    'calculate the budget % in column C using only rows 2 through 5', 'calculate a 5% increase in column C',
+    'calculate the budget % in column B:C', 'calculate the budget %', 'format column C as a percent',
+  ]) assert.equal(budgetColumn(prompt), undefined);
+});
+
+test('budget shares: B9 selected, 320 EUR total, approval writes only C2:C8 with live percent formulas', async t => {
+  const { state, cell } = budgetHost(t);
+  const result = await prepareShares('C');
+  assert.deepEqual(state.writes, []);
+  const { sheet, address, denominator, source } = result;
+  assert.deepEqual({ sheet, address, denominator, source }, { sheet: 'Budget', address: 'C2:C8', denominator: 'B9', source: 'B2:B8' });
+  assert.deepEqual(result.ratios, [0.0625, 0.09375, 0.3125, 0.125, 0.125, 0.25, 0.03125]);
+  assert.equal(result.ratios.reduce((a, b) => a + b), 1);
+  assert.equal(result.apply.revise, undefined);
+  const values = result.ratios.slice();
+  result.formulas[1] = '=0'; // A modified preview must not change the pinned write.
+  result.ratios[1] = 0;
+  await result.apply();
+  assert.deepEqual(state.writes, ['formula', 'calculate', 'number']);
+  values.forEach((value, i) => {
+    assert.equal(cell(i + 1, 2).value, value);
+    assert.equal(cell(i + 1, 2).formula, '=B' + (i + 2) + '/$B$9');
+    assert.equal(cell(i + 1, 2).number, '0.00%');
+  });
+  assert.equal(cell(0, 2).value, '% du budget');
+  assert.equal(cell(8, 2).value, '');
+  assert.equal(cell(8, 1).formula, '=SUM(B2:B8)');
+  await assert.rejects(result.apply(), { message: 'changed' });
+  await assert.rejects(prepareShares('C'), { message: 'shareOccupied' });
+  await assert.rejects(prepareExcel([{ op: 'shares', sheet: '', address: 'C2:C8', source }]), { message: 'invalid' });
+});
+
+test('budget shares: localized headers, absolute references and native formatted numbers remain usable', async t => {
+  const { cell } = budgetHost(t);
+  cell(0, 0).value = 'Catégorie';
+  cell(0, 1).value = 'Montant (€)';
+  cell(8, 1).formula = '=SUM($B$2:$B$8)';
+  cell(1, 1).json = { basicType: 'Double', basicValue: 20, type: 'FormattedNumber', numberFormat: cell(1, 1).number };
+  await (await prepareShares('C')).apply();
+  assert.equal(cell(1, 2).value, 0.0625);
+  assert.equal(cell(8, 1).formula, '=SUM($B$2:$B$8)');
+});
+
+test('budget shares: do not infer a table from a constant, incomplete, unbounded, unsafe or stale selection', async t => {
+  for (const alter of [
+    h => h.state.selection.rowCount = 1048576, h => h.state.selection.columnCount = 2,
+    h => h.active.visibility = 'Hidden', h => h.state.readOnly = true, h => h.active.protected = true,
+    h => delete h.cell(8, 1).formula, h => h.cell(8, 1).formula = '=SUM(B2:B7)',
+    h => h.cell(8, 1).formula = '=SUM(B2:B8)+0', h => h.cell(8, 1).formula = '=SUM(A2:A8)',
+    h => h.cell(8, 1).formula = '=SUM(Other!B2:B8)', h => h.cell(8, 1).value = 321,
+    h => h.cell(0, 1).value = 'Date', h => h.cell(0, 2).value = 'Notes', h => h.cell(8, 0).value = 'Forecast',
+    h => h.cell(4, 1).formula = '=40', h => h.cell(4, 1).value = '40', h => h.cell(3, 0).hidden = true,
+    h => h.cell(2, 2).spill = true, h => h.cell(2, 2).merged = true, h => h.cell(1, 2).link = { address: 'private' },
+  ]) {
+    const h = budgetHost(t);
+    alter(h);
+    await assert.rejects(prepareShares('C'), /shareSelection|shareData/);
+    assert.deepEqual(h.state.writes, []);
   }
-  globalThis.Excel = { run };
-  return { state, cell, active, sheet };
-}
+  const { state, cell } = budgetHost(t);
+  for (const col of ['A', 'B', 'D', 'C1', 'A:C']) await assert.rejects(prepareShares(col), { message: 'shareSelection' });
+  for (let i = 1; i <= 8; ++i) cell(i, 1).value = 0;
+  await assert.rejects(prepareShares('C'), { message: 'shareZero' });
+  assert.deepEqual(state.writes, []);
+});
+
+test('budget shares: no overwrite, including zero, whitespace or an invisible formula', async t => {
+  for (const change of [{ value: 0 }, { value: ' ' }, { formula: '=IF(1,"","")' }]) {
+    const h = budgetHost(t);
+    Object.assign(h.cell(4, 2), change);
+    await assert.rejects(prepareShares('C'), { message: 'shareOccupied' });
+    assert.deepEqual(h.state.writes, []);
+  }
+});
+
+test('budget shares: a changed amount, total, header, label, selection or destination invalidates approval', async t => {
+  for (const alter of [
+    h => h.state.selection.rowIndex--, h => h.active.name = 'Copy', h => h.state.created++,
+    h => h.cell(1, 1).value++, h => h.cell(8, 1).formula = '=SUM($B$2:$B$8)', h => h.cell(7, 2).value = 0,
+    h => h.cell(0, 2).value = 'Notes', h => h.cell(7, 0).value = 'Edited', h => h.active.protected = true,
+  ]) {
+    const h = budgetHost(t);
+    const { apply } = await prepareShares('C');
+    alter(h);
+    await assert.rejects(apply(), { message: 'changed' });
+    await assert.rejects(apply(), { message: 'changed' });
+    assert.deepEqual(h.state.writes, []);
+  }
+});
+
+test('budget shares: a missing formula, display difference or partial write cannot report success or retry', async t => {
+  for (const alter of [
+    h => h.state.flatten = true, h => h.state.ignore = 'number', h => h.state.fail = 'number',
+    h => h.state.afterWrite = () => { h.cell(2, 2).value = 0.09374999999999; },
+  ]) {
+    const h = budgetHost(t);
+    const { apply } = await prepareShares('C');
+    alter(h);
+    await assert.rejects(apply(), { message: 'verify' });
+    await assert.rejects(apply(), { message: 'changed' });
+    assert.equal(h.state.writes.filter(op => op === 'formula').length, 1);
+  }
+});
 
 // Standalone fixture, also exercised with the actual chat response from test_ms365_budget.py.
 const groceries = 'Courses du mois';

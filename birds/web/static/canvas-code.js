@@ -120,12 +120,40 @@ const base = (href) =>
     .replace(/^\.\//, "")
     .split(/[?#]/)[0]
     .toLowerCase();
+// Resolve a resource within the project's file list only. A page in pages/ may reference ../css/site.css.
+function relativeTo(name, href) {
+  const ref = base(href);
+  if (!ref || /^(?:[a-z][\w+.-]*:|\/\/)/i.test(ref)) return "";
+  const parts = ref.startsWith("/") ? [] : name.toLowerCase().split("/").slice(0, -1);
+  for (const part of ref.split("/")) {
+    if (part === "..") {
+      if (!parts.length) return "";
+      parts.pop();
+    } else if (part && part !== ".") parts.push(part);
+  }
+  return parts.join("/");
+}
 const attr = (tag, name) => {
   const m = tag.match(
     new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i"),
   );
   return m ? (m[1] ?? m[2] ?? m[3]) : null;
 };
+// Keep implicit project-wide files (a sketch may omit the links). A stylesheet or script explicitly
+// linked from a sibling page, though, belongs only on pages that reference it.
+function linkedElsewhere(files, entry) {
+  const linked = new Set();
+  for (const page of files) {
+    if (page.lang !== "html" || page === entry) continue;
+    for (const [tag, kind] of page.text.matchAll(/<(script|link)\b[^>]*>/gi)) {
+      const style = kind.toLowerCase() === "link";
+      if (style && !/stylesheet/i.test(attr(tag, "rel") || "stylesheet")) continue;
+      const ref = attr(tag, style ? "href" : "src");
+      if (ref) linked.add(relativeTo(page.name, ref));
+    }
+  }
+  return linked;
+}
 const lineAt = (text, i) => text.slice(0, i).split("\n").length;
 const scriptBody = (js, url) =>
   js.replace(/<\/script/gi, "<\\/script") + `\n//# sourceURL=${url}\n`;
@@ -213,7 +241,8 @@ const FR_NOTES = {
 /**
  * The single HTML document the sandboxed frame runs: the entry page with the local stylesheets and scripts it
  * links put inline (a script keeps its place, a ``defer`` one goes to the end of body: the same order a browser
- * runs them), and the local files it does not link added (styles in head, scripts at the end). Each script ends
+ * runs them). Only CSS and JS linked from no page at all are included implicitly. On a multi-page site, styles
+ * or scripts dedicated to another page must not override this one or run here. Each script ends
  * with ``//# sourceURL=<file>`` so an error names its file and line. External URLs are left as written: the frame's
  * CSP blocks them, and the console says so. A local file the page links but nobody wrote is left out: while the
  * files stream (``partial``) silently, it may still come; otherwise with a console warning (``missing(name)``).
@@ -291,7 +320,7 @@ export function bundle(
   );
   html = html.replace(/<link\b[^>]*>/gi, (tag) => {
     const href = attr(tag, "href");
-    const f = href && byName.get(base(href));
+    const f = href && byName.get(relativeTo(entry.name, href));
     const rel = (attr(tag, "rel") || "").toLowerCase();
     if (rel && !rel.includes("stylesheet")) {
       // a preconnect / preload to a CDN: nothing to show, nothing to request
@@ -307,7 +336,7 @@ export function bundle(
     /<script\b([^>]*?)\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))([^>]*)>\s*<\/script\s*>/gi,
     (tag, a1, s1, s2, s3, a2) => {
       const src = s1 ?? s2 ?? s3;
-      const f = byName.get(base(src));
+      const f = byName.get(relativeTo(entry.name, src));
       if (!f && vendoredScript(src)) return tag; // three.min.js: Bird's own copy (vendorize, below)
       if (!f && libraryOf(src)) return online(src, "script");
       if (!f && isLocal(src) && /\.m?js$/i.test(base(src))) return absent(src);
@@ -325,8 +354,10 @@ export function bundle(
       return out;
     },
   );
+  const elsewhere = linkedElsewhere(files, entry);
+  const implicit = (f) => !used.has(f.name) && !elsewhere.has(f.name.toLowerCase());
   const extraCss = css
-    .filter((f) => !used.has(f.name))
+    .filter(implicit)
     .map((f) => {
       used.add(f.name);
       return `<style data-file="${f.name}">${styleBody(f.text)}</style>`;
@@ -339,7 +370,7 @@ export function bundle(
   const tail =
     deferred.join("") +
     js
-      .filter((f) => !used.has(f.name))
+      .filter(implicit)
       .map((f) => {
         used.add(f.name);
         return `<script>${scriptBody(f.text, f.name)}</script>`;
@@ -360,7 +391,7 @@ export function bundle(
   );
   const shadowed = partial
     ? []
-    : shadowedHandlers(entry.text, js.map((f) => f.text).join("\n") + entry.text);
+    : shadowedHandlers(entry.text, js.filter((f) => used.has(f.name)).map((f) => f.text).join("\n") + entry.text);
   const lead = shadowed
     .map((x) => `<script>console.error(${JSON.stringify(notes.shadow(x.handler, x.name, x.owner))})</script>`)
     .join("");
@@ -401,10 +432,12 @@ export function bundle(
 
 /** The HTML page of ``doc`` a link of the preview points to (« about.html », « ./pages/team.html#top »), or null:
  * only a file the document holds, never an address. */
-export function linkedPage(doc, href) {
-  const name = base(href);
-  if (!name || /^(?:[a-z][\w+.-]*:|\/)/i.test(name)) return null;
-  const f = filesOf(doc).find((x) => x.name.toLowerCase() === name && x.lang === "html");
+export function linkedPage(doc, href, from) {
+  const files = filesOf(doc);
+  const source = files.find((x) => x.name === from && x.lang === "html") || files[entryIndex(files)];
+  const name = relativeTo(source.name, href);
+  if (!name) return null;
+  const f = files.find((x) => x.name.toLowerCase() === name && x.lang === "html");
   return f ? f.name : null;
 }
 
