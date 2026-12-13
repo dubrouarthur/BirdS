@@ -276,7 +276,8 @@ class FakeSupabase:
             return httpx.Response(200, json={"systems": self.agent_systems, "updated_at": None})
         if name == "bird_contact" and a.get("op") in ("read", "add", "mailed"):
             return self.contact_rpc(a.get("op"), a.get("args") or {})
-        if name == "bird_contact_inbox" and a.get("op") in ("reminder", "list", "count", "contacted", "unsubscribe"):
+        if name == "bird_contact_inbox" and a.get("op") in (
+                "reminder", "message_newsletter", "list", "count", "contacted", "unsubscribe"):
             return self.contact_rpc(a.get("op"), a.get("args") or {})
         if name.startswith("bird_admin_") or name in ("bird_beta_grant", "bird_beta_revoke", "bird_api_beta_grant",
                                                       "bird_api_beta_revoke"):
@@ -330,21 +331,30 @@ class FakeSupabase:
         bad = httpx.Response(400, json={"message": "bad request"})
         now = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(self.clock()))
         find = lambda: next((m for m in self.contact if m["id"] == a.get("id")), None)  # noqa: E731
-        if op in ("add", "reminder"):
+        if op in ("add", "reminder", "message_newsletter"):
             reminder = op == "reminder"
             if reminder and (set(a) != {"email", "lang", "newsletter"} or not isinstance(a["newsletter"], bool)):
+                return bad
+            if op == "message_newsletter" and a.get("newsletter") is not True:
                 return bad
             msg = (a.get("message") or "").strip()
             if reminder:
                 msg = ("Please contact me by email when Bird is back." if a["lang"] == "en"
                        else "Je souhaite être recontacté par e-mail au retour de Bird.")
             email = (a.get("email") or "").strip().lower() or None
+            if op != "add" and not email:
+                return bad
             if not 10 <= len(msg) <= 4000 or (email and ("@" not in email or len(email) > 254)):
                 return bad
+            opted = op != "add" and a["newsletter"]
+            if opted:
+                for existing in self.contact:
+                    if existing["email"] == email:
+                        existing["newsletter_at"] = None
             row = {"id": str(uuid.uuid4()), "created_at": now, "lang": "en" if a.get("lang") == "en" else "fr",
                    "name": (a.get("name") or "").strip()[:120] or None, "email": email, "message": msg,
                    "read_at": None, "mailed_at": None, "kind": "reminder" if reminder else "message",
-                   "contacted_at": None, "newsletter_at": now if reminder and a["newsletter"] else None}
+                   "contacted_at": None, "newsletter_at": now if opted else None}
             if reminder:
                 for existing in self.contact:
                     if existing.get("kind") == "reminder" and existing["email"] == email:
@@ -353,17 +363,19 @@ class FakeSupabase:
                         self.contact.remove(existing)
                         break
             self.contact.append(row)
-            return ok({"ok": True, "id": row["id"]})
+            return ok({"ok": True, "id": row["id"], **({"newsletter": True} if op == "message_newsletter" else {})})
         if op in ("contacted", "unsubscribe"):
             m = find()
-            if m is None or m["kind"] != "reminder":
+            if m is None or (op == "contacted" and m["kind"] != "reminder"):
                 return ok({"ok": False})
             if op == "contacted":
                 m["contacted_at"] = (m["contacted_at"] or now) if a["contacted"] else None
                 if a["contacted"]:
                     m["read_at"] = m["read_at"] or now
-            else:
+            elif m["newsletter_at"]:
                 m["newsletter_at"] = None
+            else:
+                return ok({"ok": False})
             return ok({"ok": True})
         if op in ("mailed", "read"):
             m = find()

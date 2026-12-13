@@ -286,7 +286,7 @@ def test_reminder_requires_explicit_boolean_and_strict_shape(monkeypatch):
             {"email": "x,y@example.org"}, {"email": "x..y@example.org"}, {"email": "x.@example.org"},
             {"email": "a" * 65 + "@example.org"},
         ))
-        bad.append({**OK, "newsletter": True})
+        bad.append({**OK, "kind": "reminder", "newsletter": True})
         for payload in bad:
             result = c.post("/api/contact", json=payload)
             assert result.status_code == 422 and "claire" not in result.text.lower()
@@ -326,6 +326,90 @@ def test_reminder_and_classic_form_share_origin_and_rate_limit():
 
 def signed(c):
     assert c.post("/api/admin/session", json={"code": CODE}).status_code == 200
+
+
+@pytest.mark.parametrize("lang", ["fr", "en"])
+def test_contact_and_newsletter_share_one_message_without_a_reminder(lang, capsys):
+    mail = Resend()
+    app, fake = make(mail=mail)
+    payload = {"message": "Question about my account.", "lang": lang, "email": " Ana@Example.org ", "newsletter": True}
+    with TestClient(app) as c:
+        assert c.post("/api/contact", json=payload).json() == {"ok": True}
+        row, = fake.contact
+        assert row["kind"] == "message" and row["newsletter_at"] and row["contacted_at"] is None
+        assert row["message"] == payload["message"] and row["lang"] == lang and row["email"] == "ana@example.org"
+        assert len(mail.sent) == 1 and mail.sent[0][0]["reply_to"] == row["email"] and row["mailed_at"]
+        signed(c)
+        base = "/api/admin/messages"
+        assert c.get(base + "?kind=reminder").json()["total"] == 0
+        for kind in ("all", "message", "newsletter"):
+            saved, = c.get(base + "?kind=" + kind).json()["rows"]
+            assert saved == row
+        url = f"{base}/{row['id']}"
+        assert c.post(url + "/contacted", json={"contacted": True}, headers=WRITE).status_code == 404
+        assert c.post(url + "/unsubscribe", json={}).status_code == 403
+        assert c.post(url + "/unsubscribe", json={}, headers=WRITE).json() == {"ok": True}
+        assert c.get(base + "?kind=newsletter").json()["total"] == 0
+        kept, = c.get(base).json()["rows"]
+        assert kept["message"] == payload["message"] and not kept["newsletter_at"]
+    assert "ana@example.org" not in capsys.readouterr().out.lower()
+
+
+def test_contact_preferences_are_strict_and_require_a_valid_email_for_signup(monkeypatch):
+    mail = Resend()
+    app, fake = make(mail=mail)
+    monkeypatch.setattr(app.state.contact_limiter, "allow", lambda _: True)
+    with TestClient(app) as c:
+        for value in (None, 1, 0, "true", "false", [], {}):
+            response = c.post("/api/contact", json={**OK, "newsletter": value})
+            assert response.status_code == 422 and "claire" not in response.text.lower()
+        for email in (None, "", "  ", "a..b@example.org", "a\r\n@example.org", "u\u200b@example.org"):
+            response = c.post("/api/contact", json={**OK, "email": email, "newsletter": True})
+            assert response.status_code == 422 and response.json()["detail"]["code"] == "bad_email"
+        c.post("/api/contact", json={**OK, "website": "trap", "newsletter": True})
+        assert not fake.contact and not mail.sent
+        response = c.post("/api/contact", json={"message": "Message anonyme", "newsletter": False})
+        assert response.json() == {"ok": True}
+        row, = fake.contact
+        assert not row["newsletter_at"] and not row["email"]
+
+
+def test_unconfirmed_opt_in_never_falls_back_to_mail_or_silently_loses_consent(monkeypatch):
+    mail = Resend()
+    payload = {**OK, "newsletter": True}
+    app, _ = make(store=False, mail=mail)
+    with TestClient(app) as c:
+        assert c.post("/api/contact", json=payload).status_code == 503
+    app, fake = make(mail=mail)
+    monkeypatch.setattr(app.state.contact_limiter, "allow", lambda _: True)
+    original = fake.contact_rpc
+    with TestClient(app) as c:
+        for reply in (httpx.Response(400), httpx.Response(200, json={"ok": True, "newsletter": True, "id": "oops"}),
+                      httpx.Response(200, json={"ok": True, "id": "00000000-0000-4000-8000-000000000000"})):
+            monkeypatch.setattr(fake, "contact_rpc", lambda op, a, reply=reply:
+                                reply if op == "message_newsletter" else original(op, a))
+            response = c.post("/api/contact", json=payload)
+            assert response.status_code == 503 and response.json()["detail"]["code"] == "unavailable"
+            assert "claire" not in response.text.lower() and SECRET not in response.text
+        assert not fake.contact and not mail.sent
+        assert c.post("/api/contact", json={**OK, "newsletter": False}).json() == {"ok": True}
+        assert len(fake.contact) == len(mail.sent) == 1 and not fake.contact[0]["newsletter_at"]
+
+
+@pytest.mark.parametrize("existing", ["reminder", "message"])
+def test_renewal_keeps_one_subscriber_per_address_and_unchecked_messages_do_not_revoke(existing):
+    app, fake = make()
+    message = {**OK, "newsletter": True}
+    reminder = {**REMINDER, "email": "claire@exemple.fr", "newsletter": True}
+    with TestClient(app) as c:
+        first, second = (reminder, message) if existing == "reminder" else (message, reminder)
+        for payload in (first, second, {**OK, "newsletter": False}):
+            assert c.post("/api/contact", json=payload).json() == {"ok": True}
+        assert len(fake.contact) == 3
+        signed(c)
+        row, = c.get("/api/admin/messages?kind=newsletter").json()["rows"]
+        assert row["kind"] != existing and row["email"] == "claire@exemple.fr"
+        assert c.get("/api/admin/messages?kind=reminder").json()["total"] == 1
 
 
 def test_admin_filters_follow_up_and_opt_out_are_independent(monkeypatch, capsys):

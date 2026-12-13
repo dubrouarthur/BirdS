@@ -249,8 +249,9 @@ les modèles à activer pour que je puisse les gérer » (Bird disait encore dé
   confirmée pour chaque modèle actif donne `models_paused: true`. Une panne confirmée de tout le catalogue ouvre
   la même fenêtre avec une explication neutre. Un modèle en cours de démarrage, une réponse isolée en échec ou un
   modèle de secours disponible ne suffisent pas. L’utilisateur peut fermer la fenêtre, préparer son message,
-  vérifier la disponibilité et rouvrir le formulaire avec « Me prévenir ». Le rappel par e-mail ne renvoie jamais
-  le brouillon. Le film vertical « Les petits robots » est lu sur demande avec son et sous-titres en français.
+  vérifier la disponibilité et rouvrir la fenêtre avec « Contact et Académie ». « Nous contacter » ouvre un
+  formulaire distinct du chat. « Visiter l’Académie » ouvre les cours dans la langue du chat.
+  Le film vertical « Les petits robots » est lu sur demande avec son et sous-titres en français.
   Il est hébergé par Bird et partagé avec la page À propos.
 - **Où vit le choix** : la base de Bird, `public.bird_models_enabled(op, keys)` sur `bird.app_settings`
   (`deploy/supabase/migrations/0016_models_enabled.sql` : RLS, rien pour `anon` / `authenticated`, fonction

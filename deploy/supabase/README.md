@@ -7,6 +7,9 @@ viendront sur cette même base.
 
 ## Ce qui est en place
 
+- `migrations/20261213004000_contact_message_newsletter.sql` complète la migration des rappels.
+  Elle permet un accord facultatif à la newsletter avec un message de contact. Appliquer cette migration
+  avant de publier le formulaire pour enregistrer le message et le consentement dans une même transaction.
 - `migrations/20261212225025_contact_reminders.sql` ajoute à la boîte de réception existante le type de
   demande, le suivi des rappels et le consentement à la newsletter. L’accès se fait par `bird_contact_inbox`
   avec le rôle de service. Le formulaire de message et la fonction `bird_contact` de la migration 0017 restent

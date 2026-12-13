@@ -736,7 +736,7 @@ function messageCard(row) {
   const unread = !row.read_at;
   const who = row.name || row.email || t("msg.anon");
   const reminder = row.kind === "reminder";
-  const consent = reminder && shortDate(row.newsletter_at, state.lang);
+  const consent = (reminder || row.kind === "message") && row.email && shortDate(row.newsletter_at, state.lang);
   const contacted = !!row.contacted_at;
   const write = async (button, action, body, notice) => {
     if (!button.isConnected || button.disabled) return;
@@ -751,7 +751,8 @@ function messageCard(row) {
     refreshOverview();
     if (state.tab !== "contact") return;
     const filteredOut = action === "unsubscribe" && state.lists.messages.kind === "newsletter";
-    loadPanel({ keepFocus: filteredOut ? "msg-filter-newsletter" : action === "unsubscribe" ? `msg-follow-${row.id}` : button.id });
+    const remaining = reminder ? follow : mark;
+    loadPanel({ keepFocus: filteredOut ? "msg-filter-newsletter" : action === "unsubscribe" ? remaining.id : button.id });
   };
   const mark = h("button", {
     class: reminder ? "btn btn-quiet msg-read" : unread ? "btn btn-primary" : "btn btn-outline",
@@ -767,12 +768,14 @@ function messageCard(row) {
   const remove = consent ? h("button", {
     class: "btn btn-danger-quiet msg-remove", type: "button", text: t("msg.remove"), "aria-describedby": `msg-who-${row.id}`,
     onclick: async () => {
-      if (await askConfirm({ title: t("msg.remove.title"), body: t("msg.remove.body", { email: row.email }), ok: t("msg.remove") }))
+      const body = t(reminder ? "msg.remove.body" : "msg.remove.message", { email: row.email });
+      if (await askConfirm({ title: t("msg.remove.title"), body, ok: t("msg.remove") }))
         await write(remove, "unsubscribe", {}, "msg.removed");
     },
   }) : null;
   const reply = replyHref(row, state.lang);
-  return h("li", { class: `req msg${reminder ? " msg-reminder" : ""}${unread ? " is-unread" : ""}` }, [
+  const scopeClass = reminder ? " msg-reminder" : consent ? " msg-subscribed" : "";
+  return h("li", { class: `req msg${scopeClass}${unread ? " is-unread" : ""}` }, [
     h("div", { class: "req-main" }, [
       h("span", { class: "msg-who", id: `msg-who-${row.id}` }, [
         unread ? h("span", { class: "msg-dot", "aria-hidden": "true" }) : null,
@@ -785,7 +788,7 @@ function messageCard(row) {
       ]),
       !reminder && row.message ? h("p", { class: "req-text msg-text", text: row.message }) : null,
     ]),
-    reminder && h("div", { class: "msg-scope" }, [
+    (reminder || consent) && h("div", { class: "msg-scope" }, [
       h("strong", { text: t(consent ? "msg.opted" : "msg.once") }),
       consent ? h("span", { class: "muted", text: t("msg.consent", { date: consent }) }) : null,
       remove,

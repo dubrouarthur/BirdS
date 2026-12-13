@@ -37,6 +37,7 @@ async function setup(browser, lang, status, first = false, dual = false) {
   await page.route("**/api/chat", route => {
     ctx.posts.push(route.request().postDataJSON());
     if (ctx.sse) return route.fulfill({ contentType: "text/event-stream", body: ctx.sse(ctx.posts.at(-1)) });
+    if (ctx.unplanned) ctx.status = "down"; // first failed turn confirms the simulated outage
     if (ctx.error) return route.fulfill({ status: 503, json: { detail: { code: ctx.error } } });
     return route.fulfill({ contentType: "text/event-stream", body: ok.map(e => "data: " + JSON.stringify(e) + "\n\n").join("") });
   });
@@ -55,8 +56,20 @@ async function firstVisit(browser) {
   assert.equal(await page.locator("dialog:modal").count(), 1);
   assert.equal(await dialog.evaluate(el => el.getAnimations({subtree:true}).length), 0);
   assert.equal(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth), true);
-  assert.equal(await dialog.locator('[type="submit"]').evaluate(el => el.getBoundingClientRect().bottom < innerHeight), true);
+  assert.equal(await dialog.locator("form").count(), 0);
+  assert.equal(await dialog.locator(".bp-actions .btn").evaluateAll(els => els.length === 2 &&
+    els.every(el => el.getBoundingClientRect().bottom < innerHeight && el.offsetHeight >= 44)), true);
   if (process.env.SHOTS) await page.screenshot({path: path.join(process.env.SHOTS, "first-320.png")});
+  await page.setViewportSize({ width: 568, height: 320 });
+  assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight));
+  if (process.env.SHOTS) await page.screenshot({path: path.join(process.env.SHOTS, "landscape.png")});
+  await page.setViewportSize({ width: 320, height: 568 });
+  await dialog.locator(".bp-write").tap();
+  await dialog.locator("#bp-msg").fill("Je voudrais découvrir Bird");
+  await dialog.locator("#bp-email").fill("test@example.org");
+  await dialog.locator(".bp-opt-in").waitFor();
+  assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight));
+  if (process.env.SHOTS) await page.screenshot({path: path.join(process.env.SHOTS, "form-320.png")});
   await dialog.locator(".bp-close").tap();
   await page.fill("#composer-input", "Brouillon");
   await page.locator("#model-status button:not([data-check-model])").first().click();
@@ -73,6 +86,10 @@ async function popup(browser, lang, status) {
   const c = await setup(browser, lang, status), { page } = c;
   const dialog = page.locator("dialog.bp-sheet[open]");
   const title = dialog.locator("#bp-title");
+  const contact = dialog.getByRole("button", { name: lang === "fr" ? "Nous contacter" : "Contact us", exact: true });
+  const academy = dialog.getByRole("link", { name: lang === "fr" ? "Visiter l’Académie" : "Visit the Academy" });
+  const msg = dialog.locator("#bp-msg");
+  const text = lang === "fr" ? "Pouvez-vous me rappeler ?\nMerci." : "I would like a demo.\nThanks.";
   const email = dialog.locator("#bp-email");
   const optIn = dialog.locator("input[name=newsletter]");
   const submit = dialog.locator("button[type=submit]");
@@ -93,9 +110,41 @@ async function popup(browser, lang, status) {
   assert.equal(await dialog.evaluate(d => d.scrollWidth <= d.clientWidth && d.scrollHeight <= d.clientHeight), true);
   assert.equal(await page.locator("#btn-send").isDisabled(), true);
   const shot = async name => {
-    if (process.env.SHOTS) await page.screenshot({path: path.join(process.env.SHOTS, name+"-"+lang+".png")});
+    if (process.env.SHOTS) {
+      await dialog.evaluate(el => Promise.all(el.getAnimations({subtree:true}).map(a => a.finished.catch(() => {}))));
+      await page.screenshot({path: path.join(process.env.SHOTS, name+"-"+lang+".png")});
+    }
   };
   await shot("sheet");
+  assert.equal(await dialog.locator("form").count(), 0);
+  const pathToAcademy = lang === "fr" ? "/academie" : "/en/academy";
+  assert.equal(await academy.getAttribute("href"), pathToAcademy);
+  const [academyTab] = await Promise.all([page.waitForEvent("popup"), academy.click()]);
+  await academyTab.waitForLoadState("domcontentloaded");
+  assert.equal(new URL(academyTab.url()).pathname, pathToAcademy);
+  assert.equal(await academyTab.locator("html").getAttribute("lang"), lang);
+  await academyTab.close();
+  await page.bringToFront();
+  assert.equal(c.films, 0);
+  const openForm = async () => {
+    if (lang === "fr") await contact.tap();
+    else await contact.press("Enter");
+    await msg.waitFor();
+    assert.equal(await page.locator("dialog:modal").count(), 1);
+    assert.equal(await dialog.getAttribute("aria-labelledby"), "bp-contact");
+    assert.equal(await page.evaluate(() => document.activeElement.id), lang === "fr" ? "bp-contact" : "bp-msg");
+    assert.equal(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth), true);
+    assert.ok(await msg.evaluate(el => el.labels.length > 0));
+    assert.ok(await email.evaluate(el => el.labels.length > 0));
+  };
+  await openForm();
+  await shot("form");
+  assert.equal(await optIn.isChecked(), false);
+  await msg.fill("Hello");
+  await submit.click();
+  assert.equal(await msg.getAttribute("aria-invalid"), "true");
+  assert.equal(await page.evaluate(() => document.activeElement.id), "bp-msg");
+  await msg.fill(text);
   assert.equal(await optIn.isVisible(), false);
   assert.equal(await optIn.isChecked(), false);
   await submit.click();
@@ -107,11 +156,18 @@ async function popup(browser, lang, status) {
   await email.fill("");
   await optIn.waitFor({state:"hidden"});
   assert.equal(await optIn.isChecked(), false);
+  await email.fill("first@example.org");
+  await optIn.check();
   await email.fill("test@example.org");
   await optIn.waitFor();
+  assert.equal(await optIn.isChecked(), false, "consent does not follow a changed address");
   if (lang === "fr") await dialog.locator(".bp-opt-in").tap();
   await dialog.evaluate(el => Promise.all(el.getAnimations({subtree:true}).map(a => a.finished.catch(() => {}))));
   await shot("consent");
+  await dialog.locator(".bp-back").click();
+  assert.equal(await dialog.getAttribute("aria-labelledby"), "bp-title");
+  assert.equal(await contact.evaluate(el => el === document.activeElement), true);
+  assert.equal(requests.length, 0);
   if (lang === "fr") await play.tap();
   else await play.press("Enter");
   await page.waitForFunction(() => document.querySelector(".bp-video")?.currentTime > 0.1);
@@ -121,6 +177,8 @@ async function popup(browser, lang, status) {
   await shot("player");
   await dialog.locator(".bp-player .btn-outline").click();
   assert.equal(await video.evaluate(v => v.paused && !v.hasAttribute("src")), true);
+  await openForm();
+  assert.equal(await msg.inputValue(), text);
   assert.equal(await email.inputValue(), "test@example.org");
   assert.equal(await optIn.isChecked(), lang === "fr");
   await submit.evaluate(b => { b.click(); b.click(); });
@@ -133,14 +191,21 @@ async function popup(browser, lang, status) {
   assert.equal(requests.length, 2);
   assert.equal(await email.inputValue(), "test@example.org");
   assert.equal(await optIn.isChecked(), lang === "fr");
-  assert.ok(await email.isEditable() && await optIn.isEnabled() && await submit.isEnabled());
+  assert.ok(await email.isEditable() && await msg.isEditable() && await optIn.isEnabled() && await submit.isEnabled());
+  assert.equal(await msg.inputValue(), text);
   await shot("offline");
   await submit.click();
   await dialog.locator(".bp-sent").waitFor();
   assert.equal(requests.length, 3);
   for (const body of requests)
-    assert.deepEqual(body, { email: "test@example.org", kind: "reminder", lang, newsletter: lang === "fr" });
+    assert.deepEqual(body, { email: "test@example.org", message: text, lang, newsletter: lang === "fr" });
+  assert.equal(await msg.count(), 0);
   await shot("sent");
+  await dialog.locator(".bp-form .btn-outline").click();
+  await openForm();
+  assert.equal(await msg.inputValue(), "");
+  assert.equal(await email.inputValue(), "");
+  assert.equal(await optIn.isChecked(), false);
   await page.keyboard.press("Escape");
   c.status = "ready";
   await page.locator("#model-status [data-check-model]").click();
@@ -148,11 +213,12 @@ async function popup(browser, lang, status) {
   await page.fill("#composer-input", "Message à envoyer");
   assert.equal(c.posts.length, 0);
   c.error = "endpoint_down";
-  c.status = "down";
   c.unplanned = true;
   await page.click("#btn-send");
   await dialog.waitFor();
   assert.match(await title.innerText(), /momentanément indisponible|temporarily unavailable/);
+  await openForm();
+  assert.equal(await msg.inputValue(), "");
   assert.equal(await email.inputValue(), "");
   assert.equal(await optIn.isChecked(), false);
   await page.keyboard.press("Escape");
@@ -190,6 +256,27 @@ async function recoveryDuringFilm(browser) {
   assert.deepEqual(c.errors, []);
   await page.close();
   console.log("background recovery keeps the film playing until Back, then closes the sheet");
+}
+
+async function recoveryDuringContact(browser) {
+  const c = await setup(browser, "fr", "down"), { page } = c;
+  const dialog = page.locator("dialog.bp-sheet[open]");
+  await dialog.locator(".bp-write").click();
+  await dialog.locator("#bp-msg").fill("Je souhaite découvrir Bird.");
+  await page.clock.install();
+  await page.clock.fastForward(61000);
+  c.status = "ready";
+  const ready = page.waitForResponse("**/api/health");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await (await ready).finished();
+  await page.locator("#model-status").waitFor({ state: "hidden" });
+  assert.equal(await dialog.locator("#bp-msg").inputValue(), "Je souhaite découvrir Bird.");
+  await dialog.locator(".bp-back").click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.deepEqual(c.posts, []);
+  assert.deepEqual(c.errors, []);
+  await page.close();
+  console.log("background recovery preserves the contact draft until Back");
 }
 
 async function paused(browser, lang) {
@@ -358,6 +445,7 @@ async function streamRecovery(browser) {
     await popup(browser, "fr", "down");
     await popup(browser, "en", "off");
     await recoveryDuringFilm(browser);
+    await recoveryDuringContact(browser);
     for (const lang of ["fr", "en"]) await paused(browser, lang);
     await pending(browser, true);
     await pending(browser, false);

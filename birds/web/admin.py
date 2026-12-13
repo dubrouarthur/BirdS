@@ -520,7 +520,9 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
             # Older versions of the RPC ignore the filter. Never infer consent from free text or an address.
             reminder = r.get("kind") == "reminder"
             row_kind = "reminder" if reminder else "message"
-            consent = r.get("newsletter_at") if reminder and isinstance(r.get("newsletter_at"), str) else None
+            consent = r.get("newsletter_at") if r.get("kind") == row_kind and r.get("email") else None
+            if not isinstance(consent, str):
+                consent = None
             if (kind == "newsletter" and not consent) or kind not in ("all", "newsletter", row_kind):
                 # The unfiltered count is not a subscriber count either.
                 return {"available": False, "rows": [], "total": 0, "unread": 0, "page": page, "size": PAGE}

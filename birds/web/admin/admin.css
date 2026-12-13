@@ -1735,7 +1735,8 @@ code {
   align-items: start;
   padding: var(--sp-4);
 }
-.msg-reminder {
+.msg-reminder,
+.msg-subscribed {
   grid-template-columns: minmax(0, 1fr) minmax(12rem, 24%) 17rem;
 }
 .msg .btn {
@@ -1764,10 +1765,12 @@ code {
   color: var(--warn-ink);
 }
 @media (max-width: 860px) {
-  .msg-reminder {
+  .msg-reminder,
+  .msg-subscribed {
     grid-template-columns: minmax(0, 1fr) auto;
   }
-  .msg-reminder .msg-actions {
+  .msg-reminder .msg-actions,
+  .msg-subscribed .msg-actions {
     grid-column: 1 / -1;
     display: flex;
     flex-wrap: wrap;

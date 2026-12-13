@@ -27,19 +27,21 @@
     animation: bp-sheen 1.5s .25s ease-in-out both;
   }
   .bp-reveal { transition: grid-template-rows .24s var(--ease-out), opacity .24s ease }
-  .bp-sent { animation: bp-rise .28s var(--ease-out) }
+  .bp-sent { animation: bp-rise .22s var(--ease-out) }
+  .bp-form { animation: bp-fade .18s ease-out }
   @keyframes bp-fade { from { opacity: 0 } }
   @keyframes bp-rise { from { opacity: 0; transform: translateY(10px) scale(.98) } }
   @keyframes bp-sheen { from { transform: translateX(-100%) } to { transform: translateX(100%) } }
 }
-.bp-close {
+.bp-close,.bp-back {
   position: absolute;
   top: 18px;
-  right: 18px;
   z-index: 1;
   border-radius: 50%;
 }
+.bp-back { left: 14px }
 .bp-sheet .bp-close {
+  right: 18px;
   background: var(--surface);
   color: var(--ink);
 }
@@ -50,15 +52,13 @@
   letter-spacing: -.025em;
   text-wrap: balance;
 }
-.bp-lead {
-  margin: 10px 0 0;
-  color: var(--ink-2);
-  line-height: 1.5;
+.bp-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,11rem),1fr));
+  gap: 10px;
+  margin: 22px 4px 5px;
 }
-.bp-home .bp-lead {
-  padding: 0 12px;
-  text-wrap: pretty;
-}
+.bp-actions .btn { min-height: 46px; padding: 8px; border-radius: 12px }
 .bp-play {
   position: relative;
   display: flex;
@@ -120,9 +120,11 @@
   background: black;
 }
 .bp-home .bp-title { padding: 0 6px }
-.bp-home .bp-lead { text-wrap: balance; font-size: .95rem }
-.bp-form { padding: 0 6px 6px; margin-top: 20px }
-#bp-email {
+.bp-form { padding: 0 7px 6px }
+.bp-form .bp-title { text-align:center; font-size:1.16rem; padding: 12px 36px }
+.bp-form > label { display:block; font:500 .875rem/1.4 var(--sans); margin: 14px 0 6px }
+#bp-msg { resize:vertical; min-height:90px; display:block }
+#bp-email,#bp-msg {
   width: 100%;
   min-inline-size: 0;
   min-block-size: 46px;
@@ -133,11 +135,11 @@
   color: var(--ink);
   font: 400 1rem/1.35 var(--sans);
 }
-#bp-email:focus {
+#bp-email:focus,#bp-msg:focus {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
-#bp-email[aria-invalid] { border-color: var(--danger-ink) }
+.bp-form [aria-invalid] { border-color: var(--danger-ink) }
 .bp-reveal { display: grid; grid-template-rows: 1fr }
 .bp-reveal > div { min-height: 0; overflow: hidden }
 .bp-reveal[inert] { grid-template-rows: 0fr; visibility: hidden; opacity: 0 }
@@ -160,7 +162,7 @@
   accent-color: var(--eco);
   cursor: pointer;
 }
-.bp-form .btn { width: 100%; min-height: 46px; margin-top: 12px; justify-content: center; border-radius: 12px }
+.bp-form .btn:not(.bp-back) { width: 100%; min-height: 46px; margin-top: 12px; justify-content: center; border-radius: 12px }
 .bp-err {
   color: var(--danger-ink);
   font-size: var(--fs-s, .875rem);
@@ -170,6 +172,7 @@
 .bp-hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden }
 .bp-consent {
   margin: 14px auto 0;
+  text-align: center;
   color: var(--muted);
   font-size: .75rem;
   text-wrap: balance;
@@ -178,6 +181,8 @@
 .bp-consent a { color: inherit; text-decoration: underline }
 .bp-sheet .bp-sent {
   margin: 18px 4px 4px;
+  text-align: center;
+  text-wrap: balance;
   padding: 14px;
   border-radius: 14px;
   background: var(--eco-soft);
@@ -185,21 +190,26 @@
 }
 @media (max-width: 430px) {
   .bp-sheet { padding: 10px }
-  .bp-close { top: 14px; right: 14px }
+  .bp-sheet .bp-close { top: 14px; right: 14px }
+  .bp-back { top: 14px; left: 10px }
   .bp-play { aspect-ratio: 1.55; padding: 14px; margin-bottom: 18px }
   .bp-play-icon { flex-shrink: 0 }
   .bp-title { font-size: 1.2rem }
-  .bp-home .bp-lead { padding: 0 4px }
-  .bp-form { margin-top: 16px }
+  .bp-actions { margin:18px 4px 4px }
 }
 @media (max-height: 665px) {
   .bp-play { aspect-ratio: auto; height: 155px; margin-bottom: 14px }
   .bp-play img { object-position: 50% 10% }
-  .bp-form { margin-top: 12px }
+  #bp-msg { height: 96px }
+  .bp-form > label { margin-top:8px }
   .bp-opt-in { padding-top: 10px }
   .bp-consent { margin-top: 10px }
 }
 @media (max-height: 530px) {
   .bp-play { aspect-ratio: auto; height: 120px; padding: 10px }
   .bp-play img { object-position: 50% 24% }
+}
+@media (max-height: 530px) and (min-width: 420px) {
+  .bp-play img { left: auto; width: 46%; object-position: 50% 12% }
+  .bp-play::after { background: linear-gradient(90deg, #242323 54%, transparent 70%) }
 }

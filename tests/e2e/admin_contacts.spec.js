@@ -20,6 +20,7 @@ async function check(browser, lang, width) {
     { id: "old", name: "Marc", email: "marc@example.org", message: archive },
     { id: "new", kind: "message", message: "newsletter", email: null },
     { id: "long", kind: "reminder", email: "a".repeat(62) + "@example.org", newsletter_at: null },
+    { id: "mia", kind: "message", email: "mia@example.org", newsletter_at: time, message: "Question pour Bird." },
   ].map(row => ({ lang, created_at: "2026-12-09", message: "Je souhaite être recontacté par e-mail au retour de Bird.", ...row }));
   const requests = [], writes = [], errors = [];
   let refuseWrite = false;
@@ -93,8 +94,21 @@ async function check(browser, lang, width) {
   assert.ok(await locate("#panel").evaluate(p => [p, ...p.querySelectorAll(".msg, .msg .btn")].every(el =>
     el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth)));
   await filter("message");
-  assert.equal(await locate('.msg-scope, .msg-remove, [id^="msg-follow-"]').count(), 0);
-  assert.equal(await locate(".msg-actions a").count(), 1);
+  const mia = ".msg:has(#msg-mark-mia)";
+  assert.equal(await locate('[id^="msg-follow-"], .msg-pending, .msg-reminder').count(), 0);
+  assert.equal(await locate(".msg-remove").count(), 1);
+  assert.equal(await locate(".msg-actions a").count(), 2);
+  assert.equal(await locate(mia + " .msg-text").textContent(), "Question pour Bird.");
+  assert.match(await locate(mia + " .msg-scope").innerText(), fr ? /Accord du 10 déc/ : /Consent given on 10 Dec/);
+  await locate(mia).scrollIntoViewIfNeeded();
+  await shot("contact-with-newsletter");
+  await press(mia + " .msg-remove");
+  await locate("dialog[open]").waitFor();
+  assert.match(await locate("dialog[open]").innerText(), fr ? /message restera/ : /message will remain/);
+  await press("dialog[open] .btn-danger");
+  await page.waitForFunction(() => document.activeElement?.id === "msg-mark-mia");
+  assert.equal(await locate(mia + " .msg-text").textContent(), "Question pour Bird.");
+  assert.equal(await locate(".msg-scope, .msg-remove").count(), 0);
   await press("#msg-mark-old");
   await ready(".msg:not(.is-unread) #msg-mark-old");
   await filter("reminder");
@@ -117,7 +131,7 @@ async function check(browser, lang, width) {
   await shot("unsubscribe");
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => document.activeElement?.classList.contains("msg-remove"));
-  assert.equal(writes.length, 4);
+  assert.equal(writes.length, 5);
   await press(".msg-remove");
   await press("dialog[open] .btn-danger");
   await ready(".empty");
@@ -126,6 +140,7 @@ async function check(browser, lang, width) {
   assert.equal(await locate(".msg-remove").count(), 0);
   assert.ok(await locate(ada + " .msg-pending").isVisible());
   assert.deepEqual(writes, [
+    ["mia", "unsubscribe", {}, "1"],
     ["old", "read", { read: true }, "1"],
     ["ada", "contacted", { contacted: true }, "1"],
     ["ada", "contacted", { contacted: true }, "1"],

@@ -1,22 +1,22 @@
 """« Nous écrire » and one-time reminders when Bird returns (beta-pause.js, docs/ADMIN.md « Messages »).
 
-``POST /api/contact`` takes a message (10 to 4,000 characters), an optional reply address and name, the language and
-a hidden « website » field that catches bots. Same origin only, 3 sends a minute per address (per instance), plain
-text only: control characters, invisible and bidi characters are removed, nothing is ever rendered as HTML.
+``POST /api/contact`` takes a message (10 to 4,000 characters), an optional reply address and name, the language,
+an optional newsletter opt-in and a hidden « website » field that catches bots. Same origin only, 3 sends a minute
+per address (per instance), plain text only: control characters, invisible and bidi characters are removed, nothing is ever rendered as HTML.
 
 Where a message goes, never lost:
 
 1. **Bird's database** (Supabase, ``bird.contact_messages``, deploy/supabase/migrations/0017_contact_messages.sql)
-   through the one SQL function ``public.bird_contact``, which only the server's secret key may call. The owner reads
-   them in the console (/admin, tab « Contact »), kept one year then purged.
+   through the service-only functions ``public.bird_contact`` and ``public.bird_contact_inbox``. The owner reads
+   them in the console (/admin, tab « Contacts et prospects »), kept one year then purged.
 2. **An e-mail to the owner** when a provider is configured: Resend's HTTPS API (``api.resend.com``) with
    ``BIRD_RESEND_API_KEY``, to ``BIRD_CONTACT_TO`` (default: the first ``BIRD_ADMIN_EMAILS``), from
    ``BIRD_CONTACT_FROM``; the visitor's address goes in ``reply_to``. The request goes through Bird's egress guard
    (one fixed host, port 443, public addresses only, no redirect, no proxy variables).
 
-For ordinary messages either channel is enough. A reminder requires a confirmed database receipt and sends no
-email. Its separate newsletter opt-in must be explicit. The owner's address is never in a page or an answer:
-``GET /api/contact`` says only whether the form is open. Nothing personal is logged.
+For ordinary messages either channel is enough. An explicit newsletter opt-in requires a confirmed database
+receipt on the same message. A reminder also requires a receipt and sends no email. The owner's address is never
+in a page or an answer. ``GET /api/contact`` says only whether the form is open. Nothing personal is logged.
 """
 
 from __future__ import annotations
@@ -79,6 +79,7 @@ class ContactBody(BaseModel):
     email: str | None = Field(default=None, max_length=EMAIL_MAX + 10)
     name: str | None = Field(default=None, max_length=NAME_MAX * 2)
     lang: Literal["fr", "en"] = "fr"
+    newsletter: bool = Field(default=False, strict=True)
     website: str | None = Field(default=None, max_length=200)  # honeypot: people never see it, bots fill it
 
 
@@ -111,7 +112,7 @@ class SupabaseContact:
         return self._client
 
     def call(self, op: str, args: dict):
-        function = "bird_contact_inbox" if op == "reminder" else "bird_contact"
+        function = "bird_contact_inbox" if op in ("reminder", "message_newsletter") else "bird_contact"
         r = self._http().post(
             self.url + "/rest/v1/rpc/" + function,
             json={"op": op, "args": args},
@@ -127,6 +128,14 @@ class SupabaseContact:
         if not isinstance(out, dict) or out.get("ok") is not True:
             raise RuntimeError("unexpected store answer")
         return out.get("id") if isinstance(out.get("id"), str) else None
+
+    def add_with_newsletter(self, row: dict) -> str:
+        # A distinct operation makes older stores fail closed instead of ignoring the opt-in.
+        out = self.call("message_newsletter", {**row, "newsletter": True})
+        mid = out.get("id") if isinstance(out, dict) and out.get("ok") is True else None
+        if not isinstance(mid, str) or str(UUID(mid)) != mid.lower() or out.get("newsletter") is not True:
+            raise RuntimeError("unconfirmed message or consent")
+        return mid
 
     def reminder(self, email: str, lang: str, newsletter: bool) -> None:
         out = self.call("reminder", {"email": email, "lang": lang, "newsletter": newsletter})
@@ -268,14 +277,25 @@ def mount(app, s, *, same_origin, client_ip, api_error, limiter) -> None:
         if len(message) > MESSAGE_MAX:
             raise api_error(422, "message_long", f"{MESSAGE_MAX} characters at most")
         email = (body.email or "").strip().lower() or None
-        if email is not None and (len(email) > EMAIL_MAX or not EMAIL.match(email)):
+        if body.newsletter:
+            email = reminder_email(body.email or "")
+            if not email:
+                raise api_error(422, "bad_email", "this email address does not look valid")
+        elif email is not None and (len(email) > EMAIL_MAX or not EMAIL.match(email)):
             raise api_error(422, "bad_email", "this email address does not look valid")
         if not is_open():
             raise api_error(503, "closed", "messages are not open on this server")
         msg = {"message": message, "email": email, "name": clean_line(body.name, NAME_MAX), "lang": body.lang}
         store, mailer = app.state.contact_store, app.state.contact_mailer
         mid, stored = None, False
-        if store is not None:
+        if body.newsletter:
+            if store is None:
+                raise api_error(503, "closed", "newsletter signup is not available on this server")
+            try:
+                mid, stored = store.add_with_newsletter(msg), True
+            except Exception:  # noqa: BLE001 - never split a submission into a mail and a silent consent failure
+                raise api_error(503, "unavailable", "the message and signup could not be confirmed") from None
+        elif store is not None:
             try:
                 mid, stored = store.add(msg), True
             except Exception:  # noqa: BLE001 - never the store's words or the key in an answer

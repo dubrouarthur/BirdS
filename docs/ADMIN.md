@@ -18,7 +18,7 @@ depuis Bird, sans SQL et sans jamais exposer la base au navigateur.
 | Contact | les **messages** de « Nous écrire » (plus récents d'abord, 50 par page, non lus marqués d'un point et comptés dans le badge de l'onglet ; texte tel qu'écrit, jamais du HTML ; **Marquer comme lu** / **non lu**, **Répondre** quand la personne a laissé son adresse ; mention « reçu aussi par e-mail ») |
 | Clés API | toutes les clés (actives d'abord), recherche par adresse ou préfixe, **Révoquer** (jamais l'empreinte de la clé) |
 | Webinaire | inscriptions paginées, recherche, **Exporter en CSV** (UTF-8 avec BOM pour Excel, cellules commençant par `= + - @` neutralisées) |
-| Modèles | un interrupteur par modèle hébergé, dans l'ordre de priorité : un modèle en pause n'est jamais utilisé, réveillé ni pris en relais ; tout mettre en pause est possible (confirmation), le chat propose alors un rappel par e-mail dans la fenêtre de pause. Choix dans la base (`0016_models_enabled.sql`, suivi par chaque instance en 30 s), sinon `BIRD_MODELS_ENABLED` (`docs/MODELS.md` § 4 bis) |
+| Modèles | un interrupteur par modèle hébergé, dans l'ordre de priorité : un modèle en pause n'est jamais utilisé, réveillé ni pris en relais ; tout mettre en pause est possible (confirmation), le chat propose alors de contacter Bird ou de visiter l’Académie. Choix dans la base (`0016_models_enabled.sql`, suivi par chaque instance en 30 s), sinon `BIRD_MODELS_ENABLED` (`docs/MODELS.md` § 4 bis) |
 | Modèles → Système d'agent par modèle | pour chaque modèle du registre : le système d'agent qu'il fait tourner (Guidé / Agent / Agent + boucle de travail), celui du registre marqué « par défaut », les systèmes qu'il ne peut pas faire tourner grisés avec la raison ; une ligne « État actuel » en lecture seule (route, contexte utilisé, boucle d'agent, boucle de travail, routeur). Voir « Système d'agent par modèle » plus bas |
 | Services appelés | sur 7 ou 30 jours : appels du serveur vers l'extérieur **par service** (modèle, Supabase, SearXNG, Wikipédia, Wikidata, Wikimedia, Openverse, Brave, pages web lues, icônes…), part, erreurs, médiane et 95e centile, classe de coût (GPU, service de Bird, quota payant, API publique, web), appels par jour ; et les **outils** utilisés dans les conversations (appels, erreurs). Compteurs seulement (`bird.outbound_daily`, migration `0008`) : jamais d'URL, d'hôte, de requête ni de personne |
 | Réglages sécurisés | coller les clés que Bird connaît (application GitHub…) : scellées par le serveur (AES-256-GCM, `BIRD_DATA_KEY`), jamais renvoyées au navigateur, jamais journalisées ; **Remplacer**, **Supprimer**, **Tester** (voir « Réglages sécurisés » plus bas) |
@@ -233,11 +233,13 @@ l'information voulue « RLS activée sans politique »).
 
 ## Contacts et prospects
 
-Le filtre « Rappels » rassemble les demandes de la fenêtre de pause. « Me prévenir » demande à l’équipe
-un e-mail au retour de Bird. La case facultative autorise les autres contacts de Bird et la newsletter.
+« Nous contacter » dans la fenêtre de pause enregistre une demande dans « Messages ». La case facultative
+de newsletter apparaît à la saisie de l’adresse et se décoche si celle-ci change. En cas d’accord, le message
+et l’inscription sont enregistrés ensemble. Les anciens rappels restent disponibles dans « Rappels ».
 Seules les adresses dont le consentement est encore valide figurent dans le filtre « Newsletter ».
 La date affichée correspond à l’accord explicite. Pour retirer l’accord, utiliser « Désinscrire ».
-Une nouvelle demande de rappel sans cocher la case ne renouvelle pas un consentement antérieur.
+Une nouvelle demande sans cocher la case ne renouvelle et ne révoque aucun consentement antérieur.
+La désinscription conserve le message. Une seule inscription est active par adresse normalisée.
 
 Le suivi est manuel. « Écrire » ouvre un brouillon dans le logiciel de messagerie. Marquer une demande
 comme traitée enregistre la date du contact sans envoyer d’e-mail. Le statut de lecture reste distinct.
