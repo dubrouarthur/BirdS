@@ -5236,6 +5236,15 @@ body.is-page-drop .page-drop {
 .notice-warn .btn-outline {
   color: var(--ink);
 }
+#chat-unsaved {
+  align-items: center;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  font-size: .84rem;
+}
+#chat-unsaved span {
+  flex: 1 1 8rem;
+}
 .live-text {
   display: flex;
   align-items: baseline;

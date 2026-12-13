@@ -78,6 +78,14 @@ Sur 44 demandes rejouées, les 24 relances injustifiées ont disparu et les 10 f
 Le volet Excel conserve les tarifs fractionnaires et évite de renvoyer un budget tronqué dans la conversation.
 La traduction des titres PowerPoint tient compte du texte inchangé d’un lien après une retouche manuelle.
 
+## Enregistrement, versions et contrôles des livraisons
+
+Le [cycle de 8 h 30](cycle-2026-12-13-0830.md) protège les conversations locales lorsque le stockage
+est saturé. Un rapport récupéré après une régénération reste dans sa réponse d’origine.
+Sur 88 demandes simulées, les 48 réponses exactes sont conservées et les 40 annonces de livraison
+erronées sont repérées. La relecture Excel vérifie aussi le format des cellules sources.
+Sur 90 diapositives de test, 30 des 60 débordements sont corrigés et les 30 autres signalés.
+
 ## Prochaines vérifications
 
 Le [cycle de 5 h 30](cycle-2026-12-13-0530.md) couvre la séquence édition, traduction puis nouvelle modification en Word et corrige les formules françaises dans Excel. Restent à comparer les documents complexes dans Microsoft 365 et les demandes de réécriture libre qui suivent une autre voie.
@@ -94,6 +102,9 @@ des espacements de caractères et de la conservation des fichiers de l’Atelier
 
 | Priorité | Travail | Critère de sortie |
 |---|---|---|
+| P0 | Reprise après perte de l’onglet | Tester un stockage saturé, la fermeture forcée puis la reconnexion. Distinguer clairement les données persistantes des copies en mémoire et éviter tout mélange entre comptes. |
+| P0 | Titres avec champs automatiques | Comparer les numéros de diapositives et les dates après mise à jour dans PowerPoint, en préservant les champs et les liens. |
+| P1 | Captures disponibles sous charge | Distinguer la page mesurée de l’image réellement reçue par le modèle pour chaque largeur et mesurer les captures manquées, sans enregistrer le contenu privé. |
 | P0 | Documents investisseurs réels, polices incorporées, scans, schémas, texte vertical | Comparer textes, illustrations et positions page par page. Signaler avant traitement les blocs qui ne peuvent pas être modifiés. |
 | P0 | Retirer les autres règles éditoriales bloquantes du chat et des parcours historiques | Tester les formats courts, les demandes verbatim, les pièces jointes multiples et les données à la limite des tailles prises en charge. Conserver les contrôles de sécurité et des faits. |
 | P0 | Fidélité après retouches successives dans le chat et Office | Modifier à la main, traduire puis faire corriger un élément par Bird. Vérifier la version, les notes, les formules et les liens en réouvrant le fichier. |

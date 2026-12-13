@@ -274,13 +274,13 @@ const PASTE_AS_FILE = 3000; // characters: longer pasted text becomes an attache
 
 // — conversations (localStorage)
 
-// The answers being written, by conversation id: {conv, turn, controller}. Each conversation has its own; the
-// composer's busy state and Stop follow the conversation on screen.
+// The composer follows only the visible chat's stream.
 const running = new Map();
 function syncBusy() {
   const r = state.conv && running.get(state.conv.id);
   state.busy = !!r;
   state.abort = r ? r.controller : null;
+  if (unsaved.size) saveNotice();
   // the controls that wait for the answer (edit a question) step aside without drawing the turns again
   document.getElementById("conversation")?.classList.toggle("is-busy", state.busy);
   renderQueue();
@@ -450,8 +450,7 @@ function browserTz() {
 function slim(conv) {
   return {
     ...conv,
-    // office files and PDFs are kept in memory only (too large for localStorage): after a reload they are listed
-    // but must be attached again to be read
+    // Large attachments are restored separately from IndexedDB.
     attachments: (conv.attachments || []).map((a) =>
       a.encoding === "base64" ? { ...a, content: null, lost: true } : a,
     ),
@@ -459,11 +458,11 @@ function slim(conv) {
   };
 }
 
-/** The turns as stored, the hidden versions (« ‹ 1/2 › ») included. */
+// Include hidden answer versions.
 function slimTurns(list) {
   return (
     list
-      // a signed state the server no longer accepts is not kept (it holds the pages read: up to ~160 kB)
+      // Drop expired checkpoints (~160 kB).
       .map((turn) =>
         turn.crew?.checkpoint && !(turn.crew.checkpointExp > Date.now() / 1000)
           ? {
@@ -510,7 +509,7 @@ function slimTurn(turn) {
   if (turn.role === "user")
     return {
       ...turn,
-      // images are never stored: only their name and size survive a reload
+      // Keep metadata only.
       images: (turn.images || []).map(({ name, w, h: hh, sent }) => ({
         name,
         w,
@@ -525,6 +524,32 @@ function slimTurn(turn) {
       f.data && f.data.length > kept.KEEP_FILE_B64 ? { ...f, data: null } : f,
     ),
   };
+}
+
+// A rejected browser write must never evict another local chat or its draft.
+// Keep the latest copy in this tab, under the same account, until saved or discarded.
+const unsaved = new Map();
+function pendingSave(id) {
+  const item = unsaved.get(id);
+  return item?.owner === accountEmail() ? item?.conv : null;
+}
+function saveNotice() {
+  const box = $("chat-unsaved");
+  box.hidden = !pendingSave(state.conv?.id);
+  box.querySelector("button").disabled = !!state.busy;
+}
+function guardSave(e) {
+  if (unsaved.size) {
+    e.preventDefault();
+    e.returnValue = true;
+  }
+}
+function saveResult(conv, saved) {
+  if (saved && !unsaved.delete(conv.id)) return;
+  if (!saved) unsaved.set(conv.id, {conv, owner:accountEmail()});
+  if (unsaved.size) window.addEventListener("beforeunload", guardSave);
+  else window.removeEventListener("beforeunload", guardSave);
+  if (conv === state.conv) saveNotice();
 }
 
 function saveConv(conv = state.conv) {
@@ -549,7 +574,7 @@ function saveConv(conv = state.conv) {
       ...(conv.project ? { project: conv.project } : {}), // « Projets »
     });
     state.convs = [entry, ...state.convs.filter((c) => c.id !== conv.id)];
-    // Batch writes during streaming. Save the question and the final turn immediately.
+    // Coalesce streaming saves only.
     if (running.has(conv.id)) {
       laterBodies.set(conv.id, conv);
       if (!bodyTimer) bodyTimer = window.setTimeout(flushBodies, 1000);
@@ -559,34 +584,37 @@ function saveConv(conv = state.conv) {
     laterBodies.delete(conv.id);
     persisted = writeBody(conv);
   }
-  store.set("bird.convs", JSON.stringify(state.convs));
-  // a conversation saved in the background (its answer ended after a switch) never takes the "current" slot
-  if (conv === state.conv)
+  const saved = persisted !== false && store.set("bird.convs", JSON.stringify(state.convs));
+  saveResult(conv, !conv.turns.length || saved);
+  // Never select a background chat.
+  if (saved && conv === state.conv)
     store.set("bird.current", conv.turns.length ? conv.id : null);
   if (conv.turns.length) wsp.touch(conv); // the synced workspace: sent in 2 s (never a temporary chat)
   sidebarSoon();
-  return persisted;
+  return saved;
 }
 
 const laterBodies = new Map(); // conversation id -> conversation: a write coalesced during its answer
 let bodyTimer = 0;
-/** Write the coalesced saves now (a timer, the page hidden or left, a conversation opened or deleted). */
+// Flush before hiding the page or changing chats.
 function flushBodies() {
   window.clearTimeout(bodyTimer);
   bodyTimer = 0;
   if (!laterBodies.size) return;
+  const written = [];
   for (const [id, conv] of laterBodies) {
     laterBodies.delete(id);
-    if (conv.turns.length && state.convs.some((c) => c.id === id)) writeBody(conv); // deleted since: not written back
+    if (conv.turns.length && state.convs.some((c) => c.id === id)) written.push([conv, writeBody(conv)]);
   }
-  store.set("bird.convs", JSON.stringify(state.convs));
+  const indexed = store.set("bird.convs", JSON.stringify(state.convs));
+  for (const [conv, saved] of written) saveResult(conv, saved && indexed);
   if (state.conv?.turns.length && !pz.isTemp(state.conv)) {
-    store.set("bird.current", state.conv.id);
+    if (!pendingSave(state.conv.id)) store.set("bird.current", state.conv.id);
     wsp.touch(state.conv);
   }
 }
 
-/** Redraw the sidebar once per frame, however many saves the frame made (each redraw rebuilds every row). */
+// Coalesce sidebar rebuilds.
 let sidebarFrame = 0;
 function sidebarSoon() {
   if (sidebarFrame) return;
@@ -596,8 +624,7 @@ function sidebarSoon() {
   });
 }
 
-// Do not parse the whole stored conversation on every streaming flush. Only
-// reconcile tabs which saw an external write. Keep the current model input intact.
+// Parse history only after an external write. Merge revisions into the saved copy.
 const changedElsewhere = new WeakSet();
 window.addEventListener("storage", e => {
   if (!e.newValue || !e.key?.startsWith("bird.conv.")) return;
@@ -611,21 +638,14 @@ function writeBody(conv) {
   if (changedElsewhere.has(conv)) kept.includeRevisions(kept.revisions(body, store.json(key, null)));
   const json = JSON.stringify(body);
   let saved = store.set(key, json);
-  // storage full: first the bodies safely kept on the person's account (they come back when opened)
+  // Evict synced copies only.
   for (let i = 0; !saved && i < 20 && wsp.evictOne(conv.id); i++)
     saved = store.set(key, json);
-  for (let i = 0; !saved && i < 6 && state.convs.length > 1; i++) {
-    const oldest = state.convs.pop(); // storage full: let the oldest conversation go
-    store.set(`bird.conv.${oldest.id}`, null);
-    store.set(`bird.draft.${oldest.id}`, null);
-    saved = store.set(key, json);
-    if (i === 0) toast(t("toast.storage"), "error");
-  }
   return saved;
 }
-// printing shows the whole conversation, the older exchanges of a long one included (turns.js draws them lazily)
+// Print lazy turns too.
 window.addEventListener("beforeprint", () => T?.drawAll?.());
-// Deltas can arrive long after the last coalesced save. Snapshot resumable answers when leaving the page.
+// Include deltas since the last flush.
 function saveRunning() {
   for (const [id, { turn, conv }] of running)
     if (turn.resume?.id && !pz.isTemp(conv)) laterBodies.set(id, conv);
@@ -636,6 +656,8 @@ document.addEventListener("visibilitychange", () => document.hidden && saveRunni
 
 function loadConv(id) {
   flushBodies();
+  const held = pendingSave(id);
+  if (held) return prj ? prj.reconcile(held) : held;
   const raw = store.json(`bird.conv.${id}`, null);
   if (!raw || !Array.isArray(raw.turns)) return null;
   raw.attachments = Array.isArray(raw.attachments) ? raw.attachments : [];
@@ -643,7 +665,7 @@ function loadConv(id) {
   return prj ? prj.reconcile(raw) : raw; // « Projets »: the index entry says which project (it follows the account)
 }
 
-/** Stored turns back in memory, their hidden versions included (a broken group is dropped, never half-shown). */
+// Discard broken version groups as a unit.
 function loadTurns(list) {
   return (Array.isArray(list) ? list : [])
     .filter((x) => x && (x.role === "user" || x.role === "assistant"))
@@ -654,20 +676,20 @@ function loadTurns(list) {
               role: "user",
               ...(typeof x.id === "string" ? { id: x.id } : {}),
               content: String(x.content ?? ""),
-              // the exact text the model got (image and scan transcriptions included): keep it for the history
+              // Replay the exact prompt, including transcriptions.
               sent: typeof x.sent === "string" ? x.sent : undefined,
               attachments: (x.attachments || []).map((a) =>
                 typeof a === "string" ? { name: a } : a,
               ),
               images: Array.isArray(x.images) ? x.images : [],
-              // « Citer un passage »: the quoted passages stay with the question after a reload (shown, sent again)
+              // Keep quotes with the question.
               ...(Array.isArray(x.quotes) && x.quotes.length
                 ? { quotes: x.quotes.filter((q) => typeof q === "string" && q).slice(0, 3) }
                 : {}),
               ...(x.scope?.kind === "photo" ? { scope: x.scope } : {}),
               ...(x.hidden ? { hidden: true } : {}),
               ...(x.shared ? { shared: true } : {}), // copied from someone else's link (share.js): quoted, never replayed
-              // asked from a workbook's Bird panel: the panel shows it again, the bubble names the range
+              // Workbook panel and selected range.
               ...(x.scope?.kind === "workbook" && typeof x.scope.name === "string" && typeof x.scope.sheet === "string"
                 ? { scope: { kind: "workbook", name: x.scope.name.slice(0, 160), sheet: x.scope.sheet.slice(0, 64),
                     ...(typeof x.scope.range === "string" ? { range: x.scope.range.slice(0, 40) } : {}) } }
@@ -690,10 +712,7 @@ function loadTurns(list) {
     });
 }
 
-// — drafts, one per conversation
-// What is typed and not sent stays with its own conversation: a new chat starts empty, coming back gives the text
-// back. In memory for every conversation, in this browser for a saved one (bird.draft.<id>); a temporary chat never
-// writes it. Cleared on send.
+// Per-chat drafts. Temporary ones stay in memory. Clear on send.
 const drafts = new Map();
 let draftTimer = 0;
 
@@ -705,10 +724,10 @@ function setDraft(conv, text) {
   else drafts.delete(conv.id);
   if (pz.isTemp(conv)) return;
   const saved = state.convs.some((c) => c.id === conv.id);
-  store.set(`bird.draft.${conv.id}`, value.trim() && saved ? value.slice(0, 24000) : null);
+  return store.set(`bird.draft.${conv.id}`, value.trim() && saved ? value.slice(0, 24000) : null);
 }
 
-/** Typing: kept after a short pause (a save per key would write the store on every letter). */
+// Debounce draft writes.
 function draftSoon() {
   const conv = state.conv;
   if (!conv || state.editing) return;
@@ -732,13 +751,13 @@ function openConv(id) {
     document.removeEventListener("pointerdown", convMenuOutside, true);
   }
   if (id && id === state.conv?.id) {
-    // the conversation already open (maybe still streaming): just come back to it
+    // Keep live streams.
     showView("chat");
     closeDrawer();
     return;
   }
-  // a conversation kept on the person's account only (another device wrote it): fetched, then opened
-  const remote = id && !running.has(id) && state.convs.find((c) => c.id === id && c.remote);
+  // Fetch account-only chats before switching.
+  const remote = id && !running.has(id) && !pendingSave(id) && state.convs.find((c) => c.id === id && c.remote);
   if (remote && !store.get(`bird.conv.${id}`)) {
     const area = $("conversation");
     area?.setAttribute("aria-busy", "true");
@@ -774,7 +793,7 @@ function openConv(id) {
   closeDrawer();
 }
 
-/** The thumbnails of a question's images, kept in this browser so a reload shows them (never sent anywhere). */
+// Thumbnails never leave this browser.
 function keepThumbs(conv, user) {
   if (pz.isTemp(conv)) return;
   for (const img of user?.images || []) {
@@ -786,8 +805,7 @@ function keepThumbs(conv, user) {
 // Transient states only. Neither local history nor account sync should replay them.
 const fileState = new WeakMap();
 
-/** What this browser kept of the conversation's files (IndexedDB): the PDFs and office files come back, and the
- * images of earlier messages get their thumbnails back; what is gone stays « à joindre de nouveau ». */
+// Restore local files and thumbnails. Missing originals require reattachment.
 async function restoreKept(conv) {
   if (pz.isTemp(conv)) return;
   const lost = (conv.attachments || []).filter((a) => a.lost);
@@ -1259,10 +1277,11 @@ function deleteConv(id, title) {
   flushBodies();
   running.get(id)?.controller.abort(); // an answer still being written there stops with it
   pz.forgetHabits(id); // its clicks leave « Vos habitudes » too
-  const raw =
-    wasOpen && state.conv.turns.length
-      ? JSON.stringify(slim(state.conv))
-      : store.get(`bird.conv.${id}`);
+  const latest = wasOpen ? state.conv : pendingSave(id);
+  const backup = latest || loadConv(id);
+  const raw = latest?.turns.length ? JSON.stringify(slim(latest)) : store.get(`bird.conv.${id}`);
+  const owner = accountEmail(), draft = wasOpen && !state.editing ? input().value : getDraft({id});
+  unsaved.delete(id);
   const at = state.convs.findIndex((c) => c.id === id);
   const entry = state.convs[at];
   store.set(`bird.conv.${id}`, null);
@@ -1294,14 +1313,17 @@ function deleteConv(id, title) {
     action: {
       label: t("act.undo"),
       run: () => {
-        if (!raw || !entry || state.convs.some((c) => c.id === id)) return;
-        store.set(`bird.conv.${id}`, raw);
+        if (!raw || !entry || accountEmail() !== owner || state.convs.some((c) => c.id === id)) return;
+        const saved = store.set(`bird.conv.${id}`, raw);
         state.convs.splice(
           Math.min(Math.max(at, 0), state.convs.length),
           0,
           entry,
         );
-        store.set("bird.convs", JSON.stringify(state.convs));
+        const indexed = store.set("bird.convs", JSON.stringify(state.convs));
+        if (draft) drafts.set(id, draft);
+        const noted = !draft || store.set(`bird.draft.${id}`, draft.slice(0, 24000));
+        if (backup && (!saved || !indexed || !noted)) saveResult(backup, false);
         if (wasOpen && !state.conv?.turns.length) openConv(id);
         else renderSidebar();
         sideFocus = null;
@@ -1333,6 +1355,7 @@ async function clearAll() {
   for (const key of store.keys("bird.draft.")) store.set(key, null); // nor what was typed and not sent
   window.clearTimeout(draftTimer);
   drafts.clear();
+  unsaved.clear();
   pending.drop();
   input().value = "";
   kept.dropAll();
@@ -1949,6 +1972,7 @@ const needsHeavy = (conv) =>
   );
 
 function renderChat() {
+  saveNotice();
   // the canvas follows the conversation shown: loaded now when it has something for it, else whenever it comes
   if (needsHeavy(state.conv) || Object.keys(state.conv?.canvas?.list || {}).length) lazy.whenReady(canvasFollows);
   else lazy.whenLoaded(canvasFollows);
@@ -4806,7 +4830,7 @@ function regenerate(at, intent = "retry") {
     turn.reflexion = r.reflexion;
     turn.thinking = thinks(r.reflexion);
   }
-  // a failed version retried keeps its intent and the length it was measured against (it has no text of its own)
+  // Failed answers inherit the last length target.
   const sized = r.redo === "shorter" || r.redo === "longer";
   const fromWords = sized ? (prevText ? wordCount(prevText) : dropped.redo?.key === r.key ? dropped.redo.from : 0) || null : null;
   if (r.key !== "retry") turn.redo = { key: r.key, from: fromWords };
@@ -4821,14 +4845,13 @@ function regenerate(at, intent = "retry") {
   runTurn(turn, { ...againFor(user), fresh: true, ...asked });
 }
 
-/** What goes between the words written before Stop and the ones « Continuer » adds. */
 function joinCont(before, next) {
   return !before || /\s$/.test(before) || /^[\s.,;:!?)\]»]/.test(next)
     ? ""
     : " ";
 }
 
-/** « Continuer »: the stopped answer is picked up where it stopped, in the same turn (no new question shown). */
+// Continue in place.
 function continueAnswer(turn) {
   const conv = state.conv;
   const turns = conv.turns;
@@ -4856,7 +4879,7 @@ function continueAnswer(turn) {
   runTurn(turn, { messages });
 }
 
-/** Show version j of the group headed by turns[i] (an answer regenerated, a question edited). */
+// Show version j of turn i.
 function showVersion(i, j) {
   if (state.busy) return;
   const turns = state.conv.turns;
@@ -4892,12 +4915,11 @@ async function retryStep(turn, step) {
   }
 }
 
-/** Run a file step again on the server (same validation and generator, no model call). */
+// Retry with the same generator and no model call.
 async function retryFile(turn, step) {
   const conv = state.conv, owner = accountEmail();
   const { index, tool } = step, args = JSON.stringify(step.arguments || {});
-  // a second failure never shows the tool's raw error (often English, technical): one calm sentence and the next
-  // action, Bird writing the file again from the conversation; the raw text only for one's own server (details)
+  // Only self-hosted users can inspect raw tool errors.
   const failed = (current, retry, raw) => {
     retry.retryFailed = current.mode === "user" ? String(raw || "").slice(0, 400) : "";
     retry.retryFailedOnce = true;
@@ -4924,13 +4946,24 @@ async function retryFile(turn, step) {
   } catch {
     data = null;
   }
-  // The user can leave, reopen or delete the chat while the generator runs.
-  // Resolve its latest copy without writing a stale conversation back.
+  // Resolve the latest copy. Never restore a deleted chat.
   if (owner !== accountEmail()) return;
-  const shown = state.conv?.id === conv.id;
-  if (!shown && !state.convs.some(c => c.id === conv.id && !c.remote)) return;
-  const target = shown ? state.conv : running.get(conv.id)?.conv || loadConv(conv.id);
-  const current = target?.turns.find(t => t === turn || (turn.id && t.id === turn.id));
+  const open = state.conv?.id === conv.id;
+  if (!open && !state.convs.some(c => c.id === conv.id && !c.remote)) return;
+  const target = open ? state.conv : running.get(conv.id)?.conv || loadConv(conv.id);
+  // Regeneration may have moved this answer into an inactive version.
+  function original(list) {
+    for (const t of list || []) {
+      if (t === turn || (turn.id && t.id === turn.id)) return t;
+      for (const tail of t.alts?.list || []) {
+        const found = tail && original(tail);
+        if (found) return found;
+      }
+    }
+  }
+  const current = original(target?.turns);
+  if (!current || current.shared) return;
+  const shown = open && target.turns.includes(current);
   const retry = current?.steps?.find(s => Number.isInteger(index) ? s.index === index : s === step);
   if (retry?.status !== "error" || retry.tool !== tool || JSON.stringify(retry.arguments || {}) !== args) return;
   const files = Array.isArray(data?.files)
@@ -5372,6 +5405,15 @@ function stop() {
 // — wiring
 
 function bind() {
+  $("chat-unsaved").querySelector("button").addEventListener("click", () => {
+    if (state.busy || !pendingSave(state.conv?.id)) return;
+    const saved = saveConv();
+    if (!state.editing && setDraft(state.conv, input().value) === false) saveResult(state.conv, false);
+    if (saved && !pendingSave(state.conv.id)) {
+      input().focus({preventScroll:true});
+      announce(t("set.saved"));
+    } else toast(t("chat.saveFailed"), "error");
+  });
   const el = input();
   $("composer").addEventListener("submit", (e) => {
     e.preventDefault();
@@ -6117,7 +6159,10 @@ async function init() {
       stopWaiting(false);
       const owner = wsp.owner();
       if (remove && owner)
-        for (const entry of state.convs) if (entry.own === owner) kept.drop(entry.id);
+        for (const entry of state.convs) if (entry.own === owner) {
+          unsaved.delete(entry.id);
+          kept.drop(entry.id);
+        }
       wsp.signedOut(remove);
     },
     typed: () => input().value.trim(),
@@ -6399,6 +6444,7 @@ async function init() {
     },
     onReset: () => {
       pending.drop();
+      unsaved.clear();
       state.convs = [];
       state.reflexion = "auto";
       store.set("bird.reflexion", "auto");
@@ -6588,17 +6634,13 @@ async function init() {
     if (state.view === "chat" && !state.busy && !paused() && !document.querySelector("dialog[open]")) V.openWelcome();
   }, needEngine);
   else {
-    // a touch screen opens on its one-line message box, unfocused (as ChatGPT): a focus there would expand it and
-    // hide the notes before anyone touched it
+    // Avoid opening the keyboard on touch screens.
     if (!linked && !window.matchMedia("(pointer: coarse)").matches) input().focus();
   }
   if (state.health?.model_state === "probing") settleProbe();
 }
 
-// — a newer deployment (update.js)
-// The page's version is the one its URLs carry (birds/web/assets.py); the server says its own (/api/health
-// « version », X-Bird-Version on a chat response). Only when they differ is update.js loaded: it reloads the page at a
-// safe moment (once per version) or offers « Nouvelle version de Bird disponible · Recharger » above the message box.
+// Load update.js on a version mismatch only. Never auto-reload with unsaved work.
 const BAKED = /\/static\/v\/([0-9a-f]{12})\//.exec(import.meta.url)?.[1] || "";
 let upd = null; // update.js, once a newer version was seen
 let versionAt = 0; // when the server's version was last asked (the tab seen again: at most once a minute)
@@ -6608,9 +6650,8 @@ function sawVersion(ver, now = false) {
     if (!upd) {
       upd = m;
       m.setUpdateHooks({
-        // what a reload would lose: a streaming answer, a question being edited, a dialog, an unsaved text or file
         snapshot: () => ({
-          busy: !!state.busy,
+          busy: !!state.busy || unsaved.size > 0,
           editing: !!state.editing,
           dialog: !!document.querySelector("dialog[open]"),
           view: state.view,
@@ -6636,7 +6677,7 @@ function sawVersion(ver, now = false) {
     m.seen(ver, now);
   }, () => {});
 }
-/** The version of a chat response, from this page's own server only (a Bird local's is another server's). */
+// Ignore versions reported by remote endpoints.
 function responseVersion(response) {
   try {
     if (new URL(response.url, location.href).origin === location.origin)
@@ -6645,8 +6686,7 @@ function responseVersion(response) {
     /* no version: nothing to do */
   }
 }
-// every answer of this page's own server carries its version (X-Bird-Version on /api/*): a page left open learns of
-// a deployment at its next request, whatever it is. Seen this way it never reloads by itself (the line is offered)
+// Response headers can offer an update but never trigger a reload.
 if (BAKED && typeof window.fetch === "function") {
   const rawFetch = window.fetch.bind(window);
   window.fetch = async (...args) => {
@@ -6671,15 +6711,15 @@ document.addEventListener("visibilitychange", () => {
   if (state.stale && upd) upd.moment() || upd.offer();
   else checkVersion();
 });
-// the window focused again (a click back from another window): asked, but never a reload under that click (the line)
+// No reload under a focus click.
 window.addEventListener("focus", () => booted && !state.stale && checkVersion(false));
-// a page brought back from the browser's back/forward cache, or a phone tab resumed after days: asked at once
+// Recheck on bfcache restore.
 window.addEventListener("pageshow", (e) => {
   if (!e.persisted || !booted || state.stale) return;
   versionAt = 0;
   checkVersion();
 });
-// the network is back, or the page stayed in view for a long time (a second screen): asked, never a reload by itself
+// Offer only on reconnect or periodic checks.
 window.addEventListener("online", () => booted && !state.stale && checkVersion(false));
 setInterval(() => booted && !document.hidden && !state.stale && checkVersion(false), 30 * 60 * 1000);
 

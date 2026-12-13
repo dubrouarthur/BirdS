@@ -125,6 +125,34 @@ def test_no_visual_inference_or_receipt_when_budget_is_short_or_cancelled():
         assert not report["card"]["looked"] and report["card"]["review_state"] == "skipped"
 
 
+@pytest.mark.skipif(not os.getenv("BIRD_PLAYWRIGHT") or not shutil.which("chromium"),
+                    reason="set BIRD_PLAYWRIGHT with Chromium installed")
+def test_late_measurement_keeps_complete_frame_but_never_passes_a_crop_as_the_page(tmp_path):
+    from birds.web.canvas_web import FRAME_CSP, FRAME_HTML
+
+    html = ("<!doctype html><style>body{margin:0;background:#08844a}"
+            "@media(max-width:480px){main{min-height:1300px}}</style><main><h1>Herbier</h1></main>")
+    doc = {"kind": "code", "code": {"files": [{"name": "index.html", "text": html}]}}
+    body = pagecheck.request_body(doc, (FRAME_HTML, FRAME_CSP), "sample", shots=True)
+    # Deterministically put each viewport inside the reserve after measuring it. No extra browser sleep.
+    marker = "out.widths[width] = row;"
+    source = CHECK.read_text()
+    assert source.count(marker) == 1
+    script = tmp_path / CHECK.name
+    script.write_text(source.replace(marker, marker + "\n  deadline = Date.now() + 1800;"))
+    shutil.copyfile(CHECK.with_name("page_probe.cjs"), tmp_path / "page_probe.cjs")
+    path = tmp_path / "request.json"
+    path.write_text(json.dumps(body))
+    out = json.loads(subprocess.run(["node", str(script), str(path)], capture_output=True,
+                                    check=True, timeout=30).stdout)
+    check = pagecheck.parse(out)
+    assert check.checked and not check.timed_out and set(check.overflow) == {360, 1280}
+    assert [(s["width"], s["scheme"]) for s in out["shots"]] == [(1280, "light")]
+    with Image.open(io.BytesIO(base64.b64decode(out["shots"][0]["jpeg"], validate=True))) as im:
+        assert im.format == "JPEG" and im.size == (640, 400)
+        assert im.getpixel((8, 8))[1] > 100
+
+
 @pytest.mark.skipif(not CLI or not os.getenv("BIRD_PLAYWRIGHT") or not shutil.which("chromium"),
                     reason="set BIRD_TEST_QWEN_CLI and BIRD_PLAYWRIGHT with Chromium installed")
 def test_qwen_receives_real_screens_before_edit_and_after_then_publishes_only_saved_revision(
@@ -165,7 +193,8 @@ def test_qwen_receives_real_screens_before_edit_and_after_then_publishes_only_sa
         body = json.loads(request.content)
         published.append(body)
         data = tmp_path / "input.json"
-        data.write_bytes(request.content)
+        # Mirror runner.check_request's one-second reserve when bypassing the HTTP runner.
+        data.write_text(json.dumps({**body, "budget_s": max(3, body["timeout"] - 1)}))
         proc = subprocess.run(["node", str(CHECK), str(data)], capture_output=True, timeout=30, check=True)
         return httpx.Response(200, json=json.loads(proc.stdout))
 

@@ -364,8 +364,9 @@ export const STRINGS = {
     "toast.feedback": "Avis noté dans ce navigateur",
     "toast.offline": "Hors ligne : Bird a besoin du réseau pour répondre.",
     "toast.online": "De nouveau en ligne.",
-    "toast.storage":
-      "Stockage du navigateur plein : les plus anciennes conversations ne sont plus conservées.",
+    "toast.storage": "Chat non enregistré ici. Gardez l’onglet ouvert.",
+    "chat.save": "Enregistrer",
+    "chat.saveFailed": "Vérifiez l’espace disponible et les autorisations de stockage du navigateur.",
     "live.thinking": "Bird réfléchit…",
     "live.writing": "Bird écrit…",
     "live.checking": "Bird relit sa réponse et la complète…",
@@ -1961,8 +1962,9 @@ export const STRINGS = {
     "toast.feedback": "Feedback noted in this browser",
     "toast.offline": "Offline: Bird needs the network to answer.",
     "toast.online": "Back online.",
-    "toast.storage":
-      "Browser storage is full: the oldest conversations are no longer kept.",
+    "toast.storage": "Chat not saved here. Keep this tab open.",
+    "chat.save": "Save chat",
+    "chat.saveFailed": "Check available space and browser storage permissions.",
     "live.thinking": "Bird is thinking…",
     "live.writing": "Bird is writing…",
     "live.checking": "Bird is re-reading its answer and completing it…",

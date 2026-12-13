@@ -121,7 +121,7 @@ function host(t) {
       return loadable(() => s, {
         protection: loadable(() => s),
         getRangeByIndexes: (...args) => range(s, ...args),
-        activate() { enqueue('activate', () => { state.active = s; state.afterWrite?.(s); }); },
+        activate() { enqueue('activate', () => { state.active = s; }); },
       });
     }
     const workbook = loadable(() => state, {
@@ -142,7 +142,11 @@ function host(t) {
         },
       },
     });
-    return fn({ workbook, async sync() { for (const command of pending.splice(0)) command(); } });
+    return fn({ workbook, async sync() {
+      const count = state.writes.length;
+      for (const command of pending.splice(0)) command();
+      if (state.writes.length !== count) state.afterWrite?.(state.active);
+    } });
   }
   globalThis.Excel = { run };
   return { state, cell, active, sheet };
@@ -496,4 +500,74 @@ test('uncertain, partial or incorrect changes are not retried or mistaken for su
   state.fitWidth = 0;
   const apply = await prepareExcel([fmt('B1:C3', 'autofit')]);
   await assert.rejects(apply(), { message: 'verify' });
+});
+
+test('a changed source format must not be reported as a verified sum even when its stored value is unchanged', async t => {
+  const { state, cell } = host(t);
+  cell(1, 1).value = 0.32;
+  cell(1, 1).number = '0.00%';
+  cell(2, 1).value = 0.40;
+  const apply = await prepareExcel([sum(), fmt('B4', 'percent')]);
+  state.afterWrite = () => { cell(1, 1).number = '#,##0.00 "€"'; };
+  await assert.rejects(apply(), { message: 'verify' });
+  assert.equal(cell(1, 1).number, '#,##0.00 "€"');
+  assert.equal(cell(3, 1).formula, '=SUM(B2:B3)');
+  await assert.rejects(apply(), { message: 'changed' });
+  assert.equal(state.writes.filter(op => op === 'formula').length, 1);
+});
+
+test('late changes to the first sheet, user data or formula never trigger automatic rollback or retry', async t => {
+  for (const change of [
+    h => h.cell(1, 1).value = 25,
+    h => h.cell(2, 1).formula = '=2+2',
+    h => h.cell(3, 1).formula = '=3+4',
+    h => h.cell(1, 1).color = '#FA3C58',
+    h => h.cell(2, 1).fill = '#D5B126',
+    h => h.cell(1, 1).bold = true,
+    h => h.state.sheets.splice(0, 1),
+  ]) {
+    const h = host(t);
+    h.cell(1, 1).value = 3;
+    h.cell(2, 1).value = 4;
+    const apply = await prepareExcel([sum(), add('Suivi')]);
+    h.state.afterWrite = () => change(h);
+    await assert.rejects(apply(), { message: 'verify' });
+    const written = h.state.writes.slice();
+    await assert.rejects(apply(), { message: 'changed' });
+    assert.deepEqual(h.state.writes, written);
+  }
+});
+
+test('the approved formats may replace prior formats and fit an entire column', async t => {
+  const { state, cell, active } = host(t);
+  Object.assign(cell(1, 1), { value: 3, number: '0.00%' });
+  Object.assign(cell(2, 1), { value: 4, number: '0.00%' });
+  cell(0, 1).value = 'Prix';
+  const apply = await prepareExcel([fmt('B1', 'header'), fmt('B2:B3', 'currency'), sum(),
+    fmt('B4', 'bold'), fmt('B4', 'autofit')]);
+  // A new sum in an empty cell can inherit its source format in Excel.
+  state.afterWrite = () => { cell(3, 1).number = '#,##0.00 "€"'; };
+  await apply();
+  assert.equal(cell(1, 1).number, '#,##0.00 "€"');
+  assert.equal(cell(0, 1).bold, true);
+  assert.equal(active.widths.get(1), 82);
+  assert.equal(state.writes.filter(op => op === 'formula').length, 1);
+});
+
+test('a removed target or an equal-value replacement formula before confirmation cancels the plan before writing', async t => {
+  for (const change of [
+    h => { h.state.active = h.sheet(h.active.name); h.state.sheets = [h.state.active]; },
+    h => h.cell(1, 1).formula = '=6/2',
+    h => h.cell(2, 1).number = '0.00%',
+    h => h.cell(3, 1).formula = '=IF(0,0,"")',
+  ]) {
+    const h = host(t);
+    h.cell(1, 1).value = 3;
+    h.cell(2, 1).value = 4;
+    const apply = await prepareExcel([sum(), fmt('B4', 'currency')]);
+    change(h);
+    await assert.rejects(apply(), { message: 'changed' });
+    await assert.rejects(apply(), { message: 'changed' });
+    assert.deepEqual(h.state.writes, []);
+  }
 });

@@ -176,9 +176,69 @@ async function check(browser, lang, width, colorScheme) {
   await context.close();
 }
 
+// A user can switch to a new answer while the old answer's file is being rebuilt.
+async function inactiveVersion(browser, lang, width) {
+  const mobile = width < 600, fr = lang === "fr";
+  const p = await browser.newPage({viewport:{width,height:800},hasTouch:mobile,isMobile:mobile,
+    colorScheme:fr ? "light" : "dark"});
+  await p.addInitScript(intercept, lang);
+  const errors = [], press = node => mobile ? node.tap() : node.press("Enter");
+  p.on("pageerror", e => errors.push(e.message));
+  p.setDefaultTimeout(10000);
+  await p.goto(base);
+  await p.waitForSelector("#starters .starter");
+  const body = {tool:"make_document", arguments:{title:"Orion", sections:[
+    {heading:fr ? "Suivi" : "Review", content:fr ? "Livraison lundi." : "Delivery on Monday."},
+  ]}};
+  const setReply = (content,steps=[]) => p.evaluate(({content,steps}) => {
+    window.calls ??= [];
+    window.events = [...steps,{type:"answer",content},{type:"done"}];
+  },{content,steps});
+  await setReply(fr ? "Le rapport reste à créer." : "The report is still missing.",
+    [{...body,type:"step",index:0,status:"error"}]);
+  await p.fill("#composer-input",fr ? "Crée le rapport Orion." : "Create the Orion report.");
+  await p.press("#composer-input","Control+Enter");
+  const turn = p.locator(".turn-bird").last();
+  await press(turn.locator("[data-retry]"));
+  await p.waitForFunction(() => !!window.finish);
+  const revised = fr ? "La livraison est prévue lundi." : "Delivery is due on Monday.";
+  await setReply(revised);
+  await press(turn.locator('[data-act="regenerate"]'));
+  await turn.locator('.cx-pager[data-versions="2/2"]').waitFor();
+  await turn.getByText(revised,{exact:true}).waitFor();
+  const result = p.waitForResponse(r => new URL(r.url()).pathname === "/api/tool");
+  await p.evaluate(() => window.finish());
+  assert.equal((await result).status(),200);
+  await p.waitForFunction(() => {
+    const answer = JSON.parse(localStorage.getItem("bird.conv."+localStorage.getItem("bird.current"))).turns.at(-1);
+    return answer.alts?.list[0][0]?.files?.[0]?.recoveredByRetry;
+  });
+  assert.deepEqual(await p.evaluate(() => window.calls),[{...body,lang}]);
+  assert.equal(await turn.locator(".file-card").count(),0);
+  await p.reload();
+  await press(turn.locator('[data-act="ver-prev"]'));
+  const card = turn.locator(".file-card").filter({has:p.locator("[data-recovered]")});
+  await card.waitFor();
+  assert.match(await card.innerText(),/Orion/i);
+  assert.equal(await turn.locator("[data-retry]").count(),0);
+  if (shots) {
+    await card.scrollIntoViewIfNeeded();
+    await p.screenshot({path:path.join(shots,lang+width+"-version.png")});
+  }
+  await press(turn.locator('[data-act="ver-next"]'));
+  await turn.getByText(revised,{exact:true}).waitFor();
+  assert.equal(await turn.locator(".file-card").count(),0);
+  assert.equal(await p.evaluate(()=>localStorage.getItem("posts")),"2");
+  assert.deepEqual(errors,[]);
+  await p.close();
+  console.log(lang,width,"file retained in the original answer only, reload OK");
+}
+
 (async () => {
   const browser = await chromium.launch();
   try {
+    await inactiveVersion(browser, "fr", 360);
+    await inactiveVersion(browser, "en", 1280);
     await check(browser, "fr", 360, "light");
     await check(browser, "en", 1280, "dark");
     await check(browser, "en", 320, "dark");

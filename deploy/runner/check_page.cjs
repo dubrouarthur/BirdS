@@ -134,9 +134,9 @@ function addError(text, where, width, phase) {
 
 // pixels away from the page's main colour, read from a screenshot in a blank page of its own (never the checked
 // page: what the page draws cannot change this count), and the screenshot made small for the card
-async function measure(analysis, png, shrinkTo) {
-  return analysis.evaluate(
-    async ([b64, w]) => {
+async function measure(analysis, png, { card = false, model = false }) {
+  const result = await analysis.evaluate(
+    async ([b64, w, jpg, wantPng]) => {
       const img = new Image();
       img.src = "data:image/png;base64," + b64;
       await img.decode();
@@ -152,50 +152,35 @@ async function measure(analysis, png, shrinkTo) {
         n[key] = (n[key] || 0) + 1;
       }
       const painted = 1 - Math.max(...Object.values(n)) / (128 * 80);
-      let small = null;
+      let small = null, jpeg = null;
       if (w) {
         const s = document.createElement("canvas");
         s.width = Math.min(w, img.naturalWidth);
         s.height = Math.round((img.naturalHeight * s.width) / img.naturalWidth);
-        s.getContext("2d").drawImage(img, 0, 0, s.width, s.height);
-        small = s.toDataURL("image/png").split(",")[1];
+        const ctx = s.getContext("2d");
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, s.width, s.height);
+        ctx.drawImage(img, 0, 0, s.width, s.height);
+        if (wantPng) small = s.toDataURL("image/png").split(",")[1];
+        if (jpg) jpeg = s.toDataURL("image/jpeg", 0.72).split(",")[1];
       }
-      return { painted: Math.round(painted * 1000) / 1000, small };
+      return { painted: Math.round(painted * 1000) / 1000, small, jpeg };
     },
-    [png.toString("base64"), shrinkTo || 0],
+    [png.toString("base64"), card || model ? SHOT_W : 0, model, card],
   );
+  if (result.jpeg && Buffer.byteLength(result.jpeg, "base64") > SHOTS_BYTES) result.jpeg = null;
+  return result;
 }
 
 // a screenshot for the model: the page from its top (beyond the screen when it is longer), shrunk and as JPEG, read
 // in the blank analysis page (the checked page never sees it); null when it would be too large or time is short
-async function snap(page, analysis, width, deadline, measured) {
-  const { tall, atTop } = await page.evaluate(() => ({
-    tall: Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight || 0),
-    atTop: !window.scrollX && !window.scrollY,
-  })).catch(() => ({ tall: 0, atTop: false }));
+async function snap(page, analysis, width, deadline) {
+  const tall = await page.evaluate(() =>
+    Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight || 0)).catch(() => 0);
   const height = Math.max(HEIGHT[width] || 800, Math.min(tall || 0, SHOT_MAX_H[width] || 1400));
-  // Use the exact frame we measured when the entire light page fits in the viewport.
-  // Longer, scrolled and dark-mode pages must be captured separately.
-  const png = measured && atTop && height === HEIGHT[width] ? measured :
-    await page.screenshot({ type: "png", fullPage: true, clip: { x: 0, y: 0, width, height },
+  const png = await page.screenshot({ type: "png", fullPage: true, clip: { x: 0, y: 0, width, height },
     timeout: Math.max(800, deadline - Date.now() - 800) });
-  const jpeg = await analysis.evaluate(
-    async ([b64, w]) => {
-      const img = new Image();
-      img.src = "data:image/png;base64," + b64;
-      await img.decode();
-      const s = document.createElement("canvas");
-      s.width = Math.min(w, img.naturalWidth);
-      s.height = Math.round((img.naturalHeight * s.width) / img.naturalWidth);
-      const c = s.getContext("2d");
-      c.fillStyle = "#fff";
-      c.fillRect(0, 0, s.width, s.height);
-      c.drawImage(img, 0, 0, s.width, s.height);
-      return s.toDataURL("image/jpeg", 0.72).split(",")[1];
-    },
-    [png.toString("base64"), SHOT_W],
-  );
-  return jpeg && Buffer.byteLength(jpeg, "base64") <= SHOTS_BYTES ? jpeg : null;
+  return (await measure(analysis, png, { model: true })).jpeg;
 }
 
 async function checkWidth(browser, analysis, input, html, libs, width, cc, deadline) {
@@ -232,20 +217,24 @@ async function checkWidth(browser, analysis, input, html, libs, width, cc, deadl
       return r.width > 2 && r.height > 2;
     }).length;
     return { overflow: Math.max(0, Math.round(se.scrollWidth - window.innerWidth)), visible: vis,
+      fits: !window.scrollX && !window.scrollY &&
+        Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight || 0) <= window.innerHeight,
       text: (document.body?.innerText || "").trim().length, ctx: (window.__probe?.ctx || []).slice() };
   });
   const png = await timed("capture", () => page.screenshot({ type: "png", timeout: Math.max(1000, deadline - Date.now()) }));
-  const m = await timed("capture", () => measure(analysis, png, input.shot === width ? Math.min(width, 640) : 0));
+  // Encode the complete light frame during measurement, even inside the reserve for extra screenshots.
+  const asked = Array.isArray(input.shots) ? input.shots : [];
+  const reuse = asked.includes(width) && state.fits;
+  const m = await timed("capture", () => measure(analysis, png, { card: input.shot === width, model: reuse }));
   const row = { painted: m.painted, overflow_px: state.overflow, visible: state.visible, text: state.text,
     context: state.ctx.includes("webgl2") ? "webgl2" : state.ctx.find((c) => /webgl/.test(c)) || state.ctx[0] || null };
   row.rendered = m.painted >= 0.003 || (state.visible > 0 && state.text > 0);
   out.widths[width] = row;
   if (m.small && Buffer.byteLength(m.small, "base64") <= SHOT_BYTES) out.shot = { width, png: m.small };
   // the screenshots for the model (asked by ``shots``), before the clicks change the page
-  const asked = Array.isArray(input.shots) ? input.shots : [];
-  if (asked.includes(width) && Date.now() < deadline - 2500) {
+  if (asked.includes(width) && (reuse || Date.now() < deadline - 2500)) {
     try {
-      const light = await timed("capture", () => snap(page, analysis, width, deadline, png));
+      const light = reuse ? m.jpeg : await timed("capture", () => snap(page, analysis, width, deadline));
       if (light) out.shots.push({ width, scheme: "light", jpeg: light });
       if (input.dark === true && width === Math.min(...asked) && Date.now() < deadline - 2200) {
         await page.emulateMedia({ colorScheme: "dark" });

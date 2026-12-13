@@ -197,6 +197,20 @@ function project(plan, cells) {
       expected.set(key, cell);
     });
   }
+  // A changed number format can turn 32% into €0.32 without changing the raw
+  // value. Preserve existing cells' styles unless this plan changes them.
+  // Newly populated cells can inherit formatting, and autofit affects entire columns.
+  for (const [key, original] of cells) {
+    if (original.type === 'Empty') continue;
+    const cell = expected.get(key);
+    cell.number ??= original.number;
+    cell.bold ??= original.bold;
+    if (cell.fill === undefined) {
+      cell.color = original.color;
+      cell.fill = original.fill;
+      cell.pattern = original.pattern;
+    }
+  }
   return expected;
 }
 

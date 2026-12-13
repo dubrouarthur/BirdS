@@ -30,7 +30,7 @@ MAX_PARTS, MAX_UNITS, MAX_CHARS = 6000, 20_000, 1_000_000
 # Approximate advances in thousandths of an em measured with Liberation Sans.
 # The web service can run without fonts. Never load a typeface supplied by a document.
 _ADVANCES = tuple(
-    {char: width for width, chars in groups for char in chars}
+    {char: width for width, chars in (*groups, (200, "\u202f"), (278, "\xa0"), (400, "°")) for char in chars}
     for groups in (
         ((191, "'"), (222, "ijl’‘"), (278, " !,./:;I[\\]ft"), (333, "()-{}r"), (355, '"'),
          (500, "Jcksvxyz"), (611, "FTZ"), (667, "&ABEKPSVXY"), (722, "CDHNRUw"), (778, "GOQ"),
@@ -154,17 +154,26 @@ def _units(root):
             yield [element]  # literal chart labels only, never formulas, string caches or numeric values
 
 
+def _metrics(style):
+    latin = style.find(A + "latin") if style is not None else None
+    if latin is None or latin.get("typeface") not in ("Arial", "Liberation Sans"):
+        return None
+    try:
+        size = int(style.get("sz", 0))  # hundredths of points
+        tracking = int(style.get("spc", 0))  # fixed hundredths between characters
+    except ValueError:
+        return None
+    if not 0 < size <= 40000:
+        return None
+    return _ADVANCES[style.get("b") in ("1", "true")], size, tracking
+
+
 def _fit(paragraph, edits, *, slide, review):
     """Measure all runs together after translation, including unchanged link labels."""
     body = paragraph.getparent()
-    # A field or manual break cannot be measured like an ordinary line of text.
     if (body.tag != P + "txBody"
             or body.find(A + "p") is not paragraph or len(body.findall(A + "p")) != 1
-            or any(e.tag not in (A + "pPr", A + "r", A + "endParaRPr") for e in paragraph)):
-        return None
-    # The native editor can retain empty runs to hold the style for future typing.
-    nodes = [n for n in paragraph.iterfind(f"{A}r/{A}t") if n.text]
-    if not nodes:
+            or any(e.tag not in (A + "pPr", A + "r", A + "br", A + "fld", A + "endParaRPr") for e in paragraph)):
         return None
     box = body.find(A + "bodyPr")
     extent = body.find(f"../{P}spPr/{A}xfrm/{A}ext")
@@ -173,39 +182,62 @@ def _fit(paragraph, edits, *, slide, review):
             or box.find(A + "noAutofit") is None or box.get("wrap") != "square"
             or box.get("vert", "horz") != "horz" or box.get("rot", "0") != "0"):
         return None
-    props, fonts, sizes, tracking = [], [], [], []
-    for node in nodes:
-        style = node.getparent().find(A + "rPr")
-        if style is None:
-            return None
-        latin = style.find(A + "latin")
-        if latin is None or latin.get("typeface") not in ("Arial", "Liberation Sans"):
-            return None
-        props.append(style)
-        fonts.append(_ADVANCES[style.get("b") in ("1", "true")])
-        sizes.append(int(style.get("sz", 0)))  # hundredths of points
-        try:
-            tracking.append(int(style.get("spc", 0)))  # fixed hundredths between characters
-        except ValueError:
-            return None
-    width = int(extent.get("cx", 0)) - int(box.get("lIns", 91440)) - int(box.get("rIns", 91440))
-    height = int(extent.get("cy", 0)) - int(box.get("tIns", 45720)) - int(box.get("bIns", 45720))
-    smallest, size = min(sizes), max(sizes)
-    line = int(spacing.get("val", 0)) * 127  # to EMU
-    if not (0 < smallest <= size <= 40000 and 0 < width <= 51_206_400 and 0 < line <= height):
+    try:
+        width = int(extent.get("cx", 0)) - int(box.get("lIns", 91440)) - int(box.get("rIns", 91440))
+        height = int(extent.get("cy", 0)) - int(box.get("tIns", 45720)) - int(box.get("bIns", 45720))
+        line = int(spacing.get("val", 0)) * 127  # to EMU
+    except ValueError:
+        return None
+    if not (0 < width <= 51_206_400 and 0 < line <= height):
         return None
     rows = height // line
+    lines, sizes = [[]], {}
+    has_field = paragraph.find(A + "fld") is not None
+    for run in paragraph:
+        if run.tag == A + "br":
+            if len(lines) >= rows:
+                if review is not None:
+                    review.add(slide)
+                return None
+            lines.append([])
+            continue
+        # The native editor retains empty runs to hold the style for future typing.
+        node = run.find(A + "t")
+        style = run.find(A + "rPr")
+        metrics = _metrics(style) if node is not None and node.text else None
+        if run.tag == A + "fld" and metrics is None:
+            # A field with an inherited font or no cached text has unknown width.
+            # A zero-width word boundary gives a lower bound for the surrounding text.
+            lines[-1].append(None)
+            continue
+        if node is None or not node.text:
+            continue
+        if metrics is None:
+            return None
+        sizes[style] = metrics[1]
+        lines[-1].append((node, *metrics))
+    if not sizes:
+        return None
+    smallest, size = min(sizes.values()), max(sizes.values())
 
-    def measure(pieces):
+    def measure(runs, changes):
         # Weight each character by its own point size, even across a mid-word
         # style change. A space may have a different size than either word.
         words = []
         word = gap = word_extra = gap_extra = previous = 0
-        for text, advances, points, extra in zip(pieces, fonts, sizes, tracking, strict=True):
+        for run in runs:
+            if run is None:
+                if word:
+                    words.append((gap, word, gap_extra, word_extra))
+                word = gap = word_extra = gap_extra = previous = 0
+                continue
+            node, advances, points, extra = run
+            text = changes.get(node, node.text)
             for char in unicodedata.normalize("NFD", text):
                 if unicodedata.combining(char):
                     continue
-                if char.isspace():
+                # Neither French thousands separator permits breaking a single amount.
+                if char.isspace() and char not in ("\xa0", "\u202f"):
                     if word:
                         words.append((gap, word, gap_extra, word_extra))
                         word = gap = word_extra = gap_extra = 0
@@ -222,30 +254,40 @@ def _fit(paragraph, edits, *, slide, review):
             words.append((gap, word, gap_extra, word_extra))
         return words
 
-    def fits(words, hundredths, *, reserve=False):
-        remaining, used = rows, 0
+    def fits(lengths, hundredths, *, reserve=False):
+        # Each manual break starts a new row, even when the row is blank.
+        # Only the remaining rows can be used for automatic word wrapping.
+        spare = rows - len(lengths)
         # Reserve 0.1% or half a point when resizing. LibreOffice still wrapped
         # a 147 pt label with 0.45 pt left after accounting for letter spacing.
         available = width - max(width // 1000, 6350) if reserve else width
         # Glyph advances scale with type size. Character spacing stays fixed,
         # and the spacing around a word break disappears when it wraps.
         max_width = available * 1000 * size // 127
-        for gap, word, gap_extra, word_extra in words:
-            gap = gap * hundredths + gap_extra * 1000 * size
-            word = word * hundredths + word_extra * 1000 * size
-            if word > max_width:
-                return False
-            if used and used + gap + word > max_width:
-                remaining -= 1
-                if not remaining:
+        for words in lengths:
+            used = 0
+            for gap, word, gap_extra, word_extra in words:
+                gap = gap * hundredths + gap_extra * 1000 * size
+                word = word * hundredths + word_extra * 1000 * size
+                if word > max_width:
                     return False
-                used = 0
-            used += word + (gap if used else 0)
+                if used and used + gap + word > max_width:
+                    if not spare:
+                        return False
+                    spare -= 1
+                    used = 0
+                used += word + (gap if used else 0)
         return True
 
-    lengths = measure(edits.get(n, n.text) for n in nodes)
+    lengths = [measure(runs, edits) for runs in lines]
     if fits(lengths, size):
         return None  # The source may overflow even though the translation fits.
+    # The cached text of an automatic field can change on open. Its current
+    # width can flag a collision, but never change its formatting to fix one.
+    if has_field:
+        if review is not None:
+            review.add(slide)
+        return None
     # Search half-point steps on the largest run, preserving the line grid and
     # the size ratios. Even the smallest run must stay at or above 12 pt.
     lo, hi = max((24 * size + smallest - 1) // smallest, (size * 2 + 299) // 300), (size - 1) // 50
@@ -260,10 +302,10 @@ def _fit(paragraph, edits, *, slide, review):
         # with the original styles, even if this particular box needs attention.
         if review is not None:
             review.add(slide)
-        elif smallest > 1200 and fits(measure(n.text for n in nodes), size):
+        elif len(lines) == 1 and smallest > 1200 and fits([measure(lines[0], {})], size):
             raise ValueError("translated text cannot fit the fixed PowerPoint box at a readable size")
         return None
-    return {style: points * lo * 50 // size for style, points in zip(props, sizes, strict=True)}
+    return {style: points * lo * 50 // size for style, points in sizes.items()}
 
 
 def _scan(archive, changes, review):

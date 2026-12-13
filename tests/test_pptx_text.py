@@ -385,18 +385,120 @@ def test_fit_preserves_unknown_metrics_and_never_measures_a_hyperlink_in_isolati
     assert _parts(linked)["ppt/slides/_rels/slide1.xml.rels"] == _parts(updated)["ppt/slides/_rels/slide1.xml.rels"]
 
 
-def _linked_title():
+def _linked_title(suffix=" for the finance team", *, label="Six services", breaks=0, width=7.15):
     prs = Presentation(io.BytesIO(_fixed_title()))
-    paragraph = prs.slides[0].shapes[0].text_frame.paragraphs[0]
+    box = prs.slides[0].shapes[0]
+    box.width = Inches(width)
+    paragraph = box.text_frame.paragraphs[0]
     link = paragraph.runs[0]
-    link.text = "Six services"
+    link.text = label
     link.hyperlink.address = "https://example.invalid/services"
+    for _ in range(breaks):
+        paragraph.add_line_break()
     tail = paragraph.add_run()
-    tail.text = " for the finance team"
+    tail.text = suffix
     tail.font.name, tail.font.bold, tail.font.size = "Arial", True, Pt(60)
     buf = io.BytesIO()
     prs.save(buf)
     return buf.getvalue()
+
+
+def _broken_title(source="for finance teams", *, breaks=1, width=7.15):
+    return _linked_title(source, label="Services", breaks=breaks, width=width)
+
+
+@pytest.mark.parametrize(("source", "target", "expected"), [
+    ("for finance teams", "pour l’équipe finance", 51),
+    ("pour la finance", "for accounting teams", 50.5),
+])
+def test_manual_line_break_keeps_its_own_width_after_a_native_edit(source, target, expected):
+    original = _broken_title(source)
+    key = native_slides.process(original, [])[1][0]["id"]
+    edited, _ = native_slides.process(original, [dict(id=key, inline=[dict(start=12, end=17, color="#154ACC")])])
+    before = _parts(edited)
+    review = set()
+    result = pptx_text.replace_text(edited, {"s1.p2": target}, review_slides=review)
+    assert not review
+    assert pptx_text.map_text(result) == {"s1.p1": "Services", "s1.p2": target}
+    box = Presentation(io.BytesIO(result)).slides[0].shapes[0]
+    assert box.text == "Services\v" + target
+    runs = box.text_frame.paragraphs[0].runs
+    assert runs[0].hyperlink.address == "https://example.invalid/services"
+    # Both translations wrapped onto an unwanted third line in LibreOffice at 60 pt.
+    assert {r.font.size.pt for r in runs} == {expected}
+    after = _parts(result)
+    part = "ppt/slides/slide1.xml"
+    assert [name for name in before if before[name] != after[name]] == [part]
+    mask = rb'<a:t>.*?</a:t>|sz="\d+"'
+    assert re.sub(mask, b"", before[part]) == re.sub(mask, b"", after[part])
+    revised, _ = native_slides.process(result, [dict(id=key, text="Services\n" + source)])
+    assert pptx_text.map_text(revised) == pptx_text.map_text(original)
+    assert _parts(revised)[part].count(b"<a:br") == 1
+
+
+@pytest.mark.parametrize(("breaks", "target", "expected"), [
+    (1, "pour la finance", set()),
+    (2, "pour la finance", {1}),  # An intentionally blank line still occupies one full line.
+    (1, "pour les équipes de comptabilité et de planification des investissements", {1}),
+])
+def test_manual_line_break_never_truncates_or_blocks_the_copy(breaks, target, expected):
+    source = _broken_title(breaks=breaks)
+    review = set()
+    result = pptx_text.replace_text(source, {"s1.p2": target}, review_slides=review)
+    assert review == expected
+    part = "ppt/slides/slide1.xml"
+    assert _parts(result)[part] == _parts(source)[part].replace(
+        b"for finance teams", target.encode("ascii", "xmlcharrefreplace"))
+    assert _parts(pptx_text.replace_text(source, {"s1.p2": target})) == _parts(result)
+
+
+@pytest.mark.parametrize(("amount", "width", "expected"), [
+    ("230 000 €", 355, 60), ("230\xa0000 €", 355, 54.5), ("230\u202f000 €", 355, 55),
+    ("230\xa0000 €", 395, 60), ("230\u202f000 €", 395, 60), ("230\u202f000\xa0€", 355, 48.5),
+])
+def test_nonbreaking_spaces_keep_the_amount_together(amount, width, expected):
+    source = _linked_title("Balance", label="Budget", breaks=1, width=width / 72)
+    prs = Presentation(io.BytesIO(source))
+    prs.slides[0].shapes[0].height = Pt(218)  # Three rows, including the label.
+    buf = io.BytesIO()
+    prs.save(buf)
+    text = f"solde {amount} inclus"
+    review = set()
+    result = pptx_text.replace_text(buf.getvalue(), {"s1.p2": text}, review_slides=review)
+    assert not review
+    assert pptx_text.map_text(result)["s1.p2"] == text
+    run = Presentation(io.BytesIO(result)).slides[0].shapes[0].text_frame.paragraphs[0].runs[1]
+    assert run.font.size.pt == expected
+
+
+@pytest.mark.parametrize(("width", "expected"), [(6.3, set()), (5.9, {1})])
+def test_slide_field_counts_towards_width_but_is_never_changed_or_translated(width, expected):
+    parts = _parts(_broken_title("Page ", width=width))
+    part = "ppt/slides/slide1.xml"
+    field = (b'<a:fld id="{00000000-0000-0000-0000-000000000001}" type="slidenum">'
+             b'<a:rPr b="1" sz="6000"><a:latin typeface="Arial"/></a:rPr><a:t>1</a:t></a:fld>')
+    parts[part] = parts[part].replace(b"</a:r></a:p>", b"</a:r>" + field + b"</a:p>", 1)
+    data = _package(parts)
+    assert pptx_text.map_text(data) == {"s1.p1": "Services", "s1.p2": "Page "}
+    review = set()
+    result = pptx_text.replace_text(data, {"s1.p2": "Diapositive n° "}, review_slides=review)
+    assert review == expected
+    assert _parts(result)[part] == parts[part].replace(b"Page ", b"Diapositive n&#176; ")
+
+
+@pytest.mark.parametrize(("target", "expected"), [
+    ("Page n° ", set()),
+    ("Transcription des résultats annuels, page ", {1}),
+])
+def test_inherited_field_font_never_hides_an_overflow_in_the_rest_of_the_title(target, expected):
+    parts = _parts(_broken_title("Page "))
+    part = "ppt/slides/slide1.xml"
+    field = b'<a:fld id="{00000000-0000-0000-0000-000000000001}" type="slidenum"><a:t>1</a:t></a:fld>'
+    parts[part] = parts[part].replace(b"</a:r></a:p>", b"</a:r>" + field + b"</a:p>", 1)
+    review = set()
+    result = pptx_text.replace_text(_package(parts), {"s1.p2": target}, review_slides=review)
+    assert review == expected
+    assert _parts(result)[part] == parts[part].replace(b"Page ", target.encode("ascii", "xmlcharrefreplace"))
 
 
 @pytest.mark.parametrize(("label", "detail"), [
