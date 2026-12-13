@@ -17,6 +17,25 @@ from birds.canvas.birdsheet import Book, BookError
 MOIS = ["Janvier", "Février", "Mars", "Avril"]
 
 
+@pytest.mark.parametrize("lang", ["fr", "en"])
+def test_inputs_keep_units_in_the_number_format_and_notes_as_text(tmp_path, lang):
+    b = Book("Budget", lang=lang, folder=str(tmp_path))
+    notes = ["Exemple", "Example", "=Prix hors taxes", "", "Taux\n2027", "Temps de déplacement " * 4]
+    formats = ["eur", "eur2", "keur", "pct", "pct0", "hours"]
+    b.inputs("Budget", [(f"valeur_{fmt}", fmt, 0.5, fmt, note)
+                        for fmt, note in zip(formats, notes, strict=True)])
+    ws = openpyxl.load_workbook(b.save())["Budget"]
+    for row, (fmt, note) in enumerate(zip(formats, notes, strict=True), 5):
+        assert ws[f"C{row}"].value == 0.5
+        assert ws[f"C{row}"].number_format == birdsheet.FORMATS[fmt]
+        assert ws[f"D{row}"].value == (note or None)
+        assert ws[f"D{row}"].data_type != "f"
+    assert ws["D4"].value == "Note"
+    assert ws["D10"].alignment.wrap_text
+    assert ws.row_dimensions[9].height > ws.row_dimensions[5].height
+    assert ws.row_dimensions[10].height > ws.row_dimensions[5].height
+
+
 def _book(folder) -> Book:
     b = Book("Plan de ventes 2027", theme="modern", folder=str(folder))
     syn = b.sheet("Synthèse", title="Le plan en un coup d'œil")

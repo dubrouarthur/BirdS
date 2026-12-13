@@ -2,21 +2,11 @@
 real on a local port, as in tests/test_runner.py), its file validated, an error sent back once to be fixed."""
 
 import io
-import os
-import socket
-import subprocess
-import sys
-import time
-from pathlib import Path
-
-import httpx
-import pytest
 
 from birds.canvas import officecode
-from birds.harness.config import Config
+from tests.fixtures.local_runner import office_runner
 
-ROOT = Path(__file__).resolve().parents[1]
-TOKEN = "test-token-0123456789abcdefgh"
+cfg = office_runner
 
 DOCX_CODE = """```python
 import docx
@@ -45,32 +35,6 @@ d = docx.Document("in.docx")
 d.paragraphs[1].runs[0].text = "Le chiffre double."
 d.save("out.docx")
 ```"""
-
-
-def _port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
-@pytest.fixture(scope="module")
-def cfg(tmp_path_factory):
-    work, port = tmp_path_factory.mktemp("runner-work"), _port()
-    env = {"PATH": os.environ.get("PATH", ""), "RUNNER_TOKEN": TOKEN, "RUNNER_WORK": str(work), "PORT": str(port)}
-    p = subprocess.Popen([sys.executable, "-I", str(ROOT / "deploy/runner/runner.py")], env=env,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)  # fmt: skip
-    url = f"http://127.0.0.1:{port}"
-    for _ in range(100):
-        try:
-            if httpx.get(url + "/healthz", timeout=1).status_code == 200:
-                break
-        except httpx.HTTPError:
-            time.sleep(0.1)
-    else:
-        p.kill()
-        pytest.skip("the runner did not start here")
-    yield Config(workspace=tmp_path_factory.mktemp("ws"), audit_file=None, runner_url=url, runner_token=TOKEN)
-    p.kill()
 
 
 def test_the_code_check_refuses_processes_network_and_paths_outside_the_folder():

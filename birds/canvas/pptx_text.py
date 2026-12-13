@@ -206,66 +206,74 @@ def _fit(nodes, values):
             or box.find(A + "noAutofit") is None or box.get("wrap") != "square"
             or box.get("vert", "horz") != "horz" or box.get("rot", "0") != "0"):
         return None
-    props, fonts = [], []
+    props, fonts, sizes = [], [], []
     for node in nodes:
         style = node.getparent().find(A + "rPr")
-        if style is None or (props and style.get("sz") != props[0].get("sz")):
+        if style is None:
             return None
         latin = style.find(A + "latin")
         if latin is None or latin.get("typeface") not in ("Arial", "Liberation Sans"):
             return None
         props.append(style)
         fonts.append(_ADVANCES[style.get("b") in ("1", "true")])
+        sizes.append(int(style.get("sz", 0)))  # hundredths of points
     width = int(extent.get("cx", 0)) - int(box.get("lIns", 91440)) - int(box.get("rIns", 91440))
     height = int(extent.get("cy", 0)) - int(box.get("tIns", 45720)) - int(box.get("bIns", 45720))
-    size = int(props[0].get("sz", 0))  # hundredths of points
+    smallest, size = min(sizes), max(sizes)
     line = int(spacing.get("val", 0)) * 127  # to EMU
-    if not (1200 < size <= 40000 and 0 < width <= 51_206_400 and 0 < line <= height):
+    if not (1200 < smallest <= size <= 40000 and 0 < width <= 51_206_400 and 0 < line <= height):
         return None
     rows = height // line
 
     def measure(pieces):
-        words, word = [], 0
-        for text, advances in zip(pieces, fonts, strict=True):
+        # Weight each character by its own point size, even across a mid-word
+        # style change. A space may have a different size than either word.
+        words, word, gap = [], 0, 0
+        for text, advances, points in zip(pieces, fonts, sizes, strict=True):
             for char in unicodedata.normalize("NFD", text):
                 if char.isspace():
                     if word:
-                        words.append(word)
-                        word = 0
+                        words.append((gap, word))
+                        word = gap = 0
+                    gap += advances[" "] * points
                 elif not unicodedata.combining(char):
-                    word += advances.get(char, 556)
+                    word += advances.get(char, 556) * points
         if word:
-            words.append(word)
+            words.append((gap, word))
         return words
 
-    def fits(words, hundredths):
+    def fits(words, hundredths, *, reserve=False):
         remaining, used = rows, 0
-        max_width = width * 1000 // (127 * hundredths)
-        for word in words:
+        # When resizing, leave 0.1% for font rounding. LibreOffice wrapped
+        # "operational budget" even with 0.24 pt left on a 443 pt line.
+        units = 999 if reserve else 1000
+        max_width = width * units * size // (127 * hundredths)
+        for gap, word in words:
             if word > max_width:
                 return False
-            if used + word > max_width:
+            if used and used + gap + word > max_width:
                 remaining -= 1
                 if not remaining:
                     return False
                 used = 0
-            used += word + _ADVANCES[0][" "]
+            used += word + (gap if used else 0)
         return True
 
     lengths = measure(values)
     if fits(lengths, size) or not fits(measure(n.text for n in nodes), size):
         return None  # Never shrink because of a mismatch with the original layout.
-    # Search half-point steps, keeping the line grid and at least 12 pt and two thirds of the original size.
-    lo, hi = max(24, (size * 2 + 299) // 300), (size - 1) // 50
+    # Search half-point steps on the largest run, preserving the line grid and
+    # the size ratios. Even the smallest run must stay at or above 12 pt.
+    lo, hi = max((24 * size + smallest - 1) // smallest, (size * 2 + 299) // 300), (size - 1) // 50
     while lo < hi:
         mid = (lo + hi + 1) // 2
-        if fits(lengths, mid * 50):
+        if fits(lengths, mid * 50, reserve=True):
             lo = mid
         else:
             hi = mid - 1
     if lo * 50 >= size or not fits(lengths, lo * 50):
         raise ValueError("translated text cannot fit the fixed PowerPoint box at a readable size")
-    return props, lo * 50
+    return {style: points * lo * 50 // size for style, points in zip(props, sizes, strict=True)}
 
 
 def _patch(raw, root, edits):
@@ -330,8 +338,7 @@ def _scan(archive, changes):
                 pieces = _divide(nodes, value)
                 edits.update((n, v) for n, v in zip(nodes, pieces, strict=True) if n.text != v)
                 if root.tag == P + "sld" and (fit := _fit(nodes, pieces)):
-                    styles, hundredths = fit
-                    edits.update(dict.fromkeys(styles, hundredths))
+                    edits.update(fit)
         if edits:
             parts[path] = _patch(raw, root, edits)
     return texts, parts

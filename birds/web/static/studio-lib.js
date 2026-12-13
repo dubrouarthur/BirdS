@@ -43,7 +43,7 @@ async function api(path, { method = "GET", body, keepalive = false } = {}) {
   return data;
 }
 
-// ------------------------------------------------------------------ browser storage
+// browser storage
 
 /** The agents without their history (the history has its own key since 12/2026: an older library is split once). */
 function readLocal() {
@@ -66,16 +66,21 @@ const strip = (data) => ({ ...data, agents: data.agents.map((a) => ({ ...a, vers
  *  never « Version N enregistrée » when nothing was written. */
 function persist(data, histFn = null) {
   if (lib.storage !== "browser") return;
+  const next = { ...strip(data), revision: Math.max(Date.now(), revision() + 1) };
+  const original = readHist();
   if (histFn) {
-    let hist = histFn(readHist());
+    let hist = histFn(original);
     if (!writeJson(HIST, hist)) {
       hist = D.trimHistory(hist, 3);
       if (!writeJson(HIST, hist) && !writeJson(HIST, D.trimHistory(hist, 1))) throw new StudioError("quota");
     }
   }
-  if (!writeJson(KEY, strip(data))) {
-    writeJson(HIST, D.trimHistory(readHist(), 1)); // room for the agents themselves
-    if (!writeJson(KEY, strip(data))) throw new StudioError("quota");
+  if (!writeJson(KEY, next)) {
+    writeJson(HIST, D.trimHistory(readHist(), 1));
+    if (!writeJson(KEY, next)) {
+      writeJson(HIST, original);
+      throw new StudioError("quota");
+    }
   }
 }
 const readHist = () => {
@@ -101,7 +106,7 @@ function cacheAccount() {
   }
 }
 
-// ------------------------------------------------------------------ loading
+// loading
 
 let loading = null;
 
@@ -173,29 +178,85 @@ export function hideAgent(id, hidden = true) {
 export const payload = (agent) => D.chatPayload(lib.data, agent);
 export const available = () => lib.info?.tools || D.TOOL_GROUPS.flatMap((g) => g.tools);
 
-// ------------------------------------------------------------------ agents
+// agents
 
-/** A newer version in another tab or device must raise a version conflict. */
-export async function saveAgent(draft, expected = null) {
-  if (expected !== null && lib.storage === "browser") {
-    const now = (readLocal().agents.find((a) => a.id === draft.id) || {}).version || 0; // another tab of this browser
-    if (now > expected) throw new StudioError("version_conflict");
+// A Web Lock can change hands before Chromium propagates localStorage to
+// another renderer. Order writes with an IndexedDB transaction. Only the
+// revision number crosses this boundary, never an agent or a connector.
+const revision = () => Number(store.json(KEY, null)?.revision) || 0;
+async function ordered(run) {
+  if (!globalThis.indexedDB) return run();
+  const db = await new Promise((resolve) => {
+    const req = indexedDB.open(KEY, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("clock");
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => resolve(null);
+  });
+  if (!db) return run();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction("clock", "readwrite");
+      const clock = tx.objectStore("clock");
+      const get = clock.get(KEY);
+      let result;
+      tx.onabort = () => reject(new StudioError("quota"));
+      tx.oncomplete = () => resolve(result);
+      get.onsuccess = () => {
+        try {
+          const seen = revision();
+          // A manual localStorage reset can leave just the clock behind.
+          if (get.result > seen && (seen || get.result > Date.now() - 30000))
+            throw new StudioError("version_conflict");
+          result = run();
+          clock.put(revision(), KEY);
+        } catch (e) {
+          reject(e);
+        }
+      };
+    });
+  } finally {
+    db.close();
   }
-  if (lib.storage === "account") {
-    const agent = D.cleanAgent(draft);
-    const got = await api(`/api/studio/agents/${encodeURIComponent(draft.id)}`, { method: "PUT", body: { agent, ...(expected !== null ? { expected_version: expected } : {}) } });
-    if (got?.agent?.id !== agent.id || !Number.isSafeInteger(got.version) || got.version < 1 ||
-        !Object.keys(agent).every((key) => Array.isArray(agent[key]) ? Array.isArray(got.agent[key]) : typeof got.agent[key] === "string"))
-      throw new StudioError("generic");
-    const saved = { ...D.cleanAgent(got.agent), version: got.version, updated_at: Date.now(), versions: [] };
-    const agents = lib.data.agents.some((a) => a.id === saved.id) ? lib.data.agents.map((a) => (a.id === saved.id ? saved : a)) : [saved, ...lib.data.agents];
-    commit({ ...lib.data, agents });
-    return saved;
-  }
-  const got = D.saveAgent(lib.data, draft);
+}
+
+
+function localWrite(write, id, expected) {
+  const scope = draftsKey();
+  const run = () => {
+    if (draftsKey() !== scope) throw new StudioError("generic");
+    const data = readLocal();
+    if (id && (data.agents.find((a) => a.id === id)?.version || 0) !== expected) throw new StudioError("version_conflict");
+    return write(data);
+  };
+  const locks = globalThis.window?.navigator?.locks;
+  return locks ? locks.request(KEY, () => ordered(run)) : ordered(run);
+}
+
+const agentPath = (id) => `/api/studio/agents/${encodeURIComponent(id)}`;
+async function publish(id, expected, body, restore = false) {
+  const scope = draftsKey();
+  const got = await api(agentPath(id) + (restore ? "/restore" : ""), {
+    method: restore ? "POST" : "PUT", body: { ...body, expected_version: expected },
+  });
+  const agent = got?.agent;
+  if (draftsKey() !== scope || agent?.id !== id || got.version !== expected + 1 ||
+      !Object.entries(D.cleanAgent({ id })).every(([k, v]) => Array.isArray(v) ? Array.isArray(agent[k]) : typeof agent[k] === "string"))
+    throw new StudioError("generic");
+  const saved = { ...D.cleanAgent(agent), version: got.version, updated_at: Date.now(), versions: [] };
+  const agents = findAgent(id) ? lib.data.agents.map((a) => a.id === id ? saved : a) : [saved, ...lib.data.agents];
+  commit({ ...lib.data, agents });
+  return saved;
+}
+
+export async function saveAgent(draft, expected = findAgent(draft.id)?.version || 0) {
+  if (lib.storage === "account") return publish(draft.id, expected, { agent: D.cleanAgent(draft) });
+  return localWrite((data) => saveLocal(D.saveAgent(data, draft)).agent, draft.id, expected);
+}
+
+function saveLocal(got) {
   if (got.error) throw new StudioError(got.error);
-  commit(got.lib, (hist) => D.addHistory(hist, got.agent, got.agent.updated_at));
-  return got.agent;
+  commit(got.lib, got.agent && ((hist) => D.addHistory(hist, got.agent, got.agent.updated_at)));
+  return got;
 }
 
 /** The versions, newest first: {version, at, name, spec?} (an account's list has no spec: no change summary). */
@@ -208,43 +269,41 @@ export async function versions(id) {
 }
 
 /** Restore = a new version made of an old one; the one agent is patched from the answer (no reload). */
-export async function restore(id, version) {
-  if (lib.storage === "account") {
-    const got = await api(`/api/studio/agents/${encodeURIComponent(id)}/restore`, { method: "POST", body: { version } });
-    const prev = findAgent(id);
-    const saved = { ...D.cleanAgent({ ...(prev || {}), ...(got.agent || {}) }), version: got.version, updated_at: Date.now(), versions: [] };
-    commit({ ...lib.data, agents: lib.data.agents.map((a) => (a.id === id ? saved : a)) });
-    return saved;
-  }
+export async function restore(id, version, expected = findAgent(id)?.version || 0) {
+  if (lib.storage === "account") return publish(id, expected, { version }, true);
   const spec = (readHist()[id] || []).find((v) => v.version === version)?.spec;
   if (!spec) throw new StudioError("not_found");
-  return saveAgent({ ...spec, id });
+  return saveAgent({ ...spec, id }, expected);
 }
 
-export async function removeAgent(id, { keepalive = false } = {}) {
-  if (lib.storage === "account") await api(`/api/studio/agents/${encodeURIComponent(id)}`, { method: "DELETE", keepalive });
-  const data = D.deleteAgent(lib.data, id);
-  commit(data, (hist) => {
-    const { [id]: _gone, ...rest } = hist;
-    return rest;
-  });
-  dropDraft(id);
+export async function removeAgent(id, { keepalive = false, expected = findAgent(id)?.version || 0, draft } = {}) {
+  if (lib.storage === "account") {
+    const scope = draftsKey();
+    const got = await api(agentPath(id) + "?expected_version=" + expected, { method: "DELETE", keepalive });
+    if (draftsKey() !== scope || got?.ok !== true) throw new StudioError("generic");
+    commit(D.deleteAgent(lib.data, id));
+  } else {
+    await localWrite((data) => commit(D.deleteAgent(data, id), (hist) => {
+      const { [id]: _gone, ...rest } = hist;
+      return rest;
+    }), id, expected);
+  }
+  dropDraft(id, draft);
 }
 
 export async function importAgent(data) {
+  if (lib.storage === "browser") return localWrite((latest) => {
+    const { agent, notes } = saveLocal(D.importAgent(latest, data));
+    return { agent, notes };
+  });
   const got = D.importAgent(lib.data, data);
   if (got.error) throw new StudioError(got.error);
-  if (lib.storage === "account") {
-    // the account keeps its own copies: the new skills and servers first, then the agent
-    for (const s of got.lib.skills.filter((x) => !lib.data.skills.some((y) => y.id === x.id))) await saveSkill(s);
-    for (const s of got.lib.servers.filter((x) => !lib.data.servers.some((y) => y.id === x.id))) await saveServer(s, null);
-    return { agent: await saveAgent(got.agent), notes: got.notes };
-  }
-  commit(got.lib, (hist) => D.addHistory(hist, got.agent, got.agent.updated_at));
-  return { agent: got.agent, notes: got.notes };
+  for (const s of got.lib.skills.filter((x) => !lib.data.skills.some((y) => y.id === x.id))) await saveSkill(s);
+  for (const s of got.lib.servers.filter((x) => !lib.data.servers.some((y) => y.id === x.id))) await saveServer(s, null);
+  return { agent: await saveAgent(got.agent, 0), notes: got.notes };
 }
 
-// ------------------------------------------------------------------ skills
+// skills
 
 /** Browser mode only: the server's check (with an account the save itself checks, a 422 says why). */
 export async function checkSkill(text, lang = "fr") {
@@ -265,18 +324,16 @@ export async function saveSkill(skill) {
     commit({ ...lib.data, skills: lib.data.skills.some((s) => s.id === saved.id) ? lib.data.skills.map((s) => (s.id === saved.id ? saved : s)) : [...lib.data.skills, saved] });
     return saved;
   }
-  const got = D.saveSkill(lib.data, skill);
-  if (got.error) throw new StudioError(got.error);
-  commit(got.lib);
-  return got.skill;
+  return localWrite((data) => saveLocal(D.saveSkill(data, skill)).skill);
 }
 
 export async function removeSkill(id) {
-  if (lib.storage === "account") await api(`/api/studio/skills/${encodeURIComponent(id)}`, { method: "DELETE" });
+  if (lib.storage === "browser") return localWrite((data) => commit(D.deleteSkill(data, id)));
+  await api(`/api/studio/skills/${encodeURIComponent(id)}`, { method: "DELETE" });
   commit(D.deleteSkill(lib.data, id));
 }
 
-// ------------------------------------------------------------------ MCP servers
+// MCP servers
 
 /** Connect (on the server) and list the tools. ``token``: typed now; otherwise the saved one is used. */
 export async function connect(server, token) {
@@ -311,20 +368,20 @@ export async function saveServer(server, token, sealed) {
     commit({ ...lib.data, servers: lib.data.servers.some((s) => s.id === saved.id) ? lib.data.servers.map((s) => (s.id === saved.id ? saved : s)) : [...lib.data.servers, saved] });
     return saved;
   }
-  const keep = lib.data.servers.find((s) => s.id === server.id)?.auth?.sealed;
-  const auth = { ...clean.auth, ...(clean.auth.kind !== "none" && (sealed || keep) ? { sealed: sealed || keep } : {}) };
-  const got = D.saveServer(lib.data, { ...clean, auth });
-  if (got.error) throw new StudioError(got.error);
-  commit(got.lib);
-  return got.server;
+  return localWrite((data) => {
+    const keep = data.servers.find((s) => s.id === server.id)?.auth?.sealed;
+    const auth = { ...clean.auth, ...(clean.auth.kind !== "none" && (sealed || keep) ? { sealed: sealed || keep } : {}) };
+    return saveLocal(D.saveServer(data, { ...clean, auth })).server;
+  });
 }
 
 export async function removeServer(id) {
-  if (lib.storage === "account") await api(`/api/studio/servers/${encodeURIComponent(id)}`, { method: "DELETE" });
+  if (lib.storage === "browser") return localWrite((data) => commit(D.deleteServer(data, id)));
+  await api(`/api/studio/servers/${encodeURIComponent(id)}`, { method: "DELETE" });
   commit(D.deleteServer(lib.data, id));
 }
 
-// ------------------------------------------------------------------ « Décrivez votre agent »
+// « Décrivez votre agent »
 
 /** A draft agent from a sentence (the model on the server, or the demo's script): {agent, source, flagged}.
  *  ``current``: the agent being edited (« Améliorer »); its skills and servers come back untouched. */
@@ -332,7 +389,7 @@ export function draftAgent(description, current, lang) {
   return api("/api/studio/draft", { method: "POST", body: { description, lang, ...(current ? { current: D.cleanAgent(current) } : {}) } });
 }
 
-// ------------------------------------------------------------------ local drafts
+// local drafts
 
 // Drafts are kept per storage and per owner (bird.studio.drafts.v1:browser, …:account:<hash of the email>): an
 // account's drafts never show in the browser library or to the next person on this browser (cleared on sign-out,
@@ -347,17 +404,26 @@ export const draftsKey = (storage = lib.storage, email = lib.info?.email) => (st
 store.set(DRAFTS, null); // the first, unscoped key (12/2026, never released): gone
 const readDrafts = () => store.json(draftsKey(), {}) || {};
 
-/** The editor's draft of an agent: {agent, base, at} or null. */
-export const getDraft = (id) => D.readDraft(readDrafts(), id);
-
-/** Keep a draft (debounced by the editor). Returns false when the browser cannot keep it (private mode, full). */
-export function putDraft(agent, base) {
-  return store.set(draftsKey(), JSON.stringify(D.putDraft(readDrafts(), agent, base)));
+// Remember the exact local revision read or written by each editor. A clean
+// editor closing in another tab must not erase a more recent draft.
+const draftCopies = new WeakMap();
+export function getDraft(id) {
+  const all = readDrafts();
+  const d = D.readDraft(all, id);
+  if (d) draftCopies.set(d.agent, JSON.stringify(all[id]));
+  return d;
 }
 
-export function dropDraft(id) {
+export function putDraft(agent, base) {
+  const all = D.putDraft(readDrafts(), agent, base);
+  if (!store.set(draftsKey(), JSON.stringify(all))) return false;
+  draftCopies.set(agent, JSON.stringify(all[agent.id]));
+  return true;
+}
+
+export function dropDraft(id, owner) {
   const all = readDrafts();
-  if (!all[id]) return;
+  if (!all[id] || (owner && draftCopies.get(owner) !== JSON.stringify(all[id]))) return;
   delete all[id];
   store.set(draftsKey(), JSON.stringify(all));
 }

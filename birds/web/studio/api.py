@@ -13,7 +13,7 @@ import json
 import time
 from dataclasses import dataclass
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -51,6 +51,7 @@ class AgentSaveBody(BaseModel):
 
 class RestoreBody(BaseModel):
     version: int = Field(ge=1, le=1_000_000)
+    expected_version: int | None = Field(default=None, ge=0)
 
 
 class ConnectBody(BaseModel):
@@ -316,6 +317,27 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_
         me, st = account(request)
         return await library_of(me, st)
 
+    async def write_agent(st, uid, op, args, expected):
+        # The store compares the version and writes in the same critical section.
+        # Existing clients that omit the precondition retain their original contract.
+        if expected is not None:
+            args["expected_version"] = expected
+        got = await store_call(st, op, uid, args)
+        version = got.get("version")
+        if got.get("code") == "version_conflict":
+            raise HTTPException(409, {"code": "version_conflict", "version": version})
+        if op == "agent_delete":
+            if got.get("ok") is not True:
+                raise fail(502, "store_error")
+        elif (type(version) is not int or version < 1 or got.get("ok") is False
+              or (expected is not None and version != expected + 1)):
+            raise fail(502, "store_error")
+        elif op == "agent_restore":
+            restored = got.get("agent")
+            if not isinstance(restored, dict) or restored.get("id") != args["id"] or not restored.get("name"):
+                raise fail(502, "store_error")
+        return got
+
     @app.put("/api/studio/agents/{agent_id}")
     async def agent_save(agent_id: str, body: AgentSaveBody, request: Request) -> dict:
         guard_request(request)
@@ -324,25 +346,14 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_
             agent = spec.clean_agent({**body.agent, "id": agent_id})
         except spec.SpecError as e:
             raise fail(422, e.code, e.field) from None
-        if body.expected_version is not None:  # a draft made on v2 never silently overwrites a v3 published since
-            try:
-                listed = await store_call(st, "agent_versions", me.user_id, {"id": agent["id"]})
-            except HTTPException as e:
-                if e.status_code != 404:
-                    raise
-                listed = {"versions": []}
-            latest = max((v.get("version") or 0 for v in listed.get("versions") or []), default=0)
-            if latest > body.expected_version:
-                raise HTTPException(409, {"code": "version_conflict", "message": "a newer version was published",
-                                          "version": latest})  # fmt: skip
-        got = await store_call(st, "agent_save", me.user_id, {"agent": agent})
+        got = await write_agent(st, me.user_id, "agent_save", {"agent": agent}, body.expected_version)
         return {"agent": agent, "version": got.get("version"), "updated_at": got.get("updated_at")}
 
     @app.delete("/api/studio/agents/{agent_id}")
-    async def agent_delete(agent_id: str, request: Request) -> dict:
+    async def agent_delete(agent_id: str, request: Request, expected_version: int | None = Query(None, ge=0)) -> dict:
         guard_request(request)
         me, st = account(request)
-        await store_call(st, "agent_delete", me.user_id, {"id": spec.check_id(agent_id)})
+        await write_agent(st, me.user_id, "agent_delete", {"id": spec.check_id(agent_id)}, expected_version)
         return {"ok": True}
 
     @app.get("/api/studio/agents/{agent_id}/versions")
@@ -355,7 +366,8 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_
     async def agent_restore(agent_id: str, body: RestoreBody, request: Request) -> dict:
         guard_request(request)
         me, st = account(request)
-        return await store_call(st, "agent_restore", me.user_id, {"id": spec.check_id(agent_id), "version": body.version})
+        args = {"id": spec.check_id(agent_id), "version": body.version}
+        return await write_agent(st, me.user_id, "agent_restore", args, body.expected_version)
 
     @app.put("/api/studio/skills/{skill_id}")
     async def skill_save(skill_id: str, body: SkillSaveBody, request: Request) -> dict:

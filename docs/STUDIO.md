@@ -11,7 +11,10 @@ première ouverture de la bibliothèque de connecteurs, § 9), `studio-chip.css`
 `scripts/studio_perf.js`, `scripts/studio_draft_eval.py`. Tests : `tests/test_studio.py`,
 `tests/test_studio_connectors.py`, `tests/js/studio.test.mjs`, `tests/js/studio-connectors.test.mjs`,
 `tests/e2e/studio.spec.js`, `tests/e2e/studio_connectors.spec.js`. Base :
-`deploy/supabase/migrations/0003_studio.sql`.
+`deploy/supabase/migrations/0003_studio.sql`, puis
+[`20261213033000_studio_write_order.sql`](../deploy/supabase/migrations/20261213033000_studio_write_order.sql)
+avant de mettre à jour l’API. La seconde migration remplace la fonction de publication sans réécrire les données.
+Les contrôles de concurrence sont dans `tests/test_studio_concurrency_sql.py` et `tests/e2e/studio_conflicts.spec.js`.
 
 ## 1. Ce que voit la personne
 
@@ -369,12 +372,20 @@ instantanée ; avant d'envoyer un tour dont l'agent n'est pas encore connu, la p
 `bird.studio.drafts.v1:account:<empreinte de l'e-mail>` (brouillons, par rangement et par personne, 20 au plus,
 30 jours ; jamais une version, jamais envoyé ; ceux d'un compte partent à la déconnexion et à la suppression du
 compte, avec la copie de session ; la liste n'affiche un brouillon orphelin qu'une fois sa bibliothèque chargée).
-Un brouillon garde la version dont il part : si une version plus récente a été publiée depuis (autre onglet, autre
-appareil), un bandeau le dit (*Comparer*, *Garder mon brouillon*, *Prendre la version N*) et *Publier* envoie
-`expected_version` (409 `version_conflict` côté compte, vérifié aussi dans le navigateur). Restaurer une version
-garde les modifications non publiées : *Annuler* les remet. Un stockage plein retire d'abord les
-vieilles versions puis le dit (« Le navigateur est plein : rien n'a été enregistré ») : jamais « Version N
-enregistrée » sans écriture.
+Le brouillon garde son numéro de départ, même après fermeture de l’éditeur. En cas de conflit,
+*Comparer* affiche les différences avec la publication reçue. *Garder mon brouillon* permet de continuer
+à modifier le texte. Il faut encore choisir *Publier*. *Prendre la version N* reprend la version publiée.
+Si un autre appareil a supprimé l’agent, le bandeau indique que le brouillon reste disponible.
+Après une restauration, *Annuler* conserve en priorité le texte saisi depuis la restauration.
+
+Le Studio envoie `expected_version` pour publier, restaurer et supprimer. La valeur zéro désigne une création.
+Le compte vérifie la version dans la transaction qui écrit et répond `409 version_conflict` en cas de décalage.
+Les anciennes opérations sans condition restent disponibles. Une base non migrée refuse les opérations
+`*_checked` afin d’éviter un écrasement silencieux. Dans le navigateur, le Studio relit la bibliothèque avant
+d’écrire. Web Locks ordonne les publications et une transaction IndexedDB vérifie que le numéro de révision
+de la bibliothèque est visible dans l’onglet qui va écrire. Seul ce numéro est conservé dans cette base.
+Sans IndexedDB, Web Locks seul ne garantit pas la synchronisation entre deux processus. Si le stockage est plein, le Studio essaie de réduire
+l’historique, conserve la saisie visible et signale l’échec si la nouvelle version ne tient toujours pas.
 
 **Serveur** : les serveurs MCP d'un agent sont listés côte à côte sous **un** délai (12 s pour tous, pas 12 s
 chacun) ; une liste de plus de 10 min (moins d'une heure) répond tout de suite et se rafraîchit en arrière-plan ;

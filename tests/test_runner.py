@@ -4,7 +4,6 @@ run_python. The service is started for real on a local port; nothing here needs 
 import errno
 import json
 import os
-import shutil
 import socket
 import subprocess
 import sys
@@ -19,16 +18,10 @@ from birds.harness import runner
 from birds.harness.config import Config, Context, python_on
 from birds.harness.guard import ToolError
 from birds.harness.tools.actions import run_python
+from tests.fixtures.local_runner import TOKEN, local_runner
 from tests.runner_workdir import runner_workdir
 
 ROOT = Path(__file__).resolve().parents[1]
-TOKEN = "test-token-0123456789abcdefgh"
-
-
-def _port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 def test_runner_workdir_falls_back_on_read_only_mount(tmp_path, monkeypatch):
@@ -57,30 +50,68 @@ def test_runner_workdir_does_not_hide_unrelated_errors(monkeypatch):
     assert exc.value.errno == errno.ENOSPC
 
 
+@pytest.mark.parametrize("when", ["startup", "setup", "close", "atelier"])
+def test_local_runner_reaps_its_child_even_if_interrupted(monkeypatch, tmp_path, when):
+    from tests.fixtures import local_runner as launcher
+
+    class Factory:
+        def mktemp(self, name):
+            if name == "ws" and when == "setup":
+                raise OSError(errno.ENOSPC, "workspace full")
+            path = tmp_path / name
+            path.mkdir()
+            return path
+
+    work = tmp_path / "runner"
+    work.mkdir()
+    children = []
+
+    def record(*args, **kwargs):
+        child = subprocess.Popen(*args, **kwargs)
+        children.append(child)
+        return child
+
+    monkeypatch.setattr(launcher, "Popen", record)
+    monkeypatch.setattr(launcher, "runner_workdir", lambda: work)
+    try:
+        if when == "startup":
+            monkeypatch.setattr(httpx.Client, "get", lambda *args, **kwargs: httpx.Response(200, text="{"))
+            with pytest.raises(json.JSONDecodeError), local_runner():
+                pytest.fail("a malformed health reply was accepted")
+        elif when == "atelier":
+            from tests.test_atelier_service import _machine
+
+            volume = tmp_path / "volume"
+            volume.mkdir()
+            marker = volume / "keep"
+            marker.write_text("before restart")
+            monkeypatch.setattr(httpx, "get", lambda *args, **kwargs: httpx.Response(200, text="{"))
+            with pytest.raises(json.JSONDecodeError), _machine(volume):
+                pytest.fail("a malformed health reply was accepted")
+            assert marker.read_text() == "before restart"
+        else:
+            fixture = launcher.office_runner.__wrapped__(Factory())
+            if when == "setup":
+                with pytest.raises(OSError, match="workspace full"):
+                    next(fixture)
+            else:
+                next(fixture)
+                fixture.close()  # no normal second next() after the yield
+        [child] = children
+        assert child.returncode is not None  # wait() ran before returning control to the caller
+        if when != "atelier":
+            assert not work.exists()
+    finally:
+        for child in children:
+            if child.poll() is None:
+                child.kill()
+            child.wait(timeout=5)
+
+
 @pytest.fixture(scope="module")
 def service():
-    # the sessions live where every session's own user can reach them, like /work in the image (v5: one unprivileged
-    # uid per session when the service is root; a 0700 pytest folder would lock them out)
-    work = runner_workdir()
-    port = _port()
-    env = {"PATH": os.environ.get("PATH", ""), "RUNNER_TOKEN": TOKEN, "RUNNER_WORK": str(work), "PORT": str(port),
-           "RUNNER_CONCURRENCY": "2"}  # fmt: skip
-    p = subprocess.Popen([sys.executable, "-I", str(ROOT / "deploy/runner/runner.py")], env=env,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)  # fmt: skip
-    url = f"http://127.0.0.1:{port}"
-    for _ in range(100):
-        try:
-            if httpx.get(url + "/healthz", timeout=1).status_code == 200:
-                break
-        except httpx.HTTPError:
-            time.sleep(0.1)
-    else:
-        p.kill()
-        pytest.skip("the runner did not start here")
-    yield url, work
-    p.kill()
-    p.wait()
-    shutil.rmtree(work, ignore_errors=True)
+    with local_runner(RUNNER_CONCURRENCY="2") as running:
+        yield running
 
 
 def cfg_for(url, tmp_path, **kw) -> Config:
@@ -101,6 +132,14 @@ def test_health_says_what_is_true(service):
     url, _ = service
     h = httpx.get(url + "/healthz", timeout=5).json()
     assert h["ok"] and h["network"] in ("isolated", "open") and h["user"] in ("per_session", "sandbox", "same")
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux reserves all of 127/8 for loopback")
+def test_local_runner_does_not_listen_on_all_interfaces(service):
+    url, _ = service
+    # A wildcard listener would occupy this loopback address as well. No traffic leaves the machine.
+    with socket.socket() as other:
+        other.bind(("127.0.0.2", httpx.URL(url).port))
 
 
 def test_token_is_required(service):
@@ -321,27 +360,13 @@ def test_sessions_do_not_see_each_other(service):
     assert out == ["1", "1", "True"]  # its own folder only, even after trying to lift the cover; its own processes only
 
 
-def test_strict_mode_refuses_to_run_without_isolation(tmp_path):
-    port = _port()
-    env = {"PATH": "/nonexistent", "RUNNER_TOKEN": TOKEN, "RUNNER_WORK": str(tmp_path), "PORT": str(port),
-           "RUNNER_STRICT": "1"}  # no unshare on this PATH: isolation cannot be had
-    p = subprocess.Popen([sys.executable, "-I", str(ROOT / "deploy/runner/runner.py")], env=env,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # fmt: skip
-    url = f"http://127.0.0.1:{port}"
-    try:
-        for _ in range(100):
-            try:
-                health = httpx.get(url + "/healthz", timeout=1).json()
-                break
-            except httpx.HTTPError:
-                time.sleep(0.1)
-        else:
-            pytest.skip("the runner did not start here")
+def test_strict_mode_refuses_to_run_without_isolation():
+    # No unshare on this PATH, so isolation cannot be enabled.
+    with local_runner(PATH="/nonexistent", RUNNER_STRICT="1") as (url, _):
+        health = httpx.get(url + "/healthz", timeout=1).json()
         assert health["network"] == "open" and health["ready"] is False
         r = post(url, {"session": "x", "code": "print(1)"})
         assert r.status_code == 503 and r.json()["error"] == "not_isolated"
-    finally:
-        p.kill()
 
 
 def test_attachments_reach_the_run_and_results_come_back_as_downloads(service, tmp_path):

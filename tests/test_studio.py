@@ -9,6 +9,7 @@ import socket
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import httpx
@@ -500,6 +501,92 @@ def test_api_connect_seals_the_token_and_never_echoes_it(capsys):
 class _User:
     def __init__(self, uid):
         self.id, self.email, self.tier = uid, "ada@example.org", "free"
+
+
+@pytest.fixture
+def publishing(monkeypatch):
+    uid = "a403574b-d0d3-49a7-8128-8c207944bdfa"
+    memory = store_mod.MemoryStore()
+    monkeypatch.setattr(identity, "current", lambda request: identity.Identity(uid, "test@example.test", "free"))
+    monkeypatch.setattr(store_mod, "from_settings", lambda s: memory)
+    with TestClient(create_app(settings())) as client:
+        yield client, memory, "/api/studio/agents/agent-0001"
+
+
+@pytest.mark.parametrize("base", [0, 1])
+def test_studio_only_one_writer_can_publish_the_same_base(publishing, base, monkeypatch):
+    client, memory, path = publishing
+    if base:
+        assert client.put(path, json={"agent": agent()}).status_code == 200
+    write = memory.call
+    gate = threading.Barrier(2, timeout=10)
+    calls = []
+
+    def together(op, owner, args):
+        calls.append(op)
+        if op == "agent_save":
+            gate.wait()  # both requests have finished any preliminary reads
+        return write(op, owner, args)
+
+    monkeypatch.setattr(memory, "call", together)
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        replies = list(workers.map(lambda name: client.put(path, json={
+            "agent": agent(name=name), "expected_version": base,
+        }), ["North", "South"]))
+    assert sorted(r.status_code for r in replies) == [200, 409]
+    saved, conflict = sorted(replies, key=lambda r: r.status_code)
+    detail = conflict.json()["detail"]
+    assert detail["code"] == "version_conflict" and detail["version"] == base + 1
+    assert calls == ["agent_save", "agent_save"]
+    assert client.get("/api/studio/library").json()["agents"][0]["name"] == saved.json()["agent"]["name"]
+    assert len(client.get(path + "/versions").json()["versions"]) == base + 1
+
+
+@pytest.mark.parametrize("action", ["delete", "restore", "future"])
+def test_studio_stale_or_unknown_versions_never_overwrite_or_delete(publishing, action):
+    client, _, path = publishing
+    for base in [0, 1]:
+        assert client.put(path, json={"agent": agent(name=f"v{base + 1}"), "expected_version": base}).status_code == 200
+    if action == "delete":
+        result = client.delete(path, params={"expected_version": 1})
+    elif action == "restore":
+        result = client.post(path + "/restore", json={"version": 1, "expected_version": 1})
+    else:
+        result = client.put(path, json={"agent": agent(), "expected_version": 9})
+    assert result.status_code == 409 and result.json()["detail"]["version"] == 2
+    assert client.get("/api/studio/library").json()["agents"][0]["name"] == "v2"
+    restored = client.post(path + "/restore", json={"version": 1, "expected_version": 2}).json()
+    assert restored["version"] == 3 and restored["agent"]["name"] == "v1"
+    assert client.delete(path, params={"expected_version": 3}).json() == {"ok": True}
+    stale = client.put(path, json={"agent": agent(), "expected_version": 3})
+    assert stale.status_code == 409 and stale.json()["detail"]["version"] == 0
+    assert not client.get("/api/studio/library").json()["agents"]
+
+
+@pytest.mark.parametrize("action", ["save", "delete", "restore"])
+def test_studio_incomplete_write_response_is_an_error(publishing, monkeypatch, action):
+    client, memory, path = publishing
+    monkeypatch.setattr(memory, "call", lambda op, owner, args: {})
+    if action == "save":
+        result = client.put(path, json={"agent": agent(), "expected_version": 0})
+    elif action == "delete":
+        result = client.delete(path, params={"expected_version": 1})
+    else:
+        result = client.post(path + "/restore", json={"version": 1, "expected_version": 2})
+    assert result.status_code == 502
+
+
+def test_studio_checked_writes_cannot_fall_through_on_an_older_database():
+    def check(request):
+        data = json.loads(request.content)
+        assert data["op"] == data["args"]["action"] + "_checked"
+        return httpx.Response(200, json={"ok": False, "code": "version_conflict", "version": 3})
+
+    with httpx.Client(transport=httpx.MockTransport(check)) as client:
+        store = store_mod.SupabaseStore("https://example.test", "fixture", client=client)
+        for op in ["agent_save", "agent_delete", "agent_restore"]:
+            result = store.call(op, "fixture", {"action": op, "expected_version": 0})
+            assert result["code"] == "version_conflict"
 
 
 def test_api_account_storage_with_versions_and_secret_kept_server_side(monkeypatch):

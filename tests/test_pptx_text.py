@@ -235,6 +235,64 @@ def test_manual_emphasis_does_not_disable_translation_fit(end):
         pptx_text.replace_text(edited, {"s1.p1": text * 5})
 
 
+@pytest.mark.parametrize(("end", "points", "text", "expected"), [
+    (12, 24, "Six services pour l'équipe", (24, 60)),
+    (12, 24, "Six services pour l'équipe financière", (23.4, 58.5)),
+    (12, 48, "Six services pour les équipes financières", (44, 55)),
+    (7, 48, "Six services pour les équipes financières", (44, 55)),
+    (12, 64, "Six services avec l'équipe financière", (62.5, 58.59)),
+])
+def test_mixed_sizes_fit_as_one_title_and_keep_the_manual_emphasis(end, points, text, expected):
+    source = _fixed_title()
+    block = native_slides.process(source, [])[1][0]
+    manual, _ = native_slides.process(source, [
+        dict(id=block["id"], inline=[dict(start=0, end=end, size=points, color="#154ACC")]),
+    ])
+    part = "ppt/slides/slide1.xml"
+    before = _parts(manual)
+    out = pptx_text.replace_text(manual, {"s1.p1": text})
+    after = _parts(out)
+    assert before.keys() == after.keys()
+    assert [k for k in before if before[k] != after[k]] == [part]
+    # The longer titles occupied a third line and collided with the next shape in LibreOffice.
+    runs = Presentation(io.BytesIO(out)).slides[0].shapes[0].text_frame.paragraphs[0].runs
+    left, right = (r.font.size.pt for r in runs)
+    assert (left, right) == pytest.approx(expected)
+    assert left == pytest.approx(points * right / 60, abs=.02)
+    assert str(runs[0].font.color.rgb) == "154ACC" and all(r.font.bold for r in runs)
+    assert "".join(r.text for r in runs) == text
+    assert pptx_text.replace_text(out, {"s1.p1": text}) == out
+
+    def stripped(xml):
+        return re.sub(rb'<a:t>.*?</a:t>|sz="\d+"', b"", xml)
+
+    assert stripped(before[part]) == stripped(after[part])
+    revised, _ = native_slides.process(out, [dict(id=block["id"], text=text.replace("Six", "Dix"))])
+    assert pptx_text.map_text(revised) == {"s1.p1": text.replace("Six", "Dix")}
+    assert _parts(manual) == before
+
+
+def test_mixed_fonts_leave_room_for_rounding_in_a_translated_english_title():
+    prs = Presentation(io.BytesIO(_fixed_title()))
+    box = prs.slides[0].shapes[0]
+    box.width = Inches(6.15)
+    paragraph = box.text_frame.paragraphs[0]
+    year = paragraph.runs[0]
+    year.text, year.font.name, year.font.size = "2026", "Liberation Sans", Pt(64)
+    detail = paragraph.add_run()
+    detail.text = " — Budget d'avril"
+    detail.font.name, detail.font.bold, detail.font.size = "Arial", False, Pt(60)
+    buf = io.BytesIO()
+    prs.save(buf)
+    out = pptx_text.replace_text(buf.getvalue(), {"s1.p1": "2026 — April operational budget"})
+    runs = Presentation(io.BytesIO(out)).slides[0].shapes[0].text_frame.paragraphs[0].runs
+    # At 57 and 53.43 pt, LibreOffice still wrapped "budget" onto a third line.
+    assert [(r.text, r.font.name, r.font.bold, r.font.size.pt) for r in runs] == [
+        ("2026", "Liberation Sans", True, 56.5),
+        (" — April operational budget", "Arial", False, 52.96),
+    ]
+
+
 def test_fit_preserves_unknown_metrics_and_never_measures_a_hyperlink_in_isolation():
     original = _fixed_title()
     block = native_slides.process(original, [])[1][0]
@@ -243,7 +301,9 @@ def test_fit_preserves_unknown_metrics_and_never_measures_a_hyperlink_in_isolati
     ])
     part = "ppt/slides/slide1.xml"
     value = "Six services pour l'équipe financière"
-    fitted = _parts(pptx_text.replace_text(mixed, {"s1.p1": value}))[part]
+    parts = _parts(mixed)
+    parts[part] = parts[part].replace(b'typeface="Arial"', b'typeface="Unknown"', 1)
+    fitted = _parts(pptx_text.replace_text(_package(parts), {"s1.p1": value}))[part]
     assert b'sz="2400"' in fitted and b'sz="6000"' in fitted
     linked = _deck()
     mapping = pptx_text.map_text(linked)

@@ -7,25 +7,19 @@ import io
 import json
 import os
 import shutil
-import socket
-import subprocess
-import sys
-import tempfile
-import time
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 
-import httpx
 import openpyxl
 import pytest
 from docx import Document
 
 from birds.harness import agentfirst, doccode, docrender, guard
 from birds.harness.config import Config, Context
+from tests.fixtures.local_runner import office_runner
 
-ROOT = Path(__file__).resolve().parents[1]
-TOKEN = "test-token-0123456789abcdefgh"
+cfg = office_runner
 LO = pytest.mark.skipif(not shutil.which("soffice") or not shutil.which("pdftoppm"), reason="LibreOffice is not here")
 
 WORD = """from birddoc import Doc
@@ -59,34 +53,6 @@ r.kpis([("Recettes", "=cotisation*membres", "eur"), ("Dépenses", "=SUM(Depenses
         ("Solde", "=cotisation*membres-SUM(Depenses[Total])", "eur")])
 b.save()
 """
-
-
-def _port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
-@pytest.fixture(scope="module")
-def cfg(tmp_path_factory):
-    work, port = Path(tempfile.mkdtemp(prefix="bird-doc-runner-")), _port()
-    work.chmod(0o755)  # the runner's sandbox user walks to its folder
-    env = {"PATH": os.environ.get("PATH", ""), "RUNNER_TOKEN": TOKEN, "RUNNER_WORK": str(work), "PORT": str(port)}
-    p = subprocess.Popen([sys.executable, "-I", str(ROOT / "deploy/runner/runner.py")], env=env,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # fmt: skip
-    url = f"http://127.0.0.1:{port}"
-    for _ in range(100):
-        try:
-            if httpx.get(url + "/healthz", timeout=1).status_code == 200:
-                break
-        except httpx.HTTPError:
-            time.sleep(0.1)
-    else:
-        p.kill()
-        pytest.skip("the runner did not start here")
-    yield Config(workspace=tmp_path_factory.mktemp("ws"), audit_file=None, runner_url=url, runner_token=TOKEN)
-    p.kill()
-    shutil.rmtree(work, ignore_errors=True)
 
 
 class _Run:

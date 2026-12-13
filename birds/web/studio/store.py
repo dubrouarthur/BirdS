@@ -20,6 +20,7 @@ OPS = (
     "server_save", "server_delete", "server_secrets",
 )  # fmt: skip
 MAX_VERSIONS = 30
+AGENT_WRITES = {"agent_save", "agent_restore", "agent_delete"}
 
 
 class StoreError(RuntimeError):
@@ -46,6 +47,10 @@ class SupabaseStore:
         return self._client
 
     def call(self, op: str, owner: str, args: dict) -> dict:
+        # Older RPCs reject unknown operations. They would silently ignore a new
+        # argument on an existing operation during a staggered deployment.
+        if op in AGENT_WRITES and "expected_version" in args:
+            op += "_checked"
         r = self._http().post(
             self.url + "/rest/v1/rpc/bird_studio",
             json={"op": op, "owner": owner, "args": args},
@@ -81,6 +86,11 @@ class MemoryStore:
     def call(self, op: str, owner: str, args: dict) -> dict:  # noqa: C901 - one branch per operation, like the SQL
         with self._lock:
             b = self._box(owner)
+            if op in AGENT_WRITES and "expected_version" in args:
+                key = args["agent"]["id"] if op == "agent_save" else args["id"]
+                current = b["agents"].get(key, {}).get("version", 0)
+                if current != args["expected_version"]:
+                    return {"ok": False, "code": "version_conflict", "version": current}
             now = time.time()
             if op == "library":
                 agents = [{**copy.deepcopy(a["spec"]), "version": a["version"], "updated_at": a["updated_at"]}

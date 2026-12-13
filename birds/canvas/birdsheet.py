@@ -90,10 +90,10 @@ PLACEHOLDER = re.compile(
     r"(?i)\b(?:[àa]\s+(?:pr[ée]ciser|compl[ée]ter|chiffrer|d[ée]finir|confirmer|remplir)|tbd|todo|lorem ipsum|"
     r"xxx+)\b|\[[^\]]{0,40}\]$|^\s*\?\?\s*$")
 TEXT_NUMBER = re.compile(r"^\s*[+\-−]?\d[\d\s  .,]*\s?(?:€|k€|%|\$|£)\s*$")
-WORDS = {"fr": {"total": "Total", "inputs_head": ("Hypothèse", "Valeur", "Unité / note"), "page": "Page",
+WORDS = {"fr": {"total": "Total", "inputs_head": ("Hypothèse", "Valeur", "Note"), "page": "Page",
                 "inputs_note": "Les cellules bleues sont les hypothèses : modifiez-les, tout le classeur se "
                                "recalcule.", "source": "Source"},
-         "en": {"total": "Total", "inputs_head": ("Assumption", "Value", "Unit / note"), "page": "Page",
+         "en": {"total": "Total", "inputs_head": ("Assumption", "Value", "Note"), "page": "Page",
                 "inputs_note": "Blue cells are the assumptions: change them and the whole workbook recalculates.",
                 "source": "Source"}}  # fmt: skip
 _STRING = r'"(?:[^"]|"")*"'  # Excel escapes a double quote by doubling it
@@ -716,24 +716,30 @@ class Book:
             if isinstance(value, str) and not value.startswith("=") and TEXT_NUMBER.match(value):
                 self.problems.append(f"{name}: input « {key} » = « {value} » is text: write the number, the format "
                                      "shows the unit")  # fmt: skip
-            s.ws.cell(r, 2, label).font = Font(name=FONT, size=10, color=c["ink"])
+            lc = s.ws.cell(r, 2, label)
+            lc.data_type = "s"
+            lc.font = Font(name=FONT, size=10, color=c["ink"])
+            lc.alignment = Alignment(vertical="center", wrap_text=True)
             vc = s.ws.cell(r, 3)
             self._formula(s, vc, value, None, None)
             vc.font = Font(name=FONT, size=10, bold=True, color="1F4ED8")
             vc.fill = _fill("FFF8DC")
             vc.number_format = self._fmt(f"{name}!C{r}", fmt)
-            vc.alignment = Alignment(horizontal="right")
-            unit = {"eur": "€", "eur2": "€", "keur": "k€", "pct": "%", "pct0": "%", "hours": "h"}.get(fmt, "")
-            nc = s.ws.cell(r, 4, " — ".join(x for x in (unit, note_) if x))
+            vc.alignment = Alignment(horizontal="right", vertical="center")
+            # The native number format already carries the unit. A note is always literal text.
+            nc = s.ws.cell(r, 4, note_)
+            nc.data_type = "s"
             nc.font = Font(name=FONT, size=9, color=c["muted"])
-            nc.alignment = Alignment(indent=1)
+            nc.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True, indent=1)
             for j in range(3):
                 s.ws.cell(r, 2 + j).border = Border(bottom=thin)
             ref = f"{quote_sheetname(s.name)}!$C${r}"
             self.names[key] = {"label": label, "cell": ref, "format": fmt}
             self.wb.defined_names[key] = DefinedName(key, attr_text=ref)
-            s._width(2, len(label) + 3)
-            s._width(4, len(note_) + len(unit) + 4)
+            s._width(2, _text_width(label) + 3)
+            s._width(4, _text_width(note_) + 5)
+            lines = max(_table_lines(label, s.widths[2]), _table_lines(note_, s.widths[4] - 3))
+            s.ws.row_dimensions[r].height = min(408, 14 * lines + 6)
         s._width(3, 16)
         s._width(4, len(head[2]) + 4)
         s.row = top + len(items) + 3

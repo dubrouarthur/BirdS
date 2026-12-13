@@ -56,7 +56,7 @@ export function initial(name) {
 export const byteLength = (s) => new TextEncoder().encode(String(s ?? "")).length;
 const oneLine = (s) => String(s ?? "").normalize("NFC").replace(/\s+/g, " ").trim();
 
-// ------------------------------------------------------------------ skills (SKILL.md)
+// skills (SKILL.md)
 
 function unquote(v) {
   const s = v.trim();
@@ -123,7 +123,7 @@ export const SKILL_TEMPLATE = {
   en: "---\nname: my-skill\ndescription: What the skill does and when to use it, in one sentence.\n---\n\n# My skill\n\n1. Step…\n",
 };
 
-// ------------------------------------------------------------------ agents
+// agents
 
 export function emptyAgent(tools = DEFAULT_TOOLS, rand = Math.random) {
   return {
@@ -197,7 +197,7 @@ export function agentCounts(a) {
 
 export const sameAgent = (a, b) => JSON.stringify(cleanAgent(a)) === JSON.stringify(cleanAgent(b));
 
-// ------------------------------------------------------------------ the browser library (local storage)
+// the browser library (local storage)
 
 export const emptyLibrary = () => ({ v: 1, agents: [], skills: [], servers: [] });
 
@@ -336,7 +336,7 @@ export const headerNameOk = (name) => {
 
 export const tokenSaved = (server) => !!(server?.auth?.sealed || server?.auth?.saved);
 
-// ------------------------------------------------------------------ export / import
+// export / import
 
 /** An agent as a portable JSON file: its skills inside, its MCP servers without any token. */
 export function exportAgent(lib, agent) {
@@ -402,7 +402,7 @@ export function importAgent(lib, data, rand = Math.random, now = Date.now()) {
   return { lib: saved.lib, agent: saved.agent, notes };
 }
 
-// ------------------------------------------------------------------ a chat turn with an agent
+// a chat turn with an agent
 
 /** The ``studio`` field of /api/chat: the agent, its skills as SKILL.md text, its servers (sealed token at most). */
 export function chatPayload(lib, agent) {
@@ -434,7 +434,7 @@ export function bylineOf(ev) {
     color: COLORS.includes(a.color) ? a.color : "cobalt" };
 }
 
-// ------------------------------------------------------------------ Chat, Studio and Arena: SSE
+// Chat, Studio and Arena: SSE
 
 /** Split a buffer of SSE text into JSON events and the unfinished rest. */
 export function sseFrames(buffer) {
@@ -492,7 +492,7 @@ export function ago(ts, now, lang = "fr") {
   return fr ? `il y a ${d} j` : `${d} d ago`;
 }
 
-// ------------------------------------------------------------------ file names
+// file names
 
 /** « Assistant réunions » → « assistant-reunions »: accents dropped (NFKD, then the combining marks), never « re-unions ». */
 export function slugify(name, max = 40) {
@@ -507,7 +507,7 @@ export function slugify(name, max = 40) {
   return s;
 }
 
-// ------------------------------------------------------------------ what changed (the editor's status, the history)
+// what changed (the editor's status, the history)
 
 const sameList = (x, y) => x.length === y.length && x.every((v, i) => v === y[i]);
 const mcpKey = (a) => (a?.mcp || []).map((m) => `${m.server}:${[...(m.tools || [])].sort().join(",")}`).sort().join("|");
@@ -556,8 +556,10 @@ export function versionSummary(prev, cur) {
 /** A line diff of two texts (the instructions before « Restaurer »): [{op: "=", "+", "-", text}]. LCS on lines,
  *  400 lines at most each side (the instructions are 8 000 characters at most). */
 export function lineDiff(before, after) {
-  const a = String(before || "").split("\n").slice(0, 400);
-  const b = String(after || "").split("\n").slice(0, 400);
+  const a = String(before || "").split("\n");
+  const b = String(after || "").split("\n");
+  // Bound quadratic work without losing edits below the first 400 lines.
+  if (a.length > 400 || b.length > 400) return [{ op: "-", text: before }, { op: "+", text: after }];
   const n = a.length;
   const m = b.length;
   const dp = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
@@ -576,7 +578,7 @@ export function lineDiff(before, after) {
   return out;
 }
 
-// ------------------------------------------------------------------ the skill form (Nom, Quand l'utiliser, Méthode)
+// the skill form (Nom, Quand l'utiliser, Méthode)
 
 /** A SKILL.md from the simple form; the name (kebab-case) is derived from the title. */
 export function skillFromForm({ title, when, method }) {
@@ -592,7 +594,7 @@ export function skillToForm(skill) {
   return { title: m ? m[1].trim() : String(skill?.name || ""), when: String(skill?.description || ""), method: m ? body.slice(m[0].length).trim() : body };
 }
 
-// ------------------------------------------------------------------ local drafts (never a version, never sent)
+// local drafts (never a version, never sent)
 
 export const DRAFT_DAYS = 30;
 export const DRAFT_MAX = 20;
@@ -635,7 +637,7 @@ export function readDraft(map, id, now = Date.now()) {
   return { agent, base: d.base, at: d.at };
 }
 
-// ------------------------------------------------------------------ the browser's version history (its own key)
+// the browser's version history (its own key)
 
 /** History kept apart from the agents ({agentId: [{version, at, spec}]}): the chat and the list never read it. */
 export function addHistory(hist, agent, now = Date.now()) {
@@ -648,7 +650,7 @@ export function trimHistory(hist, keep = 3) {
   return Object.fromEntries(Object.entries(hist || {}).map(([id, list]) => [id, (list || []).slice(-keep)]));
 }
 
-// ------------------------------------------------------------------ the Tester's failures, in words for people
+// the Tester's failures, in words for people
 
 /** The code of a failed test turn, read as the chat reads its own (errors.js « error.<code> »): never the browser's
  *  raw text (« Failed to fetch ») nor a bare status (« HTTP 429 »). ``status`` 0: the request never got an answer. */
@@ -663,7 +665,7 @@ export function testErrorCode({ status = 0, code = "", offline = false } = {}) {
   return "generic";
 }
 
-// ------------------------------------------------------------------ « Sources »: the agent's documents (knowledge bases)
+// « Sources »: the agent's documents (knowledge bases)
 
 /** The name of the base Studio makes for an agent's own files: « Sources · Veille solaire ». */
 export function sourcesBaseName(agentName, lang = "fr") {
@@ -722,7 +724,7 @@ export function withSearch(studio, knowledge) {
   return { ...studio, agent: { ...studio.agent, tools } };
 }
 
-// ------------------------------------------------------------------ « Améliorer avec Bird »: what changed, what next
+// « Améliorer avec Bird »: what changed, what next
 
 const groupNames = (tools) => groupsOf(tools);
 

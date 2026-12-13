@@ -11,15 +11,17 @@ import importlib.util
 import json
 import os
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
-import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import httpx
 import pytest
+
+from tests.fixtures.local_runner import local_runner
+from tests.runner_workdir import runner_workdir
 
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN = "0123456789abcdef" * 4  # the shape Railway generates: 64 lowercase hex
@@ -172,56 +174,30 @@ def test_the_command_line_prints_a_plan_and_calls_nothing():
 # ---------------------------------------------------------------- the machine: the real runner with the profile
 
 
-def _port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
-def _start(work: Path):
-    """The runner with the Atelier profile; its volume is ``work``. (url, process, log file)"""
-    port = _port()
-    env = {**atelier.variables(token=TOKEN), "PATH": os.environ.get("PATH", ""), "RUNNER_WORK": str(work), "PORT": str(port),
-           "RUNNER_STRICT": "1"}  # fmt: skip  (the image sets RUNNER_STRICT=1)
-    log = work.with_suffix(f".{port}.log")
-    p = subprocess.Popen([sys.executable, "-I", str(ROOT / "deploy/runner/runner.py")], env=env,
-                         stdout=subprocess.DEVNULL, stderr=log.open("wb"))  # fmt: skip
-    url = f"http://127.0.0.1:{port}"
-    for _ in range(100):
-        try:
-            if httpx.get(url + "/healthz", timeout=1).status_code == 200:
-                return url, p, log
-        except httpx.HTTPError:
-            time.sleep(0.1)
-    p.kill()
-    pytest.skip("the runner did not start here")
+@contextmanager
+def _machine(volume=None):
+    with tempfile.NamedTemporaryFile(prefix="bird-atelier-", suffix=".log") as log, local_runner(
+        volume=volume, stderr=log, RUNNER_STRICT="1", **atelier.variables(token=TOKEN)
+    ) as (url, _):
+        if not httpx.get(url + "/healthz", timeout=5, trust_env=False).json().get("loopback"):
+            pytest.skip("no separate namespaces on this kernel: the machine needs them")
+        yield url, Path(log.name)
 
 
 @pytest.fixture(scope="module")
+def machine():
+    with _machine() as running:
+        yield running
+
+
+@pytest.fixture
 def volume():
-    work = Path(tempfile.mkdtemp(prefix="bird-atelier-", dir="/var/tmp" if os.access("/var/tmp", os.W_OK) else None))
-    os.chmod(work, 0o711)
-    yield work
-    shutil.rmtree(work, ignore_errors=True)
-    for f in work.parent.glob(work.name + ".*.log"):
-        f.unlink(missing_ok=True)
-
-
-def _first_start(volume):
-    url, p, log = _start(volume)
-    if not httpx.get(url + "/healthz", timeout=5).json().get("loopback"):
-        p.kill()
-        p.wait()
-        pytest.skip("no separate namespaces on this kernel: the machine needs them")
-    return url, p, log
-
-
-@pytest.fixture(scope="module")
-def machine(volume):
-    url, p, log = _first_start(volume)
-    yield url, log
-    p.kill()
-    p.wait()
+    # Only the restart scenario shares a volume. Other tests keep their own running service.
+    work = runner_workdir("bird-atelier-")
+    try:
+        yield work
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 def _sh(url, code, session="projet", token=TOKEN, timeout=30):
@@ -262,19 +238,11 @@ def test_a_run_reaches_the_registries_gate_and_nothing_else(machine):
 
 def test_the_work_folder_outlives_the_machine(volume):
     """The volume: what a session wrote is there when the service starts again (a restart, a wake after sleep)."""
-    url, p, _ = _first_start(volume)
-    try:
+    with _machine(volume) as (url, _):
         assert _sh(url, "mkdir -p site && echo bonjour > site/index.html && echo fait", session="garde")[1]["stdout"] == "fait\n"
-    finally:
-        p.kill()
-        p.wait()
-    url, p, _ = _start(volume)
-    try:
+    with _machine(volume) as (url, _):
         assert _sh(url, "cat site/index.html", session="garde")[1]["stdout"] == "bonjour\n"
         assert _sh(url, "test -e site && echo vu || echo rien", session="autre")[1]["stdout"] == "rien\n"  # another session
-    finally:
-        p.kill()
-        p.wait()
 
 
 def test_the_proof_run_reads_the_machine_and_prints_no_secret(machine):
