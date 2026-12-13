@@ -271,6 +271,17 @@ def test_the_policy_names_the_providers_and_the_google_limited_use():
         assert 'href="https://developers.google.com/terms/api-services-user-data-policy"' in text(name)
 
 
+@pytest.mark.parametrize("lang,anchor,files,tools", [
+    ("fr", "destinataires", "fichiers joints", "résultats d’outils"),
+    ("en", "recipients", "attached files", "tool results"),
+])
+def test_factory_context_is_explained_in_privacy_policy(lang, anchor, files, tools):
+    section = text(LEGAL[lang]["privacy"]).split(f'id="{anchor}"', 1)[1].split("</section>", 1)[0]
+    item = next(li for li in re.findall(r"<li>(.*?)</li>", section, re.S) if "Bird35 Factory" in li)
+    assert files in item and tools in item
+    assert 'href="https://huggingface.co/docs/inference-providers/security"' in item
+
+
 def test_the_policy_and_the_terms_point_at_each_other():
     assert 'href="/conditions"' in text("confidentialite.html").split("<footer")[0]
     assert 'href="/confidentialite"' in text("conditions.html").split("<footer")[0]
