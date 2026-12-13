@@ -155,7 +155,7 @@ function build(active) {
   play.onclick = () => {
     const exit = button("btn-outline", null, w.back, () => { stop(); back(play); });
     const error = h("p", { role: "alert", hidden: true, text: w.unavailable });
-    video = h("video", { class: "bp-video", poster, controls: true, playsinline: true, preload: "none",
+    video = h("video", { class: "bp-video", lang: "fr", poster, controls: true, playsinline: true, preload: "none",
       src: new URL(BETA_FILM.src, import.meta.url).href, "aria-label": w.film });
     const player = h("div", { class: "bp-player" },
       h("h2", { id: "bp-film", class: "bp-title", text: w.film }), video, error, exit);

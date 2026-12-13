@@ -71,7 +71,7 @@
 .hero-energy:has(.energy-key[open]) .brand-play { display:none; }
 html:has(.brand-film[open]) { overflow:hidden; }
 .brand-film {
-  width: min(24rem, 100vw - 1.5rem, max(17rem, 56.25dvh - 3.5rem));
+  width: min(60rem, 100vw - 1.5rem, max(17rem, (100dvh - 6.25rem) * 16 / 9));
   max-height: calc(100dvh - 1rem);
   margin: auto;
   padding: 0;
@@ -96,7 +96,7 @@ html:has(.brand-film[open]) { overflow:hidden; }
 .brand-film video {
   display:block;
   width:100%;
-  aspect-ratio:9/16;
+  aspect-ratio:16/9;
   max-height: calc(100dvh - 6.25rem);
   background:#000;
   object-fit:contain;

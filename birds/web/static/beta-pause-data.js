@@ -1,5 +1,5 @@
 // Same-origin contact form. The chat and any attachments stay out of the request.
-export const BETA_FILM = { src: "/films/petits-robots-hd-v1.mp4", poster: "media/petits-robots.jpg", seconds: 66 };
+export const BETA_FILM = { src: "/films/une-journee-avec-bird-v1.mp4", poster: "media/une-journee-avec-bird.jpg", seconds: 104 };
 
 export const BETA_STRINGS = {
   fr: {
@@ -24,7 +24,7 @@ export const BETA_STRINGS = {
     errFailed: "Envoi impossible. Vérifiez votre connexion et réessayez.",
     close: "Fermer",
     back: "Retour",
-    film: "Les petits robots",
+    film: "Une journée avec Bird",
     play: "Voir le film",
     unavailable: "Lecture impossible. Réessayez dans un instant.",
   },
@@ -50,7 +50,7 @@ export const BETA_STRINGS = {
     errFailed: "We couldn’t send your request. Check your connection and try again.",
     close: "Close",
     back: "Back",
-    film: "The little robots",
+    film: "A day with Bird",
     play: "Watch in French",
     unavailable: "We couldn’t play the film. Please try again.",
   },
