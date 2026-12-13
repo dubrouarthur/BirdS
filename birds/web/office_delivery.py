@@ -144,7 +144,7 @@ def _preview(info, meta, manifest, ext, data):
         keys = [p["img"] for p in pages]
         if len(keys) != min(total, 30 if slides else docrender.MAX_PAGES):
             return None
-        if slides and manifest.get("preview_keys", keys) != keys:
+        if manifest.get("preview_keys", keys) != keys:
             return None
         images = [base64.b64decode(prev["media"][k], validate=True) for k in keys]
         if any(not img.startswith(b"\xff\xd8\xff") for img in images):

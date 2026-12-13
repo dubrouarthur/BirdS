@@ -99,3 +99,203 @@ service.consentement	tests/test_contact.py::test_repeated_reminder_has_one_recei
 service.minuit	tests/test_account_plan_quota.py::test_midnight_refund_uses_original_day_and_keeps_todays_usage	Rembourser sur le jour initial quand un échec survient après minuit
 service.admin	tests/test_admin.py::test_api_access_revoke_revokes_keys_and_key_revoke	Révoquer les clés lors du retrait de l’accès API
 service.api	tests/test_api_v1_run.py::test_idempotency_conflict_in_progress_and_replay	Distinguer répétition, conflit et requête API encore en cours
+agent.editeur	tests/test_agent_review_focus.py::test_review_offers_native_editor_and_keeps_stable_prefix	Proposer l’éditeur natif pendant la révision
+agent.mixte	tests/test_agent_review_focus.py::test_mixed_requests_and_missing_sources_keep_everything	Conserver les outils requis par une demande mêlant fichiers et recherche
+agent.piece	tests/test_agent_review_focus.py::test_editor_attachment_survives_the_empty_workspace_check	Garder le document de l’éditeur même si le dossier est vide
+agent.origine	tests/test_agent_review_focus.py::test_previous_text_deliverables_are_not_treated_as_user_uploads	Distinguer une ancienne livraison des pièces jointes
+agent.lecture	tests/test_task_plan.py::test_an_attached_file_is_to_read_first_only_on_the_turn_it_arrives	Relire en priorité une pièce reçue ce tour
+agent.oubli	tests/test_task_plan.py::test_a_forgotten_deliverable_is_reminded_once_then_reported_honestly	Relancer une seule fois un livrable oublié puis signaler le manque
+agent.rappel	tests/test_task_plan.py::test_the_answer_given_before_a_deliverable_reminder_is_kept	Conserver la première réponse lors de la relance
+agent.doublon	tests/test_task_plan.py::test_a_repeated_table_is_not_shown_twice_and_an_earlier_refusal_is_dropped	Éliminer le double tableau et un refus devenu obsolète
+agent.retour	tests/test_batch_evidence.py::test_csv_is_kept_when_the_agent_repairs_only_the_xlsx	Corriger uniquement le XLSX manquant en gardant le CSV
+agent.arrondi	tests/test_task_plan.py::test_a_rounded_total_is_sent_back_with_the_exact_figures	Réinjecter les totaux exacts après un arrondi fautif
+agent.langue	tests/test_task_plan.py::test_a_request_for_another_language_is_not_checked_against_the_users	Respecter une langue de sortie demandée explicitement
+agent.coupure	tests/test_batch_evidence.py::test_cut_response_keeps_the_work_and_status_without_a_false_receipt	Garder le texte utile sans annoncer un fichier absent après interruption
+agent.preuve	tests/test_batch_evidence.py::test_recovery_of_one_format_keeps_other_failures_visible	Distinguer une réparation partielle d’un lot terminé
+agent.memoire	tests/test_task_plan.py::test_a_repeated_call_recalls_its_result_even_with_other_spacing_or_case	Reconnaître un appel déjà effectué malgré les variations de casse
+agent.synthese	tests/test_task_plan.py::test_the_memo_keeps_the_figures_read_and_what_is_left_to_do	Conserver les chiffres et les étapes ouvertes du plan
+agent.validation	tests/test_task_plan.py::test_a_paused_run_keeps_its_plan_across_the_confirmation	Retrouver le plan à la reprise de la confirmation
+agent.contenu	tests/test_task_plan.py::test_a_noun_inside_the_mail_or_the_pasted_text_is_not_a_second_deliverable	Distinguer le texte d’un message du travail à effectuer
+agent.coordination	tests/test_task_plan.py::test_coordinated_deliverables_still_count	Détecter des livrables coordonnés
+agent.repetition	tests/test_tool_loop_guard.py::test_a_true_repeat_still_ends_in_loop_after_its_reminder	Terminer une boucle sans progrès après le rappel
+agent.test	tests/test_tool_loop_guard.py::test_a_repeated_test_run_without_a_change_in_between_is_refused	Refuser de rejouer le même test sans modification
+agent.chronologie	tests/test_batch_evidence.py::test_only_an_edit_delivered_after_the_failure_can_be_the_repair	Écarter l’ancienne modification du calcul des réparations
+agent.arguments	tests/test_tool_loop_guard.py::test_the_name_goes_out_once_whole_never_the_arguments	Garder les arguments des outils hors des notifications
+agent.remplacement	tests/test_plan_evidence.py::test_text_evidence_is_per_item_and_rechecked_after_replacement	Réévaluer chaque objectif sur le texte de remplacement
+agent.refus	tests/test_plan_evidence.py::test_no_false_success_event_or_extra_retry_on_refusal	Éviter la validation ou la relance d’un refus
+agent.comparaison	tests/test_plan_evidence.py::test_tool_success_and_metadata_do_not_supply_an_unrelated_comparison_or_summary	Demander la comparaison manquante malgré le succès de l’outil
+agent.partiel	tests/test_partial_deliveries.py::test_wrong_batch_claim_gives_the_model_one_correction_and_keeps_good_files	Conserver les fichiers valides pendant la correction du lot
+agent.cible	tests/test_partial_deliveries.py::test_model_can_repair_only_the_failed_output	Ne réparer que le fichier en échec
+agent.plafond	tests/test_partial_deliveries.py::test_cap_is_final_and_a_success_of_the_same_type_cannot_cover_a_refusal	Distinguer un succès antérieur du refus au plafond d’actions
+agent.ecrivain	tests/test_partial_deliveries.py::test_rejection_in_the_middle_does_not_repeat_the_first_writer	Poursuivre après un refus intermédiaire sans répéter la première écriture
+agent.autorisation	tests/test_partial_deliveries.py::test_denial_after_confirmation_keeps_the_first_file_and_never_asks_again	Préserver le fichier précédent après le rejet d’une confirmation
+agent.titre	tests/test_partial_deliveries.py::test_a_success_with_a_different_title_neither_proves_a_correction_nor_forces_a_retry	Écarter une fausse preuve portant sur un autre titre
+agent.csv	tests/test_batch_evidence.py::test_csv_is_useful_but_not_an_excel_delivery	Écarter un CSV comme preuve de livraison du classeur
+agent.budget	tests/test_partial_deliveries.py::test_insufficient_generation_budget_never_starts_an_extra_attempt	Prévenir une nouvelle tentative au-delà du budget restant
+agent.etat	tests/test_mixed_deliveries.py::test_pending_workbook_does_not_inherit_the_report_status	Ne pas créditer le classeur du succès du rapport
+agent.anterieur	tests/test_batch_evidence.py::test_earlier_version_does_not_override_a_refusal_for_another_file	Respecter le refus malgré une ancienne version
+agent.quantite	tests/test_batch_evidence.py::test_duplicate_paths_and_other_formats_cannot_inflate_a_count	Compter les fichiers distincts par type
+agent.compte	tests/test_mixed_deliveries.py::test_a_true_failure_does_not_hide_inflated_counts	Rectifier les quantités exagérées même en présence d’une autre erreur
+agent.recu	tests/test_mixed_deliveries.py::test_correct_only_the_false_receipt_even_when_the_same_sentence_is_quoted	Isoler une fausse confirmation du texte cité
+agent.troncature	tests/test_agent_document_batches.py::test_repair_is_requested_once_and_never_resends_the_broken_arguments	Éviter de renvoyer les paramètres tronqués au modèle
+agent.troisieme	tests/test_agent_document_batches.py::test_third_independent_file_remains_offered_and_opens	Autoriser le troisième document indépendant et vérifier son ouverture
+agent.effet	tests/test_agent_document_batches.py::test_document_repeat_does_not_hide_the_writer_or_repeat_any_side_effect	Empêcher la double écriture sans bloquer les autres fichiers
+agent.suite	tests/test_agent_document_batches.py::test_a_repeat_on_a_different_file_does_not_abandon_the_remaining_files	Poursuivre le lot après une répétition sur un autre fichier
+agent.json	tests/test_agent_document_batches.py::test_bare_json_batch_cannot_execute_an_incomplete_subset	Refuser le sous-ensemble lisible d’un lot JSON incomplet
+agent.parallele	tests/test_agent_document_batches.py::test_fallback_keeps_the_latest_parallel_results_together_and_their_tails	Garder la fin de chaque résultat parallèle en mode de repli
+agent.extrait	tests/test_agent_document_batches.py::test_agent_can_recover_the_middle_of_a_shortened_map_once	Récupérer la partie manquante d’une carte abrégée
+atelier.session	tests/test_atelier_resume.py::test_resume_is_bound_to_owner_and_expires	Limiter la reprise à son propriétaire et à sa période de validité
+atelier.arret	tests/test_atelier_resume.py::test_stop_on_other_process_is_seen_by_the_worker	Transmettre un arrêt entre deux processus
+atelier.reprise-manuelle	tests/test_atelier_resume.py::test_interrupted_before_first_write_offers_a_manual_plan_without_replaying_files	Proposer le plan interrompu avant écriture sans le rejouer
+atelier.git	tests/test_atelier_resume.py::test_worker_lost_after_git_push_before_end_replays_only_the_exact_candidate	Rattacher le seul enregistrement correspondant après une coupure Git
+atelier.lien	tests/test_atelier_resume.py::test_lost_git_reply_cannot_authorize_an_unrelated_recovery	Refuser de rattacher une opération sans lien avec le dépôt
+atelier.differe	tests/test_atelier_resume.py::test_a_deferred_git_commit_stays_pending_until_visible_without_writing	Garder un enregistrement en attente tant qu’il reste invisible
+atelier.annulation	tests/test_atelier_resume.py::test_recovery_is_revoked_even_during_the_last_file_read	Respecter une révocation pendant la dernière lecture
+atelier.branche-suite	tests/test_atelier_resume.py::test_already_saved_project_does_not_follow_a_branch_switch_at_the_same_commit	Respecter la branche initiale même à révision identique
+atelier.exclusivite	tests/test_atelier_resume.py::test_live_lease_prevents_takeover_and_renewal_loses_to_another_collector	Empêcher deux récupérations concurrentes
+atelier.projet	tests/test_atelier_public_web.py::test_user_setting_is_local_to_one_project_even_without_a_running_vm	Isoler les réglages réseau entre projets
+atelier.politique	tests/test_atelier_public_web.py::test_auto_cannot_keep_dormant_hosts_or_override_deployment	Respecter la restriction réseau du déploiement
+atelier.proprietaire	tests/test_atelier_public_web.py::test_another_owner_or_disabled_atelier_cannot_set_the_policy	Réserver les réglages réseau au propriétaire
+atelier.domaines	tests/test_atelier_public_web.py::test_domain_list_only_restricts_consent_and_cannot_be_overridden_by_chat	Appliquer la liste de domaines à la demande du chat
+atelier.recherche	tests/test_atelier_public_web.py::test_search_filter_is_enforced_before_the_model_and_the_user_see_results	Filtrer les sources avant leur présentation
+atelier.commande	tests/test_atelier_command_receipts.py::test_timeout_failure_and_search_answer_remain_distinct	Distinguer délai, erreur et absence de résultat de recherche
+web.touche	tests/test_atelier_after_action.py::test_missing_or_unproven_key_effect_is_not_a_pass_for_the_agent	Exiger la preuve de l’effet d’une commande
+web.scene	tests/test_atelier_after_action.py::test_another_journey_cannot_turn_an_inert_key_into_an_after_image	Refuser une capture provenant d’un autre parcours
+web.parcours	tests/test_atelier_journey.py::test_a_second_flow_does_not_disable_or_duplicate_the_launch_probe	Contrôler le démarrage même si un autre parcours existe
+web.trames	tests/test_atelier_after_action.py::test_unrecognized_fields_or_duplicate_action_frames_cannot_pass_through_the_widget	Rejeter les trames de contrôle dupliquées
+service.correctif	tests/test_atelier_report.py::test_draft_rechecks_and_publications_are_separate_and_only_use_known_labels	Distinguer relecture et publication d’une correction
+service.publication	tests/test_atelier_report.py::test_a_commit_is_not_proof_of_completion_and_fallback_has_its_own_clock	Distinguer un tour terminé d’un enregistrement de code
+studio.depot	tests/test_codegit_web.py::test_github_unconfirmed_publication_never_marks_the_project_as_published	Attendre la confirmation du dépôt et du commit pour annoncer une publication
+service.creneau	tests/test_atelier_report.py::test_after_slot_time_requires_both_observations_in_the_same_request	Chronométrer la première réponse après attribution du créneau
+service.inference	tests/test_atelier_report.py::test_relay_uses_paired_durations_and_never_credits_a_generation_as_a_completed_turn	Calculer les délais sur la même génération
+service.relais	tests/test_atelier_report.py::test_relay_errors_remain_distinct_missing_timings_are_never_inferred_and_labels_are_private	Distinguer les erreurs du moteur sans inventer des mesures absentes
+service.latence	tests/test_atelier_report.py::test_relay_p95_is_per_generation_and_per_signal_not_a_difference_between_percentiles	Calculer le 95e centile propre à chaque mesure
+chat.silence	tests/test_live_turns.py::test_a_silent_turn_sends_a_heartbeat_comment	Maintenir un signal pendant un tour silencieux
+chat.abandon	tests/test_live_turns.py::test_nobody_reading_for_the_grace_time_is_an_abandoned_turn	Libérer le tour après le délai sans lecteur
+chat.limite	tests/test_live_turns.py::test_ended_turns_go_after_keep_s_and_the_registry_is_bounded	Borner le registre après la fin des réponses
+chat.tampon	tests/test_live_turns.py::test_frames_every_reader_has_are_let_go_past_the_byte_cap	Libérer les fragments déjà lus par tous
+chat.reprise-flux	tests/test_live_turns.py::test_a_turn_says_its_id_and_is_read_again_whole_or_from_a_frame	Relire le tour entier ou depuis le dernier fragment
+chat.arret-suite	tests/test_live_turns.py::test_stop_on_the_server_and_the_routes_checks	Appliquer l’arrêt demandé au serveur
+chat.contexte-suite	tests/test_context_gap.py::test_measured_recovery_reuses_tools_and_bounds_repeated_refusals	Réutiliser les outils sans répéter les refus de contexte
+chat.nombres	tests/test_compaction.py::test_numbers_read_thousands_and_decimal_separators_as_one_number	Préserver les séparateurs décimaux et de milliers
+chat.nettoyage	tests/test_compaction.py::test_check_drops_out_of_block_turns_links_markup_and_duplicates	Écarter les éléments hors périmètre du résumé
+chat.intention	tests/test_compaction.py::test_the_block_shows_the_persons_words_first_and_stays_bounded	Garder les mots de l’utilisateur au premier plan
+chat.panne	tests/test_compaction.py::test_a_failed_call_is_not_kept_and_never_raises	Écarter l’extraction en échec sans interrompre le tour
+chat.stable	tests/test_compaction.py::test_the_blocks_do_not_move_as_the_conversation_grows	Stabiliser les blocs lorsque le fil s’allonge
+chat.note	tests/test_compaction.py::test_a_failing_facts_for_leaves_the_extractive_note	Garder une note en cas d’échec de la synthèse
+chat.prefixe	tests/test_compaction.py::test_the_prompt_prefix_stays_stable_between_two_cuts_with_facts	Préserver le préfixe du contexte entre deux réductions
+chat.lignes	tests/test_history_memory.py::test_a_sourced_chart_turn_still_retypes_all_its_rows	Restituer toutes les lignes d’un graphique sourcé
+chat.decoupe	tests/test_history_memory.py::test_memo_is_never_cut_inside_a_part	Éviter la coupure interne d’un élément de mémoire
+chat.consignes	tests/test_history_memory.py::test_standing_instructions_survive_the_cut	Conserver les préférences persistantes au fil des tours
+chat.recence	tests/test_history_memory.py::test_the_summary_keeps_the_newest_turns_whole_and_folds_the_oldest	Préserver les derniers tours entiers
+chat.choix	tests/test_history_memory.py::test_standing_from_text_is_typed_and_explicit_only	N’enregistrer que les préférences explicitement formulées
+chat.liens	tests/test_history_memory.py::test_your_sources_after_a_web_answer_shows_that_answer_s_pages	Retrouver les pages utilisées dans la réponse précédente
+chat.anaphore	tests/test_history_memory.py::test_builds_on_an_earlier_file_or_what_was_just_said	Rattacher la suite au fichier ou propos précédent
+chat.ancien	tests/test_history_memory.py::test_a_deck_from_an_earlier_attachment_is_made_from_the_conversation	Réutiliser une pièce jointe antérieure pour les diapositives
+chat.fermeture	tests/test_history_memory.py::test_a_question_about_the_closed_deck_is_answered_from_its_text	Répondre sur le contenu d’une présentation refermée
+chat.script	tests/test_chat_code_recovery.py::test_open_script_survives_vm_unavailability_rename_and_new_python_test	Garder le script ouvert malgré l’indisponibilité de la machine
+chat.confidentialite	tests/test_chat_code_recovery.py::test_new_files_fit_the_next_chat_request_and_exclude_private_data	Exclure les données privées du projet du tour suivant
+chat.renommage	tests/test_chat_code_recovery.py::test_failed_project_rename_does_not_hide_the_committed_page	Conserver la page enregistrée après un échec de renommage
+chat.lecture	tests/test_chat_code_recovery.py::test_failure_reading_saved_atelier_commit_never_restarts_the_task	Ne pas relancer la tâche si la lecture de la révision échoue
+chat.quota	tests/test_chat_code_recovery.py::test_remote_first_write_over_quota_returns_an_honest_answer	Signaler le refus de la première écriture distante hors quota
+chat.versions	tests/test_resumed_file_cards.py::test_resumed_file_cards_follow_last_write_order_without_losing_versions	Ranger les cartes reprises selon la dernière écriture sans perdre l’historique
+word.plage	tests/test_office_revision.py::test_cell_and_row_replacements_never_escape_their_scope	Restreindre le remplacement à la cellule ou à la ligne visée
+word.identite	tests/test_office_revision.py::test_original_row_ids_hold_during_one_batch_and_refresh_between_turns	Conserver les identifiants de lignes dans une série de corrections
+word.vide	tests/test_office_revision.py::test_empty_find_refused_before_replacement_loop	Interdire la recherche vide avant tout remplacement
+word.insertion	tests/test_office_revision.py::test_word_insertions_copy_formatting_without_duplicating_links_or_bookmarks	Copier le style sans dupliquer signets et liens
+word.fusion	tests/test_office_revision.py::test_word_rows_with_merged_or_excess_cells_do_not_overwrite_values_silently	Éviter les écrasements dans une ligne comportant des fusions
+word.entete-suite	tests/test_office_revision.py::test_word_header_replacement_honours_scope_and_rejects_an_inherited_id	Respecter la portée de l’en-tête du document
+word.page	tests/test_word_revision.py::test_replacing_a_word_never_joins_text_across_a_page_break	Respecter les sauts de page lors d’un remplacement
+word.series	tests/test_word_revision.py::test_real_turns_preserve_run_styles_and_hyperlinks_in_a_table	Préserver liens et styles lors de révisions successives de tableau
+word.apercu	tests/test_office_delivery.py::test_word_preview_of_another_version_with_same_page_count_is_discarded	Rejeter l’aperçu d’une autre version de même longueur
+slides.suppression	tests/test_office_revision.py::test_delete_then_append_preserves_every_surviving_slide_and_notes	Conserver les notes après suppression et ajout
+slides.structure	tests/test_office_revision.py::test_bird_deck_keeps_its_layout_and_renumbers_after_structural_revisions	Renuméroter en préservant la mise en page
+slides.modification	tests/test_native_slides.py::test_read_only_then_edit_real_part	Modifier uniquement la partie native ciblée après lecture
+slides.deplacement-suite	tests/test_native_slides.py::test_add_style_and_move_placeholder	Déplacer un espace réservé sans perdre son style
+slides.ordre	tests/test_native_slides.py::test_reordered_slides	Conserver l’ordre revu des diapositives
+slides.vignette	tests/test_native_slides.py::test_thumbnail_is_cropped_reencoded_and_bounded	Recadrer et borner une vignette intégrée
+slides.externe	tests/test_native_slides.py::test_external_or_unreadable_picture_never_gets_a_thumbnail	Ne pas télécharger une image externe pour une vignette
+slides.cellules	tests/test_native_slides.py::test_native_table_cells_merged_and_editable	Éditer un tableau natif avec cellules fusionnées
+slides.masque	tests/test_native_slides.py::test_single_cell_cannot_be_moved_or_edited_behind_merge	Empêcher la modification derrière une fusion
+slides.format	tests/test_native_slides.py::test_partial_link_formatting_preserves_native_structure_and_other_parts	Préserver les relations du lien partiellement stylé
+slides.bloc	tests/test_native_slides.py::test_inline_new_text_box_and_merged_table_cell	Insérer du texte formaté dans une cellule fusionnée
+slides.saut	tests/test_native_slides.py::test_soft_line_breaks_keep_their_xml_and_count_one_unit	Conserver les sauts de ligne XML
+slides.plage	tests/test_native_slides.py::test_inline_rejects_bad_formats_empty_ranges_and_half_surrogates	Vérifier les bornes des plages après encodage
+slides.alignement	tests/test_native_slides.py::test_alignment_roundtrips_all_paragraphs_and_new_box	Conserver les alignements après réouverture
+slides.selection	tests/test_native_slides.py::test_table_alignment_affects_only_selected_cell	Limiter l’alignement à la cellule choisie
+slides.profondeur	tests/test_native_slides.py::test_simple_fill_changes_background_only_and_respects_shape_z_order	Préserver l’ordre des formes pendant une recoloration
+slides.fond-photo	tests/test_native_slides.py::test_picture_filled_shapes_cannot_be_overwritten	Protéger les formes qui contiennent une image
+slides.vierge	tests/test_native_slides.py::test_insert_real_blank_and_edit_it_on_next_save	Modifier une diapositive vierge au tour suivant
+slides.sections	tests/test_native_slides.py::test_sections_track_insertion_and_cross_section_movement	Maintenir les sections après déplacement
+slides.theme	tests/test_native_slides.py::test_theme_and_slide_background_follow_reordering_and_blank_slides	Garder le fond et le thème après réorganisation
+slides.clic	tests/test_native_slides.py::test_new_text_cannot_inherit_a_link_when_an_unchanged_linked_line_moves	Ne pas propager un lien lors du déplacement d’une ligne
+slides.suppression-lien	tests/test_native_slides.py::test_typing_after_erasing_a_link_keeps_font_but_not_action	Conserver la police sans action après effacement du lien
+slides.citation	tests/test_deck_quality.py::test_one_cited_point_never_makes_the_slide_look_sourced	Distinguer une source isolée d’une diapositive entièrement sourcée
+slides.retouche	tests/test_deck_quality.py::test_a_follow_up_edit_keeps_where_the_facts_came_from	Préserver les références lors d’une retouche
+slides.bibliographie	tests/test_deck_quality.py::test_a_long_source_list_continues_on_another_slide	Répartir les sources longues sur plusieurs pages
+slides.indicateur	tests/test_deck_quality.py::test_a_key_figure_is_a_real_figure	Contrôler la présence d’une vraie mesure
+slides.consignes	tests/test_deck_quality.py::test_an_instruction_or_a_plan_intent_never_reaches_the_page	Retirer les instructions de fabrication du contenu
+slides.contenu	tests/test_deck_quality.py::test_content_shaped_like_an_instruction_is_kept	Préserver une consigne qui fait partie du texte demandé
+slides.faits	tests/test_deck_quality.py::test_a_fact_is_said_once_on_the_slide_that_speaks_of_it	Éviter de répéter un même fait dans le support
+slides.titres	tests/test_deck_quality.py::test_each_half_of_a_split_slide_has_its_own_title	Distinguer les titres des parties d’une page fractionnée
+slides.image	tests/test_deck_quality.py::test_a_picture_of_a_namesake_is_refused	Écarter une photo d’homonyme
+slides.export	tests/test_deck_quality.py::test_a_deck_export_links_its_sources_and_draws_no_card_initial	Vérifier les liens de sources dans le fichier PowerPoint
+slides.panneau	tests/test_deck_quality.py::test_a_picture_not_found_leaves_no_empty_panel_in_the_pptx	Supprimer le panneau vide si la photo manque
+slides.densite	tests/test_deck_quality.py::test_a_one_fact_slide_joins_a_neighbour_list_never_a_chart_or_a_statement	Rapprocher un point isolé de sa liste sans absorber un graphique
+slides.refus	tests/test_pptx_chat_style.py::test_missing_picture_is_a_named_refusal_and_never_a_new_slide	Signaler une photo manquante sans ajouter de diapositive
+slides.masque-global	tests/test_pptx_chat_style.py::test_wrong_slide_never_falls_back_to_repainting_the_master	Préserver le masque si la diapositive ciblée est introuvable
+slides.police	tests/test_pptx_chat_style.py::test_table_only_slide_reports_a_real_font_change	Appliquer la police sur une page composée d’un tableau
+slides.groupe-suite	tests/test_pptx_chat_style.py::test_grouped_picture_is_not_duplicated_or_silently_repainted_behind	Éviter la duplication d’une photo dans un groupe
+slides.arriere-plan	tests/test_pptx_chat_style.py::test_native_background_photo_survives_partial_revision	Garder la photo native en fond lors d’une mise à jour partielle
+slides.style-suite	tests/test_pptx_chat_style.py::test_shape_rewrite_preserves_real_line_breaks_and_rich_text	Préserver sauts et mise en forme d’une zone réécrite
+slides.destination	tests/test_pptx_chat_style.py::test_replace_text_can_split_a_native_link_without_losing_its_destination	Conserver la destination du lien scindé par édition
+excel.journal	tests/test_workbook_review.py::test_load_replays_history_without_rebuilding_discarded_diffs	Charger le journal sans rétablir les modifications abandonnées
+excel.zone	tests/test_workbook_review.py::test_group_header_empty_row_and_total_make_one_region	Garder le total dans le groupe de données
+excel.absent	tests/test_excel_ratio_checks.py::test_missing_worksheet_is_repairable_in_the_same_batch_not_by_a_blind_retry	Accepter une feuille ajoutée et rejeter une référence restée cassée
+excel.denominateur	tests/test_excel_ratio_checks.py::test_non_reference_or_merged_numerator_does_not_hide_a_broken_denominator	Contrôler le dénominateur même avec un numérateur constant
+excel.csv	tests/test_workbook_review.py::test_csv_with_bom_french_numbers_dates_and_total	Lire les dates et nombres français d’un fichier CSV
+excel.export	tests/test_workbook_review.py::test_csv_export_neutralises_formula_text	Neutraliser le texte interprétable comme formule à l’export
+excel.calcul-suite	tests/test_workbook_review.py::test_values_match_excel	Vérifier les valeurs calculées du classeur
+excel.feuilles	tests/test_excel_ratio_checks.py::test_retry_on_cross_sheet_blank_preserves_input_formulas_and_table	Préserver le tableau et les formules interfeuilles lors de la reprise
+excel.serie	tests/test_workbook_chart_links.py::test_scatter_on_another_sheet_tracks_deletion_and_independent_source	Conserver les séries indépendantes sur plusieurs feuilles
+excel.long	tests/test_excel_ratio_checks.py::test_direct_cycles_checked_outside_calculation_preview	Repérer une autoréférence au-delà de la zone prévisualisée
+excel.six	tests/test_excel_ratio_checks.py::test_six_blank_inputs_cannot_hide_a_later_circular_reference_even_on_retry	Détecter un cycle après une série de cellules vides
+excel.correction	tests/test_excel_revision.py::test_agent_corrects_bad_percentage_before_first_delivery	Corriger un pourcentage erroné avant livraison
+excel.condition	tests/test_excel_revision.py::test_conditional_or_populated_percentages_do_not_trigger_false_refusals	Éviter les faux refus des pourcentages conditionnels
+excel.lot	tests/test_excel_revision.py::test_ratio_checks_read_the_whole_batch_and_keep_intentional_placeholders	Lire toutes les écritures avant de conclure sur un ratio
+excel.categories	tests/test_excel_revision.py::test_native_chart_text_categories_and_sparse_data_keep_indices	Préserver les indices du graphique avec données éparses
+excel.longueur	tests/test_excel_revision.py::test_replacement_would_truncate_a_cell_reject_before_changing_anything	Refuser un remplacement qui tronquerait la cellule
+excel.recalcul	tests/test_excel_revision.py::test_unverified_written_formula_and_dependents_are_reported_for_recalculation	Signaler les dépendances à recalculer
+excel.onglet	tests/test_excel_revision.py::test_create_then_edit_chart_on_a_quoted_sheet	Réviser un graphique sur une feuille dont le nom contient des espaces
+excel.colonne	tests/test_workbook_table_structure.py::test_new_table_then_new_formula_column_keeps_all_native_headers	Conserver les en-têtes lors de l’ajout d’une colonne calculée
+excel.filtre-suite	tests/test_workbook_table_structure.py::test_deleting_a_column_moves_only_the_surviving_filters	Déplacer les filtres survivants lors d’une suppression
+excel.premiere	tests/test_workbook_table_structure.py::test_headerless_table_keeps_first_data_row	Préserver la première ligne d’une table sans en-tête
+excel.structure	tests/test_workbook_table_structure.py::test_header_after_insert_and_rename_keeps_the_same_structured_formula	Conserver les références structurées lors d’un renommage
+excel.total	tests/test_workbook_table_structure.py::test_shift_before_table_keeps_column_ids_and_excludes_the_totals_row	Exclure les totaux lors d’un décalage
+excel.intact	tests/test_workbook_table_structure.py::test_invalid_header_cannot_corrupt_a_previous_turn	Protéger le tour précédent si le nouvel en-tête est invalide
+service.indisponible	tests/test_account_plan_quota.py::test_plan_outage_does_not_grant_access_or_charge_twice	Éviter la double imputation en cas de panne du service des abonnements
+service.debit	tests/test_quota_resume_receipts.py::test_inconsistent_agent_receipt_is_never_an_admission_or_a_second_write	Refuser un reçu de consommation incohérent
+service.concurrence	tests/test_account_plan_quota.py::test_another_tab_takes_last_mission_before_auto_starts	Gérer la dernière mission utilisée par un autre onglet
+service.commun	tests/test_account_plan_quota.py::test_office_and_chat_share_a_single_limit_and_reset	Partager le plafond et la remise à zéro entre Office et le chat
+service.invite	tests/test_account_plan_quota.py::test_anonymous_auto_respects_the_shared_agent_counter	Contrôler le compteur des missions sans connexion
+service.reprise	tests/test_quota_resume_receipts.py::test_agent_continuation_checks_access_again_without_a_second_debit	Réévaluer les droits sans débiter deux fois
+office.sommes	tests/test_ms365_budget.py::test_one_native_sum_and_formats_cover_only_the_generated_rows	Limiter la somme native aux lignes du budget
+office.montants	tests/test_ms365_budget.py::test_budget_with_given_amounts_retains_exact_values_and_native_sum	Garder les montants indiqués et une somme dynamique
+office.zero	tests/test_ms365_budget.py::test_a_zero_balance_is_not_a_blank_sheet	Distinguer une feuille vide d’un solde nul
+office.ambiguite	tests/test_ms365_budget.py::test_ambiguous_extra_total_requires_a_choice_instead_of_double_counting	Demander la nature d’un total ambigu sans compter deux fois
+office.relance	tests/test_ms365_budget.py::test_wrong_total_followup_never_repeats_the_same_question	Éviter de répéter la question après correction du total
+office.session-suite	tests/test_ms365_api.py::test_office_pair_approval_needs_the_browser_session_and_exact_consent	Appairer seulement sur accord de la session connectée
+office.identite	tests/test_ms365_api.py::test_office_pair_wrong_pickup_and_different_signed_in_account	Écarter un code de reprise lié à un autre compte
+office.date	tests/test_ms365_api.py::test_no_proposal_refunds_at_original_date	Rembourser la demande sans proposition à la date initiale
+office.apercu	tests/test_ms365_powerpoint.py::test_no_misleading_slide_preview	Refuser un aperçu de diapositive trompeur
+pdf.transaction	tests/test_pdf_text.py::test_failed_change_is_atomic	Préserver le fichier complet en cas de modification impossible
+pdf.identique	tests/test_pdf_text.py::test_no_op_preserves_exact_bytes	Garder les octets du PDF pour une demande sans changement
+pdf.espace	tests/test_pdf_text.py::test_translation_can_use_real_whitespace_beyond_the_old_line	Insérer une traduction plus longue dans l’espace disponible
+academie.progression-suite	tests/test_academy_progress.py::test_only_published_marks_and_signed_unexpired_passes_can_sync	Synchroniser les seuls résultats publiés et attestations valides
+academie.confirmation	tests/test_academy_progress.py::test_write_needs_the_requested_progress_and_new_counters_before_acknowledgement	Vérifier les compteurs avant confirmation de progression
+academie.indisponible	tests/test_academy_progress.py::test_storage_failure_is_not_an_empty_snapshot_or_a_guest	Distinguer une panne de stockage d’un nouveau parcours
+studio.persistance	tests/test_studio.py::test_studio_skill_and_connector_require_storage_confirmation	Exiger confirmation de sauvegarde d’un connecteur ou d’une compétence
+studio.github	tests/test_github_account.py::test_account_shared_across_chat_picker_and_publication_then_rotation_and_deletion	Partager le compte autorisé sans ressaisie entre chat et publication
+images.serie	tests/test_image_turn.py::test_full_chat_restores_the_matching_series_and_respects_new_photos	Reprendre la bonne série et respecter une nouvelle photo
+images.quota	tests/test_image_turn.py::test_scene_continuation_needs_the_isolated_generated_image_and_obeys_quota	Appliquer le quota à la retouche d’une scène déjà produite
+images.style-suite	tests/test_image_turn.py::test_style_from_the_chat_sends_the_selected_jpeg_only_on_that_request	Limiter la retouche au fichier choisi et à la demande en cours

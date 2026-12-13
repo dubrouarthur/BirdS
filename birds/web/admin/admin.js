@@ -1692,10 +1692,12 @@ async function loadPanel({ keepFocus } = {}) {
     if (!r.ok) return panelError(panel, r);
     parts = cachesView(r.data);
   } else if (tab === "models") {
-    const [r, g] = await Promise.all([call("/api/admin/models"), call("/api/admin/agent-systems")]);
+    const [r, g, quality] = await Promise.all([call("/api/admin/models"), call("/api/admin/agent-systems"),
+      import("./quality.js").catch(() => null)]);
     if (seq !== loadSeq) return;
     if (!r.ok) return panelError(panel, r);
     parts = modelsView(r.data);
+    if (quality) parts.push(quality.qualityView(h, state.lang));
     if (g.ok) parts.push(agentSystemsSection(g.data));
   } else if (tab === "vault") {
     const r = await call("/api/admin/vault");

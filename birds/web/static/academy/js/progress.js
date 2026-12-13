@@ -141,11 +141,19 @@ export function courseStatus(state, course, lessonIds) {
   return { seen, done, total: lessonIds.length, passed: !!p, score: p ? [p.s, p.n] : null };
 }
 
-/** The first lesson not yet opened, in catalogue order (null when every written lesson was opened). */
-export function nextLesson(state, catalog) {
-  for (const c of catalog.courses || [])
-    for (const l of c.lessons || []) if (!state.seen[lessonKey(c.id, l.id)]) return { course: c.id, lesson: l.id };
-  return null;
+// Prefer new lessons. On resume, revisit skipped checks before the quiz.
+export function nextLesson(state, catalog, resume = false) {
+  let skipped = null;
+  for (const c of catalog.courses || []) {
+    for (const l of c.lessons || []) {
+      const key = lessonKey(c.id, l.id);
+      if (resume && completed(state, key)) continue;
+      const next = { course: c.id, lesson: l.id };
+      if (!state.seen[key]) return next;
+      if (resume) skipped ??= next;
+    }
+  }
+  return skipped;
 }
 
 /** Continue the last course visited. Opening a lesson does not complete its check. */
@@ -164,10 +172,10 @@ export function resumeLesson(state, catalog) {
   if (current) {
     const { course, lesson, key } = current;
     if (!completed(state, key)) return { course: course.id, lesson: lesson.id };
-    const next = nextLesson(state, { courses: [course] });
+    const next = nextLesson(state, { courses: [course] }, true);
     if (next) return next;
   }
-  return nextLesson(state, catalog);
+  return nextLesson(state, catalog, true);
 }
 
 /** Eight distinct course passes unlock the final certificate. Only the server can issue it. */

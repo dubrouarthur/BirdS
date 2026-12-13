@@ -969,10 +969,9 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
                 raise fail(409, "confirm_stale", "the GitHub account changed: prepare again")
             out: dict = {"login": me["login"]}
             if t["mode"] == "new":
-                made = client.create_repo(t["repo"], bool(t["private"]),
-                                          f"{store.meta(body.project).get('name') or ''} — Bird")  # fmt: skip
-                full = made["full_name"] or f"{me['login']}/{t['repo']}"
-                owner, name = full.split("/", 1)
+                owner, name = me["login"], t["repo"]
+                client.create_repo(owner, name, bool(t["private"]), f"{store.meta(body.project).get('name') or ''} — Bird")
+                full = f"{owner}/{name}"
                 branch = "main"
             else:
                 owner, name = t["repo"].split("/", 1)

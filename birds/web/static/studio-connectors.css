@@ -45,8 +45,7 @@
   flex-wrap: wrap;
   gap: var(--sp-2);
 }
-.sdc-cat,
-.sdc-pill {
+.sdc-cat {
   min-block-size: 36px;
   padding: 0 var(--sp-3);
   border: 1px solid var(--line);
@@ -58,8 +57,7 @@
   cursor: pointer;
   transition: background-color var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
 }
-.sdc-cat:hover,
-.sdc-pill:hover {
+.sdc-cat:hover {
   background: var(--hover);
   color: var(--ink);
 }
@@ -69,29 +67,9 @@
   color: var(--surface);
 }
 .sdc-cat:focus-visible,
-.sdc-pill:focus-visible,
 .sdc-link:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-}
-
-/* « Mes connexions | Bibliothèque »: one raised segment on a grey track, as the Studio's other switches */
-.sdc-switch {
-  display: inline-flex;
-  justify-self: start;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 999px;
-  background: var(--surface-2);
-}
-.sdc-pill {
-  border-color: transparent;
-}
-.sdc-pill[aria-pressed="true"] {
-  background: var(--raised);
-  color: var(--ink);
-  font-weight: 600;
-  box-shadow: var(--shadow);
 }
 
 /* cards */
@@ -398,8 +376,7 @@ img.sdc-mono {
   .sdc-actions .sdc-main {
     flex: 1 1 auto;
   }
-  .sdc-cat,
-  .sdc-pill {
+  .sdc-cat {
     min-block-size: 40px;
   }
 }

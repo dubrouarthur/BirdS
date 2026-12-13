@@ -435,6 +435,69 @@ def test_publish_new_repo_needs_the_signed_card_and_the_ticks(tmp_path, monkeypa
     assert st["github"]["full_name"] == "ada/Mon-site"
 
 
+@pytest.mark.parametrize(("tool", "reply"), [
+    ("create_repository", {}),
+    ("create_repository", {"full_name": "other/site"}),
+    ("create_repository", {"full_name": "ada/site", "private": False}),
+    ("push_files", {}),
+    ("push_files", {"sha": "abc"}),
+    ("push_files", {"sha": "0" * 40}),
+    ("push_files", {"object": {"type": "tree", "sha": "a" * 40}}),
+    ("push_files", {"ref": "refs/heads/another", "object": {"sha": "a" * 40}}),
+])
+def test_github_unconfirmed_publication_never_marks_the_project_as_published(tmp_path, monkeypatch, tool, reply):
+    fake = FakeGithub()
+
+    def serve(request):
+        response = fake(request)
+        msg = json.loads(request.content)
+        if msg.get("params", {}).get("name") == tool:
+            return fake.reply(msg, json.dumps(reply))
+        return response
+
+    c, store = make_app(tmp_path, fake=serve, monkeypatch=monkeypatch)
+    pid = new_project(c)["project"]
+    new = tool == "create_repository"
+    req = {"project": pid, "sealed": sealed_for(), "mode": "new" if new else "existing",
+           "repo": "site" if new else "ada/site", "private": True, "branch": "bird/docs", "pr": True,
+           "lang": "fr" if new else "en"}
+    card = c.post("/api/code/github/prepare", json=req).json()
+    result = c.post("/api/code/github/publish", json={**req, "confirm": card["confirm"]})
+    assert result.status_code == 502 and result.json()["detail"]["code"] == "github_unconfirmed"
+    assert ("Aucun fichier envoyé" if new else "Check the branch") in result.json()["detail"]["message"]
+    assert TOKEN not in result.text
+    assert [name for name, _ in fake.calls if name != "get_me"] == ([tool] if new else ["create_branch", tool])
+    assert not store.meta(pid).get("github")
+
+
+@pytest.mark.parametrize("created", [
+    {"full_name": "ADA/mon-site", "private": True},
+    {"url": "https://github.com/ADA/mon-site"},
+    {"html_url": "https://github.com/ada/Mon-site"},
+    {"url": "https://api.github.com/repos/ada/mon-site"},
+])
+def test_github_accepts_case_variants_of_the_confirmed_slug_and_commit_receipt(tmp_path, monkeypatch, created):
+    fake = FakeGithub()
+
+    def serve(request):
+        response = fake(request)
+        msg = json.loads(request.content)
+        name = msg.get("params", {}).get("name")
+        if name == "create_repository":
+            return fake.reply(msg, json.dumps(created))
+        if name == "push_files":
+            return fake.reply(msg, json.dumps({"ref": "refs/heads/main", "object": {"sha": "A" * 40}}))
+        return response
+
+    c, _ = make_app(tmp_path, fake=serve, monkeypatch=monkeypatch)
+    req = {"project": new_project(c)["project"], "sealed": sealed_for(), "mode": "new", "repo": "Mon site!", "private": True}
+    card = c.post("/api/code/github/prepare", json=req).json()
+    result = c.post("/api/code/github/publish", json={**req, "confirm": card["confirm"]})
+    assert result.status_code == 200 and result.json()["sha"] == "a" * 40
+    push = next(args for name, args in fake.calls if name == "push_files")
+    assert f"{push['owner']}/{push['repo']}" == card["full_name"]
+
+
 def test_publish_to_a_branch_and_open_a_pull_request(tmp_path, monkeypatch):
     fake = FakeGithub()
     c, _ = make_app(tmp_path, fake=fake, monkeypatch=monkeypatch)

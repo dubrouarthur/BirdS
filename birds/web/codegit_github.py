@@ -148,12 +148,21 @@ class Github:
                 out.append(name)
         return out
 
-    def create_repo(self, name: str, private: bool, description: str = "") -> dict:
+    def create_repo(self, owner: str, name: str, private: bool, description: str = "") -> None:
         got = self.call("create_repository", {"name": name, "description": description[:200], "private": private,
                                               "autoInit": True})  # fmt: skip
-        full = got.get("full_name") if isinstance(got, dict) else None
-        return {"full_name": full if isinstance(full, str) else "", "url": mcp_github._link(
-            got.get("html_url") if isinstance(got, dict) else "")}  # fmt: skip
+        # Some GitHub MCP versions only return a URL. Never follow it as a new destination.
+        full = f"{owner}/{name}".lower()
+        data = got if isinstance(got, dict) else {}
+        proof = data.get("full_name") or data.get("html_url") or data.get("url")
+        if (not isinstance(proof, str) or not proof.isascii()
+                or proof.lower() not in (full, f"https://github.com/{full}", f"https://api.github.com/repos/{full}")
+                or data.get("private", private) is not private):
+            raise GithubError("unconfirmed", (
+                "Dépôt GitHub non confirmé. Aucun fichier envoyé. Vérifiez le dépôt avant de réessayer."
+                if self.lang == "fr" else
+                "GitHub repository not confirmed. No files sent. Check the repository before retrying."
+            ))
 
     def ensure_branch(self, owner: str, repo: str, branch: str, base: str) -> bool:
         """Create ``branch`` from ``base`` when it does not exist yet. True when it was created."""
@@ -171,11 +180,18 @@ class Github:
         got = self.call("push_files", {"owner": owner, "repo": repo, "branch": branch, "message": message[:4000],
                                        "files": [{"path": p, "content": d.decode("utf-8")}
                                                  for p, d in sorted(files.items())]})  # fmt: skip
-        sha = ""
-        if isinstance(got, dict):
-            obj = got.get("object") if isinstance(got.get("object"), dict) else got
-            sha = str(obj.get("sha") or "")
-        return {"sha": sha if re.fullmatch(r"[0-9a-f]{40}", sha) else ""}
+        data = got if isinstance(got, dict) else {}
+        obj = data.get("object", data)
+        sha = obj.get("sha") if isinstance(obj, dict) else None
+        if (not isinstance(sha, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", sha) or sha == "0" * 40
+                or obj.get("type", "commit") != "commit"
+                or data.get("ref", branch) not in (branch, f"refs/heads/{branch}")):
+            raise GithubError("unconfirmed", (
+                "GitHub n’a pas confirmé le commit. Vérifiez la branche avant de réessayer pour éviter un doublon."
+                if self.lang == "fr" else
+                "GitHub did not confirm the commit. Check the branch before retrying to avoid a duplicate."
+            ))
+        return {"sha": sha.lower()}
 
     def open_pr(self, owner: str, repo: str, head: str, base: str, title: str, body: str) -> dict:
         got = self.call("create_pull_request", {"owner": owner, "repo": repo, "head": head, "base": base,

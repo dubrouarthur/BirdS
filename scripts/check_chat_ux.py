@@ -19,14 +19,14 @@ SUITES = (
     "model_picker", "reflexion_slider", "repo_picker", "session_web", "model_capabilities", "home_quick",
     "chat_recovery", "chat_resume", "native_office_review", "native_coedit", "native_upload", "native_table", "native_size", "office_keep",
     "native_structure", "native_recovery", "workbook_single", "workbook_delivered_edit", "workbook_retry",
-    "workbook_address", "image_progress", "chat_image_edit",
+    "workbook_address", "workbook_resume", "image_progress", "chat_image_edit",
     "office_install", "workbook_chart_move", "native_reading", "workbook_add_sheet", "native_target",
     "native_guides", "workbook_selection", "ms365_pair", "ms365", "native_filmstrip", "native_alignment", "composer_split",
     "github_connector", "office_tabs", "native_mobile_text", "workbook_draft", "pagecheck", "admin_contacts",
     "project_recovery", "studio_draft_recovery", "studio_conflicts", "chat_file_batch", "chat_storage_failure", "chat_quota",
     "chat_pptx_preview",
     "native_find", "native_arrange", "workbook_entry", "code_refresh",
-    "chat_plan", "chat_duplicate_files", "chat_entity_cards", "consumption", "admin_subscriptions",
+    "chat_plan", "chat_duplicate_files", "chat_entity_cards", "consumption", "admin_subscriptions", "admin_quality",
 )
 
 

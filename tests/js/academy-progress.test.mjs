@@ -108,6 +108,23 @@ test("resume reopens the most recent unfinished lesson, then stays on that cours
   assert.deepEqual(P.resumeLesson(st, catalog), { course: "decouvrir", lesson: "histoire" });
 });
 
+test("finishing the last lesson does not hide an earlier unfinished check", () => {
+  const course = { id: "decouvrir", lessons: [{ id: "une-idee" }, { id: "histoire" }] };
+  const catalog = { courses: [course, { id: "usage", lessons: [{ id: "sources" }] }] };
+  const st = P.empty();
+  P.markSeen(st, course.id, "une-idee", 10);
+  P.markSeen(st, course.id, "histoire", 20);
+  P.recordCheck(st, course.id, "histoire", [1, 0, 1]);
+  const skipped = { course: course.id, lesson: "une-idee" };
+  assert.deepEqual(P.resumeLesson(st, { courses: [course] }), skipped);
+  assert.deepEqual(P.resumeLesson(st, catalog), skipped);
+  P.markSeen(st, "usage", "sources", 30);
+  st.done = ["usage.sources"];
+  assert.deepEqual(P.resumeLesson(st, catalog), skipped);
+  st.done.push("decouvrir.une-idee");
+  assert.equal(P.resumeLesson(st, catalog), null);
+});
+
 test("personal certificate links are local and older named certificates remain accessible", () => {
   const local = P.parse({ v: 1, exam: TOKEN, cert: TOKEN, certificates: { usage: TOKEN, ignored: "bad" } });
   assert.equal(local.cert, TOKEN);

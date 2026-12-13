@@ -8,7 +8,7 @@ from scripts import bird_benchmark as benchmark
 
 def test_catalogue_references_distinct_existing_tests_and_routes_each_selector_once():
     cases = benchmark.catalog()
-    assert len(cases) >= 100
+    assert len(cases) >= 300
     assert {c.suite for c in cases} >= {
         "agent", "chat", "atelier", "web", "word", "pdf", "slides", "excel",
         "office", "images", "academie", "studio", "service",

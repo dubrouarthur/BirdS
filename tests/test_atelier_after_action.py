@@ -43,6 +43,17 @@ def test_missing_or_unproven_key_effect_is_not_a_pass_for_the_agent(flag):
     assert len(images) == (3 if flag == "effect" else 2)
 
 
+def test_another_journey_cannot_turn_an_inert_key_into_an_after_image():
+    checks = preview.flow_checks({**START, "steps": [*START["steps"], {"do": "press", "key": "ArrowRight"}]})
+    extra = [{**c, "name": c["name"] + "-2"} for c in preview.flow_checks(START)]
+    result = _response()
+    result["accept"][1]["facts"]["control"] = "handled"
+    result["accept"] += [{**r, "name": r["name"] + "-2"} for r in _response()["accept"]]
+    assert not any(s.after for s in pagecheck.parse(result, checks=checks + extra).shots)
+    result["accept"][1]["facts"]["control"] = "effect"
+    assert any(s.after for s in pagecheck.parse(result, checks=checks + extra).shots)
+
+
 def _delivery(card):
     ctx = Obj(geo={}, secret=None)
     req = Obj(tz=None, messages=[], attachments=None, resume=None)
@@ -138,7 +149,8 @@ def test_unrecognized_fields_or_duplicate_action_frames_cannot_pass_through_the_
 
 @needs_browser
 @pytest.mark.parametrize("reacts", [True, False])
-def test_flight_distinguishes_a_key_effect_from_dismissing_the_start_screen(service, reacts):  # noqa: F811
+@pytest.mark.parametrize("explicit", [False, True])
+def test_flight_distinguishes_a_key_effect_from_dismissing_the_start_screen(service, reacts, explicit):  # noqa: F811
     url, _ = service
     snapshot = atelier_page.Snapshot("fr", rename=False)
     snapshot.head = "saved"
@@ -157,8 +169,12 @@ def test_flight_distinguishes_a_key_effect_from_dismissing_the_start_screen(serv
       }
     });
     </script></html>""".replace("'KEY'", repr(key))})
-    flow = preview.flow_checks({"steps": [{"do": "click", "target": "Commencer le vol"}],
-                                "expect": {"gone": "Commencer le vol"}})
+    launch = [{"do": "click", "target": "Commencer le vol"}]
+    if explicit:
+        flow = preview.flow_checks({"steps": [*launch, {"do": "press", "key": "ArrowRight"}],
+                                    "expect": {"changed": True}})
+    else:
+        flow = preview.flow_checks({"steps": launch, "expect": {"gone": "Commencer le vol"}})
     ctx = Obj(seconds_left=lambda: 120, cancel=threading.Event())
     with httpx.Client() as client:
         report = snapshot.verify(head="saved", target=Obj(runner_url=url, runner_token=TOKEN), client=client,

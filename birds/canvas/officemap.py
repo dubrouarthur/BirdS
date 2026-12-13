@@ -435,13 +435,14 @@ def _formulas_of(wb) -> dict:
             if c.data_type == "f" and isinstance(c.value, str)}  # fmt: skip
 
 
-def _ratio_issue(ws, row: int, col: int, formula: str) -> tuple[str, bool] | None:
+def _ratio_issue(ws, row: int, col: int, formula: str, sheets: dict) -> tuple[str, bool] | None:
     """Direct percentage arithmetic only. A conditional, a range or a template can intentionally use blanks."""
     from openpyxl.utils import get_column_letter
 
     from birds.harness.workbook import formula as F
+    from birds.harness.workbook.refs import quote_sheet
 
-    if "/" not in formula or "%" not in (ws.cell(row, col).number_format or ""):
+    if "%" not in (ws.cell(row, col).number_format or ""):
         return None
     try:
         node = F.parse(formula)
@@ -454,24 +455,52 @@ def _ratio_issue(ws, row: int, col: int, formula: str) -> tuple[str, bool] | Non
     left, right = node[2:]
     refs = [*left[2:], right] if left[:2] == ("bin", "-") else [left, right]
     blanks = []
+    simple = True  # only warn on blanks in simple arithmetic, but check every direct reference
     for ref in refs:
-        if ref[0] != "ref" or ref[1] not in (None, ws.title) or ref[2:4] != ref[4:6]:
-            return None
+        if ref[0] != "ref" or ref[2:4] != ref[4:6]:
+            simple = False
+            continue
+        source = sheets.get(ref[1].lower()) if ref[1] is not None else ws
+        if source is None:
+            return f"percentage references missing worksheet {quote_sheet(ref[1])}", True
         r, c = ref[2:4]
-        if (row, col) == (r, c):
+        if source is ws and (row, col) == (r, c):
             return "circular reference to its own cell", True
-        cell = ws._cells.get((r, c))
+        cell = source._cells.get((r, c))
         if cell is None or cell.value is None:
             address = f"{get_column_letter(c)}{r}"
-            if address in ws.merged_cells:
-                return None
-            blanks.append(address)
-    if blanks and len(blanks) < len(refs):
+            if address in source.merged_cells:
+                simple = False
+                continue
+            blanks.append(address if source is ws else f"{quote_sheet(source.title)}!{address}")
+    if simple and blanks and len(blanks) < len(refs):
         return f"percentage references empty {blanks[0]}", False
     return None
 
 
-def _formula_notes(wb, before: dict, max_runs: int = 8, *, engine=None, checks=None) -> list[str]:
+def _ratio_checks(wb, written: dict) -> list[tuple[str, str, bool]]:
+    """Review the final batch independently of cache support and of the small values preview.
+
+    Only blanks may be intentional on retry. Do not let a full list of those hide a broken reference.
+    """
+    from openpyxl.utils import get_column_letter
+
+    sheets = {ws.title.lower(): ws for ws in wb.worksheets}
+    broken, blanks = [], []
+    for (sheet, row, col), formula in written.items():
+        if "/" not in formula:
+            continue
+        issue = _ratio_issue(sheets[sheet.lower()], row, col, formula, sheets)
+        if issue:
+            group = broken if issue[1] else blanks
+            if len(group) < 6:
+                group.append((f"{sheet}!{get_column_letter(col)}{row}", *issue))
+            if len(broken) == 6:
+                break
+    return (broken + blanks)[:6]
+
+
+def _formula_notes(wb, written: dict, max_runs: int = 8, *, engine=None) -> list[str]:
     """What the formulas written by this edit give, computed by Bird's engine, for the operations' log: one
     « values » line per run of cells (the model reads the numbers its formulas produce), and a « warning » for a
     formula that gives an error or reads past the last value of a column (the signature of a range that shifted
@@ -483,8 +512,6 @@ def _formula_notes(wb, before: dict, max_runs: int = 8, *, engine=None, checks=N
     from birds.harness.workbook import formula as F
     from birds.harness.workbook import values as V
 
-    written = sorted(((k, f) for k, f in _formulas_of(wb).items() if before.get(k) != f),
-                     key=lambda x: (x[0][0], x[0][2], x[0][1]))  # a column's cells together, top to bottom
     if not written:
         return []
     eng = engine or _engine(wb)
@@ -501,10 +528,10 @@ def _formula_notes(wb, before: dict, max_runs: int = 8, *, engine=None, checks=N
                                          default=0)  # fmt: skip
         return last_row[(sheet, col)]
 
-    for (sheet, r, c), f in written[:400]:
+    # A column's cells together, top to bottom.
+    for sheet, r, c in sorted(written, key=lambda x: (x[0], x[2], x[1]))[:400]:
+        f = written[sheet, r, c]
         ref = f"{sheet}!{get_column_letter(c)}{r}"
-        if checks is not None and len(checks) < 6 and (issue := _ratio_issue(wb[sheet], r, c, f)):
-            checks.append((ref, *issue))
         try:
             v = eng.value(sheet, r, c)
         except Exception:  # noqa: BLE001 - a value Bird cannot compute is not reported
@@ -1847,14 +1874,17 @@ def _apply_xlsx(data: bytes, ops: list[dict], log: list[str], checks=None) -> by
         except Exception as exc:  # noqa: BLE001
             log.append(f"refused {op['op']} on {op.get('id') or 'the file'}: {type(exc).__name__}: "
                        f"{_short(str(exc), 120)}")  # fmt: skip
+    written = {k: f for k, f in _formulas_of(wb).items() if formulas.get(k) != f}
+    if checks is not None and written:
+        checks.extend(_ratio_checks(wb, written))
     book = None
     try:
         if (wb.epoch.year != 1904 and len(wb.worksheets) <= model.MAX_SHEETS
-                and (formulas or _formulas_of(wb) or any(ws._charts for ws in wb.worksheets))):
+                and (formulas or written or any(ws._charts for ws in wb.worksheets))):
             # Start from the edited cells, with no stale values from an earlier version of this attachment.
             book = model.book_from_openpyxl(wb, "edited.xlsx")
             chartcache.refresh(book)
-            log.extend(_formula_notes(wb, formulas, engine=book.engine, checks=checks))
+            log.extend(_formula_notes(wb, written, engine=book.engine))
     except Exception:  # noqa: BLE001 - the computed values are a comfort, never a reason to lose the edit
         log.append("warning: incomplete calculation, check the workbook in Excel")
     out = io.BytesIO()

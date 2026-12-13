@@ -113,6 +113,14 @@ def register(
                 and "progress" in row
             ):
                 raise ValueError
+            # A stale snapshot is not a write receipt. Only the exact row returned by
+            # this update may clear pending work or acknowledge an erasure.
+            if op != "get" and not row["conflict"] and (
+                row["rev"] != rev + 1
+                or row["epoch"] != epoch + int(op == "delete")
+                or row["progress"] != progress
+            ):
+                raise ValueError
             # Only an explicit SQL null means "no progress". Missing RPCs, bad
             # responses and timeouts must never reset a device's local copy.
             current = row["progress"]

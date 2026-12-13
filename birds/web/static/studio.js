@@ -1403,10 +1403,7 @@ function toolChecks(s, a, setCount, picked = null) {
   return list;
 }
 
-/** A server, edited in place (no dialog): one URL field, connection on paste or blur, the token asked only when the
- *  server says so (401), its tools checkable at once when opened from an agent (read-only ones pre-checked up to the
- *  limit, write tools left to the person: they ask before each use). The server side is unchanged: SSRF guard,
- *  sealing, the /mcp/connect rate limit. */
+/** Ask for credentials on 401. Only preselect read-only tools. */
 function serverEditor(server, { agent = null, onDone = () => {} } = {}) {
   const s = server ? { ...server, auth: { ...(server.auth || { kind: "none" }) } } : { id: D.newId("srv"), label: "", url: "", auth: { kind: "none" }, tools: [] };
   let listed = server ? s.tools || [] : null;
@@ -1481,7 +1478,18 @@ function serverEditor(server, { agent = null, onDone = () => {} } = {}) {
     saveLabel();
   };
   const valid = (v) => /^https?:\/\/[^\s/]+\.?[^\s]*$/i.test(v);
-  let timer = 0;
+  let timer = 0, revision = 0;
+  // Only the latest successful check may enable saving credentials and tools.
+  function invalidate() {
+    revision++;
+    listed = sealed = null;
+    say("", "");
+    drawTools();
+    saveLabel();
+  }
+  token.addEventListener("input", invalidate);
+  header.addEventListener("input", invalidate);
+  authChoice.addEventListener("change", invalidate);
   async function connect(manual = false) {
     const v = url.value.trim();
     clearTimeout(timer);
@@ -1490,47 +1498,42 @@ function serverEditor(server, { agent = null, onDone = () => {} } = {}) {
       if (manual) (say("bad", t("studio.err.bad_header")), header.focus());
       return undefined;
     }
-    if (!manual && v === lastUrl) return undefined; // the same address again: only « Connecter » (or Enter) retries
+    if (!manual && (v === lastUrl || token.value)) return;
+    if (connectBtn.dataset.busy) return;
     lastUrl = v;
     dup = server ? null : D.findServerByUrl(L.lib.data.servers, v);
+    invalidate();
     if (dup) {
-      listed = null;
-      drawTools();
       say("info", t("studio.server.exists", { name: dup.label }));
-      saveLabel(); // « Utiliser ce serveur »
       return undefined;
     }
+    const check = revision;
     say("", t("studio.server.connecting"));
     return busy(connectBtn, async () => {
       try {
         const got = await L.connect(current(), token.value.trim() || null);
+        if (revision !== check || !card.isConnected) return;
         listed = got.tools || [];
         sealed = got.sealed || null;
         if (!label.value.trim() && got.server?.name) label.value = got.server.name.slice(0, 40);
         say("ok", t("studio.server.connected", { name: got.server?.name || label.value || hostOf(v), n: listed.length }));
         drawTools();
       } catch (e) {
-        listed = server ? listed : null;
+        if (revision !== check || !card.isConnected) return;
         if (e?.code === "unauthorized" || e?.code === "token_required" || e?.code === "token_lost") {
           needToken = true;
           tokenField.hidden = false;
           say("info", e.code === "token_lost" ? t("studio.err.token_lost") : token.value ? t("studio.err.unauthorized") : t("studio.server.needs_token"));
           token.focus();
         } else say("bad", errText(e));
-        drawTools();
-        saveLabel();
       }
     });
   }
   url.addEventListener("input", () => {
     clearTimeout(timer);
-    // the address changed away from the library's server: « Utiliser ce serveur » no longer applies
-    if (dup && D.serverKey(url.value.trim()) !== D.serverKey(dup.url)) {
-      dup = null;
-      lastUrl = "";
-      say("", "");
-      saveLabel();
-    }
+    dup = null;
+    picked.clear();
+    invalidate();
     timer = setTimeout(() => connect(false), 700);
   });
   url.addEventListener("paste", () => setTimeout(() => connect(false), 0));

@@ -60,7 +60,9 @@ def _usage_state(day: str, record: dict) -> quota_mod.State:
         from .subscriptions import Limits
 
         try:
-            state.plan = Limits.model_validate(record["plan"])
+            plan = Limits.model_validate(record["plan"])
+            if plan.id != "anon" and plan.tier != "anon":
+                state.plan = plan
         except ValueError:
             pass  # do not drop a valid refusal or retry a mutation because optional metadata was malformed
     return state
@@ -520,8 +522,6 @@ class Accounts:
         result = self.auth.rpc("bird_usage", params)
         if isinstance(result, dict) and "plan" in result:
             self._plans_seen = True
-        elif isinstance(result, dict) and type(result.get("ok")) is bool:
-            self._legacy_until = self._monotonic() + 300
         return result, "bird_usage", params
 
     def _run(self, member: Member, day: str, dm: int, da: int, caps: tuple[int, int]) -> dict | None:
@@ -531,15 +531,22 @@ class Accounts:
             return None
         try:
             got, rpc, params = self._meter(member, day, dm, da, caps)
+            # A grant and a refusal cannot coexist, even on a free continuation. A positive
+            # debit must be present in the returned totals. Never replay or undo an ambiguous write.
             if (not isinstance(got, dict) or type(got.get("ok")) is not bool
-                    or any(type(got.get(k)) is not int or got[k] < 0 for k in ("m", "a"))):
+                    or any(type(got.get(k)) is not int or got[k] < 0 for k in ("m", "a"))
+                    or (got["ok"] and (got.get("scope") is not None or got["m"] < dm or got["a"] < da))
+                    or (not got["ok"] and got.get("scope") not in ("messages", "agent"))):
+                self._legacy_until = -1e18
                 raise AuthError("unavailable")
+            # Only a complete response from the previous RPC establishes legacy availability.
+            if rpc == "bird_usage" and "plan" not in got:
+                self._legacy_until = self._monotonic() + 300
             if self.requires_plan and _usage_state(day, got).plan is None:
                 # The atomic debit succeeded, but access cannot be granted. Undo only a
                 # confirmed reservation, never a refusal, a read, or another refund.
                 # Use the same operation directly, without fallback or retry on a lost reply.
-                if (got["ok"] and got.get("scope") is None and (dm > 0 or da > 0)
-                        and 0 <= dm <= got["m"] and 0 <= da <= got["a"]):
+                if got["ok"] and dm >= 0 and da >= 0 and (dm or da):
                     self.auth.rpc(rpc, {**params, "dm": -dm, "da": -da})
                 raise AuthError("unavailable")
             with self._lock:  # the totals after this call: what a page open shows for the next USAGE_S

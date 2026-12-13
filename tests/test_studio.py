@@ -576,6 +576,22 @@ def test_studio_incomplete_write_response_is_an_error(publishing, monkeypatch, a
     assert result.status_code == 502
 
 
+def test_studio_skill_and_connector_require_storage_confirmation(publishing, monkeypatch):
+    client, memory, _ = publishing
+    server, skill = "/api/studio/servers/srv-00001", "/api/studio/skills/skill-0001"
+    payload = {"server": server_rec(tools=[]), "token": TOKEN}
+    for ack in ({}, {"ok": False}, {"ok": 1}, {"ok": "true", "has_secret": True}):
+        monkeypatch.setattr(memory, "call", lambda *args, reply=ack: reply)
+        for result in (client.put(server, json=payload), client.delete(server),
+                       client.put(skill, json={"text": SKILL}), client.delete(skill)):
+            assert result.status_code == 502 and result.json()["detail"]["code"] == "store_error"
+            assert TOKEN not in result.text
+    for ack in ({"ok": True}, {"ok": True, "has_secret": "false"}, {"ok": True, "has_secret": False}):
+        monkeypatch.setattr(memory, "call", lambda *args, reply=ack: reply)
+        result = client.put(server, json=payload)
+        assert result.status_code == 502 and TOKEN not in result.text
+
+
 def test_studio_checked_writes_cannot_fall_through_on_an_older_database():
     def check(request):
         data = json.loads(request.content)

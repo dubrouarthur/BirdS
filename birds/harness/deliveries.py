@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from dataclasses import dataclass
 
 WRITERS = {
     "document": ("make_document", "make_word"),
@@ -20,6 +21,23 @@ def _title(step):
     return " ".join(value.casefold().split()) if isinstance(value, str) else ""
 
 
+@dataclass(frozen=True)
+class Evidence:
+    """Files actually returned by the turn, including alternatives from edits or conversions."""
+
+    total: int
+    counts: dict[str, int]
+    failed: dict
+    unmatched: set[str]
+    covered: set[str]
+
+    def reminder(self):
+        names = ", ".join(sorted({step.tool for step in self.failed.values()}))
+        return (f"Partial delivery. Failed writes: {names}. Keep the successful files. Never repeat successful "
+                "actions. Check the errors above. Correct only the missing output if possible, otherwise "
+                "state what was not delivered. Do not claim that everything is ready.")
+
+
 class Batch:
     """A later success can settle an earlier failure, never the other way round."""
 
@@ -28,13 +46,21 @@ class Batch:
         pending = {}
         uncertain = set()
         alternative = set()
-        for step in steps:
+        edited_at, failed_at = {}, {}
+        for index, step in enumerate(steps):
             kind = _KIND.get(step.tool)
             if not kind:
+                # The editor reports the exact name only when handing over a new version.
+                if (step.tool in ("edit_office_file", "run_office_script") and not step.error
+                        and step.decision in ("allow", "confirmed")):
+                    report = (getattr(step, "info", None) or {}).get("office")
+                    if isinstance(report, dict) and isinstance(report.get("file"), str):
+                        edited_at[report["file"]] = index
                 continue
             key = kind, _title(step)
             if step.error or step.decision not in ("allow", "confirmed"):
                 pending[key] = step
+                failed_at[key] = index
                 uncertain.discard(key)
                 alternative.discard(key)
                 continue
@@ -49,26 +75,39 @@ class Batch:
                 alternative.update(k for k in pending if k[0] == kind)
         self.failed = {k[0]: step for k, step in pending.items() if k not in uncertain}
         self.unmatched = {k[0] for k in pending if k[1] and k not in alternative}
-        self.denied = any(str(s.decision).startswith("denied") for s in pending.values())
+        self._denied = {k[0] for k, s in pending.items() if str(s.decision).startswith("denied")}
+        self.denied = bool(self._denied)
+        # A previous edit is a real delivery, but cannot repair a subsequent failed write.
+        self._prior = {}
+        for kind, step in self.failed.items():
+            cutoff = failed_at[kind, _title(step)]
+            self._prior[kind] = {name for name, pos in edited_at.items() if pos < cutoff}
 
-    def counts(self, files):
-        """Do not contradict a successful alternative writer such as an edit or a file conversion."""
-        if not self.done or not files or not (self.failed or self.unmatched):
-            return None
-        counts = {kind: sum(str(f).lower().endswith(ext) for f in files) for kind, ext in _SUFFIX.items()}
-        if any(counts[k] > self.done[k] for k in self.failed):
-            return None
-        return counts
+    def evidence(self, files) -> Evidence:
+        # A resumed writer can reuse a path. Only its last bytes survive in the workspace.
+        paths = {str(f) for f in files if f}
+        counts = {kind: sum(f.lower().endswith(ext) for f in paths) for kind, ext in _SUFFIX.items()}
+        # An alternative writer can cover a failed format, never the failures of the whole batch.
+        # A previous version also does not establish that the person approved another file.
+        covered = set()
+        for kind in self.failed:
+            earlier = sum(f.lower().endswith(_SUFFIX[kind]) and f.rsplit("/", 1)[-1] in self._prior[kind]
+                          for f in paths)
+            if kind not in self._denied and counts[kind] > self.done[kind] + earlier:
+                covered.add(kind)
+        return Evidence(len(paths), counts, {k: v for k, v in self.failed.items() if k not in covered},
+                        self.unmatched - covered, covered)
 
     def conflicts(self, content, files):
         """Return the contradicted sentences only."""
-        return [sentence for sentence, _ in self._corrections(content, files)]
+        return [sentence for sentence, _ in self._corrections(content, self.evidence(files))]
 
-    def _corrections(self, content, files):
+    def _corrections(self, content, evidence):
         if content.lstrip().startswith(("{", "[")):
             return
-        counts = self.counts(files)
-        if not counts and not (self.failed and not self.done and not files):
+        if not (evidence.failed or evidence.unmatched):
+            return
+        if not evidence.total and (self.done or not evidence.failed):
             return
         for sentence, prose in _parts(content):
             if not prose or not _SUCCESS.search(sentence.casefold()):
@@ -77,8 +116,8 @@ class Batch:
             kept = []
             for join, clause in _clauses(sentence):
                 # With no file at all, do not mistake inline content for a receipt.
-                if (_absent_file_claim(clause) if not counts else
-                        self._contradicted(clause, counts, len(files), qualified)):
+                if (_absent_file_claim(clause) if not evidence.total else
+                        self._contradicted(clause, evidence, qualified)):
                     continue
                 if kept:
                     kept.append(join)
@@ -92,40 +131,36 @@ class Batch:
                     remainder = remainder.rstrip() + sentence[-1]
                 yield sentence, remainder
 
-    def _contradicted(self, sentence, counts, total, qualified):
+    @staticmethod
+    def _contradicted(sentence, evidence, qualified):
         words = _claim_text(sentence)
         if not words or not _SUCCESS.search(words):
             return False
         named = {kind for kind, pattern in _NOUN.items() if pattern.search(words)}
-        if self.failed and _ALL.search(words) and not named:
+        if evidence.failed and _ALL.search(words) and not named:
             # An exception can qualify "all files" across a clause boundary.
             return not qualified
         # A product being available, or a document created by someone else,
         # is not the agent claiming a delivery.
         receipt = _ATTACHED.search(words) or (_OUTPUT.search(words) and _HAS_STATUS.search(words))
-        if receipt and any(not counts[kind] for kind in named & self.failed.keys()):
+        if receipt and any(not evidence.counts[kind] for kind in named & evidence.failed.keys()):
             return True
         for m in _NUMBER.finditer(words):
             count = _NUM.get(m[1], int(m[1]) if m[1].isdigit() else 0)
             kind = next((k for k, pattern in _NOUN.items() if pattern.search(m[2])), None)
-            if count > (counts[kind] if kind in self.failed or kind in self.unmatched else total):
+            if count > evidence.counts.get(kind, evidence.total):
                 return True
         return False
 
-    def reminder(self):
-        names = ", ".join(sorted({step.tool for step in self.failed.values()}))
-        return (f"Partial delivery. Failed writes: {names}. Keep the successful files. Never repeat successful "
-                "actions. Check the errors above. Correct only the missing output if possible, otherwise "
-                "state what was not delivered. Do not claim that everything is ready.")
-
     def settle(self, content, files, lang):
-        corrections = dict(self._corrections(content, files))
+        evidence = self.evidence(files)
+        corrections = dict(self._corrections(content, evidence))
         if not corrections:
             return content
-        labels = ", ".join(_LABEL[k] for k in self.failed)
-        if not files:
+        labels = ", ".join(_LABEL[k] for k in evidence.failed)
+        if not evidence.total:
             note = ("Aucun fichier n’a été créé." if lang == "fr" else "No file was created.")
-        elif len(self.failed) > 1:
+        elif len(evidence.failed) > 1:
             note = (f"Certains fichiers n’ont pas pu être créés ({labels}). Les autres restent disponibles."
                     if lang == "fr" else f"Some files could not be created ({labels}). The others are still available.")
         elif labels:
@@ -133,7 +168,7 @@ class Batch:
                     if lang == "fr" else f"One {labels} file could not be created. The other files are still available.")
         else:
             # The titles differ. A numerical overstatement is provable, the missing target is not.
-            n = len(files)
+            n = evidence.total
             if lang == "fr":
                 note = "Un fichier est joint à ce message." if n == 1 else f"{n} fichiers sont joints à ce message."
             else:

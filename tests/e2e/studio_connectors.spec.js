@@ -111,6 +111,9 @@ async function run(browser, cfg) {
   await page.waitForSelector("#sd-tab-servers");
   check(!(await page.evaluate(() => [...document.scripts, ...document.querySelectorAll("link")].some((x) => /studio-connectors/.test(x.src || x.href || "")))), "the library's code and style are not loaded before it is opened");
   await page.click("#sd-tab-servers");
+  check(await page.locator("#sd-srv-mine").evaluate(el =>
+    el.offsetHeight >= 36 && getComputedStyle(el).backgroundColor !== getComputedStyle(el.nextElementSibling).backgroundColor),
+    "the current tab stands out before the catalogue loads");
 
   // ---- the empty tab: the library first, the address flow stays
   await page.waitForSelector("#sd-server-browse");
@@ -232,6 +235,27 @@ async function run(browser, cfg) {
   check((await page.locator("#sd-lib-servers .sd-server").count()) === 2 && (await page.getAttribute("#sd-srv-mine", "aria-pressed")) === "true", "the connectors are ordinary servers in « Mes serveurs »");
   check((await page.locator("#sd-server-new").innerText()).trim() === tx.byUrl, "« Ajouter par adresse » is still there");
   await shot(page, cfg, "6-mine");
+  if (!LIVE) {
+    // Replacement credentials must be tested before they can replace the working connection.
+    const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("bird.studio.v1")).servers.find(s => /coffre/.test(s.url)));
+    const before = await saved();
+    const row = page.locator('#sd-lib-servers .sd-server[data-server="' + before.id + '"]');
+    await row.locator("[data-edit-server]").click();
+    await page.fill("#sd-srv-token", "wrong-replacement");
+    await page.press("#sd-srv-token", "Enter");
+    await page.waitForSelector("#sd-srv-msg.is-info");
+    check(await page.isDisabled("#sd-srv-save"), "a rejected replacement cannot overwrite the saved token");
+    check((await saved()).auth.sealed === before.auth.sealed, "the previous connection is intact");
+    await page.fill("#sd-srv-token", TOKEN);
+    check(await page.isDisabled("#sd-srv-save"), "the new token needs its own successful check");
+    await page.press("#sd-srv-token", "Enter");
+    await page.waitForSelector("#sd-srv-msg.is-ok");
+    check(await page.isEnabled("#sd-srv-save"), "a successful reconnection enables saving again");
+    await shot(page, cfg, "6-reconnect");
+    await page.fill("#sd-srv-url", "invalid");
+    check(await page.isDisabled("#sd-srv-save"), "changing the address invalidates the previous result immediately");
+    await page.press("#sd-srv-url", "Escape");
+  }
 
   // ---- from an agent: the tools are chosen in the sheet
   await page.evaluate(() => {

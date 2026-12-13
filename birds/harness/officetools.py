@@ -685,17 +685,18 @@ def edit(agent, args: dict, run, ctx) -> str:
     after, log = officemap.apply(before, src.name, ops, images=images, formula_checks=checks)
     if after is not None and checks:
         # A first review happens before publishing any part of the batch. Allow an intentional
-        # blank input on an explicit repeat, never silently publish a new circular percentage.
+        # blank input on an explicit repeat, never silently publish a broken reference.
         key = hashlib.sha256(before + json.dumps(ops, sort_keys=True).encode()).digest()
-        cyclic = any(cycle for _, _, cycle in checks)
-        if cyclic or getattr(ctx, "_ratio_review", None) != key:
+        broken = any(invalid for _, _, invalid in checks)
+        if broken or getattr(ctx, "_ratio_review", None) != key:
             ctx._ratio_review = key
             after = None
             log = [f"refused {cell}: {why}" for cell, why, _ in checks]
-            log.append("No part of this batch was applied. Preserve the source columns. "
-                       "For time series compare each series to its own previous value, not another column.")
-            if not cyclic:
-                log.append("Only if the blank is an intentional future input, repeat the same operations.")
+            # Keep retry guidance in the tool error, not in the person's change report.
+            log[-1] += (". How: No part of this batch was applied. Preserve the source columns. "
+                        "For time series compare each series to its own previous value, not another column.")
+            if not broken:
+                log[-1] += " Only if the blank is an intentional future input, repeat the same operations."
     if after is None:
         # nothing was written: the reasons stay on the turn (the answer says what was not done, never a silence)
         _keep(ctx, {"file": src.name, "name": fam[min(fam)].name, "version": version, "from": version,
@@ -995,6 +996,12 @@ _REFUSED_FR = tuple((re.compile(rx, re.S), fr) for rx, fr in (
      "{id} : {f} lit un autre fichier ou un autre programme ; une formule ne lit que ce classeur"),
     (r"^format (?P<f>« .*? ») on (?P<id>.+?): not a number format.*$",
      "{id} : {f} n'est pas un format de nombre"),
+    (r"^(?P<id>.+?): percentage references empty (?P<source>.+)$",
+     "Le pourcentage en {id} utilise la cellule vide {source}."),
+    (r"^(?P<id>.+?): percentage references missing worksheet (?P<source>.+)$",
+     "Le pourcentage en {id} utilise la feuille {source}, absente du classeur."),
+    (r"^(?P<id>.+?): circular reference to its own cell$",
+     "La formule en {id} crée une référence circulaire."),
     (r"^add_chart at (?P<id>.+?): (?P<r>« .*? ») is not a range of this file.*$",
      "graphique en {id} : {r} n'est pas une plage du classeur"),
     (r"^add_chart at (?P<id>.+?): no number in (?P<r>.+)$",
