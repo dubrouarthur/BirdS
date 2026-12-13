@@ -4,6 +4,12 @@
 
 Sur la branche de travail, les 1 472 tests JavaScript et les 241 tests ciblés de l’Atelier ont réussi. Sur la copie de publication, 36 tests Python ont réussi ainsi que les deux scénarios de connexion en navigateur. Le retour simulé depuis Google utilise une nouvelle navigation pour que Playwright intercepte aussi la page de retour. [Priorités et critères de réussite](../ROADMAP.md).
 
+## Vérification de la publication
+
+La révision [16c5bbe3](https://github.com/dubrouarthur/BirdS/commit/16c5bbe3cd7e11cb0f3ccc087530ae9e2434091b) est servie par [askbird.io](https://www.askbird.io/). Le volet Office et dix ressources de l’interface correspondent octet pour octet à la copie testée. Les deux langues de l’Académie chargent la version `e35ea3e665db`.
+
+Sans compte connecté, le service de connexion propose Google. Une demande aléatoire jamais approuvée renvoie `pending` via la fonction de base de données. Le contrôle n’a associé aucun compte et n’a ouvert aucun document. La page de confirmation interdit l’intégration en cadre et le cache. Les trois endpoints d’inférence ont été vérifiés en pause.
+
 ## L’Atelier teste un comportement
 
 Le test de l’herbier démarre sans réponse. Playwright clique sur **Identifier**, puis vérifie que « Chêne » apparaît. Bird exige deux observations indépendantes. Un texte déjà visible au chargement, une interaction sans effet ou un contrôle interrompu ne suffisent pas. L’agent peut fournir des étapes de clic, de saisie fictive et de clavier à `check_page`. Le dernier parcours du tour est rejoué sur la version enregistrée. Les valeurs saisies ne sont pas transmises au tour suivant.
