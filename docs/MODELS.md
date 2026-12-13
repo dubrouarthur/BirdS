@@ -1,6 +1,8 @@
-# Les modèles de Bird : Bird S 4B et Bird 35B (10/12/2026)
+# Les modèles de Bird
 
-Bird propose deux modèles, au choix dans le sélecteur du chat :
+Le chat hébergé donne la priorité à **Bird 35B Fast**, puis à **Bird 35B** et à **Bird S 4B**.
+**Bird35 Factory** intervient en dernier recours, en mode externe (§ 1 bis).
+Bird local propose les deux modèles ci-dessous.
 
 | | **Bird S 4B** (par défaut) | **Bird 35B** |
 |---|---|---|
@@ -14,9 +16,9 @@ Code : `birds/harness/models.py` (le registre : **une** entrée par modèle, tou
 données), `birds/web/models_web.py` (côté serveur du sélecteur), `birds/web/static/model-picker*.js` (le sélecteur) ·
 tests : `tests/test_models.py`, `tests/js/model-picker.test.mjs`.
 
-Sans endpoint 35B configuré, Bird se comporte exactement comme avant : le sélecteur montre Bird 35B grisé
-« Bientôt disponible », aucune requête ne part vers un autre modèle, et chaque valeur de Bird S 4B est celle d'avant
-le registre (vérifié par `tests/test_models.py::test_4b_autonomy_is_exactly_the_harness_defaults`).
+Avec Bird S 4B seul configuré, le sélecteur montre Bird 35B grisé « Bientôt disponible ».
+Les réglages historiques de Bird S 4B sont vérifiés par
+`tests/test_models.py::test_4b_autonomy_is_exactly_the_harness_defaults`.
 
 ## 1. Brancher Bird 35B
 
@@ -66,6 +68,31 @@ d'outils. Cas d'évaluation : `evals/vision/cases.jsonl` (facture, graphique, ta
 `null`), `thinking`, `effort`, `tools`, `context_tokens` (le plus petit de ce qui est servi et du modèle),
 `max_output_tokens`, `local_memory_gb`. Le sélecteur en tire ses indices ; le bouton Réflexion n'apparaît que pour un
 modèle qui réfléchit, et une image jointe à un modèle qui ne lit pas les images est refusée avec une phrase claire.
+
+## 1 bis. Bird35 Factory en mode externe
+
+`bird-35b-factory` est le quatrième profil du chat hébergé. Lorsqu’il est configuré et activé, il peut
+prendre un nouveau tour si aucun des trois modèles prioritaires ne peut répondre. Une conversation en
+cours de génération ne bascule pas vers Factory. Bird local et la démo ne le proposent pas.
+
+**Destination des données.** Un tour confié à Factory envoie les messages nécessaires à la réponse,
+l’historique retenu, les descriptions des outils et les résultats inclus dans le contexte à un service
+externe via Hugging Face Inference Providers. Bird utilise exclusivement `Qwen/Qwen4-35B-A3B` sur
+`https://router.huggingface.co/v1/chat/completions`. L’adresse, le modèle et la route sont fixes.
+
+**Configuration serveur.** Bird lit la première valeur non vide parmi `BIRD_MODEL_35B_FACTORY_API_KEY`,
+`HF_TOKEN` et `HF`, dans cet ordre. Une clé installée pour Bird Image dans `HF_TOKEN` peut donc aussi
+configurer Factory. La clé générique `BIRD_API_KEY` reste exclue. Sans clé compatible, le profil est
+absent de la liste publique. Pour le désactiver indépendamment de Bird Image, utiliser la console
+des modèles (§ 4 bis). Le navigateur ne reçoit aucune clé.
+
+**Disponibilité et limites.** L’état tient compte des échecs des appels réels. Le contrôle de disponibilité
+ne lance aucune génération et ne consulte pas le catalogue `/models` du routeur. Un profil prêt signifie
+que Bird peut tenter la requête. Seul l’appel réel confirme la prise en charge du modèle et les droits
+du compte. Le fournisseur applique son gabarit de conversation. Bird conserve les outils, sans paramètres
+vLLM ni réglage d’effort, et utilise les transcriptions des images. Le budget de Bird est de 32 768 jetons
+de contexte et 8 192 en sortie. L’estimation énergétique reste en attente de mesures propres au service.
+Les tests hors ligne sont dans `tests/test_factory_spec.py`.
 
 ## 2. Ce qui change d'un modèle à l'autre (le registre)
 
@@ -178,6 +205,7 @@ restent ceux du profil du modèle : « Guidé » sur Bird 35B, c'est le harnais 
 | Bird 35B Fast | `agent_loop` | `guided`, `agent`, `agent_loop` | `BIRD_MODEL_35B_FAST_AGENT_SYSTEM` |
 | Bird 35B | `agent_loop` | `guided`, `agent`, `agent_loop` | `BIRD_MODEL_35B_AGENT_SYSTEM` |
 | Bird S 4B | `guided` | `guided` seulement : il n'est pas entraîné à enchaîner seul des appels d'outils et garde ses prompts d'entraînement octet pour octet (`tool_loop = non`, contexte de 8 192 jetons) | `BIRD_AGENT_SYSTEM` |
+| Bird35 Factory | `agent_loop` | `guided`, `agent`, `agent_loop` | `BIRD_MODEL_35B_FACTORY_AGENT_SYSTEM` |
 
 **Qui décide** (`agentsystem.resolve`, un seul résolveur) : le choix enregistré dans la console (`/admin` → Modèles →
 « Système d'agent par modèle ») > la variable d'environnement du modèle (`guided`, `agent` ou `agent_loop`) > le

@@ -92,6 +92,69 @@ def test_switch_write_failure_changes_nothing():
         sw.set({"bird-s-4b"})
 
 
+@pytest.mark.parametrize("env", [None, frozenset(models.PRIORITY)])
+def test_factory_waits_for_confirmed_settings_on_cold_start(env):
+    key = models.BIRD_35B_FACTORY.key
+    sw = model_switch.ModelSwitch(env)
+    seen = []
+    answer = {}
+
+    def rpc(name, args):
+        seen.append(sw.on(key))  # another request while a read is pending
+        return answer
+
+    sw.attach(rpc)
+    assert not sw.on(key) and seen == [False]
+    assert sw.on("bird-35b")  # local inference unaffected
+    with pytest.raises(model_switch.SwitchUnavailable):
+        sw.enabled(fresh=True)
+    answer = {"enabled": None}  # now confirmed that there is no explicit choice
+    assert sw.enabled(fresh=True) == env and sw.on(key)
+    answer = {"enabled": []}
+    assert sw.enabled(fresh=True) == set() and not sw.on(key)
+    answer = {}
+    with pytest.raises(model_switch.SwitchUnavailable):
+        sw.enabled(fresh=True)
+    assert not sw.on(key)
+
+
+def test_delayed_read_and_invalid_ack_do_not_reverse_a_pause():
+    key = models.BIRD_35B_FACTORY.key
+    sw = model_switch.ModelSwitch(frozenset(models.PRIORITY))
+    ack = {"enabled": []}
+
+    def rpc(name, args):
+        if args["op"] == "get":
+            sw.set([])  # a successful pause from the console while this chat read is still pending
+            return {"enabled": [key]}
+        return ack
+
+    sw.attach(rpc)
+    assert not sw.on(key)
+    for rejected in ([], None, [*models.PRIORITY, "not-a-model"]):
+        ack = {"enabled": rejected}
+        with pytest.raises(model_switch.SwitchUnavailable):
+            sw.set(models.PRIORITY)
+        assert not sw.on(key)
+
+
+def test_admin_rejects_a_read_superseded_during_the_stale_tab_check():
+    key = models.BIRD_35B_FACTORY.key
+    sw = model_switch.ModelSwitch()
+    reads = []
+
+    def rpc(name, args):
+        reads.append(args["op"])
+        if len(reads) == 1:
+            assert sw.enabled(fresh=True) == set()
+        return {"enabled": []}
+
+    sw.attach(rpc)
+    with pytest.raises(model_switch.SwitchUnavailable):
+        sw.set([key], previous=[])
+    assert reads == ["get", "get"] and not sw.on(key)
+
+
 # ---------------------------------------------------------------- the priority system honours it
 
 
@@ -315,6 +378,38 @@ def test_console_says_when_the_database_did_not_take_the_choice(capsys):
     r = c.post("/api/admin/models", json={"enabled": ["bird-s-4b"]}, headers=WRITE)
     assert r.status_code == 503 and r.json()["detail"]["code"] == "unavailable"
     assert '"ok": false' in capsys.readouterr().out
+
+
+def test_console_explicit_factory_opt_in_persists_without_resetting_older_choices():
+    key = models.BIRD_35B_FACTORY.key
+    fake = FakeSupabase(fixed_code="123456")
+    original = [k for k in models.PRIORITY if k != key]
+    fake.models_enabled = original.copy()
+    app, _ = _admin(fake)
+    c = TestClient(app)
+    _signed(c)
+    rows = c.get("/api/admin/models").json()["models"]
+    assert [row["id"] for row in rows if row["fallback_only"]] == [key]
+    assert rows[-1]["id"] == key and not rows[-1]["configured"] and not rows[-1]["enabled"]
+    assert [row["id"] for row in rows if row["enabled"]] == original
+
+    def update(before, after):
+        return c.post("/api/admin/models", json={"previous": before, "enabled": after}, headers=WRITE)
+
+    wanted = original + [key]
+    assert update(original, wanted).status_code == 200
+    other, _ = _admin(fake)
+    assert other.state.hosted.switch.on(key) and fake.models_enabled == sorted(wanted)
+    assert update(wanted, original).status_code == 200
+    assert other.state.hosted.switch.enabled(fresh=True) == set(original)
+    assert not other.state.hosted.switch.on(key)
+    stale = update(wanted, [key])
+    assert stale.status_code == 409 and stale.json()["detail"]["code"] == "conflict"
+    assert fake.models_enabled == sorted(original)
+    fake.down = True
+    assert c.get("/api/admin/models").status_code == 503
+    assert update(original, wanted).status_code == 503
+    assert fake.models_enabled == sorted(original)
 
 
 def test_console_without_a_database_keeps_the_choice_in_this_process():

@@ -29,6 +29,23 @@ from birds.harness.history import CHARS_PER_TOKEN
 from .model_switch import ModelSwitch
 
 DEFAULT = models.DEFAULT
+FACTORY = models.BIRD_35B_FACTORY.key
+
+
+class _FactoryStatus(models.Status):
+    """The external router has no per-replica health probe. Only live turns can report an outage."""
+
+    def get(self) -> str:
+        with self._lock:
+            if self.value in ("down", "waking") and self.clock() - self.at < self.ttl:
+                return self.value
+        # Eligible for the next explicit request. Never send a test generation or fetch the router catalogue.
+        return "ready"
+
+
+def _refreshing(status) -> bool:
+    """Status.get can still return a stale outage while its background probe has not answered."""
+    return getattr(status, "_running", False)
 
 
 class Hosted:
@@ -40,9 +57,9 @@ class Hosted:
         (BIRD_MODEL_EVAL): the model a request that names none is answered by. ``switch``: which models the owner
         switched on (birds/web/model_switch.py); none given: every model is on."""
         self.switch = switch if switch is not None else ModelSwitch()
-        self.preferred = preferred if preferred in models.REGISTRY and preferred in (extra or {}) else None
+        self.preferred = preferred if preferred != FACTORY and preferred in models.REGISTRY and preferred in (extra or {}) else None
         # the model the deployment's own backend runs (Bird S 4B; Bird 35B in a Bird local installed with it)
-        self.served = served if models.known(served) else models.DEFAULT
+        self.served = served if models.known(served) and served != FACTORY else models.DEFAULT
         self.default = default_backend
         self.extra = dict(extra or {})
         self.local = local
@@ -50,7 +67,7 @@ class Hosted:
         # system does (models.PRIORITY, owner 10/12/2026: « pour l'instant ne permet pas aux gens de changer de
         # modèle, c'est le système de priorité qui les gère »)
         self.choice = choice
-        self.status = {k: models.Status(b.llm) for k, b in self.extra.items()}
+        self.status = {k: (_FactoryStatus if k == FACTORY else models.Status)(b.llm) for k, b in self.extra.items()}
         if self.extra and default_backend is not None and hasattr(default_backend, "llm"):
             # with a second model configured, the default's own endpoint is watched too: when only one of them
             # answers, the turn goes to that one (owner 10/12/2026)
@@ -59,6 +76,8 @@ class Hosted:
     # ---- switched on by the owner
     def on(self, key: str) -> bool:
         """``key`` is switched on in the console (always on Bird local: it runs the model installed on the computer)."""
+        if key == FACTORY:
+            return not self.local and self.default is not None and self.switch.on(key)
         return self.local or self.switch.on(key)
 
     def all_off(self) -> bool:
@@ -96,16 +115,16 @@ class Hosted:
             if self.default is None:
                 return "not_configured"
             st = self.status.get(key)
-            if cached or self.extra_ready() or self.extra_starting():
+            if cached or self.extra_ready(factory=False) or self.extra_starting():
                 # the 35B answers: the 4B is not probed (a probe wakes a paused machine for nothing, owner
                 # 10/12/2026: « d'abord le 35B puis le 4B »); it starts only if someone picks it. What a live turn
                 # already saw (a failure noted « down ») still counts
                 return "down" if st is not None and st.value == "down" else None
             return "down" if st is not None and st.get() == "down" else None
-        if key not in self.extra:
+        if key not in self.extra or self.default is None:
             return "not_configured"
         st = self.status[key]
-        return "down" if (st.value if cached else st.get()) == "down" else None
+        return "down" if (st.value if cached and key != FACTORY else st.get()) == "down" else None
 
     def alternative(self, key: str) -> str | None:
         """Another configured model that can answer now (the default first), or None. Never on Bird local."""
@@ -114,17 +133,31 @@ class Hosted:
         for other in (*self.ranked(), models.DEFAULT) if not self.choice else (models.DEFAULT, *self.ranked()):
             if other != key and self.on(other) and self.backend(other) is not None and self.why_not(other) is None:
                 return other
-        return None
+        return FACTORY if key != FACTORY and self.factory_ready() else None
 
-    def extra_ready(self) -> str | None:
-        """The first other model whose endpoint answers « ready » now (Bird 35B), or None. Never on Bird local."""
-        if self.local:
+    def extra_ready(self, *, factory: bool = True) -> str | None:
+        """Only consider the external backup after every enabled Bird endpoint, including the 4B, is down."""
+        if self.local or self.default is None:
             return None
+        all_down = True
         for key in self.ranked():
             st = self.status.get(key)
-            if st is not None and st.get() == "ready":
+            state = st.get() if st else None
+            if state == "ready":
                 return key  # the first ready in priority order: the ones after it are not probed (never woken)
+            if state != "down" or _refreshing(st):
+                all_down = False  # starting or unconfirmed: neither wake the 4B nor send data elsewhere
+        if factory and all_down and FACTORY in self.extra and self.on(FACTORY):
+            st = self.status.get(DEFAULT)
+            if self.on(DEFAULT) and (st is None or st.get() != "down" or _refreshing(st)):
+                return None
+            if self.status[FACTORY].get() == "ready":
+                return FACTORY
         return None
+
+    def factory_ready(self) -> bool:
+        """Whether a new chat may use the external backup, never a fallback for an in-flight turn."""
+        return FACTORY in self.extra and self.on(FACTORY) and self.extra_ready() == FACTORY
 
     def extra_starting(self) -> str | None:
         """The first other model last seen « waking » (a restart, a revision update), or None. While it starts, the
@@ -134,19 +167,21 @@ class Hosted:
             return None
         for key in self.ranked():
             st = self.status.get(key)
-            if st is not None and st.value == "waking":
+            if st is not None and (st.value == "waking" or (_refreshing(st) and st.value != "ready")):
                 return key
         return None
 
     def ranked(self) -> list[str]:
-        """The other configured models switched on, in priority order (models.PRIORITY; any unlisted one after)."""
+        """Bird's own additional endpoints. The external router is never in the in-turn fallback chain."""
         order = {k: i for i, k in enumerate(models.PRIORITY)}
-        return sorted((k for k in self.extra if self.on(k)), key=lambda k: order.get(k, len(order)))
+        return sorted((k for k in self.extra if k != FACTORY and self.on(k)), key=lambda k: order.get(k, len(order)))
 
     def next_after(self, key: str) -> str | None:
         """The model that takes over when ``key`` fails in a turn: the next one in priority order already seen
         « ready » (never probed: a probe would wake it), else the default model; None when the default model is
         switched off (the turn then says the chosen model is waking, never moves to a model the owner put away)."""
+        if key == FACTORY:
+            return None
         keys = [k for k in (*self.ranked(), models.DEFAULT)]
         for other in keys[keys.index(key) + 1:] if key in keys else keys:
             st = self.status.get(other)
@@ -162,6 +197,8 @@ class Hosted:
         if ready or self.on(models.DEFAULT):
             return ready or models.DEFAULT
         ranked = self.ranked()
+        if not ranked and FACTORY in self.extra and self.on(FACTORY):
+            return FACTORY  # only enabled model, even during its cooldown; never wake a disabled endpoint
         return next((k for k in ranked if self.why_not(k) is None), ranked[0] if ranked else models.DEFAULT)
 
     def preselected(self) -> str:
@@ -179,9 +216,13 @@ class Hosted:
         out = []
         start = self.preselected()
         for key, m in models.REGISTRY.items():
+            if key == FACTORY and (self.local or key not in self.extra):
+                continue
             # preselected() already checked the priority chain. Listing a hidden
             # backup must not start a paused replica or delay the health response.
             why = self.why_not(key, cached=not self.choice and key != start)
+            if key == FACTORY and key != start and why is None:
+                why = "disabled"  # shown as a reserve; manual selection cannot override the priority chain
             # With a single hosted backend the health probe belongs to endpoint.model_state,
             # not this selector. Reuse its observation for display without probing or changing routing.
             if (hosted_state == "down" and not self.local and not self.extra
@@ -195,7 +236,7 @@ class Hosted:
     # ---- one turn
     def choose(self, asked: str | None) -> tuple[str, str | None]:
         """(the key that answers, the notice code or None). No ``model`` sent: the default, silently."""
-        if not self.choice and not self.local:
+        if asked == FACTORY or (not self.choice and not self.local):
             asked = None  # the priority system chooses (a page that still sends a model is not followed)
         if not asked and self.preferred:
             asked = self.preferred  # an evaluation run (BIRD_MODEL_EVAL): checked as if the page had sent it
@@ -232,6 +273,8 @@ class Hosted:
         return current
 
     def backend(self, key: str):
+        if key == FACTORY and (self.local or self.default is None):
+            return None
         if key == models.DEFAULT or (self.local and key == self.served):
             return self.default
         return self.extra.get(key)
@@ -243,14 +286,18 @@ class Hosted:
         if self.local:
             return self.default
         key = self.extra_ready() or self.extra_starting()
+        if key == FACTORY:
+            return None  # background work cannot silently export data through the chat backup
         if key:
             return self.extra.get(key)
         if not self.on(models.DEFAULT):  # the default switched off in the console: the first model switched on
-            return self.extra.get(self.first_choice()) or self.default
+            return next((self.extra[k] for k in self.ranked()), None)
         return self.default
 
     def for_turn(self, key: str, emit=None):
         """The backend for one turn (a shallow copy with its own TurnClient for a model other than the default)."""
+        if key == FACTORY and not self.on(key):
+            return self.current()
         base = self.backend(key)
         if base is None:
             return self.default
@@ -305,7 +352,15 @@ def build_extra(s, harness_config, fetch_client) -> dict:
         m = models.REGISTRY.get(key)
         if m is None or key == models.DEFAULT:
             continue
-        llm = CompletionsClient(epnt.base_url, epnt.model, epnt.api_key, timeout=s.max_seconds)
+        if key == FACTORY:
+            if (not (epnt.api_key or "").strip() or epnt.base_url != models.FACTORY_BASE_URL
+                    or epnt.model != m.served or epnt.route != "chat"):
+                continue
+            from birds.harness.factory import FactoryClient
+
+            llm = FactoryClient(epnt.api_key, timeout=s.max_seconds)
+        else:
+            llm = CompletionsClient(epnt.base_url, epnt.model, epnt.api_key, timeout=s.max_seconds)
         llm.model_spec = m  # its thinking kwargs on the chat route, its sampling for the answers (models.sampling_of)
         llm.route = epnt.route  # raw | chat | auto (models.ModelSpec.route, BIRD_MODEL_35B_ROUTE)
         llm.served_context = epnt.context  # what the deployment says it serves (read by codearms.think_room only)
@@ -313,7 +368,8 @@ def build_extra(s, harness_config, fetch_client) -> dict:
             # the context the engine serves, known from the start: no refused request to learn it (llm.py; its
             # characters per token are then read from the endpoint's own answers)
             llm.context_limit = epnt.context
-        llm = answer_cache.wrap(llm, s)
+        if key != FACTORY:
+            llm = answer_cache.wrap(llm, s)
         cfg = {**harness_config(s), **m.config()}
         if epnt.context:  # the context this endpoint is said to serve (e.g. BIRD_MODEL_35B_FAST_CONTEXT)
             cfg["context_tokens"] = int(epnt.context)

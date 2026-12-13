@@ -190,6 +190,8 @@ export const GIT_STRINGS = {
     "git.branch.made": "Branche « {name} » créée",
     "git.branch.switched": "Sur la branche « {name} »",
     "git.loading": "Chargement du projet…",
+    "git.read.failed": "Impossible d’actualiser le projet. L’aperçu reste disponible.",
+    "git.read.retry": "Actualiser le projet",
     "git.lost":
       "Ce projet n'est plus sur le serveur (stockage temporaire). Recréez-le à partir des fichiers du canevas, ou importez le .bundle exporté.",
     "git.lost.recreate": "Recréer à partir du canevas",
@@ -324,6 +326,8 @@ export const GIT_STRINGS = {
     "git.branch.made": "Branch “{name}” created",
     "git.branch.switched": "On branch “{name}”",
     "git.loading": "Loading the project…",
+    "git.read.failed": "Couldn’t refresh the project. The preview is still available.",
+    "git.read.retry": "Refresh project",
     "git.lost":
       "This project is no longer on the server (temporary storage). Create it again from the canvas's files, or import the .bundle you exported.",
     "git.lost.recreate": "Create again from the canvas",

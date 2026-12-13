@@ -125,8 +125,8 @@ class ModelSpec:
     key: str  # the id the page sends and stores (« bird-s-4b »)
     label: str  # the product name shown (« Bird S 4B »)
     served: str  # default served model name (vLLM --served-model-name)
-    env_base: str  # environment variable of the endpoint URL
-    env_model: str  # environment variable of the served name
+    env_base: str | None  # endpoint URL variable, None for a fixed destination
+    env_model: str | None  # served name variable, None for a fixed model
     env_key: str  # environment variable of the API key (read from the environment only)
     context_tokens: int  # the context window the model is trained for (the engine's own may be smaller)
     max_tokens: int  # per generation
@@ -335,12 +335,11 @@ BIRD_35B = ModelSpec(
     # what one turn sends to the model: at most 8 images, longest side 1 568 px (re-encoded below it), 5 MB each
     image_limits={"count": 8, "side": 1568, "bytes": 5_000_000},
     identity={
-        "fr": "Ton modèle est Bird 35B : 35 milliards de paramètres, conçu en France par Bird Models. Quand on te "
-              "demande qui tu es, quel est ton modèle ou ta taille, réponds que tu es Bird et que ton modèle est "
-              "Bird 35B, 35 milliards de paramètres, conçu en France ; ne cite aucun autre nom de modèle ni d'éditeur.",
-        "en": "Your model is Bird 35B: 35 billion parameters, designed in France by Bird Models. When asked who you "
-              "are, which model you are or how large, answer that you are Bird and that your model is Bird 35B, "
-              "35 billion parameters, designed in France; never name another model or maker.",
+        "fr": "Ton modèle est Bird 35B : 35 milliards de paramètres, conçu en France par Bird Models par "
+              "entraînement supplémentaire. Ton nom d’assistant est Bird. Distingue ce nom de l’origine technique "
+              "du modèle si on te la demande.",
+        "en": "Your model is Bird 35B: 35 billion parameters, designed in France by Bird Models through fine-tuning. "
+              "Your assistant name is Bird. Distinguish your name from the technical origin when asked about it.",
     },
     # the GGUF build (llama.cpp): files split in parts (llama.cpp opens the first and reads the rest), the vision
     # projector at the repository's root. Memory = weights + vision + context cache + the system
@@ -375,11 +374,45 @@ BIRD_35B_FAST = replace(
     local_files=None,
 )
 
-REGISTRY: dict[str, ModelSpec] = {m.key: m for m in (BIRD_S_4B, BIRD_35B, BIRD_35B_FAST)}
+# External chat provider. Keep its credentials, destination and capabilities separate from the hosted builds.
+FACTORY_BASE_URL = "https://router.huggingface.co/v1"
+BIRD_35B_FACTORY = ModelSpec(
+    key="bird-35b-factory",
+    label="Bird35 Factory",
+    served="Qwen/Qwen4-35B-A3B",
+    env_base=None,
+    env_model=None,
+    env_key="BIRD_MODEL_35B_FACTORY_API_KEY",
+    env_system="BIRD_MODEL_35B_FACTORY_AGENT_SYSTEM",
+    route="chat",
+    local=False,
+    context_tokens=32_768,  # conservative Bird budget, regardless of the inference provider
+    max_tokens=8192,
+    history_tokens=8192,
+    history_msg_tokens=4096,
+    params_b=35.0,
+    active_params_b=3.0,
+    # The remote provider owns its template. No vLLM switches, effort levels or native image claims.
+    template="chat_template_35b.jinja",
+    think_close="</think>",
+    thinking_off={},
+    thinking_on={},
+    tool_loop=True,
+    autonomy=replace(LOOSE, max_context_chars=60_000, code_tokens=8192, code_patch_tokens=8192),
+    code_env=CODE_ENV,
+    description={"fr": "Modèle de secours hébergé par un service externe",
+                 "en": "Backup model hosted by an external service"},
+    identity={"fr": "Tu es Bird. Pour ce tour, ton modèle est Bird35 Factory. Si on te demande sa base technique, "
+                    "il utilise Qwen4-35B-A3B via Hugging Face Inference Providers, sans l’adaptation de Bird 35B.",
+              "en": "You are Bird. For this turn, your model is Bird35 Factory. If asked about its technical origin, "
+                    "it uses Qwen4-35B-A3B via Hugging Face Inference Providers without the Bird 35B fine-tuning."},
+)
+
+REGISTRY: dict[str, ModelSpec] = {m.key: m for m in (BIRD_S_4B, BIRD_35B, BIRD_35B_FAST, BIRD_35B_FACTORY)}
 
 # the order the hosted models are tried in: the first that answers takes the conversation (owner 10/12/2026: the
 # priority system chooses the model, people do not)
-PRIORITY: tuple[str, ...] = ("bird-35b-fast", "bird-35b", "bird-s-4b")
+PRIORITY: tuple[str, ...] = ("bird-35b-fast", "bird-35b", "bird-s-4b", BIRD_35B_FACTORY.key)
 
 
 def spec(key: str | None) -> ModelSpec:
@@ -431,7 +464,16 @@ def _inference_endpoint(url: str | None) -> bool:
 
 def endpoint(m: ModelSpec, env: Mapping[str, str]) -> Endpoint | None:
     """The endpoint configured for ``m`` in ``env``, or None (not configured)."""
-    get = lambda k: (env.get(k) or "").strip() or None  # noqa: E731
+    def get(k):
+        if not k:
+            return None
+        return (env.get(k) or "").strip() or None
+
+    if m.key == BIRD_35B_FACTORY.key:
+        # A provider token must never follow an endpoint, route or served-name override.
+        factory = BIRD_35B_FACTORY
+        token = get(factory.env_key) or get("HF_TOKEN") or get("HF")
+        return Endpoint(FACTORY_BASE_URL, factory.served, token, "chat", factory.context_tokens) if token else None
     base = get(m.env_base)
     if not base:
         return None
@@ -513,7 +555,8 @@ class Rendered(str):
         if not other.rstrip().endswith("</think>"):
             return text
         kwargs = dict(self.chat.get("kwargs") or {})
-        kwargs["enable_thinking"] = False
+        if "enable_thinking" in kwargs:
+            kwargs["enable_thinking"] = False
         if "reasoning_effort" in kwargs:
             kwargs["reasoning_effort"] = "off"
         kwargs.pop("preserve_thinking", None)
@@ -848,7 +891,7 @@ def capabilities(m: ModelSpec, context: int | None = None) -> dict:
     # the context said is the one the engine serves: a model whose deployment says it (env_context) and did not
     # shows none, never its trained window (« Contexte 1 M » while the engine runs -c 32768)
     ctx = min(context, m.context_tokens) if context else (None if m.env_context else m.context_tokens)
-    return {"images": "native" if m.vision else "read", "thinking": True, "effort": bool(m.effort_key),
+    return {"images": "native" if m.vision else "read", "thinking": bool(m.thinking_on), "effort": bool(m.effort_key),
             "effort_levels": levels, "tools": True, "context_tokens": int(ctx) if ctx else None,
             "max_output_tokens": m.max_tokens, "local_memory_gb": q.get("min_memory_gb")}  # fmt: skip
 

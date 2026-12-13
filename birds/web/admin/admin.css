@@ -1097,6 +1097,7 @@ code {
 .cache-foot {
   font-size: var(--fs-xs);
   max-inline-size: 90ch;
+  overflow-wrap: anywhere;
 }
 @media (max-width: 720px) {
   .table td.cell-email .cache-terms {
@@ -1439,6 +1440,15 @@ code {
 .model-card.is-off {
   background: var(--surface-2);
 }
+.model-backup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  row-gap: var(--sp-2);
+}
+.model-backup .model-line {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+}
 .model-main {
   flex: 1 1 auto;
   min-inline-size: 0;
@@ -1472,6 +1482,7 @@ code {
   background: var(--eco);
 }
 .model-state.is-off .model-dot,
+.model-state.is-missing .model-dot,
 .model-state.is-notconf .model-dot {
   background: var(--control-line);
 }
@@ -1479,6 +1490,7 @@ code {
   background: var(--warn-ink);
 }
 .model-state.is-off,
+.model-state.is-missing,
 .model-state.is-notconf {
   color: var(--muted);
 }

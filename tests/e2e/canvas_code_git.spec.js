@@ -30,7 +30,8 @@ async function say(page, text) {
     await page.locator('#canvas [data-k="close"]').click();
   const previous = await page.locator(".turn-bird").count();
   await page.fill("#composer-input", text);
-  await page.keyboard.press("Control+Enter");
+  if (await page.evaluate(() => navigator.maxTouchPoints > 0)) await page.locator("#btn-send").tap();
+  else await page.keyboard.press("Control+Enter");
   await page.locator(".turn-bird").nth(previous).waitFor({ state: "attached" });
   await idle(page);
   if (await page.evaluate(() => matchMedia("(max-width: 1000px)").matches)) await openReady(page);
@@ -114,6 +115,7 @@ async function run(name, options, { scheme = "light" } = {}) {
   const { asked } = access;
 
   await page.goto(URL);
+  await page.locator("#starters .starter").first().waitFor();
 
   await say(page, "Crée une landing page pour une boulangerie");
   await page.waitForSelector("#canvas:not([hidden]) [data-k='tab-project']", { timeout: 20000 });

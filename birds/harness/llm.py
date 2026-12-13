@@ -308,6 +308,7 @@ class CompletionsClient:
     WAKE_SHARE = 0.6
     # a dropped connection or a 5xx before any text: asked again this many times, RETRY_BASE_S x 2^n with jitter
     RETRIES = 2
+    allow_model_alias = True
     RETRY_BASE_S = 1.0
 
     def __init__(
@@ -378,7 +379,7 @@ class CompletionsClient:
                 if r.status_code >= 300:
                     detail = r.read()[:400].decode("utf-8", "replace")
                     err = _http_error(r.status_code, detail)
-                    alias = _sole_alias(detail) if err.kind == "unknown_model" else None
+                    alias = _sole_alias(detail) if self.allow_model_alias and err.kind == "unknown_model" else None
                     if not alias or body.get("model") == alias:
                         raise err
                     # the endpoint was restarted under another served name (vLLM names the model after its

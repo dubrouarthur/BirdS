@@ -314,6 +314,7 @@
 
 /* the panel */
 .acct-modal .acct-body {
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 .acct-modal .acct-title {
@@ -364,43 +365,33 @@
 }
 .acct-usage {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
-  padding: 14px 16px;
+  padding: 14px 16px 0;
+  font-variant-numeric: tabular-nums;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--bg);
+}
+/* The sign-in prompt follows the visitor's quota. */
+.acct-usage + .acct-lead {
+  font-weight: 600;
+  margin-block-end: -6px;
+}
+@media (max-width: 460px) {
+  .acct-modal .acct-body:has(.acct-usage) {
+    gap: 13px;
+    padding: 16px;
+  }
+  .acct-usage {
+    padding-inline: 12px;
+  }
 }
 .acct-sub {
   font-size: 0.8rem;
   font-weight: 600;
   letter-spacing: 0.02em;
   color: var(--muted);
-}
-.acct-meter {
-  display: grid;
-  gap: 6px;
-}
-.acct-meter-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: 0.9rem;
-  color: var(--ink);
-}
-.acct-meter-head .acct-count {
-  font-variant-numeric: tabular-nums;
-  color: var(--ink-2);
-}
-.acct-bar {
-  block-size: 4px;
-  border-radius: 2px;
-  background: var(--line);
-  overflow: hidden;
-}
-.acct-bar > span {
-  display: block;
-  block-size: 100%;
-  background: var(--accent);
 }
 .acct-actions {
   display: flex;

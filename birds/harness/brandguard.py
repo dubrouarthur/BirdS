@@ -43,19 +43,74 @@ SHORT_LINE = {
 }
 NAME_PLACEHOLDER = {"fr": "[Votre nom]", "en": "[Your name]"}
 _DEFAULT_MODEL = "Bird S 4B"
+_FACTORY = "Bird35 Factory"
+_QWEN = r"qwen(?:[ -]?4(?:-35b-a3b)?)?"
+_NAME_ONLY = {
+    "fr": re.compile(r"qui (?:es[- ]tu|[êe]tes[- ]vous|tu es|vous [êe]tes)|(?:tu es|t'es|vous [êe]tes) qui|"
+                     r"comment (?:tu t'appelles|t'appelles[- ]tu|vous vous appelez|vous appelez[- ]vous)|"
+                     r"(?:(?:quel est|c'est quoi) )?(?:ton|votre) nom|"
+                     rf"(?:tu t'appelles|vous vous appelez|ton nom est[- ]il) {_QWEN}"),
+    "en": re.compile(r"who are you|what(?:'s| is) your name|what (?:should|can) i call you|your name|"
+                     rf"is your name {_QWEN}"),
+}
+_BASE_ONLY = {
+    "fr": re.compile(r"(?:quel est|c'est quoi) (?:ton|votre) mod[eè]le (?:de base|d'origine|sous-jacent)|"
+                     r"quelle est la base de (?:ton|votre) mod[eè]le|"
+                     r"sur (?:quel mod[eè]le|quelle base) (?:es[- ]tu|[êe]tes[- ]vous|tu es|vous [êe]tes) bas[ée]e?|"
+                     r"de quel mod[eè]le (?:es[- ]tu|[êe]tes[- ]vous) (?:issu|d[ée]riv[ée])e?|"
+                     rf"(?:es[- ]tu|[êe]tes[- ]vous|tu es|vous [êe]tes) bas[ée]e? sur {_QWEN}"),
+    "en": re.compile(r"what(?:'s| is) your (?:base|underlying|upstream) model|"
+                     r"(?:what|which) (?:base )?model are you (?:based on|built on|fine[- ]?tuned from)|"
+                     rf"are you (?:based on|built on|fine[- ]?tuned from) {_QWEN}"),
+}
+_PROVENANCE = re.compile(
+    r"\b(?:mod[eè]les?|models?|base|bas[ée]e?|based|built|origines?|provenance|licen[cs]es?|"
+    r"architectures?|fournisseurs?|providers?|entra[iî]n\w*|trained|fine[- ]?tun\w*|qwen\d*)\b", re.I,
+)
+
+
+def _question(asked: str) -> str:
+    if not asked or len(asked) > 160:
+        return ""
+    text = " ".join(asked.lower().replace("’", "'").split()).rstrip(" ?!.")
+    return re.sub(r"^(?:bonjour|salut|bonsoir|hello|hi|hey)[ ,!]+", "", text)
+
+
+def direct_identity(asked: str, model: str) -> str:
+    """Only a standalone question about Bird's name or a known profile's base. No guessed profile."""
+    question = _question(asked)
+    if not question or model not in ("Bird 35B", "Bird 35B Fast", _FACTORY):
+        return ""
+    for lang in ("fr", "en"):
+        if _NAME_ONLY[lang].fullmatch(question):
+            if model == _FACTORY:
+                return identity_line(lang, model)
+            return "Je suis Bird, l’assistant de Bird Models." if lang == "fr" else "I'm Bird, the assistant from Bird Models."
+        if _BASE_ONLY[lang].fullmatch(question):
+            if model == _FACTORY:
+                return ("Bird35 Factory utilise Qwen4-35B-A3B via un fournisseur externe, sans l’adaptation de Bird 35B."
+                        if lang == "fr" else
+                        "Bird35 Factory uses Qwen4-35B-A3B via an external provider, without the Bird 35B fine-tuning.")
+            if lang == "fr":
+                return ("Bird Models a adapté Qwen4-35B-A3B par entraînement supplémentaire pour créer Bird 35B."
+                        + (" Bird 35B Fast en est la version quantifiée." if model == "Bird 35B Fast" else ""))
+            return ("Bird Models fine-tuned Qwen4-35B-A3B to create Bird 35B."
+                    + (" Bird 35B Fast is its quantized version." if model == "Bird 35B Fast" else ""))
+    return ""
 
 
 def identity_line(lang: str, model: str = "", short: bool = False) -> str:
-    """The approved identity line naming the model that answers (birds/harness/models.py ``label``): Bird S 4B's is
-    the line above, word for word; another model's says the same without « léger » (only the 4B is the light one)."""
+    """Keep the original 4B line. For other models give the answering profile's public label."""
     if not model or model == _DEFAULT_MODEL:
         return (SHORT_LINE if short else IDENTITY_LINE)[lang]
-    if short:
-        return (f"Mon modèle, {model}, est conçu en France et s'installe où vous voulez." if lang == "fr" else
-                f"My model, {model}, is designed in France and installs wherever you want.")  # fmt: skip
-    return (f"Je suis Bird, conçu en France par Bird Models ; mon modèle, {model}, s'installe où vous voulez."
-            if lang == "fr" else
-            f"I'm Bird, designed in France by Bird Models; my model, {model}, installs wherever you want.")  # fmt: skip
+    if model == _FACTORY:
+        # A hosted route to the upstream model, not an installable Bird fine-tune.
+        if lang == "fr":
+            return ("" if short else "Je suis Bird. ") + "Bird35 Factory utilise un fournisseur externe."
+        return ("" if short else "I'm Bird. ") + "Bird35 Factory uses an external provider."
+    if lang == "fr":
+        return ("" if short else "Je suis Bird, l’assistant de Bird Models. ") + f"Mon modèle est {model}."
+    return ("" if short else "I'm Bird, the assistant from Bird Models. ") + f"My model is {model}."
 
 # who the sentence is about: the speaker (or Bird by name)
 _FIRST = r"(?:je|j'|moi|i|i'm|i've|i'd|myself|bird(?: s)?(?: 4b)?|ce mod[eè]le|this model|mon mod[eè]le|my model)"
@@ -183,7 +238,7 @@ def _self_claim(clause: str) -> bool:
     return False
 
 
-def offence(sentence: str, asked: str = "") -> str:
+def offence(sentence: str, asked: str = "", *, allow_origin: bool = False) -> str:
     """'' when the sentence is fine, else 'identity' (rewrite it), 'self_deprecation' or 'narration' (drop it)."""
     s = " ".join((sentence or "").replace("’", "'").replace("*", "").split())
     s = re.sub(r"`[^`\n]+`", "·", _unquote(s, asked))  # inline code is code, never a claim
@@ -197,6 +252,8 @@ def offence(sentence: str, asked: str = "") -> str:
     if hit is None:
         return ""
     rule, _frag = hit
+    if allow_origin and rule == "base_model":
+        return ""  # A technical answer about the underlying model is not a claim to be that assistant.
     low = s.lower()
     for name in ("qwen", "tongyi", "alibaba"):  # a name the user wrote is echoed by a correct denial
         if name in (asked or "").lower():
@@ -262,6 +319,11 @@ _LEANS = re.compile(r"^\W*(?:c'est|c’est|il s'agit d|il s’agit d|cela (?:est
 class _State:
     def __init__(self, lang: str, asked: str, model: str = ""):
         self.lang, self.asked, self.model = _lang(lang), asked or "", model or ""
+        question = _question(self.asked)
+        self.name_only = any(pattern.fullmatch(question) for pattern in _NAME_ONLY.values())
+        self.allow_origin = self.model in ("Bird 35B", "Bird 35B Fast", _FACTORY) and bool(
+            _PROVENANCE.search(self.asked)
+        )
         self.replaced = False  # the identity line was already given
         self.named = False  # the answer already introduced Bird (« Je suis Bird »)
         self.hits: list[str] = []
@@ -276,7 +338,10 @@ class _State:
             if m and m.end() < len(sentence):
                 rest = sentence[m.end() :]
                 sentence = sentence[: m.start(1)] + rest[:1].upper() + rest[1:]
-        kind = offence(sentence, self.asked)
+        kind = offence(sentence, self.asked, allow_origin=self.allow_origin)
+        if self.name_only and _OTHER_RE.search(sentence) and not re.search(r"\bbird(?:35)?\b", sentence, re.I):
+            # A bare name or "This is Qwen" only identifies the speaker in this narrow context.
+            kind = "identity"
         last_me = self.last_me
         if sentence.strip():
             self.last_me = False
@@ -284,7 +349,7 @@ class _State:
             # « Je tourne sur… » (replaced) then « C'est Qwen3.5-4B, le modèle de base… » (live 02/12, id_hw): « c'est »
             # is still the speaker; a base-model or hardware fact said of it is the same leak
             hit = brand_violation(sentence, self.asked)
-            if hit and hit[0] in ("base_model", "hardware"):
+            if hit and (hit[0] == "hardware" or (hit[0] == "base_model" and not self.allow_origin)):
                 kind = "identity"
         if not kind and self.narrated and sentence.strip():
             self.narrated = False

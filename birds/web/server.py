@@ -735,6 +735,8 @@ def build_server_backend(s: Settings) -> Backend | None:
     # the model behind BIRD_BASE_URL (BIRD_SERVED_MODEL): Bird S 4B, as always, or Bird 35B in a Bird local installed
     # with it; then its profile (template, identity, vision, autonomy, budgets) applies, exactly as on its own endpoint
     m = models.spec(getattr(s, "served_model", None))
+    if m.key == models.BIRD_35B_FACTORY.key:
+        raise ValueError("The provider backup cannot be used as the primary endpoint")
     client = CompletionsClient(s.base_url, s.model, s.api_key, timeout=s.max_seconds)
     config, history = harness_config(s), (s.history_tokens, s.history_msg_tokens)
     config["context_tokens"] = m.context_tokens  # Bird S 4B: 8 192, what its deployments serve (agent._fit_window)
@@ -1599,6 +1601,11 @@ def create_app(
             raise
         if mode == "server":
             llm = getattr(server, "llm", None)
+            if not getattr(app.state, "bird_local", None) and selector.factory_ready():
+                # The public connectivity check may not consume provider credits or wake another endpoint.
+                return {"ok": True, "status": "configured", "message": (
+                    "Backup configured. No message was sent." if body.lang == "en" else
+                    "Secours configuré. Aucun message envoyé.")}
             if not getattr(app.state, "bird_local", None) and not selector.on(models_web.DEFAULT):
                 if selector.all_off():
                     return {"ok": False, "status": "models_disabled", "message": ep.explain("models_disabled", body.lang)}
@@ -1665,6 +1672,8 @@ def create_app(
         backend, _ = backend_for(mode, request)
         if mode == "server" and not getattr(app.state, "bird_local", None):
             if (first := selector.extra_ready()) is not None:
+                if first == models_web.FACTORY:
+                    return {"title": "", "source": "none"}  # never export a conversation to generate its title
                 # the title by the model the conversation runs on (Bird 35B first): never a paused 4B woken for it
                 backend = selector.backend(first) or backend
             elif not selector.on(models_web.DEFAULT):
@@ -2220,6 +2229,13 @@ def create_app(
                                   body.agent_plan.token if body.agent_plan is not None else None) if t]  # fmt: skip
             if states:
                 model_key = selector.bound(states[0], s.signing_secret, model_key, lambda b: binding_of(b))
+            if model_key == models_web.FACTORY:
+                if not selector.on(model_key):
+                    raise ApiError(503, "models_disabled", ep.explain("models_disabled", "en"))
+                if request.headers.get("x-bird-factory-notice") != model_key:
+                    # A stale tab may still show an internal model. Refresh the notice before any
+                    # transfer, quota debit or consumption of a single-use resume token.
+                    raise ApiError(409, "factory_notice_required", "Review the backup provider before sending.")
             if model_key != models_web.DEFAULT:
                 binding = binding_of(selector.backend(model_key))
         conv = tokens.digest(
@@ -2440,7 +2456,8 @@ def create_app(
             canvas=canvas_in,
             repo=repo_in,
             code_owner=_code_owner(request),
-            atelier_turn=atelier_turn.bind(request, s, model_key) if mode == "server" else None,
+            atelier_turn=(atelier_turn.bind(request, s, model_key)
+                          if mode == "server" and model_key != models_web.FACTORY else None),
             reflexion_levels=reflexion_levels,
             history_cap=history_cap,
             home=body.home.plain() if body.home else None,

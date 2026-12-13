@@ -18,6 +18,19 @@ test("strings: French and English have the same keys and placeholders, none empt
   }
 });
 
+test("queue: a provider switch cannot silently forward a draft prepared for another model", () => {
+  const conv = {}, route = "bird-35b-factory";
+  const first = Q.enqueue(conv, "One");
+  assert.equal(Q.afterTurn(conv, "done", false, route), "pause");
+  Q.remove(conv, first.id);
+  const second = Q.enqueue(conv, "Two", route);
+  assert.equal(Q.afterTurn(conv, "done", false, route), "send");
+  assert.equal(Q.afterTurn(JSON.parse(JSON.stringify(conv)), "done", false, route), "pause");
+  Q.edit(conv, second.id, "Edited");
+  assert.equal(Q.afterTurn(conv, "done", false, route), "pause");
+  assert.equal(Q.afterTurn(conv, "done"), "send");
+});
+
 test("queue: messages wait in order, are edited and removed, and the queue is bounded", () => {
   const conv = {};
   const a = Q.enqueue(conv, "  Et celle du Canada ?  ");

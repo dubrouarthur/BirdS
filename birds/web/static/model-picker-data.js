@@ -3,6 +3,7 @@
 // says which model answered a turn. The server checks the choice again (birds/web/models_web.py).
 
 export const DEFAULT_MODEL = "bird-s-4b";
+const FACTORY = "bird-35b-factory";
 const ID = /^[a-z0-9-]{1,40}$/;
 
 const line = (v) =>
@@ -155,6 +156,13 @@ export function modelForRequest(chosen, health, mode) {
   return mode === "server" && pickerShown(health, mode) && !autoPicked(health, mode)
     ? effectiveModel(chosen, health, mode)
     : undefined;
+}
+
+/** A hosted route, not a stored preference. Automatic selection and a single model omit body.model. */
+export function factoryRoute(chosen, health, mode) {
+  if (mode !== "server" || health?.bird_local || health?.models_off || health?.model_state !== "ready") return "";
+  if (!Array.isArray(health.models) || !health.models.some(row => row?.id === FACTORY && row.available === true)) return "";
+  return effectiveModel(chosen, health, mode) === FACTORY ? FACTORY : "";
 }
 
 /** The product name of ``id`` from /api/health, or ``fallback``. */

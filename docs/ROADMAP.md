@@ -4,6 +4,8 @@
 
 ### Prochaines validations du chat et de l’agent
 
+Le [bilan des retouches successives](measures/edition-reprise-2026-12-13.md) couvre les versions retardées dans l’onglet Projet, le ZIP téléchargé, la conservation des identifiants dans Excel et les compteurs d’utilisation. Le cas de deux onglets écrivant au même instant reste à vérifier.
+
 Le [bilan des contrôles et de l’inférence](measures/agent-controles-et-inference-2026-12-13.md) détaille les essais du 13 décembre sur le Full et les rejeux dans Qwen Code. Le contrôle tactile a été testé en local. La correction de graphique a été vérifiée sur des fichiers PowerPoint rouverts et rendus avec LibreOffice.
 
 La [boucle de correction de l’Atelier](measures/agent-boucle-2026-12-13.md) est vérifiée avec Qwen Code, Chromium et des réponses simulées. Les [300 scénarios hors ligne](measures/bird-benchmark.md) donnent une base reproductible. Voir les [preuves de reprise et de contrôle des livrables](measures/fiabilite-reprise-2026-12-13.md).

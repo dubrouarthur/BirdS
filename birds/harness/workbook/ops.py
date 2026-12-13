@@ -570,6 +570,22 @@ def _rename_table_fields(wb, owner, table, changed):
                         expr.text = rewrite(expr.text, t is table)
 
 
+def _entered_value(cell, value):
+    """The grid sends typing and pasted cells as strings, including identifiers and ordinary amounts."""
+    if not isinstance(value, str) or cell.number_format == "@":
+        return value
+    text = value.strip().replace(",", ".")
+    if not re.fullmatch(r"[-+]?[0-9]+(?:\.[0-9]+)?", text):
+        return value
+    integer, _, fraction = text.lstrip("+-").partition(".")
+    # Never strip postal-code padding or let Excel round an identifier to 15 significant digits.
+    significant = (integer + fraction.rstrip("0")).lstrip("0")
+    if (not fraction and len(integer) > 1 and integer.startswith("0")) or len(significant) > 15:
+        return value
+    number = float(text)
+    return value if number == 0 and significant else number
+
+
 def op_set_values(state, op, touched):
     a = resolve(state, op["range"])
     ws = _ws(state, a.sheet)
@@ -580,11 +596,8 @@ def op_set_values(state, op, touched):
             r, c = a.r0 + i, a.c0 + j
             if r > MAX_ROW or c > MAX_COL:
                 raise PatchError("values outside the sheet", "valeurs hors de la feuille")
-            if isinstance(v, str):
-                x = v.strip()
-                if re.fullmatch(r"[-+]?\d+(?:[.,]\d+)?", x):
-                    v = float(x.replace(",", "."))
-            V.put(ws.cell(r, c), v)
+            cell = ws.cell(r, c)
+            V.put(cell, _entered_value(cell, v))
             touched.add((a.sheet, r, c))
             n += 1
     for t in ws.tables.values():
