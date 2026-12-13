@@ -17,13 +17,17 @@ export function queueOf(conv) {
     .slice(0, MAX_QUEUE);
 }
 
+// A provider notice applies to this draft only. Editing, restoring or syncing it requires a fresh decision.
+const disclosedRoute = new WeakMap();
+
 /** Add `text` at the end. Returns the item, or null (empty text, or the queue is full). */
-export function enqueue(conv, text) {
+export function enqueue(conv, text, disclosed = "") {
   const clean = String(text ?? "").trim().slice(0, MAX_TEXT);
   if (!conv || !clean) return null;
   const list = queueOf(conv);
   if (list.length >= MAX_QUEUE) return null;
   const item = { id: newId(), text: clean, at: Date.now() };
+  if (disclosed) disclosedRoute.set(item, disclosed);
   conv.queue = [...list, item];
   return item;
 }
@@ -66,10 +70,11 @@ function setList(conv, list) {
 
 /** What the end of a turn does with the queue: "send" the next message (the answer ended well), "pause" (Stop, an
  *  error, a question Bird asks back: the person decides), "wait" (a long task's next slice follows), or "none". */
-export function afterTurn(conv, status, unfinished = false) {
-  if (!queueOf(conv).length) return "none";
+export function afterTurn(conv, status, unfinished = false, route = "") {
+  const first = peek(conv);
+  if (!first) return "none";
   if (status === "slice") return "wait"; // a long task goes on with its next slice: the queue waits for its end
-  if (conv.queuePaused || unfinished) return "pause";
+  if (conv.queuePaused || unfinished || (route && disclosedRoute.get(first) !== route)) return "pause";
   return status === "done" ? "send" : "pause";
 }
 

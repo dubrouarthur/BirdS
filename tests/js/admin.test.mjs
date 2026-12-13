@@ -108,6 +108,33 @@ test("« Modèles »: the set sent, the warning before pausing the last one, the
     assert.ok(ADMIN_STRINGS.fr[k] && ADMIN_STRINGS.en[k], k);
 });
 
+test("Factory requires disclosure on activation and when pausing the last primary model", () => {
+  const primary = { id:"bird-35b", enabled:true, configured:true };
+  const absent = { id:"bird-s-4b", enabled:true, configured:false };
+  const ignored = { id:"bird-35b-fast", enabled:false, configured:true };
+  const backup = { id:"bird-35b-factory", enabled:false, configured:true, fallback_only:true };
+  const rows = [primary, absent, ignored, backup];
+  assert.deepEqual(A.modelsAfter(rows, backup.id, true), [primary.id, absent.id, backup.id]);
+  assert.equal(A.modelPrompt(rows, backup, true), "models.backup");
+  assert.equal(A.modelPrompt(rows, primary, false), "models.ask");
+  backup.enabled = true;
+  assert.equal(A.modelPrompt(rows, primary, false), "models.only");
+  assert.equal(A.modelPrompt(rows, backup, false), null);
+  assert.equal(A.modelPrompt(rows, absent, false), null);
+  assert.equal(A.modelStateKey(backup), "models.state.reserve");
+  assert.equal(A.modelStateKey({...backup, configured:false}), "models.state.missing");
+  assert.equal(A.modelStateKey({...backup, reason:"down"}), "models.state.down");
+  assert.deepEqual(A.modelsAfter(rows, backup.id, false), [primary.id, absent.id]);
+  for (const lang of ["fr", "en"]) {
+    const dict = ADMIN_STRINGS[lang];
+    for (const prompt of ["models.backup","models.only","models.ask"]) {
+      assert.ok(dict[prompt + ".title"] && dict[prompt + ".go"]);
+    }
+    assert.match(dict["models.disclosure"], /Hugging Face Inference Providers/);
+    assert.match(dict["models.disclosure"], lang === "en" ? /billed/ : /facturée/);
+  }
+});
+
 test("« Messages »: the muted line and a reply link only to the person's own address", () => {
   const row = { created_at: "2026-12-10T09:30:00+00:00", lang: "en", email: "claire@exemple.fr", mailed_at: "2026-12-10T09:30:01+00:00" };
   const meta = A.messageMeta("fr", row);

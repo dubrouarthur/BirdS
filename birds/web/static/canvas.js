@@ -495,6 +495,16 @@ function gitCtx(a, c = conv, files = null) {
   return {
     a,
     doc: () => current(a),
+    inProject: () => shown() && view.tab === "project",
+    saved: () => {
+      if (!shown()) return;
+      if (view.tab === "project") return render();
+      // Keep the live preview, focus and unsaved editor text in place.
+      const chip = panel.querySelector(".cv-gitchip"), next = gitChip(a);
+      if (!chip || !next) return;
+      for (const k of ["title", "aria-label"]) chip.setAttribute(k, next.getAttribute(k) || "");
+      chip.querySelector(".cv-gitchip-text").textContent = next.textContent;
+    },
     committing: () => gitWriting.has(a) || gitFlushes.has(a.aid),
     files: () => files || cc.filesOf(current(a)),
     headers: () => handlers.headers(),

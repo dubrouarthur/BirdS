@@ -1,9 +1,7 @@
 /* Bird — self-hosted brand type (DM Sans, Plus Jakarta Sans; static/type/), no external resource.
    Logical properties throughout (inline/block), so the layout mirrors correctly in RTL. */
 
-/* Brand (design system, 02/12/2026): obsidian ink + one cobalt accent on a light gallery canvas (#FAFAFC), 1px
-   hairlines, 12px cards, no heavy shadow; dark = obsidian (#0D0D10) with an icy azure accent. Blue is for interaction (links, focus, active states);
-   the restrained green is kept ONLY as the semantic colour of the footprint (leaf, receipt, eco charts). */
+/* Reserve green for environmental impact and blue for interaction. See docs/CHAT_LAYOUT.md for the chat layout and audit notes. */
 /* Brand type (design system): DM Sans for text, Plus Jakarta Sans for display; self-hosted variable woff2
    (static/type/, SIL OFL 1.1), latin + latin-ext only, swapped in when ready. */
 @font-face {
@@ -3184,9 +3182,7 @@ details[open] > summary > .chev {
   overflow-y: auto; /* same scrollbar gutter as the conversation above, so both columns line up */
   scrollbar-gutter: stable;
 }
-/* « Aller à la fin »: a round arrow centred above the message box (as ChatGPT), its words in the title and for
-   screen readers. Centred, it never sits on the end edge where cards keep Copy and Open; 36 px drawn, 44 px to the
-   finger; the conversation keeps room for it below (TURN-10) */
+/* 36 px visible, 44 px hit area. Keep clear of the last answer. */
 .btn-jump {
   position: absolute;
   inset-block-end: calc(100% + 10px);
@@ -3265,8 +3261,7 @@ details[open] > summary > .chev {
 .composer-row > :is(.btn-send, .btn-stop) {
   flex: none;
 }
-/* a phone, once something is typed: « + Outils » keeps its + alone (its name is in the aria label), so the git
-   button, the bird and the model keep their names beside Send */
+/* Collapse the Tools label first. Keep its accessible name. */
 @media (max-width: 480px) {
   .composer:has(#composer-input:not(:placeholder-shown)) .btn-tools-label {
     position: absolute;
@@ -3331,8 +3326,7 @@ details[open] > summary > .chev {
   border-radius: 50%;
   font-size: 1.05rem;
 }
-/* Stop takes Send's place in the same circle (as ChatGPT and Claude): a filled square, neutral, its word for screen
-   readers and in the tooltip; the action row keeps its shape on every message */
+/* Stop replaces Send in place, with a screen-reader label. */
 .btn-stop {
   flex: none;
   inline-size: 36px;
@@ -3355,8 +3349,7 @@ details[open] > summary > .chev {
   color: var(--muted);
 }
 
-/* the legal links (privacy, terms) under the message box of the home screen: present in the page's own HTML
-   (Google's OAuth review reads the home page for a privacy link), gone once a conversation has started */
+/* Keep the OAuth legal links in the initial home HTML. */
 .dock-legal {
   margin: 0;
   padding: 0 6px;
@@ -3388,8 +3381,7 @@ details[open] > summary > .chev {
   }
 }
 
-/* the day's quota without an account (quota.js): a calm card above the message box at the limit; the line that
-   counts the last messages stays in view while typing on a narrow screen */
+/* Guest limits (quota.js). */
 /* in the conversation, after the last answer (never in the dock, where it covered that answer on a phone) */
 .quota-card {
   margin-block: 8px 24px;
@@ -3410,9 +3402,7 @@ details[open] > summary > .chev {
     display: none;
   }
 }
-/* while typing on a narrow screen, the notes give their room to the conversation; keyed to the whole dock (tapping
-   Send does not bring them back mid-tap) and set in app.js (trackTyping), not :focus-within, so a tap in the
-   conversation does not bring them back mid-tap either: the dock would grow and the click land on it */
+/* Use dock state, not focus, to keep Send still during a tap. */
 @media (max-width: 640px) {
   .dock.is-typing .dock-note,
   .dock.is-typing .att-note {
@@ -3434,8 +3424,7 @@ details[open] > summary > .chev {
     display: none;
   }
 }
-/* C10 (UI/UX audit, 10/12/2026): a phone's message box keeps one layout, empty or typed in: the field, then the
-   row « + », « Auto », the model, Send (the one-row idle box changed its buttons under the finger) */
+/* C10. Same layout before and after the first character. */
 @media (max-width: 520px) {
   .dock.has-turns .dock-note:not(.is-quota) {
     display: none;
@@ -6210,9 +6199,7 @@ ol.a4-list > li::before {
   margin-block-end: 10px;
 }
 
-/* ============================================================ touch screens: 44 px targets, 16 px fields
-   One block for the frequent controls (WCAG 2.5.5 / Apple HIG). Pointer: fine (mouse) layouts are untouched; the
-   per-message receipt chip keeps its own size rule above. A 16 px field font stops iOS from zooming on focus. */
+/* Coarse pointers need 44 px targets and 16 px fields. */
 @media (pointer: coarse) {
   .btn-chip,
   .btn-small,
@@ -8837,10 +8824,7 @@ span.wx-tile {
   min-inline-size: 0;
 }
 
-/* ============================================================ first impression (fi-app)
-   The empty chat (animated mark, tagline, promise, starter cards, signature), the welcome dialog, and the shell
-   polish: titles in the brand's heavy sans (like the site and the logo), clearer composer toggles, calmer pages.
-   Tokens only, so light and dark follow; every motion stops under prefers-reduced-motion. */
+/* Home, welcome dialog and page typography. */
 
 .page-title {
   font: 700 clamp(1.75rem, 4.6vw, 2.35rem) / 1.08 var(--display);
@@ -11607,10 +11591,7 @@ span.wx-tile {
   }
 }
 /* ==================================================================== end of « Modifier le graphique » */
-/* ==================================================================== lot 1 (28/11/2026): home, model state, errors
-   One promise under the title, the presentation and the site first among the starters (quick-actions.js), « + Outils » in the message
-   box, the model's real state on the pill and above the message box, its anchored menu, the welcome as a bottom
-   sheet on phones. Tokens only. */
+/* Home, model state and errors (lot 1). */
 
 /* ---- home: one title, one promise (HOME-03); the starters' heading carries what Bird makes */
 .empty-promise {
@@ -11624,8 +11605,7 @@ span.wx-tile {
 .starters {
   grid-template-columns: repeat(12, minmax(0, 1fr));
 }
-/* Présentation, Site & mini-app and Brief du matin lead, side by side: three wide cards (a third of the row each,
-   two rows) with their drawing; the four quick actions follow on one row (a quarter each) */
+/* Three featured actions, then the remaining cards. */
 .starters > li {
   grid-column: span 3;
 }
@@ -11831,6 +11811,33 @@ span.wx-tile {
 .model-status[hidden] {
   display: none;
 }
+.factory-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: var(--accent-soft);
+  overflow-wrap: anywhere;
+}
+.factory-notice .icon {
+  flex: none;
+  color: var(--accent);
+  margin-block-start: 1px;
+}
+.factory-notice strong {
+  display: block;
+  color: var(--ink);
+}
+.main.is-home:has(.factory-notice:not([hidden])):has(#attachments:not([hidden])) .empty :is(.empty-promise, .fi-mark) {
+  display: none;
+}
+@media (max-width: 640px), (max-height: 710px) {
+  .main.is-home:has(.factory-notice:not([hidden])):has(#attachments:not([hidden])) .empty {
+    display: none;
+  }
+}
 .model-status-dot {
   display: inline-block;
   inline-size: 8px;
@@ -12021,8 +12028,7 @@ span.wx-tile {
     display: none;
   }
 }
-/* the last controls under 44 px on a phone (audit script, 360 px): the conversation search and the welcome's
-   « En savoir plus » (« Voir la réflexion complète »: reflexion.css; « Demander à Bird »: canvas.css) */
+/* Include search and welcome controls in the 44 px minimum. */
 @media (pointer: coarse) {
   .side-search input {
     min-block-size: 44px;
@@ -12199,8 +12205,7 @@ body:has(#dock:not([hidden])) .toasts {
     inset-block: calc(64px + var(--safe-t, 0px)) auto;
   }
 }
-/* HOME-06: the first screen keeps few controls. « + Outils » in the composer opens the whole catalogue: no second
-   « Plus d'outils » under the cards (a phone keeps its tile in the grid) */
+/* HOME-06. The composer already offers the full catalogue. */
 .starters-more {
   display: none;
 }
@@ -12219,9 +12224,7 @@ body:has(#dock:not([hidden])) .toasts {
   }
 }
 
-/* — the switch (role=switch; docs/UX.md « Design system »)
-   A 36×20 track (--line off, --accent on), a 16 px thumb that slides; 44 px to tap on a touch screen. Its row may
-   be the label (Studio's tool families): the state reads at a glance in light, dark and forced colours. */
+/* 36 × 20 px switch with a 16 px thumb. See docs/UX.md. */
 .switch {
   position: relative;
   display: inline-grid;
@@ -12310,9 +12313,7 @@ body:has(#dock:not([hidden])) .toasts {
   }
 }
 
-/* ==================================================================== mobile audit (02/12/2026)
-   A small phone (360 x 640): the welcome sheet's three values fit above its actions, the sheet does not scroll
-   (the third one was half hidden behind the footer). Last in the file: it narrows the phone sheet rules above. */
+/* Keep the main welcome action in reach at 360 × 640. */
 @media (max-width: 520px) and (max-height: 700px) {
   .welcome {
     max-block-size: 86vh;
@@ -12384,9 +12385,7 @@ body:has(#dock:not([hidden])) .toasts {
     margin-block-start: 6px;
   }
 }
-/* the sign-up card at the day's limit (account.js toggles html.acct-walled): « Aller à la fin » (↓) steps aside, it
-   would sit on the card's lines; on the empty chat the card is the first screen's one content: no starters that fill a
-   request that cannot leave, no « Bird local » line (it is in the card's « Ce que Bird garde »), a smaller title */
+/* Keep the jump button clear of the daily limit card. */
 html.acct-walled #btn-jump {
   visibility: hidden;
 }
@@ -12397,8 +12396,7 @@ html.acct-walled #empty .empty-title {
   font-size: clamp(1.5rem, 3vw, 1.9rem);
 }
 /* The privacy and terms links get a real 44px touch target below. */
-/* a toast never sits on the control just used: with the drawer open (a phone), at the bottom, off its search and
-   « Nouvelle conversation »; with the message box, just above it (not over the first message at the top) */
+/* Keep notices away from the drawer or action just used. */
 @media (max-width: 640px) {
   body.side-open .toasts,
   body.side-open:has(#dock:not([hidden])) .toasts {
@@ -12409,8 +12407,7 @@ html.acct-walled #empty .empty-title {
     inset-block: calc(64px + var(--safe-t, 0px)) auto;
   }
 }
-/* an image's remove button where a document's is: in the card, at its end, the same for every state (it sat on the
-   card's corner for an image, inside for a document: audit 4) */
+/* Keep image removal in the same position as file removal. */
 .att-wrap > .att-card {
   padding-inline-end: 40px;
 }
@@ -12426,15 +12423,13 @@ html.acct-walled #empty .empty-title {
 .att-wrap > .att-x:focus-visible {
   background: var(--surface-2);
 }
-/* an empty temporary chat in the demo: the demo's line keeps the home's room before the cards (audit 4: it touched
-   them, the question that gives that room being hidden here) */
+/* Avoid overlapping notices in the temporary demo. */
 #empty[data-temp] > #demo-note:not([hidden]) {
   margin-block-end: var(--sp-6);
 }
 
 /* Menu des réponses (answer-menu.js, docs/UX.md): the app's menus and « / » list, extended */
-/* an earlier answer's menus (« Refaire autrement », ⋯) open over the next turns: the off-screen turns' paint
-   containment (content-visibility above) is lifted while one of its menus is open, never clipped */
+/* Lift an open menu above later turns and their paint containment. */
 .conversation > .turn:has(.menu:not([hidden])) {
   content-visibility: visible;
   position: relative;
@@ -12540,8 +12535,7 @@ html.acct-walled #empty .empty-title {
 .reasoning > summary > .chev {
   order: 9;
 }
-/* a source's number is an inline box, not an atomic one: the no-break space in front of it holds, a narrow screen
-   never starts a line with « ¹. » (Chromium breaks before an inline-block whatever precedes it) */
+/* Keep a citation with its preceding word on narrow screens. */
 .cite a {
   display: inline;
   padding: 0.12em 0.5em;
@@ -12585,13 +12579,11 @@ html.acct-walled #empty .empty-title {
     z-index: 75;
   }
 }
-/* one status above the message box: while the model's own status speaks (starting, maintenance) and offers Bird
-   local itself, the home screen's Bird local line steps aside (two calls to the same action, colliding on a phone) */
+/* Avoid offering Bird local twice during an outage. */
 body:has(#model-status:not([hidden])) .local-strip {
   display: none;
 }
-/* a phone's first screen fits without scrolling: Bird local keeps its action, its sentence stays for a screen
-   reader (the line was 93 px tall and its button slid under the message box) */
+/* Keep the action visible and the explanation accessible. */
 @media (max-width: 520px) {
   .local-strip:not(.is-on) {
     margin-block: 4px 6px;
@@ -12614,8 +12606,7 @@ body:has(#model-status:not([hidden])) .local-strip {
     display: none;
   }
 }
-/* an answer that failed: a quiet card. The alert icon and the title say it; the sentence reads in the page's ink on
-   the page's surface (the full pink panel was the loudest thing in the app) */
+/* Use the title and icon to signal errors, keep text legible. */
 .notice-error {
   border-color: var(--line-strong);
   background: var(--surface);
@@ -12654,8 +12645,7 @@ body:has(#model-status:not([hidden])) .local-strip {
     grid-column: 1 / -1;
   }
 }
-/* the interface's own sentences never leave one word alone on their last line (« … from the grid / of »); answers
-   being written are left alone, their lines must not move while the text arrives */
+/* Balance interface text only, never generated content. */
 .page-lead,
 .panel p,
 .fp-note,
@@ -12664,8 +12654,7 @@ body:has(#model-status:not([hidden])) .local-strip {
 .hint {
   text-wrap: pretty;
 }
-/* an attached file on a phone: the card may take the row and a long name runs on a second line, whole after its
-   middle cut (it was cut twice: « rapport-trimest…n-fin… »); its remove button is a finger's target */
+/* Let a phone attachment take the whole row. */
 @media (max-width: 520px) {
   .attachments .att-wrap,
   .attachments .att-card {
@@ -12697,8 +12686,7 @@ body:has(#model-status:not([hidden])) .local-strip {
     inset-inline-end: 2px;
   }
 }
-/* « Outils disponibles » is a panel title like « Général » or « Données »: the same face, size and tracking; folded,
-   the panel keeps even padding (the grid gap left room for the hidden list) */
+/* Match the other settings headings. */
 .tools-sum-title {
   font: 600 var(--fs-m) / 1.35 var(--display);
   letter-spacing: var(--track);
@@ -12711,11 +12699,7 @@ body:has(#model-status:not([hidden])) .local-strip {
   line-height: inherit;
 }
 
-/* ============================================================ motion & depth pass (10/12/2026)
-   The chat feels alive without getting louder: the brand line over the empty chat on a slow cobalt wash, turns and
-   cards that settle in, a softer stream caret, a message box that lights up with the focus, buttons that give under
-   the finger, a fade above the message box. Transform and opacity only (GPU-cheap), tokens only (light and dark
-   follow); every motion stops under prefers-reduced-motion (docs/UX.md « Design system », Mouvement). */
+/* Use motion only where helpful and respect reduced motion. */
 
 /* a slow cobalt wash behind the mark and the title: two soft radial lights, painted once, drifted by transform */
 .empty::before {
@@ -12775,8 +12759,7 @@ body:has(#model-status:not([hidden])) .local-strip {
     transform: translateY(8px);
   }
 }
-/* a result card or a widget fades up as it lands in the answer being written: delight.js (a Web Animation, played
-   once: the answer is redrawn around its cards at each step, which would restart a CSS animation) */
+/* delight.js animates a new card only once. */
 /* the user's bubble: a hairline gives it an edge on the dark canvas */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .bubble {
@@ -12901,11 +12884,7 @@ body:has(#model-status:not([hidden])) .local-strip {
   }
 }
 
-/* ============================================================ welcome, composer, top bar, sidebar, settings
-   (UI/UX audit of 10/12/2026, batch B: C1, C10–C13, C15, N1, N3–N12, N15). An empty chat is an invitation to write:
-   the brand line and the message box together in the middle, four chips under the box; one model control in the
-   composer, a status dot in the top bar; the account as one row at the foot of the sidebar; the settings in sections.
-   Tokens only (light and dark follow); every motion stops under prefers-reduced-motion. */
+/* Home, composer, header, sidebar and settings (audit B). */
 
 /* ---- C1: the empty chat. The hero and the dock sit together in the middle of the page (a little above it) */
 .main.is-home > .scroll {
@@ -13313,8 +13292,7 @@ html.kb-open .main.is-home .fi-mark {
   }
 }
 
-/* ---- N3 / N8: the sidebar. « Nouvelle conversation » and the search always there (the search disabled while
-   there is nothing to find); one quiet empty line; the profile row pinned at the foot, its menu above it */
+/* N3 and N8. Keep New and Search available even with no history. */
 html[data-first] .side-search,
 html[data-first] #btn-new {
   display: flex;
@@ -13771,10 +13749,7 @@ html[data-first] #btn-new {
   }
 }
 
-/* ---- top bar priorities (chat audit 11/12/2026 defect 8): the title gives way first (ellipsis), the chips are
-   never cut into « Livr… 1 » or « ≈… »: in a narrow bar (the sidebar and the canvas both open at 1440 px, a
-   tablet) their words leave and the icon keeps its figure, the full name staying in the button's accessible name
-   and its tooltip. Measured before: bar 498 px wide, « Crée un site pou… », « Livr… 1 », « Empr… ≈ 0,0… ». */
+/* Truncate the title before the action chips. */
 .top {
   container: top / inline-size;
 }

@@ -8,7 +8,7 @@
 // and section labels are app.css's (.mp-*). Logic: model-picker-data.js.
 import { activeMode, announce, h, icon, modelState, savePrefs, state, t } from "./core.js";
 import { STRINGS } from "./i18n.js";
-import { autoPicked, DEFAULT_MODEL, effectiveModel, labelOf, pickerRows, pickerShown } from "./model-picker-data.js";
+import { autoPicked, effectiveModel, factoryRoute, labelOf, pickerRows, pickerShown } from "./model-picker-data.js";
 
 const MODEL_STRINGS = {
   fr: {
@@ -46,7 +46,8 @@ let picker = null; // {button, menu, scrim, from}
 let hooks = {}; // app.js: modes(), chooseMode(mode), more(), reasoning(), temp(), onClose()
 
 /** The id the next message goes with (the stored choice when it can answer here, else the default). */
-export const currentModel = () => effectiveModel(state.prefs.hostedModel || DEFAULT_MODEL, state.health, activeMode());
+export const currentModel = () => effectiveModel(state.prefs.hostedModel, state.health, activeMode());
+export const factory = (health = state.health) => factoryRoute(state.prefs.hostedModel, health, activeMode());
 
 /** The element the open menu came from (the pill or the top bar's dot), or null when it is closed. */
 export const pickerFrom = () => (picker && !picker.menu.hidden ? picker.from : null);
@@ -267,6 +268,20 @@ export function mountModelPicker(slot, next = {}) {
  *  health is known: it is the one model control, N1). */
 export function updateModelPicker() {
   if (!picker) return;
+  const notice = document.getElementById("factory-notice");
+  if (notice) {
+    notice.hidden = !factory();
+    if (notice.hidden) document.getElementById("factory-held").hidden = true;
+    for (const id of ["composer-input", "btn-send"]) {
+      const el = document.getElementById(id);
+      if (!el) continue;
+      const ids = new Set((el.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean));
+      if (notice.hidden) ids.delete(notice.id);
+      else ids.add(notice.id);
+      if (ids.size) el.setAttribute("aria-describedby", [...ids].join(" "));
+      else el.removeAttribute("aria-describedby");
+    }
+  }
   const mode = activeMode();
   const shown = pickerShown(state.health, mode);
   const id = currentModel();

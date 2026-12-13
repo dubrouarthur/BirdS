@@ -30,7 +30,11 @@ _KEY = re.compile(r"^[a-z0-9-]{1,40}$")
 
 
 class SwitchUnavailable(Exception):
-    """The database did not take the choice: nothing changed (the console says so and the owner retries)."""
+    """The database did not confirm the requested choice."""
+
+
+class SwitchConflict(Exception):
+    """A console still shows an older selection. Reload it before changing another model."""
 
 
 def clean(keys: Iterable) -> frozenset[str]:
@@ -64,10 +68,17 @@ class ModelSwitch:
         self._value: frozenset[str] | None = env
         self._at = -1e18
         self._lock = threading.Lock()
+        self._writers = threading.Lock()
+        self._revision = 0
 
     def attach(self, rpc) -> None:
-        self.rpc = rpc
-        self._at = -1e18
+        with self._lock:
+            self.rpc = rpc
+            self._at = -1e18
+            self._revision += 1
+            # A cold or failed read cannot authorise external inference on behalf of the owner.
+            defaults = frozenset(models.REGISTRY) if self.env is None else self.env
+            self._value = defaults - {models.BIRD_35B_FACTORY.key} if rpc is not None else self.env
 
     @property
     def shared(self) -> bool:
@@ -84,37 +95,54 @@ class ModelSwitch:
             raise SwitchUnavailable("unexpected answer")
         return clean(got)
 
-    def enabled(self) -> frozenset[str] | None:
+    def enabled(self, *, fresh: bool = False) -> frozenset[str] | None:
+        """Chat uses the cache. The console needs a confirmed read before editing the whole list."""
         rpc = self.rpc
         if rpc is None:
             return self._value
         with self._lock:
-            if self.monotonic() - self._at < self.ttl:
+            if not fresh and self.monotonic() - self._at < self.ttl:
                 return self._value
-            self._at = self.monotonic()  # one read per TTL, even when it fails (never a storm on a slow database)
+            self._at = self.monotonic()  # one chat read per TTL, even when it fails
+            self._revision += 1
+            revision = self._revision
         try:
             value = self._read(rpc("bird_models_enabled", {"op": "get", "keys": None}))
         except Exception:  # noqa: BLE001 - the last value seen stays; never an error on the chat's path
+            if fresh:
+                raise SwitchUnavailable("read unavailable") from None
             return self._value
         with self._lock:
-            self._value = value
-        return value
+            # An in-flight chat read must never undo a newer selection.
+            if revision == self._revision:
+                self._value = value
+            elif fresh:
+                raise SwitchUnavailable("read superseded")
+            return self._value
 
     def on(self, key: str) -> bool:
         got = self.enabled()
         return got is None or key in got
 
-    def set(self, keys: Iterable[str]) -> frozenset[str]:
-        """Switch on exactly ``keys`` (an empty set is allowed: Bird then says it is in beta, back very soon)."""
-        value = clean(keys)
+    def set(self, keys: Iterable[str], *, previous: Iterable[str] | None = None) -> frozenset[str]:
+        """Switch on exactly ``keys``, including none. Guard stale tabs without blocking chat reads."""
+        with self._writers:
+            if previous is not None:
+                current = self.enabled(fresh=True)
+                if set(previous) != (set(models.REGISTRY) if current is None else current):
+                    raise SwitchConflict
+            return self._save(clean(keys))
+
+    def _save(self, value: frozenset[str]) -> frozenset[str]:
         if self.rpc is not None:
             try:
                 out = self.rpc("bird_models_enabled", {"op": "set", "keys": sorted(value)})
             except Exception:  # noqa: BLE001 - the store's words never go upward
                 raise SwitchUnavailable("store unreachable") from None
-            value = self._read(out)
-            if value is None:
+            ack = out.get("enabled") if isinstance(out, dict) else None
+            if not isinstance(ack, list) or not all(isinstance(k, str) for k in ack) or set(ack) != value:
                 raise SwitchUnavailable("unexpected answer")
         with self._lock:
+            self._revision += 1
             self._value, self._at = value, self.monotonic()
         return value

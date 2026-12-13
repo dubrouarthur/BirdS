@@ -68,7 +68,8 @@ async function run(browser, width, lang, colorScheme) {
     window.reads = 0;
     window.fetch = (input, init) => {
       if (input === "/api/code/project/state") return new Promise(resolve => {
-        window.states.push(st => resolve({ok:true,json:async () => st}));
+        window.states.push(st => resolve(st ? {ok:true,json:async () => st}
+          : {ok:false,status:503,json:async () => ({})}));
       });
       if (input === "/api/code/project/files") {
         window.reads++;
@@ -79,7 +80,7 @@ async function run(browser, width, lang, colorScheme) {
   }, {lang,files:site(1,lang).code.files.map(f=>({path:f.name,text:f.text}))});
   const projectId = "cp_"+"1".repeat(32);
   const snapshot = n => ({project:projectId,head:String(n).repeat(40),branch:"main",name:"Studio",
-    files:site(1,lang).code.files.map(f=>({path:f.name})),log:[]});
+    files:site(n,lang).code.files.map(f=>({path:f.name})),branches:[{name:"main",current:true}],log:[]});
   const release = async (index,n) => page.evaluate(async ({index,st}) => {
     window.states[index](st);
     await new Promise(resolve=>setTimeout(resolve,0));
@@ -138,6 +139,20 @@ async function run(browser, width, lang, colorScheme) {
   for (const { name, text } of doc.code.files) assert.equal(files[name], text, name);
   if (shots) await file.saveAs(path.join(shots, tag + ".zip"));
   await closeMenus(page);
+  // The pane still had the v1 file list. Opening v3 must read it afresh, stop on a network failure
+  // and wait for an explicit retry. The late retry must not roll the manual edit back.
+  await page.locator("#cv-tab-project").click();
+  await page.waitForFunction(() => window.states.length === 4, null, {timeout:4000});
+  await page.evaluate(() => window.states[3](null));
+  const retry = page.locator("#cv-pane-project").getByRole("button", {
+    name: lang === "en" ? "Refresh project" : "Actualiser le projet", exact:true,
+  });
+  await retry.waitFor({timeout:3000});
+  assert.equal(await page.evaluate(()=>window.states.length),4);
+  if (shots) await page.screenshot({path:path.join(shots,tag+"-retry.png")});
+  if (mobile) await retry.tap();
+  else { await retry.focus(); await retry.press("Enter"); }
+  await page.waitForFunction(() => window.states.length === 5);
   const manual = doc.title+" 2027";
   const text = doc.code.files[0].text.replace(doc.title,manual);
   await page.locator("#cv-tab-code").click();
@@ -163,6 +178,15 @@ async function run(browser, width, lang, colorScheme) {
   await inspect(page,manual,orange);
   if (shots) await page.screenshot({path:path.join(shots,tag+"-manual.png")});
   assert.deepEqual((await commit).postDataJSON().files,[{path:"index.html",text}]);
+  const chip = page.locator('#canvas [data-k="git-chip"] .cv-gitchip-text');
+  await page.waitForFunction(()=>document.querySelector("#canvas .cv-gitchip-text")?.textContent === "4444444");
+  await release(4,1);
+  assert.equal(await chip.textContent(),"4444444");
+  await page.locator("#cv-tab-project").click();
+  await page.locator("#cv-pane-project .cg-file-name").filter({hasText:"tokens.css"}).waitFor();
+  assert.equal(await page.evaluate(()=>window.states.length),5);
+  await page.locator("#cv-tab-preview").click();
+  await inspect(page,manual,orange);
   await pickVersion(page, 1);
   await inspect(page, doc.title, black);
   await pickVersion(page, 2);

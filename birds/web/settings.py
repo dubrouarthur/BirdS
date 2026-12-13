@@ -662,7 +662,7 @@ def _served(value: str | None) -> str:
     from birds.harness import models
 
     v = (value or "").strip().lower()
-    return v if models.known(v) else models.DEFAULT
+    return v if models.known(v) and v != models.BIRD_35B_FACTORY.key else models.DEFAULT
 
 
 def _model_endpoints(env: Mapping[str, str]) -> dict:

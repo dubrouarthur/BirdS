@@ -10,6 +10,7 @@ import {
   answeredBy,
   capabilityHints,
   effectiveModel,
+  factoryRoute,
   offersThinking,
   shortTokens,
   hostedModels,
@@ -40,6 +41,26 @@ const big = (available, reason = null) => ({
   default: false,
 });
 const health = (b) => ({ models: [four, b] });
+
+test("Factory disclosure follows the actual hosted request, including automatic and single-model routing", () => {
+  const id = "bird-35b-factory", factory = { ...big(true), id, label: "Bird35 Factory", default: true };
+  const auto = { model_choice: false, model_state: "ready", models: [{ ...four, default: false }, factory] };
+  assert.equal(factoryRoute(four.id, auto, "server"), id);
+  assert.equal(modelForRequest(four.id, auto, "server"), undefined);
+  const manual = { ...auto, model_choice: true };
+  assert.equal(factoryRoute(four.id, manual, "server"), "");
+  for (const chosen of ["", id, "unlisted"]) {
+    assert.equal(factoryRoute(chosen, manual, "server"), id);
+    assert.equal(modelForRequest(chosen, manual, "server"), id);
+  }
+  const one = { ...manual, models: [factory] };
+  assert.equal(factoryRoute("", one, "server"), id);
+  assert.equal(modelForRequest("", one, "server"), undefined);
+  for (const mode of ["demo", "local", "user"]) assert.equal(factoryRoute(id, manual, mode), "");
+  for (const update of [{ models_off: true }, { bird_local: {} }, { model_state: "off" },
+    { models: [{ ...factory, available: false }] }, { models: [four] }, { models: null }])
+    assert.equal(factoryRoute(id, { ...manual, ...update }, "server"), "");
+});
 
 test("no models listed (an older server, the demo): no selector, nothing sent", () => {
   assert.deepEqual(hostedModels({}), []);

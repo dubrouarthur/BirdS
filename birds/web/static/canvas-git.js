@@ -17,7 +17,8 @@ sheet("canvas-git.css");
 
 const MAX_UPLOAD = 3 * 1024 * 1024;
 const lang = () => (state.prefs?.lang === "en" ? "en" : "fr");
-let ui = { aid: null, sub: "files", diff: null, st: null, loading: false, lost: false, error: "" };
+const empty = a => ({ aid: a?.aid, ref: a?.project, sub: "files", diff: null, st: null, loading: false, lost: false, error: "" });
+let ui = empty();
 
 async function api(ctx, path, body, { raw = false } = {}) {
   const r = await fetch(path, {
@@ -55,7 +56,7 @@ function remember(ctx, st, auto = false) {
     // made by Bird by itself for a page (canvas-autogit.js): its tools go to the model that codes freely only
     ...(auto || (ctx.a.project?.auto && ctx.a.project.id === st.project) ? { auto: true } : {}),
   };
-  ui = { ...ui, aid: ctx.a.aid, st, lost: false, error: "" };
+  ui = { ...empty(ctx.a), st, ...(ui.aid === ctx.a.aid ? {sub:ui.sub, diff:ui.diff} : {}) };
   ctx.save();
   // the project joins « Connecter un dépôt »'s recent list (repo-picker.js, already loaded with the composer)
   import("./repo-picker.js").then((m) => m.rememberRepo(st)).catch(() => {});
@@ -86,12 +87,13 @@ export async function restoreTo(ctx, sha) {
   if (!p?.id || !/^[0-9a-f]{40}$/.test(String(sha || ""))) return null;
   try {
     const got = await api(ctx, "/api/code/project/restore", { project: p.id, rev: sha });
+    if (ctx.a.project !== p) return got;
     remember(ctx, got.state);
     announce(t("git.restored", { sha: sha.slice(0, 7) }));
     if (ui.aid === ctx.a.aid) ctx.render();
     return got;
   } catch (e) {
-    if (e.status === 404) ui = { ...ui, aid: ctx.a.aid, lost: true };
+    if (e.status === 404 && ctx.a.project === p) ui = { ...empty(ctx.a), lost: true };
     else toast(t("git.commit.failed", { why: e.message }), "error");
     return null;
   }
@@ -107,14 +109,14 @@ export async function sync(ctx, words = "", source = "bird", only = null) {
   if (!files.length) return null;
   try {
     const got = await api(ctx, "/api/code/project/commit", { project: p.id, files, words, source });
-    if (got.state && ctx.a.project === p) remember(ctx, got.state);
-    if (got.commit) {
-      announce(t("git.committed", { subject: got.commit.subject }));
-      if (ui.aid === ctx.a.aid) ctx.render();
+    if (got.state && ctx.a.project === p && got.state.project === p.id) {
+      remember(ctx, got.state);
+      if (got.commit) announce(t("git.committed", { subject: got.commit.subject }));
+      ctx.saved();
     }
     return got;
   } catch (e) {
-    if (e.status === 404) ui = { ...ui, aid: ctx.a.aid, lost: true };
+    if (e.status === 404 && ctx.a.project === p) ui = { ...empty(ctx.a), lost: true };
     else toast(t("git.commit.failed", { why: e.message }), "error");
     return null;
   }
@@ -133,7 +135,7 @@ export async function refresh(ctx) {
     else remember(ctx, st);
     ctx.render();
   } catch (e) {
-    if (current() && e.status === 404) ui = { ...ui, aid: ctx.a.aid, lost: true };
+    if (current() && e.status === 404) ui = { ...empty(ctx.a), lost: true };
   }
 }
 
@@ -178,24 +180,33 @@ async function reloadOpen(ctx, st, label, current) {
 export function pane(ctx) {
   const a = ctx.a;
   if (!a.project?.id) return emptyState(ctx);
-  if (ui.aid !== a.aid) ui = { aid: a.aid, sub: "files", diff: null, st: null, loading: false, lost: false, error: "" };
+  if (ui.aid !== a.aid || ui.ref !== a.project) ui = empty(a);
   if (ui.lost) return lostState(ctx);
+  if (ui.error) return h("div", { class:"cg cg-empty" },
+    h("p", { class:"cg-empty-text", role:"status", text:t("git.read.failed") }),
+    h("button", {type:"button", class:"btn btn-outline", text:t("git.read.retry"),
+      onclick:() => { ui.error = ""; ctx.render(); }}));
   if (!ui.st && !ui.loading) load(ctx);
   if (!ui.st) return h("div", { class: "cg cg-loading", role: "status" }, h("span", { class: "cg-spin", "aria-hidden": "true" }), t("git.loading"));
   return projectView(ctx, ui.st);
 }
 
 async function load(ctx) {
-  ui.loading = true;
+  const slot = ui, p = slot.ref, valid = gd.refreshGuard(ctx);
+  const active = () => ui === slot && ctx.a.project === p && ctx.inProject();
+  slot.loading = true;
   try {
-    const st = await api(ctx, "/api/code/project/state", { project: ctx.a.project.id });
-    remember(ctx, st);
+    const st = await api(ctx, "/api/code/project/state", { project:p.id });
+    if (!active()) return;
+    if (st?.project !== p.id) slot.error = true;
+    else if (st.head === p.head) slot.st = st;
+    else if (valid()) await reloadOpen(ctx, st, "git.committed", () => active() && valid());
   } catch (e) {
-    if (e.status === 404) ui.lost = true;
-    else ui.error = e.message;
+    if (active() && e.status === 404 && valid()) slot.lost = true;
   } finally {
-    ui.loading = false;
-    ctx.render();
+    slot.loading = false;
+    if (active() && !slot.st && !slot.lost) slot.error = true;
+    if (ctx.inProject()) ctx.render();
   }
 }
 
@@ -689,7 +700,7 @@ async function opened(ctx, st) {
   const got = paths.length ? await readFiles(ctx, st, paths) : { files: [] };
   let files = sources(got);
   if (!files.length) files = [{ name: "README.md", text: `# ${st.name}\n` }];
-  ui = { aid: null, sub: "files", diff: null, st: null, loading: false, lost: false, error: "" };
+  ui = empty();
   ctx.newProject(st, files, got.media);
   const bits = [t("git.imp.done", { name: st.name, n: st.files.length })];
   if (st.skipped?.length) bits.push(t("git.imp.skipped", { n: st.skipped.length }));
@@ -899,7 +910,7 @@ function doneStep(ctx, content, got) {
 
 /** For tests and canvas.js: the state shown, reset when another conversation opens. */
 export function reset() {
-  ui = { aid: null, sub: "files", diff: null, st: null, loading: false, lost: false, error: "" };
+  ui = empty();
   diffCache = new Map();
 }
 

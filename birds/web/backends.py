@@ -4117,6 +4117,7 @@ class HarnessBackend:
         edit_image = False  # explicit edit of an upload or a selected Bird picture
         data_prep = None  # data analysis hook (birds/harness/analysis/hooks.py): a table the harness computes on
         workbook_final = False
+        identity = ""
         history_refused = False
         plain = False  # the single agent answered a fresh request (no team, canvas, confirmation): the memo may keep it
         try:
@@ -4525,10 +4526,15 @@ class HarnessBackend:
                         agent._summing_up = True  # the work is done: the model sums it up, no tool redoes it
                 ctx.emit({"type": "user", "content": user_sent, "conv_lang": conv,
                           "conv_lang_src": "text" if decided else "ui"})  # fmt: skip
-                if workbook_final:
+                # Only a plain chat question. Use the actual client after any turn-level fallback.
+                if not (studio or api or data_prep or names or request.attachments or request.images or request.made
+                        or request.canvas or request.repo or request.agent_plan or request.agent_slice or request.redo
+                        or request.agent_notes or request.work_steer or request.search or edit_image or request.resume):
+                    identity = brandguard.direct_identity(last["content"], models.label_of(self.llm))
+                if workbook_final or identity:
                     from birds.harness.agent import Run
 
-                    run = Run(lang=rl, answer=data_prep.text, stop_reason="answer")
+                    run = Run(lang=rl, answer=identity or data_prep.text, stop_reason="answer")
                     run.harness_answer = True
                 elif pure_ocr and (image_texts or names):
                     docs = [(Path(n).name, document_text(workspace / n, rl)) for n in names]
@@ -5036,7 +5042,9 @@ class HarnessBackend:
                          or canvas_web.ref(run) or web_pictures)  # fmt: skip
             # three next steps from the harness already fill the row: the model's call would add nothing (its items
             # only fill up to three), so it is not made. An image edit already has the image card's actions.
+            # Never bill a second external generation for suggestions, or send a locally answered identity.
             later = (stop_reason == "length" or (stop_reason == "answer" and _ns.wanted(content, shown, request_words))) \
+                and not identity and self.model_key != models.BIRD_35B_FACTORY.key \
                 and bool(content.strip()) and not api and not edit_image and len(first) < 3 and self._suggest_on(ctx) \
                 and not workbook_final and not getattr(run, "ask", None) and not report.get("engine_mode")
             if stop_reason not in ("answer", "confirm", "length") and not api and content.strip() and not ctx.cancel.is_set():

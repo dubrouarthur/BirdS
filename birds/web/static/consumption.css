@@ -1,8 +1,5 @@
-/* The account's meters and optional history share one compact card. */
-.acct-modal .acct-body {
-  grid-template-columns: minmax(0, 1fr);
-}
-.acct-modal .use-plan {
+/* The account dialog owns the card layout. Its meters load with consumption.js. */
+.use-plan {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -18,12 +15,7 @@
 .use-price {
   white-space: nowrap;
 }
-.acct-modal .acct-usage {
-  grid-template-columns: minmax(0, 1fr);
-  padding-block-end: 0;
-  font-variant-numeric: tabular-nums;
-}
-.acct-modal .use-visitor {
+section.use-visitor {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
@@ -35,10 +27,6 @@
 .use-visitor strong {
   margin-inline-end: auto;
   font-weight: 600;
-}
-.use-visitor + .acct-lead {
-  font-weight: 600;
-  margin-block-end: -6px;
 }
 .use-today {
   display: grid;
@@ -57,19 +45,31 @@
 .use-head h3 {
   font: 600 1rem/1.35 var(--display);
 }
-.use-today .acct-meter-head {
+.acct-meter {
+  display: grid;
+  gap: 6px;
+}
+.acct-meter-head {
+  display: flex;
+  justify-content: space-between;
   flex-wrap: wrap;
   gap: 2px 10px;
-}
-.use-today .acct-count {
-  font-weight: 550;
+  font-size: 0.9rem;
   color: var(--ink);
 }
-.use-today .acct-bar {
+.acct-count {
+  font-weight: 550;
+}
+.acct-bar {
   block-size: 6px;
   border-radius: 6px;
+  background: var(--line);
+  overflow: hidden;
 }
-.use-today .acct-bar span {
+.acct-bar > span {
+  display: block;
+  block-size: 100%;
+  background: var(--accent);
   border-radius: inherit;
 }
 .use-details {
@@ -102,8 +102,8 @@
   padding-block-end: 14px;
   font-size: .85rem;
 }
-.use-result .link {
-  min-block-size: 40px;
+.use-result > button {
+  min-block-size: 44px;
 }
 .use-history {
   inline-size: 100%;
@@ -170,13 +170,6 @@
   color: var(--link);
 }
 @media (max-width: 460px) {
-  .acct-modal .acct-body:has(.acct-usage) {
-    gap: 13px;
-    padding: 16px;
-  }
-  .acct-modal .acct-usage {
-    padding-inline: 12px;
-  }
   .use-visitor strong {
     flex-basis: 100%;
   }

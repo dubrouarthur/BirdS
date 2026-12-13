@@ -81,6 +81,40 @@ def test_agent_adds_percentage_to_the_latest_complete_workbook_without_old_files
     assert load_workbook(made)["Population"]["D3"].value is None
 
 
+@pytest.mark.parametrize("lang,amount", [("fr", "12,50"), ("en", "12.50")])
+def test_pasted_identifiers_survive_replay_and_the_next_formula(tmp_path, lang, amount):
+    path, made = _delivery(tmp_path)
+    wb = load_workbook(path)
+    wb["Population"]["F2"].number_format = "@"
+    wb["Synthèse"]["C1"] = "=Population!G2*2"
+    wb.save(path)
+    made.write_bytes(path.read_bytes())
+    row = ["06000", "1234567890123456789", "1234", amount]
+    patches = {path.name: [
+        {"origin": "user", "ops": [{"op": "set_values", "range": "Population!D2:G2", "values": [row]}]},
+        {"ops": [{"op": "set_formula", "range": "Population!H2", "formula": "=G2*2"}]},
+    ]}
+    state = hooks.stage_xlsx(tmp_path, [path.relative_to(tmp_path)], patches, None, lang)
+    assert state.version == 3 and path.read_bytes() == made.read_bytes()
+    sheet = load_workbook(made)["Population"]
+    assert [(cell.value, cell.data_type) for cell in sheet["D2:F2"][0]] == [(v, "s") for v in row[:3]]
+    assert sheet["F2"].number_format == "@"
+    assert sheet["G2"].value == 12.5 and sheet["H2"].value == "=G2*2"
+    result = load_workbook(made, data_only=True)
+    assert result["Population"]["H2"].value == result["Synthèse"]["C1"].value == 25
+
+
+def test_numbers_near_the_excel_precision_limit_do_not_change_in_the_export(tmp_path):
+    path, _ = _delivery(tmp_path)
+    row = ["0", "0,125", "-12.50", "+3", "123456789012345", "1234567890123456", "0.1234567890123456",
+           "0." + "0" * 330 + "1", "9" * 400]
+    patches = {path.name: [{"ops": [{"op": "set_values", "range": "Population!D2:L2", "values": [row]}]}]}
+    state = hooks.stage_xlsx(tmp_path, [path.relative_to(tmp_path)], patches, None, "fr")
+    assert state.version == 2
+    result = load_workbook(path)["Population"]
+    assert [cell.value for cell in result["D2:L2"][0]] == [0, 0.125, -12.5, 3, 123456789012345, *row[5:]]
+
+
 @pytest.mark.parametrize("failure", ["different", "missing_sheet", "newer", "canvas", "symlink", "publish"])
 def test_conflicting_versions_or_failed_replay_leave_both_files_intact(tmp_path, monkeypatch, failure):
     path, made = _delivery(tmp_path)

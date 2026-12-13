@@ -175,16 +175,25 @@ export function modelsAfter(rows, id, on) {
   return (rows || []).filter((m) => (m.id === id ? on : m.enabled)).map((m) => m.id);
 }
 
-/** Turning this one off leaves no model on: Bird then says it is in beta (the console asks first). */
+/** A saved preference for an unconfigured endpoint cannot keep the chat running. */
 export function stopsAll(rows, id, on) {
-  return !on && modelsAfter(rows, id, on).length === 0;
+  return !on && !rows.some(m => m.id !== id && m.configured && m.enabled);
+}
+
+export function modelPrompt(rows, row, on) {
+  if (on) return row.fallback_only ? "models.backup" : null;
+  if (!row.configured) return null;
+  if (stopsAll(rows, row.id, on)) return "models.ask";
+  const remaining = rows.filter(m => m.id !== row.id && m.configured && m.enabled);
+  return !row.fallback_only && remaining.every(m => m.fallback_only) ? "models.only" : null;
 }
 
 /** The state word of a model row: switched off, no endpoint here, not answering, or answering. */
 export function modelStateKey(row) {
-  if (!row?.configured) return "models.state.notconf";
+  if (!row?.configured) return row?.fallback_only ? "models.state.missing" : "models.state.notconf";
   if (!row.enabled) return "models.state.off";
   if (row.reason === "down") return "models.state.down";
+  if (row.fallback_only) return "models.state.reserve";
   return "models.state.on";
 }
 
@@ -1131,16 +1140,28 @@ function cachesView(data) {
 
 // --- the hosted models (GET /api/admin/models; POST /api/admin/models {enabled: [...]})
 
+let changingModel = false;
 async function setModel(data, row, on) {
+  if (changingModel) return;
   const rows = data.models || [];
-  if (stopsAll(rows, row.id, on)) {
-    const go = await askConfirm({ title: t("models.ask.title"), body: t("models.ask.body"), ok: t("models.ask.go") });
-    if (!go) return;
+  const prompt = modelPrompt(rows, row, on);
+  changingModel = true;
+  try {
+    if (prompt && !await askConfirm({
+      title: t(prompt + ".title"), body: t(prompt === "models.ask" ? "models.ask.body" : "models.disclosure"),
+      ok: t(prompt + ".go"), primary: on,
+    })) return;
+    const body = { enabled: modelsAfter(rows, row.id, on), previous: rows.filter(m => m.enabled).map(m => m.id) };
+    const r = await call("/api/admin/models", { method:"POST", body });
+    if (r.status === 409) toast(t("models.conflict"), "error");
+    else if (!r.ok) return failed(r);
+    else if (r.data?.models?.find(m => m.id === row.id)?.enabled === on) {
+      toast(t(on ? "models.done.on" : "models.done.off", { name: row.label }));
+    } else toast(t("models.unconfirmed"), "error");
+    if (state.tab === "models") await loadPanel({ keepFocus: `model-switch-${row.id}` });
+  } finally {
+    changingModel = false;
   }
-  const r = await call("/api/admin/models", { method: "POST", body: { enabled: modelsAfter(rows, row.id, on) } });
-  if (!r.ok) return failed(r);
-  toast(t(on ? "models.done.on" : "models.done.off", { name: row.label }));
-  loadPanel({ keepFocus: `model-switch-${row.id}` });
 }
 
 // --- the agent system of each model (POST /api/admin/agent-systems {model, system | null})
@@ -1241,23 +1262,24 @@ function modelsView(data) {
       role: "switch",
       "aria-checked": m.enabled ? "true" : "false",
       "aria-label": t("models.switch", { name: m.label }),
-      "aria-describedby": desc,
-      disabled: !m.configured && !m.enabled,
+      "aria-describedby": m.fallback_only ? desc + " " + desc + "-policy" : desc,
+      disabled: !m.fallback_only && !m.configured && !m.enabled,
       onclick: () => setModel(data, m, !m.enabled),
     }, h("span", { class: "switch-knob", "aria-hidden": "true" }));
-    return h("li", { class: `model-card${m.enabled ? "" : " is-off"}` }, [
+    return h("li", { class: `model-card${m.enabled ? "" : " is-off"}${m.fallback_only ? " model-backup" : ""}` }, [
       h("div", { class: "model-main" }, [
         h("div", { class: "model-top" }, [
           h("strong", { class: "model-name", text: m.label }),
-          h("span", { class: "badge badge-soft", text: t("models.priority", { n: i + 1 }) }),
+          h("span", { class: "badge badge-soft", text: m.fallback_only ? t("models.fallback") : t("models.priority", { n: i + 1 }) }),
         ]),
-        h("p", { class: "muted model-line", text: m.description?.[state.lang] || m.description?.fr || "" }),
+        !m.fallback_only && h("p", { class: "muted model-line", text: m.description?.[state.lang] || m.description?.fr || "" }),
         h("p", { id: desc, class: `model-state is-${modelStateKey(m).split(".").pop()}` }, [
           h("span", { class: "model-dot", "aria-hidden": "true" }),
           h("span", { text: t(modelStateKey(m)) }),
         ]),
       ]),
       sw,
+      m.fallback_only && h("p", { id: desc + "-policy", class: "muted model-line", text: t("models.disclosure") }),
     ]);
   });
   return [

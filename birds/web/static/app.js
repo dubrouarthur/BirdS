@@ -308,10 +308,10 @@ function renderQueue() {
 }
 
 /** Put `text` in the queue of the open conversation (an answer is being written). True when it was queued. */
-function enqueueMessage(text) {
+function enqueueMessage(text, disclosed) {
   if (!CU) return false;
   const conv = state.conv;
-  if (!CU.Q.enqueue(conv, text)) {
+  if (!CU.Q.enqueue(conv, text, disclosed)) {
     toast(t("qu.full", { n: CU.Q.MAX_QUEUE }), "info");
     return true; // the text stays in the box
   }
@@ -382,7 +382,7 @@ function endSteers(conv, turn) {
 /** The end of a turn in `conv`: the next queued message goes when the answer ended well, else the queue pauses. */
 function afterTurnQueue(conv, turn) {
   if (!CU) return;
-  const what = CU.Q.afterTurn(conv, turn.status, unfinished(turn));
+  const what = CU.Q.afterTurn(conv, turn.status, unfinished(turn), MP?.factory());
   if (what === "none" || what === "wait") return;
   if (what === "send" && state.conv === conv && !state.busy && !CU.editingQueued()) return sendQueued();
   // a queued message being edited: the queue waits for « Enregistrer » (then goes); Stop, an error, a question asked
@@ -3044,7 +3044,8 @@ async function recheckModel({ background = false, version } = {}) {
     if (previous !== state.health || activeMode() !== "server" || accountEmail() !== owner) return;
     if (!health?.modes?.server || !["down", "waking", "ready", "off", "probing"].includes(health.model_state))
       throw new Error();
-    if (background && (state.busy || state.waitTurn || (!paused() && !paused(health)))) return;
+    if (background && (state.busy || state.waitTurn ||
+        (!paused() && !paused(health) && MP?.factory(previous) === MP?.factory(health)))) return;
     if (health.model_state === "probing") return settleProbe();
     state.health = health;
     state.modelTrouble = null;
@@ -3202,6 +3203,11 @@ function waitForModel(turn) {
     }
     state.modelTrouble = null;
     stopWaiting(false);
+    if (MP?.factory()) {
+      refreshAll();
+      $("factory-held").hidden = false;
+      return;
+    }
     if (missingOriginals(conv, user)) {
       renderConversation();
       syncTitle();
@@ -4276,7 +4282,15 @@ async function prepareTurn(conv, turn, extra, resend, headers, agent, model, rep
   return { body, docs };
 }
 
-async function runTurn(turn, extra = {}, partial = null) {
+// Capture disclosure before any async preparation. A newly selected provider needs another user action.
+function factoryNotice() {
+  const notice = $("factory-notice");
+  return !document.hidden && state.view === "chat" && notice && !notice.hidden && notice.offsetWidth
+    ? MP?.factory() || "" : "";
+}
+
+async function runTurn(turn, extra = {}, partial = null, disclosed = factoryNotice()) {
+  if (disclosed) $("factory-held").hidden = true;
   const conv = state.conv, owner = accountEmail(), headers = requestHeaders();
   const repo = conv.repo; // A later choice applies to the next message.
   const agent = turn.agent || state.agent, model = state.prefs.hostedModel;
@@ -4359,7 +4373,9 @@ async function runTurn(turn, extra = {}, partial = null) {
       ? await reattach(turn, controller, watch, "rs.picking")
       : await fetch("/api/chat", {
           method: "POST",
-          headers: { ...current, Accept: "text/event-stream" },
+          headers: { ...current, Accept: "text/event-stream",
+            ...(disclosed && disclosed === factoryNotice() && (!body.model || body.model === disclosed)
+              ? { "X-Bird-Factory-Notice": disclosed } : {}) },
           body: JSON.stringify(body),
           signal: attempt.signal,
         });
@@ -4384,6 +4400,17 @@ async function runTurn(turn, extra = {}, partial = null) {
       }
       // Bird local without its key (pair_locked: too many calls without it): the link, never a countdown
       const unpaired = detail?.code === "pair_locked";
+      if (response.status === 409 && detail?.code === "factory_notice_required") {
+        turn.status = "error";
+        turn.error = { code: detail.code, message: t("error.factory_notice_required") };
+        // The server stopped before forwarding. Refresh the route, never replay the request.
+        const health = await checkHosted().catch(() => null);
+        if (owner === accountEmail() && activeMode() === "server" && health?.modes?.server) {
+          state.health = health;
+          state.modelTrouble = null;
+        }
+        return;
+      }
       if (response.status === 403 && detail?.code === "plan_restricted") {
         if (owner === accountEmail() && detail.quota && current["X-Bird-Mode"] === "server" && !state.health?.bird_local) setQuota(detail.quota);
         turn.status = "error";
@@ -4627,7 +4654,7 @@ async function runTurn(turn, extra = {}, partial = null) {
 
 /** A plan or quota refused this request. Return the message and its files to the original composer. */
 function restoreRefusedDraft(conv, turn, content, images, docs) {
-  if (!["quota_reached", "plan_restricted"].includes(turn.error?.code)) return;
+  if (!["quota_reached", "plan_restricted", "factory_notice_required"].includes(turn.error?.code)) return;
   const n = conv.turns.length;
   const user = conv.turns[n - 2];
   if (conv.turns[n - 1] !== turn || user?.role !== "user") return;
@@ -4645,6 +4672,10 @@ function restoreRefusedDraft(conv, turn, content, images, docs) {
   renderChat();
   updateComposer();
   saveConv(conv);
+  if (turn.error.code === "factory_notice_required") {
+    if (MP?.factory()) $("factory-held").hidden = false;
+    else toast(turn.error.message, "info", { ms: 9000 });
+  }
   if (turn.error.code === "plan_restricted" && !planHold(images.length || docs.length))
     toast(turn.error.message, "error", { ms: 8000 });
   return true;
@@ -4661,7 +4692,7 @@ function openSheetSelection(conv, panel = null) {
   return Object.keys(selectionOf({ sel: sc }, sc.name)).length ? sc : null;
 }
 
-function send(text, opts = {}) {
+function send(text, opts = {}, disclosed = factoryNotice()) {
   if (!opts.scope && !opts.queued && document.querySelector(".dr[data-modified]")) {
     return toast(state.prefs.lang === "en" ? "Save your document first so Bird can use your changes." :
       "Enregistrez d’abord le document pour que Bird voie vos modifications.");
@@ -4669,14 +4700,14 @@ function send(text, opts = {}) {
   // Hold only the last send while loading. Read the draft again when ready.
   if (!T) {
     const first = !sendWaits;
-    sendWaits = { text, opts, typed: text === input().value, conv: state.conv, repo: state.conv?.repo?.id, owner: accountEmail(), mode: activeMode() };
+    sendWaits = { text, opts, disclosed, typed: text === input().value, conv: state.conv, repo: state.conv?.repo?.id, owner: accountEmail(), mode: activeMode() };
     if (first)
       engine().then(
         () => {
           const w = sendWaits;
           sendWaits = null;
           if (w.conv !== state.conv || w.repo !== state.conv?.repo?.id || w.owner !== accountEmail() || w.mode !== activeMode()) return;
-          send(w.typed ? input().value : w.text, w.opts);
+          send(w.typed ? input().value : w.text, w.opts, w.disclosed);
         },
         () => ((sendWaits = null), needEngine()),
       );
@@ -4690,7 +4721,7 @@ function send(text, opts = {}) {
     if (problem) return toast(problem, "error");
   }
   // written while Bird answers: the message waits in the queue above the box (chatux.js), sent once the answer ends
-  if (state.busy && !panel && !opts.queued && String(text ?? "").trim() && enqueueMessage(text)) return;
+  if (state.busy && !panel && !opts.queued && String(text ?? "").trim() && enqueueMessage(text, disclosed)) return;
   // Queued messages leave the current draft and its attachments alone.
   const scope = panel || (opts.queued ? { kind: "queued" } : null);
   const images = scope ? [] : readyImages();
@@ -4806,7 +4837,7 @@ function send(text, opts = {}) {
   // Show the queued message on an open wake sheet.
   if (turn.mode === "server" && modelState() === "waking" && wakingShown()) openWaking({ queued: true });
   const owner = accountEmail();
-  runTurn(turn, payload.length ? { images: payload } : {}).then(() => {
+  runTurn(turn, payload.length ? { images: payload } : {}, null, disclosed).then(() => {
     if (!edited && !scope && owner === accountEmail() && restoreRefusedDraft(conv, turn, content, images, newDocs) && review)
       MA.bindReview(conv, review);
   });
@@ -6150,8 +6181,11 @@ function resendAfterReload() {
     // too late, or another conversation opened: the message waits in the box, never lost, next to a draft
     else if (there.trim() !== item.text.trim()) input().value = there.trim() ? `${there}\n\n${item.text}` : item.text;
     autosize();
-    if (item.send) send(item.text, { resumed: true });
-    else input().focus();
+    if (item.send && !MP?.factory()) send(item.text, { resumed: true });
+    else {
+      updateComposer();
+      input().focus();
+    }
   }, () => {});
 }
 

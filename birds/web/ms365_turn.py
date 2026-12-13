@@ -18,7 +18,7 @@ from decimal import ROUND_HALF_UP, Decimal, localcontext
 
 from birds.engine import modes, session, voice
 from birds.envs import route
-from birds.harness import guard, runner
+from birds.harness import brandguard, guard, models, runner
 from birds.harness.lang import first_lang
 from birds.workshop import engine, relay, store
 from birds.workshop.workspace import WorkspaceError, manager_connect
@@ -431,6 +431,7 @@ def _chat_prompt(host, lang):
     }
     return (
         'You are Bird in Microsoft 365. Return only strict JSON {"message":"...","actions":[]}. '
+        "Your assistant name is Bird. Distinguish your name from the model and its provider. "
         "Give a direct, useful, non-empty message of at most 2000 characters. "
         "Use short paragraphs, hyphen bullets or a simple Markdown pipe table with a header and separator "
         "when useful. Encode line breaks in the JSON string as \\n. "
@@ -499,6 +500,10 @@ def _run(*, settings, state, owner, host, selection, instruction, lang, cancel, 
         # Do not silently run a request on a different model from the one admitted by the route.
         if getattr(state, "engine_profile", gateway.cfg.profile) != gateway.cfg.profile:
             raise Unavailable()
+        # A local factual reply only after account, route and profile checks. Never intercept edits.
+        if history is not None and selection is None and (profile := models.REGISTRY.get(gateway.cfg.profile)):
+            if identity := brandguard.direct_identity(instruction, profile.label):
+                return json.dumps({"message": identity, "actions": []})
         manager = atelier_turn.manager_for(settings)
         if not manager:
             raise Unavailable()

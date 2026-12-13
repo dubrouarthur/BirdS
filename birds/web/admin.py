@@ -228,8 +228,9 @@ class PurgeBody(BaseModel):
 
 class ModelsBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    # the registry keys switched on (birds/harness/models.py); [] switches every model off (Bird in beta)
+    # Registry keys switched on. Older callers only send the desired set.
     enabled: list[str] = Field(max_length=20)
+    previous: list[str] | None = Field(default=None, max_length=20)
 
 
 class ReadBody(BaseModel):
@@ -710,14 +711,20 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
     # --- the hosted models switched on (docs/MODELS.md « Activer les modèles », birds/web/model_switch.py)
     @app.get("/api/admin/models", include_in_schema=False)
     def admin_models(request: Request) -> dict:
+        from .model_switch import SwitchUnavailable
+
         gate(request)
+        try:
+            app.state.hosted.switch.enabled(fresh=True)
+        except SwitchUnavailable:
+            raise api_error(503, "unavailable", "model settings unavailable") from None
         return models_view(app.state.hosted)
 
     @app.post("/api/admin/models", include_in_schema=False)
     def admin_models_set(body: ModelsBody, request: Request) -> dict:
         from birds.harness import models
 
-        from .model_switch import SwitchUnavailable
+        from .model_switch import SwitchConflict, SwitchUnavailable
 
         p = gate(request, write=True)
         asked = {str(k).strip().lower() for k in body.enabled}
@@ -725,9 +732,12 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
             raise api_error(404, "not_found", "no such model")
         hosted = app.state.hosted
         try:
-            got = hosted.switch.set(asked)
+            got = hosted.switch.set(asked, previous=body.previous)
+        except SwitchConflict:
+            audit("models", p["via"], False)
+            raise api_error(409, "conflict", "model settings changed") from None
         except SwitchUnavailable:
-            audit("models", p["via"], False)  # nothing changed: the owner retries
+            audit("models", p["via"], False)
             raise api_error(503, "unavailable", "the database did not answer, try again shortly") from None
         audit("models", p["via"], True, on=len(got), **{k: k in got for k in models.REGISTRY})
         return {"ok": True, **models_view(hosted)}
@@ -743,11 +753,13 @@ def models_view(hosted) -> dict:
     from . import model_switch
 
     rows = []
+    enabled = hosted.switch.enabled()  # one snapshot, including preferences for unconfigured models
     for key, m in models.REGISTRY.items():
         configured = hosted.backend(key) is not None
-        on = hosted.on(key)
+        on = enabled is None or key in enabled
         reason = hosted.why_not(key) if configured else "not_configured"
         rows.append({"id": key, "label": m.label, "description": dict(m.description), "configured": configured,
+                     "fallback_only": key == models.BIRD_35B_FACTORY.key,
                      "enabled": on, "available": reason is None, "reason": reason,
                      "priority": models.PRIORITY.index(key) if key in models.PRIORITY else len(models.PRIORITY)})  # fmt: skip
     rows.sort(key=lambda r: r["priority"])
