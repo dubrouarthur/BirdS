@@ -169,3 +169,11 @@ export function factoryRoute(chosen, health, mode) {
 export function labelOf(id, health, fallback = "") {
   return hostedModels(health).find((m) => m.id === id)?.label || fallback;
 }
+
+/** Public receipt name for this answer. Never echo provider metadata or infer it from today's picker. */
+export function receiptModel(usage) {
+  const factory = usage?.model_id
+    ? usage.model_id === FACTORY
+    : /^Bird\s?35 Factory$/i.test(usage?.model_label || "");
+  return factory ? "Bird 35 factory" : "";
+}

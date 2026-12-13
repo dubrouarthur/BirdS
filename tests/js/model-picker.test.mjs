@@ -17,7 +17,18 @@ import {
   modelForRequest,
   pickerRows,
   pickerShown,
+  receiptModel,
 } from "../../birds/web/static/model-picker-data.js";
+
+test("receipts show only Factory's public name for that turn, including saved turns", () => {
+  const old = { model_label: "Bird35 Factory", model: "Qwen/Qwen4-35B-A3B" };
+  assert.equal(receiptModel(old), "Bird 35 factory");
+  assert.equal(receiptModel({ ...old, model_id: "bird-35b-factory", model_label: "internal" }), "Bird 35 factory");
+  assert.equal(receiptModel({ ...old, model_id: "bird-35b" }), "");
+  assert.equal(receiptModel({ model: old.model }), "");
+  assert.equal(receiptModel({ model_label: "Bird35 Factory · " + old.model }), "");
+  assert.equal(receiptModel(null), "");
+});
 
 const four = {
   id: "bird-s-4b",

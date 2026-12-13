@@ -125,9 +125,16 @@ async function check(browser, lang, width, changed) {
     await open(receipt.locator(".receipt-detail > summary"));
     await receipt.locator(".meter-table").waitFor();
     assert.match(await receipt.innerText(), /143/);
-    const internal = /Qwen|Factory|bird-35b-factory|Nom déclaré par le serveur|Name declared by the server/i;
+    const internal = /Qwen|Bird35 Factory|bird-35b-factory|Nom déclaré par le serveur|Name declared by the server/i;
     assert.doesNotMatch(await receipt.innerText(), internal);
-    assert.equal(await receipt.locator("th").getByText(/^(Modèle|Model)$/).count(), 0);
+    const modelRow = receipt.locator("tr").filter({
+      has: page.getByRole("rowheader", { name: lang === "fr" ? "Modèle" : "Model", exact: true }),
+    });
+    assert.equal(await modelRow.count(), 1);
+    assert.equal(await modelRow.locator("td").innerText(), "Bird 35 factory");
+    assert.equal(await modelRow.locator(".tag, .meter-why").count(), 0);
+    await modelRow.scrollIntoViewIfNeeded();
+    if (process.env.SHOTS) await modelRow.screenshot({path: path.join(process.env.SHOTS, `model-${lang}-${width}.png`)});
     const exported = await page.evaluate(async () => {
       const entry = document.querySelector('script[src$="app.js"]').src;
       const { state } = await import(new URL("core.js", entry).href);
@@ -136,6 +143,7 @@ async function check(browser, lang, width, changed) {
     });
     assert.match(exported, /120/);
     assert.doesNotMatch(exported, internal);
+    assert.doesNotMatch(exported, /factory/i);
     await clean();
     await shot("usage");
     assert.deepEqual(errors, []);

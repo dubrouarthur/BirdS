@@ -46,6 +46,7 @@ import { redoChoices, redoNote } from "./answer-menu-data.js"; // « Refaire aut
 import { branchBanner, branchNotes, quotedBlocks } from "./answer-menu.js"; // quotes, branches (docs/UX.md)
 import { noteHabit, personalBadge, prefChip, speakButton } from "./personal.js"; // read aloud, « Pourquoi ? », proposals
 import { contextBadge } from "./context-note.js"; // « Contexte résumé »: a long conversation's earliest turns, summarised
+import { receiptModel } from "./model-picker-data.js";
 import { birdIcon, flightTag, flyingBird, flyingText, renderFlight, thoughtLine } from "./reflexion.js"; // Mode Réflexion
 import { activityEl, answerSummary, slowText, sumDuration, summaryNodes, timeText } from "./activity.js"; // the one activity line while Bird works
 import { browserRead, groupSteps, isFailure } from "./activity-data.js";
@@ -1683,12 +1684,19 @@ function energyWhy(usage) {
 }
 
 export function meterTable(usage) {
+  const model = receiptModel(usage);
   return h(
     "table",
     { class: "meter-table" },
     h(
       "tbody",
       null,
+      model && h(
+        "tr",
+        null,
+        h("th", { scope: "row", text: t("row.model") }),
+        h("td", { class: "meter-value", colspan: 2 }, h("span", { class: "num", text: model })),
+      ),
       meterRows(usage).filter(Boolean).map(([label, value, kind, why, vars, links]) =>
         h(
           "tr",
