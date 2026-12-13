@@ -52,3 +52,13 @@ Les scénarios de navigateur utilisent le vrai code de Bird avec des données sy
 | PostgreSQL isolé | 33 cas sur chaque configuration de départ, avec et sans table de projets. Le regroupement des quatre migrations en une transaction a également passé les 33 cas. |
 
 Pour refaire les contrôles du navigateur, utiliser la démo locale de `scripts/check_chat_ux.py` puis lancer `tests/e2e/projects_sync.spec.js` avec Node. Le second scénario démarre son serveur de test. Utiliser un répertoire de captures distinct par exécution. Les tests de concurrence SQL exigent une base de test jetable.
+
+## Vérification après publication
+
+Le 13 décembre 2026 à 14 h 58 à Paris, [Bird](https://www.askbird.io/) sert la [révision 52b59e50](https://github.com/dubrouarthur/BirdS/commit/52b59e50ed2f799d3a29ed246871fd23321572c3). Les trois modules du complément Excel et huit fichiers du chat, du Studio, des projets et des comptes ont été comparés octet par octet à cette révision. L’API de santé confirme 260 secondes. Les trois endpoints d’inférence sont en pause.
+
+Le [catalogue](https://www.askbird.io/api/studio/connectors) signale 23 services disponibles sur 80, dont 22 sans compte. Les 57 autres sont annoncés. Les six ajouts du jour sont classés disponibles sans compte. Ce contrôle vérifie la publication du catalogue. Il ne valide pas chaque fournisseur en situation réelle.
+
+Les quatre migrations ont été appliquées ensemble. Les procédures Studio et Projets ont les mêmes empreintes que lors de l’essai sur PostgreSQL isolé. Seul le rôle de service parmi les trois rôles vérifiés peut les exécuter. Les accès directs des rôles anonymes et authentifiés à la table des projets sont interdits. La procédure de suppression du compte conserve son empreinte précédente. Ces contrôles se limitent aux métadonnées.
+
+Sur mobile, [la fenêtre de pause](../screenshots/continuite-2026-12-13/indisponibilite.png) propose le contact et l’Académie. La [lecture du film](../screenshots/continuite-2026-12-13/film.png) a dépassé trois secondes. La vidéo publiée dure 104 secondes et sa définition est de 960 × 540 pixels.
