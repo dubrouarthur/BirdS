@@ -5,6 +5,7 @@ Requires Node, Playwright and Chromium. Use --shots DIR to review the screenshot
 
 import argparse
 import os
+import secrets
 import socket
 import subprocess
 import sys
@@ -24,10 +25,13 @@ SUITES = (
 )
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--shots", type=Path)
-    args = parser.parse_args()
+ACADEMY = (
+    "academy_orientation", "academy_explore", "academy_interactions", "academy_simulations",
+    "academy_practice", "academy_glossary", "academy_account",
+)
+
+
+def run(suites, output, *, exam=None, programme=False):
     with tempfile.TemporaryDirectory(prefix="bird-ux-") as tmp:
         # Do not inherit provider credentials, BIRD_URL or a production database.
         keep = ("PATH", "HOME", "NODE_PATH", "LANG", "PLAYWRIGHT_BROWSERS_PATH", "BROWSER_PATH", "SystemRoot")
@@ -36,10 +40,12 @@ def main():
             sock.bind(("127.0.0.1", 0))
             port = str(sock.getsockname()[1])
         url = f"http://127.0.0.1:{port}/"
-        shots = args.shots.resolve() if args.shots else Path(tmp)
+        shots = output.resolve() if output else Path(tmp)
         env.update(BIRD_URL=url, TMPDIR=tmp, BIRD_RATE_LIMIT="0", BIRD_IMG_RATE_LIMIT="0")
+        script = ["tests/fixtures/academy_program_server.py"] if programme else ["scripts/serve.py", "--demo"]
+        server_env = {**env, "BIRD_SIGNING_SECRET": secrets.token_hex(32)} if exam else env
         server = subprocess.Popen(
-            [sys.executable, "-I", "scripts/serve.py", "--demo", "--port", port], cwd=ROOT, env=env,
+            [sys.executable, "-I", *script, "--port", port], cwd=ROOT, env=server_env,
         )
         try:
             http = build_opener(ProxyHandler({}))
@@ -54,12 +60,14 @@ def main():
                     time.sleep(0.2)
             else:
                 raise TimeoutError("The demo did not start")
-            for name in SUITES:
-                print(f"\n--- {name} ---", flush=True)
-                folder = shots / name
+            for name in suites:
+                label = f"{name}-{exam}" if exam else name
+                print(f"\n--- {label} ---", flush=True)
+                folder = shots / label
                 folder.mkdir(parents=True, exist_ok=True)
                 subprocess.run(
-                    ["node", f"tests/e2e/{name}.spec.js"], cwd=ROOT, env={**env, "SHOTS": str(folder)},
+                    ["node", f"tests/e2e/{name}.spec.js"], cwd=ROOT,
+                    env={**env, "SHOTS": str(folder), "LANG_TEST": exam or "fr"},
                     timeout=240, check=True,
                 )
         finally:
@@ -70,7 +78,23 @@ def main():
                 except subprocess.TimeoutExpired:
                     server.kill()
                     server.wait()
-    print(f"All {len(SUITES)} chat UX suites passed.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--shots", type=Path)
+    parser.add_argument("--academy", action="store_true", help="Check the Academy, exams and programmes instead.")
+    args = parser.parse_args()
+    if args.academy:
+        run(ACADEMY, args.shots)
+        for language in ("fr", "en"):
+            run(("academy_exam",), args.shots, exam=language)
+        for name in ("academy_program", "academy_creator"):
+            run((name,), args.shots, programme=True)
+        print("All Academy UX suites passed.")
+    else:
+        run(SUITES, args.shots)
+        print(f"All {len(SUITES)} chat UX suites passed.")
 
 
 if __name__ == "__main__":

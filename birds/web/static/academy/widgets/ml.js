@@ -7,17 +7,22 @@ import { add, button, clamp, fill, h, illustrative, live, num, prompt, s, source
 
 export const STR = {
   fr: {
-    addAs: "Ajouter des exemples de la classe :", cursor: (x, y) => `Curseur : ${x}, ${y}`, reset: "Réinitialiser",
-    mystery: (c) => `Le point mystère est classé : ${c}.`, added: (c, x, y) => `Exemple « ${c} » ajouté en ${x}, ${y}.`,
-    counts: (a, b, c, d) => `${a} : ${b} exemple(s) ; ${c} : ${d} exemple(s).`, keys: "Flèches : déplacer le curseur · Entrée : ajouter",
+    addAs: "Choisissez une classe, puis placez un point sur le graphique.", cursor: (x, y) => `Curseur : ${x}, ${y}`, reset: "Réinitialiser", undo: "Annuler le point",
+    mystery: (c) => `Point mystère · ${c}`, added: (c, x, y) => `Exemple « ${c} » ajouté en ${x}, ${y}.`,
+    counts: (a, b, c, d) => `${a} ${b} · ${c} ${d}`, keys: "Flèches : déplacer le curseur · Entrée : ajouter",
     input: (x) => `Entrée : ${x}`, weight: (a, b) => `Poids ${a} → ${b}`, learned: "Poids appris", zero: "Tout à zéro",
     out: (p, x) => `${p} % : ${x}`, hidden: (i) => `Neurone caché ${i}`,
     text: "Votre texte", tokens: (n) => `${n} jeton(s)`, chars: (n) => `${n} caractère(s)`, ratio: (r) => `≈ ${r} caractères par jeton`,
     approx: "Exemple simplifié. Le découpage dépend du modèle.",
     temp: "Température", draw: "Tirer le mot suivant", drawn: (w) => `Mot tiré : ${w}`, history: "Tirages :", clear: "Effacer",
     prob: (w, p) => `${w} : ${p} %`,
-    capacity: (u, c) => `${u} / ${c} jetons dans la fenêtre`, addMsg: "Ajouter un message", summarize: "Résumer les anciens",
-    out_of: "Sorti de la fenêtre", summary: "Résumé des premiers échanges", full: "La conversation est complète.",
+    capacity: (u, c) => `${u} / ${c} jetons dans la fenêtre`, addMsg: "Ajouter", summarize: "Résumer",
+    out_of: "Sorti de la fenêtre", summary: "Résumé des premiers échanges", full: "Le résumé a tenu jusqu’au bout. Quelle information a-t-il préservée ?",
+    tryEarly: "Recommencez et résumez les deux premiers messages avant qu’ils ne sortent.",
+    space: (n) => `Le résumé libère ${n} jetons. Continuez et observez ce qui reste.`,
+    canSummarise: "Résumez les deux premiers messages ou continuez sans les résumer.",
+    start: "Le résumé sera disponible dès le deuxième message.",
+    correct: "Bonne réponse", wrong: "Réponse incorrecte", penalty: "Écart au carré",
     params: "Taille du modèle (paramètres)", perWord: (x) => `≈ ${x} opérations par mot produit`, bn: (x) => `${x} ${x === 1 || x === "1" ? "milliard" : "milliards"}`,
     vs1: (r) => `${r} fois le calcul d'un modèle d'un milliard de paramètres, à chaque mot.`,
     include: "Dans le jeu d'entraînement", train: "Le « modèle » compte les candidatures retenues de chaque groupe",
@@ -32,17 +37,22 @@ export const STR = {
     acc: (a, c) => `Exactitude ${a} % · confiance moyenne ${c} %`,
   },
   en: {
-    addAs: "Add examples of class:", cursor: (x, y) => `Cursor: ${x}, ${y}`, reset: "Reset",
-    mystery: (c) => `The mystery point is classified: ${c}.`, added: (c, x, y) => `Example "${c}" added at ${x}, ${y}.`,
-    counts: (a, b, c, d) => `${a}: ${b} example(s); ${c}: ${d} example(s).`, keys: "Arrows: move the cursor · Enter: add",
+    addAs: "Choose a class, then place a point on the chart.", cursor: (x, y) => `Cursor: ${x}, ${y}`, reset: "Reset", undo: "Undo point",
+    mystery: (c) => `Mystery point · ${c}`, added: (c, x, y) => `Example "${c}" added at ${x}, ${y}.`,
+    counts: (a, b, c, d) => `${a} ${b} · ${c} ${d}`, keys: "Arrows: move the cursor · Enter: add",
     input: (x) => `Input: ${x}`, weight: (a, b) => `Weight ${a} → ${b}`, learned: "Learned weights", zero: "All to zero",
     out: (p, x) => `${p} %: ${x}`, hidden: (i) => `Hidden neuron ${i}`,
     text: "Your text", tokens: (n) => `${n} token(s)`, chars: (n) => `${n} character(s)`, ratio: (r) => `≈ ${r} characters per token`,
     approx: "Simplified example. Tokenisation varies by model.",
     temp: "Temperature", draw: "Draw the next word", drawn: (w) => `Word drawn: ${w}`, history: "Draws:", clear: "Clear",
     prob: (w, p) => `${w}: ${p} %`,
-    capacity: (u, c) => `${u} / ${c} tokens in the window`, addMsg: "Add a message", summarize: "Summarise the oldest",
-    out_of: "Out of the window", summary: "Summary of the first exchanges", full: "The conversation is complete.",
+    capacity: (u, c) => `${u} / ${c} tokens in the window`, addMsg: "Add", summarize: "Summarise",
+    out_of: "Out of the window", summary: "Summary of the first exchanges", full: "The summary stayed until the end. Which detail did it preserve?",
+    tryEarly: "Try again and summarise the first two messages before they leave the window.",
+    space: (n) => `The summary frees up ${n} tokens. Continue to see what stays in view.`,
+    canSummarise: "Summarise the first two messages or continue without a summary.",
+    start: "The summary becomes available after the second message.",
+    correct: "Correct", wrong: "Incorrect", penalty: "Squared error",
     params: "Model size (parameters)", perWord: (x) => `≈ ${x} operations per word produced`, bn: (x) => `${x} billion`,
     vs1: (r) => `${r} times the computation of a one-billion-parameter model, for every word.`,
     include: "In the training set", train: "The \"model\" counts the accepted applications of each group",
@@ -130,17 +140,24 @@ function classifier(el, props, ctx, t) {
       s("circle", { cx: px(mystery[0]), cy: py(mystery[1]), r: 9, class: "aw-mystery" }),
       s("text", { x: px(mystery[0]), y: py(mystery[1]) + 4, "text-anchor": "middle", class: "aw-mystery-q", text: "?" }),
       s("circle", { cx: px(cur[0]), cy: py(cur[1]), r: 11, class: "aw-cursor" }));
+    undo.disabled = points.length === initial.length;
     const counts = classes.map((c) => points.filter((p) => p[2] === c.id).length);
     fill(status, h("strong", { text: t("mystery", name[pred] || "—") }), " ",
       h("span", { class: "aw-muted", text: t("counts", name[classes[0].id], counts[0], name[classes[1].id], counts[1]) }));
     return pred;
   };
+  const home = [...cur];
+  const undo = button(t("undo"), () => {
+    points.pop();
+    cur = points.length > initial.length ? points.at(-1).slice(0, 2) : [...home];
+    draw();
+    if (undo.disabled) svg.focus({ preventScroll: true });
+    say(status.innerText);
+  }, { class: "ac-btn ac-btn-quiet" });
   const addPoint = (x, y) => {
     points.push([x, y, current]);
-    const before = status.textContent;
     const pred = draw();
     say(`${t("added", name[current], num(x, lang, 1), num(y, lang, 0))} ${t("mystery", name[pred])}`);
-    return before;
   };
   svg.addEventListener("click", (ev) => {
     const r = svg.getBoundingClientRect();
@@ -154,7 +171,9 @@ function classifier(el, props, ctx, t) {
     if (step) {
       ev.preventDefault();
       cur = [clamp(cur[0] + step[0], 0, xMax), clamp(cur[1] + step[1], 0, yMax)];
-      draw();
+      const cursor = svg.querySelector(".aw-cursor");
+      cursor.setAttribute("cx", px(cur[0]));
+      cursor.setAttribute("cy", py(cur[1]));
       say(t("cursor", num(cur[0], lang, 1), num(cur[1], lang, 0)));
     } else if (ev.key === "Enter" || ev.key === " ") {
       ev.preventDefault();
@@ -162,13 +181,22 @@ function classifier(el, props, ctx, t) {
     }
   });
   const picker = h("div", { class: "aw-options", role: "group", "aria-label": t("addAs") });
-  const drawPicker = () => fill(picker, ...classes.map((c, k) => h("button", {
+  const select = (id) => {
+    current = id;
+    classes.forEach((c, i) => picker.children[i].setAttribute("aria-pressed", String(c.id === id)));
+  };
+  fill(picker, ...classes.map((c, k) => h("button", {
     type: "button", class: `aw-opt aw-swatch is-${k}`, "aria-pressed": String(c.id === current),
-    on: { click: () => { current = c.id; drawPicker(); } } }, tr(c.label, lang))));
-  drawPicker();
+    on: { click: () => select(c.id) } }, tr(c.label, lang))));
   add(el, prompt(tr(props.prompt, lang)), h("div", { class: "aw-row" }, h("span", { class: "aw-muted", text: t("addAs") }), picker),
-    svg, status, h("p", { class: "aw-actions" }, button(t("reset"), () => { points = initial.map((p) => [...p]); draw(); }, { class: "ac-btn ac-btn-quiet" }),
-      h("span", { class: "aw-muted", text: t("keys") })), illustrative(lang));
+    svg, status, h("p", { class: "aw-actions" }, undo, button(t("reset"), () => {
+      points = initial.map((p) => [...p]);
+      cur = [...home];
+      select(classes[0].id);
+      draw();
+      say(status.innerText);
+    }, { class: "ac-btn ac-btn-quiet" }),
+      h("span", { class: "aw-muted aw-keys", text: t("keys") })), illustrative(lang));
   draw();
 }
 
@@ -391,36 +419,52 @@ function contextBucket(el, props, ctx, t) {
     { text: { fr: "Et pour manger près de la gare ?", en: "And for food near the station?" }, size: 3 },
     { text: { fr: "Peux-tu résumer mon programme ?", en: "Can you sum up my plan?" }, size: 2 },
     { text: { fr: "Au fait, comment je m'appelle ?", en: "By the way, what is my name?" }, size: 2 }];
-  let messages = [];
   let next = 0;
+  let compressed = false;
   const say = live(el);
   const basket = h("div", { class: "aw-basket" });
   const outside = h("ul", { class: "aw-dropped" });
-  const gauge = h("p", { class: "aw-result" });
-  const draw = () => {
+  const gauge = h("strong");
+  const meter = h("progress", { max: cap });
+  const hint = h("p", { class: "aw-hint" });
+  const more = button(t("addMsg"), () => {
+    const message = script[next++];
+    draw(tr(message.text, lang));
+    if (more.disabled) reset.focus({ preventScroll: true });
+  });
+  const shrink = button(t("summarize"), () => {
+    compressed = true;
+    draw(tr(props.summary, lang) || t("summary"));
+    more.focus({ preventScroll: true });
+  });
+  const reset = button(t("reset"), () => {
+    next = 0;
+    compressed = false;
+    draw(t("reset"));
+    more.focus({ preventScroll: true });
+  });
+  const draw = (event) => {
+    // Only the original pair can be compressed. Never pull evicted messages back from outside the window.
+    const messages = compressed ? [{ summary: true, size: 1, text: props.summary || t("summary") },
+      ...script.slice(2, next)] : script.slice(0, next);
     const f = fit(messages, cap);
-    fill(basket, ...f.kept.map((m) => h("div", { class: `aw-msg ${m.summary ? "is-summary" : ""}`, style: { "--size": m.size } },
-      h("span", { text: m.summary ? t("summary") : tr(m.text, lang) }), h("small", { text: `${m.size}` }))));
-    fill(outside, ...f.dropped.map((m) => h("li", {}, h("span", { class: "aw-tag", text: t("out_of") }), " ", m.summary ? t("summary") : tr(m.text, lang))));
+    const finished = next === script.length;
+    more.disabled = finished;
+    shrink.disabled = next < 2 || compressed || !!f.dropped.length;
+    reset.disabled = !next;
     gauge.textContent = t("capacity", f.used, cap);
-    return f;
+    meter.value = f.used;
+    meter.setAttribute("aria-label", gauge.textContent);
+    hint.textContent = f.dropped.length ? t("tryEarly") : finished ? t("full") :
+      compressed ? t("space", script[0].size + script[1].size - 1) : next < 2 ? t("start") : t("canSummarise");
+    fill(basket, ...f.kept.map((m) => h("div", { class: `aw-msg${m.summary ? " is-summary" : ""}` },
+      h("span", {}, m.summary && props.summary && h("strong", { text: t("summary") + " · " }), tr(m.text, lang)),
+      h("small", { text: m.size }))));
+    fill(outside, ...f.dropped.map((m) => h("li", {}, h("span", { class: "aw-tag", text: t("out_of") }), " ", tr(m.text, lang))));
+    if (event) say([event, gauge.textContent, hint.textContent].join(". "));
   };
-  add(el, prompt(tr(props.prompt, lang)), gauge, basket, outside, h("p", { class: "aw-actions" },
-    button(t("addMsg"), () => {
-      if (next >= script.length) return say(t("full"));
-      messages.push(script[next++]);
-      const f = draw();
-      say(`${tr(messages[messages.length - 1].text, lang)}. ${t("capacity", f.used, cap)}${f.dropped.length ? `. ${t("out_of")} : ${f.dropped.length}` : ""}`);
-    }, { class: "ac-btn" }),
-    button(t("summarize"), () => {
-      const f = fit(messages, cap);
-      if (f.kept.length < 3) return;
-      const oldest = f.kept.slice(0, 2);
-      messages = [...f.dropped, { summary: true, size: 1, text: oldest[0].text }, ...f.kept.slice(2)];
-      draw();
-      say(t("summary"));
-    }, { class: "ac-btn ac-btn-quiet" }),
-    button(t("reset"), () => { messages = []; next = 0; draw(); }, { class: "ac-btn ac-btn-quiet" })));
+  add(el, prompt(tr(props.prompt, lang)), gauge, meter, h("div", { class: "aw-actions" }, more, shrink, reset),
+    hint, basket, outside);
   draw();
 }
 
@@ -533,30 +577,55 @@ function calibration(el, props, ctx, t) {
   const say = live(el);
   const list = h("ol", { class: "aw-calib" });
   const result = h("div", { class: "aw-result" });
-  const draw = () => {
-    fill(list, ...items.map((it, i) => {
-      const id = `aw-cal-${i}-${Math.random().toString(36).slice(2, 6)}`;
-      const out = h("output", { for: id, text: `${Math.round(state[i].conf * 100)} %` });
-      return h("li", {}, h("p", { text: tr(it.text, lang) }),
-        h("div", { class: "aw-options", role: "group", "aria-label": tr(it.text, lang) }, [true, false].map((v) => h("button", {
-          type: "button", class: "aw-opt", "aria-pressed": String(state[i].pick === v),
-          on: { click: () => { state[i].pick = v; draw(); list.children[i].querySelectorAll(".aw-opt")[v ? 0 : 1].focus(); } } }, v ? t("yes") : t("no")))),
-        h("div", { class: "aw-slider" }, h("label", { for: id, text: t("confidence") }),
-          h("input", { type: "range", id, min: "0.5", max: "1", step: "0.05", value: String(state[i].conf),
-            on: { input: (ev) => { state[i].conf = Number(ev.target.value); out.textContent = `${Math.round(state[i].conf * 100)} %`; } } }), out));
-    }));
-  };
-  add(el, prompt(tr(props.prompt, lang)), list, h("p", { class: "aw-actions" }, button(t("score"), () => {
-    const done = items.map((it, i) => ({ confidence: state[i].conf, correct: state[i].pick === it.answer, answered: state[i].pick !== null })).filter((a) => a.answered);
-    if (!done.length) return;
-    const b = brier(done);
+  const score = button(t("score"), () => {
+    scored = true;
+    update();
+    say(result.innerText);
+  }, { disabled: true });
+  let scored = false;
+  const update = () => {
+    const done = [];
+    items.forEach((item, i) => {
+      const { pick, conf } = state[i];
+      const row = list.children[i];
+      if (pick === null) return;
+      const correct = pick === item.answer;
+      const answer = { confidence: conf, correct };
+      done.push(answer);
+      if (!scored) return;
+      row.lastChild.className = "aw-note " + (correct ? "is-right" : "is-wrong");
+      row.lastChild.textContent = `${t(correct ? "correct" : "wrong")} · ${t("penalty")} ${num(brier([answer]), lang, 4)}`;
+    });
+    score.disabled = !done.length;
+    score.textContent = `${t("score")} · ${done.length}/${items.length}`;
+    if (!scored) return;
     const acc = done.filter((a) => a.correct).length / done.length;
     const conf = done.reduce((a, x) => a + x.confidence, 0) / done.length;
     const verdict = conf - acc > 0.1 ? t("over") : acc - conf > 0.1 ? t("under") : t("calibrated");
-    fill(result, h("p", {}, h("strong", { text: t("brier", num(b, lang, 2)) })), h("p", { text: t("acc", Math.round(acc * 100), Math.round(conf * 100)) }), h("p", { text: verdict }));
-    say(`${t("brier", num(b, lang, 2))}. ${verdict}`);
-  }, { class: "ac-btn" })), result);
-  draw();
+    fill(result, h("strong", { text: t("brier", num(brier(done), lang, 4)) }),
+      h("p", { text: t("acc", Math.round(acc * 100), Math.round(conf * 100)) }), h("p", { text: verdict }));
+  };
+  fill(list, ...items.map((it, i) => {
+    const id = `aw-cal-${i}-${Math.random().toString(36).slice(2, 6)}`;
+    const out = h("output", { for: id, text: "70 %" });
+    const buttons = [true, false].map((v) => button(t(v ? "yes" : "no"), () => {
+      state[i].pick = v;
+      buttons.forEach((b, j) => b.setAttribute("aria-pressed", String(v === (j === 0))));
+      update();
+    }, { class: "aw-opt", "aria-pressed": "false" }));
+    return h("li", {}, h("p", { text: tr(it.text, lang) }),
+      h("div", { class: "aw-options", role: "group", "aria-label": tr(it.text, lang) }, buttons),
+      h("div", { class: "aw-slider" }, h("label", { for: id, text: t("confidence") }),
+        h("input", { type: "range", id, min: "0.5", max: "1", step: "0.05", value: "0.7", "aria-valuetext": out.textContent,
+          on: { input: (ev) => {
+            state[i].conf = ev.target.valueAsNumber;
+            out.textContent = `${Math.round(state[i].conf * 100)} %`;
+            ev.target.setAttribute("aria-valuetext", out.textContent);
+            if (scored) update();
+          } } }), out), h("div", { role: "status" }));
+  }));
+  add(el, prompt(tr(props.prompt, lang)), list, h("p", { class: "aw-actions" }, score), result);
+  update();
 }
 
 export function mount(el, key, props, ctx) {

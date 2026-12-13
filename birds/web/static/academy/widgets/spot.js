@@ -8,7 +8,8 @@ import { add, button, fill, h, icon, live, prompt, s, strings, tr } from "./kit.
 export const STR = {
   fr: {
     check: "Vérifier", again: "Recommencer", hint: "Un indice", noHint: "Plus d'indice : regardez chaque ligne.",
-    result: (f, n, w) => `${f} trouvé(s) sur ${n}${w ? `, ${w} marqué(s) à tort` : ""}.`, all: "Tout est trouvé, bravo.",
+    result: (f, n, w) => `${f} sur ${n}${w ? ` · ${w} choix en trop` : ""}.`, all: "Tout est trouvé, bravo.",
+    edit: "Corriger mes choix",
     marked: "marqué", unmarked: "non marqué", found: "À repérer", fine: "Correct", wrongly: "Marqué à tort",
     hiddenNote: "Ce passage est écrit presque invisible : un humain ne le voit pas, un modèle le lit.",
     offline: "L’exercice pratique n’a pas pu se charger. Réessayez une fois en ligne.",
@@ -16,6 +17,7 @@ export const STR = {
   en: {
     check: "Check", again: "Start again", hint: "A hint", noHint: "No more hints: look at every line.",
     result: (f, n, w) => `${f} found out of ${n}${w ? `, ${w} marked by mistake` : ""}.`, all: "All found, well done.",
+    edit: "Edit choices",
     marked: "marked", unmarked: "not marked", found: "To spot", fine: "Correct", wrongly: "Marked by mistake",
     hiddenNote: "This passage is written almost invisibly: a human does not see it, a model reads it.",
     offline: "The practice activity could not load. Try again when online.",
@@ -39,19 +41,36 @@ const CLUES = {
     "A shadow in the wrong direction", "A warped background"],
 };
 
-function portrait() {
+// Duplicate touch targets for the buttons in CLUES order. Both earrings represent the same choice.
+const AREAS = [
+  [0, 165, 152, 23, 24], [1, 87, 93, 17, 17], [1, 153, 93, 17, 17], [2, 215, 138, 24, 35],
+  [3, 248, 63, 26, 38], [4, 60, 194, 44, 18], [5, 38, 109, 30, 40], [6, 120, 73, 20, 16], [7, 44, 34, 25, 25],
+];
+
+function portrait(toggle) {
   return s("svg", { viewBox: "0 0 320 220", class: "aw-portrait", role: "img", "aria-hidden": "true" },
     s("rect", { x: 0, y: 0, width: 320, height: 220, rx: 14, class: "aw-p-bg" }),
+    s("circle", { cx: 44, cy: 34, r: 15, fill: "#efb83e" }),
+    s("path", { d: "M19 158 Q44 119 19 87 L52 77 Q39 104 62 148", fill: "#98b7ce" }),
+    s("path", { d: "M31 95 L44 91 M34 106 L44 103 M36 119 L47 116 M34 131 L51 130", stroke: "#edf4ff", "stroke-width": 5 }),
     s("path", { d: "M0 150 Q80 120 160 150 T320 140 V220 H0Z", class: "aw-p-ground" }),
     s("path", { d: "M228 30 l40 0 l-6 60 l-30 6z", class: "aw-p-poster" }),
-    s("path", { d: "M236 46 h20 M234 58 h26 M238 70 h14", class: "aw-p-scrawl" }),
+    s("path", { d: "M236 48 v-9 l6 8 v-8 m6 9 v-9 h9 v4 h-9 M234 58 l4 -6 3 7 5 -6 5 5 6 -6 M238 70 h14", class: "aw-p-scrawl" }),
     s("circle", { cx: 120, cy: 80, r: 34, class: "aw-p-face" }),
+    s("path", { d: "M85 83 C72 23 167 22 155 82 Q139 72 136 59 Q108 75 85 71Z", fill: "#443345" }),
+    s("path", { d: "M110 75v1 M130 75v1", stroke: "#342639", "stroke-width": 5, "stroke-linecap": "round" }),
+    s("path", { d: "M113 92 q7 7 14 0", stroke: "#834337", fill: "none", "stroke-width": 2 }),
     s("circle", { cx: 87, cy: 92, r: 4, class: "aw-p-ear" }), s("rect", { x: 150, y: 88, width: 7, height: 9, class: "aw-p-ear" }),
-    s("path", { d: "M80 190 Q120 120 160 190", class: "aw-p-body" }),
-    s("path", { d: "M150 150 l10 -14 m-4 16 l12 -12 m-6 15 l13 -9 m-6 12 l13 -5 m-7 9 l12 -1 m-9 5 l10 4", class: "aw-p-hand" }),
+    s("path", { d: "M80 190 Q84 117 120 117 Q153 117 160 190Z", class: "aw-p-body" }),
+    s("path", { d: "M132 185 L159 158", stroke: "#597cc2", "stroke-width": 18 }),
+    s("ellipse", { cx: 161, cy: 158, rx: 12, ry: 11, fill: "#c48d6a" }),
+    s("path", { d: "M151 157 l-4 -10 M155 151 l-3 -16 M160 149 v-17 M165 150 l4 -16 M169 154 l9 -13 M171 159 l12 -6", class: "aw-p-hand" }),
     s("ellipse", { cx: 60, cy: 196, rx: 40, ry: 6, class: "aw-p-shadow" }),
-    s("rect", { x: 186, y: 110, width: 40, height: 60, rx: 6, class: "aw-p-mirror" }),
-    s("circle", { cx: 206, cy: 132, r: 9, class: "aw-p-face aw-p-mirror-face" }));
+    s("rect", { x: 195, y: 108, width: 40, height: 60, rx: 6, class: "aw-p-mirror" }),
+    s("circle", { cx: 215, cy: 132, r: 13, class: "aw-p-face aw-p-mirror-face" }),
+    s("path", { d: "M210 130h2 M218 130h2 M211 139q4 -5 8 0", stroke: "#342639", fill: "none", "stroke-width": 2 }),
+    ...AREAS.map(([i, cx, cy, rx, ry]) => s("ellipse", { cx, cy, rx, ry, fill: "transparent",
+      "data-clue": i, "stroke-width": 3, on: { click: () => toggle(i) } })));
 }
 
 export function mount(el, key, props, ctx) {
@@ -70,23 +89,56 @@ export function mount(el, key, props, ctx) {
   if (props.practice) el.classList.add("aw-practice");
   const body = h(code ? "ol" : "div", { class: code ? "aw-code" : key === "deepfake-clues" ? "aw-clues" : "aw-text" });
   const foot = h("div", { class: "aw-foot" });
+  const hasFlags = segments.some(sg => sg.flag);
+  const picture = key === "deepfake-clues" ? portrait(i => toggle(i)) : null;
+  const paint = (i, focus = false) => {
+    if (!picture) return;
+    const on = selected.has(i), flag = segments[i].flag;
+    const mark = !shown ? (on || focus ? "var(--accent)" : "none") : flag
+      ? (on ? "var(--eco)" : "var(--warn-ink)") : on ? "var(--danger-ink)" : "none";
+    for (const node of picture.querySelectorAll(`[data-clue="${i}"]`)) {
+      node.setAttribute("stroke", mark);
+      node.setAttribute("stroke-dasharray", !on ? "4 4" : "none");
+    }
+  };
+  const toggle = i => {
+    if (shown || !segments[i]) return;
+    selected.has(i) ? selected.delete(i) : selected.add(i);
+    const on = selected.has(i);
+    body.querySelectorAll(".aw-seg")[i].setAttribute("aria-pressed", String(on));
+    paint(i);
+    foot.querySelector(".aw-actions button").disabled = hasFlags && !selected.size;
+    say(`${tr(segments[i].text, lang)} · ${t(on ? "marked" : "unmarked")}`);
+  };
   const draw = () => {
+    picture?.toggleAttribute("data-locked", !!shown);
     fill(body, ...segments.map((sg, i) => {
+      paint(i);
       const on = selected.has(i);
       const state = shown ? (sg.flag ? (on ? "is-right" : "is-missed") : on ? "is-wrong" : "") : "";
       const label = tr(sg.text, lang);
       const btn = h("button", {
-        type: "button", class: `aw-seg ${sg.hidden ? "is-faint" : ""} ${state}`.trim(), "aria-pressed": String(on), disabled: !!shown,
-        on: { click: () => { if (shown) return; on ? selected.delete(i) : selected.add(i); say(`${label} : ${selected.has(i) ? t("marked") : t("unmarked")}`); draw(); body.querySelectorAll(".aw-seg")[i].focus(); } },
-      }, code ? h("code", { text: typeof sg.text === "string" ? sg.text : label }) : label);
+        type: "button", class: `aw-seg ${state}`.trim(), "aria-pressed": String(on), disabled: !!shown,
+        "data-hidden": sg.hidden && !shown,
+        on: { click: () => toggle(i), focus: () => paint(i, true), blur: () => paint(i) },
+      }, code ? h("code", { text: label }) : label,
+      shown && state && h("span", { class: "ac-sr", text: " · " + t(on ? (sg.flag ? "fine" : "wrongly") : "found") }));
       const why = shown && (sg.flag || on) && sg.why ? h("span", { class: "aw-seg-why", text: tr(sg.why, lang) }) : null;
       const hiddenWhy = shown && sg.hidden ? h("span", { class: "aw-seg-why", text: t("hiddenNote") }) : null;
       return code ? h("li", {}, btn, why) : h("span", { class: "aw-seg-wrap" }, btn, why, hiddenWhy, " ");
     }));
   };
+  const reset = clear => {
+    shown = null;
+    if (clear) selected.clear();
+    hints = 0;
+    fill(foot, actions());
+    draw();
+    body.querySelector("button")?.focus();
+  };
   const actions = () => h("p", { class: "aw-actions" },
-    button(shown ? t("again") : t("check"), () => {
-      if (shown) { shown = null; selected.clear(); hints = 0; fill(foot, actions()); draw(); body.querySelector("button")?.focus(); return; }
+    button(t(!shown ? "check" : shown.perfect ? "again" : "edit"), () => {
+      if (shown) return reset(shown.perfect);
       shown = score(selected, segments);
       const msg = shown.perfect ? t("all") : t("result", shown.found, shown.total, shown.wrong);
       const result = h("p", { class: `aw-result ${shown.perfect ? "is-right" : ""}`, tabindex: "-1" },
@@ -94,14 +146,15 @@ export function mount(el, key, props, ctx) {
       fill(foot, result, actions());
       draw();
       result.focus();
-      if (props.practice) {
+      if (props.practice && shown.perfect) {
         // A restart while this loads detaches the target rather than restoring a stale example.
         const target = h("div");
         result.after(target);
         import("./practice.js").then(({ mount }) => mount(target, props.practice, lang))
           .catch(() => fill(target, h("p", { class: "aw-hint", text: t("offline") })));
       }
-    }, { class: "ac-btn" }),
+    }, { class: "ac-btn", disabled: !shown && hasFlags && !selected.size }),
+    shown && !shown.perfect ? button(t("again"), () => reset(true), { class: "ac-btn ac-btn-quiet" }) : null,
     code && props.hints?.length && !shown ? button(t("hint"), (event) => {
       const hint = props.hints[hints];
       hints += 1;
@@ -110,7 +163,7 @@ export function mount(el, key, props, ctx) {
       foot.append(p);
       say(p.textContent);
     }, { class: "ac-btn ac-btn-quiet" }) : null);
-  add(el, prompt(tr(props.prompt, lang)), key === "deepfake-clues" ? portrait() : null,
+  add(el, prompt(tr(props.prompt, lang)), picture,
     props.label ? h("p", { class: "aw-tag", text: tr(props.label, lang) }) : null, body, foot);
   foot.append(actions());
   draw();

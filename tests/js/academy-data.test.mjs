@@ -8,9 +8,49 @@ import { test } from "node:test";
 import { certificateText, pct, qrOk, verificationLink } from "../../birds/web/static/academy/js/cert.js";
 import { BRAND, STRINGS, translator } from "../../birds/web/static/academy/js/i18n.js";
 import { REGISTRY } from "../../birds/web/static/academy/widgets/index.js";
+import { workshops } from "../../birds/web/static/academy/js/explore.js";
+import { experiments, simulations } from "../../birds/web/static/academy/js/experiments.js";
 
 const ROOT = new URL("../../birds/web/static/academy/", import.meta.url);
 const read = (p) => readFileSync(new URL(p, ROOT), "utf8");
+
+test("each published lesson starts with one bilingual experiment, independently of the graded quiz", () => {
+  const lessons = JSON.parse(read("catalog.json")).courses.filter(c => c.published)
+    .flatMap(c => JSON.parse(read("courses/" + c.id + ".json")).lessons.map(l => c.id + "/" + l.id));
+  assert.deepEqual([...workshops, ...Object.keys(experiments), ...Object.keys(simulations)].sort(), lessons.sort());
+  for (const [id, pair] of Object.entries(experiments)) {
+    assert.equal(pair.length, 2, id);
+    for (const variant of pair) {
+      assert.equal(variant.length, 5, id);
+      assert.ok(variant.every(s => typeof s === "string" && s.trim()), id);
+      assert.notEqual(variant[1], variant[3], id);
+      assert.notEqual(variant[2], variant[4], id);
+    }
+  }
+});
+
+test("every numerical experiment responds to each step in both languages", () => {
+  for (const [id, configure] of Object.entries(simulations)) {
+    for (const fr of [true, false]) {
+      const {title, label, min, max, initial, step, compute} = configure(fr);
+      assert.ok(title && label && step > 0 && min < initial && initial < max, id);
+      assert.equal((max - min) % step, 0, id);
+      assert.equal((initial - min) % step, 0, id);
+      let last;
+      for (let n = min; n <= max; n += step) {
+        const values = compute(n);
+        assert.equal(values.length, 3, id);
+        assert.ok(values.every(s => typeof s === "string" && s.trim() && !/NaN|undefined|Infinity/.test(s)), id);
+        assert.notEqual(values[1], last, id);
+        last = values[1];
+      }
+    }
+  }
+  assert.equal(simulations["travail/tableaux"](true).compute(4)[1], "112 €");
+  assert.equal(simulations["langage/raisonner"](true).compute(10)[1], "17 h 00");
+  assert.equal(simulations["consomme/une-reponse"](false).compute(60)[1], "10 Wh");
+  assert.equal(simulations["societe/inclusion"](true).compute(5)[1], "75 % admis");
+});
 
 test("interface strings: same keys, same arguments, nothing empty, French first", () => {
   const fr = STRINGS.fr;

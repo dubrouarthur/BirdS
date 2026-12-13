@@ -732,8 +732,20 @@ Héros par parcours : 1 `hero-decouvrir` (NEW), 2 `oiseau-bulle`, 3 `ile-energie
 
 ## 10. Tests et vérification
 
+Lancer `.venv/bin/python -I scripts/check_chat_ux.py --academy --shots /tmp/bird-academy` avec Node,
+Playwright et Chromium. La commande utilise un serveur local sans accès aux comptes de production.
+Chaque examen utilise une nouvelle clé éphémère et chaque parcours d’entreprise une base de test isolée.
+
+Chaque leçon propose une expérience réversible au début et conserve son atelier dans le corps du cours.
+Pour une nouvelle leçon, ajouter son identifiant dans une seule des collections `workshops` de
+`js/explore.js`, `experiments` ou `simulations` de `js/experiments.js`. Vérifier que les deux versions
+expliquent le résultat et que les manipulations ne changent ni la note ni les certificats.
+
 | Niveau | Contenu |
 | --- | --- |
+| `tests/e2e/academy_explore.spec.js` | Ouverture de toutes les leçons FR/EN, essai des deux options ou du curseur, affichage de l’atelier, retour dans la leçon et absence de débordement |
+| `tests/e2e/academy_interactions.spec.js` | Indices, frise, classement, portrait, dilemmes, corrections et réinitialisation au clavier et au toucher |
+| `tests/e2e/academy_simulations.spec.js` | Consommation électrique, émissions, refroidissement, fenêtre de contexte, calibration et classification |
 | `tests/test_academy_routes.py` | 200 sur `/academie`, `/en/academy`, une leçon FR/EN, certificats et anciennes adresses partagées ; 404 sur identifiant inconnu ; CSP identique à `/` ; `lang` ; coquille sans `http(s)://` dans `src`/`href` de ressources ; HEAD |
 | `tests/test_academy_cert.py` | Quiz sur 10, seuil de 7, vérification des reçus, émission individuelle et finale, refus des signatures invalides ou expirées, compatibilité des anciens certificats, révocation et configuration de signature |
 | `tests/js/academy-data.test.mjs` | Schéma § 7, parité FR/EN, nombres de mots, sources, `tryIt`, registre, illustrations présentes, mots interdits, message de marque, « conçu en France », aucune réponse de banque dans `static/` |

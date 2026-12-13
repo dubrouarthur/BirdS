@@ -1067,7 +1067,7 @@
        "kind": "widget",
        "key": "deepfake-clues",
        "props": {
-        "prompt": {"fr":"Quels détails trahissent une image générée ? Touchez-les, puis cliquez sur « Vérifier ».","en":"Which details give away a generated image? Tap them, then click \"Check\"."},
+        "prompt": {"fr":"Quels détails semblent suspects ? Sélectionnez-les sur le dessin ou dans la liste, puis choisissez « Vérifier ».","en":"Which details look suspicious? Select them in the drawing or the list, then choose \"Check\"."},
         "segments": [
          {
           "text": {"fr":"Une main à six doigts","en":"A hand with six fingers"},

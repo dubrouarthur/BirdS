@@ -464,9 +464,10 @@ function lessonTrail(c, current) {
   }));
 }
 
-function lessonPlan(l) {
+function lessonPlan(l, start) {
   const nav = h("nav", { class: "ac-outline", "aria-label": copy("Plan de la leçon", "Lesson outline") });
   const targets = l.sections.map((sec, j) => [`part-${j + 1}`, tr(sec.title, lang), j + 1]);
+  if (start) targets.unshift(["ac-explore", copy("À vous d’essayer", "Try it"), icon("spark")]);
   targets.push(["ac-tk", t("lesson.takeaways"), icon("check")], ["ac-gl", t("lesson.glossary"), icon("book")],
     ["ac-ck", t("lesson.check"), icon("check")], ["ac-try", t("lesson.try"), icon("spark")]);
   const label = copy("Dans cette leçon", "In this lesson");
@@ -477,6 +478,7 @@ function lessonPlan(l) {
     if (ev.target.closest("a")) toggle.setAttribute("aria-expanded", "false");
   });
   nav.append(h("p", { class: "ac-kicker", text: label }), toggle, h("div", { id: "ac-outline-list" },
+    h("p", { class: "ac-compact-goal", text: tr(l.goal, lang) }),
     targets.map(([id, title, mark]) => link(`${location.pathname}#${id}`, [h("span", {}, mark), title], "ac-anchor"))));
   return nav;
 }
@@ -541,9 +543,14 @@ function offlineExercise() {
 }
 
 async function lessonPage(cid, lid, visit) {
+  const routePath = location.pathname;
   const entry = catalog.courses.find((c) => c.id === cid);
   if (!entry || !entry.published) return notFound();
-  const c = await course(cid);
+  const [c, start] = await Promise.all([
+    course(cid),
+    import("./explore.js").then(m => m.explore(cid, lid, lang)).catch(() => null),
+  ]);
+  if (location.pathname !== routePath) return;
   const i = c.lessons.findIndex((l) => l.id === lid);
   if (i < 0) return notFound();
   const l = c.lessons[i];
@@ -553,9 +560,10 @@ async function lessonPage(cid, lid, visit) {
   const prev = c.lessons[i - 1];
   const next = c.lessons[i + 1];
   const trail = lessonTrail(c, i);
-  const article = h("article", { class: "ac-article" }, l.sections.map((sec, j) => h("section", { class: "ac-sec" },
+  const article = h("article", { class: "ac-article", data: { path: routePath } }, l.sections.map((sec, j) => h("section", { class: "ac-sec" },
     h("h2", { id: `part-${j + 1}`, tabindex: "-1" }, h("span", { class: "ac-section-index", text: j + 1, "aria-hidden": "true" }), tr(sec.title, lang)), sec.blocks.map(block))));
-  article.querySelector(".ac-widget").id = "ac-activity";
+  const workshop = article.querySelector(".ac-widget");
+  if (workshop) workshop.id = "ac-activity";
   fill(main,
     crumbs([t("app.name"), BASE], [tr(c.title, lang), courseUrl(cid)], [tr(l.title, lang)]), program.back(cid),
     h("header", { class: `ac-lesson-head is-tint-${entry.tint || "blue"}` },
@@ -565,10 +573,10 @@ async function lessonPage(cid, lid, visit) {
         h("h1", { tabindex: "-1", text: tr(l.title, lang) }),
         h("p", { class: "ac-goal", text: tr(l.goal, lang) }), trail)),
     h("nav", { class: "ac-shortcuts", "aria-label": copy("Accès rapide", "Quick links") },
-      link(`${location.pathname}#ac-activity`, [icon("spark"), copy("Exercice", "Activity")], "ac-shortcut"),
+      workshop && link(`${location.pathname}#ac-activity`, [icon("spark"), copy("Exercice", "Activity")], "ac-shortcut"),
       link(`${location.pathname}#ac-tk`, [icon("book"), t("lesson.takeaways")], "ac-shortcut"),
       link(`${location.pathname}#ac-ck`, [icon("check"), "Quiz"], "ac-shortcut")),
-    h("div", { class: "ac-reader" }, lessonPlan(l), h("div", { class: "ac-reading" }, article,
+    h("div", { class: "ac-reader" }, lessonPlan(l, start), h("div", { class: "ac-reading" }, start, article,
     h("section", { class: "ac-box ac-takeaways", "aria-labelledby": "ac-tk" }, h("h2", { id: "ac-tk", text: t("lesson.takeaways") }),
       h("ul", {}, l.takeaways.map((x) => h("li", {}, icon("check"), h("span", { text: tr(x, lang) }))))),
     glossaryCards(l.glossary),
@@ -859,6 +867,10 @@ async function route(focus = false, visit = true) {
   account.update();
   if (!visit) return;
   if (!parts.length) program.onHash();
+  positionPage(focus);
+}
+
+function positionPage(focus) {
   const target = location.hash ? document.getElementById(location.hash.slice(1)) : null;
   if (target && main.contains(target)) {
     target.setAttribute("tabindex", "-1");
@@ -883,18 +895,20 @@ document.addEventListener("click", (ev) => {
   ev.preventDefault();
   if (url.pathname === location.pathname && url.hash) {
     history.pushState(null, "", url.pathname + url.hash);
-    const target = document.getElementById(url.hash.slice(1));
-    if (target) {
-      target.setAttribute("tabindex", "-1");
-      target.focus({ preventScroll: true });
-      target.scrollIntoView();
-    }
+    positionPage(false);
     return;
   }
   history.pushState(null, "", url.pathname + url.hash);
   route(true);
 });
-window.addEventListener("popstate", () => route(true));
+window.addEventListener("popstate", () => {
+  // Back/Forward inside one lesson must preserve unfinished experiments and quiz answers.
+  if (main.querySelector(".ac-article")?.dataset.path === location.pathname) {
+    positionPage(false);
+    return;
+  }
+  route(true);
+});
 window.addEventListener("storage", (ev) => {
   if (ev.key === P.KEY && !sync.session) {
     sync.progress = P.read(kv);

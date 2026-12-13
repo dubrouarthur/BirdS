@@ -8,16 +8,16 @@ export const STR = {
   fr: {
     true: "Vrai", false: "Faux", model: "Le modèle", tool: "Un outil", online: "En ligne", local: "Sur l’appareil",
     secure: "Décision humaine", small: "Petit modèle", big: "Grand modèle", banned: "Inacceptable", high: "Haut risque",
-    transparency: "Transparence", minimal: "Risque minimal", right: "Correct", review: "À revoir",
-    place: (item, col) => `${item} : ${col}`, score: (a, b) => `${a} bonne(s) réponse(s) sur ${b}.`,
-    again: "Recommencer", left: (n) => `${n} carte(s) restante(s)`, tier: (n) => `${n} exemple(s)`,
+    transparency: "Transparence", minimal: "Risque minimal", right: "Correct", review: "Réessayez",
+    place: (item, col) => `${item} : ${col}`, score: (a, b) => `${a} bonne${a > 1 ? "s" : ""} réponse${a > 1 ? "s" : ""} sur ${b}.`,
+    again: "Recommencer", left: (n) => `${n} carte${n > 1 ? "s" : ""} à classer`, tier: (n) => `${n} exemple${n > 1 ? "s" : ""}`,
   },
   en: {
     true: "True", false: "False", model: "The model", tool: "A tool", online: "Online", local: "On the device",
     secure: "Human decision", small: "Small model", big: "Large model", banned: "Unacceptable", high: "High risk",
-    transparency: "Transparency", minimal: "Minimal risk", right: "Correct", review: "To review",
-    place: (item, col) => `${item}: ${col}`, score: (a, b) => `${a} right answer(s) out of ${b}.`,
-    again: "Start again", left: (n) => `${n} card(s) left`, tier: (n) => `${n} example(s)`,
+    transparency: "Transparency", minimal: "Minimal risk", right: "Correct", review: "Try again",
+    place: (item, col) => `${item}: ${col}`, score: (a, b) => `${a} of ${b} correct.`,
+    again: "Start again", left: (n) => `${n} card${n === 1 ? "" : "s"} left`, tier: (n) => `${n} example${n === 1 ? "" : "s"}`,
   },
 };
 
@@ -62,35 +62,59 @@ export function mount(el, key, props, ctx) {
     }));
   };
 
-  const draw = () => {
-    list.replaceChildren();
-    for (const it of items) {
-      const chosen = choices[it.id];
-      const done = chosen !== undefined;
-      const ok = done && chosen === it.answer;
-      const group = h("div", { class: "aw-options", role: "group", "aria-label": tr(it.text, lang) },
-        cols.map((c) => h("button", {
-          type: "button", class: `aw-opt ${done && c.id === it.answer ? "is-answer" : ""} ${done && c.id === chosen && !ok ? "is-wrong" : ""}`.trim(),
-          "aria-pressed": String(chosen === c.id), disabled: done,
-          on: { click: () => {
-            choices[it.id] = c.id;
-            const right = c.id === it.answer;
-            say(`${right ? t("right") : t("review")}. ${tr(it.why, lang)}`);
-            draw();
-            list.querySelector(`[data-card="${it.id}"] .aw-why`)?.focus();
-          } },
-        }, c.label)));
-      list.append(h("li", { class: `aw-card ${done ? (ok ? "is-right" : "is-wrong") : ""} ${key === "flip-true-false" && done ? "is-flipped" : ""}`.trim(), data: { card: it.id } },
-        h("p", { class: "aw-card-text", text: tr(it.text, lang) }), group,
-        done ? h("p", { class: "aw-why", tabindex: "-1" }, icon(ok ? "check" : "cross"), h("strong", { text: ok ? t("right") : t("review") }), " ", tr(it.why, lang)) : null));
-    }
+  const update = () => {
     const sc = score(choices, items);
+    const solved = sc.right === sc.total;
+    const left = items.length - Object.keys(choices).length;
     fill(foot, sc.done
-      ? h("p", { class: "aw-result" }, h("strong", { text: t("score", sc.right, sc.total) }), " ",
-          button(t("again"), () => { for (const k of Object.keys(choices)) delete choices[k]; draw(); }, { class: "ac-btn ac-btn-quiet" }))
-      : h("p", { class: "aw-muted", text: t("left", items.length - Object.keys(choices).length) }));
+      ? h("p", { class: solved ? "aw-result is-right" : "aw-result" }, h("strong", { text: t("score", sc.right, sc.total) }),
+          button(t("again"), () => {
+            for (const k of Object.keys(choices)) delete choices[k];
+            draw();
+            list.querySelector("button")?.focus();
+            say(t("left", items.length));
+          }, { class: "ac-btn ac-btn-quiet" }))
+      : h("p", { class: "aw-muted", text: t("left", left) }));
     drawPyramid();
+    return solved ? t("score", sc.right, sc.total) : "";
   };
+
+  const card = (it) => {
+    const chosen = choices[it.id];
+    const done = chosen !== undefined;
+    const ok = done && chosen === it.answer;
+    const group = h("div", { class: "aw-options", role: "group", "aria-label": tr(it.text, lang) });
+    const row = h("li", { class: "aw-card", data: { card: it.id } },
+      h("p", { class: "aw-card-text", text: tr(it.text, lang) }), group);
+    for (const c of cols) {
+      group.append(h("button", {
+        type: "button", class: "aw-opt" + (chosen === c.id ? (ok ? " is-answer" : " is-wrong") : ""),
+        "aria-pressed": String(chosen === c.id), disabled: ok,
+        on: { click: () => {
+          if (choices[it.id] === c.id) return;
+          choices[it.id] = c.id;
+          // Replace only this card. Earlier correct answers must not flip again.
+          const next = card(it);
+          row.replaceWith(next);
+          const finalScore = update();
+          if (c.id === it.answer) next.querySelector(".aw-why").focus();
+          else {
+            next.querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+            next.scrollIntoView({ block: "nearest" });
+          }
+          say([next.querySelector(".aw-why").textContent, finalScore].join(" ").trim());
+        } },
+      }, c.label));
+    }
+    if (done) {
+      row.classList.add(ok ? "is-right" : "is-wrong");
+      if (key === "flip-true-false") row.classList.add("is-flipped");
+      row.append(h("p", { class: "aw-why", tabindex: "-1" }, icon(ok ? "check" : "cross"),
+        h("strong", { text: t(ok ? "right" : "review") + ". " }), tr(it.why, lang)));
+    }
+    return row;
+  };
+  const draw = () => { fill(list, items.map(card)); update(); };
   add(el, prompt(tr(props.prompt, lang)), pyramid, list, foot);
   draw();
 }

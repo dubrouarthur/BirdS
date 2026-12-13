@@ -22,13 +22,18 @@ export const STR = {
       grid: "Une partie de l'eau est consommée loin du centre de données, par les centrales qui produisent l'électricité.",
     },
     answers: "Nombre de réponses", waterFor: (n, ml) => `${n} réponses ≈ ${ml} d'eau (centre de données, électricité comprise)`,
-    oneAnswer: "Une même réponse", gridBars: "Émissions de la même réponse selon le réseau",
     giant: "Modèle géant (milliards de paramètres)", light: "Modèle léger (milliards de paramètres)",
     ratio: (r) => `Le géant fait environ ${r} fois plus de calcul par jeton.`, perWord: (a, b) => `${a} contre ${b} opérations par jeton`,
     move: "Déplacez l'oiseau vers une source d'énergie", at: (x) => `L'oiseau est ${x}`,
     place: { fr: "sur le réseau français", eu: "sur le réseau européen", world: "sur le réseau mondial moyen", sun: "près d'un parc solaire", wind: "près d'un parc éolien", water: "près d'une centrale hydraulique" },
-    local: "Installé près d'une source renouvelable, un modèle léger peut tourner quand l'énergie est là : c'est rapprocher les besoins de l'énergie disponible.",
-    perAnswer: (g) => `${g} par réponse`, short: { sun: "Soleil", wind: "Vent", water: "Eau" },
+    local: {
+      sun: "Le soleil est au plus haut. Lancez un calcul flexible à midi plutôt que pendant la nuit.",
+      wind: "Le vent se lève. Un entraînement qui pouvait attendre profite maintenant de la production éolienne.",
+      water: "Un barrage peut stocker l’eau. Le moment du calcul dépend du débit et des autres usages de la rivière.",
+    },
+    euShort: "UE", growth: "Quelle hausse annuelle permet d’atteindre la projection de 2030 ?", guess: "Votre essai",
+    gap: (x) => `Écart de ${x} TWh avec la projection.`, close: "À moins de 2 % de la projection !",
+    short: { sun: "Soleil", wind: "Vent", water: "Eau" },
   },
   en: {
     fr: "France", eu: "European Union", world: "World", y2024: "2024", y2030: "2030 (projection)",
@@ -46,13 +51,18 @@ export const STR = {
       grid: "Part of the water is used far from the data centre, by the power plants that generate the electricity.",
     },
     answers: "Number of answers", waterFor: (n, ml) => `${n} answers ≈ ${ml} of water (data centre, electricity included)`,
-    oneAnswer: "One same answer", gridBars: "Emissions of the same answer by grid",
     giant: "Giant model (billions of parameters)", light: "Light model (billions of parameters)",
     ratio: (r) => `The giant does about ${r} times more computation per token.`, perWord: (a, b) => `${a} versus ${b} operations per token`,
     move: "Move the bird towards an energy source", at: (x) => `The bird is ${x}`,
     place: { fr: "on the French grid", eu: "on the European grid", world: "on the average world grid", sun: "near a solar farm", wind: "near a wind farm", water: "near a hydro plant" },
-    local: "Installed near a renewable source, a light model can run when the energy is there: that is bringing needs closer to available energy.",
-    perAnswer: (g) => `${g} per answer`, short: { sun: "Sun", wind: "Wind", water: "Water" },
+    local: {
+      sun: "The sun is high. Schedule a flexible task for midday instead of running it at night.",
+      wind: "The wind picks up. A training run that could wait can now use wind power.",
+      water: "A dam can store water. When to run a task depends on the flow and other uses of the river.",
+    },
+    euShort: "EU", growth: "What annual growth rate meets the 2030 projection?", guess: "Your estimate",
+    gap: (x) => `Difference from the projection is ${x} TWh.`, close: "Within 2% of the projection!",
+    short: { sun: "Sun", wind: "Wind", water: "Water" },
   },
 };
 
@@ -107,18 +117,40 @@ const uid = (p) => `${p}-${Math.random().toString(36).slice(2, 8)}`;
 
 function dcBars(el, props, ctx, t) {
   const lang = ctx.lang;
-  const max = 1000;
+  const max = 1300;
   const svg = s("svg", { viewBox: "0 0 320 200", class: "aw-dc", role: "img", "aria-label": `${t("dcCaption")} : ${DC.map((d) => `${d.year} ${d.twh} TWh`).join(", ")}` });
-  const bars = DC.map((d, i) => {
+  const bars = [...DC, DC[0]].map((d, i) => {
     const hgt = scale(d.twh, max) * 150;
-    return s("g", {}, s("rect", { x: 60 + i * 130, y: 170 - hgt, width: 70, height: hgt, rx: 6, class: `aw-dc-bar is-${i}` }),
-      s("text", { x: 95 + i * 130, y: 162 - hgt, "text-anchor": "middle", class: "aw-dc-val", text: t("twh", num(d.twh, lang)) }),
-      s("text", { x: 95 + i * 130, y: 190, "text-anchor": "middle", class: "aw-axis-label", text: i ? t("y2030") : t("y2024") }));
+    return s("g", {}, s("rect", { x: 22 + i * 107, y: 170 - hgt, width: 62, height: hgt, rx: 6, class: `aw-dc-bar is-${i}` }),
+      s("text", { x: 53 + i * 107, y: 162 - hgt, "text-anchor": "middle", class: "aw-dc-val", text: t("twh", num(d.twh, lang)) }),
+      s("text", { x: 53 + i * 107, y: 190, "text-anchor": "middle", class: "aw-axis-label", text: [t("y2024"), t("y2030"), t("guess")][i] }));
   });
-  svg.append(s("path", { d: "M40 170 H300", class: "aw-axis" }), ...bars);
+  svg.append(s("path", { d: "M10 170 H310", class: "aw-axis" }), ...bars);
   const table = h("table", { class: "ac-sr" }, h("caption", { text: t("table") }),
     h("tr", {}, h("th", { text: t("year") }), h("th", { text: t("value") })), DC.map((d) => h("tr", {}, h("td", { text: d.year }), h("td", { text: String(d.twh) }))));
-  add(el, prompt(tr(props.prompt, lang)), h("p", { class: "aw-muted", text: t("dcCaption") }), svg, table, sourceLine(ctx, "iea-2025"));
+  const id = uid("aw-growth");
+  const out = h("output", { for: id });
+  const result = h("p", { role: "status" });
+  const draw = (rate) => {
+    const [base, target] = DC;
+    const v = Math.round(base.twh * (1 + rate / 100) ** (target.year - base.year));
+    const height = scale(v, max) * 150;
+    const [bar, value] = bars[2].children;
+    bar.setAttribute("height", height);
+    bar.setAttribute("y", 170 - height);
+    value.setAttribute("y", 162 - height);
+    value.textContent = t("twh", num(v, lang));
+    out.textContent = num(rate, lang, 1) + " %";
+    const diff = Math.abs(v - target.twh);
+    const close = diff < .02 * target.twh;
+    result.className = "aw-result" + (close ? " is-right" : "");
+    result.textContent = value.textContent + " · " + (close ? t("close") : t("gap", num(diff, lang)));
+  };
+  add(el, prompt(tr(props.prompt, lang)), h("p", { class: "aw-muted", text: t("dcCaption") }), svg, table,
+    h("div", { class: "aw-slider" }, h("label", { for: id, text: t("growth") }),
+      h("input", { type: "range", id, min: "0", max: "20", step: "0.5", value: "5",
+        on: { input: (ev) => draw(ev.target.valueAsNumber) } }), out), result, sourceLine(ctx, "iea-2025"));
+  draw(5);
 }
 
 function multiplier(el, props, ctx, t) {
@@ -187,13 +219,24 @@ function waterExplorer(el, props, ctx, t) {
     fill(panel, h("h4", { text: t("zone")[zone] }), h("p", { text: t("zoneText")[zone] }));
     res.textContent = t("waterFor", num(n, lang), fmtWater(waterFor(total(pub.wh, n)), lang));
   };
+  const buttons = zones.map((z) => h("button", {
+    type: "button", class: "aw-opt", "aria-pressed": String(z === zone), data: { zone: z },
+    on: { click: () => {
+      zone = z;
+      buttons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.zone === zone)));
+      draw();
+      say(t("zoneText")[z]);
+    } },
+  }, t("zone")[z]));
+  // The rack and steam shapes overlap their surfaces. Hit-test the entire zone, not only its path.
+  svg.addEventListener("click", (ev) => {
+    const { x } = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(svg.getScreenCTM().inverse());
+    buttons[x < 180 ? 0 : x < 246 ? 1 : 2].click();
+  });
   add(el, prompt(tr(props.prompt, lang)), svg,
-    h("div", { class: "aw-options", role: "group", "aria-label": t("zone").servers }, zones.map((z) => h("button", {
-      type: "button", class: "aw-opt", "aria-pressed": "false", data: { zone: z },
-      on: { click: (ev) => { zone = z; el.querySelectorAll("[data-zone]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.zone === z))); ev.currentTarget.setAttribute("aria-pressed", "true"); draw(); say(t("zoneText")[z]); } } }, t("zone")[z]))),
+    h("div", { class: "aw-options", role: "group", "aria-label": t("waterL") }, buttons),
     panel, numberField(uid("aw-n"), t("answers"), n, (v) => { n = v; draw(); say(res.textContent); }, { max: 1e7 }), res,
     urlLine(lang, "Google 2025", pub.url), sourceLine(ctx, "lbnl-2024"));
-  el.querySelector('[data-zone="servers"]').setAttribute("aria-pressed", "true");
   draw();
 }
 
@@ -201,14 +244,25 @@ function gridSwitch(el, props, ctx, t) {
   const lang = ctx.lang;
   const wh = props.wh ?? pub.wh;
   const max = grams(wh, GRIDS.world.g_per_kwh);
-  add(el, prompt(tr(props.prompt, lang)), h("p", { class: "aw-muted", text: `${t("gridBars")} (${num(wh, lang, 2)} Wh)` }),
-    h("ul", { class: "aw-bars" }, GRID_ORDER.map((k) => {
+  const totalWh = h("p", { class: "aw-muted" });
+  const values = GRID_ORDER.map(() => h("span", { class: "aw-bar-val" }));
+  const draw = (n) => {
+    totalWh.textContent = t("total", fmtEnergy(n * wh, lang));
+    values.forEach((v, i) => { v.textContent = fmtGrams(co2For(n * wh, GRID_ORDER[i]), lang); });
+  };
+  const say = live(el);
+  add(el, prompt(tr(props.prompt, lang)),
+    select(uid("aw-count"), t("answers"), [1, 100, 10000, 1000000].map(n => [String(n), num(n, lang)]), "1",
+      (n) => { draw(Number(n)); say([totalWh.textContent, ...values.map(v => v.parentNode.innerText)].join(", ")); }),
+    totalWh,
+    h("ul", { class: "aw-bars" }, GRID_ORDER.map((k, i) => {
       const g = grams(wh, GRIDS[k].g_per_kwh);
       return h("li", { class: "aw-barrow" }, h("span", { class: "aw-bar-label", text: t(k) }),
         h("span", { class: "aw-bar-track" }, h("span", { class: `aw-bar-fill is-grid-${k}`, style: { width: `${(scale(g, max) * 100).toFixed(1)}%` } })),
-        h("span", { class: "aw-bar-val", text: fmtGrams(g, lang) }));
+        values[i]);
     })),
     ...GRID_ORDER.map((k) => urlLine(lang, `${GRIDS[k].source} (${num(GRIDS[k].g_per_kwh, lang)} g/kWh)`, GRIDS[k].url)));
+  draw(1);
 }
 
 function giantVsBird(el, props, ctx, t) {
@@ -253,33 +307,60 @@ function energyMap(el, props, ctx, t) {
   let at = 0;
   const wh = props.wh ?? pub.wh;
   const say = live(el);
-  const coords = { fr: [70, 60], eu: [160, 50], world: [250, 60], sun: [70, 140], wind: [160, 150], water: [250, 140] };
-  const map = s("svg", { viewBox: "0 0 320 190", class: "aw-map", tabindex: "0", role: "application", "aria-label": t("move") });
+  const map = h("div", { class: "aw-map", role: "group", "aria-label": t("move") });
+  const bird = h("span", { class: "aw-flight", "aria-hidden": "true" },
+    s("svg", { viewBox: "0 0 64 56" }, s("path", { d: "M5 49Q27 44 40 30Q27 25 15 5Q32 9 40 29Q41 16 54 7Q50 18 52 26Q55 25 58 30L63 31L56 34Q42 50 5 49Z" })));
   const panel = h("div", { class: "aw-result" });
   const draw = (announce) => {
     const key = SPOTS[at];
-    const [bx, by] = coords[key];
-    fill(map,
-      ...SPOTS.map((k) => s("g", {}, s("circle", { cx: coords[k][0], cy: coords[k][1], r: 22, class: `aw-spot is-${k} ${k === key ? "is-on" : ""}` }),
-        s("text", { x: coords[k][0], y: coords[k][1] + 36, "text-anchor": "middle", class: "aw-axis-label", text: k in GRIDS ? t(k) : t("short")[k] }))),
-      s("path", { d: `M${bx - 10} ${by - 2} q10 -16 22 -4 l8 -2 -6 6 q-8 10 -24 0z`, class: "aw-map-bird" }));
-    fill(panel, h("p", {}, h("strong", { text: t("at", t("place")[key]) })),
-      key in GRIDS ? h("p", { text: `${t("oneAnswer")} : ${t("perAnswer", fmtGrams(co2For(wh, key), lang))}` }) : h("p", { text: t("local") }),
-      key in GRIDS ? urlLine(lang, GRIDS[key].source, GRIDS[key].url) : null);
-    el.querySelectorAll(".aw-options .aw-opt").forEach((b, i) => b.setAttribute("aria-pressed", String(i === at)));
-    if (announce) say(panel.textContent);
+    const grid = GRIDS[key];
+    bird.style.transform = `translate(${(at % 3) * 100}%, ${Math.floor(at / 3) * 100}%)`;
+    fill(panel, h("strong", { text: t("at", t("place")[key]) }),
+      h("p", { text: grid ? `${fmtEnergy(wh, lang)} × ${num(grid.g_per_kwh, lang)} g/kWh ≈ ${fmtGrams(co2For(wh, key), lang)}`
+        : t("local")[key] }), grid ? urlLine(lang, grid.source, grid.url) : null);
+    buttons.forEach((b, i) => b.setAttribute("aria-pressed", String(i === at)));
+    if (announce) say(panel.innerText);
   };
+  const buttons = SPOTS.map((k, i) => h("button", {
+    type: "button", "aria-label": k in GRIDS ? t(k) : t("short")[k],
+    on: { click: () => { at = i; draw(true); } },
+  }, k === "eu" ? t("euShort") : k in GRIDS ? t(k) : t("short")[k],
+  k in GRIDS && h("small", { text: fmtGrams(co2For(wh, k), lang) })));
   map.addEventListener("keydown", (ev) => {
     const d = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 3, ArrowUp: -3 }[ev.key];
-    if (d === undefined) return;
+    if (!d) return;
     ev.preventDefault();
-    at = (at + d + SPOTS.length) % SPOTS.length;
-    draw(true);
+    const target = buttons[(buttons.indexOf(ev.target) + d + SPOTS.length) % SPOTS.length];
+    target.focus();
+    target.click();
   });
-  add(el, prompt(tr(props.prompt, lang) || t("move")), map,
-    h("div", { class: "aw-options", role: "group", "aria-label": t("move") }, SPOTS.map((k, i) => h("button", {
-      type: "button", class: "aw-opt", "aria-pressed": String(i === at), on: { click: () => { at = i; draw(true); } } },
-      k in GRIDS ? t(k) : t("place")[k]))), panel);
+  // Drag only from the current location. Everywhere else a swipe still scrolls the lesson.
+  let start;
+  map.addEventListener("pointerdown", (ev) => {
+    if (!ev.isPrimary || ev.button || ev.target.closest("button") !== buttons[at]) return;
+    start = { id: ev.pointerId, x: ev.clientX, y: ev.clientY };
+    map.setPointerCapture(ev.pointerId);
+  });
+  map.addEventListener("pointermove", (ev) => {
+    if (start?.id !== ev.pointerId) return;
+    const x = ev.clientX - start.x, y = ev.clientY - start.y;
+    const w = bird.offsetWidth, h = bird.offsetHeight;
+    bird.style.transition = "none";
+    bird.style.transform = `translate(${clamp(x + (at % 3) * w, 0, 2 * w)}px, ${clamp(y + Math.floor(at / 3) * h, 0, h)}px)`;
+  });
+  const release = (ev) => {
+    if (start?.id !== ev.pointerId) return;
+    start = null;
+    bird.style.transition = "";
+    const target = document.elementFromPoint(ev.clientX, ev.clientY)?.closest("button");
+    if (ev.type === "pointerup" && buttons.includes(target) && target !== buttons[at]) {
+      target.click();
+      target.focus({ preventScroll: true });
+    } else draw(false);
+  };
+  for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) map.addEventListener(event, release);
+  map.append(...buttons, bird);
+  add(el, prompt(tr(props.prompt, lang) || t("move")), map, panel);
   draw(false);
 }
 

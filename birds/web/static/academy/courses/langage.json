@@ -446,14 +446,15 @@
      "blocks": [
       {
        "kind": "p",
-       "text": {"fr":"Voici une fenêtre de contexte miniature de douze jetons. Ajoutez les messages d'une conversation un par un et regardez ce qui se passe quand le panier déborde : les plus anciens sortent. Le dernier message demande une information donnée au tout début. Essayez ensuite le bouton « Résumer les anciens », qui remplace deux vieux messages par un court résumé.","en":"Here is a miniature context window of twelve tokens. Add the messages of a conversation one by one and watch what happens when the basket overflows: the oldest ones fall out. The last message asks for information given at the very beginning. Then try the \"Summarise the oldest\" button, which replaces two old messages with a short summary."}
+       "text": {"fr":"Voici une fenêtre de contexte miniature de dix jetons. Ajoutez les messages d'une conversation un par un et regardez ce qui se passe quand le panier déborde : les plus anciens sortent. Le dernier message demande une information donnée au tout début. Recommencez en résumant les deux premiers messages avant d’ajouter les suivants. Le public est-il encore connu à la fin ?","en":"Here is a miniature context window of ten tokens. Add the messages of a conversation one by one and watch what happens when the basket overflows: the oldest ones fall out. The last message asks for information given at the very beginning. Try again, summarising the first two messages before adding the others. Is the audience still known at the end?"}
       },
       {
        "kind": "widget",
        "key": "context-bucket",
        "props": {
         "prompt": {"fr":"Ajoutez les messages un par un. Que reste-t-il dans la fenêtre au dernier message ?","en":"Add the messages one by one. What is left in the window at the last message?"},
-        "capacity": 12,
+        "capacity": 10,
+        "summary": {"fr":"Inès prépare un exposé sur les abeilles pour des CM2.","en":"Inès is preparing a talk on bees for ten-year-olds."},
         "messages": [
          {
           "text": {"fr":"Je m'appelle Inès, je prépare un exposé sur les abeilles.","en":"My name is Inès, I am preparing a talk on bees."},
@@ -485,7 +486,7 @@
       {
        "kind": "tip",
        "mood": "surprised",
-       "text": {"fr":"Au dernier message, le public n'est plus dans la fenêtre : le modèle ne peut pas le retrouver, il risque d'inventer. Avec un résumé des premiers échanges, l'information essentielle reste à portée.","en":"At the last message, the audience is no longer in the window: the model cannot find it and may make something up. With a summary of the first exchanges, the key information stays within reach."}
+       "text": {"fr":"Sans résumé, le dernier message chasse la mention du CM2. Un résumé fait avant que les premiers messages ne sortent peut garder cette précision. Une fois perdue, il faut la redonner.","en":"Without a summary, the last message pushes the age of the class out of view. Summarising the first messages before they drop out can preserve this detail. Once lost, it must be supplied again."}
       }
      ]
     },

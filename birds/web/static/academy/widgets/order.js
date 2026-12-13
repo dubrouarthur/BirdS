@@ -2,17 +2,19 @@
 // an agent's steps; sending before a human validates is flagged: human oversight). Up / down buttons, no drag needed.
 // props: { prompt?, steps: [{ id, text }] in the right order, rule?: { before, after, message } }
 
-import { add, button, fill, h, icon, live, prompt, shuffled, strings, tr } from "./kit.js";
+import { add, button, fill, h, icon, live, prompt, reduced, shuffled, strings, tr } from "./kit.js";
 
 export const STR = {
   fr: {
     up: (x) => `Monter : ${x}`, down: (x) => `Descendre : ${x}`, check: "Vérifier l'ordre", again: "Mélanger",
-    ok: "Bravo, l'ordre est le bon.", partial: (a, b) => `${a} étape(s) bien placée(s) sur ${b}.`,
+    ok: "Bravo, l'ordre est le bon.", partial: (a, b) => `${a} sur ${b} au bon endroit.`,
+    right: "Bien placée", wrong: "À déplacer",
     moved: (x, n) => `${x} : position ${n}`, rule: "Contrôle humain",
   },
   en: {
     up: (x) => `Move up: ${x}`, down: (x) => `Move down: ${x}`, check: "Check the order", again: "Shuffle",
-    ok: "Well done, the order is right.", partial: (a, b) => `${a} step(s) in the right place out of ${b}.`,
+    ok: "Well done, the order is right.", partial: (a, b) => `${a} of ${b} in the right place.`,
+    right: "Correct position", wrong: "Move this step",
     moved: (x, n) => `${x}: position ${n}`, rule: "Human oversight",
   },
 };
@@ -46,41 +48,59 @@ export function mount(el, key, props, ctx) {
   const say = live(el);
   const list = h("ol", { class: "aw-steps" });
   const foot = h("div", { class: "aw-foot" });
-  const draw = (focus) => {
+  const feedback = h("div");
+  const draw = () => {
     fill(list, ...order.map((id, i) => {
       const mark = result ? (result.positions[i] ? "is-right" : "is-wrong") : "";
       return h("li", { class: `aw-step ${mark}`.trim() },
-        h("span", { class: "aw-step-n", text: String(i + 1), "aria-hidden": "true" }),
-        h("span", { class: "aw-step-text", text: text[id] }),
+        h("span", { class: "aw-step-n", "aria-hidden": "true" }, result && result.positions[i] ? icon("check") : String(i + 1)),
+        h("span", { class: "aw-step-text" }, text[id],
+          result && h("span", { class: "ac-sr", text: " · " + t(result.positions[i] ? "right" : "wrong") })),
         h("span", { class: "aw-step-moves" },
           h("button", { type: "button", class: "aw-move", "aria-label": t("up", text[id]), disabled: i === 0, data: { id, d: "-1" },
             on: { click: () => shift(i, -1) } }, "↑"),
           h("button", { type: "button", class: "aw-move", "aria-label": t("down", text[id]), disabled: i === order.length - 1, data: { id, d: "1" },
             on: { click: () => shift(i, 1) } }, "↓")));
     }));
-    if (focus) list.querySelector(`[data-id="${focus.id}"][data-d="${focus.d}"]`)?.focus()
-      || list.querySelector(`[data-id="${focus.id}"]:not([disabled])`)?.focus();
   };
   const shift = (i, d) => {
     const id = order[i];
+    const from = list.children[i].offsetTop;
     order = move(order, i, d);
     result = null;
-    fill(foot, actions());
+    fill(feedback);
     say(t("moved", text[id], order.indexOf(id) + 1));
-    draw({ id, d: String(d) });
+    draw();
+    const row = list.children[i + d];
+    // focus() returns undefined even on success. Fall back only when we reached an end.
+    const target = row.querySelector(`[data-d="${d}"]:enabled`) || row.querySelector("button:enabled");
+    target.focus({ preventScroll: true });
+    row.scrollIntoView({ block: "nearest" });
+    if (!reduced()) row.animate?.([{ transform: `translateY(${from - row.offsetTop}px)` }, { transform: "none" }],
+      { duration: 170, easing: "ease-out" });
   };
   const actions = () => h("p", { class: "aw-actions" },
     button(t("check"), () => {
       result = check(order, steps);
       const msg = result.ok ? t("ok") : t("partial", result.right, steps.length);
       const broken = breaks(order, props.rule);
-      fill(foot, actions(), h("p", { class: `aw-result ${result.ok ? "is-right" : ""}` }, icon(result.ok ? "check" : "cross"), " ", msg),
+      fill(feedback, h("p", { class: `aw-result ${result.ok ? "is-right" : ""}` }, icon(result.ok ? "check" : "cross"), " ", msg),
         broken ? h("p", { class: "aw-rule" }, h("strong", { text: `${t("rule")} · ` }), tr(props.rule.message, lang)) : null);
       say(msg + (broken ? ` ${tr(props.rule.message, lang)}` : ""));
       draw();
+      feedback.scrollIntoView({ block: "nearest" });
     }, { class: "ac-btn" }),
-    button(t("again"), () => { order = shuffled(order, order.length + Math.floor(Math.random() * 97)); result = null; fill(foot, actions()); draw(); }, { class: "ac-btn ac-btn-quiet" }));
+    button(t("again"), () => {
+      const next = shuffled(order, order.length + Math.floor(Math.random() * 97));
+      // The shuffle guarantees a change from the current order, which may itself be wrong.
+      if (next.length > 1 && check(next, steps).ok) {
+        next.push(next.shift());
+        if (next.length > 2 && next.every((id, i) => order[i] === id)) next.push(next.shift());
+      }
+      order = next; result = null; fill(feedback); draw();
+      list.querySelector("button:enabled")?.focus();
+    }, { class: "ac-btn ac-btn-quiet" }));
   add(el, prompt(tr(props.prompt, lang)), list, foot);
-  foot.append(actions());
+  foot.append(actions(), feedback);
   draw();
 }

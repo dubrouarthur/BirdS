@@ -19,7 +19,8 @@ export const PLEDGES = ["verifier", "sources", "donnees", "juste-taille", "sobri
 export const STR = {
   fr: {
     pick: "Quels principes sont en jeu ? Choisissez-en jusqu’à trois.", reveal: "Voir l’explication", next: "Situation suivante", again: "Recommencer",
-    expected: "Principe(s) en jeu :", overlap: (a, b) => `${a} sur ${b} trouvé(s).`, caseOf: (i, n) => `Situation ${i} sur ${n}`,
+    expected: "À retenir", overlap: (a, b) => `${a} sur ${b}.`, caseOf: (i, n) => `Situation ${i} sur ${n}`,
+    extra: n => `${n} choix en trop.`, edit: "Corriger mes choix",
     paraphrase: "paraphrase", choose3: "Choisissez trois engagements.", chosen: (n) => `${n} sur 3 choisis`,
     saved: "Vos trois engagements sont gardés sur cet appareil ; vous pourrez les afficher sur votre certificat.",
     p_verifier: "Je vérifie les faits importants avant de les reprendre.", p_sources: "Je demande et je lis les sources.",
@@ -30,7 +31,8 @@ export const STR = {
   },
   en: {
     pick: "Which principles are at stake? Choose up to three.", reveal: "Show explanation", next: "Next situation", again: "Start again",
-    expected: "Principle(s) at stake:", overlap: (a, b) => `${a} of ${b} found.`, caseOf: (i, n) => `Situation ${i} of ${n}`,
+    expected: "Key principles", overlap: (a, b) => `${a} of ${b} found.`, caseOf: (i, n) => `Situation ${i} of ${n}`,
+    extra: n => `${n} extra choice${n > 1 ? "s" : ""}.`, edit: "Edit choices",
     paraphrase: "paraphrase", choose3: "Choose three commitments.", chosen: (n) => `${n} of 3 chosen`,
     saved: "Your three commitments are kept on this device; you can show them on your certificate.",
     p_verifier: "I check important facts before repeating them.", p_sources: "I ask for sources and read them.",
@@ -63,6 +65,8 @@ function dilemma(el, props, ctx, t) {
   const draw = () => {
     const c = cases[at];
     const sc = score(chosen, c.principles);
+    const perfect = sc.found === sc.total && !sc.extra;
+    const feedback = t("overlap", sc.found, sc.total) + (sc.extra ? " " + t("extra", sc.extra) : "");
     fill(box,
       h("p", { class: "aw-muted", text: t("caseOf", at + 1, cases.length) }),
       h("blockquote", { class: "aw-case", tabindex: "-1", text: tr(c.text, lang) }),
@@ -76,21 +80,27 @@ function dilemma(el, props, ctx, t) {
         h("span", { class: "aw-num", text: String(n) }), name);
       })),
       shown ? h("div", { class: "aw-reveal-box", tabindex: "-1" },
-        h("p", {}, icon(sc.found === sc.total && !sc.extra ? "check" : "spark"), " ", h("strong", { text: t("overlap", sc.found, sc.total) }), " ",
-          `${t("expected")} ${c.principles.map((p) => PRINCIPLES[lang][p - 1]).join(", ")}.`),
+        h("p", {}, icon(perfect ? "check" : "spark"), " ", h("strong", { text: feedback }), " ",
+          `${t("expected")} · ${c.principles.map((p) => PRINCIPLES[lang][p - 1]).join(", ")}.`),
         h("p", { text: tr(c.reveal, lang) }), sourceLine(ctx, "unesco-2021", t("paraphrase"))) : null,
-      h("p", { class: "aw-actions" }, !shown ? button(t("reveal"), () => { shown = true; draw(); box.querySelector(".aw-reveal-box")?.focus(); say(tr(c.reveal, lang)); }, { class: "ac-btn", disabled: !chosen.length })
+      h("p", { class: "aw-actions" }, !shown ? button(t("reveal"), () => { shown = true; draw(); box.querySelector(".aw-reveal-box")?.focus(); say(feedback); }, { class: "ac-btn", disabled: !chosen.length })
         : button(t(at < cases.length - 1 ? "next" : "again"), () => {
           at = (at + 1) % cases.length; chosen = []; shown = false; draw();
           box.querySelector(".aw-case").focus();
-        }, { class: "ac-btn" })));
+        }, { class: "ac-btn" }),
+      shown && !perfect ? button(t("edit"), () => {
+        shown = false;
+        draw();
+        box.querySelector('[aria-pressed="true"]').focus();
+      }, { class: "ac-btn ac-btn-quiet" }) : null));
   };
   add(el, prompt(tr(props.prompt, lang)), box);
   if (cases.length) draw();
 }
 
 function pledge(el, props, ctx, t) {
-  let chosen = [...(ctx.pledges ? ctx.pledges() : [])].filter((p) => PLEDGES.includes(p)).slice(0, 3);
+  const saved = ctx.pledges?.();
+  let chosen = [...new Set(Array.isArray(saved) ? saved : [])].filter((p) => PLEDGES.includes(p)).slice(0, 3);
   const say = live(el);
   const list = h("div", { class: "aw-pledges" });
   const status = h("p", { class: "aw-muted" });
