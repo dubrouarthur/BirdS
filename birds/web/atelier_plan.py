@@ -24,10 +24,42 @@ class Progress:
 
     @classmethod
     def from_args(cls, args):
-        todos = args.get("todos")
+        todos = args.get("todos") if isinstance(args, dict) else None
         if not isinstance(todos, list) or not all(isinstance(t, dict) for t in todos):
             return None
-        done = sum(t.get("status") in ("completed", "done") for t in todos)
+        completed = [i for i, t in enumerate(todos) if t.get("status") in ("completed", "done")]
+        if not any("blockedBy" in todos[i] for i in completed):
+            return cls(len(completed), len(todos))
+
+        # Qwen references tasks by exact string ID. Unknown or ambiguous IDs cannot prove a prerequisite.
+        index = {}
+        for i, task in enumerate(todos):
+            key = task.get("id")
+            if isinstance(key, str) and 0 < len(key) <= 500 and key.strip():
+                index[key] = i if key not in index else None
+
+        ready, waiting, children = [], {}, {}
+        for i in completed:
+            deps = todos[i].get("blockedBy", [])
+            if (not isinstance(deps, list) or any(not isinstance(d, str) or index.get(d) is None for d in deps)
+                    or len(set(deps)) != len(deps)):
+                continue
+            if not deps:
+                ready.append(i)
+                continue
+            waiting[i] = len(deps)
+            for dep in deps:
+                children.setdefault(index[dep], []).append(i)
+
+        # Credit a completed row only after every prerequisite has itself earned credit. Cycles and
+        # open chains stay unresolved without recursion, and independent work still counts.
+        done = 0
+        while ready:
+            done += 1
+            for child in children.get(ready.pop(), ()):
+                waiting[child] -= 1
+                if not waiting[child]:
+                    ready.append(child)
         return cls(done, len(todos))
 
     @classmethod

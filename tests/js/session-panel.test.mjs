@@ -163,7 +163,7 @@ test("Atelier: no promise of web tools unless the server actually offers them", 
   for (const over of [{ fallback: "atelier_off" }, { state: "unavailable" }, { mode: "local" }, { mode: "secure" }])
     assert.equal(net(over).value, "Sans réseau");
   assert.equal(net({ network: { level: "none", declared: "open" } }).value, "Réseau ouvert sur cet ordinateur");
-  assert.equal(net({ network: { level: "packages" } }).value, "Paquets npm et PyPI");
+  assert.equal(net({ network: { level: "packages" } }).value, "Accès réseau non confirmé");
 });
 
 test("context: share of the window, estimated when the turn used tools, files read with their count", () => {
@@ -356,6 +356,17 @@ test("the Workshop policy is scoped to a project, independent of the terminal an
   assert.equal(web({}, { ...page, lang: "en" }).value, "2 allowed domains");
   assert.equal(rows().find((r) => r.label === "Terminal").value, "Sans accès direct au Web");
   assert.equal(web({ public_web: { mode: "off", max_hosts: 8, hosts: [] } }).value, "Désactivé");
+  const auto = { public_web: { mode: "auto", max_hosts: 8, hosts: [] } };
+  assert.equal(web(auto).value, "Automatique");
+  assert.equal(web(auto, { ...page, lang: "en" }).value, "Automatic");
+  assert.equal(web({ public_web: { ...policy, mode: "auto" } }), undefined);
+  assert.equal(web(auto).terminal, "Sans accès direct au Web");
+  const network = { level: "none", registries: ["pypi", "npm", "npm", "other"] };
+  assert.equal(web({ network }).terminal, "Téléchargements via npm et PyPI");
+  assert.equal(web({ network, ...auto }, { ...page, lang: "en" }).terminal, "Downloads via npm and PyPI");
+  assert.equal(web({ network: {registries:["pypi"]} }).terminal, "Téléchargements via PyPI");
+  for (const patch of [{ fallback: "atelier_off" }, { state: "unavailable" }, { kind: "shared" }])
+    assert.doesNotMatch(web({ network, ...patch }).terminal, /npm|PyPI/);
   assert.equal(web({ state: "unavailable", fallback: "atelier_off" }).value, "2 domaines autorisés");
   assert.match(web({ state: "unavailable", fallback: "atelier_off" }).pending, /prochain lancement/);
   assert.equal(web().pending, "");

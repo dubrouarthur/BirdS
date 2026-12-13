@@ -2393,7 +2393,8 @@ class Agent:
         if not tplan:
             return None
         text = self._delivered(run, ctx, content)
-        statuses = taskplan.status(tplan, run.steps, text, offered_names, figures_ok=not self._figure_gap(ctx, text))
+        statuses = taskplan.status(tplan, run.steps, text, offered_names, figures_ok=not self._figure_gap(ctx, text),
+                                   answer=content)
         if taskplan.active(tplan) and self.hooks.on_plan:
             self.hooks.on_plan(taskplan.to_dict(statuses, run.lang, final=final))
         return statuses
@@ -2402,8 +2403,8 @@ class Agent:
         """(reminder, reasons) for an answer that lacks something the request asked for, or ('', set())."""
         text = self._delivered(run, ctx, content)
         gap = self._figure_gap(ctx, text)
-        statuses = taskplan.status(tplan, run.steps, text, offered, figures_ok=not gap) if tplan else []
-        todo = taskplan.missing(statuses, enforced_only=not taskplan.active(tplan))
+        statuses = taskplan.status(tplan, run.steps, text, offered, figures_ok=not gap, answer=content) if tplan else []
+        todo = taskplan.missing(statuses, enforced_only=not taskplan.active(tplan), answered=bool(text.strip()))
         if _made_file(run, ctx):  # « un document avec un graphique »: no chart reminder after a file (see chart_ask)
             todo = [s for s in todo if s["kind"] != "chart"]
         parts, reasons = [], set()

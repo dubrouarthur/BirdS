@@ -12,36 +12,40 @@ const html = `<!doctype html><meta name="viewport" content="width=device-width, 
   <div id="toasts"></div>`;
 
 async function scenario(browser, width, height, lang, theme, capacity = "") {
-  const page = await browser.newPage({ viewport: { width, height }, isMobile: width < 600 });
-  const errors = [], sent = [];
+  const page = await browser.newPage({ viewport: { width, height }, isMobile: width < 600, hasTouch: width < 600 });
+  const errors = [], sent = [], settings = new Set();
   let reject = true;
-  page.setDefaultTimeout(7500);
+  page.setDefaultTimeout(15000);
   page.on("pageerror", (e) => errors.push(e.message));
   await page.route("**/*", async (route) => {
     const req = route.request(), url = new URL(req.url());
     if (url.origin !== "http://bird.test") return route.abort();
     if (url.pathname === "/") return route.fulfill({ contentType: "text/html", body: html });
     if (url.pathname.startsWith("/static/")) {
+      if (url.pathname.includes("env-settings.")) settings.add(path.extname(url.pathname));
       const file = path.resolve(root, url.pathname.slice("/static/".length));
       if (file.startsWith(root + path.sep) && fs.existsSync(file)) return route.fulfill({ path: file });
     }
     if (url.pathname === "/api/session/state") {
       const web = req.postDataJSON().project === id ? { mode: "ask", hosts: [], max_hosts: 8 } : null;
       return route.fulfill({ json: { v: 1, environment: { etag: "e1", name: "Atelier", kind: "dedicated", mode: "online",
-        place: "Atelier", state: "ready", network: { level: "none", declared: "none" }, public_web: web } } });
+        place: "Atelier", state: "ready", network: { level: "none", declared: "none",
+          registries: lang === "en" ? ["npm", "pypi"] : [] }, public_web: web } } });
     }
     if (url.pathname === "/api/session/public-web") {
       assert.equal(req.method(), "POST");
       assert.equal(req.headers()["x-session-test"], "1");
       const body = req.postDataJSON();
       sent.push(body);
+      if (reject === "mismatch") return route.fulfill({ json: { public_web: { mode: "ask", hosts: [], max_hosts: 8 } } });
       if (reject) return route.fulfill({ status: 400, json: { detail: { code: "invalid_web_policy" } } });
       return route.fulfill({ json: { public_web: { mode: body.mode, hosts: body.hosts, max_hosts: 8 } } });
     }
     return route.fulfill({ json: {} });
   });
   const shot = async (label) => {
-    if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, width + "-" + label + ".png") });
+    if (process.env.SHOTS) await page.screenshot({ animations: "disabled", caret: "hide",
+      path: path.join(process.env.SHOTS, width + "-" + label + ".png") });
   };
   await page.goto("http://bird.test");
   await page.evaluate(async ({ id, theme, lang, capacity }) => {
@@ -86,8 +90,16 @@ async function scenario(browser, width, height, lang, theme, capacity = "") {
   await btn.waitFor();
   assert.match(await block.innerText(), /Châteaux de la Loire/);
   assert.doesNotMatch(await block.innerText(), /Other/);
+  assert.equal(settings.size, 0);
   await btn.click();
   assert.match(await dialog.locator("header").innerText(), /Châteaux de la Loire · main/);
+  assert.deepEqual(settings, new Set([".js", ".css"]));
+  const sw = dialog.getByRole("switch");
+  const toggle = () => width < 600 ? sw.tap() : sw.press("Space");
+  assert.equal(await sw.getAttribute("aria-checked"), "true");
+  assert.match(await dialog.locator(".sp-web-terminal").innerText(),
+    lang === "fr" ? /Sans accès direct au Web/ : /Downloads via npm and PyPI/);
+  await shot("ask");
   await dialog.locator('[value="hosts"]').check();
   const input = dialog.locator("textarea"), submit = dialog.locator('[type="submit"]');
   await input.fill("https://docs.python.org/path");
@@ -114,12 +126,35 @@ async function scenario(browser, width, height, lang, theme, capacity = "") {
   await dialog.waitFor({ state: "hidden" });
   await page.waitForFunction(() => document.activeElement.matches(".sp-web-link"));
   await btn.click();
-  await dialog.locator('[value="off"]').check();
+  await toggle();
+  assert.equal(await sw.getAttribute("aria-checked"), "false");
+  assert.equal(await dialog.locator("fieldset").isVisible(), false);
+  await shot("off");
   await submit.click();
   await dialog.waitFor({ state: "hidden" });
   assert.deepEqual(sent[2], { project: id, mode: "off", hosts: [] });
   assert.match(await btn.innerText(), /Désactivé|Off/);
   await btn.click();
+  await toggle();
+  assert.equal(await dialog.locator('[value="ask"]').isChecked(), true);
+  const auto = dialog.locator('[value="auto"]');
+  if (width < 600) await auto.tap();
+  else await dialog.locator('[value="ask"]').press("ArrowDown");
+  assert.equal(await auto.isChecked(), true);
+  assert.equal(sent.length, 3);
+  await shot("auto");
+  reject = "mismatch";
+  await submit.click();
+  await dialog.locator('[role="alert"]').waitFor();
+  assert.match(await btn.innerText(), /Désactivé|Off/);
+  reject = false;
+  await submit.click();
+  await dialog.waitFor({state:"hidden"});
+  assert.deepEqual(sent[4], {project:id, mode:"auto", hosts:[]});
+  assert.match(await btn.innerText(), /Automatique|Automatic/);
+  await btn.click();
+  await auto.waitFor();
+  assert.equal(await auto.isChecked(), true);
   await page.evaluate(async () => {
     const { state } = await import("/static/core.js");
     state.conv = { id: "c2", turns: [], repo: { id: "cp_" + "b".repeat(32), name: "Second", branch: "main" } };
@@ -128,7 +163,7 @@ async function scenario(browser, width, height, lang, theme, capacity = "") {
   await dialog.waitFor({ state: "hidden" });
   await btn.waitFor({ state: "hidden" });
   await page.locator('[data-block="environment"]').getByText("Second").waitFor();
-  assert.equal(sent.length, 3);
+  assert.equal(sent.length, 5);
   assert.deepEqual(errors, []);
   await page.close();
   console.log("OK", width, lang, theme);
@@ -142,11 +177,14 @@ async function summary(browser, width, lang, theme, sourcesOnly = false) {
     locale:lang, colorScheme:theme, serviceWorkers:"block" });
   page.setDefaultTimeout(10000);
   const errors = [], sent = [], snapshots = [];
+  let delayedStyle;
   page.on("pageerror", e=>errors.push(e.message));
   await page.addInitScript(lang => localStorage.setItem("bird.prefs", JSON.stringify({ welcomed:true,lang })),lang);
   await page.route("**/*", async r=>{
     const url = new URL(r.request().url());
     if (url.origin !== root.origin) return r.abort();
+    // The first chat request must go through even if a widget stylesheet never loads.
+    if (sourcesOnly && url.pathname.endsWith("/finance.css")) { delayedStyle = r; return; }
     if (url.pathname === "/api/health") {
       const health = await (await r.fetch()).json();
       return r.fulfill({ json:{...health,session_panel:"1"} });
@@ -177,11 +215,20 @@ async function summary(browser, width, lang, theme, sourcesOnly = false) {
     ];
     return r.fulfill({contentType:"text/event-stream",body:events.map(e=>"data: "+JSON.stringify(e)+"\n\n").join("")});
   });
-  await page.goto(root.href,{waitUntil:"networkidle",timeout:40000});
+  await page.goto(root.href,{waitUntil:"domcontentloaded",timeout:40000});
+  await page.waitForSelector("body.ready", {timeout: 30000});
   const input = page.locator("#composer-input"), chip = page.locator("#btn-session"), panel = page.locator("#session-panel");
   await input.fill(lang==="fr"?"Visiter la Loire":"Visit the Loire");
-  await input.press("Control+Enter");
+  // Loading the chat modules on first send and consuming the response are separate checkpoints.
+  await Promise.all([
+    page.waitForRequest(r => r.method() === "POST" && new URL(r.url()).pathname === "/api/chat", {timeout: 30000}),
+    input.press("Control+Enter"),
+  ]);
   await page.waitForSelector("#conversation:not(.is-busy) .turn-bird");
+  if (sourcesOnly) {
+    assert.ok(delayedStyle, "the delayed style must be requested");
+    await delayedStyle.continue();
+  }
   if (!sourcesOnly) assert.equal(await page.locator(".file-card .card-name").innerText(),lang==="fr"?"Itinéraire.txt":"Itinerary.txt");
   await input.fill("Draft");
   if (phone) await chip.tap(); else await chip.press("Enter");

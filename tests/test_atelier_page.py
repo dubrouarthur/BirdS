@@ -202,7 +202,7 @@ def test_skips_scripts_and_attached_repositories(tmp_path):
 
 @pytest.mark.parametrize("lang", ["fr", "en"])
 @pytest.mark.parametrize("case", ["passed", "failed", "timeout", "wrong_order", "old_runner", "missing", "no_change"])
-def test_last_usage_check_replayed_in_the_same_browser_call_without_exposing_inputs_or_page_text(
+def test_single_usage_check_replayed_in_the_same_browser_call_without_exposing_inputs_or_page_text(
         lang, case, monkeypatch):
     snapshot = atelier_page.Snapshot(lang, rename=False)
     snapshot.doc = canvas_work.page_doc({"index.html": "<h1>Home</h1>", "shop.html": "<button>Buy</button>"})
@@ -248,3 +248,79 @@ def test_last_usage_check_replayed_in_the_same_browser_call_without_exposing_inp
         assert report["accept"] == {"status": "ran", "total": 1, "passed": int(case == "passed")}
     else:
         assert "accept" not in report
+
+
+@pytest.mark.parametrize("lang", ["fr", "en"])
+@pytest.mark.parametrize("case", ["passed", "first_failed", "timeout", "missing", "reordered", "duplicate", "short",
+                                  "offline"])
+def test_replay_distinct_flows_once_with_strict_pairing_and_no_input_retention(lang, case, monkeypatch):
+    snapshot = atelier_page.Snapshot(lang, rename=False)
+    snapshot.doc = canvas_work.page_doc({"index.html": "<h1>Home</h1>", "shop.html": "<button>Buy</button>"})
+    snapshot.head = "saved"
+    track = atelier_turn._Checks()
+    second = "missing.html" if case == "missing" else "shop.html"
+    for i, (entry, text) in enumerate([("index.html", "A"), ("./index.html", "A"), (second, "B"),
+                                       ("index.html", "C"), ("index.html", "")]):
+        flow = {"steps": [{"do": "type", "target": "#search", "text": text}], "appears": "private-result"}
+        track.observe({"index": i, "status": "done", "tool": "check_page", "arguments": {"entry": entry, "flow": flow}})
+        flow["steps"][0]["text"] = "private-modified"
+    assert len(track.flow) == 3
+    requests = []
+
+    def transport(request):
+        checks = json.loads(request.content)["accept"]
+        requests.append(checks)
+        rows = [{"name": t["name"], "ran": True, "pass": True,
+                 "facts": {"text_changed": True, "text_after": "private-text"}} for t in checks]
+        if case == "first_failed":
+            rows[1]["pass"] = False
+        if case == "timeout":
+            rows[1]["timeout"] = True
+        if case == "reordered":
+            rows[:4] = rows[2:4] + rows[:2]
+        if case == "duplicate":
+            rows[2]["name"] = rows[0]["name"]
+        if case == "short":
+            rows.pop()
+        return httpx.Response(200, json={"ok": True, "widths": {str(w): {"overflow_px": 0, "rendered": True}
+                                                               for w in (360, 1280)}, "accept": rows})
+
+    monkeypatch.setattr(pagecheck, "available", lambda *a: (True, ""))
+    health = {"browser": case != "offline", "check": {"accept": {}}}
+    ctx = Obj(seconds_left=lambda: 120, cancel=threading.Event())
+    target = Obj(runner_url="https://test.invalid", runner_token="test")
+    with httpx.Client(transport=httpx.MockTransport(transport)) as client:
+        report = snapshot.verify(head="saved", target=target, client=client, session="isolated",
+                                 health=health, ctx=ctx, layout="", flow=track.flow)
+    assert track.flow == [] and "private-" not in str(report)
+    assert report["ok"] is (case == "passed")
+    if case != "offline":
+        checks, = requests
+        expected = ["A", "C"] if case == "missing" else ["A", "B", "C"]
+        assert len({t["name"] for t in checks}) == len(checks) == 2 * len(expected)
+        assert [t["steps"][0]["text"] for t in checks[1::2]] == expected
+        assert [t.get("page") for t in checks] == [None] * 2 + (["shop.html"] * 2 if "B" in expected else []) + [None] * 2
+        assert report["card"]["status"] == ("verified" if case == "passed" else "issues")
+    else:
+        assert not requests
+    if case in ("passed", "first_failed", "missing", "timeout"):
+        assert report["accept"] == {"status": "ran", "total": 2 if case in ("missing", "timeout") else 3,
+                                    "passed": 3 if case == "passed" else 2}
+    else:
+        assert "accept" not in report
+    if case != "passed":
+        assert ("sur 3" if lang == "fr" else "of 3") in report["problems"][-1]
+
+
+def test_stale_snapshot_discards_bounded_turn_local_flows():
+    track = atelier_turn._Checks()
+    for i in range(4):
+        flow = {"steps": [{"do": "press", "key": "Enter"}], "appears": f"private-{i}"}
+        track.observe({"index": i, "status": "done", "tool": "check_page", "arguments": {"flow": flow}})
+    assert len(track.flow) == 3 and not atelier_turn._Checks().flow
+    snapshot = atelier_page.Snapshot("en", rename=False)
+    snapshot.doc = canvas_work.page_doc({"index.html": "<h1>Home</h1>"})
+    snapshot.head = "old"
+    assert snapshot.verify(head="new", target=None, client=None, session=None, health={}, ctx=None,
+                           layout="", flow=track.flow) is None
+    assert not track.flow

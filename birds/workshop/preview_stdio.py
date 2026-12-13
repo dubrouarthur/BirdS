@@ -5,6 +5,7 @@ set a URL, supply executable instructions or provide page contents. No dependenc
 """
 
 import base64
+import hashlib
 import json
 import os
 import re
@@ -198,13 +199,24 @@ def _browser(config, doc, checks):
             "clicks": not checks, "budget_s": 14 if checks else 12}
     if checks:
         spec["accept"] = checks
+    return _run(spec)
+
+
+def _run(spec, *, driver=None):
+    """Run only the built-in checker or the launcher's fixed site probe, never a project script."""
     with tempfile.TemporaryDirectory(prefix="bird-preview-", dir="/tmp") as tmp:
         env = {"PATH": "/usr/bin:/bin", "HOME": tmp, "TMPDIR": tmp, "LANG": "C.UTF-8",
                "XDG_CONFIG_HOME": tmp, "XDG_CACHE_HOME": tmp, "XDG_DATA_HOME": tmp, "FONTCONFIG_PATH": "/etc/fonts"}
-        with tempfile.NamedTemporaryFile(dir=tmp, mode="w", encoding="utf-8", delete=False) as src:
+        checker, limit = CHECKER, 700_000
+        if driver is not None:
+            checker, limit = os.path.join(tmp, "site_probe.cjs"), 2048
+            with open(checker, "x", encoding="utf-8") as script:
+                script.write(driver)
+        path = os.path.join(tmp, "input.json")
+        with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w", encoding="utf-8") as src:
             json.dump(spec, src, ensure_ascii=False)
         with tempfile.TemporaryFile(dir=tmp) as output, subprocess.Popen(
-            [NODE, CHECKER, src.name], stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.DEVNULL,
+            [NODE, checker, path], stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.DEVNULL,
             cwd=tmp, env=env, start_new_session=True,
         ) as process:
             try:
@@ -212,17 +224,84 @@ def _browser(config, doc, checks):
             except subprocess.TimeoutExpired:
                 os.killpg(process.pid, signal.SIGKILL)
                 raise
-            if status or output.tell() > 700_000:
+            if status or output.tell() > limit:
                 raise ValueError
             output.seek(0)
-            return json.loads(output.read(700_000))
+            return json.loads(output.read(limit))
+
+
+_ADVICE = {
+    "colour": "Apply the requested colour to a large visible background, check overrides and retest both widths.",
+    "image": "Check the image source, size and visibility, then retest. Avoid placeholders.",
+    "caption": "Add a visible, descriptive figcaption in the image's figure and retest at both widths.",
+}
+
+
+def _site_rows(config, doc):
+    site = config["site"]
+    hue = site.get("hue")
+    if not isinstance(site.get("driver"), str) or not site["driver"].strip():
+        raise ValueError
+    if hue is not None and (type(hue) not in (int, float) or not 0 <= hue < 360):
+        raise ValueError
+    # _document makes the checked entry the first file, relative to its own directory.
+    spec = {"doc": doc, "frame": config["frame"], "bundler": config["bundler"], "assets": {},
+            "pages": [doc["code"]["files"][0]["name"]], "hue": hue}
+    out = _run(spec, driver=site["driver"])
+    if not isinstance(out, dict) or set(out) != {"rows"} or not isinstance(out["rows"], list):
+        raise ValueError
+    rows = {}
+    flags = (*_ADVICE, "overflow")
+    for row in out["rows"]:
+        if (not isinstance(row, dict) or set(row) != {"index", "width", *flags}
+                or type(row["index"]) is not int or row["index"] != 0
+                or type(row["width"]) is not int or row["width"] not in WIDTHS or row["width"] in rows
+                or any(type(row[k]) is not bool for k in flags) or row["caption"] and not row["image"]):
+            raise ValueError
+        rows[row["width"]] = row
+    return rows
+
+
+def _site_progress(config, doc, info):
+    site = config.get("site")
+    goals = site.get("goals") if isinstance(site, dict) else None
+    if not isinstance(goals, dict) or not goals or set(goals) - _ADVICE.keys() or any(
+        scope not in ("all", "any") for scope in goals.values()
+    ):
+        return
+    try:
+        rows = _site_rows(config, doc)
+    except Exception:  # noqa: BLE001 - optional probe failures never replace the main checker or expose its inputs
+        rows = {}
+    # all/any refer to pages, not widths. This call cannot establish a site-wide result.
+    widths, advice, missing = {}, [], set()
+    for width in WIDTHS:
+        row = rows.get(width, {})
+        base = info["widths"][str(width)]
+        rendered = info["rendered"] and not info["timed_out"] and not info["missing_files"] and base["rendered"]
+        # A second load can miss an overflow observed by the main browser.
+        overflow = True if (base["overflow_px"] or 0) > 1 else row.get("overflow")
+        view = widths[str(width)] = {"overflow": overflow}
+        for goal in goals:
+            found = rendered and row.get(goal) and (goal != "colour" or site.get("hue") is not None)
+            view[goal] = "detected" if found else "unconfirmed"
+            if not found:
+                missing.add(goal)
+    if len(rows) != len(WIDTHS):
+        advice.append("The probe was incomplete. Check loading and retest before claiming a result.")
+    if any(v["overflow"] for v in widths.values()):
+        advice.append("Fix horizontal overflow and retest the affected width.")
+    advice.extend(tip for goal, tip in _ADVICE.items() if goal in missing)
+    if missing & {"image", "caption"}:
+        advice.append("Local image files are unavailable in this check. Licensed photos may appear only at finalization.")
+    info["site"] = {"scope": "this_page", "widths": widths, "advice": advice}
 
 
 def _number(value):
     return value if type(value) is int and 0 <= value <= 100_000_000 else None
 
 
-def _observations(result, vision, missing, remaining, *, flow=False):
+def _observations(result, vision, missing, remaining, *, flow=False, progress=None):
     if result.get("ok") is not True:
         raise ValueError
     # Treat even a successful check as untrusted. Never forward a console line, URL, path or free text.
@@ -253,6 +332,16 @@ def _observations(result, vision, missing, remaining, *, flow=False):
             "screenshots": shots, "remaining": remaining}
     if flow:
         info["flow"] = flow_status(result.get("accept"))
+    if progress is not None:
+        config, doc, args, checks, seen = progress
+        _site_progress(config, doc, info)
+        # Compare actual inputs and fresh measurements, never the decreasing call budget. Store only digests.
+        facts = {k: v for k, v in info.items() if k != "remaining"}
+        digest = hashlib.sha256(json.dumps([args, checks, doc, facts, images], sort_keys=True).encode()).digest()
+        if digest in seen:
+            info["progress_hint"] = ("Same check, files and results. Try a different fix or test another interaction "
+                                     "instead of repeating this check.")
+        seen.add(digest)
     return [{"type": "text", "text": json.dumps(info, separators=(",", ":"))}, *images]
 
 
@@ -262,6 +351,7 @@ def _failure(reason):
 
 def serve(config):
     remaining = MAX_CALLS
+    seen = set()
     while line := sys.stdin.buffer.readline(MAX_LINE + 1):
         if len(line) > MAX_LINE:
             break
@@ -302,7 +392,8 @@ def serve(config):
             else:
                 try:
                     checked = _browser(config, doc, checks)
-                    content = _observations(checked, config["vision"], missing, remaining, flow=bool(checks))
+                    content = _observations(checked, config["vision"], missing, remaining, flow=bool(checks),
+                                            progress=(config, doc, args, checks, seen))
                     reply["result"] = {"content": content}
                 except Exception:  # noqa: BLE001 - no checker output, secrets or local paths on the wire
                     reply["result"] = _failure("Browser check unavailable or timed out.")

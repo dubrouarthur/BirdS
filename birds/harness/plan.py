@@ -337,13 +337,89 @@ def _totals(text: str) -> bool:
     return bool(re.search(r"(?is)\b(?:tota\w*|somme|sum)\b.{0,40}?\d|\d[^\n]{0,30}\b(?:au\s+)?total\b", text or ""))
 
 
-def status(items: list[Item], steps, text: str, offered: set[str], figures_ok: bool = True) -> list[dict]:
+_WRITTEN = {"summary", "compare"}
+_CONTRAST = re.compile(
+    r"\b(?:plus|moins|aussi|autant)\b[^.!?\n]{0,60}\bqu(?:e\b|['’])|\b(?:contre|versus|vs|tandis que|"
+    r"alors que|contrairement|en revanche|écart|diffèrent|en commun|les deux|than|whereas|unlike|in contrast|"
+    r"compared (?:to|with)|both|differ|difference)\b|\s[<>]=?\s", re.I,
+)
+_SYNTHESIS = re.compile(
+    r"^(?:en bref|en somme|en résumé|à retenir|résumé|synthèse|points clés|bilan|conclusion|summary|"
+    r"in (?:short|brief|summary)|key (?:points|takeaways)|bottom line|tl;?dr)\b[\s:,.–—-]*", re.I,
+)
+# A promise, a hand-off or a receipt can mention both outputs without containing either.
+_META = re.compile(
+    r"^(?:je (?:vais|peux|dois)|il me (?:faut|manque)|j['’]ai besoin|je vous propose|"
+    r"compar(?:e|ez|aison|ison)|résume(?:z)?|summari[sz]e|merci de|veuillez|aucun résultat|no results?|"
+    r"i(?:['’]ll| (?:will|can|need))|let me|please (?:send|provide|share)|"
+    r"voici|voilà|here (?:is|are)|d[ée]sol[ée]e?|sorry|i['’]m (?:sorry|unable)|je refuse|i (?:refuse|decline))\b|"
+    r"\b(?:est|sont|is|are)\s+(?:pr[êe]te?s?|termin[ée]e?s?|joint[es]*|ready|done|completed?|attached)\b|"
+    r"^(?:ok(?:ay)?|sure|bien sûr|d['’]accord|entendu|c['’]est fait|tout est prêt|ça marche|"
+    r"j['’]ai terminé|all done|thank you|merci)\W*$", re.I,
+)
+
+
+def _written(kinds: set[str], text: str) -> set[str]:
+    """Conservative evidence in visible prose, not a semantic grade. A refusal of one part must not
+    erase a separate answer to another. In a combined request, a comparison alone is not a second result."""
+    if not kinds & _WRITTEN or not text:
+        return set()
+    from birds.harness import refusal
+
+    done = set()
+    fence = ""
+    rows = 0
+    for line in text.splitlines():
+        line = line.strip()
+        if fence:
+            if line.startswith(fence) and not line.strip(fence[0]):
+                fence = ""
+            continue
+        if match := re.match(r"`{3,}|~{3,}", line):
+            fence = match[0]
+            continue
+        if line.startswith("|"):
+            # A header and two rows can compare entries but are not a prose summary.
+            if line.endswith("|") and not _SEP.fullmatch(line):
+                rows += 1
+                if rows >= 3:
+                    done.add("compare")
+            continue
+        rows = 0
+        if line.startswith(("#", ">", "{")):
+            continue
+        for part in re.split(r"(?<=[.!?…])\s+|;\s+|,\s+(?:mais|but)\s+", line, flags=re.I):
+            part = part.strip(" \t#*_•>-").replace("**", "")
+            if not part or part.endswith(("?", ":")) or _REFUSE.search(part):
+                continue
+            if _META.search(part):
+                # An introduction can be followed by the actual answer on the same line.
+                part = part.partition(":")[2].strip()
+                if not part or _META.search(part):
+                    continue
+            if refusal.insufficient(part) or (re.match(r"(?:je|i)\b", part, re.I) and refusal.declines(part)):
+                continue
+            body = _SYNTHESIS.sub("", part)
+            if not re.search(r"\b\w+\W+\w", body):
+                continue
+            contrast = _CONTRAST.search(body)
+            if contrast:
+                done.add("compare")
+            if not contrast or "compare" not in kinds or body != part:
+                done.add("summary")
+    return done
+
+
+def status(items: list[Item], steps, text: str, offered: set[str], figures_ok: bool = True,
+           *, answer: str | None = None) -> list[dict]:
     """[{kind, label, status}] with status done / todo / failed (the tool ran and failed) / unavailable (the tool
     is not offered on this turn). ``text`` is the answer plus the content of drafts and files made in the run."""
     ok = {s.tool for s in steps if not s.error and s.decision in ("allow", "confirmed")}
     batch = deliveries.Batch(steps)
     tried = {s.tool for s in steps}
-    made = any(t.startswith("make_") and t != "make_chart" for t in ok) or "draft_email" in ok
+    # The agent's aggregate text includes JSON arguments, file titles and draft recipients. Those can
+    # supply figures for other checks, but cannot prove a written answer.
+    written = _written({it.kind for it in items}, text if answer is None else answer)
     out = []
     for it in items:
         tools = KINDS[it.kind][1] if it.kind in KINDS else TOOLS_OF.get(it.kind, ())
@@ -372,14 +448,17 @@ def status(items: list[Item], steps, text: str, offered: set[str], figures_ok: b
             st = "done" if _table(text) or "make_sheet" in ok else "todo"
         elif it.kind == "totals":
             st = "done" if _totals(text) and figures_ok else "todo"
-        else:  # summary, compare: written in the answer; never a reason for a reminder on their own
-            st = "done" if text.strip() or made else "todo"
+        else:
+            st = "done" if it.kind in written else "todo"
         out.append({"kind": it.kind, "label": it.label, "status": st})
     return out
 
 
-def missing(statuses: list[dict], enforced_only: bool = False) -> list[dict]:
-    return [s for s in statuses if s["status"] == "todo" and (not enforced_only or s["kind"] in ENFORCED_ALONE)]
+def missing(statuses: list[dict], enforced_only: bool = False, *, answered: bool = False) -> list[dict]:
+    # Ambiguous prose changes the checklist only. Never push back an intentional refusal or ask the
+    # model to regenerate an otherwise valid answer based on wording alone.
+    return [s for s in statuses if s["status"] == "todo" and (not enforced_only or s["kind"] in ENFORCED_ALONE)
+            and not (answered and s["kind"] in _WRITTEN)]
 
 
 def note(items: list[Item], lang: str) -> str:
@@ -431,14 +510,16 @@ def settle(plan: dict | None, text: str) -> dict | None:
     computed table result in place of a model that gave up): what that answer holds is done."""
     if not plan or not plan.get("items"):
         return plan
+    written = _written({s.get("kind") for s in plan["items"]}, text)
     items = []
     for s in plan["items"]:
         s = dict(s)
-        if s.get("status") != "done" and (
+        if s.get("kind") in _WRITTEN:
+            s["status"] = "done" if s["kind"] in written else "todo"
+        elif s.get("status") != "done" and (
             s.get("kind") == "read"
             or (s.get("kind") == "totals" and _totals(text))
             or (s.get("kind") == "table" and _table(text))
-            or (s.get("kind") in ("summary", "compare") and text.strip())
         ):
             s["status"] = "done"
         items.append(s)

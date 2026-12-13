@@ -1449,10 +1449,12 @@ def _guarded(run, loop, repo, ctx, doc: dict, lang: str) -> dict:
                                    pics, [], project_paths=paths, previous=previous)
     saved = project_pictures.save(extra["token"], head, branch, before, updated, pics.found,
                                   "Crédits des images et sources" if lang != "en" else "Picture credits and sources")
-    if saved and saved != head and run.report.get("engine_mode") == "atelier":
-        loop.project["made"].append(saved)
+    if saved and saved != head:
+        # Both execution paths must check the version that actually includes credits.
+        loop.project.setdefault("made", []).append(saved)
     if editing or (requested and not pics.found):
         receipt = project_pictures.receipt(updated, pics, lang)
+        loop.project["picture_receipt"] = receipt
         if run.report.get("engine_mode") == "atelier":
             run.answer = _picture_receipt(run.answer, receipt)
         else:
@@ -1565,7 +1567,20 @@ def _run_loop(loop, ctx, lang, *args, **kwargs):
 
 def finish(run, loop, ctx, lang: str):
     try:
-        return _finish(run, loop, ctx, lang)
+        out = _finish(run, loop, ctx, lang)
+        # A conventional loop may already have permission to verify a page. Never widen that permission or
+        # cross over from a private Atelier to the shared runner. Only inspect the files actually delivered.
+        if (out and loop.extra.get("page") and not loop.extra.get("atelier_fallback")
+                and (loop.project.get("last_page") or {}).get("checked")
+                and (out.report or {}).get("engine_mode") != "atelier" and not out.report.get("site_reviewed")):
+            from . import site_goals
+
+            if spec := site_goals.request(loop.extra):
+                out.report["site_reviewed"] = True
+                audit = site_goals.Audit(spec)
+                audit.target = loop.agent.cfg
+                audit.finish(out, loop, ctx, lang)
+        return out
     except GitError as error:
         return _storage_problem(loop, ctx, lang, error, run)
 

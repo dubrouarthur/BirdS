@@ -158,9 +158,13 @@ class Snapshot:
 
     def verify(self, *, head, target, client, session, health, ctx, layout, reviewer=None, visual_edit="", flow=None):
         """One bounded browser check per accepted web edit, only after the save succeeds."""
+        flows = tuple(flow or ())
+        if isinstance(flow, list):
+            flow.clear()  # Never carry typed steps over to another turn.
         if not self.doc or head != self.head:
             return None
         try:
+            checks = []
             if health.get("browser") is not True:
                 check = pagecheck.unavailable("no_browser")
             elif ctx.cancel.is_set() or ctx.seconds_left() < 60:
@@ -170,32 +174,55 @@ class Snapshot:
                 from birds.web import canvas_web
 
                 # Reuse the final, isolated browser launch. Never substitute the homepage for a missing page.
-                checks = []
-                if flow and isinstance((health.get("check") or {}).get("accept"), dict):
-                    entry, pair = flow
-                    if entry == code.files_of(self.doc)[0]["name"]:
-                        checks = pair
-                    elif (len(entry) <= 80 and ".." not in entry
-                          and any(f["name"] == entry for f in code.files_of(self.doc))):
-                        checks = [{**test, "page": entry} for test in pair]
+                if flows and isinstance((health.get("check") or {}).get("accept"), dict):
+                    from birds.canvas.acceptance import _PAGE
+
+                    files = code.files_of(self.doc)
+                    main = files[0]["name"]
+                    present = {f["name"] for f in files if f["text"].strip()}
+                    for n, (entry, pair) in enumerate(flows, 1):
+                        if entry not in present:
+                            continue
+                        page = {}
+                        if entry != main:
+                            path = posixpath.relpath(entry, posixpath.dirname(main) or ".")
+                            if ".." in path or not _PAGE.fullmatch(path):
+                                continue
+                            page = {"page": path}
+                        suffix = f"-{n}" if n > 1 else ""
+                        checks.extend({**test, **page, "name": test["name"] + suffix} for test in pair)
                 check = pagecheck.check(target, self.doc, (canvas_web.FRAME_HTML, canvas_web.FRAME_CSP),
                                         session=session, shot=0, shots=True, client=client, checks=checks)
             report = _report(self.doc, check, self.lang, layout)
-            if flow and check.checked:
+            if flows:
                 from birds.workshop.preview_stdio import flow_status
 
-                status = flow_status(check.outcomes)
-                if status in ("passed", "failed"):
-                    report["accept"] = {"status": "ran", "total": 1, "passed": int(status == "passed")}
-                if status != "passed":
+                # Bind each result to its own request before restoring the names expected by flow_status.
+                rows = check.outcomes
+                statuses = []
+                if check.checked and len(rows) == len(checks) and all(
+                    isinstance(row, dict) and row.get("name") == test["name"]
+                    for row, test in zip(rows, checks, strict=True)
+                ):
+                    for i in range(0, len(rows), 2):
+                        statuses.append(flow_status(({**rows[i], "name": "before"}, {**rows[i + 1], "name": "after"})))
+                passed, failed = statuses.count("passed"), statuses.count("failed")
+                total = len(flows)
+                pending = total - passed - failed
+                if passed + failed:
+                    report["accept"] = {"status": "ran", "total": passed + failed, "passed": passed}
+                if failed or pending:
                     report["ok"] = False
-                    report["card"]["status"] = "issues"
-                    if status == "failed":
-                        report["problems"].append("Le résultat attendu après l’action n’a pas été confirmé." if
-                                                  self.lang != "en" else "The action did not produce the expected result.")
-                    else:
-                        report["problems"].append("Le test d’usage reste à confirmer sur la version enregistrée." if
-                                                  self.lang != "en" else "The saved interaction remains unverified.")
+                    if check.checked:
+                        report["card"]["status"] = "issues"
+                if failed:
+                    report["problems"].append(
+                        f"Le résultat attendu manque pour {failed} parcours sur {total}." if self.lang != "en" else
+                        f"The expected result was missing in {failed} of {total} interactions.")
+                if pending:
+                    report["problems"].append(
+                        f"Sur la version enregistrée, il reste à vérifier {pending} parcours sur {total}."
+                        if self.lang != "en" else f"Bird could not verify {pending} of {total} interactions on the saved version.")
             if visual_edit:
                 from . import site_review
 

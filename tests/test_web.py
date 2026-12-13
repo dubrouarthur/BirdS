@@ -854,6 +854,10 @@ def test_static_payload_budget():
     page_preview = {STATIC_DIR / name for name in ("pagecheck-preview.js", "pagecheck.css")}
     assert sum(p.stat().st_size for p in page_preview) < 8_000
     revisions |= page_preview
+    # The project web settings dialog and its styles load only after a click in the Session panel.
+    web_settings = {STATIC_DIR / name for name in ("env-settings.js", "env-settings.css")}
+    assert sum(p.stat().st_size for p in web_settings) < 10_500
+    revisions |= web_settings
     # Workbook I/O is loaded only with a spreadsheet. Move the previous 182,282 bytes
     # from the overall budget. Keep a separate cap on the editor and patch replay.
     workbook_ui = {STATIC_DIR / name for name in ("workbook.js", "workbook-core.js", "workbook-address.js")}

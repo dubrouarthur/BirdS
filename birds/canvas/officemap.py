@@ -41,6 +41,7 @@ import difflib
 import hashlib
 import io
 import re
+import sys
 import zipfile
 
 MAX_ITEMS = 6000  # items of one file kept in memory (a 5 000-row sheet is read by pages, never whole in a prompt)
@@ -827,8 +828,8 @@ def check_ops(ops) -> list[str]:
             bad.append(f"operation {i + 1}: replace_text needs a non-empty find string and a replacement string")
         elif any(isinstance(op.get(k), str) and len(op[k]) > MAX_TEXT for k in ("text", "replace", "notes")):
             bad.append(f"operation {i + 1}: text longer than {MAX_TEXT}")
-        elif op["op"] == "set_theme" and not (isinstance(op.get("colors"), dict) or op.get("background")
-                                              or op.get("theme")):  # fmt: skip
+        elif op["op"] == "set_theme" and not (op.get("background") or op.get("theme")
+                                              or isinstance(op.get("colors"), dict) and op["colors"]):  # fmt: skip
             bad.append(f"operation {i + 1}: set_theme needs theme, colors and / or background")
         elif op["op"] == "set_theme" and op.get("theme") is not None and op["theme"] not in LOOKS:
             bad.append(f"operation {i + 1}: set_theme theme is one of {' | '.join(LOOKS)}")
@@ -1310,6 +1311,8 @@ def _uniform_runs(p) -> bool:
 def _docx_theme(d, op: dict, log: list[str]) -> None:
     from docx.opc.constants import RELATIONSHIP_TYPE as RT
 
+    if op.get("theme"):
+        log.append(f"refused set_theme theme={op['theme']}: this look is for Bird presentations only. How: use colors")
     if op.get("background"):
         log.append("refused set_theme background: a Word document has no theme background")
     if not isinstance(op.get("colors"), dict):
@@ -1545,6 +1548,13 @@ def _apply_pptx(data: bytes, ops: list[dict], log: list[str], images=None) -> by
         elif table is not None and name == "add_rows" and ci is None and len(table.rows):
             at = ri or len(table.rows)
             model = target._tr if ri else table._tbl.tr_lst[-1]
+            # A copied merge hides values. Validate every row before inserting the first one, as in Word.
+            if any(cell.is_merge_origin or cell.is_spanned for cell in model.tc_lst):
+                log.append(f"refused add_rows on {oid}: choose a row without merged cells as the model")
+                continue
+            if any(len(row) > len(model.tc_lst) for row in op["rows"]):
+                log.append(f"refused add_rows on {oid}: more values than columns in this table")
+                continue
             added = 0
             for values in op["rows"]:
                 new = edits.insert(model)
@@ -1788,6 +1798,18 @@ def _apply_xlsx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
     return out.getvalue()
 
 
+def _xlsx_value_problem(value) -> str:
+    """openpyxl truncates long strings, serializes non-finite numbers as blanks and rejects some text at save."""
+    if isinstance(value, str):
+        if len(value) > 32767:
+            return "cell text exceeds 32767 characters"
+        if re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]", value):
+            return "a cell contains characters Excel cannot store"
+    elif value is not None and not (isinstance(value, (int, float)) and -sys.float_info.max <= value <= sys.float_info.max):
+        return "a cell needs text, a finite number, true, false or null"
+    return ""
+
+
 def _xlsx_op(wb, op: dict, log: list[str]) -> None:
     from openpyxl.formula.translate import Translator
     from openpyxl.utils import range_boundaries
@@ -1807,6 +1829,8 @@ def _xlsx_op(wb, op: dict, log: list[str]) -> None:
             _wrong(op, "xlsx", log)
             return
     if name == "set_theme":
+        if op.get("theme"):
+            log.append(f"refused set_theme theme={op['theme']}: this look is for Bird presentations only. How: use colors")
         if op.get("background"):
             log.append("refused set_theme background: a workbook has no theme background")
         if isinstance(op.get("colors"), dict) and getattr(wb, "loaded_theme", None):
@@ -1865,6 +1889,9 @@ def _xlsx_op(wb, op: dict, log: list[str]) -> None:
                 return
     if name in ("set_value", "set_text") and (m or rg):
         value = op.get("value") if name == "set_value" else op.get("text")
+        if why := _xlsx_value_problem(value):
+            log.append(f"refused {name} on {oid}: {why}")
+            return
         if isinstance(value, str) and len(value) > MAX_TEXT:
             log.append(f"refused {oid}: value too long")
             return
@@ -1928,6 +1955,15 @@ def _xlsx_op(wb, op: dict, log: list[str]) -> None:
         # (an empty sheet says max_row 1: its first row is row 1. Live 11/12/2026, second lot: the rows of a new
         # « Synthèse » started in row 2, so every formula written for row 1's layout, =B2/$B$6, read the wrong row)
         last = ws.max_row if ws.max_row > 1 or any(c.value is not None for c in ws[1]) else 0
+        width = max(map(len, op["rows"]))
+        if last + len(op["rows"]) > refs.MAX_ROW or width > refs.MAX_COL:
+            log.append(f"refused add_rows on {oid}: the rows exceed Excel's sheet dimensions")
+            return
+        # A blank first row can contain a horizontal merge. Its top-left cell is still writable.
+        if not last and any(mg.min_col < len(op["rows"][0]) and mg.max_col > mg.min_col
+                            for mg in ws.merged_cells.ranges):
+            log.append(f"refused add_rows on {oid}: the first row would write inside a merged cell")
+            return
         rows = []
         for values in op["rows"]:  # a formula among the cells is checked like set_value's, before any is written
             row = []
@@ -1937,6 +1973,9 @@ def _xlsx_op(wb, op: dict, log: list[str]) -> None:
                     if why:
                         log.append(f"refused add_rows on {oid}: {why}")
                         return
+                if why := _xlsx_value_problem(v):
+                    log.append(f"refused add_rows on {oid}: {why}")
+                    return
                 row.append(v)
             rows.append(row)
         for i, values in enumerate(rows, 1):

@@ -141,7 +141,7 @@ def _read_stream(r, on_output) -> dict | None:
 
 
 def execute(cfg, code: str, *, kind: str = "python", timeout: float = 10.0, session: str = "", client=None,
-            on_output=None, join: str = "") -> dict:  # fmt: skip
+            on_output=None, join: str = "", optional_check: bool = False) -> dict:  # fmt: skip
     """Run ``code`` on the runner: {exit_code, stdout, stderr, timed_out, truncated, duration_ms, files}.
     ``on_output({"stream", "text"})`` is called with what the program prints while it runs (a runner that cannot
     stream answers once, as before); the result is the same either way. ``join``: a running background task of the
@@ -156,10 +156,13 @@ def execute(cfg, code: str, *, kind: str = "python", timeout: float = 10.0, sess
         body["join"] = join
     headers = {"Authorization": f"Bearer {cfg.runner_token}"}
     wait = httpx.Timeout(timeout + 15.0, connect=CONNECT_S, pool=CONNECT_S)
+    if optional_check:
+        # A late browser review must not consume the time needed to return a saved revision.
+        wait = httpx.Timeout(2.0, read=timeout + 2.0)
     http = client if client is not None else _client()
     out = None
     waking = False
-    for pause in (*WAKE_WAITS, None):
+    for pause in ((None,) if optional_check else (*WAKE_WAITS, None)):
         try:
             if on_output is not None:
                 with http.stream("POST", url, json={**body, "stream": True}, headers=headers, timeout=wait) as r:
@@ -208,11 +211,11 @@ def execute(cfg, code: str, *, kind: str = "python", timeout: float = 10.0, sess
 MAX_TRANSFER = 20 * 1024 * 1024  # bytes of one file sent to, or read back from, the runner
 
 
-def _call(cfg, route: str, body: dict, what: str, wait: float, client=None) -> dict:
+def _call(cfg, route: str, body: dict, what: str, wait: float, client=None, *, optional_check=False) -> dict:
     headers = {"Authorization": f"Bearer {cfg.runner_token}"}
     http = client if client is not None else _client()
     read_only = route == "/v1/file" or (route == "/v1/bg" and body.get("action") in ("read", "list"))
-    for pause in (*WAKE_WAITS, None):
+    for pause in ((None,) if optional_check else (*WAKE_WAITS, None)):
         try:
             r = http.post(str(cfg.runner_url).rstrip("/") + route, json=body, headers=headers,
                           timeout=httpx.Timeout(wait, connect=CONNECT_S, pool=CONNECT_S))  # fmt: skip
@@ -236,12 +239,13 @@ def _call(cfg, route: str, body: dict, what: str, wait: float, client=None) -> d
     return out
 
 
-def put_file(cfg, session: str, name: str, data: bytes, client=None) -> dict:
+def put_file(cfg, session: str, name: str, data: bytes, client=None, *, optional_check=False) -> dict:
     """Put ``data`` as the file ``name`` in the session's folder on the runner: {name, bytes}."""
     if len(data) > MAX_TRANSFER:
         raise RunnerError(f"the file {name} is larger than {MAX_TRANSFER // 1048576} MB")
     body = {"session": session, "name": name, "data": base64.b64encode(data).decode("ascii")}
-    return _call(cfg, "/v1/files", body, "take the file", 60.0, client)
+    return _call(cfg, "/v1/files", body, "take the file", 6.0 if optional_check else 60.0, client,
+                 optional_check=optional_check)
 
 
 def get_file(cfg, session: str, name: str, client=None) -> bytes:

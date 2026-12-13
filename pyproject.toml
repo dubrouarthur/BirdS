@@ -38,7 +38,7 @@ entrypoint = "app:app"
 
 
 [tool.setuptools.package-data]
-birds = ["web/static/*", "web/static/demo/*", "web/static/fonts/*", "web/static/type/*", "web/demo_data/*", "harness/chat_template.jinja", "canvas/codekit/kit.css", "canvas/brand/*",
+birds = ["web/static/*", "web/static/demo/*", "web/static/fonts/*", "web/static/type/*", "web/demo_data/*", "web/site_probe.cjs", "harness/chat_template.jinja", "canvas/codekit/kit.css", "canvas/brand/*",
          "canvas/codekit/templates/*/*"]
 
 [tool.setuptools.packages.find]

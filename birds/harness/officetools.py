@@ -945,6 +945,16 @@ _REFUSED_FR = tuple((re.compile(rx, re.S), fr) for rx, fr in (
      "Pour insérer des lignes dans {id}, choisissez une ligne sans cellules fusionnées comme modèle."),
     (r"^add_rows on (?P<id>.+?): more values than columns in this table$",
      "La ligne à ajouter contient plus de valeurs que le tableau {id} ne compte de colonnes."),
+    (r"^add_rows on (?P<id>.+?): the rows exceed Excel's sheet dimensions$",
+     "Les lignes à ajouter dépassent les dimensions de la feuille {id}."),
+    (r"^add_rows on (?P<id>.+?): the first row would write inside a merged cell$",
+     "Sur la feuille {id}, la première ligne contient une cellule fusionnée. Indiquez une seule valeur pour cette cellule."),
+    (r"^\w+ on (?P<id>.+?): cell text exceeds 32767 characters$",
+     "{id} : le texte d’une cellule dépasse les 32 767 caractères acceptés par Excel."),
+    (r"^\w+ on (?P<id>.+?): a cell contains characters Excel cannot store$",
+     "{id} : une cellule contient des caractères qu’Excel ne peut pas enregistrer."),
+    (r"^\w+ on (?P<id>.+?): a cell needs text, a finite number, true, false or null$",
+     "{id} : une cellule doit contenir du texte, un nombre fini, une valeur logique ou rester vide."),
     (r"^replace_text (?P<q>« .*? »): this text is not in the file$", "{q} : ce texte n'est pas dans le fichier"),
     (r"^replace_text (?P<q>« .*? »): this text is in no text cell$", "{q} : ce texte n'est dans aucune cellule de texte"),
     (r"^replace_text (?P<q>« .*? »): this text is not in (?P<id>.+)$", "{q} : ce texte n'est pas dans {id}"),
@@ -973,6 +983,8 @@ _REFUSED_FR = tuple((re.compile(rx, re.S), fr) for rx, fr in (
      "graphique en {id} : aucune valeur numérique dans {r}"),
     (r"^operation (?P<n>\d+): (?P<why>.*)$", "opération {n} : {why}"),
     (r"^set_theme background.*$", "fond : ce fichier n'a pas de fond de thème modifiable"),
+    (r"^set_theme theme=(?P<t>\w+): this look is for Bird presentations only$",
+     "Le style « {t} » est réservé aux présentations Bird. Vous pouvez choisir les couleurs du thème."),
     (r"^set_theme theme=(?P<t>\w+): this deck was not made by Bird.*$",
      "style « {t} » : cette présentation n'a pas été faite par Bird (ses couleurs sont celles de son modèle)"),
     (r"^set_theme theme=(?P<t>\w+): a deck goes from a light look to the dark one.*$",
@@ -1132,21 +1144,20 @@ def grounded_answer(agent, content: str, ctx, lang: str, deadline: float | None 
     reports = [e for e in getattr(ctx, "office_reports", None) or []]
     if not reports:
         return content, {}
-    # one statement per file: its last delivered version's (a file edited twice in the turn is told once, with the
-    # refusals of every attempt), else its last attempt's
+    # One statement per file. A successful retry supersedes earlier attempts, but a failed follow-up
+    # cannot be hidden behind the last usable version (including after a pause and resume).
     last: dict[str, dict] = {}
     refused: dict[str, list[str]] = {}
     for e in reports:
         key = e["name"].lower()
-        refused.setdefault(key, [])
+        if e["delivered"] or key not in refused:
+            refused[key] = []
         if e["delivered"] or key not in last or not last[key]["delivered"]:
-            if key in last and last[key]["delivered"] and e["delivered"]:
-                refused[key] = []  # a later version: what an earlier attempt refused was tried again in it
             last[key] = e
         refused[key] += [r for r in e["report"]["refused"] if r not in refused[key]]
     blocks = []
     for key, e in last.items():
-        rep = {**e["report"], "refused": refused[key] if not e["delivered"] else e["report"]["refused"]}
+        rep = {**e["report"], "refused": refused[key]}
         blocks.append(statement(_whole_turn(ctx, [x for x in reports if x["name"].lower() == key], {**e, "report": rep}),
                                 lang))  # fmt: skip
     said = "\n\n".join(blocks)

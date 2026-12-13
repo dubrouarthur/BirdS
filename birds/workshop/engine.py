@@ -261,6 +261,14 @@ def _call_id(value) -> str:
 
 
 _EXIT = re.compile(r"^(?:Command exited with code|Exit Code):[ \t]*(-?\d{1,5})\s*$", re.M)
+_EMPTY_SUITE = re.compile(
+    r"(?:\b(?:ran 0 tests|no test(?:s| files) (?:found|ran|to run)|collected 0 items|0 passing|"
+    r"tests: 0 total)|(?:#|ℹ) tests 0)\b", re.I)
+
+
+def empty_suite(text: str) -> bool:
+    """Negative evidence only. No count in the output does not prove that tests ran."""
+    return bool(_EMPTY_SUITE.search(text))
 
 
 def shell_outcome(text: str, is_error: bool) -> dict:
@@ -461,7 +469,8 @@ class Mapper:
         shown = {k: (_rel(v) if k in ("file_path", "path", "absolute_path", "directory", "dir_path") else v)
                  for k, v in args.items()}  # fmt: skip
         shown = _clip(shown, 2000 if name in WRITE_TOOLS else ARG_MAX)
-        preview = " ".join(text.split())[:PREVIEW]
+        compact = " ".join(text.split())
+        preview = compact[:PREVIEW]
         info: dict = {"engine": True}
         events: list[dict] = []
         if name == "run_shell_command":
@@ -479,6 +488,10 @@ class Mapper:
                                  {**got, "exit_code": exit_code if exit_code is not None else 1,
                                   "duration_ms": int(secs * 1000), "network": "isolated"}, [], "sh")  # fmt: skip
             info.update(runner={"remote": True}, work={"kind": "run", "ok": not failed, "exit": exit_code})
+            if self.on_tool_start is not None and not failed and len(compact) > PREVIEW:
+                # The private Atelier adapter strips work metadata before publishing the step. Never
+                # extend its excerpt with the terminal's tail, which can include private project data.
+                info["work"]["empty_suite"] = empty_suite(compact)
             code = "engine_tool" if failed else None
             if got["timed_out"] or got["cancelled"]:
                 code = "timeout" if got["timed_out"] else "cancelled"
