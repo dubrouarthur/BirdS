@@ -86,6 +86,12 @@ Sur 88 demandes simulées, les 48 réponses exactes sont conservées et les 40 a
 erronées sont repérées. La relecture Excel vérifie aussi le format des cellules sources.
 Sur 90 diapositives de test, 30 des 60 débordements sont corrigés et les 30 autres signalés.
 
+## Du chat au document modifiable
+
+Le [contrôle du 13 décembre sur les livraisons et les reprises](agent-chat-documents-2026-12-13.md)
+couvre les copies PDF manquantes, l’impression des tableaux longs, les grands montants dans PowerPoint,
+le retour des images pendant une modification et le choix du dépôt avant le premier envoi.
+
 ## Prochaines vérifications
 
 Le [cycle de 5 h 30](cycle-2026-12-13-0530.md) couvre la séquence édition, traduction puis nouvelle modification en Word et corrige les formules françaises dans Excel. Restent à comparer les documents complexes dans Microsoft 365 et les demandes de réécriture libre qui suivent une autre voie.
