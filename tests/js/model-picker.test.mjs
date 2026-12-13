@@ -1,5 +1,5 @@
 // The model selector's logic (model-picker-data.js, docs/MODELS.md): which models are listed and choosable, the one
-// a message goes with, the name of the model that answered. Run: node --test tests/js/
+// a message goes with. Run: node --test tests/js/
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -7,7 +7,6 @@ import {
   DEFAULT_MODEL,
   acceptsImages,
   autoPicked,
-  answeredBy,
   capabilityHints,
   effectiveModel,
   factoryRoute,
@@ -105,13 +104,10 @@ test("unexpected shapes are left out (an id that is not a slug, no label)", () =
   assert.deepEqual(hostedModels(h).map((m) => m.id), ["bird-s-4b"]);
 });
 
-test("labels: the selector's and the model that answered a turn", () => {
+test("the selector uses the catalog label or its fallback", () => {
   const h = health(big(true));
   assert.equal(labelOf("bird-35b", h), "Bird 35B");
   assert.equal(labelOf("nope", h, "Bird S 4B"), "Bird S 4B");
-  assert.equal(answeredBy({ model_id: "bird-35b", model_label: "Bird 35B" }, "x"), "Bird 35B");
-  assert.equal(answeredBy({ model: "adubrou/Bird-S-4B" }, "Bird S 4B"), "Bird S 4B"); // an older turn
-  assert.equal(answeredBy(null, "Bird S 4B"), "Bird S 4B");
 });
 
 // ---- capabilities (birds/harness/models.py ``capabilities``): hints in the menu, images and reasoning per model

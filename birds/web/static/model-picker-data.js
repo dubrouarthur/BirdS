@@ -1,6 +1,6 @@
 // The model selector's logic, without the DOM (tests/js/model-picker.test.mjs): which hosted models /api/health
-// lists (birds/harness/models.py), which can be chosen here, which one a message is sent with, and the name that
-// says which model answered a turn. The server checks the choice again (birds/web/models_web.py).
+// lists (birds/harness/models.py), which can be chosen here and which one a message is sent with.
+// The server checks the choice again (birds/web/models_web.py).
 
 export const DEFAULT_MODEL = "bird-s-4b";
 const FACTORY = "bird-35b-factory";
@@ -168,10 +168,4 @@ export function factoryRoute(chosen, health, mode) {
 /** The product name of ``id`` from /api/health, or ``fallback``. */
 export function labelOf(id, health, fallback = "") {
   return hostedModels(health).find((m) => m.id === id)?.label || fallback;
-}
-
-/** The name of the model that answered a turn (its usage event), or ``fallback`` (older turns, other modes). */
-export function answeredBy(usage, fallback = "") {
-  const label = usage && typeof usage.model_label === "string" ? usage.model_label.slice(0, 40) : "";
-  return label || fallback;
 }

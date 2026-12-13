@@ -611,7 +611,6 @@ export const STRINGS = {
     "row.fetched": "Données téléchargées",
     "row.energy": "Énergie",
     "row.co2": "Émissions",
-    "row.model": "Modèle",
     "row.thinking": "Réflexion",
     "kind.counted": "compté",
     "kind.measured": "mesuré",
@@ -649,7 +648,6 @@ export const STRINGS = {
     "why.co2.nogrid":
       "Aucune intensité carbone du réseau n'est déclarée sur ce serveur : pas de conversion en CO₂e.",
     "why.co2.noenergy": "Sans énergie connue, pas d'émissions calculables.",
-    "why.model": "Nom déclaré par le serveur.",
     "why.thinking.on":
       "Le modèle a raisonné avant de répondre : plus de jetons écrits, donc plus d'énergie.",
     "why.thinking.off": "Réponse directe, le réglage le plus sobre.",
@@ -1041,7 +1039,7 @@ export const STRINGS = {
     "meter.energy.upper": "GPU pendant la génération, borne haute",
     "meter.energy.tokens": "estimé d'après les jetons",
     "why.energy.tokens": "Estimation, pas une mesure : {out} jetons écrits × {whout} Wh pour 1 000, plus {in} jetons lus × {whin} Wh pour 1 000{cached}. Écrire un jeton coûte environ 17 fois plus que le lire. Valeurs tirées de mesures publiées sur des serveurs d'inférence, ramenées à un modèle de 4 milliards de paramètres sur une carte graphique, en supposant que la carte sert une dizaine de requêtes à la fois (non mesuré){scope}.{range}",
-    "why.energy.tokens.measured": "Estimation à partir d'une mesure : {out} jetons écrits × {whout} Wh pour 1 000, plus {in} jetons lus × {whin} Wh pour 1 000{cached}. Le temps de calcul par jeton de {model} a été mesuré sur son serveur le {date}, sans la latence réseau ni l'attente, au nombre de demandes servies ensemble observé ce jour-là (environ 2), puis multiplié par la puissance publiée de la carte graphique{scope}.{range}",
+    "why.energy.tokens.measured": "Estimation à partir d'une mesure : {out} jetons écrits × {whout} Wh pour 1 000, plus {in} jetons lus × {whin} Wh pour 1 000{cached}. Le temps de calcul par jeton a été mesuré sur le serveur le {date}, sans la latence réseau ni l'attente, au nombre de demandes servies ensemble observé ce jour-là (environ 2), puis multiplié par la puissance publiée de la carte graphique{scope}.{range}",
     "why.energy.tokens.cached": " ({n} jetons déjà en cache, non comptés : ils ne sont pas recalculés)",
     "why.energy.tokens.scope": ", pour tout le service : GPU × {k} (machine hôte, refroidissement et alimentation du centre de données ; ni les heures de veille ni la latence réseau)",
     "why.energy.tokens.range": " Fourchette, au même périmètre que l'estimation : {low} sur un serveur bien chargé, {high} si votre requête occupait seule la carte à pleine puissance. Un serveur peu sollicité, qui ne sert qu'une requête à la fois, est plus proche de la valeur haute.",
@@ -2216,7 +2214,6 @@ export const STRINGS = {
     "row.fetched": "Data fetched",
     "row.energy": "Energy",
     "row.co2": "Emissions",
-    "row.model": "Model",
     "row.thinking": "Thinking",
     "kind.counted": "counted",
     "kind.measured": "measured",
@@ -2255,7 +2252,6 @@ export const STRINGS = {
       "No grid carbon intensity is declared on this server: no conversion to CO₂e.",
     "why.co2.noenergy":
       "Without a known energy figure, emissions cannot be computed.",
-    "why.model": "Name declared by the server.",
     "why.thinking.on":
       "The model reasoned before answering: more tokens written, so more energy.",
     "why.thinking.off": "Direct answer, the most frugal setting.",
@@ -2644,7 +2640,7 @@ export const STRINGS = {
     "meter.energy.upper": "GPU while generating, upper bound",
     "meter.energy.tokens": "estimated from tokens",
     "why.energy.tokens": "An estimate, not a measurement: {out} tokens written × {whout} Wh per 1,000, plus {in} tokens read × {whin} Wh per 1,000{cached}. Writing a token costs about 17 times more than reading one. Values drawn from published measurements of inference servers, scaled to a 4-billion-parameter model on a graphics card, assuming the card serves about 10 requests at once (not measured){scope}.{range}",
-    "why.energy.tokens.measured": "An estimate from a measurement: {out} tokens written × {whout} Wh per 1,000, plus {in} tokens read × {whin} Wh per 1,000{cached}. {model}'s compute time per token was measured on its server on {date}, network latency and waiting excluded, at the number of requests served together seen that day (about 2), then multiplied by the graphics card's published power{scope}.{range}",
+    "why.energy.tokens.measured": "An estimate from a measurement: {out} tokens written × {whout} Wh per 1,000, plus {in} tokens read × {whin} Wh per 1,000{cached}. Compute time per token was measured on the server on {date}, network latency and waiting excluded, at the number of requests served together seen that day (about 2), then multiplied by the graphics card's published power{scope}.{range}",
     "why.energy.tokens.cached": " ({n} tokens already cached, not counted: they are not computed again)",
     "why.energy.tokens.scope": ", for the whole service: GPU × {k} (host machine, the data centre's cooling and power supply; neither idle hours nor network latency)",
     "why.energy.tokens.range": " Range, at the estimate's boundary: {low} on a well-loaded server, {high} if your request had the card to itself at full power. A quiet server that serves one request at a time is closer to the high value.",
