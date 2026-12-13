@@ -204,6 +204,21 @@ def test_unrendered_or_damaged_preview_does_not_hide_verified_file(turn, tool, r
     assert (chat / run.files[0]).read_bytes() == (work / run.files[0]).read_bytes()
 
 
+def test_word_preview_of_another_version_with_same_page_count_is_discarded(turn):
+    def swap(rec):
+        image = BytesIO()
+        Image.new("RGB", (18, 12), "blue").save(image, "JPEG")
+        previous = docrender.Rendered([image.getvalue()], texts=["Earlier wording"], pages=1)
+        rec["step"]["info"]["preview"] = docrender.preview({"title": "Paris"}, previous, "docx")
+
+    work = _make(turn, "make_word", pdf=True, change=swap)
+    chat, run = turn[-2:]
+    assert collect(*turn) == 2
+    assert run.report["office_preview_missing"] and delivered_previews(run) == ({}, None)
+    assert run.files == ["bird_out/paris.docx", "bird_out/runner/paris.pdf"]
+    assert all((chat / rel).read_bytes() == (work / rel).read_bytes() for rel in run.files)
+
+
 @pytest.mark.parametrize("case", ["owner", "tid", "revoked", "mode", "expired"])
 def test_check_session_before_opening_any_call(turn, monkeypatch, case):
     db, tid, owner, chat, run = turn

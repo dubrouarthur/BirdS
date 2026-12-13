@@ -181,6 +181,21 @@ requête peut être l'hôte interne en `http://` ; « Tester » le signale par �
 puis ouvrir `/admin` → « Réglages sécurisés », coller l'identifiant et le secret de l'application GitHub, « Tester »,
 et déclarer l'URL de rappel affichée dans l'application GitHub.
 
+## Qualité de l’agent
+
+Dans **Modèles → Qualité de l’agent**, le bouton **Ouvrir un bilan** lit sur l’appareil un fichier JSON agrégé produit par la commande suivante. Utiliser un seul export non chevauchant des événements `atelier_turn` et `engine_relay`, dans un environnement autorisé à traiter ces journaux.
+
+```sh
+python3 -I scripts/atelier_report.py < evenements.jsonl > bilan.json
+```
+
+Le navigateur ne transmet ni le fichier ni son nom. **Effacer** retire les informations de la vue. Changer d’onglet ou quitter la console les efface également. Un fichier incomplet, vide ou antérieur aux mesures de délai après attribution nécessite de recréer le bilan.
+
+- Les tours de l’Atelier, les corrections d’aperçu et les requêtes au modèle ont des dénominateurs différents. Une correction publiée est déjà incluse parmi les corrections revérifiées. Un enregistrement seul ne suffit pas à compter un succès.
+- La dernière étape d’un tour partiel ou en échec indique où la collecte s’est arrêtée. Elle ne prouve pas la cause du défaut.
+- Le délai avant attribution inclut la préparation et l’attente d’un créneau. Le délai suivant, jusqu’au premier jeton, inclut le réseau et les nouvelles tentatives du fournisseur. Le premier jeton peut appartenir au raisonnement. Le premier texte est chronométré depuis le début de la requête.
+- L’assemblage mesure la réception et la validation des appels. La durée d’exécution des outils et le temps de calcul GPU nécessitent des mesures distinctes. La colonne P95 est disponible à partir de vingt mesures du même type dans le même mode.
+
 ## Système d'agent par modèle (11/12/2026)
 
 Demande du propriétaire : « dans l'admin, laisse-nous choisir le système d'agent utilisé pour chaque modèle pour

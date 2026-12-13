@@ -171,6 +171,73 @@ def test_cover_edit_does_not_drop_the_body_or_prevent_standalone_export(cfg, tmp
 
 
 @LO
+def test_word_layout_repair_keeps_the_requested_pdf_in_sync(cfg, tmp_path):
+    from pypdf import PdfReader
+
+    ctx = _ctx(cfg, tmp_path, "Fais une note Word sur une seule page avec son PDF.")
+    ctx.vision = True
+    code = """from birddoc import Doc
+d = Doc("Permanence de quartier", kind="memo", theme="forest")
+d.heading("Accueil du samedi", 1)
+d.para("La salle du parc ouvre le matin pour les inscriptions.")
+d.page_break()
+d.heading("Prochain rendez-vous", 1)
+d.para("Rendez-vous provisoire au parc.")
+d.save()
+"""
+    with pytest.raises(guard.ToolError, match="2 pages for a one-page brief"):
+        doccode.run(None, {"code": code, "pdf": True}, _Run(), ctx, "docx")
+    assert not ctx.files
+    # Follow the automatic review's instruction to send only the exact replacements.
+    result = doccode.run(None, {"replace": [
+        {"old": "d.page_break()", "new": ""},
+        {"old": "Rendez-vous provisoire au parc.", "new": "Retrouvez Nadia au kiosque le samedi."},
+    ]}, _Run(), ctx, "docx")
+    assert len(ctx.files) == 2
+    native, pdf = [tmp_path / rel for rel in ctx.files]
+    assert native.suffix == ".docx" and pdf.name == native.with_suffix(".pdf").name
+    meta = ctx.step_info["document"]
+    assert meta["pdf"] is True and meta["checked"] is True and pdf.name in result
+    assert not ctx._doccode["docx"].get("pdf")  # no carry-over to the next independent document
+    reader = PdfReader(pdf)
+    preview = ctx.step_info["preview"]
+    assert len(reader.pages) == preview["total"] == len(preview["pages"]) == 1
+    _assert_rendered_pages(result, preview)
+    for text in (" ".join(p.text for p in Document(native).paragraphs), reader.pages[0].extract_text(),
+                 preview["pages"][0]["alt"]):
+        assert "Nadia au kiosque" in " ".join(text.split()) and "provisoire" not in text
+
+
+@LO
+def test_word_review_checks_the_edited_page_of_an_existing_document(cfg, tmp_path):
+    from pypdf import PdfReader
+
+    ctx = _ctx(cfg, tmp_path, "Create a five-page Word bulletin.")
+    ctx.lang = "en"
+    notices = [("Welcome", "The park opens on Saturday."), ("Tickets", "Tickets are available at the old gate."),
+               ("Parking", "Parking is free."), ("Lunch", "Bring your own picnic."), ("Bikes", "Ride on the paths.")]
+    pages = '\nd.page_break()\n'.join(f'd.heading("{title}", 1)\nd.para("{body}")' for title, body in notices)
+    code = 'from birddoc import Doc\nd = Doc("Park notices", kind="memo", lang="en")\n' + pages + '\nd.save()'
+    doccode.run(None, {"code": code}, _Run(), ctx, "docx")
+    first = tmp_path / ctx.files[0]
+    original = first.read_bytes()
+    edit = _ctx(cfg, tmp_path, "Change only the ticket gate on page two and include a PDF.")
+    edit.lang, edit.vision, edit.office_cli = "en", True, True
+    result = doccode.run(None, {"path": first.name, "pdf": True,
+                                "replace": [{"old": "old gate", "new": "south gate"}]}, _Run(), edit, "docx")
+    native, pdf = [tmp_path / rel for rel in edit.files]
+    assert first.read_bytes() == original and native.name.endswith("-v2.docx")
+    assert any("south gate" in p.text for p in Document(native).paragraphs)
+    preview = edit.step_info["preview"]
+    reader = PdfReader(pdf)
+    assert len(preview["pages"]) == len(reader.pages) == 5
+    assert "south gate" in reader.pages[1].extract_text()
+    assert edit.step_info["document"]["changed_pages"] == [2]
+    assert "page numbers in order: 2)" in result
+    assert toolresult.images_of(result) == ["data:image/jpeg;base64," + preview["media"][preview["pages"][1]["img"]]]
+
+
+@LO
 def test_a_document_is_made_rendered_and_then_changed_as_its_next_version(cfg, tmp_path):
     ctx = _ctx(cfg, tmp_path)
     ctx.vision = True

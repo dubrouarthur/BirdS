@@ -14,6 +14,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import unicodedata
 from html.parser import HTMLParser
 
 CHECKER = "/opt/bird-runner/check_page.cjs"
@@ -26,7 +27,8 @@ FLOW = {
     "type": "object", "additionalProperties": False, "required": ["steps"],
     "oneOf": [{"required": ["appears"]}, {"required": ["expect"]}],
     "description": "Test the main action at 1280 px. Use fictional data only. Give appears or one expect. "
-                   "For a game, click Play and expect its menu text gone. This only tests starting the game.",
+                   "For a game, click the start button and press one supported arrow key. Expect the menu label "
+                   "gone to isolate that key's effect, or check a specific new result with appears.",
     "properties": {
         "steps": {"type": "array", "minItems": 1, "maxItems": 4, "items": {
             "type": "object", "additionalProperties": False, "required": ["do"],
@@ -164,6 +166,20 @@ def _document(args):
     return {"kind": "code", "code": {"files": files}}, missing
 
 
+_START = re.compile(r"(?:jouer|demarrer|lancer|commencer|play|start|begin)(?: (?:le jeu|la partie|la course|maintenant|"
+                    r"game|the game|race|now|le vol|the flight|flight|la simulation|simulation|the simulation|la demo|demo))?")
+
+
+def launch_label(label):
+    folded = unicodedata.normalize("NFKD", label.lower()).encode("ascii", "ignore").decode()
+    return bool(_START.fullmatch(" ".join(re.sub("[^a-z0-9]+", " ", folded).split())))
+
+
+def _arrow_after_click(steps):
+    return (len(steps) >= 2 and steps[0].get("do") == "click"
+            and any(s.get("do") == "press" and s.get("key", "").startswith("Arrow") for s in steps[1:]))
+
+
 def flow_checks(flow):
     """Translate a small interaction into two isolated loads. Validate again before replay on saved files."""
     if not isinstance(flow, dict) or set(flow) not in ({"steps", "appears"}, {"steps", "expect"}):
@@ -190,6 +206,13 @@ def flow_checks(flow):
         if (not isinstance(text, str) or not text.strip() or len(text) > 80 or _SECRET.search(text)
                 or re.search(r"[\x00-\x1f\ud800-\udfff]|://", text)):
             raise ValueError
+    # A generic pixel change after Start + Arrow can be just the menu closing.
+    # For a named launch retain the change check and require the runner's
+    # separate post-launch key probe. Explicit result assertions stay intact.
+    if (kind == "changed" and len(steps) == 2 and _arrow_after_click(steps)
+            and not steps[0]["target"].lstrip().startswith((".", "#", "["))
+            and launch_label(steps[0]["target"])):
+        kind, value = "gone", steps[0]["target"]
     if kind == "changed":
         # Typed text, a caret and focus rings can change pixels even in an inert form.
         if any(s["do"] == "type" or s.get("key") == "Tab" for s in steps):
@@ -208,13 +231,13 @@ def flow_control(rows, checks):
     if not isinstance(checks, (list, tuple)) or len(checks) != 2 or not checks[1]["expect"].get("gone"):
         return None
     steps = checks[1]["steps"]
-    if (len(steps) != 2 or steps[0].get("do") != "click" or steps[1].get("do") != "press"
-            or not steps[1].get("key", "").startswith("Arrow")):
+    if not _arrow_after_click(steps):
         return None
     facts = rows[1].get("facts")
     if not isinstance(facts, dict) or facts.get("text_changed") is not True:
         return None
-    flag = facts.get("control")
+    # Only a single arrow immediately after the click has a dedicated probe.
+    flag = facts.get("control") if len(steps) == 2 else None
     return flag if flag in ("effect", "handled") else "unobserved"
 
 
@@ -232,6 +255,8 @@ def flow_status(rows, checks=None):
         return "failed"
     facts = rows[1].get("facts")
     if checks and checks[1]["expect"] == {"changed": True}:
+        if _arrow_after_click(checks[1]["steps"]):
+            return "inconclusive"
         # The runner compares the action to the same page at rest. Be conservative even when
         # it reports pass: a running animation plus a no-op handler is not evidence of control.
         initial = rows[0].get("facts")
@@ -271,7 +296,7 @@ def verified_after(result, checks):
     widths = result.get("widths")
     desktop = widths.get("1280") if isinstance(widths, dict) else None
     return (isinstance(desktop, dict) and desktop.get("rendered") is True
-            and isinstance(rows, list) and flow_status(rows[:2], checks) == "passed"
+            and isinstance(rows, list) and flow_status(rows[:2], checks[:2]) == "passed"
             and rows[1]["facts"].get("pixels_changed") is True)
 
 
@@ -437,6 +462,10 @@ def _observations(result, vision, missing, remaining, *, flow=False, progress=No
                     info["control_note"] = ("Menu closed. No distinct effect of the arrow key was verified. "
                                             "Inspect the controls and test a specific gameplay outcome if possible. "
                                             "Do not mark gameplay as verified.")
+            elif (info["flow"] == "inconclusive" and isinstance(flow, list)
+                  and _arrow_after_click(flow[1]["steps"])):
+                info["control_note"] = ("The click may explain the change. Test the start label disappearing with "
+                                        "one arrow, or a specific new result caused by the key. Gameplay is unverified.")
         if info["flow"] == "passed" and (info["timed_out"] or not widths["1280"]["rendered"]):
             info["flow"] = "unverified"
         info["flow_width"] = 1280

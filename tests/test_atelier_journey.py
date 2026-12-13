@@ -77,6 +77,15 @@ def test_no_browser_or_stale_head_never_proves_gameplay():
     assert report["interaction_kind"] == "start" and "accept" not in report
 
 
+def test_a_second_flow_does_not_disable_or_duplicate_the_launch_probe():
+    _, inferred = atelier_journey.infer(_saved(START + '<script>window.onkeydown=move</script>ArrowRight').doc)
+    _, launch = atelier_journey.infer(_saved(START).doc)
+    other = ("other.html", launch[0][1])
+    assert atelier_journey.extend_start((other, *launch), inferred) == (other, *inferred)
+    both = (*launch, *inferred)
+    assert atelier_journey.extend_start(both, inferred) == both
+
+
 @pytest.mark.skipif(not os.getenv("BIRD_PLAYWRIGHT") or not shutil.which("chromium"),
                     reason="set BIRD_PLAYWRIGHT with Chromium installed")
 @pytest.mark.parametrize(("source", "kind", "passed"), [

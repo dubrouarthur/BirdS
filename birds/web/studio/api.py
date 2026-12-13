@@ -183,7 +183,12 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_
 
     async def store_call(st, op: str, owner: str, args: dict) -> dict:
         try:
-            return await asyncio.to_thread(st.call, op, owner, args)
+            reply = await asyncio.to_thread(st.call, op, owner, args)
+            if not isinstance(reply, dict):
+                raise store_mod.StoreError("store_error")
+            if op in ("skill_save", "skill_delete", "server_save", "server_delete") and reply.get("ok") is not True:
+                raise store_mod.StoreError("store_error")
+            return reply
         except store_mod.StoreError as e:
             status = 404 if e.code == "not_found" else 502
             if e.code.startswith("limit_") or e.code == "import_conflict":
@@ -454,7 +459,9 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_
         keep = body.keep_token and not token and srv["auth"]["kind"] != "none"
         got = await store_call(st, "server_save", me.user_id,
                                {"server": srv, "token_sealed": sealed, "keep_secret": keep})  # fmt: skip
-        return {"server": spec.public_server({**srv, "has_secret": bool(got.get("has_secret"))})}
+        if got.get("has_secret") is not (keep or sealed is not None):
+            raise fail(502, "store_error")
+        return {"server": spec.public_server({**srv, "has_secret": got["has_secret"]})}
 
     @app.delete("/api/studio/servers/{server_id}")
     async def server_delete(server_id: str, request: Request) -> dict:

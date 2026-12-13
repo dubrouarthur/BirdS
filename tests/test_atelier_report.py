@@ -133,6 +133,22 @@ def test_relay_p95_is_per_generation_and_per_signal_not_a_difference_between_per
     assert times["tool_assembly"] == {"n": 20, "median": 29, "p95": 46}
 
 
+def test_after_slot_time_requires_both_observations_in_the_same_request():
+    rows = [relay(waited_ms=50, ttft_ms=350), relay(waited_ms=200, ttft_ms=220),
+            relay(waited_ms=0, ttft_ms=0), relay(waited_ms=60, ttft_ms=30),
+            relay(ttft_ms=50), relay(waited_ms=100), relay(status=502, waited_ms=0, ttft_ms=100)]
+    times = summarize(rows)["relay"]["by_mode"]["atelier"]["success_ms"]
+    assert times["after_slot"] == {"n": 3, "median": 20, "p95": None}
+
+
+def test_only_partial_and_failed_turns_have_a_last_stage_and_no_private_labels():
+    result = summarize([event("partial", stage="page"), event("failed", stage="page"),
+                        event("completed", stage="page"), event("failed", stage="PRIVATE TEXT"),
+                        event("partial", stage=["office_collect"]), event("cancelled", stage="poll")])
+    assert result["partial_or_failed_by_stage"] == {"page": 2, "unknown": 2}
+    assert "PRIVATE TEXT" not in json.dumps(result)
+
+
 def test_real_relay_events_with_fake_model_only_count_validated_tools():
     from tests.test_engine_relay import BODY, STREAM, FakeUpstream, M, make, tok
 

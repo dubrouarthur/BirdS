@@ -9,10 +9,8 @@ import unicodedata
 from html.parser import HTMLParser
 
 from birds.canvas import code
-from birds.workshop.preview_stdio import flow_checks
+from birds.workshop.preview_stdio import flow_checks, launch_label
 
-_START = re.compile(r"(?:jouer|demarrer|lancer|commencer|play|start|begin)(?: (?:le jeu|la partie|la course|maintenant|"
-                    r"game|the game|race|now|le vol|the flight|flight|la simulation|simulation|the simulation|la demo|demo))?")
 _ADD = re.compile(r"(?:ajouter|add|create|creer)(?: (?:une? |a |la |the )?(?:tache|task|todo|item|note|element))?")
 _SIMPLE = re.compile(r"suivant|next|incrementer|increment|compter|count|flip|retourner|afficher la reponse|show answer")
 _FIELD = re.compile(r"\b(?:tache|task|todo|item|element|note|liste|list|courses)\w*\b")
@@ -60,14 +58,14 @@ class _Controls(HTMLParser):
 
 def extend_start(flows, inferred):
     """Only extend the exact launch already chosen by the model on the same page."""
-    if len(flows) != 1 or len(inferred) != 1:
+    if len(inferred) != 1 or inferred[0] in flows:
         return flows
     entry, pair = inferred[0]
     steps = pair[1]["steps"]
     if len(steps) != 2 or steps[1].get("do") != "press":
         return flows
     launch = [pair[0], {**pair[1], "steps": steps[:1]}]
-    return inferred if flows[0] == (entry, launch) else flows
+    return tuple(inferred[0] if flow == (entry, launch) else flow for flow in flows)
 
 
 def infer(doc):
@@ -82,7 +80,7 @@ def infer(doc):
     scene = controls.canvas or any(_SCENE.search(s) for s in scripts)
     game = scene and any(_INPUT.search(s) for s in scripts)
     buttons = [(label, _fold(label)) for label in controls.buttons if 0 < len(label) <= 80]
-    start = [label for label, key in buttons if _START.fullmatch(key)]
+    start = [label for label, _ in buttons if launch_label(label)]
     add = [label for label, key in buttons if _ADD.fullmatch(key)]
     simple = [label for label, key in buttons if _SIMPLE.fullmatch(key)]
     kind = "game" if game else ""

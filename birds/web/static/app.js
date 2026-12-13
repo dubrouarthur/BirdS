@@ -808,7 +808,7 @@ function keepThumbs(conv, user) {
 }
 
 // Transient states only. Neither local history nor account sync should replay them.
-const fileState = new WeakMap();
+const fileState = new WeakMap(), restoring = new WeakMap();
 
 // Restore local files and thumbnails. Missing originals require reattachment.
 async function restoreKept(conv) {
@@ -832,7 +832,10 @@ async function restoreKept(conv) {
   walk(conv.turns);
   if (!lost.length && !ghosts.length && !generated.length && !previews.length) return;
   for (const [, f] of generated) fileState.set(f, "files.opening");
-  const map = await kept.load(conv.id).catch(() => new Map());
+  const load = kept.load(conv.id).catch(() => new Map());
+  restoring.set(conv, load);
+  const map = await load;
+  restoring.delete(conv);
   let changed = generated.length > 0;
   for (const f of previews) if (kept.restorePreview(f, map, conv.id)) changed = true;
   for (const doc of lost) {
@@ -3646,11 +3649,10 @@ function endWake(turn) {
   }
 }
 
-// A file can arrive with an answer, before approval or through an individual retry.
-// Assign its local key before saveConv strips large payloads from the text history.
+// Assign local keys before saveConv strips large files, including approvals and retries.
 function addGenerated(conv, turn, files) {
   for (const file of files || []) {
-    if (!kept.acceptFile(turn.files, file)) continue;
+    if (!kept.acceptFile(turn.files, file, replays.has(turn))) continue;
     kept.keepGenerated(conv, turn, file).catch(() => false).then(saved => {
       if (saved || !file.data || turn.shared || pz.isTemp(conv)) return;
       fileState.set(file, "files.localOnly");
@@ -4158,7 +4160,7 @@ function canResume(turn) {
   );
 }
 
-// A second interruption or Stop during replay must not discard the answer and files already delivered.
+// Preserve deliveries across a second interruption.
 const replays = new WeakMap();
 function keepReplay(turn, prior) {
   if ((prior.answer?.content?.length || 0) > (turn.answer?.content?.length || 0)) turn.answer = prior.answer;
@@ -4170,27 +4172,27 @@ function keepReplay(turn, prior) {
 // Replay in place, without a new generation.
 function resumeTurn(turn) {
   const conv = state.conv;
-  if (state.busy || !conv || conv.turns[conv.turns.length - 1] !== turn || !canResume(turn)) return;
+  if (state.busy || !conv || conv.turns.at(-1) !== turn || !canResume(turn)) return;
+  // Match edited originals after IndexedDB restores their bytes.
+  const load = restoring.get(conv);
+  if (load && turn.files?.some(f => !f.data && (f.wb || f.recoveredByRetry)))
+    return load.then(() => resumeTurn(turn));
   const key = { id: turn.resume.id, at: turn.resume.at, n: 0, project: turn.resume.project };
   const partial = { ...turn };
   replays.set(turn, partial);
-  const kept = Object.fromEntries(KEPT_ON_RESUME.filter((k) => turn[k] !== undefined).map((k) => [k, turn[k]]));
-  // Only the last request is replayed. A confirmation, refusal or continuation
-  // never delivers the previous files again. Manual Office revisions are local.
+  const saved = Object.fromEntries(KEPT_ON_RESUME.filter(k => turn[k] !== undefined).map(k => [k, turn[k]]));
   const base = turn.resume.base;
-  const files = turn.files || [];
-  kept.files = files.filter(f => f.nativeEdit);
   if (base && Number.isInteger(base.files) && base.files >= 0 && Number.isInteger(base.steps) && base.steps >= 0) {
     key.base = base;
-    kept.steps = turn.steps.slice(0, base.steps);
-    kept.files.push(...files.filter(f => !f.nativeEdit).slice(0, base.files));
+    saved.steps = turn.steps.slice(0, base.steps);
     if (Number.isInteger(base.chars) && base.chars > 0 && turn.answer?.content?.length >= base.chars) {
-      kept.text = kept.cont = turn.answer.content.slice(0, base.chars);
-      kept.stepBase = base.steps;
+      saved.text = saved.cont = turn.answer.content.slice(0, base.chars);
+      saved.stepBase = base.steps;
     }
   }
+  saved.files = kept.replayFiles(turn.files || [], key.base?.files);
   for (const k of Object.keys(turn)) delete turn[k];
-  Object.assign(turn, newAssistantTurn(), kept, { resume: key });
+  Object.assign(turn, newAssistantTurn(), saved, { resume: key });
   renderChat();
   scrollToEnd(true);
   runTurn(turn, { reattach: true }, partial);
@@ -4574,6 +4576,7 @@ async function runTurn(turn, extra = {}, partial = null) {
     keepPartial(turn);
     if (partial) {
       if (turn.status === "error" || turn.status === "stopped") keepReplay(turn, partial);
+      if (turn.status === "done" && !turn.resume) kept.finishReplay(turn.files);
       replays.delete(turn);
     }
     if (turn.cont) {

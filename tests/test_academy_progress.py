@@ -165,6 +165,32 @@ def test_only_published_marks_and_signed_unexpired_passes_can_sync():
         assert written.status_code == 200 and written.json()["progress"] == {**expected, "exam": ""}
 
 
+def test_write_needs_the_requested_progress_and_new_counters_before_acknowledgement():
+    app, db = make(AcademyDB())
+    with TestClient(app) as c:
+        assert sign_in(c).status_code == 200
+        begin = guard(c.get(PATH).json())
+        edited = {**EMPTY, "seen": {A: 120}, "done": [A]}
+        # A stale snapshot can be perfectly readable and still not acknowledge this write.
+        for method, rev, epoch, snapshot in (
+            ("PUT", 0, 0, edited),
+            ("PUT", 1, 1, edited),
+            ("PUT", 1, 0, EMPTY),
+            ("PUT", 1, 0, None),
+            ("DELETE", 1, 0, None),
+            ("DELETE", 1, 1, edited),
+        ):
+            db.failure = httpx.Response(200, json={"rev": rev, "epoch": epoch, "conflict": False, "progress": snapshot})
+            data = {**begin, "progress": edited} if method == "PUT" else begin
+            reply = c.request(method, PATH, json=data)
+            assert reply.status_code == 503 and reply.json()["detail"]["code"] == "progress_unavailable"
+        db.failure = None
+        written = c.put(PATH, json={**begin, "progress": edited})
+        assert written.status_code == 200 and written.json()["progress"] == edited
+        cleared = c.request("DELETE", PATH, json=guard(written.json()))
+        assert cleared.status_code == 200 and cleared.json()["progress"] == EMPTY
+
+
 def test_storage_failure_is_not_an_empty_snapshot_or_a_guest():
     app, db = make(AcademyDB())
     with TestClient(app) as c:

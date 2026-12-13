@@ -1,7 +1,6 @@
-// Attachments kept across a reload, in this browser only (IndexedDB): the PDFs and office files a conversation
-// carries (too large for localStorage) and the thumbnails of the images it sent. Nothing leaves the browser.
-// Bounded: KEEP_BYTES in all (the oldest go first) and KEEP_DAYS since last use. Every call is optional: private
-// mode, a blocked or full storage just means the file has to be attached again (the composer says so).
+// Browser-only IndexedDB cache for large attachments and thumbnails. Evict oldest
+// first by size and age. If storage is unavailable, the composer requests the file.
+import { familyOf, officeFamily } from "./workbook-family.js";
 
 export const KEEP_BYTES = 40_000_000;
 export const KEEP_DAYS = 30;
@@ -78,12 +77,16 @@ export function generatedKey(turn, file) {
     ? `${name}:${file.localRevision}` : "";
 }
 
-// A confirmation, retry and final answer may deliver the same bytes more than once.
-// Never identify revisions by their preview, displayed title or approximate size.
-export function acceptFile(files, file) {
+// A replay covers only the last request. Keep prior deliveries and local work.
+export function replayFiles(files, base = 0) {
+  return files.filter(f => f.nativeEdit || base-- > 0 || f.wb || f.recoveredByRetry);
+}
+
+// Only exact bytes in the same turn can reuse an edited workbook on replay.
+export function acceptFile(files, file, replay = false) {
   if (!file || typeof file.name !== "string") return false;
   if (typeof file.data === "string" && file.data && !file.nativeEdit && !file.wb) {
-    const same = files.find(f => f?.name === file.name && !f.nativeEdit && !f.wb && f.data === file.data);
+    const same = files.find(f => f?.name === file.name && !f.nativeEdit && (replay || !f.wb) && f.data === file.data);
     if (same) {
       if (file.preview && (!same.preview || (!same.preview.rendered && file.preview.rendered)))
         same.preview = file.preview;
@@ -92,6 +95,15 @@ export function acceptFile(files, file) {
   }
   files.push(file);
   return true;
+}
+
+// Keep the confirmation prefix stable until done. Only then prefer newer deliveries.
+export function finishReplay(files) {
+  for (const [i,f] of files.entries()) if (f.wb) {
+    const j = files.findIndex((g,k) => k > i && !g.wb && g.data && familyOf(f.name) === familyOf(g.name) &&
+      officeFamily(f.name).n <= officeFamily(g.name).n);
+    if (j > i) [files[i], files[j]] = [files[j], f];
+  }
 }
 
 export function uniqueFiles(files) {

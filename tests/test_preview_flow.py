@@ -44,6 +44,32 @@ def test_form_result_alias_is_equivalent_to_legacy_appears_and_steps_are_frozen(
     assert checks[1]["steps"][0]["text"] == "Sample"
 
 
+@pytest.mark.parametrize("target", ["Jouer", "Commencer le vol", "Démarrer la partie", "Start flight", "Play"])
+def test_generic_change_after_launch_uses_the_dedicated_key_probe(target):
+    steps = [{"do": "click", "target": target}, *MOVE["steps"]]
+    checks = preview.flow_checks({"steps": steps, "expect": {"changed": True}})
+    assert checks == preview.flow_checks({"steps": steps, "expect": {"gone": target}})
+    assert preview.flow_status(receipt(after={**MOVED, "text_changed": True}), checks) == "inconclusive"
+    # Do not replace an explicit assertion about a specific outcome with mere movement.
+    concrete = preview.flow_checks({"steps": steps, "appears": "Level 2"})
+    assert concrete[1]["expect"] == {"text": "Level 2"}
+    assert preview.flow_status(receipt(after={**MOVED, "text_changed": True}), concrete) == "passed"
+
+
+@pytest.mark.parametrize(("target", "expect", "count"), [
+    ("#play", {"changed": True}, 1), ("Canvas", {"changed": True}, 1),
+    ("Play", {"changed": True}, 2), ("Play", {"gone": "Play"}, 2),
+])
+def test_unprobed_combinations_never_get_credit_for_just_a_click(target, expect, count):
+    steps = [{"do": "click", "target": target}, *(MOVE["steps"] * count)]
+    checks = preview.flow_checks({"steps": steps, "expect": expect})
+    assert checks[0]["expect"] == ({"text": target} if "gone" in expect else {})
+    payload = {**GOOD, "accept": receipt(after={**MOVED, "text_changed": True})}
+    item, = preview._observations(payload, False, 0, 1, flow=checks)
+    info = json.loads(item["text"])
+    assert info["flow"] == "inconclusive" and info["control_note"]
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="the production runner imports Linux modules")
 def test_all_flow_keys_and_expectations_survive_the_runner_validator():
     from deploy.runner import runner
@@ -116,3 +142,21 @@ def test_real_chromium_checks_start_and_a_visible_keyboard_action(tmp_path, flow
     result = json.loads(reply["result"]["content"][0]["text"])
     assert result["flow"] == "passed", result
     assert result["flow_width"] == 1280 and "Jouer" not in str(reply)
+
+
+@pytest.mark.skipif(not NODE or not PW or not Path(CHROME).is_file(),
+                    reason="requested with BIRD_PLAYWRIGHT and local Chromium")
+@pytest.mark.parametrize("reacts", [False, True])
+def test_real_draft_menu_change_cannot_validate_an_inert_arrow(tmp_path, reacts):
+    source = _replace(SOURCE, NODE, CHECKER).replace(
+        'env = {"PATH":', 'env = {"BIRD_CHROMIUM": ' + repr(CHROME) + ', "BIRD_PLAYWRIGHT": ' + repr(PW) + ', "PATH":')
+    key = "ArrowRight" if reacts else "unused"
+    (tmp_path / "index.html").write_text(
+        '<!doctype html><h1>Flight</h1><button onclick="this.hidden=true">Play</button><canvas></canvas>'
+        f'<script>window.addEventListener("keydown", e => {{if(e.key==="{key}") '
+        'document.querySelector("canvas").getContext("2d").fillRect(5,5,50,50)})</script>')
+    flow = {**MOVE, "steps": [{"do": "click", "target": "Play"}, *MOVE["steps"]]}
+    reply, = _run(tmp_path, [_call(flow=flow)], source=source)
+    result = json.loads(reply["result"]["content"][0]["text"])
+    assert result["flow"] == ("passed" if reacts else "inconclusive")
+    assert result["control"] == ("effect" if reacts else "handled")

@@ -1,0 +1,1815 @@
+{
+  "schema": 1,
+  "mode": "offline",
+  "catalog_size": 300,
+  "selected": 300,
+  "pytest_exit": 0,
+  "ok": true,
+  "counts": {
+    "passed": 300,
+    "failed": 0,
+    "incomplete": 0
+  },
+  "results": [
+    {
+      "id": "agent.plan",
+      "node": "tests/test_task_plan.py::test_the_plan_lists_the_deliverables_in_the_order_asked",
+      "status": "passed",
+      "variants": 8
+    },
+    {
+      "id": "agent.source",
+      "node": "tests/test_agent_qwencode.py::test_one_source_down_is_still_sent_back_with_the_others",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "agent.rupture",
+      "node": "tests/test_agent_qwencode.py::test_an_honest_give_up_after_every_source_is_down_stands",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "agent.chiffres",
+      "node": "tests/test_agent_qwencode.py::test_the_self_review_is_told_of_figures_no_tool_gave",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "agent.suivi",
+      "node": "tests/test_agent_qwencode.py::test_todo_write_never_ticks_what_failed",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "agent.boucle",
+      "node": "tests/test_tool_loop_guard.py::test_the_mixed_generation_withdraws_only_the_repeated_tool",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "agent.ordre",
+      "node": "tests/test_agent_document_batches.py::test_incomplete_second_call_continues_before_any_document_is_written",
+      "status": "passed",
+      "variants": 6
+    },
+    {
+      "id": "agent.lot",
+      "node": "tests/test_agent_document_batches.py::test_unrecoverable_batch_does_not_run_the_valid_prefix_or_announce_success",
+      "status": "passed",
+      "variants": 6
+    },
+    {
+      "id": "agent.accord",
+      "node": "tests/test_agent_document_batches.py::test_repaired_batch_still_needs_approval_and_never_retries_on_resume",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "agent.relecture",
+      "node": "tests/test_agent_document_batches.py::test_a_reopened_read_returns_the_manual_revision_with_its_actual_units",
+      "status": "passed",
+      "variants": 3
+    },
+    {
+      "id": "chat.contexte",
+      "node": "tests/test_loop_recovery.py::test_a_context_overflow_mid_run_is_shrunk_and_answered_not_an_error_card",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.coupure",
+      "node": "tests/test_loop_recovery.py::test_a_connection_dropped_mid_run_asks_the_step_once_more_and_keeps_the_tool_steps",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.memoire",
+      "node": "tests/test_compaction.py::test_grounded_keeps_restatements_and_rejects_invented_figures_and_ideas",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.correction",
+      "node": "tests/test_work_steer.py::test_a_message_sent_while_it_works_is_read_at_the_next_step_as_the_persons_words",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.message",
+      "node": "tests/test_work_steer.py::test_it_never_ends_while_a_message_waits",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.flux",
+      "node": "tests/test_live_turns.py::test_a_turn_replays_from_any_frame_and_reads_on_as_frames_come",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.ephemere",
+      "node": "tests/test_live_turns.py::test_a_temporary_chat_is_never_kept",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.arret",
+      "node": "tests/test_live_turns.py::test_cancel_stops_a_running_turn_only",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.erreur",
+      "node": "tests/test_chat_guards.py::test_an_internal_error_never_sends_its_text_to_the_page",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.stabilite",
+      "node": "tests/test_context_gap.py::test_measured_shortfall_protects_history_steers_and_last_parallel_calls",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "atelier.edition",
+      "node": "tests/test_work_loop.py::test_exact_edits_are_all_or_nothing_and_never_overlap",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "atelier.indentation",
+      "node": "tests/test_work_loop.py::test_a_block_quoted_without_its_indentation_is_written_back_indented",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "atelier.test",
+      "node": "tests/test_atelier_command_receipts.py::test_the_gate_repeats_the_entire_check_in_the_same_directory_after_an_edit",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "atelier.ecriture",
+      "node": "tests/test_atelier_command_receipts.py::test_writing_a_file_does_not_verify_the_resulting_revision_or_repeat_the_write",
+      "status": "passed",
+      "variants": 8
+    },
+    {
+      "id": "atelier.interruption",
+      "node": "tests/test_atelier_command_receipts.py::test_an_interruption_cannot_reuse_a_success_or_replay_a_write",
+      "status": "passed",
+      "variants": 14
+    },
+    {
+      "id": "atelier.reprise",
+      "node": "tests/test_atelier_resume.py::test_recover_saved_project_from_another_process_without_chat_or_new_commit",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "atelier.branche",
+      "node": "tests/test_atelier_resume.py::test_recovery_rejects_replaced_machine_or_switched_branch",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "atelier.sauvegarde",
+      "node": "tests/test_atelier_resume.py::test_local_cache_under_the_publication_lock_does_not_prove_a_remote_save",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "atelier.veto",
+      "node": "tests/test_atelier_public_web.py::test_automatic_readers_granted_by_project_but_vetoed_by_latest_request",
+      "status": "passed",
+      "variants": 8
+    },
+    {
+      "id": "atelier.confidentialite",
+      "node": "tests/test_atelier_public_web.py::test_auto_search_and_read_use_only_public_words_and_approved_urls",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "web.couleur",
+      "node": "tests/test_canvas_site_restyle.py::test_free_css_is_not_rewritten_by_installing_an_unused_tokens_file",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "web.photos",
+      "node": "tests/test_canvas_site_restyle.py::test_combined_request_enters_picture_planning_and_preserves_every_word",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "web.theme",
+      "node": "tests/test_site_review.py::test_warm_photo_is_not_evidence_of_a_site_wide_orange_theme",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "web.menu",
+      "node": "tests/test_preview_flow.py::test_gone_requires_both_presence_on_a_fresh_load_and_a_real_transition",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "web.jeu",
+      "node": "tests/test_preview_flow.py::test_automatic_movement_missing_evidence_and_unhandled_keys_do_not_confirm_play",
+      "status": "passed",
+      "variants": 8
+    },
+    {
+      "id": "web.captures",
+      "node": "tests/test_atelier_after_action.py::test_preview_model_and_saved_receipt_do_not_swap_before_and_after",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "web.vignettes",
+      "node": "tests/test_atelier_after_action.py::test_a_phase_never_becomes_an_initial_view_or_a_spurious_verdict",
+      "status": "passed",
+      "variants": 12
+    },
+    {
+      "id": "web.largeur",
+      "node": "tests/test_pagecheck_recovery.py::test_only_missing_width_retried_on_same_document",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "web.partiel",
+      "node": "tests/test_pagecheck_recovery.py::test_never_replay_partial_or_ambiguous_interactions",
+      "status": "passed",
+      "variants": 4
+    },
+    {
+      "id": "web.mobile",
+      "node": "tests/test_pagecheck_recovery.py::test_explicit_dark_mode_remains_covered_and_cold_start_uses_the_retry",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "word.revision",
+      "node": "tests/test_word_revision.py::test_replacing_split_words_keeps_inline_picture_break_field_and_styled_suffix",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "word.entete",
+      "node": "tests/test_word_revision.py::test_first_even_and_table_headers_are_mapped_and_revised_once_without_unlinking",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "word.cellules",
+      "node": "tests/test_native_word_vertical_merges.py::test_merged_region_edit_and_neighbouring_blank_cell_survive_two_round_trips",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "word.liens",
+      "node": "tests/test_native_word_link_edges.py::test_distinct_adjacent_links_do_not_capture_insertions_or_new_lines",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "word.images",
+      "node": "tests/test_word_chat_images.py::test_insert_named_current_and_previous_photos_after_paragraph_and_table_without_network",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "word.sources",
+      "node": "tests/test_word_citations.py::test_word_keeps_the_number_at_the_claim_and_lists_each_source_once",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "word.traduction",
+      "node": "tests/test_translate_word.py::test_chat_preserves_word_structure_and_checks_units",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "word.revision-traduite",
+      "node": "tests/test_translate_word.py::test_translated_words_cannot_drift_outside_their_revision_or_comment",
+      "status": "passed",
+      "variants": 3
+    },
+    {
+      "id": "word.corps",
+      "node": "tests/test_word_delivery_body.py::test_illustrated_cover_is_not_a_report",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "word.echec",
+      "node": "tests/test_translate_word.py::test_unverified_translation_never_delivers_partial_word",
+      "status": "passed",
+      "variants": 5
+    },
+    {
+      "id": "pdf.style",
+      "node": "tests/test_pdf_text.py::test_preserves_images_fonts_graphics_coordinates_and_native_text",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "pdf.pages",
+      "node": "tests/test_pdf_text.py::test_seven_page_document_preserves_all_other_lines_and_page_sizes",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "pdf.chevauchement",
+      "node": "tests/test_pdf_text.py::test_refuse_new_overlap_even_when_only_a_few_letters_were_added",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "pdf.masque",
+      "node": "tests/test_pdf_text.py::test_covered_text_is_not_claimed_as_a_successful_edit",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "pdf.devise",
+      "node": "tests/test_translate_turn.py::test_pdf_translation_repairs_a_currency_swap_without_redrawing",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.style",
+      "node": "tests/test_pptx_chat_style.py::test_targeted_powerpoint_edits_keep_the_existing_slide_notes_and_links",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "slides.photo",
+      "node": "tests/test_pptx_chat_style.py::test_native_bird_cover_accepts_attachment_without_losing_native_artwork",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.groupe",
+      "node": "tests/test_pptx_chat_style.py::test_nested_scaled_group_keeps_its_text_links_and_real_background",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.deplacement",
+      "node": "tests/test_native_slides.py::test_move_preserves_graphs_notes_order_and_prior_edit_ids",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.copie",
+      "node": "tests/test_native_slides.py::test_duplicate_is_independent_preserves_notes_and_internal_and_external_links",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.tableau",
+      "node": "tests/test_native_slides.py::test_table_resize_preserves_proportions_and_ids",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.traduction",
+      "node": "tests/test_translate_turn.py::test_native_translation_follows_the_saved_revision",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.texte",
+      "node": "tests/test_translate_turn.py::test_unresolved_overflow_keeps_the_whole_translation_and_identifies_the_slide",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "slides.unites",
+      "node": "tests/test_translate_turn.py::test_chart_and_speaker_notes_keep_the_workbook_units_and_signs",
+      "status": "passed",
+      "variants": 6
+    },
+    {
+      "id": "slides.multitour",
+      "node": "tests/test_native_slides.py::test_edit_after_translation_preserves_link_on_soft_line_and_next_paragraph",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "excel.versions",
+      "node": "tests/test_excel_revision.py::test_version_read_and_download_after_two_native_edits",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "excel.cible",
+      "node": "tests/test_excel_revision.py::test_bad_target_or_merged_range_cannot_overwrite_other_values",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "excel.calcul",
+      "node": "tests/test_excel_revision.py::test_uncomputed_formula_never_certifies_its_dependents_or_a_stale_chart",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "excel.colonnes",
+      "node": "tests/test_workbook_table_structure.py::test_insert_and_remove_columns_inside_table_across_reopened_revisions",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "excel.filtre",
+      "node": "tests/test_workbook_table_structure.py::test_deleted_filter_and_sort_column_are_not_retargeted_to_neighbour",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "excel.graphique",
+      "node": "tests/test_workbook_chart_links.py::test_chart_follows_insertions_before_the_next_agent_edit",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "excel.feuille",
+      "node": "tests/test_workbook_chart_links.py::test_sheet_rename_keeps_formulas_and_chart_links_across_replay",
+      "status": "passed",
+      "variants": 3
+    },
+    {
+      "id": "excel.cycle",
+      "node": "tests/test_workbook_formula.py::test_cycle_is_an_error_not_a_hang",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "excel.langue",
+      "node": "tests/test_workbook_formula.py::test_confirming_the_french_formula_bar_keeps_values_and_array_dimensions",
+      "status": "passed",
+      "variants": 15
+    },
+    {
+      "id": "excel.entete",
+      "node": "tests/test_xlsx_readability.py::test_xlsx_fits_long_headers_and_explicit_breaks_without_changing_the_amount",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "office.appairage",
+      "node": "tests/test_ms365_api.py::test_office_pair_digest_private_exchange_and_one_time_claim",
+      "status": "passed",
+      "variants": 3
+    },
+    {
+      "id": "office.session",
+      "node": "tests/test_ms365_api.py::test_scoped_delegation_when_third_party_cookies_are_unavailable",
+      "status": "passed",
+      "variants": 3
+    },
+    {
+      "id": "office.budget",
+      "node": "tests/test_ms365_budget.py::test_french_request_in_english_excel_without_range",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "office.diapositive",
+      "node": "tests/test_ms365_powerpoint.py::test_no_fallback_to_creation_in_actions_only_endpoint",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "office.confirmation",
+      "node": "tests/test_ms365_powerpoint.py::test_model_cannot_claim_that_the_pane_has_applied_a_proposal",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "images.selection",
+      "node": "tests/test_image_edit_tool.py::test_authorised_photo_beats_previous_picture_even_if_model_omits_edit",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "images.rotation",
+      "node": "tests/test_image_edit_tool.py::test_mobile_rotation_and_multiple_formats_preserve_reference_order",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "images.style",
+      "node": "tests/test_image_turn.py::test_short_visual_followups_only_reuse_a_bird_picture",
+      "status": "passed",
+      "variants": 12
+    },
+    {
+      "id": "images.version",
+      "node": "tests/test_image_turn.py::test_version_number_never_selects_another_series_or_the_wrong_latest_image",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "images.sujet",
+      "node": "tests/test_image_turn.py::test_art_direction_does_not_reopen_a_picture_after_a_topic_change",
+      "status": "passed",
+      "variants": 8
+    },
+    {
+      "id": "academie.questions",
+      "node": "tests/test_academy_cert.py::test_each_quiz_covers_every_lesson_once_or_more_without_duplicate_questions",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "academie.correction",
+      "node": "tests/test_academy_cert.py::test_quiz_grading_explanations_and_receipt",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "academie.progression",
+      "node": "tests/test_academy_progress.py::test_two_chat_sessions_resume_and_merge_without_resurrecting_reset_progress",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "academie.reprise",
+      "node": "tests/test_academy_recovery.py::test_reconnect_after_losing_quiz_and_certificate_replies",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "academie.changement",
+      "node": "tests/test_academy_recovery.py::test_same_ids_and_choice_count_do_not_hide_a_changed_question",
+      "status": "passed",
+      "variants": 3
+    },
+    {
+      "id": "studio.import",
+      "node": "tests/test_studio_import.py::test_retry_after_lost_response_is_one_transaction_and_no_new_version",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "studio.conflit",
+      "node": "tests/test_studio_import.py::test_collision_rolls_back_new_rows_and_preserves_history",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "studio.accord",
+      "node": "tests/test_studio_connectors.py::test_a_connected_connector_runs_like_a_pasted_server_and_a_write_still_asks",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "studio.compte",
+      "node": "tests/test_github_account.py::test_account_switch_during_consent_stops_before_exchange",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "studio.catalogue",
+      "node": "tests/test_connectors_chat.py::test_every_reviewed_service_is_found_by_name_without_contacting_the_registry",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "service.contact",
+      "node": "tests/test_contact.py::test_mail_failure_keeps_the_message_in_the_console",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "service.consentement",
+      "node": "tests/test_contact.py::test_repeated_reminder_has_one_receipt_and_does_not_infer_marketing_consent",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "service.minuit",
+      "node": "tests/test_account_plan_quota.py::test_midnight_refund_uses_original_day_and_keeps_todays_usage",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "service.admin",
+      "node": "tests/test_admin.py::test_api_access_revoke_revokes_keys_and_key_revoke",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "service.api",
+      "node": "tests/test_api_v1_run.py::test_idempotency_conflict_in_progress_and_replay",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "agent.editeur",
+      "node": "tests/test_agent_review_focus.py::test_review_offers_native_editor_and_keeps_stable_prefix",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "agent.mixte",
+      "node": "tests/test_agent_review_focus.py::test_mixed_requests_and_missing_sources_keep_everything",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "agent.piece",
+      "node": "tests/test_agent_review_focus.py::test_editor_attachment_survives_the_empty_workspace_check",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "agent.origine",
+      "node": "tests/test_agent_review_focus.py::test_previous_text_deliverables_are_not_treated_as_user_uploads",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "agent.lecture",
+      "node": "tests/test_task_plan.py::test_an_attached_file_is_to_read_first_only_on_the_turn_it_arrives",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "agent.oubli",
+      "node": "tests/test_task_plan.py::test_a_forgotten_deliverable_is_reminded_once_then_reported_honestly",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "agent.rappel",
+      "node": "tests/test_task_plan.py::test_the_answer_given_before_a_deliverable_reminder_is_kept",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "agent.doublon",
+      "node": "tests/test_task_plan.py::test_a_repeated_table_is_not_shown_twice_and_an_earlier_refusal_is_dropped",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "agent.retour",
+      "node": "tests/test_batch_evidence.py::test_csv_is_kept_when_the_agent_repairs_only_the_xlsx",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "agent.arrondi",
+      "node": "tests/test_task_plan.py::test_a_rounded_total_is_sent_back_with_the_exact_figures",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "agent.langue",
+      "node": "tests/test_task_plan.py::test_a_request_for_another_language_is_not_checked_against_the_users",
+      "status": "passed",
+      "variants": 8
+    },
+    {
+      "id": "agent.coupure",
+      "node": "tests/test_batch_evidence.py::test_cut_response_keeps_the_work_and_status_without_a_false_receipt",
+      "status": "passed",
+      "variants": 4
+    },
+    {
+      "id": "agent.preuve",
+      "node": "tests/test_batch_evidence.py::test_recovery_of_one_format_keeps_other_failures_visible",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "agent.memoire",
+      "node": "tests/test_task_plan.py::test_a_repeated_call_recalls_its_result_even_with_other_spacing_or_case",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "agent.synthese",
+      "node": "tests/test_task_plan.py::test_the_memo_keeps_the_figures_read_and_what_is_left_to_do",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "agent.validation",
+      "node": "tests/test_task_plan.py::test_a_paused_run_keeps_its_plan_across_the_confirmation",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "agent.contenu",
+      "node": "tests/test_task_plan.py::test_a_noun_inside_the_mail_or_the_pasted_text_is_not_a_second_deliverable",
+      "status": "passed",
+      "variants": 6
+    },
+    {
+      "id": "agent.coordination",
+      "node": "tests/test_task_plan.py::test_coordinated_deliverables_still_count",
+      "status": "passed",
+      "variants": 4
+    },
+    {
+      "id": "agent.repetition",
+      "node": "tests/test_tool_loop_guard.py::test_a_true_repeat_still_ends_in_loop_after_its_reminder",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "agent.test",
+      "node": "tests/test_tool_loop_guard.py::test_a_repeated_test_run_without_a_change_in_between_is_refused",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "agent.chronologie",
+      "node": "tests/test_batch_evidence.py::test_only_an_edit_delivered_after_the_failure_can_be_the_repair",
+      "status": "passed",
+      "variants": 3
+    },
+    {
+      "id": "agent.arguments",
+      "node": "tests/test_tool_loop_guard.py::test_the_name_goes_out_once_whole_never_the_arguments",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "agent.remplacement",
+      "node": "tests/test_plan_evidence.py::test_text_evidence_is_per_item_and_rechecked_after_replacement",
+      "status": "passed",
+      "variants": 49
+    },
+    {
+      "id": "agent.refus",
+      "node": "tests/test_plan_evidence.py::test_no_false_success_event_or_extra_retry_on_refusal",
+      "status": "passed",
+      "variants": 4
+    },
+    {
+      "id": "agent.comparaison",
+      "node": "tests/test_plan_evidence.py::test_tool_success_and_metadata_do_not_supply_an_unrelated_comparison_or_summary",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "agent.partiel",
+      "node": "tests/test_partial_deliveries.py::test_wrong_batch_claim_gives_the_model_one_correction_and_keeps_good_files",
+      "status": "passed",
+      "variants": 4
+    },
+    {
+      "id": "agent.cible",
+      "node": "tests/test_partial_deliveries.py::test_model_can_repair_only_the_failed_output",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "agent.plafond",
+      "node": "tests/test_partial_deliveries.py::test_cap_is_final_and_a_success_of_the_same_type_cannot_cover_a_refusal",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "agent.ecrivain",
+      "node": "tests/test_partial_deliveries.py::test_rejection_in_the_middle_does_not_repeat_the_first_writer",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "agent.autorisation",
+      "node": "tests/test_partial_deliveries.py::test_denial_after_confirmation_keeps_the_first_file_and_never_asks_again",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "agent.titre",
+      "node": "tests/test_partial_deliveries.py::test_a_success_with_a_different_title_neither_proves_a_correction_nor_forces_a_retry",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "agent.csv",
+      "node": "tests/test_batch_evidence.py::test_csv_is_useful_but_not_an_excel_delivery",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "agent.budget",
+      "node": "tests/test_partial_deliveries.py::test_insufficient_generation_budget_never_starts_an_extra_attempt",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "agent.etat",
+      "node": "tests/test_mixed_deliveries.py::test_pending_workbook_does_not_inherit_the_report_status",
+      "status": "passed",
+      "variants": 8
+    },
+    {
+      "id": "agent.anterieur",
+      "node": "tests/test_batch_evidence.py::test_earlier_version_does_not_override_a_refusal_for_another_file",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "agent.quantite",
+      "node": "tests/test_batch_evidence.py::test_duplicate_paths_and_other_formats_cannot_inflate_a_count",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "agent.compte",
+      "node": "tests/test_mixed_deliveries.py::test_a_true_failure_does_not_hide_inflated_counts",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "agent.recu",
+      "node": "tests/test_mixed_deliveries.py::test_correct_only_the_false_receipt_even_when_the_same_sentence_is_quoted",
+      "status": "passed",
+      "variants": 3
+    },
+    {
+      "id": "agent.troncature",
+      "node": "tests/test_agent_document_batches.py::test_repair_is_requested_once_and_never_resends_the_broken_arguments",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "agent.troisieme",
+      "node": "tests/test_agent_document_batches.py::test_third_independent_file_remains_offered_and_opens",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "agent.effet",
+      "node": "tests/test_agent_document_batches.py::test_document_repeat_does_not_hide_the_writer_or_repeat_any_side_effect",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "agent.suite",
+      "node": "tests/test_agent_document_batches.py::test_a_repeat_on_a_different_file_does_not_abandon_the_remaining_files",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "agent.json",
+      "node": "tests/test_agent_document_batches.py::test_bare_json_batch_cannot_execute_an_incomplete_subset",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "agent.parallele",
+      "node": "tests/test_agent_document_batches.py::test_fallback_keeps_the_latest_parallel_results_together_and_their_tails",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "agent.extrait",
+      "node": "tests/test_agent_document_batches.py::test_agent_can_recover_the_middle_of_a_shortened_map_once",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "atelier.session",
+      "node": "tests/test_atelier_resume.py::test_resume_is_bound_to_owner_and_expires",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "atelier.arret",
+      "node": "tests/test_atelier_resume.py::test_stop_on_other_process_is_seen_by_the_worker",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "atelier.reprise-manuelle",
+      "node": "tests/test_atelier_resume.py::test_interrupted_before_first_write_offers_a_manual_plan_without_replaying_files",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "atelier.git",
+      "node": "tests/test_atelier_resume.py::test_worker_lost_after_git_push_before_end_replays_only_the_exact_candidate",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "atelier.lien",
+      "node": "tests/test_atelier_resume.py::test_lost_git_reply_cannot_authorize_an_unrelated_recovery",
+      "status": "passed",
+      "variants": 6
+    },
+    {
+      "id": "atelier.differe",
+      "node": "tests/test_atelier_resume.py::test_a_deferred_git_commit_stays_pending_until_visible_without_writing",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "atelier.annulation",
+      "node": "tests/test_atelier_resume.py::test_recovery_is_revoked_even_during_the_last_file_read",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "atelier.branche-suite",
+      "node": "tests/test_atelier_resume.py::test_already_saved_project_does_not_follow_a_branch_switch_at_the_same_commit",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "atelier.exclusivite",
+      "node": "tests/test_atelier_resume.py::test_live_lease_prevents_takeover_and_renewal_loses_to_another_collector",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "atelier.projet",
+      "node": "tests/test_atelier_public_web.py::test_user_setting_is_local_to_one_project_even_without_a_running_vm",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "atelier.politique",
+      "node": "tests/test_atelier_public_web.py::test_auto_cannot_keep_dormant_hosts_or_override_deployment",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "atelier.proprietaire",
+      "node": "tests/test_atelier_public_web.py::test_another_owner_or_disabled_atelier_cannot_set_the_policy",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "atelier.domaines",
+      "node": "tests/test_atelier_public_web.py::test_domain_list_only_restricts_consent_and_cannot_be_overridden_by_chat",
+      "status": "passed",
+      "variants": 5
+    },
+    {
+      "id": "atelier.recherche",
+      "node": "tests/test_atelier_public_web.py::test_search_filter_is_enforced_before_the_model_and_the_user_see_results",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "atelier.commande",
+      "node": "tests/test_atelier_command_receipts.py::test_timeout_failure_and_search_answer_remain_distinct",
+      "status": "passed",
+      "variants": 6
+    },
+    {
+      "id": "web.touche",
+      "node": "tests/test_atelier_after_action.py::test_missing_or_unproven_key_effect_is_not_a_pass_for_the_agent",
+      "status": "passed",
+      "variants": 3
+    },
+    {
+      "id": "web.scene",
+      "node": "tests/test_atelier_after_action.py::test_another_journey_cannot_turn_an_inert_key_into_an_after_image",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "web.parcours",
+      "node": "tests/test_atelier_journey.py::test_a_second_flow_does_not_disable_or_duplicate_the_launch_probe",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "web.trames",
+      "node": "tests/test_atelier_after_action.py::test_unrecognized_fields_or_duplicate_action_frames_cannot_pass_through_the_widget",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "service.correctif",
+      "node": "tests/test_atelier_report.py::test_draft_rechecks_and_publications_are_separate_and_only_use_known_labels",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "service.publication",
+      "node": "tests/test_atelier_report.py::test_a_commit_is_not_proof_of_completion_and_fallback_has_its_own_clock",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "studio.depot",
+      "node": "tests/test_codegit_web.py::test_github_unconfirmed_publication_never_marks_the_project_as_published",
+      "status": "passed",
+      "variants": 8
+    },
+    {
+      "id": "service.creneau",
+      "node": "tests/test_atelier_report.py::test_after_slot_time_requires_both_observations_in_the_same_request",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "service.inference",
+      "node": "tests/test_atelier_report.py::test_relay_uses_paired_durations_and_never_credits_a_generation_as_a_completed_turn",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "service.relais",
+      "node": "tests/test_atelier_report.py::test_relay_errors_remain_distinct_missing_timings_are_never_inferred_and_labels_are_private",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "service.latence",
+      "node": "tests/test_atelier_report.py::test_relay_p95_is_per_generation_and_per_signal_not_a_difference_between_percentiles",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.silence",
+      "node": "tests/test_live_turns.py::test_a_silent_turn_sends_a_heartbeat_comment",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.abandon",
+      "node": "tests/test_live_turns.py::test_nobody_reading_for_the_grace_time_is_an_abandoned_turn",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.limite",
+      "node": "tests/test_live_turns.py::test_ended_turns_go_after_keep_s_and_the_registry_is_bounded",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.tampon",
+      "node": "tests/test_live_turns.py::test_frames_every_reader_has_are_let_go_past_the_byte_cap",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.reprise-flux",
+      "node": "tests/test_live_turns.py::test_a_turn_says_its_id_and_is_read_again_whole_or_from_a_frame",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.arret-suite",
+      "node": "tests/test_live_turns.py::test_stop_on_the_server_and_the_routes_checks",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.contexte-suite",
+      "node": "tests/test_context_gap.py::test_measured_recovery_reuses_tools_and_bounds_repeated_refusals",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "chat.nombres",
+      "node": "tests/test_compaction.py::test_numbers_read_thousands_and_decimal_separators_as_one_number",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.nettoyage",
+      "node": "tests/test_compaction.py::test_check_drops_out_of_block_turns_links_markup_and_duplicates",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.intention",
+      "node": "tests/test_compaction.py::test_the_block_shows_the_persons_words_first_and_stays_bounded",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.panne",
+      "node": "tests/test_compaction.py::test_a_failed_call_is_not_kept_and_never_raises",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.stable",
+      "node": "tests/test_compaction.py::test_the_blocks_do_not_move_as_the_conversation_grows",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.note",
+      "node": "tests/test_compaction.py::test_a_failing_facts_for_leaves_the_extractive_note",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.prefixe",
+      "node": "tests/test_compaction.py::test_the_prompt_prefix_stays_stable_between_two_cuts_with_facts",
+      "status": "passed",
+      "variants": 12
+    },
+    {
+      "id": "chat.lignes",
+      "node": "tests/test_history_memory.py::test_a_sourced_chart_turn_still_retypes_all_its_rows",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.decoupe",
+      "node": "tests/test_history_memory.py::test_memo_is_never_cut_inside_a_part",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.consignes",
+      "node": "tests/test_history_memory.py::test_standing_instructions_survive_the_cut",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.recence",
+      "node": "tests/test_history_memory.py::test_the_summary_keeps_the_newest_turns_whole_and_folds_the_oldest",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.choix",
+      "node": "tests/test_history_memory.py::test_standing_from_text_is_typed_and_explicit_only",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.liens",
+      "node": "tests/test_history_memory.py::test_your_sources_after_a_web_answer_shows_that_answer_s_pages",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.anaphore",
+      "node": "tests/test_history_memory.py::test_builds_on_an_earlier_file_or_what_was_just_said",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.ancien",
+      "node": "tests/test_history_memory.py::test_a_deck_from_an_earlier_attachment_is_made_from_the_conversation",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.fermeture",
+      "node": "tests/test_history_memory.py::test_a_question_about_the_closed_deck_is_answered_from_its_text",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.script",
+      "node": "tests/test_chat_code_recovery.py::test_open_script_survives_vm_unavailability_rename_and_new_python_test",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.confidentialite",
+      "node": "tests/test_chat_code_recovery.py::test_new_files_fit_the_next_chat_request_and_exclude_private_data",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.renommage",
+      "node": "tests/test_chat_code_recovery.py::test_failed_project_rename_does_not_hide_the_committed_page",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.lecture",
+      "node": "tests/test_chat_code_recovery.py::test_failure_reading_saved_atelier_commit_never_restarts_the_task",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "chat.quota",
+      "node": "tests/test_chat_code_recovery.py::test_remote_first_write_over_quota_returns_an_honest_answer",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "chat.versions",
+      "node": "tests/test_resumed_file_cards.py::test_resumed_file_cards_follow_last_write_order_without_losing_versions",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "word.plage",
+      "node": "tests/test_office_revision.py::test_cell_and_row_replacements_never_escape_their_scope",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "word.identite",
+      "node": "tests/test_office_revision.py::test_original_row_ids_hold_during_one_batch_and_refresh_between_turns",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "word.vide",
+      "node": "tests/test_office_revision.py::test_empty_find_refused_before_replacement_loop",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "word.insertion",
+      "node": "tests/test_office_revision.py::test_word_insertions_copy_formatting_without_duplicating_links_or_bookmarks",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "word.fusion",
+      "node": "tests/test_office_revision.py::test_word_rows_with_merged_or_excess_cells_do_not_overwrite_values_silently",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "word.entete-suite",
+      "node": "tests/test_office_revision.py::test_word_header_replacement_honours_scope_and_rejects_an_inherited_id",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "word.page",
+      "node": "tests/test_word_revision.py::test_replacing_a_word_never_joins_text_across_a_page_break",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "word.series",
+      "node": "tests/test_word_revision.py::test_real_turns_preserve_run_styles_and_hyperlinks_in_a_table",
+      "status": "passed",
+      "variants": 4
+    },
+    {
+      "id": "word.apercu",
+      "node": "tests/test_office_delivery.py::test_word_preview_of_another_version_with_same_page_count_is_discarded",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.suppression",
+      "node": "tests/test_office_revision.py::test_delete_then_append_preserves_every_surviving_slide_and_notes",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.structure",
+      "node": "tests/test_office_revision.py::test_bird_deck_keeps_its_layout_and_renumbers_after_structural_revisions",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "slides.modification",
+      "node": "tests/test_native_slides.py::test_read_only_then_edit_real_part",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.deplacement-suite",
+      "node": "tests/test_native_slides.py::test_add_style_and_move_placeholder",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.ordre",
+      "node": "tests/test_native_slides.py::test_reordered_slides",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.vignette",
+      "node": "tests/test_native_slides.py::test_thumbnail_is_cropped_reencoded_and_bounded",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.externe",
+      "node": "tests/test_native_slides.py::test_external_or_unreadable_picture_never_gets_a_thumbnail",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "slides.cellules",
+      "node": "tests/test_native_slides.py::test_native_table_cells_merged_and_editable",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.masque",
+      "node": "tests/test_native_slides.py::test_single_cell_cannot_be_moved_or_edited_behind_merge",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.format",
+      "node": "tests/test_native_slides.py::test_partial_link_formatting_preserves_native_structure_and_other_parts",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.bloc",
+      "node": "tests/test_native_slides.py::test_inline_new_text_box_and_merged_table_cell",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.saut",
+      "node": "tests/test_native_slides.py::test_soft_line_breaks_keep_their_xml_and_count_one_unit",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.plage",
+      "node": "tests/test_native_slides.py::test_inline_rejects_bad_formats_empty_ranges_and_half_surrogates",
+      "status": "passed",
+      "variants": 18
+    },
+    {
+      "id": "slides.alignement",
+      "node": "tests/test_native_slides.py::test_alignment_roundtrips_all_paragraphs_and_new_box",
+      "status": "passed",
+      "variants": 4
+    },
+    {
+      "id": "slides.selection",
+      "node": "tests/test_native_slides.py::test_table_alignment_affects_only_selected_cell",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.profondeur",
+      "node": "tests/test_native_slides.py::test_simple_fill_changes_background_only_and_respects_shape_z_order",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.fond-photo",
+      "node": "tests/test_native_slides.py::test_picture_filled_shapes_cannot_be_overwritten",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.vierge",
+      "node": "tests/test_native_slides.py::test_insert_real_blank_and_edit_it_on_next_save",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.sections",
+      "node": "tests/test_native_slides.py::test_sections_track_insertion_and_cross_section_movement",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.theme",
+      "node": "tests/test_native_slides.py::test_theme_and_slide_background_follow_reordering_and_blank_slides",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.clic",
+      "node": "tests/test_native_slides.py::test_new_text_cannot_inherit_a_link_when_an_unchanged_linked_line_moves",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "slides.suppression-lien",
+      "node": "tests/test_native_slides.py::test_typing_after_erasing_a_link_keeps_font_but_not_action",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.citation",
+      "node": "tests/test_deck_quality.py::test_one_cited_point_never_makes_the_slide_look_sourced",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.retouche",
+      "node": "tests/test_deck_quality.py::test_a_follow_up_edit_keeps_where_the_facts_came_from",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.bibliographie",
+      "node": "tests/test_deck_quality.py::test_a_long_source_list_continues_on_another_slide",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.indicateur",
+      "node": "tests/test_deck_quality.py::test_a_key_figure_is_a_real_figure",
+      "status": "passed",
+      "variants": 5
+    },
+    {
+      "id": "slides.consignes",
+      "node": "tests/test_deck_quality.py::test_an_instruction_or_a_plan_intent_never_reaches_the_page",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.contenu",
+      "node": "tests/test_deck_quality.py::test_content_shaped_like_an_instruction_is_kept",
+      "status": "passed",
+      "variants": 6
+    },
+    {
+      "id": "slides.faits",
+      "node": "tests/test_deck_quality.py::test_a_fact_is_said_once_on_the_slide_that_speaks_of_it",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.titres",
+      "node": "tests/test_deck_quality.py::test_each_half_of_a_split_slide_has_its_own_title",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.image",
+      "node": "tests/test_deck_quality.py::test_a_picture_of_a_namesake_is_refused",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.export",
+      "node": "tests/test_deck_quality.py::test_a_deck_export_links_its_sources_and_draws_no_card_initial",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.panneau",
+      "node": "tests/test_deck_quality.py::test_a_picture_not_found_leaves_no_empty_panel_in_the_pptx",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.densite",
+      "node": "tests/test_deck_quality.py::test_a_one_fact_slide_joins_a_neighbour_list_never_a_chart_or_a_statement",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.refus",
+      "node": "tests/test_pptx_chat_style.py::test_missing_picture_is_a_named_refusal_and_never_a_new_slide",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.masque-global",
+      "node": "tests/test_pptx_chat_style.py::test_wrong_slide_never_falls_back_to_repainting_the_master",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.police",
+      "node": "tests/test_pptx_chat_style.py::test_table_only_slide_reports_a_real_font_change",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.groupe-suite",
+      "node": "tests/test_pptx_chat_style.py::test_grouped_picture_is_not_duplicated_or_silently_repainted_behind",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "slides.arriere-plan",
+      "node": "tests/test_pptx_chat_style.py::test_native_background_photo_survives_partial_revision",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "slides.style-suite",
+      "node": "tests/test_pptx_chat_style.py::test_shape_rewrite_preserves_real_line_breaks_and_rich_text",
+      "status": "passed",
+      "variants": 7
+    },
+    {
+      "id": "slides.destination",
+      "node": "tests/test_pptx_chat_style.py::test_replace_text_can_split_a_native_link_without_losing_its_destination",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "excel.journal",
+      "node": "tests/test_workbook_review.py::test_load_replays_history_without_rebuilding_discarded_diffs",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "excel.zone",
+      "node": "tests/test_workbook_review.py::test_group_header_empty_row_and_total_make_one_region",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "excel.absent",
+      "node": "tests/test_excel_ratio_checks.py::test_missing_worksheet_is_repairable_in_the_same_batch_not_by_a_blind_retry",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "excel.denominateur",
+      "node": "tests/test_excel_ratio_checks.py::test_non_reference_or_merged_numerator_does_not_hide_a_broken_denominator",
+      "status": "passed",
+      "variants": 6
+    },
+    {
+      "id": "excel.csv",
+      "node": "tests/test_workbook_review.py::test_csv_with_bom_french_numbers_dates_and_total",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "excel.export",
+      "node": "tests/test_workbook_review.py::test_csv_export_neutralises_formula_text",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "excel.calcul-suite",
+      "node": "tests/test_workbook_review.py::test_values_match_excel",
+      "status": "passed",
+      "variants": 6
+    },
+    {
+      "id": "excel.feuilles",
+      "node": "tests/test_excel_ratio_checks.py::test_retry_on_cross_sheet_blank_preserves_input_formulas_and_table",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "excel.serie",
+      "node": "tests/test_workbook_chart_links.py::test_scatter_on_another_sheet_tracks_deletion_and_independent_source",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "excel.long",
+      "node": "tests/test_excel_ratio_checks.py::test_direct_cycles_checked_outside_calculation_preview",
+      "status": "passed",
+      "variants": 3
+    },
+    {
+      "id": "excel.six",
+      "node": "tests/test_excel_ratio_checks.py::test_six_blank_inputs_cannot_hide_a_later_circular_reference_even_on_retry",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "excel.correction",
+      "node": "tests/test_excel_revision.py::test_agent_corrects_bad_percentage_before_first_delivery",
+      "status": "passed",
+      "variants": 4
+    },
+    {
+      "id": "excel.condition",
+      "node": "tests/test_excel_revision.py::test_conditional_or_populated_percentages_do_not_trigger_false_refusals",
+      "status": "passed",
+      "variants": 3
+    },
+    {
+      "id": "excel.lot",
+      "node": "tests/test_excel_revision.py::test_ratio_checks_read_the_whole_batch_and_keep_intentional_placeholders",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "excel.categories",
+      "node": "tests/test_excel_revision.py::test_native_chart_text_categories_and_sparse_data_keep_indices",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "excel.longueur",
+      "node": "tests/test_excel_revision.py::test_replacement_would_truncate_a_cell_reject_before_changing_anything",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "excel.recalcul",
+      "node": "tests/test_excel_revision.py::test_unverified_written_formula_and_dependents_are_reported_for_recalculation",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "excel.onglet",
+      "node": "tests/test_excel_revision.py::test_create_then_edit_chart_on_a_quoted_sheet",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "excel.colonne",
+      "node": "tests/test_workbook_table_structure.py::test_new_table_then_new_formula_column_keeps_all_native_headers",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "excel.filtre-suite",
+      "node": "tests/test_workbook_table_structure.py::test_deleting_a_column_moves_only_the_surviving_filters",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "excel.premiere",
+      "node": "tests/test_workbook_table_structure.py::test_headerless_table_keeps_first_data_row",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "excel.structure",
+      "node": "tests/test_workbook_table_structure.py::test_header_after_insert_and_rename_keeps_the_same_structured_formula",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "excel.total",
+      "node": "tests/test_workbook_table_structure.py::test_shift_before_table_keeps_column_ids_and_excludes_the_totals_row",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "excel.intact",
+      "node": "tests/test_workbook_table_structure.py::test_invalid_header_cannot_corrupt_a_previous_turn",
+      "status": "passed",
+      "variants": 3
+    },
+    {
+      "id": "service.indisponible",
+      "node": "tests/test_account_plan_quota.py::test_plan_outage_does_not_grant_access_or_charge_twice",
+      "status": "passed",
+      "variants": 3
+    },
+    {
+      "id": "service.debit",
+      "node": "tests/test_quota_resume_receipts.py::test_inconsistent_agent_receipt_is_never_an_admission_or_a_second_write",
+      "status": "passed",
+      "variants": 3
+    },
+    {
+      "id": "service.concurrence",
+      "node": "tests/test_account_plan_quota.py::test_another_tab_takes_last_mission_before_auto_starts",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "service.commun",
+      "node": "tests/test_account_plan_quota.py::test_office_and_chat_share_a_single_limit_and_reset",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "service.invite",
+      "node": "tests/test_account_plan_quota.py::test_anonymous_auto_respects_the_shared_agent_counter",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "service.reprise",
+      "node": "tests/test_quota_resume_receipts.py::test_agent_continuation_checks_access_again_without_a_second_debit",
+      "status": "passed",
+      "variants": 3
+    },
+    {
+      "id": "office.sommes",
+      "node": "tests/test_ms365_budget.py::test_one_native_sum_and_formats_cover_only_the_generated_rows",
+      "status": "passed",
+      "variants": 4
+    },
+    {
+      "id": "office.montants",
+      "node": "tests/test_ms365_budget.py::test_budget_with_given_amounts_retains_exact_values_and_native_sum",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "office.zero",
+      "node": "tests/test_ms365_budget.py::test_a_zero_balance_is_not_a_blank_sheet",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "office.ambiguite",
+      "node": "tests/test_ms365_budget.py::test_ambiguous_extra_total_requires_a_choice_instead_of_double_counting",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "office.relance",
+      "node": "tests/test_ms365_budget.py::test_wrong_total_followup_never_repeats_the_same_question",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "office.session-suite",
+      "node": "tests/test_ms365_api.py::test_office_pair_approval_needs_the_browser_session_and_exact_consent",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "office.identite",
+      "node": "tests/test_ms365_api.py::test_office_pair_wrong_pickup_and_different_signed_in_account",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "office.date",
+      "node": "tests/test_ms365_api.py::test_no_proposal_refunds_at_original_date",
+      "status": "passed",
+      "variants": 4
+    },
+    {
+      "id": "office.apercu",
+      "node": "tests/test_ms365_powerpoint.py::test_no_misleading_slide_preview",
+      "status": "passed",
+      "variants": 19
+    },
+    {
+      "id": "pdf.transaction",
+      "node": "tests/test_pdf_text.py::test_failed_change_is_atomic",
+      "status": "passed",
+      "variants": 6
+    },
+    {
+      "id": "pdf.identique",
+      "node": "tests/test_pdf_text.py::test_no_op_preserves_exact_bytes",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "pdf.espace",
+      "node": "tests/test_pdf_text.py::test_translation_can_use_real_whitespace_beyond_the_old_line",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "academie.progression-suite",
+      "node": "tests/test_academy_progress.py::test_only_published_marks_and_signed_unexpired_passes_can_sync",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "academie.confirmation",
+      "node": "tests/test_academy_progress.py::test_write_needs_the_requested_progress_and_new_counters_before_acknowledgement",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "academie.indisponible",
+      "node": "tests/test_academy_progress.py::test_storage_failure_is_not_an_empty_snapshot_or_a_guest",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "studio.persistance",
+      "node": "tests/test_studio.py::test_studio_skill_and_connector_require_storage_confirmation",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "studio.github",
+      "node": "tests/test_github_account.py::test_account_shared_across_chat_picker_and_publication_then_rotation_and_deletion",
+      "status": "passed",
+      "variants": 1
+    },
+    {
+      "id": "images.serie",
+      "node": "tests/test_image_turn.py::test_full_chat_restores_the_matching_series_and_respects_new_photos",
+      "status": "passed",
+      "variants": 2
+    },
+    {
+      "id": "images.quota",
+      "node": "tests/test_image_turn.py::test_scene_continuation_needs_the_isolated_generated_image_and_obeys_quota",
+      "status": "passed",
+      "variants": 7
+    },
+    {
+      "id": "images.style-suite",
+      "node": "tests/test_image_turn.py::test_style_from_the_chat_sends_the_selected_jpeg_only_on_that_request",
+      "status": "passed",
+      "variants": 2
+    }
+  ]
+}

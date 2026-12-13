@@ -1,0 +1,96 @@
+"""Local regression gate. Run in an isolated checkout with the development dependencies.
+
+    .venv/bin/python -I scripts/check_release.py --json /tmp/bird-release.json
+
+Stops on the first failure. Never deploys, contacts a model, or accepts an earlier
+report as evidence. Run check_chat_ux.py separately for UI changes.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def verify(report, manifest):
+    """Match the complete set of scenario identities, including the underlying tests."""
+    expected = dict(manifest)
+    results = report["results"]
+    if not (report["mode"] == "offline" and report["ok"] is True and report["pytest_exit"] == 0
+            and report["selected"] == report["catalog_size"] == len(manifest) == len(expected) == len(results)
+            and len(expected) >= 300 and len(set(expected.values())) == len(expected)
+            and report["counts"] == {"passed": len(expected), "failed": 0, "incomplete": 0}):
+        raise ValueError("Incomplete campaign")
+    for result in results:
+        if (result["status"] != "passed" or type(result["variants"]) is not int or result["variants"] < 1
+                or result["id"] not in expected or expected.pop(result["id"]) != result["node"]):
+            raise ValueError("Missing or inconsistent receipt")
+
+
+def verify_js(tap):
+    """Node exits zero even if a browser dependency made tests skip."""
+    for metric in ("skipped", "todo", "fail", "cancelled", "pass", "tests"):
+        values = re.findall(rf"^# {metric} (\d+)$", tap, re.MULTILINE)
+        if len(values) != 1 or (int(values[0]) > 0) != (metric in ("pass", "tests")):
+            raise ValueError(f"Incomplete Node test run ({metric})")
+
+
+def check(output):
+    js = sorted(str(f.relative_to(ROOT)) for f in (ROOT / "tests/js").glob("*.test.mjs"))
+    if not js:
+        raise ValueError("No JavaScript tests found")
+    python = [sys.executable, "-IB"]
+    steps = [
+        [*python, "-m", "ruff", "check", "--no-cache", "birds", "scripts", "tests"],
+        ["node", "--test", "--test-reporter=tap", "--test-concurrency=1", *js],
+        [*python, "-m", "pytest", "-p", "no:cacheprovider", "-q", "--tb=short", "tests/test_check_release.py",
+         "tests/test_bird_benchmark.py", "tests/test_web.py::test_static_payload_budget"],
+        [*python, "scripts/bird_benchmark.py", "--run", "all", "--json", str(output)],
+    ]
+    manifest = [line.split("\t")[:2] for line in
+                (ROOT / "tests/data/bird_benchmark.tsv").read_text(encoding="utf-8").splitlines()[1:]]
+    with tempfile.TemporaryDirectory(prefix="bird-release-") as home:
+        env = {"HOME": home, "TMPDIR": home, "LANG": "C.UTF-8", "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
+               "PATH": os.environ.get("PATH", os.defpath)}
+        browser = {key: os.environ[key] for key in ("NODE_PATH", "BROWSER_PATH", "PLAYWRIGHT_BROWSERS_PATH")
+                   if key in os.environ}
+        for step in steps:
+            print("Checking", " ".join(step[:5]), flush=True)
+            if step[0] == "node":
+                result = subprocess.run(step, cwd=ROOT, env={**env, **browser}, stdout=subprocess.PIPE,
+                                        text=True, encoding="utf-8")
+                print(result.stdout, flush=True)
+                result.check_returncode()
+                verify_js(result.stdout)
+                continue
+            subprocess.run(step, cwd=ROOT, env=env, check=True)
+    verify(json.loads(output.read_text(encoding="utf-8")), manifest)
+    print("Local gate passed. Browser, live service and deployment checks are separate.")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--json", type=Path, required=True, help="new benchmark output path")
+    args = parser.parse_args(argv)
+    if os.path.lexists(args.json) or not args.json.parent.is_dir():
+        parser.error("Provide a new report path inside an existing directory")
+    try:
+        check(args.json.absolute())
+    except subprocess.CalledProcessError as error:
+        print("Release gate failed at", error.cmd[0], file=sys.stderr)
+        return 1
+    except (OSError, KeyError, TypeError, ValueError) as error:
+        print("Release gate failed:", error, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

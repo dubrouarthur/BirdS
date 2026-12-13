@@ -1,12 +1,15 @@
 // Run with a local demo server, no user account.
 const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
+const discovery = require("../../birds/web/static/academy/courses/decouvrir.json");
 const origin = new URL(process.env.BIRD_URL || "http://127.0.0.1:9420").origin;
 assert.equal(new URL(origin).hostname, "127.0.0.1");
 
 async function exercise(browser, lang, width) {
   const base = origin + (lang === "fr" ? "/academie" : "/en/academy");
-  const page = await browser.newPage({ locale: lang, viewport: { width, height: 900 } });
+  const mobile = width < 600;
+  const page = await browser.newPage({ locale: lang, viewport: { width, height: 900 }, hasTouch: mobile,
+    isMobile: mobile, colorScheme: mobile ? "dark" : "light", reducedMotion: "reduce" });
   const errors = [];
   page.setDefaultTimeout(7500);
   page.on("pageerror", e => errors.push(e.message));
@@ -54,6 +57,28 @@ async function exercise(browser, lang, width) {
     await fits();
   }
   assert.equal(await loc(".aw-mode-picker .aw-card.is-right").count(), 4);
+  // Skim the whole course, finish the last lesson, then pick up an earlier skipped check.
+  const keys = discovery.lessons.map(l => discovery.id + "." + l.id);
+  const missed = discovery.lessons[1];
+  await page.evaluate(keys => {
+    const seen = Object.fromEntries(keys.map((k, i) => [k, i + 1]));
+    localStorage.setItem("bird.academy.v1", JSON.stringify({ v: 1, seen, done: keys.filter(k => k !== keys[1]) }));
+  }, keys);
+  const course = base + "/" + discovery.id;
+  const next = new URL(course + "/" + missed.id).pathname;
+  await page.goto(base);
+  assert.equal(await loc(".ac-hero .ac-btn-primary").getAttribute("href"), next);
+  await page.goto(course);
+  const resume = loc(".ac-course-hero .ac-btn-primary");
+  assert.equal(await resume.getAttribute("href"), next);
+  assert.equal(await loc(".ac-lesson-row.is-next a.ac-card-link").getAttribute("href"), next);
+  await fits();
+  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + "/resume-" + lang + width + ".png" });
+  const press = control => mobile ? control.tap() : control.press("Enter");
+  await press(resume);
+  for (const [i, q] of missed.check.entries()) await press(loc(".ac-check .ac-q-wrap").nth(i).getByRole("button").nth(q.answer));
+  await page.goto(course);
+  assert.equal(await resume.getAttribute("href"), new URL(course).pathname + "#quiz");
   assert.deepEqual(errors, []);
   await page.close();
   console.log("Academy orientation OK", lang, width);

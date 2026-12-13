@@ -1,0 +1,34 @@
+# Livrables, reprise et preuve des actions
+
+## Ce que l’on peut reproduire
+
+Les documents et captures proviennent de jeux d’essai fictifs. Les outils de fichiers, LibreOffice et Chromium ont tourné en local. Les réponses du modèle, la connexion de l’administrateur, les comptes et les services GitHub et Studio ont été simulés. Aucune mesure ci-dessous ne décrit la fréquence des erreurs en production.
+
+| Parcours | Défaut reproduit | Ce que vérifie la régression |
+| --- | --- | --- |
+| [Agent et livrables](../../tests/test_batch_evidence.py) | Un CSV, une ancienne révision ou un chemin répété pouvait justifier un Excel absent. Une interruption conservait une phrase de succès. | La liste des fichiers effectivement transmis est rapprochée du plan par format et par ordre d’écriture. Bird conserve les documents valides, respecte un refus et peut corriger la seule partie manquante. |
+| [Reprise du chat](../../tests/e2e/workbook_resume.spec.js) | Le flux rejoué depuis le début rétablissait une ancienne cellule. | B4 reste à 179, le total B6 reste à 450, la modification est transmise une seule fois. La version d’origine est conservée. Le test utilise un vrai classeur, un flux simulé et IndexedDB. |
+| [Deux coupures successives](../../tests/js/workbook-resume.test.mjs) | Une nouvelle version insérée en tête écartait le second document du lot en cas de deuxième coupure. | Le préfixe confirmé reste stable jusqu’à la fin du flux. Des fichiers de même nom et de contenus différents restent distincts. |
+| [Calculs Excel](../../tests/test_excel_ratio_checks.py) | Une division en pourcentage pouvait échapper au contrôle après 400 formules ou six avertissements. | Les nouvelles divisions directes sont contrôlées sur plusieurs feuilles, y compris au calendrier 1904. Une feuille absente ou une référence circulaire directe reste bloquante après relance. Les références effectivement corrigées passent. La vérification ne prétend pas résoudre les formules conditionnelles ou le code libre. |
+| [Révisions Word](../../tests/test_doccode.py) | Après une correction automatique, la demande de PDF était oubliée. La seule page modifiée pouvait manquer dans la relecture. | La demande de PDF survit à la réparation. Les empreintes de deux rendus complets de même longueur identifient les pages modifiées. Un rendu partiel reste signalé. Les anciens fichiers sans empreintes gardent la sélection habituelle. |
+| [Jeux de l’Atelier](../../tests/test_atelier_after_action.py) | Un menu fermé au clic suffisait à créditer la flèche suivante. | Après le lancement, Chromium compare la scène au repos et après la touche. La touche sans effet ne valide pas la jouabilité. Un autre scénario ne peut pas fournir l’image manquante. |
+| [Comptes](../../tests/test_quota_resume_receipts.py) | Une autorisation contradictoire du compteur pouvait démarrer une mission. | Invité, Free et Premium repassent par le contrôle des droits à la reprise sans double débit. Une écriture ambiguë ne déclenche ni nouvel essai ni remboursement aveugle. |
+| [Académie](../../tests/e2e/academy_orientation.spec.js) | Le quiz apparaissait avant l’exercice inachevé. | La reprise retrouve la leçon à compléter. Le serveur vérifie la progression confirmée par le stockage. |
+| [Studio](../../tests/e2e/studio_connectors.spec.js) et [GitHub](../../tests/test_codegit_web.py) | Une reconnexion refusée laissait l’ancienne validation disponible. Un dépôt différent ou un résultat sans commit valide pouvait être annoncé comme publié. | Un changement de cible ou d’identifiants demande un essai du nouveau connecteur. La publication contrôle la destination, le commit et la branche lorsqu’elle est fournie. Une réponse incertaine invite à vérifier GitHub avant de relancer. |
+
+## Captures vérifiées
+
+- Excel après reprise sur ordinateur, [avant le correctif](../screenshots/fiabilite-agent-2026-12-13/excel-avant.png), [après le correctif](../screenshots/fiabilite-agent-2026-12-13/excel-apres.png) et [sur mobile](../screenshots/fiabilite-agent-2026-12-13/excel-mobile.png).
+- Sur le document anglais de cinq pages, [la page 2](../screenshots/fiabilite-agent-2026-12-13/word-page-2.jpg) est la seule à changer. Les cinq pages et celle de la note française ont été rouvertes et comparées à leurs aperçus.
+- Sur la page de test, [le menu](../screenshots/fiabilite-agent-2026-12-13/menu.jpg) se ferme au clic et [le carré orange](../screenshots/fiabilite-agent-2026-12-13/commande.jpg) apparaît avec la flèche droite. Rendus à 360 et 1 280 px, clavier à 1 280 px. Sous charge, le témoin avec touche déduite a dépassé le délai et la vérification est restée incomplète. À la relance il a mesuré un effet distinct en 13,6 secondes. La commande tactile dans un jeu reste à tester.
+- [Reprise de l’Académie](../screenshots/fiabilite-agent-2026-12-13/academie.png) et administration de la qualité sur [ordinateur](../screenshots/fiabilite-agent-2026-12-13/qualite.png) et [mobile](../screenshots/fiabilite-agent-2026-12-13/qualite-mobile.png).
+
+## Suivi et limites
+
+Le [parcours de correction de l’Atelier](../../tests/test_atelier_visual.py) a aussi été rejoué avec le client Qwen Code installé, Chromium et le stockage local. Les réponses du modèle sont programmées. Le premier essai échoue sur un bouton inactif au simple clic et un débordement à 360 px. La tentative de conclusion prématurée est interrompue. Le client reçoit les captures, corrige et rejoue l’action. La vérification finale porte sur la révision sauvegardée. Ce scénario valide la coordination des outils, sans mesurer la capacité du modèle en service à choisir lui-même la correction.
+
+Le [bilan final des 300 scénarios](bird-benchmark-300-2026-12-13.json) compte 673 variantes. La première sélection élargie en comptait 682. Dix-neuf cas de cette sélection ont laissé place à des régressions précises du cycle, en particulier les coupures, les pourcentages, la confirmation des sauvegardes et les quotas. Les fonctions remplacées restent dans la suite générale et les cent cas du catalogue initial restent inchangés. Les deux campagnes se recouvrent, leurs totaux ne s’additionnent pas.
+
+Dans [l’administration](../ADMIN.md#qualité-de-lagent), ouvrir un export agrégé local permet de distinguer les tours, les demandes au moteur, les vérifications et les corrections publiées. Le bilan ne contient pas de texte de conversation. Les délais de préparation, de premier jeton après attribution et d’assemblage d’un appel sont calculés par requête. La vue ne mesure pas directement le GPU.
+
+La [campagne hors ligne](bird-benchmark.md) et les contrôles Chromium ciblés vérifient des comportements déterministes. Il reste à mesurer la proportion de corrections autonomes réussies avec Bird 35B, à contrôler les commandes tactiles et à ouvrir les livrables dans les applications Microsoft 365 en ligne.

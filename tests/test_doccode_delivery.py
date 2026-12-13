@@ -9,9 +9,10 @@ from pathlib import Path
 import openpyxl
 import pytest
 from docx import Document
+from PIL import Image
 from pypdf import PdfReader, PdfWriter
 
-from birds.harness import doccode, docrender
+from birds.harness import doccode, docrender, toolresult
 from birds.harness.config import Config, Context
 
 
@@ -23,7 +24,7 @@ def _pdf(label):
     return data.getvalue()
 
 
-def _save(ctx, kind, pdf, *, base=None):
+def _save(ctx, kind, pdf, *, base=None, rendered=None, checked=True):
     source = io.BytesIO()
     manifest = {"title": "Budget"}
     if kind == "docx":
@@ -39,8 +40,49 @@ def _save(ctx, kind, pdf, *, base=None):
         ws.append(["Total", "=SUM(B2:B3)"])
         book.save(source)
         manifest["formulas"] = {"Sheet!B4": "=SUM(B2:B3)"}
-    return doccode._deliver(ctx, kind, "example", source.getvalue(), manifest, docrender.Rendered(pdf=pdf),
-                            [], base, 1, [], True)
+    return doccode._deliver(ctx, kind, "example", source.getvalue(), manifest, rendered or docrender.Rendered(pdf=pdf),
+                            [], base, 1, [], True, checked=checked)
+
+
+@pytest.mark.parametrize("failure", ["missing", "partial", "check"])
+def test_word_review_failure_never_attaches_an_earlier_preview_or_claims_a_clean_result(tmp_path, failure):
+    ctx = Context(config=Config(workspace=tmp_path, audit_file=None), http=None)
+    ctx.step_info = {"preview": {"title": "Earlier file"}}
+    ctx.vision = True
+    image = io.BytesIO()
+    Image.new("RGB", (72, 96), "white").save(image, "JPEG")
+    pdf = _pdf("Updated")
+    rendered = docrender.Rendered([] if failure == "missing" else [image.getvalue()], pdf,
+                                  pages=2 if failure == "partial" else 1)
+    result = _save(ctx, "docx", pdf, rendered=rendered, checked=failure != "check")
+    assert ctx.step_info["document"]["checked"] is False
+    assert "could not be fully verified" in result
+    if failure == "missing":
+        assert "preview" not in ctx.step_info
+        assert "preview_keys" not in doccode.embedded((tmp_path / ctx.files[0]).read_bytes())[1]
+    else:
+        preview = ctx.step_info["preview"]
+        keys = doccode.embedded((tmp_path / ctx.files[0]).read_bytes())[1]["preview_keys"]
+        assert preview["title"] == "Budget" and keys == [preview["pages"][0]["img"]]
+    if failure != "check":
+        assert "page numbers in order" not in result
+    assert PdfReader(tmp_path / ctx.files[1]).metadata.title == "Updated"
+
+
+def test_word_review_distinguishes_an_unchanged_render_from_a_legacy_file(tmp_path):
+    ctx = Context(config=Config(workspace=tmp_path, audit_file=None), http=None)
+    ctx.vision = True
+    image = io.BytesIO()
+    Image.new("RGB", (72, 96), "navy").save(image, "JPEG")
+    rendered = docrender.Rendered([image.getvalue()], _pdf("First"), pages=1)
+    assert toolresult.images_of(_save(ctx, "docx", rendered.pdf, rendered=rendered))
+    base = doccode._base(ctx, "budget.docx", "docx")
+    repeated = _save(ctx, "docx", rendered.pdf, base=base, rendered=rendered)
+    assert ctx.step_info["document"]["changed_pages"] == [] and not toolresult.images_of(repeated)
+    legacy = doccode._base(ctx, "budget.docx", "docx")
+    legacy[4].pop("preview_keys")
+    next_result = _save(ctx, "docx", rendered.pdf, base=legacy, rendered=rendered)
+    assert "changed_pages" not in ctx.step_info["document"] and toolresult.images_of(next_result)
 
 
 @pytest.mark.parametrize("order", [("docx", "xlsx"), ("xlsx", "docx")])

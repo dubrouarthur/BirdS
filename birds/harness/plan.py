@@ -428,11 +428,12 @@ def _written(kinds: set[str], text: str) -> set[str]:
 
 
 def status(items: list[Item], steps, text: str, offered: set[str], figures_ok: bool = True,
-           *, answer: str | None = None) -> list[dict]:
+           *, answer: str | None = None, files=()) -> list[dict]:
     """[{kind, label, status}] with status done / todo / failed (the tool ran and failed) / unavailable (the tool
     is not offered on this turn). ``text`` is the answer plus the content of drafts and files made in the run."""
     ok = {s.tool for s in steps if not s.error and s.decision in ("allow", "confirmed")}
     batch = deliveries.Batch(steps)
+    evidence = batch.evidence(files)
     tried = {s.tool for s in steps}
     # The agent's aggregate text includes JSON arguments, file titles and draft recipients. Those can
     # supply figures for other checks, but cannot prove a written answer.
@@ -442,9 +443,9 @@ def status(items: list[Item], steps, text: str, offered: set[str], figures_ok: b
         tools = KINDS[it.kind][1] if it.kind in KINDS else TOOLS_OF.get(it.kind, ())
         if getattr(it, "done", False):
             st = "done"
-        elif it.kind in batch.failed or it.kind in batch.unmatched:
+        elif it.kind in evidence.failed or it.kind in evidence.unmatched:
             st = "failed"
-        elif batch.done[it.kind]:
+        elif batch.done[it.kind] or it.kind in evidence.covered:
             st = "done"
         elif tools:
             if any(t in ok for t in tools):

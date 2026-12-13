@@ -25,7 +25,7 @@ FALLBACKS = ("cap", "fleet", "unavailable", "confirmation", "untrusted", "no_rel
 PARTIALS = ("tool_error", "page_issue", "partial_save", "open_plan", "unverified", "recovered", "office_incomplete",
             "office_quality_warning")
 MODES = ("agent", "work-code", "work-docs", "studio", "atelier", "chat")
-RELAY_TIMES = ("total", "admit", "waited", "ttft", "first_content", "first_tool", "tool_ready", "tool_assembly")
+RELAY_TIMES = ("total", "admit", "waited", "ttft", "after_slot", "first_content", "first_tool", "tool_ready", "tool_assembly")
 
 
 def _flow(stage):
@@ -101,6 +101,9 @@ def _relay(row, groups):
     waited = observe("waited")
     if row.get("stream") is True:
         first = observe("ttft", waited or 0)
+        if first is not None and waited is not None:
+            # Includes transport and possible upstream retries. Not a GPU compute time.
+            times["after_slot"].append(first - waited)
         floor = first or waited or 0
         observe("first_content", floor)
         fragment = observe("first_tool", floor)
@@ -116,7 +119,7 @@ def summarize(lines):
     durations = {outcome: [] for outcome in OUTCOMES}
     by_flow, relay = {}, {}
     fallbacks, partials, tools = Counter(), Counter(), Counter()
-    repairs = Counter()
+    repairs, interruptions = Counter(), Counter()
     skipped = with_commit = 0
     for line in lines:
         try:
@@ -138,6 +141,9 @@ def summarize(lines):
             continue
         durations[outcome].append(ms)
         by_flow.setdefault(_flow(row.get("stage")), {}).setdefault(outcome, []).append(ms)
+        if outcome in ("partial", "failed"):
+            stage = row.get("stage")
+            interruptions[stage if _flow(stage) != "unknown" else "unknown"] += 1
         with_commit += commits > 0
         # A draft recheck and a completed publication are distinct measures.
         repair = row.get("preview_repair")
@@ -161,7 +167,7 @@ def summarize(lines):
             group[key] = {name: _times(values) for name, values in group[key].items()}
     return {"events": sum(map(len, durations.values())), "ignored_lines": skipped, "turns_with_commit": with_commit,
             "relay": {"events": sum(group["requests"] for group in relay.values()), "by_mode": relay},
-            "draft_repairs": dict(repairs),
+            "draft_repairs": dict(repairs), "partial_or_failed_by_stage": dict(interruptions),
             "outcomes_ms": {k: _times(v) for k, v in durations.items()},
             "by_flow_ms": {flow: {k: _times(v) for k, v in groups.items()} for flow, groups in by_flow.items()},
             "fallback": dict(fallbacks), "partial": dict(partials), "tool_incidents": dict(tools)}

@@ -4,11 +4,14 @@
 
 ### Prochaines validations du chat et de l’agent
 
-La [boucle de correction de l’Atelier](measures/agent-boucle-2026-12-13.md) est vérifiée avec Qwen Code, Chromium et des réponses simulées. Les [100 scénarios hors ligne](measures/bird-benchmark.md) donnent une base reproductible.
+La [boucle de correction de l’Atelier](measures/agent-boucle-2026-12-13.md) est vérifiée avec Qwen Code, Chromium et des réponses simulées. Les [300 scénarios hors ligne](measures/bird-benchmark.md) donnent une base reproductible. Voir les [preuves de reprise et de contrôle des livrables](measures/fiabilite-reprise-2026-12-13.md).
 
 1. Rejouer avec Bird 35B les cas du bouton inactif, de la partie jamais lancée et de la demande de retouche comportant plusieurs actions. Comparer les contrôles du brouillon et de la version enregistrée.
-2. Afficher dans l’administration les contrôles conclusifs, les corrections rejouées et les échecs par étape, en séparant attente du modèle et attente des outils. Vérifier les résultats sur un échantillon avant toute optimisation du GPU.
+2. Comparer les résultats de la vue locale **Modèles → Qualité de l’agent** avec un échantillon agrégé de production. Compléter le temps d’assemblage des appels par la durée réelle d’exécution des outils. Distinguer corrections publiées et résultats acceptés par l’utilisateur.
 3. Ouvrir les fichiers dans Microsoft 365 et comparer le texte, les images, la mise en page et les éléments éditables après plusieurs modifications dans le chat.
+4. Mesurer les délais par étape dans le navigateur isolé, puis vérifier un geste tactile dans un jeu sur mobile. Conserver un résultat incomplet quand l’effet ne peut pas être prouvé.
+5. Rejouer les interruptions de publication sur un dépôt de test autorisé et réconcilier les débits incertains grâce à une référence unique. Préserver la version locale et éviter les doubles écritures.
+6. Vérifier les objectifs composés sur plusieurs tours, y compris après réduction du contexte. Tester les choix de styles dans une présentation dense et dans un site à plusieurs pages, puis contrôler le dernier aperçu et le fichier exporté.
 
 Les bilans [présentations et quotas](measures/abonnements-agent-2026-12-13.md) et [interactions et corrections](measures/agent-interactions-2026-12-13.md) distinguent les vérifications locales des essais du modèle.
 

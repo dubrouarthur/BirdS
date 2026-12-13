@@ -2394,7 +2394,7 @@ class Agent:
             return None
         text = self._delivered(run, ctx, content)
         statuses = taskplan.status(tplan, run.steps, text, offered_names, figures_ok=not self._figure_gap(ctx, text),
-                                   answer=content)
+                                   answer=content, files=ctx.files)
         if taskplan.active(tplan) and self.hooks.on_plan:
             self.hooks.on_plan(taskplan.to_dict(statuses, run.lang, final=final))
         return statuses
@@ -2403,7 +2403,8 @@ class Agent:
         """(reminder, reasons) for an answer that lacks something the request asked for, or ('', set())."""
         text = self._delivered(run, ctx, content)
         gap = self._figure_gap(ctx, text)
-        statuses = taskplan.status(tplan, run.steps, text, offered, figures_ok=not gap, answer=content) if tplan else []
+        statuses = taskplan.status(tplan, run.steps, text, offered, figures_ok=not gap, answer=content,
+                                   files=ctx.files) if tplan else []
         todo = taskplan.missing(statuses, enforced_only=not taskplan.active(tplan), answered=bool(text.strip()))
         if _made_file(run, ctx):  # « un document avec un graphique »: no chart reminder after a file (see chart_ask)
             todo = [s for s in todo if s["kind"] != "chart"]
@@ -3919,18 +3920,19 @@ class Agent:
                     # The model decides whether to repair a partial delivery. Never replay a successful
                     # action or enlarge the action or generation budget to correct a contradictory verdict.
                     batch = deliveries.Batch(run.steps)
-                    partial_batch = bool(batch.done and batch.failed)
+                    evidence = batch.evidence(ctx.files)
+                    partial_batch = bool(evidence.total and evidence.failed)
                     if (partial_batch and run.stop_reason == "answer" and not canvas and not correcting
                             and not run.privacy and not batch.denied and not make_retried
                             and side_effects < cfg.max_side_effects and gen + 2 < cfg.max_steps + spare
-                            and all(s.tool in offered_names for s in batch.failed.values())
+                            and all(s.tool in offered_names for s in evidence.failed.values())
                             and time.monotonic() < deadline - 15 and batch.conflicts(content, ctx.files)):  # fmt: skip
                         make_retried = True
                         if stream is not None and stream.streamed and hooks.on_reset:
                             self._reset("check")
                         messages.append({"role": "assistant", "content": parsed["content"],
                                          "reasoning_content": parsed["reasoning"]})  # fmt: skip
-                        messages.append({"role": "tool", "content": batch.reminder()})
+                        messages.append({"role": "tool", "content": evidence.reminder()})
                         gen += 1
                         continue
                     if (af and run.stop_reason == "answer" and not partial_batch and af_rounds < agentfirst.GIVEUP_ROUNDS
@@ -3979,7 +3981,8 @@ class Agent:
                             continue
                     # ---- end docturn
                     # A failed native write is not a delivery. Give the model one chance to repair the script.
-                    if (af and run.stop_reason == "answer" and not batch.done and agentfirst.native_writers(ctx)
+                    if (af and run.stop_reason == "answer" and not batch.done and not make_retried
+                            and agentfirst.native_writers(ctx)
                             and "doccode:unfinished" not in run.notes and time.monotonic() < deadline - 25):  # fmt: skip
                         from birds.harness import doccode
 
@@ -5015,18 +5018,16 @@ class Agent:
             content = turnchecks.drop_data_offer(content)
         if af and getattr(ctx, "todos", None) and run.stop_reason != "confirm":
             run.plan = agentfirst.todo_plan(ctx.todos, run.lang, final=True)  # the model's own checklist, as it left it
-            batch = deliveries.Batch(run.steps)
-            if (not getattr(cfg, "canvas_sink", None) and batch.failed and batch.counts(ctx.files)
+            evidence = deliveries.Batch(run.steps).evidence(ctx.files)
+            if (not getattr(cfg, "canvas_sink", None) and evidence.failed
                     and run.plan["done"] == run.plan["total"]):
                 # The model owns its tasks. Keep them intact, but do not display a clean bill of
                 # health beside a failed delivery. Only use the static, translated format labels.
                 run.plan["partial"] = True
-                run.plan["missing"] = [taskplan.KINDS[k][2 + (run.lang == "en")] for k in batch.failed]
+                run.plan["missing"] = [taskplan.KINDS[k][2 + (run.lang == "en")] for k in evidence.failed]
                 if hooks.on_plan:
                     hooks.on_plan(run.plan)
-        if run.stop_reason in ("confirm", "canvas"):
-            run.answer = ""
-        elif run.stop_reason == "answer":
+        if run.stop_reason == "answer":
             if ctx.person_web and content:
                 # an answer about a person with no encyclopedia entry, from the web: no phone number, street address
                 # or email the user did not write (person.scrub; the note asked for public professional facts only)
@@ -5049,9 +5050,13 @@ class Agent:
                 from birds.harness import officetools
 
                 content, run.office_check = officetools.grounded_answer(self, content, ctx, run.lang, deadline)
-            if getattr(cfg, "canvas_sink", None) is None:
-                # Check once more after draft restoration or a last answer without tools.
-                content = deliveries.Batch(run.steps).settle(content, ctx.files, run.lang)
+        # A partial stream, a repeated answer or a restored draft can contain the same false receipt.
+        # Keep the interruption status and the rest of the text. Never start a new generation here.
+        if (content and run.stop_reason not in ("confirm", "canvas") and getattr(cfg, "canvas_sink", None) is None):
+            content = deliveries.Batch(run.steps).settle(content, ctx.files, run.lang)
+        if run.stop_reason in ("confirm", "canvas"):
+            run.answer = ""
+        elif run.stop_reason == "answer":
             content, run.brand = brandguard.check(content, run.lang, ctx.request, label_of(self.llm))
             if "http" in content:
                 # no link of the answer carries the person's IBAN, card or e-mail address in its address
