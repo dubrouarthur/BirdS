@@ -1,5 +1,4 @@
-// The synced workspace and the memory: the consent sheet, Réglages › Personnalisation › Mémoire, Réglages › Données ›
-// Synchronisation, the sign-out sheet. French first, English parity (tests/js/sync.test.mjs checks the keys).
+// Workspace strings (tests/js/sync.test.mjs).
 export const WORKSPACE_STRINGS = {
   fr: {
     "ws.title": "Votre espace Bird vous suit partout",
@@ -68,7 +67,6 @@ export const WORKSPACE_STRINGS = {
     "ws.load.failed": "Cette conversation n'a pas pu être chargée. Vérifiez la connexion et réessayez.",
     "ws.copy.title": "{title} (copie de cet appareil)",
     "ws.copy.made": "Cette conversation a changé sur un autre appareil : la version de cet appareil est gardée à part.",
-    // Réglages › Données › Synchronisation
     "ws.sync.title": "Synchronisation",
     "ws.sync.lead": "Vos conversations et vos réglages, chiffrés, sur tous vos appareils connectés à ce compte.",
     "ws.sync.switch": "Retrouver mes conversations sur tous mes appareils",
@@ -99,16 +97,17 @@ export const WORKSPACE_STRINGS = {
     "ws.export.partial": "Export incomplet : le service n'a pas répondu jusqu'au bout. Réessayez dans un instant.",
     "ws.wipe": "Effacer mes conversations synchronisées",
     "ws.wipe.ask":
-      "Les copies sur nos serveurs, conversations et projets, sont effacées et la synchronisation s'arrête. Ce qui est déjà sur cet appareil y reste ; vos projets rejoindront votre compte seulement si vous le redemandez.",
+      "Effacer les conversations et projets du serveur et arrêter la synchronisation ? Vos copies locales restent ici. Vous pourrez choisir de synchroniser à nouveau vos projets.",
     "ws.wipe.go": "Effacer",
     "ws.wipe.done": "Copies du serveur effacées. La synchronisation est arrêtée.",
+    "ws.wipe.partial": "Synchronisation arrêtée. Conversations effacées du serveur. Des projets peuvent y rester.",
+    "ws.wipe.unknown": "Effacement non confirmé.",
     "ws.err": "Le serveur ne répond pas pour le moment. Réessayez dans un instant.",
     "ws.now.min": "à l'instant",
     "ws.now.mins": "il y a {n} min",
     "ws.now.hours": "il y a {n} h",
     "ws.now.days": "il y a {n} jours",
     "ws.now.day": "hier",
-    // Réglages › Personnalisation › Mémoire
     "ws.mem.title": "Mémoire",
     "ws.mem.switch": "Laisser Bird apprendre votre façon de travailler",
     "ws.mem.switch.hint": "Quelques repères courts, tirés de vos seuls messages. Vous gardez la main sur chacun.",
@@ -160,8 +159,8 @@ export const WORKSPACE_STRINGS = {
     "ws.mem.device.use": "Utiliser celui-ci",
     // sign out
     "ws.out.title": "Se déconnecter",
-    "ws.out.remove": "Retirer mes conversations synchronisées de cet appareil",
-    "ws.out.remove.hint": "Vos instructions personnalisées aussi. Recommandé sur un ordinateur partagé ; tout reste sur votre compte.",
+    "ws.out.remove": "Retirer mes conversations et projets synchronisés de cet appareil",
+    "ws.out.remove.hint": "Les instructions personnalisées sont aussi retirées. Les copies synchronisées restent sur votre compte.",
     "ws.clear.synced": "Les conversations synchronisées seront aussi supprimées de votre compte et de vos autres appareils.",
     "ws.out.go": "Se déconnecter",
   },
@@ -261,9 +260,11 @@ export const WORKSPACE_STRINGS = {
     "ws.export.partial": "Incomplete export: the service stopped answering midway. Try again in a moment.",
     "ws.wipe": "Erase my synced conversations",
     "ws.wipe.ask":
-      "The copies on our servers, conversations and projects, are erased and sync stops. What is already on this device stays here; your projects join your account again only if you ask.",
+      "Erase conversations and projects from the server and stop sync? Local copies stay here. You can choose to sync your projects again.",
     "ws.wipe.go": "Erase",
     "ws.wipe.done": "Server copies erased. Sync is off.",
+    "ws.wipe.partial": "Sync is off. Conversations were erased from the server. Projects may remain there.",
+    "ws.wipe.unknown": "Erasure not confirmed.",
     "ws.err": "The server is not answering right now. Try again in a moment.",
     "ws.now.min": "just now",
     "ws.now.mins": "{n} min ago",
@@ -320,8 +321,8 @@ export const WORKSPACE_STRINGS = {
     "ws.mem.device": "Text from this device: {text}",
     "ws.mem.device.use": "Use this one",
     "ws.out.title": "Sign out",
-    "ws.out.remove": "Remove my synced conversations from this device",
-    "ws.out.remove.hint": "Your custom instructions too. Recommended on a shared computer; everything stays on your account.",
+    "ws.out.remove": "Remove my synced chats and projects from this device",
+    "ws.out.remove.hint": "This also removes custom instructions. Synced copies stay in your account.",
     "ws.clear.synced": "Synced conversations will also be deleted from your account and your other devices.",
     "ws.out.go": "Sign out",
   },

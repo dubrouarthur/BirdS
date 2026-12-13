@@ -156,7 +156,9 @@ function keepHere() {
 
 // {go, remove}. Remove is checked by default on shared devices.
 export function signingOut() {
-  if (!ws.account || !ws.st || !state.convs.some((e) => e.own === ws.owner)) return Promise.resolve({ go: true, remove: false });
+  if (!ws.account || !ws.owner || !(state.convs.some(e => e.own === ws.owner)
+    || [...adoptProviders].some(p => p.owned?.(ws.owner)) || (syncOn() && state.prefs.custom?.on)))
+    return Promise.resolve({ go: true, remove: false });
   return new Promise((resolve) => {
     let answer = { go: false, remove: false };
     const box = h("input", { type: "checkbox", id: "ws-out-remove", checked: true });
@@ -851,8 +853,6 @@ function laterBoth() {
   if (body.sync || body.memory) api("/api/workspace/consent", { method: "POST", body });
 }
 
-// Réglages › Données › Synchronisation
-
 const ago = (ms) => {
   const s = Math.max(0, Date.now() - ms) / 1000;
   if (s < 60) return t("ws.now.min");
@@ -875,7 +875,7 @@ function paintSync(el = $("ws-sync")) {
   const info = ws.info;
   const title = h("h4", { class: "ws-sub", id: "ws-sync-title", text: t("ws.sync.title") });
   const shown = D.syncSection(state.health, { local: onLocalOrigin(), account: !!ws.account, available: !!info?.sync?.available });
-  el.hidden = shown === "none"; // no accounts or no sync here: nothing to promise, nothing to click
+  el.hidden = shown === "none";
   if (shown === "none") return el.replaceChildren();
   if (shown === "local") return el.replaceChildren(title, h("p", { class: "hint", text: t("ws.sync.local") }));
   if (shown === "signin")
@@ -903,7 +903,7 @@ function paintSync(el = $("ws-sync")) {
     h("p", { class: "hint", text: t("ws.sync.lead") }),
     h("label", { class: "check ws-switch" }, sw, h("span", { class: "check-title", text: t("ws.sync.switch") })),
   ];
-  if (ws.stopped && !on) parts.push(h("p", { class: "ws-status", role: "status", text: t("ws.sync.stopped") }));
+  if (ws.stopped) parts.push(h("p", { class: "ws-status", role: "status", text: t(info.sync.partial ? "ws.wipe.partial" : "ws.sync.stopped") }));
   if (on) {
     if (studioLocal()) parts.push(button("btn-outline btn-small", "", t("ws.step2.import"), () => {
       const lib = studioLocal();
@@ -949,8 +949,8 @@ function paintSync(el = $("ws-sync")) {
           "div",
           { class: "ws-inline", role: "group", "aria-labelledby": "ws-off-q" },
           h("p", { id: "ws-off-q", class: "ws-inline-q", text: t("ws.sync.off.ask") }),
-          button("btn-primary", "", t("ws.sync.off.wipe"), () => wipe(), { id: "ws-off-wipe" }),
-          button("btn-outline", "", t("ws.sync.off.keep"), () => turnOff()),
+          button("btn-primary", "", t("ws.sync.off.wipe"), wipe, { id: "ws-off-wipe" }),
+          button("btn-outline", "", t("ws.sync.off.keep"), turnOff),
           h("p", { class: "hint ws-inline-hint", text: t("ws.sync.off.keep.hint") }),
           button("btn-quiet btn-small", "", t("ws.cancel"), () => ((offStep = null), paintSync())),
         ),
@@ -972,7 +972,7 @@ function paintSync(el = $("ws-sync")) {
         "div",
         { class: "ws-inline", role: "group", "aria-labelledby": "ws-wipe-q" },
         h("p", { id: "ws-wipe-q", class: "ws-inline-q", text: t("ws.wipe.ask") }),
-        button("btn-danger-solid", "", t("ws.wipe.go"), () => wipe(), { id: "ws-wipe-go" }),
+        button("btn-danger-solid", "", t("ws.wipe.go"), wipe, { id: "ws-wipe-go" }),
         button("btn-outline", "", t("ws.cancel"), () => ((offStep = null), paintSync())),
       ),
     ); // prettier-ignore
@@ -980,28 +980,31 @@ function paintSync(el = $("ws-sync")) {
 }
 
 async function wipe() {
+  const owner = ws.owner;
   const { ok, data } = await api("/api/workspace/convs", { method: "DELETE", body: { confirm: true, stop: true } });
-  if (!ok) return toast(t("ws.err"), "error");
-  offStep = null;
-  keepHere();
-  ws.info = { ...ws.info, epoch: data.epoch, sync: { ...ws.info.sync, on: false }, quota: { ...ws.info.quota, bytes: 0, convs: 0 } };
-  ws.st = { ...ws.st, epoch: data.epoch, cursor: 0, pending: {} };
-  saveState();
-  toast(t("ws.wipe.done"), "ok");
-  announce(t("ws.wipe.done"));
-  paintSync();
-  $("sync-on")?.focus();
+  if (owner !== ws.owner) return;
+  const { epoch, incomplete = [] } = data || {};
+  if (!ok || data?.ok !== true || !Number.isSafeInteger(epoch) || epoch < 1)
+    return toast(t("ws.wipe.unknown"), "error", { key: "wipe" });
+  const partial = !Array.isArray(incomplete) || incomplete.length > 0;
+  const note = t(partial ? "ws.wipe.partial" : "ws.wipe.done");
+  stopSync({ epoch, sync: { ...ws.info.sync, on: false, partial }, quota: { ...ws.info.quota, bytes: 0, convs: 0 } }, note);
+  toast(note, partial ? "error" : "ok", { key: "wipe" });
 }
 
 async function turnOff() {
   const { ok, data } = await api("/api/workspace/consent", { method: "POST", body: { sync: false, v: 1 } });
   if (!ok) return toast(t("ws.err"), "error");
+  stopSync(data, t("ws.sync.stopped"));
+}
+
+function stopSync(data, note) {
   offStep = null;
   keepHere();
   ws.info = { ...ws.info, ...data };
   ws.st = { ...ws.st, epoch: data.epoch, cursor: 0, pending: {} };
   saveState();
-  announce(t("ws.sync.stopped"));
+  announce(note);
   paintSync();
   $("sync-on")?.focus();
 }

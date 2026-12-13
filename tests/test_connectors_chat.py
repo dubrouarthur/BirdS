@@ -175,6 +175,62 @@ def test_exact_connector_choice_does_not_also_suggest_a_private_workspace(monkey
     assert [c["name"] for c in ctx.step_info["widget"]["candidates"]] == [name]
 
 
+@pytest.mark.parametrize(("lang", "request_text", "name"), [
+    ("fr", "Connecte la documentation publique de l’API Notion", "Notion Docs"),
+    ("fr", "Ajoute le connecteur notion-docs", "notion Docs"),
+    ("en", "Connect the Notion Docs", "Notion Docs"),
+    ("en", "Connect Zapier’s API documentation", "Zapier Docs"),
+    ("fr", "Connecte la documentation de Mintlify", "Mintlify Docs"),
+    ("en", "Add Wikimedia Enterprise Docs", "Wikimedia Enterprise Docs"),
+])
+def test_unavailable_documentation_cannot_fall_back_to_an_account_or_the_registry(monkeypatch, lang, request_text, name):
+    from birds.harness.tools import connectors as tool
+
+    monkeypatch.setattr(tool, "search_registry", lambda *_: pytest.fail("unexpected registry request"))
+    intent = CI.connectors(request_text, lang)
+    assert intent and intent.args == {"action": "add", "name": name}
+    brand = name.removesuffix(" Docs")
+    assert CI.ground({"action": "add", "name": brand}, request_text)
+    ctx = SimpleNamespace(lang=lang, request=request_text, connectors=[])
+    for setting in ("notion", "0"):
+        monkeypatch.setenv("BIRD_STUDIO_LIBRARY", setting)
+        for supplied in (name, brand, ""):
+            answer = tool.connect_mcp({"action": "add", "name": supplied}, ctx)
+            assert ctx.step_info["widget"]["candidates"] == []
+            assert ("indisponible" if lang == "fr" else "unavailable") in answer
+    monkeypatch.setenv("BIRD_STUDIO_LIBRARY", "1")
+    tool.connect_mcp(intent.args, ctx)
+    candidate, = ctx.step_info["widget"]["candidates"]
+    assert candidate["name"].lower() == name.lower() and candidate["auth"] == "none"
+
+
+@pytest.mark.parametrize(("lang", "words"), [
+    ("fr", "Retire la documentation de Notion"),
+    ("en", "Disconnect the Notion Docs"),
+])
+def test_removing_hidden_docs_never_targets_a_private_account_even_with_the_same_label(monkeypatch, lang, words):
+    from birds.harness.tools import connectors as tool
+
+    monkeypatch.setattr(tool, "search_registry", lambda *_: pytest.fail("unexpected registry request"))
+    monkeypatch.setenv("BIRD_STUDIO_LIBRARY", "notion")
+    private = {"id": CC.connector_id("https://mcp.notion.com/mcp"), "label": "Notion", "host": "mcp.notion.com"}
+    guide = {"id": CC.connector_id("https://developers.notion.com/mcp"), "label": "Guide", "host": "developers.notion.com"}
+    ctx = SimpleNamespace(lang=lang, request=words, connectors=[private])
+    intent = CI.connectors(words, lang)
+    assert intent and intent.args == {"action": "remove", "name": "Notion Docs"}
+    for label in ("Notion", "Notion Docs"):
+        private["label"] = label
+        tool.connect_mcp(intent.args, ctx)
+        widget = ctx.step_info["widget"]
+        assert not widget["match"] and not widget["mine"]
+    ctx.connectors.append(guide)
+    tool.connect_mcp(intent.args, ctx)
+    assert [r["id"] for r in ctx.step_info["widget"]["match"]] == [guide["id"]]
+    ctx.request = "Retire Notion" if lang == "fr" else "Disconnect Notion"
+    tool.connect_mcp(CI.connectors(ctx.request, lang).args, ctx)
+    assert [r["id"] for r in ctx.step_info["widget"]["match"]] == [private["id"]]
+
+
 def test_two_connectors_from_one_host_link_and_remove_independently(monkeypatch):
     from birds.harness.tools import connectors as tool
 

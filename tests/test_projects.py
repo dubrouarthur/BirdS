@@ -258,7 +258,8 @@ def test_wipe_clears_the_projects_and_the_export_carries_them():
         pput(c)
         data = json.loads(c.get("/api/workspace/export").text)
         assert [p["name"] for p in data["projects"]] == ["Thèse secrète"] and data["projects"][0]["id"] == "pAbc123"
-        c.request("DELETE", "/api/workspace/convs", json={"confirm": True, "stop": False})
+        wiped = c.request("DELETE", "/api/workspace/convs", json={"confirm": True, "stop": False})
+        assert wiped.json() == {"ok": True, "epoch": 1}
         c.post("/api/workspace/consent", json={"sync": True})
         assert c.get("/api/workspace/projects").json()["items"] == []
 
@@ -273,7 +274,7 @@ def test_the_name_cannot_close_birds_framing_line(lang):
 
 
 def test_the_wipe_still_answers_when_the_projects_table_is_missing():
-    """0013 not applied yet: « Effacer mes conversations synchronisées » did happen; the page is told it is done."""
+    """Without 0013 only the conversation wipe can be confirmed."""
     from birds.web.workspace import store as store_mod
 
     app, cfg, _ = make()
@@ -289,6 +290,35 @@ def test_the_wipe_still_answers_when_the_projects_table_is_missing():
         c.post("/api/workspace/consent", json={"sync": True})
         r = c.request("DELETE", "/api/workspace/convs", json={"confirm": True, "stop": True})
         assert r.status_code == 200 and r.json()["ok"] is True and r.json()["incomplete"] == ["projects"]
+
+
+def test_unconfirmed_wipe_never_proceeds_to_projects():
+    app, cfg, _ = make()
+    real = cfg.store.call
+    with TestClient(app) as c:
+        c.post("/api/workspace/consent", json={"sync": True})
+        assert pput(c).status_code == 200
+        for reply in (None, {}, {"ok": False, "epoch": 1}, {"ok": True, "epoch": True}, {"ok": True, "epoch": 0}):
+            cfg.store.call = lambda op, uid, args, got=reply: got if op == "wipe" else real(op, uid, args)
+            r = c.request("DELETE", "/api/workspace/convs", json={"confirm": True, "stop": True})
+            assert r.status_code == 502
+        assert all(op != "proj_wipe" for op, _ in cfg.store.calls)
+        assert "pAbc123" in cfg.store.people[UID]["projects"]
+
+
+def test_project_wipe_needs_explicit_confirmation_from_store():
+    app, cfg, _ = make()
+    real = cfg.store.call
+    with TestClient(app) as c:
+        c.post("/api/workspace/consent", json={"sync": True})
+        assert pput(c).status_code == 200
+        for epoch, reply in enumerate((None, {}, {"ok": False}, {"ok": 1}), 1):
+            cfg.store.call = lambda op, uid, args, got=reply: got if op == "proj_wipe" else real(op, uid, args)
+            r = c.request("DELETE", "/api/workspace/convs", json={"confirm": True, "stop": True})
+            assert r.status_code == 200
+            assert r.json() == {"ok": True, "epoch": epoch, "incomplete": ["projects"]}
+        assert cfg.store.people[UID]["profile"]["sync_on"] is False
+        assert "pAbc123" in cfg.store.people[UID]["projects"]
 
 
 def test_a_device_without_a_files_words_never_wipes_them_on_the_server():

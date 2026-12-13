@@ -127,3 +127,12 @@ def test_projects_remain_server_only():
         assert query("select has_table_privilege(:'role', 'bird.ws_projects', 'select,insert,update,delete');",
                      role=role) == "f"
     assert query("select relrowsecurity from pg_class where oid = 'bird.ws_projects'::regclass;") == "t"
+
+
+def test_removing_a_test_owner_clears_only_their_ciphertext(accounts):
+    one, two = accounts
+    for owner in (one, two):
+        assert rpc(owner, "proj_put", id="pTest", updated=100, key_id="qa", body="T0xE")["ok"]
+    query("delete from auth.users where id = :'owner';", owner=one)
+    assert query("select count(*) from bird.ws_projects where user_id = :'owner';", owner=one) == "0"
+    assert rpc(two, "proj_get", id="pTest")["item"]["body"] == "T0xE"

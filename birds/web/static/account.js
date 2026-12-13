@@ -137,8 +137,7 @@ async function call(path, body) {
   }
 }
 
-// the address last told to the page (undefined: not known yet): « bird:account » goes out when it changes, so what
-// was loaded for one person (« Clés API » in Réglages: balance, keys, activity) is never drawn for the next one
+// Clear account-specific data when the signed-in person changes.
 let toldEmail;
 function personChanged() {
   const email = acc.account?.email || null;
@@ -166,7 +165,7 @@ export function loadAccount(force = false) {
   return loading;
 }
 
-// ------------------------------------------------------------------ the sign-in form (card and panel)
+// Sign-in form
 
 function setFlow(patch) {
   Object.assign(flow, patch);
@@ -436,8 +435,6 @@ function wallCard(scope) {
   const limit = state.quota?.messages?.limit ?? "";
   const sso = ways().sso.length ? ".sso" : "";
   const short = shortOffer(acc.offer);
-  // one decision, few blocks: the title, why (on a phone: one line of what the account gives), the buttons, then one
-  // small line (the terms, « Ce que Bird garde » folded) and one quiet way to wait
   return [
     h(
       "div",
@@ -445,8 +442,7 @@ function wallCard(scope) {
       mark(),
       h("h2", { class: "acct-title", id: "account-wall-title", text: t("account.wall.title") }),
     ),
-    // on a phone the lead steps aside for the one offer line, except when the network's limit was reached: the
-    // person sent few messages and must read why the card came
+    // Keep the network limit visible on mobile.
     h("p", {
       class: `acct-lead${short && scope !== "address" ? " acct-wide" : ""}`,
       text: scope === "address" ? t(`account.wall.lead.address${sso}`) : t(`account.wall.lead${sso}`, { n: limit }),
@@ -467,7 +463,6 @@ function wallCard(scope) {
         (local && button("btn-quiet btn-small acct-local", "monitor", t("error.uselocal"), () => hooks.onUseLocal?.(), { "data-act": "use-local" })) || "",
       ),
     ),
-    // one line for the message kept and the hour Bird online comes back (render() words it, typed or not)
     h("p", { class: "acct-later" }, h("span", { text: t("account.later", { when: when() }) })),
   ]; // prettier-ignore
 }
@@ -543,7 +538,7 @@ function nudge() {
   return true;
 }
 
-// ------------------------------------------------------------------ the sidebar entry and the panel
+// Sidebar and panel
 
 /** The sidebar's profile row (app.js, N3): who is here, or whether one can sign in on this deployment. */
 export const profile = () => ({
@@ -577,7 +572,6 @@ function paintSide() {
   btn.dataset.sig = sig;
   btn.classList.toggle("is-member", !!a);
   if (a) {
-    // signed in: the person's initials and name (the address under it on the panel), never the signed-out glyph
     btn.replaceChildren(avatar("acct-avatar-s"), h("span", { class: "acct-side-label", text: label }));
     btn.title = a.email;
   } else {
@@ -701,11 +695,31 @@ function usage() {
 /** The account's Studio drafts and session copy leave this browser with the person (studio-lib.js). */
 const forgetStudio = () => import("./studio-lib.js").then((m) => m.forgetAccount()).catch(() => {});
 
+let leaving = false;
 async function signOut() {
-  // a synced account: « Retirer mes conversations synchronisées de cet appareil » (ticked by default)
+  if (leaving) return;
+  leaving = true;
+  try {
+    await leaveAccount();
+  } finally {
+    leaving = false;
+  }
+}
+
+async function leaveAccount() {
+  const who = accountEmail();
   const out = (await hooks.beforeSignOut?.()) || { go: true, remove: false };
-  if (!out.go) return;
-  await call("/api/auth/logout", {});
+  if (!out.go || who !== accountEmail()) return;
+  const {ok, data} = await call("/api/auth/logout", {});
+  if (who !== accountEmail()) return;
+  if (!ok || data?.ok !== true) {
+    const text = t("account.logout.error");
+    const actions = document.querySelector("#account-panel[open] .acct-actions");
+    if (!actions) return toast(text, "error");
+    $("acct-signout-error")?.remove();
+    actions.before(h("p", { id: "acct-signout-error", class: "acct-error", role: "alert", text }));
+    return;
+  }
   hooks.afterSignOut?.(out.remove);
   acc = { ...acc, account: null };
   personChanged();
@@ -783,7 +797,6 @@ function paintPanel() {
         button("btn-outline", "", t("account.logout"), signOut, { "data-act": "logout" }),
         h("button", { class: "link acct-delete", type: "button", onclick: () => ((panelView = "delete"), paintPanel()), text: t("account.delete") }),
       ),
-      // what Bird keeps, as it was said at sign-in: the name too when a provider gave it (kept for a code sign-in too)
       h("p", { class: "acct-fine", text: t(via || a.name ? "account.fine.sso" : "account.fine") }),
     ]; // prettier-ignore
   }

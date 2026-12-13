@@ -94,10 +94,13 @@ const projects = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("
 const idbWords = (page, id, name) =>
   page.evaluate(
     ([id, name]) =>
-      new Promise((resolve) => {
+      new Promise((resolve, reject) => {
         const req = indexedDB.open("bird-files");
+        req.onupgradeneeded = () => req.transaction.abort();
         req.onsuccess = () => {
+          if (!req.result.objectStoreNames.contains("files")) return reject(new Error("Missing Bird file store"));
           const get = req.result.transaction("files").objectStore("files").get(`project:${id}/doc/${name}`);
+          req.result.close();
           get.onsuccess = () => resolve(get.result?.value?.content || "");
           get.onerror = () => resolve("");
         };
@@ -111,7 +114,7 @@ const noScroll = (page) => page.evaluate(() => document.documentElement.scrollWi
 async function keepHere(browser) {
   console.log("\n[1] signed out, then signed in: « Garder sur cet appareil seulement »");
   const A = await device(browser, { viewport: { width: 1440, height: 900 }, colorScheme: "light" }, OFFLINE("pOffline01", "Rapport RSE"));
-  await sleep(800);
+  await A.page.waitForFunction(() => !localStorage.getItem("bird.pfile.pOffline01/notes.txt"));
   check(/412 tCO2e/.test(await idbWords(A.page, "pOffline01", "notes.txt")), "an earlier version's text file moved to IndexedDB");
   check(!(await A.page.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith("bird.pfile.")))), "and left localStorage");
   await signInAndSync(A, "ana@example.org");
@@ -174,7 +177,7 @@ async function lateCreation({page, seen}) {
   check(!seen.errors.length && !seen.third.length, "no errors or third party");
 }
 
-async function wipe(A) {
+async function wipe(A, partial = false) {
   console.log("\n[3] « Effacer mes conversations synchronisées »: the projects stay here, unlinked");
   if (A.mobile) await A.page.click("#btn-menu");
   await navTo(A.page, "#nav-settings");
@@ -183,18 +186,61 @@ async function wipe(A) {
   await A.page.waitForSelector('[data-act="ws-wipe"]');
   await A.page.click('[data-act="ws-wipe"]');
   const ask = await A.page.locator("#ws-wipe-q").innerText();
-  check(/projets/.test(ask), "the wipe says what happens to the projects");
-  await A.page.click("#ws-wipe-go");
+  check(/projets|projects/.test(ask), "the wipe says what happens to the projects");
+  const { page } = A;
+  const confirm = () => A.mobile ? page.tap("#ws-wipe-go") : page.press("#ws-wipe-go", "Enter");
+  let requests = 0;
+  await page.route("**/api/workspace/convs", route => {
+    if (route.request().method() !== "DELETE") return route.continue();
+    requests++;
+    if (requests === 1) return route.fulfill({ json: partial ? { ok: true } : { ok: false, epoch: 1 } });
+    if (partial) return route.fulfill({ json: { ok: true, epoch: 1, incomplete: ["projects"] } });
+    return route.continue();
+  });
+  await confirm();
+  await page.locator(".toast-error").filter({hasText: /Effacement non confirmé|Erasure not confirmed/}).waitFor({timeout:5000});
+  check(await page.isChecked("#sync-on") && (await projects(page)).some(p => p.own), "an invalid receipt leaves sync and the project intact");
+  await confirm();
+  if (partial) {
+    const warning = /Projects may remain|Des projets peuvent/;
+    await page.locator("#ws-sync [role=status]").filter({hasText:warning}).waitFor({timeout:5000});
+    check(!await page.isChecked("#sync-on") && !await page.locator(".toast-ok").count(), "partial erasure stops sync without claiming success");
+    check(await noScroll(page), "no overflow with the partial erasure message");
+    await page.locator("#ws-sync").screenshot({path:path.join(OUT, "project-wipe-partial.png")});
+  } else await page.locator('.toast-ok:has-text("Copies du serveur effacées")').waitFor({timeout:5000});
   await sleep(1200);
+  check(requests === 2, "one deletion per explicit confirmation");
   const list = await projects(A.page);
   const synced = list.find((p) => p.name === "Synchronisé");
   check(synced && !synced.own && !synced.rev, "the synced project stays here, unlinked");
-  check((await serverProjects(A.page).catch(() => ({ items: [] }))).items?.length !== 1, "the server's copy is gone");
+  if (partial) check((await serverProjects(page)).items.length === 1, "the test server still has the project");
+  else {
+    // The API denies listing after a wipe. test_projects.py checks removal in the store.
+    const r = await page.evaluate(async () => {
+      const res = await fetch("/api/workspace/projects");
+      return [res.status, (await res.json()).detail?.code];
+    });
+    check(r[0] === 403 && r[1] === "no_consent", "sync consent was withdrawn on the server");
+  }
+}
+
+async function partialWipe(browser) {
+  const C = await device(browser, { viewport: { width: 360, height: 780 }, colorScheme: "dark", isMobile: true, hasTouch: true }, {
+    ...OFFLINE("pOffline03", "Synchronisé"), "bird.prefs": JSON.stringify({ lang: "en", welcomed: true }),
+  });
+  await signInAndSync(C, "cam@example.org");
+  await C.page.tap('[data-act="ws-adopt"]');
+  await C.page.waitForFunction(() => JSON.parse(localStorage["bird.projects"]).some(p => p.rev));
+  await wipe(C, true);
+  check(!C.seen.errors.length && !C.seen.third.length, "no script error or third party during partial wipe");
+  await C.context.close();
 }
 
 async function addIt(browser) {
   console.log("\n[2] another account, 360 px dark: « Ajouter le projet »");
-  const B = await device(browser, { viewport: { width: 360, height: 780 }, deviceScaleFactor: 2, colorScheme: "dark", isMobile: true, hasTouch: true }, OFFLINE("pOffline02", "Thèse"));
+  const B = await device(browser, { viewport: { width: 360, height: 780 }, deviceScaleFactor: 2, colorScheme: "dark", isMobile: true, hasTouch: true }, {
+    ...OFFLINE("pOffline02", "Thèse"), "bird.prefs": JSON.stringify({ lang: "en", welcomed: true }),
+  });
   await signInAndSync(B, "bob@example.org");
   check(B.seen.projectPuts.length === 0, "nothing sent before the answer");
   check(await noScroll(B.page), "no horizontal scroll at 360 px");
@@ -205,8 +251,42 @@ async function addIt(browser) {
   const item = (await serverProjects(B.page)).items.find((x) => x.id === "pOffline02");
   check(item?.project?.name === "Thèse" && item.project.files[0]?.content === "Bilan carbone 2026 : 412 tCO2e.", "the server hands it back with its text file");
   await remoteEdit(B, item);
+  await projectLogout(B, true);
   check(!B.seen.errors.length && !B.seen.third.length, `no script error, no third party (${B.seen.errors.slice(0, 2).join(" | ")})`);
   await B.context.close();
+}
+
+async function projectLogout({page, mobile}, finish) {
+  await navTo(page, "#nav-account");
+  const logout = page.locator('#account-panel [data-act="logout"]');
+  await logout.click();
+  const prompt = page.locator("#ws-out[open]");
+  await prompt.waitFor({timeout:5000});
+  check(await page.isChecked("#ws-out-remove") && (mobile ? /projects/ : /projets/).test(await prompt.innerText()),
+    "projects without conversations get the shared-device prompt, removal checked");
+  check(await noScroll(page), "no overflow during sign-out");
+  await prompt.screenshot({path:path.join(OUT, mobile ? "project-logout-en.png" : "project-logout-fr.png")});
+  await page.keyboard.press("Escape");
+  await prompt.waitFor({state:"detached"});
+  check((await projects(page)).some(p=>p.own), "cancelling keeps the project");
+  await logout.click();
+  await page.route("**/api/auth/logout", r => r.fulfill({status:200,json:{ok:false}}), {times:1});
+  await page.click('[data-act="ws-out-go"]');
+  await page.locator("#account-panel .acct-error[role=alert]").waitFor({timeout:5000});
+  await page.locator("#account-panel").screenshot({path:path.join(OUT, mobile ? "logout-failed-en.png" : "logout-failed-fr.png")});
+  check(await logout.isVisible() && (await projects(page)).some(p=>p.own), "unconfirmed logout keeps the account open and the local copy");
+  if (finish) {
+    await logout.tap();
+    await page.tap('[data-act="ws-out-go"]');
+    await logout.waitFor({state:"hidden"});
+    check(!(await projects(page)).some(p=>p.own), "confirmed logout removes synced projects");
+    await page.reload();
+    await page.waitForSelector("#composer-input");
+    check(!await idbWords(page, "pOffline02", "notes.txt"), "the shared device no longer holds the file");
+  } else {
+    await page.reload();
+    await page.waitForSelector("#composer-input");
+  }
 }
 
 async function remoteEdit({page}, item) {
@@ -261,9 +341,11 @@ async function remoteEdit({page}, item) {
   try {
     const A = await keepHere(browser);
     await lateCreation(A);
+    await projectLogout(A, false);
     await addIt(browser);
     await wipe(A);
     await A.context.close();
+    await partialWipe(browser);
   } catch (e) {
     failures += 1;
     console.error(e);

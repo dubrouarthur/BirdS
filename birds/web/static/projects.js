@@ -11,8 +11,6 @@ import * as wsp from "./workspace.js";
 
 for (const [lang, strings] of Object.entries(PROJECT_STRINGS)) Object.assign(STRINGS[lang], strings);
 
-// what app.js gives: openConv(id), newChat(projectId), showView(view), renderSidebar(), saveIndex(), closeMenu(),
-// updateTop()
 let hooks = {};
 export const setProjectHooks = (value) => (hooks = value || {});
 
@@ -98,8 +96,7 @@ export function moveConv(convId, projectId) {
 
 // files
 
-// Every file's content is kept in IndexedDB (keep.js « project:<id> »), never in localStorage: the conversations
-// need its few megabytes, and the files of 100 projects would fill it.
+// File contents live in IndexedDB under project:<id>.
 const keepText = (id, name, content) =>
   kept.keep(KEEP(id), "doc", name, { content, encoding: "text", size: content.length }).catch(() => false);
 
@@ -935,8 +932,8 @@ async function push() {
   }
 }
 
-// the projects made on this device join the account with the conversations' question (workspace.js, step 2)
 wsp.adoptProviders.add({
+  owned: who => list.some(p => p.own === who),
   ready: () => pull(),
   count: () => D.adoptable(list).length,
   note: (nConvs) => {

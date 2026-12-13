@@ -34,8 +34,8 @@ _KNOWN = re.compile(r"\b(?:" + "|".join(re.escape(k) for k in KNOWN) + r")\b", r
 # Keep a request for a public guide distinct from a request to connect a private account.
 _DOC_BRAND = r"Notion|Zapier|Mintlify|Wikimedia Enterprise"
 _PUBLIC_DOCS = re.compile(
-    rf"\b(?:({_DOC_BRAND}) (?:API )?(?:docs|documentation)|"
-    rf"(?:API )?(?:docs|documentation) (?:(?:de|for) )?({_DOC_BRAND}))\b", re.I,
+    rf"\b(?:({_DOC_BRAND})(?:'s)?[ -](?:public )?(?:API )?(?:docs|documentation)|"
+    rf"(?:API )?(?:docs|documentation) (?:publique )?(?:(?:de|for) )?(?:l'API )?({_DOC_BRAND}))\b", re.I,
 )
 CUE = re.compile(r"\b(?:connecteurs?|connectors?|serveurs?\s+mcp|mcp\s+servers?|mcp)\b", re.I)
 _URL = re.compile(r"\bhttps?://\S{3,}", re.I)
@@ -87,7 +87,7 @@ _DOC_PART = re.compile(r"\b(?:paragraphes?|sections?|diapos?|diapositives?|slide
                        r"titres?|puces?|paragraphs?|rows?|columns?|sentences?|chapters?|bullets?|headings?)\b",
                        re.I)  # fmt: skip
 _MATHS = re.compile(r"\b(?:r[ée]gression|regression|alg[èe]bre|algebra|lin[ée]aire\b|equation|[ée]quation|notion\s+de|"
-                    r"notions?\s+(?:d['’]|de\s+base|en)|a\s+notion|the\s+notion)\b", re.I)  # fmt: skip
+                    r"notions?\s+(?:d['’]|de\s+base|en)|(?:a|the)\s+notion(?!\s+docs\b))\b", re.I)  # fmt: skip
 
 
 def _clean(text: str) -> str:
@@ -95,6 +95,15 @@ def _clean(text: str) -> str:
     if _URL.search(t):
         return t
     return _PUBLIC_DOCS.sub(lambda m: (m[1] or m[2]) + " Docs", t)
+
+
+def public_docs_name(text: str) -> str:
+    """Keep the exact public service when the person named only its documentation."""
+    t = _clean(text)
+    m = _PUBLIC_DOCS.search(t)
+    if not m or _URL.search(t) or _KNOWN.search(_PUBLIC_DOCS.sub(" ", t)):
+        return ""
+    return m[0]
 
 
 def _fold(text: str) -> str:
