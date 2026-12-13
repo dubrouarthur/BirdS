@@ -2973,6 +2973,10 @@ function birdMark() {
 
 let editingTurn = null; // the question being edited in place, if any
 
+export function endEdit(turn) {
+  if (editingTurn === turn) editingTurn = null;
+}
+
 /** Edit the question turns[i] in place (the last one by default): the bubble becomes an editor. */
 export function editUser(turn) {
   if (state.busy || !turn || turn.role !== "user") return;
@@ -3140,6 +3144,13 @@ function pagerFor(turns, i, onSwitch) {
 let rendered = new WeakMap();
 let renderedFor = "";
 
+// A late health refresh must not replace the textarea being edited.
+function resetRendered() {
+  const edit = rendered.get(editingTurn);
+  rendered = new WeakMap();
+  if (edit?.el.isConnected) rendered.set(editingTurn, edit);
+}
+
 /** Everything outside the turns a drawing reads: when it changes, every turn is drawn again. */
 function globalKey() {
   let prefs = "";
@@ -3274,7 +3285,7 @@ export function renderConversation() {
   for (const id of cache.keys()) if (!keep.has(id)) cache.delete(id);
   const g = globalKey();
   if (g !== renderedFor) {
-    rendered = new WeakMap();
+    resetRendered();
     renderedFor = g;
   }
   const busy = !!state.busy;
@@ -3348,7 +3359,7 @@ export function updateStream(turn) {
 
 export function forgetRendered() {
   cache.clear();
-  rendered = new WeakMap();
+  resetRendered();
 }
 
 // — export as Markdown

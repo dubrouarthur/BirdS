@@ -474,30 +474,46 @@ def test_stop_after_launch_takes_precedence_over_a_missing_result(scenario):
     assert run.answer == "Arrêté à votre demande."
 
 
-@pytest.mark.parametrize("when,lang", [("read", "fr"), ("harvest", "en")])
+@pytest.mark.parametrize("when,lang", [("read", "fr"), ("harvest", "en"), ("review", "fr")])
+@pytest.mark.parametrize("elsewhere", [True, False])
 def test_stop_during_final_read_or_harvest_keeps_the_commit_without_claiming_success(
-    scenario, monkeypatch, capsys, when, lang,
+    scenario, monkeypatch, capsys, when, lang, elsewhere,
 ):
-    args, _, _, ws = scenario
+    from birds.web.atelier_page import Snapshot
+    from birds.web.atelier_resume import Receipt
+
+    args, _, db, ws = scenario
     original_read = ws.read
+    if elsewhere:
+        args["ctx"].atelier_receipt = Receipt(db, SECRET, OWNER[5:], "turn123")
+        ws.st = {"sync": {"commit": "", "branch": "main", "mark": "abc", "machine": "https://test.invalid"}}
+
+    def stop():
+        if elsewhere:
+            assert Receipt(db, SECRET, OWNER[5:], "turn123").stop()
+        else:
+            args["ctx"].cancel.set()
 
     def workspace(*a, on_commit, **kw):
         def read(*a, **kw):
             if when == "read":
-                args["ctx"].cancel.set()
+                stop()
             return original_read(*a, **kw)
 
         def harvest(label):
             if when == "harvest":
-                args["ctx"].cancel.set()
+                stop()
             on_commit("a" * 40)
 
         ws.read, ws.harvest = read, harvest
         return ws
 
     monkeypatch.setattr(turn, "Workspace", workspace)
+    if when == "review":
+        monkeypatch.setattr(Snapshot, "verify", lambda *_a, **_kw: stop())
     run, changes = turn.drive(**{**args, "lang": lang})
     assert changes == ["a" * 40]
+    assert args["ctx"].cancel.is_set()
     assert run.report.get("engine_failure") == "stopped"
     assert run.answer == engine.failure("stopped", lang)
     assert _last_event(capsys)["reason"] == "stopped"

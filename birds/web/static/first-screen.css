@@ -813,7 +813,7 @@ html:not([data-side="closed"]) body:not(.side-closed) .toasts {inset-inline-star
 .local-strip {margin-block-start:6px}
 }
 html.acct-walled #btn-jump {visibility:hidden}
-html.acct-walled :is(#empty, #home-below) :is(.fi-try, .starters, .starters-more, .examples, .local-strip, .demo-note, .fi-mark) {display:none}
+html.acct-walled :is(#empty, #home-below) :is(.starters, .starters-more, .examples, .local-strip, .demo-note, .fi-mark) {display:none}
 html.acct-walled #empty .empty-title {font-size:clamp(1.5rem, 3vw, 1.9rem)}
 @media (max-width: 640px) {
 body.side-open .toasts, body.side-open:has(#dock:not([hidden])) .toasts {inset-block:auto calc(20px + var(--safe-b))}
@@ -862,7 +862,7 @@ body:has(#model-status:not([hidden])) .local-strip {display:none}
 .btn-send {transition:background-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease), opacity var(--dur-2) var(--ease), transform var(--dur-1) var(--ease)}
 .btn-send:not(:disabled):active {transform:scale(0.9)}
 .btn {transition:background-color var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease), transform var(--dur-1) var(--ease)}
-:is(.btn-quiet, .btn-chip, .btn-outline):active:not(:disabled), .mm-item:active {transform:scale(0.97)}
+:is(.btn-quiet, .btn-chip, .btn-outline):active:not(:disabled) {transform:scale(0.97)}
 .btn-jump {transition:background-color var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease), opacity var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out)}
 .btn-jump:hover {border-color:var(--control-line);background:var(--surface-2)}
 .btn-jump:active {transform:scale(0.92)}
@@ -873,7 +873,7 @@ body:has(#model-status:not([hidden])) .local-strip {display:none}
 .dock::before {content:"";position:absolute;z-index:1;inset-inline:0;inset-block-end:100%;block-size:20px;background:linear-gradient(to bottom, transparent, var(--bg));pointer-events:none}
 @media (prefers-reduced-motion: reduce) {
 .btn, .btn-send, .btn-jump, .starter, .composer {transition:none}
-:is(.btn-quiet, .btn-chip, .btn-outline, .btn-send, .btn-jump):active, .btn-send:not(:disabled):active, .starter:active, .mm-item:active {transform:none}
+:is(.btn-quiet, .btn-chip, .btn-outline, .btn-send, .btn-jump):active, .btn-send:not(:disabled):active, .starter:active {transform:none}
 }
 .main.is-home > .scroll {flex:0 1 auto;margin-block-start:auto;scrollbar-gutter:auto}
 .main.is-home #view-chat {overflow:clip;padding-block:0}
@@ -897,7 +897,7 @@ html:has(#welcome[open]) .empty > :is(.fi-mark, .empty-title, .empty-promise) {v
 #starters .starter:hover .starter-icon {color:var(--accent)}
 #starters .starter-text {display:block}
 #starters .starter-title, #starters .starter-title-short, #starters .starter.is-featured .starter-title {font:inherit}
-#starters .starter-title-short, #starters .starter-desc {display:none}
+#starters .starter-title-short {display:none}
 #starters .starters-more {display:inline-flex;margin:0;border-style:dashed}
 @media (max-width: 640px) {
 #starters {display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:8px}

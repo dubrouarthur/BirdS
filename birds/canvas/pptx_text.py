@@ -13,14 +13,12 @@ import posixpath
 import re
 import unicodedata
 import zipfile
-from bisect import bisect_left
 from copy import copy
 from xml.parsers import expat
-from xml.sax.saxutils import escape
 
 from lxml import etree as ET
 
-from . import officecode, officemap
+from . import office_text, officecode, officemap
 
 P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
 A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
@@ -42,7 +40,6 @@ _ADVANCES = tuple(
          (833, "M"), (889, "%m"), (944, "Wœ"), (1000, "@—…Œ")),
     )
 )
-_SIZE = re.compile(rb"""<[^\s/>]+(?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*?\s+sz\s*=\s*['"](\d+)['"]""")
 
 
 def _xml(raw):
@@ -140,49 +137,6 @@ def _units(root):
             parent.tag == C + "tx" or (parent.tag == C + "pt" and parent.getparent().tag == C + "strLit")
         ):
             yield [element]  # literal chart labels only, never formulas, string caches or numeric values
-
-
-def _divide(nodes, value):
-    """Keep the original runs and their fonts. Prefer word boundaries at the original relative positions."""
-    if len(nodes) == 1:
-        return [value]
-    # A label and explanation can change length independently in translation.
-    # Preserve an unambiguous separator on its own side of the style boundary.
-    if len(nodes) == 2:
-        left, right = (n.text for n in nodes)
-        for marker in (" — ", " – ", " : ", ": "):
-            if value.count(marker) == 1 and (left + right).count(marker) == 1:
-                if left.endswith(marker):
-                    cut = value.index(marker) + len(marker)
-                    return [value[:cut], value[cut:]]
-                if right.startswith(marker):
-                    cut = value.index(marker)
-                    return [value[:cut], value[cut:]]
-    # Keep unchanged runs (notably styled figures or units) at either end on their own.
-    left, right, start, end = 0, len(nodes), 0, len(value)
-    while left + 1 < right and value.startswith(nodes[left].text, start, end):
-        start += len(nodes[left].text)
-        left += 1
-    while left + 1 < right and value.endswith(nodes[right - 1].text, start, end):
-        right -= 1
-        end -= len(nodes[right].text)
-    if start or end != len(value):
-        return ([n.text for n in nodes[:left]] + _divide(nodes[left:right], value[start:end])
-                + [n.text for n in nodes[right:]])
-    total = sum(len(n.text) for n in nodes)
-    before = [m.start() for m in re.finditer(r"\s+", value)]
-    after = [m.end() for m in re.finditer(r"\s+", value)]
-    cuts, passed = [0], 0
-    for left, right in zip(nodes, nodes[1:], strict=False):
-        passed += len(left.text)
-        at = round(passed * len(value) / total)
-        boundaries = after if left.text[-1].isspace() else before if right.text[0].isspace() else []
-        if boundaries:
-            i = bisect_left(boundaries, at)
-            at = min(boundaries[max(0, i - 1):i + 1], key=lambda b: abs(b - at))
-        cuts.append(max(cuts[-1], at))
-    cuts.append(len(value))
-    return [value[a:b] for a, b in zip(cuts, cuts[1:], strict=False)]
 
 
 def _fit(nodes, values, *, slide, review):
@@ -299,50 +253,6 @@ def _fit(nodes, values, *, slide, review):
     return {style: points * lo * 50 // size for style, points in zip(props, sizes, strict=True)}
 
 
-def _patch(raw, root, edits):
-    # lxml identified the exact nodes. Locate their UTF-8 byte ranges with a real
-    # XML parser, so even prefixes, comments and attribute quoting survive unchanged.
-    parser = expat.ParserCreate(namespace_separator="}")
-    elements = iter(e for e in root.iter() if isinstance(e.tag, str))
-    pieces, cursor, active = [], 0, None
-
-    def start(name, attrs):
-        nonlocal active, cursor
-        element = next(elements, None)
-        if element is None or element.tag != ("{" + name if "}" in name else name):
-            raise ValueError("ambiguous XML address")
-        if element in edits:
-            if element.tag == A + "rPr":
-                # Only the numeric value of this exact run's size attribute.
-                attr = _SIZE.match(raw, parser.CurrentByteIndex)
-                if not attr or int(attr[1]) != int(attrs["sz"]):
-                    raise ValueError("cannot identify PowerPoint run size")
-                pieces.extend((raw[cursor:attr.start(1)], str(edits.pop(element)).encode("ascii")))
-                cursor = attr.end(1)
-                return
-            if len(element):
-                raise ValueError("non-text run")
-            active = element
-
-    def content(*_):
-        if active is not None and active in edits:
-            pieces.append(raw[cursor:parser.CurrentByteIndex])
-            pieces.append(escape(edits.pop(active), {"\r": "&#13;"}).encode("ascii", "xmlcharrefreplace"))
-
-    def end(name):
-        nonlocal cursor, active
-        if active is not None:
-            cursor = parser.CurrentByteIndex
-            active = None
-
-    parser.StartElementHandler, parser.EndElementHandler = start, end
-    parser.CharacterDataHandler = parser.StartCdataSectionHandler = content
-    parser.Parse(raw, True)
-    if edits:
-        raise ValueError("missing text node")
-    return b"".join([*pieces, raw[cursor:]])
-
-
 def _scan(archive, changes, review):
     parts, texts, size = {}, {}, 0
     for prefix, path, raw, root in _parts(archive):
@@ -358,12 +268,12 @@ def _scan(archive, changes, review):
             texts[key] = text
             value = changes.get(key, text)
             if value != text:
-                pieces = _divide(nodes, value)
+                pieces = office_text.divide(nodes, value)
                 edits.update((n, v) for n, v in zip(nodes, pieces, strict=True) if n.text != v)
                 if root.tag == P + "sld" and (fit := _fit(nodes, pieces, slide=int(prefix[1:]), review=review)):
                     edits.update(fit)
         if edits:
-            parts[path] = _patch(raw, root, edits)
+            parts[path] = office_text.patch(raw, root, edits)
     return texts, parts
 
 

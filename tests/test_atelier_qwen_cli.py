@@ -488,6 +488,57 @@ def test_real_cli_passes_web_design_guide_to_model_for_creation_and_revision(tmp
             history += [dict(role="user", content=words), dict(role="assistant", content=run.answer)]
 
 
+@pytest.mark.parametrize("lang,delayed", [("fr", False), ("en", True)])
+def test_real_cli_verifies_a_lost_git_reply_without_replaying_the_write(
+    tmp_path, local_machine, monkeypatch, lang, delayed,
+):
+    machine = local_machine
+    req, agent, settings, plan, remote, _ = _isolated_project(machine, monkeypatch)
+    rpc = remote.rpc
+    disconnected = False
+
+    def lose_reply(op, args):
+        nonlocal disconnected
+        if disconnected and op == "get":
+            raise httpx.ReadTimeout("simulated offline storage")
+        result = rpc(op, args)
+        if op == "commit" and result.get("ok"):
+            disconnected = delayed
+            raise httpx.ReadTimeout("simulated lost reply after publication")
+        return result
+
+    monkeypatch.setattr(remote, "rpc", lose_reply)
+    with httpx.Client(transport=httpx.MockTransport(lambda req: local_request(machine, req))) as client:
+        monkeypatch.setattr(turn, "Workspace", lambda *a, **kw: Workspace(*a, client=client, **kw))
+        machine.home = tmp_path / "task"
+        machine.home.mkdir()
+        path = str(machine.home / "project/main.py")
+        machine.actions = [("write_file", {"file_path": path, "content": "print('OK')\n"}), None]
+        words = "Écris le script." if lang == "fr" else "Write the script."
+        req.messages = [{"role": "user", "content": words}]
+        ctx = Obj(seconds_left=lambda: 240, deadline=time.monotonic() + 240,
+                  cancel=threading.Event(), emit=lambda _: None)
+        ctx.atelier_receipt = atelier_resume.Receipt(machine.db, SECRET, ALICE, "0" * 22)
+        monkeypatch.setattr(codegit_web, "STORE", instance(remote, tmp_path, "initial"))
+        run = canvas_work.run_new(agent, plan, req, ctx, user_sent=words, words=words, history=[], lang=lang, system=None)
+        assert not machine.actions and "Terminé." not in run.answer
+        if delayed:
+            assert run.report.get("atelier_recovery_pending") and not run.chips
+            assert not getattr(run, "canvas", None)
+        else:
+            assert run.report.get("atelier_incomplete") and run.canvas["project"]["head"]
+        disconnected = False
+        second = atelier_resume.Receipt(machine.db, SECRET, ALICE, "0" * 22)
+        projects = instance(remote, tmp_path, "reconnect")
+        row = second.resume(settings, projects)
+        events = second.events(row, projects)
+        assert [e["type"] for e in events] == ["project", "canvas", "answer", "final", "done"]
+        assert events[2]["stop_reason"] == "interrupted"
+        repo = projects.open(row["project"])
+        assert repo.ref() == row["head"] == row["candidate"] and remote.calls.count("commit") == 1
+        assert repo.files_at(None)["main.py"] == b"print('OK')\n"
+
+
 def test_real_cli_failed_check_unrelated_success_and_retry(tmp_path, local_machine, monkeypatch):
     """The model says 'Terminé.' on every turn, even when its own final tool call failed."""
     machine = local_machine

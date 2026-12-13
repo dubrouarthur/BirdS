@@ -219,6 +219,133 @@ def test_worker_lost_after_git_push_before_end_replays_only_the_exact_candidate(
     assert ticket.resume(None, codegit_web.STORE) is None
 
 
+def test_closed_receipt_can_verify_a_lost_git_reply_without_writing(scenario, monkeypatch):
+    from birds.web import atelier_turn
+    from tests.test_live_turns import frames
+
+    client, ticket, repo, _, sha = scenario
+    _track(ticket).before_publish(sha)
+    ticket.end(None, *ticket.canvas, True)
+    original = ticket.read()
+    monkeypatch.setattr(atelier_turn, "manager_for", lambda *_: pytest.fail("no VM"))
+    monkeypatch.setattr(codegit_web.STORE, "lock", lambda *_: pytest.fail("no Git write"))
+    for suffix in ("", "&project=1"):
+        response = client.get(URL + suffix)
+        events = frames(response.text)
+        assert [event["type"] for event in events] == ["project", "canvas", "answer", "final", "done"]
+        assert events[0]["head"] == sha and events[2]["stop_reason"] == "interrupted"
+        assert "Temps" in response.text and "confirmée" in response.text
+    assert ticket.read() == original and len(repo.log()) == 1
+
+
+@pytest.mark.parametrize("change", ["owner", "branch", "head", "revoked", "expired", "same_base"])
+def test_lost_git_reply_cannot_authorize_an_unrelated_recovery(scenario, monkeypatch, change):
+    from birds.web import atelier_turn
+
+    _, ticket, repo, token, sha = scenario
+    _track(ticket, sha if change == "same_base" else "").before_publish(sha)
+    ticket.end(None, *ticket.canvas, True)
+    if change == "owner":
+        codegit_web.STORE.write_meta(token, {"owner": "user:someone-else"})
+    elif change == "branch":
+        repo.create_branch("other")
+        repo.set_head("other")
+    elif change == "head":
+        repo.commit({"index.html": b"Something else"}, "unrelated")
+    elif change in ("revoked", "expired"):
+        original = codegit_web.STORE.open
+
+        def delayed(token):
+            if change == "expired":
+                ticket.store.update_session(ticket.id, lambda row: {**row, "exp": int(time.time()) - 1})
+            else:
+                ticket.store.revoke(ticket.id)
+            return original(token)
+
+        monkeypatch.setattr(codegit_web.STORE, "open", delayed)
+    monkeypatch.setattr(atelier_turn, "manager_for", lambda *_: pytest.fail("no VM"))
+    monkeypatch.setattr(codegit_web.STORE, "lock", lambda *_: pytest.fail("no Git write"))
+    row = ticket.resume(None, codegit_web.STORE)
+    assert not row or not ticket.events(row, codegit_web.STORE)
+
+
+def test_acknowledgement_arriving_during_the_git_read_supersedes_the_pending_receipt(scenario, monkeypatch):
+    _, ticket, _, _, sha = scenario
+    _track(ticket).before_publish(sha)
+    original = codegit_web.STORE.open
+
+    def completing(token):
+        ticket.end(sha, *ticket.canvas, False)
+        return original(token)
+
+    monkeypatch.setattr(codegit_web.STORE, "open", completing)
+    assert ticket.resume(None, codegit_web.STORE) == ticket.read()
+
+
+def test_a_deferred_git_commit_stays_pending_until_visible_without_writing(scenario, monkeypatch):
+    from birds.web import atelier_turn
+    from tests.test_live_turns import frames
+
+    client, ticket, _, _, sha = scenario
+    _track(ticket).before_publish(sha)
+    seen = ""
+    monkeypatch.setattr(codegit_web.STORE, "published_ref", lambda _: (ticket.user, "main", seen), raising=False)
+    monkeypatch.setattr(atelier_turn, "manager_for", lambda *_: pytest.fail("no VM"))
+    monkeypatch.setattr(codegit_web.STORE, "lock", lambda *_: pytest.fail("no Git write"))
+    assert ticket.recover_publication(codegit_web.STORE) == (None, True)
+    ticket.end(None, *ticket.canvas, True)
+    pending = frames(client.get(URL + "&project=1").text)
+    assert len(pending) == 3 and pending[1]["atelier_pending"] and "Reprendre" in pending[0]["content"]
+    seen = sha
+    recovered = frames(client.get(URL + "&project=1").text)
+    assert recovered[0]["head"] == sha and recovered[2]["stop_reason"] == "interrupted"
+
+
+def test_recovery_is_revoked_even_during_the_last_file_read(scenario, monkeypatch):
+    from birds.web import canvas_work
+
+    _, ticket, _, _, sha = scenario
+    _track(ticket).before_publish(sha)
+    row = ticket.resume(None, codegit_web.STORE)
+    assert row["head"] == sha
+    original = canvas_work._tree_text
+
+    def revoke(repo):
+        files = original(repo)
+        ticket.store.revoke(ticket.id)
+        return files
+
+    monkeypatch.setattr(canvas_work, "_tree_text", revoke)
+    assert not ticket.events(row, codegit_web.STORE)
+
+
+def test_an_incomplete_job_pointer_cannot_confirm_a_git_reply(scenario):
+    _, ticket, _, _, sha = scenario
+    _track(ticket).before_publish(sha)
+    ticket.store.update_session(ticket.id, lambda row: {**row, "job": {"task": "b01234567"}})
+    assert not ticket.resume(None, codegit_web.STORE)
+
+
+def test_local_cache_under_the_publication_lock_does_not_prove_a_remote_save(tmp_path):
+    from tests.test_codegit_store import ALICE, FakeSupabase, instance
+
+    remote = FakeSupabase()
+    projects = instance(remote, tmp_path)
+    store = EngineStore(MemoryCalls(), Keyring([("k1", SECRET)]))
+    worker = atelier_resume.Receipt(store, SECRET, ALICE, TURN)
+    reader = atelier_resume.Receipt(store, SECRET, ALICE, TURN)
+    token, repo = projects.new("Test", {}, owner=worker.user)
+    worker.begin(token, "fr")
+    ws = _track(worker)
+    with projects.lock(token):
+        sha, _ = repo.commit({"main.py": b"print(1)"}, "Initial")
+        ws.before_publish(sha)
+        row = reader.resume(None, projects)
+        assert remote.calls.count("commit") == 0 and not row.get("end")
+    assert reader.resume(None, projects)["head"] == sha
+    assert remote.calls.count("commit") == 1
+
+
 def test_already_saved_project_does_not_follow_a_branch_switch_at_the_same_commit(scenario):
     client, ticket, repo, _, sha = scenario
     _track(ticket)

@@ -1608,17 +1608,12 @@ def formula_problem(value: str) -> tuple[str, str]:
         if t.type == Token.OPERAND and t.subtype != Token.TEXT and _OUTSIDE_REF.search(t.value):
             return value, (f"« {_short(value, 80)} » refers to another file or program: a formula only reads "
                            "this workbook's own cells")
-    try:
-        from birds.harness.workbook.funcs_fr import EN_FR, FR_EN
-    except Exception:  # noqa: BLE001 - the names table is a comfort
-        return value, ""
-    changed = False
-    for t in tok.items:
-        if t.type == Token.FUNC and t.subtype == Token.OPEN:
-            name = t.value[:-1].upper()
-            if name not in EN_FR and name in FR_EN:
-                t.value, changed = FR_EN[name] + "(", True
-    return (tok.render() if changed else value), ""
+    from birds.harness.workbook.formula import localized_edits
+
+    edits = localized_edits(tok.items)
+    for i, replacement in edits.items():
+        tok.items[i].value = replacement
+    return (tok.render() if edits else value), ""
 
 
 def _apply_xlsx(data: bytes, ops: list[dict], log: list[str]) -> bytes:

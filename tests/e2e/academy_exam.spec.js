@@ -49,7 +49,8 @@ const banks = catalog.courses.filter(c => c.quiz).flatMap(c => require("../../bi
         replies.push(await response.json());
         // A real grade has been recorded before the first response is lost.
         if (sent.length === 1) return route.abort("failed");
-        if (sent.length === 2) return route.fulfill({ json: { passed: true } });
+        if (sent.length === 2) return route.fulfill({ status: 409, json: { detail: { code: "quiz_changed" } } });
+        if (sent.length === 3) return route.fulfill({ json: { passed: true } });
         await route.fulfill({ response });
       });
       await loc(".ac-remote button").first().click();
@@ -70,19 +71,36 @@ const banks = catalog.courses.filter(c => c.quiz).flatMap(c => require("../../bi
       }
       if (resume) {
         const retry = loc(".ac-remote .ac-actions .ac-btn-primary");
+        async function checkAlert() {
+          const visible = await loc(".ac-remote .ac-guide").evaluate(guide => {
+            const header = document.querySelector(".ac-head").getBoundingClientRect();
+            const actions = guide.nextElementSibling.getBoundingClientRect();
+            return guide.getBoundingClientRect().top >= header.bottom - 1 && actions.bottom <= innerHeight + 1;
+          });
+          assert(visible, "the sticky header must not cover the feedback or the retry buttons");
+        }
         await retry.waitFor();
         assert.equal(replies[0].passed, true);
         assert.equal(await retry.evaluate(el => el === document.activeElement), true);
+        await checkAlert();
         assert.match(sent[0].submission_id, /^[a-f0-9]{32}$/);
         if (out) await loc(".ac-remote").screenshot({ path: path.join(out, lang + "-retry.png") });
         if (lang === "fr") await retry.tap();
         else await page.keyboard.press("Enter");
+        const changed = loc(".ac-remote .ac-guide").filter({ hasText: lang === "fr" ? "questions ont changé" : "questions have changed" });
+        await changed.waitFor();
+        await checkAlert();
+        assert.equal(await retry.evaluate(el => el === document.activeElement), true);
+        if (out) await page.screenshot({ path: path.join(out, lang + "-questions-changed.png") });
+        await retry.click();
+        await changed.waitFor({ state: "detached" });
         await loc('.ac-remote-body[aria-busy="false"] .ac-btn-primary:enabled').waitFor();
         assert.equal(await loc(".ac-score, .ac-remote .ac-course-cert").count(), 0);
+        await checkAlert();
         await page.reload();
         await retry.click();
         await loc(".ac-score").waitFor();
-        assert.equal(sent.length, 3);
+        assert.equal(sent.length, 4);
         assert(sent.every(attempt => JSON.stringify(attempt) === JSON.stringify(sent[0])));
         assert(replies.every(result => result.passed && result.receipt === replies[0].receipt));
       }

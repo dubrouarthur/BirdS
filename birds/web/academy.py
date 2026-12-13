@@ -72,6 +72,36 @@ class _Seen:
             return True, receipt
 
 
+def _question_stamp(picked: list[dict], nonce: str, key: bytes) -> str:
+    """A changed choice order can silently change a mark even if IDs and lengths still match."""
+    content = [(q["id"], q["q"], q["choices"], q["answer"]) for q in picked]
+    message = json.dumps([nonce, content], sort_keys=True, ensure_ascii=False).encode()
+    return hmac.digest(key, b"quiz-bank:" + message, "sha256").hex()[:32]
+
+
+def _reserve(store: quota.UpstashStore, key: bytes, identity: bytes, digest: bytes | None) -> tuple[bool, int | None]:
+    """Only the first submission can set the issue time. Never send choices, account IDs or names to Redis.
+
+    One atomic SET NX with expiry, then read the winning claim. A lost acknowledgement can be
+    retried on any instance. Verify the claim independently of the transport before issuing a receipt.
+    """
+    name = "academy:v1:" + hmac.digest(key, b"claim:" + identity, "sha256").hex()
+    fingerprint = digest.hex() if digest else ""
+    now = int(time.time())
+    ttl = cert.TICKET_TTL + cert.CLOCK_SKEW + 1
+    value = cert.sign({"k": "retry", "id": name, "d": fingerprint, "iat": now}, key)
+    created, winner = store.pipeline([["SET", name, value, "EX", ttl, "NX"], ["GET", name]])
+    if created is not None and (created != "OK" or winner != value):
+        raise ValueError("invalid acknowledgement")
+    row = cert.verify(winner, key, kind="retry", ttl=ttl, now=now)
+    if row.get("id") != name or not isinstance(row.get("d"), str):
+        raise ValueError("invalid claim")
+    if not hmac.compare_digest(row["d"], fingerprint):
+        return False, None
+    # Before submission IDs, a replay could review the correction but never obtain a second receipt.
+    return True, row["iat"] if created or digest else None
+
+
 def _shell(
     lang: str, title: str, desc: str, body: str, *, noindex: bool, alt: str, cert_on: bool, preload: str = ""
 ) -> HTMLResponse:
@@ -176,6 +206,18 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
 
     def cert_on() -> bool:
         return getattr(s, "signing", "ephemeral") != "ephemeral"
+
+    # Reuse only the active Redis REST client. The Supabase counters do not support SET NX.
+    shared = getattr(getattr(app.state, "quota_shared", None), "store", None)
+    if not cert_on() or not isinstance(shared, quota.UpstashStore):
+        shared = None
+
+    async def reserve(identity: bytes, digest: bytes | None) -> tuple[bool, int | None]:
+        try:
+            return await run_in_threadpool(_reserve, shared, key(), identity, digest)
+        except Exception:
+            # A timeout can happen after the write. A local fallback could produce a conflicting grade.
+            raise api_error(502, "retry_unavailable", "the submission could not be confirmed, retry it") from None
 
     def page(request: Request, lang: str, kind: str, cid: str = "", lid: str = "", token: str = "") -> HTMLResponse:
         c = store()
@@ -331,6 +373,7 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
         issued = int(time.time())
         payload = {"k": "ticket", "c": scope, "q": [q["id"] for q in picked], "o": perms,
                    "iat": issued, "x": secrets.token_urlsafe(9)}  # fmt: skip
+        payload["bank"] = _question_stamp(picked, payload["x"], key())
         if member is not None:
             payload["u"] = academy_progress.account_tag(s.signing_secret, member.id)
         ticket = cert.sign(payload, key())
@@ -350,6 +393,10 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
         if not isinstance(answers, list) or len(answers) != len(ids):
             raise api_error(400, "bad_answers", "one answer per question")
         index = {q["id"]: q for q in c.banks[scope]}
+        if "bank" in t:
+            current = [index[qid] for qid in ids if qid in index]
+            if t["bank"] != _question_stamp(current, t["x"], key()):
+                raise api_error(409, "quiz_changed", "the questions changed, retry with the original version")
         score, details = 0, []
         for qid, perm, ans in zip(ids, perms, answers, strict=True):
             q = index.get(qid)
@@ -409,15 +456,20 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
             if digest and account != t.get("u"):
                 raise api_error(409, "account_changed", "resume with the account that started this quiz")
 
-        def issue() -> str | None:
+        def issue(issued: int | None = None) -> str | None:
             if not passed:
                 return None
-            receipt = {"k": "course", "c": course, "s": score, "n": total, "iat": int(time.time())}
+            receipt = {"k": "course", "c": course, "s": score, "n": total, "iat": issued or int(time.time())}
             if account and account == t.get("u"):
                 receipt["u"] = account
             return cert.sign(receipt, key())
 
-        allowed, receipt = seen.record(str(t.get("x")), digest, issue)
+        nonce = str(t.get("x"))
+        if shared is not None:
+            allowed, issued = await reserve(b"quiz:" + nonce.encode(), digest)
+            receipt = issue(issued) if issued is not None else None
+        else:
+            allowed, receipt = seen.record(nonce, digest, issue)
         if not allowed:
             raise api_error(409, "already_graded", "this quiz was submitted with different data")
         out = {"score": score, "total": total, "passed": bool(receipt), "explanations": details}
@@ -478,7 +530,13 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
         if submission := submission_id(data):
             # Revalidate every receipt above, then deterministically sign the same claim with the same time.
             message = json.dumps([submission, name, lang, required, receipts, pledges]).encode()
-            issued = certificate_time(hmac.digest(k, b"cert-retry:" + message, "sha256"))
+            digest = hmac.digest(k, b"cert-retry:" + message, "sha256")
+            if shared is not None:
+                allowed, issued = await reserve(b"cert:" + digest, digest)
+                if not allowed or issued is None:
+                    raise api_error(502, "retry_unavailable", "the certificate could not be confirmed, retry it")
+            else:
+                issued = certificate_time(digest)
         # Sign only the public result. No receipt, subject tag or old exam field enters the token.
         token = cert.sign(
             {

@@ -517,6 +517,25 @@ class RemoteStore(Store):
     def recovery_lock(self, token: str):
         return self.lock(token, replay=False)
 
+    def published_ref(self, token: str) -> tuple[str, str, str] | None:
+        """Read the acknowledged owner, branch and commit. A local Git ref can be ahead of storage."""
+        pid = self._dir(token).name
+        with self._sync_lock(pid):
+            if pid in self._held:
+                return None  # the cached worktree is being written here
+            row = self._call("get", {"id": pid})
+            if not row.get("ok"):
+                raise GitError("not_found")
+            if not row["version"]:
+                return None  # reserved, not yet published
+            snap = self._snaps.get(pid)
+            if snap is None or snap.version != row["version"]:
+                snap = self._sync(token)
+            if (snap.version != row["version"] or snap.owner != row["owner"]
+                    or snap.refs.get(snap.head) != row["head"]):
+                raise GitError("conflict")
+            return snap.owner, snap.head, row["head"]
+
     def open(self, token: str) -> gitrepo.Repo:
         self._sync(token)
         return gitrepo.Repo(self._dir(token))

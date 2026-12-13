@@ -459,14 +459,12 @@ async function model(browser, opts) {
   // a friendly code with the server's English text: the French sentence, the raw text folded away
   p.plan = ["422"];
   await p.fill("#composer-input", "Une image");
-  await p.keyboard.press("Control+Enter");
-  await p.waitForTimeout(600);
-  const t422 = await p
-    .locator(".notice")
-    .last()
-    .locator(".notice-text > p")
-    .first()
-    .innerText();
+  const next = await p.locator(".turn-bird").count();
+  await Promise.all([
+    p.waitForResponse(r => r.url().endsWith("/api/chat") && r.status() === 422),
+    p.keyboard.press("Control+Enter"),
+  ]);
+  const t422 = await p.locator(".turn-bird").nth(next).locator(".notice-text > p").first().innerText();
   check(
     fr ? /trop petite/.test(t422) : /too small to be read/.test(t422),
     `${tag}: error.image_too_small (« ${t422} »)`,

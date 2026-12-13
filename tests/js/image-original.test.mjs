@@ -24,6 +24,25 @@ function failed(scope, status="error") {
 }
 const selected = {kind:"photo", source:"123456781", name:"bird-image-12345678-v1.jpg", index:1};
 
+test("reattached photos belong to one request, even for identical filenames", () => {
+  const scope = {kind:"photo",name:"photo.jpg",index:0};
+  const conv = failed(scope);
+  const upload = {name:scope.name,url:"data:image/jpeg;base64,QUFB"};
+  const sent = new WeakMap([[scope,[upload]]]);
+  const content = "Edit this image. Blue sky.";
+  const retry = {content, scope};
+  assert.deepEqual(editPayload(conv,retry,sent).images,[upload]);
+  assert.equal(photoFollowUp(conv,"Improve this photo",sent,"en").scope,scope);
+  assert.equal(editPayload(conv, {content, scope:{...scope}},sent),null);
+  assert.equal(editPayload(conv, {content, scope:{...scope,source:"u123456783"}},sent),null);
+  assert.equal(JSON.stringify(conv).includes(upload.url),false);
+  const reopened = JSON.parse(JSON.stringify(conv));
+  assert.equal(editPayload(reopened,reopened.turns.at(-2),sent),null);
+  assert.equal(photoFollowUp(reopened,"Improve this photo",sent,"en").lost,true);
+  upload.url = "blob:thumbnail";
+  assert.equal(editPayload(conv,retry,sent),null);
+});
+
 test("retry and submission require the very same earlier, unambiguous image", () => {
   for (const state of ["ok", "later", "missing", "duplicate", "shared", "hidden", "wrong-index", "empty"]) {
     const conv = failed({...selected});

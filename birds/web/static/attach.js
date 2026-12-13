@@ -209,7 +209,8 @@ const fit = (w, h, side) => {
   return [Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))];
 };
 
-export async function addImage(file, render) {
+// Isolated edits skip drafts and thumbnails.
+export async function addImage(file, render, isolated = false) {
   const conv = state.conv;
   // the model the message goes with must read images (/api/health capabilities); said plainly, never sent unread
   const md = await import("./model-picker-data.js");
@@ -223,12 +224,13 @@ export async function addImage(file, render) {
   const minPixels = lim.min_pixels || 200_000;
   const minSide = lim.min_side || 300;
   const item = { id: uid("i"), name: safeName(file.name, "photo.jpg"), size: file.size, status: "reading", w: 0, h: 0 };
-  if (pending.images.length >= (lim.max || MAX_IMAGES)) {
+  if (!isolated && pending.images.length >= (lim.max || MAX_IMAGES)) {
     toast(t("att.img.toomany", { max: lim.max || MAX_IMAGES }), "error");
     return;
   }
-  pending.images = [...pending.images, item];
+  if (!isolated) pending.images = [...pending.images, item];
   const onChange = () => {
+    if (isolated) return;
     if (!imageDrafts.get(conv.id)?.includes(item)) releaseImage(item);
     else if (state.conv?.id === conv.id) render();
   };
@@ -245,6 +247,10 @@ export async function addImage(file, render) {
   } catch {
     item.status = "error";
     item.error = /\.(heic|heif)$/i.test(file.name) || /hei[cf]/i.test(file.type) ? "att.img.heic" : "att.img.unreadable";
+    if (isolated) {
+      if (conv === state.conv) toast(t(item.error), "error");
+      return;
+    }
     announce(`${item.name}${state.prefs.lang === "en" ? ": " : " : "}${t(item.error)}`);
     onChange();
     return;
@@ -261,6 +267,11 @@ export async function addImage(file, render) {
       ? { side: fmtInt(minSide) }
       : { px: fmtInt(minPixels), w: fmtInt(600), h: fmtInt(Math.ceil(minPixels / 600 / 10) * 10) };
     Object.assign(item, { status: "error", error: side ? "att.img.side" : "att.img.small", errorArgs, w: w0, h: h0 });
+    if (isolated) {
+      bitmap.close?.();
+      if (state.conv === conv) toast(t(item.error, errorArgs), "error");
+      return;
+    }
     announce(`${item.name}${state.prefs.lang === "en" ? ": " : " : "}${t(item.error, errorArgs)}`);
     item.thumb = await blobUrl(canvasOf(bitmap, ...fit(bw, bh, 144)), 0.7);
     bitmap.close?.();
@@ -271,6 +282,10 @@ export async function addImage(file, render) {
   const full = canvasOf(bitmap, w, hgt);
   let url = full.toDataURL("image/jpeg", 0.88); // what is sent (a string in the JSON body), never an <img> src
   if (url.length > 1_300_000) url = full.toDataURL("image/jpeg", 0.72);
+  if (isolated) {
+    bitmap.close?.();
+    return { name: item.name, url };
+  }
   item.view = await blobUrl(full, 0.85); // lightbox
   item.thumb = await blobUrl(canvasOf(bitmap, ...fit(bw, bh, 240)));
   bitmap.close?.();

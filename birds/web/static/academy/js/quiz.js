@@ -170,6 +170,7 @@ export function remoteQuiz({ url, lang, t, scope = "", onResult }) {
     const retry = submission && !closed;
     const key = code === "rate_limited" ? "err.rate" : code === "bad_ticket" ? "err.ticket"
       : code === "already_graded" ? "quiz.already" : code === "account_changed" ? "quiz.account"
+      : code === "quiz_changed" ? "quiz.changed"
       : retry ? "quiz.pending" : code === "offline" ? "err.offline" : "err.generic";
     if (closed) { submission = undefined; discard(); }
     fill(body, guide("surprised", t(key), { lang }), h("p", { class: "ac-actions" },
@@ -177,6 +178,8 @@ export function remoteQuiz({ url, lang, t, scope = "", onResult }) {
       button(t("quiz.restart"), start, { class: "ac-btn ac-btn-quiet" })));
     say(t(key));
     body.querySelector("button").focus();
+    // Focusing the retry button alone can leave the reason behind the sticky course header.
+    body.scrollIntoView({ block: "nearest" });
   };
 
   async function start() {

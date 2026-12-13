@@ -1139,6 +1139,73 @@ def test_user_chart_move_survives_the_next_agent_edit_on_a_delivered_file(tmp_pa
     assert (chart.anchor._from.row, chart.anchor._from.col) == (12, 7)
 
 
+def test_french_agent_formula_recalculates_the_chart_after_manual_edits(tmp_path):
+    from openpyxl import Workbook, load_workbook
+    from openpyxl.chart import BarChart, Reference
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Énergie"
+    ws.append(["Trimestre", "Énergie (MWh)", "Prix (€/MWh)", "Dépense (€)", "HT (€)"])
+    for r, (amount, price) in enumerate([(10, 25), (15, 40), (20, 25), (8, 50)], 2):
+        ws.append([f"T{r-1}", amount, price, f"=B{r}*C{r}"])
+        ws[f"B{r}"].number_format = '0.00" MWh"'
+    chart = BarChart()
+    chart.add_data(Reference(ws, min_col=4, max_col=5, min_row=1, max_row=5), titles_from_data=True)
+    chart.set_categories(Reference(ws, min_col=1, min_row=2, max_row=5))
+    ws.add_chart(chart, "A14")
+    path = tmp_path / "bilan.xlsx"
+    wb.save(path)
+    state, err = wb_hooks.load(path, path.name, [{"ops": [
+        {"op": "set_values", "range": "Énergie!B5", "values": [[11]]},
+        {"op": "set_values", "range": "Énergie!E1", "values": [["TTC (€)"]]},
+        {"op": "move_chart", "sheet": "Énergie", "index": 0, "from": "A14", "at": "A8"},
+    ]}], "fr")
+    assert not err and state.history
+    wb_hooks._as_seen(path, state)
+    manual = path.read_bytes()
+    ctx = ctx_for(tmp_path)
+    officetools.edit(None, {"path": path.name, "base_revision": map_revision(ctx_for(tmp_path), path.name), "operations": [
+        {"op": "set_value", "id": "Énergie!E2:E5", "value": "=SI(B2>10,5;D2*1,2;D2)"},
+        {"op": "add_rows", "id": "Énergie!", "rows": [["Total", None, None, "=SOMME(D2:D5)", "=SOMME(E2:E5)"]]},
+    ]}, RunStub(), ctx)
+    assert path.read_bytes() == manual
+    out = tmp_path / ctx.files[-1]
+    ws = load_workbook(out).active
+    assert ws["B5"].value == 11 and ws["B5"].number_format == '0.00" MWh"'
+    assert ws["E5"].value == "=IF(B5>10.5,D5*1.2,D5)"
+    assert ws["E6"].value == "=SUM(E2:E5)"
+    values = load_workbook(out, data_only=True).active
+    assert [values[f"E{i}"].value for i in range(2, 7)] == [250, 720, 600, 660, 2230]
+    chart, = ws._charts
+    assert (chart.anchor._from.row, chart.anchor._from.col) == (7, 0)
+    assert chart.series[1].tx.strRef.strCache.pt[0].v == "TTC (€)"
+    assert [p.v for p in chart.series[1].val.numRef.numCache.pt] == [250, 720, 600, 660]
+
+
+@pytest.mark.parametrize("formula,stored", [
+    ("=SIERREUR(ARRONDI(B12*1,25;2);0)", "=IFERROR(ROUND(B12*1.25,2),0)"),
+    ("=ARRONDI(B2*1,2)", "=ROUND(B2*1,2)"),
+    ("=PLAFOND(7,2)+PLANCHER(5,3)", "=CEILING(7,2)+FLOOR(5,3)"),
+    ("=SI(B2>10,1,0)", "=IF(B2>10,1,0)"),
+    ("=SOMME(1 234,56;2 345,67)", "=SUM(1234.56,2345.67)"),
+    ("=B12*0,85", "=B12*0.85"),
+    ("=SI(B12>9,12E+3;1,23E-4;0)", "=IF(B12>9.12E+3,1.23E-4,0)"),
+    ("=SI(B2>1\u202f234,50;1\u00a0000;0)", "=IF(B2>1234.50,1000,0)"),
+    ("=SI(DATE(2026;12;31)>A2;VRAI;FAUX)", "=IF(DATE(2026,12,31)>A2,TRUE,FALSE)"),
+    ("=SI(B12>1,2;DATE(2026,12,31);0)", "=IF(B12>1.2,DATE(2026,12,31),0)"),
+    ('=SI(B12>1;"TTC; 1,5 €";"HT")', '=IF(B12>1,"TTC; 1,5 €","HT")'),
+    ("=SOMME('L''équipe; 1,5'!B2:B12;T1[Prix; 1,2 €])", "=SUM('L''équipe; 1,5'!B2:B12,T1[Prix; 1,2 €])"),
+    ("=SOMME(B12,3)", "=SUM(B12,3)"),
+    ("=SUM(1,234)", "=SUM(1,234)"),
+    ("=SUM({1,2;3,4},100)", "=SUM({1,2;3,4},100)"),
+    ("=IF(B12>1.5,1500,1000)", "=IF(B12>1.5,1500,1000)"),
+])
+def test_agent_and_workbook_store_the_same_formula(formula, stored):
+    assert officemap.formula_problem(formula) == (stored, "")
+    assert F.to_store(formula) == stored
+
+
 def test_analysis_and_read_file_use_the_same_changed_attachment(tmp_path):
     from birds.harness.analysis import hooks
 

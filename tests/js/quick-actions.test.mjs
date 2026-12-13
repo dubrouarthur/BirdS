@@ -18,6 +18,15 @@ import { CONFIG_ERRORS, FRIENDLY_ERRORS, errorText, retryAfter } from "../../bir
 const T = { fr: makeT(() => "fr"), en: makeT(() => "en") };
 const has = (lang, key) => typeof STRINGS[lang][key] === "string" && STRINGS[lang][key].trim().length > 0;
 
+test("the home screen and slash menu ship one set of templates in both languages", () => {
+  for (const lang of ["fr", "en"]) {
+    const old = Object.keys(STRINGS[lang]).filter(k => /^(?:ex\.(?!guard\.).*\.prompt|(?:slash|start)\..*\.tpl)$/.test(k));
+    assert.deepEqual(old, []);
+    for (const key of ["empty.p1", "start.aria", "ex.guard.title", "ex.guard.p", "ex.guard.prompt"])
+      assert.ok(has(lang, key), `${lang}: missing ${key}`);
+  }
+});
+
 test("every starter is in the « / » list, in FR and in EN; the site and the presentation lead", () => {
   // the two large cards are the site & mini-app (code first) and the presentation; the document follows
   // the owner's order: the presentation first, the site & mini-app beside it

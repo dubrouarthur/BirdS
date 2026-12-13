@@ -11,6 +11,7 @@ import hmac
 import re
 import time
 
+from birds.canvas.gitrepo import GitError
 from birds.engine.session import owner_key
 from birds.web import atelier_plan
 
@@ -39,6 +40,7 @@ class Receipt:
         self.id = base64.b32encode(digest).decode().lower().rstrip("=")
         self.started = False
         self.tracked = False
+        self.candidate = ""
         self.pending = False
         self.canvas = (None, None)
         self.progress = None
@@ -72,6 +74,7 @@ class Receipt:
     def _candidate(self, sha):
         # The worker can die *after* pushing Git but *before* writing the end receipt.
         # This is only a candidate until the remote project's exact head confirms it.
+        self.candidate = sha
         try:
             self.store.update_session(self.id, lambda row: {**row, "candidate": sha})
         except Exception:  # noqa: BLE001 - preserve the Git save
@@ -119,12 +122,60 @@ class Receipt:
             # Only _resume's successful collector may close this receipt.
             self.started = False
 
+    def _published(self, row, projects):
+        """A write may have succeeded even when its reply was lost. Only read Git, never try the write again."""
+        token, candidate, job = row.get("project"), row.get("candidate"), row.get("job")
+        if (not token or not candidate or not isinstance(job, dict) or not job.get("branch")
+                or not isinstance(job.get("head"), str) or candidate == job["head"]):
+            return None
+        try:
+            if hasattr(projects, "published_ref"):
+                ref = projects.published_ref(token)
+            else:
+                repo = projects.open(token)
+                ref = projects.owner(token), repo.head_branch(), repo.ref() or ""
+        except GitError as exc:
+            if exc.code != "store_error":
+                return None
+            ref = None
+        except Exception:  # noqa: BLE001 - an offline archive cannot prove publication
+            ref = None
+        # A normal end receipt can arrive while we wait for Git. Accept it only for this exact job.
+        current = self.read()
+        if not current or any(current.get(k) != row.get(k) for k in ("project", "job", "candidate")):
+            return None
+        row = current
+        if ref is None:
+            return {**row, "end": False, "head": None}
+        owner, branch, head = ref
+        if owner != self.user or branch != job["branch"]:
+            return None
+        if head == candidate:
+            if row.get("head"):
+                return row if row.get("end") and row["head"] == candidate else None
+            return {**row, "end": True, "head": head, "interrupted": True}
+        if not row.get("end") and head == job["head"]:
+            return row  # the write may still be in flight
+        return None
+
+    def recover_publication(self, projects):
+        row = self.read()
+        if not row or not self.candidate or row.get("candidate") != self.candidate:
+            return None, False
+        saved = self._published(row, projects)
+        self.pending = bool(saved and not saved.get("end"))
+        if self.pending:
+            self.started = False  # a late Git commit must remain checkable after the live answer ends
+        return (saved or {}).get("head"), self.pending
+
     def resume(self, settings, projects):
         """A reloaded chat may be on another instance. Never start, stop or replace a machine here."""
         row = self.read()
+        if row and row.get("candidate") and not row.get("head"):
+            return self._published(row, projects)
         if not row or row.get("end") or not row.get("job"):
             return row
-        if not row.get("candidate") and row.get("recover_after", 0) > time.time():
+        if row.get("recover_after", 0) > time.time():
             return row
         try:
             return self._resume(row, settings, projects)
@@ -146,12 +197,8 @@ class Receipt:
         if projects.owner(token) != self.user:
             return None
         head = repo.ref() or ""
-        saved = bool(head and head == row.get("candidate"))
-        if repo.head_branch() != job["branch"] or (not saved and head != job["head"]):
+        if repo.head_branch() != job["branch"] or head != job["head"]:
             return None  # never substitute or overwrite someone else's edit
-        if saved:
-            # Git confirms the candidate independently of an unavailable VM or a delayed end receipt.
-            return {**row, "end": True, "head": head, "interrupted": True}
         if row.get("recover_after", 0) > time.time():
             return row
         key = atelier_turn.project_key(settings.signing_secret, token)
@@ -243,6 +290,12 @@ class Receipt:
         # as this turn's result. The normal project/history controls remain available.
         token, head, lang = row["project"], row.get("head"), row["lang"]
         fr = lang != "en"
+        if not head and row.get("candidate") and row.get("end"):
+            # A normal chat reload can come directly from read(), without an explicit project check.
+            row = self._published(row, projects)
+            if not row or not row.get("head"):
+                return []
+            head = row["head"]
         if not head:
             return self._plan_only(row, projects)
         try:
@@ -254,7 +307,11 @@ class Receipt:
                 return []
             files = canvas_work._tree_text(repo)
             doc = canvas_work.page_doc(files, lang=lang) or canvas_work.files_doc(files, lang)
-            if repo.ref() != head or repo.head_branch() != branch:
+            # Stop and expiry can race a slow file read, including an explicit recovery check.
+            current = self.read()
+            if (not current or current.get("project") != token or current.get("job") != row.get("job")
+                    or (current.get("head") or current.get("candidate")) != head
+                    or projects.owner(token) != self.user or repo.ref() != head or repo.head_branch() != branch):
                 return []
             project = {"id": token, "head": head, "branch": branch,
                        "name": projects.meta(token).get("name") or "Projet"}

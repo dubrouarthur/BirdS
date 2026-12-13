@@ -126,7 +126,8 @@ def test_quiz_is_served_without_answers(eight):
     text = json.dumps(served)
     assert '"answer"' not in text and '"why"' not in text and '"exam"' not in text
     t = payload(served["ticket"])  # the ticket holds ids and permutations, never the answers
-    assert set(t) == {"k", "c", "q", "o", "iat", "x", "v"}
+    assert set(t) == {"k", "c", "q", "o", "iat", "x", "v", "bank"}
+    assert len(t["bank"]) == 32  # opaque, per-ticket keyed digest, not a list of answers
     assert served["expires"] == t["iat"] + cert.TICKET_TTL
 
 

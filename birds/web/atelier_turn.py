@@ -11,6 +11,7 @@ import time
 from types import SimpleNamespace
 
 from birds import workshop
+from birds.canvas.gitrepo import GitError
 from birds.engine import extras, modes, session, skills, voice
 from birds.envs import public_web, route
 from birds.harness import guard, runner
@@ -351,6 +352,12 @@ def attempt(agent, request, ctx, extra, prompt, history, lang, tainted):
     return run
 
 
+def _check_stop(ctx, receipt):
+    """A final read, a save or a page review may outlive a stop accepted by another web instance."""
+    if not ctx.cancel.is_set() and receipt is not None and receipt.started and receipt.stopped():
+        ctx.cancel.set()
+
+
 def drive(*, settings, owner, state, agent, request, ctx, projects, token, prompt, history, lang):
     """Only fall back before launch. A new jail per turn avoids stale uploads and concurrent writers
     sharing a token file. Git plus the recent conversation are the continuation across VM replacements."""
@@ -517,9 +524,18 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                 reason = run.report["engine_failure"] = "unavailable"
                 run.answer = engine.failure("unavailable", lang)
                 return run, []
-            result = active.finish(label="Bird Atelier")
-            denied = result.denied
             recovered, collecting = None, False
+            try:
+                result = active.finish(label="Bird Atelier")
+            except GitError as exc:
+                if exc.code != "store_error" or receipt is None or not receipt.candidate or commits:
+                    raise
+                # The acknowledgement may have been lost after Git accepted the archive.
+                # Verify the exact publication. Never retry the upload or the user's command.
+                active._revoke()
+                result = engine.TurnResult(False, engine.failure("save", lang), reason="save")
+                recovered, collecting = receipt.recover_publication(projects)
+            denied = result.denied
             disconnected = active.run.get("lost") == "down" or active.run.get("harvest_interrupted")
             if (disconnected and not commits and receipt is not None and not active.run.get("stopped")
                     and not ctx.cancel.is_set()):
@@ -527,8 +543,10 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                 # revoked. Never restart Qwen or execute a command to reconstruct its answer.
                 stage = "recover"
                 recovered, collecting = receipt.recover_lost(settings, projects, ctx.seconds_left())
-                if recovered:
-                    commits.append(recovered)
+            if recovered:
+                commits.append(recovered)
+            if result.ok:
+                _check_stop(ctx, receipt)
             page = None
             head = commits[-1] if commits else None
             if (not head and result.ok and not result.saved and not ctx.cancel.is_set()
@@ -541,6 +559,7 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                                        session=route.session_for(secret, owner, project + turn_id + "-page"),
                                        client=ws._client, health=health, ctx=ctx,
                                        reviewer=agent.llm if vision else None)
+                _check_stop(ctx, receipt)
                 if page:
                     page["head"] = head
                     run.report["atelier_page"] = page

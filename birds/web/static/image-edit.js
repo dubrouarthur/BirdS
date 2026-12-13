@@ -16,7 +16,7 @@ export function pixels(conv, scope, sent, user) {
   const owner = photoSource(conv, scope, sent, user);
   if (!owner) return null;
   const { name, index } = scope;
-  if (owner.role === "user") return { images: [{ name, url: sent.get(owner)[index].url }] };
+  if (owner === scope || owner.role === "user") return { images: [{ name, url: sent.get(owner)[index].url }] };
   const file = owner.files[index], at = conv.turns.indexOf(owner);
   const newer = conv.turns.slice(at + 1).some(t =>
     !t.hidden && t.role === "assistant" && t.files?.some(f => generated.test(f.name)));
@@ -59,7 +59,7 @@ function preview(ref) {
 export function openEdit(detail, sent, submit) {
   if (document.querySelector(".image-edit")) return;
   const conv = state.conv;
-  const scope = locate(conv, detail);
+  const scope = detail.upload || locate(conv, detail);
   const ref = pixels(conv, scope, sent);
   if (!ref) return toast(missing(), "info");
   let url;
@@ -94,7 +94,8 @@ export function openEdit(detail, sent, submit) {
       button("btn-icon btn-ghost", "cross", copy("Fermer", "Close"), close)),
     h("div", { class: "image-source" }, image,
       h("div", {}, h("strong", { text: detail.title || scope.name }),
-        h("p", {}, version && `Version ${version} · `, copy("L’original reste intact.", "The original stays unchanged.")))),
+        h("p", {}, detail.upload ? copy("Nouvelle demande en fin de conversation.", "New request at the end of the chat.") :
+          [version && `Version ${version} · `, copy("L’original reste intact.", "The original stays unchanged.")]))),
     h("label", { for: field.id, text: copy("Que voulez-vous changer ?", "What would you like to change?") }),
     chips, field,
     h("p", { class: "image-edit-note" }, copy(
@@ -119,7 +120,7 @@ export function openEdit(detail, sent, submit) {
     }
     close();
   });
-  const back = document.activeElement;
+  const back = detail.back || document.activeElement;
   dlg.addEventListener("close", () => {
     URL.revokeObjectURL(url);
     dlg.remove();

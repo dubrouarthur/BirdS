@@ -37,6 +37,13 @@ _HISTORY = re.compile(
 )
 _VERSION = re.compile(r"\bv(?:ersion\s*)?([0-9]+)\b", re.I)
 _FILE = re.compile(r"(?<![\w.-])[\w.-]+\.(?:pptx|pdf|docx|xlsx)\b", re.I)
+_WORD_OTHER = re.compile(
+    r"\b(?:pptx?|power ?point|presentation|pdf|headers?|footers?|(?:foot|end)notes?|en[- ]tetes?|pieds? de page|"
+    r"notes? (?:de bas de page|de fin)|sommaire|table des matieres|table of contents|chapters?|abstracts?|"
+    r"introductions?|conclusions?|annex(?:es?)?|appendix|appendices|(?:\w+ieme|second\w*|third|fourth|fifth) page|"
+    r"remplac\w*|replace|ajout\w*|add|supprim\w*|remove|rewrite|reecri\w*|proofread\w*|"
+    r"corrig\w*|correct|convert\w*|export\w*|modifie\w*|modify|change\w*|rework|reformul\w*)\b"
+)
 
 
 def target(words, ext):
@@ -44,6 +51,18 @@ def target(words, ext):
     text = " ".join(unicodedata.normalize("NFKD", words.lower()).encode("ascii", "ignore").decode().split())
     text = re.sub(r"\b(?:en|in) (?:anglais|francais|english|french) (?=(?:vers|into|to|en) )", "", text)
     text = re.sub(r"\b(?:do not|don'?t) (?:change|modify|alter) (?:the )?(?:layout|formatting|design)\b", "", text)
+    if ext == ".docx":
+        # _source verifies the filename. "Conclusion.docx" does not mean just the conclusion.
+        text = _FILE.sub(lambda m: "document" if m[0].endswith(".docx") else m[0], text)
+        # Distinguish "this Word document" from "translate this word".
+        text = re.sub(r"\b(?:microsoft )?word (document|file|report)\b", r"\1", text)
+        text = re.sub(r"\b(ce|le|mon) word\b", r"\1 document", text)
+        text = re.sub(
+            r"\b(?:sans (?:en )?(?:changer|modifier|toucher a) (?:la mise en (?:page|forme)|le format|le design|les styles)|"
+            r"without (?:changing|modifying) (?:the )?(?:layout|formatting|styles|design))\b", "", text
+        )
+        if _WORD_OTHER.search(text):
+            return None
     targets = {_LANGS[m] for m in _TARGET.findall(text)}
     targets.update(_LANGS[m] for m in re.findall(
         r"\b(?:make|prepare|create|give me|provide) (?:an? |the )?(french|english) version\b", text
@@ -54,13 +73,15 @@ def target(words, ext):
         return None
     if ext == ".pptx" and re.search(r"\bpdf\b", text):
         return None
-    if re.search(r"\b(?:word|docx|html|xlsx|excel|markdown|texte brut|plain text)\b", text):
+    if ext != ".docx" and re.search(r"\b(?:word|docx)\b", text):
+        return None
+    if re.search(r"\b(?:html|xlsx|excel|markdown|texte brut|plain text)\b", text):
         return None
     return targets.pop()
 
 
 def _source(new, old, made, words=""):
-    """Prefer a fresh upload. Only infer a revision within one unambiguous Bird presentation family."""
+    """Prefer a fresh upload. Only infer a revision within one unambiguous Bird Office family."""
     choices = list(new)
     if not choices:
         previous = [f"{MADE_DIR}/{int(m.get('turn') or 0):04d}/{m['name']}" for m in made or []]
@@ -77,7 +98,7 @@ def _source(new, old, made, words=""):
     from birds.harness.officetools import family
 
     stem, ext, _ = family(choices[0])
-    if ext != ".pptx" and not (ext == ".pdf" and len(choices) == 1):
+    if ext not in (".pptx", ".docx") and not (ext == ".pdf" and len(choices) == 1):
         return None
     versions = {}
     for path in choices:
@@ -553,6 +574,8 @@ def attempt(agent, ctx, lang, plan):
     ext = Path(rel).suffix.lower()
     if ext == ".pptx":
         from birds.canvas import pptx_text as native
+    elif ext == ".docx":
+        from . import docx_text as native
     else:
         from birds.canvas import pdf_text as native
 
@@ -595,6 +618,14 @@ def attempt(agent, ctx, lang, plan):
             if fr
             else "I translated the editable text in a copy of the file. Images and object positions are preserved."
         )
+        if ext == ".docx":
+            run.answer = (
+                "J’ai traduit le texte modifiable dans une copie Word. Les images et les champs automatiques sont "
+                "conservés. Vérifiez les sauts de page, car la longueur du texte peut changer."
+                if fr else
+                "I translated the editable text in a Word copy. Images and automatic fields are preserved. "
+                "Check the page breaks, as the translated text may wrap differently."
+            )
         if review:
             run.answer += " " + _overflow_note(review, fr)
     except Incomplete:
@@ -620,6 +651,11 @@ def attempt(agent, ctx, lang, plan):
             else "I couldn't safely replace the text in this layout. The original is unchanged. "
             "A PowerPoint file with editable text may help."
         )
+        if ext == ".docx":
+            run.answer = (
+                "Je n’ai pas pu vérifier la copie Word. L’original est intact."
+                if fr else "I couldn’t verify the Word copy. The original is unchanged."
+            )
     step.seconds = round(time.monotonic() - start, 3)
     ctx.emit(dict(event, status="error" if step.error else "done", seconds=step.seconds, info=step.info))
     return run

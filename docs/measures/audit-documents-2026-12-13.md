@@ -16,7 +16,9 @@ Les essais ci-dessous utilisent des données de démonstration. La capture de la
 
 ## Traduire une copie de l’original
 
-La voie dédiée traite une demande complète et claire vers le français ou l’anglais sur une seule pièce jointe PDF ou PPTX du chat 35B. Elle peut aussi reprendre un document antérieur non ambigu. Le modèle reçoit des fragments de texte et des identifiants. Le serveur applique les changements au fichier source après validation de la réponse. Les renvois de page, les demandes portant sur un extrait et les refontes explicites restent du ressort de l’agent.
+La voie dédiée traite une demande complète et claire vers le français ou l’anglais sur une seule pièce jointe DOCX, PDF ou PPTX du chat 35B. Elle peut aussi reprendre un document antérieur non ambigu. Le modèle reçoit des fragments de texte et des identifiants. Le serveur applique les changements à une copie du fichier source après validation de la réponse. Les renvois de page, les demandes portant sur un extrait et les refontes explicites restent du ressort de l’agent.
+
+- **Fidélité de Word**. Le [cycle de 5 h 30](cycle-2026-12-13-0530.md) ajoute la traduction du corps, des tableaux, des en-têtes, des pieds de page et des notes référencées. Les champs automatiques, commentaires, images, liens et styles restent en place. Le texte peut changer de longueur et décaler les sauts de page. Sur les quatre pages témoins, les rendus correspondent aux références dans la langue cible. Le modèle était simulé.
 
 - **Essai du modèle Full**. Il a traduit quatorze fragments vers le français et trois vers l’anglais. Sept phrases françaises dépassent quatorze mots. Les quatorze fragments du scénario financier sont présents dans le rendu final. Les deux cadres qui débordaient ont été ajustés sans déplacement. [Avant](audit-documents/avant.jpg) · [Après](audit-documents/apres.jpg)
 - **Fidélité du PowerPoint**. L’outil modifie le texte des diapositives, notes et libellés littéraux compatibles. Il préserve les médias, relations, modèles et données de graphique. L’ajustement de taille couvre certains cadres simples en Arial ou Liberation Sans. Les styles complexes peuvent encore nécessiter une inspection. Les images de texte, SmartArt et étiquettes liées aux données ne sont pas automatiquement traduits.
@@ -52,9 +54,11 @@ Les essais du lanceur utilisent une copie temporaire avec le chemin de l’insta
 
 ## Prochaines vérifications
 
+Le [cycle de 5 h 30](cycle-2026-12-13-0530.md) couvre la séquence édition, traduction puis nouvelle modification en Word et corrige les formules françaises dans Excel. Restent à comparer les documents complexes dans Microsoft 365 et les demandes de réécriture libre qui suivent une autre voie.
+
 Le [cycle de 5 h](cycle-2026-12-13-0500.md) vérifie les unités physiques et les prix par unité des PDF et PPTX.
 Deux présentations et deux PDF ont retrouvé les 14 valeurs altérées dans les réponses simulées. La comparaison
-des six pages après traduction inverse inclut le graphique et les notes. L’édition libre de Word reste à traiter.
+des six pages après traduction inverse inclut le graphique et les notes.
 
 Le [cycle de 4 h 30](cycle-2026-12-13-0430.md) vérifie les devises des graphiques, les variations en points
 de base dans les notes et la récupération d’un projet après un export trop volumineux.

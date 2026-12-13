@@ -4592,14 +4592,15 @@ function send(text, opts = {}) {
   if (!conv.turns.length) conv.title = autoTitle(content);
   const turn = newAssistantTurn();
   if (opts.agent) turn.agent = opts.agent; // « Envoyer en mode simple »
-  // the files and quotes waiting in the message box go with the next message typed there, never with a panel's question
+  // A panel must leave pending files and quotes in the composer.
   const newDocs = scope ? [] : conv.attachments.filter((a) => !a.sent && !a.lost);
-  // no chip (the message box, or the panel on « Tout le classeur »): what is selected in the open sheet goes along
+  // An explicit range or image overrides the sheet selection.
   const sheetSel = scope?.range || scope?.kind === "photo" ? null : openSheetSelection(conv, scope);
   const quotes = scope ? [] : (conv.quotes || []).slice(); // « Citer un passage »: shown apart, sent delimited (withQuotes)
   const followUp = !scope && !edited && !review && !sheetSel && !quotes.length && !images.length && !newDocs.length &&
     state.health?.tools?.includes("generate_image") && activeMode() === "server" &&
     MA.photoFollowUp(conv, content, sentImages, state.prefs.lang);
+  if (followUp?.lost) return reattachPhoto(conv, conv.turns.at(-2), content);
   if (followUp?.error) return toast(followUp.error, "info");
   if (!scope) conv.quotes = [];
   conv.turns.push(
@@ -4626,9 +4627,10 @@ function send(text, opts = {}) {
     },
     turn,
   );
+  if (opts.fromEdit) T.endEdit(opts.fromEdit);
   for (const a of newDocs) a.sent = true;
   keepThumbs(conv, conv.turns[conv.turns.length - 2]);
-  saveConv(conv); // the question is stored before the answer starts: a reload or a switch never loses it
+  saveConv(conv); // Save the question before the answer starts.
   const payload = images.map(({ name, url }) => ({ name, url }));
   sentImages.set(conv.turns[conv.turns.length - 2], payload);
   if (review) MA.bindReview(conv.turns.at(-2), review);
@@ -4662,14 +4664,56 @@ function send(text, opts = {}) {
   });
 }
 
-function editPhoto(detail) {
-  import("./image-edit.js").then(m => m.openEdit(detail, sentImages, (text, scope) => {
+// Keep replacements off the old turn and the composer.
+function reattachPhoto(conv, user, prompt = "") {
+  const sent = sentImages, tail = conv.turns.at(-1), back = document.activeElement, owner = accountEmail();
+  const editor = () => document.querySelector(".cx-edit-input");
+  const field = editor();
+  const current = () => state.conv === conv && state.view === "chat" && sent === sentImages &&
+    owner === accountEmail() && conv.turns.includes(user) && conv.turns.at(-1) === tail && !user.hidden && !user.shared &&
+    field === editor() && (!field || field.value.trim() === prompt);
+  if (!current()) return;
+  const run = () => {
+    if (!current()) return;
+    const pick = h("input", { type: "file", accept: "image/*", hidden: true });
+    const done = () => {
+      pick.remove();
+      if (current() && back?.isConnected) back.focus({ preventScroll: true });
+    };
+    pick.oncancel = done;
+    pick.onchange = async () => {
+      const file = pick.files[0];
+      done();
+      if (!file || !current()) return;
+      if (!isImageFile(file)) return toast(t("att.img.unreadable"), "error");
+      const photo = await addImage(file, null, true).catch(() => {
+        if (current()) toast(t("att.img.unreadable"), "error");
+      });
+      if (!photo || !current()) return;
+      const upload = { kind: "photo", name: photo.name, index: 0 };
+      sent.set(upload, [photo]);
+      editPhoto({ upload, back, fromEdit: user, prompt: prompt.replace(/^(?:Retouche cette image|Edit this image)\. /, "") }, current);
+    };
+    document.body.append(pick);
+    pick.click();
+  };
+  const lang = state.prefs.lang;
+  const el = toast(MA.attachOriginal(lang), "info", { key: "photo", ms: 15000,
+    action: { label: lang === "en" ? "Attach\u00a0image" : "Joindre\u00a0l’image", run } });
+  if (back?.matches(":focus-visible")) el.querySelector("button").focus({ preventScroll: true });
+}
+
+function editPhoto(detail, current = () => true) {
+  if (detail.turn && !sentImages.get(detail.turn)?.[detail.index])
+    return reattachPhoto(state.conv, detail.turn);
+  import("./image-edit.js").then(m => current() && m.openEdit(detail, sentImages, (text, scope) => {
+    if (!current()) return false;
     const n = state.conv.turns.length;
-    send(text, { scope, agent: "auto" });
+    send(text, { scope, agent: "auto", fromEdit: detail.fromEdit });
     return state.conv.turns.length > n;
   })).catch(() => toast(t("error.network"), "error"));
 }
-let sentImages = new WeakMap(); // user turn -> originals in memory for retries and edits
+let sentImages = new WeakMap(); // user turn or one-off scope -> originals
 
 function againFor(user) {
   const imgs = (user && sentImages.get(user)) || [];
@@ -4686,8 +4730,8 @@ function missingOriginals(conv, user) {
   return user.attachments?.some(({ name }) => !conv.attachments.some(a => a.name === name && !a.lost && a.content));
 }
 
-function requestFiles(conv, user) {
-  if (user.scope?.kind === "photo") return toast(MA.attachOriginal(state.prefs.lang), "info");
+function requestFiles(conv, user, prompt = user.content) {
+  if (user.scope?.kind === "photo") return reattachPhoto(conv, user, prompt);
   if (!input().value && !state.editing) {
     input().value = user.content;
     setDraft(conv, user.content);
@@ -4939,7 +4983,7 @@ function editSend(i, text) {
     return false;
   }
   if (old.scope?.kind === "photo" && missingOriginals(conv, old)) {
-    requestFiles(conv, old);
+    requestFiles(conv, old, text);
     return false;
   }
   // Preserve quotes, transcripts and file notes.
