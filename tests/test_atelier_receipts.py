@@ -9,7 +9,7 @@ from PIL import Image
 from birds.canvas import gitrepo, pagecheck
 from birds.envs import sync
 from birds.harness import models
-from birds.web import atelier_turn, atelier_visual, codegit_web
+from birds.web import atelier_turn, atelier_visual, canvas_work, codegit_web
 from tests.test_atelier_turn import _stream, scenario  # noqa: F401
 
 
@@ -124,3 +124,72 @@ def test_read_only_request_out_of_time_does_not_claim_a_save(scenario, tmp_path,
     assert card["status"] == "unverified" and card["reason"] == "time"
     assert "Non vérifié" in run.answer and "Aucun fichier modifié" in run.answer
     assert "enregistrés" not in run.answer and "Terminé" not in run.answer
+
+
+@pytest.mark.parametrize("lang,answer,note", [
+    ("fr", "C’est fait. J’ai enregistré la page. Les tests passent.", "La dépendance manque."),
+    ("en", "Done. I saved the page. All tests passed.", "The dependency is missing."),
+])
+def test_denial_drops_chained_verdicts_only(scenario, lang, answer, note):  # noqa: F811
+    args, _, _, ws = scenario
+    detail = f"{note}\n```\n{answer}\n```"
+    _stream(ws, [], f"{answer} {detail}", denied=True)
+    run, commits = atelier_turn.drive(**{**args, "lang": lang})
+    assert not commits and run.report["atelier_incomplete"]
+    assert run.answer == run.report["atelier_notice"] + "\n\n" + detail
+
+
+@pytest.mark.parametrize("lang", ["fr", "en"])
+@pytest.mark.parametrize("own_save", [False, True])
+def test_concurrent_save_is_visible_but_not_credited_to_atelier(
+        scenario, tmp_path, monkeypatch, lang, own_save):  # noqa: F811
+    args, _, _, ws = scenario
+    repo = gitrepo.Repo.init(tmp_path / "site.git")
+    base, _ = repo.commit({"index.html": b"<h1>Before</h1>"}, "Create")
+    projects, req, agent = args["projects"], args["request"], args["agent"]
+    projects.open = lambda _: repo
+    monkeypatch.setattr(codegit_web, "STORE", projects)
+    _stream(ws, [("write_file", {"file_path": "style.css", "content": "body{}"}, False)], "")
+
+    def execute(**kw):
+        run, commits = atelier_turn.drive(**{**args, **kw})
+        repo.commit({"index.html": b"<h1>Other editor</h1>"}, "Concurrent")
+        if own_save:
+            sha, _ = repo.commit({"index.html": b"<h1>Other editor</h1>", "style.css": b"body{}"}, "Save")
+            commits.append(sha)
+        return run, commits
+
+    req.runner_ask = False
+    req.atelier_turn = execute
+    agent.cfg = Obj()
+    extra = {"base": base, "token": args["token"], "names": ["index.html"], "words": args["prompt"]}
+    run = atelier_turn.attempt(agent, req, args["ctx"], extra, args["prompt"], [], lang, False)
+    assert "Other editor" in str(run.canvas["doc"])
+    assert "index.html" not in run.answer
+    if own_save:
+        assert "style.css" in run.answer
+    else:
+        assert run.report["atelier_incomplete"]
+        assert ("en parallèle" if lang == "fr" else "concurrently") in run.answer
+        assert ("Aucun fichier" if lang == "fr" else "No file") in run.answer
+        assert ("C'est écrit" if lang == "fr" else "It is written") not in run.answer
+
+
+@pytest.mark.parametrize("claim,detail", [
+    ("300 superbes photos ajoutées.", "Le catalogue contient 300 photos. J’ai corrigé le titre."),
+    ("I added 300 photos.", "I counted 300 photos. I fixed the title."),
+])
+def test_picture_receipt_preserves_unrelated_facts_and_code(claim, detail):
+    rest = f"{detail}\n```\n{claim}\n```"
+    assert canvas_work._picture_receipt(f"{claim}\n{rest}", "OK") == f"{rest}\n\nOK"
+
+
+def test_interleaved_edits_do_not_credit_a_combined_diff(tmp_path):
+    repo = gitrepo.Repo.init(tmp_path / "site.git")
+    base, _ = repo.commit({"index.html": b"before"}, "Create")
+    first, _ = repo.commit({"index.html": b"after"}, "Save")
+    repo.commit({**repo.files_at(), "another.txt": b"editor"}, "Concurrent")
+    last, _ = repo.commit({**repo.files_at(), "style.css": b"body{}"}, "Save again")
+    run = Obj(report={"engine_mode": "atelier"}, stop_reason="answer")
+    text = canvas_work.summary(repo, {"base": base, "made": [first, last]}, run, "fr")
+    assert "2 étapes" in text and "en parallèle" in text and "another.txt" not in text

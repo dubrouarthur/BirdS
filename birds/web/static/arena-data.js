@@ -2,6 +2,7 @@
 // of Bird's models side by side, each answer read from its own /api/chat stream. Which models, the request body, the
 // SSE frames, one side's state from its events and the figures shown under each answer (time, tokens, speed,
 // energy). Every figure comes from the server's own « usage » event; nothing here is estimated by the page.
+import { CUT_REASONS } from "./errors.js";
 import { hostedModels } from "./model-picker-data.js";
 
 export const ARENA_MAX_CHARS = 4000; // the message compared (a question, not a document)
@@ -44,28 +45,7 @@ export function arenaBody(text, model, { lang = "fr", reflexion = "auto", thinki
   };
 }
 
-/** SSE frames out of a text buffer: the complete events and what is left for the next read (heartbeats skipped). */
-export function sseFrames(buffer) {
-  const events = [];
-  let rest = String(buffer || "");
-  let cut;
-  while ((cut = rest.indexOf("\n\n")) >= 0) {
-    const frame = rest.slice(0, cut);
-    rest = rest.slice(cut + 2);
-    const data = frame
-      .split("\n")
-      .filter((line) => line.startsWith("data:"))
-      .map((line) => line.slice(5).trimStart())
-      .join("\n");
-    if (!data) continue;
-    try {
-      events.push(JSON.parse(data));
-    } catch {
-      /* not JSON: skipped */
-    }
-  }
-  return { events, rest };
-}
+export { sseEvents, sseFrames } from "./studio-data.js";
 
 /** A side before its first event. */
 export function newSide(model) {
@@ -95,8 +75,10 @@ export function applyArena(side, event, now = Date.now()) {
       side.text = "";
       return true;
     case "answer":
+      side.cut = CUT_REASONS.has(event.stop_reason);
       side.answer = String(event.content ?? "");
-      side.text = "";
+      if (side.answer.trim()) side.text = "";
+      else side.answer = "";
       return true;
     case "usage":
       side.usage = cleanUsage(event);
@@ -115,7 +97,7 @@ export function applyArena(side, event, now = Date.now()) {
       return true;
     case "final":
     case "done":
-      if (side.status === "running") side.status = "done";
+      if (side.status === "running") side.status = side.cut ? "stopped" : side.answer ? "done" : "error";
       if (!side.ended) side.ended = now;
       return true;
     default:

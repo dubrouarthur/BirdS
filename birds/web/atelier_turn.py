@@ -162,11 +162,16 @@ def _without_verdict(text, *, unsaved):
             fenced = not fenced
         elif not fenced:
             body = line.lstrip(" #*✅-")
-            while hit := _DONE.match(body):
-                line = body = body[hit.end():]
-            if unsaved and _SAVED.match(body):
-                parts = re.split(r"(?<=[.!?])\s+", body, maxsplit=1)
-                line = parts[1] if len(parts) > 1 else ""
+            # A denied edit may be followed by another stock verdict on the same
+            # line. Stop at the first explanation, never search inside it.
+            while body:
+                if hit := _DONE.match(body):
+                    line = body = body[hit.end():]
+                elif unsaved and _SAVED.match(body):
+                    parts = re.split(r"(?<=[.!?])\s+", body, maxsplit=1)
+                    line = body = parts[1] if len(parts) > 1 else ""
+                else:
+                    break
         kept.append(line)
     return "\n".join(kept).strip()
 

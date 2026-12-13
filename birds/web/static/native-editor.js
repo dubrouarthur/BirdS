@@ -2,7 +2,7 @@
 import { h, state, activeMode, toast, button, icon, b64ToBytes } from "./core.js";
 import { runAskPayload } from "./chatux.js";
 import { nextOfficeName } from "./made-data.js";
-import { saveRevision } from "./native-save.js";
+import { saveRevision, verifiedSize } from "./native-save.js";
 import { wordOrder, reordered, attachGrip } from "./native-order.js";
 import { selection, highlight, paintText, rebase, slices, cellParent } from "./native-text.js";
 import { layoutTools, paragraph, textLook, navigatorFor } from "./native-layout.js";
@@ -458,8 +458,8 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
       const batch=Array.from(edits,([id,patch])=>({id,...patch}));
       if (op) batch.push(op);
       const result = await inspect(file,batch,sha256);
-      if (!valid() || !result.data) throw new Error("changed");
-      const next = {name,mime:file.mime,nativeEdit:true,data:result.data,size:Math.floor(result.data.length*3/4)-((result.data.match(/=+$/)||[""])[0].length),
+      if (!valid()) throw new Error("changed");
+      const next = {name,mime:file.mime,nativeEdit:true,data:result.data,size:await verifiedSize(name,result,inspect),
         ...(file.originalUpload ? {originalUpload:file.originalUpload} : {}),
         ...(result.preview ? {preview:result.preview} : {})};
       await saveRevision({conv,turn,file,next,L,valid,commit(kept) {

@@ -322,3 +322,33 @@ test("MCP server: a custom header for the token follows the server's rule (X-Api
   for (const bad of ["", " ", "-X", "X_Api", "Host", "cookie", "Content-Type", "Mcp-Session-Id", "a".repeat(41), "X Api"]) assert.equal(D.headerNameOk(bad), false, bad);
   assert.ok(STUDIO_STRINGS.fr["studio.server.header.hint"] && STUDIO_STRINGS.en["studio.server.header.hint"]);
 });
+
+test("chat, Studio and Arena: split UTF-8, CRLF, multiple data lines, pings and an unterminated final frame", async () => {
+  const bytes = new TextEncoder().encode(
+    ': ping\r\n\r\ndata: null\r\n\r\ndata: {"type":"answer",\r\ndata: "content":"Été 🐦"}\r\n\r\ndata: {"type":"done"}'
+  );
+  const stream = new ReadableStream({
+    start(controller) {
+      for (const b of bytes) controller.enqueue(Uint8Array.of(b));
+      controller.close();
+    },
+  });
+  let ticks = 0;
+  const events = [];
+  for await (const ev of D.sseEvents(stream.getReader(), () => ticks++)) events.push(ev);
+  assert.deepEqual(events, [{ type: "answer", content: "Été 🐦" }, { type: "done" }]);
+  assert.equal(ticks, bytes.length + 1, "watchdog kept alive even by pings");
+});
+
+test("a broken stream must never flush a buffered done or manufacture an answer", async () => {
+  const data = new TextEncoder().encode('data: {"type":"delta","content":"Début"}\n\ndata: {"type":"done"}');
+  let n = 0;
+  const events = D.sseEvents({ async read() {
+    if (n++) throw new Error("disconnected");
+    return { value: data, done: false };
+  } });
+  assert.deepEqual((await events.next()).value, { type: "delta", content: "Début" });
+  await assert.rejects(events.next(), /disconnected/);
+  assert.deepEqual(D.sseFlush('data: {"type":"done"'), []);
+  assert.deepEqual(D.sseFlush(': heartbeat\r\n\r\ndata: nope'), []);
+});

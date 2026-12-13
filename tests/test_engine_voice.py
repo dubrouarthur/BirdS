@@ -208,6 +208,7 @@ def test_skill_files_are_valid_and_say_only_bird(name, lang):
     assert not UPSTREAM.search(text)
     assert brand_violation(text) is None and voice.leaks(text) == []
     assert not re.search(r"\{(?!\{)\w+\}(?!\})", text)  # every tool placeholder filled; {{field}} stays
+    assert not re.search(r"\b0\s+(?:à|to)\s+0\b", text)  # never render a missing range from a tool description
 
 
 def test_skills_follow_the_constants():
@@ -215,8 +216,18 @@ def test_skills_follow_the_constants():
 
     assert skills.FACTS["word"] == doccode.KINDS["docx"]["tool"] and skills.FACTS["deck"] == deckcode.schema()[
         "function"]["name"]
-    assert skills.FACTS["sections"] == (5, 8) and skills.FACTS["slides"] == (7, 12)
-    assert "5 à 8 sections" in skills.render("bird-word", "fr") and "7 to 12 slides" in skills.render("bird-deck", "en")
+    assert skills.FACTS["sections"] == (5, 8) and skills.FACTS["paragraphs"] == (2, 4)
+    assert "5 à 8 sections" in skills.render("bird-word", "fr")
+
+
+@pytest.mark.parametrize("lang,brief,translation", [
+    ("fr", "le total demandé", "conserve le nombre, l’ordre et la mise en page"),
+    ("en", "the requested total", "preserve the slide count, order and layout"),
+])
+def test_deck_skill_respects_the_brief_without_a_fixed_range(lang, brief, translation):
+    text = skills.render("bird-deck", lang)
+    assert brief in text and translation in text
+    assert not re.search(r"\b\d+\s+(?:à|to)\s+\d+\s+(?:diapos(?:itives)?|slides)\b", text)
 
 
 def test_skills_of_a_turn_follow_its_tools_and_machine(tmp_path):

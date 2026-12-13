@@ -354,7 +354,7 @@ def test_the_agent_offers_make_deck_with_a_runner_and_hints_it_for_a_new_deck(cf
     assert json.dumps(deckcode.schema())  # a plain JSON schema
 
 
-def test_a_sketch_goes_back_unless_the_person_named_the_length(tmp_path):
+def test_short_decks_get_optional_guidance_only_unless_the_person_named_the_length(tmp_path):
     from birds.canvas import birddeck
 
     d = birddeck.Deck("T", folder=str(tmp_path))
@@ -364,7 +364,13 @@ def test_a_sketch_goes_back_unless_the_person_named_the_length(tmp_path):
     d.save()
     man = json.loads((tmp_path / "deck.json").read_text())
     data = (tmp_path / "out.pptx").read_bytes()
-    assert any("only 1 content slides" in x for x in deckrender.check(data, man, [], "Fais une présentation sur X"))
+    advice = []
+    assert not deckrender.check(data, man, [], "Fais une présentation sur X", suggestions=advice)
+    assert any("only 1 content slide" in x for x in advice)
+    assert not any("at least" in x for x in advice)
+    framing = {"slides": [man["slides"][0], man["slides"][-1]]}
+    assert any("no substantive content" in x for x in deckrender.check(b"", framing, [], "Fais une présentation sur X",
+                                                                     suggestions=[]))
     assert not any("content slides" in x for x in deckrender.check(data, man, [], "Fais 3 diapos sur X"))
 
 

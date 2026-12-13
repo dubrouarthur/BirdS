@@ -112,8 +112,10 @@ def test_native_deck_limits_and_revision_target_match_the_writer(tmp_path):
 
     fn = deckcode.schema()["function"]
     guide = fn["description"]
-    assert f"at least {deckrender.MIN_CONTENT} content slides" in guide
-    assert "excluding cover, sections, closing and sources" in guide
+    assert "Respect the requested order and total including cover and closing" in guide
+    assert "Let the evidence guide the length" in guide
+    for prompt in (guide, agentfirst.SLIDES_NEW):
+        assert not re.search(r"(at least \d+|\d+ to \d+) (?:content )?slides", prompt, re.I)
     assert "Keep requested wording and complete lists visible" in guide
     bullets = next(line for line in guide.splitlines() if line.startswith("d.bullets("))
     assert "Long lists may span slides" in bullets

@@ -360,8 +360,11 @@ def check(data: bytes, manifest: dict, jpegs: list[bytes], request: str = "", *,
     pages = sum(s.get("layout") not in framing for s in slides)
     if fresh and pages < MIN_CONTENT and not asked_count(request) and not re.search(
             r"\b(?:courte?|br[eè]ve|express|flash|succincte?|brief|short|concise)\b", request, re.I):
-        (advice if pages else out).append(f"deck: only {pages} content slides — give at least {MIN_CONTENT} substantive slides "
-                   "with distinct evidence, not filler or section headings")
+        if pages:
+            advice.append(f"deck: only {pages} content slide{'s' if pages != 1 else ''}. Check that each requested "
+                          "point is covered. Keep it short when the evidence is complete.")
+        else:
+            out.append("deck: no substantive content. Include the requested material beyond the cover and dividers.")
     content = [x for _, x in lays if x not in framing]
     if fresh and len(content) >= 4 and not re.search(
             r"\b(?:puces|bullet(?:ed)?(?: points?)?|texte seul|text[ -]only)\b", request, re.I):
@@ -528,10 +531,9 @@ def draft_hint(request: str) -> str:
             and not re.search(r"\b(?:courte?|br[eè]ve|express|flash|succincte?|brief|short|concise|"
                               r"modifie|refais|edit|revise|reprends|change)\b", text)
             and re.search(r"\b(?:choi[xs]|choisir|compar\w*|versus|vs|choice|choose|decid\w*|between)\b", text)):
-        return ("\n(Decision deck: plan at least FOUR distinct content slides before writing code. "
-                "A cover, a closing and sources do not count. Consider the decision, a side-by-side comparison "
-                "with 2-6 meaningful criteria, an example and a decision rule. Use d.compare with one shared "
-                "criterion per row. Write headers in the requested language. Keep proper names intact. "
+        return ("\n(Decision deck: choose the length and layout that best explain the trade-offs. "
+                "Consider a side-by-side comparison, an example and a decision rule. "
+                "For d.compare use one shared criterion per row. Write headers in the requested language. Keep proper names intact. "
                 "Use each fact once, then explain its consequence instead of copying earlier bullets. "
                 "Give a concrete recommendation for each situation. No repeated takeaway or invented figures. "
                 "Choose a subject-specific visual, not a generic ornament.)")

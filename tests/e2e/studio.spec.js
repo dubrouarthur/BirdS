@@ -426,6 +426,7 @@ async function run(browser, cfg) {
     }, null, { timeout: 5000 });
   }
   await shot(page, cfg, "tester-outcomes");
+  await checkInterruptedReplies(page, lang, check);
   if (mobile) await page.click("#sd-ptab-edit");
 
   // the draft survives a reload; Back goes to the list
@@ -573,3 +574,39 @@ async function run(browser, cfg) {
   console.log(failures ? `\n${failures} failure(s)` : "\nall good");
   process.exit(failures ? 1 : 0);
 })();
+
+// A proxy can close a 200 response cleanly while the last SSE frame is still incomplete.
+async function checkInterruptedReplies(page, lang, check) {
+  const reply = page.locator("#sd-test-log .sd-msg-bot").last();
+  const send = async (text) => {
+    await page.fill("#sd-test-input", text);
+    const request = page.waitForRequest("**/api/chat");
+    await page.press("#sd-test-input", "Enter");
+    return (await request).postDataJSON().messages;
+  };
+  const sse = body => page.route("**/api/chat", r => r.fulfill({ contentType: "text/event-stream", body }), { times: 1 });
+  const partial = "Paris est la capi";
+  for (const raw of ['data: {"type":"delta","content":"Paris est la capi"}\n\ndata: {"type":"answer","con', '']) {
+    await sse(raw);
+    await send("Quelle est la capitale de la France ?");
+    await reply.locator("[data-sd-retry]").waitFor();
+    check(!await reply.locator(".sd-msg-actions").count() && (!raw || (await reply.innerText()).includes(partial)),
+      "a dropped stream keeps any partial text and offers retry without claiming success");
+  }
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await page.route("**/api/chat", async r => { await pending; await r.abort(); }, { times: 1 });
+  try {
+    await send("stop");
+    await page.click("#sd-test-send.is-stop");
+    await page.waitForFunction(expected => document.querySelector("#sd-test-status")?.textContent === expected,
+      lang === "fr" ? "Réponse arrêtée." : "Answer stopped.");
+    check(!await reply.locator(".sd-msg-actions, [data-sd-retry]").count(), "Stop is announced as an interruption");
+  } finally { release(); }
+  await sse('data: {"type":"delta","content":"Par"}\r\n\r\ndata: {"type":"answer","content":"Paris."}');
+  const history = await send("Et maintenant ?");
+  await reply.locator(".sd-msg-actions").waitFor();
+  check((await reply.innerText()).includes("Paris.") &&
+    !history.some(m => m.role === "assistant" && (!m.content || m.content.includes(partial))),
+    "complete trailing frame succeeds and interrupted answers stay out of history");
+}

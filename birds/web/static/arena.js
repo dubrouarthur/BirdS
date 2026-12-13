@@ -6,7 +6,7 @@ import { button, fmtEnergy, fmtInt, fmtNum, fmtSeconds, h, icon, state, t } from
 import { STRINGS } from "./i18n.js";
 import { renderMarkdown, stabilize } from "./markdown.js";
 import { typeset } from "./answers.js"; // formulas: the self-hosted KaTeX, as in the chat
-import { ARENA_MAX_CHARS, applyArena, arenaBody, arenaPair, arenaVerdict, newSide, noticeText, sideFigures, sseFrames } from "./arena-data.js";
+import { ARENA_MAX_CHARS, applyArena, arenaBody, arenaPair, arenaVerdict, newSide, noticeText, sideFigures, sseEvents } from "./arena-data.js";
 
 export const ARENA_STRINGS = {
   fr: {
@@ -140,9 +140,10 @@ function paintCol(col, side, verdict, i) {
     if (side.answer && col.answer.querySelector(".md-math")) typeset(col.answer);
   }
   const notice = noticeText(side, lang());
-  col.notice.hidden = !notice && !side.error;
-  col.notice.textContent = side.error || notice;
-  col.notice.classList.toggle("is-error", !!side.error);
+  const error = side.error || (side.status === "error" ? t("error.dropped") : "");
+  col.notice.hidden = !notice && !error;
+  col.notice.textContent = error || notice;
+  col.notice.classList.toggle("is-error", !!error);
   const meta = [
     side.thought_s > 0 ? t("arena.thought", { time: fmtSeconds(side.thought_s) }) : "",
     side.steps ? t(side.steps === 1 ? "arena.steps.one" : "arena.steps.many", { n: side.steps }) : "",
@@ -194,20 +195,15 @@ async function runSide(side, body, signal, headers) {
     paint();
     return "error";
   }
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const { events, rest } = sseFrames(buffer);
-    buffer = rest;
-    for (const ev of events) if (applyArena(side, ev)) paint();
+  for await (const ev of sseEvents(response.body.getReader())) {
+    if (signal.aborted) break;
+    if (applyArena(side, ev)) paint();
+    if (ev.type === "done") break;
   }
-  if (side.status === "running") side.status = "done";
+  // Only final/done with an actual answer completes this side. Keep any partial words visible.
+  if (side.status === "running") side.status = signal.aborted ? "stopped" : "error";
   paint();
-  return "done";
+  return side.status;
 }
 
 async function compare() {
@@ -221,6 +217,7 @@ async function compare() {
     return;
   }
   open.hint.textContent = "";
+  open.live.textContent = "";
   const controller = new AbortController();
   open.controller = controller;
   open.sides = open.pair.map((m) => newSide(m));
@@ -233,10 +230,10 @@ async function compare() {
   }
   paint();
   const go = (s) =>
-    runSide(s, arenaBody(text, s.model, opts), controller.signal, open.headers).catch((e) => {
+    runSide(s, arenaBody(text, s.model, opts), controller.signal, open.headers).catch(() => {
       if (s.status === "running" || s.status === "queued") {
         s.status = controller.signal.aborted ? "stopped" : "error";
-        if (!controller.signal.aborted) s.error = String(e?.message || e).slice(0, 200);
+        if (!controller.signal.aborted) s.error = t("error.dropped");
       }
       paint();
       return "error";
@@ -254,7 +251,9 @@ async function compare() {
     }
   }
   if (open && open.controller === controller) {
-    open.live.textContent = t("arena.announce.done");
+    open.live.textContent = open.sides.every((s) => s.status === "done")
+      ? t("arena.announce.done")
+      : open.sides.map((s) => s.label + " · " + stateText(s)).join(". ");
     paint();
   }
 }

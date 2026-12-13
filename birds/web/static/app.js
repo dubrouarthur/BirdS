@@ -141,6 +141,7 @@ function knowledge() {
   );
   return kbAsk;
 }
+import { sseEvents } from "./studio-data.js";
 import { agentPlaceholder, initStudioPick, setStudioHooks, studioEvent, studioPayload, studioReady, syncPick, turnByline } from "./studio-pick.js"; // Bird AI Studio
 
 // Load conversation modules at idle or first use. afterEngine redraws the active view.
@@ -3396,7 +3397,7 @@ function apiMessages(resend = false, conv = state.conv) {
       if (dg)
         m.diagram = { code: dg.code, title: dg.title || "", kind: dg.kind || "", version: dg.version || 1,
           history: Array.isArray(dg.history) ? dg.history.slice(-11) : [] };
-      if (interrupted(turn)) m.interrupted = true;
+      if (interrupted(turn) || turn.status === "error" || turn.status === "stopped") m.interrupted = true;
       if (thought.has(i)) m.reasoning = turn.reasoning.trim().slice(-24000); // its end holds the plan of the page
       messages.push(m);
     }
@@ -3952,34 +3953,6 @@ function revealChips(turn) {
   }
 }
 
-/** The events of an SSE response body, one by one (heartbeats skipped); ``onByte`` on every read. */
-async function* sseEvents(reader, onByte) {
-  const decoder = new TextDecoder();
-  let buffer = "";
-  for (;;) {
-    const { value, done } = await reader.read();
-    onByte(); // heartbeats included
-    if (done) return;
-    buffer += decoder.decode(value, { stream: true });
-    let cut;
-    while ((cut = buffer.indexOf("\n\n")) >= 0) {
-      const frame = buffer.slice(0, cut);
-      buffer = buffer.slice(cut + 2);
-      const data = frame
-        .split("\n")
-        .filter((line) => line.startsWith("data:")) // lines starting with ":" are heartbeats
-        .map((line) => line.slice(5).trimStart())
-        .join("\n");
-      if (!data) continue;
-      try {
-        yield JSON.parse(data);
-      } catch {
-        /* not JSON: skipped */
-      }
-    }
-  }
-}
-
 /** After « final »: the turn is over for the user (Send is back, a Stop changes nothing); the same stream still
  * brings its late events (Bird's next steps, the receipt that counts them) until « done ». A new turn, a lost
  * connection or a server error only end the wait: the answer stays as it is. */
@@ -4336,32 +4309,35 @@ async function runTurn(turn, extra = {}, partial = null) {
             turn.resume.tries = 0;
             turn.resume.n++;
           }
-          if (event.type === "done") finished = true;
-      else if (event.type === "quota") {
-        if (turn.mode === "server" && owner === accountEmail()) quotaEvent(event);
-      } else if (event.type === "final") {
-        // the answer and its receipt are in: the turn ends here for the user, late events follow (readLate)
-        finished = true;
-        if (event.atelier_pending === true) (turn.resume ||= {}).project = true;
-        else if (turn.resume) turn.resume.project = false;
-        if (typeof event.title_ticket === "string") turn.titleTicket = event.title_ticket;
-        late = Array.isArray(event.pending) && event.pending.length > 0;
-        if (late && event.pending.includes("suggestions") && turn.answer)
-          FU.chipsWaiting.add(turn);
-        break;
-      } else if (partial?.canvasMade && event.type === "canvas" && event.aid === partial.canvasMade.aid &&
-                 ["stream", "final"].includes(event.phase)) {
-        // A reload after a final event must not push the same canvas version or commit it a second time.
-        turn.canvasMade = partial.canvasMade;
-        turn.canvasLive = partial.canvasLive;
-        if (event.phase === "final") partial.canvasMade = null;
-      } else
-        handleEvent(
-          turn,
-          turn.mode === "local" ? localizeEvent(event) : event,
-          conv,
-          docs,
-        );
+          if (event.type === "done") {
+            finished = true;
+            break;
+          }
+          if (event.type === "quota") {
+            if (turn.mode === "server" && owner === accountEmail()) quotaEvent(event);
+          } else if (event.type === "final") {
+            // the answer and its receipt are in: the turn ends here for the user, late events follow (readLate)
+            finished = true;
+            if (event.atelier_pending === true) (turn.resume ||= {}).project = true;
+            else if (turn.resume) turn.resume.project = false;
+            if (typeof event.title_ticket === "string") turn.titleTicket = event.title_ticket;
+            late = Array.isArray(event.pending) && event.pending.length > 0;
+            if (late && event.pending.includes("suggestions") && turn.answer)
+              FU.chipsWaiting.add(turn);
+            break;
+          } else if (partial?.canvasMade && event.type === "canvas" && event.aid === partial.canvasMade.aid &&
+                     ["stream", "final"].includes(event.phase)) {
+            // A reload after a final event must not push the same canvas version or commit it a second time.
+            turn.canvasMade = partial.canvasMade;
+            turn.canvasLive = partial.canvasLive;
+            if (event.phase === "final") partial.canvasMade = null;
+          } else
+            handleEvent(
+              turn,
+              turn.mode === "local" ? localizeEvent(event) : event,
+              conv,
+              docs,
+            );
         }
       } catch (error) {
         // Stop, or a turn the server does not keep (temporary chat, Bird local): as before, below

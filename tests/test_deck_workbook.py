@@ -111,9 +111,11 @@ def test_new_report_does_not_invent_a_year_for_an_undated_workbook():
 
 def test_comparison_brief_helps_the_first_draft_without_padding_short_decks():
     question = "Fais une présentation sur les sapins de noels en plastique ou des vrais ? un choix difficile"
-    assert "FOUR distinct content" in deckrender.draft_hint(question)
-    assert "FOUR distinct content" in deckrender.draft_hint("Prépare-moi un diaporama pour comparer ces solutions")
-    assert "2-6 meaningful criteria" in deckrender.draft_hint("Make a presentation comparing transport options")
+    for brief in (question, "Prépare-moi un diaporama pour comparer ces solutions",
+                  "Make a presentation comparing transport options"):
+        hint = deckrender.draft_hint(brief)
+        assert "decision rule" in hint and "one shared criterion per row" in hint
+        assert "at least" not in hint and "2-6" not in hint
     assert not deckrender.draft_hint(question + ", très courte")
     assert "exactly 3 slides" in deckrender.draft_hint(question + ", en 3 slides")
     assert not deckrender.draft_hint("Modifie la présentation sur le choix du matériau")

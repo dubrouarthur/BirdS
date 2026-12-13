@@ -293,8 +293,9 @@
   .wb-diff-row .wb-side:not(.is-wbold),
   .wb-diff-row .wb-kind {grid-column:2}
   .wb-viewer {inline-size:100vw;block-size:100dvh;border:0;border-radius:0}
-  .wb-vtop {flex-wrap:wrap;padding:8px 8px 8px 12px}
-  .wb-vtitle {flex:1}
+  /* Word and PowerPoint also use office-frame. Keep this wrapping policy in the workbook. */
+  .wb-viewer .wb-vtop {flex-wrap:wrap;padding:8px 8px 8px 12px}
+  .wb-viewer .wb-vtitle {flex:1}
   .wb-vtools {order:3;flex-basis:100%;justify-content:flex-start}
   .wb-ask span,
   .wb-vtools .wb-btn span {position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}

@@ -26,12 +26,14 @@ async function check(browser, ext, lang) {
     if (url.pathname !== "/api/office/native") return route.continue();
     const edits = route.request().postDataJSON().edits;
     if (edits.length) writes.push(edits);
-    return route.fulfill({json:{ sha256:"a".repeat(64), aspect:4/3, total:2,
+    const data = edits.length ? "UEsDBQ==" : file.data;
+    const sha256 = require("node:crypto").createHash("sha256").update(Buffer.from(data,"base64")).digest("hex");
+    return route.fulfill({json:{ sha256, kind:ext==="pptx" ? "slides" : "document", aspect:4/3, total:2,
       blocks:[{id:"b1",kind:"text",page:1,text:edits[0]?.text || "Ventes",x:.1,y:.15,w:.8,h:.3,
           paragraphStyle:ext==="docx"?"title":null},
         {id:"b2",kind:"text",page:2,text:"Budget",x:.1,y:.15,w:.8,h:.3,
           paragraphStyle:ext==="docx"?"heading1":null}],
-      ...(edits.length ? {data:"UEsDBQ=="} : {}) }});
+      ...(edits.length ? {data} : {}) }});
   });
   await page.goto(base.href);
   await page.waitForSelector("#starters .starter");

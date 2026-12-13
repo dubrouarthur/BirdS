@@ -5,7 +5,7 @@ const path = require("node:path");
 const base = process.env.BIRD_URL || "http://127.0.0.1:9471/";
 const ok = [{ type: "answer", content: "RESULT", stop_reason: "answer", sources: [] }, { type: "done" }];
 
-async function setup(browser, lang, status, first = false) {
+async function setup(browser, lang, status, first = false, dual = false) {
   const phone = lang === "fr";
   const page = await browser.newPage({
     reducedMotion: first ? "reduce" : "no-preference",
@@ -26,16 +26,17 @@ async function setup(browser, lang, status, first = false) {
     const ready = ctx.status === "ready";
     await route.fulfill({ response: r, json: {
       ...h, modes: { demo: true, server: true }, default_mode: "server", images_modes: { server: true },
-      model_label: "Bird 35B Fast", model_state: ctx.status, model_choice: false, models_off: ctx.status === "off",
+      model_label: "Bird 35B Fast", model_state: ctx.status, model_choice: dual, models_off: ctx.status === "off",
       models_paused: ctx.status === "down" && !ctx.unplanned,
       models: [
-        { id: "bird-s-4b", label: "Bird S 4B", available: false, reason: "disabled" },
+        { id: "bird-s-4b", label: "Bird S 4B", available: dual, reason: dual ? null : "disabled" },
         { id: "bird-35b-fast", label: "Bird 35B Fast", default: true, available: ready, reason: ready ? null : ctx.status === "off" ? "disabled" : "down" },
       ],
     } });
   });
   await page.route("**/api/chat", route => {
     ctx.posts.push(route.request().postDataJSON());
+    if (ctx.sse) return route.fulfill({ contentType: "text/event-stream", body: ctx.sse(ctx.posts.at(-1)) });
     if (ctx.error) return route.fulfill({ status: 503, json: { detail: { code: ctx.error } } });
     return route.fulfill({ contentType: "text/event-stream", body: ok.map(e => "data: " + JSON.stringify(e) + "\n\n").join("") });
   });
@@ -296,9 +297,63 @@ async function lostPhoto(browser) {
   console.log("HTTP 503 with absent photo never silently turns into a text request");
 }
 
+async function streamRecovery(browser) {
+  const c = await setup(browser, "en", "ready", false, true), { page } = c;
+  const complete = 'data: {"type":"answer","content":"Café 🐦"}\r\n\r\ndata: {"type":"done"}';
+  const partial = 'data: {"type":"delta","content":"Début"}\r\n\r\ndata: {"type":"do';
+  const send = async (question, body) => {
+    c.sse = () => body;
+    await page.fill("#composer-input", question);
+    await page.click("#btn-send");
+  };
+  await send("Say hello", complete);
+  await page.locator(".turn-bird").filter({ hasText: "Café 🐦" }).waitFor();
+  assert.equal(await page.locator(".turn-bird .notice").count(), 0);
+  await send("Go on", partial);
+  await page.locator(".turn-bird").filter({ hasText: "Début" }).locator("[data-act=continue]").waitFor();
+  assert.equal(c.posts.length, 2);
+  assert.equal(c.posts[1].messages.some(m => m.role === "assistant" && m.content === "Café 🐦"), true);
+
+  // A server answer can arrive before its final marker. Keep the text but mark that history interrupted.
+  await send("Explain", 'data: {"type":"answer","content":"Partie 2"}');
+  await page.locator(".turn-bird").filter({ hasText: "Partie 2" }).locator(".notice").waitFor();
+  await send("Finish", 'data: {"type":"answer","content":"Fin."}\r\n\r\ndata: {"type":"final"}');
+  await page.locator(".turn-bird").filter({ hasText: "Fin." }).waitFor();
+  assert.deepEqual(c.posts[3].messages.filter(m => m.interrupted).map(m => m.content), ["Début", "Partie 2"]);
+
+  await page.click("#btn-model");
+  await page.click("[data-act=arena]");
+  await page.fill("#arena-q", "Compare");
+  const arena = page.locator(".arena");
+  const go = arena.locator(".arena-go");
+  const live = arena.locator(".sr-only[aria-live]");
+  c.sse = b => b.model === "bird-s-4b" ? partial : complete;
+  await go.click();
+  await arena.locator('.arena-col[data-status=done]').filter({ hasText: "Café 🐦" }).waitFor();
+  const failed = arena.locator('.arena-col[data-status=error]');
+  await failed.filter({ hasText: "Début" }).waitFor();
+  assert.match(await failed.locator(".arena-notice").textContent(), /connection dropped/i);
+  assert.match(await live.textContent(), /error/i);
+  assert.equal(await arena.locator(".arena-badge").count(), 0);
+
+  c.sse = () => complete;
+  await go.click();
+  await page.waitForFunction(() => document.querySelectorAll(".arena-col[data-status=done]").length === 2);
+  assert.match(await live.textContent(), /both answers/i);
+  c.sse = () => "";
+  await go.click();
+  await page.waitForFunction(() => document.querySelectorAll(".arena-col[data-status=error]").length === 2);
+  assert.doesNotMatch(await live.textContent(), /both answers/i);
+  assert.equal(c.posts.length, 10, "no unrequested retry");
+  assert.deepEqual(c.errors, []);
+  await page.close();
+  console.log("chat and Arena distinguish complete trailing frames from interrupted and empty streams");
+}
+
 (async () => {
   const browser = await chromium.launch();
   try {
+    await streamRecovery(browser);
     await firstVisit(browser);
     await popup(browser, "fr", "down");
     await popup(browser, "en", "off");

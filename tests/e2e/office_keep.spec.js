@@ -2,6 +2,7 @@
 // payloads stand in for Office files here. Python tests cover the OOXML edits.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const { createHash } = require("node:crypto");
 const { chromium } = require("playwright");
 
 const base = new URL(process.env.BIRD_URL || "http://127.0.0.1:9241/");
@@ -12,6 +13,7 @@ const files = [
   {name:"Slides.pptx",data:payload("B")},
 ];
 const revision = {name:"Rapport-v2.docx",data:payload("C")};
+const digest = data => createHash("sha256").update(Buffer.from(data,"base64")).digest("hex");
 
 async function run(browser) {
   const page = await browser.newPage();
@@ -41,7 +43,8 @@ async function run(browser) {
         await saving;
       }
       return route.fulfill({json:{
-        sha256:(edits.length ? "2" : "1").repeat(64),
+        kind:name.endsWith(".pptx") ? "slides" : "document",
+        sha256:digest(edits.length ? revision.data : data),
         blocks:[{id:"p1",page:1,kind:"text",text:edits[0]?.text || (data===revision.data ? "Nouvelle version" : "Original")}],
         ...(edits.length ? {data:revision.data} : {}),
       }});
@@ -110,7 +113,7 @@ async function run(browser) {
   await card(revision).waitFor({state:"attached"});
   await panel.locator(".ne-save:disabled").waitFor();
   assert.equal(await protectsReload(),false);
-  assert.deepEqual(changes,[{name:files[0].name,original:true,edits:[{id:"p1",text:"Nouvelle version"}],sha256:"1".repeat(64)}]);
+  assert.deepEqual(changes,[{name:files[0].name,original:true,edits:[{id:"p1",text:"Nouvelle version"}],sha256:digest(files[0].data)}]);
   const stored = await page.evaluate(() => {
     const id = localStorage.getItem("bird.current");
     const turn = JSON.parse(localStorage.getItem("bird.conv." + id)).turns.at(-1);

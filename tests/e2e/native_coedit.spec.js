@@ -194,7 +194,17 @@ async function check(browser, width, ext, data) {
     assert.equal(await panel.locator(".ne-active .ne-text").textContent(), inserted);
   }
   if (mobile) await failPendingSave(session);
-  const { saved, source } = await saveAndReuse(session, false, mobile);
+  else await truncateSave(session);
+  const fallback = !mobile && ext==="docx";
+  if (fallback) await page.evaluate(()=>Object.defineProperty(crypto,"subtle",{value:undefined}));
+  const checks = [];
+  page.on("request",request=>{
+    if (new URL(request.url()).pathname !== "/api/office/native") return;
+    const body = request.postDataJSON();
+    if (!body.edits.length && body.sha256) checks.push([body.sha256,digest(body.data)]);
+  });
+  const { saved, source } = await saveAndReuse(session, false, true);
+  assert.deepEqual(checks, fallback ? [[saved.sha256,saved.sha256]] : []);
   const savedTitle=saved.blocks.find(b=>b.text===updated);
   assert.equal(savedTitle.align,"center");
   assert.equal(savedTitle.underline,true);
@@ -209,6 +219,25 @@ async function check(browser, width, ext, data) {
     ext === "pptx" ? [updated, untouched, inserted] : [updated, inserted, untouched];
   if (ext === "docx") expected.push(third);
   assert.deepEqual(office(ext, source.content), expected);
+}
+
+async function truncateSave({ page, panel, writes }) {
+  const before = await panel.locator(".ne-text").allTextContents();
+  await page.route("**/api/office/native", async route => {
+    const response = await route.fetch();
+    const payload = await response.json();
+    assert.equal(digest(payload.data),payload.sha256);
+    // HTTP and JSON are valid. Only the base64 file is incomplete.
+    payload.data = payload.data.slice(0,112);
+    await route.fulfill({response,json:payload});
+  }, { times:1 });
+  const save = panel.locator(".ne-save");
+  await save.click();
+  await panel.locator(".ne-info").filter({hasText:"Could not save"}).waitFor();
+  assert.equal(writes.length,1);
+  assert.ok(await save.isEnabled());
+  assert.deepEqual(await panel.locator(".ne-text").allTextContents(),before);
+  assert.equal(await page.locator(".file-card").count(),1);
 }
 
 async function failPendingSave({ page, panel, ext, writes }) {

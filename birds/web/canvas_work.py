@@ -1319,18 +1319,41 @@ def summary(repo, project: dict, run, lang: str, page: bool = True, checker: boo
     fr = lang != "en"
     base, head = project.get("base"), repo.ref()
     lines = []
-    changed = bool(head and base != head)
-    if changed:  # base None: a new project's first versions
-        ch = repo.changes(base, head)
-        made = len(project.get("made") or [])
+    commits = project.get("made") or []
+    saved, interleaved = head, False
+    if (getattr(run, "report", None) or {}).get("engine_mode") == "atelier":
+        # Harvest appends to the latest Git head, possibly after another writer.
+        # Credit only this turn's contiguous range. Keep the live head for checks.
+        saved = commits[-1] if commits else base
+        if head != saved:
+            lines.append("Le projet a été modifié en parallèle." if fr else "The project changed concurrently.")
+            run.report["atelier_incomplete"] = True
+        for i, sha in enumerate(commits):
+            parents = repo.commit_of(sha).parents
+            parent = parents[0] if parents else None
+            if not i:
+                base = parent
+            elif parent != commits[i - 1]:
+                interleaved = True
+                break
+    changed = bool(saved and base != saved)
+    if interleaved:
+        lines.append(f"Bird a enregistré {len(commits)} étapes. Le projet a aussi été modifié en parallèle." if fr else
+                     f"Bird saved {len(commits)} steps alongside concurrent edits.")
+    elif changed:  # base None: a new project's first versions
+        ch = repo.changes(base, saved)
+        made = len(commits)
         if base is None:  # a new project: all its files, counted, never cut at the sixth one (live 10/12/2026)
             lines.append(created_line(ch, made, fr))
         else:
             lines.append(("Fichiers modifiés : " if fr else "Files changed: ") + codefiles.diff_text(
                 [{"name": c["path"], "status": c["status"], "plus": c.get("plus", 0), "minus": c.get("minus", 0)}
                  for c in ch], fr) + _saved(made, fr))  # fmt: skip
-    elif not (project.get("made") or []):
-        lines.append("Aucun fichier modifié." if fr else "No file changed.")
+    elif not commits:
+        if head != saved:
+            lines.append("Aucun fichier modifié par Bird." if fr else "No file changed by Bird.")
+        else:
+            lines.append("Aucun fichier modifié." if fr else "No file changed.")
     commands = [s for s in getattr(run, "steps", None) or [] if s.tool == "run_shell_command"]
     if changed or project.get("last_run") or project.get("last_page") or commands:
         lines.extend(verified_lines(project, head, lang, page, checker, commands=commands))
@@ -1345,6 +1368,25 @@ def summary(repo, project: dict, run, lang: str, page: bool = True, checker: boo
     if why:
         lines.append(why)
     return "\n".join(f"- {x}" if not x.startswith("- ") else x for x in lines)
+
+
+# A compound edit can include both an unverified picture count and useful
+# conclusions about the rest of the work. Replace only standalone count claims.
+_PICTURE_COUNT = r"\d+(?:[ \t]+[\w-]+){0,3}[ \t]+(?:photos?|images?|pictures?)"
+_PICTURE_CLAIM = re.compile(
+    rf"(?:{_PICTURE_COUNT} (?:ajoutées?|intégrées?|added|included)|"
+    rf"(?:j[’']ai (?:ajouté|intégré)|i (?:added|included)) {_PICTURE_COUNT})[.!]*", re.I)
+
+
+def _picture_receipt(answer, receipt):
+    lines, fenced = [], False
+    for line in (answer or "").splitlines():
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+        elif not fenced and _PICTURE_CLAIM.fullmatch(line.strip(" \t#*✅-")):
+            continue
+        lines.append(line)
+    return ("\n".join(lines).strip() + "\n\n" + receipt).strip()
 
 
 def _guarded(run, loop, repo, ctx, doc: dict, lang: str) -> dict:
@@ -1373,12 +1415,14 @@ def _guarded(run, loop, repo, ctx, doc: dict, lang: str) -> dict:
     paths = set(repo.read_tree(repo.commit_of(head).tree))
     canvas_web.guard_code_pictures(ctx, p, updated, run, str(extra.get("words") or ""), None, lang, "", loop.agent,
                                    pics, [], project_paths=paths, previous=previous)
-    project_pictures.save(extra["token"], head, branch, before, updated, pics.found,
-                          "Crédits des images et sources" if lang != "en" else "Picture credits and sources")
+    saved = project_pictures.save(extra["token"], head, branch, before, updated, pics.found,
+                                  "Crédits des images et sources" if lang != "en" else "Picture credits and sources")
+    if saved and saved != head and run.report.get("engine_mode") == "atelier":
+        loop.project["made"].append(saved)
     if editing or (requested and not pics.found):
         receipt = project_pictures.receipt(updated, pics, lang)
         if run.report.get("engine_mode") == "atelier":
-            run.answer = ((run.answer or "") + "\n\n" + receipt).strip()
+            run.answer = _picture_receipt(run.answer, receipt)
         else:
             run.answer = receipt
     elif said := canvas_web.code_pictures_said(updated, pics, lang):
@@ -1550,7 +1594,8 @@ def _finish(run, loop, ctx, lang: str):
         run.chips = [canvas_web.retry_chip(str(extra.get("words") or ""), lang)]
         run.answer = text
     else:
-        if not text and head and base != head:
+        if (not text and head and base != head
+                and (run.report.get("engine_mode") != "atelier" or project.get("made"))):
             # the model's closing sentence did not come (live 11/12/2026, pomodoro: the endpoint's queue timed out on
             # the last generation and the answer opened on a bare list): the harness's own lead, then its facts
             text = NO_WORDS[lang]

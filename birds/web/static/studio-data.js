@@ -434,12 +434,13 @@ export function bylineOf(ev) {
     color: COLORS.includes(a.color) ? a.color : "cobalt" };
 }
 
-// ------------------------------------------------------------------ « Tester »: SSE frames
+// ------------------------------------------------------------------ Chat, Studio and Arena: SSE
 
 /** Split a buffer of SSE text into JSON events and the unfinished rest. */
 export function sseFrames(buffer) {
   const events = [];
-  let rest = buffer;
+  // Normalize after joining reads: the CR and LF may arrive separately.
+  let rest = String(buffer || "").replace(/\r\n/g, "\n");
   let cut;
   while ((cut = rest.indexOf("\n\n")) >= 0) {
     const frame = rest.slice(0, cut);
@@ -447,12 +448,35 @@ export function sseFrames(buffer) {
     const data = frame.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trimStart()).join("\n");
     if (!data) continue;
     try {
-      events.push(JSON.parse(data));
+      const event = JSON.parse(data);
+      if (typeof event?.type === "string") events.push(event);
     } catch {
       /* not JSON */
     }
   }
   return { events, rest };
+}
+
+/** The SSE frames of a stream that ended: the decoder's last bytes and an unfinished last frame (no blank line). */
+export function sseFlush(rest) {
+  return sseFrames(`${rest || ""}\n\n`).events;
+}
+
+/** Read the same JSON event stream in chat, Studio and Arena. A failed read must not flush a partial frame. */
+export async function* sseEvents(reader, onByte) {
+  const decoder = new TextDecoder();
+  let rest = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    onByte?.(); // heartbeats also keep the chat watchdog alive
+    if (done) {
+      for (const event of sseFlush(rest + decoder.decode())) yield event;
+      return;
+    }
+    const batch = sseFrames(rest + decoder.decode(value, { stream: true }));
+    rest = batch.rest;
+    for (const event of batch.events) yield event;
+  }
 }
 
 /** A relative time for the version list (« il y a 3 min »). */
@@ -466,13 +490,6 @@ export function ago(ts, now, lang = "fr") {
   if (h < 24) return fr ? `il y a ${h} h` : `${h} h ago`;
   const d = Math.round(h / 24);
   return fr ? `il y a ${d} j` : `${d} d ago`;
-}
-
-// ------------------------------------------------------------------ the end of a stream
-
-/** The SSE frames of a stream that ended: the decoder's last bytes and an unfinished last frame (no blank line). */
-export function sseFlush(rest) {
-  return sseFrames(`${rest || ""}\n\n`).events;
 }
 
 // ------------------------------------------------------------------ file names

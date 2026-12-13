@@ -71,6 +71,42 @@ SHARED = {
 }
 
 
+def _component_classes(a: str, b: str) -> set[str]:
+    """Only related sheets may restyle a shared component. Its name stays protected everywhere else."""
+    pair = {a.removesuffix(".css"), b.removesuffix(".css")}
+    native = {"doc-review", "native-alignment", "native-context", "native-filmstrip", "native-guides",
+              "native-layout", "native-ribbon", "native-structure", "native-target", "native-word"}
+    shared: set[str] = set()
+    if pair <= native:
+        shared.update("""dr dr-side dr-stage dr-title nc-deck nc-dock nc-floating nc-format nc-quick nc-show nc-text
+                      ne-actions ne-active ne-add ne-align ne-alignments ne-arrange ne-block ne-editing ne-grid ne-info
+                      ne-insert-group ne-italic ne-mode ne-move ne-object ne-paint ne-paper ne-paragraph ne-ready
+                      ne-resize ne-review ne-save ne-slide ne-status ne-structure ne-text ne-tools ne-top nf-strip
+                      nr-history nr-inserting nt-selection""".split())
+    if pair <= native | {"office-frame", "workbook"}:
+        shared.update("wb-vtop wb-vtitle wb-ver wb-fsep wb-badge wb-btn".split())
+    if pair <= native | {"delivery", "app"}:
+        shared.update(("btn-icon", "btn-small", "btn-primary"))
+    for left, right, classes in [
+        ("app", "delivery", "file-card file-slides card-head card-preview card-title card-meta card-icon card-name"),
+        ("app", "canvas", "cv-open"),
+        ("app", "workbook", "c2-head"),
+        ("app", "reflexion", "btn-tools btn-tools-label composer-count"),
+        ("personal", "reflexion", "cm-pct"),
+        ("repo-picker", "reflexion", "rp-pill-name"),
+        ("studio-chip", "reflexion", "sd-pick sd-pick-name"),
+        ("studio", "studio-flow", "sd-hint"),
+    ]:
+        if pair == {left, right}:
+            shared.update(classes.split())
+    return shared
+
+
+def test_component_names_stay_private_outside_their_views():
+    for name, owner in [("wb-vtop", "workbook"), ("ne-slide", "doc-review"), ("file-card", "app")]:
+        assert name not in _component_classes(owner + ".css", "studio.css")
+
+
 def test_no_class_is_defined_by_two_modules():
     """A class styled in two module stylesheets collides (« 0. DIAPOSITIVES »): one module renames its own."""
     sheets = {p.name: _classes(p) for p in CSS}
@@ -79,5 +115,6 @@ def test_no_class_is_defined_by_two_modules():
     for i, a in enumerate(names):
         for b in names[i + 1 :]:
             both = (sheets[a] & sheets[b]) - SHARED
-            clashes += [f"{c} ({a}, {b})" for c in sorted(both)]
+            if both:
+                clashes += [f"{c} ({a}, {b})" for c in sorted(both - _component_classes(a, b))]
     assert not clashes, "classes defined in two stylesheets: " + ", ".join(clashes)

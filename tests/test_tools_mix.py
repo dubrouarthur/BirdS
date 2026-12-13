@@ -46,9 +46,17 @@ def test_router_labels_are_schema_valid_grounded_decisions(mix):
     import file_job_data as FJ
     import look_at_site_data as LS
 
-    schema, with_canvas = catalog.decision_schema(), catalog.decision_schema(canvas=True)
-    with_jobs = catalog.decision_schema(FJ.names())  # a turn that holds a file, with Bird's remote computer
-    with_look = catalog.decision_schema(LS.names())  # the model that codes freely: « inspire-toi de ce site »
+    def validator(*args, **kwargs):
+        # jsonschema.validate checks the whole schema on each call. Check each
+        # variant once, then keep validating every router decision against it.
+        schema = catalog.decision_schema(*args, **kwargs)
+        cls = jsonschema.validators.validator_for(schema)
+        cls.check_schema(schema)
+        return cls(schema)
+
+    default, with_canvas = validator(), validator(canvas=True)
+    with_jobs = validator(FJ.names())  # a turn that holds a file, with Bird's remote computer
+    with_look = validator(LS.names())  # the model that codes freely: « inspire-toi de ce site »
     for r in (x for x in mix["train"] if x["task"] == "router"):
         d = json.loads(r["messages"][-1]["content"])
         opened = "Livrable ouvert" in _user(r) or "Open deliverable" in _user(r)
@@ -56,7 +64,8 @@ def test_router_labels_are_schema_valid_grounded_decisions(mix):
         look = str(r.get("template", "")).startswith("ls")
         assert jobs == ("\n- file_job(" in r["messages"][0]["content"])  # offered there and nowhere else
         assert look == ("\n- look_at_site(" in r["messages"][0]["content"])
-        jsonschema.validate(d, with_jobs if jobs else with_look if look else with_canvas if opened else schema)
+        selected = with_jobs if jobs else with_look if look else with_canvas if opened else default
+        selected.validate(d)
         words = _user(r).split("Message : ", 1)[-1].split("Message: ", 1)[-1]
         for m in d["modules"]:
             assert catalog.check_args(m["tool"], m["args"])[0] is not None

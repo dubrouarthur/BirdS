@@ -1,10 +1,5 @@
-// Bird AI Studio, the page (docs/STUDIO.md): the agents (templates first), the skills library, the MCP servers, and
-// the agent workspace in two panes — « Configurer » on the left, « Tester » on the right (one at a time on a phone).
-// Loaded on first visit of the page (app.js showView). Drawn once, then patched: typing, publishing, switching panes
-// or adding a server never rebuild the workspace (focus, scroll and unsent text stay). The Tester paints like the
-// chat: one node per turn, the streaming turn at most once per frame. Drafts are kept in the browser as they are
-// typed (bird.studio.drafts.v1); « Publier » makes a version. Everything the person types is shown with
-// textContent; answers go through the app's own Markdown renderer. The server checks again whatever is saved or sent.
+// Bird AI Studio (docs/STUDIO.md). Patch the workspace in place to retain focus, scroll and drafts.
+// One node per turn. Show user text via textContent and answers through the chat's Markdown renderer.
 
 import { $, activeMode, button, download, h, icon, state, t, toast, toolLabel } from "./core.js";
 import * as cx from "./conversation.js";
@@ -2404,6 +2399,7 @@ async function run(messages, extra = {}, resumeTurn = null) {
   const turn = resumeTurn || { role: "assistant", text: "", steps: [], done: false, messages };
   if (!resumeTurn) tt.turns.push(turn);
   turn.done = false;
+  turn.answered = false;
   turn.error = null;
   turn.retryAt = 0;
   turn.stopped = false;
@@ -2434,18 +2430,10 @@ async function run(messages, extra = {}, resumeTurn = null) {
       throw Object.assign(new Error("test failed"), { status: res.status, code: detail?.code,
         retryHeader: res.headers.get("Retry-After"), retry_after: detail?.retry_after });
     }
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buf = "";
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      const got = D.sseFrames(buf + decoder.decode(value, { stream: true }));
-      buf = got.rest;
-      for (const ev of got.events) apply(turn, ev);
-      if (got.events.length) paintSoon(turn);
+    for await (const ev of D.sseEvents(res.body.getReader())) {
+      apply(turn, ev);
+      paintSoon(turn);
     }
-    for (const ev of D.sseFlush(buf + decoder.decode())) apply(turn, ev); // a last frame without its blank line
   } catch (e) {
     if (controller.signal.aborted) turn.stopped = !turn.confirm;
     // the chat's own sentences (errors.js), never the browser's « Failed to fetch » nor a bare « HTTP 429 »
@@ -2453,7 +2441,11 @@ async function run(messages, extra = {}, resumeTurn = null) {
   } finally {
     if (tt.controller === controller) tt.controller = null;
     tt.busy = false;
-    if (!turn.confirm) turn.done = !turn.error;
+    // A clean HTTP close can still truncate SSE. Deltas and stopped turns never enter history.
+    if (!turn.confirm && !turn.error && !turn.stopped) {
+      if (turn.answered) turn.done = true;
+      else failTest(turn, { code: "dropped" }, 200);
+    }
     clearTimeout(turn.timer);
     cancelAnimationFrame(turn.raf);
     turn.timer = turn.raf = 0;
@@ -2462,7 +2454,7 @@ async function run(messages, extra = {}, resumeTurn = null) {
       paintTurn(turn);
       paintBusy();
       paintStale();
-      setText(view.ui?.testStatus, turn.error ? t("studio.test.error", { message: turn.error }) : turn.confirm ? t("studio.test.confirm", { label: turn.confirm.label }) : t("studio.test.done"));
+      setText(view.ui?.testStatus, turn.error ? t("studio.test.error", { message: turn.error }) : turn.confirm ? t("studio.test.confirm", { label: turn.confirm.label }) : t(turn.stopped ? "studio.test.stopped" : "studio.test.done"));
       // Let offscreen messages acquire their real height.
       if (stick || turn.error) requestAnimationFrame(() => requestAnimationFrame(() => view.test === tt && stickBottom(true)));
     }
@@ -2510,6 +2502,7 @@ function apply(turn, ev) {
       turn.text = String(ev.content ?? "");
       turn.sources = (Array.isArray(ev.sources) ? ev.sources : []).filter((x) => x?.kind === "kb" && x.kb);
       if (Array.isArray(ev.widgets) && ev.widgets.length) turn.widgets = ev.widgets;
+      turn.answered = !!(turn.text.trim() || turn.widgets?.length);
       break;
     case "widget": // a tool's card sent as soon as it returns (the chat's own event): « Dans vos documents »
       turn.widgets = [...(turn.widgets || []).filter((w) => w.step !== ev.index), ...(Array.isArray(ev.widgets) ? ev.widgets : []).map((w) => ({ ...w, step: ev.index }))];

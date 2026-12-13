@@ -70,6 +70,18 @@ async function check(browser, width, data) {
   const cell = panel.locator(".ne-cell .ne-text").last();
   await page.waitForFunction(() => Array.from(document.styleSheets).some(s => s.href?.includes("native-layout.css")));
   await page.evaluate(() => document.fonts.ready);
+  if (mobile) {
+    // Both editors share office-frame.css. Loading the workbook later must leave this header intact.
+    const title = panel.locator(".wb-vtitle");
+    const dimensions = () => title.evaluate(el => {
+      const header = el.closest("header");
+      return [getComputedStyle(el).flex, getComputedStyle(header).padding,
+        header.offsetHeight, el.offsetWidth, header.scrollWidth];
+    });
+    const before = await dimensions();
+    await page.addStyleTag({ url: "/static/workbook.css" });
+    assert.deepEqual(await dimensions(), before);
+  }
   const metrics = field => field.evaluate(el => {
     const rect = el.getBoundingClientRect();
     const stage = el.closest(".dr-stage").getBoundingClientRect();

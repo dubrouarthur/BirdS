@@ -102,3 +102,29 @@ test("figures only from the server; a winner only when both said it", () => {
   assert.deepEqual(arenaVerdict(a, b), { faster: 0, lighter: 1 });
   assert.deepEqual(arenaVerdict(a, side({ seconds: 2 })), { faster: null, lighter: null });
 });
+
+test("a terminal marker alone never promotes a partial, empty, stopped or failed answer in Arena", () => {
+  for (const type of ["final", "done"]) {
+    const fresh = () => ({ ...newSide(HEALTH.models[0]), status: "running" });
+    const partial = fresh();
+    applyArena(partial, { type: "delta", content: "Début" });
+    applyArena(partial, { type: "answer", content: "  " });
+    applyArena(partial, { type });
+    assert.deepEqual([partial.status, partial.text], ["error", "Début"]);
+    const stopped = { ...fresh(), status: "stopped" };
+    applyArena(stopped, { type });
+    assert.equal(stopped.status, "stopped");
+    const failed = fresh();
+    applyArena(failed, { type: "error", message: "En pause" });
+    applyArena(failed, { type });
+    assert.deepEqual([failed.status, failed.error], ["error", "En pause"]);
+    const cut = fresh();
+    applyArena(cut, { type: "answer", content: "Début", stop_reason: "length" });
+    applyArena(cut, { type });
+    assert.deepEqual([cut.status, cut.answer], ["stopped", "Début"]);
+    const complete = fresh();
+    applyArena(complete, { type: "answer", content: "Fin." });
+    applyArena(complete, { type });
+    assert.equal(complete.status, "done");
+  }
+});
