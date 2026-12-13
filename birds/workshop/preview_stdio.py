@@ -457,9 +457,73 @@ def _failure(reason):
     return {"isError": True, "content": [{"type": "text", "text": reason}]}
 
 
+class Repairs:
+    """Track only measured failures, scoped to the complete entry and canonical action.
+
+    The private draft is not the final receipt. Only the server can check the saved tree.
+    """
+
+    def __init__(self):
+        self.pending = {}
+
+    def observe(self, doc, args, checks, info):
+        if info.get("timed_out") or info.get("missing_files") or info.get("vendor_missing"):
+            return
+        entry = _path(args.get("entry", "index.html"), (".html", ".htm"))
+        digest = hashlib.sha256(json.dumps(doc, sort_keys=True).encode()).digest()
+        outcomes = {}
+        complete = info.get("rendered") is True
+        for width in WIDTHS:
+            row = info["widths"].get(str(width), {})
+            complete = complete and row.get("rendered") is True
+            px = row.get("overflow_px")
+            if row.get("rendered") and type(px) is int:
+                outcomes[width] = px <= 1
+        # A JS error can be the very reason for a blank screen. A different
+        # flow disables generic clicks and therefore cannot clear their errors.
+        action = hashlib.sha256(json.dumps(checks, sort_keys=True).encode()).digest() if checks else None
+        clicks = info.get("clicks") or {}
+        if type(info.get("errors_total")) is int:
+            outcomes[("js", action)] = info["errors_total"] == 0
+        if not checks and type(clicks.get("errors")) is int:
+            if clicks["errors"] > 0:
+                outcomes["clicks"] = False
+            elif clicks.get("clicked") and clicks.get("clicked") == clicks.get("tried"):
+                outcomes["clicks"] = True
+        if checks and complete and info.get("flow") in ("failed", "passed"):
+            outcomes[action] = info["flow"] == "passed"
+        for test, passed in outcomes.items():
+            key = entry, test
+            if not passed:
+                self.pending[key] = digest
+            elif complete and key in self.pending and self.pending[key] != digest:
+                del self.pending[key]
+
+    def signal(self, remaining, *, opening=False):
+        # Empty private marker only. No shell text, project paths, DOM content or screenshots.
+        try:
+            folder = os.open(os.path.dirname(os.environ["QWEN_CODE_SYSTEM_SETTINGS_PATH"]),
+                             os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                if opening:
+                    # A new edit made after this call starts still needs its own preview.
+                    os.rmdir("preview-dirty", dir_fd=folder)
+                elif not remaining:
+                    os.mkdir("preview-exhausted", 0o700, dir_fd=folder)
+                elif self.pending:
+                    os.mkdir("preview-pending", 0o700, dir_fd=folder)
+                else:
+                    os.rmdir("preview-pending", dir_fd=folder)
+            finally:
+                os.close(folder)
+        except (OSError, KeyError):
+            pass
+
+
 def serve(config):
     remaining = MAX_CALLS
     seen = set()
+    repairs = Repairs()
     while line := sys.stdin.buffer.readline(MAX_LINE + 1):
         if len(line) > MAX_LINE:
             break
@@ -491,6 +555,8 @@ def serve(config):
             reply["result"] = _failure("Check limit reached.")
         else:
             remaining -= 1
+            if config.get("repair"):
+                repairs.signal(remaining, opening=True)
             try:
                 args = params.get("arguments", {})
                 checks = flow_checks(args.pop("flow")) if isinstance(args, dict) and "flow" in args else []
@@ -502,9 +568,22 @@ def serve(config):
                     checked = _browser(config, doc, checks)
                     content = _observations(checked, config["vision"], missing, remaining, flow=checks,
                                             progress=(config, doc, args, checks, seen))
+                    if config.get("repair") and checked.get("ok") is True:
+                        info = json.loads(content[0]["text"])
+                        was_pending = bool(repairs.pending)
+                        repairs.observe(doc, args, checks, info)
+                        if repairs.pending:
+                            info["repair_hint"] = ("Address the earlier failure and retest the same page and action "
+                                                   "on the revised files." if remaining else
+                                                   "No draft checks left. Report any remaining uncertainty.")
+                        if was_pending or repairs.pending:
+                            info["open_checks"] = len(repairs.pending)
+                            content[0]["text"] = json.dumps(info, separators=(",", ":"))
                     reply["result"] = {"content": content}
                 except Exception:  # noqa: BLE001 - no checker output, secrets or local paths on the wire
                     reply["result"] = _failure("Browser check unavailable or timed out.")
+            if config.get("repair"):
+                repairs.signal(remaining)
         print(json.dumps(reply, separators=(",", ":")), flush=True)
 
 

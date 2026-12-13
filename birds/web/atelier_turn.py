@@ -47,6 +47,7 @@ class _Checks:
         self._empty_suites = {}
         self._shell_edits = set()
         self.flow = []  # Turn-local only; consumed on the final snapshot.
+        self.preview_repair = ""
         self.ran_command = False
         self.ran_tests = False
         self.recovered = False
@@ -110,6 +111,13 @@ class _Checks:
         if status == "error":
             self.failures[key] = i, event.get("code"), work.get("exit")
         elif status == "done":
+            if tool == "check_page":
+                count = (event.get("info") or {}).get("open_checks")
+                if type(count) is int and 0 <= count <= 32:
+                    if count:
+                        self.preview_repair = "pending"
+                    elif self.preview_repair:
+                        self.preview_repair = "rechecked"
             if tool == "check_page" and "flow" in (event.get("arguments") or {}):
                 from birds.workshop import preview_stdio
 
@@ -489,6 +497,8 @@ def _trace(stage, outcome, reason, *, ms=0, steps=0, commits=0, checks=None, den
     # Never include account, project, prompt, output, address or exception text.
     try:
         incident = checks.incident(denied) if checks is not None else {}
+        if checks is not None and checks.preview_repair:
+            incident["preview_repair"] = checks.preview_repair
         print(json.dumps({"event": "atelier_turn", "stage": stage, "outcome": outcome, "reason": reason,
                           "ms": ms, "steps": steps, "commits": commits, **incident}), flush=True)
     except OSError:
@@ -739,11 +749,12 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         stage = "prepare"
         browser = health.get("browser") is True
         vision = browser and canvas_web.page_sees(agent)
+        hooks = atelier_visual.repair_hooks(seconds) if browser and seconds > 60 else {}
         if browser and audit:
             audit.target, audit.client = target, ws._client
-            preview = atelier_visual.server(vision, site=audit.spec)
+            preview = atelier_visual.server(vision, site=audit.spec, repair=bool(hooks))
         else:
-            preview = atelier_visual.server(vision) if browser else None
+            preview = atelier_visual.server(vision, repair=bool(hooks)) if browser else None
         active = engine.EngineTurn(ws, relay_url=engine.relay_base(ORIGIN), token=auth, state={}, turn_id=turn_id,
                                    budget_s=seconds, max_turns=budget.generations, max_tools=budget.calls, lang=lang,
                                    web=False, counters=gateway.counters,
@@ -803,6 +814,8 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
             started = True
             # The pinned CLI leaves todo_write disabled by default, even when the prompt advertises it.
             cli_settings = voice.settings()
+            if preview and hooks:
+                cli_settings["hooks"] = hooks
             cli_settings.setdefault("tools", {})["todoWrite"] = {"enabled": True}
             active.start(prompt, history=history, system_prompt=system, voice_settings=cli_settings, skills=guides)
             if isinstance(getattr(active, "mapper", None), engine.Mapper):
@@ -895,6 +908,8 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         elif page:
             page["head"] = head
             run.report["atelier_page"] = page
+        if checks.preview_repair:
+            run.report["preview_repair"] = checks.preview_repair
         if not result.ok:
             run.report["engine_failure"] = result.reason
             reason = result.reason if result.reason in engine.FAILURES else "failed"

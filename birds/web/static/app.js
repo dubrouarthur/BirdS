@@ -3872,8 +3872,8 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
             : null, // checked when drawn
       };
       if (event.plan !== undefined) turn.plan = PL.cleanPlan(event.plan); // the final checklist, or none
-      lazy.mods.canvas?.onAnswer(conv, turn, event.canvas);
       addGenerated(conv, turn, event.files);
+      lazy.mods.canvas?.onAnswer(conv, turn, event.canvas);
       turn.text = "";
       if (turn.resume?.id && turn.files.length) {
         saveConv(conv);

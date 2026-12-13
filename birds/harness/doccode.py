@@ -452,7 +452,15 @@ def _replace(code: str, edits: list[dict]) -> str:
     return code
 
 
-def _new_path(ctx, title: str, ext: str) -> Path:
+def _occupied(path: Path, pdf: bool) -> bool:
+    """Word and Excel share the same PDF namespace. Keep both names together."""
+    folder = path.parent / "runner"
+    return os.path.lexists(path) or (
+        pdf and not folder.is_symlink() and os.path.lexists(folder / path.with_suffix(".pdf").name)
+    )
+
+
+def _new_path(ctx, title: str, ext: str, *, pdf: bool = False) -> Path:
     from birds.harness.tools.files import OUT_DIR
 
     slug = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode()
@@ -460,24 +468,30 @@ def _new_path(ctx, title: str, ext: str) -> Path:
     out = Path(ctx.workspace).resolve() / OUT_DIR
     out.mkdir(parents=True, exist_ok=True)
     p, n = out / f"{slug}.{ext}", 1
-    while p.exists():
+    while _occupied(p, pdf):
         n += 1
         p = out / f"{slug}-{n}.{ext}"
     return p
 
 
-def _next_version(ctx, src: Path, got: dict[int, Path]) -> tuple[Path, int]:
+def _next_version(ctx, src: Path, got: dict[int, Path], *, pdf: bool = False) -> tuple[Path, int]:
     from birds.harness import officetools
     from birds.harness.tools.files import OUT_DIR
 
     if officetools.review_request(ctx):
-        return officetools._next_path(ctx, src, got)
-    stem, ext, _ = officetools.family(src.name)
-    n = max(got) + 1
-    out = Path(ctx.workspace).resolve() / OUT_DIR
-    out.mkdir(parents=True, exist_ok=True)
-    safe = re.sub(r"[^\w.\- ]+", "", stem, flags=re.UNICODE).strip()[:80] or "document"
-    return out / f"{safe}-v{n}{ext}", n
+        path, n = officetools._next_path(ctx, src, got)
+    else:
+        stem, ext, _ = officetools.family(src.name)
+        n = max(got) + 1
+        out = Path(ctx.workspace).resolve() / OUT_DIR
+        out.mkdir(parents=True, exist_ok=True)
+        safe = re.sub(r"[^\w.\- ]+", "", stem, flags=re.UNICODE).strip()[:80] or "document"
+        path = out / f"{safe}-v{n}{ext}"
+    while n < officetools.MAX_VERSIONS and _occupied(path, pdf):
+        stem, ext, _ = officetools.family(path.name)
+        n += 1
+        path = path.with_name(f"{stem}-v{n}{ext}")
+    return path, n
 
 
 def _base(ctx, path: str, kind: str) -> tuple[Path, int, dict, str, dict, bytes]:
@@ -732,25 +746,34 @@ def _deliver(ctx, kind, code, data, manifest, rendered, defects, base, seconds, 
 
         manifest["sample"] = made.sample_of_version(data, ctx, None if base is None else base[4])
     data = embed(data, guard.redact(code), manifest, kind)
+    attach = bool(pdf and rendered.pdf and rendered.pdf.startswith(b"%PDF-") and rendered.pdf.rstrip().endswith(b"%%EOF"))
     if base is not None:
-        path, n = _next_version(ctx, base[0], base[2])
+        path, n = _next_version(ctx, base[0], base[2], pdf=attach)
     else:
-        path, n = _new_path(ctx, str(manifest.get("title") or k["what"]), kind), 1
-    path.write_bytes(data)
+        path, n = _new_path(ctx, str(manifest.get("title") or k["what"]), kind, pdf=attach), 1
+    with path.open("xb") as native:
+        native.write(data)
     root = Path(ctx.workspace).resolve()
     ctx.files.append(path.relative_to(root).as_posix())
     pdf_name = ""
-    if pdf and rendered.pdf:
+    if attach:
         # the PDF Bird rendered, beside the file: under bird_out/runner (made on the remote computer), so the chat
         # gives it no preview of its own and the file's preview stays with the file
         pdir = root / OUT_DIR / "runner"
-        pdir.mkdir(parents=True, exist_ok=True)
-        pp = pdir / (path.stem + ".pdf")
-        pp.write_bytes(rendered.pdf)
-        ctx.files.append(pp.relative_to(root).as_posix())
-        pdf_name = pp.name
+        try:
+            pdir.mkdir(parents=True, exist_ok=True)
+            if not pdir.is_symlink():
+                pp = pdir / path.with_suffix(".pdf").name
+                with pp.open("xb") as copy:
+                    copy.write(rendered.pdf)
+                ctx.files.append(pp.relative_to(root).as_posix())
+                pdf_name = pp.name
+        except OSError:
+            pass  # The editable file is safe. Report the missing companion below.
     info: dict = {k["what"]: {"file": path.name, "version": n, "pages": rendered.pages, "defects": len(defects),
                               "rendered": bool(rendered.jpegs), "pdf": bool(pdf_name)}}  # fmt: skip
+    if pdf and not pdf_name:
+        info[k["what"]]["pdf_missing"] = True
     if rendered.jpegs:
         info["preview"] = docrender.preview(manifest, rendered, kind)
     elif kind == "xlsx":
@@ -774,7 +797,9 @@ def _deliver(ctx, kind, code, data, manifest, rendered, defects, base, seconds, 
         shown = "saved for this turn"
     lines = [f"File created and {shown}: {path.name}"
              + (f" (version {n} of the same {k['what']}; the earlier versions are kept)" if n > 1 else "")
-             + (f", and its PDF {pdf_name}" if pdf_name else "") + ". Do not write its path."]
+             + (f", and its PDF {pdf_name}" if pdf_name else "")
+             + (". Requested PDF not attached. Mention this limitation" if pdf and not pdf_name else "")
+             + ". Do not write its path."]
     if kind == "docx":
         blocks = manifest.get("blocks") or []
         heads = [_head(b) for b in blocks if b.get("kind") in ("heading", "article", "cv_section", "letter")][:14]

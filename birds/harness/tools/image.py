@@ -219,6 +219,14 @@ def generate_image(args: dict, ctx) -> str:
         return _REFUSED[lang].format(why=why)
 
     who = IG.caller()
+    if who and who.missing_edit_source:
+        raise IG.ImageError(
+            "bad_reference",
+            "Impossible d’identifier la bonne image. Invite la personne à cliquer sur « Retoucher » sous "
+            "l’image voulue ou à la joindre de nouveau. Ne génère pas d’image de remplacement."
+            if lang == "fr" else "The intended picture could not be identified. Ask the user to click Edit "
+            "under the right picture or attach it again. Do not generate a substitute picture.",
+        )
     prev, references = None, []
     if args.get("edit") == "change" or (who and who.edit_requested):
         # Only the server can supply new photos. In particular, do not look for files named by the model.

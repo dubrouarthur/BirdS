@@ -772,17 +772,18 @@ def test_ordinary_turn_keeps_the_trained_tool_block_and_ignores_the_canvas(monke
     assert not [e for e in events if e["type"] == "canvas"]
 
 
-def test_file_from_a_trained_tool_is_offered_in_the_canvas():
+def test_spreadsheet_from_a_trained_tool_is_one_native_workbook():
     from fastapi.testclient import TestClient
 
     app, llm = _app([_tool_call("make_sheet", title="Congés", columns=["Nom", "Jours"], rows=[["Ana", 3]]), "Voilà."])
     with TestClient(app) as client:
         events = _chat(client, "fais-moi un tableur des congés de l'équipe")
     answer = next(e for e in events if e["type"] == "answer")
-    # a sheet opens in the canvas like a deck or a document: one deliverable, one card (the file card is replaced)
-    assert answer["files"] and answer["canvas"]["open"] is True
-    assert answer["canvas"]["files"] == [answer["files"][0]["name"]]
-    assert answer["canvas"]["doc"]["sheet"] == {"columns": ["Nom", "Jours"], "rows": [["Ana", "3"]]}
+    entry, = answer["files"]
+    card, = answer["widgets"]
+    assert entry["data"] and entry["name"].endswith(".xlsx")
+    assert card["type"] == "workbook" and card["made"]["file"] == entry["name"]
+    assert not answer["canvas"] and not any(e["type"] == "canvas" for e in events)
 
 
 def test_invalid_canvas_is_ignored_and_oversized_refused():

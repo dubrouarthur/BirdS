@@ -229,11 +229,14 @@ def _headers_for(rec: dict, *, owner: str, key: bytes, policy: mcp.Policy, http_
                     return None
                 new = oauth.seal_bundle(key, fresh, owner=owner, url=rec["url"])
                 kept = swap(rec["id"], sealed, new) if swap is not None else new
+                if not kept:  # removed during refresh or the account store could not confirm the rotation
+                    return None
                 if kept != new:  # another turn refreshed it first: its pair is the good one
                     bundle = oauth.open_bundle(key, kept, owner=owner, url=rec["url"])
                 else:
                     bundle = fresh
-                    run.sealed[rec["id"]] = new
+                    if swap is None:
+                        run.sealed[rec["id"]] = new
             return {"Authorization": f"Bearer {bundle['a']}"}
         token = seal.open_sealed(key, sealed, owner=owner, url=rec["url"]) if sealed else None
         if kind != "none" and not token:
@@ -310,7 +313,7 @@ def attach(items: list[dict], *, owner: str, key: bytes, policy: mcp.Policy, wor
            deadline: float = LIST_DEADLINE_S, limit: int = MAX_TURN_TOOLS) -> ConnectorRun:  # fmt: skip
     """The person's connectors made ready for one turn: listed side by side, their tools named in a fixed order
     (connector order, then the server's order: a confirmation resumes with the same names), then the few this turn
-    offers. ``swap(id, old, new) -> kept``: writes an OAuth refresh back (the store's compare-and-replace)."""
+    offers. ``swap(id, old, new)`` returns the committed OAuth pair or None if none was confirmed."""
     run = ConnectorRun()
     jobs = []
     sent: dict[int, tuple[str, ...]] = {}
@@ -434,7 +437,10 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, studio_c
 
     async def call(st, op: str, owner: str, args: dict, lang: str = "fr") -> dict:
         try:
-            return await asyncio.to_thread(st.call, op, owner, args)
+            reply = await asyncio.to_thread(st.call, op, owner, args)
+            if not isinstance(reply, dict) or (op in ("save", "delete") and reply.get("ok") is not True):
+                raise store_mod.StoreError("store_error")
+            return reply
         except store_mod.StoreError as e:
             raise fail(409 if e.code.startswith("limit_") else 502, e.code if e.code in MESSAGES else "store_unreachable", lang) from None
         except Exception:  # noqa: BLE001 - network or database: never the details to the browser
@@ -574,8 +580,9 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, studio_c
         rec["tools"] = spec.clean_tools_listing(tools)
         rec["label"] = named(rec, info)
         sealed = seal.seal(cfg.key, secret, owner=me.owner, url=url)
+        saved = await _save(me, st, rec, sealed, lang)
         print(json.dumps({"event": "connector_connect", "tools": len(tools), "auth": akind}), flush=True)  # no URL
-        return {**await _save(me, st, rec, sealed, lang), "server": info, "tools": tools}
+        return {**saved, "server": info, "tools": tools}
 
     @app.get("/api/connectors/oauth/start")
     def connectors_oauth_start(request: Request, p: str = ""):
@@ -720,9 +727,19 @@ def for_request(conn: dict, *, words: str, lang: str, must=(), llm=None, tok=Non
     cfg: ChatConfig = conn["cfg"]
     swap = None
     if conn["storage"] == "account":
-        def swap(cid: str, old: str, new: str) -> str:
-            got = cfg.store.call("swap_secret", conn["user"], {"id": cid, "old": old, "new": new})
-            return new if got.get("ok") else (got.get("current") or new)
+        def swap(cid: str, old: str, new: str) -> str | None:
+            try:
+                got = cfg.store.call("swap_secret", conn["user"], {"id": cid, "old": old, "new": new})
+            except Exception:  # noqa: BLE001 - a failed refresh affects only this connector
+                return None
+            if not isinstance(got, dict):
+                return None
+            if got.get("ok") is True:
+                return new
+            # A concurrent deletion returns ok=false, current=null. A competing refresh
+            # returns its own sealed pair, still subject to the owner and URL checks.
+            current = got.get("current")
+            return current if got.get("ok") is False and isinstance(current, str) and current != old else None
     return attach(conn["items"], owner=conn["owner"], key=cfg.key, policy=cfg.policy, words=words, lang=lang,
                   must=tuple(must), llm=llm, tok=tok, cache_salt=cache_salt, http_factory=conn.get("http_factory"),
                   swap=swap)  # fmt: skip

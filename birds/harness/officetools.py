@@ -296,6 +296,10 @@ def read_map(ctx, path: Path, version: int, got: dict[int, Path], start: int = 0
     how = ("Map of the real file, ids in brackets. To change it: edit_office_file (operations by id)"
            + (" or run_office_script (a Python script run on the file)" if _runner_on(ctx) else "")
            + "; never rebuild it with make_slides / make_document / make_sheet.")
+    if path.suffix.lower() == ".xlsx":
+        how += (" Preserve occupied cells when adding columns. For a percentage change over time, follow the "
+                "time axis. Compare each requested series to its own previous value. Use 0.0% and leave an "
+                "undefined base blank. Check the first result for each series.")
     try:
         data = _read(path)
         prefix = f"{head}\nbase_revision={_revision(version, data)}\n{how} Pass this base_revision with the edit.\n"
@@ -677,7 +681,21 @@ def edit(agent, args: dict, run, ctx) -> str:
         from birds.harness import doccode
 
         images = doccode.insertion_images(ctx, ops)
-    after, log = officemap.apply(before, src.name, ops, images=images)
+    checks = [] if getattr(ctx, "agent_first", False) and src.suffix.lower() == ".xlsx" else None
+    after, log = officemap.apply(before, src.name, ops, images=images, formula_checks=checks)
+    if after is not None and checks:
+        # A first review happens before publishing any part of the batch. Allow an intentional
+        # blank input on an explicit repeat, never silently publish a new circular percentage.
+        key = hashlib.sha256(before + json.dumps(ops, sort_keys=True).encode()).digest()
+        cyclic = any(cycle for _, _, cycle in checks)
+        if cyclic or getattr(ctx, "_ratio_review", None) != key:
+            ctx._ratio_review = key
+            after = None
+            log = [f"refused {cell}: {why}" for cell, why, _ in checks]
+            log.append("No part of this batch was applied. Preserve the source columns. "
+                       "For time series compare each series to its own previous value, not another column.")
+            if not cyclic:
+                log.append("Only if the blank is an intentional future input, repeat the same operations.")
     if after is None:
         # nothing was written: the reasons stay on the turn (the answer says what was not done, never a silence)
         _keep(ctx, {"file": src.name, "name": fam[min(fam)].name, "version": version, "from": version,

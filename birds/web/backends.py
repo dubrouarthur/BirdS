@@ -1470,7 +1470,7 @@ class _DemoRun:
                 "charts": charts or [],
                 "web_images": web_images or [],
                 "code_checks": code_checks(content),
-                "widgets": widgets or [],
+                "widgets": widgets or getattr(self, "file_widgets", []),
                 **({"memo": m} if (m := self._memo(charts)) else {}),
                 **({"plan": plan} if plan else {}),
                 **({"picture_subject": picture_subject} if picture_subject else {}),
@@ -1528,7 +1528,9 @@ class _DemoRun:
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
         # the file is offered in the canvas too (a new version of the open one when it remakes it)
-        self.adopted = canvas_ref(tool, arguments, self.lang, getattr(self.req, "canvas", None))
+        self.file_widgets = hctx.widgets if tool == "make_sheet" else []
+        self.adopted = None if tool == "make_sheet" else canvas_ref(
+            tool, arguments, self.lang, getattr(self.req, "canvas", None))
         if self.adopted and self.adopted.get("open"):
             self.adopted["files"] = [entry["name"]]  # one deliverable, one card: the canvas card replaces the file
         self.extra_completion += len(json.dumps(arguments, ensure_ascii=False)) // 4
@@ -4114,6 +4116,8 @@ class HarnessBackend:
         edit_turn = False  # the canvas planned a change of the open deliverable (claims_unmade_change)
         edit_image = False  # explicit edit of an upload or a selected Bird picture
         data_prep = None  # data analysis hook (birds/harness/analysis/hooks.py): a table the harness computes on
+        workbook_final = False
+        history_refused = False
         plain = False  # the single agent answered a fresh request (no team, canvas, confirmation): the memo may keep it
         try:
             attach_dir = workspace if ephemeral else workspace / ATTACH_DIR
@@ -4511,13 +4515,22 @@ class HarnessBackend:
                 if getattr(data_prep, "workbook", False):
                     from birds.harness.workbook.hooks import act_event
 
+                    # The planner already handed recoverable edits to the agent. A final refusal or a
+                    # pending confirmation must never become a second write by another tool.
+                    history_refused = data_prep.planned.get("source") == "history"
+                    workbook_final = history_refused or data_prep.card.get("text_note") in ("refused", "confirm")
                     # the patch the harness just applied, replayed on the open grid while the answer streams
                     if (act := act_event(data_prep)) is not None:
                         ctx.emit(act)
                         agent._summing_up = True  # the work is done: the model sums it up, no tool redoes it
                 ctx.emit({"type": "user", "content": user_sent, "conv_lang": conv,
                           "conv_lang_src": "text" if decided else "ui"})  # fmt: skip
-                if pure_ocr and (image_texts or names):
+                if workbook_final:
+                    from birds.harness.agent import Run
+
+                    run = Run(lang=rl, answer=data_prep.text, stop_reason="answer")
+                    run.harness_answer = True
+                elif pure_ocr and (image_texts or names):
                     docs = [(Path(n).name, document_text(workspace / n, rl)) for n in names]
                     run = self._ocr_answer(image_texts + docs, image_usage, rl, cfg, time.monotonic() - t0)
                     image_usage = []  # already counted in run.report
@@ -4692,7 +4705,7 @@ class HarnessBackend:
                           "max": int(pol.get("max_steps") or 0)})  # fmt: skip
                 return
             out = run.lang if run.lang in ("fr", "en") else out
-            if run.stop_reason != "confirm" and (run.report or {}).get("engine_mode") != "work-docs":
+            if not workbook_final and run.stop_reason != "confirm" and (run.report or {}).get("engine_mode") != "work-docs":
                 if ctx.at_hand:  # a figure a run of this turn drew: the document made with it shows it in the canvas too
                     ctx.pictures = made_mod.with_run_pictures(ctx.pictures, workspace, run.files)
                 canvas_web.adopt_files(run, ctx, run.lang or lang, words,  # a trained tool's file: also in the canvas
@@ -4896,7 +4909,8 @@ class HarnessBackend:
             # the brand guard (birds/harness/brandguard.py), here and in the Agent's own answers and streams
             brand_hits = sorted(set(brand_hits) | set(getattr(run, "brand", None) or []))
             tidied.repairs.extend(f"brand_guard:{k}" for k in brand_hits)
-            if data_prep is not None:
+            # A partial log is not a downloadable revision. Its refusal is already in the answer.
+            if data_prep is not None and not history_refused:
                 widgets = [data_prep.card, *widgets]  # data analysis hook: the data card first
             # « Zéro chiffre inventé » (birds/harness/figures.py): every figure of the answer, found again in this
             # turn's tool results, files, cards and the user's words, or recomputed, or marked « non vérifié »; the
@@ -5024,7 +5038,7 @@ class HarnessBackend:
             # only fill up to three), so it is not made. An image edit already has the image card's actions.
             later = (stop_reason == "length" or (stop_reason == "answer" and _ns.wanted(content, shown, request_words))) \
                 and bool(content.strip()) and not api and not edit_image and len(first) < 3 and self._suggest_on(ctx) \
-                and not getattr(run, "ask", None) and not report.get("engine_mode")
+                and not workbook_final and not getattr(run, "ask", None) and not report.get("engine_mode")
             if stop_reason not in ("answer", "confirm", "length") and not api and content.strip() and not ctx.cancel.is_set():
                 # no full answer (cut by the time budget, the step budget, a loop): never a dead end, the next
                 # steps are written here, without the model (birds/harness/giveup.py)

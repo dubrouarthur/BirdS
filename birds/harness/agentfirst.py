@@ -13,7 +13,7 @@ words of the request:
 - the model keeps its own to-do list (``todo_write``, shown live as the plan card), lists what it can work with
   (``list_environment``), loads more tools when the catalogue is too long for one prompt (``search_tools``: the
   deferred tools of Claude Code / Kimi CLI), writes and edits text files by exact replacement (``write_file``,
-  ``edit_file``) and opens a deck, document, sheet or web app in the canvas (``create_in_canvas``);
+  ``edit_file``) and opens a deck, document or web app in the canvas (``create_in_canvas``);
 - a give-up while relevant tools were never tried is sent back once or twice with the list of those tools: the
   model decides what to try (a guard on the answer, never a call made for it);
 - the person can steer mid-run (« Envoyer maintenant à l'agent »): their message is read between two steps.
@@ -103,12 +103,11 @@ METHOD = {
         "pas » que lorsqu'aucun outil ne peut aider. Un modèle à remplir (budget, planning, suivi) demandé sans "
         "chiffres : remplis-le de valeurs d'exemple annoncées comme telles, avec ses formules écrites dans les "
         "cellules (« =SUM(B2:B6) » dans make_sheet), plutôt que de refuser. list_environment montre les fichiers, livrables et "
-        "connecteurs de la conversation. search_tools charge les autres outils de Bird. Pour une révision, pars de "
+        "connecteurs de la conversation. search_tools charge les autres outils de Bird. Pour réviser un fichier Office, pars de "
         "la dernière version. Si Bird fournit son script, adapte ce script avec l’outil d’origine et path. Sinon, "
-        "utilise read_file puis edit_office_file. Préserve le reste du fichier. Une présentation, un document ou "
-        "un tableur demandé est un livrable. La demande n'est faite "
-        "que lorsque tu l'as produit avec son outil (make_slides, make_document, make_sheet ou create_in_canvas) ; "
-        "une fiche ou une recherche n'en est que la matière, jamais la réponse. Une conversation simple, "
+        "utilise read_file puis edit_office_file. Préserve le reste du fichier. Pour créer un fichier, utilise "
+        "make_slides pour PowerPoint, make_document pour Word et make_sheet pour Excel. Livre le fichier demandé. "
+        "Une fiche ou une recherche n'en est que la matière, jamais la réponse. Une conversation simple, "
         "une traduction ou une question que tu sais traiter seul se répondent directement, sans outil. Avant de "
         "conclure, vérifie que tout ce qui est demandé est fait, puis réponds brièvement en disant ce que tu as fait."
         + REPORT["fr"]
@@ -124,11 +123,10 @@ METHOD = {
         "cannot » only when no tool can help. A template to fill (budget, schedule, tracker) asked for without "
         "figures: fill it with example values labelled as such, with its formulas written in the cells "
         "(« =SUM(B2:B6) » in make_sheet), rather than refuse. list_environment shows the conversation's files, deliverables and "
-        "connectors. search_tools loads Bird's other tools. Edit the latest version in place, preserving everything "
-        "else. When Bird provides its script, edit that script with the original tool and path. Otherwise use "
-        "read_file then edit_office_file. A presentation, a document or a "
-        "spreadsheet asked for is a deliverable: the request is done only once you have produced it with its tool "
-        "(make_slides, make_document, make_sheet or create_in_canvas); a card or a search is only its material, "
+        "connectors. search_tools loads Bird's other tools. Edit the latest version of the requested Office file in "
+        "place, preserving everything else. When Bird provides its script, use the original tool and path. Otherwise use "
+        "read_file then edit_office_file. For new files, use make_slides for PowerPoint, make_document for Word "
+        "and make_sheet for Excel. Deliver the requested file. A card or a search is only its material, "
         "never the answer. Small talk, a translation or a "
         "question you can handle "
         "alone are answered directly, with no tool. Before you finish, check that everything asked is done, then "
@@ -154,10 +152,7 @@ def _names(text: str, writers: dict[str, str]) -> str:
 
 def method(lang: str, *, deck: bool, docs: bool) -> str:
     """Keep instructions consistent with the tools visible on this deployment."""
-    text = _names(METHOD[lang], replacements(deck=deck, docs=docs))
-    if deck and docs:
-        text = text.replace(" ou create_in_canvas", "").replace(" or create_in_canvas", "")
-    return text
+    return _names(METHOD[lang], replacements(deck=deck, docs=docs))
 
 
 HINT = {
@@ -351,7 +346,8 @@ def schemas(deferred: list[dict], canvas: bool, office: dict | None = None, deck
                        ["query"]))  # fmt: skip
     if canvas:
         kinds = canvas_kinds(writers)
-        route = _names("For presentations use make_slides, for Word use make_document, for workbooks use make_sheet. ",
+        route = _names("For new presentations use make_slides, for new Word files use make_document, "
+                       "for new Excel workbooks use make_sheet. ",
                        writers)
         out.append(_fn("create_in_canvas", route + "Build a new " + ", ".join(kinds) +
                        " beside the chat. Code means a web page, app or game. Give the complete request with "
@@ -383,6 +379,22 @@ _CANVAS_OFFICE = {"deck": "make_slides", "doc": "make_document"}
 
 def canvas_kinds(writers: dict[str, str]) -> list[str]:
     return [kind for kind, tool in _CANVAS_OFFICE.items() if tool not in writers] + ["code"]
+
+
+def _spreadsheet_help(ctx) -> str:
+    """A stale sheet call must never open a second editor. Only suggest editors offered this turn."""
+    office = getattr(ctx, "office", None) or {}
+    native = getattr(ctx, "docs_native", False)
+    lines = ["The canvas cannot create a spreadsheet. Nothing changed."]
+    if office.get("workbook"):
+        lines.append("To change the open table, use edit_workbook with its name.")
+    if office.get("files"):
+        lines.append("For an existing .xlsx, use read_file then edit_office_file with its base_revision.")
+        if native:
+            lines.append("If Bird provided the current script, use make_excel with path and replace or code.")
+    writer = "make_excel with a birdsheet Python script in code" if native else "make_sheet with title, columns and rows"
+    lines.append(f"Only for a new workbook, use {writer}.")
+    return " ".join(lines)
 
 
 def public_research_allowed(request: str) -> bool:
@@ -671,7 +683,9 @@ def call(agent, name: str, raw_args, gen: int, run, ctx):
         if errors:
             where = "/".join(str(p) for p in errors[0].absolute_path) or "arguments"
             err = f"invalid arguments for {name} ({where}): {errors[0].message[:160]}"
-            if name == "create_in_canvas":
+            if name == "create_in_canvas" and args.get("kind") == "sheet":
+                err = _spreadsheet_help(ctx)
+            elif name == "create_in_canvas":
                 writer = native_writers(ctx).get(_CANVAS_OFFICE.get(str(args.get("kind")), ""))
                 if writer:
                     err = writer_help(writer)
@@ -1017,16 +1031,12 @@ def _search(agent, args: dict, run, ctx) -> str:
 def _canvas(agent, args: dict, run, ctx) -> str:
     from birds.harness import guard
 
+    if args.get("kind") == "sheet":
+        raise guard.ToolError(_spreadsheet_help(ctx))
     if not getattr(agent, "_canvas_ok", False):
         raise guard.ToolError("the canvas is not available here: use make_document, make_slides or make_sheet")
     if writer := native_writers(ctx).get(_CANVAS_OFFICE.get(str(args["kind"]), "")):
         raise guard.ToolError(writer_help(writer))
-    if str(args["kind"]) == "sheet":
-        # a table is already open in Bird's spreadsheet: a change of it is edit_workbook, never a second element
-        # of another kind (owner's report 11/12/2026, workbook/agenttool.py); sent back once, then the model's call
-        from birds.harness.workbook import agenttool
-
-        agenttool.no_new_table(ctx, "create_in_canvas")
     run.canvas_ask = {"kind": str(args["kind"]), "request": str(args["request"])[:12_000]}
     return "The canvas opens and builds it now."
 

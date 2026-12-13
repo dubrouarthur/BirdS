@@ -1,5 +1,4 @@
-// Serialize just the local commit, never the network request. Recheck the
-// conversation after IndexedDB as the tab or the active file may have changed.
+// Serialize local commits. Other tabs can change any file during IndexedDB writes.
 import { b64ToBytes, store } from "./core.js";
 import { revisions, includeRevisions, keepGenerated, generatedKey, load } from "./keep.js";
 import { nextOfficeName } from "./made-data.js";
@@ -18,14 +17,15 @@ export async function verifiedSize(name,{kind,blocks,data,sha256},inspect) {
 }
 
 export function saveRevision({conv,turn,file,next,L,valid,commit}) {
-  const read = () => conv.temp ? null : store.json("bird.conv." + conv.id, null);
+  const read = () => conv.temp ? null : store.get("bird.conv." + conv.id);
   const available = found => nextOfficeName({
     attachments:conv.attachments,
     turns:[...conv.turns, ...Array.from(found.values(),files => ({role:"assistant",files}))],
   },file);
   async function save() {
     if (!valid()) throw new Error("changed");
-    const found = revisions(conv, read());
+    const snapshot = read();
+    const found = revisions(conv, JSON.parse(snapshot));
     const name = available(found);
     if (!name) throw new Error("versions");
     if (name !== next.name && !window.confirm(L(
@@ -39,7 +39,7 @@ export function saveRevision({conv,turn,file,next,L,valid,commit}) {
       for (const [t,files] of found) for (const f of files)
         if (!f.data) f.data = saved.get("generated/" + generatedKey(t,f))?.content || null;
     }
-    if (!valid() || available(revisions(conv,read())) !== name) throw new Error("changed");
+    if (!valid() || read() !== snapshot || available(found) !== name) throw new Error("changed");
     includeRevisions(found);
     (turn.files ||= []).unshift(next);
     commit(kept);

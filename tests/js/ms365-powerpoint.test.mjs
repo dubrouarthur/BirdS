@@ -215,6 +215,42 @@ test("lost write, failed sync or change of slide during verification always requ
   }
 });
 
+test("rewriting a formatted title cannot silently undo the approved appearance or layout",async()=>{
+  for(const [field,change] of [
+    ["font",h=>h.font.name="Calibri"],["size",h=>h.font.size--],["colour",h=>h.font.color="#FFFFFF"],
+    ["weight",h=>h.font.bold=false],["alignment",h=>h.alignment="Left"],["list",h=>h.bullets=true],
+    ["position",h=>h.shape.left++],["width",h=>h.shape.width--],["order",h=>h.shape.zOrderPosition++],
+    ["placeholder",h=>h.placeholder.type="Subtitle"],["text frame",h=>h.hasText=false],
+  ]) {
+    const h=mock();
+    h.shape.type="Placeholder";
+    h.font.name="Georgia";
+    h.font.bold=true;
+    h.alignment="Center";
+    const source=await readPowerPoint(h.api);
+    // The text was written, but the host dropped formatting or moved the title at the next sync.
+    h.beforeSync=host=>{if(host.writes.length) change(host);};
+    await assert.rejects(source.apply("New title"),{message:"verify"},field);
+    assert.equal(h.text,"New title");
+    await assert.rejects(source.apply("Try again"),{message:"changed"});
+    assert.deepEqual(h.writes,[{id:"7",value:"New title"}]);
+  }
+});
+
+test("readback stays on the approved shape when rewriting collapses the selection",async()=>{
+  const h=mock();
+  h.font.name="Georgia";
+  h.selected={isNullObject:false,start:0,length:h.text.length};
+  const source=await readPowerPoint(h.api);
+  h.beforeSync=host=>{if(host.writes.length) {
+    host.shapes=0;
+    host.selected={isNullObject:true};
+  }};
+  assert.equal(await source.apply("Shorter"),"Shorter");
+  assert.equal(h.font.name,"Georgia");
+  assert.deepEqual(h.writes,[{id:"7",value:"Shorter"}]);
+});
+
 test("raw host errors never escape in the error message",async()=>{
   await assert.rejects(readPowerPoint({run(){throw new Error("Confidential slide contents");}}),{message:"unsupported"});
 });

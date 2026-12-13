@@ -223,6 +223,24 @@ class Catalogue:
         except (KeyError, TypeError, ValidationError, ValueError):
             raise self.error(503, "unavailable", "could not verify subscription data") from None
 
+    def save(self, body: PlanBody):
+        # SQL replaces the entire access object. Omitted rights are not grants.
+        plan = body.model_dump(exclude={"access"})
+        changes = body.access.model_dump(exclude_unset=True)
+        if changes:
+            access = body.access.model_dump()
+            if body.version and changes.keys() != access.keys():
+                # Only a partial update needs a read. Keep the submitted version
+                # so the SQL write still detects a concurrent change after it.
+                current = next((p for p in self.call("list")["plans"] if p["id"] == body.id), None)
+                if current is None:
+                    raise self.error(404, "not_found", "subscription not found")
+                if current["version"] != body.version:
+                    raise self.error(409, "conflict", "subscription has changed")
+                access = current["access"] | changes
+            plan["access"] = access
+        return self.call("save", plan=plan)
+
     def attach(self, rows):
         # One lookup per page. A failed catalogue read must leave the other admin actions available.
         if not rows:
@@ -249,8 +267,7 @@ def register(app, accounts, *, settings, gate, rpc, uid_of, api_error, audit):
         session = gate(request, write=True)
         ok = False
         try:
-            # A client predating access controls must never reset an existing policy.
-            response = catalogue.call("save", plan=body.model_dump(exclude={"access"} - body.model_fields_set))
+            response = catalogue.save(body)
             ok = True
             return response
         finally:

@@ -435,10 +435,10 @@ def _nextsteps_off() -> bool:
 
 
 SAID = {
-    "fr": {"made": "Le classeur « {title} » est ouvert dans le Classeur : {sheets}, {rows}.",
+    "fr": {"made": "Le fichier Excel « {title} » contient {sheets} et {rows}.",
            "sheets": ("1 onglet", "{n} onglets"), "rows": ("1 ligne", "{n} lignes"),
            "missing": "À compléter dans le classeur : {items}."},
-    "en": {"made": "The workbook “{title}” is open in the Classeur: {sheets}, {rows}.",
+    "en": {"made": "The Excel workbook “{title}” contains {sheets} and {rows}.",
            "sheets": ("1 sheet", "{n} sheets"), "rows": ("1 row", "{n} rows"),
            "missing": "Still to complete in the workbook: {items}."},
 }  # fmt: skip

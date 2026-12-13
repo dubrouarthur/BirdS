@@ -177,14 +177,37 @@ def _newer_version(workspace: Path, name: str) -> bool:
         return False
 
 
-def _as_seen(path: Path, st) -> bool:
+def _delivery_copy(root: Path, path: Path, latest: Path) -> bool:
+    """Only the request's exact duplicate from a previous answer, never a canvas or an output."""
+    from birds.harness.tools.actions import MADE_DIR, NOW_TURN
+
+    turn = latest.parent
+    if (turn.parent != root / MADE_DIR or not re.fullmatch(r"[0-9]{4}", turn.name)
+            or int(turn.name) >= NOW_TURN or latest.name != path.name):
+        return False
+    try:
+        return (not turn.parent.is_symlink() and not turn.is_symlink() and not latest.is_symlink()
+                and latest.stat().st_size == path.stat().st_size and latest.read_bytes() == path.read_bytes())
+    except OSError:
+        return False
+
+
+def _as_seen(path: Path, st, mirror: Path | None = None) -> bool:
     """Before the agent loop takes the turn: the request's own copy of an .xlsx becomes the workbook as the person
     sees it, the browser's patch log replayed (``st``). The loop's office tools (read_file, edit_office_file,
     run_office_script) open the file on disk: without this they started again from the file as first attached and
     the changes of the earlier turns were lost in the version they delivered (live 11/12/2026, « ventes-2025.xlsx »:
     turn 1's « Synthèse » sheet and chart were missing from turn 2's file). Only a file with a patch log (a web
     request, whose workspace is its own temporary copy); never raises."""
-    temp = None
+    temps = []
+
+    def stage(target, content):
+        with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as f:
+            temp = Path(f.name)
+            temps.append(temp)
+            f.write(content)
+        return temp
+
     try:
         if not st.history or path.suffix.lower() != ".xlsx":
             return True
@@ -193,16 +216,26 @@ def _as_seen(path: Path, st) -> bool:
         data, _, _, report = E.save(st, "xlsx")
         if not data or report.get("lost"):
             return False
-        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
-            temp = Path(f.name)
-            f.write(data)
-        temp.replace(path)
+        rendered = stage(path, data)
+        if mirror is None:
+            rendered.replace(path)
+        else:
+            # The table reader opens the attachment, whereas Office resolves the prior delivery.
+            # Prepare both copies before publishing either. Roll back if the second rename fails.
+            twin = stage(mirror, data)
+            original = stage(path, path.read_bytes())
+            rendered.replace(path)
+            try:
+                twin.replace(mirror)
+            except OSError:
+                original.replace(path)
+                raise
         return True
     except Exception:  # noqa: BLE001 - never leave part of the workbook on disk
         log.warning("workbook not materialized for the agent loop")
         return False
     finally:
-        if temp is not None:
+        for temp in temps:
             temp.unlink(missing_ok=True)
 
 
@@ -287,7 +320,13 @@ def stage_xlsx(workspace, names, patches, selection, lang):
         return None
     st, error = load(path, path.name, log_entries, lang)
     versions = officetools.versions(workspace, path.name)
-    if error or versions.get(max(versions, default=0)) != path.resolve() or not _as_seen(path, st):
+    latest = versions.get(max(versions, default=0))
+    if error or latest is None:
+        return _blocked(st, lang, HISTORY_ERROR[lang])
+    mirror = latest if latest != path.resolve() else None
+    if mirror and not _delivery_copy(root, path, mirror):
+        return _blocked(st, lang, HISTORY_ERROR[lang])
+    if not _as_seen(path, st, mirror):
         return _blocked(st, lang, HISTORY_ERROR[lang])
     return st
 

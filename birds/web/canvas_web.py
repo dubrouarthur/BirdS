@@ -2982,9 +2982,20 @@ def _adopt(run, ctx, lang: str, words: str = "", open_canvas: dict | None = None
            mode: str = "server") -> None:  # fmt: skip
     if getattr(run, "canvas", None):
         return
+    # make_sheet writes a real Excel workbook. Converting its arguments to the old grid as well
+    # would open a competing, lossy copy and send it back as the target of the next edit.
+    # A legacy reference without a file can still resolve its original canvas.
+    has_book = any(str(f).lower().endswith((".xlsx", ".xlsm")) for f in getattr(run, "files", None) or [])
+    if has_book and any(isinstance(w, dict) and w.get("type") == "workbook" and w.get("made")
+                        for w in getattr(run, "widgets", None) or []):
+        from birds.harness.workbook import made
+
+        made.finish(run, ctx, lang)
     docs = []
     for s in getattr(run, "steps", []) or []:
         if s.tool not in turn.FILE_TOOLS or s.error or not isinstance(s.arguments, dict):
+            continue
+        if s.tool == "make_sheet" and has_book:
             continue
         doc = convert.from_tool(s.tool, s.arguments, lang)
         if doc is not None and not _empty_sheet(doc):

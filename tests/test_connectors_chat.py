@@ -465,6 +465,42 @@ def test_an_expired_oauth_access_is_refreshed_and_the_rotated_pair_goes_back(wor
     assert any(e["type"] == "answer" and "Réunion budget 2027" in e["content"] for e in events)
 
 
+@pytest.mark.parametrize("outcome", ["removed", "refused", "invalid", "exception", "other_turn", "saved"])
+def test_account_refresh_never_uses_an_unconfirmed_rotation(world, monkeypatch, outcome):
+    """Deletion or reconnection while OAuth is renewing. Only a committed pair can reach the mock server."""
+    key = b"x" * 32
+    old = oauth.seal_bundle(key, {"a": "old", "e": 1}, owner=UID, url=fx.AGENDA)
+    winner = oauth.seal_bundle(key, {"a": "concurrent"}, owner=UID, url=fx.AGENDA)
+    world["agenda"].access.add("concurrent" if outcome == "other_turn" else "candidate")
+    monkeypatch.setattr(oauth, "refresh", lambda *a, **k: {"a": "candidate"})
+    attempts = []
+
+    def store_call(op, owner, args):
+        attempts.append((op, owner, args["old"] == old))
+        if outcome == "exception":
+            raise chat_store.StoreError("not_found")
+        # A concurrent delete returns current=null in bird_connectors (migration 0019).
+        return {"removed": {"ok": False, "current": None}, "refused": {}, "invalid": {"ok": "false"},
+                "other_turn": {"ok": False, "current": winner}, "saved": {"ok": True}}[outcome]
+
+    cfg = CC.ChatConfig(key=key, policy=mcp.Policy(), store=SimpleNamespace(call=store_call), secret=SECRET)
+    items = [{"id": CC.connector_id(fx.AGENDA), "url": fx.AGENDA, "auth": {"kind": "oauth"},
+              "label": "Agenda", "sealed": old},
+             {"id": CC.connector_id(fx.CARNET), "url": fx.CARNET, "auth": {"kind": "none"}, "label": "Carnet"}]
+    run = CC.for_request({"storage": "account", "cfg": cfg, "owner": UID, "user": UID, "items": items},
+                         words="Agenda and notes", lang="en")
+    try:
+        assert attempts == [("swap_secret", UID, True)]
+        assert "Carnet" in run.labels and "sealed" not in run.event("account")
+        if outcome in ("saved", "other_turn"):
+            assert "Agenda" in run.labels and not run.unavailable
+        else:
+            assert run.unavailable == ["Agenda"] and not world["agenda"].log
+            assert all(t.info["server"] == "Carnet" for t in run.extras)
+    finally:
+        run.close()
+
+
 # ---------------------------------------------------------------- a turn with connectors
 
 
@@ -606,6 +642,20 @@ def test_account_storage_keeps_the_secret_server_side(world, monkeypatch):
         assert any(e["type"] == "answer" and "Réunion budget 2027" in e["content"] for e in events)
         cid = listed["connectors"][0]["id"]
         assert c.delete(f"/api/connectors/{cid}").json()["ok"] and not mem.data[UID]
+
+
+@pytest.mark.parametrize("ack", [{}, {"ok": False}, {"ok": "true"}, {"ok": 1}])
+def test_account_connector_requires_an_explicit_save_or_delete_receipt(world, monkeypatch, ack):
+    monkeypatch.setattr(identity, "current", lambda request: identity.Identity(UID, "bird@example.org", "free"))
+    store = SimpleNamespace(call=lambda op, *_: {"connectors": []} if op == "list" else ack)
+    monkeypatch.setattr(chat_store, "from_settings", lambda s: store)
+    with TestClient(create_app(settings())) as c:
+        tok = card(c, "ajoute le connecteur Carnet")["candidates"][0]["token"]
+        create = c.post("/api/connectors/connect", json={"token": tok, "lang": "en"})
+        remove = c.delete("/api/connectors/" + CC.connector_id(fx.CARNET))
+        for reply in (create, remove):
+            assert reply.status_code == 502 and "store_unreachable" in reply.text
+            assert "connected" not in reply.json() and "ok" not in reply.json()
 
 
 def test_without_connectors_the_ordinary_turn_is_unchanged(world):

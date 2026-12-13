@@ -28,6 +28,7 @@ import time
 import unicodedata
 from dataclasses import dataclass, field
 from functools import lru_cache
+from html.parser import HTMLParser
 from pathlib import Path
 
 from .patterns import PATTERNS
@@ -150,22 +151,77 @@ def drop_self_references(text: str) -> str:
     return _SELF_REF.sub("", text)
 
 
+class _PageStyles(HTMLParser):
+    """Find real styles, ignoring examples in comments or scripts. Keep the source markup intact."""
+
+    def __init__(self):
+        super().__init__()
+        self.first = self.kit = None
+
+    def handle_starttag(self, tag, attrs):
+        fields = dict(attrs)
+        if tag != "style" and (tag != "link" or "stylesheet" not in (fields.get("rel") or "").lower().split()):
+            return
+        if self.first is None:
+            self.first = self.getpos()
+        href = fields.get("href") or ""
+        if tag == "link" and not self.kit and re.fullmatch(r"(?:(?:\.\.?/)+|/)?kit\.css(?:[?#].*)?", href):
+            self.kit = self.getpos(), self.get_starttag_text()
+
+
+def _link_kit(page: dict) -> str:
+    """The preview omits CSS linked only by a sibling. Link the kit before each page's own overrides."""
+    html = page["text"]
+    styles = _PageStyles()
+    try:
+        styles.feed(html)
+    except (ValueError, AssertionError):
+        return html  # malformed declaration in a user page: leave the original intact
+
+    def offset(pos):
+        line, column = pos
+        return sum(len(s) + 1 for s in html.split("\n", line - 1)[:-1]) + column
+
+    path = "../" * page.get("name", "").count("/") + KIT_NAME
+    tag = f'<link rel="stylesheet" href="{path}">'
+    if styles.kit:
+        pos, previous = styles.kit
+        at = offset(pos)
+        if html[at:at + len(previous)] != previous:
+            return html
+        # A copied link may be one directory off. Keep the query, attributes and quote style.
+        tag = re.sub(r"""(\shref\s*=\s*['"]?)(?:(?:\.\.?/)+|/)?kit\.css(?=[?#"'\s>])""",
+                     lambda m: m[1] + path, previous, count=1, flags=re.I)
+        if pos == styles.first:
+            return html[:at] + tag + html[at + len(previous):]
+        html = html[:at] + html[at + len(previous):]
+    if styles.first:
+        at = offset(styles.first)
+    elif end := re.search(r"</head\s*>", html, re.I):
+        at = end.start()
+    else:
+        start = re.search(r"<head\b[^>]*>", html, re.I) or re.search(r"<html\b[^>]*>", html, re.I)
+        at = start.end() if start else 0
+    return html[:at] + tag + "\n" + html[at:]
+
+
 def guard_patch(files: list[dict], base_files: list[dict]) -> list[dict]:
     """A patch turn on a kit page: the files the model rewrote, without self-defined custom properties (the same
     cycle as on creation). kit.css itself is never taken from the model (``code.merge`` refuses a file not shown)."""
     if not has_kit(base_files):
         return files
-    return [dict(f, text=drop_self_references(f["text"])) if f.get("lang") in ("css", "html") and
-            f.get("name") != KIT_NAME else f for f in files]  # fmt: skip
-
-
-_LINK_KIT = '<link rel="stylesheet" href="kit.css">'
+    bird = any(f.get("name") == KIT_NAME and "kit.css — le kit de Bird" in f["text"][:200] for f in base_files)
+    out = []
+    for f in files:
+        if f.get("lang") in ("css", "html") and f.get("name") != KIT_NAME:
+            text = _link_kit(f) if bird and f["lang"] == "html" and not own_design([f]) else f["text"]
+            f = dict(f, text=drop_self_references(text))
+        out.append(f)
+    return out
 
 
 def apply_kit(files: list[dict]) -> list[dict]:
-    """A web page with Bird's kit: kit.css added right after the entry, and linked first in its head (the page's own
-    styles come after it and win). Anything else (a script, an SVG, a page that already has the kit) is returned as
-    it is. Pure: new dicts."""
+    """Add the kit once and link it from each HTML page. Pure: new dicts."""
     # a kit.css the model wrote itself (against the rule) is not Bird's: dropped, Bird's own is added below
     out = [dict(f) for f in files if f.get("name") != KIT_NAME or f.get("text") == kit_css()]
     for f in out:
@@ -174,22 +230,13 @@ def apply_kit(files: list[dict]) -> list[dict]:
     entry = next((f for f in out if f.get("name", "").lower() == "index.html"), None) or next(
         (f for f in out if f.get("lang") == "html"), None
     )
-    if entry is None or has_kit(out):
+    if entry is None:
         return out
-    html = entry["text"]
-    if "kit.css" not in html:
-        m = re.search(r"<link\b[^>]*rel=[\"']?stylesheet[^>]*>|<style\b", html, re.I) or re.search(
-            r"</head\s*>", html, re.I
-        )
-        if m:
-            html = html[: m.start()] + _LINK_KIT + "\n" + html[m.start() :]
-        else:
-            m = re.search(r"<head\b[^>]*>", html, re.I) or re.search(r"<html\b[^>]*>", html, re.I)
-            at = m.end() if m else 0
-            html = html[:at] + ("\n" if at else "") + _LINK_KIT + "\n" + html[at:]
-        entry["text"] = html
-    i = out.index(entry)
-    out.insert(i + 1, {"name": KIT_NAME, "lang": "css", "text": kit_css()})
+    for f in out:
+        if f is entry or (f.get("lang") == "html" and not own_design([f])):
+            f["text"] = _link_kit(f)
+    if not has_kit(out):
+        out.insert(out.index(entry) + 1, {"name": KIT_NAME, "lang": "css", "text": kit_css()})
     return out
 
 
@@ -661,8 +708,9 @@ _FREE_DESIGN = {
           "clair et un thème sombre ; contraste AA (4,5:1) pour tout texte et tout bouton, dans les deux thèmes ; "
           "police système (system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif) et une échelle de tailles "
           "fluide (clamp) ; espacements réguliers ; varie la composition selon le sujet (ouverture de magazine, "
-          "index, récit illustré…) avec une action claire. Sur plusieurs pages, relie chaque fichier et signale "
-          "la page active. Une application s'ouvre sur un état utile (des éléments de départ "
+          "index, récit illustré…) avec une action claire. Sur plusieurs pages, relie le CSS partagé par chemin "
+          "relatif, conserve la navigation au clavier et marque le lien actif avec aria-current=\"page\". "
+          "Une application s'ouvre sur un état utile (des éléments de départ "
           "vraisemblables, jamais un écran vide) ; un tableau a son thead, des lignes alternées, les nombres alignés "
           "à droite, et défile horizontalement à 360 px ; focus visible ; un graphique est dessiné dans son "
           "conteneur, à sa largeur.",
@@ -672,7 +720,8 @@ _FREE_DESIGN = {
           "AA contrast (4.5:1) for every text and every button, in both themes; the system font (system-ui, "
           "-apple-system, \"Segoe UI\", Roboto, sans-serif) and a fluid type scale (clamp); regular spacing "
           "and a layout suited to the subject (magazine opening, index, visual story…) with one clear action. "
-          "On multi-page sites, link each file and mark the active page. An app opens on a "
+          "On multi-page sites, link shared CSS with relative paths, keep navigation keyboard-accessible "
+          "and mark the active link with aria-current=\"page\". An app opens on a "
           "useful state (plausible starting items, never an empty screen); a table has its thead, striped rows, "
           "numbers aligned right, and scrolls horizontally at 360 px; visible focus; a chart is drawn inside its "
           "container, at its width.",
@@ -815,6 +864,18 @@ def api_context(kit: dict | None, lang: str = "fr") -> str:
     return "\n\n".join([_api_entry(n, lg) for n in names] + [_FREE_RULES[lg]])
 
 
+_SITE_EDIT = {
+    "fr": "Pour une retouche de site, pars de la dernière version et conserve les modifications manuelles. "
+          "Suis le CSS réellement chargé sur chaque page visée, jusqu’aux règles qui gagnent en clair et en sombre. "
+          "Une variable inutilisée ne prouve rien. Traite aussi les photos et légendes demandées. Vérifie les chemins "
+          "relatifs, les textes alternatifs, la navigation et le rendu à 360 et 1280 px. Signale les points non vérifiés.",
+    "en": "For a site edit, start from the latest revision and preserve manual changes. Follow the CSS actually loaded "
+          "on each requested page through the winning light and dark rules. An unused variable proves nothing. "
+          "Include requested photos and captions. Check relative paths, alt text, navigation and layout at 360 and "
+          "1280 px. Say what remains unverified.",
+}
+
+
 def edit_context(kit: dict | None, lang: str = "fr") -> str:
     """What an edit of a page (a code patch, « Corriger avec Bird ») is shown besides its files: the preview's facts
     for a page a model wrote freely (``free_page``: Bird 35B), and the data part (``api_context``). '' for the small
@@ -823,7 +884,7 @@ def edit_context(kit: dict | None, lang: str = "fr") -> str:
         return ""
     lg = "en" if lang == "en" else "fr"
     data = api_context(kit, lg)
-    return "\n\n".join([_FRAME_FACTS[lg]] + ([data] if data else []))
+    return "\n\n".join([_FRAME_FACTS[lg], _SITE_EDIT[lg]] + ([data] if data else []))
 
 
 def _api_entry(n: str, lg: str) -> str:

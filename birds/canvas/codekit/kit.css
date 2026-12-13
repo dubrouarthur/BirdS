@@ -211,6 +211,10 @@ textarea {
 .nav a[aria-current] {
   color: var(--ink);
 }
+.nav a[aria-current="page"] {
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+}
 .menu-btn {
   display: none;
   /* a long name beside it never squeezes « Menu » onto two lines (« Men / u », seen at 360 px) */
@@ -737,9 +741,11 @@ select.input {
   .nav {
     display: none;
     position: absolute;
-    top: 64px;
+    top: 100%;
     left: 0;
     right: 0;
+    max-height: calc(100dvh - 100%);
+    overflow-y: auto;
     flex-direction: column;
     gap: 0;
     background: var(--bg);
@@ -750,6 +756,24 @@ select.input {
   }
   .nav a {
     padding: 14px 20px;
+  }
+  /* Sans bouton Menu, conserver les liens accessibles au toucher et au clavier. */
+  .site-head .bar:not(:has(> .menu-btn)) {
+    flex-wrap: wrap;
+    gap: 4px;
+    padding-block: 8px;
+  }
+  .site-head .bar:not(:has(> .menu-btn)) > .nav {
+    display: flex;
+    position: static;
+    flex-flow: row wrap;
+    flex-basis: 100%;
+    max-height: 40dvh;
+    border: 0;
+  }
+  .site-head .bar:not(:has(> .menu-btn)) > .nav a {
+    padding: 10px 12px;
+    min-height: 44px;
   }
   .facts {
     grid-template-columns: 1fr;

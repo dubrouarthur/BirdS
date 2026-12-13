@@ -205,20 +205,28 @@ export function remoteQuiz({ url, lang, t, scope = "", onResult }) {
     const bar = h("div", { class: "ac-bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": String(n), "aria-valuenow": String(at + 1), "aria-label": t("quiz.qOf", at + 1, n) },
       h("span", { style: { width: `${((at + 1) / n) * 100}%` } }));
     const count = h("span", { class: "ac-muted" });
-    const next = button("", () => {
-      if (at < n - 1) at += 1;
-      else if (answers.includes(null)) at = answers.indexOf(null);
-      else return send();
+    const last = at === n - 1;
+    const finish = () => {
+      if (!answers.includes(null)) return send();
+      at = answers.indexOf(null);
       question();
-    });
+    };
+    const next = button(t("quiz.next"), last ? finish : () => { at += 1; question(); });
+    // Once the last question is answered, preserve free review and offer a direct
+    // route to the next gap or submission, including after reloading the quiz.
+    const shortcut = h("div", { class: "ac-quiz-shortcut" });
     const update = () => {
       remember();
       count.textContent = t("quiz.answered", answers.filter((a) => a !== null).length, n);
-      const last = at === n - 1;
       const missing = answers.indexOf(null);
-      next.textContent = !last ? t("quiz.next") : missing < 0 || missing === at ? t("quiz.send") : t("quiz.missing", missing + 1);
-      next.disabled = last && missing === at;
-      next.classList.toggle("ac-btn-primary", last && missing < 0);
+      const label = missing < 0 || missing === at ? t("quiz.send") : t("quiz.missing", missing + 1);
+      if (last) {
+        next.textContent = label;
+        next.disabled = missing === at;
+        next.classList.toggle("ac-btn-primary", missing < 0);
+      } else if (answers[n - 1] !== null && answers[at] !== null) {
+        fill(shortcut, button(label, finish, { class: "ac-btn ac-btn-primary" }));
+      }
     };
     update();
     fill(body,
@@ -226,7 +234,7 @@ export function remoteQuiz({ url, lang, t, scope = "", onResult }) {
       choiceGroup(q, lang, name, answers[at], (pick) => { answers[at] = pick; update(); }),
       h("div", { class: "ac-quiz-nav" },
         at > 0 ? button(t("quiz.prev"), () => { at -= 1; question(); }, { class: "ac-btn ac-btn-quiet" }) : h("span"),
-        count, next));
+        count, next), shortcut);
     body.querySelector(".ac-q-text")?.focus();
   }
 

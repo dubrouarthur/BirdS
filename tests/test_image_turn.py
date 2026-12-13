@@ -172,6 +172,29 @@ def test_version_number_never_selects_another_series_or_the_wrong_latest_image()
     assert for_turn(WHO, ChatRequest([], made=[latest, other]), "Reprends la version 1") is WHO
 
 
+@pytest.mark.parametrize(("lang", "restore", "edit"), [
+    ("fr", "Reprends la version 1 et change le fond", "Retouche cette image. Ajoute des nuages."),
+    ("en", "Go back to v1 and change the background", "Edit this image. Add some clouds."),
+])
+def test_full_chat_restores_the_matching_series_and_respects_new_photos(lang, restore, edit):
+    from birds.harness.history import memo
+
+    latest = {"name": "bird-image-123456ab-v2.jpg", "turn": 5}
+    other = {"name": "bird-image-ff0044cc-v1.jpg", "turn": 3}
+    answer = {"role": "assistant", "content": other["name"], "memo": memo(lang, [], [], [latest["name"]], None)}
+
+    def select(words, made, images=None):
+        messages = [answer, {"role": "user", "content": words}]
+        return for_turn(WHO, ChatRequest(messages, made=made, images=images or []), words)
+
+    current = select(edit, [latest, other, PREV])
+    assert current.edit_source == (5, latest["name"]) and not current.edit_fork
+    original = select(restore, [latest, other, PREV])
+    assert original.edit_source == (1, PREV["name"]) and original.edit_fork
+    fresh = select(edit, [other, PREV], [PHOTO])
+    assert fresh.references == (PHOTO["url"],) and not fresh.edit_source and not fresh.missing_edit_source
+
+
 @pytest.mark.parametrize("text", [
     "Fais une image de chat", "Make a new image of a dog", "Transforme cette photo en tableau Excel",
     "Donne une légende en cartoon", "Refais mon email", "What does this look like in cartoon style?",

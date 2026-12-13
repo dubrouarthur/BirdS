@@ -38,8 +38,11 @@ function selection({ presentation, slides, shapes, selected }) {
 
 // Resolve the actual write target by IDs, never by position in a mutable selection collection.
 // The last batch before writing also samples the live selection in the same context.sync().
-async function inspect(ctx, expected) {
-  const live = queueSelection(ctx.presentation);
+async function inspect(ctx, expected, { readback = false } = {}) {
+  // A rewrite can collapse the highlight. Read back the approved shape by ID,
+  // with the same layout and style checks but no dependency on the new cursor.
+  const live = readback ? null : queueSelection(ctx.presentation);
+  if (readback) ctx.presentation.load("id");
   const slide = ctx.presentation.slides.getItem(expected.slideId);
   const shape = slide.shapes.getItem(expected.shapeId);
   slide.load("id,index");
@@ -51,7 +54,7 @@ async function inspect(ctx, expected) {
   const frame = shape.textFrame;
   const range = frame.textRange;
   const font = range.font, paragraph = range.paragraphFormat;
-  const highlighted = expected.length === null ? null : live.selected.getParentTextFrame().getParentShape();
+  const highlighted = live && expected.length !== null ? live.selected.getParentTextFrame().getParentShape() : null;
   if (highlighted) highlighted.load("id");
   frame.load("hasText");
   range.load("text");
@@ -60,14 +63,14 @@ async function inspect(ctx, expected) {
   paragraph.bulletFormat.load("visible");
   await ctx.sync();
 
-  if (JSON.stringify(selection(live)) !== JSON.stringify(expected) ||
+  if (ctx.presentation.id !== expected.documentId || (live && JSON.stringify(selection(live)) !== JSON.stringify(expected)) ||
       slide.id !== expected.slideId || slide.index !== expected.index ||
       shapeKeys.some((key, i) => shape[key] !== expected.position[i])) throw new Error("changed");
   if (links.value !== 0 || (placeholder && (!titles.includes(placeholder.type) ||
       !["TextBox", "GeometricShape"].includes(placeholder.containedType)))) throw new Error("unsupported");
   if (!frame.hasText || !validString(range.text)) throw new Error("selection");
   // A highlighted substring is not consent to edit the rest of the text box.
-  if (expected.length !== null && (expected.length !== range.text.length || highlighted.id !== shape.id ||
+  if (live && expected.length !== null && (expected.length !== range.text.length || highlighted.id !== shape.id ||
       live.selected.text !== range.text)) throw new Error("selection");
   if (!simpleText(range.text) || !validString(paragraph.horizontalAlignment) || paragraph.bulletFormat.visible !== false ||
       !fontFlags.every(key => typeof font[key] === "boolean") || !Number.isFinite(font.size) || font.size <= 0 ||
@@ -126,19 +129,8 @@ export async function readPowerPoint(api = globalThis.PowerPoint) {
         writing = true;
         current.range.text = proposedText;
         await ctx.sync();
-        // Reacquire from the presentation, not the optimistic property on the proxy used for the write.
-        const slide = ctx.presentation.slides.getItem(expected.slideId);
-        const shape = slide.shapes.getItem(expected.shapeId);
-        const saved = shape.textFrame.textRange;
-        const links = slide.hyperlinks.getCount();
-        ctx.presentation.load("id");
-        slide.load("id,index");
-        shape.load("id,type");
-        saved.load("text");
-        await ctx.sync();
-        if (ctx.presentation.id !== expected.documentId || slide.id !== expected.slideId || slide.index !== expected.index ||
-            shape.id !== expected.shapeId || shape.type !== expected.type || saved.text !== proposedText || links.value !== 0)
-          throw new Error("verify");
+        const saved = await inspect(ctx, expected, { readback: true });
+        if (saved.text !== proposedText || saved.style !== style) throw new Error("verify");
         return saved.text;
       });
     } catch {
