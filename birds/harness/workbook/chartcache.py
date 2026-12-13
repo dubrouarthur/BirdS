@@ -10,10 +10,34 @@ import datetime as dt
 import math
 
 from . import values as V
-from .refs import RefError, parse_area
+from .refs import RefError, parse_area, parse_cell, split_sheet
 
 MAX_POINTS = 60_000  # one workbook, counting labels and titles as well as series
 MAX_LABEL_CHARS = 1_000_000  # the same long labels may be referenced by many charts
+
+
+def sources(wb):
+    """Linked series in all chart parts, including combination charts and scatter axes."""
+    for ws in wb.worksheets:
+        for chart in ws._charts:
+            if getattr(chart, "pivotSource", None):
+                continue
+            for part in chart._charts:
+                for series in part.series:
+                    for attr in ("tx", "cat", "val", "xVal", "yVal", "bubbleSize"):
+                        source = getattr(series, attr, None)
+                        ref = getattr(source, "numRef", None) or getattr(source, "strRef", None)
+                        if not ref or not ref.f:
+                            continue
+                        # A short name such as CA denotes a defined name, not the column CA:CA.
+                        # Preserve both its reference and its opaque cache.
+                        address = split_sheet(ref.f)[1]
+                        if ":" not in address:
+                            try:
+                                parse_cell(address)
+                            except RefError:
+                                continue
+                        yield ws.title, source, ref, attr == "cat"
 
 
 def refresh(book) -> None:
@@ -24,11 +48,8 @@ def refresh(book) -> None:
     left = MAX_POINTS
     chars = MAX_LABEL_CHARS
 
-    def update(source, categories):
+    def update(source, ref, categories):
         nonlocal left, chars
-        ref = getattr(source, "numRef", None) or getattr(source, "strRef", None)
-        if not ref or not ref.f:
-            return
         try:
             area = parse_area(ref.f)
         except RefError:
@@ -72,13 +93,5 @@ def refresh(book) -> None:
                                    pt=[NumVal(idx=i, v=v) for i, v in points
                                        if isinstance(v, int | float) and math.isfinite(v)])
 
-    for ws in book.wb.worksheets:
-        for chart in ws._charts:
-            if getattr(chart, "pivotSource", None):
-                continue
-            for part in chart._charts:
-                for series in part.series:
-                    for attr in ("tx", "cat", "val", "xVal", "yVal", "bubbleSize"):
-                        source = getattr(series, attr, None)
-                        if source is not None:
-                            update(source, attr == "cat")
+    for _, source, ref, categories in sources(book.wb):
+        update(source, ref, categories)

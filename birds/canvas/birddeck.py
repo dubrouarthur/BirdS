@@ -699,6 +699,8 @@ class Deck:
             chosen = floor
         if bold and align == "l" and (role == "message" or role in ("title", "label") and chosen >= 34):
             w = _balanced_width(flat[0], w, chosen)
+        if entry.get("_custom") and role in ("text", "credit"):
+            color = self._custom_ink(entry, x, y, w, h, color or self.c["ink"], role, bold or chosen >= 18)
         tb = shape or entry["_slide"].shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
         if shape is not None:
             tb.left, tb.top, tb.width, tb.height = Inches(x), Inches(y), Inches(w), Inches(h)
@@ -2371,6 +2373,36 @@ class Deck:
         self._footer(e)
         return e["_slide"]
 
+    def _custom_ink(self, entry, x, y, w, h, ink, role, large):
+        """Check the actual surface under a caption, credit or label, including native edits to the slide."""
+        left, top, right, bottom = map(Inches, (x, y, x + w, y + h))
+        # Skip earlier transparent labels in one pass, without rebuilding every PowerPoint object per label.
+        layers = entry["_slide"].shapes._spTree.xpath(
+            "./p:pic | ./p:sp[not(p:spPr/a:noFill)] | ./p:graphicFrame | ./p:grpSp | ./p:cxnSp"
+        )
+        for shape in reversed(layers):
+            sx, sy, sw, sh = shape.x, shape.y, shape.cx, shape.cy
+            if None in (sx, sy, sw, sh) or shape.rot:
+                return ink
+            # A shape's origin and extent are rounded separately, sometimes differing by one EMU.
+            if sx >= right - 1 or sy >= bottom - 1 or sx + sw <= left + 1 or sy + sh <= top + 1:
+                continue
+            # Only trust one opaque rectangle covering the whole text. Images, partial overlaps,
+            # gradients, alpha and colour transforms all leave the author's choice untouched.
+            if sx > left + 1 or sy > top + 1 or sx + sw < right - 1 or sy + sh < bottom - 1:
+                return ink
+            fills = shape.xpath('self::p:sp/p:spPr[a:prstGeom[@prst="rect"]]/a:solidFill/a:srgbClr[not(*)]/@val')
+            if not fills:
+                return ink
+            bg = fills[0]
+            if role == "credit":
+                return ink if _contrast(ink, bg) >= 4.5 else _legible(ink, bg, 7)
+            if _contrast(ink, bg) >= (3 if large else 4.5):
+                return ink
+            # Invert with the theme's paper first, keeping a stronger hierarchy than the small credits.
+            return self.c["bg"] if _contrast(self.c["bg"], bg) >= 7 else _ink_on(bg)
+        return ink
+
     def _custom_box(self, x, y, w, h, color):
         """Resolve the current drawing surface, its percentage grid and an opaque solid colour."""
         if not self.slides or self.slides[-1]["layout"] != "custom":
@@ -2461,13 +2493,6 @@ class Deck:
             self.problems.append(f"{e['_where']}: give d.label non-empty text")
             return None
         self._check_text(e["_where"], "label", text)
-        # A contain-fit photo can leave a plain margin where the author expected
-        # a dark image. Only correct contrast on a known, unobstructed background.
-        if e["images"] and _contrast(rgb, self.c["bg"]) < 3:
-            surfaces = (b for b in e["boxes"] if b["role"] in ("image", "drawing"))
-            if not any(x < b["x"] + b["w"] and b["x"] < x + w and
-                       y < b["y"] + b["h"] and b["y"] < y + h for b in surfaces):
-                rgb = _legible(rgb, self.c["bg"])
         # A tall, narrow box must not disguise an over-wide word by stacking individual letters.
         bold = bool(bold)
         sizes = [size, *range(math.ceil(size) - 1, FLOOR - 1, -1)]

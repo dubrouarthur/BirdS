@@ -812,12 +812,40 @@ def _set_text(node, text):
     return updated
 
 
+def _rewrite_group(parent, changes):
+    if parent.tag == _W + "hyperlink":
+        # A run at a link boundary can receive newly typed words. Keep them
+        # outside the link, without copying its style or touching its target.
+        # Work per link: adjacent labels may be identical but have distinct URLs.
+        changes = list(changes)
+        label = "".join(old for _, old, _ in changes)
+        value = "".join(new for _, _, new in changes)
+        if label and label != value:
+            left, found, right = value.partition(label)
+            # A renamed word stays linked. A page-spanning link belongs to
+            # multiple blocks, so a sibling could land on the wrong page.
+            if (found and not (left and left[-1].isalnum() and label[0].isalnum())
+                    and not (right and label[-1].isalnum() and right[0].isalnum())
+                    and parent.find(f".//{_W}br[@{_W}type='page']") is None):
+                if left:
+                    run = ET.Element(_W + "r")
+                    parent.addprevious(run)
+                    yield from _set_text(ET.SubElement(run, _W + "t"), left)
+                yield from (node for node, _, _ in changes)
+                if right:
+                    run = ET.Element(_W + "r")
+                    parent.addnext(run)
+                    yield from _set_text(ET.SubElement(run, _W + "t"), right)
+                return
+    for node, previous, updated in changes:
+        yield from _set_text(node, updated) if updated != previous else [node]
+
+
 def _rewrite(block, text):
     parts = [_content(n) for n in block.nodes]
-    nodes = []
-    for node, previous, updated in zip(block.nodes, parts, native_runs.rewrite(parts, text), strict=True):
-        nodes.extend(_set_text(node, updated) if updated != previous else [node])
-    block.nodes = nodes
+    changes = zip(block.nodes, parts, native_runs.rewrite(parts, text), strict=True)
+    groups = groupby(changes, key=lambda row: row[0].getparent().getparent())
+    block.nodes = [node for parent, items in groups for node in _rewrite_group(parent, items)]
 
 
 def _validate(edit):
