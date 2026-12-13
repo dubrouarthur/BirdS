@@ -136,6 +136,7 @@ function render() {
   const { menu } = picker;
   const mode = activeMode();
   const now = currentModel();
+  const external = factory();
   const auto = autoPicked(state.health, mode);
   const rows = pickerShown(state.health, mode) ? pickerRows(state.health, mode, state.prefs.lang) : [];
   const selected = rows.find((r) => r.id === now);
@@ -156,12 +157,13 @@ function render() {
     auto ? status : "", icon("chevron", "rf-more-chev"));
   const active = auto && stateKey !== "off" && selected;
   for (const r of active ? [active, ...rows.filter(r => r !== active)] : rows) {
-    if (r === active && !r.line && !r.hints.length) continue;
+    const line = r.id === external ? "" : r.line;
+    if (r === active && !line && !r.hints.length) continue;
     const hint = !auto || r === active;
     details.append(h("div", {},
       r !== active && h("b", { text: r.label }),
       r.disabled && r !== active && h("span", { class: "md-why", text: r.reason }),
-      hint && r.line && h("div", { text: r.line }),
+      hint && line && h("div", { text: line }),
       hint && r.hints.length > 0 && h("div", { id: "md-caps-" + r.id, text: r.hints.join(" · ") })));
   }
   const action = (act, label, glyph, fn) => row(label, glyph, leave(fn), {
@@ -180,7 +182,9 @@ function render() {
           class: "rf-opt md-opt" + (r.id === now ? " is-on" : ""), role: "menuitemradio", "data-model": r.id,
           "aria-checked": String(r.id === now), "aria-describedby": r.hints.length ? "md-caps-" + r.id : null,
         })),
-      rows.length > 0 && [fold, details, sep()],
+      rows.length > 0 && [fold, details],
+      external && h("div", { class: "md-details", id: "factory-info", role: "note", text: t("factory.data") }),
+      (rows.length > 0 || external) && sep(),
       rf && row(t("md.reasoning"), "spark", leave(rf.open), {
         class: "rf-opt mp-link", "data-act": "reasoning", "aria-haspopup": "dialog",
       }, "", h("span", { class: "md-level" }, rf.label, icon("chevron"))),
@@ -268,20 +272,8 @@ export function mountModelPicker(slot, next = {}) {
  *  health is known: it is the one model control, N1). */
 export function updateModelPicker() {
   if (!picker) return;
-  const notice = document.getElementById("factory-notice");
-  if (notice) {
-    notice.hidden = !factory();
-    if (notice.hidden) document.getElementById("factory-held").hidden = true;
-    for (const id of ["composer-input", "btn-send"]) {
-      const el = document.getElementById(id);
-      if (!el) continue;
-      const ids = new Set((el.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean));
-      if (notice.hidden) ids.delete(notice.id);
-      else ids.add(notice.id);
-      if (ids.size) el.setAttribute("aria-describedby", [...ids].join(" "));
-      else el.removeAttribute("aria-describedby");
-    }
-  }
+  const held = document.getElementById("factory-held");
+  if (held && !factory()) held.hidden = true;
   const mode = activeMode();
   const shown = pickerShown(state.health, mode);
   const id = currentModel();
@@ -308,7 +300,7 @@ export function updateModelPicker() {
       h("span", {
         class: "md-pill-short",
         "aria-hidden": "true",
-        text: pill === name ? name.replace(/^Bird(?: S)?\s+/, "") || name : pill.length <= 8 ? pill : pill.split(/\s+/).pop(),
+        text: pill === name ? name.replace(/^Bird(?:35| S)?\s+/, "") || name : pill.length <= 8 ? pill : pill.split(/\s+/).pop(),
       }),
       h("span", { class: "rf-pill-caret", "aria-hidden": "true" }, icon("chevron")),
     );

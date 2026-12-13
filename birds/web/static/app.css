@@ -11811,33 +11811,6 @@ span.wx-tile {
 .model-status[hidden] {
   display: none;
 }
-.factory-notice {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin: 0 0 8px;
-  padding: 10px 14px;
-  border-radius: 16px;
-  background: var(--accent-soft);
-  overflow-wrap: anywhere;
-}
-.factory-notice .icon {
-  flex: none;
-  color: var(--accent);
-  margin-block-start: 1px;
-}
-.factory-notice strong {
-  display: block;
-  color: var(--ink);
-}
-.main.is-home:has(.factory-notice:not([hidden])):has(#attachments:not([hidden])) .empty :is(.empty-promise, .fi-mark) {
-  display: none;
-}
-@media (max-width: 640px), (max-height: 710px) {
-  .main.is-home:has(.factory-notice:not([hidden])):has(#attachments:not([hidden])) .empty {
-    display: none;
-  }
-}
 .model-status-dot {
   display: inline-block;
   inline-size: 8px;

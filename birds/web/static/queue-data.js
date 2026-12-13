@@ -17,17 +17,17 @@ export function queueOf(conv) {
     .slice(0, MAX_QUEUE);
 }
 
-// A provider notice applies to this draft only. Editing, restoring or syncing it requires a fresh decision.
-const disclosedRoute = new WeakMap();
+// The displayed route applies to this draft only. Editing, restoring or syncing it requires a fresh decision.
+const displayedRoute = new WeakMap();
 
 /** Add `text` at the end. Returns the item, or null (empty text, or the queue is full). */
-export function enqueue(conv, text, disclosed = "") {
+export function enqueue(conv, text, displayedModel = "") {
   const clean = String(text ?? "").trim().slice(0, MAX_TEXT);
   if (!conv || !clean) return null;
   const list = queueOf(conv);
   if (list.length >= MAX_QUEUE) return null;
   const item = { id: newId(), text: clean, at: Date.now() };
-  if (disclosed) disclosedRoute.set(item, disclosed);
+  if (displayedModel) displayedRoute.set(item, displayedModel);
   conv.queue = [...list, item];
   return item;
 }
@@ -74,7 +74,7 @@ export function afterTurn(conv, status, unfinished = false, route = "") {
   const first = peek(conv);
   if (!first) return "none";
   if (status === "slice") return "wait"; // a long task goes on with its next slice: the queue waits for its end
-  if (conv.queuePaused || unfinished || (route && disclosedRoute.get(first) !== route)) return "pause";
+  if (conv.queuePaused || unfinished || (route && displayedRoute.get(first) !== route)) return "pause";
   return status === "done" ? "send" : "pause";
 }
 
