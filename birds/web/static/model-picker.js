@@ -182,9 +182,7 @@ function render() {
           class: "rf-opt md-opt" + (r.id === now ? " is-on" : ""), role: "menuitemradio", "data-model": r.id,
           "aria-checked": String(r.id === now), "aria-describedby": r.hints.length ? "md-caps-" + r.id : null,
         })),
-      rows.length > 0 && [fold, details],
-      external && h("div", { class: "md-details", id: "factory-info", role: "note", text: t("factory.data") }),
-      (rows.length > 0 || external) && sep(),
+      rows.length > 0 && [fold, details, sep()],
       rf && row(t("md.reasoning"), "spark", leave(rf.open), {
         class: "rf-opt mp-link", "data-act": "reasoning", "aria-haspopup": "dialog",
       }, "", h("span", { class: "md-level" }, rf.label, icon("chevron"))),

@@ -71,11 +71,11 @@ async function check(browser, lang, width, changed) {
     await shot("ready");
     if (phone) await picker.tap();
     else await picker.press("Enter");
-    const details = page.locator("#model-menu #factory-info");
-    await details.waitFor();
-    assert.match(await details.innerText(), /Hugging Face Inference Providers/);
-    assert.match(await details.innerText(), lang === "fr" ? /messages et les fichiers de contexte/ : /messages and context files/);
-    assert.equal(await details.evaluate(el => el.getBoundingClientRect().right <= innerWidth), true);
+    const menu = page.locator("#model-menu");
+    await menu.waitFor();
+    assert.equal(await menu.locator("#factory-info").count(), 0);
+    assert.doesNotMatch(await menu.textContent(), /Hugging Face Inference Providers|factory\.data/i);
+    assert.equal(await menu.evaluate(el => el.getBoundingClientRect().right <= innerWidth), true);
     await shot("details");
     await page.keyboard.press("Escape");
     await page.waitForSelector("#model-menu", {state:"hidden"});
