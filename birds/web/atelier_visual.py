@@ -23,7 +23,7 @@ GUIDE = (
     '{"flow":{"steps":[{"do":"click","target":"Add"}],"appears":"1 item"}}. '
     "Use fictional inputs only. Expect new result text, absent on load. A click count is not a behavior test. "
     "Fix a failed action, then rerun the same flow. If inconclusive, check a more specific effect. "
-    "Only the last flow is rechecked on the saved version. "
+    "Each distinct flow is rechecked on the saved version. "
     "Check clipping, readability, alignment and the primary action. Fix defects, then check the revised "
     "page. At most three browser checks per turn. Don't repeat a check on unchanged files. Reserve time "
     "for a final check. Use relevant tests for flows beyond this static preview. Distinguish what you "
@@ -47,19 +47,24 @@ REVIEW = (
 )
 
 
-def server(vision: bool) -> dict | None:
+def server(vision: bool, *, site=None) -> dict | None:
     """Fixed local stdio server. No user arguments, path from the repo, API key or project code in its settings."""
     from birds.web import canvas_web
 
     try:
         source = CHECKER.read_text(encoding="utf-8")
-        args = json.dumps({"vision": vision, "frame": {"html": canvas_web.FRAME_HTML, "csp": canvas_web.FRAME_CSP},
-                           "bundler": pagecheck.bundler()}, separators=(",", ":"), ensure_ascii=False)
+        config = {"vision": vision, "frame": {"html": canvas_web.FRAME_HTML, "csp": canvas_web.FRAME_CSP},
+                  "bundler": pagecheck.bundler()}
+        if site:
+            from .site_goals import PROBE
+
+            config["site"] = {**site, "driver": PROBE.read_text(encoding="utf-8")}
+        args = json.dumps(config, separators=(",", ":"), ensure_ascii=False)
     except OSError:
         return None  # older image or minimal installation still gets the final runner check
     if max(len(source.encode()), len(args.encode())) > 110_000:
         return None  # Linux's individual argument limit, including the trailing NUL
-    return {"command": "/usr/bin/python3", "args": ["-I", "-c", source, args], "timeout": 25_000,
+    return {"command": "/usr/bin/python3", "args": ["-I", "-c", source, args], "timeout": 40_000 if site else 25_000,
             "alwaysLoadTools": True, "trust": False}
 
 

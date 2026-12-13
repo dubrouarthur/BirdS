@@ -357,7 +357,7 @@ def test_web_design_instructions_in_system_prompt_and_machine_skill(scenario, la
     assert "check_page" not in body  # this CLI has a shell, not the canvas loop's browser tool
 
 
-def _stream(ws, actions, answer, denied=False):
+def _stream(ws, actions, answer, denied=False, *, outputs=None):
     """Feed the private runner stream through the engine and web adapter."""
     events = []
     for i, (name, args, failed) in enumerate(actions):
@@ -367,6 +367,8 @@ def _stream(ws, actions, answer, denied=False):
             continue
         result = {"type": "tool_result", "tool_use_id": str(i), "is_error": failed,
                   "content": "private-output\nExit Code: 9" if failed else "private-output"}
+        if outputs and i in outputs:
+            result["content"] = outputs[i]
         events.append({"type": "user", "message": {"content": [result]}})
     events.append({"type": "result", "subtype": "success", "result": answer,
                    "permission_denials": [{"reason": "private-detail"}] if denied else []})
@@ -832,3 +834,125 @@ def test_empty_suite_cannot_attest_to_a_fix_but_a_real_rerun_can(output):
         assert checks.empty_suite is not bool(i)
     checks.observe(dict(index=2, tool="edit", status="done"))
     assert not checks.ran_tests
+
+
+@pytest.mark.parametrize("lang,claim", [("fr", "Tous les tests unitaires passent."), ("en", "All unit tests passed.")])
+@pytest.mark.parametrize("failure", [False, True])
+@pytest.mark.parametrize("rerun", [False, True])
+def test_an_empty_suite_needs_its_own_rerun_even_after_another_suite_succeeds(
+        scenario, lang, claim, failure, rerun):
+    args, _, _, ws = scenario
+    shell = "run_shell_command"
+    first = {"command": "node --test", "directory": "private-a"}
+    actions = [(shell, first, failure), (shell, first, False),
+               (shell, {**first, "directory": "private-b"}, False),
+               (shell, {"command": "pytest -q", "directory": "private-a"}, False)]
+    if rerun:
+        actions.append((shell, {**first, "timeout": 30000, "description": "Recheck"}, False))
+    _stream(ws, actions, claim + " Notes.", outputs={1: "# tests 0", 2: "# tests 2", 3: "1 passed", 4: "# tests 3"})
+    run, _ = turn.drive(**{**args, "lang": lang})
+    assert bool(run.report.get("atelier_incomplete")) is not rerun
+    assert (claim in run.answer) is rerun and run.answer.endswith("Notes.")
+    assert (("nouvel essai" if lang == "fr" else "on retry") in run.answer) is (rerun and failure)
+    if not rerun:
+        assert ("aucun test" if lang == "fr" else "no tests") in run.answer
+    assert "private-" not in str([run.answer, run.report, run.steps])
+
+
+@pytest.mark.parametrize("ending", ["stale", "empty", "no_exit", "wrong_type", "timeout"])
+def test_a_stale_or_incomplete_test_retry_never_erases_a_failure(ending):
+    checks = turn._Checks()
+    shell = {"tool": "run_shell_command", "arguments": {"command": "pytest", "directory": "private-dir"}}
+    checks.observe(dict(shell, index=0, status="running"))
+    checks.observe(dict(shell, index=0, status="error", info={"work": {"exit": 1}}))
+    checks.observe(dict(shell, index=1, status="running"))
+    if ending == "stale":
+        checks.observe(dict(index=2, tool="edit", status="running"))
+        checks.observe(dict(index=2, tool="edit", status="done"))
+    exit_code = {"no_exit": None, "wrong_type": False}.get(ending, 0)
+    checks.observe(dict(shell, index=1, status="done", info={"work": {"exit": exit_code}},
+                        code="timeout" if ending == "timeout" else None,
+                        preview="no tests ran" if ending == "empty" else "1 passed"))
+    assert not checks.recovered and len(checks.failures) == 1 and not checks.ran_tests
+    assert "private-dir" not in repr(vars(checks))
+    checks.observe(dict(shell, index=3, status="running"))
+    checks.observe(dict(shell, index=3, status="done", info={"work": {"exit": 0}}, preview="1 passed"))
+    assert checks.ran_tests and checks.recovered and not checks.failures and not checks.empty_suite
+
+
+def test_a_parallel_success_started_before_empty_discovery_is_not_a_rerun():
+    checks = turn._Checks()
+    shell = {"tool": "run_shell_command", "arguments": {"command": "npm test"}}
+    for i in range(2):
+        checks.observe(dict(shell, index=i, status="running"))
+    for i, text in enumerate(("No test files found, exiting with code 0", "1 passed")):
+        checks.observe(dict(shell, index=i, status="done", info={"work": {"exit": 0}}, preview=text))
+    assert checks.empty_suite and not checks.pending
+    checks.observe(dict(shell, index=2, status="running"))
+    checks.observe(dict(shell, index=2, status="done", info={"work": {"exit": 0}}, preview="1 passed"))
+    assert checks.ran_tests and not checks.empty_suite
+
+
+@pytest.mark.parametrize("command", ["pytest || node --test", "true || pytest", "python3 -m unittest; pytest",
+                                     "pytest | npm test", "node --test & pytest", "pytest --setup-plan",
+                                     "pytest --collectonly", "vitest list", "python3 -B -m py_compile src.py",
+                                     "npx tsc --noEmit", "npm run test -- --showConfig", "pytest --fixtures"])
+def test_masked_tests_or_compilation_do_not_attest_to_test_success(scenario, command):
+    args, _, _, ws = scenario
+    _stream(ws, [("run_shell_command", {"command": command}, False)], "Tous les tests passent.")
+    run, _ = turn.drive(**args)
+    assert run.report.get("atelier_incomplete") and "Tous les tests passent." not in run.answer
+
+
+@pytest.mark.parametrize("command", ["npm run build && npm test", "npm ci && npm test", "cd app && pytest -q",
+                                     "node --test 2>&1", "pytest -k 'test_alpha or test_beta'"])
+def test_foreground_test_after_a_successful_prerequisite_still_counts(scenario, command):
+    args, _, _, ws = scenario
+    _stream(ws, [("run_shell_command", {"command": command}, False)], "Les tests unitaires passent.")
+    run, _ = turn.drive(**args)
+    assert "Les tests unitaires passent." in run.answer and not run.report.get("atelier_incomplete")
+
+
+@pytest.mark.parametrize("command", ["pytest || true", "python3 -m pytest | tail -1", "pytest; npm run build"])
+def test_a_masked_retry_cannot_borrow_a_previous_suites_result(scenario, command):
+    args, _, _, ws = scenario
+    _stream(ws, [("run_shell_command", {"command": "node --test"}, False),
+                 ("run_shell_command", {"command": command}, False)], "All unit tests passed.")
+    run, _ = turn.drive(**{**args, "lang": "en"})
+    assert run.report.get("atelier_incomplete") and "All unit tests passed." not in run.answer
+
+
+@pytest.mark.parametrize("lang,claim", [
+    ("en", "All unit tests passed."), ("fr", "Tous les tests unitaires passent."),
+    ("en", "All 12 unit tests passed."), ("fr", "Les 12 tests unitaires passent."),
+    ("en", "12/12 tests passed."), ("fr", "12 tests ont réussi."),
+])
+def test_failure_cannot_be_hidden_by_a_filename_or_test_count(scenario, lang, claim):
+    args, _, _, ws = scenario
+    before = "See `example.py`." if lang == "en" else "Voir `example.py`."
+    _stream(ws, [("run_shell_command", {"command": "pytest"}, True),
+                 ("run_shell_command", {"command": "npm test"}, False)], f"{before} {claim} Notes.")
+    run, _ = turn.drive(**{**args, "lang": lang})
+    assert run.report["atelier_incomplete"] and claim not in run.answer
+    assert run.answer.endswith(f"{before} Notes.")
+
+
+@pytest.mark.parametrize("answer", ["Example `Text. All tests passed. More.`", "Before. 1/5 tests passed.",
+                                    "Example ``Text. 12 tests passed. Another `example`.``"])
+def test_an_inline_example_or_a_partial_result_is_not_a_blanket_claim(answer):
+    assert turn._without_verdict(answer, unsaved=False, only_unverified=True) == answer
+
+
+@pytest.mark.parametrize("lang,claim", [("fr", "Les tests unitaires passent."), ("en", "All unit tests passed.")])
+@pytest.mark.parametrize("summary,empty", [("Ran 0 tests in 0.000s", True), ("Ran 10 tests in 0.001s", False)])
+def test_empty_suite_after_a_long_header_is_retained_without_forwarding_the_output(scenario, lang, claim, summary, empty):
+    args, _, _, ws = scenario
+    events = []
+    args["ctx"].emit = events.append
+    long_text = ("word " * engine.PREVIEW) + "private-output " + summary
+    _stream(ws, [("run_shell_command", {"command": "python3 -m unittest"}, False)], claim,
+            outputs={0: long_text})
+    run, _ = turn.drive(**{**args, "lang": lang})
+    assert bool(run.report.get("atelier_incomplete")) is empty and (claim in run.answer) is not empty
+    exposed = str([events, run.steps, run.answer, run.report])
+    assert "private-output" not in exposed and "empty_suite" not in exposed and summary not in exposed

@@ -22,14 +22,16 @@ _ASK_WEB = re.compile(
     r"(?:en ligne|sur (?:internet|le web)|online|on the web))\b", re.I
 )
 _NO_WEB = re.compile(
-    r"\b(?:hors ligne|offline|uniquement en local|only local files|recherche web interdite|"
+    r"\b(?:hors[- ]ligne|offline|uniquement en local|en local uniquement|only local files|local only|"
+    r"recherche web interdite|"
     r"(?:sans|pas de|aucune?) (?:(?:jamais )?(?:utiliser|consulter|ouvrir|aller sur|faire) )?"
-    r"(?:(?:le|la|une?) )?(?:web|internet|recherche|acc[eè]s|connexion|requ[eê]tes? externes?)|"
+    r"(?:(?:le|la|une?) )?(?:web|internet|recherche|acc[eè]s|connexion|r[ée]seau|requ[eê]tes? externes?)|"
     r"pas d['’](?:acc[eè]s|internet)|"
-    r"(?:ne |n['’])(?:utilise|ouvre|cherche|recherche|consulte|va|fais|te connecte) (?:surtout )?(?:pas|rien|jamais)|"
-    r"no (?:web|internet|search|external|network)|"
+    r"(?:ne |n['’])(?:utilise|ouvre|cherche|recherche|consulte|va|fais|te connecte|acc[eè]de|navigue) "
+    r"(?:surtout )?(?:pas|rien|jamais)|"
+    r"no (?:web|internet|search|external|network|online|browsing)|"
     r"(?:do not|don['’]t|never|without) (?:ever )?(?:use|using|access|accessing|search|searching|browse|browsing|"
-    r"open|opening|visit|fetch|go online|going online|internet|web))\b", re.I
+    r"open|opening|visit|fetch|go online|going online|internet|web|network|external))\b", re.I
 )
 _CODE = re.compile(r"```.*?(?:```|\Z)|~~~.*?(?:~~~|\Z)|^[ \t]*>[^\n]*|`[^`\n]*`", re.M | re.S)
 _QUOTED = re.compile(r'"[^"\n]*"|«[^»\n]*»|“[^”\n]*”|‘[^’\n]*’')
@@ -50,13 +52,23 @@ def web_access(request, offered: set[str], policy: public_web.Policy | None = No
     # pasted code, block quotes, signed URLs and credentials before supplying those words to MCP.
     text = _CODE.sub(" ", text)
     text = _URL.sub(lambda m: m[0] if policy.permits(m[0].rstrip(".,;:")) else " ", text)
-    words = " ".join(guard.redact(text).split())
     instructions = _QUOTED.sub(" ", text)
     commands = " ".join(_URL.sub("<link>", instructions).split())
+    if policy.mode == "auto":
+        # A quoted example is not an invitation to open its links or search for its contents.
+        text = re.sub(r"(?<!\w)'[^'\n]*'(?!\w)", " ", instructions)
+    words = " ".join(guard.redact(text).split())
     if not words or _NO_WEB.search(commands):
         return "", set()
     tools = set()
-    if getattr(request, "redo", None) == "web" or _ASK_WEB.search(commands):
+    if policy.mode == "auto":
+        if re.search(r"\w", public_web.automatic_terms(words)):
+            tools.add("web_search")
+            if "web_search" in offered:
+                tools.add("read_page")
+        if _URL.search(words):
+            tools.add("read_page")
+    elif getattr(request, "redo", None) == "web" or _ASK_WEB.search(commands):
         tools.update(("web_search", "read_page"))
     elif _URL.search(instructions):
         tools.add("read_page")
@@ -76,6 +88,9 @@ def instructions(tools, policy: public_web.Policy) -> str:
         return note + " No public Web reader is available for this turn. Do not claim online verification."
     readers = ", ".join("mcp__bird__" + tool for tool in sorted(tools))
     note += f" For public documentation, use only {readers}."
+    if policy.mode == "auto":
+        note += (" This project allows automatic public HTTPS research. When a technical fact needs "
+                 "verification, consult the official documentation without asking first.")
     if policy.hosts:
         note += (" Only HTTPS pages on these exact hosts are authorized: " + ", ".join(policy.hosts) +
                  ". Bird restricts search results for you. Do not include site: in the query. If the needed "

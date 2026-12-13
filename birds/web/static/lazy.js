@@ -17,8 +17,8 @@ export function onFail(fn) {
 
 const pendingSheets = new Map();
 
-/** Share pending styles. A failed request can be retried on the next open. */
-export function sheet(name, timeout = 0) {
+/** Share pending styles. A stalled style must not block sending a turn. Late styles still apply. */
+export function sheet(name, timeout = 2500) {
   if (!globalThis.document?.head || !document.querySelector) return Promise.resolve();
   const href = new URL(`./${name}`, import.meta.url).href; // versioned like this file (birds/web/assets.py)
   if (pendingSheets.has(href)) return pendingSheets.get(href);

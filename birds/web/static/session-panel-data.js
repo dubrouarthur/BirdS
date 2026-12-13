@@ -248,7 +248,7 @@ export function webHosts(text, max = 8) {
 }
 
 export function webPolicy(raw) {
-  if (!raw || !["off", "ask", "hosts"].includes(raw.mode) || !Array.isArray(raw.hosts)) return null;
+  if (!raw || !["off", "ask", "hosts", "auto"].includes(raw.mode) || !Array.isArray(raw.hosts)) return null;
   const max = raw.max_hosts;
   if (!Number.isInteger(max) || max < 1 || max > 8 || raw.hosts.length > max) return null;
   if (raw.mode === "hosts") {
@@ -257,7 +257,7 @@ export function webPolicy(raw) {
     if (!hosts || hosts.length !== raw.hosts.length) return null;
     return { mode: raw.mode, hosts, max_hosts: max };
   }
-  return { mode: raw.mode, hosts: [], max_hosts: max };
+  return raw.hosts.length ? null : { mode: raw.mode, hosts: [], max_hosts: max };
 }
 
 function environmentBlock(env, page) {
@@ -274,9 +274,15 @@ function environmentBlock(env, page) {
   const access = level === "none" && net.declared === "open" ? "open" : level;
   // Only the server can offer project settings. They apply to the next Atelier job, even when the VM is asleep.
   const web = page.project && env.mode === "online" ? webPolicy(env.public_web) : null;
-  const isolated = !web && access === "none" && env.kind === "dedicated" && env.mode === "online" && state === "ready" && !env.fallback;
-  const network = web && access === "none" ? tr(L, "web.isolated")
-    : tr(L, `env.net.${isolated ? "atelier" : access}`, { n: (net.hosts || []).length });
+  const dedicated = env.kind === "dedicated" && env.mode === "online";
+  const ready = dedicated && state === "ready" && !env.fallback;
+  // Only live registry attestations can establish package access on a dedicated machine.
+  const stores = ready && access !== "open" && Array.isArray(net.registries)
+    ? ["npm", "PyPI"].filter(name => net.registries.includes(name.toLowerCase())) : [];
+  let network = tr(L, "env.net." + access, { n: (net.hosts || []).length });
+  if (access === "none") network = tr(L, web ? "web.isolated" : ready ? "env.net.atelier" : "env.net.none");
+  if (dedicated && ["packages", "hosts"].includes(access)) network = tr(L, "env.net.unconfirmed");
+  if (stores.length) network = tr(L, "env.net.download", { names: stores.join(L === "en" ? " and " : " et ") });
   const p = env.project || (page.project ? { name: page.project.name, github: page.project.github || null, branch: page.project.branch, unpublished_versions: null } : null);
   const tools = (env.tools || []).map((k) => tr(L, `env.tool.${k}`)).filter((s) => !s.startsWith("env.tool."));
   const rows = [];
@@ -290,9 +296,10 @@ function environmentBlock(env, page) {
   if (p?.branch)
     rows.push({ kind: "pair", icon: "branch", label: tr(L, "env.branch"), value: str(p.branch, 100), mono: true,
       extra: int(p.unpublished_versions) ? tr(L, "env.unpublished", { n: int(p.unpublished_versions) }) : "" }); // prettier-ignore
-  rows.push({ kind: "pair", icon: access === "none" ? "nonet" : "net", label: tr(L, web ? "web.terminal" : "env.network"), value: network, wrap: true,
-    hosts: level === "hosts" ? (net.hosts || []).map((x) => str(x, 253)) : [] }); // prettier-ignore
-  if (web) rows.push({ kind: "web", policy: web, value: tr(L, "web." + web.mode, { n: web.hosts.length }),
+  rows.push({ kind: "pair", icon: stores.length ? "download" : access === "none" ? "nonet" : "net",
+    label: tr(L, web ? "web.terminal" : "env.network"), value: network, wrap: true,
+    hosts: !dedicated && level === "hosts" ? (net.hosts || []).map((x) => str(x, 253)) : [] }); // prettier-ignore
+  if (web) rows.push({ kind: "web", policy: web, terminal: network, value: tr(L, "web." + web.mode, { n: web.hosts.length }),
     pending: env.fallback || state !== "ready" || env.kind !== "dedicated" ? tr(L, "web.next") : "" });
   if (tools.length && state === "ready") rows.push({ kind: "pair", icon: "tools", label: tr(L, "env.tools"), value: tools.join(", "), wrap: true });
   if (env.kind === "dedicated" && int(env.limits?.idle_min)) rows.push({ kind: "note", text: tr(L, "env.idle", { n: int(env.limits.idle_min) }) });

@@ -43,13 +43,18 @@ class _Checks:
         self._keys = {}
         self._plans = {}
         self._foreground = {}
+        self._revision = 0
+        self._empty_suites = {}
         self._shell_edits = set()
-        self.flow = None
+        self.flow = []  # Turn-local only; consumed on the final snapshot.
         self.ran_command = False
         self.ran_tests = False
-        self.empty_suite = False
         self.recovered = False
         self.wrote = False
+
+    @property
+    def empty_suite(self):
+        return bool(self._empty_suites)
 
     @staticmethod
     def _key(event, *, complete=False):
@@ -91,13 +96,15 @@ class _Checks:
                 changes, runs, tests = _shell_effect(event.get("arguments") or {})
                 if changes:
                     self._shell_edits.add(i)
-                if runs:
-                    self._foreground[i] = tests
+                if runs or tests:
+                    self._foreground[i] = runs, tests, self._revision, self._empty_suites.get(key)
             return
         key, prior = self.pending.pop(i, ((tool, i), None))
         work = (event.get("info") or {}).get("work") or {}
-        tests = self._foreground.pop(i, None)
-        can_verify = tests is not None and type(work.get("exit")) is int and work["exit"] == 0
+        runs, tests, revision, prior_empty = self._foreground.pop(i, (False, None, None, None))
+        current = revision == self._revision and not event.get("code")
+        can_verify = (runs and current and type(work.get("exit")) is int and work["exit"] == 0
+                      and work.get("ok", True) is True)
         changes = tool in engine.WRITE_TOOLS or i in self._shell_edits
         self._shell_edits.discard(i)
         if status == "error":
@@ -109,25 +116,37 @@ class _Checks:
                 args = event["arguments"]
                 try:
                     entry = preview_stdio._path(args.get("entry", "index.html"), (".html", ".htm"))
-                    self.flow = entry, preview_stdio.flow_checks(args["flow"])
+                    item = entry, preview_stdio.flow_checks(args["flow"])
+                    if item not in self.flow and len(self.flow) < preview_stdio.MAX_CALLS:
+                        from copy import deepcopy
+
+                        self.flow.append(deepcopy(item))
                 except ValueError:
-                    self.flow = None
+                    pass  # An invalid follow-up cannot erase an earlier check.
             if changes:
                 # Results already in flight cannot attest to a subsequent edit.
                 self.wrote |= tool in engine.WRITE_TOOLS
                 self.ran_command = False
                 self.ran_tests = False
-                self.empty_suite = False
-                self._foreground.clear()
+                self._revision += 1
             if can_verify and tests:
-                # unittest and node --test can exit successfully with nothing discovered.
-                self.empty_suite = bool(_EMPTY_SUITE.search(event.get("preview") or ""))
-                if self.empty_suite:
+                # Suite identity includes the working directory. Running a different suite or completing
+                # one already in flight cannot undo an empty discovery, even after an intervening edit.
+                empty = work["empty_suite"] if "empty_suite" in work else engine.empty_suite(event.get("preview") or "")
+                if empty:
+                    self._empty_suites[key] = i
                     can_verify = self.ran_tests = self.ran_command = False
+                elif prior_empty is not None and self._empty_suites.get(key) == prior_empty:
+                    del self._empty_suites[key]
+            elif tests and revision == self._revision:
+                # A masked retry cannot borrow an earlier successful suite's exit status.
+                self.ran_tests = self.ran_command = False
             self.ran_command |= can_verify
             self.ran_tests |= can_verify and tests is True
             # A success already in flight at the time of failure is not a retry.
-            if prior and self.failures.get(key) == prior:
+            # A bare legacy "done" can acknowledge a retry, but is never evidence of tests passing.
+            retry = tests is None or can_verify or (runs and current and "info" not in event)
+            if prior and retry and self.failures.get(key) == prior and key not in self._empty_suites:
                 del self.failures[key]
                 self.recovered = True
         if i in self._plans:
@@ -186,7 +205,9 @@ class _Checks:
             lines.append("Le résultat d’une action reste inconnu." if fr else "An action returned no result.")
         if denied:
             lines.append("Une action n’a pas été autorisée." if fr else "An action was not authorized.")
-        if self.recovered and not lines:
+        if self.empty_suite and lines:
+            lines.append("Une commande de test n’a exécuté aucun test." if fr else "A test command ran no tests.")
+        if self.recovered and not lines and not self.empty_suite:
             lines.append("Les étapes en échec ont réussi après un nouvel essai." if fr else
                          "Previously failed steps succeeded on retry.")
         return " ".join(lines)
@@ -201,8 +222,10 @@ _WRITES = re.compile(
     r"(?:cp|mv|rm|tee|touch|install|sed\s+(?:-i\S*|--in-place\S*)|git\s+(?:restore|checkout|reset)|"
     r"(?:npm|pnpm|yarn)\s+(?:install|add|ci|i)|(?:python[\d.]*\s+-m\s+)?pip3?\s+install)(?=\s|$)")
 _NO_TEST = re.compile(
-    r"(?:^|\s)(?:--(?:version|help|collect-only|co|listTests|list|dry-run|if-present)|-[hV])(?=\s|$)|"
-    r"^(?:node\s+(?:--check|-c|-v)|python[\d.]*\s+-m\s+(?:py_compile|compileall)|"
+    r"(?:^|\s)(?:--(?:version|help|collect-?only|co|fixtures|markers|setup-plan|showConfig|listTests|list|"
+    r"dry-run|no-run|if-present)|-[hV])(?=\s|$)|"
+    r"^(?:[\w./-]+/)?(?:node\s+(?:--check|-c|-v)|python[\d.]*\s+(?:-[BIq]+\s+)*-m\s+(?:py_compile|compileall)|"
+    r"(?:(?:npx|pnpm\s+exec|yarn)\s+)?(?:tsc|eslint|vitest\s+list)|"
     r"(?:npm|pnpm|yarn)\s+(?:run\s+)?(?:build|lint|typecheck))(?=\s|$)")
 _UNIT = re.compile(
     r"^(?:(?:[\w./-]+/)?(?:"
@@ -212,8 +235,6 @@ _UNIT = re.compile(
     r"(?:go|cargo|dotnet|deno)\s+test)|"
     r"(?:(?:bash|sh|python[\d.]*|node)\s+)?(?:[\w.-]+/)*(?:run[_-]?)?tests?(?:_\w+)?\.(?:sh|py|[cm]?js)"
     r")(?=\s|$)")
-_EMPTY_SUITE = re.compile(
-    r"(?:\b(?:ran 0 tests|no tests (?:found|ran)|collected 0 items|0 passing)|(?:#|ℹ) tests 0)\b", re.I)
 
 
 def _shell_effect(args):
@@ -224,7 +245,7 @@ def _shell_effect(args):
     command = args.get("command")
     if not isinstance(command, str) or len(command) > engine.ARG_MAX:
         return False, False, False  # a clipped command cannot attest to its final exit
-    edits, runs = False, False
+    edits, runs, attempted = False, False, False
     # Exclude data (including here-document bodies) and descriptor duplication
     # before considering separators. An output file is not a test result.
     line = re.sub(r"\d?>&\d+", " ", _QUOTED.sub("arg", command.strip().rstrip(";")))
@@ -237,14 +258,20 @@ def _shell_effect(args):
         if writes or (info and ">" in part):
             edits = True
         runs = bool(part and not (writes or info or _NO_TEST.search(part)))
-    foreground = runs and args.get("is_background", False) is False
-    return edits, foreground, foreground and bool(_UNIT.match(part))
+        attempted |= runs and bool(_UNIT.match(part))
+    # A fallback may never have executed. A pipeline or independent commands may also hide a
+    # failing test behind a later success. Keep ordinary "cd app && npm test" chains.
+    masked = re.search(r"[;|\n]|(?<!&)&(?!&)", line)
+    foreground = runs and not masked and args.get("is_background", False) is False
+    return edits, foreground, bool(_UNIT.match(part)) if foreground else attempted
 
 
 # Remove unsupported stock verdicts, preserving explanations, suggestions and code.
 _DONE = re.compile(
     r"^(?:terminé|fini|c[’']est fait|tout (?:fonctionne|est prêt)|done|completed|all done|everything works|"
-    r"(?P<unit>(?:(?:tous )?les )?tests unitaires (?:passent|ont réussi|sont passés|réussis|passés)|"
+    r"(?P<unit>(?:(?:tous )?les |all )?(?P<count>[1-9]\d{0,5})(?:/(?P=count))? (?:unit )?tests(?: unitaires)? "
+    r"(?:passent|ont réussi|sont passés|pass(?:ed)?|are passing)|"
+    r"(?:(?:tous )?les )?tests unitaires (?:passent|ont réussi|sont passés|réussis|passés)|"
     r"(?:all )?unit tests (?:pass(?:ed)?|are passing))|"
     r"(?P<tests>(?:tous )?les tests (?:passent|ont réussi|sont passés)|tests (?:réussis|passés)|"
     r"(?:all )?tests (?:pass(?:ed)?|are passing))|"
@@ -281,14 +308,18 @@ def _without_verdict(text, *, unsaved, only_unverified=False, page_checked=False
                     break
             # Keep the explanation before a standalone verdict. Don't parse quoted
             # snippets, inline code or a qualified statement such as "tests passed before the edit".
-            if "`" not in line:
-                parts = re.split(r"(?<=[.!?])(?=[ \t])", line)
-                for i in range(1, len(parts)):
-                    claim = _DONE.fullmatch(parts[i].lstrip(" \t*✅"))
+            parts = re.split(r"(?<=[.!?])(?=[ \t])", line)
+            inline = ""
+            for i, part in enumerate(parts):
+                if i and not inline:
+                    claim = _DONE.fullmatch(part.lstrip(" \t*✅"))
                     if claim and unsupported(claim):
                         unverified = True
                         parts[i] = ""
-                line = "".join(parts)
+                for ticks in re.findall("`+", part):
+                    if not inline or ticks == inline:
+                        inline = "" if inline else ticks
+            line = "".join(parts)
         kept.append(line)
     if only_unverified and not unverified:
         return text
@@ -401,7 +432,7 @@ def bind(request, settings, model_key=None):
 def attempt(agent, request, ctx, extra, prompt, history, lang, tainted):
     from birds.harness.llm import Cancelled
 
-    from . import canvas_work, codegit_web
+    from . import canvas_work, codegit_web, site_goals
 
     execute = getattr(request, "atelier_turn", None)
     if not execute:
@@ -421,6 +452,8 @@ def attempt(agent, request, ctx, extra, prompt, history, lang, tainted):
     if hasattr(ctx, "atelier_capacity"):
         del ctx.atelier_capacity  # a previous attempt is not evidence about this project
     review = {"visual_edit": extra["words"]} if extra.get("visual_edit") else {}
+    if goals := site_goals.request(extra):
+        review["audit"] = site_goals.Audit(goals)
     result = execute(agent=agent, request=request, ctx=ctx, projects=codegit_web.STORE,
                      token=extra["token"], prompt=prompt, history=history, lang=lang, **review)
     if result is None:
@@ -437,7 +470,7 @@ def attempt(agent, request, ctx, extra, prompt, history, lang, tainted):
     # still the one we checked. Save that result for a reload on another worker.
     finished = False
     try:
-        run = _finalize(run, commits, agent, ctx, extra, lang)
+        run = _finalize(run, commits, agent, ctx, extra, lang, audit=review.get("audit"))
         finished = True
         return run
     finally:
@@ -447,7 +480,7 @@ def attempt(agent, request, ctx, extra, prompt, history, lang, tainted):
                         incomplete=not finished or bool(run.report.get("atelier_incomplete")))
 
 
-def _finalize(run, commits, agent, ctx, extra, lang):
+def _finalize(run, commits, agent, ctx, extra, lang, *, audit=None):
     from . import canvas_web, canvas_work
 
     run.report["engine_mode"] = "atelier"
@@ -496,6 +529,9 @@ def _finalize(run, commits, agent, ctx, extra, lang):
         run.chips = atelier_plan.timeout_choices(lang)
     elif run.report.get("atelier_plan_open") and not run.report.get("project_error"):
         run.chips = [atelier_plan.resume_chip(lang), *(run.chips or [])[:2]]
+    if audit:
+        # Picture placement and licence credits can produce a later revision than the CLI harvest.
+        audit.finish(run, loop, ctx, lang)
     return run
 
 
@@ -505,7 +541,7 @@ def _check_stop(ctx, receipt):
         ctx.cancel.set()
 
 
-def drive(*, settings, owner, state, agent, request, ctx, projects, token, prompt, history, lang, visual_edit=""):
+def drive(*, settings, owner, state, agent, request, ctx, projects, token, prompt, history, lang, visual_edit="", audit=None):
     """Only fall back before launch. A new jail per turn avoids stale uploads and concurrent writers
     sharing a token file. Git plus the recent conversation are the continuation across VM replacements."""
     from birds.harness.agent import Run, Step
@@ -594,7 +630,11 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         stage = "prepare"
         browser = health.get("browser") is True
         vision = browser and canvas_web.page_sees(agent)
-        preview = atelier_visual.server(vision) if browser else None
+        if browser and audit:
+            audit.target, audit.client = target, ws._client
+            preview = atelier_visual.server(vision, site=audit.spec)
+        else:
+            preview = atelier_visual.server(vision) if browser else None
         active = engine.EngineTurn(ws, relay_url=engine.relay_base(ORIGIN), token=auth, state={}, turn_id=turn_id,
                                    budget_s=seconds, max_turns=budget.generations, max_tools=budget.calls, lang=lang,
                                    web=False, counters=gateway.counters,
@@ -603,6 +643,12 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         system = voice.compose("atelier", lang, model=gateway.cfg.profile, tools=engine.MACHINE_TOOLS,
                                web="on" if web_tools else "off-admin")
         system += atelier_sources.instructions(web_tools, policy)
+        if audit:
+            system += ("\nSplit the request into testable outcomes. Use todo_write for independent changes. "
+                       "Check affected pages, especially secondary pages. Inspect check_page.site per width. "
+                       "When a goal is unconfirmed, fix its cause and repeat the check on the edited version. "
+                       "Treat local images awaiting final placement as unverified. Keep unmet outcomes open. "
+                       "A new success never resolves an unrelated failure. Report remaining work by outcome.")
         system += (f"\nBudget: {seconds}s, {budget.generations} turns, {budget.calls} tool calls. "
                    "For a large follow-up, save the first useful change early, then work incrementally. "
                    "Reuse existing files and assets. Avoid repeated searches for the same missing image. "
@@ -774,8 +820,8 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         changed_at_save = bool(result.saved and result.saved.resend)
         if result.ok and checks.empty_suite and not (issue or save_note or reason):
             reason = "unverified"
-            warning = ("La dernière commande de test n’a exécuté aucun test." if lang != "en" else
-                       "The last test command ran no tests.")
+            warning = ("Au moins une commande de test n’a exécuté aucun test." if lang != "en" else
+                       "At least one test command ran no tests.")
             notice = " ".join(filter(None, (notice, warning)))
         if result.ok and not (issue or save_note or reason) and (not checks.ran_tests or changed_at_save):
             reviewed = _without_verdict(run.answer, unsaved=False, only_unverified=True,

@@ -122,6 +122,41 @@ def test_a_fallback_is_said_and_closes_the_network():
     assert block["place"] == "Ordinateur partagé, sans réseau"
 
 
+def test_terminal_registries_require_an_existing_online_project_and_strict_health():
+    from birds.web.atelier_turn import relay_gate, runner_issue
+
+    snapshot._FACTS.clear()
+    env = model.BUILTINS["atelier"]
+    target = route.Target("atelier", "https://machine.invalid", "private", asked="atelier")
+    project = {"name": "Site"}
+    health = {**HEALTH, "bird_relay": relay_gate.VERSION, "packages": ["npm"]}
+
+    def read(cfg, client):
+        return health
+
+    # A cached general health response must not certify the dedicated gate, even for the same URL.
+    plain = snapshot.runner_facts(target, health=read, now=0)
+    assert "registries" not in snapshot.environment_block(env, target, plain, project=project)["network"]
+    facts = snapshot.runner_facts(target, health=read, now=0, atelier_check=runner_issue)
+    block = snapshot.environment_block(env, target, facts, project=project)
+    assert block["network"]["registries"] == ["npm"] and block["network"]["level"] == "none"
+    assert "registries" not in snapshot.environment_block(env, target, facts)["network"]
+    assert "registries" not in snapshot.environment_block(env, target, facts, mode="local", project=project)["network"]
+    for fallback in (route.runner_for(Cfg), route.runner_for(Cfg, env), route.runner_for(Cfg, model.BUILTINS["secure"])):
+        assert "registries" not in snapshot.environment_block(env, fallback, facts, project=project)["network"]
+
+    # The cache expires and a different set of verified registries changes the Session etag.
+    for i, raw in enumerate((["pypi"], [], "npm", {"npm": True}, None, ["private"]), 1):
+        health["packages"] = raw
+        fresh = snapshot.runner_facts(target, health=read, now=i * 61, atelier_check=runner_issue)
+        changed = snapshot.environment_block(env, target, fresh, project=project)
+        assert changed["etag"] != block["etag"]
+        if raw == ["pypi"]:
+            assert changed["network"]["registries"] == ["pypi"]
+        else:
+            assert "registries" not in changed["network"]
+
+
 def test_blocks_the_page_already_holds_come_back_as_same():
     env = model.BUILTINS["calcul"]
     block = snapshot.environment_block(env, route.runner_for(Cfg), snapshot.facts_of(HEALTH))

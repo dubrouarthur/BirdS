@@ -8,10 +8,17 @@ Dans le chat, ouvrir **Projet de code**, choisir un projet, puis **Environnement
 |---|---|
 | Projet et branche | Le projet sélectionné. Une publication GitHub garde sa propre confirmation. |
 | Terminal | Le panneau affiche les capacités et les restrictions de la machine qui répond. Pour une machine dédiée, il reprend son délai d’inactivité. |
-| Accès Web de Bird | Sur les Ateliers éligibles, le propriétaire peut désactiver la lecture, la limiter à huit domaines HTTPS exacts ou l’autoriser sur demande dans le chat. Le réglage s’applique aux prochaines tâches du projet. |
+| Accès Web de Bird | Le propriétaire choisit le mode pour les prochaines tâches du projet. La consultation de cette rubrique et l’enregistrement du mode ne démarrent aucune machine. |
 | Connecteurs | Le catalogue donne accès aux connexions de la personne. Elles peuvent servir dans plusieurs projets. Les clés des connecteurs restent en dehors du terminal. |
 
-Aujourd’hui, une consigne de recherche ou un lien dans le dernier message peut autoriser une lecture. Il n’existe pas encore de confirmation interactive par domaine. Aucun champ ne recueille de secret personnalisé dans cette version.
+Dans **Session → Environnement → Accès Web de Bird**, choisissez un mode puis **Enregistrer**.
+
+- **Sur demande** est le mode initial. Demandez une recherche ou donnez un lien à lire.
+- **Automatique** autorise Bird à lancer une recherche avec des mots filtrés du dernier message et à consulter les pages HTTPS publiques que vous indiquez ou que cette recherche renvoie. Des termes de votre demande peuvent donc être transmis au moteur de recherche. Pour une tâche privée, désactivez cet accès. Une consigne comme « travaille hors ligne » bloque les outils Web de ce tour.
+- Pour limiter les destinations, renseignez jusqu’à huit domaines HTTPS exacts. La consultation reste sur demande. Les sous-domaines doivent figurer dans la liste.
+- Désactivez l’interrupteur pour bloquer ces deux outils. Le réglage s’applique à la prochaine tâche, y compris après un changement de machine.
+
+Le réseau du terminal est géré séparément. Session mentionne npm et PyPI quand la machine les annonce. Aucun accès SSH, port public ou secret personnalisé n’est ouvert par ces réglages. Il n’existe pas encore de confirmation interactive par domaine.
 
 ## Étapes proposées
 

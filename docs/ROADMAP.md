@@ -2,11 +2,25 @@
 
 ## Suivi du 13 décembre 2026
 
+### Priorité agent
+
+Le [bilan de fiabilité](measures/agent-fiabilite-2026-12-13.md) réunit les contrôles de demandes composées, les essais du navigateur et les réglages Web par projet. Les prochaines validations sont classées par risque.
+
+| Priorité | Prochaine tâche | Validation attendue |
+| --- | --- | --- |
+| P0 | Rejouer les corrections avec le modèle actif | Le modèle relève le défaut mobile, corrige la bonne page, relance Playwright puis ouvre le résultat contrôlé. En cas d’échec il nomme ce qui reste à faire. |
+| P0 | Reprendre après coupure à chaque frontière d’écriture | Une perte de connexion après une écriture et avant sa confirmation laisse une seule version. Un changement manuel entre-temps reste intact. |
+| P0 | Rattacher chaque résultat à sa demande | Comparer les versions et relire le contenu produit. Une image présente avant la demande ne prouve pas qu’une nouvelle photo du bon article a été ajoutée. |
+| P1 | Affiner l’accès réseau du projet | Dissocier les registres de paquets du relais Qwen, vérifier la révocation en cours de tâche, puis afficher seulement les commandes réellement disponibles. |
+| P1 | Rendre le diagnostic reproductible | Mesurer sur un jeu bilingue la part de demandes complètes, les faux succès, les relances sans progrès et le délai jusqu’au livrable vérifié. |
+
+### Programme transversal
+
 Le [bilan avec captures](measures/agent-office-academie-2026-12-13.md) détaille les contrôles de l’Atelier, des fichiers Office, des 55 leçons et de la connexion du complément. Les priorités suivantes sont des propositions. La colonne de droite décrit le test à réussir avant de clore chaque chantier.
 
 | Priorité | Chantier | Critère de réussite |
 | --- | --- | --- |
-| P0 | Couvrir chaque demande dans l’Atelier | Demander un fond orange, des photos et des légendes sur cinq pages. Contrôler chaque page dans Playwright, à 360 et 1 280 px, avec couleur calculée, image décodée et légende visible. Afficher les éléments manquants et ouvrir la version contrôlée. |
+| P0 | Étendre les contrôles de site | Le cas de cinq pages est couvert en local. Pour les sites plus longs, répartir les pages restantes entre plusieurs vérifications et afficher les pages encore à contrôler. |
 | P0 | Reprendre après une coupure | Interrompre un tour avant et après l’enregistrement puis rouvrir le chat. Repartir du dernier état confirmé sans perdre la saisie, dupliquer un fichier ou rejouer une action externe. Demander une vérification si le résultat est inconnu. |
 | P0 | Prévisualiser les changements documentaires | Afficher les paragraphes, diapositives et cellules modifiés dans l’éditeur. Permettre d’accepter ou de refuser un groupe de changements et d’annuler. Une édition manuelle concomitante doit déclencher une comparaison avec la version la plus récente. |
 | P0 | Valider le complément dans Microsoft 365 | Sur Excel, Word et PowerPoint, tester une session ouverte et une connexion neuve, l’expiration, l’annulation, le changement de sélection et la relecture du résultat. Commencer sur le Web puis sur ordinateur avec des comptes de test. |

@@ -873,6 +873,8 @@ class CodePictures:
     guard: str = ""  # the guard's sentence for the chat
     asked: bool = False  # the person asked for pictures (or Bird chose them for a new page): unused ones are placed
     create: bool = False  # a new page: the first picture is its top one
+    remove: set[str] = dataclasses.field(default_factory=set)  # mixed edit, applied to the model's revision
+    replace: str = ""  # its old file, to be replaced in place by found[0]
 
 
 def _step(hooks, index: int, tool: str, args: dict, t0: float, result: str, error: str | None = None,
@@ -1047,6 +1049,11 @@ def guard_code_pictures(ctx, p: turn.Plan, doc: dict, run, words: str, history, 
             "kind") == "code" else {}  # fmt: skip
         doc["media"] = {**base_media, **pics.media}
         files = codefiles.files_of(doc)
+        if pics.remove:
+            files = codemedia.remove_pictures(files, pics.remove, lang)
+        elif pics.replace:
+            name, entry = pics.found[0]
+            files = codemedia.rename_picture(files, pics.replace, name, entry.get("alt") or "")
         said = [str(m.get("content") or "") for m in history or [] if isinstance(m, dict) and m.get("role") == "user"]
         allowed = codemedia.allowed_urls(words, said, [s.get("url") for s in getattr(run, "sources", None) or []
                                                        if isinstance(s, dict)],
@@ -1098,7 +1105,7 @@ def guard_code_pictures(ctx, p: turn.Plan, doc: dict, run, words: str, history, 
             pics.guard = codemedia.report(bad, put, lang) if bad else ""
             repairs.append(f"invented picture addresses: {len(bad)} ({sum(1 for x in bad if put.get(x['url']))} "
                            "replaced by a free picture)")  # fmt: skip
-        if pics.found:
+        if pics.found and not pics.replace:
             files = _place_unused(files, pics, doc)
             if pics.asked:  # asked for (or chosen for a new page): never dropped because the model left them out
                 files = codemedia.place_unused(files, doc, [n for n, _ in pics.found], lang)
@@ -1203,14 +1210,24 @@ def _new_version(p: turn.Plan, files: list[dict], media: dict) -> dict:
     return doc
 
 
+def _mixed_picture_edit(p: turn.Plan, words: str) -> bool:
+    """A second instruction belongs to the page patch, even if a picture can be changed locally."""
+    from birds.canvas import intent
+
+    return bool((p.design or {}).get("site_restyle") or len(intent.steps(words)) > 1 or re.search(
+        r"(?i)(?:\b(?:et|puis|and|then|also)\b|[,;!?+\n]|\.\s)\s*(?:(?:et|and)\s+)?"
+        r"(?:r[ée][ée]cri\w*|modifie|remplace|am[ée]liore|ajoute|retire|mets?|change|rewrite|replace|"
+        r"update|edit|improve|add|remove|make|redesign|restyle)\b", words))
+
+
 def run_code_picture_edit(p: turn.Plan, ctx, agent, words: str, lang: str, mode: str, edit: dict, *,
-                          save=None, project=None):
+                          save=None, project=None, pending: CodePictures | None = None):
     """« change l'image du haut » / « sans images » on a page with pictures: done by the harness itself (no
     patch the model writes, no address it could invent). Replace: a new free-licence picture of the same subject
     (or the one named), the one shown excluded, under a new file name in every place it was used; remove: the
     pictures, their figures, an emptied gallery and the credit footer go. Always a new version with its changes, the
     credits up to date, and the chat says which picture with its credit. Returns the Run, or None to let the model
-    write the edit (nothing to change)."""
+    write the edit. For a mixed request, stage the picture operation in pending and publish only the joint revision."""
     from birds.canvas import code as codefiles
     from birds.canvas import codemedia
     from birds.harness import meter
@@ -1227,6 +1244,9 @@ def run_code_picture_edit(p: turn.Plan, ctx, agent, words: str, lang: str, mode:
     steps = []
     if edit["op"] == "remove":
         names = {m["file"] for m in which}
+        if pending is not None:
+            pending.remove = names
+            return None
         files = codemedia.remove_pictures(files, names, lang)
         media = {k: v for k, v in media.items() if v.get("file") not in names}
         n = len(names)
@@ -1263,6 +1283,9 @@ def run_code_picture_edit(p: turn.Plan, ctx, agent, words: str, lang: str, mode:
                                _t(lang, "aucune autre image sous licence libre trouvée",
                                   "no other free-licence picture found"),
                                error=_t(lang, "Aucune autre image", "No other picture")))  # fmt: skip
+            if pending is not None:
+                pending.steps = steps
+                return None
             run = Run(lang=lang, answer=_t(lang, f"Je n'ai pas trouvé d'autre image sous licence libre pour « {subject} » : "
                                                  "la page reste telle quelle. Dites ce que la photo doit montrer "
                                                  "(« une photo du phare »).",
@@ -1281,6 +1304,12 @@ def run_code_picture_edit(p: turn.Plan, ctx, agent, words: str, lang: str, mode:
                            info={"file": name, "credit": entry.get("credit") or "", "licence": entry.get("licence")
                                  or "", "source": entry.get("source") or "", "label": _source_name(m)}))  # fmt: skip
         ctx.emit({"type": "canvas_media", "aid": p.aid, "media": [entry]})
+        if pending is not None:
+            pending.replace = old["file"]
+            pending.found = [(name, entry)]
+            pending.media = {m.id: work["media"][m.id]}
+            pending.steps = steps
+            return None
         files = codemedia.rename_picture(files, old["file"], name, entry.get("alt") or "")
         media = {k: v for k, v in work["media"].items() if k != old["id"]}
         credit = str(entry.get("credit") or "").strip()
@@ -1768,14 +1797,22 @@ def _run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str
             have = codemedia.used(codefiles_of(p.base), p.base or {})
             edit = code_picture_edit(agent, p, words, lang, mode) if have or hinted == "replace" else \
                 {"op": hinted, "target": "all" if hinted == "remove" else "", "subject": ""}  # fmt: skip
+            mixed = _mixed_picture_edit(p, words)
+            if mixed and edit["op"] in ("remove", "replace") and hinted != edit["op"]:
+                # A misread clause must not erase pictures on an addition or fetch one on a refusal.
+                edit = codemedia.edit_by_rule(words, codefiles_of(p.base), p.base)
             edit = codemedia.settle_edit(edit, words)
             if edit["op"] in ("replace", "remove") and have:
-                done = run_code_picture_edit(p, ctx, agent, words, lang, mode, edit)
+                done = run_code_picture_edit(p, ctx, agent, words, lang, mode, edit, pending=pics if mixed else None)
                 if done is not None:
                     return done
             elif edit["op"] == "add" or (edit["op"] == "replace" and not have):
                 pics = plan_code_pictures(ctx, p, agent, words, lang, mode, agent.hooks,
                                           subject=edit.get("subject") or page_subject(p.base))  # fmt: skip
+            if mixed and (not pics.found or pics.replace) and edit["op"] != "none":
+                # The harness handles the pictures. Even a failed lookup must not say "keep the page as it is".
+                pics.note = _t(lang, "Bird gère les photos. Conserve leurs chemins et réalise les autres changements.",
+                               "Bird handles the pictures. Keep their paths and make the other requested changes.")
     compute = turn.compute_for(p, words, lang)
     if p.variants:
         compute = lambda _text: None  # noqa: E731 - two variants are shown together at the end, not streamed

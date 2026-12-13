@@ -187,8 +187,8 @@ class Turn:
             from birds.harness.tools import scope
 
             ctx.public_web = public_web.load(session.get("context") or {})
-            # A headless browser can follow subresources outside the user's exact list.
-            if ctx.public_web.mode == "hosts":
+            # A headless browser can follow subresources outside the approved URLs.
+            if ctx.public_web.mode in ("hosts", "auto"):
                 cfg.browser_url = None
                 # Direct connections retain DNS pinning. Only the operator's configured filtering
                 # proxy (server.fetch_client) may resolve the validated hostname itself.
@@ -630,9 +630,15 @@ class Executor:
         if turn.project_web and tool.bird == "read_page":
             turn.ctx.page_source_number = lambda url: self._page_number(session["tid"], url)
         if turn.project_web and tool.bird == "web_search":
-            args = _public_terms(turn.ctx.request, args)
+            terms = turn.ctx.request
+            if turn.ctx.public_web.mode == "auto":
+                from birds.envs import public_web
+
+                terms = public_web.automatic_terms(terms)
+            args = _public_terms(terms, args)
         if (turn.project_web and tool.bird in ("web_search", "read_page", "lookup_entity", "get_statistics")
-                and turn.ctx.public_web.mode == "off"):
+                and (turn.ctx.public_web.mode == "off" or
+                     (turn.ctx.public_web.mode != "ask" and tool.bird in ("lookup_entity", "get_statistics")))):
             from birds.harness.agent import Step
 
             step = Step(int(st.get("calls") or 0), tool.bird, {}, decision="denied", error="web_disabled")

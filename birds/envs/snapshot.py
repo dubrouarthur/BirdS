@@ -80,6 +80,12 @@ def runner_facts(target: route.Target, *, client=None, now: float | None = None,
     facts = facts_of(response)
     if atelier_check and (reason := atelier_check(response)):
         facts.update(state="unavailable", tools=[], issue=reason)
+    elif atelier_check and facts["state"] == "ready" and "commands" in facts["tools"]:
+        # The isolated terminal may have a separate, restricted package gate. Only keep known
+        # registry IDs from this runner's own statement, never a URL, a token or a configured wish.
+        packages = response.get("packages")
+        if isinstance(packages, list):
+            facts["registries"] = [key for key in ("npm", "pypi") if key in packages]
     with _LOCK:
         _FACTS[key] = (now, facts)
     return facts
@@ -95,6 +101,11 @@ def environment_block(env: model.Environment, target: route.Target, facts: dict,
     net = dict(pub["network"])
     if target.fallback:
         net = {"level": "none", "hosts": []}
+    elif (mode == "online" and project and env.kind == "dedicated" and target.env == env.id
+          and state == "ready" and facts.get("registries")):
+        # A later relay/store check can mark a previously healthy machine unavailable.
+        # Leave policy, direct network access and Bird's own web tools independent.
+        net["registries"] = list(facts["registries"])
     out = {
         **pub,
         "mode": mode if mode in ("online", "local", "secure") else "online",

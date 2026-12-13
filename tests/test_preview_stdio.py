@@ -25,8 +25,10 @@ def _call(**args):
     return {"method": "tools/call", "params": {"name": "check_page", "arguments": args}}
 
 
-def _run(project, requests, *, source=SOURCE, vision=False):
+def _run(project, requests, *, source=SOURCE, vision=False, site=None):
     config = {"frame": {"html": FRAME_HTML, "csp": FRAME_CSP}, "bundler": pagecheck.bundler(), "vision": vision}
+    if site:
+        config["site"] = site
     lines = []
     for i, req in enumerate(requests):
         body = {"jsonrpc": "2.0", **req}
@@ -34,7 +36,7 @@ def _run(project, requests, *, source=SOURCE, vision=False):
             body["id"] = i
         lines.append(json.dumps(body))
     result = subprocess.run(
-        [sys.executable, "-I", "-c", source, json.dumps(config)], cwd=project, check=True, timeout=30,
+        [sys.executable, "-I", "-c", source, json.dumps(config)], cwd=project, check=True, timeout=40 if site else 30,
         input="\n".join(lines) + "\n", capture_output=True, text=True,
         env={"PATH": "/usr/bin:/bin", "HTTPS_PROXY": "must-not-reach-checker", "BIRD_MODEL_KEY": "hidden"},
     )
@@ -46,6 +48,29 @@ def _run(project, requests, *, source=SOURCE, vision=False):
 
 def _replace(source, node, checker):
     return source.replace(preview.NODE, str(node)).replace(preview.CHECKER, str(checker))
+
+
+@pytest.mark.skipif(not NODE or not PW or not Path("/usr/bin/chromium").is_file(),
+                    reason="set BIRD_PLAYWRIGHT and install Chromium and Node for this integration check")
+def test_real_chromium_gives_the_agent_width_specific_advice_before_finalizing(tmp_path):
+    from birds.web import atelier_visual
+
+    spec = {"hue": 28, "goals": {"colour": "all", "image": "any"}}
+    site = json.loads(atelier_visual.server(False, site=spec)["args"][-1])["site"]
+    source = _replace(SOURCE, NODE, CHECKER).replace(
+        'env = {"PATH":', 'env = {"BIRD_TEST_RUNNER_DIR": ' + repr(str(CHECKER.parent))
+        + ', "BIRD_PLAYWRIGHT": ' + repr(PW) + ', "PATH":')
+    (tmp_path / "index.html").write_text(
+        '<style>body{margin:0}main{min-height:100vh;background:#f37021}'
+        '@media(max-width:600px){main{background:#161616}}</style><main>Private test page</main>')
+    reply, = _run(tmp_path, [_call()], source=source, site=site)
+    item, = reply["result"]["content"]
+    assert "Private test page" not in item["text"]
+    feedback = json.loads(item["text"])["site"]
+    assert feedback["widths"]["360"]["colour"] == "unconfirmed"
+    assert feedback["widths"]["1280"]["colour"] == "detected", item["text"]
+    assert all(row["image"] == "unconfirmed" for row in feedback["widths"].values())
+    assert any("retest" in line for line in feedback["advice"])
 
 
 def test_stdio_one_tool_handshake_notifications_and_limits(tmp_path):

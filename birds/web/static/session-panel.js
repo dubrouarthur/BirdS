@@ -1,7 +1,6 @@
 // Session (docs/ENVIRONMENTS.md). The server supplies the environment and changes for one project.
 
 import { $, h, icon, state, store, toast } from "./core.js";
-import { openEnvSettings } from "./env-settings.js";
 import * as D from "./session-panel-data.js";
 import { tr } from "./session-panel-i18n.js";
 import { sheet } from "./lazy.js";
@@ -205,7 +204,7 @@ const RENDER = {
     h("ul", { class: "sp-rows" }, b.rows.map((r) =>
       r.kind === "pair" ? pair(r)
         : r.kind === "web" ? h("li", {}, h("button", { class: "sp-web-link", type: "button", "data-key": "env-web", "aria-haspopup": "dialog",
-            "aria-label": [T("web.manage"), r.value, r.pending].filter(Boolean).join(" · "), onclick: () => manageWeb(r.policy) }, ic("net"),
+            "aria-label": [T("web.manage"), r.value, r.pending].filter(Boolean).join(" · "), onclick: () => manageWeb(r) }, ic("net"),
             h("span", { class: "sp-item-text" }, h("span", { text: T("web.title") }), h("span", { class: "sp-meta", text: r.value }),
               r.pending && h("span", { class: "sp-meta", text: r.pending })), ic("caret")))
         : r.icon === "key" && $("nav-connectors") && b.rows.some(x => x.kind === "web") ?
@@ -363,12 +362,16 @@ function soon(ms = 120) {
 }
 
 
-function manageWeb(policy) {
+async function manageWeb({ terminal }) {
   const selected = project();
   const key = snapshotKey(state.conv, selected);
   if (!selected || ui.snapFor !== key || ui.webDialog?.open) return;
   const current = () => ui.snapFor === key && key === snapshotKey(state.conv, project());
-  const dialog = openEnvSettings({ panel, project: selected, policy, T, headers: ui.headers, current,
+  const [settings] = await Promise.all([import("./env-settings.js"), sheet("env-settings.css", 1200)]).catch(() => []);
+  const policy = D.webPolicy(ui.snap?.environment?.public_web);
+  if (!current() || !ui.open || ui.webDialog?.open || !policy) return;
+  if (!settings) return toast(T("offline"));
+  const dialog = settings.openEnvSettings({ panel, project: selected, policy, terminal, T, headers: ui.headers, current,
     saved(next) {
       if (!current() || !ui.snap?.environment) return;
       // Discard any state request started before the save. Only the server's acknowledgement updates the panel.

@@ -241,7 +241,8 @@ def test_private_runner_must_also_be_usable_by_chat(tmp_path, monkeypatch, chang
 
     def health(cfg, client):
         calls.append(True)
-        return {**HEALTH, "bird_relay": atelier_turn.relay_gate.VERSION, **changes}
+        return {**HEALTH, "bird_relay": atelier_turn.relay_gate.VERSION,
+                "packages": ["pypi", "npm", "npm", "https://machine.invalid", {"token": "private"}], **changes}
 
     c, _ = make(tmp_path, health=health)
     alice = identity.Identity("11111111-1111-4111-8111-111111111111", "owner@example.com", None)
@@ -263,11 +264,15 @@ def test_private_runner_must_also_be_usable_by_chat(tmp_path, monkeypatch, chang
     first = state()
     if reason:
         assert first["issue"] == reason and first["state"] == "unavailable" and not first["tools"]
+        assert "registries" not in first["network"]
         return
     assert first["state"] == "ready" and "issue" not in first
+    assert first["network"] == {"level": "none", "hosts": [], "declared": "none", "registries": ["npm", "pypi"]}
+    assert "private" not in json.dumps(first) and "machine.invalid" not in json.dumps(first)
     c.app.state.engine["store"] = None
     changed = state(first["etag"])
     assert changed["state"] == "unavailable" and changed["issue"] == "no_store"
+    assert "registries" not in changed["network"]
     c.app.state.engine_relay = None
     assert state(changed["etag"])["issue"] == "no_relay"
     assert len(calls) == 1  # recheck configuration even when the machine facts are cached

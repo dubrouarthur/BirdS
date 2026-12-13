@@ -22,16 +22,48 @@ _BROAD = re.compile(r"\b(?:tout le site|tout mon site|toutes les pages|partout|(
 _EXCLUDE = re.compile(r"\b(?:sans|sauf|ni|enl.ve|retire|supprime|remplace|moins|uniquement|seulement"
                       r"|without|except|avoid|replace|remove|less|only|instead|no longer)\b"
                       r"|(?:pas|not|no|plus) (?:de |d['’])?(?:couleur )?(?:" + "|".join(_HUES) + r")\b", re.I)
+_CORRECTION = re.compile(r"\b(?:ce n['’]est|c['’]est|toujours|encore) pas (?:du tout )?"
+                         r"|\b(?:still (?:isn['’]t|not)|it isn['’]t|it['’]s not) ", re.I)
+_CLAUSE = re.compile(r"[.!?;\n]|\b(?:et|puis|and|then)\b", re.I)
+_PHOTOS = re.compile(r"\b(?:photos?|photographies?|images?|pictures?|photographs?)\b", re.I)
+_CAPTIONS = re.compile(r"\b(?:l[ée]gendes?|captions?|l[ée]gend[ée]es?|captioned)\b", re.I)
+_ALL = re.compile(r"\b(?:chaque page|each page|sur toutes les pages|on (?:every|all) pages?)\b", re.I)
+_NO_IMAGE = re.compile(r"\b(?:sans|sauf|aucun[e]?|enl.ve|retire|supprime|conserve|garde|ne pas|"
+                       r"without|avoid|except|remove|keep|do not|don['’]t|no)\b", re.I)
+
+
+def objectives(words, *, restyle=False, pictures=False):
+    """Conservative checks for a site edit already selected by the agent. Never grant a tool or change a file."""
+    goals, hue = {}, None
+    clauses = _CLAUSE.split(words)
+    colors = [clause for clause in clauses if any(w in _HUES for w in re.findall("[a-z]+", clause.lower()))]
+    if len(colors) == 1:
+        clause = colors[0]
+        hues = {_HUES[w] for w in re.findall("[a-z]+", clause.lower()) if w in _HUES}
+        correction = _CORRECTION.search(clause)
+        broad = _BROAD.search(clause) or _ALL.search(clause)
+        if (len(hues) == 1 and (broad or restyle)
+                and not _EXCLUDE.search(_CORRECTION.sub("", clause))
+                and (broad or correction or re.search(r"\b(site|website|fond|background|th[eè]me|palette|couleur|color)\b",
+                                                       clause, re.I))):
+            hue = next(iter(hues))
+            goals["colour"] = "all" if broad or correction else "any"
+    if restyle or pictures:
+        for key, pattern in (("image", _PHOTOS), ("caption", _CAPTIONS)):
+            parts = [p for p in clauses if pattern.search(p)]
+            if parts and not any(_NO_IMAGE.search(p) or re.search(r"\bpas de\b", p, re.I) for p in parts):
+                goals[key] = "all" if _ALL.search(words) or any(_BROAD.search(p) for p in parts) else "any"
+    return {"hue": hue, "goals": goals} if goals else None
 
 
 def missing_colour(words, check):
     """Return widths where a requested site-wide hue is barely visible in the opening view."""
-    if not check.complete or not _BROAD.search(words) or _EXCLUDE.search(words):
+    if not check.complete:
         return []
-    hues = {_HUES[w] for w in re.findall(r"[a-z]+", words.lower()) if w in _HUES}
-    if len(hues) != 1:
+    goal = objectives(words, restyle=True)
+    if not goal or goal["hue"] is None:
         return []
-    wanted = hues.pop()
+    wanted = goal["hue"]
     missing = []
     for shot in check.shots:
         if shot.scheme != "light" or shot.width not in check.overflow:
