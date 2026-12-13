@@ -42,7 +42,7 @@ import { enhanceAnswer } from "./modules.js";
 import { markFigures, renderFigures, wireFigures } from "./figures.js"; // « Zéro chiffre inventé »
 import { renderChips, transforms } from "./followups.js";
 import { inlineEditor, versionPager } from "./conversation.js"; // « ‹ 1/2 › », editing a question in place
-import { outputsOf, versionInfo } from "./conversation-data.js";
+import { outputsOf, resultCards, versionInfo } from "./conversation-data.js";
 import { redoChoices, redoNote } from "./answer-menu-data.js"; // « Refaire autrement »: the intents, the version's measure
 import { branchBanner, branchNotes, quotedBlocks } from "./answer-menu.js"; // quotes, branches (docs/UX.md)
 import { noteHabit, personalBadge, prefChip, speakButton } from "./personal.js"; // read aloud, « Pourquoi ? », proposals
@@ -1281,6 +1281,9 @@ function renderFiles(turn) {
       const p = file.preview || {};
       // Keep the readable filename in the conversation. Download names stay portable.
       const title = p.title || (/^[\p{L}\p{M}\d ._()-]{1,120}$/u.test(file.name) ? file.name : name);
+      // Similar-looking files with distinct bytes stay editable. Identify them even when the titles match.
+      const variants = files.filter(f => (f.preview?.title || f.name) === title);
+      const variant = variants.length > 1 ? variants.indexOf(file) + 1 : 0;
       const en = state.prefs.lang === "en";
       const slideCount = p.v === 2 ? p.total || 0 : (p.slides || []).length;
       const sections = p.kind === "document" && (p.v === 2
@@ -1332,7 +1335,8 @@ function renderFiles(turn) {
             h("p", { class: "card-name", text: title, title }),
             h("p", {
               class: "card-meta",
-              text: [ext, meta, file.size ? fmtBytes(file.size) : ""]
+              text: [ext, variant && (en ? "File " : "Fichier ") + variant + "/" + variants.length,
+                meta, file.size ? fmtBytes(file.size) : ""]
                 .filter(Boolean)
                 .join(" · "),
             }),
@@ -1357,7 +1361,7 @@ function renderFiles(turn) {
         preview &&
           details(
             "card-preview",
-            turn.ui.fileOpen[i] ?? true,
+            turn.ui.fileOpen[i] ?? (!variant || variant === variants.length),
             (v) => (turn.ui.fileOpen[i] = v),
             [icon("chevron", "chev"), t("files.preview")],
             preview,
@@ -2234,10 +2238,10 @@ function renderError(turn, isLast) {
           : t("error.generic")
       : code === "rate_limited" && turn.error.cause === "concurrency_limit"
         ? t("error.concurrency_limit") // answers already running from this network: not « too many requests »
-        : errorText(code, t, turn.mode);
+        : errorText(code, t, turn.mode, turn.error.feature);
   // Keep the diagnostic folded.
   const raw =
-    gone || (down && turn.mode !== "user") // only one's own server's administrator can act on its sentence
+    gone || code === "plan_restricted" || (down && turn.mode !== "user") // only one's own server's administrator can act on its sentence
       ? ""
       : [turn.error.detail, turn.error.message !== text ? turn.error.message : ""].filter(Boolean).join("\n");
   const done = turn.steps.filter((s) => s.status === "done").length;
@@ -2335,7 +2339,7 @@ function renderError(turn, isLast) {
           "data-act": "continue",
         }),
       // Retry starts over.
-      !busyNow() &&
+      !busyNow() && code !== "plan_restricted" &&
         !config &&
         button(
           calm || resume || live ? "btn-ghost btn-small" : "btn-outline btn-small",
@@ -2554,7 +2558,8 @@ function widgetsFor(turn, entry, { held = false } = {}) {
   // the console of Bird Runner never sits in the thread, neither while Bird works nor after (owner, 11/12/2026: « pas
   // besoin d'afficher le runner dans l'UI si on clique pas sur le détail du think ») : each run opens on its console
   // from its step in the details (stepRow). The pictures a run drew stay, as their own card, once the answer is here
-  const list = (held ? cards.filter((w) => !w || w.type !== "terminal") : threadCards(cards)).filter(w => !captured(w));
+  const selected = held ? cards.filter((w) => !w || w.type !== "terminal") : threadCards(cards);
+  const list = resultCards(state.conv?.turns || [], turn, selected).filter(w => !captured(w));
   if (!list.length || !heavy()) return null;
   // a page found older than its server (state.stale) draws them again: a card it cannot draw says so
   // A slow local restore can outlast the image card's initial lookup.
@@ -2624,7 +2629,8 @@ function restoreFocus(el, key) {
  */
 function heldResults(turn, entry) {
   // a run's console is a step of the turn (its row, its timeline), not a result waiting for the answer
-  const cards = (turn.widgets || []).filter((w) => w?.type !== "terminal" && !captured(w));
+  const cards = resultCards(state.conv?.turns || [], turn, turn.widgets || [])
+    .filter((w) => w?.type !== "terminal" && !captured(w));
   const charts = (turn.charts || []).length;
   const n = cards.length + charts;
   if (!n) return null;
@@ -2880,7 +2886,7 @@ function fillAssistant(el, turn, isLast) {
     // alone is not shown here (it is in the details), so it says nothing
     turn.status === "error" &&
       !turn.answer &&
-      (threadCards(turn.widgets || []).length || turn.charts?.length) &&
+      (threadCards(resultCards(state.conv?.turns || [], turn, turn.widgets || [])).length || turn.charts?.length) &&
       h("p", { class: "answer-note", "data-notice": "partial", text: t("error.partial") }),
     // markets: the quote card (its period chips) comes before the chart it drives (finance.js)
     // a finished work turn says how it ended before anything else: verified or not, tests, files changed

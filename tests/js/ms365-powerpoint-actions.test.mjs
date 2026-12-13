@@ -55,6 +55,54 @@ test("eight slides on an empty standard or wide presentation, long text and exac
   }
 });
 
+test("detailed content keeps every point editable and legible on standard and wide slides",async t=>{
+  const points=[
+    "Prendre la mesure du problème. Les délais de livraison incluent le temps de préparation, le transport et la réception.",
+    "Repérer les retards. Comparer les jours ouvrés à périmètre constant avant de classer les fournisseurs par zone.",
+    "Vérifier sur le terrain. Croiser les écarts avec le registre des incidents avant de définir le prochain objectif.",
+  ];
+  const title="Délai de livraison par zone";
+  const body=("Collect evidence, verify and report. ".repeat(16)).slice(0,556)+" end";
+  for(const w of [720,960]){
+    const h=mock(t);
+    h.doc.size.slideWidth=w;
+    const actions=[points.join(" • "),body].map(body=>({...page(),title,body}));
+    const apply=await preparePowerPoint(actions);
+    const slides=apply.slides().slides;
+    assert.deepEqual(h.writes,[]);
+    for(const [i,s] of slides.entries()){
+      const texts=s.parts.filter(p=>p.text);
+      assert.deepEqual(texts.map(p=>p.text),[title,...(i ? [body] : points)]);
+      for(const {rect:r,size,checkFit} of texts){
+        assert.ok(size>=16 && !checkFit);
+        assert.ok(r.left>=0 && r.top>=0 && r.left+r.width<=w && r.top+r.height<=540);
+      }
+      for(let j=1;j<texts.length;j++)
+        assert.ok(texts[j-1].rect.top+texts[j-1].rect.height<=texts[j].rect.top);
+    }
+    await apply();
+    for(const [i,s] of h.doc.slides.slice(-2).entries()){
+      const words=s.shapes.filter(x=>x.type==="TextBox").map(x=>x.frame.range.text);
+      assert.equal(words[0],title);
+      assert.equal(words.slice(1).join(" • "),actions[i].body);
+    }
+  }
+});
+
+test("an awkward block warns without cutting content and revisions reflow in place", async t=>{
+  const h=mock(t);
+  const body="W".repeat(560);
+  const apply=await preparePowerPoint([{...page(),body}]);
+  const copy=apply.slides().slides[0].parts.find(p=>p.text===body);
+  assert.ok(copy.checkFit);
+  assert.throws(()=>apply.revise([{...page("cover"),body}]),{message:"invalid"});
+  assert.deepEqual(h.writes,[]);
+  apply.revise([{...page(),body:"One point • Another point"}]);
+  await apply();
+  assert.deepEqual(h.doc.slides.at(-1).shapes.filter(x=>x.type==="TextBox").map(x=>x.frame.range.text),
+    [page().title,"One point","Another point"]);
+});
+
 test("align a single image to each edge or center, preserving vertical position and size",async t=>{
   for(const [position,x] of [["left",0],["center",220],["right",440]]) {
     const h=mock(t);
@@ -86,7 +134,8 @@ test("invalid plans never enter Office, including a bad last action",async t=>{
   const h=mock(t);
   for(const actions of [null,{},[],Array(9).fill(page()),[null],[{}],[{op:"delete"}],[box(),box()],[align(),align()],
     [{...align(),position:"centered"}],[{...box(),style:"title"}],[{...page(),style:"bullet"}],
-    [{...page(),title:"🐦".repeat(35)+"a"}],[{...page(),body:"a".repeat(281)}],
+    [{...page(),title:"🐦".repeat(35)+"a"}],[{...page(),body:"a".repeat(561)}],
+    [{...page("cover"),body:"a".repeat(281)}],[{...page("highlight"),body:"a".repeat(281)}],
     [page(),{...box(),text:"x".repeat(141)}],[page(),{...align(),slide:1}],
     ...[""," ","\n","foo\r","\ud800","a\u2028b","\u0000",3].map(v=>[{...box(),text:v}])])
     await assert.rejects(preparePowerPoint(actions),{message:"invalid"});

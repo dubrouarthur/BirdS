@@ -5,6 +5,37 @@
 export const LEVELS = ["colibri", "hirondelle", "faucon", "chouette", "albatros"];
 export const CHOICES = ["auto", ...LEVELS];
 
+// A hosted plan limits this request, never the saved preference or a person's own server.
+export const planAccess = (mode, { health, quota }) =>
+  mode === "server" && !health?.bird_local ? quota?.plan?.access : null;
+
+export function planLimits(access) {
+  const end = LEVELS.indexOf(access?.max_reflexion) + 1;
+  const agent = access?.agent !== false;
+  if (agent && (!end || end === LEVELS.length)) return null;
+  return { plan: true, levels: end ? LEVELS.slice(0, end) : LEVELS, agent };
+}
+
+export const availableChoices = limits => limits ? ["auto", ...limits.levels] : CHOICES;
+
+// Apply after composing Studio defaults, resends and follow-ups. Never silently remove a user's files or tools.
+export function applyPlan(body, access) {
+  if (!access) return;
+  if (access.chat === false) return "chat";
+  if (access.agent === false) {
+    if (body.agent_plan || body.agent_slice) return "agent";
+    if (body.agent) body.agent = "off";
+    delete body.agent_flow;
+  }
+  if (access.files === false && (body.attachments?.length || body.images?.length)) return "files";
+  if (access.studio === false && body.studio != null) return "studio";
+  if (access.connectors === false && body.connectors && Object.keys(body.connectors).length) return "connectors";
+  if (body.reflexion && body.reflexion !== effectiveChoice(body.reflexion, planLimits(access))) {
+    body.reflexion = "auto";
+    body.thinking = true;
+  }
+}
+
 // Bird drawings, made for Bird (24 × 24, one filled silhouette each, currentColor). Constants, never model output.
 export const BIRDS = {
   // hovering hummingbird, long beak to the left, wing raised

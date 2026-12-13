@@ -49,7 +49,7 @@ const TEXT = {
     short: "100 messages par jour et 10 missions du Mode Agent, gratuitement.",
     what: "Ce que Bird garde",
     fine: "ni adresse IP, ni conversation",
-    tier: "Compte gratuit",
+    tier: "Free",
     logout: "Se déconnecter",
     out: "Vous êtes déconnecté.",
     del: "Supprimer mon compte",
@@ -71,7 +71,7 @@ const TEXT = {
     short: "100 messages a day and 10 Agent Mode missions, free.",
     what: "What Bird keeps",
     fine: "no IP address, no conversation",
-    tier: "Free account",
+    tier: "Free",
     logout: "Sign out",
     out: "You are signed out.",
     del: "Delete my account",
@@ -287,6 +287,10 @@ async function journey(browser, cfg) {
 async function anonPanel(browser, cfg) {
   const s = await open(browser, cfg);
   await openSide(s);
+  const visitor = s.page.locator("#account-panel .use-visitor");
+  await visitor.waitFor();
+  check((await visitor.innerText()).includes(cfg.lang === "en" ? "Signed out" : "Non connecté"), "a visitor, no paid plan");
+  check((await s.page.locator("#account-panel .use-details").count()) === 0, "visitors have no account history");
   check((await s.page.locator("#account-panel").innerText()).includes(s.T.send), `[${s.name}] the panel without an account offers the form`);
   await shot(s.page, `account-panel-anon-${s.name}.png`);
   await s.context.close();

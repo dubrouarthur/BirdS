@@ -636,6 +636,41 @@ WRITE_DEEP = {
 _CITE_RULE = {"fr": "; cite la source d'un fait par son numéro entre crochets, par exemple [2]",
               "en": "; cite a fact's source by its number in brackets, for example [2]"}
 
+# Keep the compact model's WRITE and VISUAL_HINT contract intact. The free canvas can
+# compose prose, lists and visuals together, including on slides with a photograph.
+FREE_SLIDE_WRITE = {
+    "fr": (
+        "[Canevas] Présentation « {title} »{audience}. Message clé : {message}\n"
+        "Écris uniquement la diapositive {i} sur {n} : « {stitle} ». Objectif : {intent}\n{facts}"
+        "Format :\n# {stitle}\n"
+        "Développe l'idée sur la diapositive elle-même. Donne les faits précis qui l'étayent et explique "
+        "ce qu'ils changent pour le public. Ajoute un exemple concret quand il éclaire le sujet. "
+        "Adapte la forme et la longueur au contenu (phrases, liste avec tirets, visuel). "
+        "Évite les généralités et les redites avec les autres diapositives.\n{visual}"
+        "N'invente aucun fait. Utilise uniquement les chiffres des faits ou de la demande{cite}."
+    ),
+    "en": (
+        '[Canvas] Deck "{title}"{audience}. Key message: {message}\n'
+        'Write only slide {i} of {n}: "{stitle}". Goal: {intent}\n{facts}'
+        "Format:\n# {stitle}\n"
+        "Develop the idea on the slide itself. Give the specific facts that support it and explain "
+        "why they matter to the audience. Add a concrete example when it clarifies the subject. "
+        "Adapt the format and length to the content (sentences, a list with dashes, a visual). "
+        "Avoid generic claims and repeating other slides.\n{visual}"
+        "Invent no facts. Use only figures from the facts or the request{cite}."
+    ),
+}
+FREE_SLIDE_IMAGE = {
+    "fr": "Bird place la photo à côté du texte. Ajoute le contexte que l'image seule ne donne pas.\n",
+    "en": "Bird places the photo beside the text. Add context the image alone cannot convey.\n",
+}
+FREE_SLIDE_PRIORITY = {
+    "fr": "Réserve les notes aux compléments pour l'orateur. Les choix de l'utilisateur sur la forme, "
+          "le niveau de détail et les notes sont prioritaires.",
+    "en": "Reserve notes for extra speaking points. The user's choices on format, level of detail "
+          "and notes take priority.",
+}
+
 
 @dataclass
 class Fact:
@@ -658,7 +693,7 @@ def write_message(o: Outline, i: int, words: str, lang: str, got: Gathered, lead
     prefix the slides share stays cached."""
     lg = "en" if lang == "en" else "fr"
     it = o.items[i]
-    fr = fr_ = lg == "fr"
+    fr = lg == "fr"
     facts = [(f.n, f.text) for f in got.facts] + [(0, f) for f in it.facts]
     lines = ""
     if facts:
@@ -689,6 +724,10 @@ def write_message(o: Outline, i: int, words: str, lang: str, got: Gathered, lead
         intent += (" (pistes non vérifiées, à ne pas présenter comme des faits : " if fr else
                    " (unverified leads, never to be written as facts: ") + "; ".join(it.ideas[:2]) + ")"  # fmt: skip
     spec = WRITE[o.kind][lg]
+    if free and o.kind == "deck":
+        spec = FREE_SLIDE_WRITE[lg]
+        if visual == "image":
+            hint = FREE_SLIDE_IMAGE[lg]
     if deep and o.kind == "doc":
         others = "; ".join(x.title for j, x in enumerate(o.items) if j != i)[:400]
         spec = WRITE_DEEP[lg].replace("{others}", others.replace("{", "(").replace("}", ")"))
@@ -696,12 +735,14 @@ def write_message(o: Outline, i: int, words: str, lang: str, got: Gathered, lead
                        n=len(o.items), stitle=it.title, intent=intent, facts=lines,
                        visual=hint, cite=cite)  # fmt: skip
     if free:  # the free canvas (birds/canvas/free.py): the composition, the speaker notes, the richer parts
-        from . import free as fr
+        from . import free as freecanvas
 
-        body += "\n" + fr.write_note(o.kind, lang)
+        body += "\n" + freecanvas.write_note(o.kind, lang)
         if o.kind == "deck" and it.layout == "grid":
-            body += ("\nCette diapositive : compose-la sur la grille ({grid})." if fr_ else
+            body += ("\nCette diapositive : compose-la sur la grille ({grid})." if fr else
                      "\nThis slide: compose it on the grid ({grid}).")  # fmt: skip
+        if o.kind == "deck":
+            body += "\n" + FREE_SLIDE_PRIORITY[lg]
     return (("Demande de l'utilisateur : « " if fr else "The user's request: \"") + words.strip()[:1200]
             + (" »\n\n" if fr else "\"\n\n") + (lead + "\n" if lead else "") + body)  # fmt: skip
 
@@ -1011,10 +1052,12 @@ def _grams(text: str, n: int = 3) -> set[tuple[str, ...]]:
     return {tuple(w[i : i + n]) for i in range(len(w) - n + 1)}
 
 
-def prompt_grams(lang: str) -> set[tuple[str, ...]]:
+def prompt_grams(lang: str, *, free_deck: bool = False) -> set[tuple[str, ...]]:
     """The word triples of the write prompts and their hints (placeholders out): what an echo shares with them."""
     lg = "en" if lang == "en" else "fr"
     text = " ".join([WRITE["deck"][lg], WRITE["doc"][lg], *VISUAL_HINT[lg].values(), _CITE_RULE[lg]])
+    if free_deck:
+        text = " ".join((text, FREE_SLIDE_WRITE[lg], FREE_SLIDE_IMAGE[lg], FREE_SLIDE_PRIORITY[lg]))
     return _grams(re.sub(r"\{[^{}]*\}|<[^<>]*>", " ", text))
 
 
@@ -2133,7 +2176,8 @@ class Pipeline:
         allowed |= cc.derived_figures(self.env.words + "\n" + self.env.said)
         intents = {cc.fold(it.intent).strip(" .:;-") for it in o.items if it.intent} | {
             cc.fold(x).strip(" .:;-") for it in o.items for x in it.ideas}
-        grams = prompt_grams(self.env.lang)
+        free_deck = self.env.free and o.kind == "deck"
+        grams = prompt_grams(self.env.lang, free_deck=free_deck)
         own = Own(self.env.words + "\n" + self.env.said, intents)
         echoed = 0
         dropped = cuts = filled = 0
@@ -2157,16 +2201,22 @@ class Pipeline:
                 brand.approx(b, self.env.lang)
             if audit is not None:
                 grounding.audit_block(b, corpus, self.env.words, audit)
-            cuts += balance(b, o.kind)
+            # Free slides have already passed the DSL's bounds. A second character /
+            # bullet cap here used to delete requested details and trailing citations.
+            if not free_deck:
+                cuts += balance(b, o.kind)
             body = [p for p in b["parts"] if p.get("t") != "image"]
             if not body:  # a slide left empty: its facts (sourced), else what it was planned to say
                 g = gathered.get(i) or Gathered()
-                pts = [f"{f.text} [{f.n}]" if f.n else f.text for f in g.facts[:3]] or list(o.items[i].facts[:3])
+                take = dsl.MAX_ITEMS if free_deck else 3
+                pts = [f"{f.text} [{f.n}]" if f.n else f.text for f in g.facts[:take]] or o.items[i].facts[:take]
                 if not pts and sh is not None and sh.found:  # the subject's checked facts, never the plan's memory
                     pts = [f"{t} [{self.sheet_n.get(n, n)}]" for n, t in grounding.lines_for(sh, b.get("title") or
                                                                                              "", 2)[1:]]  # fmt: skip
                 if pts and o.kind == "deck":
-                    b["parts"].insert(0, {"t": "list", "items": [_s(x, POINT_CHARS) for x in pts], "ordered": False})
+                    # The gathered facts are already bounded. Keep their source markers intact.
+                    items = pts if free_deck else [_s(x, POINT_CHARS) for x in pts]
+                    b["parts"].insert(0, {"t": "list", "items": items, "ordered": False})
                 elif pts:
                     b["parts"].insert(0, {"t": "text", "text": " ".join(pts)})
                 # never the plan's intent as text (« résumer » shown as a key message, seen live): no fact, no slide

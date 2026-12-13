@@ -20,7 +20,6 @@ import {
   ssoHref,
   slotParts,
   tierKey,
-  usageRows,
   wallLine,
   walls,
   wallShown,
@@ -143,6 +142,8 @@ function personChanged() {
   const email = acc.account?.email || null;
   if (email === toldEmail) return;
   toldEmail = email;
+  loading = null;
+  $("account-panel")?.querySelector(".acct-usage")?.remove();
   document.dispatchEvent(new CustomEvent("bird:account", { detail: { email } }));
 }
 
@@ -150,18 +151,24 @@ function personChanged() {
 export function loadAccount(force = false) {
   if (!online() || (loaded && !force)) return loading || Promise.resolve();
   loaded = true;
-  loading = call("/api/auth/me").then(({ ok, data }) => {
+  const request = call("/api/auth/me").then(({ ok, data }) => {
+    if (loading !== request) return; // a newer refresh, sign-in or sign-out wins
     loading = null;
     if (!ok) return;
+    const wasMember = !!acc.account;
     acc = accountState(data);
     accQuota = data?.quota || null;
     personChanged();
     if (acc.account && data?.quota) setQuota(data.quota);
-    else renderQuota();
-    paintPanel();
+    else if (wasMember && !acc.account) {
+      setQuota(null);
+      refreshQuota();
+    } else renderQuota();
+    if ($("account-panel")?.open) paintPanel();
     if (back) settleReturn();
     hooks.onAccount?.(acc.account, data?.workspace || null); // the synced workspace (workspace.js)
   });
+  loading = request;
   return loading;
 }
 
@@ -619,6 +626,7 @@ function panel() {
   if (!dlg) {
     dlg = h("dialog", { id: "account-panel", class: "modal acct-modal", "aria-labelledby": "account-panel-title" });
     dlg.addEventListener("close", () => {
+      if (!dlg.open) dlg.replaceChildren();
       panelView = "main";
       const resume = resumeOffice;
       resumeOffice = null;
@@ -637,10 +645,10 @@ export function openPanel(office) {
   hooks.closeSide?.(); // on a phone, the drawer steps aside for the panel
   const dlg = panel();
   panelView = "main";
+  if (acc.account) loadAccount(true);
   paintPanel();
   if (!dlg.open) dlg.showModal();
-  if (acc.account) loadAccount(true); // today's use, fresh
-  else focusField();
+  if (!acc.account) focusField();
 }
 
 function closePanel() {
@@ -657,39 +665,14 @@ function head(titleKey) {
   );
 }
 
-/** The filled part of a meter: sized through the CSSOM (a style attribute would be refused by the strict CSP). */
-function fill(ratio) {
-  const el = h("span");
-  el.style.inlineSize = `${Math.round(Math.min(1, Math.max(0, ratio)) * 100)}%`;
-  return el;
-}
-
 function usage() {
-  const rows = usageRows(accQuota);
-  if (!rows.length) return null;
-  return h(
-    "section",
-    { class: "acct-usage", "aria-labelledby": "acct-today" },
-    h("h3", { class: "acct-sub", id: "acct-today", text: t("account.today") }),
-    rows.map((r) =>
-      h(
-        "div",
-        { class: "acct-meter" },
-        h(
-          "div",
-          { class: "acct-meter-head" },
-          h("span", { text: t(r.key) }),
-          h("span", { class: "num acct-count", text: t("account.use.of", { used: r.used, limit: r.limit }) }),
-        ),
-        h(
-          "div",
-          { class: "acct-bar", role: "progressbar", "aria-label": t(r.key), "aria-valuemin": "0", "aria-valuemax": String(r.limit), "aria-valuenow": String(r.used) },
-          fill(r.ratio),
-        ),
-      ),
-    ),
-    h("p", { class: "acct-fine", text: t("account.reset", { when: when() }) }),
-  ); // prettier-ignore
+  const box = h("section", { class: "acct-usage", "aria-busy": "true", "aria-label": t("account.today") });
+  const email = accountEmail();
+  Promise.all([import("./consumption.js"), loading]).then(([module]) => {
+    if (box.closest("dialog[open]") && email === accountEmail())
+      module.show(box, accQuota, email, accountEmail, () => loadAccount(true));
+  }).catch(() => box.remove());
+  return box;
 }
 
 /** The account's Studio drafts and session copy leave this browser with the person (studio-lib.js). */
@@ -757,6 +740,7 @@ function paintPanel() {
     const sso = ways().sso.length ? ".sso" : "";
     body = [
       head("account.panel.title.anon"),
+      usage(),
       h("p", { class: "acct-lead", text: t(sso ? "account.panel.lead.sso" : "account.panel.lead.anon") }),
       benefitList(),
       h("div", { class: "acct-slot", "data-where": "panel" }, signInBlock("panel")),

@@ -99,7 +99,7 @@ def _report(doc, check, lang, layout):
         problems.append("La page utilise encore plusieurs fichiers." if fr else
                         "The page still uses multiple files.")
     if check.checked:
-        if check.blank or not check.rendered:
+        if check.blank or (not check.rendered and not check.timed_out and set(check.overflow) == set(pagecheck.WIDTHS)):
             problems.append("La page ne s’affiche pas correctement." if fr else "The page did not render correctly.")
         if check.errors_total or check.click_errors:
             problems.append("Le navigateur a détecté une erreur JavaScript." if fr else
@@ -164,7 +164,18 @@ class Snapshot:
         if not self.doc or head != self.head:
             return None
         try:
+            from . import atelier_journey
+
             checks = []
+            kind, inferred = atelier_journey.infer(self.doc)
+            if not flows:
+                flows = inferred
+            elif any(pair[1].get("expect", {}).get("gone") for _, pair in flows):
+                kind = "start" if kind == "start" else "change"
+            elif any(pair[1].get("expect", {}).get("changed") for _, pair in flows):
+                kind = "change"
+            else:
+                kind = ""  # the submitted flow has its own text assertion
             if health.get("browser") is not True:
                 check = pagecheck.unavailable("no_browser")
             elif ctx.cancel.is_set() or ctx.seconds_left() < 60:
@@ -192,8 +203,18 @@ class Snapshot:
                         suffix = f"-{n}" if n > 1 else ""
                         checks.extend({**test, **page, "name": test["name"] + suffix} for test in pair)
                 check = pagecheck.check(target, self.doc, (canvas_web.FRAME_HTML, canvas_web.FRAME_CSP),
-                                        session=session, shot=0, shots=True, client=client, checks=checks)
+                                        session=session, shot=0, shots=True, client=client, checks=checks, ctx=ctx)
             report = _report(self.doc, check, self.lang, layout)
+            if kind or flows:
+                report["interactive"] = True
+                if kind:
+                    report["interaction_kind"] = kind
+            if kind and not flows:
+                report["ok"] = False
+                if check.checked:
+                    report["card"]["status"] = "issues"
+                report["problems"].append("Aucune commande de jeu n’a pu être testée." if self.lang != "en" else
+                                          "No game control could be tested.")
             if flows:
                 from birds.workshop.preview_stdio import flow_status
 
@@ -205,7 +226,8 @@ class Snapshot:
                     for row, test in zip(rows, checks, strict=True)
                 ):
                     for i in range(0, len(rows), 2):
-                        statuses.append(flow_status(({**rows[i], "name": "before"}, {**rows[i + 1], "name": "after"})))
+                        pair = ({**rows[i], "name": "before"}, {**rows[i + 1], "name": "after"})
+                        statuses.append(flow_status(pair, checks[i:i+2]))
                 passed, failed = statuses.count("passed"), statuses.count("failed")
                 total = len(flows)
                 pending = total - passed - failed

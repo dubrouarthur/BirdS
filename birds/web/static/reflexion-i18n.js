@@ -60,6 +60,8 @@ export const REFLEXION_STRINGS = {
     "rf.thought": "{n} car. de réflexion",
     "rf.changed": "Réflexion : {name}",
     // Bird local (birds/harness/capacity.py): the levels its model server holds
+    "rf.plan.adapted": "Bird a sélectionné Auto pour respecter votre offre.",
+    "rf.plan.limit": "Votre offre inclut les niveaux jusqu’à « {name} ».",
     "rf.local.adapted": "Bird local : réflexion adaptée à votre carte",
     "rf.off.context": "Indisponible sur ce modèle local : contexte {k}",
     "rf.off.speed": "Indisponible sur ce modèle local : {n} jetons/s",
@@ -120,6 +122,8 @@ export const REFLEXION_STRINGS = {
     "rf.fact.cut.loop": "The reasoning was going round in circles: Bird stopped and answered.",
     "rf.thought": "{n} chars of reasoning",
     "rf.changed": "Reasoning: {name}",
+    "rf.plan.adapted": "Bird selected Auto to stay within your plan.",
+    "rf.plan.limit": "Your plan includes levels up to {name}.",
     "rf.local.adapted": "Bird local: reasoning fitted to your card",
     "rf.off.context": "Not available on this local model: {k} context",
     "rf.off.speed": "Not available on this local model: {n} tokens/s",

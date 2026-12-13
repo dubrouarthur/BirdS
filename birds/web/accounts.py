@@ -53,6 +53,19 @@ _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 TIERS = ("free", "pro")  # a tier this code does not know counts as « free »
 
 
+def _usage_state(day: str, record: dict) -> quota_mod.State:
+    """Keep the plan snapshot from bird_usage. A legacy RPC still returns usable counters."""
+    state = quota_mod.State(d=day, id="member", m=record["m"], a=record["a"])
+    if "plan" in record:
+        from .subscriptions import Limits
+
+        try:
+            state.plan = Limits.model_validate(record["plan"])
+        except ValueError:
+            pass  # do not drop a valid refusal or retry a mutation because optional metadata was malformed
+    return state
+
+
 class AuthError(Exception):
     """A refusal or a failure of Supabase Auth, as a stable code: ``invalid_code`` | ``busy`` | ``unavailable``."""
 
@@ -253,7 +266,7 @@ class SupabaseAuth:
     def rpc(self, name: str, args: dict, timeout: float = USAGE_TIMEOUT_S) -> Any:
         r = self._call("POST", f"/rest/v1/rpc/{name}", body=args, admin=True, timeout=timeout)
         if r.status_code != 200:
-            raise AuthError("unavailable")
+            raise AuthError("unavailable", status=r.status_code)
         return self._json(r)
 
 
@@ -323,6 +336,8 @@ class Accounts:
         self._flights: dict[str, threading.Lock] = {}  # one Supabase check per token at a time (health + me at once)
         self._lock = threading.Lock()
         self._paused_until = -1e18
+        self._legacy_until = -1e18
+        self._plans_seen = False
         # sign-in attempts, per address and per email, in this process (Supabase Auth keeps its own limits behind)
         self.windows = {
             "start_ip": Window(5, 60),
@@ -342,9 +357,9 @@ class Accounts:
 
     # --- tiers
     def policy(self, member: Member) -> quota_mod.Policy | None:
-        """The caps of a member's tier, or None: no cap at all (both at 0)."""
+        """Deployment defaults passed to bird_usage. Even two zeros can have a per-account override."""
         messages, agent = self.caps.get(member.tier, self.caps["free"])
-        if not messages and not agent:
+        if not messages and not agent and not self.enabled:
             return None
         return quota_mod.Policy(messages=messages, agent=agent, ip_factor=0, tz=self.tz, tier=member.tier)
 
@@ -481,53 +496,85 @@ class Accounts:
             return member
 
     # --- the day's use
+    @property
+    def requires_plan(self) -> bool:
+        # A cold worker or a timeout is not evidence that an installation lacks plan restrictions.
+        return self._plans_seen or self._monotonic() >= self._legacy_until
+
+    def _meter(self, member, day, dm, da, caps):
+        args = {"uid": member.id, "d": day, "dm": dm, "da": da}
+        if self.requires_plan:
+            defaults = {k: {"messages": m, "agent": a} for k, (m, a) in self.caps.items()}
+            try:
+                # The tier in the session may be stale. Select the defaults under the assignment lock.
+                result = self.auth.rpc("bird_plan_usage", {**args, "defaults": defaults})
+            except AuthError as exc:
+                if exc.status != 404 or self._plans_seen:
+                    raise  # a timed-out debit must never be attempted again
+            else:
+                self._plans_seen = True
+                if not isinstance(result, dict) or "plan" not in result:
+                    raise AuthError("unavailable")
+                return result
+        result = self.auth.rpc("bird_usage", {**args, "cap_m": caps[0], "cap_a": caps[1]})
+        if isinstance(result, dict) and "plan" in result:
+            self._plans_seen = True
+        elif isinstance(result, dict) and type(result.get("ok")) is bool:
+            self._legacy_until = self._monotonic() + 300
+        return result
+
     def _run(self, member: Member, day: str, dm: int, da: int, caps: tuple[int, int]) -> dict | None:
         if self._monotonic() < self._paused_until:
             return None
         try:
-            got = self.auth.rpc("bird_usage", {"uid": member.id, "d": day, "dm": dm, "da": da,
-                                               "cap_m": caps[0], "cap_a": caps[1]})  # fmt: skip
-            if not isinstance(got, dict) or not isinstance(got.get("m"), int) or not isinstance(got.get("a"), int):
+            got = self._meter(member, day, dm, da, caps)
+            if (not isinstance(got, dict) or type(got.get("ok")) is not bool
+                    or any(type(got.get(k)) is not int or got[k] < 0 for k in ("m", "a"))):
+                raise AuthError("unavailable")
+            if self.requires_plan and _usage_state(day, got).plan is None:
                 raise AuthError("unavailable")
             with self._lock:  # the totals after this call: what a page open shows for the next USAGE_S
                 if len(self._usage) > CACHE_MAX:
                     self._usage.clear()
                 self._usage[(member.id, day)] = (self._monotonic() + USAGE_S, dict(got))
             return got
-        except Exception:  # noqa: BLE001 - network, timeout, odd answer: the turn goes
+        except Exception:  # noqa: BLE001 - fail closed on hosted features when the plan is unknown
             self._paused_until = self._monotonic() + PAUSE_S
             print(json.dumps({"event": "account_store", "ok": False}), flush=True)  # no id, no email
             return None
 
     def charge(self, member: Member, policy: quota_mod.Policy, m: int, a: int, now: float):
         """Count one request within the member's caps, atomically: (state after it, refused scope or None), or None
-        when the database cannot count (the caller lets the turn through)."""
+        when the database cannot count (hosted features require a verified plan on current installations)."""
         day = quota_mod.day_of(now, policy.tz)
         got = self._run(member, day, m, a, (policy.messages, policy.agent))
         if got is None:
             return None
-        state = quota_mod.State(d=day, id="member", m=got["m"], a=got["a"])
+        state = _usage_state(day, got)
         scope = (
             None if got.get("ok") else (got.get("scope") if got.get("scope") in ("messages", "agent") else "messages")
         )
         return state, scope
 
-    def usage(self, member: Member, policy: quota_mod.Policy, now: float) -> quota_mod.State | None:
+    def usage(self, member: Member, policy: quota_mod.Policy, now: float, *, fresh=False) -> quota_mod.State | None:
         """The day's use for display (a page open, /api/auth/me): the database's last answer on this instance when
         it is younger than USAGE_S (a charge made here refreshes it), else asked again. Never used to admit a
         request: ``charge`` counts atomically in the database, whatever this shows."""
         day = quota_mod.day_of(now, policy.tz)
         with self._lock:
             hit = self._usage.get((member.id, day))
-        if hit is not None and hit[0] > self._monotonic():
-            return quota_mod.State(d=day, id="member", m=int(hit[1]["m"]), a=int(hit[1]["a"]))
+        if not fresh and hit is not None and hit[0] > self._monotonic():
+            return _usage_state(day, hit[1])
         got = self.charge(member, policy, 0, 0, now)
         return got[0] if got is not None else None
 
-    def adjust(self, member: Member, m: int, a: int, now: float) -> None:
-        """A refund (-1) or an agent mission decided in « auto » (+1), applied when it happens."""
-        if m or a:
-            self._run(member, quota_mod.day_of(now, self.tz), m, a, (0, 0))
+    def adjust(self, member: Member, m: int, a: int, now: float) -> quota_mod.State | None:
+        """Keep the original day and deployment defaults for refunds too. Return confirmed totals only."""
+        policy = self.policy(member)
+        if not (m or a) or policy is None:
+            return None
+        got = self.charge(member, policy, m, a, now)
+        return got[0] if got is not None and got[1] is None else None
 
     def forget_member(self, uid: str) -> None:
         """Drop this instance's check of a person (a tier changed by the owner shows at their next request)."""
@@ -740,7 +787,7 @@ def register(app, acc: Accounts, *, same_origin, client_ip, api_error, usage_of)
             "enabled": True,
             "account": found.public() if found else None,
             "quota": usage_of(request, found) if found else None,
-            "offer": acc.offer(),
+            "offer": request.app.state.subscriptions.free_offer() if not found else acc.offer(),
             **({"workspace": got} if got is not None else {}),  # only where it is offered to this person
         }
 

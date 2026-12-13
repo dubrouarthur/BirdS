@@ -1,7 +1,7 @@
 // The composer's reasoning slider and the reasoning summary of an answer.
 import { activeMode, modelLabel, h, icon, state, t } from "./core.js";
 import { STRINGS } from "./i18n.js";
-import { BIRDS, CHOICES, LEVELS, flightFacts, flightMetaKeys, flightShown, flightTagKeys, isLimited, normalizeChoice, offReason } from "./reflexion-data.js";
+import { BIRDS, CHOICES, LEVELS, availableChoices, flightFacts, flightMetaKeys, flightShown, flightTagKeys, isLimited, normalizeChoice, offReason } from "./reflexion-data.js";
 import { REFLEXION_STRINGS } from "./reflexion-i18n.js";
 
 // the models' capabilities come with the selector's data, loaded after the first screen (the pill shows until then)
@@ -36,9 +36,9 @@ function outside(e) {
 
 function open(byKeyboard = true) {
   renderMenu();
-  // The local limit is already explained inside this popover.
+  // The limit is already explained inside this popover.
   for (const el of [...(document.getElementById("toasts")?.children || [])])
-    if (el.dataset?.text === t("rf.local.adapted")) el.remove();
+    if ([t("rf.local.adapted"), t("rf.plan.adapted")].includes(el.dataset?.text)) el.remove();
   const phone = window.matchMedia("(max-width: 640px)").matches;
   const box = picker.button.getBoundingClientRect();
   // fixed, never absolute: the dock scrolls and would clip a popover (the photo menu's lesson); a phone gets a sheet
@@ -101,7 +101,7 @@ function renderMenu() {
 }
 
 // The scale contains only the levels the current model supports, including sparse local lists.
-const choices = () => CHOICES.filter(k => k === "auto" || !state.reflexionLimits || state.reflexionLimits.levels.includes(k));
+const choices = () => availableChoices(state.reflexionLimits);
 
 function syncMenu() {
   const ui = picker.ui;
@@ -114,7 +114,9 @@ function syncMenu() {
   const lim = state.reflexionLimits;
   const why = isLimited(lim) && offReason(lim,LEVELS.find(k=>!levels.includes(k)));
   ui.note.hidden = !why;
-  ui.note.textContent = why ? t("rf.local.adapted")+" · "+t(why.key,why.vars) : "";
+  ui.note.textContent = !why ? "" : lim.plan
+    ? t("rf.plan.limit", { name: t(`rf.level.${lim.levels.at(-1)}.label`) })
+    : t("rf.local.adapted")+" · "+t(why.key,why.vars);
   ui.summary.textContent = effort && effort !== "off" ? hint+" · "+t("rf.effort."+effort) : hint;
   ui.title.textContent = label;
   ui.model.textContent = document.getElementById("md-button")?.querySelector(".md-pill-name")?.textContent || modelLabel();

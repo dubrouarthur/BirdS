@@ -25,7 +25,7 @@ async function setup(browser, lang, status, first = false, dual = false) {
     if (hold) await hold;
     const ready = ctx.status === "ready";
     await route.fulfill({ response: r, json: {
-      ...h, modes: { demo: true, server: true }, default_mode: "server", images_modes: { server: true },
+      ...h, site_url: ctx.noSite ? null : h.site_url, modes: { demo: true, server: true }, default_mode: "server", images_modes: { server: true },
       model_label: "Bird 35B Fast", model_state: ctx.status, model_choice: dual, models_off: ctx.status === "off",
       models_paused: ctx.status === "down" && !ctx.unplanned,
       models: [
@@ -64,15 +64,9 @@ async function firstVisit(browser) {
   assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight));
   if (process.env.SHOTS) await page.screenshot({path: path.join(process.env.SHOTS, "landscape.png")});
   await page.setViewportSize({ width: 320, height: 568 });
-  await dialog.locator(".bp-write").tap();
-  await dialog.locator("#bp-msg").fill("Je voudrais découvrir Bird");
-  await dialog.locator("#bp-email").fill("test@example.org");
-  await dialog.locator(".bp-opt-in").waitFor();
-  assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight));
-  if (process.env.SHOTS) await page.screenshot({path: path.join(process.env.SHOTS, "form-320.png")});
   await dialog.locator(".bp-close").tap();
   await page.fill("#composer-input", "Brouillon");
-  await page.locator("#model-status button:not([data-check-model])").first().click();
+  await page.getByRole("button", { name: "À propos et Académie" }).tap();
   await dialog.waitFor();
   await page.keyboard.press("Escape");
   assert.equal(await page.inputValue("#composer-input"), "Brouillon");
@@ -86,20 +80,13 @@ async function popup(browser, lang, status) {
   const c = await setup(browser, lang, status), { page } = c;
   const dialog = page.locator("dialog.bp-sheet[open]");
   const title = dialog.locator("#bp-title");
-  const contact = dialog.getByRole("button", { name: lang === "fr" ? "Nous contacter" : "Contact us", exact: true });
+  const about = dialog.getByRole("link", { name: lang === "fr" ? "À propos" : "About", exact: true });
   const academy = dialog.getByRole("link", { name: lang === "fr" ? "Visiter l’Académie" : "Visit the Academy" });
-  const msg = dialog.locator("#bp-msg");
-  const text = lang === "fr" ? "Pouvez-vous me rappeler ?\nMerci." : "I would like a demo.\nThanks.";
-  const email = dialog.locator("#bp-email");
-  const optIn = dialog.locator("input[name=newsletter]");
-  const submit = dialog.locator("button[type=submit]");
   const play = dialog.locator(".bp-play");
   const requests = [];
-  await page.route("**/api/contact", async route => {
-    requests.push(route.request().postDataJSON());
-    if (requests.length === 1) return route.fulfill({ status: 429, json: { detail: { code: "rate_limited" } } });
-    if (requests.length === 2) return route.abort("internetdisconnected");
-    return route.fulfill({ json: { ok: true } });
+  await page.context().route("**/api/contact", route => {
+    requests.push(route.request().method());
+    return route.fulfill({ json: { open: true } });
   });
   await dialog.waitFor();
   await page.evaluate(() => document.fonts.ready);
@@ -118,57 +105,29 @@ async function popup(browser, lang, status) {
   };
   await shot("sheet");
   assert.equal(await dialog.locator("form").count(), 0);
+  assert.equal(await dialog.locator(".bp-actions a svg[aria-hidden=true]").count(), 2);
+  assert.deepEqual(requests, []);
+  const pathToAbout = lang === "fr" ? "/a-propos/" : "/a-propos/en/";
   const pathToAcademy = lang === "fr" ? "/academie" : "/en/academy";
-  assert.equal(await academy.getAttribute("href"), pathToAcademy);
-  const [academyTab] = await Promise.all([page.waitForEvent("popup"), academy.click()]);
-  await academyTab.waitForLoadState("domcontentloaded");
-  assert.equal(new URL(academyTab.url()).pathname, pathToAcademy);
-  assert.equal(await academyTab.locator("html").getAttribute("lang"), lang);
-  await academyTab.close();
-  await page.bringToFront();
+  for (const [link, target] of [[about, pathToAbout], [academy, pathToAcademy]]) {
+    assert.equal(await link.getAttribute("href"), target);
+    assert.equal(await link.getAttribute("target"), "_blank");
+    assert.ok(await link.getAttribute("aria-description"));
+    const [tab] = await Promise.all([page.waitForEvent("popup"), lang === "fr" ? link.tap() : link.press("Enter")]);
+    await tab.waitForLoadState("domcontentloaded");
+    assert.equal(tab.url(), new URL(target, base).href);
+    assert.equal(await tab.locator("html").getAttribute("lang"), lang);
+    assert.ok(await tab.evaluate(() => window.opener === null));
+    if (link === about) {
+      await tab.locator("#contact [data-message-form]").waitFor();
+      assert.ok(await tab.locator('a[href="#contact"]:visible').count());
+      assert.deepEqual(requests, ["GET"]);
+    }
+    await tab.close();
+    await page.bringToFront();
+    assert.ok(await dialog.isVisible());
+  }
   assert.equal(c.films, 0);
-  const openForm = async () => {
-    if (lang === "fr") await contact.tap();
-    else await contact.press("Enter");
-    await msg.waitFor();
-    assert.equal(await page.locator("dialog:modal").count(), 1);
-    assert.equal(await dialog.getAttribute("aria-labelledby"), "bp-contact");
-    assert.equal(await page.evaluate(() => document.activeElement.id), lang === "fr" ? "bp-contact" : "bp-msg");
-    assert.equal(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth), true);
-    assert.ok(await msg.evaluate(el => el.labels.length > 0));
-    assert.ok(await email.evaluate(el => el.labels.length > 0));
-  };
-  await openForm();
-  await shot("form");
-  assert.equal(await optIn.isChecked(), false);
-  await msg.fill("Hello");
-  await submit.click();
-  assert.equal(await msg.getAttribute("aria-invalid"), "true");
-  assert.equal(await page.evaluate(() => document.activeElement.id), "bp-msg");
-  await msg.fill(text);
-  assert.equal(await optIn.isVisible(), false);
-  assert.equal(await optIn.isChecked(), false);
-  await submit.click();
-  assert.equal(await email.getAttribute("aria-invalid"), "true");
-  assert.equal(requests.length, 0);
-  await email.fill("a");
-  await optIn.waitFor();
-  await optIn.check();
-  await email.fill("");
-  await optIn.waitFor({state:"hidden"});
-  assert.equal(await optIn.isChecked(), false);
-  await email.fill("first@example.org");
-  await optIn.check();
-  await email.fill("test@example.org");
-  await optIn.waitFor();
-  assert.equal(await optIn.isChecked(), false, "consent does not follow a changed address");
-  if (lang === "fr") await dialog.locator(".bp-opt-in").tap();
-  await dialog.evaluate(el => Promise.all(el.getAnimations({subtree:true}).map(a => a.finished.catch(() => {}))));
-  await shot("consent");
-  await dialog.locator(".bp-back").click();
-  assert.equal(await dialog.getAttribute("aria-labelledby"), "bp-title");
-  assert.equal(await contact.evaluate(el => el === document.activeElement), true);
-  assert.equal(requests.length, 0);
   if (lang === "fr") await play.tap();
   else await play.press("Enter");
   await page.waitForFunction(() => document.querySelector(".bp-video")?.currentTime > 0.1);
@@ -179,35 +138,8 @@ async function popup(browser, lang, status) {
   await shot("player");
   await dialog.locator(".bp-player .btn-outline").click();
   assert.equal(await video.evaluate(v => v.paused && !v.hasAttribute("src")), true);
-  await openForm();
-  assert.equal(await msg.inputValue(), text);
-  assert.equal(await email.inputValue(), "test@example.org");
-  assert.equal(await optIn.isChecked(), lang === "fr");
-  await submit.evaluate(b => { b.click(); b.click(); });
-  await page.waitForSelector("#bp-error:not(:empty)");
-  assert.match(await dialog.locator("#bp-error").innerText(), /minute/);
-  assert.equal(await email.inputValue(), "test@example.org");
-  assert.equal(requests.length, 1);
-  await email.press("Enter");
-  await dialog.locator("#bp-error").filter({ hasText: lang === "fr" ? /connexion/ : /connection/ }).waitFor();
-  assert.equal(requests.length, 2);
-  assert.equal(await email.inputValue(), "test@example.org");
-  assert.equal(await optIn.isChecked(), lang === "fr");
-  assert.ok(await email.isEditable() && await msg.isEditable() && await optIn.isEnabled() && await submit.isEnabled());
-  assert.equal(await msg.inputValue(), text);
-  await shot("offline");
-  await submit.click();
-  await dialog.locator(".bp-sent").waitFor();
-  assert.equal(requests.length, 3);
-  for (const body of requests)
-    assert.deepEqual(body, { email: "test@example.org", message: text, lang, newsletter: lang === "fr" });
-  assert.equal(await msg.count(), 0);
-  await shot("sent");
-  await dialog.locator(".bp-form .btn-outline").click();
-  await openForm();
-  assert.equal(await msg.inputValue(), "");
-  assert.equal(await email.inputValue(), "");
-  assert.equal(await optIn.isChecked(), false);
+  assert.equal(await dialog.getAttribute("aria-labelledby"), "bp-title");
+  assert.ok(await play.evaluate(el => el === document.activeElement));
   await page.keyboard.press("Escape");
   c.status = "ready";
   await page.locator("#model-status [data-check-model]").click();
@@ -216,18 +148,20 @@ async function popup(browser, lang, status) {
   assert.equal(c.posts.length, 0);
   c.error = "endpoint_down";
   c.unplanned = true;
+  c.noSite = true; // Deployments without the public site have the built-in About page.
   await page.click("#btn-send");
   await dialog.waitFor();
   assert.match(await title.innerText(), /momentanément indisponible|temporarily unavailable/);
-  await openForm();
-  assert.equal(await msg.inputValue(), "");
-  assert.equal(await email.inputValue(), "");
-  assert.equal(await optIn.isChecked(), false);
+  assert.equal(await about.getAttribute("href"), "/#a-propos");
+  const [fallback] = await Promise.all([page.waitForEvent("popup"), about.click()]);
+  await fallback.locator("#view-about").waitFor();
+  await fallback.close();
+  await page.bringToFront();
   await page.keyboard.press("Escape");
   assert.equal(c.posts.length, 1, "no automatic retries");
   assert.deepEqual(c.errors, []);
   await page.close();
-  console.log(lang, status, "contact, film, manual recovery and a new confirmed outage OK");
+  console.log(lang, status, "About, Academy, film, manual recovery and a new confirmed outage OK");
 }
 
 async function recoveryDuringFilm(browser) {
@@ -263,8 +197,18 @@ async function recoveryDuringFilm(browser) {
 async function recoveryDuringContact(browser) {
   const c = await setup(browser, "fr", "down"), { page } = c;
   const dialog = page.locator("dialog.bp-sheet[open]");
-  await dialog.locator(".bp-write").click();
-  await dialog.locator("#bp-msg").fill("Je souhaite découvrir Bird.");
+  const posts = [];
+  await page.context().route("**/api/contact", route => {
+    if (route.request().method() === "GET") return route.fulfill({ json: { open: true } });
+    posts.push(route.request().postDataJSON());
+    return route.fulfill({ status: 429, json: { detail: { code: "rate_limited" } } });
+  });
+  const [tab] = await Promise.all([page.waitForEvent("popup"), dialog.locator(".bp-about").tap()]);
+  const form = tab.locator("#contact [data-message-form]");
+  const message = form.locator("textarea");
+  const text = "Je souhaite découvrir Bird.";
+  await message.fill(text);
+  await page.bringToFront();
   await page.clock.install();
   await page.clock.fastForward(61000);
   c.status = "ready";
@@ -272,13 +216,19 @@ async function recoveryDuringContact(browser) {
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await (await ready).finished();
   await page.locator("#model-status").waitFor({ state: "hidden" });
-  assert.equal(await dialog.locator("#bp-msg").inputValue(), "Je souhaite découvrir Bird.");
-  await dialog.locator(".bp-back").click();
   await dialog.waitFor({ state: "hidden" });
+  await tab.bringToFront();
+  assert.equal(await message.inputValue(), text);
+  assert.deepEqual(posts, []);
+  await form.locator("button[type=submit]").click();
+  await form.locator("[role=status]").filter({ hasText: /minute/ }).waitFor();
+  assert.equal(await message.inputValue(), text);
+  assert.deepEqual(posts, [{ message: text, email: "", name: "", website: "", lang: "fr" }]);
+  await tab.close();
   assert.deepEqual(c.posts, []);
   assert.deepEqual(c.errors, []);
   await page.close();
-  console.log("background recovery preserves the contact draft until Back");
+  console.log("background recovery leaves the public site and its contact draft intact");
 }
 
 async function paused(browser, lang) {

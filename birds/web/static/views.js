@@ -36,7 +36,7 @@ import { betaCard, betaClosed } from "./beta.js"; // Bird local in closed beta: 
 import { apiKeysPanel } from "./api-keys.js"; // « Clés API »: the Bird API beta, only when the deployment opens it
 import { startersFor } from "./quick-actions.js"; // the one catalogue of quick actions
 import { requestsPanel } from "./answer-menu.js"; // « Mes demandes »: the kept requests, editable
-import { CHOICES } from "./reflexion-data.js"; // the composer's reasoning levels, the default chosen in Settings
+import { availableChoices, isLimited } from "./reflexion-data.js"; // the composer's reasoning levels, the default chosen in Settings
 import { energyLink, legalLinks, sitePage } from "./account-data.js"; // the « À propos » site: legal pages, energy page
 import { openPanel as openAccountPanel, profile } from "./account.js"; // « Compte »: who is signed in, the panel
 import { companyBlock, companyEntry, showCompany } from "./company.js"; // « À propos » › « Bird dans mon entreprise »
@@ -1061,6 +1061,23 @@ export function toolsPanel() {
   );
 }
 
+// A plan can change while Settings is open. Leave other controls (including endpoint drafts) untouched.
+export function syncPlanSettings() {
+  const agent = $("agent-mode"), slider = $("set-reflexion");
+  if (!agent || !slider) return;
+  const limits = state.reflexionLimits?.plan ? state.reflexionLimits : null;
+  const choices = availableChoices(limits);
+  if (slider.options.length !== choices.length)
+    slider.replaceChildren(...choices.map(k => h("option", { value: k }, `${t(`rf.level.${k}`)} · ${t(`rf.level.${k}.label`)}`)));
+  slider.value = state.reflexion;
+  $("set-reflexion-hint").textContent = isLimited(limits)
+    ? t("rf.plan.limit", { name: t(`rf.level.${limits.levels.at(-1)}.label`) }) : t("set.reflexion.hint");
+  agent.disabled = limits?.agent === false;
+  agent.value = agent.disabled ? "off" : state.agent;
+  $("agent-mode-hint").textContent = agent.disabled
+    ? t("error.plan_restricted.agent") : t(`composer.agent.hint.${agent.value}`);
+}
+
 export function renderSettings() {
   const body = $("view-settings-body");
   const p = state.prefs;
@@ -1336,8 +1353,8 @@ export function renderSettings() {
         t("set.reflexion.hint"),
         select(
           "set-reflexion",
-          CHOICES.includes(state.reflexion) ? state.reflexion : "auto",
-          CHOICES.map((k) => [k, `${t(`rf.level.${k}`)} · ${t(`rf.level.${k}.label`)}`]),
+          state.reflexion,
+          [], // syncPlanSettings fills the available levels
           (v) => {
             hooks.onReflexion?.(v);
             announce(t("set.saved"));
@@ -1528,6 +1545,7 @@ export function renderSettings() {
       account: [accountSection(), apiKeysPanel()],
     }),
   );
+  syncPlanSettings();
 }
 
 // ------------------------------------------------------------------ the settings' sections (N4)

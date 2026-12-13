@@ -13,7 +13,7 @@ export const ACCOUNT_STRINGS = {
     "account.wall.lead.address":
       "Beaucoup de messages sont partis de votre réseau aujourd'hui. Avec votre adresse e-mail, Bird continue tout de suite.",
     "account.panel.title.anon": "Connectez-vous ou créez un compte",
-    "account.panel.lead.anon": "Une adresse e-mail, un code, et c'est tout : pas de mot de passe.",
+    "account.panel.lead.anon": "Avec un compte Free",
     "account.benefit.messages": "{n} messages par jour",
     "account.benefit.agent": "{n} missions du Mode Agent par jour",
     "account.benefit.device": "Vos conversations restent sur cet appareil",
@@ -33,7 +33,7 @@ export const ACCOUNT_STRINGS = {
     "account.kept.later": "Votre message partira dès la connexion — ou revenez {when}.",
     "account.later": "Ou revenez {when} : vos messages sans compte reviennent.",
     "account.fine":
-      "Bird garde votre adresse e-mail et le compte de vos messages du jour, rien d'autre : ni adresse IP, ni conversation sans votre accord. Supprimez votre compte quand vous voulez.",
+      "Bird conserve votre adresse e-mail et vos compteurs quotidiens de messages et de missions. Ces compteurs ne contiennent ni adresse IP, ni conversation. Vous pouvez supprimer votre compte à tout moment.",
     "account.legal": "En continuant, vous acceptez les {terms} et la {privacy} de Bird.",
     "account.legal.terms": "conditions d'utilisation",
     "account.legal.privacy": "politique de confidentialité",
@@ -52,8 +52,9 @@ export const ACCOUNT_STRINGS = {
     "account.wall.short.m": "{n} messages par jour, gratuitement.",
     "account.side.aria": "Votre compte",
     "account.title": "Votre compte",
-    "account.tier.free": "Compte gratuit",
-    "account.tier.pro": "Compte Pro",
+    "account.tier.anon": "Non connecté",
+    "account.tier.free": "Free",
+    "account.tier.pro": "Premium",
     "account.today": "Aujourd'hui",
     "account.use.messages": "Messages",
     "account.use.agent": "Missions du Mode Agent",
@@ -84,9 +85,9 @@ export const ACCOUNT_STRINGS = {
       "Vous avez profité des {n} messages offerts sans compte aujourd'hui. En un clic, avec un compte que vous avez déjà, Bird continue tout de suite.",
     "account.wall.lead.address.sso":
       "Beaucoup de messages sont partis de votre réseau aujourd'hui. En un clic, avec un compte que vous avez déjà, Bird continue tout de suite.",
-    "account.panel.lead.sso": "En un clic, avec un compte que vous avez déjà : aucun mot de passe de plus.",
+    "account.panel.lead.sso": "Avec un compte Free",
     "account.fine.sso":
-      "Google ou Microsoft confirment seulement votre adresse : Bird ne voit jamais votre mot de passe. Bird garde votre adresse e-mail, votre nom tel que le donne ce compte et le nombre de vos messages du jour, rien d'autre : ni adresse IP, ni conversation. Supprimez votre compte quand vous voulez.",
+      "Google ou Microsoft transmettent votre nom et votre adresse e-mail. Bird ne voit jamais votre mot de passe. Bird conserve vos compteurs quotidiens de messages et de missions. Ils ne contiennent ni adresse IP, ni conversation. Vous pouvez supprimer votre compte à tout moment.",
     "beta.line": "Bird local · bêta fermée",
     "beta.title": "Bird local · bêta fermée",
     "beta.body":
@@ -118,7 +119,7 @@ export const ACCOUNT_STRINGS = {
     "account.wall.lead.address":
       "Many messages came from your network today. With your email address, Bird carries on right away.",
     "account.panel.title.anon": "Sign in or create an account",
-    "account.panel.lead.anon": "An email address, a code, and that's it: no password.",
+    "account.panel.lead.anon": "With a Free account",
     "account.benefit.messages": "{n} messages a day",
     "account.benefit.agent": "{n} Agent Mode missions a day",
     "account.benefit.device": "Your conversations stay on this device",
@@ -138,7 +139,7 @@ export const ACCOUNT_STRINGS = {
     "account.kept.later": "Your message goes as soon as you are signed in — or come back {when}.",
     "account.later": "Or come back {when}: your messages without an account return.",
     "account.fine":
-      "Bird keeps your email address and the count of your messages for the day, nothing else: no IP address, no conversation without your consent. Delete your account whenever you like.",
+      "Bird stores your email address and daily message and mission counts. These counts contain no IP address, no conversation content. You can delete your account at any time.",
     "account.legal": "By continuing, you accept Bird's {terms} and {privacy}.",
     "account.legal.terms": "terms of use",
     "account.legal.privacy": "privacy policy",
@@ -157,8 +158,9 @@ export const ACCOUNT_STRINGS = {
     "account.wall.short.m": "{n} messages a day, free.",
     "account.side.aria": "Your account",
     "account.title": "Your account",
-    "account.tier.free": "Free account",
-    "account.tier.pro": "Pro account",
+    "account.tier.anon": "Signed out",
+    "account.tier.free": "Free",
+    "account.tier.pro": "Premium",
     "account.today": "Today",
     "account.use.messages": "Messages",
     "account.use.agent": "Agent Mode missions",
@@ -189,9 +191,9 @@ export const ACCOUNT_STRINGS = {
       "You have enjoyed today's {n} messages without an account. In one click, with an account you already have, Bird carries on right away.",
     "account.wall.lead.address.sso":
       "Many messages came from your network today. In one click, with an account you already have, Bird carries on right away.",
-    "account.panel.lead.sso": "In one click, with an account you already have: no extra password.",
+    "account.panel.lead.sso": "With a Free account",
     "account.fine.sso":
-      "Google or Microsoft only confirm your address: Bird never sees your password. Bird keeps your email address, your name as that account gives it and the number of your messages for the day, nothing else: no IP address, no conversation. Delete your account whenever you like.",
+      "Google or Microsoft share your name and email address with Bird. Bird never sees your password. Bird stores daily message and mission counts. These counts contain no IP address, no conversation content. You can delete your account at any time.",
     "beta.line": "Bird local · closed beta",
     "beta.title": "Bird local · closed beta",
     "beta.body":

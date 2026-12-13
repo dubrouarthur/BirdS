@@ -10,6 +10,23 @@
 
 export const MAX_VERSIONS = 12;
 
+// An encyclopedia lookup is a source. The chat only needs its card on request
+// or as a last resort when the lookup itself is the entire answer.
+export function resultCards(turns, turn, cards) {
+  if (!cards.some(w => w?.type === "entity")) return cards;
+  let i = turns.indexOf(turn);
+  while (--i >= 0 && turns[i].role !== "user") { /* previous question */ }
+  const q = String(turns[i]?.content || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  const noun = /\b(?:fiches?(?:\s+(?:wiki(?:pedia)?|encyclopediques?|d.identite))?|(?:(?:wikipedia|encyclopedia|entity|info|fact|profile) )+cards?|fact sheets?)\b/.exec(q);
+  const negative = /\b(?:sans|pas de|aucune?|n.affiche pas|without|no|do not|don.t|hide|masque)\b[^.!?]{0,40}\b(?:fiches?|cards?|sheets?)\b/.test(q);
+  const requested = noun && !/\bfiche[s]? (?:produit|technique|de (?:synthese|lecture|paie|revision)|pdf|word)\b/.test(q);
+  const only = turn.status === "done" && !turn.answer?.content?.trim() && !turn.files?.length &&
+    !turn.answer?.canvas && !turn.charts?.length && cards.every(w => w?.type === "entity");
+  if (!negative && requested && /\b(?:fiches|cards|sheets)\b/.test(noun[0])) return cards;
+  const keep = !negative && (requested || only) ? cards.findLast(w => w?.type === "entity") : null;
+  return cards.filter(w => w?.type !== "entity" || w === keep);
+}
+
 /** {n, at} for the group headed by turns[i] (1-based `at`), or null when the turn has a single version. */
 export function versionInfo(turns, i) {
   const g = turns?.[i]?.alts;

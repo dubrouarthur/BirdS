@@ -15,12 +15,15 @@ export function quotaState(raw, now = Date.now(), scope = null) {
   if (!raw || typeof raw !== "object") return null;
   const messages = cap(raw.messages);
   const agent = cap(raw.agent);
-  if (!messages && !agent) return null;
+  const plan = raw.plan && typeof raw.plan === "object" && !Array.isArray(raw.plan) ? raw.plan : null;
+  if (!messages && !agent && !plan) return null;
   const resetIn = count(raw.reset_in) ?? 0;
   const resetAt = (count(raw.reset_at) ?? 0) * 1000;
   return {
     messages,
     agent,
+    plan,
+    visitor: raw.tier === "anon" && (!raw.plan || (raw.plan.id === "anon" && raw.plan.tier === "anon")),
     warnAt: count(raw.warn_at) ?? 0,
     // the instant shown (« à minuit »): the server's, formatted in the visitor's zone, whatever the device clock says
     resetAt: resetAt || now + resetIn * 1000,

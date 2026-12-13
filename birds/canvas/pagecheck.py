@@ -371,10 +371,114 @@ def parse(got: dict, seconds: float = 0.0) -> PageCheck:
     )  # fmt: skip
 
 
+def _can_check(ctx, *, retry=False) -> bool:
+    # Connect + read + time to return the saved revision. The caller checks revocation for the
+    # initial pass. Only consult the session store again when we actually need another launch.
+    if ctx is None:
+        return True
+    reserve = runner.CONNECT_S + CHECK_S + 20
+    if ctx.cancel.is_set() or ctx.seconds_left() < reserve:
+        return False
+    if retry and getattr(ctx, "atelier_receipt", None) and ctx.atelier_receipt.stopped():
+        return False
+    return not ctx.cancel.is_set() and ctx.seconds_left() >= reserve
+
+
+def _animated(files) -> bool:
+    from birds.canvas import code, codeinside
+
+    facts = codeinside.facts([{**f, "lang": code.name_lang(f["name"])} for f in files])
+    return facts["surface"] in ("webgl", "webgl2") or (facts["loop"] and (
+        facts["surface"] == "canvas" or any("<canvas" in f["text"].lower() for f in files)
+    ))
+
+
+def _unplayed(rows, checks, raw_widths) -> bool:
+    # Widths run in order, then actions. An empty action list alone does not prove nothing
+    # started. The last width must also be absent (hard timeout before the action phase).
+    if rows == []:
+        return "1280" not in raw_widths and 1280 not in raw_widths
+    return (isinstance(rows, list) and len(rows) == len(checks)
+            and all(isinstance(row, dict) and isinstance(test, dict) and isinstance(test.get("name"), str)
+                    and row.get("name") == test["name"] and row.get("pass") is False
+                    and row.get("ran") is False and row.get("timeout") is True
+                    for row, test in zip(rows, checks, strict=True)))
+
+
+def _recover_width(first, got, body, send, ctx):
+    """Keep prior evidence. Retry one missing viewport or a wholly unstarted action batch."""
+    actions_only = len(first.overflow) == len(WIDTHS)
+    width = max(WIDTHS) if actions_only else next(w for w in WIDTHS if w not in first.overflow)
+    rows = got.get("accept")
+    retry = {**body, "widths": [width], "shot": width if body["shot"] == width else 0}
+    if actions_only:
+        # The runner needs one viewport. Leave the time for actions instead of recapturing images.
+        retry.update(shot=0, shots=[], dark=False, clicks=False)
+    elif "shots" in body:
+        retry.update(shots=[width], dark=width == 360 and body["dark"])
+    checks = body.get("accept")
+    if checks and not _unplayed(rows, checks, got["widths"]):
+        retry.pop("accept")
+    # The runner clicks generic buttons on its widest viewport, which must stay desktop.
+    if width != max(WIDTHS):
+        retry["clicks"] = False
+    started = time.monotonic()
+    try:
+        response = send(retry)
+        if response.status_code != 200 or ctx.cancel.is_set():
+            return first, rows
+        raw = response.json()
+        second = parse(raw, time.monotonic() - started)
+    except (httpx.HTTPError, TypeError, ValueError):
+        return first, rows
+    if not second.checked or set(second.overflow) != {width}:
+        return first, rows
+    if "accept" in retry:
+        rows = raw.get("accept")
+    # The first response's aggregate 'rendered' is false if a viewport never ran. parse() only
+    # admits explicit per-width rendered booleans and records all false ones as blank.
+    shots = [s for s in first.shots if s.width in first.overflow]
+    if not actions_only:
+        shots.extend(s for s in second.shots if s.width == width)
+    thumbnail = second if not actions_only and second.shot_width == width else first
+    overflow = first.overflow | second.overflow
+    if actions_only:
+        overflow[width] = max(first.overflow[width], second.overflow[width])
+    timing = {k: first.timing_ms.get(k, 0) + second.timing_ms.get(k, 0)
+              for k in first.timing_ms.keys() | second.timing_ms.keys()}
+    _LOG.info("page check: recovered width=%d after timeout, retry seconds=%.1f", width, second.seconds)
+    return replace(
+        first, rendered=(first.rendered if actions_only else not first.blank) and second.rendered,
+        timed_out=second.timed_out, overflow=overflow, painted=second.painted | first.painted,
+        blank=tuple(sorted(set(first.blank + second.blank))),
+        errors=(first.errors + second.errors)[:MAX_PROBLEMS], errors_total=first.errors_total + second.errors_total,
+        clicks_tried=first.clicks_tried + second.clicks_tried, clicked=first.clicked + second.clicked,
+        click_errors=first.click_errors + second.click_errors,
+        csp_blocked=tuple(dict.fromkeys(first.csp_blocked + second.csp_blocked))[:5],
+        external=tuple(dict.fromkeys(first.external + second.external))[:8],
+        vendor_missing=tuple(dict.fromkeys(first.vendor_missing + second.vendor_missing))[:8],
+        shot=thumbnail.shot, shot_width=thumbnail.shot_width,
+        shots=tuple(sorted(shots, key=lambda x: (x.width, x.scheme != "light"))),
+        seconds=first.seconds + second.seconds, timing_ms=timing,
+    ), rows
+
+
+def _flow_facts(raw) -> dict:
+    """Keep strictly typed evidence only. Never copy page text, control labels or error details."""
+    if not isinstance(raw, dict):
+        return {}
+    facts = {k: raw[k] for k in ("text_changed", "pixels_changed", "animated") if type(raw.get(k)) is bool}
+    if type(raw.get("handlers")) is int and 0 <= raw["handlers"] <= 100_000_000:
+        facts["handlers"] = raw["handlers"]
+    return facts
+
+
 def check(cfg, doc: dict, frame: tuple[str, str], *, session: str = "", shot: int = 1280, timeout: float = CHECK_S,
-          client=None, shots: bool = False, checks=()) -> PageCheck:  # fmt: skip
+          client=None, shots: bool = False, checks=(), ctx=None) -> PageCheck:  # fmt: skip
     """Run ``doc`` (a code canvas document) on Bird Runner's browser. Never raises. ``shots``: ask for the
-    screenshots a model with vision looks at (``look``)."""
+    screenshots a model with vision looks at. A live turn context enables bounded viewport recovery."""
+    if not _can_check(ctx):
+        return unavailable("time")
     ok, why = available(cfg, client)
     if not ok:
         return unavailable(why)
@@ -383,6 +487,10 @@ def check(cfg, doc: dict, frame: tuple[str, str], *, session: str = "", shot: in
     t0 = time.monotonic()
     try:
         body = request_body(doc, frame, session or runner.session_of(cfg), shot, timeout, shots=shots)
+        files = body["doc"]["code"]["files"]
+        interactive = ctx is not None and (bool(checks) or _animated(files))
+        if interactive and shots and not any("color-scheme" in f["text"].lower() for f in files):
+            body["dark"] = False
         if checks:
             body.update(accept=checks, clicks=False)
     except OSError:
@@ -391,13 +499,20 @@ def check(cfg, doc: dict, frame: tuple[str, str], *, session: str = "", shot: in
     headers = {"Authorization": f"Bearer {cfg.runner_token}"}
     post = client.post if client is not None else httpx.post
     kw = {} if client is not None else {"follow_redirects": False}
+
+    def send(payload):
+        return post(url, json=payload, headers=headers, timeout=httpx.Timeout(CHECK_S + 10.0, connect=runner.CONNECT_S), **kw)
+
+    if not _can_check(ctx):
+        return unavailable("time")
     try:
-        r = post(url, json=body, headers=headers, timeout=httpx.Timeout(CHECK_S + 10.0, connect=runner.CONNECT_S), **kw)
-        if r.status_code == 503 and b"no_browser" in (getattr(r, "content", b"") or b"")[:400]:
+        r = send(body)
+        cold = r.status_code == 503 and b"no_browser" in (getattr(r, "content", b"") or b"")[:400]
+        if cold and _can_check(ctx, retry=True):
             # the runner said it has a browser (available() above) and its start failed this once: a cold machine
             # right after a deploy (production, 11/12/2026). The second start finds the browser in memory.
             _LOG.info("page check: the runner's browser did not start, one more try")
-            r = post(url, json=body, headers=headers, timeout=httpx.Timeout(CHECK_S + 10.0, connect=runner.CONNECT_S), **kw)
+            r = send(body)
     except httpx.HTTPError as e:
         _LOG.info("page check: runner unreachable (%s)", type(e).__name__)
         _HEALTH.pop(str(cfg.runner_url or ""), None)
@@ -414,6 +529,13 @@ def check(cfg, doc: dict, frame: tuple[str, str], *, session: str = "", shot: in
         return unavailable(reason)
     out = parse(got, time.monotonic() - t0)
     rows = got.get("accept")
+    missing_width = got.get("timed_out") is True and len(out.overflow) == 1
+    missed_actions = bool(checks and len(out.overflow) == len(WIDTHS) and rows
+                          and _unplayed(rows, checks, got["widths"]))
+    recovering = (interactive and not cold and (missing_width or missed_actions)
+                  and _can_check(ctx, retry=True))
+    if recovering:
+        out, rows = _recover_width(out, got, body, send, ctx)
     if (checks and isinstance(rows, list) and len(rows) == len(checks)
             and all(isinstance(row, dict) and isinstance(test, dict) and isinstance(test.get("name"), str)
                     and row.get("name") == test["name"] and type(row.get("pass")) is bool
@@ -421,8 +543,10 @@ def check(cfg, doc: dict, frame: tuple[str, str], *, session: str = "", shot: in
         out = replace(out, outcomes=tuple({
             "name": test["name"], "ran": row.get("ran") is True, "pass": row.get("pass") is True,
             "timeout": row.get("timeout", False) is not False,
-            "facts": {"text_changed": isinstance(row.get("facts"), dict) and row["facts"].get("text_changed") is True},
+            "facts": _flow_facts(row.get("facts")),
         } for row, test in zip(rows, checks, strict=True)))
+    if recovering and checks and (not out.outcomes or any(not x["ran"] or x["timeout"] for x in out.outcomes)):
+        out = replace(out, timed_out=True)
     _LOG.info("page check: rendered=%s errors=%d fits_360=%s csp=%d clicks=%d/%d %.1fs", out.rendered,
               out.errors_total, out.fits_360, len(out.csp_blocked), out.click_errors, out.clicks_tried, out.seconds)
     return out

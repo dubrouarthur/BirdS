@@ -453,6 +453,9 @@ def reflexion_info(request: ChatRequest, run, lang: str) -> dict | None:
     info = getattr(run, "reflexion", None)
     if not info:
         crew = "agents" in (getattr(run, "report", None) or {})
+        allowed = getattr(request, "reflexion_levels", None)
+        if crew and want == "auto" and allowed is not None and "albatros" not in allowed:
+            return None  # The crew did not report its actual level. Never advertise an unavailable one.
         if crew and want in ("auto", "albatros"):
             info = {"level": "albatros", "auto": want == "auto", "source": "crew"}
         elif want in reflexion.LEVELS:
@@ -4697,9 +4700,13 @@ class HarnessBackend:
             report = run.report or {}
             from .delivery_previews import delivered_previews, render_revision
 
-            previews, revision = delivered_previews(run)
+            # A resumed writer can reuse a path from the previous workspace. Only its last
+            # bytes remain. Keep the last write order for cards without rewriting the run.
+            paths = dict.fromkeys(rel for rel in reversed(run.files) if isinstance(rel, str))
+            delivery = run if len(paths) == len(run.files) else replace(run, files=list(reversed(paths)))
+            previews, revision = delivered_previews(delivery)
             files, runner_books = [], []
-            for rel in run.files:
+            for rel in delivery.files:
                 # A console output has no make_* arguments. Workbook previews come from the delivered bytes below.
                 path = output_file(workspace, rel)
                 if (

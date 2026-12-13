@@ -213,3 +213,28 @@ test("Livrables hides duplicates in their own turn only and shares a chronologic
   assert.equal(out[1].index, 1);
   assert.doesNotMatch(JSON.stringify(out), /mail@example.org|bytes/);
 });
+
+
+test("tool research stays out of the thread unless the user asks for an encyclopedia card", () => {
+  const deity = {type:"entity",title:"Hermès"}, brand = {type:"entity",title:"Hermès International"};
+  const book = {type:"workbook"}, cards = [deity, brand, book];
+  const turn = {role:"assistant", status:"running"};
+  const show = (text, list=cards) => C.resultCards([u("Fiches"), {role:"assistant"}, u(text), turn], turn, list);
+  assert.deepEqual(show("Prépare un diaporama sur les sacs de luxe."), [book]);
+  turn.status = "done";
+  turn.answer = {content:"Here it is."};
+  turn.files = [{name:"Hermes.pptx"}];
+  for (const q of ["Show me these slides", "Fiche de synthèse", "Sans fiche encyclopédique",
+    "Crée la fiche produit", "No encyclopedia cards please", "Quel chiffre d’affaires ?"]) {
+    assert.deepEqual(show(q), [book]);
+  }
+  assert.deepEqual(show("Affiche la fiche d’Hermès International"), [brand,book]);
+  assert.deepEqual(show("Show me an encyclopedia card for the company"), [brand,book]);
+  assert.deepEqual(show("Montre les deux fiches"), cards);
+  assert.deepEqual(show("Show me both Wikipedia cards"), cards);
+  turn.answer = {content:""};
+  assert.deepEqual(show("Une présentation", [brand]), []);
+  turn.files = [];
+  assert.deepEqual(show("Hermès International ?", [brand]), [brand]);
+  assert.deepEqual(show("Ne montre pas de fiche", [brand]), []);
+});

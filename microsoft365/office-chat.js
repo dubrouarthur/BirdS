@@ -432,7 +432,11 @@ export function officeChat({$,tr,app,host,hint,capture,check,reset}){
       if(action.op==="add_slide" && deck){
         const copy=node("details","ec-copy");
         copy.append(node("summary","",tr("Texte complet","Full text")),...step.querySelectorAll(".value"));
-        step.append(slideSample(deck,deck.slides[slide++]),copy);
+        const proposed=deck.slides[slide++];
+        step.append(slideSample(deck,proposed),copy);
+        if(proposed.parts.some(part=>part.checkFit))step.append(node("p","note",
+          tr("Le texte risque de déborder. Vérifiez la mise en page ou modifiez le texte.",
+            "Text may overflow. Check the layout or edit the text.")));
       }
       if(action.op==="append_text")step.querySelector(".value").classList.add("ec-word",action.style);
       if(!apply.revise || typeof HTMLDialogElement==="undefined")return;

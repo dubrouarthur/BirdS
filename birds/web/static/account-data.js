@@ -105,15 +105,14 @@ export function usageRows(q) {
   ]) {
     const limit = count(c?.limit);
     const remaining = count(c?.remaining);
-    if (!limit || remaining === null) continue;
-    const used = Math.max(0, limit - Math.min(limit, remaining));
-    rows.push({ key, used, limit, ratio: used / limit });
+    const used = count(c?.used) ?? (limit && remaining !== null ? Math.max(0, limit - remaining) : null);
+    if (limit === null || used === null) continue;
+    rows.push({ key, used, limit, ratio: limit ? Math.min(1, used / limit) : null });
   }
   return rows;
 }
 
-/** « Compte gratuit » / « Compte Pro »: a tier this page does not know reads as its name. */
-export const tierKey = (tier) => (tier === "pro" ? "account.tier.pro" : "account.tier.free");
+export const tierKey = tier => "account.tier." + (tier === "pro" || tier === "anon" ? tier : "free");
 
 /** Seconds before « Renvoyer le code » is offered again. */
 export const resendIn = (sentAt, now = Date.now(), wait = 30) =>

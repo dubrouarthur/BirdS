@@ -78,6 +78,70 @@ export function generatedKey(turn, file) {
     ? `${name}:${file.localRevision}` : "";
 }
 
+// A confirmation, retry and final answer may deliver the same bytes more than once.
+// Never identify revisions by their preview, displayed title or approximate size.
+export function acceptFile(files, file) {
+  if (!file || typeof file.name !== "string") return false;
+  if (typeof file.data === "string" && file.data && !file.nativeEdit && !file.wb) {
+    const same = files.find(f => f?.name === file.name && !f.nativeEdit && !f.wb && f.data === file.data);
+    if (same) {
+      if (file.preview && (!same.preview || (!same.preview.rendered && file.preview.rendered)))
+        same.preview = file.preview;
+      return false;
+    }
+  }
+  files.push(file);
+  return true;
+}
+
+export function uniqueFiles(files) {
+  const result = [];
+  if (Array.isArray(files)) for (const f of files) acceptFile(result, f);
+  return result;
+}
+
+// Only on localStorage pressure. The caller passes a storage snapshot. The editor,
+// downloads, versions and text survive even when the optional image cache is full.
+const previews = new WeakMap();
+export function compactPreviews(body) {
+  let changed = false;
+  function walk(turns) {
+    for (const turn of turns || []) {
+      if (turn.role === "assistant" && !turn.shared && Array.isArray(turn.files)) {
+        turn.files = turn.files.map(f => {
+          const p = f?.preview;
+          if (!p?.rendered || !p.media || !/\.(docx|pptx)$/i.test(f.name) ||
+              !(f.data || generatedKey(turn, f))) return f;
+          const cached = previews.get(p);
+          let key = cached?.id === body.id ? cached.key : null;
+          if (!key && globalThis.crypto?.randomUUID) {
+            key = crypto.randomUUID();
+            previews.set(p, {id:body.id, key});
+            keep(body.id, "preview", key, { content: JSON.stringify(p) })
+              .catch(() => false).then(ok => { if (!ok) previews.delete(p); });
+          }
+          changed = true;
+          return { ...f, localPreview: key, preview: { title: p.title, total: p.total } };
+        });
+      }
+      for (const tail of turn.alts?.list || []) if (Array.isArray(tail)) walk(tail);
+    }
+  }
+  if (!body.temp) walk(body.turns);
+  return changed;
+}
+
+export function restorePreview(file, map, id) {
+  if (file.preview?.media || !file.localPreview) return false;
+  try {
+    const p = JSON.parse(map.get("preview/" + file.localPreview)?.content || "null");
+    if (!p?.rendered || !p.media || p.title !== file.preview?.title) return false;
+    if (id) previews.set(p, {id, key:file.localPreview});
+    file.preview = p;
+    return true;
+  } catch { return false; }
+}
+
 export async function keepGenerated(conv, turn, file) {
   if (!conv?.id || conv.temp || !turn?.id || turn.shared || !file?.data || typeof file.data !== "string") return false;
   if (file.data.length <= KEEP_FILE_B64) return true; // saveConv keeps smaller files inline
@@ -164,7 +228,9 @@ export function planPrune(rows, now = Date.now(), limit = KEEP_BYTES, days = KEE
   rows = rows.filter((r) => !isProjectRow(r));
   const old = now - days * 86_400_000;
   const gone = rows.filter((r) => r.at < old).map((r) => r.key);
-  const left = rows.filter((r) => r.at >= old).sort((a, b) => a.at - b.at);
+  // Derived previews are always cheaper to lose than an original file.
+  const left = rows.filter((r) => r.at >= old).sort((a, b) =>
+    Number(b.kind === "preview") - Number(a.kind === "preview") || a.at - b.at);
   let total = left.reduce((n, r) => n + (r.bytes || 0), 0);
   for (const r of left) {
     if (total <= limit) break;

@@ -5,6 +5,7 @@
 import { h, state, t } from "./core.js";
 import { mods } from "./lazy.js"; // the canvas is loaded on first need: before it, there is no deck to suggest for
 import { siteMore } from "./followups-data.js";
+import { resultCards } from "./conversation-data.js";
 
 const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
 const L = (fr, en) => (lang() === "en" ? en : fr);
@@ -668,6 +669,13 @@ export function nearTwin(a, b) {
   return both / (wa.size + wb.size - both) >= 0.7;
 }
 
+// Only displayed cards contribute follow-ups. Keep the original answer for history.
+function visibleAnswer(turn) {
+  const { answer } = turn;
+  const widgets = answer.widgets && resultCards(state.conv?.turns || [], turn, answer.widgets);
+  return widgets === answer.widgets ? answer : { ...answer, widgets };
+}
+
 /** The turns before the user message a Bird turn answers: [{ask, answer}] (earlierAsks reads them). */
 function turnsBefore(turn) {
   const turns = state.conv?.turns || [];
@@ -676,7 +684,7 @@ function turnsBefore(turn) {
   let ask = "";
   for (let k = 0; k < i; k++) {
     if (turns[k].role === "user") ask = String(turns[k].content || "");
-    else if (turns[k].answer) out.push({ ask, answer: turns[k].answer });
+    else if (turns[k].answer) out.push({ ask, answer: visibleAnswer(turns[k]) });
   }
   // the last user message is the request of this very turn (``played``), not an earlier one
   return out;
@@ -757,10 +765,11 @@ const chipsShown = new WeakSet(); // the answers whose chips were drawn once alr
 /** The chip row of the last answer, or null: each chip sends a request the user could have typed. */
 export function renderChips(turn, onSuggest, busy = false) {
   if (!turn?.answer || turn.status === "running" || busy) return null;
+  const answer = visibleAnswer(turn);
   const items = chipItems(
-    turn.canvasLive?.phase === "final" && !turn.answer.canvas
-      ? { ...turn.answer, canvas: turn.canvasLive } // a deck made this turn (its card is above the chips)
-      : turn.answer,
+    turn.canvasLive?.phase === "final" && !answer.canvas
+      ? { ...answer, canvas: turn.canvasLive } // a deck made this turn (its card is above the chips)
+      : answer,
     askedBefore(turn),
     earlierAsks(turnsBefore(turn)),
   );

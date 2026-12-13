@@ -36,7 +36,7 @@ import {
 import * as qa from "./quick-actions.js"; // the one catalogue: starters, « / », « + Outils », welcome
 import * as am from "./answer-menu.js"; // « Mes demandes », quotes, branches (docs/UX.md § Menu des réponses)
 import { agentSeed, branchAttachments, branchTitle, branchTurns, firstZone, slashRequests, redoBody, redoOf, touched as touchedRequest, withQuotes, wordCount } from "./answer-menu-data.js";
-import { droppedTurn, errorText, interrupted, keepPartial, retryAfter, unfinished } from "./errors.js";
+import { droppedTurn, errorText, interrupted, keepPartial, planFeature, retryAfter, unfinished } from "./errors.js";
 import {
   clearQuotaStop,
   quotaEvent,
@@ -44,6 +44,7 @@ import {
   quotaNudge,
   quotaRefused,
   quotaStop,
+  refreshQuota,
   renderQuota,
   setQuota,
   setQuotaHandlers,
@@ -68,7 +69,7 @@ import {
 } from "./attach.js";
 import * as lazy from "./lazy.js"; // the canvas (decks, documents, code, sheets), widgets, charts: on first need
 import { mountPicker, updatePicker } from "./reflexion.js"; // Mode Réflexion: the bird picker
-import { effectiveChoice, isLimited, localLimits, normalizeChoice, thinks } from "./reflexion-data.js";
+import { applyPlan, effectiveChoice, isLimited, localLimits, normalizeChoice, planAccess, planLimits, thinks } from "./reflexion-data.js";
 import * as cx from "./conversation.js"; // versions, inline edit, documents in context, dialogs, back button
 import * as kept from "./keep.js"; // PDFs, office files and image thumbnails kept across a reload (IndexedDB)
 import {
@@ -636,8 +637,12 @@ window.addEventListener("storage", e => {
 function writeBody(conv) {
   const key = `bird.conv.${conv.id}`, body = slim(conv);
   if (changedElsewhere.has(conv)) kept.includeRevisions(kept.revisions(body, store.json(key, null)));
-  const json = JSON.stringify(body);
+  let json = JSON.stringify(body);
   let saved = store.set(key, json);
+  if (!saved && kept.compactPreviews(body)) {
+    json = JSON.stringify(body);
+    saved = store.set(key, json);
+  }
   // Evict synced copies only.
   for (let i = 0; !saved && i < 20 && wsp.evictOne(conv.id); i++)
     saved = store.set(key, json);
@@ -695,7 +700,7 @@ function loadTurns(list) {
                     ...(typeof x.scope.range === "string" ? { range: x.scope.range.slice(0, 40) } : {}) } }
                 : {}), // prettier-ignore
             }
-          : { steps: [], files: [], ...x, ui: {} };
+          : { steps: [], ...x, files: kept.uniqueFiles(x.files), ui: {} };
       if (out.error?.code === "rate_limited") {
         delete out.error.detail;
         delete out.error.message;
@@ -809,24 +814,27 @@ const fileState = new WeakMap();
 async function restoreKept(conv) {
   if (pz.isTemp(conv)) return;
   const lost = (conv.attachments || []).filter((a) => a.lost);
-  const ghosts = [], generated = [];
+  const ghosts = [], generated = [], previews = [];
   const walk = (list) => {
     for (const turn of list || []) {
       if (turn.role === "user" && turn.id)
         for (const img of turn.images || [])
           if (!img.thumb) ghosts.push([turn, img]);
       if (turn.role === "assistant" && !turn.shared)
-        for (const f of turn.files || [])
+        for (const f of turn.files || []) {
           if (!f?.data && kept.generatedKey(turn, f)) generated.push([turn, f]);
+          if (f?.localPreview && !f.preview?.media) previews.push(f);
+        }
       for (const tail of turn.alts?.list || [])
         if (Array.isArray(tail)) walk(tail);
     }
   };
   walk(conv.turns);
-  if (!lost.length && !ghosts.length && !generated.length) return;
+  if (!lost.length && !ghosts.length && !generated.length && !previews.length) return;
   for (const [, f] of generated) fileState.set(f, "files.opening");
   const map = await kept.load(conv.id).catch(() => new Map());
   let changed = generated.length > 0;
+  for (const f of previews) if (kept.restorePreview(f, map, conv.id)) changed = true;
   for (const doc of lost) {
     const got = map.get(`doc/${doc.name}`);
     if (got?.content) {
@@ -844,6 +852,7 @@ async function restoreKept(conv) {
     const data = map.get(`generated/${kept.generatedKey(turn, f)}`)?.content;
     if (!f.data && data) { f.data = data; changed = true; }
   }
+  for (const turn of new Set(generated.map(([turn]) => turn))) turn.files = kept.uniqueFiles(turn.files);
   for (const [turn, img] of ghosts) {
     const blob = map.get(`img/${turn.id}:${img.name}`)?.blob;
     if (blob instanceof Blob) {
@@ -2220,6 +2229,12 @@ function paused(health = state.health) {
     (health?.models_off === true || health?.model_state === "off" || hostedDown(health));
 }
 
+function planHold(files) {
+  const access = planAccess(activeMode(), state);
+  if (access?.chat === false) return t("error.plan_restricted.chat");
+  return files && access?.files === false ? t("error.plan_restricted.files") : "";
+}
+
 function updateComposer() {
   renderQuota(); // the day's quota: a line when close to the limit, a card at the limit (quota.js)
   const el = input();
@@ -2264,7 +2279,8 @@ function updateComposer() {
   send.title = reason ? t(reason, { name: lostDoc?.name || "" }) : label;
   send.setAttribute("aria-label", label);
   // the day's quota used up: Send is held (it still answers a press: the card in the conversation is shown again)
-  const held = activeMode() === "server" && state.online && !state.busy ? quotaHold() : "";
+  const blocked = !state.busy && planHold(nAtt);
+  const held = activeMode() === "server" && state.online && !state.busy ? blocked || quotaHold() : "";
   if (held) {
     send.title = held;
     send.setAttribute("aria-label", `${label} · ${held}`);
@@ -2293,13 +2309,15 @@ function updateComposer() {
   $("btn-photo").dataset.count = nPlus ? String(nPlus) : "";
   // most reasons stay for screen readers only; a pending approval is shown, with a way to reach the request
   const why = $("send-why");
-  const shown =
+  const fileNote = $("attachments").querySelector(".att-note");
+  if (fileNote) fileNote.hidden = !!blocked;
+  const shown = blocked ||
     reason === "composer.send.pending" ||
     reason === "composer.send.offline" ||
     reason === "cx.ctx.lost.block";
   why.className = shown ? "send-why" : "sr-only";
   why.replaceChildren(
-    reason ? h("span", { text: t(reason, { name: lostDoc?.name || "" }) }) : "",
+    reason || blocked ? h("span", { text: blocked || t(reason, { name: lostDoc?.name || "" }) }) : "",
     reason === "composer.send.pending"
       ? h("button", {
           class: "link",
@@ -2351,21 +2369,24 @@ function syncContextMeter() {
     .catch(() => {});
 }
 
-// Bird local can restrict thinking levels. Preserve the preference for hosted chats.
+// Keep the preference when the current local model or hosted plan restricts reasoning.
 let rfAdaptedSaid = false;
 let rfPref = null; // the person's own choice in memory too: storage may be off (private window, blocked site data)
 function syncReflexionLimits() {
   const lm = activeMode() === "local" ? state.localHealth?.local_model : state.health?.local_model;
-  const limits = localLimits(lm);
+  const limits = localLimits(lm) || planLimits(planAccess(activeMode(), state));
   state.reflexionLimits = limits;
   const pref = normalizeChoice(store.get("bird.reflexion") || rfPref || state.reflexion);
+  rfPref = pref;
   const next = effectiveChoice(pref, limits);
-  if (next === state.reflexion) return;
+  const changed = next !== state.reflexion;
   state.reflexion = next;
+  if (state.view === "settings") V?.syncPlanSettings();
+  if (!changed) return;
   state.thinking = thinks(next);
   if (next !== pref && isLimited(limits) && !rfAdaptedSaid) {
     rfAdaptedSaid = true;
-    toast(t("rf.local.adapted"), "info");
+    toast(t(limits.plan ? "rf.plan.adapted" : "rf.local.adapted"), "info");
   }
 }
 
@@ -3542,7 +3563,7 @@ function httpMessage(status, detail) {
   if (code === "agent_state_used") return t("agent.used");
   if (status === 413) return t("error.toolong");
   // a code reads its own sentence (FR and EN); the server's text (English) only goes under « Détails techniques »
-  if (code) return errorText(code, t);
+  if (code) return errorText(code, t, "", detail?.feature);
   // a gateway or a cold start answers 502/503/504 with an HTML page: say it in words; the status goes in the details
   if ([502, 503, 504].includes(status)) return t("error.unavailable");
   if (status >= 500) return t("error.internal");
@@ -3629,7 +3650,7 @@ function endWake(turn) {
 // Assign its local key before saveConv strips large payloads from the text history.
 function addGenerated(conv, turn, files) {
   for (const file of files || []) {
-    turn.files.push(file);
+    if (!kept.acceptFile(turn.files, file)) continue;
     kept.keepGenerated(conv, turn, file).catch(() => false).then(saved => {
       if (saved || !file.data || turn.shared || pz.isTemp(conv)) return;
       fileState.set(file, "files.localOnly");
@@ -4320,6 +4341,13 @@ async function runTurn(turn, extra = {}, partial = null) {
       turn.error = { code: reattachOnly ? "dropped" : "stopped" };
       return;
     }
+    const feature = body && applyPlan(body, planAccess(current["X-Bird-Mode"], state));
+    if (feature) {
+      turn.status = "error";
+      turn.error = { code: "plan_restricted", feature, message: errorText("plan_restricted", t, "", feature) };
+      refreshQuota(); // A change of plan may already have lifted the restriction.
+      return;
+    }
     attempt = linkedAbort(controller);
     if (!reattachOnly) {
       posting = true;
@@ -4354,7 +4382,13 @@ async function runTurn(turn, extra = {}, partial = null) {
       }
       // Bird local without its key (pair_locked: too many calls without it): the link, never a countdown
       const unpaired = detail?.code === "pair_locked";
-      // the day's quota has its own code and card (quota.js): no countdown, no automatic resend
+      if (response.status === 403 && detail?.code === "plan_restricted") {
+        if (owner === accountEmail() && detail.quota && current["X-Bird-Mode"] === "server" && !state.health?.bird_local) setQuota(detail.quota);
+        turn.status = "error";
+        turn.error = { code: "plan_restricted", feature: planFeature(detail.feature), message: httpMessage(403, detail) };
+        return;
+      }
+      // The daily quota has its own code and card.
       const quotaHit = response.status === 429 && detail?.code === "quota_reached";
       if (quotaHit && owner === accountEmail()) quotaRefused(detail, response.headers);
       turn.error = response.status === 429 && !unpaired && !quotaHit ? rateLimitError(detail, response) : {
@@ -4588,10 +4622,9 @@ async function runTurn(turn, extra = {}, partial = null) {
   }
 }
 
-/** The day's quota refused a message that was just sent (another tab used the last ones, or the cap of the
- *  network): the message goes back to the box with its files, the card above it says when Bird online returns. */
-function unsendForQuota(conv, turn, content, images, docs) {
-  if (turn.error?.code !== "quota_reached") return;
+/** A plan or quota refused this request. Return the message and its files to the original composer. */
+function restoreRefusedDraft(conv, turn, content, images, docs) {
+  if (!["quota_reached", "plan_restricted"].includes(turn.error?.code)) return;
   const n = conv.turns.length;
   const user = conv.turns[n - 2];
   if (conv.turns[n - 1] !== turn || user?.role !== "user") return;
@@ -4609,6 +4642,8 @@ function unsendForQuota(conv, turn, content, images, docs) {
   renderChat();
   updateComposer();
   saveConv(conv);
+  if (turn.error.code === "plan_restricted" && !planHold(images.length || docs.length))
+    toast(turn.error.message, "error", { ms: 8000 });
   return true;
 }
 
@@ -4669,6 +4704,13 @@ function send(text, opts = {}) {
   // the day's quota is used up: nothing is sent, the message and its files stay in the box (quota.js)
   if (modelState() === "off") return announce(t("composer.send.off"));
   if (hostedDown()) return announce(t("status.draft"));
+  if (!scope) {
+    const blocked = planHold(images.length || state.conv.attachments.some(a => !a.sent && !a.lost));
+    if (blocked) {
+      announce(blocked);
+      return refreshQuota();
+    }
+  }
   if (activeMode() === "server" && quotaStop()) return quotaNudge();
   // a newer deployment is known: a typed message goes right after a reload, with the code that knows its tools
   if (scope?.kind !== "photo" && !review && state.stale && upd && !opts.resumed && text === input().value && !images.length &&
@@ -4762,7 +4804,7 @@ function send(text, opts = {}) {
   if (turn.mode === "server" && modelState() === "waking" && wakingShown()) openWaking({ queued: true });
   const owner = accountEmail();
   runTurn(turn, payload.length ? { images: payload } : {}).then(() => {
-    if (!edited && !scope && owner === accountEmail() && unsendForQuota(conv, turn, content, images, newDocs) && review)
+    if (!edited && !scope && owner === accountEmail() && restoreRefusedDraft(conv, turn, content, images, newDocs) && review)
       MA.bindReview(conv, review);
   });
 }
@@ -6361,7 +6403,7 @@ async function init() {
     runningIds: () => [...running.keys()],
     currentId: () => state.conv?.id || null,
     settings: () => ({
-      reflexion: state.reflexion,
+      reflexion: rfPref || state.reflexion,
       agent: state.agent,
       brief_city: store.get("bird.brief.city") || "",
       footprint: { totals: store.json("bird.footprint.totals", null), ledger: store.json("bird.ledger", null) },
@@ -6431,6 +6473,7 @@ async function init() {
       state.thinking = thinks(state.reflexion);
       store.set("bird.reflexion", state.reflexion);
       rfPref = state.reflexion;
+      syncReflexionLimits();
       updatePicker();
     },
     flagged: (id) => wsp.flagged(id),

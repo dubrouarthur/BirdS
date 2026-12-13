@@ -44,6 +44,19 @@ def test_native_file_supersedes_the_research_card(writer):
     assert build_widgets([article, made], "Tour Eiffel", "fr", NOW, b"secret") == []
 
 
+@pytest.mark.parametrize("query,visible", [
+    ("Crée un diaporama et affiche la fiche encyclopédique de la marque", True),
+    ("Crée une fiche de synthèse Word", False),
+    ("Une présentation, sans la fiche Wikipédia", False),
+    ("Write the report and show the encyclopedia card", True),
+    ("Export to Word without an info card", False),
+])
+def test_requested_entity_card_can_accompany_a_document(query, visible):
+    article = SimpleNamespace(tool="lookup_entity", info={"widget": {"type": "entity", "title": "Atlas"}})
+    cards = build_widgets([article, SimpleNamespace(tool="make_word", info={})], query, "fr", NOW, b"secret")
+    assert [w["type"] for w in cards] == (["entity"] if visible else [])
+
+
 def provider_transport(seen):
     """Serves the recorded provider answers (same routing as the demo) and records every request."""
 

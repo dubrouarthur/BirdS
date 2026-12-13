@@ -81,6 +81,15 @@ test("refusals map to strings, never to the server's text", () => {
   assert.equal(A.authError(500, "whatever"), "account.err.down");
 });
 
+test("the meters show real consumption above a reduced cap and without a cap", () => {
+  assert.deepEqual(A.usageRows({ messages: { limit: 6, remaining: 0, used: 12 },
+    agent: { limit: 0, remaining: null, used: 3 } }), [
+    { key: "account.use.messages", used: 12, limit: 6, ratio: 1 },
+    { key: "account.use.agent", used: 3, limit: 0, ratio: null },
+  ]);
+  assert.deepEqual(A.usageRows({ messages: { limit: 0, remaining: null }, agent: { limit: 0, used: -1 } }), []);
+});
+
 test("the panel's meters", () => {
   const rows = A.usageRows({ messages: { limit: 100, remaining: 88 }, agent: { limit: 10, remaining: 10 } });
   assert.deepEqual(rows, [
@@ -92,6 +101,11 @@ test("the panel's meters", () => {
   ]);
   assert.deepEqual(A.usageRows(null), []);
   assert.equal(A.tierKey("pro"), "account.tier.pro");
+  assert.equal(A.tierKey("anon"), "account.tier.anon");
+  for (const lang of ["fr", "en"]) {
+    const labels = ["anon", "free", "pro"].map(tier => ACCOUNT_STRINGS[lang][A.tierKey(tier)]);
+    assert.deepEqual(labels, [lang === "fr" ? "Non connecté" : "Signed out", "Free", "Premium"]);
+  }
   assert.equal(A.tierKey("free"), "account.tier.free");
   assert.equal(A.tierKey("mystery"), "account.tier.free");
 });

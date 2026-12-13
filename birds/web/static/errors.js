@@ -2,7 +2,7 @@
 export const FRIENDLY_ERRORS = new Set(
   (
     "waking endpoint_down network offline dropped stopped access_code rate_limited confirm_invalid agent_state_used " +
-    "quota_reached unauthorized wrong_route unconfirmed " +
+    "quota_reached plan_restricted plan_unavailable unauthorized wrong_route unconfirmed " +
     "unknown_model blocked disabled not_configured host_not_allowed https_only invalid_url address bad_request " +
     "demo invalid_model invalid_token port server timeout unreachable attachment_invalid attachment_too_long " +
     "attachment_type cross_origin image_invalid image_too_large image_too_small image_type invalid_mode " +
@@ -19,8 +19,12 @@ export const CONFIG_ERRORS = new Set(
   ).split(" "),
 );
 
+export const planFeature = value =>
+  ["chat", "agent", "files", "studio", "connectors", "reflexion"].includes(value) ? value : "";
+
 // Hosted accounts cannot change the endpoint settings.
-export function errorText(code, t, mode = "") {
+export function errorText(code, t, mode = "", feature = "") {
+  if (code === "plan_restricted" && planFeature(feature)) return t(`error.plan_restricted.${feature}`);
   if (code === "internal") return t("error.internal");
   const hosted = mode === "server" || mode === "demo";
   const key = `error.${code}`;

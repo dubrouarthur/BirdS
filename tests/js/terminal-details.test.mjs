@@ -144,5 +144,5 @@ test("renderWidgets never draws a console, in the chat as on a shared page: the 
 test("turns.js: a run step with nothing to show keeps its own lines; the partial note ignores a console alone", () => {
   const src = readFileSync(new URL("../../birds/web/static/turns.js", import.meta.url), "utf8");
   assert.match(src, /run\.replaceChildren\(\.\.\.\(el \? \[el\] : stepLines\(step\)\.filter\(Boolean\)\)\)/);
-  assert.match(src, /threadCards\(turn\.widgets \|\| \[\]\)\.length \|\| turn\.charts\?\.length/);
+  assert.match(src, /threadCards\(resultCards\(state\.conv\?\.turns \|\| \[\], turn, turn\.widgets \|\| \[\]\)\)\.length \|\| turn\.charts\?\.length/);
 });

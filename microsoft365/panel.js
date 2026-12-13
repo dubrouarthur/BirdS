@@ -107,6 +107,7 @@ function examples(host,tr){
 
 function failure(status,code){
   if (status===401) return "login";
+  if (code==="plan_restricted") return "planRestricted";
   if (code==="quota_reached") return "quota";
   if (status===429 || ["limited","rate_limited","concurrency_limit","busy"].includes(code)) return "limited";
   if (code==="waking") return "waking";
@@ -176,6 +177,7 @@ function mount(host){
     changed:tr("La sélection a changé. Copiez votre version avant d’effacer et de relire la sélection.","The selection changed. Copy your draft before clearing it and reading the selection again."),
     unsupported:tr("Cette sélection ou cette version d’Office ne permet pas une modification sûre.","This selection or Office version cannot be edited safely."),
     verify:tr("Vérifiez le résultat dans le document avant toute autre modification.","Check the result in your document before editing again."),
+    planRestricted:tr("Votre offre n’inclut pas Bird pour Microsoft\u00a0365.","Your plan doesn’t include Bird for Microsoft\u00a0365."),
     quota:tr("Limite quotidienne atteinte. Vous pouvez encore écrire votre version ici.","Daily limit reached. You can still enter your own version here."),
     limited:tr("Bird est occupé. Réessayez dans un instant.","Bird is busy. Please try again shortly."),
     paused:tr("Le modèle est en pause. Vous pouvez écrire votre version ici.","The model is paused. You can enter your own version here."),

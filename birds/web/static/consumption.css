@@ -1,0 +1,183 @@
+/* The account's meters and optional history share one compact card. */
+.acct-modal .acct-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+.acct-modal .use-plan {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 9px;
+  max-inline-size: 100%;
+  margin-block-start: 4px;
+}
+.use-plan strong {
+  font-weight: 600;
+  color: var(--link);
+  overflow-wrap: anywhere;
+}
+.use-price {
+  white-space: nowrap;
+}
+.acct-modal .acct-usage {
+  grid-template-columns: minmax(0, 1fr);
+  padding-block-end: 0;
+  font-variant-numeric: tabular-nums;
+}
+.acct-modal .use-visitor {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  font-size: .82rem;
+  gap: 5px 12px;
+  padding-block: 10px;
+  color: var(--ink-2);
+}
+.use-visitor strong {
+  margin-inline-end: auto;
+  font-weight: 600;
+}
+.use-visitor + .acct-lead {
+  font-weight: 600;
+  margin-block-end: -6px;
+}
+.use-today {
+  display: grid;
+  gap: 12px;
+}
+.use-head, .use-day, .use-details > summary, .use-result {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.use-head, .use-day {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 3px 8px;
+}
+.use-head h3 {
+  font: 600 1rem/1.35 var(--display);
+}
+.use-today .acct-meter-head {
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+.use-today .acct-count {
+  font-weight: 550;
+  color: var(--ink);
+}
+.use-today .acct-bar {
+  block-size: 6px;
+  border-radius: 6px;
+}
+.use-today .acct-bar span {
+  border-radius: inherit;
+}
+.use-details {
+  border-block-start: 1px solid var(--line);
+}
+.use-details > summary {
+  cursor: pointer;
+  list-style: none;
+  font-size: .9rem;
+  font-weight: 550;
+  min-block-size: 46px;
+  color: var(--ink-2);
+}
+.use-details > summary::-webkit-details-marker {
+  display: none;
+}
+.use-details > summary:hover, .use-details[open] > summary {
+  color: var(--link);
+}
+.use-details > summary .icon:last-child {
+  margin-inline-start: auto;
+  transform: rotate(90deg);
+}
+.use-details[open] > summary .icon:last-child {
+  transform: rotate(-90deg);
+}
+.use-result {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding-block-end: 14px;
+  font-size: .85rem;
+}
+.use-result .link {
+  min-block-size: 40px;
+}
+.use-history {
+  inline-size: 100%;
+  display: grid;
+  gap: 9px;
+  grid-template-columns: minmax(0, 1fr);
+  color: var(--ink-2);
+}
+.use-sums {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+}
+.use-sums b {
+  color: var(--ink);
+  font: 600 1.15rem/1.4 var(--display);
+  margin-inline-end: 5px;
+}
+.use-series {
+  position: relative;
+}
+.use-bars {
+  display: flex;
+  block-size: 62px;
+  gap: 3px;
+  border-block-end: 1px solid var(--line-strong);
+}
+.use-bars > span {
+  flex: 1;
+  display: flex;
+  align-items: end;
+}
+.use-bars span {
+  border-radius: 3px 3px 0 0;
+}
+.use-bars span span {
+  flex: 1;
+  background: color-mix(in srgb, var(--accent) 48%, var(--bg));
+}
+.use-bars .selected {
+  background: var(--accent-soft);
+}
+.use-bars .selected span {
+  background: var(--accent);
+}
+.use-series input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  cursor: ew-resize;
+  opacity: 0;
+}
+.use-series:focus-within, .use-details > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+.use-day {
+  font-size: .8rem;
+}
+.use-day strong {
+  color: var(--link);
+}
+@media (max-width: 460px) {
+  .acct-modal .acct-body:has(.acct-usage) {
+    gap: 13px;
+    padding: 16px;
+  }
+  .acct-modal .acct-usage {
+    padding-inline: 12px;
+  }
+  .use-visitor strong {
+    flex-basis: 100%;
+  }
+}
