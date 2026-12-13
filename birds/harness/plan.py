@@ -345,17 +345,29 @@ _CONTRAST = re.compile(
 )
 _SYNTHESIS = re.compile(
     r"^(?:en bref|en somme|en résumé|à retenir|résumé|synthèse|points clés|bilan|conclusion|summary|"
-    r"in (?:short|brief|summary)|key (?:points|takeaways)|bottom line|tl;?dr)\b[\s:,.–—-]*", re.I,
+    r"pour résumer|to summari[sz]e|in (?:short|brief|summary)|key (?:points|takeaways)|bottom line|"
+    r"tl;?dr)\b[\s:,.–—-]*", re.I,
+)
+_EXAMPLE = re.compile(
+    r'«[^«»]*»|“[^“”]*”|‘[^‘’]*’|"[^"\n]*"|(?<!`)`[^`\n]+`(?!`)'
+    r"|(?<!\w)'[^'\n]*'(?!\w)"
+)
+_ACK = re.compile(
+    r"^(?:ok(?:ay)?|sure|of course|certainly|bien sûr|d['’]accord|entendu|merci|thank you)\b(?:\W*$|\s*[,–—:]\s*)",
+    re.I,
 )
 # A promise, a hand-off or a receipt can mention both outputs without containing either.
 _META = re.compile(
     r"^(?:je (?:vais|peux|dois)|il me (?:faut|manque)|j['’]ai besoin|je vous propose|"
-    r"compar(?:e|ez|aison|ison)|résume(?:z)?|summari[sz]e|merci de|veuillez|aucun résultat|no results?|"
-    r"i(?:['’]ll| (?:will|can|need))|let me|please (?:send|provide|share)|"
+    r"compar(?:e|ez|aison|ison)|résume(?:z)?|summari[sz]e|veuillez|"
+    r"(?:pas de|aucune?) (?:résultats?|données?)|no (?:results?|data)|"
+    r"i(?:['’]ll| (?:will|can|need|(?:do not|don['’]t) (?:have|know)))|let me|please (?:send|provide|share|try)|"
+    r"n['’]h[ée]site[zs]? pas|feel free|merci|thank you|thanks(?! to\b)|bonne (?:journée|soirée|continuation)|"
+    r"have a (?:nice|great|good) (?:day|evening)|(?:i )?hope this helps|j['’]espère que|"
+    r"you (?:asked|wrote|requested)|vous (?:demandez|avez demandé)|"
     r"voici|voilà|here (?:is|are)|d[ée]sol[ée]e?|sorry|i['’]m (?:sorry|unable)|je refuse|i (?:refuse|decline))\b|"
     r"\b(?:est|sont|is|are)\s+(?:pr[êe]te?s?|termin[ée]e?s?|joint[es]*|ready|done|completed?|attached)\b|"
-    r"^(?:ok(?:ay)?|sure|bien sûr|d['’]accord|entendu|c['’]est fait|tout est prêt|ça marche|"
-    r"j['’]ai terminé|all done|thank you|merci)\W*$", re.I,
+    r"^(?:c['’]est fait|tout est prêt|ça marche|j['’]ai terminé|all done|à bientôt|(?:kind|best) regards)\W*$", re.I,
 )
 
 
@@ -369,7 +381,9 @@ def _written(kinds: set[str], text: str) -> set[str]:
     done = set()
     fence = ""
     rows = 0
-    for line in text.splitlines():
+    # A quoted example may span several sentences. Keep the position of quoted
+    # terms ("A" costs less than "B") but never infer a result from their contents.
+    for line in _EXAMPLE.sub('""', text).splitlines():
         line = line.strip()
         if fence:
             if line.startswith(fence) and not line.strip(fence[0]):
@@ -379,8 +393,10 @@ def _written(kinds: set[str], text: str) -> set[str]:
             fence = match[0]
             continue
         if line.startswith("|"):
-            # A header and two rows can compare entries but are not a prose summary.
-            if line.endswith("|") and not _SEP.fullmatch(line):
+            # A list of names or a template with empty cells is not a comparison.
+            if line.endswith("|") and not _SEP.fullmatch(line) and sum(
+                bool(cell.strip(" \t-.–—…")) for cell in line.split("|")
+            ) >= 2:
                 rows += 1
                 if rows >= 3:
                     done.add("compare")
@@ -389,18 +405,19 @@ def _written(kinds: set[str], text: str) -> set[str]:
         if line.startswith(("#", ">", "{")):
             continue
         for part in re.split(r"(?<=[.!?…])\s+|;\s+|,\s+(?:mais|but)\s+", line, flags=re.I):
-            part = part.strip(" \t#*_•>-").replace("**", "")
+            part = _ACK.sub("", part.strip(" \t#*_•>-").replace("**", ""))
             if not part or part.endswith(("?", ":")) or _REFUSE.search(part):
                 continue
             if _META.search(part):
                 # An introduction can be followed by the actual answer on the same line.
                 part = part.partition(":")[2].strip()
-                if not part or _META.search(part):
-                    continue
-            if refusal.insufficient(part) or (re.match(r"(?:je|i)\b", part, re.I) and refusal.declines(part)):
-                continue
+            # Test the claim itself. A "Summary:" heading can precede a promise or refusal.
             body = _SYNTHESIS.sub("", part)
-            if not re.search(r"\b\w+\W+\w", body):
+            if not re.search(r"\w|[<>]", body) or not re.search(r"\b\w+\W+\w", body.replace('""', "x")):
+                continue
+            if _META.search(body) or refusal.insufficient(body) or (
+                re.match(r"(?:je|i)\b", body, re.I) and refusal.declines(body)
+            ):
                 continue
             contrast = _CONTRAST.search(body)
             if contrast:

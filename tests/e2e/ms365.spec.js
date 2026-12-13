@@ -190,6 +190,25 @@ async function exercise(browser,origin,host,width){
   await p.close();
 }
 
+async function restrictedPlan(browser){
+  for (const [width,language,message] of [[320,"fr-FR",/Votre offre n’inclut pas Bird/],
+    [400,"en-US",/Your plan doesn’t include Bird/]]){
+    const {p,state,errors,requests}=await pane(browser,hosted,"Excel",width,language,"normal",true);
+    state.reply={status:403,json:{detail:{code:"plan_restricted",message:"private detail"}}};
+    const draft=language==="fr-FR"?"Prépare mon budget.":"Prepare my budget.";
+    await p.fill("#goal",draft);
+    await p.press("#goal","Enter");
+    await p.locator("#status").filter({hasText:message}).waitFor();
+    assert.equal(requests.length,1);
+    assert.equal(await p.inputValue("#goal"),draft);
+    assert.ok(!(await p.innerText("body")).includes("private detail"));
+    assert.deepEqual(await p.evaluate(()=>window.writes),[]);
+    assert.deepEqual(errors,[]);
+    await view(p,"restricted-plan-"+width);
+    await p.close();
+  }
+}
+
 async function edgeCases(browser){
   const {p,requests,state,errors}=await pane(browser,hosted,"Excel",320,"en-US");
   await p.evaluate(()=>window.input="two\nlines");
@@ -210,6 +229,7 @@ async function edgeCases(browser){
     [{status:503,json:{detail:{code:"waking"}}},/starting/i],
     [{status:503,json:{detail:{code:"unavailable"}}},/unavailable/i],
     [{status:403,json:{detail:{code:"access"}}},/denied/i],
+    [{status:403,json:{detail:{code:"plan_restricted"}}},/your plan doesn’t include/i],
     [{status:409,json:{detail:{code:"changed"}}},/selection changed/i],
     [{json:{proposal:"wrong engine",engine:"unknown"}},/incomplete/i],
     [{json:{proposal:"missing engine"}},/incomplete/i],
@@ -1080,7 +1100,7 @@ async function revisePreview(browser,host,width,language){
   console.log(host,width,"local revision, keyboard, one write and private follow-up OK");
 }
 
-module.exports={pane,view};
+module.exports={pane,view,restrictedPlan};
 if(require.main===module)(async()=>{
   const browser=await chromium.launch();
   try {
@@ -1096,6 +1116,7 @@ if(require.main===module)(async()=>{
     for (const width of [400,320]) for (const fr of [true,false]) await preciseBudget(browser,width,fr);
     for (const host of ["Word","PowerPoint"]) await textChat(browser,host);
     for (const width of [400,320]) await testChat(browser,width);
+    await restrictedPlan(browser);
     await exerciseStartup(browser);
     for (const origin of [local,hosted])
       for (const [host,width] of [["Word",360],["Excel",320],["PowerPoint",460]]) await exercise(browser,origin,host,width);

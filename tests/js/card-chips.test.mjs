@@ -11,12 +11,28 @@ install();
 const { state } = await import("../../birds/web/static/core.js");
 const { mods } = await import("../../birds/web/static/lazy.js");
 const widgets = await import("../../birds/web/static/widgets.js");
-const { breaksTimeline, cardItems, chartOfSource, chipItems, doneBefore, earlierAsks, statsAsks, suggestions, timeLike } =
+const { breaksTimeline, cardItems, chartOfSource, chipItems, doneBefore, earlierAsks, renderChips, statsAsks, suggestions, timeLike } =
   await import("../../birds/web/static/followups.js");
 mods.widgets = widgets; // the cards' module, as lazy.js loads it before any card is drawn
 state.prefs.lang = "fr";
 
 const labels = (items) => items.map((c) => c.label);
+
+test("only displayed encyclopedia cards suggest related searches, preserving the original answer", () => {
+  const parent = state.conv;
+  const widgets = Object.freeze(["Hermès", "Hermès International"].map(name => Object.freeze({ type: "entity", name })));
+  const ask = { role: "user", content: "Fais une présentation sur les produits de luxe Hermès." };
+  const turn = { role: "assistant", status: "done", answer: Object.freeze({ content: "Voici les diapositives.", widgets }) };
+  state.conv = { turns: [ask, turn] };
+  try {
+    assert.equal(renderChips(turn, () => {}), null);
+    ask.content = "Affiche la fiche encyclopédique d’Hermès International.";
+    const chips = renderChips(turn, () => {}).querySelectorAll(".mchip");
+    assert.ok(chips.length);
+    assert.ok(chips.every(el => el.textContent.includes("Hermès International")));
+    assert.equal(turn.answer.widgets, widgets);
+  } finally { state.conv = parent; }
+});
 
 test("a series over time is never offered a pie nor a sort by value; categories keep them", () => {
   assert.ok(timeLike(["2010", "2011", "2025"]));

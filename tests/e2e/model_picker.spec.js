@@ -133,6 +133,7 @@ async function check(browser, width, lang, paused, choice) {
     }
   }
   releaseStyles();
+  await page.unrouteAll({behavior:"wait"}); // allow a pending health refresh to finish before closing the tab
   assert.deepEqual(errors, []);
   await page.close();
 }

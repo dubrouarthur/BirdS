@@ -318,10 +318,12 @@ def mount(app, s, *, store, quota_key: bytes, quota_zone: str, client_ip) -> Non
     """Called once by the server. Nothing here opens a route (the owner's console is birds/web/admin_images.py)."""
     IG.install_quota(IG.Quota(total=int(getattr(s, "total_daily_images", 0) or 0), store=store))
 
-    def image_caller(request, member=None, *, upload_present=False) -> IG.Caller:
+    def image_caller(request, member=None, *, upload_present=False, plan=None) -> IG.Caller:
         now = app.state.quota_clock()
         day = quota_mod.day_of(now, quota_zone)
         limit, tier = limit_for(s, member)
+        if member is not None and tier != "admin" and plan is not None and plan.access.images is not None:
+            limit = plan.access.images  # the installation-wide safety cap still applies
         if member is not None:
             key = IG.caller_key(quota_key, "member", str(getattr(member, "id", "")))
         else:  # a visitor: the day's fingerprint of their network (never the address itself)

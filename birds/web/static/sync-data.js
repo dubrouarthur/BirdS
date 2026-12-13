@@ -56,9 +56,10 @@ export function slimForSync(slimmed) {
       if (!t || typeof t !== "object") return t;
       const out = { ...t };
       if (Array.isArray(out.files))
-        out.files = out.files.filter((f) => !(f && f.data === null)).map((f) =>
-          f && typeof f.data === "string" && f.data.length > KEEP_FILE_B64 ? { ...f, data: null } : f,
-        );
+        out.files = out.files.filter((f) => !(f && f.data === null)).map((f) => {
+          if (f?.localPreview) { f = { ...f }; delete f.localPreview; }
+          return f && typeof f.data === "string" && f.data.length > KEEP_FILE_B64 ? { ...f, data: null } : f;
+        });
       if (Array.isArray(out.images)) out.images = out.images.map(({ thumb, ...img }) => img);
       if (out.alts?.list) out.alts = { ...out.alts, list: out.alts.list.map((tail) => (Array.isArray(tail) ? walk(tail) : tail)) };
       return out;

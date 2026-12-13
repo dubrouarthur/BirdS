@@ -16,7 +16,8 @@ function parse(actions) {
     if (!action || typeof action !== "object" || Array.isArray(action)) throw new Error("invalid");
     const { op, title, body, text, style, position } = action;
     const keys = Object.keys(action).sort().join(",");
-    if (op === "add_slide" && keys === "body,op,style,title" && oneLine(title, 70) && oneLine(body, 280) &&
+    if (op === "add_slide" && keys === "body,op,style,title" && oneLine(title, 70) &&
+        oneLine(body, style === "content" ? 560 : 280) &&
         ["cover", "content", "highlight"].includes(style)) {
       plan.slides.push({ title, body, style });
     } else if (op === "add_textbox" && keys === "op,style,text" && oneLine(text, 140) &&
@@ -121,11 +122,25 @@ async function inspect(ctx, plan) {
 
 // All measurements are in slide points. Estimate line breaks, with PowerPoint's native
 // fit-to-shape as the final guard for host-specific font substitutions and long words.
+const widthUnits = text => Array.from(text).reduce((sum, c) =>
+  sum + (/[^\u0000-\u024f]/u.test(c) ? 1 : /[MW@%]/.test(c) ? .92 : /[ iIl.,]/.test(c) ? .3 : .59), 0);
+
 function typeset(text, rect, maximum, bold, color, alignment = "Left", vertical = "Middle") {
-  const units = Array.from(text).reduce((sum, c) =>
-    sum + (/[^\u0000-\u024f]/u.test(c) ? 1 : /[MW@%]/.test(c) ? .92 : /[ iIl.,]/.test(c) ? .3 : .59), 0);
-  const fit = Math.sqrt(rect.width * rect.height / (Math.max(1, units) * 1.62));
+  const fit = Math.sqrt(rect.width * rect.height / (Math.max(1, widthUnits(text)) * 1.62));
   return { text, rect, size: Math.max(1, Math.floor(Math.min(maximum, fit))), bold, color, alignment, vertical };
+}
+
+// A local estimate, not a guarantee about the fonts installed in PowerPoint.
+function fitRisk({text, rect, size}) {
+  const limit = rect.width / size;
+  let lines = 1, used = 0;
+  for (const word of text.split(" ")) {
+    const width = widthUnits(word);
+    if (width > limit) return true;
+    if (used + width > limit) { lines++; used = 0; }
+    used += width + .3;
+  }
+  return lines * size * 1.25 > rect.height;
 }
 
 function compose({ title, body, style }, w, h) {
@@ -147,6 +162,32 @@ function compose({ title, body, style }, w, h) {
     heading(rect(.1,.18,.8,.33), 60, "#FFFFFF", "Center", "Bottom"),
     copy(rect(.14,.565,.72,.34), 25, "#E4F4FF", "Center", "Top"),
   ] };
+  const points = body.split(" • ");
+  const grouped = [2,3].includes(points.length) && points.every(point => point.trim());
+  if (grouped || body.length > 280) {
+    const unit = Math.min(w/720, h/540);
+    const block = (text, area, bold = false) => {
+      const minimum = Math.max(1, Math.round((bold ? 24 : 16)*unit));
+      const part = typeset(text, area, (bold ? 38 : 25)*unit, bold, ink);
+      part.size = Math.max(minimum, part.size);
+      while (part.size > minimum && fitRisk(part)) part.size--;
+      return part;
+    };
+    const rows = items => {
+      const pitch = .64/items.length;
+      return items.map((text,i) => block(text, rect(.098,.296+i*pitch,.84,pitch-.024)));
+    };
+    let copyParts = rows(grouped ? points : [body]);
+    // Keep an unbalanced list together when one point needs much more room.
+    if (grouped && copyParts.some(fitRisk)) copyParts = rows([body]);
+    const parts = [block(title, rect(.062,.055,.876,.195), true),
+      accent("Rectangle", "#CEDDF4", .062,.26,.876,.004)];
+    for (const [i,part] of copyParts.entries()) {
+      const {top,height} = part.rect;
+      parts.push(accent("Rectangle", i%2 ? "#118069" : cobalt, .062,(top+.14*height)/h,.006,.72*height/h), part);
+    }
+    return { background:paper, parts };
+  }
   return { background:paper, parts:[
     accent("Rectangle", "#DEE9FF", 0,0,.402,1),
     accent("Parallelogram", cobalt, .055,.117,.052,.045),
@@ -492,7 +533,12 @@ export async function preparePowerPoint(actions, photo) {
     } catch { throw new Error(writing ? "verify" : "changed"); }
   };
   // Return only a copy of the proposed slides, never the existing shapes.
-  apply.slides = () => ({ w:snapshot.w, h:snapshot.h, slides:JSON.parse(JSON.stringify(result.slides)) });
+  apply.slides = () => {
+    const slides = JSON.parse(JSON.stringify(result.slides));
+    for (const slide of slides) for (const part of slide.parts)
+      if (part.text && fitRisk(part)) part.checkFit = true;
+    return { w:snapshot.w, h:snapshot.h, slides };
+  };
   apply.revise = next => {
     if (spent) throw new Error("changed");
     const updated = parse(next);

@@ -36,8 +36,13 @@ _EXAMPLES = {
         "and optional bold and italic as separate actions."
     ),
     "powerpoint": (
-        'add_slide: {"op":"add_slide","title":"Budget","body":"Répartition des dépenses","style":"cover"}. '
-        "Styles: cover, content, highlight. Title up to 70 characters, body up to 280. "
+        'add_slide: {"op":"add_slide","title":"Suivre les dépenses","body":"Comparer le réalisé au budget. '
+        '• Expliquer les écarts avant de réviser la prévision.","style":"content"}. '
+        "Styles: cover, content, highlight. Title up to 70 characters. Body up to 560 for content, "
+        "280 for cover or highlight. Match the requested depth. Prefer informative titles and develop "
+        "the point with specific reasons, evidence, examples or consequences where useful. Preserve supplied "
+        "details. Do not pad or invent. Optionally separate two or three distinct points in a content body "
+        "with ' • ' for individually editable rows. Ordinary prose works too. "
         'add_textbox: {"op":"add_textbox","text":"Budget","style":"heading"}. '
         "Styles: heading, body, caption. Text up to 140 characters. "
         'align_shape: {"op":"align_shape","position":"center"}. Positions: left, center, right. '
@@ -258,7 +263,7 @@ def _powerpoint(actions):
             if (
                 a.keys() != {"op", "title", "body", "style"}
                 or not _text(a["title"], 70)
-                or not _text(a["body"], 280)
+                or not _text(a["body"], 560 if a["style"] == "content" else 280)
                 or a["style"] not in ("cover", "content", "highlight")
             ):
                 return False

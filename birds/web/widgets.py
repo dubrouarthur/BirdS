@@ -281,6 +281,17 @@ DELIVERABLE_TOOLS = frozenset({"make_slides", "make_document", "make_sheet", "cr
                                "make_deck", "make_word", "make_excel"})
 
 
+def requested_entity_card(text: str) -> bool:
+    """Let an explicitly requested card accompany a file. Product sheets remain files."""
+    query = text.casefold()
+    if re.search(r"\b(?:sans|pas de|aucune?|n.affiche pas|without|no|do not|don.t|hide|masque)\b"
+                 r"[^.!?]{0,40}\b(?:fiches?|cards?|sheets?)\b", query):
+        return False
+    return bool(re.search(r"\bfiches?\b(?!\s+(?:produit|technique|de (?:synth[eè]se|lecture|paie|r[ée]vision)|pdf|word))"
+                          r"|\b(?:(?:wikipedia|encyclopedia|entity|info|fact|profile) )+cards?\b"
+                          r"|\bfact sheets?\b", query))
+
+
 def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: bytes, *, draft: dict | None = None,
                   holidays=None, layer: str = "osm", geo_on: bool = True, extra=None) -> list[dict]:  # fmt: skip
     """``extra``: cards the harness computed itself without a tool (the world clock), kept as they are."""
@@ -295,7 +306,7 @@ def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: by
         w = info.get("widget")
         if getattr(s, "error", None) or not isinstance(w, dict):
             continue
-        if made and w.get("type") == "entity":
+        if made and w.get("type") == "entity" and not requested_entity_card(request_text):
             continue
         w = json.loads(json.dumps(w))  # a copy, plain JSON
         if info.get("auto"):

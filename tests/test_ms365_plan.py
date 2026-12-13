@@ -271,6 +271,17 @@ def test_no_executable_text_or_markup(text):
     assert not plans.validate([dict(BOX, text=text)], "powerpoint")
 
 
+def test_powerpoint_detail_is_optional_and_round_trips_without_truncating():
+    body = " • ".join(["Données collectées sur six sites", "Analyse par quartier", "Décision documentée"])
+    detail = dict(SLIDE, style="content", body=body.ljust(557, "x") + " 📊")
+    actions = [detail, dict(SLIDE, style="content", body="Une phrase suffit ici.")]
+    assert plans.parse(json.dumps({"actions": actions}), "powerpoint") == actions
+    for bad in (detail["body"] + "x", "première ligne\nseconde ligne", body + " <script>"):
+        assert not plans.validate([SLIDE, dict(detail, body=bad)], "powerpoint")
+    for style in ("cover", "highlight"):
+        assert not plans.validate([dict(detail, style=style)], "powerpoint")
+
+
 def test_host_styles_and_sizes():
     assert not plans.validate([PARAGRAPH], "powerpoint")
     assert not plans.validate([SLIDE], "word")

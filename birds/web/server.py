@@ -1222,10 +1222,15 @@ def create_app(
             if not quota_said_off:  # once per process: caps are asked for but cannot be kept without a stable key
                 quota_said_off.append(1)
                 print(json.dumps({"event": "quota", "state": "off", "why": "ephemeral_signing"}), flush=True)
+        if s.signing != "ephemeral" and (plan := app.state.subscriptions.visitor()) is not None:
+            return quota_mod.Policy(messages=plan.messages, agent=plan.agent, tz=quota_zone,
+                                    ip_factor=max(0, int(s.anon_ip_factor)), plan=plan)
         return quota_policy_all
 
     def quota_state(request: Request, policy: quota_mod.Policy, now: float) -> quota_mod.State:
-        return quota_mod.read(request.cookies.get(quota_mod.COOKIE), quota_key, now, policy.tz)
+        state = quota_mod.read(request.cookies.get(quota_mod.COOKIE), quota_key, now, policy.tz)
+        state.plan = policy.plan
+        return state
 
     def quota_cookie(request: Request, policy: quota_mod.Policy, state: quota_mod.State, now: float) -> str:
         secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "").startswith("https")
@@ -1255,7 +1260,9 @@ def create_app(
             return None
         now = app.state.quota_clock()
         if member is not None:  # counted per person in Bird's database
-            used = accounts.usage(member, policy, now)
+            # A deliberate refresh may follow a plan change on another server. Keep the short cache
+            # for passive health checks only. Admission always uses the database's atomic result.
+            used = accounts.usage(member, policy, now, fresh=request.url.path in ("/api/auth/me", "/api/quota"))
             return quota_mod.public(policy, used, now) if used is not None else None
         return quota_mod.public(policy, quota_state(request, policy, now), now)  # the cookie only: never the store
 
@@ -1715,8 +1722,8 @@ def create_app(
         """The day's quota as the page sees it; with a ``ticket`` issued in a /api/chat stream (the refund of a turn
         that failed on the server, the mission of a team decided in « auto »), the counter is adjusted first."""
         guard_request(request)
-        if member_of(request) is not None:  # a member's day is in the database: no ticket, no cookie
-            return JSONResponse({"quota": quota_public(request), "applied": False})
+        if (member := member_of(request)) is not None:  # a member's day is in the database: no ticket, no cookie
+            return JSONResponse({"quota": quota_public(request, member), "applied": False})
         policy = quota_policy(default_mode())
         if policy is None:
             return JSONResponse({"quota": None, "applied": False})
@@ -2000,12 +2007,19 @@ def create_app(
         if member is not None:
             got = accounts.charge(member, qp, 1, 0, now)
             if got is None:
+                if accounts.requires_plan:
+                    raise ApiError(503, "plan_unavailable", "could not verify plan access")
                 return {}
             state, scope = got
             if scope is not None:
                 raise quota_refuse(qp, state, scope, now)
+            if state.plan and not state.plan.access.studio:
+                accounts.adjust(member, -1, 0, now)
+                raise ApiError(403, "plan_restricted", "Studio is disabled for this plan", feature="studio")
             return {**quota_mod.headers(qp, state, now), "_undo": lambda: accounts.adjust(member, -1, 0, now)}
         state = quota_state(request, qp, now)
+        if state.plan and not state.plan.access.studio:
+            raise ApiError(403, "plan_restricted", "Studio is disabled for this plan", feature="studio")
         scope = quota_mod.refusal(qp, state, 1, 0)
         if scope is not None:
             raise quota_refuse(qp, state, scope, now)
@@ -2267,33 +2281,51 @@ def create_app(
         # an agent step (409), so a refused request costs nothing; debited at admission, because the stream's headers
         # leave before the model answers
         member = await asyncio.to_thread(member_of, request) if quota_applies(mode) else None
-        qp = quota_policy(mode, member)
+        qp = await asyncio.to_thread(quota_policy, mode, member)
         q_state, q_m, q_a, q_headers, agent_capped, q_next = None, 0, 0, {}, False, False
+
+        async def check_access(state):
+            if state.plan is None:
+                return
+            denied = state.plan.access.denied(body)
+            if denied is None:
+                return
+            release(False)
+            # The member snapshot comes from the same atomic reservation as its counters.
+            # A visitor is checked before any charge, a continuation has no cost.
+            if member is not None and (q_m or q_a):
+                state = await asyncio.to_thread(accounts.adjust, member, -q_m, -q_a, q_now) or state
+            raise ApiError(403, "plan_restricted", "this feature is disabled for this plan",
+                           feature=denied, quota=quota_mod.public(qp, state, q_now))
+
         if qp is not None and member is not None:  # a free account: counted atomically per person, in the database
             q_now = app.state.quota_clock()
             q_next = agent_slice is not None or resume is not None
             q_m, q_a = quota_mod.cost(agent=body.agent, plan=agent_plan is not None, continuation=q_next)
             got = await asyncio.to_thread(accounts.charge, member, qp, q_m, q_a, q_now)
             if got is None:
-                qp = None  # the database cannot count: the turn goes (every doubt lets the person work)
+                if accounts.requires_plan:
+                    release(False)
+                    raise ApiError(503, "plan_unavailable", "could not verify plan access")
+                qp = None  # legacy installation without access rules
             else:
                 q_state, scope = got
                 if scope is not None:
                     release(False)
                     raise quota_refuse(qp, q_state, scope, q_now)
-                agent_capped = bool(qp.agent and not q_next and not q_a and q_state.a >= qp.agent)
+                await check_access(q_state)
+                agent_capped = not q_next and not q_a and quota_mod.refusal(qp, q_state, 0, 1) == "agent"
                 q_headers.update(quota_mod.headers(qp, q_state, q_now))
         if qp is not None and member is None:
             q_now = app.state.quota_clock()
             q_state = quota_state(request, qp, q_now)
+            await check_access(q_state)
             q_next = agent_slice is not None or resume is not None  # the next part of a turn already counted
             q_m, q_a = quota_mod.cost(agent=body.agent, plan=agent_plan is not None, continuation=q_next)
             scope = quota_mod.refusal(qp, q_state, q_m, q_a)
             if scope is not None:
                 release(False)
                 raise quota_refuse(qp, q_state, scope, q_now)
-            # « auto » with no mission left today: the turn runs as a simple one
-            agent_capped = bool(qp.agent and not q_next and not q_a and q_state.a >= qp.agent)
             if q_m or q_a:
                 shared, ip = app.state.quota_shared, client_ip(request)
                 # the store is asked in a thread: a slow one never holds the instance's other streams
@@ -2313,6 +2345,11 @@ def create_app(
                 q_state.m, q_state.a = q_state.m + q_m, q_state.a + q_a
                 if counts is not None:  # the store's count wins when it is higher (a failed store answered None)
                     quota_mod.realign(q_state, counts)
+                # An old cookie or another tab can be behind the shared counter. In auto mode count
+                # the remaining missions only after realignment, including the network's own cap.
+                agent_capped = bool(not q_a and qp.agent and (
+                    q_state.a >= qp.agent or (counts and qp.ip_factor and counts["ia"] >= qp.ip_factor * qp.agent)
+                ))
                 q_headers["Set-Cookie"] = quota_cookie(request, qp, q_state, q_now)
             q_headers.update(quota_mod.headers(qp, q_state, q_now))
 
@@ -2323,8 +2360,12 @@ def create_app(
         # A level it cannot hold comes down to the nearest allowed, « auto » chooses among the allowed ones, the Mode
         # Agent team waits for a server that holds it, the history is bounded to the context. Nothing without Bird local.
         fitted = local_fit(mode)
-        reflexion_levels = history_cap = None
-        agent_mode = "off" if agent_capped else body.agent
+        plan = q_state.plan if q_state else None
+        reflexion_levels = plan.access.levels() if plan else None
+        if reflexion_levels == ("colibri",) and body.reflexion is None:
+            body.reflexion = "colibri"  # legacy clients send only a thinking switch
+        history_cap = None
+        agent_mode = "off" if agent_capped or (plan and not plan.access.agent) else body.agent
         if fitted is not None:
             from birds.harness import capacity
 
@@ -2438,7 +2479,47 @@ def create_app(
             except RuntimeError:  # closed between the check and the call
                 pass
 
+        # A team chosen by the model is only known at agent_start. Gate it synchronously in the
+        # worker before the specialists run. Concurrent tabs may have used the last mission after
+        # message admission. Repeated start events in one turn must never debit twice.
+        auto_lock = threading.Lock()
+        auto_checked, auto_state = False, None
+
         def emit(event: Event) -> None:
+            nonlocal auto_checked, auto_state
+            if (event.get("type") == "agent_start" and member is not None and qp is not None
+                    and not q_next and not q_a and not cancel.is_set()):
+                with auto_lock:
+                    if not auto_checked:
+                        auto_checked = True
+                        result = accounts.charge(member, qp, 0, 1, q_now)
+                        if result is None and accounts.requires_plan:
+                            hand({"type": "error", "code": "plan_unavailable",
+                                  "message": "Vérification de l’offre indisponible." if reply_lang() == "fr"
+                                  else "Could not verify plan access."})
+                            cancel.set()
+                            raise Cancelled
+                        if result is not None:
+                            counters, scope = result
+                            if not scope and counters.plan and (not counters.plan.access.agent or
+                                                                 not counters.plan.access.chat):
+                                accounts.adjust(member, 0, -1, q_now)
+                                hand({"type": "error", "code": "plan_restricted",
+                                      "message": "Mode Agent indisponible pour cette offre." if reply_lang() == "fr"
+                                      else "Agent mode is unavailable on this plan."})
+                                cancel.set()
+                                raise Cancelled
+                            if scope:
+                                text = ("Le quota quotidien de missions est atteint. Réessayez en mode simple."
+                                        if reply_lang() == "fr" else
+                                        "Today's agent limit has been reached. Try again in simple mode.")
+                                hand({"type": "error", "code": "quota_reached", "message": text})
+                                cancel.set()
+                                raise Cancelled
+                            if cancel.is_set():
+                                accounts.adjust(member, 0, -1, q_now)
+                                raise Cancelled
+                            auto_state = counters
             if not cancel.is_set():
                 hand(event)
 
@@ -2478,7 +2559,7 @@ def create_app(
 
         from birds.harness import imagegen as imagegen_mod
 
-        image_who = app.state.image_caller(request, member, upload_present=bool(images))
+        image_who = app.state.image_caller(request, member, upload_present=bool(images), plan=plan)
         if (images or made_in) and isinstance(last_user, str):
             image_who = images_web.for_turn(image_who, chat_request, last_user)
 
@@ -2535,14 +2616,23 @@ def create_app(
                 chat_streams.release(client_ip(request), slot)
                 hand(None)
 
-        def quota_event(m: int, a: int) -> Event:
+        def member_quota(counters) -> Event | None:
+            """Never synthesize a debit or refund, nor show yesterday's counters as today's."""
+            if counters is None:
+                return None
+            now = app.state.quota_clock()
+            if counters.d != quota_mod.day_of(now, qp.tz):
+                counters = accounts.usage(member, qp, now, fresh=True)
+            if counters is not None:
+                return {"type": "quota", "quota": quota_mod.public(qp, counters, now)}
+            return None
+
+        def quota_event(m: int, a: int) -> Event | None:
             """An adjustment once the headers are gone: applied to the counter (and to the store) here, and handed
             to the page as a signed ticket for the cookie (POST /api/quota)."""
             now = app.state.quota_clock()
             if member is not None:  # a member's day is in the database: adjusted there, nothing for the page to post
-                accounts.adjust(member, m, a, now)
-                q_state.m, q_state.a = max(0, q_state.m + m), max(0, q_state.a + a)
-                return {"type": "quota", "quota": quota_mod.public(qp, q_state, now)}
+                return member_quota(accounts.adjust(member, m, a, q_now))
             ticket_ = quota_mod.make_ticket(q_state, quota_key, m, a, now)
             if app.state.quota_shared is not None:
                 app.state.quota_shared.adjust(q_state, client_ip(request), m, a, now, qp.tz)
@@ -2608,20 +2698,26 @@ def create_app(
                         refunded = True
                         back = refund()
                         if back:
-                            yield _sse(await asyncio.to_thread(quota_event, -back[0], -back[1]))
+                            if update := await asyncio.to_thread(quota_event, -back[0], -back[1]):
+                                yield _sse(update)
                         elif sum(1 for m in body.messages if m.role == "user") == 1:
                             # an admitted first turn: one title call with the hosted model (POST /api/title)
                             event = {**event, "title_ticket": title_ticket()}
                     yield _sse(share_mod.signed_event(sig_ring, apply_carbon(event, s.grid_intensity), asked))
                     failed, answered = failed or kind == "error", answered or kind == "answer"
+                    if kind == "agent_start" and not started and qp is not None and not charged_a and not q_next:
+                        if member is not None:
+                            charged_a = int(auto_state is not None)
+                            if update := await asyncio.to_thread(member_quota, auto_state):
+                                yield _sse(update)
+                        elif qp.agent:
+                            charged_a = 1  # a visitor's cookie still needs a signed ticket
+                            yield _sse(await asyncio.to_thread(quota_event, 0, 1))
                     started = started or kind == "agent_start"
-                    if kind == "agent_start" and qp is not None and qp.agent and not charged_a and not q_next:
-                        charged_a = 1  # a team decided in « auto »: its mission is counted when it starts
-                        yield _sse(await asyncio.to_thread(quota_event, 0, 1))
                 if qp is not None and not refunded:
                     back = refund()
-                    if back:
-                        yield _sse(await asyncio.to_thread(quota_event, -back[0], -back[1]))
+                    if back and (update := await asyncio.to_thread(quota_event, -back[0], -back[1])):
+                        yield _sse(update)
                 yield _sse({"type": "done"})
             finally:
                 if not cancel.is_set():  # the client left first: its state is free at once for « Reprendre »

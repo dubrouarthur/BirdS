@@ -74,6 +74,9 @@ def adapt_tool(t: dict, ctx) -> dict:
         props["sections"] = sec
         props["next_steps"] = NEXT_FIELD
     elif n == "lookup_entity":
+        f["description"] = str(f.get("description") or "") + (
+            " For document research, qualify ambiguous names with the exact entity or article title. "
+            "Check the description against the requested topic before using facts or photos.")
         props["article"] = ARTICLE_FIELD
     params["properties"] = props
     f["parameters"] = params

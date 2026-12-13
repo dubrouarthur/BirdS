@@ -858,6 +858,10 @@ def test_static_payload_budget():
     web_settings = {STATIC_DIR / name for name in ("env-settings.js", "env-settings.css")}
     assert sum(p.stat().st_size for p in web_settings) < 10_500
     revisions |= web_settings
+    # History and plan details load on demand in the signed-in account panel only.
+    consumption = {STATIC_DIR / name for name in ("consumption.js", "consumption.css")}
+    assert sum(p.stat().st_size for p in consumption) < 14_000
+    revisions |= consumption
     # Workbook I/O is loaded only with a spreadsheet. Move the previous 182,282 bytes
     # from the overall budget. Keep a separate cap on the editor and patch replay.
     workbook_ui = {STATIC_DIR / name for name in ("workbook.js", "workbook-core.js", "workbook-address.js")}

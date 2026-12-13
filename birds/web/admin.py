@@ -54,6 +54,7 @@ ASSETS_DIR = Path(__file__).with_name("admin")
 ASSETS = {
     "admin.js": "text/javascript", "admin-i18n.js": "text/javascript", "admin.css": "text/css",
     "programs.js": "text/javascript", "programs.css": "text/css",
+    "subscriptions.js": "text/javascript", "subscriptions.css": "text/css",
 }
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 PAGE_HEADERS = {
@@ -339,6 +340,11 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
             raise api_error(404, "not_found", "not found")
         return uid
 
+    from . import subscriptions
+
+    catalogue = subscriptions.register(app, accounts, settings=s, gate=gate, rpc=rpc, uid_of=uid_of,
+                                       api_error=api_error, audit=audit)
+
     # --- the page and its files
     @app.get("/admin", include_in_schema=False)
     def admin_page() -> HTMLResponse:
@@ -450,7 +456,9 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
         gate(request)
         page, off = page_of(request)
         got = rpc("bird_admin_users", {"q": query_of(request), "lim": PAGE, "off": off, "today": today()})
-        return listing(got, page)
+        people = listing(got, page)
+        people["subscriptions"] = catalogue.attach(people["rows"])
+        return people
 
     @app.get("/api/admin/requests", include_in_schema=False)
     def admin_requests(request: Request) -> dict:

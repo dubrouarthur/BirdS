@@ -284,7 +284,34 @@ _SAVED = re.compile(
     r"(?:the )?files? (?:was |were |has been |have been )?saved)\b", re.I)
 
 
-def _without_verdict(text, *, unsaved, only_unverified=False, page_checked=False, command_checked=False):
+# A browser rendering and a completed user journey are distinct. Remove unqualified
+# outcome claims sentence by sentence, leaving edit details, caveats and code intact.
+_PAGE_CLAIM = re.compile(
+    r"^(?:(?:j[’']ai |nous avons |i(?:[’']ve| have)? |we(?:[’']ve| have)? )?"
+    r"(?:corrigé|vérifié|réparé|résolu|validé|fixed|verified|repaired|resolved|confirmed|checked)\b|"
+    r"(?:[^.!?\x60«»“”\"]{1,110}?\s)?"
+    r"(?:(?:est|sont|a été|ont été|c[’']est)\s+(?:(?:bien|désormais|maintenant|enfin|entièrement)\s+)*"
+    r"(?:corrigé|réparé|vérifié|résolu|réglé|validé|fonctionnel|opérationnel)e?s?|"
+    r"(?:is|are|has been|have been|was|were|it[’']s)\s+(?:(?:now|fully|successfully)\s+)*"
+    r"(?:fixed|repaired|resolved|verified|confirmed|working|functional)|"
+    r"(?:fonctionne(?:nt)?|marche(?:nt)?|works?)(?:\s+(?:correctement|maintenant|désormais|bien|"
+    r"à nouveau|parfaitement|properly|now|again|correctly|perfectly))?(?=[.!*✅]|$))\b)", re.I)
+_UNCERTAIN = re.compile(
+    r"(?:\b(?:si|whether|if|unless|cannot|can[’']t|not sure|not confirmed|not verified)\b|"
+    r"\b(?:ne (?:peux|peut|puisse|sais) pas|à vérifier|sans (?:confirmer|vérifier))\b)", re.I)
+_AFTER_ACTION = re.compile(
+    r"(?=.*\b(?:captures?|screenshots?)\b)(?=.*\b(?:après (?:le |un )?clic|after (?:the |a )?click(?:ing)?))", re.I)
+
+
+def _claims_page_result(part):
+    text = part.lstrip(" #\t*✅-").replace("**", "").replace("__", "")
+    if not text or text[0] in '\x60«“">' or text.endswith("?") or _UNCERTAIN.search(text):
+        return False
+    return bool(_PAGE_CLAIM.match(text) or _AFTER_ACTION.match(text))
+
+
+def _without_verdict(text, *, unsaved, only_unverified=False, page_checked=False, command_checked=False,
+                     unconfirmed_page=False):
     def unsupported(hit):
         return hit["unit"] or (not command_checked and (hit["tests"] or (hit["checks"] and not page_checked)))
 
@@ -311,6 +338,8 @@ def _without_verdict(text, *, unsaved, only_unverified=False, page_checked=False
             parts = re.split(r"(?<=[.!?])(?=[ \t])", line)
             inline = ""
             for i, part in enumerate(parts):
+                if unconfirmed_page and not inline and _claims_page_result(part):
+                    parts[i] = ""
                 if i and not inline:
                     claim = _DONE.fullmatch(part.lstrip(" \t*✅"))
                     if claim and unsupported(claim):
@@ -324,6 +353,52 @@ def _without_verdict(text, *, unsaved, only_unverified=False, page_checked=False
     if only_unverified and not unverified:
         return text
     return "\n".join(kept).strip()
+
+
+def _page_evidence(page, lang, *, visual=False):
+    """Keep the saved revision's measurements separate from the outcome of an interaction."""
+    fr = lang != "en"
+    card = page.get("card") or {}
+    acc = page.get("accept") or {}
+    kind = page.get("interaction_kind")
+    total = acc.get("total") or 0
+    ran = acc.get("status") == "ran" and total > 0
+    needs_flow = page.get("interactive") or kind or acc
+    flow_missing = needs_flow and (not ran or acc.get("passed") != total or acc.get("skipped"))
+    widths = card.get("widths") or ()
+    absent = [w for w in (360, 1280) if w not in widths]
+    incomplete = bool(not page.get("checked") or not page.get("ok") or page.get("problems")
+                      or flow_missing or card.get("timed_out") or absent)
+    if incomplete:
+        page["ok"] = False
+        if page.get("checked") and card:
+            card["status"] = "issues"
+    if page.get("checked") and (incomplete or needs_flow or visual):
+        sizes = [f"{w} px" for w in (360, 1280) if w in widths]
+        lines = []
+        if sizes:
+            lines.append("Mesures du navigateur à " + " et ".join(sizes) + "." if fr else
+                         "Browser measurements at " + " and ".join(sizes) + ".")
+        if card.get("timed_out"):
+            lines.append("Le délai du contrôle a expiré." if fr else "The browser check timed out.")
+        if len(absent) == 1:
+            lines.append(f"Aucune mesure à {absent[0]} px." if fr else f"No measurement at {absent[0]} px.")
+        if kind == "start" and ran:
+            lines.append("Le contrôle de démarrage cherche uniquement à voir si le menu disparaît." if fr else
+                         "The startup check only tests whether the menu disappears.")
+        elif kind == "add" and ran:
+            lines.append("Le contrôle porte sur l’ajout d’une tâche, sans tester sa conservation après rechargement."
+                         if fr else "The check covers adding a task, without testing persistence after a reload.")
+        elif kind == "change" and ran:
+            lines.append("Le scénario recherche un changement visuel, sans valider le résultat attendu." if fr else
+                         "The scenario checks for a visual change without validating the expected outcome.")
+        if ran and (card.get("previews") or card.get("looked")):
+            lines.append("Les captures précèdent l’action." if fr else "Screenshots are from before the action.")
+        if visual and not card.get("looked"):
+            lines.append("Bird n’a pas examiné les captures de cette version." if fr else
+                         "Bird did not review screenshots of this revision.")
+        page["coverage"] = " ".join(lines) or ("Contrôle incomplet." if fr else "Incomplete check.")
+    return incomplete, kind in ("start", "change", "add") or (visual and not card.get("looked"))
 
 
 def record_usage(run, usage):
@@ -521,7 +596,7 @@ def _finalize(run, commits, agent, ctx, extra, lang, *, audit=None):
     if run.report.get("project_error"):
         run.report["atelier_incomplete"] = True
     if stale_page or (not incomplete and run.report.get("atelier_incomplete")):
-        run.answer = _without_verdict(run.answer, unsaved=False)
+        run.answer = _without_verdict(run.answer, unsaved=False, unconfirmed_page=bool(page or extra.get("visual_edit")))
     # A picture receipt can replace the model's answer during finalization.
     if notice and not run.answer.startswith(notice) and not run.report.get("project_error"):
         run.answer = notice + "\n\n" + run.answer
@@ -671,6 +746,13 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
             system += "\n" + skills.body("bird-code-project", lang, names)
         if preview:
             system += atelier_visual.GUIDE
+            system += (
+                '\nFor an interactive page, test beyond the menu with check_page.flow. For example, '
+                '{"flow":{"steps":[{"do":"click","target":"Jouer"}],"expect":{"gone":"Jouer"}}} '
+                'tests dismissal only. Prefer "appears":"new result text" in flow for an observable result. '
+                'For canvas, "expect":{"changed":true} detects a visual change only. Neither confirms the '
+                'requested behavior. Screenshots are taken before these actions. Report only what was tested.'
+            )
         with manager.heartbeat(owner, project):
             # Preparing the model's context and opening the session may outlast a cancellation.
             if ctx.cancel.is_set() or ctx.seconds_left() < 100:
@@ -803,17 +885,22 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         if pending:
             run.report["atelier_plan_open"] = True
             notice = " ".join(filter(None, (notice, plan.notice(lang))))
-        if not reason and page and page["problems"]:
-            notice = " ".join(filter(None, (notice, *page["problems"])))
-            reason = "page_issue"
-        elif not reason and previewed and result.ok and not (page and page["checked"]) and not save_note:
-            # An explicit preview step needs a receipt for the saved tree. A
-            # missing or expired final check stays partial, including after reload.
-            reason = "page_issue"
-            if not page:
-                warning = ("Je n’ai pas pu vérifier le rendu de la version enregistrée." if lang != "en" else
-                           "I couldn’t verify the rendering of the saved version.")
-                notice = " ".join(filter(None, (notice, warning)))
+        if result.ok and not reason and (page or previewed):
+            # The final receipt, never an intermediate preview or click count, covers this exact revision.
+            incomplete, limited = _page_evidence(page or {}, lang, visual=bool(visual_edit and commits))
+            if incomplete or limited:
+                details = _without_verdict(run.answer, unsaved=not commits or bool(save_note), unconfirmed_page=True)
+                if incomplete or details != run.answer.strip():
+                    reason = "page_issue"
+                    run.answer = details
+                    if page and page.get("checked") and page.get("card"):
+                        page["card"]["status"] = "issues"
+                        page["ok"] = False
+                    problems = (page or {}).get("problems") or []
+                    if not problems:
+                        problems = ["Je n’ai pas pu confirmer le résultat demandé sur cette version." if lang != "en"
+                                    else "I couldn’t confirm the requested result on this version."]
+                    notice = " ".join(filter(None, (notice, *problems)))
         # A concurrent edit can merge without a conflict. sync.accept lists the paths
         # that differ from the machine in resend, including server-side page splits.
         # Only the later browser check can still cover this exact Git tree.
@@ -841,12 +928,6 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
             run.report["atelier_incomplete"] = True
         if reason or (not commits and (checks.wrote or _SAVED.match(run.answer.lstrip(" #*✅-")))):
             run.answer = _without_verdict(run.answer, unsaved=not commits or bool(save_note))
-            if visual_edit and reason == "page_issue":
-                run.answer = ""
-        elif page and not page["checked"]:
-            run.answer = _without_verdict(run.answer, unsaved=not commits)
-            if not run.answer and commits:
-                run.answer = "Les fichiers sont enregistrés." if lang != "en" else "The files were saved."
         if notice:
             run.report["atelier_notice"] = notice
             run.answer = (notice + "\n\n" + run.answer).strip()

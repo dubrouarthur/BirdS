@@ -19,6 +19,21 @@ const raw = (left, over = {}) => ({
   ...over,
 });
 
+test("the signed-out profile never reuses a member's quota", () => {
+  assert.equal(Q.quotaState(raw(3, { tier: "anon" }), NOW).visitor, true);
+  assert.equal(Q.quotaState(raw(3, { tier: "anon", plan: { id: "anon", tier: "anon", access: { chat: true } } }), NOW).visitor, true);
+  for (const q of [raw(3), raw(3, { tier: "free" }), raw(3, { tier: "pro" }), raw(3, { tier: "anon", plan: {} })])
+    assert.equal(Q.quotaState(q, NOW).visitor, false);
+});
+
+test("unlimited use has an actual count but never stops chat or agent mode", () => {
+  const unlimited = { limit: 0, remaining: null, used: 123 };
+  for (const q of [raw(5, { agent: unlimited }), raw(5, { messages: unlimited, agent: unlimited })]) {
+    assert.equal(Q.quotaBlocks(Q.quotaState(q, NOW)), null);
+    assert.equal(Q.agentSpent(Q.quotaState(q, NOW)), false);
+  }
+});
+
 test("no quota object, no quota: the demo, Bird local, a deployment without caps", () => {
   for (const v of [null, undefined, "x", {}, { messages: null, agent: null }, { messages: { limit: 0, remaining: 0 } }])
     assert.equal(Q.quotaState(v, NOW), null);

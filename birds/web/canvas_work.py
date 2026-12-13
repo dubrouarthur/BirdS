@@ -1297,7 +1297,9 @@ def verified_lines(project: dict, head: str | None, lang: str, page: bool = True
         stale = bool(head) and pg.get("head") != head
         n = len(pg.get("problems") or [])
         acc = pg.get("accept") or {}
-        if pg.get("browser_ok", pg.get("ok")) and acc.get("rewritten"):
+        if pg.get("coverage"):  # Atelier reports what it measured, even when only one width completed.
+            said = pg["coverage"]
+        elif pg.get("browser_ok", pg.get("ok")) and acc.get("rewritten"):
             # a check rewritten after it failed: what the browser showed is said, the word « vérifiée » is not
             said = ("Page ouverte dans un navigateur (360 et 1280 px) : elle s'affiche, sans erreur JavaScript." if fr
                     else "Page opened in a browser (360 and 1280 px): it renders, no JavaScript error.")  # fmt: skip

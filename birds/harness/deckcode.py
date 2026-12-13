@@ -80,23 +80,27 @@ def design_options(*, atlas: str, iris: str, print_: str, rosewood: str, tide: s
             f"sienna (clay/ice blue, {sienna}). Preserve branding on edits.")
 
 
-GUIDE = """Create a native, editable PowerPoint presentation. Write a short Python script with birddeck. Bird runs \
+GUIDE = """Create a native, editable PowerPoint presentation. Write a Python script with birddeck. Bird runs \
 it, renders and checks the slides, then offers the .pptx. Use the audience and the decision or question to shape \
 the story, one idea per slide. Each title should say what the evidence means (« Le centre perd 10 % »), unless the user gave \
 exact titles. A cover needs a specific title and, only if useful, a distinct promise or context. Omit filler \
 (« Présentation de… », generic objectives, invented milestones, placeholders). Give every requested fact a visible \
 place. Use the supplied material and tools, never an invented figure about the person's own business. No fabricated quotes or sources. \
-For a public subject, research before writing. Select one question to answer and build an explanation, not a list \
-of attributes. Lead with the most revealing detail. Titles must be supported by what is shown. Check each date \
+Before composing, map every requested angle to the available evidence. Research gaps on public topics when allowed. \
+Make the body slides useful without a speaker. Under each finding, show the supporting detail and explain why it \
+matters. For a detailed brief, develop the mechanism, a documented example or a comparison on the slide. Use \
+supplied figures with their units, period and baseline where available. For a short or visual brief, respect \
+that style and keep the most telling evidence. Group related facts instead of stretching labels across slides. \
+Lead with the most revealing detail. Titles must be supported by what is shown. Check each date \
 against its event and the order of causes and consequences. Avoid vague conclusions. Reconcile units, compare \
 like with like and give the context behind each figure. Tie factual slides to source= and \
-use notes= for the supporting detail. No invented next step or generic closing for a historical subject.
+use notes= for references and optional speaker context. No invented next step or generic closing for a historical subject.
 Give each slide one clear focal point. Vary scale and whitespace, align elements and reserve the accent for what \
 the reader should notice. Choose visuals for their meaning. Use a line for a trend, a bar for ranks or small shares, \
 a comparison for choices, a timeline for dates and steps for a process. One standout figure uses big_number, \
 several comparable metrics use kpis. Alternate dense and quiet slides. Avoid three identical layouts in succession. Use bullets for \
-related points. A message adds an implication. Put the explanation, \
-example or caveat the speaker needs in notes=. Use a relevant provided photo on the cover or beside the point it \
+related points. Pair a concise label with an explanation and use message= for the implication. Keep essential \
+qualifications visible. Use a relevant provided photo on the cover or beside the point it \
 illustrates. A picture ID from a verified entry is available to the script. Prefer the actual subject to an abstract \
 motif. When the subject has a structure or a mechanism, explain it with an original labelled diagram using \
 d.custom, even when you have a cover photo. Use measured proportions only for verified data. Take colour cues \
@@ -111,7 +115,7 @@ or themes below. Optional accent="RRGGBB"
 # motif: auto by theme, arches, waves, routes, orbit, track, vessel or none. Keep strong photos plain.
 d.cover(kicker="")  # set title and subtitle in Deck(). Add image="img1" only if available
 d.section(title, number=1, subtitle="")                # a divider (long decks only)
-d.bullets(title, ["Paragraph", ("Label", "Description")], message="")  # pass the full list in order. \
+d.bullets(title, [("Finding", "Supporting fact or example"), ("Impact", "Consequence for the audience")], message="")  # strings also work. \
 Long lists may span slides. Count rendered slides. Use literal=True for a plain list of figures.
 d.big_number("15 min", "de trajet à vélo", context="30 min à pied", title="Le vélo divise le trajet par deux")
 d.kpis(title, [("2,4 M€", "chiffre d'affaires", "+12 % sur un an"), ("18 %", "marge")], message="")
@@ -119,8 +123,8 @@ d.two_columns(title, ("Avant", ["…", "…"]), ("Après", ["…", "…"]), mess
 # Write all labels in the deck language. Keep proper names. Compare on matching criteria without copying earlier bullets.
 d.compare(title, ["Solaire", "Éolien"], [("Coût", "…", "…"), ("Emprise", "…", "…")], message="")
 d.table(title, ["Col 1", "Col 2", "Col 3"], [["…", "…", "…"]], message="")
-d.image_text(title, "img2", text="…", side="left")  # text OR items=[…]. Explain one \
-documented detail and why it matters. Vary left/right across photos. Credits are automatic.
+d.image_text(title, "img2", text="…", side="left")  # text OR items=[…]. Explain \
+what the photo shows and how a documented detail supports the title. Vary left/right across photos. Credits are automatic.
 d.timeline(title, [("1887", "Construction"), ("1889", "Ouverture")])  # or ["Janvier","Juin"] for a range
 d.steps(title, [("Vérifier", "l'expéditeur"), ("Signaler", "…")], message="")  # clear labels
 # Free drawing in PowerPoint. Compose one slide at a time with the following calls. Left, top, width, height \

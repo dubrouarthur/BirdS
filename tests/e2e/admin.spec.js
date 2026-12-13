@@ -36,8 +36,8 @@ const CONFIGS = [
 ].filter((c) => !ONLY || c.name === ONLY);
 
 const TEXT = {
-  fr: { title: "Console du propriétaire", bad: "Ce n'est pas le code d'administration.", users: "Comptes", requests: "Demandes", keys: "Clés API", webinar: "Webinaire", pro: "passe en Pro", approved: "acceptée", refused: "refusée", revoked: "révoquée", deleted: "Compte supprimé.", mismatch: "L'adresse ne correspond pas.", off: "Les comptes sont désactivés", export: "Exporter en CSV", granted: "peut installer Bird local", undo: "Annuler", undone: "Annulé", remove: "Retirer", removed: "Bird local retiré", allowed: "Autorisé", stays: "restent révoquées" },
-  en: { title: "Owner's console", bad: "This is not the admin code.", users: "Accounts", requests: "Requests", keys: "API keys", webinar: "Webinar", pro: "is now on Pro", approved: "accepted", refused: "refused", revoked: "revoked", deleted: "Account deleted.", mismatch: "The address does not match.", off: "Accounts are off", export: "Export as CSV", granted: "may install Bird local", undo: "Undo", undone: "Undone", remove: "Remove", removed: "Bird local removed", allowed: "Allowed", stays: "stay revoked" },
+  fr: { title: "Console du propriétaire", bad: "Ce n'est pas le code d'administration.", users: "Comptes", requests: "Demandes", keys: "Clés API", webinar: "Webinaire", pro: "passe en Premium", approved: "acceptée", refused: "refusée", revoked: "révoquée", deleted: "Compte supprimé.", mismatch: "L'adresse ne correspond pas.", off: "Les comptes sont désactivés", export: "Exporter en CSV", granted: "peut installer Bird local", undo: "Annuler", undone: "Annulé", remove: "Retirer", removed: "Bird local retiré", allowed: "Autorisé", stays: "restent révoquées" },
+  en: { title: "Owner's console", bad: "This is not the admin code.", users: "Accounts", requests: "Requests", keys: "API keys", webinar: "Webinar", pro: "is now on Premium", approved: "accepted", refused: "refused", revoked: "revoked", deleted: "Account deleted.", mismatch: "The address does not match.", off: "Accounts are off", export: "Export as CSV", granted: "may install Bird local", undo: "Undo", undone: "Undone", remove: "Remove", removed: "Bird local removed", allowed: "Allowed", stays: "stay revoked" },
 };
 
 let failures = 0;
@@ -109,6 +109,21 @@ async function journey(browser, cfg) {
   }
   await shot(page, `admin-users-${name}.png`);
 
+  // The fake store lacks the subscriptions RPC. Its failure must not expose a tier selector.
+  check(await page.locator("#panel p[role=status]").isVisible(), "unavailable catalogue announced");
+  check((await page.locator("#panel tbody select, #panel tbody .sub-user").count()) === 0, "tiers are read-only when the catalogue is unavailable");
+  check((await page.locator("#panel tbody tr").first().locator("td").nth(2).innerText()).trim().length > 0, "the current tier is still visible");
+
+  // Exercise old servers too. Strip just the capability flag. Requests, account changes and undo
+  // still run on the local test server with its real API and fake in-memory store.
+  const people = /\/api\/admin\/users(?:\?|$)/;
+  await page.route(people, async route => {
+    const response = await route.fetch();
+    const json = await response.json();
+    check(json.subscriptions === false, "the server reports the catalogue as unavailable");
+    delete json.subscriptions;
+    await route.fulfill({ response, json });
+  });
   // search
   await page.fill("#q-users", "domi");
   await page.waitForFunction(() => document.querySelectorAll("#panel tbody tr").length === 1);
@@ -125,6 +140,7 @@ async function journey(browser, cfg) {
   await page.waitForFunction((x) => document.getElementById("toast").textContent.includes(x), T.undone);
   await page.waitForFunction(() => [...document.querySelectorAll("#panel tbody tr")].some((r) => r.textContent.includes("farid") && r.querySelector("select").value === "free"));
   check(true, "« Annuler » in the toast puts the plan back");
+  await page.unroute(people);
   // Bird local: a badge for the state, a quiet button for the action
   await farid.locator(".beta-cell button").click();
   await page.waitForFunction((x) => document.getElementById("toast").textContent.includes(x), T.granted);

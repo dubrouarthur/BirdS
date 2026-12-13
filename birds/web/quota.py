@@ -20,12 +20,15 @@ import math
 import secrets
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 from zoneinfo import ZoneInfo
 
 from . import tokens
+
+if TYPE_CHECKING:
+    from .subscriptions import Limits
 
 COOKIE = "bird_q"
 VERSION = 1
@@ -49,6 +52,7 @@ class Policy:
     ip_factor: int = 10  # stage 2: the cap per address is this many times the cap per browser; 0 = none
     tz: str = DEFAULT_TZ
     tier: str = "anon"
+    plan: Limits | None = None  # anonymous profile read by the server, never from the browser
 
     @property
     def warn_at(self) -> int:
@@ -109,6 +113,13 @@ class State:
     m: int = 0  # messages used
     a: int = 0  # agent missions used
     adj: list[str] = field(default_factory=list)  # nonces of the last tickets applied
+    plan: Limits | None = None  # server only, never read from a cookie or an adjustment ticket
+
+    def effective(self, policy: Policy) -> Policy:
+        """Only the caps change. A plan does not confer any identity, role or access right."""
+        if self.plan is None:
+            return policy
+        return replace(policy, messages=self.plan.messages, agent=self.plan.agent)
 
 
 def fresh(now: float, tz: str) -> State:
@@ -162,6 +173,7 @@ def cost(*, agent: str = "auto", plan: bool = False, continuation: bool = False)
 
 def refusal(policy: Policy, state: State, m: int, a: int) -> str | None:
     """The scope of the cap this request would pass ("messages" | "agent"), or None: it may run."""
+    policy = state.effective(policy)
     if m and policy.messages and state.m + m > policy.messages:
         return "messages"
     if a and policy.agent and state.a + a > policy.agent:
@@ -169,15 +181,22 @@ def refusal(policy: Policy, state: State, m: int, a: int) -> str | None:
     return None
 
 
-def _left(limit: int, used: int) -> dict | None:
-    return {"limit": limit, "remaining": max(0, limit - used)} if limit else None
+def _left(limit: int, used: int, plan: Limits | None) -> dict | None:
+    if not limit and plan is None:
+        return None
+    result = {"limit": limit, "remaining": max(0, limit - used) if limit else None}
+    if plan is not None:
+        result["used"] = used  # may exceed today's limit after a change of plan
+    return result
 
 
 def public(policy: Policy, state: State, now: float) -> dict:
-    """What /api/health, POST /api/quota, the stream and a 429 tell the page: caps and what is left, nothing else."""
+    """One view of the atomic result for health, account, stream and refusals."""
+    policy = state.effective(policy)
     return {
-        "messages": _left(policy.messages, state.m),
-        "agent": _left(policy.agent, state.a),
+        **({"plan": state.plan.model_dump()} if state.plan else {}),
+        "messages": _left(policy.messages, state.m, state.plan),
+        "agent": _left(policy.agent, state.a, state.plan),
         "warn_at": policy.warn_at,
         "reset_at": reset_at(now, policy.tz),
         "reset_in": reset_in(now, policy.tz),
@@ -188,6 +207,7 @@ def public(policy: Policy, state: State, now: float) -> dict:
 def headers(policy: Policy, state: State, now: float, scope: str = "messages") -> dict[str, str]:
     """RateLimit-Limit / -Remaining / -Reset (seconds left, like Retry-After) for the message cap, or for the
     agent cap when it is the one that refused."""
+    policy = state.effective(policy)
     limit, used = (policy.agent, state.a) if scope == "agent" else (policy.messages, state.m)
     if not limit:
         return {}

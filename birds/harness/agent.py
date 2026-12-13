@@ -4737,11 +4737,12 @@ class Agent:
                     # Append trusted directions after the wrapped external article. No article text enters this note.
                     photo = bool(getattr(ctx, "office_photos", None))
                     if ctx.office_subject == "make_deck":
-                        result += ("\n(Bird: select the facts that explain one question. Call make_deck. "
-                                   + ('Use d.cover(image="img1"). ' if photo else "")
-                                   + "Use a progression of specific, supported titles. Prefer a chart to show "
-                                   "different heights or quantities. Use a single conclusion if useful. No unrelated "
-                                   "facts, invented advice or repeated summary. Include source= on factual slides, "
+                        result += ("\n(Bird: check which requested points this source actually supports. "
+                                   "If evidence is missing, consult permitted sources before calling make_deck. "
+                                   + ('Use d.cover(image="img1") if the photo fits the subject. ' if photo else "")
+                                   + "Match the requested depth. Show evidence under each finding, such as a "
+                                   "documented example or figures in context, and explain its significance. "
+                                   "Do not invent missing facts. Include source= on factual slides, "
                                    "notes= for extra context. Finish with d.save(sources_slide=False) to keep "
                                    "references in notes unless a separate sources slide is requested.)")
                     else:

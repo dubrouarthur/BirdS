@@ -221,7 +221,9 @@ class Writer:
                "Each column needs distinct evidence beyond its heading. Only compare genuinely comparable "
                "things. Prefer a simple explanation to a forced comparison. Use timelines for dated milestones, "
                "tables or charts for data, comparisons for contrasts. Preserve requested wording. "
-               "Keep each requested item visible. Count any d.bullets continuation. Use notes= for context. "
+               "Keep each requested item visible. Use the checked outline to develop each finding on the slide "
+               "with evidence and its implication, respecting requests for brevity. Count any d.bullets "
+               "continuation. Reserve notes= for supplementary context. "
                "Finish with d.save(sources_slide=False)." if self.deck else
                "Use a native Word table for structured data. Keep actions, owners and deadlines in the same row. "
                "Start short notes with the finding. Reserve the cover and contents for reports that need them."))

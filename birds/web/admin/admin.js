@@ -283,13 +283,13 @@ function toast(text, kind = "ok", action = null) {
 }
 
 /** A confirmation in a native <dialog> (focus kept inside, Escape cancels, focus back where it was): true to go on. */
-function askConfirm({ title, body, ok }) {
+function askConfirm({ title, body, ok, primary = false }) {
   const back = document.activeElement;
   return new Promise((resolve) => {
     let answer = false;
     const dlg = h("dialog", { class: "dialog", "aria-labelledby": "dlg-confirm-title", "aria-describedby": "dlg-confirm-body" });
     const cancel = h("button", { class: "btn btn-quiet", type: "button", text: t("cancel"), onclick: () => dlg.close() });
-    const go = h("button", { class: "btn btn-danger", type: "button", text: ok, onclick: () => ((answer = true), dlg.close()) });
+    const go = h("button", { class: primary ? "btn btn-primary" : "btn btn-danger", type: "button", text: ok, onclick: () => ((answer = true), dlg.close()) });
     dlg.append(h("form", { method: "dialog" }, [
       h("h2", { id: "dlg-confirm-title", text: title }),
       h("p", { id: "dlg-confirm-body", text: body }),
@@ -464,7 +464,7 @@ function statsView() {
 }
 
 const SHORT_TABS = new Set(["contact", "keys", "services", "vault"]);
-export const ALL_TABS = ["users", "requests", "contact", "academy", "keys", "webinar", "models", "services", "caches", "vault", "ads"];
+export const ALL_TABS = ["users", "requests", "contact", "subscriptions", "academy", "keys", "webinar", "models", "services", "caches", "vault", "ads"];
 
 /** The number on a tab: what waits for the owner there (requests to accept, messages not read yet). */
 export function tabBadge(id, counts = {}) {
@@ -519,8 +519,9 @@ function tabsView() {
 }
 
 function selectTab(id, focus = false) {
-  if (id === "academy" || location.hash === "#academy")
-    history.replaceState(null, "", location.pathname + location.search + (id === "academy" ? "#academy" : ""));
+  const linked = ["academy", "subscriptions"];
+  if (linked.includes(id) || linked.includes(location.hash.slice(1)))
+    history.replaceState(null, "", location.pathname + location.search + (linked.includes(id) ? "#" + id : ""));
   state.tab = id;
   render();
   const tab = document.getElementById(`tab-${id}`);
@@ -551,6 +552,7 @@ function searchBox(kind, placeholderKey) {
   input.addEventListener("input", () => {
     clearTimeout(timer);
     timer = setTimeout(() => {
+      if (!input.isConnected) return;
       state.lists[kind] = { page: 1, q: input.value.trim() };
       loadPanel({ keepFocus: `q-${kind}` });
     }, 300);
@@ -578,12 +580,14 @@ function td(colKey, content, cls) {
 
 // --- users
 
-function usersView(list) {
+function usersView(list, catalogue) {
+  const legacy = list.subscriptions == null && !list.rows?.some(row => row.plan_id);
   const rows = (list.rows || []).map((u) => {
-    const tier = h("select", {
+    const tier = legacy ? h("select", {
       "aria-label": t("tier.label", { email: u.email }),
       onchange: (e) => setTier(u, e.target.value, e.target),
-    }, ["free", "pro"].map((v) => h("option", { value: v, selected: u.tier === v, text: t(`tier.${v}`) })));
+    }, ["free", "pro"].map((v) => h("option", { value: v, selected: u.tier === v, text: t(`tier.${v}`) })))
+      : catalogue?.account(u) || u.plan_id || t(`tier.${u.tier}`);
     // the state and the action are two things: a badge says where the person is, a quiet button changes it
     const beta = h("div", { class: "beta-cell" }, u.beta
       ? [h("span", { class: "state state-on", text: t("beta.on") }),
@@ -609,7 +613,10 @@ function usersView(list) {
   const cols = ["col.email", "col.created", "col.tier", "col.last", "col.today", "col.beta", ...(list.api ? ["col.api"] : []), "col.actions"];
   const q = state.lists.users.q;
   return [
-    searchBox("users", "search.users"),
+    h("div", { class: "row-tools" }, [searchBox("users", "search.users"),
+      h("button", { id: "manage-plans", type: "button", class: "btn btn-outline", text: t("plans.manage"),
+        onclick: () => selectTab("subscriptions", true) })]),
+    !legacy && !catalogue && h("p", { class: "muted", role: "status", text: t("plans.unavailable") }),
     rows.length ? table("tab.users", cols, rows) : emptyRow(q ? t("users.none", { q }) : t("users.empty")),
     pager("users", list, list.total),
   ];
@@ -1621,6 +1628,21 @@ async function refreshOverview() {
 }
 
 let loadSeq = 0;
+async function loadCatalogue(panel, seq) {
+  const [module, response] = await Promise.all([import("./subscriptions.js").catch(() => null), call("/api/admin/subscriptions")]);
+  const current = () => seq === loadSeq && panel.isConnected;
+  if (!module || !response.ok || !response.data?.ok || !Array.isArray(response.data.plans) || !current())
+    return { error: response.ok ? { status: 503 } : response };
+  return { catalogue: module.subscriptions(response.data, {
+    h, call, toast, failed, askConfirm, selectTab, shortDate, current, lang: state.lang,
+    refresh(keepFocus) {
+      if (!current()) return;
+      refreshOverview();
+      loadPanel({ keepFocus });
+    },
+  }) };
+}
+
 async function loadPanel({ keepFocus } = {}) {
   const panel = document.getElementById("panel");
   if (!panel) return;
@@ -1628,7 +1650,12 @@ async function loadPanel({ keepFocus } = {}) {
   panel.setAttribute("aria-busy", "true");
   const tab = state.tab;
   let parts;
-  if (tab === "requests") {
+  if (tab === "subscriptions") {
+    const { catalogue, error } = await loadCatalogue(panel, seq);
+    if (seq !== loadSeq) return;
+    if (!catalogue) return panelError(panel, error);
+    parts = [catalogue.dashboard()];
+  } else if (tab === "requests") {
     const [b, a] = await Promise.all([call("/api/admin/requests?kind=beta"), call("/api/admin/requests?kind=api")]);
     if (seq !== loadSeq) return;
     if (!b.ok) return panelError(panel, b);
@@ -1692,7 +1719,14 @@ async function loadPanel({ keepFocus } = {}) {
     const r = await call(`/api/admin/${tab}?${qs}`);
     if (seq !== loadSeq) return;
     if (!r.ok) return panelError(panel, r);
-    parts = tab === "users" ? usersView(r.data) : tab === "keys" ? keysView(r.data) : webinarView(r.data);
+    let catalogue;
+    if (tab === "users" && r.data.subscriptions !== false && (r.data.subscriptions || r.data.rows?.some(u => u.plan_id))) {
+      const loaded = await loadCatalogue(panel, seq);
+      if (seq !== loadSeq) return;
+      if (loaded.error?.status === 401) return panelError(panel, loaded.error);
+      catalogue = loaded.catalogue;
+    }
+    parts = tab === "users" ? usersView(r.data, catalogue) : tab === "keys" ? keysView(r.data) : webinarView(r.data);
   }
   panel.replaceChildren(...parts.filter(Boolean));
   panel.removeAttribute("aria-busy");
@@ -1734,8 +1768,8 @@ function render() {
     tabsView(),
     h("div", { id: "panel", class: "panel", role: "tabpanel", "aria-labelledby": `tab-${state.tab}`, tabindex: "0" }),
   );
-  if (state.tab === "academy")
-    document.getElementById("tab-academy")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  if (["academy", "subscriptions"].includes(state.tab))
+    document.getElementById("tab-" + state.tab)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   loadPanel();
 }
 
@@ -1758,7 +1792,7 @@ async function boot() {
 }
 
 if (typeof document !== "undefined" && document.getElementById("main")) {
-  if (location.hash === "#academy") state.tab = "academy";
+  if (["#academy", "#subscriptions"].includes(location.hash)) state.tab = location.hash.slice(1);
   setLang(document.documentElement.lang === "en" ? "en" : "fr");
   document.getElementById("btn-lang").addEventListener("click", () => {
     setLang(state.lang === "fr" ? "en" : "fr");

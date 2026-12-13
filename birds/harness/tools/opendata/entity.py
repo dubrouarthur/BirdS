@@ -439,6 +439,24 @@ def _usable(summary: dict | None) -> bool:
     return bool(summary) and summary.get("type") != "disambiguation" and bool(summary.get("wikibase_item"))
 
 
+_BUSINESS = re.compile(r"\b(?:marques?|entreprises?|maroquinerie|luxe|brands?|compan(?:y|ies)|luxury|corporations?)\b")
+_MYTH = re.compile(r"\b(?:dieux?|deesses?|divinites?|gods?|goddess(?:es)?|deit(?:y|ies)|mytholog\w*)\b")
+_EXPLICIT = re.compile(r"\b(?:fiche (?:wikipedia|encyclopedique)|wikipedia (?:entry|card)|"
+                       r"origine du nom|etymolog\w*|namesake)\b")
+
+
+def _document_namesake(ctx, name, request, summary):
+    """Wikipedia's default page can be valid yet about a different subject. Only flag a clear conflict
+    in Office research. A comparison, an explicit card or a qualified lookup can need that very page."""
+    if getattr(ctx, "office_subject", "") not in ("make_deck", "make_word"):
+        return False
+    prompt = _fold(request)
+    if not _BUSINESS.search(prompt) or _EXPLICIT.search(prompt) or _MYTH.search(prompt + " " + _fold(name)):
+        return False
+    topic = _fold(str(summary.get("description") or summary.get("extract") or "")[:180])
+    return bool(_MYTH.search(topic) and not _BUSINESS.search(topic))
+
+
 def lookup_entity(args: dict, ctx) -> str:
     try:
         return _lookup(args, ctx)
@@ -728,6 +746,14 @@ def _lookup(args: dict, ctx) -> str:
                             all_sites=reach).get(qid) or {}  # fmt: skip
         except ToolError:  # Wikidata busy (429) or down: the Wikipedia summary alone still makes a card
             ent = {}
+    if _document_namesake(ctx, name, request, summary):
+        # No article, citation or licensed photo from the namesake. The agent may qualify the
+        # next lookup, never send more of the user's brief to a public service automatically.
+        ctx.entity_article = False
+        ctx.step_info = {"found": 0, "name": name}
+        return ("Cette fiche concerne une divinité. Une recherche avec le nom complet de l’entreprise "
+                "permet de distinguer les homonymes." if lang == "fr" else
+                "This entry is about a deity. The company's full name distinguishes it from this namesake.")
     title = str(summary.get("title") or name)
     human = _kind(ent) == "human" if ent else shaped
     # the name asked reached this page by itself (Wikipedia's own redirect: « Einstein » → « Albert Einstein »), or

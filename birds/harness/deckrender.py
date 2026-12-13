@@ -300,6 +300,46 @@ def _translating_deck(request: str, attached: bool) -> bool:
                           r"(?:fran[çc]ais|anglais|french|english)\b", text))
 
 
+_SPARE = re.compile(
+    r"\b(?:courte?s?|br[eè]ves?|express|flash|succincte?s?|brief|short|concise|minimalist\w*|"
+    r"(?:peu de|sans) texte|minimal text|(?:titles?|headlines?|keywords?|photos?|images?) only|"
+    r"(?:titres?|mots[- ]clés?|photos?|images?) seuls?|mot pour mot|verbatim|word for word)\b", re.I)
+
+
+def _depth_advice(request, manifest, shapes, visible):
+    """New presentations only. Never return slide text as instructions or require a word count."""
+    if not visible or _SPARE.search(request) or len(shapes) != len(visible) or not all(shapes):
+        return ""
+    observations = []
+    if not re.search(r"\b(?:dans les notes|in (?:the )?(?:speaker )?notes|notes only)\b", request, re.I):
+        # Use the actual, untruncated slide text plus native chart and table data. A figure
+        # missing from the whole package already has a separate, stricter check.
+        pages = [{**s, "boxes": boxes} for s, boxes in zip(visible, shapes, strict=True)]
+        body = [{**s, "notes": ""} for s in pages]
+        hidden = missing_figures(request, {**manifest, "slides": body})
+        if hidden and set(hidden) - set(missing_figures(request, {**manifest, "slides": pages})):
+            observations.append("Some requested figures appear only in speaker notes.")
+    sparse = []
+    for i, (slide, page) in enumerate(zip(manifest["slides"], visible, strict=True), 1):
+        if slide.get("layout") not in ("bullets", "two_columns") or any(
+                slide.get(k) for k in ("images", "charts", "tables", "continuation")):
+            continue
+        roles = {"item", "message", "takeaway"}
+        rows = [re.findall(r"\w+", b["text"].casefold()) for b in page["boxes"] if b["role"] in roles]
+        if not rows or len(rows) != sum(b.get("role") in roles for b in slide.get("boxes") or []):
+            continue  # ambiguous shape positions are not evidence
+        title = set(re.findall(r"\w+", (slide.get("title") or "").casefold()))
+        if all(set(row) <= title or len(row) == 1 and row[0].isalpha() for row in rows):
+            sparse.append(str(i))
+    if sparse:
+        observations.append("Check " + ("slides " if len(sparse) > 1 else "slide ") + ", ".join(sparse)
+                            + " for isolated labels or text that only echoes the title.")
+    if not observations:
+        return ""
+    return " ".join(observations) + (" Where the brief allows, show the supplied evidence and its meaning "
+                                     "on the page. Keep the requested length and avoid filler.")
+
+
 def check(data: bytes, manifest: dict, jpegs: list[bytes], request: str = "", *,
           previous: dict | None = None, attached: bool = False, suggestions: list[str] | None = None) -> list[str]:
     """Inspect the deck. Delivery passes a separate sink for optional design guidance.
@@ -375,6 +415,9 @@ def check(data: bytes, manifest: dict, jpegs: list[bytes], request: str = "", *,
                        "Keep the facts and the requested slide count.")
     if request:
         missing = missing_figures(request, manifest)
+        if fresh and suggestions is not None:
+            if detail := _depth_advice(request, manifest, shapes, visible):
+                suggestions.insert(0, detail)
         if previous is not None:
             new_figures = missing_figures(request, previous)
             missing = [x for x in missing if x in new_figures]

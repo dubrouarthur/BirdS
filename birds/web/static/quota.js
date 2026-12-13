@@ -105,9 +105,13 @@ export function clearQuotaStop() {
 export async function refreshQuota() {
   if (asking || activeMode() !== "server") return;
   asking = true;
+  const previous = state.quota;
   try {
     const response = await fetch("/api/health", { cache: "no-store" });
-    if (response.ok) setQuota((await response.json()).quota);
+    if (response.ok) {
+      const { quota } = await response.json();
+      if (state.quota === previous) setQuota(quota); // a newer plan or sign-in wins
+    }
   } catch {
     if (state.quota) state.quota.dueAt = Date.now() + 60_000; // offline: once more in a minute
   } finally {
@@ -256,7 +260,7 @@ export function renderQuota() {
   delete note.dataset.custom;
   const text = left
     ? t(left.key, { n: left.n })
-    : q && !scope && agentSpent(q) && state.agent !== "off"
+    : q && !scope && agentSpent(q) && q.plan?.access?.agent !== false && state.agent !== "off"
       ? t("quota.agent.line", { when: when(q) })
       : "";
   note.classList.toggle("is-quota", !!text);

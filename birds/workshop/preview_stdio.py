@@ -21,9 +21,12 @@ NODE = "/usr/bin/node"
 WIDTHS = (360, 1280)
 MAX_CALLS, MAX_LINKS, MAX_LINE = 3, 16, 32_768
 FILE_BYTES, TOTAL_BYTES, JPEG_BYTES = 400_000, 1_000_000, 160_000
+FLOW_KEYS = ["Enter", "Space", "Tab", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]
 FLOW = {
-    "type": "object", "additionalProperties": False, "required": ["steps", "appears"],
-    "description": "Check the main action. Expect new result text absent on a fresh page. Use fictional data only.",
+    "type": "object", "additionalProperties": False, "required": ["steps"],
+    "oneOf": [{"required": ["appears"]}, {"required": ["expect"]}],
+    "description": "Test the main action at 1280 px. Use fictional data only. Give appears or one expect. "
+                   "For a game, click Play and expect its menu text gone. This only tests starting the game.",
     "properties": {
         "steps": {"type": "array", "minItems": 1, "maxItems": 4, "items": {
             "type": "object", "additionalProperties": False, "required": ["do"],
@@ -31,9 +34,18 @@ FLOW = {
                 "do": {"type": "string", "enum": ["click", "type", "press"]},
                 "target": {"type": "string", "maxLength": 80, "description": "Click/type label or selector."},
                 "text": {"type": "string", "maxLength": 80, "description": "Type only."},
-                "key": {"type": "string", "enum": ["Enter", "Space", "Tab", "Escape"]},
+                "key": {"type": "string", "enum": FLOW_KEYS},
             }}},
         "appears": {"type": "string", "minLength": 1, "maxLength": 80},
+        "expect": {"type": "object", "additionalProperties": False, "minProperties": 1, "maxProperties": 1,
+                   "properties": {
+                       "text": {"type": "string", "minLength": 1, "maxLength": 80,
+                                "description": "New result text, absent on a fresh page."},
+                       "gone": {"type": "string", "minLength": 1, "maxLength": 80,
+                                "description": "Visible text that must disappear after the action."},
+                       "changed": {"type": "boolean", "enum": [True],
+                                   "description": "Only for a click or key on an initially still view, e.g. a canvas."},
+                   }},
     },
 }
 TOOL = {
@@ -154,7 +166,13 @@ def _document(args):
 
 def flow_checks(flow):
     """Translate a small interaction into two isolated loads. Validate again before replay on saved files."""
-    if not isinstance(flow, dict) or set(flow) != {"steps", "appears"}:
+    if not isinstance(flow, dict) or set(flow) not in ({"steps", "appears"}, {"steps", "expect"}):
+        raise ValueError
+    expected = flow.get("expect", {"text": flow.get("appears")})
+    if not isinstance(expected, dict) or len(expected) != 1:
+        raise ValueError
+    kind, value = next(iter(expected.items()))
+    if kind not in ("text", "gone", "changed") or (kind == "changed" and value is not True):
         raise ValueError
     steps = flow["steps"]
     if not isinstance(steps, list) or not 1 <= len(steps) <= 4:
@@ -163,19 +181,29 @@ def flow_checks(flow):
         if not isinstance(step, dict) or step.get("do") not in ("click", "type", "press"):
             raise ValueError
         if step["do"] == "press":
-            if set(step) != {"do", "key"} or step["key"] not in ("Enter", "Space", "Tab", "Escape"):
+            if set(step) != {"do", "key"} or step["key"] not in FLOW_KEYS:
                 raise ValueError
         elif set(step) != ({"do", "target"} if step["do"] == "click" else {"do", "target", "text"}):
             raise ValueError
-    for text in [flow["appears"], *(v for step in steps for v in step.values())]:
+    strings = [] if kind == "changed" else [value]
+    for text in [*strings, *(v for step in steps for v in step.values())]:
         if (not isinstance(text, str) or not text.strip() or len(text) > 80 or _SECRET.search(text)
                 or re.search(r"[\x00-\x1f\ud800-\udfff]|://", text)):
             raise ValueError
-    return [{"name": "before", "steps": [], "expect": {"gone": flow["appears"]}},
-            {"name": "after", "steps": steps, "expect": {"text": flow["appears"]}}]
+    if kind == "changed":
+        # Typed text, a caret and focus rings can change pixels even in an inert form.
+        if any(s["do"] == "type" or s.get("key") == "Tab" for s in steps):
+            raise ValueError
+        before, after = {}, {"changed": True}
+    elif kind == "gone":
+        before, after = {"text": value}, {"gone": value, "changed": True}
+    else:
+        before, after = {"gone": value}, {"text": value}
+    return [{"name": "before", "steps": [], "expect": before},
+            {"name": "after", "steps": [dict(s) for s in steps], "expect": after}]
 
 
-def flow_status(rows):
+def flow_status(rows, checks=None):
     """Never expose the page's text, names, selectors or JS errors to the tool or chat."""
     if not isinstance(rows, (list, tuple)) or len(rows) != 2:
         return "unverified"
@@ -188,6 +216,20 @@ def flow_status(rows):
     if not rows[1]["pass"]:
         return "failed"
     facts = rows[1].get("facts")
+    if checks and checks[1]["expect"] == {"changed": True}:
+        # The runner compares the action to the same page at rest. Be conservative even when
+        # it reports pass: a running animation plus a no-op handler is not evidence of control.
+        initial = rows[0].get("facts")
+        if not isinstance(initial, dict) or not isinstance(facts, dict):
+            return "unverified"
+        if any(initial.get(k) is not False for k in ("animated", "text_changed", "pixels_changed")):
+            return "inconclusive"
+        if (facts.get("animated") is not False or type(facts.get("handlers")) is not int
+                or facts["handlers"] <= 0):
+            return "inconclusive"
+        if facts.get("pixels_changed") is True or facts.get("text_changed") is True:
+            return "passed"
+        return "inconclusive"
     return "passed" if isinstance(facts, dict) and facts.get("text_changed") is True else "inconclusive"
 
 
@@ -331,7 +373,10 @@ def _observations(result, vision, missing, remaining, *, flow=False, progress=No
             "vendor_missing": len(result.get("vendor_missing", [])), "missing_files": missing,
             "screenshots": shots, "remaining": remaining}
     if flow:
-        info["flow"] = flow_status(result.get("accept"))
+        info["flow"] = flow_status(result.get("accept"), flow if isinstance(flow, list) else None)
+        if info["flow"] == "passed" and (info["timed_out"] or not widths["1280"]["rendered"]):
+            info["flow"] = "unverified"
+        info["flow_width"] = 1280
     if progress is not None:
         config, doc, args, checks, seen = progress
         _site_progress(config, doc, info)
@@ -392,7 +437,7 @@ def serve(config):
             else:
                 try:
                     checked = _browser(config, doc, checks)
-                    content = _observations(checked, config["vision"], missing, remaining, flow=bool(checks),
+                    content = _observations(checked, config["vision"], missing, remaining, flow=checks,
                                             progress=(config, doc, args, checks, seen))
                     reply["result"] = {"content": content}
                 except Exception:  # noqa: BLE001 - no checker output, secrets or local paths on the wire

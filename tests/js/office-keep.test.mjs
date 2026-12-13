@@ -125,3 +125,41 @@ test("smaller revisions stay inline, device-only references never go to the acco
   assert.deepEqual(synced.turns[0].alts.list[0][0].files, [inline]);
   assert.equal(t.files.length, 2);
 });
+
+
+test("duplicate events keep one editable file, genuine variants and manual revisions survive", () => {
+  const f = {name:"Luxe.pptx", data:"YWJj", size:3};
+  const files = [];
+  assert.equal(K.acceptFile(files, {...f}), true);
+  assert.equal(K.acceptFile(files, {...f, preview:{title:"Luxe", rendered:true}}), false);
+  assert.equal(files[0].preview.title, "Luxe");
+  const distinct = [{...f, name:"Copie.pptx"}, {...f, data:"ZGVm"}, {...f, nativeEdit:true},
+    {...f, wb:{patches:[{}]}}, {...f, data:null}, {...f, data:null}];
+  const loaded = K.uniqueFiles([...files, {...f}, ...distinct]);
+  assert.deepEqual(loaded, [...files, ...distinct]);
+  assert.equal(K.uniqueFiles([{...f}]).length, 1); // separate answer
+});
+
+test("storage pressure saves original file and text first, restores previews independently", () => {
+  const preview = {title:"Présentation", rendered:true, total:10, media:{p:"photo"}};
+  const file = {name:"Slides.pptx", data:"YWJj", preview};
+  const plain = {name:"Note.docx", data:"ZGVm", preview:{title:"Note"}};
+  const both = { ...turn, files:[file,plain], answer:{content:"Votre document."} };
+  const body = {id:"test", turns:[{...both}]};
+  assert.equal(K.compactPreviews(body), true);
+  const target = body.turns[0].files[0];
+  assert.equal(file.preview.media.p, "photo");
+  assert.equal(target.preview.media, undefined);
+  assert.equal(target.data, file.data);
+  assert.equal(body.turns[0].files[1], plain);
+  assert.equal(body.turns[0].answer.content, "Votre document.");
+  assert.equal(K.restorePreview(target, new Map()), false);
+  target.localPreview = "ref";
+  assert.equal(slimForSync(body).turns[0].files[0].localPreview, undefined);
+  assert.equal(K.restorePreview(target, new Map([["preview/ref", {content:JSON.stringify(preview)}]])), true);
+  assert.deepEqual(target.preview, preview);
+  assert.deepEqual(K.planPrune([{key:"file",kind:"generated",bytes:6,at:1},
+    {key:"image",kind:"preview",bytes:6,at:2}], 3, 10), ["image"]);
+  assert.equal(K.compactPreviews({temp:true, turns:[both]}), false);
+  assert.equal(K.compactPreviews({turns:[{...both,shared:true}]}), false);
+});

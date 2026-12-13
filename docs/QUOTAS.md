@@ -513,16 +513,17 @@ point d'accès personnel n'ont toujours aucun plafond, et aucun mur.
   Supabase. Le jeton d'accès est rafraîchi par le serveur une minute avant son expiration (le cookie est réécrit sur
   la réponse, y compris celle d'un flux `/api/chat`). La personne est revérifiée auprès de Supabase
   (`GET /auth/v1/user`) au plus toutes les 2 minutes par instance : un compte supprimé ou déconnecté ailleurs perd sa
-  session ensuite. Supabase injoignable : le cookie signé par Bird nomme encore la personne (chaque doute laisse
-  travailler).
-- Quota d'un compte : même mécanique et mêmes réponses qu'au § 8, comptées **par personne** dans
-  `bird.usage_daily` par `public.bird_usage(uid, jour, dm, da, cap_m, cap_a)`, atomiquement (verrou de ligne, refus
-  sans débit au-delà du plafond). Pas de cookie `bird_q`, pas de ticket : remboursement et mission décidée en « auto »
-  sont appliqués en base par le serveur. Base en panne ou lente (1,5 s) : le tour passe (coupe-circuit de 30 s).
-  `quota.tier` vaut `free` ou `pro`.
+  session ensuite. Si Supabase est injoignable, le cookie signé par Bird identifie encore la personne.
+- Les compteurs de `bird.usage_daily` sont individuels. La fonction `public.bird_plan_usage` sélectionne
+  les plafonds de l’offre actuelle en verrouillant l’affectation du compte. Elle appelle ensuite
+  `public.bird_usage` pour le décompte, les refus sans débit et les remboursements. Le palier
+  conservé dans une ancienne session ne décide donc plus du plafond. En cas d’indisponibilité des droits,
+  le service hébergé demande de réessayer ultérieurement. Seules les installations reconnues comme
+  antérieures aux abonnements gardent le comportement tolérant de l’ancien compteur.
 - Paliers (`bird.profiles.tier`) : `free` (`BIRD_USER_DAILY_MESSAGES` 100, `BIRD_USER_DAILY_AGENT` 10), `pro`
   (`BIRD_PRO_DAILY_MESSAGES` 1000, `BIRD_PRO_DAILY_AGENT` 100). Un palier inconnu compte comme `free`. Passer quelqu'un
-  en `pro` : console `/admin` (`docs/ADMIN.md`), menu « Offre » (effet sous 2 minutes).
+  en `pro` depuis la console `/admin` prend effet au décompte suivant. Voir les
+  [offres et les contrôles d’accès](measures/abonnements-agent-2026-12-13.md).
 - Connexion sans e-mail : « Continuer avec Google / Microsoft » (`BIRD_SSO_PROVIDERS=google,azure`, `docs/SSO.md`),
   même session `bird_s`, même compte par adresse vérifiée ; le code par e-mail est alors masqué sauf `BIRD_AUTH_EMAIL=1`.
 - `BIRD_ACCOUNTS=0` coupe les comptes ; ils sont aussi inactifs sans `BIRD_SUPABASE_URL` + `BIRD_SUPABASE_SECRET_KEY`

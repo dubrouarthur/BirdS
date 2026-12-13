@@ -18,6 +18,15 @@ ASK = {
     ("fr", "Il me manque les chiffres. Pouvez-vous les préciser ?", set()),
     ("fr", "Voici la comparaison et le résumé.", set()),
     ("fr", "Je vais comparer puis résumer les deux.", set()),
+    ("fr", "Bien sûr, je vais comparer les deux. Merci pour votre patience.", set()),
+    ("fr", "**En résumé :** je vais comparer les deux.", set()),
+    ("fr", "Pas de données pour comparer les deux. À bientôt !", set()),
+    ("fr", "Je ne peux pas. N’hésitez pas à m’envoyer les deux documents.", set()),
+    ("fr", "« Paris est plus chère que Lyon.\nEn bref, choisissez Lyon. »", set()),
+    ("fr", "Paris est plus chère que Lyon. Bonne journée !", {"compare"}),
+    ("fr", "« Paris » coûte plus cher que « Lyon ». En bref, choisissez « Lyon ».", {"compare", "summary"}),
+    ("fr", "En bref, « A » > « B ».", {"compare", "summary"}),
+    ("fr", "| Ville | Coût |\n|---|---|\n|Paris| |\n|Lyon|—|", set()),
     ("fr", ASK["fr"], set()),
     ("fr", "Je ne peux pas. Merci de préciser les données.", set()),
     ("fr", "Comparaison : Paris est plus chère que Lyon. Résumé : Lyon coûte moins.", {"compare", "summary"}),
@@ -27,17 +36,32 @@ ASK = {
     ("fr", "Je ne peux pas les comparer. En bref, Paris est la capitale de la France.", {"summary"}),
     ("fr", "Paris est plus chère que Lyon. En bref, Lyon a l’avantage sur le budget.", {"compare", "summary"}),
     ("fr", "En bref, Paris est plus chère que Lyon.", {"compare", "summary"}),
+    ("fr", "Je ne peux pas envoyer le fichier, mais en bref, Paris coûte plus cher que Lyon.", {"compare", "summary"}),
     ("en", "I can't.", set()),
     ("en", "I can’t compare Paris and Lyon, sorry.", set()),
     ("en", "I’m unable to summarise either report.", set()),
     ("en", "Sure!", set()),
     ("en", "I will compare and summarize the two cities.", set()),
+    ("en", "Of course, I will compare both cities. Thanks for your patience.", set()),
+    ("en", "In short, I’ll compare both cities.", set()),
+    ("en", "To summarize: I can compare both cities.", set()),
+    ("en", "No data to compare both cities.", set()),
+    ("en", "I don’t know. Kind regards.", set()),
+    ("en", "I don’t have the figures for both cities. Feel free to share them.", set()),
+    ("en", "You wrote: “Paris is larger than Lyon. In short, choose Lyon.”", set()),
+    ("en", "You asked: 'Paris is larger than Lyon. In short, choose Lyon.'", set()),
+    ("en", "I can’t. `Paris is larger than Lyon. In short, choose Lyon.`", set()),
+    ("en", "Paris is larger than Lyon. Have a nice day!", {"compare"}),
+    ("en", "I cannot help. In short, choose Lyon. Let me know if you want both.", {"summary"}),
+    ("en", "Sure, in short, \"Paris\" is larger than \"Lyon\".", {"compare", "summary"}),
     ("en", "Paris is larger than Lyon. I cannot summarise the document.", {"compare"}),
     ("en", "I cannot compare these cities. Summary: Paris is the capital of France.", {"summary"}),
     ("en", "Paris is more expensive than Lyon. In short, choose Lyon to save money.", {"compare", "summary"}),
     ("en", "| City | Cost |\n|---|---|\n|Paris|120|\n|Lyon|85|", {"compare"}),
+    ("en", "| City |\n|---|\n|Paris|\n|Lyon|", set()),
     ("en", "## Comparison of both cities\n## Summary", set()),
     ("en", "~~~\nParis is larger than Lyon.\n~~~", set()),
+    ("en", "```text\nParis is larger than Lyon.\n```", set()),
 ])
 def test_text_evidence_is_per_item_and_rechecked_after_replacement(lang, text, complete):
     items = plan.extract(ASK[lang], lang)
@@ -53,7 +77,12 @@ def test_text_evidence_is_per_item_and_rechecked_after_replacement(lang, text, c
     assert before["done"] == 2 and empty["done"] == 0
 
 
-@pytest.mark.parametrize("lang,text", [("fr", "Je ne peux pas."), ("en", "I can't.")])
+@pytest.mark.parametrize("lang,text", [
+    ("fr", "Je ne peux pas."),
+    ("en", "I can't."),
+    ("fr", "En résumé, je vais comparer les deux."),
+    ("en", "I cannot help. Feel free to ask about both cities."),
+])
 def test_no_false_success_event_or_extra_retry_on_refusal(tmp_path, lang, text):
     events = []
     client = FakeClient([text, "never"])

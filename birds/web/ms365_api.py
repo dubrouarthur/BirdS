@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from . import accounts as account_types
+from . import quota as quota_mod
 from . import tokens
 
 _LINK_SECONDS = 900
@@ -189,12 +190,27 @@ def register(app, settings, *, accounts, guard, ip, mode, selector, streams, err
         # A bounded Office request uses one message. Use the same atomic
         # counter as Bird chat. Do not start a paid VM when metering is unavailable.
         policy, now = accounts.policy(member), state.quota_clock()
+        headers, usage = dict(_HEADERS), {}
         if policy:
             charge = accounts.charge(member, policy, 1, 0, now)
             if charge is None:
                 raise error(503, "unavailable", "quota service unavailable")
-            if charge[1]:
-                raise error(429, "quota_reached", "daily quota reached")
+            counters, scope = charge
+            if isinstance(counters, quota_mod.State):
+                # The linked pane may predate a plan change. Use the same snapshot as the debit.
+                # This refusal happens before the agent's try/finally. A quota refusal debited nothing.
+                if counters.plan and not counters.plan.access.office:
+                    if not scope:
+                        accounts.adjust(member, -1, 0, now)
+                    raise error(403, "plan_restricted", "Office is not included in this plan", headers=headers)
+                headers.update(quota_mod.headers(policy, counters, now, scope or "messages"))
+                if scope or counters.plan:
+                    usage["quota"] = quota_mod.public(policy, counters, now)
+                if scope:
+                    headers["Retry-After"] = str(usage["quota"]["reset_in"])
+                    usage["quota"]["scope"] = scope
+            if scope:
+                raise error(429, "quota_reached", "daily quota reached", headers=headers, **usage)
         accepted = False
         try:
             try:
@@ -219,7 +235,7 @@ def register(app, settings, *, accounts, guard, ip, mode, selector, streams, err
                 raise error(503, "unavailable", "no proposal") from None
             if cancel.is_set() or not valid:
                 raise error(422, "invalid", "no applicable proposal")
-            response = JSONResponse({**payload, "engine": "qwen-code"}, headers=_HEADERS)
+            response = JSONResponse({**payload, **usage, "engine": "qwen-code"}, headers=headers)
             accepted = True
             return response
         finally:

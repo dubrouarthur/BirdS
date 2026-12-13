@@ -2,6 +2,20 @@
 
 ## Suivi du 13 décembre 2026
 
+### Prochaines validations du chat et de l’agent
+
+Le [bilan illustré](measures/abonnements-agent-2026-12-13.md) distingue les contrôles locaux, les essais du modèle et les validations qui restent à mener en conditions réelles. Les priorités suivantes prolongent les corrections de ce cycle.
+
+| Priorité | Risque | Test à réussir |
+| --- | --- | --- |
+| P0 | Une correction est annoncée alors que seul le menu a été vu | Dans un jeu, démarrer puis jouer et comparer une capture de la scène après l’action sur mobile et ordinateur. Dans une liste, ajouter puis recharger. Distinguer clic, effet visible et persistance. |
+| P0 | Le chat montre encore l’ancienne version | Après trois tours, comparer la révision du fichier sauvegardé, celle que Playwright a contrôlée et celle de l’aperçu. Conserver un brouillon utilisateur concurrent. |
+| P0 | Une reprise coûte deux messages ou duplique un document | Couper le flux avant et après l’écriture. Réémettre la même requête et rapprocher les compteurs avec les livrables. Traiter aussi les refus de plan et les réponses 422. |
+| P0 | Le modèle oublie du contenu important | Évaluer sur les mêmes sources FR et EN une synthèse, un dossier détaillé et une traduction fidèle. Comparer les chiffres et les faits demandés au texte visible, puis ouvrir le PPTX dans PowerPoint. |
+| P1 | Des droits différents selon le point d’entrée | Changer l’offre pendant un échange, puis essayer le chat, le Studio, les connecteurs et le complément Office. Contrôler le niveau Auto et le solde de chaque profil. |
+| P1 | Régression de vitesse ou de qualité sous charge | Comparer les réglages vLLM sur des conversations longues avec outils et fichiers. Suivre le délai avant le premier jeton, le temps jusqu’au livrable conforme, les erreurs, les reprises et le coût par résultat. |
+| P1 | La réponse comporte le bon nombre de fichiers mais le mauvais contenu | Tester deux documents homonymes, un enrichissement avec photos et un export corrigé. Comparer le contenu de chaque version et garder les variantes réellement différentes. |
+
 ### Priorité agent
 
 Le [bilan de fiabilité](measures/agent-fiabilite-2026-12-13.md) réunit les contrôles de demandes composées, les essais du navigateur et les réglages Web par projet. Les prochaines validations sont classées par risque.
