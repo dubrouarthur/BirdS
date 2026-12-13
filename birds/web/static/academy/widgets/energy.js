@@ -21,9 +21,10 @@ export const STR = {
       cooling: "Pour évacuer cette chaleur, on souffle de l'air ou on fait circuler de l'eau ; certaines tours évaporent de l'eau.",
       grid: "Une partie de l'eau est consommée loin du centre de données, par les centrales qui produisent l'électricité.",
     },
-    answers: "Nombre de réponses", waterFor: (n, ml) => `${n} réponses ≈ ${ml} d'eau (centre de données, électricité comprise)`,
+    answers: "Nombre de réponses", waterFor: (n, ml) => `${n} réponse${n === "1" ? "" : "s"} ≈ ${ml} d’eau de refroidissement`,
     giant: "Modèle géant (milliards de paramètres)", light: "Modèle léger (milliards de paramètres)",
-    ratio: (r) => `Le géant fait environ ${r} fois plus de calcul par jeton.`, perWord: (a, b) => `${a} contre ${b} opérations par jeton`,
+    same: "Les deux modèles effectuent le même nombre d’opérations par jeton.",
+    ratio: (r) => `Le géant effectue environ ${r} fois le nombre d’opérations du modèle léger.`, perWord: (a, b) => `${a} contre ${b} opérations par jeton`,
     move: "Déplacez l'oiseau vers une source d'énergie", at: (x) => `L'oiseau est ${x}`,
     place: { fr: "sur le réseau français", eu: "sur le réseau européen", world: "sur le réseau mondial moyen", sun: "près d'un parc solaire", wind: "près d'un parc éolien", water: "près d'une centrale hydraulique" },
     local: {
@@ -34,6 +35,11 @@ export const STR = {
     euShort: "UE", growth: "Quelle hausse annuelle permet d’atteindre la projection de 2030 ?", guess: "Votre essai",
     gap: (x) => `Écart de ${x} TWh avec la projection.`, close: "À moins de 2 % de la projection !",
     short: { sun: "Soleil", wind: "Vent", water: "Eau" },
+    whole: x => "Saisissez un entier entre 0 et " + x + ".",
+    training: "Entraînement de GPT-3", usage: "Usage", team: "Calculer pour mon équipe",
+    early: x => "Encore " + x + " pour atteindre le seuil.",
+    late: "Le seuil était déjà franchi la veille. Reculez d’un jour.",
+    crossed: (a, b) => "Trouvé ! L’usage passe de " + a + " à " + b + " en un jour.",
   },
   en: {
     fr: "France", eu: "European Union", world: "World", y2024: "2024", y2030: "2030 (projection)",
@@ -50,9 +56,10 @@ export const STR = {
       cooling: "To remove that heat, air is blown or water circulates; some towers evaporate water.",
       grid: "Part of the water is used far from the data centre, by the power plants that generate the electricity.",
     },
-    answers: "Number of answers", waterFor: (n, ml) => `${n} answers ≈ ${ml} of water (data centre, electricity included)`,
+    answers: "Number of answers", waterFor: (n, ml) => `${n} answer${n === "1" ? "" : "s"} ≈ ${ml} of cooling water`,
     giant: "Giant model (billions of parameters)", light: "Light model (billions of parameters)",
-    ratio: (r) => `The giant does about ${r} times more computation per token.`, perWord: (a, b) => `${a} versus ${b} operations per token`,
+    same: "Both models perform the same number of operations per token.",
+    ratio: (r) => `The giant performs about ${r} times as many operations as the light model.`, perWord: (a, b) => `${a} versus ${b} operations per token`,
     move: "Move the bird towards an energy source", at: (x) => `The bird is ${x}`,
     place: { fr: "on the French grid", eu: "on the European grid", world: "on the average world grid", sun: "near a solar farm", wind: "near a wind farm", water: "near a hydro plant" },
     local: {
@@ -63,6 +70,11 @@ export const STR = {
     euShort: "EU", growth: "What annual growth rate meets the 2030 projection?", guess: "Your estimate",
     gap: (x) => `Difference from the projection is ${x} TWh.`, close: "Within 2% of the projection!",
     short: { sun: "Sun", wind: "Wind", water: "Water" },
+    whole: x => "Enter a whole number between 0 and " + x + ".",
+    training: "GPT-3 training", usage: "Usage", team: "Calculate for my team",
+    early: x => x + " left to reach the threshold.",
+    late: "Usage was already higher the previous day. Go back one day.",
+    crossed: (a, b) => "You found it! Usage rises from " + a + " to " + b + " in one day.",
   },
 };
 
@@ -78,14 +90,18 @@ export const total = (wh, perDay, people = 1, days = 1) => Math.max(0, wh) * Mat
 /** Pure: a year of answers on a grid (footprint-data.js figures): { wh, g, ml }. */
 export function yearly(wh, perDay, gridKey = "fr") {
   const e = total(wh, perDay, 1, 365);
-  return { wh: e, g: grams(e, (GRIDS[gridKey] || GRIDS.fr).g_per_kwh), ml: water(e) };
+  const ref = REFERENCES.find(r => r.wh === wh);
+  return { wh: e, g: co2For(e, gridKey), ml: ref ? total(ref.ml, perDay, 1, 365) : water(e) };
 }
 
 /** Pure: mL of water for an energy in Wh (WATER, footprint-data.js). */
 export const waterFor = (wh) => water(wh);
 
-/** Pure: g CO2e of an energy on a grid key. */
+/** Life-cycle CO₂e for RTE, generation CO₂ for Ember. */
 export const co2For = (wh, gridKey) => grams(wh, (GRIDS[gridKey] || GRIDS.fr).g_per_kwh);
+const gas = k => k === "fr" ? "CO₂e" : "CO₂";
+const emissions = (g, k, lang) => fmtGrams(g, lang).replace("CO₂e", gas(k));
+const intensity = (k, lang) => num(GRIDS[k].g_per_kwh, lang) + " g " + gas(k) + "/kWh";
 
 /** Pure: how many times more computation per token a model of pBig parameters does than one of pSmall. */
 export const ratio = (pBig, pSmall) => (pSmall > 0 ? (FLOPS.per_param * pBig) / (FLOPS.per_param * pSmall) : Infinity);
@@ -107,11 +123,22 @@ function select(id, label, options, value, onChange) {
   return h("div", { class: "aw-field" }, h("label", { for: id, text: label }), sel);
 }
 
-function numberField(id, label, value, onChange, { min = 0, max = 1e9, step = 1 } = {}) {
-  const input = h("input", { id, type: "number", class: "aw-number", min: String(min), max: String(max), step: String(step), value: String(value), inputmode: "decimal",
-    on: { input: (ev) => { const v = Number(ev.target.value); if (Number.isFinite(v)) onChange(clamp(v, min, max)); } } });
-  return h("div", { class: "aw-field" }, h("label", { for: id, text: label }), input);
+function numberField(lang, label, value, onChange, max) {
+  const id = uid("aw-n");
+  const warning = h("small", { id: id + "-hint", role: "status" });
+  const input = h("input", { id, type: "number", class: "aw-number", min: "0", max: String(max), required: true,
+    value: String(value), inputmode: "numeric", "aria-describedby": warning.id });
+  input.addEventListener("input", () => {
+    const ok = input.validity.valid;
+    input.setAttribute("aria-invalid", String(!ok));
+    warning.textContent = ok ? "" : strings(STR, lang)("whole", num(max, lang));
+    onChange(ok ? input.valueAsNumber : null);
+  });
+  return h("div", { class: "aw-field" }, h("label", { for: id, text: label }), input, warning);
 }
+
+const waterText = (ml, lang) => ml ? fmtWater(ml, lang) : "0 mL";
+const whSource = (wh, lang) => wh === pub.wh ? urlLine(lang, "Google 2025", pub.url) : urlLine(lang, "OpenAI 2025", stated.url);
 
 const uid = (p) => `${p}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -153,22 +180,59 @@ function dcBars(el, props, ctx, t) {
   draw(5);
 }
 
-function multiplier(el, props, ctx, t) {
-  const lang = ctx.lang;
-  const st = { wh: pub.wh, perDay: props.perDay ?? 10, people: props.people ?? 1000, days: props.days ?? 365 };
-  const say = live(el);
-  const out = h("p", { class: "aw-result aw-big" });
+// Patterson et al. (2021), MWh. Different services, a hypothetical volume, one common scale.
+const TRAINING = 1287;
+const daily = wh => total(wh, 1e9) / 1e6;
+
+function multiplier(el, props, { lang }, t) {
+  let wh = pub.wh;
+  const refs = [pub, stated];
+  const unit = n => num(n, lang) + " MWh";
+  const width = n => 100 * n / (8 * daily(stated.wh)) + "%";
+  const row = (label, amount, bars) => h("div", { class: "aw-load" }, label, amount,
+    h("span", { class: "aw-bar-track", "aria-hidden": "true" }, bars));
+  const slices = Array.from({ length: 8 }, () => h("span", { class: "aw-bar-fill is-grid-fr" }));
+  const count = h("span"), amount = h("strong");
+  const result = h("div", { class: "aw-result", role: "status", "aria-atomic": "true" });
+  const source = h("div");
+  const id = uid("aw-day");
+  const slider = h("input", { id, type: "range", min: "1", max: "8", value: "1" });
+  const mark = h("output", { for: id, "aria-hidden": "true" });
+  const buttons = refs.map(ref => h("button", { type: "button", class: "aw-chip", title: t(ref.key),
+    text: fmtEnergy(ref.wh, lang), on: { click: () => { wh = ref.wh; draw(); team(); } } }));
   const draw = () => {
-    out.textContent = t("total", fmtEnergy(total(st.wh, st.perDay, st.people, st.days), lang));
+    const days = slider.valueAsNumber, step = daily(wh), used = days * step, prev = used - step;
+    mark.textContent = days;
+    count.textContent = t("usage") + " · " + days + " × " + unit(step);
+    amount.textContent = unit(used);
+    slices.forEach((bar, i) => { bar.style.width = width(i < days ? step : 0); });
+    const first = used > TRAINING && prev <= TRAINING;
+    result.classList.toggle("is-right", first);
+    result.textContent = first ? t("crossed", unit(prev), unit(used))
+      : used <= TRAINING ? t("early", unit(TRAINING - used)) : t("late");
+    buttons.forEach((b, i) => b.setAttribute("aria-pressed", String(wh === refs[i].wh)));
+    fill(source, whSource(wh, lang));
   };
-  const upd = (k) => (v) => { st[k] = Number(v); draw(); say(out.textContent); };
-  add(el, prompt(tr(props.prompt, lang)), h("div", { class: "aw-fields" },
-    select(uid("aw-wh"), t("whPer"), [[String(pub.wh), t("published")], [String(stated.wh), t("stated")]], String(st.wh), upd("wh")),
-    numberField(uid("aw-pd"), t("perDay"), st.perDay, upd("perDay"), { max: 1000 }),
-    numberField(uid("aw-pp"), t("people"), st.people, upd("people"), { max: 1e10 }),
-    numberField(uid("aw-dd"), t("days"), st.days, upd("days"), { max: 3650 })), out,
-    urlLine(lang, "Google 2025 · OpenAI 2025", pub.url));
+  slider.addEventListener("input", draw);
+
+  const out = h("p", { class: "aw-big", role: "status" });
+  const factors = [props.perDay ?? 10, props.people ?? 1000, props.days ?? 365];
+  const team = () => {
+    out.textContent = factors.includes(null) ? "" : t("total", fmtEnergy(total(wh, ...factors), lang));
+  };
+  const fields = ["perDay", "people", "days"].map((k, i) =>
+    numberField(lang, t(k), factors[i], v => { factors[i] = v; team(); }, [1000, 1e10, 3650][i]));
+  add(el, prompt(tr(props.prompt, lang)),
+    h("div", { class: "aw-muted", text: t("whPer") }),
+    h("div", { class: "aw-chips", role: "group", "aria-label": t("whPer") }, buttons),
+    row(t("training"), h("strong", { text: unit(TRAINING) }),
+      h("span", { class: "aw-bar-fill", style: { width: width(TRAINING) } })),
+    row(count, amount, slices),
+    h("div", { class: "aw-slider" }, h("label", { for: id, text: t("days") }), slider, mark),
+    result, source, h("details", { class: "ac-term" }, h("summary", { text: t("team") }),
+      h("div", { class: "aw-fields" }, fields), out));
   draw();
+  team();
 }
 
 function energyCalc(el, props, ctx, t) {
@@ -177,25 +241,27 @@ function energyCalc(el, props, ctx, t) {
   const say = live(el);
   const out = h("div", { class: "aw-figs" });
   const draw = () => {
+    if (st.perDay === null) { fill(out); return; }
     const y = yearly(st.wh, st.perDay, st.grid);
     const eq = EQUIVALENTS.map((e) => ({ ...e, amount: (e.per === "wh" ? y.wh : y.g) / e.value }));
     fill(out,
       h("p", { class: "aw-muted", text: t("year1") }),
       h("dl", { class: "aw-stats" },
         h("div", {}, h("dt", { text: t("energy") }), h("dd", { text: fmtEnergy(y.wh, lang) })),
-        h("div", {}, h("dt", { text: t("co2") }), h("dd", { text: fmtGrams(y.g, lang) })),
-        h("div", {}, h("dt", { text: t("waterL") }), h("dd", { text: fmtWater(y.ml, lang) }))),
-      h("p", { class: "aw-muted", text: t("equiv") }),
-      h("ul", { class: "aw-eq" }, eq.map((e) => h("li", {}, h("strong", { text: fmtAmount(e, lang) }), ` ${t(e.key)} `,
+        h("div", {}, h("dt", { text: t("co2") }), h("dd", { text: emissions(y.g, st.grid, lang) })),
+        h("div", {}, h("dt", { text: t("waterL") }), h("dd", { text: waterText(y.ml, lang) }))),
+      y.wh > 0 && h("p", { class: "aw-muted", text: t("equiv") }),
+      y.wh > 0 && h("ul", { class: "aw-eq" }, eq.map((e) => h("li", {}, h("strong", { text: fmtAmount(e, lang) }), ` ${t(e.key)} `,
         h("a", { href: e.url, rel: "noopener noreferrer", class: "aw-src-mini", text: e.source.split(",")[0] })))),
-      urlLine(lang, GRIDS[st.grid].source, GRIDS[st.grid].url), urlLine(lang, "Google 2025", pub.url));
+      urlLine(lang, GRIDS[st.grid].source, GRIDS[st.grid].url), whSource(st.wh, lang));
     return y;
   };
-  const upd = (k) => (v) => { st[k] = k === "grid" ? v : Number(v); const y = draw(); say(`${fmtEnergy(y.wh, lang)}, ${fmtGrams(y.g, lang)}, ${fmtWater(y.ml, lang)}`); };
+  const upd = (k) => (v) => { st[k] = k === "wh" ? Number(v) : v; const y = draw(); if (y) say(`${fmtEnergy(y.wh, lang)}, ${emissions(y.g, st.grid, lang)}, ${waterText(y.ml, lang)}`); };
   add(el, prompt(tr(props.prompt, lang)), h("div", { class: "aw-fields" },
-    numberField(uid("aw-pd"), t("perDay"), st.perDay, upd("perDay"), { max: 1000 }),
-    select(uid("aw-wh"), t("whPer"), [[String(pub.wh), t("published")], [String(stated.wh), t("stated")]], String(st.wh), upd("wh")),
-    select(uid("aw-grid"), t("grid"), GRID_ORDER.map((k) => [k, `${t(k)} · ${num(GRIDS[k].g_per_kwh, lang)} g CO₂e/kWh`]), st.grid, upd("grid"))), out);
+    numberField(lang, t("perDay"), st.perDay, upd("perDay"), 1000),
+    select(uid("aw-wh"), t("whPer"), [[String(pub.wh), fmtEnergy(pub.wh, lang) + " · Google"],
+      [String(stated.wh), fmtEnergy(stated.wh, lang) + " · OpenAI"]], String(st.wh), upd("wh")),
+    select(uid("aw-grid"), t("grid"), GRID_ORDER.map((k) => [k, `${t(k === "eu" ? "euShort" : k)} · ${intensity(k, lang)}`]), st.grid, upd("grid"))), out);
   draw();
 }
 
@@ -217,7 +283,7 @@ function waterExplorer(el, props, ctx, t) {
       s("path", { d: "M262 150 L276 60 L290 150z M262 104 h28", class: `aw-z ${zone === "grid" ? "is-on" : ""}` }),
       s("path", { d: "M170 120 H190 M230 130 H262", class: "aw-pipe" }));
     fill(panel, h("h4", { text: t("zone")[zone] }), h("p", { text: t("zoneText")[zone] }));
-    res.textContent = t("waterFor", num(n, lang), fmtWater(waterFor(total(pub.wh, n)), lang));
+    res.textContent = n === null ? "" : t("waterFor", num(n, lang), waterText(waterFor(total(pub.wh, n)), lang));
   };
   const buttons = zones.map((z) => h("button", {
     type: "button", class: "aw-opt", "aria-pressed": String(z === zone), data: { zone: z },
@@ -235,7 +301,7 @@ function waterExplorer(el, props, ctx, t) {
   });
   add(el, prompt(tr(props.prompt, lang)), svg,
     h("div", { class: "aw-options", role: "group", "aria-label": t("waterL") }, buttons),
-    panel, numberField(uid("aw-n"), t("answers"), n, (v) => { n = v; draw(); say(res.textContent); }, { max: 1e7 }), res,
+    panel, numberField(lang, t("answers"), n, (v) => { n = v; draw(); say(res.textContent); }, 1e7), res,
     urlLine(lang, "Google 2025", pub.url), sourceLine(ctx, "lbnl-2024"));
   draw();
 }
@@ -248,7 +314,7 @@ function gridSwitch(el, props, ctx, t) {
   const values = GRID_ORDER.map(() => h("span", { class: "aw-bar-val" }));
   const draw = (n) => {
     totalWh.textContent = t("total", fmtEnergy(n * wh, lang));
-    values.forEach((v, i) => { v.textContent = fmtGrams(co2For(n * wh, GRID_ORDER[i]), lang); });
+    GRID_ORDER.forEach((k, i) => { values[i].textContent = emissions(co2For(n * wh, k), k, lang); });
   };
   const say = live(el);
   add(el, prompt(tr(props.prompt, lang)),
@@ -261,7 +327,7 @@ function gridSwitch(el, props, ctx, t) {
         h("span", { class: "aw-bar-track" }, h("span", { class: `aw-bar-fill is-grid-${k}`, style: { width: `${(scale(g, max) * 100).toFixed(1)}%` } })),
         values[i]);
     })),
-    ...GRID_ORDER.map((k) => urlLine(lang, `${GRIDS[k].source} (${num(GRIDS[k].g_per_kwh, lang)} g/kWh)`, GRIDS[k].url)));
+    ...GRID_ORDER.map((k) => urlLine(lang, `${GRIDS[k].source} (${intensity(k, lang)})`, GRIDS[k].url)));
   draw(1);
 }
 
@@ -275,7 +341,7 @@ function giantVsBird(el, props, ctx, t) {
   const out = h("p", { class: "aw-result" });
   const draw = () => {
     const r = ratio(st.big, st.small);
-    const tilt = clamp(Math.log10(Math.max(1, r)) * 9, 0, 22);
+    const tilt = clamp(Math.log10(Math.max(1, r)) * 9, 0, 18);
     // The heavier side, the giant's, goes down; each pan hangs straight under its end of the beam.
     const a = (tilt * Math.PI) / 180;
     const left = [160 - 120 * Math.cos(a), 40 - 120 * Math.sin(a)];
@@ -283,8 +349,8 @@ function giantVsBird(el, props, ctx, t) {
     const pan = ([x, y], r, cls) => [s("path", { d: `M${x} ${y} V${y + 10}`, class: "aw-balance-post" }),
       s("circle", { cx: x, cy: y + 10 + r, r, class: cls })];
     fill(beam, s("path", { d: `M${left[0]} ${left[1]} L${right[0]} ${right[1]}`, class: "aw-balance-beam" }),
-      ...pan(right, 8 + Math.sqrt(st.big) * 0.6, "aw-giant"), ...pan(left, 5 + Math.sqrt(st.small) * 0.6, "aw-bird"));
-    fill(out, h("strong", { text: t("ratio", num(r, lang, 0)) }), " ",
+      ...pan(right, 8 + Math.sqrt(st.big) * 0.6, "aw-giant"), ...pan(left, 8 + Math.sqrt(st.small) * 0.6, "aw-bird"));
+    fill(out, h("strong", { text: r === 1 ? t("same") : t("ratio", num(r, lang, 2)) }), " ",
       h("span", { class: "aw-muted", text: t("perWord", num(FLOPS.per_param * st.big * 1e9, lang), num(FLOPS.per_param * st.small * 1e9, lang)) }));
   };
   const slider = (k, label, min, max) => {
@@ -316,7 +382,7 @@ function energyMap(el, props, ctx, t) {
     const grid = GRIDS[key];
     bird.style.transform = `translate(${(at % 3) * 100}%, ${Math.floor(at / 3) * 100}%)`;
     fill(panel, h("strong", { text: t("at", t("place")[key]) }),
-      h("p", { text: grid ? `${fmtEnergy(wh, lang)} × ${num(grid.g_per_kwh, lang)} g/kWh ≈ ${fmtGrams(co2For(wh, key), lang)}`
+      h("p", { text: grid ? `${num(wh / 1000, lang, 6)} kWh × ${intensity(key, lang)} ≈ ${emissions(co2For(wh, key), key, lang)}`
         : t("local")[key] }), grid ? urlLine(lang, grid.source, grid.url) : null);
     buttons.forEach((b, i) => b.setAttribute("aria-pressed", String(i === at)));
     if (announce) say(panel.innerText);
@@ -325,7 +391,7 @@ function energyMap(el, props, ctx, t) {
     type: "button", "aria-label": k in GRIDS ? t(k) : t("short")[k],
     on: { click: () => { at = i; draw(true); } },
   }, k === "eu" ? t("euShort") : k in GRIDS ? t(k) : t("short")[k],
-  k in GRIDS && h("small", { text: fmtGrams(co2For(wh, k), lang) })));
+  k in GRIDS && h("small", { text: emissions(co2For(wh, k), k, lang) })));
   map.addEventListener("keydown", (ev) => {
     const d = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 3, ArrowUp: -3 }[ev.key];
     if (!d) return;

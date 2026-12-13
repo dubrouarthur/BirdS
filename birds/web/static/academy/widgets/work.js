@@ -8,7 +8,13 @@ import { add, button, fill, h, icon, live, num, prompt, s, strings, tr, urlLine 
 
 export const STR = {
   fr: {
-    vague: "Écris un mail à un client.", parts: "Précisions", precision: (n) => `${n} sur 5`,
+    vague: "Écris un mail à un client.", parts: "Précisions", precision: (n) => `${n}/5 critères`,
+    challenge: (n) => `Défi ${n}/2`, again: "Revoir le premier défi", advance: "Passer au défi suivant",
+    template: "Faites-en un modèle pour tous les retards. Gardez les excuses, l’objet et la signature. Retirez les données personnelles et l’offre exceptionnelle.",
+    anonymous: "Rédige un modèle sans nom de client ni numéro de commande.", noOffer: "Ne promets aucun geste commercial.",
+    hint_anonymous: "Le nom et le numéro de commande ne concernent que Mme Martin. Quelle précision les introduit ?",
+    hint_noOffer: "La livraison offerte était une exception. Quelle précision a transformé ce geste en promesse ?",
+    reusable: "Trois options suffisent. Le modèle conserve les excuses et le ton de l’équipe sans identifier la cliente ni promettre de cadeau.",
     copy: "Copier la consigne", copied: "Consigne copiée", manual: "Sélectionnez la consigne pour la copier.", result: "Votre consigne",
     context: "Contexte", task: "Tâche", format: "Format", example: "Exemple", constraint: "Ton et signature",
     p_context: "Je travaille en librairie. La commande 4521 de Mme Martin a cinq jours de retard.",
@@ -16,12 +22,12 @@ export const STR = {
     p_format: "Un objet court et trois paragraphes.",
     p_example: "La librairie m’autorise par exemple à offrir la livraison sur la prochaine commande.",
     p_constraint: "Adopte un ton chaleureux et signe « L’équipe Lectures ».",
-    hint_context: "Pour qui écrivez-vous ? Ajoutez le contexte pour personnaliser le mail.",
-    hint_task: "Quel est votre objectif ? Précisez la tâche pour demander des excuses.",
-    hint_format: "Ajoutez le format pour distinguer l’objet du corps du message.",
-    hint_example: "Quelle solution pouvez-vous offrir ? Donnez un exemple autorisé.",
-    hint_constraint: "Choisissez un ton et une signature pour que la cliente sache qui lui écrit.",
-    ready: "Avant l’envoi, vérifiez le retard et le geste commercial. Retirez une précision pour voir son effet.",
+    hint_context: "À qui le message s’adresse-t-il ? Faites apparaître le nom de la cliente et la référence de sa commande.",
+    hint_task: "Annoncer un retard et présenter des excuses sont deux tâches différentes. Laquelle demandez-vous ?",
+    hint_format: "On ne voit pas d’objet au-dessus du message. Où préciser la structure du mail ?",
+    hint_example: "Le mail doit proposer un geste précis. Quelle formule la librairie vous autorise-t-elle à reprendre ?",
+    hint_constraint: "Qui écrit ce mail ? La formule de politesse ne suffit pas à identifier la librairie.",
+    ready: "Les excuses et le geste convenu figurent dans le mail. Avant l’envoi, vérifiez le délai et la référence de la commande.",
     preview: "Exemple de mail", subject: "Suivi de la commande 4521", genericSubject: "Suivi de votre commande",
     named: "Bonjour Madame Martin,", greeting: "Bonjour,",
     order: "Votre commande 4521 a cinq jours de retard.", generic: "Je reste à votre disposition pour toute question.",
@@ -52,7 +58,13 @@ export const STR = {
     worse: (m) => `Temps supplémentaire par semaine · ${m} min.`, same: "Le temps de travail reste identique.",
   },
   en: {
-    vague: "Write an email to a customer.", parts: "Details", precision: (n) => `${n} of 5`,
+    vague: "Write an email to a customer.", parts: "Details", precision: (n) => `${n}/5 criteria`,
+    challenge: (n) => `Challenge ${n}/2`, again: "Review the first challenge", advance: "Next challenge",
+    template: "Make a template for any late order. Keep the apology, subject and signature. Remove personal details and the one-off offer.",
+    anonymous: "Make a template without a customer name or order number.", noOffer: "Do not promise compensation.",
+    hint_anonymous: "The name and order number are specific to Ms Martin. Which detail added them?",
+    hint_noOffer: "Free delivery was a one-off gesture. Which detail turned it into a promise?",
+    reusable: "Three options are enough. The template keeps the apology and the team’s tone without identifying the customer or promising a gift.",
     copy: "Copy the prompt", copied: "Prompt copied", manual: "Select the prompt to copy it.", result: "Your prompt",
     context: "Context", task: "Task", format: "Format", example: "Example", constraint: "Tone and signature",
     p_context: "I work at a bookshop. Ms Martin’s order 4521 is five days late.",
@@ -60,12 +72,12 @@ export const STR = {
     p_format: "A short subject line and three paragraphs.",
     p_example: "For example, the bookshop allows me to offer free delivery on the next order.",
     p_constraint: "Use a warm tone and sign it “The Lectures team”.",
-    hint_context: "Who are you writing to? Add context to personalise the email.",
-    hint_task: "What do you want to achieve? Specify the task to ask for an apology.",
-    hint_format: "Add a format to separate the subject line from the message.",
-    hint_example: "What can you offer? Give an example you’re authorised to use.",
-    hint_constraint: "Choose a tone and signature so the customer knows who is writing.",
-    ready: "Check the delay and the offer before sending. Remove a detail to see its effect.",
+    hint_context: "Who is the message for? Make the customer’s name and order number appear in the email.",
+    hint_task: "Reporting a delay and apologising for it are different tasks. Which one are you asking for?",
+    hint_format: "The subject line is missing. Where could you specify the structure of the email?",
+    hint_example: "The email needs a specific offer. What wording has the bookshop authorised you to use?",
+    hint_constraint: "Who wrote the email? A polite sign-off alone doesn’t identify the bookshop.",
+    ready: "The email includes the apology and the agreed offer. Check the delay and order number before sending.",
     preview: "Example email", subject: "Update on order 4521", genericSubject: "About your order",
     named: "Hello Ms Martin,", greeting: "Hello,",
     order: "Your order 4521 is five days late.", generic: "Please let me know if you have any questions.",
@@ -100,8 +112,23 @@ export const STR = {
 export const PARTS = ["context", "task", "format", "example", "constraint"];
 
 // Keep a real request even if the learner only supplies context, format or tone.
-export function build(on, t) {
-  return PARTS.map((part) => on[part] ? t(`p_${part}`) : part === "task" ? t("vague") : "").filter(Boolean).join(" ");
+const limits = { context: "anonymous", example: "noOffer" };
+function detail(part, on, t, template) {
+  if (on[part]) return t(`p_${part}`);
+  if (part === "task") return t("vague");
+  return template && limits[part] ? t(limits[part]) : "";
+}
+
+export function build(on, t, template = false) {
+  return PARTS.map((part) => detail(part, on, t, template)).filter(Boolean).join(" ");
+}
+
+// In the second challenge, removing an identifier or a one-off promise is progress.
+export function goal(on, template = false, changed) {
+  const missing = PARTS.filter((part) => template && limits[part] ? on[part] : !on[part]);
+  const next = missing.includes(changed) ? changed : missing[0];
+  const key = (template && limits[next]) || next;
+  return { score: PARTS.length - missing.length, tip: key ? `hint_${key}` : template ? "reusable" : "ready" };
 }
 
 // Deliberately a local, labelled worked example, not a call to the model.
@@ -113,7 +140,7 @@ export function mail(on, t) {
       [on.context ? t("order") : !on.task && t("generic"), on.task && t("sorry"),
         on.example ? t("offer") : on.task && t("solution")].filter(Boolean).join(" "),
       t(on.constraint ? "warm" : "close"),
-    ].join(on.format ? "\n\n" : " "),
+    ].join(on.format ? "\n\n" : "\n"),
   };
 }
 
@@ -121,12 +148,21 @@ export function mail(on, t) {
 const LETTER = { context: "c", task: "t", format: "f", example: "e", constraint: "k" };
 export const variantKey = (on) => PARTS.map((p) => `${LETTER[p]}${on[p] ? 1 : 0}`).join("");
 
+function mark(text, match) {
+  const at = match ? text.indexOf(match) : -1;
+  if (at < 0) return text;
+  return [text.slice(0, at), h("mark", { text: match }), text.slice(at + match.length)];
+}
+
 function promptBuilder(el, props, { lang }, t) {
   const on = {};
+  let template = false;
+  const title = prompt(tr(props.prompt, lang));
+  const round = h("strong");
   const say = live(el);
   const out = h("p", { class: "aw-built" });
   const preview = h("div", { class: "aw-mail" });
-  const gauge = h("progress", { max: PARTS.length, value: 0, "aria-label": t("parts") });
+  const gauge = h("progress", { max: PARTS.length, value: 0 });
   const label = h("strong");
   const hint = h("div", { class: "aw-coach" });
   const copy = button(t("copy"), async () => {
@@ -143,33 +179,46 @@ function promptBuilder(el, props, { lang }, t) {
     say(message);
   }, { class: "ac-btn ac-btn-quiet" });
 
-  const draw = (announce = true) => {
-    const n = PARTS.filter((p) => on[p]).length;
-    const next = PARTS.find((part) => !on[part]);
-    const tip = t(next ? `hint_${next}` : "ready");
+  const change = () => {
+    template = !template;
+    draw();
+    switches[0].focus();
+    say(`${round.textContent}. ${title.textContent} ${label.textContent}. ${hint.firstChild.textContent}`);
+  };
+  const draw = (part) => {
+    const { score, tip } = goal(on, template, part);
+    const done = score === PARTS.length;
     const example = mail(on, t);
-    out.textContent = build(on, t);
+    const effect = { context: on.context ? "order" : "greeting", task: "sorry",
+      example: on.example ? "offer" : "solution", constraint: on.constraint ? "warm" : "close" };
+    title.textContent = template ? t("template") : tr(props.prompt, lang);
+    round.textContent = t("challenge", template ? 2 : 1);
+    fill(out, mark(build(on, t, template), part && detail(part, on, t, template)));
     copy.textContent = t("copy");
-    gauge.value = n;
-    label.textContent = t("precision", n);
-    fill(preview, example.subject && h("strong", { text: example.subject }), h("p", { text: example.body }));
-    fill(hint, guide(next ? "thinking" : "happy", tip, { lang }));
-    if (announce) say(`${label.textContent}. ${tip}`);
+    gauge.value = score;
+    label.textContent = t("precision", score);
+    gauge.setAttribute("aria-label", round.textContent);
+    gauge.setAttribute("aria-valuetext", label.textContent);
+    fill(preview, example.subject && h("strong", {}, mark(example.subject, part === "format" && example.subject)),
+      h("p", {}, mark(example.body, effect[part] && t(effect[part]))));
+    fill(hint, guide(done ? "happy" : "thinking", t(tip), { lang }),
+      done && button(t(template ? "again" : "advance"), change, { class: template ? "ac-btn ac-btn-quiet" : "ac-btn ac-btn-primary" }));
+    if (part) say(`${label.textContent}. ${t(tip)}`);
   };
 
   const switches = PARTS.map((part) => button([icon("check"), t(part)], (ev) => {
     on[part] = !on[part];
     ev.currentTarget.setAttribute("aria-pressed", String(on[part]));
-    draw();
+    draw(part);
   }, { class: "aw-opt", "aria-pressed": "false" }));
-  add(el, prompt(tr(props.prompt, lang)),
-    h("div", { class: "aw-progress" }, gauge, label),
+  add(el, title,
+    h("div", { class: "aw-progress" }, round, gauge, label),
     h("div", { class: "aw-options", role: "group", "aria-label": t("parts") }, switches),
     hint,
     h("div", { class: "aw-exchange" },
       h("div", { class: "aw-draft" }, h("strong", { text: t("result") }), out, copy),
       h("div", { class: "aw-draft is-reply" }, h("strong", { text: t("preview") }), preview)));
-  draw(false);
+  draw();
 }
 
 const bilingual = (text) => ({ fr: text("fr"), en: text("en") });

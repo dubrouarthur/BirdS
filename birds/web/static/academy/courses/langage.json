@@ -17,32 +17,16 @@
     {
      "title": {"fr":"Un modèle ne lit pas des lettres","en":"A model does not read letters"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Quand vous écrivez à un assistant, votre message ne part pas tel quel dans le modèle. Un réseau de neurones ne manipule que des nombres. Il faut donc d'abord transformer le texte en une suite de nombres. Cette étape s'appelle la tokenisation : le texte est découpé en petits morceaux, les jetons, et chaque jeton correspond à un numéro dans un grand dictionnaire, le vocabulaire du modèle.","en":"When you write to an assistant, your message does not go into the model as it is. A neural network only handles numbers. So the text must first be turned into a sequence of numbers. This step is called tokenisation: the text is cut into small pieces, the tokens, and each token matches a number in a large dictionary, the model's vocabulary."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Ce vocabulaire compte en général plusieurs dizaines de milliers d'entrées, parfois davantage. On y trouve des mots entiers très courants, comme « le », « et » ou « maison », mais aussi des morceaux de mots, des signes de ponctuation, des chiffres et des espaces. Le modèle ne voit jamais la phrase « Bonjour Léa » : il voit une courte liste de numéros, qu'il transforme ensuite en vecteurs, c'est-à-dire en listes de nombres qui portent le sens de chaque jeton.","en":"This vocabulary usually has several tens of thousands of entries, sometimes more. It contains very common whole words, such as \"the\", \"and\" or \"house\", but also pieces of words, punctuation marks, digits and spaces. The model never sees the sentence \"Hello Lea\": it sees a short list of numbers, which it then turns into vectors, that is, lists of numbers that carry the meaning of each token."}
-      },
-      {
-       "kind": "tip",
-       "mood": "neutral",
-       "text": {"fr":"Jeton se dit token en anglais. On rencontre ce terme dans la documentation des modèles, les tarifs des services et certains compteurs d’utilisation.","en":"The French word for token is jeton. You will find the term in model documentation, service pricing and some usage counters."}
-      }
+      {"kind":"p","text":{"fr":"Quand vous écrivez à un assistant, votre message ne part pas tel quel dans le modèle. Un réseau de neurones ne manipule que des nombres. Il faut donc d'abord transformer le texte en une suite de nombres. Cette étape s'appelle la tokenisation : le texte est découpé en petits morceaux, les jetons, et chaque jeton correspond à un numéro dans un grand dictionnaire, le vocabulaire du modèle.","en":"When you write to an assistant, your message does not go into the model as it is. A neural network only handles numbers. So the text must first be turned into a sequence of numbers. This step is called tokenisation: the text is cut into small pieces, the tokens, and each token matches a number in a large dictionary, the model's vocabulary."}},
+      {"kind":"p","text":{"fr":"Ce vocabulaire compte en général plusieurs dizaines de milliers d'entrées, parfois davantage. On y trouve des mots entiers très courants, comme « le », « et » ou « maison », mais aussi des morceaux de mots, des signes de ponctuation, des chiffres et des espaces. Le modèle ne voit jamais la phrase « Bonjour Léa » : il voit une courte liste de numéros, qu'il transforme ensuite en vecteurs, c'est-à-dire en listes de nombres qui portent le sens de chaque jeton.","en":"This vocabulary usually has several tens of thousands of entries, sometimes more. It contains very common whole words, such as \"the\", \"and\" or \"house\", but also pieces of words, punctuation marks, digits and spaces. The model never sees the sentence \"Hello Lea\": it sees a short list of numbers, which it then turns into vectors, that is, lists of numbers that carry the meaning of each token."}},
+      {"kind":"tip","mood":"neutral","text":{"fr":"Jeton se dit token en anglais. On rencontre ce terme dans la documentation des modèles, les tarifs des services et certains compteurs d’utilisation.","en":"The French word for token is jeton. You will find the term in model documentation, service pricing and some usage counters."}}
      ]
     },
     {
      "title": {"fr":"Des morceaux de mots","en":"Pieces of words"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Pourquoi ne pas découper simplement en lettres, ou en mots entiers ? Les lettres donneraient des suites beaucoup trop longues : une page deviendrait des milliers de pas de calcul. Les mots entiers poseraient le problème inverse : il faudrait un vocabulaire infini pour couvrir toutes les conjugaisons, les noms propres, les mots composés et les fautes de frappe. La solution retenue est entre les deux : les sous-mots.","en":"Why not simply cut into letters, or into whole words? Letters would give far too long sequences: a page would become thousands of computation steps. Whole words would cause the opposite problem: an infinite vocabulary would be needed to cover every verb form, proper name, compound word and typo. The chosen solution lies in between: subwords."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"La méthode la plus répandue s'inspire d'un algorithme de compression des années 1990, adapté au langage en 2016 par Rico Sennrich et ses collègues. On part des caractères, puis on fusionne pas à pas les paires qui reviennent le plus souvent dans un grand corpus. Les mots fréquents finissent par devenir un seul jeton. Les mots rares restent découpés en plusieurs morceaux familiers : un préfixe, une racine, une terminaison. Ainsi, aucun mot n'est jamais inconnu, et un mot inventé hier peut quand même être écrit.","en":"The most widespread method draws on a compression algorithm from the 1990s, adapted to language in 2016 by Rico Sennrich and colleagues. You start from characters, then step by step merge the pairs that occur most often in a large corpus. Frequent words end up as a single token. Rare words stay split into several familiar pieces: a prefix, a root, an ending. So no word is ever unknown, and a word invented yesterday can still be written."}
-      },
+      {"kind":"p","text":{"fr":"Pourquoi ne pas découper simplement en lettres, ou en mots entiers ? Les lettres donneraient des suites beaucoup trop longues : une page deviendrait des milliers de pas de calcul. Les mots entiers poseraient le problème inverse : il faudrait un vocabulaire infini pour couvrir toutes les conjugaisons, les noms propres, les mots composés et les fautes de frappe. La solution retenue est entre les deux : les sous-mots.","en":"Why not simply cut into letters, or into whole words? Letters would give far too long sequences: a page would become thousands of computation steps. Whole words would cause the opposite problem: an infinite vocabulary would be needed to cover every verb form, proper name, compound word and typo. The chosen solution lies in between: subwords."}},
+      {"kind":"p","text":{"fr":"La méthode la plus répandue s'inspire d'un algorithme de compression des années 1990, adapté au langage en 2016 par Rico Sennrich et ses collègues. On part des caractères, puis on fusionne pas à pas les paires qui reviennent le plus souvent dans un grand corpus. Les mots fréquents finissent par devenir un seul jeton. Les mots rares restent découpés en plusieurs morceaux familiers : un préfixe, une racine, une terminaison. Ainsi, aucun mot n'est jamais inconnu, et un mot inventé hier peut quand même être écrit.","en":"The most widespread method draws on a compression algorithm from the 1990s, adapted to language in 2016 by Rico Sennrich and colleagues. You start from characters, then step by step merge the pairs that occur most often in a large corpus. Frequent words end up as a single token. Rare words stay split into several familiar pieces: a prefix, a root, an ending. So no word is ever unknown, and a word invented yesterday can still be written."}},
       {
        "kind": "figure",
        "value": {"fr":"≈ 4 caractères","en":"≈ 4 characters"},
@@ -54,10 +38,7 @@
     {
      "title": {"fr":"Découpez vous-même","en":"Split it yourself"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Tapez une phrase dans la zone ci-dessous. Essayez un mot très courant, puis un mot long et rare, un nombre, un émoji. Comparez le nombre de jetons au nombre de caractères. Ce découpeur simplifié sert à comprendre le principe. Pour compter exactement les jetons d’un texte, il faut utiliser le découpeur associé au modèle concerné.","en":"Type a sentence in the box below. Try a common word, a long rare word, a number and an emoji. Compare the number of tokens with the number of characters. This simplified tool illustrates the principle. To count the tokens in a text accurately, use the specific tokeniser for the model in question."}
-      },
+      {"kind":"p","text":{"fr":"Tapez une phrase dans la zone ci-dessous. Essayez un mot très courant, puis un mot long et rare, un nombre, un émoji. Comparez le nombre de jetons au nombre de caractères. Ce découpeur simplifié sert à comprendre le principe. Pour compter exactement les jetons d’un texte, il faut utiliser le découpeur associé au modèle concerné.","en":"Type a sentence in the box below. Try a common word, a long rare word, a number and an emoji. Compare the number of tokens with the number of characters. This simplified tool illustrates the principle. To count the tokens in a text accurately, use the specific tokeniser for the model in question."}},
       {
        "kind": "widget",
        "key": "tokenizer",
@@ -66,30 +47,20 @@
         "sample": {"fr":"Les mots courants restent entiers ; les mots rares, comme « intergouvernementalisation », se découpent en morceaux. 2026 compte aussi !","en":"Common words stay whole; rare words, such as \"intergovernmentalisation\", are split into pieces. 2026 counts too!"}
        }
       },
-      {
-       "kind": "tip",
-       "mood": "thinking",
-       "text": {"fr":"Regardez les nombres. Le découpage peut séparer des groupes de chiffres sans respecter les unités ou les milliers. Si le résultat d’un calcul compte, contrôlez-le avec une calculatrice.","en":"Look at the numbers. A tokeniser may split groups of digits without respecting units or thousands. If a calculation matters, check it with a calculator."}
-      }
+      {"kind":"tip","mood":"thinking","text":{"fr":"Regardez les nombres. Le découpage peut séparer des groupes de chiffres sans respecter les unités ou les milliers. Si le résultat d’un calcul compte, contrôlez-le avec une calculatrice.","en":"Look at the numbers. A tokeniser may split groups of digits without respecting units or thousands. If a calculation matters, check it with a calculator."}}
      ]
     },
     {
      "title": {"fr":"Toutes les langues ne paient pas le même prix","en":"Not every language pays the same price"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Le vocabulaire d'un modèle est construit à partir de ses données d'entraînement. Si ces données sont surtout en anglais, l'anglais obtient beaucoup de jetons entiers, et les autres langues doivent être découpées plus finement. Une étude présentée en 2023 a comparé la même phrase traduite dans des dizaines de langues : selon la langue, il faut parfois jusqu'à quinze fois plus de jetons pour dire la même chose.","en":"A model's vocabulary is built from its training data. If that data is mostly English, English gets many whole tokens, and other languages must be cut more finely. A study presented in 2023 compared the same sentence translated into dozens of languages: depending on the language, up to fifteen times more tokens are sometimes needed to say the same thing."}
-      },
+      {"kind":"p","text":{"fr":"Le vocabulaire d'un modèle est construit à partir de ses données d'entraînement. Si ces données sont surtout en anglais, l'anglais obtient beaucoup de jetons entiers, et les autres langues doivent être découpées plus finement. Une étude présentée en 2023 a comparé la même phrase traduite dans des dizaines de langues : selon la langue, il faut parfois jusqu'à quinze fois plus de jetons pour dire la même chose.","en":"A model's vocabulary is built from its training data. If that data is mostly English, English gets many whole tokens, and other languages must be cut more finely. A study presented in 2023 compared the same sentence translated into dozens of languages: depending on the language, up to fifteen times more tokens are sometimes needed to say the same thing."}},
       {
        "kind": "figure",
        "value": {"fr":"jusqu'à 15 fois","en":"up to 15 times"},
        "caption": {"fr":"plus de jetons pour un même texte selon la langue : l'écart va de quelques dizaines de pour cent entre langues européennes à quinze fois pour des langues peu représentées.","en":"more tokens for the same text depending on the language: the gap ranges from a few tens of percent between European languages to fifteen times for under-represented languages."},
        "source": "petrov-2023"
       },
-      {
-       "kind": "p",
-       "text": {"fr":"Faites traduire une même phrase dans deux langues que vous connaissez. Comparez les nombres de jetons avec le même découpeur, puis recommencez avec un autre. Le classement peut changer. Le vocabulaire choisi lors de la conception du modèle peut favoriser certaines écritures. Cet écart a des conséquences pratiques. Si un service facture au jeton ou limite la taille du contexte, deux personnes racontant la même histoire dans des langues différentes peuvent avoir des frais et des limites différents.","en":"Translate a sentence into two languages you know. Compare token counts with the same tokeniser and repeat with another one. The order can change. A model’s vocabulary can favour some writing systems. This has practical consequences. If a service charges by token or limits the size of its context, two people telling the same story in different languages may face different costs and limits."}
-      },
+      {"kind":"p","text":{"fr":"Faites traduire une même phrase dans deux langues que vous connaissez. Comparez les nombres de jetons avec le même découpeur, puis recommencez avec un autre. Le classement peut changer. Le vocabulaire choisi lors de la conception du modèle peut favoriser certaines écritures. Cet écart a des conséquences pratiques. Si un service facture au jeton ou limite la taille du contexte, deux personnes racontant la même histoire dans des langues différentes peuvent avoir des frais et des limites différents.","en":"Translate a sentence into two languages you know. Compare token counts with the same tokeniser and repeat with another one. The order can change. A model’s vocabulary can favour some writing systems. This has practical consequences. If a service charges by token or limits the size of its context, two people telling the same story in different languages may face different costs and limits."}},
       {
        "kind": "unesco",
        "principle": 3,
@@ -100,14 +71,8 @@
     {
      "title": {"fr":"Pourquoi tout se compte au jeton","en":"Why everything is counted in tokens"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Le jeton est l'unité de travail d'un modèle de langage. Pour écrire une réponse, le modèle produit un jeton, puis le suivant, puis encore le suivant : chaque jeton écrit demande un passage complet dans le réseau. La mémoire de travail du modèle, sa fenêtre de contexte, se mesure aussi en jetons. Et les services d'IA facturent au jeton, en distinguant souvent les jetons lus et les jetons écrits.","en":"The token is a language model's unit of work. To write an answer, the model produces one token, then the next, then the next again: each token written requires a full pass through the network. The model's working memory, its context window, is also measured in tokens. And AI services charge per token, often distinguishing tokens read from tokens written."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Un compteur peut distinguer les jetons reçus des jetons produits. Comparez un résumé de cinq lignes à une réponse d’une page portant sur le même texte. Le volume produit change même si la source reste identique. Pour estimer le coût, il faut aussi connaître le tarif de chaque catégorie. Pour estimer l’énergie, il faut des informations supplémentaires sur le système et la mesure.","en":"A usage counter may distinguish input from output tokens. Compare a five-line summary with a full-page response to the same source. The amount generated changes even when the source stays the same. To estimate cost, you also need the rate for each category. To estimate energy, you need further information about the system and how it was measured."}
-      }
+      {"kind":"p","text":{"fr":"Le jeton est l'unité de travail d'un modèle de langage. Pour écrire une réponse, le modèle produit un jeton, puis le suivant, puis encore le suivant : chaque jeton écrit demande un passage complet dans le réseau. La mémoire de travail du modèle, sa fenêtre de contexte, se mesure aussi en jetons. Et les services d'IA facturent au jeton, en distinguant souvent les jetons lus et les jetons écrits.","en":"The token is a language model's unit of work. To write an answer, the model produces one token, then the next, then the next again: each token written requires a full pass through the network. The model's working memory, its context window, is also measured in tokens. And AI services charge per token, often distinguishing tokens read from tokens written."}},
+      {"kind":"p","text":{"fr":"Un compteur peut distinguer les jetons reçus des jetons produits. Comparez un résumé de cinq lignes à une réponse d’une page portant sur le même texte. Le volume produit change même si la source reste identique. Pour estimer le coût, il faut aussi connaître le tarif de chaque catégorie. Pour estimer l’énergie, il faut des informations supplémentaires sur le système et la mesure.","en":"A usage counter may distinguish input from output tokens. Compare a five-line summary with a full-page response to the same source. The amount generated changes even when the source stays the same. To estimate cost, you also need the rate for each category. To estimate energy, you need further information about the system and how it was measured."}}
      ]
     }
    ],
@@ -118,26 +83,11 @@
     {"fr":"Le nombre de jetons aide à estimer la place occupée. À lui seul, il ne mesure pas l’énergie.","en":"Token counts help estimate the space used. They cannot measure energy on their own."}
    ],
    "glossary": [
-    {
-     "term": {"fr":"Jeton (token)","en":"Token"},
-     "def": {"fr":"Morceau de texte (mot, sous-mot, signe) qui sert d'unité à un modèle de langage.","en":"Piece of text (word, subword, sign) used as the unit of a language model."}
-    },
-    {
-     "term": {"fr":"Tokenisation","en":"Tokenisation"},
-     "def": {"fr":"Découpage d'un texte en jetons, puis en numéros du vocabulaire.","en":"Cutting a text into tokens, then into vocabulary numbers."}
-    },
-    {
-     "term": {"fr":"Vocabulaire","en":"Vocabulary"},
-     "def": {"fr":"Liste fixe de tous les jetons qu'un modèle connaît, chacun avec son numéro.","en":"Fixed list of all the tokens a model knows, each with its number."}
-    },
-    {
-     "term": {"fr":"Sous-mot","en":"Subword"},
-     "def": {"fr":"Morceau de mot fréquent (préfixe, racine, terminaison) utilisé pour écrire les mots rares.","en":"Frequent piece of a word (prefix, root, ending) used to write rare words."}
-    },
-    {
-     "term": {"fr":"Vecteur","en":"Vector"},
-     "def": {"fr":"Liste de nombres qui représente un jeton à l'intérieur du modèle.","en":"List of numbers that represents a token inside the model."}
-    }
+    {"term":{"fr":"Jeton (token)","en":"Token"},"def":{"fr":"Morceau de texte (mot, sous-mot, signe) qui sert d'unité à un modèle de langage.","en":"Piece of text (word, subword, sign) used as the unit of a language model."}},
+    {"term":{"fr":"Tokenisation","en":"Tokenisation"},"def":{"fr":"Découpage d'un texte en jetons, puis en numéros du vocabulaire.","en":"Cutting a text into tokens, then into vocabulary numbers."}},
+    {"term":{"fr":"Vocabulaire","en":"Vocabulary"},"def":{"fr":"Liste fixe de tous les jetons qu'un modèle connaît, chacun avec son numéro.","en":"Fixed list of all the tokens a model knows, each with its number."}},
+    {"term":{"fr":"Sous-mot","en":"Subword"},"def":{"fr":"Morceau de mot fréquent (préfixe, racine, terminaison) utilisé pour écrire les mots rares.","en":"Frequent piece of a word (prefix, root, ending) used to write rare words."}},
+    {"term":{"fr":"Vecteur","en":"Vector"},"def":{"fr":"Liste de nombres qui représente un jeton à l'intérieur du modèle.","en":"List of numbers that represents a token inside the model."}}
    ],
    "check": [
     {
@@ -162,10 +112,7 @@
     },
     {
      "q": {"fr":"Vrai ou faux : toutes les langues coûtent le même nombre de jetons pour un même texte.","en":"True or false: every language costs the same number of tokens for the same text."},
-     "choices": [
-      {"fr":"Vrai","en":"True"},
-      {"fr":"Faux","en":"False"}
-     ],
+     "choices": [{"fr":"Vrai","en":"True"},{"fr":"Faux","en":"False"}],
      "answer": 1,
      "why": {"fr":"L'écart peut aller jusqu'à quinze fois selon la langue, car le vocabulaire reflète les données d'entraînement.","en":"The gap can reach fifteen times depending on the language, because the vocabulary reflects the training data."}
     },
@@ -181,13 +128,7 @@
     }
    ],
    "tryIt": {"fr":"Découpe en jetons la phrase suivante et explique pourquoi certains mots sont coupés : [Les intergouvernementalités se réunissent à Strasbourg].","en":"Split the following sentence into tokens and explain why some words are cut: [Intergovernmentalities meet in Strasbourg]."},
-   "sources": [
-    "sennrich-2016",
-    "petrov-2023",
-    "openai-tokens",
-    "luccioni-2024",
-    "unesco-2021"
-   ]
+   "sources": ["sennrich-2016","petrov-2023","openai-tokens","luccioni-2024","unesco-2021"]
   },
   {
    "id": "mot-suivant",
@@ -200,40 +141,22 @@
     {
      "title": {"fr":"Un jeu de devinettes géant","en":"A giant guessing game"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Lisez cette phrase : « Il pleut, n'oublie pas ton… ». Vous avez déjà deviné « parapluie ». Un modèle de langage fait exactement ce travail, des milliards de fois : à partir de tout ce qui précède, il estime quel jeton a le plus de chances de venir ensuite. Toute sa capacité à écrire, résumer, traduire ou expliquer repose sur ce geste unique, répété avec une précision extraordinaire.","en":"Read this sentence: \"It is raining, don't forget your…\". You have already guessed \"umbrella\". A language model does exactly this work, billions of times: from everything that comes before, it estimates which token is most likely to come next. All its ability to write, summarise, translate or explain rests on this single gesture, repeated with extraordinary precision."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"L'idée est ancienne. Dès 1948, Claude Shannon, le père de la théorie de l'information, fabriquait des phrases en anglais en tirant chaque mot selon la fréquence avec laquelle il suit le précédent. Le résultat ressemblait vaguement à de l'anglais. En 2003, Yoshua Bengio et ses collègues ont confié cette prédiction à un réseau de neurones, qui apprend une représentation de chaque mot. Les modèles actuels sont les héritiers directs de ce travail, avec des réseaux immensément plus grands et l'architecture Transformer, capable de tenir compte de très longs contextes.","en":"The idea is old. As early as 1948, Claude Shannon, the father of information theory, built English sentences by drawing each word according to how often it follows the previous one. The result vaguely resembled English. In 2003, Yoshua Bengio and colleagues handed this prediction to a neural network, which learns a representation of each word. Today's models are the direct heirs of this work, with immensely larger networks and the Transformer architecture, able to take very long contexts into account."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Deviner le mot suivant paraît modeste. Pourtant, pour le faire très bien sur des textes variés, il faut avoir capté la grammaire, le sens des mots, des faits fréquents sur le monde et même des schémas de raisonnement : prédire « Paris » après « La capitale de la France est », c'est avoir retenu un fait. C'est ce qui rend ces modèles si polyvalents, et c'est aussi leur limite : ils ont appris ce qui se dit souvent, pas ce qui est vrai.","en":"Guessing the next word seems modest. Yet to do it very well across varied texts, a model must have captured grammar, the meaning of words, frequent facts about the world and even patterns of reasoning: predicting \"Paris\" after \"The capital of France is\" means having retained a fact. This is what makes these models so versatile, and it is also their limit: they have learned what is often said, not what is true."}
-      }
+      {"kind":"p","text":{"fr":"Lisez cette phrase : « Il pleut, n'oublie pas ton… ». Vous avez déjà deviné « parapluie ». Un modèle de langage fait exactement ce travail, des milliards de fois : à partir de tout ce qui précède, il estime quel jeton a le plus de chances de venir ensuite. Toute sa capacité à écrire, résumer, traduire ou expliquer repose sur ce geste unique, répété avec une précision extraordinaire.","en":"Read this sentence: \"It is raining, don't forget your…\". You have already guessed \"umbrella\". A language model does exactly this work, billions of times: from everything that comes before, it estimates which token is most likely to come next. All its ability to write, summarise, translate or explain rests on this single gesture, repeated with extraordinary precision."}},
+      {"kind":"p","text":{"fr":"L'idée est ancienne. Dès 1948, Claude Shannon, le père de la théorie de l'information, fabriquait des phrases en anglais en tirant chaque mot selon la fréquence avec laquelle il suit le précédent. Le résultat ressemblait vaguement à de l'anglais. En 2003, Yoshua Bengio et ses collègues ont confié cette prédiction à un réseau de neurones, qui apprend une représentation de chaque mot. Les modèles actuels sont les héritiers directs de ce travail, avec des réseaux immensément plus grands et l'architecture Transformer, capable de tenir compte de très longs contextes.","en":"The idea is old. As early as 1948, Claude Shannon, the father of information theory, built English sentences by drawing each word according to how often it follows the previous one. The result vaguely resembled English. In 2003, Yoshua Bengio and colleagues handed this prediction to a neural network, which learns a representation of each word. Today's models are the direct heirs of this work, with immensely larger networks and the Transformer architecture, able to take very long contexts into account."}},
+      {"kind":"p","text":{"fr":"Deviner le mot suivant paraît modeste. Pourtant, pour le faire très bien sur des textes variés, il faut avoir capté la grammaire, le sens des mots, des faits fréquents sur le monde et même des schémas de raisonnement : prédire « Paris » après « La capitale de la France est », c'est avoir retenu un fait. C'est ce qui rend ces modèles si polyvalents, et c'est aussi leur limite : ils ont appris ce qui se dit souvent, pas ce qui est vrai.","en":"Guessing the next word seems modest. Yet to do it very well across varied texts, a model must have captured grammar, the meaning of words, frequent facts about the world and even patterns of reasoning: predicting \"Paris\" after \"The capital of France is\" means having retained a fact. This is what makes these models so versatile, and it is also their limit: they have learned what is often said, not what is true."}}
      ]
     },
     {
      "title": {"fr":"Des probabilités, pas une réponse toute faite","en":"Probabilities, not a ready-made answer"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"À chaque pas, le modèle ne produit pas un mot, mais un score pour chaque jeton de son vocabulaire, soit des dizaines de milliers de scores. Une fonction mathématique, la fonction softmax, transforme ces scores en probabilités dont la somme fait 100 %. Pour « Ce matin, le chat dort sur le… », le modèle pourrait donner « canapé » à 35 %, « lit » à 26 %, « rebord » à 13 %, et une probabilité minuscule à « nuage ».","en":"At each step, the model does not produce a word, but a score for every token in its vocabulary, that is, tens of thousands of scores. A mathematical function, the softmax function, turns these scores into probabilities that add up to 100 %. For \"This morning, the cat is sleeping on the…\", the model might give \"sofa\" 35 %, \"bed\" 26 %, \"windowsill\" 13 %, and a tiny probability to \"cloud\"."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Un jeton est alors choisi, ajouté au texte, et tout recommence avec ce texte un peu plus long. On dit que la génération est autorégressive : chaque jeton dépend de tous ceux qui le précèdent, y compris ceux que le modèle vient d'écrire. Une réponse de trois cents mots, c'est donc environ quatre cents passages successifs dans le réseau, un par jeton. C'est aussi pourquoi le texte s'affiche petit à petit à l'écran : vous lisez pendant que le modèle écrit.","en":"A token is then chosen, appended to the text, and everything starts again with this slightly longer text. Generation is called autoregressive: each token depends on all those before it, including the ones the model has just written. A three-hundred-word answer is therefore about four hundred successive passes through the network, one per token. That is also why the text appears little by little on screen: you read while the model writes."}
-      }
+      {"kind":"p","text":{"fr":"À chaque pas, le modèle ne produit pas un mot, mais un score pour chaque jeton de son vocabulaire, soit des dizaines de milliers de scores. Une fonction mathématique, la fonction softmax, transforme ces scores en probabilités dont la somme fait 100 %. Pour « Ce matin, le chat dort sur le… », le modèle pourrait donner « canapé » à 35 %, « lit » à 26 %, « rebord » à 13 %, et une probabilité minuscule à « nuage ».","en":"At each step, the model does not produce a word, but a score for every token in its vocabulary, that is, tens of thousands of scores. A mathematical function, the softmax function, turns these scores into probabilities that add up to 100 %. For \"This morning, the cat is sleeping on the…\", the model might give \"sofa\" 35 %, \"bed\" 26 %, \"windowsill\" 13 %, and a tiny probability to \"cloud\"."}},
+      {"kind":"p","text":{"fr":"Le modèle choisit un jeton et l’ajoute au texte. La génération est dite autorégressive, car chaque nouveau jeton dépend du contexte, y compris des jetons déjà produits. Si une réponse de 300 mots en anglais se découpe en 400 jetons, un modèle qui écrit un jeton à la fois effectue 400 étapes. Vous pouvez lire le début pendant qu’il écrit la suite.","en":"The model selects a token and adds it to the text. Generation is called autoregressive because each new token depends on the context, including the tokens generated so far. If a 300-word English answer splits into 400 tokens, a model producing one token at a time takes 400 steps. You can read the start while it writes the rest."}}
      ]
     },
     {
      "title": {"fr":"Choisir le jeton suivant","en":"Choosing the next token"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Comment choisir parmi toutes ces probabilités ? Il existe plusieurs stratégies, et elles changent beaucoup le style du texte obtenu.","en":"How do you choose among all these probabilities? There are several strategies, and they greatly change the style of the resulting text."}
-      },
+      {"kind":"p","text":{"fr":"Comment choisir parmi toutes ces probabilités ? Il existe plusieurs stratégies, et elles changent beaucoup le style du texte obtenu.","en":"How do you choose among all these probabilities? There are several strategies, and they greatly change the style of the resulting text."}},
       {
        "kind": "list",
        "items": [
@@ -242,19 +165,13 @@
         {"fr":"Le tirage du noyau (top-p) : ne garder que les jetons les plus probables dont la somme atteint, par exemple, 90 %, puis tirer parmi eux. On coupe la longue traîne des choix absurdes.","en":"Nucleus sampling (top-p): keep only the most likely tokens whose sum reaches, say, 90 %, then draw among them. The long tail of absurd choices is cut off."}
        ]
       },
-      {
-       "kind": "p",
-       "text": {"fr":"En 2020, Ari Holtzman et ses collègues ont montré que chercher systématiquement la suite la plus probable produit un texte terne, incohérent ou répétitif, et que le tirage du noyau donne des textes plus proches de ceux écrits par des humains. La plupart des assistants combinent aujourd'hui tirage du noyau et température.","en":"In 2020, Ari Holtzman and colleagues showed that systematically seeking the most likely continuation produces dull, incoherent or repetitive text, and that nucleus sampling gives texts closer to those written by humans. Most assistants today combine nucleus sampling and temperature."}
-      }
+      {"kind":"p","text":{"fr":"En 2020, Ari Holtzman et ses collègues ont montré que chercher systématiquement la suite la plus probable produit un texte terne, incohérent ou répétitif, et que le tirage du noyau donne des textes plus proches de ceux écrits par des humains. La plupart des assistants combinent aujourd'hui tirage du noyau et température.","en":"In 2020, Ari Holtzman and colleagues showed that systematically seeking the most likely continuation produces dull, incoherent or repetitive text, and that nucleus sampling gives texts closer to those written by humans. Most assistants today combine nucleus sampling and temperature."}}
      ]
     },
     {
      "title": {"fr":"Jouez avec la température","en":"Play with the temperature"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"La température règle l'audace du tirage. Basse, elle accentue les écarts : le jeton favori l'emporte presque toujours, le texte est prévisible. Haute, elle aplatit les probabilités : des jetons improbables ont leur chance, le texte devient inventif, puis franchement bizarre. Faites glisser le curseur, observez les barres, puis tirez plusieurs fois le mot suivant.","en":"Temperature sets how bold the draw is. Low, it sharpens the differences: the favourite token almost always wins, the text is predictable. High, it flattens the probabilities: unlikely tokens get their chance, the text becomes inventive, then frankly strange. Slide the cursor, watch the bars, then draw the next word several times."}
-      },
+      {"kind":"p","text":{"fr":"La température règle l'audace du tirage. Basse, elle accentue les écarts : le jeton favori l'emporte presque toujours, le texte est prévisible. Haute, elle aplatit les probabilités : des jetons improbables ont leur chance, le texte devient inventif, puis franchement bizarre. Faites glisser le curseur, observez les barres, puis tirez plusieurs fois le mot suivant.","en":"Temperature sets how bold the draw is. Low, it sharpens the differences: the favourite token almost always wins, the text is predictable. High, it flattens the probabilities: unlikely tokens get their chance, the text becomes inventive, then frankly strange. Slide the cursor, watch the bars, then draw the next word several times."}},
       {
        "kind": "widget",
        "key": "next-word",
@@ -262,55 +179,27 @@
         "prompt": {"fr":"Réglez la température, puis tirez le mot suivant plusieurs fois.","en":"Set the temperature, then draw the next word several times."},
         "lead": {"fr":"Pour le dessert, ma grand-mère prépare une tarte aux…","en":"For dessert, my grandmother is baking a tart with…"},
         "candidates": [
-         {
-          "word": {"fr":"pommes","en":"apples"},
-          "logit": 3.2
-         },
-         {
-          "word": {"fr":"fraises","en":"strawberries"},
-          "logit": 2.6
-         },
-         {
-          "word": {"fr":"abricots","en":"apricots"},
-          "logit": 2.1
-         },
-         {
-          "word": {"fr":"poires","en":"pears"},
-          "logit": 1.9
-         },
-         {
-          "word": {"fr":"noix","en":"walnuts"},
-          "logit": 1.1
-         },
-         {
-          "word": {"fr":"chaussettes","en":"socks"},
-          "logit": -1.5
-         }
+         {"word":{"fr":"pommes","en":"apples"},"logit":3.2},
+         {"word":{"fr":"fraises","en":"strawberries"},"logit":2.6},
+         {"word":{"fr":"abricots","en":"apricots"},"logit":2.1},
+         {"word":{"fr":"poires","en":"pears"},"logit":1.9},
+         {"word":{"fr":"noix","en":"walnuts"},"logit":1.1},
+         {"word":{"fr":"chaussettes","en":"socks"},"logit":-1.5}
         ]
        }
       },
-      {
-       "kind": "tip",
-       "mood": "thinking",
-       "text": {"fr":"Descendez la température au minimum : « pommes » sort presque à chaque fois. Montez-la au maximum : même « chaussettes » finit par apparaître. Les probabilités affichées ici sont illustratives.","en":"Lower the temperature to the minimum: \"apples\" comes out almost every time. Raise it to the maximum: even \"socks\" ends up appearing. The probabilities shown here are illustrative."}
-      }
+      {"kind":"tip","mood":"thinking","text":{"fr":"Descendez la température au minimum : « pommes » sort presque à chaque fois. Montez-la au maximum : même « chaussettes » finit par apparaître. Les probabilités affichées ici sont illustratives.","en":"Lower the temperature to the minimum: \"apples\" comes out almost every time. Raise it to the maximum: even \"socks\" ends up appearing. The probabilities shown here are illustrative."}}
      ]
     },
     {
      "title": {"fr":"Pourquoi deux réponses diffèrent","en":"Why two answers differ"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Posez deux fois la même question à un assistant : les deux réponses ne seront pas identiques. Ce n'est pas un défaut, c'est le tirage au sort à l'œuvre. Pour écrire un poème ou trouver des idées, cette variété est précieuse. Pour une date, un montant ou une référence, elle est inutile : on préfère une température basse et, mieux encore, un outil qui donne la valeur exacte.","en":"Ask an assistant the same question twice: the two answers will not be identical. This is not a flaw, it is sampling at work. To write a poem or find ideas, this variety is precious. For a date, an amount or a reference, it is useless: a low temperature is preferable and, better still, a tool that gives the exact value."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Un modèle estime quelles suites de jetons sont plausibles dans le contexte présenté. Ce mécanisme ne vérifie pas qu’elles décrivent le monde réel. Lorsqu’une information manque, la réponse peut rester fluide et assurée tout en étant fausse. On appelle couramment cette erreur une hallucination. Vous pouvez la repérer, par exemple, en cherchant le titre exact d’un livre dans le catalogue d’une bibliothèque et en comparant l’auteur et la date.","en":"A model estimates which token sequences are plausible in the given context. This process does not verify whether those sequences describe the real world. When information is missing, an answer may still sound fluent and confident while being false. This error is commonly called a hallucination. You might spot one by looking up an exact book title in a library catalogue and checking the author and date."}
-      },
+      {"kind":"p","text":{"fr":"Posez deux fois la même question à un assistant : les deux réponses ne seront pas identiques. Ce n'est pas un défaut, c'est le tirage au sort à l'œuvre. Pour écrire un poème ou trouver des idées, cette variété est précieuse. Pour une date, un montant ou une référence, elle est inutile : on préfère une température basse et, mieux encore, un outil qui donne la valeur exacte.","en":"Ask an assistant the same question twice: the two answers will not be identical. This is not a flaw, it is sampling at work. To write a poem or find ideas, this variety is precious. For a date, an amount or a reference, it is useless: a low temperature is preferable and, better still, a tool that gives the exact value."}},
+      {"kind":"p","text":{"fr":"Un modèle estime quelles suites de jetons sont plausibles dans le contexte présenté. Ce mécanisme ne vérifie pas qu’elles décrivent le monde réel. Lorsqu’une information manque, la réponse peut rester fluide et assurée tout en étant fausse. On appelle couramment cette erreur une hallucination. Vous pouvez la repérer, par exemple, en cherchant le titre exact d’un livre dans le catalogue d’une bibliothèque et en comparant l’auteur et la date.","en":"A model estimates which token sequences are plausible in the given context. This process does not verify whether those sequences describe the real world. When information is missing, an answer may still sound fluent and confident while being false. This error is commonly called a hallucination. You might spot one by looking up an exact book title in a library catalogue and checking the author and date."}},
       {
        "kind": "figure",
        "value": {"fr":"≈ 400 passages","en":"≈ 400 passes"},
-       "caption": {"fr":"dans le réseau pour une réponse d'environ trois cents mots : un passage complet par jeton écrit, chacun calculé à partir de tout le texte précédent.","en":"through the network for an answer of about three hundred words: one full pass per token written, each computed from all the preceding text."},
+       "caption": {"fr":"pour une réponse de 300 mots en anglais, à raison d’environ trois quarts de mot par jeton. L’estimation suppose un jeton par étape et varie selon le texte et le modèle.","en":"for a 300-word English reply at roughly three quarters of a word per token. This estimate assumes one token per step and varies with the text and model."},
        "source": "openai-tokens"
       }
      ]
@@ -323,30 +212,12 @@
     {"fr":"Le modèle choisit le plausible, pas le vrai : pour les faits, il faut des outils et des sources.","en":"The model picks the plausible, not the true: facts need tools and sources."}
    ],
    "glossary": [
-    {
-     "term": {"fr":"Probabilité","en":"Probability"},
-     "def": {"fr":"Chance, entre 0 et 100 %, qu'un jeton soit le suivant selon le modèle.","en":"Chance, between 0 and 100 %, that a token comes next according to the model."}
-    },
-    {
-     "term": {"fr":"Softmax","en":"Softmax"},
-     "def": {"fr":"Fonction qui transforme des scores en probabilités dont la somme vaut 100 %.","en":"Function that turns scores into probabilities adding up to 100 %."}
-    },
-    {
-     "term": {"fr":"Génération autorégressive","en":"Autoregressive generation"},
-     "def": {"fr":"Écriture jeton par jeton, chaque jeton dépendant de tous les précédents.","en":"Writing token by token, each token depending on all the previous ones."}
-    },
-    {
-     "term": {"fr":"Température","en":"Temperature"},
-     "def": {"fr":"Réglage qui accentue (basse) ou aplatit (haute) les écarts de probabilité.","en":"Setting that sharpens (low) or flattens (high) the differences in probability."}
-    },
-    {
-     "term": {"fr":"Tirage du noyau (top-p)","en":"Nucleus sampling (top-p)"},
-     "def": {"fr":"Tirage limité aux jetons les plus probables dont la somme atteint un seuil.","en":"Sampling limited to the most likely tokens whose sum reaches a threshold."}
-    },
-    {
-     "term": {"fr":"Hallucination","en":"Hallucination"},
-     "def": {"fr":"Affirmation fluide et plausible mais fausse, produite faute d'information.","en":"Fluent, plausible but false statement, produced for lack of information."}
-    }
+    {"term":{"fr":"Probabilité","en":"Probability"},"def":{"fr":"Chance, entre 0 et 100 %, qu'un jeton soit le suivant selon le modèle.","en":"Chance, between 0 and 100 %, that a token comes next according to the model."}},
+    {"term":{"fr":"Softmax","en":"Softmax"},"def":{"fr":"Fonction qui transforme des scores en probabilités dont la somme vaut 100 %.","en":"Function that turns scores into probabilities adding up to 100 %."}},
+    {"term":{"fr":"Génération autorégressive","en":"Autoregressive generation"},"def":{"fr":"Écriture jeton par jeton, chaque jeton dépendant de tous les précédents.","en":"Writing token by token, each token depending on all the previous ones."}},
+    {"term":{"fr":"Température","en":"Temperature"},"def":{"fr":"Réglage qui accentue (basse) ou aplatit (haute) les écarts de probabilité.","en":"Setting that sharpens (low) or flattens (high) the differences in probability."}},
+    {"term":{"fr":"Tirage du noyau (top-p)","en":"Nucleus sampling (top-p)"},"def":{"fr":"Tirage limité aux jetons les plus probables dont la somme atteint un seuil.","en":"Sampling limited to the most likely tokens whose sum reaches a threshold."}},
+    {"term":{"fr":"Hallucination","en":"Hallucination"},"def":{"fr":"Affirmation fluide et plausible mais fausse, produite faute d'information.","en":"Fluent, plausible but false statement, produced for lack of information."}}
    ],
    "check": [
     {
@@ -390,12 +261,7 @@
     }
    ],
    "tryIt": {"fr":"Complète la phrase « [Ce matin, le chat dort sur le] » de trois façons : une très probable, une surprenante et une absurde, puis explique la différence en termes de probabilités.","en":"Complete the sentence \"[This morning, the cat is sleeping on the]\" in three ways: a very likely one, a surprising one and an absurd one, then explain the difference in terms of probabilities."},
-   "sources": [
-    "shannon-1948",
-    "bengio-2003",
-    "holtzman-2020",
-    "vaswani-2017"
-   ]
+   "sources": ["shannon-1948","bengio-2003","holtzman-2020","vaswani-2017"]
   },
   {
    "id": "contexte",
@@ -408,31 +274,16 @@
     {
      "title": {"fr":"Une mémoire de travail, pas une mémoire de souvenirs","en":"A working memory, not a memory of memories"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Un modèle de langage n'a pas de mémoire entre deux appels. Ses poids, fixés à la fin de l'entraînement, ne bougent pas quand vous lui parlez. Alors comment se souvient-il de ce que vous avez dit trois messages plus tôt ? Simplement parce que, à chaque tour, toute la conversation lui est renvoyée et relue : les consignes de départ, vos messages, ses propres réponses, les documents joints, les résultats des outils.","en":"A language model has no memory between two calls. Its weights, fixed at the end of training, do not move when you talk to it. So how does it remember what you said three messages earlier? Simply because, at every turn, the whole conversation is sent back to it and re-read: the initial instructions, your messages, its own answers, the attached documents, the results of tools."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Cet ensemble de texte s'appelle le contexte. C'est la seule chose que le modèle voit au moment de répondre. On peut le comparer à un plan de travail : tout ce qui est posé dessus est à portée de main, tout ce qui n'y est pas n'existe pas pour lui. Cette mémoire de travail se mesure en jetons, et elle a une taille maximale : la fenêtre de contexte.","en":"This body of text is called the context. It is the only thing the model sees when it answers. You can compare it to a worktop: everything placed on it is within reach, everything that is not there does not exist for the model. This working memory is measured in tokens, and it has a maximum size: the context window."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Certaines applications proposent une mémoire qui retient vos préférences d’une conversation à l’autre. Elles peuvent enregistrer des notes séparément puis en ajouter certaines au contexte d’une nouvelle demande. Cette opération prend de la place et peut influencer le résultat. Si vous obtenez systématiquement une réponse en italien, vérifiez les préférences et les notes disponibles. Consultez aussi les paramètres de conservation. Une information peut être conservée sans être utilisée à chaque tour.","en":"Some applications offer a memory feature that stores your preferences between conversations. They can save notes separately and include some of them in the context of a new request. This takes up space and can influence the answer. If you keep getting replies in Italian, check your preferences and any saved notes. Check retention settings too. Information can be stored without being used for every turn."}
-      }
+      {"kind":"p","text":{"fr":"Un modèle de langage n'a pas de mémoire entre deux appels. Ses poids, fixés à la fin de l'entraînement, ne bougent pas quand vous lui parlez. Alors comment se souvient-il de ce que vous avez dit trois messages plus tôt ? Simplement parce que, à chaque tour, toute la conversation lui est renvoyée et relue : les consignes de départ, vos messages, ses propres réponses, les documents joints, les résultats des outils.","en":"A language model has no memory between two calls. Its weights, fixed at the end of training, do not move when you talk to it. So how does it remember what you said three messages earlier? Simply because, at every turn, the whole conversation is sent back to it and re-read: the initial instructions, your messages, its own answers, the attached documents, the results of tools."}},
+      {"kind":"p","text":{"fr":"Cet ensemble de texte s'appelle le contexte. C'est la seule chose que le modèle voit au moment de répondre. On peut le comparer à un plan de travail : tout ce qui est posé dessus est à portée de main, tout ce qui n'y est pas n'existe pas pour lui. Cette mémoire de travail se mesure en jetons, et elle a une taille maximale : la fenêtre de contexte.","en":"This body of text is called the context. It is the only thing the model sees when it answers. You can compare it to a worktop: everything placed on it is within reach, everything that is not there does not exist for the model. This working memory is measured in tokens, and it has a maximum size: the context window."}},
+      {"kind":"p","text":{"fr":"Certaines applications proposent une mémoire qui retient vos préférences d’une conversation à l’autre. Elles peuvent enregistrer des notes séparément puis en ajouter certaines au contexte d’une nouvelle demande. Cette opération prend de la place et peut influencer le résultat. Si vous obtenez systématiquement une réponse en italien, vérifiez les préférences et les notes disponibles. Consultez aussi les paramètres de conservation. Une information peut être conservée sans être utilisée à chaque tour.","en":"Some applications offer a memory feature that stores your preferences between conversations. They can save notes separately and include some of them in the context of a new request. This takes up space and can influence the answer. If you keep getting replies in Italian, check your preferences and any saved notes. Check retention settings too. Information can be stored without being used for every turn."}}
      ]
     },
     {
      "title": {"fr":"Une capacité limitée","en":"A limited capacity"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Selon les modèles, la fenêtre va de quelques milliers à plusieurs centaines de milliers de jetons, et parfois davantage. Quand une conversation la dépasse, il faut faire de la place : retirer les échanges les plus anciens, les résumer, ou couper un document trop long. Le modèle ne choisit pas lui-même ce qu'il oublie : c'est le logiciel qui l'entoure qui décide ce qui reste sur le plan de travail.","en":"Depending on the model, the window ranges from a few thousand to several hundred thousand tokens, sometimes more. When a conversation goes beyond it, room must be made: remove the oldest exchanges, summarise them, or cut a document that is too long. The model does not choose what it forgets: the software around it decides what stays on the worktop."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Pourquoi ne pas faire des fenêtres infinies ? Parce que lire coûte. Le mécanisme d'attention des Transformers compare chaque jeton aux autres jetons du contexte pour savoir lesquels comptent. Dans sa forme d'origine, ce travail grandit comme le carré de la longueur : doubler le contexte multiplie environ par quatre le calcul de l'attention. Les modèles récents utilisent de nombreuses astuces pour alléger ce coût, mais un long contexte reste plus lent, plus gourmand en mémoire et en énergie qu'un contexte court.","en":"Why not make infinite windows? Because reading costs. The Transformer's attention mechanism compares each token with the other tokens of the context to find out which ones matter. In its original form, this work grows with the square of the length: doubling the context multiplies the attention computation by about four. Recent models use many tricks to lighten this cost, but a long context remains slower and hungrier for memory and energy than a short one."}
-      },
+      {"kind":"p","text":{"fr":"Selon les modèles, la fenêtre va de quelques milliers à plusieurs centaines de milliers de jetons, et parfois davantage. Quand une conversation la dépasse, il faut faire de la place : retirer les échanges les plus anciens, les résumer, ou couper un document trop long. Le modèle ne choisit pas lui-même ce qu'il oublie : c'est le logiciel qui l'entoure qui décide ce qui reste sur le plan de travail.","en":"Depending on the model, the window ranges from a few thousand to several hundred thousand tokens, sometimes more. When a conversation goes beyond it, room must be made: remove the oldest exchanges, summarise them, or cut a document that is too long. The model does not choose what it forgets: the software around it decides what stays on the worktop."}},
+      {"kind":"p","text":{"fr":"Pourquoi ne pas faire des fenêtres infinies ? Parce que lire coûte. Le mécanisme d'attention des Transformers compare chaque jeton aux autres jetons du contexte pour savoir lesquels comptent. Dans sa forme d'origine, ce travail grandit comme le carré de la longueur : doubler le contexte multiplie environ par quatre le calcul de l'attention. Les modèles récents utilisent de nombreuses astuces pour alléger ce coût, mais un long contexte reste plus lent, plus gourmand en mémoire et en énergie qu'un contexte court.","en":"Why not make infinite windows? Because reading costs. The Transformer's attention mechanism compares each token with the other tokens of the context to find out which ones matter. In its original form, this work grows with the square of the length: doubling the context multiplies the attention computation by about four. Recent models use many tricks to lighten this cost, but a long context remains slower and hungrier for memory and energy than a short one."}},
       {
        "kind": "figure",
        "value": {"fr":"× 4","en":"× 4"},
@@ -444,10 +295,7 @@
     {
      "title": {"fr":"Remplissez le panier","en":"Fill the basket"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Voici une fenêtre de contexte miniature de dix jetons. Ajoutez les messages d'une conversation un par un et regardez ce qui se passe quand le panier déborde : les plus anciens sortent. Le dernier message demande une information donnée au tout début. Recommencez en résumant les deux premiers messages avant d’ajouter les suivants. Le public est-il encore connu à la fin ?","en":"Here is a miniature context window of ten tokens. Add the messages of a conversation one by one and watch what happens when the basket overflows: the oldest ones fall out. The last message asks for information given at the very beginning. Try again, summarising the first two messages before adding the others. Is the audience still known at the end?"}
-      },
+      {"kind":"p","text":{"fr":"Voici une fenêtre de contexte miniature de dix jetons. Ajoutez les messages d'une conversation un par un et regardez ce qui se passe quand le panier déborde : les plus anciens sortent. Le dernier message demande une information donnée au tout début. Recommencez en résumant les deux premiers messages avant d’ajouter les suivants. Le public est-il encore connu à la fin ?","en":"Here is a miniature context window of ten tokens. Add the messages of a conversation one by one and watch what happens when the basket overflows: the oldest ones fall out. The last message asks for information given at the very beginning. Try again, summarising the first two messages before adding the others. Is the audience still known at the end?"}},
       {
        "kind": "widget",
        "key": "context-bucket",
@@ -456,51 +304,23 @@
         "capacity": 10,
         "summary": {"fr":"Inès prépare un exposé sur les abeilles pour des CM2.","en":"Inès is preparing a talk on bees for ten-year-olds."},
         "messages": [
-         {
-          "text": {"fr":"Je m'appelle Inès, je prépare un exposé sur les abeilles.","en":"My name is Inès, I am preparing a talk on bees."},
-          "size": 3
-         },
-         {
-          "text": {"fr":"Mon public : une classe de CM2.","en":"My audience: a class of ten-year-olds."},
-          "size": 2
-         },
-         {
-          "text": {"fr":"Propose un plan en trois parties.","en":"Suggest a three-part outline."},
-          "size": 2
-         },
-         {
-          "text": {"fr":"Ajoute une anecdote sur la danse des abeilles.","en":"Add an anecdote about the bee dance."},
-          "size": 3
-         },
-         {
-          "text": {"fr":"Raccourcis la deuxième partie.","en":"Shorten the second part."},
-          "size": 2
-         },
-         {
-          "text": {"fr":"Rappelle-moi pour quel public j'écris ?","en":"Remind me who I am writing for?"},
-          "size": 2
-         }
+         {"text":{"fr":"Je m'appelle Inès, je prépare un exposé sur les abeilles.","en":"My name is Inès, I am preparing a talk on bees."},"size":3},
+         {"text":{"fr":"Mon public : une classe de CM2.","en":"My audience: a class of ten-year-olds."},"size":2},
+         {"text":{"fr":"Propose un plan en trois parties.","en":"Suggest a three-part outline."},"size":2},
+         {"text":{"fr":"Ajoute une anecdote sur la danse des abeilles.","en":"Add an anecdote about the bee dance."},"size":3},
+         {"text":{"fr":"Raccourcis la deuxième partie.","en":"Shorten the second part."},"size":2},
+         {"text":{"fr":"Rappelle-moi pour quel public j'écris ?","en":"Remind me who I am writing for?"},"size":2}
         ]
        }
       },
-      {
-       "kind": "tip",
-       "mood": "surprised",
-       "text": {"fr":"Sans résumé, le dernier message chasse la mention du CM2. Un résumé fait avant que les premiers messages ne sortent peut garder cette précision. Une fois perdue, il faut la redonner.","en":"Without a summary, the last message pushes the age of the class out of view. Summarising the first messages before they drop out can preserve this detail. Once lost, it must be supplied again."}
-      }
+      {"kind":"tip","mood":"surprised","text":{"fr":"Sans résumé, le dernier message chasse la mention du CM2. Un résumé fait avant que les premiers messages ne sortent peut garder cette précision. Une fois perdue, il faut la redonner.","en":"Without a summary, the last message pushes the age of the class out of view. Summarising the first messages before they drop out can preserve this detail. Once lost, it must be supplied again."}}
      ]
     },
     {
      "title": {"fr":"Long ne veut pas dire bien lu","en":"Long does not mean well read"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Une grande fenêtre ne garantit pas que tout soit lu avec la même attention. En 2024, une équipe de chercheurs a caché une information utile à différents endroits d'un long contexte, puis a interrogé plusieurs modèles. Résultat : les modèles retrouvent bien ce qui est au début ou à la fin, mais nettement moins bien ce qui est au milieu, même quand ils sont conçus pour les longs contextes.","en":"A large window does not guarantee that everything is read with the same attention. In 2024, a team of researchers hid a useful piece of information at different places in a long context, then questioned several models. Result: the models find what is at the beginning or the end well, but noticeably less well what is in the middle, even when they are designed for long contexts."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Un lecteur humain pressé fait un peu pareil : il lit attentivement l'introduction et la conclusion, et survole le reste. Pour un modèle, la conséquence est concrète : une consigne glissée au milieu de cinquante pages peut passer inaperçue.","en":"A hurried human reader does much the same: they read the introduction and conclusion carefully and skim the rest. For a model, the consequence is concrete: an instruction slipped into the middle of fifty pages can go unnoticed."}
-      },
+      {"kind":"p","text":{"fr":"Une grande fenêtre ne garantit pas que tout soit lu avec la même attention. En 2024, une équipe de chercheurs a caché une information utile à différents endroits d'un long contexte, puis a interrogé plusieurs modèles. Résultat : les modèles retrouvent bien ce qui est au début ou à la fin, mais nettement moins bien ce qui est au milieu, même quand ils sont conçus pour les longs contextes.","en":"A large window does not guarantee that everything is read with the same attention. In 2024, a team of researchers hid a useful piece of information at different places in a long context, then questioned several models. Result: the models find what is at the beginning or the end well, but noticeably less well what is in the middle, even when they are designed for long contexts."}},
+      {"kind":"p","text":{"fr":"Un lecteur humain pressé fait un peu pareil : il lit attentivement l'introduction et la conclusion, et survole le reste. Pour un modèle, la conséquence est concrète : une consigne glissée au milieu de cinquante pages peut passer inaperçue.","en":"A hurried human reader does much the same: they read the introduction and conclusion carefully and skim the rest. For a model, the consequence is concrete: an instruction slipped into the middle of fifty pages can go unnoticed."}},
       {
        "kind": "figure",
        "value": {"fr":"Au début ou à la fin","en":"At the start or the end"},
@@ -512,10 +332,7 @@
     {
      "title": {"fr":"Bien travailler avec de longs documents","en":"Working well with long documents"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Quelques réflexes simples tirent le meilleur de la fenêtre de contexte, et allègent au passage le travail du modèle :","en":"A few simple habits get the best out of the context window, and lighten the model's work along the way:"}
-      },
+      {"kind":"p","text":{"fr":"Quelques réflexes simples tirent le meilleur de la fenêtre de contexte, et allègent au passage le travail du modèle :","en":"A few simple habits get the best out of the context window, and lighten the model's work along the way:"}},
       {
        "kind": "list",
        "items": [
@@ -526,10 +343,7 @@
         {"fr":"Nouveau sujet, nouvelle conversation : un contexte court est plus net et plus sobre.","en":"New subject, new conversation: a short context is sharper and more frugal."}
        ]
       },
-      {
-       "kind": "p",
-       "text": {"fr":"Un historique long peut augmenter le travail nécessaire au tour suivant. Certains services réutilisent des calculs déjà réalisés, d’autres résument le fil ou n’en conservent qu’une partie. Une expérience simple consiste à ouvrir une nouvelle conversation et à fournir une synthèse courte. Vérifiez ensuite que la réponse respecte bien les contraintes que vous vouliez garder.","en":"A long history can increase the work needed for the next turn. Some services reuse previous computations, others summarise the conversation or keep only part of it. As a simple experiment, open a fresh conversation and supply a short summary. Then check whether the answer still respects the constraints you intended to keep."}
-      }
+      {"kind":"p","text":{"fr":"Un historique long peut augmenter le travail nécessaire au tour suivant. Certains services réutilisent des calculs déjà réalisés, d’autres résument le fil ou n’en conservent qu’une partie. Une expérience simple consiste à ouvrir une nouvelle conversation et à fournir une synthèse courte. Vérifiez ensuite que la réponse respecte bien les contraintes que vous vouliez garder.","en":"A long history can increase the work needed for the next turn. Some services reuse previous computations, others summarise the conversation or keep only part of it. As a simple experiment, open a fresh conversation and supply a short summary. Then check whether the answer still respects the constraints you intended to keep."}}
      ]
     }
    ],
@@ -540,26 +354,11 @@
     {"fr":"Un contexte court et ciblé donne de meilleures réponses et consomme moins.","en":"A short, focused context gives better answers and uses less energy."}
    ],
    "glossary": [
-    {
-     "term": {"fr":"Contexte","en":"Context"},
-     "def": {"fr":"Tout le texte que le modèle voit au moment de répondre : consignes, messages, documents, résultats d'outils.","en":"All the text the model sees when it answers: instructions, messages, documents, tool results."}
-    },
-    {
-     "term": {"fr":"Fenêtre de contexte","en":"Context window"},
-     "def": {"fr":"Nombre maximal de jetons que le modèle peut lire d'un coup.","en":"Maximum number of tokens the model can read at once."}
-    },
-    {
-     "term": {"fr":"Attention","en":"Attention"},
-     "def": {"fr":"Mécanisme qui pèse l'importance de chaque jeton du contexte pour le jeton en cours.","en":"Mechanism that weighs the importance of each context token for the current token."}
-    },
-    {
-     "term": {"fr":"Troncature","en":"Truncation"},
-     "def": {"fr":"Retrait d'une partie du texte quand il dépasse la fenêtre.","en":"Removal of part of the text when it exceeds the window."}
-    },
-    {
-     "term": {"fr":"Résumé glissant","en":"Rolling summary"},
-     "def": {"fr":"Remplacement des échanges anciens par un résumé court pour garder l'essentiel.","en":"Replacing old exchanges with a short summary to keep the essentials."}
-    }
+    {"term":{"fr":"Contexte","en":"Context"},"def":{"fr":"Tout le texte que le modèle voit au moment de répondre : consignes, messages, documents, résultats d'outils.","en":"All the text the model sees when it answers: instructions, messages, documents, tool results."}},
+    {"term":{"fr":"Fenêtre de contexte","en":"Context window"},"def":{"fr":"Nombre maximal de jetons que le modèle peut lire d'un coup.","en":"Maximum number of tokens the model can read at once."}},
+    {"term":{"fr":"Attention","en":"Attention"},"def":{"fr":"Mécanisme qui pèse l'importance de chaque jeton du contexte pour le jeton en cours.","en":"Mechanism that weighs the importance of each context token for the current token."}},
+    {"term":{"fr":"Troncature","en":"Truncation"},"def":{"fr":"Retrait d'une partie du texte quand il dépasse la fenêtre.","en":"Removal of part of the text when it exceeds the window."}},
+    {"term":{"fr":"Résumé glissant","en":"Rolling summary"},"def":{"fr":"Remplacement des échanges anciens par un résumé court pour garder l'essentiel.","en":"Replacing old exchanges with a short summary to keep the essentials."}}
    ],
    "check": [
     {
@@ -604,11 +403,7 @@
     }
    ],
    "tryIt": {"fr":"Voici un long texte : [collez votre texte]. Résume-le en cinq points, puis cite pour chaque point la phrase du texte sur laquelle tu t'appuies.","en":"Here is a long text: [paste your text]. Summarise it in five points, then quote for each point the sentence of the text you rely on."},
-   "sources": [
-    "vaswani-2017",
-    "liu-2024",
-    "luccioni-2024"
-   ]
+   "sources": ["vaswani-2017","liu-2024","luccioni-2024"]
   },
   {
    "id": "pre-entrainement",
@@ -621,68 +416,38 @@
     {
      "title": {"fr":"Lire avant d'écrire","en":"Reading before writing"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Avant de savoir répondre à vos questions, un modèle de langage passe par une longue phase d'apprentissage : le pré-entraînement. Le principe est d'une simplicité étonnante. On lui présente un morceau de texte, on cache le jeton suivant, il le prédit, on mesure son erreur, puis on ajuste légèrement tous ses poids pour qu'il se trompe un peu moins. Et on recommence, des milliers de milliards de fois.","en":"Before it can answer your questions, a language model goes through a long learning phase: pre-training. The principle is astonishingly simple. It is shown a piece of text, the next token is hidden, it predicts it, its error is measured, then all its weights are adjusted slightly so that it is a little less wrong. And this starts again, thousands of billions of times."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Il n'y a besoin de personne pour corriger : le texte contient lui-même la bonne réponse, puisque le mot suivant est déjà écrit. On parle d'apprentissage auto-supervisé. C'est ce qui a permis d'entraîner des modèles sur des quantités de texte impossibles à annoter à la main. La méthode d'ajustement est celle du parcours 1 : la rétropropagation et la descente de gradient, appliquées à des milliards de paramètres.","en":"Nobody is needed to correct it: the text itself contains the right answer, since the next word is already written. This is called self-supervised learning. It is what made it possible to train models on quantities of text impossible to label by hand. The adjustment method is the one from course 1: backpropagation and gradient descent, applied to billions of parameters."}
-      }
+      {"kind":"p","text":{"fr":"Avant de savoir répondre à vos questions, un modèle de langage passe par une longue phase d'apprentissage : le pré-entraînement. Le principe est d'une simplicité étonnante. On lui présente un morceau de texte, on cache le jeton suivant, il le prédit, on mesure son erreur, puis on ajuste légèrement tous ses poids pour qu'il se trompe un peu moins. Et on recommence, des milliers de milliards de fois.","en":"Before it can answer your questions, a language model goes through a long learning phase: pre-training. The principle is astonishingly simple. It is shown a piece of text, the next token is hidden, it predicts it, its error is measured, then all its weights are adjusted slightly so that it is a little less wrong. And this starts again, thousands of billions of times."}},
+      {"kind":"p","text":{"fr":"Il n'y a besoin de personne pour corriger : le texte contient lui-même la bonne réponse, puisque le mot suivant est déjà écrit. On parle d'apprentissage auto-supervisé. C'est ce qui a permis d'entraîner des modèles sur des quantités de texte impossibles à annoter à la main. La méthode d'ajustement est celle du parcours 1 : la rétropropagation et la descente de gradient, appliquées à des milliards de paramètres.","en":"Nobody is needed to correct it: the text itself contains the right answer, since the next word is already written. This is called self-supervised learning. It is what made it possible to train models on quantities of text impossible to label by hand. The adjustment method is the one from course 1: backpropagation and gradient descent, applied to billions of parameters."}}
      ]
     },
     {
      "title": {"fr":"Des corpus gigantesques","en":"Gigantic corpora"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Les données de pré-entraînement mélangent des pages web, des livres, des encyclopédies, des articles scientifiques, du code informatique, des textes dans des dizaines de langues. Elles sont filtrées pour retirer les doublons, les pages de mauvaise qualité ou les contenus indésirables. Les volumes donnent le vertige : on compte en milliers de milliards de jetons.","en":"Pre-training data mixes web pages, books, encyclopaedias, scientific articles, computer code, and texts in dozens of languages. It is filtered to remove duplicates, low-quality pages or unwanted content. The volumes are dizzying: they are counted in thousands of billions of tokens."}
-      },
+      {"kind":"p","text":{"fr":"Les données de pré-entraînement mélangent des pages web, des livres, des encyclopédies, des articles scientifiques, du code informatique, des textes dans des dizaines de langues. Elles sont filtrées pour retirer les doublons, les pages de mauvaise qualité ou les contenus indésirables. Les volumes donnent le vertige : on compte en milliers de milliards de jetons.","en":"Pre-training data mixes web pages, books, encyclopaedias, scientific articles, computer code, and texts in dozens of languages. It is filtered to remove duplicates, low-quality pages or unwanted content. The volumes are dizzying: they are counted in thousands of billions of tokens."}},
       {
        "kind": "figure",
        "value": {"fr":"1 400 milliards de jetons","en":"1.4 trillion tokens"},
        "caption": {"fr":"pour entraîner un modèle de 70 milliards de paramètres en 2022 : les chercheurs ont montré qu'à budget de calcul égal, il vaut mieux faire grandir ensemble la taille du modèle et la quantité de données.","en":"to train a 70-billion-parameter model in 2022: the researchers showed that, for the same compute budget, model size and amount of data should grow together."},
        "source": "hoffmann-2022"
       },
-      {
-       "kind": "p",
-       "text": {"fr":"Cette étude a corrigé une course à la taille. En 2020, un modèle de 175 milliards de paramètres avait marqué les esprits en réussissant de nombreuses tâches à partir de quelques exemples seulement. Deux ans plus tard, un modèle quatre fois plus petit, mais nourri de beaucoup plus de données, faisait mieux qu'un modèle de 280 milliards de paramètres entraîné avec le même budget de calcul. Leçon précieuse : la taille n'est pas tout, la qualité et la quantité des données comptent autant.","en":"This study corrected a race for size. In 2020, a 175-billion-parameter model made a strong impression by succeeding at many tasks from just a few examples. Two years later, a model four times smaller, but fed with much more data, did better than a 280-billion-parameter model trained with the same compute budget. A valuable lesson: size is not everything, the quality and quantity of data matter just as much."}
-      }
+      {"kind":"p","text":{"fr":"Cette étude a corrigé une course à la taille. En 2020, un modèle de 175 milliards de paramètres avait marqué les esprits en réussissant de nombreuses tâches à partir de quelques exemples seulement. Deux ans plus tard, un modèle quatre fois plus petit, mais nourri de beaucoup plus de données, faisait mieux qu'un modèle de 280 milliards de paramètres entraîné avec le même budget de calcul. Leçon précieuse : la taille n'est pas tout, la qualité et la quantité des données comptent autant.","en":"This study corrected a race for size. In 2020, a 175-billion-parameter model made a strong impression by succeeding at many tasks from just a few examples. Two years later, a model four times smaller, but fed with much more data, did better than a 280-billion-parameter model trained with the same compute budget. A valuable lesson: size is not everything, the quality and quantity of data matter just as much."}}
      ]
     },
     {
      "title": {"fr":"Ce que le modèle retient","en":"What the model retains"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"À force de prédire le mot suivant, le modèle capte la grammaire et l'orthographe, le style des genres de texte, des faits souvent répétés, des façons de raisonner, la structure du code. Mais il ne stocke pas les textes comme une bibliothèque : tout est fondu dans ses poids, sous une forme compressée et diffuse. Il ne sait donc pas d'où vient ce qu'il sait, et il confond plus facilement les faits rares que les faits fréquents.","en":"By predicting the next word over and over, the model captures grammar and spelling, the style of each kind of text, often-repeated facts, ways of reasoning, the structure of code. But it does not store texts like a library: everything is blended into its weights, in a compressed, diffuse form. So it does not know where what it knows comes from, and it confuses rare facts more easily than frequent ones."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Associez chaque type de données à la capacité qu'il nourrit le plus. Il y a parfois plusieurs bonnes idées ; l'explication de chaque carte vous dira ce que les chercheurs observent le plus souvent.","en":"Match each type of data with the ability it feeds most. Sometimes there are several good ideas; the explanation on each card tells you what researchers observe most often."}
-      },
+      {"kind":"p","text":{"fr":"À force de prédire le mot suivant, le modèle capte la grammaire et l'orthographe, le style des genres de texte, des faits souvent répétés, des façons de raisonner, la structure du code. Mais il ne stocke pas les textes comme une bibliothèque : tout est fondu dans ses poids, sous une forme compressée et diffuse. Il ne sait donc pas d'où vient ce qu'il sait, et il confond plus facilement les faits rares que les faits fréquents.","en":"By predicting the next word over and over, the model captures grammar and spelling, the style of each kind of text, often-repeated facts, ways of reasoning, the structure of code. But it does not store texts like a library: everything is blended into its weights, in a compressed, diffuse form. So it does not know where what it knows comes from, and it confuses rare facts more easily than frequent ones."}},
+      {"kind":"p","text":{"fr":"Associez chaque type de données à la capacité qu'il nourrit le plus. Il y a parfois plusieurs bonnes idées ; l'explication de chaque carte vous dira ce que les chercheurs observent le plus souvent.","en":"Match each type of data with the ability it feeds most. Sometimes there are several good ideas; the explanation on each card tells you what researchers observe most often."}},
       {
        "kind": "widget",
        "key": "match",
        "props": {
         "prompt": {"fr":"Quelle capacité chaque type de données nourrit-il surtout ?","en":"Which ability does each type of data mainly feed?"},
         "columns": [
-         {
-          "id": "langue",
-          "label": {"fr":"Écrire une langue correcte","en":"Writing correct language"}
-         },
-         {
-          "id": "code",
-          "label": {"fr":"Compléter du code","en":"Completing code"}
-         },
-         {
-          "id": "trad",
-          "label": {"fr":"Traduire","en":"Translating"}
-         },
-         {
-          "id": "faits",
-          "label": {"fr":"Connaître des faits","en":"Knowing facts"}
-         }
+         {"id":"langue","label":{"fr":"Écrire une langue correcte","en":"Writing correct language"}},
+         {"id":"code","label":{"fr":"Compléter du code","en":"Completing code"}},
+         {"id":"trad","label":{"fr":"Traduire","en":"Translating"}},
+         {"id":"faits","label":{"fr":"Connaître des faits","en":"Knowing facts"}}
         ],
         "items": [
          {
@@ -729,37 +494,21 @@
     {
      "title": {"fr":"La date de coupure","en":"The cut-off date"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Les données de pré-entraînement s'arrêtent à une certaine date : la date de coupure. Tout ce qui s'est passé ensuite est inconnu du modèle. Il ne connaît ni le résultat du dernier match, ni la météo de demain, ni le cours de l'action du jour. Pire, s'il ne sait pas qu'il ne sait pas, il peut compléter par une réponse plausible, datée ou inventée.","en":"Pre-training data stops at a certain date: the cut-off date. Everything that happened afterwards is unknown to the model. It knows neither the result of the last match, nor tomorrow's weather, nor today's share price. Worse, if it does not know that it does not know, it may fill the gap with a plausible, outdated or invented answer."}
-      },
-      {
-       "kind": "tip",
-       "mood": "thinking",
-       "text": {"fr":"Pour connaître l’horaire du prochain train, consultez le tableau des départs du jour. Un assistant équipé d’un outil de recherche peut vous aider à le trouver. Vérifiez la gare, la date et les éventuelles perturbations sur la source officielle.","en":"For the next train time, check today’s departure board. An assistant with a search tool may help you find it. Verify the station, date and possible disruptions at the official source."}
-      }
+      {"kind":"p","text":{"fr":"Les données de pré-entraînement s'arrêtent à une certaine date : la date de coupure. Tout ce qui s'est passé ensuite est inconnu du modèle. Il ne connaît ni le résultat du dernier match, ni la météo de demain, ni le cours de l'action du jour. Pire, s'il ne sait pas qu'il ne sait pas, il peut compléter par une réponse plausible, datée ou inventée.","en":"Pre-training data stops at a certain date: the cut-off date. Everything that happened afterwards is unknown to the model. It knows neither the result of the last match, nor tomorrow's weather, nor today's share price. Worse, if it does not know that it does not know, it may fill the gap with a plausible, outdated or invented answer."}},
+      {"kind":"tip","mood":"thinking","text":{"fr":"Pour connaître l’horaire du prochain train, consultez le tableau des départs du jour. Un assistant équipé d’un outil de recherche peut vous aider à le trouver. Vérifiez la gare, la date et les éventuelles perturbations sur la source officielle.","en":"For the next train time, check today’s departure board. An assistant with a search tool may help you find it. Verify the station, date and possible disruptions at the official source."}}
      ]
     },
     {
      "title": {"fr":"Un effort concentré dans le temps","en":"An effort concentrated in time"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Le pré-entraînement d'un grand modèle mobilise des milliers de puces de calcul pendant des semaines, parfois des mois. C'est l'étape la plus coûteuse de la fabrication d'un modèle, en argent comme en énergie. Mais elle n'a lieu qu'une fois par version : ensuite, le modèle est figé et réutilisé par des millions de personnes. Le parcours « Pourquoi l'IA consomme » compare ces deux moments, l'entraînement ponctuel et l'usage quotidien, et montre lequel finit par peser le plus.","en":"Pre-training a large model ties up thousands of computing chips for weeks, sometimes months. It is the most expensive step in building a model, in money as in energy. But it happens only once per version: afterwards, the model is frozen and reused by millions of people. The course \"Why AI uses energy\" compares these two moments, one-off training and daily use, and shows which one ends up weighing more."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Un modèle pré-entraîné sait déjà beaucoup de choses, mais il ne sait pas encore se comporter en assistant. Donnez-lui une question, il risque de la prolonger par d'autres questions, comme dans un questionnaire trouvé sur le web. La leçon suivante montre comment on le transforme en interlocuteur qui suit vos consignes.","en":"A pre-trained model already knows a lot, but it does not yet know how to behave as an assistant. Give it a question and it may continue with more questions, like a questionnaire found on the web. The next lesson shows how it is turned into a partner that follows your instructions."}
-      }
+      {"kind":"p","text":{"fr":"Le pré-entraînement d'un grand modèle mobilise des milliers de puces de calcul pendant des semaines, parfois des mois. C'est l'étape la plus coûteuse de la fabrication d'un modèle, en argent comme en énergie. Mais elle n'a lieu qu'une fois par version : ensuite, le modèle est figé et réutilisé par des millions de personnes. Le parcours « Pourquoi l'IA consomme » compare ces deux moments, l'entraînement ponctuel et l'usage quotidien, et montre lequel finit par peser le plus.","en":"Pre-training a large model ties up thousands of computing chips for weeks, sometimes months. It is the most expensive step in building a model, in money as in energy. But it happens only once per version: afterwards, the model is frozen and reused by millions of people. The course \"Why AI uses energy\" compares these two moments, one-off training and daily use, and shows which one ends up weighing more."}},
+      {"kind":"p","text":{"fr":"Un modèle pré-entraîné sait déjà beaucoup de choses, mais il ne sait pas encore se comporter en assistant. Donnez-lui une question, il risque de la prolonger par d'autres questions, comme dans un questionnaire trouvé sur le web. La leçon suivante montre comment on le transforme en interlocuteur qui suit vos consignes.","en":"A pre-trained model already knows a lot, but it does not yet know how to behave as an assistant. Give it a question and it may continue with more questions, like a questionnaire found on the web. The next lesson shows how it is turned into a partner that follows your instructions."}}
      ]
     },
     {
      "title": {"fr":"Des données qui engagent","en":"Data that carries responsibility"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Ce qu'un modèle apprend dépend entièrement de ce qu'on lui a donné à lire. Des données déséquilibrées produisent des réponses déséquilibrées ; des textes protégés soulèvent des questions de droit d'auteur ; des données personnelles mal filtrées posent des questions de vie privée. Le règlement européen sur l'IA demande désormais aux fournisseurs de modèles d'IA à usage général de publier un résumé suffisamment détaillé des contenus utilisés pour l'entraînement, selon un modèle fixé par la Commission européenne.","en":"What a model learns depends entirely on what it was given to read. Unbalanced data produces unbalanced answers; protected texts raise copyright questions; badly filtered personal data raises privacy questions. The European AI regulation now requires providers of general-purpose AI models to publish a sufficiently detailed summary of the content used for training, following a template set by the European Commission."}
-      },
+      {"kind":"p","text":{"fr":"Ce qu'un modèle apprend dépend entièrement de ce qu'on lui a donné à lire. Des données déséquilibrées produisent des réponses déséquilibrées ; des textes protégés soulèvent des questions de droit d'auteur ; des données personnelles mal filtrées posent des questions de vie privée. Le règlement européen sur l'IA demande désormais aux fournisseurs de modèles d'IA à usage général de publier un résumé suffisamment détaillé des contenus utilisés pour l'entraînement, selon un modèle fixé par la Commission européenne.","en":"What a model learns depends entirely on what it was given to read. Unbalanced data produces unbalanced answers; protected texts raise copyright questions; badly filtered personal data raises privacy questions. The European AI regulation now requires providers of general-purpose AI models to publish a sufficiently detailed summary of the content used for training, following a template set by the European Commission."}},
       {
        "kind": "unesco",
        "principle": 5,
@@ -775,26 +524,11 @@
     {"fr":"Après la date de coupure, le modèle ne sait rien : il faut des outils et des sources pour l'actualité.","en":"After the cut-off date, the model knows nothing: current affairs need tools and sources."}
    ],
    "glossary": [
-    {
-     "term": {"fr":"Pré-entraînement","en":"Pre-training"},
-     "def": {"fr":"Première phase d'apprentissage où le modèle prédit le jeton suivant sur un très grand corpus.","en":"First learning phase in which the model predicts the next token over a very large corpus."}
-    },
-    {
-     "term": {"fr":"Auto-supervisé","en":"Self-supervised"},
-     "def": {"fr":"Apprentissage où la bonne réponse est tirée des données elles-mêmes, sans annotation humaine.","en":"Learning in which the right answer is taken from the data itself, without human labelling."}
-    },
-    {
-     "term": {"fr":"Corpus","en":"Corpus"},
-     "def": {"fr":"Grande collection de textes réunie pour entraîner un modèle.","en":"Large collection of texts gathered to train a model."}
-    },
-    {
-     "term": {"fr":"Date de coupure","en":"Cut-off date"},
-     "def": {"fr":"Date après laquelle le modèle n'a vu aucune donnée.","en":"Date after which the model has seen no data."}
-    },
-    {
-     "term": {"fr":"Lois d'échelle","en":"Scaling laws"},
-     "def": {"fr":"Relations régulières entre taille du modèle, quantité de données, calcul et performance.","en":"Regular relationships between model size, amount of data, compute and performance."}
-    }
+    {"term":{"fr":"Pré-entraînement","en":"Pre-training"},"def":{"fr":"Première phase d'apprentissage où le modèle prédit le jeton suivant sur un très grand corpus.","en":"First learning phase in which the model predicts the next token over a very large corpus."}},
+    {"term":{"fr":"Auto-supervisé","en":"Self-supervised"},"def":{"fr":"Apprentissage où la bonne réponse est tirée des données elles-mêmes, sans annotation humaine.","en":"Learning in which the right answer is taken from the data itself, without human labelling."}},
+    {"term":{"fr":"Corpus","en":"Corpus"},"def":{"fr":"Grande collection de textes réunie pour entraîner un modèle.","en":"Large collection of texts gathered to train a model."}},
+    {"term":{"fr":"Date de coupure","en":"Cut-off date"},"def":{"fr":"Date après laquelle le modèle n'a vu aucune donnée.","en":"Date after which the model has seen no data."}},
+    {"term":{"fr":"Lois d'échelle","en":"Scaling laws"},"def":{"fr":"Relations régulières entre taille du modèle, quantité de données, calcul et performance.","en":"Regular relationships between model size, amount of data, compute and performance."}}
    ],
    "check": [
     {
@@ -838,13 +572,7 @@
     }
    ],
    "tryIt": {"fr":"Explique à [un collègue] la différence entre ce qu'un modèle a appris pendant son pré-entraînement et ce qu'il doit aller chercher avec un outil, avec trois exemples concrets.","en":"Explain to [a colleague] the difference between what a model learned during pre-training and what it must fetch with a tool, with three concrete examples."},
-   "sources": [
-    "hoffmann-2022",
-    "brown-2020",
-    "kaplan-2020",
-    "ai-act",
-    "unesco-2021"
-   ]
+   "sources": ["hoffmann-2022","brown-2020","kaplan-2020","ai-act","unesco-2021"]
   },
   {
    "id": "affinage",
@@ -857,31 +585,19 @@
     {
      "title": {"fr":"D'un continuateur de texte à un assistant","en":"From text continuer to assistant"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Un modèle qui sort du pré-entraînement est un formidable continuateur de texte, mais un piètre interlocuteur. Demandez-lui « Comment rédiger une lettre de motivation ? », il peut très bien enchaîner sur « Comment rédiger un CV ? Comment préparer un entretien ? », parce que ces questions se suivent souvent sur le web. Il sait beaucoup de choses, il ne sait pas encore ce qu'on attend de lui.","en":"A model fresh out of pre-training is a formidable text continuer, but a poor conversation partner. Ask it \"How do I write a cover letter?\" and it may well go on with \"How do I write a CV? How do I prepare for an interview?\", because these questions often follow each other on the web. It knows a great deal, it does not yet know what is expected of it."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"L'affinage, fine-tuning en anglais, prolonge l'entraînement sur un jeu de données beaucoup plus petit et soigneusement choisi : des milliers d'exemples de consignes accompagnées de bonnes réponses, rédigées ou relues par des personnes. Le modèle apprend le format d'un dialogue, l'habitude de répondre à la question posée, le ton attendu, la façon de structurer une réponse. Ses connaissances viennent toujours du pré-entraînement ; l'affinage lui apprend à s'en servir.","en":"Fine-tuning continues training on a much smaller, carefully chosen dataset: thousands of examples of instructions with good answers, written or reviewed by people. The model learns the format of a dialogue, the habit of answering the question asked, the expected tone, the way to structure an answer. Its knowledge still comes from pre-training; fine-tuning teaches it how to use it."}
-      }
+      {"kind":"p","text":{"fr":"Un modèle qui sort du pré-entraînement est un formidable continuateur de texte, mais un piètre interlocuteur. Demandez-lui « Comment rédiger une lettre de motivation ? », il peut très bien enchaîner sur « Comment rédiger un CV ? Comment préparer un entretien ? », parce que ces questions se suivent souvent sur le web. Il sait beaucoup de choses, il ne sait pas encore ce qu'on attend de lui.","en":"A model fresh out of pre-training is a formidable text continuer, but a poor conversation partner. Ask it \"How do I write a cover letter?\" and it may well go on with \"How do I write a CV? How do I prepare for an interview?\", because these questions often follow each other on the web. It knows a great deal, it does not yet know what is expected of it."}},
+      {"kind":"p","text":{"fr":"L'affinage, fine-tuning en anglais, prolonge l'entraînement sur un jeu de données beaucoup plus petit et soigneusement choisi : des milliers d'exemples de consignes accompagnées de bonnes réponses, rédigées ou relues par des personnes. Le modèle apprend le format d'un dialogue, l'habitude de répondre à la question posée, le ton attendu, la façon de structurer une réponse. Ses connaissances viennent toujours du pré-entraînement ; l'affinage lui apprend à s'en servir.","en":"Fine-tuning continues training on a much smaller, carefully chosen dataset: thousands of examples of instructions with good answers, written or reviewed by people. The model learns the format of a dialogue, the habit of answering the question asked, the expected tone, the way to structure an answer. Its knowledge still comes from pre-training; fine-tuning teaches it how to use it."}}
      ]
     },
     {
      "title": {"fr":"Apprendre des préférences humaines","en":"Learning from human preferences"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Écrire la réponse idéale à chaque consigne est long. Il est bien plus facile de comparer : entre deux réponses, laquelle est la meilleure ? C'est l'idée de l'apprentissage par renforcement à partir de retours humains. Des personnes classent plusieurs réponses du modèle ; un second modèle apprend à prédire ces préférences ; puis le modèle principal est ajusté pour produire les réponses que ce juge préfère.","en":"Writing the ideal answer to every instruction takes a long time. It is much easier to compare: between two answers, which one is better? That is the idea of reinforcement learning from human feedback. People rank several of the model's answers; a second model learns to predict these preferences; then the main model is adjusted to produce the answers this judge prefers."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Le résultat publié en 2022 est spectaculaire : des évaluateurs ont préféré les réponses d'un modèle ainsi aligné de 1,3 milliard de paramètres à celles d'un modèle de 175 milliards de paramètres qui n'était que pré-entraîné. Un modèle cent fois plus petit, mais bien éduqué, rendait un meilleur service.","en":"The result published in 2022 is spectacular: evaluators preferred the answers of a model aligned in this way with 1.3 billion parameters to those of a 175-billion-parameter model that was only pre-trained. A model a hundred times smaller, but well educated, gave better service."}
-      },
+      {"kind":"p","text":{"fr":"Écrire la réponse idéale à chaque consigne est long. Il est bien plus facile de comparer : entre deux réponses, laquelle est la meilleure ? C'est l'idée de l'apprentissage par renforcement à partir de retours humains. Des personnes classent plusieurs réponses du modèle ; un second modèle apprend à prédire ces préférences ; puis le modèle principal est ajusté pour produire les réponses que ce juge préfère.","en":"Writing the ideal answer to every instruction takes a long time. It is much easier to compare: between two answers, which one is better? That is the idea of reinforcement learning from human feedback. People rank several of the model's answers; a second model learns to predict these preferences; then the main model is adjusted to produce the answers this judge prefers."}},
+      {"kind":"p","text":{"fr":"En 2022, Ouyang et ses collègues ont comparé les réponses de deux modèles. Sur les consignes évaluées, les personnes chargées de les départager ont préféré les réponses du modèle aligné de 1,3 milliard de paramètres à celles du modèle de 175 milliards qui avait seulement été pré-entraîné.","en":"In 2022, Ouyang and colleagues compared the answers of two models. On the prompts in the study, human reviewers preferred the answers of the aligned model with 1.3 billion parameters to those of the larger model with 175 billion parameters, which had only been pre-trained."}},
       {
        "kind": "figure",
-       "value": {"fr":"100 fois plus petit","en":"100 times smaller"},
-       "caption": {"fr":"et pourtant préféré : un modèle aligné de 1,3 milliard de paramètres a battu un modèle seulement pré-entraîné de 175 milliards dans les évaluations humaines.","en":"and yet preferred: an aligned 1.3-billion-parameter model beat a merely pre-trained 175-billion-parameter one in human evaluations."},
+       "value": {"fr":"≈ 135 pour 1","en":"≈ 135 to 1"},
+       "caption": {"fr":"Rapport entre les nombres de paramètres des deux modèles. Divisez 175 milliards par 1,3 milliard pour le retrouver.","en":"The ratio of the two models’ parameter counts. Divide 175 billion by 1.3 billion to check it."},
        "source": "ouyang-2022"
       }
      ]
@@ -889,14 +605,8 @@
     {
      "title": {"fr":"Aligner : utile, honnête, prudent","en":"Aligning: helpful, honest, careful"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Aligner un modèle, c'est rapprocher son comportement de ce que veulent ses utilisateurs et des valeurs de ceux qui le conçoivent. Concrètement, on lui apprend à suivre la consigne et le format demandés, à reconnaître quand il ne sait pas, à refuser d'aider à nuire, à ne pas inventer de sources. L'alignement n'est jamais parfait : un modèle aligné peut encore se tromper, et ses réglages reflètent des choix humains.","en":"Aligning a model means bringing its behaviour closer to what its users want and to the values of those who design it. In practice, it is taught to follow the requested instruction and format, to recognise when it does not know, to refuse to help cause harm, not to invent sources. Alignment is never perfect: an aligned model can still be wrong, and its settings reflect human choices."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Une partie du comportement se règle aussi sans réentraîner : par les consignes système. Ce sont des instructions placées en tête du contexte, invisibles dans la conversation, qui rappellent au modèle son rôle, son ton, les outils dont il dispose et les règles à respecter. Elles complètent l'affinage, mais ne le remplacent pas : un modèle mal aligné suit mal même de bonnes consignes.","en":"Part of the behaviour is also set without retraining: through system instructions. These are instructions placed at the head of the context, invisible in the conversation, that remind the model of its role, its tone, the tools it has and the rules to follow. They complement fine-tuning, but do not replace it: a poorly aligned model follows even good instructions poorly."}
-      },
+      {"kind":"p","text":{"fr":"Aligner un modèle, c'est rapprocher son comportement de ce que veulent ses utilisateurs et des valeurs de ceux qui le conçoivent. Concrètement, on lui apprend à suivre la consigne et le format demandés, à reconnaître quand il ne sait pas, à refuser d'aider à nuire, à ne pas inventer de sources. L'alignement n'est jamais parfait : un modèle aligné peut encore se tromper, et ses réglages reflètent des choix humains.","en":"Aligning a model means bringing its behaviour closer to what its users want and to the values of those who design it. In practice, it is taught to follow the requested instruction and format, to recognise when it does not know, to refuse to help cause harm, not to invent sources. Alignment is never perfect: an aligned model can still be wrong, and its settings reflect human choices."}},
+      {"kind":"p","text":{"fr":"Une partie du comportement se règle aussi sans réentraîner : par les consignes système. Ce sont des instructions placées en tête du contexte, invisibles dans la conversation, qui rappellent au modèle son rôle, son ton, les outils dont il dispose et les règles à respecter. Elles complètent l'affinage, mais ne le remplacent pas : un modèle mal aligné suit mal même de bonnes consignes.","en":"Part of the behaviour is also set without retraining: through system instructions. These are instructions placed at the head of the context, invisible in the conversation, that remind the model of its role, its tone, the tools it has and the rules to follow. They complement fine-tuning, but do not replace it: a poorly aligned model follows even good instructions poorly."}},
       {
        "kind": "unesco",
        "principle": 7,
@@ -907,24 +617,15 @@
     {
      "title": {"fr":"Le tailleur : l'art du sur-mesure","en":"The tailor: the art of made-to-measure"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"L'affinage ne sert pas qu'à fabriquer des assistants généralistes. On peut aussi l'utiliser pour spécialiser un modèle sur des tâches précises : répondre à des clients dans le ton d'une marque, remplir des fiches selon un format maison, appeler les bons outils au bon moment. Comme un tailleur qui ajuste un vêtement, on part d'un modèle existant et on le retouche avec quelques milliers d'exemples.","en":"Fine-tuning is not only used to build general-purpose assistants. It can also specialise a model for precise tasks: answering customers in a brand's tone, filling in forms in an in-house format, calling the right tools at the right moment. Like a tailor adjusting a garment, you start from an existing model and alter it with a few thousand examples."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Une technique appelée LoRA permet de garder les poids du modèle d’origine tout en entraînant de petites matrices supplémentaires. Ce sont des tableaux de nombres qui modifient une partie des calculs. Dans certaines expériences publiées en 2021, cette méthode réduisait fortement le nombre de paramètres à ajuster et la mémoire nécessaire. Le gain dépend du modèle et du réglage choisis. Pour savoir si l’adaptation aide vraiment une bibliothèque à classer ses livres, il faut encore la tester sur des titres absents de l’entraînement.","en":"A technique called LoRA keeps the original weights while training small additional matrices. These are arrays of numbers that modify part of the computation. In some experiments published in 2021, this greatly reduced the number of parameters to adjust and the memory required. The gains depend on the chosen model and settings. To see whether adaptation actually helps a library classify its books, you still need to test on titles absent from training."}
-      },
+      {"kind":"p","text":{"fr":"L'affinage ne sert pas qu'à fabriquer des assistants généralistes. On peut aussi l'utiliser pour spécialiser un modèle sur des tâches précises : répondre à des clients dans le ton d'une marque, remplir des fiches selon un format maison, appeler les bons outils au bon moment. Comme un tailleur qui ajuste un vêtement, on part d'un modèle existant et on le retouche avec quelques milliers d'exemples.","en":"Fine-tuning is not only used to build general-purpose assistants. It can also specialise a model for precise tasks: answering customers in a brand's tone, filling in forms in an in-house format, calling the right tools at the right moment. Like a tailor adjusting a garment, you start from an existing model and alter it with a few thousand examples."}},
+      {"kind":"p","text":{"fr":"Une technique appelée LoRA permet de garder les poids du modèle d’origine tout en entraînant de petites matrices supplémentaires. Ce sont des tableaux de nombres qui modifient une partie des calculs. Dans certaines expériences publiées en 2021, cette méthode réduisait fortement le nombre de paramètres à ajuster et la mémoire nécessaire. Le gain dépend du modèle et du réglage choisis. Pour savoir si l’adaptation aide vraiment une bibliothèque à classer ses livres, il faut encore la tester sur des titres absents de l’entraînement.","en":"A technique called LoRA keeps the original weights while training small additional matrices. These are arrays of numbers that modify part of the computation. In some experiments published in 2021, this greatly reduced the number of parameters to adjust and the memory required. The gains depend on the chosen model and settings. To see whether adaptation actually helps a library classify its books, you still need to test on titles absent from training."}},
       {
        "kind": "figure",
        "value": {"fr":"÷ 10 000","en":"÷ 10,000"},
        "caption": {"fr":"paramètres à entraîner avec la méthode LoRA, par rapport à l'affinage complet d'un modèle de 175 milliards de paramètres.","en":"parameters to train with the LoRA method, compared with fully fine-tuning a 175-billion-parameter model."},
        "source": "hu-2021"
       },
-      {
-       "kind": "p",
-       "text": {"fr":"Faut-il toujours affiner ? Non. Le bon outil dépend du besoin :","en":"Should you always fine-tune? No. The right tool depends on the need:"}
-      },
+      {"kind":"p","text":{"fr":"Faut-il toujours affiner ? Non. Le bon outil dépend du besoin :","en":"Should you always fine-tune? No. The right tool depends on the need:"}},
       {
        "kind": "list",
        "items": [
@@ -938,24 +639,15 @@
     {
      "title": {"fr":"Pré-entraînement ou affinage ?","en":"Pre-training or fine-tuning?"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Rangez chaque situation dans la bonne étape. Indice : le pré-entraînement donne les connaissances générales et la langue ; l'affinage donne le comportement, le format et la spécialité.","en":"Put each situation in the right stage. Hint: pre-training gives general knowledge and language; fine-tuning gives behaviour, format and specialty."}
-      },
+      {"kind":"p","text":{"fr":"Rangez chaque situation dans la bonne étape. Indice : le pré-entraînement donne les connaissances générales et la langue ; l'affinage donne le comportement, le format et la spécialité.","en":"Put each situation in the right stage. Hint: pre-training gives general knowledge and language; fine-tuning gives behaviour, format and specialty."}},
       {
        "kind": "widget",
        "key": "sort-cards",
        "props": {
         "prompt": {"fr":"À quelle étape le modèle apprend-il cela ?","en":"At which stage does the model learn this?"},
         "columns": [
-         {
-          "id": "pre",
-          "label": {"fr":"Pré-entraînement","en":"Pre-training"}
-         },
-         {
-          "id": "aff",
-          "label": {"fr":"Affinage","en":"Fine-tuning"}
-         }
+         {"id":"pre","label":{"fr":"Pré-entraînement","en":"Pre-training"}},
+         {"id":"aff","label":{"fr":"Affinage","en":"Fine-tuning"}}
         ],
         "items": [
          {
@@ -997,41 +689,22 @@
         ]
        }
       },
-      {
-       "kind": "tip",
-       "mood": "happy",
-       "text": {"fr":"Retenez l'image : le pré-entraînement remplit la bibliothèque, l'affinage forme le bibliothécaire.","en":"Remember the picture: pre-training fills the library, fine-tuning trains the librarian."}
-      }
+      {"kind":"tip","mood":"happy","text":{"fr":"Retenez l'image : le pré-entraînement remplit la bibliothèque, l'affinage forme le bibliothécaire.","en":"Remember the picture: pre-training fills the library, fine-tuning trains the librarian."}}
      ]
     }
    ],
    "takeaways": [
     {"fr":"L'affinage transforme un continuateur de texte en assistant qui suit des consignes.","en":"Fine-tuning turns a text continuer into an assistant that follows instructions."},
     {"fr":"Les préférences humaines, apprises par un modèle juge, guident l'alignement du comportement.","en":"Human preferences, learned by a judge model, guide the alignment of behaviour."},
-    {"fr":"Bien aligné, un modèle cent fois plus petit peut être préféré à un géant seulement pré-entraîné.","en":"Well aligned, a model a hundred times smaller can be preferred to a merely pre-trained giant."},
+    {"fr":"Dans cette étude, les évaluateurs ont préféré les réponses du modèle aligné malgré sa taille plus modeste.","en":"In this study, reviewers preferred the answers of the smaller, aligned model."},
     {"fr":"Le sur-mesure, avec des méthodes légères comme LoRA, rend un petit modèle excellent sur sa tâche.","en":"Tailoring, with light methods such as LoRA, makes a small model excellent at its task."}
    ],
    "glossary": [
-    {
-     "term": {"fr":"Affinage (fine-tuning)","en":"Fine-tuning"},
-     "def": {"fr":"Entraînement complémentaire sur un petit jeu de données choisi pour une tâche ou un comportement.","en":"Additional training on a small dataset chosen for a task or a behaviour."}
-    },
-    {
-     "term": {"fr":"Alignement","en":"Alignment"},
-     "def": {"fr":"Ensemble des méthodes qui rapprochent le comportement d'un modèle des intentions et des valeurs attendues.","en":"Set of methods that bring a model's behaviour closer to the expected intentions and values."}
-    },
-    {
-     "term": {"fr":"Apprentissage par retours humains","en":"Reinforcement learning from human feedback"},
-     "def": {"fr":"Ajustement du modèle à partir de classements de réponses faits par des personnes.","en":"Adjusting the model from rankings of answers made by people."}
-    },
-    {
-     "term": {"fr":"Modèle de récompense","en":"Reward model"},
-     "def": {"fr":"Modèle juge qui prédit quelle réponse les personnes préféreraient.","en":"Judge model that predicts which answer people would prefer."}
-    },
-    {
-     "term": {"fr":"LoRA","en":"LoRA"},
-     "def": {"fr":"Méthode d'affinage léger qui ajoute de petites matrices entraînables à des poids figés.","en":"Light fine-tuning method that adds small trainable matrices to frozen weights."}
-    }
+    {"term":{"fr":"Affinage (fine-tuning)","en":"Fine-tuning"},"def":{"fr":"Entraînement complémentaire sur un petit jeu de données choisi pour une tâche ou un comportement.","en":"Additional training on a small dataset chosen for a task or a behaviour."}},
+    {"term":{"fr":"Alignement","en":"Alignment"},"def":{"fr":"Ensemble des méthodes qui rapprochent le comportement d'un modèle des intentions et des valeurs attendues.","en":"Set of methods that bring a model's behaviour closer to the expected intentions and values."}},
+    {"term":{"fr":"Apprentissage par retours humains","en":"Reinforcement learning from human feedback"},"def":{"fr":"Ajustement du modèle à partir de classements de réponses faits par des personnes.","en":"Adjusting the model from rankings of answers made by people."}},
+    {"term":{"fr":"Modèle de récompense","en":"Reward model"},"def":{"fr":"Modèle juge qui prédit quelle réponse les personnes préféreraient.","en":"Judge model that predicts which answer people would prefer."}},
+    {"term":{"fr":"LoRA","en":"LoRA"},"def":{"fr":"Méthode d'affinage léger qui ajoute de petites matrices entraînables à des poids figés.","en":"Light fine-tuning method that adds small trainable matrices to frozen weights."}}
    ],
    "check": [
     {
@@ -1059,10 +732,10 @@
      "choices": [
       {"fr":"Que seule la taille compte","en":"That only size matters"},
       {"fr":"Que l'alignement rend les modèles plus lents","en":"That alignment makes models slower"},
-      {"fr":"Qu'un modèle aligné cent fois plus petit pouvait être préféré","en":"That an aligned model a hundred times smaller could be preferred"}
+      {"fr":"Que les évaluateurs pouvaient préférer les réponses du modèle aligné, plus petit","en":"Reviewers could prefer the answers of the smaller, aligned model"}
      ],
      "answer": 2,
-     "why": {"fr":"1,3 milliard de paramètres alignés ont été préférés à 175 milliards seulement pré-entraînés.","en":"1.3 billion aligned parameters were preferred to 175 billion merely pre-trained ones."}
+     "why": {"fr":"Les évaluateurs ont préféré les réponses du modèle aligné de 1,3 milliard de paramètres. Le modèle de comparaison en comptait 175 milliards, soit environ 135 fois ce nombre.","en":"Reviewers preferred the responses of the aligned model with 1.3 billion parameters. The other model had 175 billion, about 135 times as many."}
     },
     {
      "q": {"fr":"Quel est l'intérêt d'une méthode comme LoRA ?","en":"What is the benefit of a method such as LoRA?"},
@@ -1076,11 +749,7 @@
     }
    ],
    "tryIt": {"fr":"Je veux qu'un assistant réponde aux clients de [ma boutique de vélos] dans notre ton. Aide-moi à rédiger cinq exemples de questions et de réponses idéales pour l'entraîner.","en":"I want an assistant to answer the customers of [my bike shop] in our tone. Help me write five examples of questions and ideal answers to train it."},
-   "sources": [
-    "ouyang-2022",
-    "hu-2021",
-    "unesco-2021"
-   ]
+   "sources": ["ouyang-2022","hu-2021","unesco-2021"]
   },
   {
    "id": "taille",
@@ -1088,43 +757,31 @@
    "art": "oiseau-pelote",
    "checked": null,
    "title": {"fr":"La taille d'un modèle","en":"The size of a model"},
-   "goal": {"fr":"À la fin, vous saurez ce que mesure le nombre de paramètres, pourquoi le calcul de chaque mot suit la taille, et comment la distillation et les experts spécialisés permettent de faire beaucoup avec moins.","en":"By the end, you will know what the number of parameters measures, why the computation of each word follows size, and how distillation and specialised experts make it possible to do a lot with less."},
+   "goal": {"fr":"Vous apprendrez à estimer le calcul par jeton à partir du nombre de paramètres actifs et à expliquer comment fonctionnent la distillation et les mélanges d’experts.","en":"Learn to estimate computation per token from the number of active parameters and explain how distillation and mixtures of experts work."},
    "sections": [
     {
      "title": {"fr":"Des milliards de réglages","en":"Billions of settings"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"On présente souvent un modèle de langage par un seul nombre : sept, soixante-dix, quatre cents milliards de paramètres. Ces paramètres sont, pour l'essentiel, les poids du réseau, ces nombres réglés pendant l'entraînement qui contiennent tout ce que le modèle sait faire. Plus il y en a, plus le modèle peut retenir de régularités subtiles, de faits et de savoir-faire.","en":"A language model is often presented by a single number: seven, seventy, four hundred billion parameters. These parameters are, for the most part, the network's weights, the numbers set during training that contain everything the model can do. The more there are, the more subtle patterns, facts and skills the model can retain."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Les paramètres occupent de la mémoire. Si chaque valeur utilise deux octets, quatre milliards de valeurs représentent huit milliards d’octets. Il faut encore prévoir de la place pour le programme et pour les calculs en cours. On peut parfois réduire l’espace occupé en représentant les nombres avec moins de précision. Vérifiez alors l’effet de cette opération sur la qualité des réponses.","en":"Parameters take up memory. If each value takes two bytes, four billion values require eight billion bytes. The program and intermediate calculations also need space. Sometimes you can reduce memory use by representing numbers with lower precision. Check how that affects answer quality."}
-      }
+      {"kind":"p","text":{"fr":"On présente souvent un modèle de langage par un seul nombre : sept, soixante-dix, quatre cents milliards de paramètres. Ces paramètres sont, pour l'essentiel, les poids du réseau, ces nombres réglés pendant l'entraînement qui contiennent tout ce que le modèle sait faire. Plus il y en a, plus le modèle peut retenir de régularités subtiles, de faits et de savoir-faire.","en":"A language model is often presented by a single number: seven, seventy, four hundred billion parameters. These parameters are, for the most part, the network's weights, the numbers set during training that contain everything the model can do. The more there are, the more subtle patterns, facts and skills the model can retain."}},
+      {"kind":"p","text":{"fr":"Les paramètres occupent de la mémoire. Si chaque valeur utilise deux octets, quatre milliards de valeurs représentent huit milliards d’octets. Il faut encore prévoir de la place pour le programme et pour les calculs en cours. On peut parfois réduire l’espace occupé en représentant les nombres avec moins de précision. Vérifiez alors l’effet de cette opération sur la qualité des réponses.","en":"Parameters take up memory. If each value takes two bytes, four billion values require eight billion bytes. The program and intermediate calculations also need space. Sometimes you can reduce memory use by representing numbers with lower precision. Check how that affects answer quality."}}
      ]
     },
     {
      "title": {"fr":"Le calcul suit la taille","en":"Computation follows size"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Pour produire chaque jeton, un modèle effectue environ deux opérations par paramètre actif : une multiplication et une addition. Un modèle de 4 milliards de paramètres fait donc environ 8 milliards d'opérations par jeton ; un modèle dense de 400 milliards, environ 800 milliards. Cent fois plus de paramètres, c'est cent fois plus de calcul à chaque mot, donc beaucoup plus d'énergie pour la même phrase.","en":"To produce each token, a model performs about two operations per active parameter: a multiplication and an addition. A 4-billion-parameter model therefore performs about 8 billion operations per token; a dense 400-billion-parameter model, about 800 billion. A hundred times more parameters means a hundred times more computation for every word, so much more energy for the same sentence."}
-      },
+      {"kind":"p","text":{"fr":"Pour estimer le calcul nécessaire à la production d’un jeton, comptez environ deux opérations par paramètre actif, une multiplication et une addition. Avec 4 milliards de paramètres actifs, cela donne environ 8 milliards d’opérations par jeton. Si un mot se découpe en deux jetons, comptez environ 16 milliards d’opérations pour ce mot. Ce calcul simplifié ne tient pas compte du coût de l’attention sur le contexte.","en":"To estimate the work needed to generate one token, count roughly two operations per active parameter, one multiplication and one addition. With 4 billion active parameters, that gives about 8 billion operations per token. If a word splits into two tokens, that word takes about 16 billion operations. This estimate leaves out the cost of attention over the context."}},
       {
        "kind": "figure",
        "value": {"fr":"≈ 8 milliards","en":"≈ 8 billion"},
        "caption": {"fr":"d'opérations par jeton pour un modèle de 4 milliards de paramètres actifs : environ deux opérations par paramètre et par jeton produit.","en":"operations per token for a model with 4 billion active parameters: about two operations per parameter per token produced."},
        "source": "kaplan-2020"
       },
-      {
-       "kind": "p",
-       "text": {"fr":"Faites varier la taille d'un modèle avec le curseur. La surface de chaque disque est proportionnelle au nombre de paramètres, et le calcul par mot s'affiche en dessous. Comparez un milliard, dix milliards, cent milliards, mille milliards.","en":"Vary the size of a model with the slider. The area of each disc is proportional to the number of parameters, and the computation per word is shown below. Compare one billion, ten billion, a hundred billion, a thousand billion."}
-      },
+      {"kind":"p","text":{"fr":"Le disque de gauche représente un modèle de référence d’un milliard de paramètres actifs. Faites varier celui de droite. Comparez les nombres d’opérations par jeton pour 1, 10, 100 et 1 000 milliards de paramètres actifs.","en":"The disc on the left represents a reference model with one billion active parameters. Adjust the one on the right. Compare the number of operations per token at 1 billion, 10 billion, 100 billion and 1 trillion active parameters."}},
       {
        "kind": "widget",
        "key": "size-slider",
        "props": {
-        "prompt": {"fr":"Faites glisser le curseur : comment évolue le calcul de chaque mot ?","en":"Move the slider: how does the computation of each word change?"}
+        "prompt": {"fr":"Déplacez le curseur. Que devient le nombre d’opérations par jeton quand vous multipliez la taille du modèle par dix ?","en":"Move the slider. What happens to the number of operations per token when you increase model size tenfold?"}
        }
       }
      ]
@@ -1132,59 +789,34 @@
     {
      "title": {"fr":"Plus gros, plus capable ?","en":"Bigger, more capable?"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Les lois d'échelle publiées en 2020 ont montré que les performances d'un modèle de langage s'améliorent de façon régulière quand on augmente sa taille, ses données et son calcul d'entraînement. Mais les gains sont décroissants : chaque nouvelle amélioration demande de multiplier les moyens. Et la taille n'est qu'un levier parmi d'autres. En 2022, un modèle de 70 milliards de paramètres, mieux nourri en données, a dépassé un modèle de 280 milliards entraîné avec le même budget.","en":"The scaling laws published in 2020 showed that a language model's performance improves steadily as its size, data and training compute increase. But the gains are diminishing: each new improvement requires multiplying the resources. And size is only one lever among others. In 2022, a 70-billion-parameter model, better fed with data, overtook a 280-billion-parameter model trained with the same budget."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Surtout, la plupart des tâches de tous les jours n'ont pas besoin d'un géant : rédiger un courriel, résumer une réunion, reformuler un paragraphe, trier des demandes. Pour ces usages, un modèle compact bien entraîné rend le même service, plus vite et pour une fraction de l'énergie. Deux techniques expliquent comment on y parvient.","en":"Above all, most everyday tasks do not need a giant: drafting an email, summarising a meeting, rewording a paragraph, sorting requests. For these uses, a well-trained compact model gives the same service, faster and for a fraction of the energy. Two techniques explain how this is achieved."}
-      }
+      {"kind":"p","text":{"fr":"Les lois d'échelle publiées en 2020 ont montré que les performances d'un modèle de langage s'améliorent de façon régulière quand on augmente sa taille, ses données et son calcul d'entraînement. Mais les gains sont décroissants : chaque nouvelle amélioration demande de multiplier les moyens. Et la taille n'est qu'un levier parmi d'autres. En 2022, un modèle de 70 milliards de paramètres, mieux nourri en données, a dépassé un modèle de 280 milliards entraîné avec le même budget.","en":"The scaling laws published in 2020 showed that a language model's performance improves steadily as its size, data and training compute increase. But the gains are diminishing: each new improvement requires multiplying the resources. And size is only one lever among others. In 2022, a 70-billion-parameter model, better fed with data, overtook a 280-billion-parameter model trained with the same budget."}},
+      {"kind":"p","text":{"fr":"Surtout, la plupart des tâches de tous les jours n'ont pas besoin d'un géant : rédiger un courriel, résumer une réunion, reformuler un paragraphe, trier des demandes. Pour ces usages, un modèle compact bien entraîné rend le même service, plus vite et pour une fraction de l'énergie. Deux techniques expliquent comment on y parvient.","en":"Above all, most everyday tasks do not need a giant: drafting an email, summarising a meeting, rewording a paragraph, sorting requests. For these uses, a well-trained compact model gives the same service, faster and for a fraction of the energy. Two techniques explain how this is achieved."}}
      ]
     },
     {
      "title": {"fr":"La distillation : de la grosse pelote à la petite","en":"Distillation: from the big ball of yarn to the small one"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"En 2015, Geoffrey Hinton et ses collègues ont proposé de transférer le savoir d'un grand modèle, le professeur, vers un petit, l'élève. Plutôt que d'apprendre seulement la bonne réponse, l'élève apprend les probabilités nuancées du professeur : « ce chien ressemble un peu à un loup, pas du tout à une voiture ». Ces nuances contiennent beaucoup d'information, et l'élève apprend plus vite et mieux qu'avec les seules réponses brutes.","en":"In 2015, Geoffrey Hinton and colleagues proposed transferring the knowledge of a large model, the teacher, to a small one, the student. Rather than learning only the right answer, the student learns the teacher's nuanced probabilities: \"this dog looks a little like a wolf, not at all like a car\". These nuances carry a lot of information, and the student learns faster and better than with raw answers alone."}
-      },
-      {
-       "kind": "tip",
-       "mood": "neutral",
-       "text": {"fr":"L'oiseau qui tire un fil d'une grosse pelote pour en former une petite, plus dense : c'est la distillation. Moins de laine, presque autant de chaleur.","en":"The bird drawing yarn from a big ball to form a small, denser one: that is distillation. Less wool, almost as much warmth."}
-      }
+      {"kind":"p","text":{"fr":"En 2015, Geoffrey Hinton et ses collègues ont proposé de transférer le savoir d'un grand modèle, le professeur, vers un petit, l'élève. Plutôt que d'apprendre seulement la bonne réponse, l'élève apprend les probabilités nuancées du professeur : « ce chien ressemble un peu à un loup, pas du tout à une voiture ». Ces nuances contiennent beaucoup d'information, et l'élève apprend plus vite et mieux qu'avec les seules réponses brutes.","en":"In 2015, Geoffrey Hinton and colleagues proposed transferring the knowledge of a large model, the teacher, to a small one, the student. Rather than learning only the right answer, the student learns the teacher's nuanced probabilities: \"this dog looks a little like a wolf, not at all like a car\". These nuances carry a lot of information, and the student learns faster and better than with raw answers alone."}},
+      {"kind":"tip","mood":"neutral","text":{"fr":"L'oiseau qui tire un fil d'une grosse pelote pour en former une petite, plus dense : c'est la distillation. Moins de laine, presque autant de chaleur.","en":"The bird drawing yarn from a big ball to form a small, denser one: that is distillation. Less wool, almost as much warmth."}}
      ]
     },
     {
      "title": {"fr":"Des experts activés à la demande","en":"Experts activated on demand"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Une autre idée consiste à découper le réseau en nombreux sous-réseaux spécialisés, les experts, et à n'en activer que quelques-uns pour chaque jeton. Un petit aiguilleur décide lesquels consulter. Proposée en 2017, puis simplifiée en 2021, cette architecture permet d'avoir énormément de paramètres au total, tout en ne calculant qu'avec une petite partie d'entre eux à chaque mot.","en":"Another idea is to split the network into many specialised sub-networks, the experts, and activate only a few of them for each token. A small router decides which ones to consult. Proposed in 2017, then simplified in 2021, this architecture makes it possible to have an enormous number of parameters in total, while computing with only a small share of them for each word."}
-      },
+      {"kind":"p","text":{"fr":"Une autre idée consiste à répartir le travail entre des sous-réseaux spécialisés, les experts. Pour chaque jeton, un aiguilleur choisit les experts à consulter. Le choix peut changer d’un jeton au suivant, y compris à l’intérieur d’un même mot.","en":"Another approach divides the work among specialised subnetworks called experts. For each token, a router chooses which experts to consult. The choice can change from one token to the next, even within a single word."}},
       {
        "kind": "art",
        "key": "oiseau-aiguilleur",
        "caption": {"fr":"L'aiguilleur n'allume qu'une maison sur quatre : seuls les experts utiles calculent.","en":"The router lights only one house in four: only the useful experts compute."}
       },
-      {
-       "kind": "p",
-       "text": {"fr":"C'est pourquoi on distingue paramètres totaux et paramètres actifs. Le calcul par jeton, et donc l'énergie, suit les paramètres actifs. Mais tous les experts doivent rester en mémoire, prêts à servir : un tel modèle reste lourd à héberger, même s'il calcule moins.","en":"This is why total parameters and active parameters are distinguished. The computation per token, and therefore the energy, follows the active parameters. But all the experts must stay in memory, ready to serve: such a model remains heavy to host, even if it computes less."}
-      }
+      {"kind":"p","text":{"fr":"Les paramètres actifs servent à estimer le calcul par jeton. Il faut aussi stocker les poids des experts qui restent inactifs à cette étape. Un modèle peut donc demander beaucoup de mémoire tout en limitant le calcul par jeton. Pour connaître sa consommation d’énergie, il faut la mesurer sur le matériel utilisé.","en":"Active parameters help estimate the work per token. The system also needs storage for the weights of experts that remain inactive at this step. A model can therefore need considerable memory while limiting computation per token. To find its energy use, measure it on the hardware running it."}}
      ]
     },
     {
      "title": {"fr":"La juste taille, à chaque demande","en":"The right size, for every request"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Imaginez que vous triez des courriels en trois catégories. Pour comparer deux modèles, choisissez des messages fictifs qui couvrent les trois catégories. Ajoutez un message ambigu et une demande qui ne relève d’aucune catégorie. Écrivez le résultat attendu avant de lancer les essais. Envoyez ensuite les mêmes exemples avec les mêmes consignes aux deux systèmes. Comptez les erreurs et notez celles qui seraient difficiles à corriger.","en":"Imagine sorting emails into three categories. To compare two models, choose fictional messages covering all three. Add an ambiguous message and a request that belongs in none of the categories. Write the expected outcome before testing. Then give both systems the same examples and instructions. Count the errors and note which would be hard to correct."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Mesurez maintenant le temps de réponse et le temps de relecture. Un outil qui répond vite peut demander davantage de corrections. Si vous avez des mesures d’énergie, comparez leur périmètre et rapportez-les au nombre de messages correctement traités. La taille du modèle, à elle seule, ne fournit ni la durée d’attente ni l’énergie consommée pour terminer votre tâche.","en":"Now measure both response time and review time. A fast tool might need more corrections. If you have energy measurements, check their scope and compare energy per correctly processed message. Model size alone cannot tell you the wait time or how much energy your task will take to finish."}
-      },
+      {"kind":"p","text":{"fr":"Imaginez que vous triez des courriels en trois catégories. Pour comparer deux modèles, choisissez des messages fictifs qui couvrent les trois catégories. Ajoutez un message ambigu et une demande qui ne relève d’aucune catégorie. Écrivez le résultat attendu avant de lancer les essais. Envoyez ensuite les mêmes exemples avec les mêmes consignes aux deux systèmes. Comptez les erreurs et notez celles qui seraient difficiles à corriger.","en":"Imagine sorting emails into three categories. To compare two models, choose fictional messages covering all three. Add an ambiguous message and a request that belongs in none of the categories. Write the expected outcome before testing. Then give both systems the same examples and instructions. Count the errors and note which would be hard to correct."}},
+      {"kind":"p","text":{"fr":"Mesurez maintenant le temps de réponse et le temps de relecture. Un outil qui répond vite peut demander davantage de corrections. Si vous avez des mesures d’énergie, comparez leur périmètre et rapportez-les au nombre de messages correctement traités. La taille du modèle, à elle seule, ne fournit ni la durée d’attente ni l’énergie consommée pour terminer votre tâche.","en":"Now measure both response time and review time. A fast tool might need more corrections. If you have energy measurements, check their scope and compare energy per correctly processed message. Model size alone cannot tell you the wait time or how much energy your task will take to finish."}},
       {
        "kind": "art",
        "key": "grand-frere",
@@ -1200,41 +832,23 @@
     {"fr":"Comparez la qualité, les délais et les ressources sur des tâches identiques.","en":"Compare quality, time and resources on identical tasks."}
    ],
    "glossary": [
-    {
-     "term": {"fr":"Paramètre","en":"Parameter"},
-     "def": {"fr":"Nombre réglé pendant l'entraînement, pour l'essentiel un poids du réseau.","en":"Number set during training, mostly a weight of the network."}
-    },
-    {
-     "term": {"fr":"Paramètres actifs","en":"Active parameters"},
-     "def": {"fr":"Paramètres réellement utilisés pour calculer un jeton.","en":"Parameters actually used to compute a token."}
-    },
-    {
-     "term": {"fr":"Modèle dense","en":"Dense model"},
-     "def": {"fr":"Modèle qui utilise tous ses paramètres pour chaque jeton.","en":"Model that uses all its parameters for every token."}
-    },
-    {
-     "term": {"fr":"Distillation","en":"Distillation"},
-     "def": {"fr":"Entraînement d'un petit modèle élève à imiter les probabilités d'un grand modèle professeur.","en":"Training a small student model to imitate the probabilities of a large teacher model."}
-    },
-    {
-     "term": {"fr":"Mélange d'experts","en":"Mixture of experts"},
-     "def": {"fr":"Architecture où un aiguilleur n'active que quelques sous-réseaux spécialisés par jeton.","en":"Architecture in which a router activates only a few specialised sub-networks per token."}
-    },
-    {
-     "term": {"fr":"Lois d'échelle","en":"Scaling laws"},
-     "def": {"fr":"Relations régulières entre taille, données, calcul et performance d'un modèle.","en":"Regular relationships between a model's size, data, compute and performance."}
-    }
+    {"term":{"fr":"Paramètre","en":"Parameter"},"def":{"fr":"Nombre réglé pendant l'entraînement, pour l'essentiel un poids du réseau.","en":"Number set during training, mostly a weight of the network."}},
+    {"term":{"fr":"Paramètres actifs","en":"Active parameters"},"def":{"fr":"Paramètres réellement utilisés pour calculer un jeton.","en":"Parameters actually used to compute a token."}},
+    {"term":{"fr":"Modèle dense","en":"Dense model"},"def":{"fr":"Modèle qui utilise tous ses paramètres pour chaque jeton.","en":"Model that uses all its parameters for every token."}},
+    {"term":{"fr":"Distillation","en":"Distillation"},"def":{"fr":"Entraînement d'un petit modèle élève à imiter les probabilités d'un grand modèle professeur.","en":"Training a small student model to imitate the probabilities of a large teacher model."}},
+    {"term":{"fr":"Mélange d'experts","en":"Mixture of experts"},"def":{"fr":"Architecture où un aiguilleur n'active que quelques sous-réseaux spécialisés par jeton.","en":"Architecture in which a router activates only a few specialised sub-networks per token."}},
+    {"term":{"fr":"Lois d'échelle","en":"Scaling laws"},"def":{"fr":"Relations régulières entre taille, données, calcul et performance d'un modèle.","en":"Regular relationships between a model's size, data, compute and performance."}}
    ],
    "check": [
     {
-     "q": {"fr":"Combien d'opérations un modèle fait-il environ par jeton ?","en":"About how many operations does a model perform per token?"},
+     "q": {"fr":"Dans l’estimation de cet atelier, combien d’opérations compte-t-on par jeton ?","en":"In this workshop’s estimate, how many operations do we count per token?"},
      "choices": [
       {"fr":"Une par mot du vocabulaire","en":"One per word of the vocabulary"},
       {"fr":"Deux par paramètre actif","en":"Two per active parameter"},
       {"fr":"Toujours le même nombre, quelle que soit la taille","en":"Always the same number, whatever the size"}
      ],
      "answer": 1,
-     "why": {"fr":"Une multiplication et une addition par paramètre actif : le calcul suit la taille.","en":"One multiplication and one addition per active parameter: computation follows size."}
+     "why": {"fr":"On compte une multiplication et une addition par paramètre actif. Un mot peut demander plusieurs jetons.","en":"We count one multiplication and one addition per active parameter. A word can take several tokens."}
     },
     {
      "q": {"fr":"Que fait la distillation ?","en":"What does distillation do?"},
@@ -1268,14 +882,7 @@
     }
    ],
    "tryIt": {"fr":"Pour la tâche suivante, dis-moi si un petit modèle suffit ou s'il faut un grand modèle, et pourquoi : [résumer le compte rendu d'une réunion d'équipe].","en":"For the following task, tell me whether a small model is enough or whether a large model is needed, and why: [summarise the minutes of a team meeting]."},
-   "sources": [
-    "kaplan-2020",
-    "hoffmann-2022",
-    "hinton-2015",
-    "shazeer-2017",
-    "fedus-2022",
-    "luccioni-2024"
-   ]
+   "sources": ["kaplan-2020","hoffmann-2022","hinton-2015","shazeer-2017","fedus-2022","luccioni-2024"]
   },
   {
    "id": "raisonner",
@@ -1288,14 +895,8 @@
     {
      "title": {"fr":"Penser en écrivant","en":"Thinking by writing"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Posez à quelqu'un : « Un train part à 14 h 10 et arrive à 16 h 45, combien dure le trajet ? ». La plupart des gens ne répondent pas d'un bloc : ils décomposent, deux heures jusqu'à 16 h 10, puis trente-cinq minutes. Un modèle de langage a la même difficulté, avec une contrainte en plus : il consacre à peu près la même quantité de calcul à chaque jeton. Pour une question difficile, répondre en un seul mot, c'est réfléchir en un seul pas.","en":"Ask someone: \"A train leaves at 2:10 pm and arrives at 4:45 pm, how long is the journey?\". Most people do not answer in one go: they break it down, two hours to 4:10, then thirty-five minutes. A language model has the same difficulty, with one more constraint: it spends roughly the same amount of computation on each token. For a hard question, answering in a single word means thinking in a single step."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Écrire des étapes intermédiaires change tout. Chaque étape écrite rejoint le contexte, et le jeton suivant peut s'appuyer dessus. Le modèle se donne ainsi plus de calcul et un brouillon où poser ses résultats partiels. En 2022, des chercheurs ont montré qu'en donnant à un grand modèle seulement huit exemples de problèmes résolus étape par étape, on améliorait fortement ses résultats en mathématiques élémentaires. On appelle cela la chaîne de pensée.","en":"Writing intermediate steps changes everything. Each step written joins the context, and the next token can build on it. The model thus gives itself more computation and a scratchpad to put its partial results on. In 2022, researchers showed that by giving a large model just eight examples of problems solved step by step, its results in elementary mathematics improved sharply. This is called chain of thought."}
-      },
+      {"kind":"p","text":{"fr":"Posez à quelqu'un : « Un train part à 14 h 10 et arrive à 16 h 45, combien dure le trajet ? ». La plupart des gens ne répondent pas d'un bloc : ils décomposent, deux heures jusqu'à 16 h 10, puis trente-cinq minutes. Un modèle de langage a la même difficulté, avec une contrainte en plus : il consacre à peu près la même quantité de calcul à chaque jeton. Pour une question difficile, répondre en un seul mot, c'est réfléchir en un seul pas.","en":"Ask someone: \"A train leaves at 2:10 pm and arrives at 4:45 pm, how long is the journey?\". Most people do not answer in one go: they break it down, two hours to 4:10, then thirty-five minutes. A language model has the same difficulty, with one more constraint: it spends roughly the same amount of computation on each token. For a hard question, answering in a single word means thinking in a single step."}},
+      {"kind":"p","text":{"fr":"Écrire des étapes intermédiaires change tout. Chaque étape écrite rejoint le contexte, et le jeton suivant peut s'appuyer dessus. Le modèle se donne ainsi plus de calcul et un brouillon où poser ses résultats partiels. En 2022, des chercheurs ont montré qu'en donnant à un grand modèle seulement huit exemples de problèmes résolus étape par étape, on améliorait fortement ses résultats en mathématiques élémentaires. On appelle cela la chaîne de pensée.","en":"Writing intermediate steps changes everything. Each step written joins the context, and the next token can build on it. The model thus gives itself more computation and a scratchpad to put its partial results on. In 2022, researchers showed that by giving a large model just eight examples of problems solved step by step, its results in elementary mathematics improved sharply. This is called chain of thought."}},
       {
        "kind": "figure",
        "value": {"fr":"17,7 % → 78,7 %","en":"17.7 % → 78.7 %"},
@@ -1307,27 +908,15 @@
     {
      "title": {"fr":"Les modèles qui réfléchissent","en":"Models that reflect"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Depuis, les modèles sont entraînés à produire d'eux-mêmes une phase de réflexion avant de répondre. Pendant cette phase, ils posent le problème, essaient une piste, vérifient un calcul, reviennent en arrière si quelque chose cloche, puis rédigent une réponse plus courte et plus sûre. Cet entraînement récompense les raisonnements qui aboutissent à une réponse juste et vérifiable, en mathématiques ou en programmation par exemple.","en":"Since then, models have been trained to produce a reflection phase of their own before answering. During this phase, they lay out the problem, try a lead, check a calculation, go back if something is wrong, then write a shorter and safer answer. This training rewards reasoning that leads to a right, checkable answer, in mathematics or programming for example."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Le résultat est spectaculaire sur les tâches qui demandent plusieurs étapes : problèmes de mathématiques, programmes à écrire ou à corriger, planification d'un voyage avec des contraintes, analyse d'un tableau. Le modèle ne devient pas plus savant ; il apprend à mieux utiliser ce qu'il sait, en s'organisant.","en":"The result is spectacular on tasks that need several steps: mathematics problems, programs to write or fix, planning a trip with constraints, analysing a table. The model does not become more knowledgeable; it learns to make better use of what it knows, by organising itself."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Il faut toutefois garder la tête froide. Ce « raisonnement » reste une suite de jetons prédits : il peut contenir des erreurs, et le texte affiché ne décrit pas forcément fidèlement le calcul réel du réseau. Une réflexion longue n'est pas une preuve. Pour un résultat important, on vérifie le résultat, pas seulement la démarche.","en":"We must keep a cool head, though. This \"reasoning\" remains a sequence of predicted tokens: it can contain errors, and the displayed text does not necessarily describe the network's real computation faithfully. A long reflection is not a proof. For an important result, you check the result, not just the method."}
-      }
+      {"kind":"p","text":{"fr":"Depuis, les modèles sont entraînés à produire d'eux-mêmes une phase de réflexion avant de répondre. Pendant cette phase, ils posent le problème, essaient une piste, vérifient un calcul, reviennent en arrière si quelque chose cloche, puis rédigent une réponse plus courte et plus sûre. Cet entraînement récompense les raisonnements qui aboutissent à une réponse juste et vérifiable, en mathématiques ou en programmation par exemple.","en":"Since then, models have been trained to produce a reflection phase of their own before answering. During this phase, they lay out the problem, try a lead, check a calculation, go back if something is wrong, then write a shorter and safer answer. This training rewards reasoning that leads to a right, checkable answer, in mathematics or programming for example."}},
+      {"kind":"p","text":{"fr":"Le résultat est spectaculaire sur les tâches qui demandent plusieurs étapes : problèmes de mathématiques, programmes à écrire ou à corriger, planification d'un voyage avec des contraintes, analyse d'un tableau. Le modèle ne devient pas plus savant ; il apprend à mieux utiliser ce qu'il sait, en s'organisant.","en":"The result is spectacular on tasks that need several steps: mathematics problems, programs to write or fix, planning a trip with constraints, analysing a table. The model does not become more knowledgeable; it learns to make better use of what it knows, by organising itself."}},
+      {"kind":"p","text":{"fr":"Il faut toutefois garder la tête froide. Ce « raisonnement » reste une suite de jetons prédits : il peut contenir des erreurs, et le texte affiché ne décrit pas forcément fidèlement le calcul réel du réseau. Une réflexion longue n'est pas une preuve. Pour un résultat important, on vérifie le résultat, pas seulement la démarche.","en":"We must keep a cool head, though. This \"reasoning\" remains a sequence of predicted tokens: it can contain errors, and the displayed text does not necessarily describe the network's real computation faithfully. A long reflection is not a proof. For an important result, you check the result, not just the method."}}
      ]
     },
     {
      "title": {"fr":"Remettez les étapes dans l'ordre","en":"Put the steps back in order"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Voici le raisonnement du trajet en train, mélangé. Remettez les étapes dans un ordre qui permet à chacune de s'appuyer sur la précédente, comme le ferait une chaîne de pensée, puis vérifiez.","en":"Here is the train journey reasoning, shuffled. Put the steps back in an order that lets each one build on the previous one, as a chain of thought would, then check."}
-      },
+      {"kind":"p","text":{"fr":"Voici le raisonnement du trajet en train, mélangé. Remettez les étapes dans un ordre qui permet à chacune de s'appuyer sur la précédente, comme le ferait une chaîne de pensée, puis vérifiez.","en":"Here is the train journey reasoning, shuffled. Put the steps back in an order that lets each one build on the previous one, as a chain of thought would, then check."}},
       {
        "kind": "widget",
        "key": "reason-steps",
@@ -1338,43 +927,24 @@
           "id": "reperer",
           "text": {"fr":"Repérer l'heure de départ (14 h 10) et l'heure d'arrivée (16 h 45).","en":"Identify the departure time (2:10 pm) and the arrival time (4:45 pm)."}
          },
-         {
-          "id": "heures",
-          "text": {"fr":"Compter les heures entières : de 14 h 10 à 16 h 10, 2 heures.","en":"Count the whole hours: from 2:10 to 4:10, 2 hours."}
-         },
+         {"id":"heures","text":{"fr":"Compter les heures entières : de 14 h 10 à 16 h 10, 2 heures.","en":"Count the whole hours: from 2:10 to 4:10, 2 hours."}},
          {
           "id": "minutes",
           "text": {"fr":"Compter les minutes restantes : de 16 h 10 à 16 h 45, 35 minutes.","en":"Count the remaining minutes: from 4:10 to 4:45, 35 minutes."}
          },
-         {
-          "id": "total",
-          "text": {"fr":"Additionner : 2 heures et 35 minutes.","en":"Add up: 2 hours and 35 minutes."}
-         },
-         {
-          "id": "verifier",
-          "text": {"fr":"Vérifier : 14 h 10 plus 2 h 35 donne bien 16 h 45.","en":"Check: 2:10 pm plus 2 h 35 does give 4:45 pm."}
-         }
+         {"id":"total","text":{"fr":"Additionner : 2 heures et 35 minutes.","en":"Add up: 2 hours and 35 minutes."}},
+         {"id":"verifier","text":{"fr":"Vérifier : 14 h 10 plus 2 h 35 donne bien 16 h 45.","en":"Check: 2:10 pm plus 2 h 35 does give 4:45 pm."}}
         ]
        }
       },
-      {
-       "kind": "tip",
-       "mood": "thinking",
-       "text": {"fr":"La dernière étape, la vérification, est celle que les modèles qui réfléchissent apprennent à ne pas oublier. Elle coûte quelques jetons, et elle rattrape bien des erreurs.","en":"The last step, the check, is the one reflecting models learn not to forget. It costs a few tokens, and it catches many errors."}
-      }
+      {"kind":"tip","mood":"thinking","text":{"fr":"La dernière étape, la vérification, est celle que les modèles qui réfléchissent apprennent à ne pas oublier. Elle coûte quelques jetons, et elle rattrape bien des erreurs.","en":"The last step, the check, is the one reflecting models learn not to forget. It costs a few tokens, and it catches many errors."}}
      ]
     },
     {
      "title": {"fr":"Le prix de la réflexion","en":"The price of reflection"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Réfléchir, pour un modèle, c'est écrire. Et chaque jeton écrit est un passage complet dans le réseau. Une phase de réflexion peut multiplier par plusieurs, parfois par dizaines, le nombre de jetons produits pour une même question. Elle allonge aussi le temps d'attente. Sur une question simple, c'est de l'énergie dépensée pour rien ; sur un problème difficile, c'est un excellent investissement.","en":"Reflecting, for a model, means writing. And every token written is a full pass through the network. A reflection phase can multiply the number of tokens produced for the same question by several times, sometimes by tens. It also lengthens the wait. On a simple question, that is energy spent for nothing; on a hard problem, it is an excellent investment."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Ce calcul au moment de répondre ouvre même une voie prometteuse pour les modèles légers. Une étude présentée en 2025 montre que, sur des problèmes à la portée d'un petit modèle, bien répartir un effort de réflexion supplémentaire peut faire mieux qu'un modèle quatorze fois plus grand, à calcul égal. Un modèle compact qui réfléchit quand il le faut peut donc rivaliser avec un géant qui calcule lourdement à chaque mot.","en":"This computation at answer time even opens a promising path for light models. A study presented in 2025 shows that, on problems within reach of a small model, sharing out extra reflection effort well can beat a model fourteen times larger, for the same compute. A compact model that reflects when needed can therefore rival a giant that computes heavily for every word."}
-      },
+      {"kind":"p","text":{"fr":"Réfléchir, pour un modèle, c'est écrire. Et chaque jeton écrit est un passage complet dans le réseau. Une phase de réflexion peut multiplier par plusieurs, parfois par dizaines, le nombre de jetons produits pour une même question. Elle allonge aussi le temps d'attente. Sur une question simple, c'est de l'énergie dépensée pour rien ; sur un problème difficile, c'est un excellent investissement.","en":"Reflecting, for a model, means writing. And every token written is a full pass through the network. A reflection phase can multiply the number of tokens produced for the same question by several times, sometimes by tens. It also lengthens the wait. On a simple question, that is energy spent for nothing; on a hard problem, it is an excellent investment."}},
+      {"kind":"p","text":{"fr":"Ce calcul au moment de répondre ouvre même une voie prometteuse pour les modèles légers. Une étude présentée en 2025 montre que, sur des problèmes à la portée d'un petit modèle, bien répartir un effort de réflexion supplémentaire peut faire mieux qu'un modèle quatorze fois plus grand, à calcul égal. Un modèle compact qui réfléchit quand il le faut peut donc rivaliser avec un géant qui calcule lourdement à chaque mot.","en":"This computation at answer time even opens a promising path for light models. A study presented in 2025 shows that, on problems within reach of a small model, sharing out extra reflection effort well can beat a model fourteen times larger, for the same compute. A compact model that reflects when needed can therefore rival a giant that computes heavily for every word."}},
       {
        "kind": "figure",
        "value": {"fr":"14 fois","en":"14 times"},
@@ -1386,10 +956,7 @@
     {
      "title": {"fr":"La juste réflexion","en":"The right amount of reflection"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"La bonne pratique tient en une phrase : réfléchir autant que la tâche le demande, pas plus. Voici des repères :","en":"Good practice fits in one sentence: reflect as much as the task requires, no more. Here are some guidelines:"}
-      },
+      {"kind":"p","text":{"fr":"La bonne pratique tient en une phrase : réfléchir autant que la tâche le demande, pas plus. Voici des repères :","en":"Good practice fits in one sentence: reflect as much as the task requires, no more. Here are some guidelines:"}},
       {
        "kind": "list",
        "items": [
@@ -1398,14 +965,8 @@
         {"fr":"Une réflexion longue pour un problème de mathématiques, un programme à corriger, une planification en plusieurs étapes.","en":"A long reflection for a mathematics problem, a program to fix, multi-step planning."}
        ]
       },
-      {
-       "kind": "p",
-       "text": {"fr":"Essayez une consigne courte, puis demandez une seconde réponse accompagnée d’une vérification précise. Sur une question de budget, demandez par exemple de montrer les sous-totaux et de vérifier les unités. Notez le temps supplémentaire, puis contrôlez les deux résultats avec un tableur. La réponse la plus longue vous aide-t-elle à trouver une erreur ? Pouvez-vous reprendre le calcul sans faire confiance à la conclusion ?","en":"Try a short prompt, then request a second answer with a specific check. For a budget question, ask for subtotals and a check of the units. Record the extra time, then verify both answers with a spreadsheet. Does the longer answer help you find an error? Can you reproduce the calculation without trusting the conclusion?"}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Vous aussi, vous pouvez doser. Pour une question simple, demandez une réponse directe et courte. Pour un problème délicat, demandez au contraire de détailler les étapes, puis de vérifier le résultat par un autre chemin. Une consigne claire évite au modèle de réfléchir longuement à ce que vous vouliez dire.","en":"You can dose it too. For a simple question, ask for a short, direct answer. For a tricky problem, ask instead for the steps in detail, then for the result to be checked another way. A clear instruction spares the model from reflecting at length on what you meant."}
-      },
+      {"kind":"p","text":{"fr":"Essayez une consigne courte, puis demandez une seconde réponse accompagnée d’une vérification précise. Sur une question de budget, demandez par exemple de montrer les sous-totaux et de vérifier les unités. Notez le temps supplémentaire, puis contrôlez les deux résultats avec un tableur. La réponse la plus longue vous aide-t-elle à trouver une erreur ? Pouvez-vous reprendre le calcul sans faire confiance à la conclusion ?","en":"Try a short prompt, then request a second answer with a specific check. For a budget question, ask for subtotals and a check of the units. Record the extra time, then verify both answers with a spreadsheet. Does the longer answer help you find an error? Can you reproduce the calculation without trusting the conclusion?"}},
+      {"kind":"p","text":{"fr":"Vous aussi, vous pouvez doser. Pour une question simple, demandez une réponse directe et courte. Pour un problème délicat, demandez au contraire de détailler les étapes, puis de vérifier le résultat par un autre chemin. Une consigne claire évite au modèle de réfléchir longuement à ce que vous vouliez dire.","en":"You can dose it too. For a simple question, ask for a short, direct answer. For a tricky problem, ask instead for the steps in detail, then for the result to be checked another way. A clear instruction spares the model from reflecting at length on what you meant."}},
       {
        "kind": "unesco",
        "principle": 1,
@@ -1421,26 +982,11 @@
     {"fr":"Réfléchir coûte des jetons et de l'énergie : la juste réflexion dépend de la difficulté de la tâche.","en":"Reflecting costs tokens and energy: the right amount depends on how hard the task is."}
    ],
    "glossary": [
-    {
-     "term": {"fr":"Chaîne de pensée","en":"Chain of thought"},
-     "def": {"fr":"Suite d'étapes intermédiaires écrites par le modèle avant sa réponse.","en":"Sequence of intermediate steps written by the model before its answer."}
-    },
-    {
-     "term": {"fr":"Phase de réflexion","en":"Reflection phase"},
-     "def": {"fr":"Texte de travail produit par un modèle entraîné à raisonner avant de répondre.","en":"Working text produced by a model trained to reason before answering."}
-    },
-    {
-     "term": {"fr":"Calcul au moment de répondre","en":"Test-time compute"},
-     "def": {"fr":"Effort de calcul dépensé pendant la réponse plutôt que pendant l'entraînement.","en":"Computation effort spent while answering rather than during training."}
-    },
-    {
-     "term": {"fr":"Vérification","en":"Verification"},
-     "def": {"fr":"Étape qui contrôle un résultat par un autre chemin avant de le donner.","en":"Step that checks a result by another route before giving it."}
-    },
-    {
-     "term": {"fr":"Proportionnalité","en":"Proportionality"},
-     "def": {"fr":"Principe qui ajuste les moyens engagés au but poursuivi.","en":"Principle that matches the means used to the aim pursued."}
-    }
+    {"term":{"fr":"Chaîne de pensée","en":"Chain of thought"},"def":{"fr":"Suite d'étapes intermédiaires écrites par le modèle avant sa réponse.","en":"Sequence of intermediate steps written by the model before its answer."}},
+    {"term":{"fr":"Phase de réflexion","en":"Reflection phase"},"def":{"fr":"Texte de travail produit par un modèle entraîné à raisonner avant de répondre.","en":"Working text produced by a model trained to reason before answering."}},
+    {"term":{"fr":"Calcul au moment de répondre","en":"Test-time compute"},"def":{"fr":"Effort de calcul dépensé pendant la réponse plutôt que pendant l'entraînement.","en":"Computation effort spent while answering rather than during training."}},
+    {"term":{"fr":"Vérification","en":"Verification"},"def":{"fr":"Étape qui contrôle un résultat par un autre chemin avant de le donner.","en":"Step that checks a result by another route before giving it."}},
+    {"term":{"fr":"Proportionnalité","en":"Proportionality"},"def":{"fr":"Principe qui ajuste les moyens engagés au but poursuivi.","en":"Principle that matches the means used to the aim pursued."}}
    ],
    "check": [
     {
@@ -1484,13 +1030,7 @@
     }
    ],
    "tryIt": {"fr":"Résous ce problème étape par étape, puis vérifie ton résultat par un autre chemin : [Un vélo coûte 240 euros après une remise de 20 %. Quel était son prix avant la remise ?]","en":"Solve this problem step by step, then check your result another way: [A bike costs 240 euros after a 20 % discount. What was its price before the discount?]"},
-   "sources": [
-    "wei-2022",
-    "kojima-2022",
-    "snell-2024",
-    "unesco-2021",
-    "luccioni-2024"
-   ]
+   "sources": ["wei-2022","kojima-2022","snell-2024","unesco-2021","luccioni-2024"]
   },
   {
    "id": "outils-agents",
@@ -1503,14 +1043,8 @@
     {
      "title": {"fr":"Un modèle qui sait demander","en":"A model that knows how to ask"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Un modèle de langage prédit des mots. Il excelle à reformuler, résumer, expliquer ou rédiger. Mais trois choses lui échappent par nature : le calcul exact, car il devine des chiffres plutôt qu'il ne les calcule ; l'actualité, car ses connaissances s'arrêtent à la date de son corpus ; et le monde réel, car il ne voit ni votre agenda ni la météo de demain.","en":"A language model predicts words. It excels at rewording, summarising, explaining or drafting. But three things escape it by nature: exact calculation, because it guesses digits rather than computing them; current events, because its knowledge stops at the date of its corpus; and the real world, because it sees neither your calendar nor tomorrow's weather."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"La solution est élégante : apprendre au modèle à demander de l'aide. En 2023, des chercheurs ont montré qu'un modèle pouvait apprendre de lui-même quand appeler une calculatrice, un moteur de recherche, un traducteur ou un calendrier, et comment intégrer la réponse dans son texte. Résultat : un modèle de taille modeste, bien outillé, rivalise souvent avec des modèles bien plus grands.","en":"The solution is elegant: teach the model to ask for help. In 2023, researchers showed that a model could learn by itself when to call a calculator, a search engine, a translator or a calendar, and how to fit the answer into its text. The result: a modest-sized model, well equipped, often rivals much larger models."}
-      },
+      {"kind":"p","text":{"fr":"Un modèle de langage prédit des mots. Il excelle à reformuler, résumer, expliquer ou rédiger. Mais trois choses lui échappent par nature : le calcul exact, car il devine des chiffres plutôt qu'il ne les calcule ; l'actualité, car ses connaissances s'arrêtent à la date de son corpus ; et le monde réel, car il ne voit ni votre agenda ni la météo de demain.","en":"A language model predicts words. It excels at rewording, summarising, explaining or drafting. But three things escape it by nature: exact calculation, because it guesses digits rather than computing them; current events, because its knowledge stops at the date of its corpus; and the real world, because it sees neither your calendar nor tomorrow's weather."}},
+      {"kind":"p","text":{"fr":"La solution est élégante : apprendre au modèle à demander de l'aide. En 2023, des chercheurs ont montré qu'un modèle pouvait apprendre de lui-même quand appeler une calculatrice, un moteur de recherche, un traducteur ou un calendrier, et comment intégrer la réponse dans son texte. Résultat : un modèle de taille modeste, bien outillé, rivalise souvent avec des modèles bien plus grands.","en":"The solution is elegant: teach the model to ask for help. In 2023, researchers showed that a model could learn by itself when to call a calculator, a search engine, a translator or a calendar, and how to fit the answer into its text. The result: a modest-sized model, well equipped, often rivals much larger models."}},
       {
        "kind": "figure",
        "value": {"fr":"6,7 milliards","en":"6.7 billion"},
@@ -1522,10 +1056,7 @@
     {
      "title": {"fr":"Comment se passe un appel d'outil","en":"How a tool call works"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Aujourd'hui, les assistants appellent leurs outils de façon structurée. On décrit au modèle chaque outil disponible : son nom, ce qu'il fait, les informations qu'il attend. Quand une demande le justifie, le modèle n'écrit pas la réponse : il écrit une requête bien formée, que le programme autour de lui exécute.","en":"Today, assistants call their tools in a structured way. Each available tool is described to the model: its name, what it does, the information it expects. When a request warrants it, the model does not write the answer: it writes a well-formed request, which the program around it executes."}
-      },
+      {"kind":"p","text":{"fr":"Aujourd'hui, les assistants appellent leurs outils de façon structurée. On décrit au modèle chaque outil disponible : son nom, ce qu'il fait, les informations qu'il attend. Quand une demande le justifie, le modèle n'écrit pas la réponse : il écrit une requête bien formée, que le programme autour de lui exécute.","en":"Today, assistants call their tools in a structured way. Each available tool is described to the model: its name, what it does, the information it expects. When a request warrants it, the model does not write the answer: it writes a well-formed request, which the program around it executes."}},
       {
        "kind": "list",
        "items": [
@@ -1535,19 +1066,13 @@
         {"fr":"Le modèle lit ce résultat et rédige sa réponse en s'appuyant dessus.","en":"The model reads this result and writes its answer based on it."}
        ]
       },
-      {
-       "kind": "p",
-       "text": {"fr":"Le programme qui coordonne les appels peut vérifier les droits et contrôler le format des résultats. Par exemple, il peut refuser une demande de prix qui ne précise aucune devise. Il reste à vérifier que le prix correspond au bon produit. Pour cela, retrouvez la référence et la date indiquées par le fournisseur.","en":"The program coordinating tool calls can check permissions and verify the format of results. For instance, it might reject a price request that specifies no currency. You still need to check whether the price is for the right product. Find the item reference and date provided by the supplier."}
-      }
+      {"kind":"p","text":{"fr":"Le programme qui coordonne les appels peut vérifier les droits et contrôler le format des résultats. Par exemple, il peut refuser une demande de prix qui ne précise aucune devise. Il reste à vérifier que le prix correspond au bon produit. Pour cela, retrouvez la référence et la date indiquées par le fournisseur.","en":"The program coordinating tool calls can check permissions and verify the format of results. For instance, it might reject a price request that specifies no currency. You still need to check whether the price is for the right product. Find the item reference and date provided by the supplier."}}
      ]
     },
     {
      "title": {"fr":"Modèle ou outil ?","en":"Model or tool?"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Pour chaque tâche, décidez qui doit s'en charger : le modèle, qui manie la langue, ou un outil, qui calcule, cherche ou consulte une donnée à jour. Puis vérifiez.","en":"For each task, decide who should handle it: the model, which handles language, or a tool, which computes, searches or looks up up-to-date data. Then check."}
-      },
+      {"kind":"p","text":{"fr":"Pour chaque tâche, décidez qui doit s'en charger : le modèle, qui manie la langue, ou un outil, qui calcule, cherche ou consulte une donnée à jour. Puis vérifiez.","en":"For each task, decide who should handle it: the model, which handles language, or a tool, which computes, searches or looks up up-to-date data. Then check."}},
       {
        "kind": "widget",
        "key": "who-does-what",
@@ -1593,37 +1118,21 @@
         ]
        }
       },
-      {
-       "kind": "tip",
-       "mood": "happy",
-       "text": {"fr":"Le bon réflexe : la langue au modèle, les chiffres et les faits du jour aux outils.","en":"The right reflex: language to the model, figures and today's facts to the tools."}
-      }
+      {"kind":"tip","mood":"happy","text":{"fr":"Le bon réflexe : la langue au modèle, les chiffres et les faits du jour aux outils.","en":"The right reflex: language to the model, figures and today's facts to the tools."}}
      ]
     },
     {
      "title": {"fr":"Chercher avant de répondre","en":"Searching before answering"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Un outil particulier mérite sa place : la recherche documentaire. Plutôt que de répondre de mémoire, le modèle commence par retrouver les passages utiles dans une base de documents, les place dans son contexte, puis rédige sa réponse en s'appuyant sur eux. Cette méthode, décrite en 2020, porte un nom un peu technique : la génération augmentée par la recherche.","en":"One tool deserves a special place: document search. Rather than answering from memory, the model first retrieves the useful passages from a document base, places them in its context, then writes its answer based on them. This method, described in 2020, has a somewhat technical name: retrieval-augmented generation."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"La recherche permet de consulter des documents récents, parfois publiés après l’entraînement. Quand une bibliothèque change ses horaires, on peut actualiser le document de référence. Encore faut-il que le système retrouve la nouvelle fiche au moment de la question. Ouvrez la source citée et vérifiez sa période de validité.","en":"Retrieval can bring in recent documents, including some published after training. When a library changes its hours, the source document can be updated. The system still needs to retrieve the latest sheet when answering. Open the cited source and check its dates."}
-      }
+      {"kind":"p","text":{"fr":"Un outil particulier mérite sa place : la recherche documentaire. Plutôt que de répondre de mémoire, le modèle commence par retrouver les passages utiles dans une base de documents, les place dans son contexte, puis rédige sa réponse en s'appuyant sur eux. Cette méthode, décrite en 2020, porte un nom un peu technique : la génération augmentée par la recherche.","en":"One tool deserves a special place: document search. Rather than answering from memory, the model first retrieves the useful passages from a document base, places them in its context, then writes its answer based on them. This method, described in 2020, has a somewhat technical name: retrieval-augmented generation."}},
+      {"kind":"p","text":{"fr":"La recherche permet de consulter des documents récents, parfois publiés après l’entraînement. Quand une bibliothèque change ses horaires, on peut actualiser le document de référence. Encore faut-il que le système retrouve la nouvelle fiche au moment de la question. Ouvrez la source citée et vérifiez sa période de validité.","en":"Retrieval can bring in recent documents, including some published after training. When a library changes its hours, the source document can be updated. The system still needs to retrieve the latest sheet when answering. Open the cited source and check its dates."}}
      ]
     },
     {
      "title": {"fr":"Les agents : enchaîner les outils","en":"Agents: chaining tools"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Un agent va plus loin : il enchaîne plusieurs outils pour atteindre un but. Il alterne réflexion et action. Il pense à l'étape suivante, agit avec un outil, observe le résultat, puis recommence jusqu'à la fin de la tâche. Cette boucle a été décrite en 2023 sous le nom de ReAct, pour raisonner et agir. Pour préparer une réunion, un agent peut consulter l'agenda, retrouver le dernier compte rendu, puis rédiger un ordre du jour.","en":"An agent goes further: it chains several tools to reach a goal. It alternates reflection and action. It thinks about the next step, acts with a tool, observes the result, then starts again until the task is done. This loop was described in 2023 under the name ReAct, for reasoning and acting. To prepare a meeting, an agent can check the calendar, find the latest minutes, then draft an agenda."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Plus un agent peut agir, plus il importe de limiter les droits confiés. Une page web peut contenir des instructions qui cherchent à détourner la tâche. Pour préparer un courriel, donnez accès au strict nécessaire et gardez la main sur l’envoi. Contrôlez vous-même l’adresse, la pièce jointe et le contenu du message.","en":"The more actions an agent can take, the more important it becomes to limit permissions. A web page can contain instructions intended to divert the task. To draft an email, grant only the access needed and keep control of sending. Check the address, attachment and text yourself."}
-      },
+      {"kind":"p","text":{"fr":"Un agent va plus loin : il enchaîne plusieurs outils pour atteindre un but. Il alterne réflexion et action. Il pense à l'étape suivante, agit avec un outil, observe le résultat, puis recommence jusqu'à la fin de la tâche. Cette boucle a été décrite en 2023 sous le nom de ReAct, pour raisonner et agir. Pour préparer une réunion, un agent peut consulter l'agenda, retrouver le dernier compte rendu, puis rédiger un ordre du jour.","en":"An agent goes further: it chains several tools to reach a goal. It alternates reflection and action. It thinks about the next step, acts with a tool, observes the result, then starts again until the task is done. This loop was described in 2023 under the name ReAct, for reasoning and acting. To prepare a meeting, an agent can check the calendar, find the latest minutes, then draft an agenda."}},
+      {"kind":"p","text":{"fr":"Plus un agent peut agir, plus il importe de limiter les droits confiés. Une page web peut contenir des instructions qui cherchent à détourner la tâche. Pour préparer un courriel, donnez accès au strict nécessaire et gardez la main sur l’envoi. Contrôlez vous-même l’adresse, la pièce jointe et le contenu du message.","en":"The more actions an agent can take, the more important it becomes to limit permissions. A web page can contain instructions intended to divert the task. To draft an email, grant only the access needed and keep control of sending. Check the address, attachment and text yourself."}},
       {
        "kind": "unesco",
        "principle": 6,
@@ -1634,14 +1143,8 @@
     {
      "title": {"fr":"Plus d'outils, moins de calcul","en":"More tools, less computation"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Les outils rendent les réponses plus justes, et ils les rendent aussi plus sobres. Une calculatrice obtient un résultat exact en une fraction de seconde, pour une énergie infime, là où un modèle devrait produire chiffre après chiffre en risquant l'erreur. Un service météo donne la bonne réponse du premier coup. Chaque fois qu'un outil fait le travail, le modèle écrit moins et devine moins.","en":"Tools make answers more accurate, and they also make them more frugal. A calculator gets an exact result in a fraction of a second, for a tiny amount of energy, where a model would have to produce digit after digit at the risk of error. A weather service gives the right answer the first time. Every time a tool does the work, the model writes less and guesses less."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Pour préparer une randonnée, vous pouvez réunir un itinéraire, une carte et un bulletin météo. Vérifiez l’heure de mise à jour et l’échelle de la carte. Si l’assistant vous propose un sentier dont la fermeture vient d’être annoncée, corrigez l’itinéraire avant de le partager. L’utilité de chaque outil dépend des données disponibles et de leur actualité.","en":"To plan a hike, combine a route, a map and a weather bulletin. Check the update time and map scale. If an assistant suggests a trail whose closure was just announced, correct the route before sharing it. Each tool depends on available, current data."}
-      }
+      {"kind":"p","text":{"fr":"Les outils rendent les réponses plus justes, et ils les rendent aussi plus sobres. Une calculatrice obtient un résultat exact en une fraction de seconde, pour une énergie infime, là où un modèle devrait produire chiffre après chiffre en risquant l'erreur. Un service météo donne la bonne réponse du premier coup. Chaque fois qu'un outil fait le travail, le modèle écrit moins et devine moins.","en":"Tools make answers more accurate, and they also make them more frugal. A calculator gets an exact result in a fraction of a second, for a tiny amount of energy, where a model would have to produce digit after digit at the risk of error. A weather service gives the right answer the first time. Every time a tool does the work, the model writes less and guesses less."}},
+      {"kind":"p","text":{"fr":"Pour préparer une randonnée, vous pouvez réunir un itinéraire, une carte et un bulletin météo. Vérifiez l’heure de mise à jour et l’échelle de la carte. Si l’assistant vous propose un sentier dont la fermeture vient d’être annoncée, corrigez l’itinéraire avant de le partager. L’utilité de chaque outil dépend des données disponibles et de leur actualité.","en":"To plan a hike, combine a route, a map and a weather bulletin. Check the update time and map scale. If an assistant suggests a trail whose closure was just announced, correct the route before sharing it. Each tool depends on available, current data."}}
      ]
     }
    ],
@@ -1652,30 +1155,12 @@
     {"fr":"Un agent enchaîne les outils ; les décisions qui engagent restent humaines.","en":"An agent chains tools; decisions that commit you stay human."}
    ],
    "glossary": [
-    {
-     "term": {"fr":"Outil","en":"Tool"},
-     "def": {"fr":"Programme que le modèle peut appeler : calculatrice, recherche, météo, carte, agenda.","en":"Program the model can call: calculator, search, weather, map, calendar."}
-    },
-    {
-     "term": {"fr":"Appel d'outil","en":"Tool call"},
-     "def": {"fr":"Requête structurée écrite par le modèle, avec le nom de l'outil et ses paramètres.","en":"Structured request written by the model, with the tool's name and its parameters."}
-    },
-    {
-     "term": {"fr":"Harnais","en":"Harness"},
-     "def": {"fr":"Programme qui entoure le modèle, exécute les outils et vérifie les résultats.","en":"Program around the model that runs the tools and checks the results."}
-    },
-    {
-     "term": {"fr":"Génération augmentée par la recherche","en":"Retrieval-augmented generation"},
-     "def": {"fr":"Méthode où le modèle retrouve des passages de documents avant de rédiger sa réponse.","en":"Method where the model retrieves passages from documents before writing its answer."}
-    },
-    {
-     "term": {"fr":"Agent","en":"Agent"},
-     "def": {"fr":"Système qui enchaîne réflexion et actions avec des outils pour atteindre un but.","en":"System that chains reflection and actions with tools to reach a goal."}
-    },
-    {
-     "term": {"fr":"Injection d'instructions","en":"Prompt injection"},
-     "def": {"fr":"Consignes cachées dans un contenu lu, qui tentent de détourner l'assistant.","en":"Instructions hidden in content that is read, trying to hijack the assistant."}
-    }
+    {"term":{"fr":"Outil","en":"Tool"},"def":{"fr":"Programme que le modèle peut appeler : calculatrice, recherche, météo, carte, agenda.","en":"Program the model can call: calculator, search, weather, map, calendar."}},
+    {"term":{"fr":"Appel d'outil","en":"Tool call"},"def":{"fr":"Requête structurée écrite par le modèle, avec le nom de l'outil et ses paramètres.","en":"Structured request written by the model, with the tool's name and its parameters."}},
+    {"term":{"fr":"Harnais","en":"Harness"},"def":{"fr":"Programme qui entoure le modèle, exécute les outils et vérifie les résultats.","en":"Program around the model that runs the tools and checks the results."}},
+    {"term":{"fr":"Génération augmentée par la recherche","en":"Retrieval-augmented generation"},"def":{"fr":"Méthode où le modèle retrouve des passages de documents avant de rédiger sa réponse.","en":"Method where the model retrieves passages from documents before writing its answer."}},
+    {"term":{"fr":"Agent","en":"Agent"},"def":{"fr":"Système qui enchaîne réflexion et actions avec des outils pour atteindre un but.","en":"System that chains reflection and actions with tools to reach a goal."}},
+    {"term":{"fr":"Injection d'instructions","en":"Prompt injection"},"def":{"fr":"Consignes cachées dans un contenu lu, qui tentent de détourner l'assistant.","en":"Instructions hidden in content that is read, trying to hijack the assistant."}}
    ],
    "check": [
     {
@@ -1719,13 +1204,7 @@
     }
    ],
    "tryIt": {"fr":"Combien font [17,5 %] de [1 284 euros] ? Utilise un outil de calcul, puis explique en une phrase comment tu as obtenu le résultat.","en":"What is [17.5 %] of [1,284 euros]? Use a calculation tool, then explain in one sentence how you got the result."},
-   "sources": [
-    "schick-2023",
-    "lewis-2020",
-    "yao-2023",
-    "unesco-2021",
-    "anssi-2024"
-   ]
+   "sources": ["schick-2023","lewis-2020","yao-2023","unesco-2021","anssi-2024"]
   }
  ]
 }

@@ -17,28 +17,15 @@
     {
      "title": {"fr":"Un mot qui fait rêver… et peur","en":"A word that inspires dreams… and fear"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Le mot « intelligence artificielle » arrive souvent chargé d'images de cinéma : des robots qui pensent, des ordinateurs qui prennent le pouvoir, des machines qui comprennent tout. La réalité est à la fois plus modeste et plus passionnante. L'intelligence artificielle, ou IA, est d'abord une famille de techniques informatiques. Elles permettent à une machine de réaliser des tâches que l'on associait jusque-là à l'intelligence humaine : reconnaître une image, comprendre une phrase, traduire un texte, prévoir une valeur, recommander un film ou rédiger une réponse.","en":"The words \"artificial intelligence\" often come loaded with film images: thinking robots, computers taking over, machines that understand everything. Reality is both more modest and more exciting. Artificial intelligence, or AI, is first of all a family of computing techniques. They let a machine perform tasks we used to associate with human intelligence: recognising an image, understanding a sentence, translating a text, forecasting a value, recommending a film or writing an answer."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Il n'y a pas de magie là-dedans. Il y a des données, des calculs et des méthodes mises au point par des chercheuses et des chercheurs depuis plus de soixante-dix ans. Comprendre ces méthodes, même sans une seule équation, change complètement le regard que l'on porte sur l'IA : on cesse de la craindre ou de la vénérer, et l'on apprend à s'en servir, à la questionner et à choisir quand elle est vraiment utile.","en":"There is no magic in it. There are data, calculations and methods developed by researchers for more than seventy years. Understanding these methods, even without a single equation, completely changes how we look at AI: we stop fearing it or worshipping it, and we learn to use it, to question it and to choose when it is truly useful."}
-      },
-      {
-       "kind": "tip",
-       "mood": "neutral",
-       "text": {"fr":"Le terme « artificial intelligence » apparaît en 1955, dans la proposition d'un atelier d'été à l'université de Dartmouth, aux États-Unis. Nous y reviendrons dans la leçon suivante.","en":"The term \"artificial intelligence\" first appears in 1955, in the proposal for a summer workshop at Dartmouth College in the United States. We come back to it in the next lesson."}
-      }
+      {"kind":"p","text":{"fr":"Le mot « intelligence artificielle » arrive souvent chargé d'images de cinéma : des robots qui pensent, des ordinateurs qui prennent le pouvoir, des machines qui comprennent tout. La réalité est à la fois plus modeste et plus passionnante. L'intelligence artificielle, ou IA, est d'abord une famille de techniques informatiques. Elles permettent à une machine de réaliser des tâches que l'on associait jusque-là à l'intelligence humaine : reconnaître une image, comprendre une phrase, traduire un texte, prévoir une valeur, recommander un film ou rédiger une réponse.","en":"The words \"artificial intelligence\" often come loaded with film images: thinking robots, computers taking over, machines that understand everything. Reality is both more modest and more exciting. Artificial intelligence, or AI, is first of all a family of computing techniques. They let a machine perform tasks we used to associate with human intelligence: recognising an image, understanding a sentence, translating a text, forecasting a value, recommending a film or writing an answer."}},
+      {"kind":"p","text":{"fr":"Il n'y a pas de magie là-dedans. Il y a des données, des calculs et des méthodes mises au point par des chercheuses et des chercheurs depuis plus de soixante-dix ans. Comprendre ces méthodes, même sans une seule équation, change complètement le regard que l'on porte sur l'IA : on cesse de la craindre ou de la vénérer, et l'on apprend à s'en servir, à la questionner et à choisir quand elle est vraiment utile.","en":"There is no magic in it. There are data, calculations and methods developed by researchers for more than seventy years. Understanding these methods, even without a single equation, completely changes how we look at AI: we stop fearing it or worshipping it, and we learn to use it, to question it and to choose when it is truly useful."}},
+      {"kind":"tip","mood":"neutral","text":{"fr":"Le terme « artificial intelligence » apparaît en 1955, dans la proposition d'un atelier d'été à l'université de Dartmouth, aux États-Unis. Nous y reviendrons dans la leçon suivante.","en":"The term \"artificial intelligence\" first appears in 1955, in the proposal for a summer workshop at Dartmouth College in the United States. We come back to it in the next lesson."}}
      ]
     },
     {
      "title": {"fr":"Trois définitions officielles, en mots simples","en":"Three official definitions, in plain words"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Les grandes institutions ont dû définir l'IA pour pouvoir l'encadrer. Leurs définitions se ressemblent beaucoup, et c'est une bonne nouvelle : elles décrivent toutes la même idée.","en":"Major institutions had to define AI in order to govern it. Their definitions are very similar, which is good news: they all describe the same idea."}
-      },
+      {"kind":"p","text":{"fr":"Les grandes institutions ont dû définir l'IA pour pouvoir l'encadrer. Leurs définitions se ressemblent beaucoup, et c'est une bonne nouvelle : elles décrivent toutes la même idée.","en":"Major institutions had to define AI in order to govern it. Their definitions are very similar, which is good news: they all describe the same idea."}},
       {
        "kind": "list",
        "items": [
@@ -47,10 +34,7 @@
         {"fr":"L'OCDE, dont la définition a inspiré l'AI Act, insiste sur le même verbe : un système d'IA infère, à partir de ce qu'on lui donne, comment générer un résultat, avec plus ou moins d'autonomie.","en":"The OECD, whose definition inspired the AI Act, stresses the same verb: an AI system infers, from what it is given, how to generate an output, with more or less autonomy."}
        ]
       },
-      {
-       "kind": "p",
-       "text": {"fr":"Retenez le cœur commun : une IA reçoit des entrées (un texte, une image, des mesures), elle en tire quelque chose qui n'était pas écrit à l'avance (une prédiction, une réponse, une décision) et elle le fait en s'appuyant sur ce qu'elle a appris ou sur des connaissances qu'on lui a données. Un programme qui applique toujours la même règle simple, comme une minuterie qui sonne au bout de dix minutes, n'est pas une IA.","en":"Remember the common core: an AI receives inputs (a text, an image, measurements), it derives something that was not written in advance (a prediction, an answer, a decision) and it does so by relying on what it has learned or on knowledge it was given. A program that always applies the same simple rule, like a timer that rings after ten minutes, is not AI."}
-      },
+      {"kind":"p","text":{"fr":"Retenez le cœur commun : une IA reçoit des entrées (un texte, une image, des mesures), elle en tire quelque chose qui n'était pas écrit à l'avance (une prédiction, une réponse, une décision) et elle le fait en s'appuyant sur ce qu'elle a appris ou sur des connaissances qu'on lui a données. Un programme qui applique toujours la même règle simple, comme une minuterie qui sonne au bout de dix minutes, n'est pas une IA.","en":"Remember the common core: an AI receives inputs (a text, an image, measurements), it derives something that was not written in advance (a prediction, an answer, a decision) and it does so by relying on what it has learned or on knowledge it was given. A program that always applies the same simple rule, like a timer that rings after ten minutes, is not AI."}},
       {
        "kind": "unesco",
        "principle": 9,
@@ -61,29 +45,14 @@
     {
      "title": {"fr":"L'IA dans votre journée","en":"AI in your day"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Vous utilisez probablement l'IA des dizaines de fois par jour sans y penser. Le filtre qui range les courriels indésirables dans un dossier à part a appris à reconnaître le spam à partir de millions d'exemples. Le téléphone qui se déverrouille en voyant votre visage compare votre image à un modèle appris. Les sous-titres automatiques d'une vidéo, la traduction instantanée d'une page, les suggestions de mots du clavier et les recommandations d'une plateforme de musique reposent tous sur des modèles entraînés.","en":"You probably use AI dozens of times a day without thinking about it. The filter that moves junk mail to a separate folder learned to recognise spam from millions of examples. The phone that unlocks when it sees your face compares your image with a learned model. A video's automatic subtitles, the instant translation of a page, the keyboard's word suggestions and a music platform's recommendations all rely on trained models."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"À l'inverse, beaucoup d'appareils « intelligents » n'en contiennent pas. Un thermostat qui coupe le chauffage à 20 °C suit une règle fixe. Une calculatrice applique des opérations exactes. Un tableur qui additionne une colonne ne déduit rien : il exécute. La différence ne tient pas à la complexité de la machine, mais à la façon dont elle produit son résultat.","en":"Conversely, many \"smart\" devices contain none. A thermostat that turns the heating off at 20 °C follows a fixed rule. A calculator applies exact operations. A spreadsheet that adds up a column infers nothing: it executes. The difference is not how complex the machine is, but how it produces its result."}
-      },
+      {"kind":"p","text":{"fr":"Vous utilisez probablement l'IA des dizaines de fois par jour sans y penser. Le filtre qui range les courriels indésirables dans un dossier à part a appris à reconnaître le spam à partir de millions d'exemples. Le téléphone qui se déverrouille en voyant votre visage compare votre image à un modèle appris. Les sous-titres automatiques d'une vidéo, la traduction instantanée d'une page, les suggestions de mots du clavier et les recommandations d'une plateforme de musique reposent tous sur des modèles entraînés.","en":"You probably use AI dozens of times a day without thinking about it. The filter that moves junk mail to a separate folder learned to recognise spam from millions of examples. The phone that unlocks when it sees your face compares your image with a learned model. A video's automatic subtitles, the instant translation of a page, the keyboard's word suggestions and a music platform's recommendations all rely on trained models."}},
+      {"kind":"p","text":{"fr":"À l'inverse, beaucoup d'appareils « intelligents » n'en contiennent pas. Un thermostat qui coupe le chauffage à 20 °C suit une règle fixe. Une calculatrice applique des opérations exactes. Un tableur qui additionne une colonne ne déduit rien : il exécute. La différence ne tient pas à la complexité de la machine, mais à la façon dont elle produit son résultat.","en":"Conversely, many \"smart\" devices contain none. A thermostat that turns the heating off at 20 °C follows a fixed rule. A calculator applies exact operations. A spreadsheet that adds up a column infers nothing: it executes. The difference is not how complex the machine is, but how it produces its result."}},
       {
        "kind": "widget",
        "key": "sort-cards",
        "props": {
         "prompt": {"fr":"Pour chaque objet, choisissez : utilise-t-il de l'IA ?","en":"For each item, choose: does it use AI?"},
-        "columns": [
-         {
-          "id": "ia",
-          "label": {"fr":"Utilise de l'IA","en":"Uses AI"}
-         },
-         {
-          "id": "non",
-          "label": {"fr":"Pas d'IA","en":"No AI"}
-         }
-        ],
+        "columns": [{"id":"ia","label":{"fr":"Utilise de l'IA","en":"Uses AI"}},{"id":"non","label":{"fr":"Pas d'IA","en":"No AI"}}],
         "items": [
          {
           "id": "spam",
@@ -141,32 +110,16 @@
     {
      "title": {"fr":"Que veut dire « intelligence » ici ?","en":"What does \"intelligence\" mean here?"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Quand on parle d'intelligence artificielle, le mot « intelligence » ne désigne pas une conscience, ni des émotions, ni une volonté propre. Il désigne une capacité à accomplir certaines tâches qui, chez un humain, demanderaient de l'intelligence. Un programme de traduction ne « comprend » pas un poème comme vous : il a appris des correspondances statistiques extrêmement fines entre des millions de phrases. Le résultat peut être remarquable, mais la façon d'y arriver n'a rien d'humain.","en":"When we talk about artificial intelligence, the word \"intelligence\" does not mean consciousness, emotions or a will of its own. It means an ability to perform certain tasks that, for a human, would require intelligence. A translation program does not \"understand\" a poem the way you do: it has learned extremely fine statistical correspondences between millions of sentences. The result can be remarkable, but the way it gets there is nothing human."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Un système peut être excellent dans une tâche et décevant dans une autre. Un modèle qui écrit un résumé limpide peut se tromper sur une addition ou inventer une référence. Pour contrôler un budget, refaites le calcul avec une calculatrice et vérifiez que les montants choisis correspondent aux bonnes lignes du devis.","en":"A system can excel at one task and struggle with another. A model that writes a clear summary can get an addition wrong or invent a reference. To check a budget, repeat the calculation on a calculator and verify that the amounts come from the right lines of the quote."}
-      },
-      {
-       "kind": "tip",
-       "mood": "thinking",
-       "text": {"fr":"Un bon réflexe : remplacer mentalement « l'IA pense que… » par « le modèle calcule que… ». La phrase devient tout de suite plus juste.","en":"A good habit: mentally replace \"the AI thinks that…\" with \"the model computes that…\". The sentence instantly becomes more accurate."}
-      }
+      {"kind":"p","text":{"fr":"Quand on parle d'intelligence artificielle, le mot « intelligence » ne désigne pas une conscience, ni des émotions, ni une volonté propre. Il désigne une capacité à accomplir certaines tâches qui, chez un humain, demanderaient de l'intelligence. Un programme de traduction ne « comprend » pas un poème comme vous : il a appris des correspondances statistiques extrêmement fines entre des millions de phrases. Le résultat peut être remarquable, mais la façon d'y arriver n'a rien d'humain.","en":"When we talk about artificial intelligence, the word \"intelligence\" does not mean consciousness, emotions or a will of its own. It means an ability to perform certain tasks that, for a human, would require intelligence. A translation program does not \"understand\" a poem the way you do: it has learned extremely fine statistical correspondences between millions of sentences. The result can be remarkable, but the way it gets there is nothing human."}},
+      {"kind":"p","text":{"fr":"Un système peut être excellent dans une tâche et décevant dans une autre. Un modèle qui écrit un résumé limpide peut se tromper sur une addition ou inventer une référence. Pour contrôler un budget, refaites le calcul avec une calculatrice et vérifiez que les montants choisis correspondent aux bonnes lignes du devis.","en":"A system can excel at one task and struggle with another. A model that writes a clear summary can get an addition wrong or invent a reference. To check a budget, repeat the calculation on a calculator and verify that the amounts come from the right lines of the quote."}},
+      {"kind":"tip","mood":"thinking","text":{"fr":"Un bon réflexe : remplacer mentalement « l'IA pense que… » par « le modèle calcule que… ». La phrase devient tout de suite plus juste.","en":"A good habit: mentally replace \"the AI thinks that…\" with \"the model computes that…\". The sentence instantly becomes more accurate."}}
      ]
     },
     {
      "title": {"fr":"Ce que vous allez découvrir","en":"What you will discover"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Ce premier parcours pose les fondations. Vous allez traverser soixante-dix ans d'histoire, voir la différence entre une règle écrite à la main et un apprentissage à partir d'exemples, manipuler un petit classifieur, régler les poids d'un réseau de neurones miniature et démêler les idées reçues sur l'IA « forte ». À chaque étape, un exercice interactif vous permet de vérifier par vous-même.","en":"This first course lays the foundations. You will travel through seventy years of history, see the difference between a rule written by hand and learning from examples, play with a small classifier, tune the weights of a miniature neural network and untangle the myths about \"strong\" AI. At every step, an interactive exercise lets you check for yourself."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Au fil du parcours, posez-vous une question simple. Comment vérifier le résultat par vous-même ? Pour un itinéraire, vous pouvez ouvrir une carte. Pour une facture, vous pouvez reprendre les montants. Pour une recommandation personnelle, demandez quels critères ont été utilisés et lesquels manquent.","en":"As you work through the course, ask a simple question. How could you check the result yourself? For directions, open a map. For a bill, add up the amounts. For a personal recommendation, ask which criteria were used and which ones are missing."}
-      }
+      {"kind":"p","text":{"fr":"Ce premier parcours pose les fondations. Vous allez traverser soixante-dix ans d'histoire, voir la différence entre une règle écrite à la main et un apprentissage à partir d'exemples, manipuler un petit classifieur, régler les poids d'un réseau de neurones miniature et démêler les idées reçues sur l'IA « forte ». À chaque étape, un exercice interactif vous permet de vérifier par vous-même.","en":"This first course lays the foundations. You will travel through seventy years of history, see the difference between a rule written by hand and learning from examples, play with a small classifier, tune the weights of a miniature neural network and untangle the myths about \"strong\" AI. At every step, an interactive exercise lets you check for yourself."}},
+      {"kind":"p","text":{"fr":"Au fil du parcours, posez-vous une question simple. Comment vérifier le résultat par vous-même ? Pour un itinéraire, vous pouvez ouvrir une carte. Pour une facture, vous pouvez reprendre les montants. Pour une recommandation personnelle, demandez quels critères ont été utilisés et lesquels manquent.","en":"As you work through the course, ask a simple question. How could you check the result yourself? For directions, open a map. For a bill, add up the amounts. For a personal recommendation, ask which criteria were used and which ones are missing."}}
      ]
     }
    ],
@@ -177,26 +130,11 @@
     {"fr":"Une IA peut briller sur une tâche et se tromper sur une autre : on vérifie, et on confie le calcul exact à un outil.","en":"An AI can shine at one task and fail at another: check, and hand exact calculation to a tool."}
    ],
    "glossary": [
-    {
-     "term": {"fr":"Intelligence artificielle (IA)","en":"Artificial intelligence (AI)"},
-     "def": {"fr":"Ensemble de techniques qui permettent à une machine de réaliser des tâches associées à l'intelligence humaine.","en":"Set of techniques that let a machine perform tasks associated with human intelligence."}
-    },
-    {
-     "term": {"fr":"Système d'IA","en":"AI system"},
-     "def": {"fr":"Programme qui, à partir de ses entrées, déduit des prédictions, contenus, recommandations ou décisions.","en":"Program that infers predictions, content, recommendations or decisions from its inputs."}
-    },
-    {
-     "term": {"fr":"Modèle","en":"Model"},
-     "def": {"fr":"Le cœur appris d'un système d'IA : ce qu'il a retenu de ses exemples d'entraînement.","en":"The learned core of an AI system: what it retained from its training examples."}
-    },
-    {
-     "term": {"fr":"Données","en":"Data"},
-     "def": {"fr":"Les exemples, textes, images ou mesures à partir desquels un modèle apprend ou travaille.","en":"The examples, texts, images or measurements a model learns from or works on."}
-    },
-    {
-     "term": {"fr":"Règle fixe","en":"Fixed rule"},
-     "def": {"fr":"Instruction écrite à l'avance qui donne toujours le même résultat pour la même situation.","en":"Instruction written in advance that always gives the same result for the same situation."}
-    }
+    {"term":{"fr":"Intelligence artificielle (IA)","en":"Artificial intelligence (AI)"},"def":{"fr":"Ensemble de techniques qui permettent à une machine de réaliser des tâches associées à l'intelligence humaine.","en":"Set of techniques that let a machine perform tasks associated with human intelligence."}},
+    {"term":{"fr":"Système d'IA","en":"AI system"},"def":{"fr":"Programme qui, à partir de ses entrées, déduit des prédictions, contenus, recommandations ou décisions.","en":"Program that infers predictions, content, recommendations or decisions from its inputs."}},
+    {"term":{"fr":"Modèle","en":"Model"},"def":{"fr":"Le cœur appris d'un système d'IA : ce qu'il a retenu de ses exemples d'entraînement.","en":"The learned core of an AI system: what it retained from its training examples."}},
+    {"term":{"fr":"Données","en":"Data"},"def":{"fr":"Les exemples, textes, images ou mesures à partir desquels un modèle apprend ou travaille.","en":"The examples, texts, images or measurements a model learns from or works on."}},
+    {"term":{"fr":"Règle fixe","en":"Fixed rule"},"def":{"fr":"Instruction écrite à l'avance qui donne toujours le même résultat pour la même situation.","en":"Instruction written in advance that always gives the same result for the same situation."}}
    ],
    "check": [
     {
@@ -211,20 +149,13 @@
     },
     {
      "q": {"fr":"Quel verbe résume le mieux les définitions de l'UNESCO, de l'OCDE et de l'AI Act ?","en":"Which verb best sums up the UNESCO, OECD and AI Act definitions?"},
-     "choices": [
-      {"fr":"Exécuter","en":"Execute"},
-      {"fr":"Inférer (déduire)","en":"Infer"},
-      {"fr":"Ressentir","en":"Feel"}
-     ],
+     "choices": [{"fr":"Exécuter","en":"Execute"},{"fr":"Inférer (déduire)","en":"Infer"},{"fr":"Ressentir","en":"Feel"}],
      "answer": 1,
      "why": {"fr":"Un système d'IA infère, à partir de ses entrées, comment produire un résultat.","en":"An AI system infers, from its inputs, how to produce an output."}
     },
     {
      "q": {"fr":"Vrai ou faux : quand on parle d'intelligence artificielle, on suppose que la machine est consciente.","en":"True or false: talking about artificial intelligence assumes the machine is conscious."},
-     "choices": [
-      {"fr":"Vrai","en":"True"},
-      {"fr":"Faux","en":"False"}
-     ],
+     "choices": [{"fr":"Vrai","en":"True"},{"fr":"Faux","en":"False"}],
      "answer": 1,
      "why": {"fr":"Le mot désigne une capacité à accomplir des tâches, pas une conscience ni une volonté.","en":"The word refers to an ability to perform tasks, not consciousness or will."}
     },
@@ -240,12 +171,7 @@
     }
    ],
    "tryIt": {"fr":"Explique-moi en trois phrases simples ce qu'est l'intelligence artificielle, avec un exemple tiré de [ma journée de travail].","en":"Explain to me in three simple sentences what artificial intelligence is, with an example from [my working day]."},
-   "sources": [
-    "unesco-2021",
-    "ai-act",
-    "oecd-ai-principles",
-    "dartmouth-1955"
-   ]
+   "sources": ["unesco-2021","ai-act","oecd-ai-principles","dartmouth-1955"]
   },
   {
    "id": "histoire",
@@ -258,71 +184,37 @@
     {
      "title": {"fr":"1950 : une question vertigineuse","en":"1950: a dizzying question"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"L'histoire de l'IA commence par une question. En 1950, le mathématicien britannique Alan Turing publie un article intitulé « Computing Machinery and Intelligence ». Plutôt que de se demander si une machine peut « penser », notion trop floue, il propose un test concret : le jeu de l'imitation. Une personne converse par écrit avec deux interlocuteurs cachés, un humain et une machine. Si elle ne parvient pas à les distinguer, peut-on dire que la machine est intelligente ?","en":"The history of AI begins with a question. In 1950, the British mathematician Alan Turing published a paper entitled \"Computing Machinery and Intelligence\". Rather than asking whether a machine can \"think\", a notion too vague, he proposed a concrete test: the imitation game. A person converses in writing with two hidden partners, a human and a machine. If they cannot tell them apart, can we say the machine is intelligent?"}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Ce « test de Turing » a nourri des décennies de débats. Il montre déjà une idée clé : on juge l'IA à ce qu'elle fait, pas à ce qu'elle « ressent ». Les assistants conversationnels actuels réussissent souvent des conversations courtes, ce qui ne prouve ni conscience ni compréhension au sens humain.","en":"This \"Turing test\" fuelled decades of debate. It already carries a key idea: AI is judged by what it does, not by what it \"feels\". Today's conversational assistants often succeed at short conversations, which proves neither consciousness nor understanding in the human sense."}
-      }
+      {"kind":"p","text":{"fr":"L'histoire de l'IA commence par une question. En 1950, le mathématicien britannique Alan Turing publie un article intitulé « Computing Machinery and Intelligence ». Plutôt que de se demander si une machine peut « penser », notion trop floue, il propose un test concret : le jeu de l'imitation. Une personne converse par écrit avec deux interlocuteurs cachés, un humain et une machine. Si elle ne parvient pas à les distinguer, peut-on dire que la machine est intelligente ?","en":"The history of AI begins with a question. In 1950, the British mathematician Alan Turing published a paper entitled \"Computing Machinery and Intelligence\". Rather than asking whether a machine can \"think\", a notion too vague, he proposed a concrete test: the imitation game. A person converses in writing with two hidden partners, a human and a machine. If they cannot tell them apart, can we say the machine is intelligent?"}},
+      {"kind":"p","text":{"fr":"Ce « test de Turing » a nourri des décennies de débats. Il montre déjà une idée clé : on juge l'IA à ce qu'elle fait, pas à ce qu'elle « ressent ». Les assistants conversationnels actuels réussissent souvent des conversations courtes, ce qui ne prouve ni conscience ni compréhension au sens humain.","en":"This \"Turing test\" fuelled decades of debate. It already carries a key idea: AI is judged by what it does, not by what it \"feels\". Today's conversational assistants often succeed at short conversations, which proves neither consciousness nor understanding in the human sense."}}
      ]
     },
     {
      "title": {"fr":"1956 : un nom et un programme","en":"1956: a name and a programme"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"En 1955, John McCarthy, Marvin Minsky, Nathaniel Rochester et Claude Shannon proposent un atelier d'été à l'université de Dartmouth. Leur proposition contient le terme « artificial intelligence » et une ambition immense : décrire chaque aspect de l'apprentissage et de l'intelligence avec assez de précision pour qu'une machine puisse le simuler. L'atelier a lieu à l'été 1956 et donne son nom à une discipline.","en":"In 1955, John McCarthy, Marvin Minsky, Nathaniel Rochester and Claude Shannon proposed a summer workshop at Dartmouth College. Their proposal contained the term \"artificial intelligence\" and an immense ambition: to describe every aspect of learning and intelligence precisely enough for a machine to simulate it. The workshop took place in the summer of 1956 and gave its name to a discipline."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Deux grandes familles d'idées naissent alors. La première, symbolique, veut écrire le raisonnement sous forme de règles et de symboles. La seconde, connexionniste, s'inspire du cerveau : en 1958, Frank Rosenblatt présente le perceptron, un neurone artificiel capable d'apprendre à classer des formes en ajustant ses poids. Ces deux familles vont se succéder au premier plan pendant soixante ans.","en":"Two great families of ideas were born. The first, symbolic, aims to write reasoning down as rules and symbols. The second, connectionist, takes inspiration from the brain: in 1958, Frank Rosenblatt presented the perceptron, an artificial neuron able to learn to classify shapes by adjusting its weights. These two families would take turns in the spotlight for sixty years."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Les premiers travaux ne poursuivent pas tous le même objectif. Certains chercheurs décrivent des règles de logique. D’autres étudient la reconnaissance de formes, comme les lettres manuscrites. Pouvez-vous imaginer une règle qui reconnaisse le chiffre deux, quelle que soit la personne qui l’écrit ? La réponse aide à comprendre pourquoi plusieurs approches se développent en parallèle.","en":"Early researchers pursued different goals. Some described rules of logic. Others studied pattern recognition, such as identifying handwritten letters. Can you imagine a rule that recognises the digit two regardless of the writer’s handwriting? The answer helps explain why several approaches developed in parallel."}
-      }
+      {"kind":"p","text":{"fr":"En 1955, John McCarthy, Marvin Minsky, Nathaniel Rochester et Claude Shannon proposent un atelier d'été à l'université de Dartmouth. Leur proposition contient le terme « artificial intelligence » et une ambition immense : décrire chaque aspect de l'apprentissage et de l'intelligence avec assez de précision pour qu'une machine puisse le simuler. L'atelier a lieu à l'été 1956 et donne son nom à une discipline.","en":"In 1955, John McCarthy, Marvin Minsky, Nathaniel Rochester and Claude Shannon proposed a summer workshop at Dartmouth College. Their proposal contained the term \"artificial intelligence\" and an immense ambition: to describe every aspect of learning and intelligence precisely enough for a machine to simulate it. The workshop took place in the summer of 1956 and gave its name to a discipline."}},
+      {"kind":"p","text":{"fr":"Deux grandes familles d'idées naissent alors. La première, symbolique, veut écrire le raisonnement sous forme de règles et de symboles. La seconde, connexionniste, s'inspire du cerveau : en 1958, Frank Rosenblatt présente le perceptron, un neurone artificiel capable d'apprendre à classer des formes en ajustant ses poids. Ces deux familles vont se succéder au premier plan pendant soixante ans.","en":"Two great families of ideas were born. The first, symbolic, aims to write reasoning down as rules and symbols. The second, connectionist, takes inspiration from the brain: in 1958, Frank Rosenblatt presented the perceptron, an artificial neuron able to learn to classify shapes by adjusting its weights. These two families would take turns in the spotlight for sixty years."}},
+      {"kind":"p","text":{"fr":"Les premiers travaux ne poursuivent pas tous le même objectif. Certains chercheurs décrivent des règles de logique. D’autres étudient la reconnaissance de formes, comme les lettres manuscrites. Pouvez-vous imaginer une règle qui reconnaisse le chiffre deux, quelle que soit la personne qui l’écrit ? La réponse aide à comprendre pourquoi plusieurs approches se développent en parallèle.","en":"Early researchers pursued different goals. Some described rules of logic. Others studied pattern recognition, such as identifying handwritten letters. Can you imagine a rule that recognises the digit two regardless of the writer’s handwriting? The answer helps explain why several approaches developed in parallel."}}
      ]
     },
     {
      "title": {"fr":"Des printemps et des hivers","en":"Springs and winters"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"L'histoire de l'IA n'est pas une ligne droite. Les années 1970 et 1980 voient fleurir les systèmes experts : des programmes à règles qui reproduisent le savoir de spécialistes, pour diagnostiquer une infection ou configurer un ordinateur. Ils rendent de vrais services, mais coûtent cher à maintenir et se révèlent fragiles hors de leur domaine. Les promesses trop ambitieuses déçoivent, les financements chutent : on parle des « hivers de l'IA ».","en":"The history of AI is not a straight line. The 1970s and 1980s saw expert systems flourish: rule-based programs that reproduce specialists' knowledge, to diagnose an infection or configure a computer. They provided real value, but were expensive to maintain and proved brittle outside their field. Overly ambitious promises disappointed, funding dropped: people talked of \"AI winters\"."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Pendant ce temps, une avancée discrète prépare la suite. En 1986, David Rumelhart, Geoffrey Hinton et Ronald Williams popularisent la rétropropagation, une méthode qui permet d'entraîner des réseaux de neurones à plusieurs couches en corrigeant leurs erreurs pas à pas. Il manque encore deux ingrédients : beaucoup de données et beaucoup de puissance de calcul.","en":"Meanwhile, a quiet breakthrough was preparing what came next. In 1986, David Rumelhart, Geoffrey Hinton and Ronald Williams popularised backpropagation, a method for training multi-layer neural networks by correcting their errors step by step. Two ingredients were still missing: lots of data and lots of computing power."}
-      },
-      {
-       "kind": "tip",
-       "mood": "thinking",
-       "text": {"fr":"Retenez la leçon des hivers : l'IA progresse vraiment, mais les promesses excessives finissent toujours par se payer. Un regard lucide vaut mieux qu'un enthousiasme aveugle.","en":"Remember the lesson of the winters: AI really progresses, but excessive promises always end up costing. A clear eye is worth more than blind enthusiasm."}
-      }
+      {"kind":"p","text":{"fr":"L'histoire de l'IA n'est pas une ligne droite. Les années 1970 et 1980 voient fleurir les systèmes experts : des programmes à règles qui reproduisent le savoir de spécialistes, pour diagnostiquer une infection ou configurer un ordinateur. Ils rendent de vrais services, mais coûtent cher à maintenir et se révèlent fragiles hors de leur domaine. Les promesses trop ambitieuses déçoivent, les financements chutent : on parle des « hivers de l'IA ».","en":"The history of AI is not a straight line. The 1970s and 1980s saw expert systems flourish: rule-based programs that reproduce specialists' knowledge, to diagnose an infection or configure a computer. They provided real value, but were expensive to maintain and proved brittle outside their field. Overly ambitious promises disappointed, funding dropped: people talked of \"AI winters\"."}},
+      {"kind":"p","text":{"fr":"Pendant ce temps, une avancée discrète prépare la suite. En 1986, David Rumelhart, Geoffrey Hinton et Ronald Williams popularisent la rétropropagation, une méthode qui permet d'entraîner des réseaux de neurones à plusieurs couches en corrigeant leurs erreurs pas à pas. Il manque encore deux ingrédients : beaucoup de données et beaucoup de puissance de calcul.","en":"Meanwhile, a quiet breakthrough was preparing what came next. In 1986, David Rumelhart, Geoffrey Hinton and Ronald Williams popularised backpropagation, a method for training multi-layer neural networks by correcting their errors step by step. Two ingredients were still missing: lots of data and lots of computing power."}},
+      {"kind":"tip","mood":"thinking","text":{"fr":"Retenez la leçon des hivers : l'IA progresse vraiment, mais les promesses excessives finissent toujours par se payer. Un regard lucide vaut mieux qu'un enthousiasme aveugle.","en":"Remember the lesson of the winters: AI really progresses, but excessive promises always end up costing. A clear eye is worth more than blind enthusiasm."}}
      ]
     },
     {
      "title": {"fr":"2012-2017 : l'accélération","en":"2012-2017: the acceleration"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Avec Internet, les données deviennent abondantes ; avec les cartes graphiques, conçues pour les jeux vidéo, le calcul parallèle devient accessible. En 2012, un réseau de neurones profond remporte de très loin le concours de reconnaissance d'images ImageNet. C'est le déclic de l'apprentissage profond : en quelques années, la reconnaissance vocale, la traduction et la vision par ordinateur font des bonds spectaculaires.","en":"With the internet, data became plentiful; with graphics cards, designed for video games, parallel computing became accessible. In 2012, a deep neural network won the ImageNet image recognition challenge by a wide margin. This was the spark of deep learning: within a few years, speech recognition, translation and computer vision made spectacular leaps."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"En 2016, AlphaGo bat l'un des meilleurs joueurs mondiaux au go, un jeu dont le nombre de parties possibles dépasse l'imagination. En 2017, un article au titre devenu célèbre, « Attention Is All You Need », présente l'architecture Transformer. Elle permet à un modèle de relier chaque mot à tous les autres mots d'un texte, et elle est à la base de presque tous les modèles de langage d'aujourd'hui.","en":"In 2016, AlphaGo beat one of the world's best Go players, a game whose number of possible games defies imagination. In 2017, a paper with a now famous title, \"Attention Is All You Need\", introduced the Transformer architecture. It lets a model relate every word to every other word of a text, and it underpins almost every language model today."}
-      }
+      {"kind":"p","text":{"fr":"Avec Internet, les données deviennent abondantes ; avec les cartes graphiques, conçues pour les jeux vidéo, le calcul parallèle devient accessible. En 2012, un réseau de neurones profond remporte de très loin le concours de reconnaissance d'images ImageNet. C'est le déclic de l'apprentissage profond : en quelques années, la reconnaissance vocale, la traduction et la vision par ordinateur font des bonds spectaculaires.","en":"With the internet, data became plentiful; with graphics cards, designed for video games, parallel computing became accessible. In 2012, a deep neural network won the ImageNet image recognition challenge by a wide margin. This was the spark of deep learning: within a few years, speech recognition, translation and computer vision made spectacular leaps."}},
+      {"kind":"p","text":{"fr":"En 2016, AlphaGo bat l'un des meilleurs joueurs mondiaux au go, un jeu dont le nombre de parties possibles dépasse l'imagination. En 2017, un article au titre devenu célèbre, « Attention Is All You Need », présente l'architecture Transformer. Elle permet à un modèle de relier chaque mot à tous les autres mots d'un texte, et elle est à la base de presque tous les modèles de langage d'aujourd'hui.","en":"In 2016, AlphaGo beat one of the world's best Go players, a game whose number of possible games defies imagination. In 2017, a paper with a now famous title, \"Attention Is All You Need\", introduced the Transformer architecture. It lets a model relate every word to every other word of a text, and it underpins almost every language model today."}}
      ]
     },
     {
      "title": {"fr":"Explorez la frise","en":"Explore the timeline"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Parcourez les jalons ci-dessous avec la souris ou les flèches du clavier. Chaque étape renvoie à sa source.","en":"Browse the milestones below with the mouse or the arrow keys. Each step links to its source."}
-      },
+      {"kind":"p","text":{"fr":"Parcourez les jalons ci-dessous avec la souris ou les flèches du clavier. Chaque étape renvoie à sa source.","en":"Browse the milestones below with the mouse or the arrow keys. Each step links to its source."}},
       {
        "kind": "widget",
        "key": "timeline",
@@ -389,14 +281,8 @@
     {
      "title": {"fr":"2022 et après : l'IA dans toutes les mains","en":"2022 and beyond: AI in everyone's hands"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Fin 2022, les assistants conversationnels arrivent dans le grand public. Pour la première fois, des centaines de millions de personnes écrivent directement à une IA, en langage naturel, pour rédiger, résumer, traduire, coder ou apprendre. Cette diffusion massive pose de nouvelles questions : la fiabilité des réponses, la protection des données, le droit d'auteur, l'emploi et la consommation d'énergie.","en":"At the end of 2022, conversational assistants reached the general public. For the first time, hundreds of millions of people wrote directly to an AI, in natural language, to draft, summarise, translate, code or learn. This massive spread raises new questions: the reliability of answers, data protection, copyright, jobs and energy use."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"On peut aujourd’hui comparer des modèles de tailles différentes sur une même tâche. Pour trier des demandes simples, regardez le nombre d’erreurs, le délai de réponse et les ressources nécessaires. Pour rédiger une synthèse complexe, vérifiez aussi les omissions. Le parcours sur l’énergie vous aidera à comparer les mesures et à comprendre ce qui reste incertain.","en":"Today, models of different sizes can be compared on the same task. When sorting simple requests, consider errors, response time and resources. For a complex summary, look for omissions too. The energy course will help you compare measurements and identify what remains uncertain."}
-      }
+      {"kind":"p","text":{"fr":"Fin 2022, les assistants conversationnels arrivent dans le grand public. Pour la première fois, des centaines de millions de personnes écrivent directement à une IA, en langage naturel, pour rédiger, résumer, traduire, coder ou apprendre. Cette diffusion massive pose de nouvelles questions : la fiabilité des réponses, la protection des données, le droit d'auteur, l'emploi et la consommation d'énergie.","en":"At the end of 2022, conversational assistants reached the general public. For the first time, hundreds of millions of people wrote directly to an AI, in natural language, to draft, summarise, translate, code or learn. This massive spread raises new questions: the reliability of answers, data protection, copyright, jobs and energy use."}},
+      {"kind":"p","text":{"fr":"On peut aujourd’hui comparer des modèles de tailles différentes sur une même tâche. Pour trier des demandes simples, regardez le nombre d’erreurs, le délai de réponse et les ressources nécessaires. Pour rédiger une synthèse complexe, vérifiez aussi les omissions. Le parcours sur l’énergie vous aidera à comparer les mesures et à comprendre ce qui reste incertain.","en":"Today, models of different sizes can be compared on the same task. When sorting simple requests, consider errors, response time and resources. For a complex summary, look for omissions too. The energy course will help you compare measurements and identify what remains uncertain."}}
      ]
     }
    ],
@@ -407,26 +293,11 @@
     {"fr":"2017 : l'architecture Transformer, base des modèles de langage actuels ; 2022 : l'IA générative arrive dans le grand public.","en":"2017: the Transformer architecture, basis of today's language models; 2022: generative AI reaches the public."}
    ],
    "glossary": [
-    {
-     "term": {"fr":"Test de Turing","en":"Turing test"},
-     "def": {"fr":"Épreuve où une machine doit se faire passer pour un humain dans une conversation écrite.","en":"Test in which a machine must pass for a human in a written conversation."}
-    },
-    {
-     "term": {"fr":"Système expert","en":"Expert system"},
-     "def": {"fr":"Programme à règles qui reproduit le savoir d'un spécialiste dans un domaine précis.","en":"Rule-based program reproducing a specialist's knowledge in a specific field."}
-    },
-    {
-     "term": {"fr":"Hiver de l'IA","en":"AI winter"},
-     "def": {"fr":"Période de désillusion et de baisse des financements après des promesses déçues.","en":"Period of disillusion and funding cuts after disappointed promises."}
-    },
-    {
-     "term": {"fr":"Apprentissage profond","en":"Deep learning"},
-     "def": {"fr":"Apprentissage avec des réseaux de neurones à nombreuses couches.","en":"Learning with neural networks that have many layers."}
-    },
-    {
-     "term": {"fr":"Transformer","en":"Transformer"},
-     "def": {"fr":"Architecture de réseau de neurones (2017) qui relie chaque mot d'un texte à tous les autres ; base des modèles de langage.","en":"Neural network architecture (2017) that relates each word of a text to all others; basis of language models."}
-    }
+    {"term":{"fr":"Test de Turing","en":"Turing test"},"def":{"fr":"Épreuve où une machine doit se faire passer pour un humain dans une conversation écrite.","en":"Test in which a machine must pass for a human in a written conversation."}},
+    {"term":{"fr":"Système expert","en":"Expert system"},"def":{"fr":"Programme à règles qui reproduit le savoir d'un spécialiste dans un domaine précis.","en":"Rule-based program reproducing a specialist's knowledge in a specific field."}},
+    {"term":{"fr":"Hiver de l'IA","en":"AI winter"},"def":{"fr":"Période de désillusion et de baisse des financements après des promesses déçues.","en":"Period of disillusion and funding cuts after disappointed promises."}},
+    {"term":{"fr":"Apprentissage profond","en":"Deep learning"},"def":{"fr":"Apprentissage avec des réseaux de neurones à nombreuses couches.","en":"Learning with neural networks that have many layers."}},
+    {"term":{"fr":"Transformer","en":"Transformer"},"def":{"fr":"Architecture de réseau de neurones (2017) qui relie chaque mot d'un texte à tous les autres ; base des modèles de langage.","en":"Neural network architecture (2017) that relates each word of a text to all others; basis of language models."}}
    ],
    "check": [
     {
@@ -493,31 +364,16 @@
     {
      "title": {"fr":"Deux façons de donner une tâche à une machine","en":"Two ways to give a machine a task"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Imaginez que vous deviez construire un filtre anti-spam. Première méthode : vous écrivez vous-même les règles. « Si le message contient le mot gratuit et plus de trois liens, alors c'est du spam. » Le programme applique vos règles à la lettre, ni plus ni moins. C'est l'informatique classique : un humain décrit précisément la marche à suivre, la machine l'exécute à toute vitesse et sans fatigue.","en":"Imagine you have to build a spam filter. First method: you write the rules yourself. \"If the message contains the word free and more than three links, then it is spam.\" The program applies your rules to the letter, no more, no less. This is classic computing: a human describes the procedure precisely, the machine carries it out at full speed and without tiring."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Deuxième méthode : vous rassemblez des dizaines de milliers de messages déjà triés, chacun marqué « spam » ou « normal », et vous laissez un algorithme découvrir lui-même ce qui les distingue. Vous n'écrivez plus la règle : vous fournissez des exemples, et la machine en tire un modèle. C'est l'apprentissage automatique, en anglais machine learning, le moteur de presque toute l'IA moderne.","en":"Second method: you gather tens of thousands of messages already sorted, each marked \"spam\" or \"normal\", and you let an algorithm discover by itself what tells them apart. You no longer write the rule: you provide examples, and the machine derives a model from them. This is machine learning, the engine of almost all modern AI."}
-      }
+      {"kind":"p","text":{"fr":"Imaginez que vous deviez construire un filtre anti-spam. Première méthode : vous écrivez vous-même les règles. « Si le message contient le mot gratuit et plus de trois liens, alors c'est du spam. » Le programme applique vos règles à la lettre, ni plus ni moins. C'est l'informatique classique : un humain décrit précisément la marche à suivre, la machine l'exécute à toute vitesse et sans fatigue.","en":"Imagine you have to build a spam filter. First method: you write the rules yourself. \"If the message contains the word free and more than three links, then it is spam.\" The program applies your rules to the letter, no more, no less. This is classic computing: a human describes the procedure precisely, the machine carries it out at full speed and without tiring."}},
+      {"kind":"p","text":{"fr":"Deuxième méthode : vous rassemblez des dizaines de milliers de messages déjà triés, chacun marqué « spam » ou « normal », et vous laissez un algorithme découvrir lui-même ce qui les distingue. Vous n'écrivez plus la règle : vous fournissez des exemples, et la machine en tire un modèle. C'est l'apprentissage automatique, en anglais machine learning, le moteur de presque toute l'IA moderne.","en":"Second method: you gather tens of thousands of messages already sorted, each marked \"spam\" or \"normal\", and you let an algorithm discover by itself what tells them apart. You no longer write the rule: you provide examples, and the machine derives a model from them. This is machine learning, the engine of almost all modern AI."}}
      ]
     },
     {
      "title": {"fr":"Quand les règles ne suffisent plus","en":"When rules are no longer enough"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Les règles ont de grandes qualités : elles sont prévisibles, faciles à expliquer et à contrôler. Pour calculer une taxe, vérifier qu'un mot de passe est assez long ou déclencher une alarme au-dessus d'une température, une règle est parfaite. Mais certaines tâches résistent à toute description écrite. Essayez de rédiger les règles qui permettent de reconnaître un chat sur une photo : la forme des oreilles ? Un chat de dos, dans l'ombre, à moitié caché par un coussin, les met toutes en échec.","en":"Rules have great qualities: they are predictable, easy to explain and to control. To calculate a tax, check that a password is long enough or trigger an alarm above a temperature, a rule is perfect. But some tasks resist any written description. Try writing the rules that recognise a cat in a photo: the shape of the ears? A cat seen from behind, in the shade, half hidden by a cushion, defeats them all."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Il en va de même pour comprendre une phrase, transcrire une voix ou traduire une expression. Le langage regorge d'exceptions, de sous-entendus et de contextes. Les systèmes experts des années 1980 se sont heurtés à ce mur : des milliers de règles, toujours une exception de plus. L'apprentissage contourne le problème en partant d'exemples réels, avec toute leur variété.","en":"The same goes for understanding a sentence, transcribing a voice or translating an expression. Language is full of exceptions, implied meanings and contexts. The expert systems of the 1980s hit that wall: thousands of rules, always one more exception. Learning sidesteps the problem by starting from real examples, in all their variety."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"L'apprentissage a toutefois un prix. Un modèle appris est moins transparent qu'une règle : il est difficile de dire exactement pourquoi il a classé tel message en spam. Il peut aussi se tromper sur des cas rares, absents de ses exemples. C'est pourquoi les métiers sensibles, comme la santé, la banque ou la justice, exigent des explications, des vérifications humaines et des tests rigoureux avant de confier une décision à un modèle.","en":"Learning comes at a price, though. A learned model is less transparent than a rule: it is hard to say exactly why it classified a given message as spam. It can also get rare cases wrong, cases absent from its examples. This is why sensitive fields, such as health, banking or justice, require explanations, human checks and rigorous testing before handing a decision to a model."}
-      }
+      {"kind":"p","text":{"fr":"Les règles ont de grandes qualités : elles sont prévisibles, faciles à expliquer et à contrôler. Pour calculer une taxe, vérifier qu'un mot de passe est assez long ou déclencher une alarme au-dessus d'une température, une règle est parfaite. Mais certaines tâches résistent à toute description écrite. Essayez de rédiger les règles qui permettent de reconnaître un chat sur une photo : la forme des oreilles ? Un chat de dos, dans l'ombre, à moitié caché par un coussin, les met toutes en échec.","en":"Rules have great qualities: they are predictable, easy to explain and to control. To calculate a tax, check that a password is long enough or trigger an alarm above a temperature, a rule is perfect. But some tasks resist any written description. Try writing the rules that recognise a cat in a photo: the shape of the ears? A cat seen from behind, in the shade, half hidden by a cushion, defeats them all."}},
+      {"kind":"p","text":{"fr":"Il en va de même pour comprendre une phrase, transcrire une voix ou traduire une expression. Le langage regorge d'exceptions, de sous-entendus et de contextes. Les systèmes experts des années 1980 se sont heurtés à ce mur : des milliers de règles, toujours une exception de plus. L'apprentissage contourne le problème en partant d'exemples réels, avec toute leur variété.","en":"The same goes for understanding a sentence, transcribing a voice or translating an expression. Language is full of exceptions, implied meanings and contexts. The expert systems of the 1980s hit that wall: thousands of rules, always one more exception. Learning sidesteps the problem by starting from real examples, in all their variety."}},
+      {"kind":"p","text":{"fr":"L'apprentissage a toutefois un prix. Un modèle appris est moins transparent qu'une règle : il est difficile de dire exactement pourquoi il a classé tel message en spam. Il peut aussi se tromper sur des cas rares, absents de ses exemples. C'est pourquoi les métiers sensibles, comme la santé, la banque ou la justice, exigent des explications, des vérifications humaines et des tests rigoureux avant de confier une décision à un modèle.","en":"Learning comes at a price, though. A learned model is less transparent than a rule: it is hard to say exactly why it classified a given message as spam. It can also get rare cases wrong, cases absent from its examples. This is why sensitive fields, such as health, banking or justice, require explanations, human checks and rigorous testing before handing a decision to a model."}}
      ]
     },
     {
@@ -531,42 +387,23 @@
         {"fr":"Par renforcement : le modèle agit, reçoit une récompense ou une pénalité, et ajuste sa stratégie au fil des essais. C'est ainsi qu'AlphaGo a affiné son jeu en disputant des millions de parties contre lui-même.","en":"Reinforcement: the model acts, receives a reward or a penalty, and adjusts its strategy over many trials. This is how AlphaGo refined its play by playing millions of games against itself."}
        ]
       },
-      {
-       "kind": "p",
-       "text": {"fr":"Les grands modèles de langage combinent ces approches. Ils apprennent d'abord à prédire le mot suivant sur d'immenses quantités de textes, une forme d'apprentissage dite auto-supervisée, car l'étiquette est simplement le mot qui suit. On les affine ensuite avec des exemples de bonnes réponses et des préférences humaines. Le parcours « Comment un modèle de langage écrit » détaille ces étapes.","en":"Large language models combine these approaches. They first learn to predict the next word on huge amounts of text, a form of learning called self-supervised, because the label is simply the word that follows. They are then refined with examples of good answers and human preferences. The course \"How a language model writes\" details these steps."}
-      },
-      {
-       "kind": "tip",
-       "mood": "neutral",
-       "text": {"fr":"Un modèle d'apprentissage ne reçoit jamais de règle explicite comme « un chat a des moustaches ». Il découvre lui-même des indices utiles, parfois inattendus.","en":"A learning model never receives an explicit rule such as \"a cat has whiskers\". It discovers useful clues by itself, sometimes unexpected ones."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Dans la vie réelle, ces trois familles se mélangent souvent. Une application de photos regroupe d'abord vos clichés par visage sans savoir qui est qui (non supervisé), puis vous demande de nommer une personne : à partir de cette étiquette, elle retrouve cette personne sur toutes les autres photos (supervisé).","en":"In real life, these three families often mix. A photo app first groups your pictures by face without knowing who is who (unsupervised), then asks you to name a person: from that label, it finds that person in all your other photos (supervised)."}
-      }
+      {"kind":"p","text":{"fr":"Les grands modèles de langage combinent ces approches. Ils apprennent d'abord à prédire le mot suivant sur d'immenses quantités de textes, une forme d'apprentissage dite auto-supervisée, car l'étiquette est simplement le mot qui suit. On les affine ensuite avec des exemples de bonnes réponses et des préférences humaines. Le parcours « Comment un modèle de langage écrit » détaille ces étapes.","en":"Large language models combine these approaches. They first learn to predict the next word on huge amounts of text, a form of learning called self-supervised, because the label is simply the word that follows. They are then refined with examples of good answers and human preferences. The course \"How a language model writes\" details these steps."}},
+      {"kind":"tip","mood":"neutral","text":{"fr":"Un modèle d'apprentissage ne reçoit jamais de règle explicite comme « un chat a des moustaches ». Il découvre lui-même des indices utiles, parfois inattendus.","en":"A learning model never receives an explicit rule such as \"a cat has whiskers\". It discovers useful clues by itself, sometimes unexpected ones."}},
+      {"kind":"p","text":{"fr":"Dans la vie réelle, ces trois familles se mélangent souvent. Une application de photos regroupe d'abord vos clichés par visage sans savoir qui est qui (non supervisé), puis vous demande de nommer une personne : à partir de cette étiquette, elle retrouve cette personne sur toutes les autres photos (supervisé).","en":"In real life, these three families often mix. A photo app first groups your pictures by face without knowing who is who (unsupervised), then asks you to name a person: from that label, it finds that person in all your other photos (supervised)."}}
      ]
     },
     {
      "title": {"fr":"À vous de trier","en":"Your turn to sort"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Pour chaque tâche, demandez-vous : peut-on écrire une règle exacte, ou faut-il apprendre à partir d'exemples ?","en":"For each task, ask yourself: can an exact rule be written, or must we learn from examples?"}
-      },
+      {"kind":"p","text":{"fr":"Pour chaque tâche, demandez-vous : peut-on écrire une règle exacte, ou faut-il apprendre à partir d'exemples ?","en":"For each task, ask yourself: can an exact rule be written, or must we learn from examples?"}},
       {
        "kind": "widget",
        "key": "sort-cards",
        "props": {
         "prompt": {"fr":"Règle écrite ou apprentissage ?","en":"Written rule or learning?"},
         "columns": [
-         {
-          "id": "regle",
-          "label": {"fr":"Règle écrite","en":"Written rule"}
-         },
-         {
-          "id": "appr",
-          "label": {"fr":"Apprentissage","en":"Learning"}
-         }
+         {"id":"regle","label":{"fr":"Règle écrite","en":"Written rule"}},
+         {"id":"appr","label":{"fr":"Apprentissage","en":"Learning"}}
         ],
         "items": [
          {
@@ -625,14 +462,8 @@
     {
      "title": {"fr":"Le meilleur des deux mondes","en":"The best of both worlds"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Règles et apprentissage peuvent se compléter. Pour traiter une facture, un modèle entraîné sur des exemples repère les lignes qui semblent correspondre aux achats. Un programme multiplie les quantités par les prix, additionne les montants et compare le résultat au total annoncé. Une personne examine les écarts. Si la facture comporte une remise générale, il faudra peut-être adapter la règle de calcul pour en tenir compte.","en":"Rules and learning can work together. When processing an invoice, a model trained on examples identifies likely purchase lines. A program multiplies quantities by prices, adds the amounts and compares the result with the printed total. A person reviews discrepancies. If the invoice includes an overall discount, the calculation rule may need to account for it."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Ce partage des rôles a un autre avantage : il est sobre. Un calcul exact confié à un outil coûte une infime fraction de l'énergie qu'il faudrait à un modèle pour le « deviner », et le résultat est juste. Choisir la bonne méthode pour chaque tâche, c'est déjà une forme d'intelligence… humaine.","en":"This division of roles has another advantage: it is frugal. An exact calculation handed to a tool costs a tiny fraction of the energy a model would need to \"guess\" it, and the result is right. Choosing the right method for each task is already a form of intelligence… human intelligence."}
-      },
+      {"kind":"p","text":{"fr":"Règles et apprentissage peuvent se compléter. Pour traiter une facture, un modèle entraîné sur des exemples repère les lignes qui semblent correspondre aux achats. Un programme multiplie les quantités par les prix, additionne les montants et compare le résultat au total annoncé. Une personne examine les écarts. Si la facture comporte une remise générale, il faudra peut-être adapter la règle de calcul pour en tenir compte.","en":"Rules and learning can work together. When processing an invoice, a model trained on examples identifies likely purchase lines. A program multiplies quantities by prices, adds the amounts and compares the result with the printed total. A person reviews discrepancies. If the invoice includes an overall discount, the calculation rule may need to account for it."}},
+      {"kind":"p","text":{"fr":"Ce partage des rôles a un autre avantage : il est sobre. Un calcul exact confié à un outil coûte une infime fraction de l'énergie qu'il faudrait à un modèle pour le « deviner », et le résultat est juste. Choisir la bonne méthode pour chaque tâche, c'est déjà une forme d'intelligence… humaine.","en":"This division of roles has another advantage: it is frugal. An exact calculation handed to a tool costs a tiny fraction of the energy a model would need to \"guess\" it, and the result is right. Choosing the right method for each task is already a form of intelligence… human intelligence."}},
       {
        "kind": "unesco",
        "principle": 1,
@@ -648,38 +479,17 @@
     {"fr":"Les meilleurs systèmes combinent un modèle qui comprend et des outils qui calculent exactement.","en":"The best systems combine a model that understands and tools that calculate exactly."}
    ],
    "glossary": [
-    {
-     "term": {"fr":"Apprentissage automatique","en":"Machine learning"},
-     "def": {"fr":"Méthode où la machine tire un modèle d'exemples au lieu de suivre des règles écrites.","en":"Method where the machine derives a model from examples instead of following written rules."}
-    },
-    {
-     "term": {"fr":"Apprentissage supervisé","en":"Supervised learning"},
-     "def": {"fr":"Apprentissage à partir d'exemples qui portent la bonne réponse (une étiquette).","en":"Learning from examples that carry the right answer (a label)."}
-    },
-    {
-     "term": {"fr":"Apprentissage non supervisé","en":"Unsupervised learning"},
-     "def": {"fr":"Apprentissage sans étiquette, pour découvrir des groupes ou des structures.","en":"Learning without labels, to discover groups or structures."}
-    },
-    {
-     "term": {"fr":"Apprentissage par renforcement","en":"Reinforcement learning"},
-     "def": {"fr":"Apprentissage par essais, avec des récompenses et des pénalités.","en":"Learning by trial, with rewards and penalties."}
-    },
-    {
-     "term": {"fr":"Étiquette","en":"Label"},
-     "def": {"fr":"La bonne réponse attachée à un exemple d'entraînement.","en":"The right answer attached to a training example."}
-    },
-    {
-     "term": {"fr":"Auto-supervisé","en":"Self-supervised"},
-     "def": {"fr":"Apprentissage où l'étiquette vient des données elles-mêmes, comme le mot suivant d'un texte.","en":"Learning where the label comes from the data itself, like the next word of a text."}
-    }
+    {"term":{"fr":"Apprentissage automatique","en":"Machine learning"},"def":{"fr":"Méthode où la machine tire un modèle d'exemples au lieu de suivre des règles écrites.","en":"Method where the machine derives a model from examples instead of following written rules."}},
+    {"term":{"fr":"Apprentissage supervisé","en":"Supervised learning"},"def":{"fr":"Apprentissage à partir d'exemples qui portent la bonne réponse (une étiquette).","en":"Learning from examples that carry the right answer (a label)."}},
+    {"term":{"fr":"Apprentissage non supervisé","en":"Unsupervised learning"},"def":{"fr":"Apprentissage sans étiquette, pour découvrir des groupes ou des structures.","en":"Learning without labels, to discover groups or structures."}},
+    {"term":{"fr":"Apprentissage par renforcement","en":"Reinforcement learning"},"def":{"fr":"Apprentissage par essais, avec des récompenses et des pénalités.","en":"Learning by trial, with rewards and penalties."}},
+    {"term":{"fr":"Étiquette","en":"Label"},"def":{"fr":"La bonne réponse attachée à un exemple d'entraînement.","en":"The right answer attached to a training example."}},
+    {"term":{"fr":"Auto-supervisé","en":"Self-supervised"},"def":{"fr":"Apprentissage où l'étiquette vient des données elles-mêmes, comme le mot suivant d'un texte.","en":"Learning where the label comes from the data itself, like the next word of a text."}}
    ],
    "check": [
     {
      "q": {"fr":"Pour vérifier qu'un âge saisi est compris entre 0 et 130, que choisir ?","en":"To check that an age entered is between 0 and 130, what should you use?"},
-     "choices": [
-      {"fr":"Une règle écrite","en":"A written rule"},
-      {"fr":"Un modèle d'apprentissage","en":"A learning model"}
-     ],
+     "choices": [{"fr":"Une règle écrite","en":"A written rule"},{"fr":"Un modèle d'apprentissage","en":"A learning model"}],
      "answer": 0,
      "why": {"fr":"Une condition exacte et simple : la règle est plus fiable, plus claire et plus sobre.","en":"An exact, simple condition: the rule is more reliable, clearer and more frugal."}
     },
@@ -715,11 +525,7 @@
     }
    ],
    "tryIt": {"fr":"Donne-moi trois exemples de tâches de [mon métier] qu'une règle simple suffit à automatiser, et trois qui demanderaient un modèle d'apprentissage. Explique pourquoi.","en":"Give me three examples of tasks in [my job] that a simple rule can automate, and three that would need a learning model. Explain why."},
-   "sources": [
-    "silver-2016",
-    "ai-index-2025",
-    "unesco-2021"
-   ]
+   "sources": ["silver-2016","ai-index-2025","unesco-2021"]
   },
   {
    "id": "apprendre",
@@ -732,40 +538,22 @@
     {
      "title": {"fr":"Des exemples et des caractéristiques","en":"Examples and features"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Pour apprendre, un modèle a besoin d'exemples. Chaque exemple est décrit par des caractéristiques mesurables : pour un courriel, le nombre de liens, la part de majuscules, la présence de certains mots ; pour une maison, sa surface, son quartier, son année de construction. Dans l'apprentissage supervisé, chaque exemple porte aussi son étiquette, la réponse attendue : « spam » ou « normal », le prix de vente réel de la maison.","en":"To learn, a model needs examples. Each example is described by measurable features: for an email, the number of links, the share of capital letters, the presence of certain words; for a house, its floor area, its neighbourhood, its year of construction. In supervised learning, each example also carries its label, the expected answer: \"spam\" or \"normal\", the house's actual sale price."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"L'ensemble de ces exemples forme les données d'entraînement. Leur qualité compte autant que leur quantité. Des exemples mal étiquetés, trop peu variés ou déséquilibrés produiront un modèle qui reproduit ces défauts. Les spécialistes le résument d'une formule : des données médiocres en entrée donnent des résultats médiocres en sortie.","en":"Together, these examples form the training data. Their quality matters as much as their quantity. Badly labelled, too uniform or unbalanced examples will produce a model that reproduces those flaws. Specialists sum it up in one phrase: poor data in, poor results out."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Prenons un exemple concret : estimer le prix d'un appartement. On rassemble des milliers de ventes passées, chacune décrite par sa surface, son étage, son quartier, la présence d'un balcon, et étiquetée par son prix réel. Le modèle cherche comment ces caractéristiques se combinent pour expliquer le prix. Une fois entraîné, il propose une estimation pour un appartement qu'il n'a jamais vu, à partir des mêmes caractéristiques.","en":"Let us take a concrete example: estimating the price of a flat. We gather thousands of past sales, each described by its floor area, floor, neighbourhood and whether it has a balcony, and labelled with its actual price. The model looks for how these features combine to explain the price. Once trained, it offers an estimate for a flat it has never seen, from the same features."}
-      }
+      {"kind":"p","text":{"fr":"Pour apprendre, un modèle a besoin d'exemples. Chaque exemple est décrit par des caractéristiques mesurables : pour un courriel, le nombre de liens, la part de majuscules, la présence de certains mots ; pour une maison, sa surface, son quartier, son année de construction. Dans l'apprentissage supervisé, chaque exemple porte aussi son étiquette, la réponse attendue : « spam » ou « normal », le prix de vente réel de la maison.","en":"To learn, a model needs examples. Each example is described by measurable features: for an email, the number of links, the share of capital letters, the presence of certain words; for a house, its floor area, its neighbourhood, its year of construction. In supervised learning, each example also carries its label, the expected answer: \"spam\" or \"normal\", the house's actual sale price."}},
+      {"kind":"p","text":{"fr":"L'ensemble de ces exemples forme les données d'entraînement. Leur qualité compte autant que leur quantité. Des exemples mal étiquetés, trop peu variés ou déséquilibrés produiront un modèle qui reproduit ces défauts. Les spécialistes le résument d'une formule : des données médiocres en entrée donnent des résultats médiocres en sortie.","en":"Together, these examples form the training data. Their quality matters as much as their quantity. Badly labelled, too uniform or unbalanced examples will produce a model that reproduces those flaws. Specialists sum it up in one phrase: poor data in, poor results out."}},
+      {"kind":"p","text":{"fr":"Prenons un exemple concret : estimer le prix d'un appartement. On rassemble des milliers de ventes passées, chacune décrite par sa surface, son étage, son quartier, la présence d'un balcon, et étiquetée par son prix réel. Le modèle cherche comment ces caractéristiques se combinent pour expliquer le prix. Une fois entraîné, il propose une estimation pour un appartement qu'il n'a jamais vu, à partir des mêmes caractéristiques.","en":"Let us take a concrete example: estimating the price of a flat. We gather thousands of past sales, each described by its floor area, floor, neighbourhood and whether it has a balcony, and labelled with its actual price. The model looks for how these features combine to explain the price. Once trained, it offers an estimate for a flat it has never seen, from the same features."}}
      ]
     },
     {
      "title": {"fr":"L'entraînement : réduire ses erreurs","en":"Training: reducing errors"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Entraîner un modèle, c'est ajuster ses réglages internes, ses paramètres, pour qu'il se trompe le moins possible sur les exemples. Au départ, les paramètres sont quelconques et les réponses mauvaises. À chaque passage, l'algorithme mesure l'écart entre la réponse du modèle et la bonne étiquette, puis modifie légèrement les paramètres dans la direction qui réduit cet écart. Des milliers, parfois des milliards de petites corrections plus tard, le modèle a « appris ».","en":"Training a model means adjusting its internal settings, its parameters, so that it makes as few mistakes as possible on the examples. At first, the parameters are arbitrary and the answers poor. On each pass, the algorithm measures the gap between the model's answer and the right label, then slightly changes the parameters in the direction that reduces that gap. Thousands, sometimes billions of small corrections later, the model has \"learned\"."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Le classifieur ci-dessous utilise l'une des méthodes les plus simples qui soient. Il calcule le centre de chaque groupe d'exemples, la moyenne de leurs positions, et range tout nouveau point du côté du centre le plus proche. La frontière entre les deux groupes apparaît d'elle-même. Les données sont illustratives : de vrais filtres utilisent des centaines de caractéristiques.","en":"The classifier below uses one of the simplest methods there is. It computes the centre of each group of examples, the average of their positions, and places any new point on the side of the nearest centre. The boundary between the two groups appears by itself. The data are illustrative: real filters use hundreds of features."}
-      }
+      {"kind":"p","text":{"fr":"Entraîner un modèle, c'est ajuster ses réglages internes, ses paramètres, pour qu'il se trompe le moins possible sur les exemples. Au départ, les paramètres sont quelconques et les réponses mauvaises. À chaque passage, l'algorithme mesure l'écart entre la réponse du modèle et la bonne étiquette, puis modifie légèrement les paramètres dans la direction qui réduit cet écart. Des milliers, parfois des milliards de petites corrections plus tard, le modèle a « appris ».","en":"Training a model means adjusting its internal settings, its parameters, so that it makes as few mistakes as possible on the examples. At first, the parameters are arbitrary and the answers poor. On each pass, the algorithm measures the gap between the model's answer and the right label, then slightly changes the parameters in the direction that reduces that gap. Thousands, sometimes billions of small corrections later, the model has \"learned\"."}},
+      {"kind":"p","text":{"fr":"Le classifieur ci-dessous utilise l'une des méthodes les plus simples qui soient. Il calcule le centre de chaque groupe d'exemples, la moyenne de leurs positions, et range tout nouveau point du côté du centre le plus proche. La frontière entre les deux groupes apparaît d'elle-même. Les données sont illustratives : de vrais filtres utilisent des centaines de caractéristiques.","en":"The classifier below uses one of the simplest methods there is. It computes the centre of each group of examples, the average of their positions, and places any new point on the side of the nearest centre. The boundary between the two groups appears by itself. The data are illustrative: real filters use hundreds of features."}}
      ]
     },
     {
      "title": {"fr":"Entraînez un classifieur","en":"Train a classifier"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Ajoutez des exemples de chaque classe, observez la frontière se déplacer, puis regardez comment le modèle classe le point mystère. Au clavier : déplacez le curseur avec les flèches et ajoutez un point avec Entrée.","en":"Add examples of each class, watch the boundary move, then see how the model classifies the mystery point. With the keyboard: move the cursor with the arrow keys and add a point with Enter."}
-      },
+      {"kind":"p","text":{"fr":"Ajoutez des exemples de chaque classe, observez la frontière se déplacer, puis regardez comment le modèle classe le point mystère. Au clavier : déplacez le curseur avec les flèches et ajoutez un point avec Entrée.","en":"Add examples of each class, watch the boundary move, then see how the model classifies the mystery point. With the keyboard: move the cursor with the arrow keys and add a point with Enter."}},
       {
        "kind": "widget",
        "key": "classifier",
@@ -774,144 +562,49 @@
         "y": {"fr":"Part de majuscules (%)","en":"Share of capitals (%)"},
         "xMax": 10,
         "yMax": 100,
-        "classes": [
-         {
-          "id": "n",
-          "label": {"fr":"Normal","en":"Normal"}
-         },
-         {
-          "id": "s",
-          "label": {"fr":"Spam","en":"Spam"}
-         }
-        ],
+        "classes": [{"id":"n","label":{"fr":"Normal","en":"Normal"}},{"id":"s","label":{"fr":"Spam","en":"Spam"}}],
         "points": [
-         [
-          1,
-          8,
-          "n"
-         ],
-         [
-          0,
-          12,
-          "n"
-         ],
-         [
-          2,
-          6,
-          "n"
-         ],
-         [
-          1,
-          20,
-          "n"
-         ],
-         [
-          3,
-          15,
-          "n"
-         ],
-         [
-          2,
-          25,
-          "n"
-         ],
-         [
-          0,
-          30,
-          "n"
-         ],
-         [
-          4,
-          10,
-          "n"
-         ],
-         [
-          7,
-          55,
-          "s"
-         ],
-         [
-          8,
-          70,
-          "s"
-         ],
-         [
-          6,
-          62,
-          "s"
-         ],
-         [
-          9,
-          48,
-          "s"
-         ],
-         [
-          5,
-          75,
-          "s"
-         ],
-         [
-          8,
-          40,
-          "s"
-         ],
-         [
-          7,
-          82,
-          "s"
-         ],
-         [
-          10,
-          60,
-          "s"
-         ]
+         [1,8,"n"],
+         [0,12,"n"],
+         [2,6,"n"],
+         [1,20,"n"],
+         [3,15,"n"],
+         [2,25,"n"],
+         [0,30,"n"],
+         [4,10,"n"],
+         [7,55,"s"],
+         [8,70,"s"],
+         [6,62,"s"],
+         [9,48,"s"],
+         [5,75,"s"],
+         [8,40,"s"],
+         [7,82,"s"],
+         [10,60,"s"]
         ],
-        "mystery": [
-         5,
-         38
-        ]
+        "mystery": [5,38]
        }
       },
-      {
-       "kind": "tip",
-       "mood": "thinking",
-       "text": {"fr":"Ajoutez un seul exemple « spam » très atypique, avec peu de liens et peu de majuscules : la frontière bascule. Un modèle est sensible à ses exemples, surtout quand ils sont peu nombreux.","en":"Add a single, very unusual \"spam\" example with few links and few capitals: the boundary shifts. A model is sensitive to its examples, especially when there are few of them."}
-      }
+      {"kind":"tip","mood":"thinking","text":{"fr":"Ajoutez un seul exemple « spam » très atypique, avec peu de liens et peu de majuscules : la frontière bascule. Un modèle est sensible à ses exemples, surtout quand ils sont peu nombreux.","en":"Add a single, very unusual \"spam\" example with few links and few capitals: the boundary shifts. A model is sensitive to its examples, especially when there are few of them."}}
      ]
     },
     {
      "title": {"fr":"Généraliser plutôt que réciter","en":"Generalising rather than reciting"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Le vrai but n'est pas de réussir sur les exemples connus, mais sur des cas nouveaux : c'est la généralisation. Pensez à un élève qui apprend par cœur les corrigés d'annales. Il obtient une note parfaite sur ces sujets, puis échoue devant un exercice inédit. Un modèle peut faire la même chose : à force de coller à chaque détail de ses exemples, bruit compris, il perd la tendance générale. On parle de surapprentissage.","en":"The real goal is not to succeed on known examples, but on new cases: this is generalisation. Think of a student who learns past exam answers by heart. They get a perfect mark on those papers, then fail on a new exercise. A model can do the same: by sticking to every detail of its examples, noise included, it loses the general trend. This is called overfitting."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"À l'inverse, un modèle trop simple passe à côté de structures réelles : c'est le sous-apprentissage. Tout l'art consiste à trouver le bon niveau de complexité pour la tâche. Une leçon qui rejoint celle de la sobriété : le plus gros modèle n'est pas toujours le meilleur.","en":"Conversely, a model that is too simple misses real structures: this is underfitting. The whole art is to find the right level of complexity for the task. A lesson that echoes frugality: the biggest model is not always the best."}
-      }
+      {"kind":"p","text":{"fr":"Le vrai but n'est pas de réussir sur les exemples connus, mais sur des cas nouveaux : c'est la généralisation. Pensez à un élève qui apprend par cœur les corrigés d'annales. Il obtient une note parfaite sur ces sujets, puis échoue devant un exercice inédit. Un modèle peut faire la même chose : à force de coller à chaque détail de ses exemples, bruit compris, il perd la tendance générale. On parle de surapprentissage.","en":"The real goal is not to succeed on known examples, but on new cases: this is generalisation. Think of a student who learns past exam answers by heart. They get a perfect mark on those papers, then fail on a new exercise. A model can do the same: by sticking to every detail of its examples, noise included, it loses the general trend. This is called overfitting."}},
+      {"kind":"p","text":{"fr":"À l'inverse, un modèle trop simple passe à côté de structures réelles : c'est le sous-apprentissage. Tout l'art consiste à trouver le bon niveau de complexité pour la tâche. Une leçon qui rejoint celle de la sobriété : le plus gros modèle n'est pas toujours le meilleur.","en":"Conversely, a model that is too simple misses real structures: this is underfitting. The whole art is to find the right level of complexity for the task. A lesson that echoes frugality: the biggest model is not always the best."}}
      ]
     },
     {
      "title": {"fr":"Le jeu de test, juge de paix","en":"The test set, the referee"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Comment savoir si un modèle généralise ? On met de côté, dès le départ, une partie des exemples que le modèle ne verra jamais pendant l'entraînement : le jeu de test. Une fois l'entraînement fini, on mesure ses résultats sur ces exemples inconnus. Si le score chute fortement par rapport aux exemples d'entraînement, le modèle a récité plutôt qu'appris.","en":"How do we know whether a model generalises? From the start, we set aside part of the examples that the model will never see during training: the test set. Once training is over, we measure its results on these unknown examples. If the score drops sharply compared with the training examples, the model recited rather than learned."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Conservez une série de cas de test. Chaque fois que vous changez une consigne ou un modèle, refaites les mêmes essais et notez les erreurs qui apparaissent ou disparaissent. Si vous adaptez sans cesse votre méthode à ces exemples, prévoyez aussi de nouveaux cas gardés de côté pour la vérification finale.","en":"Keep a set of test cases. Whenever you change a prompt or model, repeat the same trials and record errors that appear or disappear. If you keep adapting your method to these examples, set aside fresh cases for the final check."}
-      },
+      {"kind":"p","text":{"fr":"Comment savoir si un modèle généralise ? On met de côté, dès le départ, une partie des exemples que le modèle ne verra jamais pendant l'entraînement : le jeu de test. Une fois l'entraînement fini, on mesure ses résultats sur ces exemples inconnus. Si le score chute fortement par rapport aux exemples d'entraînement, le modèle a récité plutôt qu'appris.","en":"How do we know whether a model generalises? From the start, we set aside part of the examples that the model will never see during training: the test set. Once training is over, we measure its results on these unknown examples. If the score drops sharply compared with the training examples, the model recited rather than learned."}},
+      {"kind":"p","text":{"fr":"Conservez une série de cas de test. Chaque fois que vous changez une consigne ou un modèle, refaites les mêmes essais et notez les erreurs qui apparaissent ou disparaissent. Si vous adaptez sans cesse votre méthode à ces exemples, prévoyez aussi de nouveaux cas gardés de côté pour la vérification finale.","en":"Keep a set of test cases. Whenever you change a prompt or model, repeat the same trials and record errors that appear or disappear. If you keep adapting your method to these examples, set aside fresh cases for the final check."}},
       {
        "kind": "unesco",
        "principle": 3,
        "text": {"fr":"Des données déséquilibrées produisent des modèles qui défavorisent certains groupes. L'UNESCO demande de réduire ces biais : cela commence par des exemples variés et un jeu de test représentatif.","en":"Unbalanced data produce models that disadvantage some groups. UNESCO asks for these biases to be reduced: it starts with varied examples and a representative test set."}
       },
-      {
-       "kind": "p",
-       "text": {"fr":"Un dernier point compte : le monde change. Un modèle entraîné sur les prix de l'immobilier d'il y a cinq ans se trompera sur le marché d'aujourd'hui. Les modèles de langage, eux, ont une date de coupure : ils ne savent rien de ce qui s'est passé après leurs données d'entraînement. C'est pourquoi un bon assistant cherche l'information récente avec un outil de recherche plutôt que de la deviner, et vous montre ses sources.","en":"One last point matters: the world changes. A model trained on property prices from five years ago will be wrong about today's market. Language models have a cut-off date: they know nothing of what happened after their training data. This is why a good assistant looks up recent information with a search tool rather than guessing it, and shows you its sources."}
-      }
+      {"kind":"p","text":{"fr":"Un dernier point compte : le monde change. Un modèle entraîné sur les prix de l'immobilier d'il y a cinq ans se trompera sur le marché d'aujourd'hui. Les modèles de langage, eux, ont une date de coupure : ils ne savent rien de ce qui s'est passé après leurs données d'entraînement. C'est pourquoi un bon assistant cherche l'information récente avec un outil de recherche plutôt que de la deviner, et vous montre ses sources.","en":"One last point matters: the world changes. A model trained on property prices from five years ago will be wrong about today's market. Language models have a cut-off date: they know nothing of what happened after their training data. This is why a good assistant looks up recent information with a search tool rather than guessing it, and shows you its sources."}}
      ]
     }
    ],
@@ -922,30 +615,12 @@
     {"fr":"Un jeu de test jamais vu pendant l'entraînement mesure honnêtement la qualité d'un modèle.","en":"A test set never seen during training honestly measures a model's quality."}
    ],
    "glossary": [
-    {
-     "term": {"fr":"Caractéristique","en":"Feature"},
-     "def": {"fr":"Mesure qui décrit un exemple (nombre de liens, surface, couleur…).","en":"Measurement that describes an example (number of links, floor area, colour…)."}
-    },
-    {
-     "term": {"fr":"Données d'entraînement","en":"Training data"},
-     "def": {"fr":"Les exemples à partir desquels un modèle ajuste ses paramètres.","en":"The examples from which a model adjusts its parameters."}
-    },
-    {
-     "term": {"fr":"Paramètre","en":"Parameter"},
-     "def": {"fr":"Réglage interne d'un modèle, ajusté pendant l'entraînement.","en":"Internal setting of a model, adjusted during training."}
-    },
-    {
-     "term": {"fr":"Généralisation","en":"Generalisation"},
-     "def": {"fr":"Capacité d'un modèle à bien répondre sur des cas qu'il n'a jamais vus.","en":"A model's ability to answer well on cases it has never seen."}
-    },
-    {
-     "term": {"fr":"Surapprentissage","en":"Overfitting"},
-     "def": {"fr":"Le modèle colle trop à ses exemples, bruit compris, et généralise mal.","en":"The model sticks too closely to its examples, noise included, and generalises poorly."}
-    },
-    {
-     "term": {"fr":"Jeu de test","en":"Test set"},
-     "def": {"fr":"Exemples mis de côté pour mesurer la qualité du modèle après l'entraînement.","en":"Examples set aside to measure the model's quality after training."}
-    }
+    {"term":{"fr":"Caractéristique","en":"Feature"},"def":{"fr":"Mesure qui décrit un exemple (nombre de liens, surface, couleur…).","en":"Measurement that describes an example (number of links, floor area, colour…)."}},
+    {"term":{"fr":"Données d'entraînement","en":"Training data"},"def":{"fr":"Les exemples à partir desquels un modèle ajuste ses paramètres.","en":"The examples from which a model adjusts its parameters."}},
+    {"term":{"fr":"Paramètre","en":"Parameter"},"def":{"fr":"Réglage interne d'un modèle, ajusté pendant l'entraînement.","en":"Internal setting of a model, adjusted during training."}},
+    {"term":{"fr":"Généralisation","en":"Generalisation"},"def":{"fr":"Capacité d'un modèle à bien répondre sur des cas qu'il n'a jamais vus.","en":"A model's ability to answer well on cases it has never seen."}},
+    {"term":{"fr":"Surapprentissage","en":"Overfitting"},"def":{"fr":"Le modèle colle trop à ses exemples, bruit compris, et généralise mal.","en":"The model sticks too closely to its examples, noise included, and generalises poorly."}},
+    {"term":{"fr":"Jeu de test","en":"Test set"},"def":{"fr":"Exemples mis de côté pour mesurer la qualité du modèle après l'entraînement.","en":"Examples set aside to measure the model's quality after training."}}
    ],
    "check": [
     {
@@ -990,11 +665,7 @@
     }
    ],
    "tryIt": {"fr":"Je veux entraîner un modèle pour [trier les demandes de mon service client]. Quelles caractéristiques et quelles étiquettes faudrait-il, et comment construire un jeu de test honnête ?","en":"I want to train a model to [sort my customer service requests]. Which features and labels would it need, and how do I build an honest test set?"},
-   "sources": [
-    "rosenblatt-1958",
-    "unesco-2021",
-    "ai-index-2025"
-   ]
+   "sources": ["rosenblatt-1958","unesco-2021","ai-index-2025"]
   },
   {
    "id": "neurones",
@@ -1007,36 +678,20 @@
     {
      "title": {"fr":"Une inspiration lointaine du cerveau","en":"A distant inspiration from the brain"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Le cerveau humain compte des dizaines de milliards de neurones reliés entre eux. Chacun reçoit des signaux de ses voisins et, si ces signaux sont assez forts, envoie à son tour un signal. Dans les années 1940 et 1950, des chercheurs ont imaginé une version mathématique très simplifiée de ce mécanisme : le neurone artificiel. Le perceptron de Frank Rosenblatt, en 1958, en est l'exemple fondateur.","en":"The human brain has tens of billions of interconnected neurons. Each receives signals from its neighbours and, if those signals are strong enough, sends a signal in turn. In the 1940s and 1950s, researchers imagined a very simplified mathematical version of this mechanism: the artificial neuron. Frank Rosenblatt's perceptron, in 1958, is the founding example."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Un neurone artificiel fait trois choses. Il reçoit des nombres en entrée. Il multiplie chacun par un poids, qui dit l'importance de cette entrée, puis additionne le tout. Enfin, il passe cette somme dans une fonction d'activation qui décide de la force de sa réponse, par exemple une courbe douce qui va de 0 à 1. C'est tout. La puissance vient du nombre : des millions de neurones très simples, bien réglés, accomplissent des tâches étonnantes.","en":"An artificial neuron does three things. It receives numbers as input. It multiplies each one by a weight, which says how important that input is, then adds everything up. Finally, it passes that sum through an activation function that decides how strong its response is, for example a smooth curve going from 0 to 1. That is all. The power comes from numbers: millions of very simple, well-tuned neurons accomplish astonishing tasks."}
-      },
-      {
-       "kind": "tip",
-       "mood": "neutral",
-       "text": {"fr":"La comparaison avec le cerveau s'arrête vite : un neurone artificiel n'est qu'une petite formule. Les réseaux de neurones sont inspirés du vivant, pas des copies du cerveau.","en":"The comparison with the brain stops quickly: an artificial neuron is just a small formula. Neural networks are inspired by living things, not copies of the brain."}
-      }
+      {"kind":"p","text":{"fr":"Le cerveau humain compte des dizaines de milliards de neurones reliés entre eux. Chacun reçoit des signaux de ses voisins et, si ces signaux sont assez forts, envoie à son tour un signal. Dans les années 1940 et 1950, des chercheurs ont imaginé une version mathématique très simplifiée de ce mécanisme : le neurone artificiel. Le perceptron de Frank Rosenblatt, en 1958, en est l'exemple fondateur.","en":"The human brain has tens of billions of interconnected neurons. Each receives signals from its neighbours and, if those signals are strong enough, sends a signal in turn. In the 1940s and 1950s, researchers imagined a very simplified mathematical version of this mechanism: the artificial neuron. Frank Rosenblatt's perceptron, in 1958, is the founding example."}},
+      {"kind":"p","text":{"fr":"Un neurone artificiel reçoit des nombres. Il multiplie chaque entrée par un poids, puis additionne les résultats. Il peut aussi ajouter un nombre fixe appelé biais. Une fonction d’activation transforme cette somme en réponse. Dans l’atelier, on utilise une courbe en S. Une somme de zéro donne 50 %, une somme positive donne davantage et une somme négative donne moins.","en":"An artificial neuron takes numbers as inputs. It multiplies each input by a weight and adds the results. It can also add a fixed number called a bias. An activation function turns the sum into a response. In this activity, we use an S-shaped curve. A sum of zero gives 50%, a positive sum gives more and a negative sum gives less."}},
+      {"kind":"tip","mood":"neutral","text":{"fr":"La comparaison avec le cerveau s'arrête vite : un neurone artificiel n'est qu'une petite formule. Les réseaux de neurones sont inspirés du vivant, pas des copies du cerveau.","en":"The comparison with the brain stops quickly: an artificial neuron is just a small formula. Neural networks are inspired by living things, not copies of the brain."}}
      ]
     },
     {
      "title": {"fr":"Les poids, le cœur du savoir","en":"Weights, the heart of knowledge"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Tout ce qu'un réseau sait est stocké dans ses poids. Un poids élevé signifie « cette entrée compte beaucoup », un poids proche de zéro « elle ne compte pas », un poids négatif « elle pousse dans l'autre sens ». Apprendre, pour un réseau de neurones, c'est trouver les bonnes valeurs de tous ces poids. Quand on parle d'un modèle de plusieurs milliards de paramètres, ces paramètres sont, pour l'essentiel, des poids.","en":"Everything a network knows is stored in its weights. A high weight means \"this input matters a lot\", a weight close to zero \"it does not matter\", a negative weight \"it pushes the other way\". Learning, for a neural network, means finding the right values for all these weights. When we talk about a model with several billion parameters, those parameters are, for the most part, weights."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Le nombre de paramètres a une conséquence très concrète. Pour produire chaque mot, un modèle de langage effectue environ deux opérations par paramètre actif. Un modèle dix fois plus gros fait donc environ dix fois plus de calcul à chaque mot, et consomme d'autant plus d'énergie. C'est pourquoi la taille d'un modèle n'est pas un détail technique : c'est un choix de sobriété.","en":"The number of parameters has a very concrete consequence. To produce each word, a language model performs about two operations per active parameter. A model ten times bigger therefore does roughly ten times more computation for every word, and uses that much more energy. This is why a model's size is not a technical detail: it is a choice about frugality."}
-      },
+      {"kind":"p","text":{"fr":"Le signe d’un poids change le sens de l’effet. Si une entrée augmente, un poids positif fait monter la somme et un poids négatif la fait baisser. À zéro, le lien ne transmet plus rien. Pendant l’entraînement, le réseau ajuste ses paramètres, notamment les poids et les biais, pour réduire ses erreurs.","en":"The sign of a weight changes the direction of its effect. As an input increases, a positive weight raises the sum and a negative weight lowers it. A weight of zero cuts the link. During training, the network adjusts parameters such as weights and biases to reduce its errors."}},
+      {"kind":"p","text":{"fr":"Un modèle de langage produit des fragments de texte appelés jetons. Un mot peut en contenir plusieurs. Pour estimer le calcul par jeton, on compte environ une multiplication et une addition par paramètre actif. L’énergie consommée dépend aussi de la machine et de la longueur du contexte.","en":"A language model produces pieces of text called tokens. One word can contain several tokens. A rough estimate of the computation per token counts one multiplication and one addition per active parameter. Energy use also depends on the hardware and context length."}},
       {
        "kind": "figure",
        "value": {"fr":"≈ 2 opérations","en":"≈ 2 operations"},
-       "caption": {"fr":"par paramètre actif et par mot produit : le calcul d'un modèle de langage grandit avec sa taille.","en":"per active parameter and per word produced: a language model's computation grows with its size."},
+       "caption": {"fr":"par paramètre actif et par jeton produit, en première approximation.","en":"per active parameter per generated token, as a rough estimate."},
        "source": "kaplan-2020"
       }
      ]
@@ -1044,77 +699,33 @@
     {
      "title": {"fr":"Des couches, et de la profondeur","en":"Layers, and depth"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Les neurones sont organisés en couches. La couche d'entrée reçoit les données : les pixels d'une image, les mesures d'un capteur, les morceaux d'un texte. Une ou plusieurs couches cachées transforment ces données pas à pas. La couche de sortie donne le résultat : une probabilité, une catégorie, le prochain mot. Chaque couche combine les signaux de la précédente pour former des notions de plus en plus élaborées.","en":"Neurons are organised in layers. The input layer receives the data: the pixels of an image, a sensor's measurements, the pieces of a text. One or more hidden layers transform the data step by step. The output layer gives the result: a probability, a category, the next word. Each layer combines the signals of the previous one to form increasingly elaborate notions."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Dans un réseau qui reconnaît des images, les premières couches repèrent des contrastes et des contours, les suivantes des formes, puis des motifs comme un œil ou une roue, et les dernières des objets entiers. Personne n'a programmé ces étapes : elles émergent de l'entraînement. On parle d'apprentissage profond quand le réseau compte de nombreuses couches.","en":"In a network that recognises images, the first layers detect contrasts and edges, the next ones shapes, then patterns such as an eye or a wheel, and the last ones whole objects. Nobody programmed these steps: they emerge from training. We speak of deep learning when the network has many layers."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Les modèles de langage utilisent une architecture particulière, le Transformer, qui ajoute aux couches un mécanisme d'attention : pour chaque mot, le modèle calcule quels autres mots du texte comptent le plus. C'est ce qui lui permet de relier un pronom à la personne qu'il désigne, plusieurs phrases plus haut.","en":"Language models use a particular architecture, the Transformer, which adds an attention mechanism to the layers: for each word, the model calculates which other words of the text matter most. This is what lets it link a pronoun to the person it refers to, several sentences earlier."}
-      }
+      {"kind":"p","text":{"fr":"Les neurones sont organisés en couches. La couche d'entrée reçoit les données : les pixels d'une image, les mesures d'un capteur, les morceaux d'un texte. Une ou plusieurs couches cachées transforment ces données pas à pas. La couche de sortie donne le résultat : une probabilité, une catégorie, le prochain mot. Chaque couche combine les signaux de la précédente pour former des notions de plus en plus élaborées.","en":"Neurons are organised in layers. The input layer receives the data: the pixels of an image, a sensor's measurements, the pieces of a text. One or more hidden layers transform the data step by step. The output layer gives the result: a probability, a category, the next word. Each layer combines the signals of the previous one to form increasingly elaborate notions."}},
+      {"kind":"p","text":{"fr":"Dans un réseau qui reconnaît des images, les premières couches repèrent des contrastes et des contours, les suivantes des formes, puis des motifs comme un œil ou une roue, et les dernières des objets entiers. Personne n'a programmé ces étapes : elles émergent de l'entraînement. On parle d'apprentissage profond quand le réseau compte de nombreuses couches.","en":"In a network that recognises images, the first layers detect contrasts and edges, the next ones shapes, then patterns such as an eye or a wheel, and the last ones whole objects. Nobody programmed these steps: they emerge from training. We speak of deep learning when the network has many layers."}},
+      {"kind":"p","text":{"fr":"Les modèles de langage utilisent une architecture particulière, le Transformer, qui ajoute aux couches un mécanisme d'attention : pour chaque mot, le modèle calcule quels autres mots du texte comptent le plus. C'est ce qui lui permet de relier un pronom à la personne qu'il désigne, plusieurs phrases plus haut.","en":"Language models use a particular architecture, the Transformer, which adds an attention mechanism to the layers: for each word, the model calculates which other words of the text matter most. This is what lets it link a pronoun to the person it refers to, several sentences earlier."}}
      ]
     },
     {
      "title": {"fr":"Réglez un réseau miniature","en":"Tune a miniature network"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Voici un réseau minuscule : deux entrées, deux neurones cachés, une sortie. Il doit décider s'il faut prendre un parapluie selon la couverture nuageuse et la pluie annoncée. Bougez les entrées, puis les poids : l'épaisseur de chaque lien montre l'importance du poids, sa couleur son signe. Le bouton « Poids appris » charge des poids qui font le travail.","en":"Here is a tiny network: two inputs, two hidden neurons, one output. It must decide whether to take an umbrella based on cloud cover and the rain forecast. Move the inputs, then the weights: each link's thickness shows the weight's size, its colour its sign. The \"Learned weights\" button loads weights that do the job."}
-      },
+      {"kind":"p","text":{"fr":"Emporter un parapluie ? Les nuages et la pluie annoncée alimentent deux neurones, A et B. Le réseau conseille de le prendre quand son score dépasse 50 %. Ce score illustre une décision, il ne prédit pas la météo.","en":"Bring an umbrella? Cloud cover and the rain forecast feed two neurons, A and B. The network recommends taking one when its score exceeds 50%. The score illustrates a decision. It does not predict the weather."}},
+      {"kind":"p","text":{"fr":"Suivez le trajet de la pluie en partant du cercle en bas à gauche. Le lien vers B est cinq fois plus fort que celui vers A. Lequel des deux neurones réagira le plus si vous augmentez la pluie annoncée ? Vérifiez votre intuition avec le premier curseur.","en":"Follow the signal from the rain circle at the bottom left. Its link to B is five times as strong as its link to A. Which neuron will respond more as you increase the forecast? Test your prediction with the first slider."}},
       {
        "kind": "widget",
        "key": "neural-toy",
        "props": {
-        "inputs": [
-         {"fr":"Nuages","en":"Clouds"},
-         {"fr":"Pluie annoncée","en":"Rain forecast"}
-        ],
+        "inputs": [{"fr":"Nuages","en":"Clouds"},{"fr":"Pluie annoncée","en":"Rain forecast"}],
         "output": {"fr":"Prendre un parapluie","en":"Take an umbrella"},
-        "learned": {
-         "w1": [
-          [
-           4,
-           1
-          ],
-          [
-           1,
-           5
-          ]
-         ],
-         "b1": [
-          -2,
-          -2
-         ],
-         "w2": [
-          3,
-          5
-         ],
-         "b2": -3
-        }
+        "learned": {"w1":[[4,1],[1,5]],"b1":[-2,-2],"w2":[3,5],"b2":-3}
        }
       },
-      {
-       "kind": "tip",
-       "mood": "thinking",
-       "text": {"fr":"Mettez tous les poids à zéro : la sortie reste bloquée au milieu, à 50 %. Sans poids, le réseau ne sait rien. Tout son savoir tient dans ces quelques nombres.","en":"Set all the weights to zero: the output stays stuck in the middle, at 50 %. Without weights, the network knows nothing. All its knowledge lies in those few numbers."}
-      }
+      {"kind":"tip","mood":"thinking","text":{"fr":"En mode libre, choisissez « Sortie ». Mettez les deux poids à zéro en gardant le biais de −3. Le score reste proche de 5 %. Ramenez aussi le biais à zéro pour retrouver 50 %. « Poids appris » rétablit les réglages de départ sans changer la météo.","en":"In Explore mode, select “Output”. Set both weights to zero and keep the bias at −3. The score stays near 5%. Set the bias to zero too and the score returns to 50%. “Learned weights” restores the initial settings without changing the weather."}}
      ]
     },
     {
      "title": {"fr":"Apprendre en corrigeant ses erreurs","en":"Learning by correcting errors"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Régler à la main deux ou trois poids est facile. Un vrai modèle en a des milliards. L'entraînement automatise ce réglage. Pour chaque exemple, le réseau donne une réponse ; on mesure son erreur ; puis la rétropropagation calcule, en remontant de la sortie vers l'entrée, dans quel sens bouger chaque poids pour réduire cette erreur. On ajuste tous les poids d'un tout petit pas, et on recommence avec l'exemple suivant.","en":"Tuning two or three weights by hand is easy. A real model has billions. Training automates this tuning. For each example, the network gives an answer; its error is measured; then backpropagation calculates, going back from the output to the input, which way to move each weight to reduce that error. All the weights are adjusted by a tiny step, and the process starts again with the next example."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Une image aide à comprendre : vous descendez une montagne dans le brouillard. Vous ne voyez pas la vallée, mais vous sentez la pente sous vos pieds. À chaque pas, vous allez vers le bas. Après des milliers de pas, vous êtes au fond. La rétropropagation donne la pente ; la descente de gradient fait les pas. Cette méthode, popularisée en 1986, reste au cœur de l'entraînement des modèles actuels.","en":"An image helps: you are walking down a mountain in the fog. You cannot see the valley, but you can feel the slope under your feet. At each step, you head downhill. After thousands of steps, you are at the bottom. Backpropagation gives the slope; gradient descent takes the steps. This method, popularised in 1986, remains at the heart of training today's models."}
-      }
+      {"kind":"p","text":{"fr":"Régler à la main deux ou trois poids est facile. Un vrai modèle en a des milliards. L'entraînement automatise ce réglage. Pour chaque exemple, le réseau donne une réponse ; on mesure son erreur ; puis la rétropropagation calcule, en remontant de la sortie vers l'entrée, dans quel sens bouger chaque poids pour réduire cette erreur. On ajuste tous les poids d'un tout petit pas, et on recommence avec l'exemple suivant.","en":"Tuning two or three weights by hand is easy. A real model has billions. Training automates this tuning. For each example, the network gives an answer; its error is measured; then backpropagation calculates, going back from the output to the input, which way to move each weight to reduce that error. All the weights are adjusted by a tiny step, and the process starts again with the next example."}},
+      {"kind":"p","text":{"fr":"Une image aide à comprendre : vous descendez une montagne dans le brouillard. Vous ne voyez pas la vallée, mais vous sentez la pente sous vos pieds. À chaque pas, vous allez vers le bas. Après des milliers de pas, vous êtes au fond. La rétropropagation donne la pente ; la descente de gradient fait les pas. Cette méthode, popularisée en 1986, reste au cœur de l'entraînement des modèles actuels.","en":"An image helps: you are walking down a mountain in the fog. You cannot see the valley, but you can feel the slope under your feet. At each step, you head downhill. After thousands of steps, you are at the bottom. Backpropagation gives the slope; gradient descent takes the steps. This method, popularised in 1986, remains at the heart of training today's models."}}
      ]
     }
    ],
@@ -1122,33 +733,15 @@
     {"fr":"Un neurone artificiel pondère ses entrées, les additionne et passe la somme dans une fonction d'activation.","en":"An artificial neuron weights its inputs, adds them up and passes the sum through an activation function."},
     {"fr":"Le savoir d'un réseau est stocké dans ses poids ; apprendre, c'est trouver leurs bonnes valeurs.","en":"A network's knowledge is stored in its weights; learning means finding their right values."},
     {"fr":"Les couches transforment les données pas à pas ; beaucoup de couches, c'est l'apprentissage profond.","en":"Layers transform data step by step; many layers is deep learning."},
-    {"fr":"Un modèle produit chaque mot avec environ deux opérations par paramètre actif : la taille se paie en énergie.","en":"A model produces each word with about two operations per active parameter: size is paid for in energy."}
+    {"fr":"Le calcul par jeton dépend notamment du nombre de paramètres actifs.","en":"The amount of computation per token depends in part on the number of active parameters."}
    ],
    "glossary": [
-    {
-     "term": {"fr":"Neurone artificiel","en":"Artificial neuron"},
-     "def": {"fr":"Petite formule qui pondère ses entrées, les additionne et applique une fonction d'activation.","en":"Small formula that weights its inputs, adds them up and applies an activation function."}
-    },
-    {
-     "term": {"fr":"Poids","en":"Weight"},
-     "def": {"fr":"Nombre qui dit l'importance d'une entrée pour un neurone ; c'est ce que l'entraînement ajuste.","en":"Number that says how much an input matters to a neuron; it is what training adjusts."}
-    },
-    {
-     "term": {"fr":"Fonction d'activation","en":"Activation function"},
-     "def": {"fr":"Fonction qui transforme la somme pondérée en réponse du neurone (par exemple entre 0 et 1).","en":"Function that turns the weighted sum into the neuron's response (for example between 0 and 1)."}
-    },
-    {
-     "term": {"fr":"Couche cachée","en":"Hidden layer"},
-     "def": {"fr":"Couche de neurones entre l'entrée et la sortie.","en":"Layer of neurons between the input and the output."}
-    },
-    {
-     "term": {"fr":"Rétropropagation","en":"Backpropagation"},
-     "def": {"fr":"Méthode qui calcule comment chaque poids contribue à l'erreur, de la sortie vers l'entrée.","en":"Method that calculates how each weight contributes to the error, from output back to input."}
-    },
-    {
-     "term": {"fr":"Descente de gradient","en":"Gradient descent"},
-     "def": {"fr":"Ajuster les poids à petits pas dans la direction qui réduit l'erreur.","en":"Adjusting weights in small steps in the direction that reduces the error."}
-    }
+    {"term":{"fr":"Neurone artificiel","en":"Artificial neuron"},"def":{"fr":"Petite formule qui pondère ses entrées, les additionne et applique une fonction d'activation.","en":"Small formula that weights its inputs, adds them up and applies an activation function."}},
+    {"term":{"fr":"Poids","en":"Weight"},"def":{"fr":"Nombre qui dit l'importance d'une entrée pour un neurone ; c'est ce que l'entraînement ajuste.","en":"Number that says how much an input matters to a neuron; it is what training adjusts."}},
+    {"term":{"fr":"Fonction d'activation","en":"Activation function"},"def":{"fr":"Fonction qui transforme la somme pondérée en réponse du neurone (par exemple entre 0 et 1).","en":"Function that turns the weighted sum into the neuron's response (for example between 0 and 1)."}},
+    {"term":{"fr":"Couche cachée","en":"Hidden layer"},"def":{"fr":"Couche de neurones entre l'entrée et la sortie.","en":"Layer of neurons between the input and the output."}},
+    {"term":{"fr":"Rétropropagation","en":"Backpropagation"},"def":{"fr":"Méthode qui calcule comment chaque poids contribue à l'erreur, de la sortie vers l'entrée.","en":"Method that calculates how each weight contributes to the error, from output back to input."}},
+    {"term":{"fr":"Descente de gradient","en":"Gradient descent"},"def":{"fr":"Ajuster les poids à petits pas dans la direction qui réduit l'erreur.","en":"Adjusting weights in small steps in the direction that reduces the error."}}
    ],
    "check": [
     {
@@ -1172,14 +765,14 @@
      "why": {"fr":"Elle remonte de la sortie vers l'entrée pour attribuer l'erreur à chaque poids.","en":"It goes from the output back to the input to attribute the error to each weight."}
     },
     {
-     "q": {"fr":"Un modèle dix fois plus gros produit un mot avec…","en":"A model ten times bigger produces a word with…"},
+     "q": {"fr":"À architecture et contexte comparables, dix fois plus de paramètres actifs demandent par jeton…","en":"With similar architecture and context, ten times as many active parameters require, per token…"},
      "choices": [
       {"fr":"Autant de calcul","en":"The same computation"},
       {"fr":"Environ dix fois plus de calcul","en":"About ten times more computation"},
       {"fr":"Dix fois moins de calcul","en":"Ten times less computation"}
      ],
      "answer": 1,
-     "why": {"fr":"Environ deux opérations par paramètre actif et par mot : le calcul suit la taille.","en":"About two operations per active parameter per word: computation follows size."}
+     "why": {"fr":"L’estimation utilise deux opérations par paramètre actif et par jeton.","en":"This estimate uses two operations per active parameter per token."}
     },
     {
      "q": {"fr":"Pourquoi parle-t-on d'apprentissage « profond » ?","en":"Why is it called \"deep\" learning?"},
@@ -1193,12 +786,7 @@
     }
    ],
    "tryIt": {"fr":"Explique-moi le fonctionnement d'un réseau de neurones comme à [un élève de 12 ans], avec une analogie de la vie courante.","en":"Explain how a neural network works as you would to [a 12-year-old], with an everyday analogy."},
-   "sources": [
-    "rosenblatt-1958",
-    "rumelhart-1986",
-    "krizhevsky-2012",
-    "kaplan-2020"
-   ]
+   "sources": ["rosenblatt-1958","rumelhart-1986","krizhevsky-2012","kaplan-2020"]
   },
   {
    "id": "ia-faible-forte",
@@ -1211,84 +799,48 @@
     {
      "title": {"fr":"Toutes les IA actuelles sont spécialisées","en":"Every AI today is specialised"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Les chercheurs distinguent souvent deux idées. L'IA dite faible, ou spécialisée, accomplit des tâches précises : traduire, reconnaître des images, jouer au go, rédiger un texte. L'IA dite forte, ou générale, serait capable de comprendre et d'apprendre n'importe quelle tâche intellectuelle humaine, avec la même souplesse qu'une personne. Toutes les IA qui existent aujourd'hui relèvent de la première catégorie.","en":"Researchers often distinguish two ideas. So-called weak, or specialised, AI performs specific tasks: translating, recognising images, playing Go, writing a text. So-called strong, or general, AI would be able to understand and learn any human intellectual task, with the same flexibility as a person. Every AI that exists today belongs to the first category."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Les assistants conversationnels brouillent cette frontière, car ils semblent savoir tout faire : écrire un poème, expliquer la photosynthèse, corriger du code. Mais ils restent des modèles spécialisés dans une tâche, prédire du texte, qui se trouve être extraordinairement polyvalente. Ils n'ont ni corps, ni mémoire de leur vie, ni objectifs propres, et ils peuvent échouer de façon surprenante sur des problèmes qu'un enfant résout.","en":"Conversational assistants blur this line, because they seem able to do everything: write a poem, explain photosynthesis, fix code. But they remain models specialised in one task, predicting text, which happens to be extraordinarily versatile. They have no body, no memory of a life, no goals of their own, and they can fail surprisingly on problems a child can solve."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Un exemple classique : demandez à un assistant combien de fois une lettre apparaît dans un long mot, ou de suivre précisément les déplacements d'objets dans une pièce décrite en dix étapes. Il répond souvent avec aplomb, et parfois à côté. Non par manque de bonne volonté, mais parce que sa façon de traiter le texte, par morceaux de mots, ne ressemble pas à la nôtre. Connaître ces angles morts, c'est savoir quand vérifier.","en":"A classic example: ask an assistant how many times a letter appears in a long word, or to track precisely how objects move around a room described in ten steps. It often answers confidently, and sometimes wrongly. Not for lack of good will, but because its way of processing text, in pieces of words, is nothing like ours. Knowing these blind spots means knowing when to check."}
-      }
+      {"kind":"p","text":{"fr":"Les chercheurs distinguent souvent deux idées. L'IA dite faible, ou spécialisée, accomplit des tâches précises : traduire, reconnaître des images, jouer au go, rédiger un texte. L'IA dite forte, ou générale, serait capable de comprendre et d'apprendre n'importe quelle tâche intellectuelle humaine, avec la même souplesse qu'une personne. Toutes les IA qui existent aujourd'hui relèvent de la première catégorie.","en":"Researchers often distinguish two ideas. So-called weak, or specialised, AI performs specific tasks: translating, recognising images, playing Go, writing a text. So-called strong, or general, AI would be able to understand and learn any human intellectual task, with the same flexibility as a person. Every AI that exists today belongs to the first category."}},
+      {"kind":"p","text":{"fr":"Les assistants conversationnels brouillent cette frontière, car ils semblent savoir tout faire : écrire un poème, expliquer la photosynthèse, corriger du code. Mais ils restent des modèles spécialisés dans une tâche, prédire du texte, qui se trouve être extraordinairement polyvalente. Ils n'ont ni corps, ni mémoire de leur vie, ni objectifs propres, et ils peuvent échouer de façon surprenante sur des problèmes qu'un enfant résout.","en":"Conversational assistants blur this line, because they seem able to do everything: write a poem, explain photosynthesis, fix code. But they remain models specialised in one task, predicting text, which happens to be extraordinarily versatile. They have no body, no memory of a life, no goals of their own, and they can fail surprisingly on problems a child can solve."}},
+      {"kind":"p","text":{"fr":"Un exemple classique : demandez à un assistant combien de fois une lettre apparaît dans un long mot, ou de suivre précisément les déplacements d'objets dans une pièce décrite en dix étapes. Il répond souvent avec aplomb, et parfois à côté. Non par manque de bonne volonté, mais parce que sa façon de traiter le texte, par morceaux de mots, ne ressemble pas à la nôtre. Connaître ces angles morts, c'est savoir quand vérifier.","en":"A classic example: ask an assistant how many times a letter appears in a long word, or to track precisely how objects move around a room described in ten steps. It often answers confidently, and sometimes wrongly. Not for lack of good will, but because its way of processing text, in pieces of words, is nothing like ours. Knowing these blind spots means knowing when to check."}}
      ]
     },
     {
      "title": {"fr":"L'IA générale, un débat ouvert","en":"General AI, an open debate"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"L'expression « intelligence artificielle générale » n'a pas de définition partagée. Pour certains, elle désigne un système aussi compétent qu'un humain dans la plupart des tâches ; pour d'autres, une machine capable d'apprendre seule n'importe quoi ; pour d'autres encore, c'est un horizon flou qui sert surtout d'argument commercial. Les prévisions sur sa date d'arrivée vont de « dans quelques années » à « jamais », ce qui montre surtout l'incertitude.","en":"The phrase \"artificial general intelligence\" has no shared definition. For some, it means a system as competent as a human at most tasks; for others, a machine able to learn anything on its own; for others still, it is a vague horizon used mainly as a sales argument. Forecasts of its arrival range from \"in a few years\" to \"never\", which mostly shows the uncertainty."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"En 1980, le philosophe John Searle a proposé l'expérience de la « chambre chinoise » : une personne enfermée, qui ne parle pas chinois, répond parfaitement à des messages en chinois en suivant un manuel de règles. De l'extérieur, elle semble comprendre ; à l'intérieur, elle manipule des symboles. Searle en concluait que produire les bonnes réponses ne suffit pas à comprendre. Le débat continue, et c'est une excellente raison de rester prudent face aux grandes affirmations.","en":"In 1980, the philosopher John Searle proposed the \"Chinese room\" thought experiment: a person locked in a room, who speaks no Chinese, answers messages in Chinese perfectly by following a rule book. From outside, they seem to understand; inside, they manipulate symbols. Searle concluded that producing the right answers is not enough to understand. The debate goes on, and it is an excellent reason to stay cautious about grand claims."}
-      }
+      {"kind":"p","text":{"fr":"L'expression « intelligence artificielle générale » n'a pas de définition partagée. Pour certains, elle désigne un système aussi compétent qu'un humain dans la plupart des tâches ; pour d'autres, une machine capable d'apprendre seule n'importe quoi ; pour d'autres encore, c'est un horizon flou qui sert surtout d'argument commercial. Les prévisions sur sa date d'arrivée vont de « dans quelques années » à « jamais », ce qui montre surtout l'incertitude.","en":"The phrase \"artificial general intelligence\" has no shared definition. For some, it means a system as competent as a human at most tasks; for others, a machine able to learn anything on its own; for others still, it is a vague horizon used mainly as a sales argument. Forecasts of its arrival range from \"in a few years\" to \"never\", which mostly shows the uncertainty."}},
+      {"kind":"p","text":{"fr":"En 1980, le philosophe John Searle a proposé l'expérience de la « chambre chinoise » : une personne enfermée, qui ne parle pas chinois, répond parfaitement à des messages en chinois en suivant un manuel de règles. De l'extérieur, elle semble comprendre ; à l'intérieur, elle manipule des symboles. Searle en concluait que produire les bonnes réponses ne suffit pas à comprendre. Le débat continue, et c'est une excellente raison de rester prudent face aux grandes affirmations.","en":"In 1980, the philosopher John Searle proposed the \"Chinese room\" thought experiment: a person locked in a room, who speaks no Chinese, answers messages in Chinese perfectly by following a rule book. From outside, they seem to understand; inside, they manipulate symbols. Searle concluded that producing the right answers is not enough to understand. The debate goes on, and it is an excellent reason to stay cautious about grand claims."}}
      ]
     },
     {
      "title": {"fr":"Ni conscience, ni intention","en":"No consciousness, no intention"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Quand un assistant écrit « je pense » ou « je suis désolé », il reproduit des tournures apprises dans ses textes d'entraînement. Il ne ressent rien et ne poursuit aucun but caché. Notre cerveau, lui, prête facilement des intentions à tout ce qui parle : c'est un réflexe humain, très ancien, que les concepteurs d'IA doivent garder à l'esprit. Un système honnête rappelle qu'il est une IA et ne cherche pas à se faire passer pour une personne.","en":"When an assistant writes \"I think\" or \"I am sorry\", it reproduces phrasings learned from its training texts. It feels nothing and pursues no hidden goal. Our brain, on the other hand, easily attributes intentions to anything that talks: it is a very old human reflex, which AI designers must keep in mind. An honest system reminds you that it is an AI and does not try to pass for a person."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Cela ne rend pas l'IA inoffensive pour autant. Les risques réels sont très concrets : des erreurs affirmées avec aplomb, des biais, des usages malveillants, une dépendance excessive, une consommation d'énergie mal maîtrisée. Ce sont des sujets de choix humains, et c'est là que l'attention doit se porter, bien plus que sur des machines qui deviendraient soudain conscientes.","en":"That does not make AI harmless. The real risks are very concrete: errors stated with confidence, biases, malicious uses, excessive dependence, poorly controlled energy use. These are matters of human choice, and that is where attention should go, far more than to machines suddenly becoming conscious."}
-      },
+      {"kind":"p","text":{"fr":"Quand un assistant écrit « je pense » ou « je suis désolé », il reproduit des tournures apprises dans ses textes d'entraînement. Il ne ressent rien et ne poursuit aucun but caché. Notre cerveau, lui, prête facilement des intentions à tout ce qui parle : c'est un réflexe humain, très ancien, que les concepteurs d'IA doivent garder à l'esprit. Un système honnête rappelle qu'il est une IA et ne cherche pas à se faire passer pour une personne.","en":"When an assistant writes \"I think\" or \"I am sorry\", it reproduces phrasings learned from its training texts. It feels nothing and pursues no hidden goal. Our brain, on the other hand, easily attributes intentions to anything that talks: it is a very old human reflex, which AI designers must keep in mind. An honest system reminds you that it is an AI and does not try to pass for a person."}},
+      {"kind":"p","text":{"fr":"Cela ne rend pas l'IA inoffensive pour autant. Les risques réels sont très concrets : des erreurs affirmées avec aplomb, des biais, des usages malveillants, une dépendance excessive, une consommation d'énergie mal maîtrisée. Ce sont des sujets de choix humains, et c'est là que l'attention doit se porter, bien plus que sur des machines qui deviendraient soudain conscientes.","en":"That does not make AI harmless. The real risks are very concrete: errors stated with confidence, biases, malicious uses, excessive dependence, poorly controlled energy use. These are matters of human choice, and that is where attention should go, far more than to machines suddenly becoming conscious."}},
       {
        "kind": "unesco",
        "principle": 6,
        "text": {"fr":"L'UNESCO insiste sur le contrôle humain : les décisions importantes doivent rester sous la responsabilité de personnes, et un système d'IA ne doit jamais remplacer la responsabilité humaine finale.","en":"UNESCO insists on human oversight: important decisions must remain the responsibility of people, and an AI system must never replace final human responsibility."}
       },
-      {
-       "kind": "p",
-       "text": {"fr":"Dès 1966, le programme ELIZA de Joseph Weizenbaum, qui se contentait de reformuler les phrases de son interlocuteur à la manière d'un thérapeute, avait convaincu certains utilisateurs qu'il les comprenait. Les systèmes actuels sont infiniment plus fluides : raison de plus pour garder en tête qu'une conversation agréable n'est pas une preuve de compréhension.","en":"As early as 1966, Joseph Weizenbaum's ELIZA program, which merely rephrased its partner's sentences in the manner of a therapist, convinced some users that it understood them. Today's systems are infinitely more fluent: all the more reason to remember that a pleasant conversation is not proof of understanding."}
-      }
+      {"kind":"p","text":{"fr":"Dès 1966, le programme ELIZA de Joseph Weizenbaum, qui se contentait de reformuler les phrases de son interlocuteur à la manière d'un thérapeute, avait convaincu certains utilisateurs qu'il les comprenait. Les systèmes actuels sont infiniment plus fluides : raison de plus pour garder en tête qu'une conversation agréable n'est pas une preuve de compréhension.","en":"As early as 1966, Joseph Weizenbaum's ELIZA program, which merely rephrased its partner's sentences in the manner of a therapist, convinced some users that it understood them. Today's systems are infinitely more fluent: all the more reason to remember that a pleasant conversation is not proof of understanding."}}
      ]
     },
     {
      "title": {"fr":"Que dit la taille d’un modèle ?","en":"What does model size tell us?"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Une idée reçue tenace veut qu'une IA plus grosse soit forcément plus intelligente, voire plus proche de la conscience. La taille améliore certaines capacités, mais elle ne change pas la nature du système : un très grand modèle reste un modèle qui prédit du texte. Elle a, en revanche, un coût bien réel à chaque mot produit, en calcul et en énergie.","en":"A persistent myth holds that a bigger AI is necessarily more intelligent, or even closer to consciousness. Size improves some abilities, but it does not change the nature of the system: a very large model is still a model that predicts text. It does, however, have a very real cost for every word produced, in computation and in energy."}
-      },
+      {"kind":"p","text":{"fr":"Une idée reçue tenace veut qu'une IA plus grosse soit forcément plus intelligente, voire plus proche de la conscience. La taille améliore certaines capacités, mais elle ne change pas la nature du système : un très grand modèle reste un modèle qui prédit du texte. Elle a, en revanche, un coût bien réel à chaque mot produit, en calcul et en énergie.","en":"A persistent myth holds that a bigger AI is necessarily more intelligent, or even closer to consciousness. Size improves some abilities, but it does not change the nature of the system: a very large model is still a model that predicts text. It does, however, have a very real cost for every word produced, in computation and in energy."}},
       {
        "kind": "art",
        "key": "robot-geant",
        "caption": {"fr":"Les silhouettes illustrent des tailles différentes. Aucune note de qualité ne leur est associée.","en":"The figures represent different sizes. They carry no quality rating."}
       },
-      {
-       "kind": "p",
-       "text": {"fr":"Pour choisir une aide à la lecture, comparez deux résumés du même texte. Lequel conserve la date, les conditions et les exceptions ? Les phrases sont-elles compréhensibles pour le public visé ? Un tel essai renseigne sur une capacité précise. Il ne permet pas de conclure que le système comprend tout ni qu’il éprouve une émotion.","en":"To choose a reading aid, compare two summaries of the same text. Which one preserves the date, conditions and exceptions? Can the intended audience understand the sentences? This test tells you about a specific ability. It cannot establish that the system understands everything or feels emotion."}
-      },
-      {
-       "kind": "p",
-       "text": {"fr":"Mesurez donc une IA à ce qu'elle vous apporte réellement : une réponse juste, sourcée, rapide, pour une énergie raisonnable.","en":"So measure an AI by what it really brings you: a correct, sourced, fast answer, for a reasonable amount of energy."}
-      }
+      {"kind":"p","text":{"fr":"Pour choisir une aide à la lecture, comparez deux résumés du même texte. Lequel conserve la date, les conditions et les exceptions ? Les phrases sont-elles compréhensibles pour le public visé ? Un tel essai renseigne sur une capacité précise. Il ne permet pas de conclure que le système comprend tout ni qu’il éprouve une émotion.","en":"To choose a reading aid, compare two summaries of the same text. Which one preserves the date, conditions and exceptions? Can the intended audience understand the sentences? This test tells you about a specific ability. It cannot establish that the system understands everything or feels emotion."}},
+      {"kind":"p","text":{"fr":"Mesurez donc une IA à ce qu'elle vous apporte réellement : une réponse juste, sourcée, rapide, pour une énergie raisonnable.","en":"So measure an AI by what it really brings you: a correct, sourced, fast answer, for a reasonable amount of energy."}}
      ]
     },
     {
      "title": {"fr":"Démêlez six idées reçues","en":"Untangle six myths"},
      "blocks": [
-      {
-       "kind": "p",
-       "text": {"fr":"Pour chaque affirmation, choisissez vrai ou faux, puis découvrez l'explication.","en":"For each statement, choose true or false, then reveal the explanation."}
-      },
+      {"kind":"p","text":{"fr":"Pour chaque affirmation, choisissez vrai ou faux, puis découvrez l'explication.","en":"For each statement, choose true or false, then reveal the explanation."}},
       {
        "kind": "widget",
        "key": "flip-true-false",
@@ -1343,26 +895,11 @@
     {"fr":"Évaluez les capacités d’un système sur des tâches précises et vérifiables.","en":"Evaluate a system’s abilities on specific tasks you can check."}
    ],
    "glossary": [
-    {
-     "term": {"fr":"IA faible (spécialisée)","en":"Weak (narrow) AI"},
-     "def": {"fr":"IA conçue pour des tâches précises ; c'est le cas de toutes les IA actuelles.","en":"AI designed for specific tasks; this is the case for all current AI."}
-    },
-    {
-     "term": {"fr":"IA forte","en":"Strong AI"},
-     "def": {"fr":"Hypothèse d'une IA dotée d'une compréhension véritable, voire d'un esprit.","en":"Hypothesis of an AI with genuine understanding, or even a mind."}
-    },
-    {
-     "term": {"fr":"IA générale (IAG)","en":"General AI (AGI)"},
-     "def": {"fr":"Hypothèse d'une IA capable d'apprendre n'importe quelle tâche intellectuelle humaine ; sans définition partagée.","en":"Hypothesis of an AI able to learn any human intellectual task; no shared definition."}
-    },
-    {
-     "term": {"fr":"Chambre chinoise","en":"Chinese room"},
-     "def": {"fr":"Expérience de pensée de Searle (1980) : manipuler des symboles ne suffit pas à comprendre.","en":"Searle's thought experiment (1980): manipulating symbols is not enough to understand."}
-    },
-    {
-     "term": {"fr":"Anthropomorphisme","en":"Anthropomorphism"},
-     "def": {"fr":"Tendance à prêter des intentions ou des émotions humaines à une machine.","en":"Tendency to attribute human intentions or emotions to a machine."}
-    }
+    {"term":{"fr":"IA faible (spécialisée)","en":"Weak (narrow) AI"},"def":{"fr":"IA conçue pour des tâches précises ; c'est le cas de toutes les IA actuelles.","en":"AI designed for specific tasks; this is the case for all current AI."}},
+    {"term":{"fr":"IA forte","en":"Strong AI"},"def":{"fr":"Hypothèse d'une IA dotée d'une compréhension véritable, voire d'un esprit.","en":"Hypothesis of an AI with genuine understanding, or even a mind."}},
+    {"term":{"fr":"IA générale (IAG)","en":"General AI (AGI)"},"def":{"fr":"Hypothèse d'une IA capable d'apprendre n'importe quelle tâche intellectuelle humaine ; sans définition partagée.","en":"Hypothesis of an AI able to learn any human intellectual task; no shared definition."}},
+    {"term":{"fr":"Chambre chinoise","en":"Chinese room"},"def":{"fr":"Expérience de pensée de Searle (1980) : manipuler des symboles ne suffit pas à comprendre.","en":"Searle's thought experiment (1980): manipulating symbols is not enough to understand."}},
+    {"term":{"fr":"Anthropomorphisme","en":"Anthropomorphism"},"def":{"fr":"Tendance à prêter des intentions ou des émotions humaines à une machine.","en":"Tendency to attribute human intentions or emotions to a machine."}}
    ],
    "check": [
     {
@@ -1387,31 +924,19 @@
     },
     {
      "q": {"fr":"Vrai ou faux : un modèle plus gros est plus proche de la conscience.","en":"True or false: a bigger model is closer to consciousness."},
-     "choices": [
-      {"fr":"Vrai","en":"True"},
-      {"fr":"Faux","en":"False"}
-     ],
+     "choices": [{"fr":"Vrai","en":"True"},{"fr":"Faux","en":"False"}],
      "answer": 1,
      "why": {"fr":"La taille change certaines capacités et le coût en énergie, pas la nature du système.","en":"Size changes some abilities and the energy cost, not the nature of the system."}
     },
     {
      "q": {"fr":"Selon l'UNESCO, qui doit garder la responsabilité finale des décisions importantes ?","en":"According to UNESCO, who must keep final responsibility for important decisions?"},
-     "choices": [
-      {"fr":"Le système d'IA","en":"The AI system"},
-      {"fr":"Des personnes","en":"People"},
-      {"fr":"Personne","en":"Nobody"}
-     ],
+     "choices": [{"fr":"Le système d'IA","en":"The AI system"},{"fr":"Des personnes","en":"People"},{"fr":"Personne","en":"Nobody"}],
      "answer": 1,
      "why": {"fr":"Le principe de contrôle humain : un système d'IA ne remplace jamais la responsabilité humaine finale.","en":"The principle of human oversight: an AI system never replaces final human responsibility."}
     }
    ],
    "tryIt": {"fr":"Quelles sont les limites d'un assistant IA comme toi ? Donne-moi [5] exemples concrets de tâches où je dois vérifier ta réponse.","en":"What are the limits of an AI assistant like you? Give me [5] concrete examples of tasks where I should check your answer."},
-   "sources": [
-    "searle-1980",
-    "turing-1950",
-    "unesco-2021",
-    "kaplan-2020"
-   ]
+   "sources": ["searle-1980","turing-1950","unesco-2021","kaplan-2020"]
   }
  ]
 }

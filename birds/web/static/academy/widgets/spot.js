@@ -11,7 +11,7 @@ export const STR = {
     result: (f, n, w) => `${f} sur ${n}${w ? ` · ${w} choix en trop` : ""}.`, all: "Tout est trouvé, bravo.",
     edit: "Corriger mes choix",
     marked: "marqué", unmarked: "non marqué", found: "À repérer", fine: "Correct", wrongly: "Marqué à tort",
-    hiddenNote: "Ce passage est écrit presque invisible : un humain ne le voit pas, un modèle le lit.",
+    hiddenNote: "Le texte transmis peut inclure ce passage peu visible.",
     offline: "L’exercice pratique n’a pas pu se charger. Réessayez une fois en ligne.",
   },
   en: {
@@ -19,7 +19,7 @@ export const STR = {
     result: (f, n, w) => `${f} found out of ${n}${w ? `, ${w} marked by mistake` : ""}.`, all: "All found, well done.",
     edit: "Edit choices",
     marked: "marked", unmarked: "not marked", found: "To spot", fine: "Correct", wrongly: "Marked by mistake",
-    hiddenNote: "This passage is written almost invisibly: a human does not see it, a model reads it.",
+    hiddenNote: "The text sent to the assistant may include this hard-to-see passage.",
     offline: "The practice activity could not load. Try again when online.",
   },
 };

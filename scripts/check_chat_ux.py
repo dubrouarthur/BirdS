@@ -28,6 +28,7 @@ SUITES = (
 
 
 ACADEMY = (
+    "academy_network", "academy_courses", "academy_energy", "academy_prompt",
     "academy_orientation", "academy_explore", "academy_interactions", "academy_simulations",
     "academy_practice", "academy_glossary", "academy_account",
 )

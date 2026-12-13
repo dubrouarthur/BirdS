@@ -10,9 +10,9 @@ export const STR = {
     addAs: "Choisissez une classe, puis placez un point sur le graphique.", cursor: (x, y) => `Curseur : ${x}, ${y}`, reset: "Réinitialiser", undo: "Annuler le point",
     mystery: (c) => `Point mystère · ${c}`, added: (c, x, y) => `Exemple « ${c} » ajouté en ${x}, ${y}.`,
     counts: (a, b, c, d) => `${a} ${b} · ${c} ${d}`, keys: "Flèches : déplacer le curseur · Entrée : ajouter",
-    input: (x) => `Entrée : ${x}`, weight: (a, b) => `Poids ${a} → ${b}`, learned: "Poids appris", zero: "Tout à zéro",
-    out: (p, x) => `${p} % : ${x}`, hidden: (i) => `Neurone caché ${i}`,
-    text: "Votre texte", tokens: (n) => `${n} jeton(s)`, chars: (n) => `${n} caractère(s)`, ratio: (r) => `≈ ${r} caractères par jeton`,
+    learned: "Poids appris", zero: "Tout à zéro",
+    text: "Votre texte", tokens: (n) => `${n} jeton${n > 1 ? "s" : ""}`, chars: (n) => `${n} caractère${n > 1 ? "s" : ""}`,
+    ratio: (r) => `≈ ${r} caractère${r === "1" ? "" : "s"} par jeton`,
     approx: "Exemple simplifié. Le découpage dépend du modèle.",
     temp: "Température", draw: "Tirer le mot suivant", drawn: (w) => `Mot tiré : ${w}`, history: "Tirages :", clear: "Effacer",
     prob: (w, p) => `${w} : ${p} %`,
@@ -23,8 +23,8 @@ export const STR = {
     canSummarise: "Résumez les deux premiers messages ou continuez sans les résumer.",
     start: "Le résumé sera disponible dès le deuxième message.",
     correct: "Bonne réponse", wrong: "Réponse incorrecte", penalty: "Écart au carré",
-    params: "Taille du modèle (paramètres)", perWord: (x) => `≈ ${x} opérations par mot produit`, bn: (x) => `${x} ${x === 1 || x === "1" ? "milliard" : "milliards"}`,
-    vs1: (r) => `${r} fois le calcul d'un modèle d'un milliard de paramètres, à chaque mot.`,
+    params: "Taille du modèle (paramètres)", perToken: (x) => `≈ ${x} opérations par jeton produit`, bn: (x) => `${x} ${x === 1 || x === "1" ? "milliard" : "milliards"}`,
+    vs1: (r) => `${r} fois le calcul d'un modèle d'un milliard de paramètres, à chaque jeton.`,
     include: "Dans le jeu d'entraînement", train: "Le « modèle » compte les candidatures retenues de chaque groupe",
     rate: (g, p) => `${g} : ${p} % retenu(e)s dans le jeu`, predict: (g, p) => `Prédiction pour ${g} : ${p} %`,
     balance: "Rééquilibrer le jeu", all: "Tout inclure", gap: (p) => `Écart entre groupes : ${p} points`,
@@ -33,16 +33,16 @@ export const STR = {
     brier: (b) => `Score de Brier : ${b} (0 = parfait, 0,25 = toujours 50 %)`,
     over: "Vous êtes plus sûr(e) de vous que vos réponses ne le justifient : c'est le piège des modèles trop assurés.",
     under: "Vous vous sous-estimez : vos réponses sont meilleures que votre confiance.",
-    calibrated: "Votre confiance suit bien votre exactitude : vous êtes bien calibré(e).",
+    calibrated: "Sur ce lot, votre confiance moyenne et votre taux de réussite sont proches.",
     acc: (a, c) => `Exactitude ${a} % · confiance moyenne ${c} %`,
   },
   en: {
     addAs: "Choose a class, then place a point on the chart.", cursor: (x, y) => `Cursor: ${x}, ${y}`, reset: "Reset", undo: "Undo point",
     mystery: (c) => `Mystery point · ${c}`, added: (c, x, y) => `Example "${c}" added at ${x}, ${y}.`,
     counts: (a, b, c, d) => `${a} ${b} · ${c} ${d}`, keys: "Arrows: move the cursor · Enter: add",
-    input: (x) => `Input: ${x}`, weight: (a, b) => `Weight ${a} → ${b}`, learned: "Learned weights", zero: "All to zero",
-    out: (p, x) => `${p} %: ${x}`, hidden: (i) => `Hidden neuron ${i}`,
-    text: "Your text", tokens: (n) => `${n} token(s)`, chars: (n) => `${n} character(s)`, ratio: (r) => `≈ ${r} characters per token`,
+    learned: "Learned weights", zero: "All to zero",
+    text: "Your text", tokens: (n) => `${n} token${n === 1 ? "" : "s"}`, chars: (n) => `${n} character${n === 1 ? "" : "s"}`,
+    ratio: (r) => `≈ ${r} character${r === "1" ? "" : "s"} per token`,
     approx: "Simplified example. Tokenisation varies by model.",
     temp: "Temperature", draw: "Draw the next word", drawn: (w) => `Word drawn: ${w}`, history: "Draws:", clear: "Clear",
     prob: (w, p) => `${w}: ${p} %`,
@@ -53,8 +53,8 @@ export const STR = {
     canSummarise: "Summarise the first two messages or continue without a summary.",
     start: "The summary becomes available after the second message.",
     correct: "Correct", wrong: "Incorrect", penalty: "Squared error",
-    params: "Model size (parameters)", perWord: (x) => `≈ ${x} operations per word produced`, bn: (x) => `${x} billion`,
-    vs1: (r) => `${r} times the computation of a one-billion-parameter model, for every word.`,
+    params: "Model size (parameters)", perToken: (x) => `≈ ${x} operations per generated token`, bn: (x) => `${x} billion`,
+    vs1: (r) => `${r} times the computation of a one-billion-parameter model, for every token.`,
     include: "In the training set", train: "The \"model\" counts the accepted applications of each group",
     rate: (g, p) => `${g}: ${p} % accepted in the set`, predict: (g, p) => `Prediction for ${g}: ${p} %`,
     balance: "Rebalance the set", all: "Include everything", gap: (p) => `Gap between groups: ${p} points`,
@@ -63,7 +63,7 @@ export const STR = {
     brier: (b) => `Brier score: ${b} (0 = perfect, 0.25 = always 50 %)`,
     over: "You are more confident than your answers justify: the trap of overconfident models.",
     under: "You underestimate yourself: your answers are better than your confidence.",
-    calibrated: "Your confidence follows your accuracy well: you are well calibrated.",
+    calibrated: "On this batch, average confidence and accuracy are close.",
     acc: (a, c) => `Accuracy ${a} % · average confidence ${c} %`,
   },
 };
@@ -211,52 +211,179 @@ export function forward(x, W) {
   return { hidden, out };
 }
 
-function neuralToy(el, props, ctx, t) {
-  const lang = ctx.lang;
-  const names = (props.inputs || [{ fr: "Entrée 1", en: "Input 1" }, { fr: "Entrée 2", en: "Input 2" }]).map((x) => tr(x, lang));
-  const outName = tr(props.output || { fr: "Sortie", en: "Output" }, lang);
-  const learned = props.learned || { w1: [[4, 1], [1, 5]], b1: [-2, -2], w2: [3, 5], b2: -3 };
-  const zero = () => ({ w1: [[0, 0], [0, 0]], b1: [0, 0], w2: [0, 0], b2: 0 });
-  let W = zero();
-  const x = [0.8, 0.3];
-  const say = live(el);
-  const svg = s("svg", { viewBox: "0 0 320 170", class: "aw-net", "aria-hidden": "true" });
-  const result = h("p", { class: "aw-result aw-big" });
-  const sliders = h("div", { class: "aw-sliders" });
-  const pos = { in: [[40, 50], [40, 120]], hid: [[160, 50], [160, 120]], out: [[280, 85]] };
-  const link = (a, b, w) => s("line", { x1: a[0], y1: a[1], x2: b[0], y2: b[1], class: `aw-link ${w >= 0 ? "is-pos" : "is-neg"}`,
-    "stroke-width": 1 + Math.min(8, Math.abs(w) * 1.4), opacity: w === 0 ? 0.25 : 0.9 });
-  const node = ([cx, cy], v, label) => s("g", {}, s("circle", { cx, cy, r: 17, class: "aw-node", style: { "--v": v } }),
-    s("text", { x: cx, y: cy + 4, "text-anchor": "middle", class: "aw-node-v", text: `${Math.round(v * 100)}` }),
-    label ? s("text", { x: cx, y: cy + 33, "text-anchor": "middle", class: "aw-node-label", text: label }) : null);
-  const draw = () => {
-    const { hidden, out } = forward(x, W);
-    fill(svg,
-      ...W.w1.flatMap((row, j) => row.map((w, i) => link(pos.in[i], pos.hid[j], w))),
-      ...W.w2.map((w, j) => link(pos.hid[j], pos.out[0], w)),
-      node(pos.in[0], x[0], names[0]), node(pos.in[1], x[1], names[1]),
-      node(pos.hid[0], hidden[0]), node(pos.hid[1], hidden[1]), node(pos.out[0], out, outName));
-    result.textContent = t("out", Math.round(out * 100), outName);
+// The same five nodes show what changed when the learner moves a slider.
+function networkGraph(fr) {
+  const pos = [[38, 42], [38, 132], [155, 42], [155, 132], [280, 87]];
+  const edges = [[0, 2], [1, 2], [0, 3], [1, 3], [2, 4], [3, 4]].map(([i,j]) =>
+    s("line", { x1: pos[i][0], y1: pos[i][1], x2: pos[j][0], y2: pos[j][1], class: "aw-link" }));
+  const names = [fr ? "Nuages" : "Clouds", fr ? "Pluie" : "Rain", "A", "B", "Score"];
+  const values = names.map((_,i) => s("text", { y: i === 4 ? 21 : 12, class: "aw-node-v" }));
+  const rings = [];
+  const nodes = pos.map(([x,y],i) => {
+    const r = i === 4 ? 39 : 30;
+    rings.push(s("circle", { r, pathLength: 100, class: "aw-ring", transform: "rotate(-90)" }));
+    const umbrella = s("path", { d:"M-13 0a13 12 0 0 1 26 0Q10 -4 6 0Q3 -4 0 0Q-3 -4 -6 0Q-10 -4 -13 0ZM0 -15V5q0 6 5 3",
+      transform:"translate(0,-5)", fill:"none", stroke:"currentColor", "stroke-width":2, "stroke-linecap":"round" });
+    return s("g", { transform: "translate(" + x + " " + y + ")" },
+      s("circle", { r, class:"aw-node" }), rings[i],
+      i === 4 ? umbrella : s("text", { y:-6, text:names[i] }), values[i]);
+  });
+  const svg = s("svg", { viewBox:"0 0 330 174", class:"aw-net", role:"img" }, edges, nodes);
+  return { svg, paint(x,W) {
+    const {hidden,out} = forward(x,W);
+    const levels = [...x,...hidden,out].map(n => Math.round(n*100));
+    const weights = [...W.w1.flat(), ...W.w2];
+    edges.forEach((line,i) => {
+      const w = weights[i];
+      line.setAttribute("class","aw-link " + (w === 0 ? "is-off" : w > 0 ? "is-pos" : "is-neg"));
+      line.setAttribute("stroke-width",1+Math.abs(w));
+    });
+    levels.forEach((n,i) => {
+      values[i].textContent = n + "%";
+      rings[i].setAttribute("stroke-dasharray", n + " 100");
+    });
+    svg.setAttribute("aria-label", names.map((key,i) => key + " " + values[i].textContent).join(", "));
+    return levels[4];
+  }};
+}
+
+function neuralToy(el, props, {lang}, t) {
+  const fr = lang === "fr", l = (a,b) => fr ? a : b;
+  const [cloud,rain] = props.inputs.map(v => tr(v,lang));
+  const output = l("Sortie","Output");
+  const preset = () => {
+    const {w1,b1,w2,b2} = props.learned;
+    return {w1:w1.map(row=>[...row]),b1:[...b1],w2:[...w2],b2};
   };
-  const slider = (label, min, max, step, get, set) => {
-    const id = `aw-sl-${Math.random().toString(36).slice(2, 8)}`;
-    const out = h("output", { for: id, text: num(get(), lang, 1) });
-    const input = h("input", { type: "range", id, min, max, step, value: String(get()),
-      on: { input: (ev) => { set(Number(ev.target.value)); out.textContent = num(get(), lang, 1); draw(); } } });
-    return h("div", { class: "aw-slider" }, h("label", { for: id, text: label }), input, out);
-  };
-  const drawSliders = () => {
-    fill(sliders,
-      slider(props.inputs ? t("input", names[0]) : names[0], 0, 1, 0.05, () => x[0], (v) => (x[0] = v)),
-      slider(props.inputs ? t("input", names[1]) : names[1], 0, 1, 0.05, () => x[1], (v) => (x[1] = v)),
-      ...[0, 1].flatMap((j) => [0, 1].map((i) => slider(t("weight", names[i], t("hidden", j + 1)), -6, 6, 0.5, () => W.w1[j][i], (v) => (W.w1[j][i] = v)))),
-      ...[0, 1].map((j) => slider(t("weight", t("hidden", j + 1), outName), -6, 6, 0.5, () => W.w2[j], (v) => (W.w2[j] = v))));
-  };
-  add(el, prompt(tr(props.prompt, lang)), svg, result, h("p", { class: "aw-actions" },
-    button(t("learned"), () => { W = structuredClone(learned); drawSliders(); draw(); say(result.textContent); }, { class: "ac-btn" }),
-    button(t("zero"), () => { W = zero(); drawSliders(); draw(); say(result.textContent); }, { class: "ac-btn ac-btn-quiet" })), sliders);
-  drawSliders();
-  draw();
+  const make = () => ({x:[0.2,0.1], W:preset()});
+  const clear = state => { state.W = {w1:[[0,0],[0,0]],b1:[0,0],w2:[0,0],b2:0}; };
+  const graph = networkGraph(fr);
+  const title = h("h3",{tabindex:"-1"});
+  const count = h("span");
+  const controls = h("div",{class:"aw-knobs"});
+  const hint = h("div",{class:"aw-effect",role:"status","aria-atomic":"true"});
+  let step = 0, guided = make(), lab = null, guess, group = 0;
+  const mode = button("", () => {
+    lab = lab ? null : make();
+    render();
+  }, {class:"ac-btn ac-btn-small"});
+  const next = button("", () => {
+    if (step === 2) lab = make();
+    else step++;
+    render();
+  }, {class:"ac-btn ac-btn-primary"});
+  const replay = button(l("Rejouer","Play again"), () => {
+    guided = make(); step = 0; guess = undefined; lab = null; render();
+  });
+  add(el,h("div",{class:"aw-stage"}, count,mode),title, h("div",{class:"aw-circuit"},graph.svg),
+    controls,hint,h("div",{class:"ac-actions"},next,replay));
+
+  function feedback() {
+    const {x,W} = lab || guided;
+    const score = graph.paint(x,W);
+    const zero = W.w2.every(w => !w);
+    const done = !lab && [score >= 80, W.w2[1] < 0, guess === 50][step];
+    next.disabled = !done;
+    hint.classList.toggle("is-done", done);
+    let note;
+    if (lab) {
+      if (zero) note = W.b2 ? l("Les liens de sortie sont coupés. Seul le biais de sortie agit.",
+        "The output links are off. Only the output bias matters.") :
+        l("Liens de sortie et biais de sortie à zéro. La courbe donne toujours 50 %.",
+          "Zero output weights and bias. The curve always returns 50%.");
+      else note = l("Les traits épais pèsent plus. Les pointillés indiquent un poids négatif.",
+        "Thicker links carry more weight. Dashed links have negative weights.");
+    } else if (step === 0) note = done ? l("La pluie a surtout activé B. Son lien épais fait monter le score.",
+      "Rain mainly activated B. Its strong link lifts the score.") :
+      l("Les nuages restent à 20 %. Observez le neurone B.", "Cloud cover stays at 20%. Watch neuron B.");
+    else if (step === 1) note = done ? l("La météo est identique. Le signal de B réduit maintenant le score.",
+      "Same weather. The signal from B now lowers the score.") : !W.w2[1] ?
+      l("À zéro, B n’agit plus. Allez encore à gauche.", "At zero, B has no effect. Move further left.") :
+      l("Le poids est positif. Déplacez le curseur à gauche de zéro.", "The weight is positive. Move left of zero.");
+    else note = done ? l("Tout est à zéro. La courbe du neurone transforme une somme nulle en 50 %. La pluie n’a plus d’effet.",
+      "All weights and biases are zero. The curve maps a sum of zero to 50%. Rain no longer matters.") :
+      guess == null ? l("Faites une prédiction avant de couper les liens.", "Predict the score before cutting the links.") :
+      l("Réessayez. À zéro, la courbe en S passe par son milieu.", "Try again. At zero, the S-curve passes through its midpoint.");
+    const label = score > 50 ? tr(props.output,lang) : score === 50 ? l("Indécis","Undecided") :
+      l("Laisser le parapluie","Leave the umbrella");
+    fill(hint,h("strong",{text:score+l(" % · ","% · ")+label}),h("span",{text:note}));
+  }
+
+  function range(name, obj, key, weather = false) {
+    const min = weather ? 0 : -6, max = weather ? 100 : 6;
+    const field = h("input",{type:"range","aria-label":name,min,max,step:weather?5:0.5,
+      value:String(weather ? Math.round(obj[key]*100) : obj[key])});
+    const number = h("strong");
+    function paint() {
+      const n = field.valueAsNumber;
+      number.textContent = num(n,lang,1) + (weather ? l(" %","%") : "");
+      field.setAttribute("aria-valuetext",number.textContent);
+      field.style.setProperty("--amount",100*(n-min)/(max-min)+"%");
+    }
+    field.oninput = () => {
+      obj[key] = field.valueAsNumber / (weather ? 100 : 1);
+      paint();
+      feedback();
+    };
+    paint();
+    return h("label",{class:"ax-range"},name,number,field);
+  }
+
+  function playground() {
+    const names = [l("Météo","Weather"),l("Neurone A","Neuron A"),l("Neurone B","Neuron B"),output];
+    const fields = h("div");
+    function refresh() {
+      const {x,W} = lab;
+      if (!group) fill(fields,range(cloud,x,0,true),range(rain,x,1,true));
+      else {
+        const last = group === 3, j = group-1;
+        const weights = last ? W.w2 : W.w1[j];
+        const from = last ? ["A","B"] : [cloud,rain];
+        fill(fields,from.map((v,i)=>range(v+" → "+names[group],weights,i)),
+          range(l("Biais","Bias"),last ? W : W.b1,last ? "b2" : j));
+      }
+      feedback();
+    }
+    const select = h("select",{class:"aw-select","aria-label":l("Réglage","Settings"),
+      on:{change:()=>{ group = select.selectedIndex; refresh(); }}},names.map(text=>h("option",{text})));
+    select.selectedIndex = group;
+    refresh();
+    fill(controls,select,fields,h("div",{class:"ac-actions"},
+      button(t("learned"),()=>{ lab.W = preset(); refresh(); }),
+      button(t("zero"),()=>{ clear(lab); refresh(); })));
+  }
+
+  function render(focus = true) {
+    const {x,W} = guided;
+    const finished = step === 2 && guess === 50;
+    count.textContent = lab ? l("Mode libre","Explore") : l("Défi ","Challenge ")+(step+1)+" / 3";
+    mode.textContent = lab ? l("Reprendre","Resume") : l("Mode libre","Explore");
+    mode.hidden = finished;
+    next.hidden = !!lab;
+    replay.hidden = !finished;
+    next.textContent = step === 2 ? l("Explorer librement","Explore freely") : l("Défi suivant","Next challenge");
+    title.textContent = lab ? l("Que change chaque réglage ?", "What does each setting do?") : [
+      l("Faites monter le score à 80 % ou plus en augmentant la pluie.", "Increase the rain forecast to reach a score of at least 80%."),
+      l("Donnez un poids négatif au lien de B vers la sortie.", "Give the link from B to the output a negative weight."),
+      l("Quel sera le score si tous les poids et biais passent à zéro ?", "What will the score be with all weights and biases set to zero?")
+    ][step];
+    if (lab) playground();
+    else if (step === 0) fill(controls,range(rain,x,1,true));
+    else if (step === 1) fill(controls,range("B → "+output,W.w2,1));
+    else {
+      const picks = [0,50,100].map(n => button(n+l(" %","%"), () => {
+        if (guess === 50) return;
+        guess = n;
+        if (n === 50) clear(guided);
+        render();
+        (n === 50 ? next : controls.querySelector('[aria-pressed=true]')).focus({preventScroll:true});
+      }, {class:"aw-opt","aria-pressed":String(n===guess), disabled:finished}));
+      fill(controls,h("div",{class:"aw-options"},picks),finished && range(rain,x,1,true));
+    }
+    feedback();
+    if (focus) title.focus({preventScroll:true});
+  }
+  render(false);
 }
 
 // ------------------------------------------------------------------ tokenizer
@@ -266,50 +393,52 @@ const PREFIX = { fr: ["anti", "auto", "contre", "dé", "dés", "en", "entre", "e
 const SUFFIX = { fr: ["ablement", "ement", "ements", "ment", "ments", "ation", "ations", "ition", "itions", "isation", "ité", "ités", "eur", "eurs", "euse", "euses", "able", "ables", "ible", "ibles", "isme", "iste", "istes", "ique", "iques", "elle", "elles", "ance", "ances", "ence", "ences", "aient", "erons", "eront", "erait", "ions", "iez", "ait", "ant", "ants", "és", "ée", "ées", "er", "ez", "es", "s"],
   en: ["ability", "ation", "ations", "ition", "itions", "ization", "ically", "ness", "ment", "ments", "ship", "able", "ible", "less", "ful", "ing", "ings", "ers", "est", "ity", "ism", "ist", "ists", "ous", "ive", "ize", "ise", "ed", "er", "ly", "es", "s"] };
 
-/** Pure, deterministic: an approximation of sub-word tokenisation (words, punctuation, common FR/EN affixes, long
- * words in chunks, each emoji its own pieces). This is a teaching approximation. */
+// Count and slice the same visible characters, including combined accents and joined emoji.
+const segmenter = typeof Intl.Segmenter === "function" && new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const characters = text => segmenter ? Array.from(segmenter.segment(text), g => g.segment) : Array.from(text);
+
+/** Teaching approximation: words, punctuation, common FR/EN affixes and long words in chunks. */
 export function tokenize(text, lang = "fr") {
-  const src = String(text || "").slice(0, 10000);
+  return piecesOf(characters(String(text || "").slice(0, 10000)), lang);
+}
+
+function piecesOf(chars, lang) {
   const out = [];
   const pre = [...PREFIX[lang === "en" ? "en" : "fr"]].sort((a, b) => b.length - a.length);
   const suf = [...SUFFIX[lang === "en" ? "en" : "fr"]].sort((a, b) => b.length - a.length);
-  const parts = src.match(/\s*[\p{L}\p{M}]+|\s*\p{N}+|\s*\p{Extended_Pictographic}(‍\p{Extended_Pictographic}|️)*|\s*[^\s\p{L}\p{M}\p{N}]|\s+$/gu) || [];
-  for (const part of parts) {
-    const space = part.match(/^\s*/)[0];
-    const word = part.slice(space.length);
-    if (!word) {
-      if (space) out.push(space);
+  for (let i = 0; i < chars.length;) {
+    const from = i;
+    while (i < chars.length && /^\s/.test(chars[i])) i++;
+    const space = chars.slice(from, i).join("");
+    if (i === chars.length) { out.push(space); break; }
+    const first = i++;
+    if (/^\p{N}$/u.test(chars[first])) {
+      while (i < chars.length && i - first < 3 && /^\p{N}$/u.test(chars[i])) i++;
+    } else if (/^\p{L}/u.test(chars[first])) {
+      while (i < chars.length && /^\p{L}/u.test(chars[i])) i++;
+    }
+    const word = chars.slice(first, i);
+    if (word.length <= 6) {
+      out.push(space + word.join(""));
       continue;
     }
-    if (/\p{Extended_Pictographic}/u.test(word)) {
-      out.push(space + word, "·"); // an emoji takes several tokens
-      continue;
-    }
-    if (/^\p{N}+$/u.test(word)) {
-      for (let i = 0; i < word.length; i += 3) out.push((i === 0 ? space : "") + word.slice(i, i + 3));
-      continue;
-    }
-    if (word.length <= 6 || !/^[\p{L}\p{M}]+$/u.test(word)) {
-      out.push(space + word);
-      continue;
-    }
-    const lower = word.toLowerCase();
+    const lower = word.join("").normalize("NFC").toLowerCase();
     let start = 0;
     let end = word.length;
     const pieces = [];
-    const p = pre.find((x) => lower.startsWith(x) && lower.length - x.length >= 4);
+    const p = pre.find((x) => lower.startsWith(x) && word.length - x.length >= 4);
     if (p) {
-      pieces.push(word.slice(0, p.length));
+      pieces.push(word.slice(0, p.length).join(""));
       start = p.length;
     }
-    const sfx = suf.find((x) => lower.endsWith(x) && lower.length - x.length - start >= 3);
+    const sfx = suf.find((x) => lower.endsWith(x) && word.length - x.length - start >= 3);
     let tail = "";
     if (sfx) {
-      tail = word.slice(word.length - sfx.length);
+      tail = word.slice(word.length - sfx.length).join("");
       end = word.length - sfx.length;
     }
     const root = word.slice(start, end);
-    for (let i = 0; i < root.length; i += 6) pieces.push(root.slice(i, i + 6));
+    for (let k = 0; k < root.length; k += 6) pieces.push(root.slice(k, k + 6).join(""));
     if (tail) pieces.push(tail);
     pieces[0] = space + pieces[0];
     out.push(...pieces);
@@ -326,9 +455,10 @@ function tokenizer(el, props, ctx, t) {
   const chips = h("p", { class: "aw-tokens", "aria-hidden": "true" });
   const stats = h("p", { class: "aw-result", "aria-live": "polite" });
   const draw = () => {
-    const toks = tokenize(area.value, lang).filter((x) => x.trim() !== "" || x === "·");
+    const letters = characters(area.value);
+    const toks = piecesOf(letters, lang);
     fill(chips, ...toks.map((tk, i) => h("span", { class: `aw-token is-${i % 5}`, text: tk.replace(/^\s+/, "␣") })));
-    const chars = area.value.length;
+    const chars = letters.length;
     stats.textContent = `${t("tokens", toks.length)} · ${t("chars", chars)}${toks.length ? ` · ${t("ratio", num(chars / toks.length, lang, 1))}` : ""}`;
   };
   area.addEventListener("input", draw);
@@ -482,13 +612,13 @@ function sizeSlider(el, props, ctx, t) {
   const result = h("p", { class: "aw-result" });
   const draw = () => {
     const bn = Math.round(10 ** exp);
-    const r = Math.sqrt(bn / 1000) * 70 + 3;
-    fill(svg, s("circle", { cx: 60, cy: 82, r: Math.sqrt(1 / 1000) * 70 + 3, class: "aw-disc is-ref" }),
+    const r = Math.sqrt(bn / 1000) * 70;
+    fill(svg, s("circle", { cx: 60, cy: 82, r: Math.sqrt(1 / 1000) * 70, class: "aw-disc is-ref" }),
       s("text", { x: 60, y: 180, "text-anchor": "middle", class: "aw-axis-label", text: t("bn", 1) }),
       s("circle", { cx: 210, cy: 82, r, class: "aw-disc" }),
       s("text", { x: 210, y: 180, "text-anchor": "middle", class: "aw-axis-label", text: t("bn", num(bn, lang)) }));
     out.textContent = t("bn", num(bn, lang));
-    fill(result, h("strong", { text: t("perWord", num(flopsPerToken(bn * 1e9), lang)) }), " ",
+    fill(result, h("strong", { text: t("perToken", num(flopsPerToken(bn * 1e9), lang)) }), " ",
       h("span", { text: t("vs1", num(bn, lang)) }));
   };
   const input = h("input", { type: "range", id, min: "0", max: "3", step: "0.05", value: "1",
@@ -532,13 +662,20 @@ function biasSort(el, props, ctx, t) {
       on: { click: () => { inSet.has(it.id) ? inSet.delete(it.id) : inSet.add(it.id); draw(); grid.querySelectorAll("button")[i].focus(); say(result.textContent); } },
     }, h("span", { class: "aw-person-g", text: gname[it.group] }), h("span", { class: "aw-person-o", text: it.hired ? "✓" : "–" })))));
     const model = train(items.filter((it) => inSet.has(it.id)));
-    const pa = Math.round(predict(model, groups[0].id) * 100);
-    const pb = Math.round(predict(model, groups[1].id) * 100);
+    // No observations means no measured rate. Round only after subtracting the rates.
+    const [a, b] = groups.map(g => model[g.id]);
+    const gap = a == null || b == null
+      ? (lang === "en" ? "Select at least one record in each group to compare rates." : "Sélectionnez au moins un dossier par groupe pour comparer les taux.")
+      : t("gap", num(Math.abs(a - b) * 100, lang, 1));
     fill(result, h("p", { class: "aw-muted", text: t("train") }),
-      ...groups.map((g) => h("p", { class: "aw-barrow" }, h("span", { class: "aw-bar-label", text: gname[g.id] }),
-        h("span", { class: "aw-bar-track" }, h("span", { class: `aw-bar-fill is-${g.id}`, style: { width: `${Math.round(predict(model, g.id) * 100)}%` } })),
-        h("span", { class: "aw-bar-val", text: `${Math.round(predict(model, g.id) * 100)} %` }))),
-      h("p", {}, h("strong", { text: t("gap", Math.abs(pa - pb)) })));
+      ...groups.map(({ id }) => {
+        const rate = model[id];
+        return h("p", { class: "aw-barrow" }, h("span", { class: "aw-bar-label", text: gname[id] }),
+          rate == null ? h("span") : h("span", { class: "aw-bar-track" },
+            h("span", { class: `aw-bar-fill is-${id}`, style: { width: `${rate * 100}%` } })),
+          h("span", { class: "aw-bar-val", text: rate == null ? "—" : `${num(rate * 100, lang, 1)} %` }));
+      }),
+      h("p", {}, h("strong", { text: gap })));
   };
   add(el, prompt(tr(props.prompt, lang)), grid, result, h("p", { class: "aw-actions" },
     button(t("balance"), () => {

@@ -402,8 +402,8 @@
    },
    "choices": [
     {
-     "fr": "Chaque mot demande environ deux opérations par paramètre actif",
-     "en": "Each word takes about two operations per active parameter"
+     "fr": "Chaque jeton demande environ deux opérations par paramètre actif",
+     "en": "Each token takes about two operations per active parameter"
     },
     {
      "fr": "Les gros modèles s'éteignent plus souvent",
@@ -416,8 +416,8 @@
    ],
    "answer": 0,
    "why": {
-    "fr": "Le calcul par mot suit la taille : un modèle dix fois plus gros calcule environ dix fois plus.",
-    "en": "Computation per word follows size: a model ten times bigger computes about ten times more."
+    "fr": "À contexte comparable, le calcul par jeton augmente avec le nombre de paramètres actifs.",
+    "en": "For a similar context, computation per token increases with the number of active parameters."
    },
    "id": "decouvrir-q15",
    "lesson": "neurones"
