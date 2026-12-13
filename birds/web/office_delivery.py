@@ -21,6 +21,29 @@ _EDITS = ("edit_office_file", "run_office_script")
 _OUTPUT = PurePosixPath("bird_out")
 
 
+def pdf_pair(tool, step) -> tuple[str, str] | None:
+    """Only the native writer's own optional PDF is allowed to fail separately."""
+    ext, slot = _NATIVE[tool]
+    meta = step.info.get(slot) or {}
+    name = meta.get("file")
+    if (ext not in ("docx", "xlsx") or meta.get("unchanged")
+            or not (meta.get("pdf") is True or step.arguments.get("pdf") is True)
+            or not isinstance(name, str) or not name.endswith("." + ext) or PurePosixPath(name).name != name):
+        return None
+    return str(_OUTPUT / name), str((_OUTPUT / "runner" / name).with_suffix(".pdf"))
+
+
+def missing_pdf(tool, info, text, lang):
+    """Replace the writer's opening claim, retaining its checks and revision guidance."""
+    meta = info[_NATIVE[tool][1]]
+    meta.update(pdf=False, pdf_missing=True)
+    name = guard.redact(meta["file"])
+    note = (f"Fichier modifiable conservé ({name}). PDF non joint. Signale cette limite."
+            if lang == "fr" else f"Editable file saved ({name}). PDF not attached. Mention this limitation.")
+    _, newline, checks = text.partition("\n")
+    return note + newline + checks
+
+
 def _content_issue(data, ext, manifest, meta, lang="en") -> tuple[str, str] | None:
     """Opening an Office package does not prove its body is populated. Ignore headers, notes and previews."""
     fr = lang == "fr"
@@ -158,7 +181,7 @@ def _office_info(tool, info, path, data):
         raise ValueError
     # Keep only public rendering metadata. A sealed call may contain the original request, code and file contents.
     safe = {"file": path.name}
-    for key in ("version", "pages", "slides", "layouts", "defects", "checked", "pdf"):
+    for key in ("version", "pages", "slides", "layouts", "defects", "checked", "pdf", "pdf_missing"):
         if type(meta.get(key)) in (int, bool):
             safe[key] = meta[key]
     out = {"engine": True, slot: safe}

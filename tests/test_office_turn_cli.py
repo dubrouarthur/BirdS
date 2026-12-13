@@ -371,6 +371,30 @@ def test_office_cli_sees_an_empty_body_before_its_next_call_and_repairs_that_dra
     assert any(p.text == "Bilan du T3 2026" for p in Document(workspace / run.files[0]).paragraphs)
 
 
+def test_office_cli_preserves_word_and_rejects_a_claim_about_a_missing_pdf_copy(office_driver, monkeypatch):
+    deliver = doccode._deliver
+
+    def lose_pdf(ctx, *args, **kwargs):
+        result = deliver(ctx, *args, **kwargs)
+        for rel in ctx.files:
+            if rel.endswith(".pdf"):
+                (ctx.workspace / rel).unlink()
+        return result
+
+    monkeypatch.setattr(doccode, "_deliver", lose_pdf)
+    prompt = "Prépare une note Word sur le T3 2026. CA 2,4 M€ (+12 %), marge 18 %, 3 nouveaux clients."
+    claim = "Le PDF est prêt."
+    run, events, machine, workspace = office_driver(
+        prompt, [("mcp__bird__make_word", {"code": NOTE, "pdf": True})], claim + " La marge est de 18 %."
+    )
+    reply = next(m for m in reversed(machine.requests[1]["messages"]) if m["role"] == "tool")
+    assert "PDF non joint" in str(reply) and "resultats-du-trimestre.pdf" not in str(reply)
+    assert claim in machine.result["text"] and claim not in run.answer and claim not in str(events)
+    assert run.report["atelier_incomplete"] and "copie PDF" in run.answer and "18 %" in run.answer
+    assert run.files == ["bird_out/resultats-du-trimestre.docx"]
+    assert any(p.text == "Activité du T3 2026" for p in Document(workspace / run.files[0]).paragraphs)
+
+
 @pytest.mark.parametrize("claim", ["Voici le fichier.", "La présentation est prête, veux-tu aussi le PDF ?"])
 def test_office_cli_rejects_an_unsupported_delivery_claim(office_driver, claim):
     run, events, machine, _ = office_driver("Prépare une présentation PowerPoint pour le comité.", [], claim)

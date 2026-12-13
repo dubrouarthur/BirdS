@@ -11,6 +11,7 @@ import contextlib
 import re
 import secrets
 import time
+from pathlib import PurePosixPath
 
 from birds.engine import execute as mcp
 from birds.engine import modes, session, skills, voice
@@ -293,8 +294,8 @@ def _without_delivery_claims(answer):
     """Keep the CLI's question or analysis, without affirming an unverified download."""
     answer = atelier_turn._without_verdict(answer, unsaved=True)
     claim = re.compile(
-        r"\b(?:voici|ci-joint\w*|télécharg\w*|here (?:is|are|you)|attached|download\w*)\b|\.(?:pptx|docx)\b|"
-        r"\b(?:fichiers?|documents?|versions?|pr[ée]sentations?|powerpoint|word|rapports?|notes?|files?|diapositives?|"
+        r"\b(?:voici|ci-joint\w*|télécharg\w*|here (?:is|are|you)|attached|download\w*)\b|\.(?:pptx|docx|pdf)\b|"
+        r"\b(?:fichiers?|documents?|versions?|pr[ée]sentations?|powerpoint|word|pdf|rapports?|notes?|files?|diapositives?|"
         r"reports?|slides?|decks?|both|les deux|tout|everything|j[’']ai|i(?:[’']ve| have)?)\b.*"
         r"\b(?:prête?s?|ready|disponibles?|available|créée?s?|générée?s?|livrée?s?|préparée?s?|"
         r"created|generated|delivered|completed|prepared)\b", re.I)
@@ -370,6 +371,18 @@ def _check_delivery(run, subject, workspace, limit, lang):
     """After the CLI finishes, check the last file of each requested type against the chat's download limit."""
     from .backends import output_file
 
+    def file_issue(rel):
+        path = output_file(workspace, rel) if rel in run.files else None
+        try:
+            size = path.stat().st_size if path and path.is_file() else None
+        except OSError:
+            size = None
+        if size is None:
+            return "missing"
+        if not size:
+            return "empty"
+        return "too_large" if limit is not None and size > limit else None
+
     issues = run.report.get("office_delivery_issues", {})
     if not run.files and not issues:
         if not run.report.get("engine_failure"):
@@ -379,19 +392,7 @@ def _check_delivery(run, subject, workspace, limit, lang):
     for tool in writers(subject):
         ext, label = (".pptx", "PowerPoint") if tool == "make_deck" else (".docx", "Word")
         rel = next((name for name in reversed(run.files) if name.lower().endswith(ext)), None)
-        path = output_file(workspace, rel)
-        issue = issues.get(tool)
-        if not issue:
-            try:
-                size = path.stat().st_size if path and path.is_file() else None
-            except OSError:
-                size = None
-            if size is None:
-                issue = "missing"
-            elif not size:
-                issue = "empty"
-            elif limit is not None and size > limit:
-                issue = "too_large"
+        issue = issues.get(tool) or file_issue(rel)
         if issue:
             fr, en = {
                 "missing": ("manque", "is missing"),
@@ -419,6 +420,11 @@ def _check_delivery(run, subject, workspace, limit, lang):
                 meta = next((step.info[slot] for slot in ("deck", "document", "office")
                              if step.info.get(slot, {}).get("file") == rel.rsplit("/", 1)[-1]), None)
                 if meta:
+                    copy = PurePosixPath(rel).parent / "runner" / PurePosixPath(rel).with_suffix(".pdf").name
+                    if meta.get("pdf_missing") is True or (meta.get("pdf") is True and file_issue(str(copy))):
+                        notices.append(f"Le fichier {label} est disponible, mais sa copie PDF n’a pas pu être jointe."
+                                       if lang == "fr" else
+                                       f"The {label} file is available, but its PDF copy could not be attached.")
                     if warning := _quality_notice(meta, label, lang):
                         warnings.append(warning)
                     break

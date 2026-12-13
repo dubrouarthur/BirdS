@@ -701,9 +701,9 @@ def _runnable(code: str, previous: dict | None = None) -> str:
     code = re.sub(r"(?m)^[ \t]*from[ \t]+__future__[ \t]+import[^\n]*$", "", code)
     # Keep untouched slides of an older file in their original layout. Never interpolate manifest text as code.
     head = HEAD
-    if previous is not None and previous.get("art_version") != 6:
+    if previous is not None and previous.get("art_version") != 7:
         prior = previous.get("art_version")
-        version = prior if type(prior) is int and prior in (2, 3, 4, 5) else 1
+        version = prior if type(prior) is int and prior in (2, 3, 4, 5, 6) else 1
         head = _LOAD + f"_m.ART_VERSION = {version}; del _s, _t, _m; "
     try:
         ast.parse(head + code)

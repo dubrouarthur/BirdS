@@ -59,8 +59,9 @@ def _write(ctx, tool, render, pdf, content, base=None):
         wb.active.append(["Ville", "Loyer"])
         wb.active.append(["Paris", 28])
         wb.save(raw)
+        rendered = docrender.Rendered(pdf=b"%PDF-1.6\n%%EOF" if pdf else b"")
         return doccode._deliver(ctx, "xlsx", "private script", raw.getvalue(), {"title": "Loyers"},
-                                docrender.Rendered(), [], base, 1, [], False)
+                                rendered, [], base, 1, [], pdf)
     else:
         doc = Document()
         if content == "empty":
@@ -276,7 +277,7 @@ def writer(turn, monkeypatch):
             return _write(ctx, tool, True, True, args["code"].splitlines()[-1], base)
         return produce
 
-    for tool in ("make_word", "make_deck"):
+    for tool in ("make_word", "make_deck", "make_excel"):
         monkeypatch.setitem(agentfirst._RUN, tool, stub(tool))
 
     def call(tool, cid, content, path=None):
@@ -310,6 +311,119 @@ def test_mcp_identifies_the_failed_draft_without_a_retry_or_a_false_success(turn
     assert collect(*turn) == 0 and not list(chat.iterdir())
     assert run.report["office_delivery_issues"] == {tool: issue}
     assert run.answer == "CLI verdict" and run.stop_reason == "finish"
+
+
+@pytest.mark.parametrize("tool", ["make_word", "make_deck", "make_excel"])
+def test_missing_native_output_cannot_confirm_success_or_publish_its_pdf(turn, writer, monkeypatch, tool):
+    db, tid, owner, chat, run = turn
+    produce = agentfirst._RUN[tool]
+
+    def vanished(agent, args, current, ctx):
+        result = produce(agent, args, current, ctx)
+        (ctx.workspace / ctx.files[0]).unlink()
+        return result
+
+    monkeypatch.setitem(agentfirst._RUN, tool, vanished)
+    result = writer(tool, "lost", "normal")
+    assert result.is_error and result.status == "error" and not result.images
+    assert "Fichier non livré" in result.text and "created" not in result.text
+    record = db.get_call(owner, tid, "lost")
+    assert record["step"]["error"] == "office_unreadable"
+    assert not record["files"] and "preview" not in record["step"]["info"]
+    assert collect(*turn) == 0 and not run.files and not list(chat.iterdir())
+    assert writer(tool, "lost", "normal").replayed
+    assert db.load_session(tid)[0]["state"]["calls"] == 1
+
+
+@pytest.mark.parametrize(("lang", "failure"), [("fr", "budget"), ("en", "missing"), ("fr", "damaged")])
+def test_only_the_pdf_is_lost_on_companion_failure(turn, writer, monkeypatch, lang, failure):
+    from birds.web import office_turn
+
+    db, tid, owner, chat, run = turn
+    produce = agentfirst._RUN["make_word"]
+    db.update_session(tid, lambda row: {**row, "lang": lang, "limits": {**row["limits"], "file_bytes": 60_000}})
+
+    def incomplete(agent, args, current, ctx):
+        result = produce(agent, args, current, ctx)
+        pdf = ctx.workspace / ctx.files[-1]
+        if failure == "budget":
+            pdf.write_bytes(b"%PDF-1.6\n" + b"x" * 40_000 + b"\n%%EOF")
+            ctx.files.reverse()  # A list order must not decide which format survives.
+        elif failure == "missing":
+            pdf.unlink()
+        else:
+            pdf.write_bytes(b"private broken PDF")
+        return result
+
+    monkeypatch.setitem(agentfirst._RUN, "make_word", incomplete)
+    result = writer("make_word", "first", "normal")
+    assert not result.is_error and result.status == "done"
+    assert "paris.docx" in result.text and "paris.pdf" not in result.text and "private" not in result.text
+    assert ("PDF" in result.text and ("non joint" if lang == "fr" else "not attached") in result.text)
+    assert writer("make_word", "first", "normal").text == result.text
+    record = db.get_call(owner, tid, "first")
+    assert [f["name"] for f in record["files"]] == ["bird_out/paris.docx"]
+    assert not record["step"]["info"]["document"]["pdf"]
+    assert db.load_session(tid)[0]["state"]["calls"] == 1
+    assert collect(*turn) == 1 and run.files == ["bird_out/paris.docx"]
+    assert Document(chat / run.files[0]).paragraphs[0].text == "La Seine"
+    assert delivered_previews(run)[0][run.files[0]]["pages"][0]["alt"] == "La Seine"
+    run.answer = "Le PDF est prêt. Deux options." if lang == "fr" else "The PDF is ready. Two options."
+    office_turn._check_delivery(run, "make_word", chat, None, lang)
+    assert run.report["atelier_incomplete"] and "PDF" in run.answer and "options" in run.answer
+    assert "PDF est prêt" not in run.answer and "PDF is ready" not in run.answer
+
+
+def test_a_later_revision_can_use_the_preserved_word_file_and_supply_a_valid_pdf(turn, writer, monkeypatch):
+    from birds.web import office_turn
+
+    db, tid, _, chat, run = turn
+    with monkeypatch.context() as first:
+        original = db.put_file
+
+        def decline_copy(owner, turn_id, key, data, limit):
+            if data.startswith(b"%PDF-"):
+                raise store.StoreError("limit_bytes")
+            return original(owner, turn_id, key, data, limit)
+
+        first.setattr(db, "put_file", decline_copy)
+        assert "PDF non joint" in writer("make_word", "w1", "normal").text
+        assert "PDF non joint" in writer("make_excel", "x1", "normal").text
+    assert "paris-v2.pdf" in writer("make_word", "w2", "table", "paris.docx").text
+    assert collect(*turn) == 4
+    assert run.files == ["bird_out/paris.docx", "bird_out/loyers.xlsx", "bird_out/paris-v2.docx",
+                         "bird_out/runner/paris-v2.pdf"]
+    assert db.load_session(tid)[0]["state"]["calls"] == 3
+    office_turn._check_delivery(run, "make_word", chat, None, "fr")
+    assert not run.report.get("atelier_incomplete") and run.answer == "CLI verdict"
+
+
+@pytest.mark.parametrize("fits", [True, False])
+def test_chat_checks_the_download_limit_of_the_matching_pdf_too(turn, writer, fits):
+    from birds.web import office_turn
+
+    _, _, _, chat, run = turn
+    assert writer("make_word", "file", "normal").status == "done"
+    assert collect(*turn) == 2
+    limit = (chat / run.files[0]).stat().st_size
+    if not fits:
+        (chat / run.files[1]).write_bytes(b"%PDF-1.6\n" + b"x" * limit + b"\n%%EOF")
+    run.answer = "The PDF is ready."
+    office_turn._check_delivery(run, "make_word", chat, limit, "en")
+    if fits:
+        assert run.answer == "The PDF is ready." and not run.report.get("atelier_incomplete")
+    else:
+        assert run.report["atelier_incomplete"] and "PDF is ready" not in run.answer
+        assert "Word file is available" in run.answer and "PDF copy" in run.answer
+
+
+def test_an_over_budget_native_file_never_degrades_to_its_companion(turn, writer):
+    db, tid, owner, chat, run = turn
+    db.update_session(tid, lambda row: {**row, "limits": {**row["limits"], "file_bytes": 512}})
+    result = writer("make_word", "full", "normal")
+    assert result.is_error and result.text == execute.FILE_SPACE["fr"]
+    assert not db.get_call(owner, tid, "full")["files"]
+    assert collect(*turn) == 0 and not run.files and not list(chat.iterdir())
 
 
 def test_mcp_repeated_corrections_use_the_actual_draft_and_deliver_only_verified_files(turn, writer):

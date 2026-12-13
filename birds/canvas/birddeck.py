@@ -47,7 +47,7 @@ from pptx.oxml.ns import nsdecls
 from pptx.util import Emu, Inches, Pt
 
 __all__ = ["Deck", "DeckError", "THEMES", "LAYOUTS"]
-ART_VERSION = 6  # replay older native scripts in their original layout (deckcode._runnable)
+ART_VERSION = 7  # replay older native scripts in their original layout (deckcode._runnable)
 
 # ---------------------------------------------------------------- design tokens
 # Bird's deck palettes, the same values as birds/canvas/tokens.PRESETS[*]["deck"] + ["office"]["CHART"]
@@ -1498,6 +1498,8 @@ class Deck:
                                    source=source, notes=notes)
 
         def fits(part, last):
+            if ART_VERSION >= 7 and self._kpi_geometry(part, message if last else ""):
+                return True
             # Reserve at least two lines per label, with more width for a long value or detail.
             cw = (W - 2 * M - 0.35 * (len(part) - 1)) / len(part)
             detail = any(len(it) > 2 and it[2] for it in part)
@@ -1513,15 +1515,99 @@ class Deck:
             self._title(e, title)
             self._kpi_page(e, page, message if last else "")
 
+    @staticmethod
+    def _kpi_geometry(items, message):
+        """Use two dimensions before splitting a set of figures across pages.
+
+        Four indicators share a 2 × 2 spread. Three annotated or wide figures
+        read as rows, with room for their explanations beside each number.
+        Measure the same layout for pagination and for the final native shapes.
+        """
+        n = len(items)
+        if n not in (3, 4) or any(len(item) not in (2, 3) for item in items):
+            return None
+        values = [str(item[0]) for item in items]
+        labels = [str(item[1]) for item in items]
+        details = [str(item[2]) for item in items if len(item) == 3 and item[2] not in ("", None)]
+        if any("\n" in value or "\r" in value for value in values):
+            return None
+        span = W - 2 * M
+        column = (span - .7) / 3
+        if (n == 3 and not details and all(text_width(v, 54, True) <= column - .25 for v in values)
+                and _whole_words(labels, column, .8, (22,), bold=True)):
+            return None
+        end = 5.55 if message and not _repeats_metrics(message, items) else 6.7
+        pitch = (end - CONTENT_TOP) / (3 if n == 3 else 2)
+        width = (span - .8) / 2
+        # Monetary values, signs, separators and units stay on the same line.
+        display = next((pt for pt in range(64, 31, -2) if pt * LINE / 72 <= pitch - .26
+                        and all(text_width(v, pt, True) <= width - .14 for v in values)), None)
+        if not display:
+            return None
+        split = max(text_width(v, display, True) for v in values) + .18 if n == 3 else width
+        copy_width = span - split - .6 if n == 3 else width
+        for heading, body in ((26, 20), (24, 18), (22, 17), (20, 16), (18, 15)):
+            if not _whole_words(labels, copy_width, pitch, (heading,), bold=True):
+                continue
+            if not _whole_words(details, copy_width, pitch, (body,)):
+                continue
+            lh = max(text_height([label], copy_width - .1, heading, True) for label in labels)
+            dh = max((text_height([d], copy_width - .1, body) for d in details), default=0)
+            block = lh + (.08 + dh if dh else 0)
+            if n == 4:
+                # All four share one type scale, regardless of the length of one amount.
+                value_pt = min(display, int((pitch - block - .36) * 72 / LINE))
+                if value_pt < 32:
+                    continue
+                display = value_pt
+            elif block > pitch - .2:
+                continue
+            return pitch, split, copy_width, display, heading, body, lh, dh
+        return None
+
+    def _kpi_spread(self, e, items, geometry):
+        pitch, width, copy_width, display, heading, body, lh, dh = geometry
+        vh = display * LINE / 72
+        block = lh + (.08 + dh if dh else 0)
+        rows = len(items) == 3
+        for i, item in enumerate(items):
+            value, label = str(item[0]), str(item[1])
+            detail = str(item[2]) if len(item) == 3 and item[2] is not None else ""
+            self._check_text(e["_where"], "value", value)
+            self._check_text(e["_where"], "label", f"{label} {detail}")
+            x = M if rows or i % 2 == 0 else M + width + .8
+            y = CONTENT_TOP + (i if rows else i // 2) * pitch
+            self._fill(e["_slide"], x, y, W - 2 * M if rows else width, .018,
+                       self.c["hair"], e, role="rule")
+            top = y + (pitch - vh - (0 if rows else block + .1)) / 2
+            self._text(e, x, top, width, vh + .04, value, (display,), self.accent_ink, True, role="value")
+            cx = x + width + .6 if rows else x
+            cy = y + (pitch - block) / 2 if rows else top + vh + .1
+            self._text(e, cx, cy, copy_width, lh + .04, label, (heading,), self.c["head"], True, role="label")
+            if detail:
+                self._text(e, cx, cy + lh + .08, copy_width, dh + .04, detail, (body,), self.c["muted"],
+                           role="detail")
+
     def _kpi_page(self, e, items, message):
         if _repeats_metrics(message, items):
             message = ""
+        geometry = self._kpi_geometry(items, message) if ART_VERSION >= 7 else None
+        if geometry:
+            self._kpi_spread(e, items, geometry)
+        else:
+            self._kpi_columns(e, items, 5.55 if message else 6.55)
+        if message:
+            self._check_text(e["_where"], "message", message)
+            self._text(e, M, 5.75, W - 2 * M, 0.95, message, (24, 22, 20), self.c["head"], True,
+                       align="c", role="message")
+        self._footer(e)
+
+    def _kpi_columns(self, e, items, end):
         n = max(1, len(items))
         gap = 0.35
         cw = (W - 2 * M - gap * (n - 1)) / n
         # Reserve room for the longest column, including details when there is also a takeaway.
         has_detail = any(len(it) > 2 and it[2] for it in items)
-        end = 5.55 if message else 6.55
         label_y = (CONTENT_TOP + end) / 2 + (0.05 if has_detail else 0.42)
         sizes = (108, 96, 84, 76, 66, 60, 54, 48, 44, 40, 36, 32)
         value_h = label_y - CONTENT_TOP - 0.16
@@ -1543,11 +1629,6 @@ class Deck:
             if detail:
                 self._text(e, x, label_y + 0.89, cw, end - label_y - 0.89, detail, (18, 16, 15, 14),
                            self.c["muted"], align="c", role="detail")
-        if message:
-            self._check_text(e["_where"], "message", message)
-            self._text(e, M, end + 0.2, W - 2 * M, 0.95, message, (24, 22, 20), self.c["head"], True,
-                       align="c", role="message")
-        self._footer(e)
 
     @staticmethod
     def _column_parts(col):
