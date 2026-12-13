@@ -33,7 +33,13 @@ async function check(browser, lang, width, changed) {
       return r.fulfill({ status: 409, json: { detail: { code: "factory_notice_required" } } });
     }
     if (checkQueue && sent.length === 1) await firstReply;
-    const events = [{type:"answer", content:"OK"}, {type:"done"}];
+    const events = [
+      { type: "answer", content: "OK" },
+      { type: "usage", model_id: id, model_label: label, model: "Qwen/Qwen4-35B-A3B",
+        prompt_tokens: 120, completion_tokens: 23, seconds: 2, tokens_kind: "counted",
+        tool_calls: 0, bytes_fetched: 0, thinking: false },
+      { type: "done" },
+    ];
     return r.fulfill({ contentType: "text/event-stream", body: events.map(e => "data: " + JSON.stringify(e) + "\n\n").join("") });
   });
   const input = page.locator("#composer-input"), button = page.locator("#btn-send"), picker = page.locator("#md-button");
@@ -113,6 +119,25 @@ async function check(browser, lang, width, changed) {
       assert.equal(sent[1].body.messages.at(-1).content, next);
       assert.equal(await page.locator("#queue .qu-item").count(), 0);
     }
+    const receipt = page.locator(".turn-bird .receipt-fold").last();
+    const open = control => phone ? control.tap() : control.press("Enter");
+    await open(receipt.locator(".receipt-chip"));
+    await open(receipt.locator(".receipt-detail > summary"));
+    await receipt.locator(".meter-table").waitFor();
+    assert.match(await receipt.innerText(), /143/);
+    const internal = /Qwen|Factory|bird-35b-factory|Nom déclaré par le serveur|Name declared by the server/i;
+    assert.doesNotMatch(await receipt.innerText(), internal);
+    assert.equal(await receipt.locator("th").getByText(/^(Modèle|Model)$/).count(), 0);
+    const exported = await page.evaluate(async () => {
+      const entry = document.querySelector('script[src$="app.js"]').src;
+      const { state } = await import(new URL("core.js", entry).href);
+      const { exportMarkdown } = await import(new URL("turns.js", entry).href);
+      return exportMarkdown(state.conv);
+    });
+    assert.match(exported, /120/);
+    assert.doesNotMatch(exported, internal);
+    await clean();
+    await shot("usage");
     assert.deepEqual(errors, []);
     console.log("PASS", lang, width, colorScheme, "HTTP 409 before manual retry", changed);
   } catch (e) { await shot("error"); throw e; }

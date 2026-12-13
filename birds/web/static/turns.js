@@ -18,7 +18,6 @@ import {
   h,
   hasEnergy,
   icon,
-  modelLabel,
   smooth,
   state,
   stepTool,
@@ -47,7 +46,6 @@ import { redoChoices, redoNote } from "./answer-menu-data.js"; // « Refaire aut
 import { branchBanner, branchNotes, quotedBlocks } from "./answer-menu.js"; // quotes, branches (docs/UX.md)
 import { noteHabit, personalBadge, prefChip, speakButton } from "./personal.js"; // read aloud, « Pourquoi ? », proposals
 import { contextBadge } from "./context-note.js"; // « Contexte résumé »: a long conversation's earliest turns, summarised
-import { DEFAULT_MODEL, answeredBy } from "./model-picker-data.js"; // which model answered (docs/MODELS.md)
 import { birdIcon, flightTag, flyingBird, flyingText, renderFlight, thoughtLine } from "./reflexion.js"; // Mode Réflexion
 import { activityEl, answerSummary, slowText, sumDuration, summaryNodes, timeText } from "./activity.js"; // the one activity line while Bird works
 import { browserRead, groupSteps, isFailure } from "./activity-data.js";
@@ -1550,6 +1548,7 @@ function renderEmail(turn) {
 }
 
 // — the receipt (resource meter)
+// Keep routing metadata out of the consumption UI and Markdown, including for saved turns.
 
 export function meterRows(usage) {
   const demo = usage.tokens_kind === "scripted";
@@ -1627,7 +1626,6 @@ export function meterRows(usage) {
           "unavailable",
           energy ? "why.co2.nogrid" : "why.co2.noenergy",
         ],
-    ["row.model", `${answeredBy(usage, modelLabel())} · ${String(usage.model || "?")}`, "configured", "why.model"],
     [
       "row.thinking",
       usage.thinking ? t("yes") : t("no"),
@@ -1663,13 +1661,12 @@ function energyWhy(usage) {
     const scope = b.serving_overhead
       ? t("why.energy.tokens.scope", { k: fmtSig(b.serving_overhead) })
       : "";
-    // a model whose GPU time per token was measured on its own server says so (its date, its name)
+    // a model whose GPU time per token was measured on its own server says so (its date)
     const own = b.model ? (state.health?.models || []).find((x) => x && x.id === b.model) : null;
     const measured = own?.energy?.measured;
     return [
       measured ? "why.energy.tokens.measured" : "why.energy.tokens",
       {
-        model: String(own?.label || ""),
         date: measured ? fmtDay(measured, state.prefs.lang) : "",
         out: fmtInt(b.output_tokens ?? usage.completion_tokens),
         in: fmtInt((b.input_tokens ?? usage.prompt_tokens) - (b.cached_tokens || 0)),
@@ -1733,8 +1730,6 @@ function renderReceipt(turn, isLast = true) {
   const energy = hasEnergy(u) ? `${fmtEnergy(u.energy_wh, u.energy_kind)} · ` : "";
   const id = `rc-${turn.id}`;
   const level = flightTag(turn); // a quick answer: its level here (« Rapide · »), not a header above the answer
-  // which model answered, when it is not the default one (the selector's choice, or a switch mid-turn)
-  const by = u.model_id && u.model_id !== DEFAULT_MODEL ? `${answeredBy(u)} · ` : "";
   const chip = h(
     "button",
     {
@@ -1750,7 +1745,7 @@ function renderReceipt(turn, isLast = true) {
       },
     },
     icon("leaf"),
-    h("span", { class: "receipt-chip-text num" }, `${by}${level ? `${level.text} · ` : ""}${energy}${u.tokens_kind === "estimated" ? "≈ " : ""}${fmtInt(u.prompt_tokens + u.completion_tokens)} ${t("meter.tokens")} · ${fmtSeconds(u.seconds)}${speed(u)}`),
+    h("span", { class: "receipt-chip-text num" }, `${level ? `${level.text} · ` : ""}${energy}${u.tokens_kind === "estimated" ? "≈ " : ""}${fmtInt(u.prompt_tokens + u.completion_tokens)} ${t("meter.tokens")} · ${fmtSeconds(u.seconds)}${speed(u)}`),
     u.tokens_kind === "scripted" && h("span", { class: "tag tag-scripted", text: t("kind.scripted") }),
     icon("chevron", "chev"),
   );
@@ -1789,7 +1784,6 @@ function fullReceipt(turn) {
         : t("meter.tools.many", { n: u.tool_calls }),
     u.bytes_fetched > 0 && t("meter.fetched", { v: fmtBytes(u.bytes_fetched) }),
     t(u.thinking ? "meter.thinking.on" : "meter.thinking.off"),
-    u.tokens_kind === "scripted" ? `${modelLabel()} (${t("demo.badge")})` : answeredBy(u, modelLabel()),
   ].filter(Boolean);
   return h(
     "section",
@@ -3492,7 +3486,7 @@ export function exportMarkdown(conv) {
         ? `${fmtEnergy(u.energy_wh, u.energy_kind)} (${t(`kind.${u.energy_kind}`)})`
         : t("meter.energy.none.long");
       lines.push(
-        `*${t("export.footprint")} : ${t("meter.tokens.split", { in: fmtInt(u.prompt_tokens), out: fmtInt(u.completion_tokens) })} · ${fmtSeconds(u.seconds)} · ${energy} · ${u.model}*`,
+        `*${t("export.footprint")} : ${t("meter.tokens.split", { in: fmtInt(u.prompt_tokens), out: fmtInt(u.completion_tokens) })} · ${fmtSeconds(u.seconds)} · ${energy}*`,
         "",
       );
     }

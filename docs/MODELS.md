@@ -219,11 +219,12 @@ et la source suivante décide (la console l'affiche).
   par le client du modèle choisi (`models.TurnClient`).
 - **Repli en cours de tour** : si le 35B échoue (injoignable, en panne, refus) **avant** qu'un mot soit affiché, le
   reste du tour passe sur Bird S 4B, une seule fois et sans retour, la page est prévenue (`notice` `model_fallback`)
-  et le reçu nomme le modèle qui a réellement répondu (`model_id`, `model_switched`). Après le premier mot, pas de
+  et les métadonnées conservent le modèle qui a réellement répondu (`model_id`, `model_switched`). Après le premier mot, pas de
   repli : l'erreur suit le chemin habituel.
 - Une confirmation, un plan ou une suite de tâche longue est terminé par le modèle qui l'a émis (jeton signé lié au
   modèle).
-- Le reçu de chaque réponse mentionne discrètement le modèle quand ce n'est pas Bird S 4B.
+- Le reçu de consommation et son export Markdown omettent les identifiants de routage, y compris pour les tours
+  enregistrés. Le sélecteur conserve le nom du modèle proposé pour le prochain envoi.
 - Le garde de marque nomme le modèle qui a répondu dans sa phrase d'identité (`models.label_of`) ; le catalogue
   d'outils et les prompts que le modèle lit ne nomment aucun modèle (texte identique pour les deux, comme les
   données d'entraînement).
