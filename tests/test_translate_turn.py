@@ -157,6 +157,97 @@ def test_native_pdf_to_english(backend_fixture, monkeypatch):
     assert list(pdf_text.map_text(source).values())[-1] == "Impact -12,5 %"
 
 
+def test_pptx_translation_preserves_currency_scale_and_valid_localization(backend_fixture, monkeypatch):
+    source = "Revenue EUR 3.5 million, costs $12,500.50, margin 12.5%"
+    french = "Revenus 3,5 milliards de dollars, coûts 12 500,50 $, marge 12,5 %"
+    raw = package("pptx", source)
+    result, calls = request_file(
+        backend_fixture, monkeypatch, "Traduis en français", "Budget.pptx", raw,
+        lambda batch: dict.fromkeys(batch, french),
+    )
+    assert len(calls) == 1
+    (file,) = result["files"]
+    assert list(pptx_text.map_text(base64.b64decode(file["data"])).values()) == [
+        "Revenus EUR 3.5 million, coûts 12 500,50 $, marge 12,5 %",
+    ]
+    assert list(pptx_text.map_text(raw).values()) == [source]
+
+
+def test_pdf_translation_repairs_a_currency_swap_without_redrawing(backend_fixture, monkeypatch):
+    source = sample(b"BT /F1 11 Tf 25 65 Td (Budget 5,2 M EUR) Tj ET\n")
+    result, calls = request_file(
+        backend_fixture, monkeypatch, "Translate this PDF into English", "Finances.pdf", source,
+        lambda batch: dict(zip(batch, ["Green energy", "Local power", "Funding USD 5.2 million"], strict=True)),
+    )
+    assert len(calls) == 1
+    (file,) = result["files"]
+    assert list(pdf_text.map_text(base64.b64decode(file["data"])).values()) == [
+        "Green energy", "Local power", "2025", "Funding 5,2 M EUR",
+    ]
+    assert list(pdf_text.map_text(source).values())[-1] == "Budget 5,2 M EUR"
+
+
+@pytest.mark.parametrize(("source", "translated", "expected"), [
+    ("Budget €12.5 million", "Budget 12,5 millions d’euros", "Budget 12,5 millions d’euros"),
+    ("CA 4,8 milliards d’euros", "Sales EUR 4.8 billion", "Sales EUR 4.8 billion"),
+    ("Sales 2.5 million", "Ventes 2,5 milliards", "Ventes 2.5 million"),
+    ("Sales €1,000", "Ventes 1 000 €", "Ventes 1 000 €"),
+    ("Cost 20 M€", "Coût 20 Md€", "Coût 20 M€"),
+    ("Sales -€3.5m", "Ventes 35 M€", "Ventes -€3.5m"),
+    ("Sales 100 EUR", "Ventes 100", "Ventes 100 EUR"),
+    ("Sales $15bn", "CA 15 milliards de dollars", "CA 15 milliards de dollars"),
+    ("Sales $15bn", "CA 15 millions de dollars", "CA $15bn"),
+    ("Sales $3.5B", "Ventes 3,5 millions de dollars", "Ventes $3.5B"),
+    ("Sales €3.5m", "Ventes 3,5 m EUR", "Ventes 3,5 m EUR"),
+    ("Ventes 3,5 Md EUR", "Sales US$3.5B", "Sales 3,5 Md EUR"),
+    ("Budget 5 M€", "Funding 5m USD", "Funding 5 M€"),
+    ("Budget €2 million", "Budget 2 millions de dollars américains", "Budget €2 million"),
+    ("Budget 5 M€", "Funding 5 MEUR", "Funding 5 MEUR"),
+    ("Budget 5 M€", "Funding 5 MUSD", "Funding 5 M€"),
+    ("Allocation $12", "Allocation 12 US dollars", "Allocation 12 US dollars"),
+    ("Sales USD5.4m", "Ventes 5,4 millions de dollars", "Ventes 5,4 millions de dollars"),
+    ("Sales ¥25", "Ventes 25 yens", "Ventes 25 yens"),
+    ("Sales JPY 25 million", "Ventes 25 M EUR", "Ventes JPY 25 million"),
+    ("Budget 50 EUR 2026", "Budget €50 2026", "Budget €50 2026"),
+    ("Sales €5 billion", "Ventes 5 milliards d’euros", "Ventes 5 milliards d’euros"),
+    ("Sales €12", "Ventes 12 US dollars", "Ventes €12"),
+    ("Profit 1 M€", "Profit - US$1 million", "Profit 1 M€"),
+    ("Net 1 M€", "Net 1 million pounds sterling", "Net 1 M€"),
+    ("Funds €15 million", "Fonds - 15 millions d'euros", "Fonds €15 million"),
+    ("Budget 12 EUR / 12 USD", "Budget 12 USD / 12 EUR", "Budget 12 EUR / 12 USD"),
+    ("Depth 12 m", "Profondeur 12 mètres", "Profondeur 12 mètres"),
+    ("15 millions de kilomètres", "15 million kilometers", "15 million kilometers"),
+    ("Sales €20 and -12.5%", "CA $20 et 125 %", "CA €20 et -12.5%"),
+    ("See https://example.test/1%20USD", "Voir https://example.test/1%20USD", "Voir https://example.test/1%20USD"),
+])
+def test_local_currency_and_scale_follow_each_number(source, translated, expected):
+    assert translate_turn._preserve_rates(source, translated) == expected
+
+
+def test_no_invented_money_or_redistributed_digits():
+    with pytest.raises(translate_turn.Incomplete):
+        translate_turn._preserve_rates("Users 42", "Utilisateurs 42 €")
+    with pytest.raises(translate_turn.Incomplete):
+        translate_turn._preserve_rates("Funding EUR 12 & USD 3", "Financement EUR 1 et USD 23")
+
+
+def test_scale_repair_keeps_translated_nouns():
+    preserve = translate_turn._preserve_rates
+    assert preserve("15 million kilometers", "15 milliards de kilomètres", "French") == "15 millions de kilomètres"
+    assert preserve("15 milliards de clients", "15 million clients", "English") == "15 billion clients"
+
+
+def test_french_translation_distinguishes_milliards_from_english_billions():
+    preserve = translate_turn._preserve_rates
+    assert preserve("$5 billion", "$5 billion", "French") == "$5 milliards"
+    assert preserve("1 billion euros", "1 billion euros", "French") == "1 milliard d'euros"
+    assert preserve("$5 billion", "$5 billion", "English") == "$5 billion"
+    assert preserve("https://example.test/5-billion", "https://example.test/5-billion", "French") == "https://example.test/5-billion"
+    assert preserve("Sales $5 billion", "CA 5 billions de dollars", "French") == "CA 5 milliards de dollars"
+    assert preserve("Sales $5 billion", "CA 5 millions d’euros", "French") == "CA $5 milliards"
+    assert preserve("Sales 1 billion euros", "CA 1 million de dollars", "French") == "CA 1 milliard d'euros"
+
+
 @pytest.mark.parametrize("fault", ["extra_id", "missing", "digit", "too_big", "corrupt", "unchanged"])
 def test_failed_translation_never_redraws_or_delivers_partial_data(backend_fixture, monkeypatch, fault):
     raw = package("pptx", "Our 2025 outlook") if fault != "corrupt" else b"not a pptx"

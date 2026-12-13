@@ -1,9 +1,5 @@
-// Bird AI Studio's library: where the agents, skills and MCP servers are kept. Two storages, never mixed:
-// « browser » (a visitor: localStorage, the server keeps nothing; a token is held only sealed by the server's key)
-// and « account » (a signed-in person: /api/studio/*, Bird's database, tokens stay on the server).
-// Besides: the local drafts of the editor (bird.studio.drafts.v1, both storages: a draft is not a version and never
-// leaves the browser), and the browser's version history under its own key (bird.studio.v1.hist), read only by
-// « Historique ».
+// Separate browser and account libraries. Local drafts never leave the browser.
+// Account tokens stay on the server. Browser tokens are sealed with the server key.
 
 import { store } from "./core.js";
 import * as D from "./studio-data.js";
@@ -179,16 +175,19 @@ export const available = () => lib.info?.tools || D.TOOL_GROUPS.flatMap((g) => g
 
 // ------------------------------------------------------------------ agents
 
-/** Save a version. ``expected``: the version the draft started from; a newer one published since (another tab or
- *  device) is a « version_conflict », never overwritten in silence. */
+/** A newer version in another tab or device must raise a version conflict. */
 export async function saveAgent(draft, expected = null) {
   if (expected !== null && lib.storage === "browser") {
     const now = (readLocal().agents.find((a) => a.id === draft.id) || {}).version || 0; // another tab of this browser
     if (now > expected) throw new StudioError("version_conflict");
   }
   if (lib.storage === "account") {
-    const got = await api(`/api/studio/agents/${encodeURIComponent(draft.id)}`, { method: "PUT", body: { agent: D.cleanAgent(draft), ...(expected !== null ? { expected_version: expected } : {}) } });
-    const saved = { ...got.agent, version: got.version, updated_at: Date.now(), versions: [] };
+    const agent = D.cleanAgent(draft);
+    const got = await api(`/api/studio/agents/${encodeURIComponent(draft.id)}`, { method: "PUT", body: { agent, ...(expected !== null ? { expected_version: expected } : {}) } });
+    if (got?.agent?.id !== agent.id || !Number.isSafeInteger(got.version) || got.version < 1 ||
+        !Object.keys(agent).every((key) => Array.isArray(agent[key]) ? Array.isArray(got.agent[key]) : typeof got.agent[key] === "string"))
+      throw new StudioError("generic");
+    const saved = { ...D.cleanAgent(got.agent), version: got.version, updated_at: Date.now(), versions: [] };
     const agents = lib.data.agents.some((a) => a.id === saved.id) ? lib.data.agents.map((a) => (a.id === saved.id ? saved : a)) : [saved, ...lib.data.agents];
     commit({ ...lib.data, agents });
     return saved;

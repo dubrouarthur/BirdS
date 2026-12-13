@@ -1,15 +1,8 @@
-// « Projets » (docs/PROJECTS.md), pure logic (node tests: tests/js/projects.test.mjs); projects.js draws them.
-// A project groups conversations, the person's instructions for all of them and a few files reused as context.
-//   - kept in this browser: the list in localStorage « bird.projects » (names, instructions, the files' names and
-//     sizes), every file's content in IndexedDB (keep.js, under « project:<id> »: never in localStorage, which the
-//     conversations need, and whose few megabytes 100 projects of files would fill); which conversation belongs to which
-//     project is the « project » field of its sidebar index entry (« bird.convs ») and of its stored body;
-//   - signed in with the synced workspace: each project follows the person (sealed by the server, last write wins on
-//     the client's clock, a tombstone for a deleted one); the conversation's project is sealed with its title. A
-//     project made signed out (or before the sync, or brought by an import) joins the account only after the person's
-//     yes (the same question as the conversations, workspace.js); « no » keeps it on this device (`device`);
-//   - in a turn: the instructions are quoted in their own block (birds.harness.personal.project_block), never Bird's
-//     rules; the files travel as the conversation's attachments, within the very same limits (count, size).
+// See docs/PROJECTS.md. Local metadata, IndexedDB file bodies, optional sealed sync.
+// Only explicit adoption links local projects to an account. Instructions are quoted input.
+
+import { turnDocs } from "./made-data.js";
+import { familyOf } from "./workbook-family.js";
 
 export const KEY = "bird.projects";
 export const MAX_NAME = 60;
@@ -27,7 +20,6 @@ export const textKey = (id, name) => `bird.pfile.${id}/${name}`;
 export const MAX_SYNC_BYTES = 4 * 60_000 * 3 + 4_000 * 3 + 60_000;
 export const bytesOf = (value) => new TextEncoder().encode(JSON.stringify(value)).length;
 
-/** A new project id: « p » and 12 random characters (never shown), from the platform's cryptographic source. */
 export function newId(bytes = (n) => globalThis.crypto.getRandomValues(new Uint8Array(n))) {
   const abc = "abcdefghijklmnopqrstuvwxyz0123456789";
   let s = "p";
@@ -35,7 +27,6 @@ export function newId(bytes = (n) => globalThis.crypto.getRandomValues(new Uint8
   return s;
 }
 
-/** One line, no control character, at most MAX_NAME characters. */
 export const cleanName = (v) =>
   String(v ?? "")
     .replace(/[\u0000-\u001f\u007f]/g, " ")
@@ -49,19 +40,6 @@ const cleanText = (v) =>
     .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "")
     .slice(0, MAX_INSTRUCTIONS);
 
-/** A safe file name (the conversation's attachments' rule, app.js addAttachment). */
-export function safeFileName(name) {
-  let safe =
-    String(name || "")
-      .normalize("NFKD")
-      .replace(/[̀-ͯ]/g, "")
-      .replace(/[^A-Za-z0-9._-]+/g, "-")
-      .replace(/^[-.]+|[-.]+$/g, "")
-      .slice(0, 60) || "document.txt";
-  if (!/\.[A-Za-z0-9]{1,8}$/.test(safe)) safe += ".txt";
-  return safe;
-}
-
 function cleanFile(f) {
   if (!f || typeof f !== "object") return null;
   const name = String(f.name || "");
@@ -70,10 +48,10 @@ function cleanFile(f) {
     name,
     size: Math.max(0, Math.min(50_000_000, Number(f.size) || 0)),
     encoding: f.encoding === "base64" ? "base64" : "text",
+    ...(f.unavailable && f.encoding === "text" ? { unavailable: true } : {}),
   };
 }
 
-/** One project as kept, always well formed; null when unusable. */
 export function cleanProject(p) {
   if (!p || typeof p !== "object" || !isId(p.id)) return null;
   const out = {
@@ -97,10 +75,8 @@ export function cleanProject(p) {
   if (HELD.includes(p.held)) out.held = p.held;
   return out;
 }
-/** Why the server refused a project (it stays on this device until it changes): too large, or the 100 are there. */
 const HELD = ["too_large", "quota", "invalid"];
 
-/** The projects made on this device that may join the account, once the person says yes. */
 export const adoptable = (list) => (list || []).filter((p) => !p.deleted && !p.own && !p.device);
 
 /** The person's yes (`own` set: sent) or no (kept on this device only). */
@@ -111,7 +87,6 @@ export function adopt(list, yes, owner) {
   });
 }
 
-/** What may be sent: a change of the account's own project (never one made signed out, never another account's). */
 export const toSend = (list, owner) => (owner ? (list || []).filter((p) => p.dirty && p.own === owner) : []);
 
 /** The workspace's epoch moved (« Effacer mes conversations synchronisées », or the sync turned off): the account's
@@ -133,7 +108,6 @@ export function unlink(list, owner) {
   return { list: out, changed };
 }
 
-/** The kept list (tombstones of deleted projects waiting to be sent included). */
 export function readProjects(raw) {
   let list = raw;
   if (typeof raw === "string") {
@@ -151,7 +125,6 @@ export function readProjects(raw) {
   return out;
 }
 
-/** The projects shown (no tombstone, none of another account on this device), by name. */
 export function live(list, owner = "") {
   return (list || [])
     .filter((p) => !p.deleted && !(p.own && owner && p.own !== owner))
@@ -160,7 +133,6 @@ export function live(list, owner = "") {
 
 export const find = (list, id) => (list || []).find((p) => p.id === id && !p.deleted) || null;
 
-/** A copy of the list with a new project; {list, project} or {error: "name" | "full"}. */
 export function create(list, { name, emoji = "", color = "" } = {}, now = Date.now(), id = newId()) {
   const n = cleanName(name);
   if (!n) return { error: "name" };
@@ -170,7 +142,6 @@ export function create(list, { name, emoji = "", color = "" } = {}, now = Date.n
   return { list: [...(list || []), project], project };
 }
 
-/** A copy with one project changed (name, emoji, color, instructions, files); its clock moves, it is to be sent. */
 export function update(list, id, patch, now = Date.now()) {
   return (list || []).map((p) => {
     if (p.id !== id || p.deleted) return p;
@@ -187,19 +158,18 @@ export function remove(list, id, now = Date.now()) {
   return (list || [])
     .map((p) => {
       if (p.id !== id) return p;
-      if (!p.rev) return null;
+      // An account's first PUT may already have landed without an acknowledgement.
+      if (!p.rev && !p.own) return null;
       return { id, name: p.name, files: [], created: p.created, updated: Math.max(now, (p.updated || 0) + 1),
                deleted: now, rev: p.rev, dirty: true, ...(p.own ? { own: p.own } : {}) }; // prettier-ignore
     })
     .filter(Boolean);
 }
 
-/** The conversations of a project (index entries), last used first; archived ones apart. */
 export function convsOf(index, id) {
   return (index || []).filter((c) => c.project === id && !c.arch).sort((a, b) => (b.updated || 0) - (a.updated || 0));
 }
 
-/** How many conversations each project has (archived ones excluded). */
 export function counts(index) {
   const out = new Map();
   for (const c of index || []) if (c.project && !c.arch) out.set(c.project, (out.get(c.project) || 0) + 1);
@@ -217,7 +187,6 @@ export function moveConv(index, convId, projectId, now = Date.now()) {
   });
 }
 
-/** A copy of the index where the conversations of a deleted (or unknown) project belong to none. */
 export function releaseConvs(index, isKnown) {
   let changed = false;
   const out = (index || []).map((c) => {
@@ -229,16 +198,15 @@ export function releaseConvs(index, isKnown) {
   return { index: out, changed };
 }
 
-/** The sidebar shows a conversation of a project under the project, not in the dates (a search finds it anyway). */
 export const inSidebar = (entry, known, searching) => searching || !entry.project || !known.has(entry.project);
 
-// ------------------------------------------------------------------ the turn
+// the turn
 
 /** The files of the project added to the turn's attachments, within the conversation's own limits: what the
  * conversation brings goes first; then the project's files while the count and the sizes allow.
  * `contents`: Map name -> {content, encoding} (keep.js); a file whose content is not on this device is skipped.
  * {attachments, skipped} where skipped lists the names left out (shown on the project's pill). */
-export function turnFiles(project, convDocs, contents, limits = {}) {
+export function turnFiles(project, convDocs, contents, limits = {}, { turns = [], target, text } = {}) {
   const maxCount = limits.max_attachments || 4;
   const maxChars = limits.max_attachment_chars || 60_000;
   const maxBinary = limits.max_binary_chars || 2_800_000;
@@ -247,7 +215,13 @@ export function turnFiles(project, convDocs, contents, limits = {}) {
   let binary = (convDocs || []).filter((d) => d.encoding === "base64").reduce((n, d) => n + (d.content || "").length, 0);
   const attachments = [];
   const skipped = [];
-  for (const f of project?.files || []) {
+  // Treat a project file like a previously sent upload. Filter before budgeting so a
+  // superseded original never crowds out another file or appears in the manifest.
+  const attachmentsInProject = (project?.files || []).map(({ name }) => ({ name, sent: true, content: contents?.get(name)?.content }));
+  const eligible = turnDocs({ turns, attachments: attachmentsInProject }, target, text);
+  for (const f of attachmentsInProject) {
+    if (f.content && !eligible.includes(f)) continue;
+    if (convDocs?.some(d => d.workbookSource && d.delivered?.family === familyOf(f.name))) continue;
     const got = contents?.get?.(f.name);
     if (!got || typeof got.content !== "string" || !got.content) {
       skipped.push(f.name);
@@ -267,7 +241,6 @@ export function turnFiles(project, convDocs, contents, limits = {}) {
   return { attachments, skipped };
 }
 
-/** What the turn carries: {project: {name, instructions, files}} (the files sent this turn), or {}. */
 export function turnPayload(project, sentNames = []) {
   if (!project) return {};
   return {
@@ -279,7 +252,7 @@ export function turnPayload(project, sentNames = []) {
   };
 }
 
-// ------------------------------------------------------------------ the synced workspace
+// the synced workspace
 
 /** What PUT /api/workspace/projects/{id} carries: the text files' words (from `contents`), the others' names only. */
 export function forSync(p, contents) {
@@ -297,7 +270,7 @@ export function forSync(p, contents) {
           name: f.name,
           size: f.size,
           encoding: f.encoding,
-          ...(f.encoding === "text" && typeof got?.content === "string" ? { content: got.content.slice(0, 60_000) } : {}),
+          ...(!f.unavailable && f.encoding === "text" && typeof got?.content === "string" ? { content: got.content.slice(0, 60_000) } : {}),
         };
       }),
     },
@@ -332,7 +305,7 @@ export function mergeRemote(local, items, owner = "") {
       cur.rev = item.rev;
       continue;
     }
-    if (cur && !cur.dirty && cur.rev === item.rev) continue;
+    if (cur && !cur.dirty && cur.rev === item.rev && !cur.files.some(f => f.unavailable)) continue;
     if (cur && (cur.updated || 0) > (item.updated || 0)) continue;
     const next = cleanProject({ ...(item.project || {}), id: item.id, updated: item.updated, rev: item.rev, own: owner });
     if (!next) continue;
@@ -345,9 +318,8 @@ export function mergeRemote(local, items, owner = "") {
   return { list, files, drop, changed };
 }
 
-// ------------------------------------------------------------------ export and import (backup.js)
+// export and import (backup.js)
 
-/** The projects of an export file, as kept (no tombstone, no sync mark): text files' words in `texts`. */
 export function exportList(list, texts = new Map()) {
   return live(list).map((p) => ({
     id: p.id,

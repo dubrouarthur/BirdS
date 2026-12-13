@@ -142,6 +142,38 @@ async function keepHere(browser) {
   return A;
 }
 
+async function lateCreation({page, seen}) {
+  console.log("Delete before the first write is acknowledged");
+  let release, ready;
+  const hold = new Promise(resolve => release = resolve);
+  const created = new Promise(resolve => ready = resolve);
+  await page.route("**/api/workspace/projects/*", async route => {
+    const result = await route.fetch();
+    ready(result.status());
+    await hold;
+    await route.fulfill({response:result});
+  }, {times:1});
+  try {
+    await page.click('.prj-side [data-act="prj-new"]');
+    await page.fill("#prj-name", "Éphémère");
+    await page.click('[data-act="prj-save"]');
+    await page.waitForRequest(r => r.method() === "PUT" && r.url().includes("/workspace/projects/"));
+    check(await created === 200, "the local server has the new project");
+    await page.click('[data-act="prj-delete"]');
+    await page.click('[data-act="confirm-ok"]');
+    await page.waitForSelector("#view-project-body", { state:"hidden" });
+  } finally { release(); }
+  const id = seen.projectPuts.at(-1);
+  await page.waitForResponse(r => r.request().method() === "DELETE" && r.url().endsWith("/"+id),
+    {timeout:5500}).catch(() => {});
+  check((await serverProjects(page)).items.find(p => p.id === id)?.deleted, "a late creation cannot resurrect the project");
+  await page.reload();
+  await page.waitForSelector("#composer-input");
+  await sleep(1200);
+  check(!(await projects(page)).some(p => p.id === id && !p.deleted), "still absent after reload");
+  check(!seen.errors.length && !seen.third.length, "no errors or third party");
+}
+
 async function wipe(A) {
   console.log("\n[3] « Effacer mes conversations synchronisées »: the projects stay here, unlinked");
   if (A.mobile) await A.page.click("#btn-menu");
@@ -172,8 +204,51 @@ async function addIt(browser) {
   check(B.seen.projectPuts.includes("pOffline02"), "« Ajouter le projet » sends it");
   const item = (await serverProjects(B.page)).items.find((x) => x.id === "pOffline02");
   check(item?.project?.name === "Thèse" && item.project.files[0]?.content === "Bilan carbone 2026 : 412 tCO2e.", "the server hands it back with its text file");
+  await remoteEdit(B, item);
   check(!B.seen.errors.length && !B.seen.third.length, `no script error, no third party (${B.seen.errors.slice(0, 2).join(" | ")})`);
   await B.context.close();
+}
+
+async function remoteEdit({page}, item) {
+  console.log("Remote edit while typing, full IndexedDB");
+  if (!await page.isVisible('[data-project="pOffline02"] .prj-open')) await page.tap("#btn-menu");
+  await page.tap('[data-project="pOffline02"] .prj-open');
+  await page.fill("#prj-instr", "Mon brouillon");
+  const url = "/api/workspace/projects/" + item.id;
+  const newer = "Bilan carbone 2026 : 215 tCO2e.";
+  const ok = await page.evaluate(async ({url, project, newer}) => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function(row, ...args) {
+      if (row.value?.content === newer) throw new DOMException("No space","QuotaExceededError");
+      return put.call(this, row, ...args);
+    };
+    project.files[0].content = newer;
+    project.instructions = "Autre appareil";
+    const r = await fetch(url, {method:"PUT",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({project, updated:Date.now()})});
+    window.dispatchEvent(new Event("online"));
+    return r.ok;
+  }, {url, project:item.project, newer});
+  check(ok, "a second device changed the text file and instructions");
+  await page.waitForFunction(() => JSON.parse(localStorage["bird.projects"]).some(p => p.instructions === "Autre appareil"));
+  check(await page.inputValue("#prj-instr") === "Mon brouillon","the remote change left the draft intact");
+  await page.press("#prj-instr", "Control+Enter");
+  await page.locator(".cx-confirm[open]").screenshot({path:path.join(OUT, "projects-remote-m360-dark.png")});
+  await page.tap('[data-act="confirm-cancel"]');
+  check(await page.inputValue("#prj-instr") === "Mon brouillon","cancel retains the draft");
+  await page.press("#prj-instr", "Control+Enter");
+  const written = page.waitForResponse(r => r.request().method() === "PUT" && r.url().endsWith(url), {timeout:10000});
+  await page.tap('[data-act="confirm-ok"]');
+  const result = await written;
+  check(result.ok() && result.request().postDataJSON().project.files[0]?.content === undefined,
+    "an obsolete local file never goes back as the current version");
+  const saved = (await serverProjects(page)).items.find(x => x.id === item.id).project;
+  check(saved.instructions === "Mon brouillon" && saved.files[0]?.content === newer, "only the instructions changed");
+  await page.reload();
+  await page.waitForSelector("#composer-input");
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await page.waitForFunction(() => JSON.parse(localStorage["bird.projects"]).some(p => p.id === "pOffline02" && !p.files[0]?.unavailable));
+  check(await idbWords(page, item.id, "notes.txt") === newer, "the server copy recovered after reload and restored storage");
 }
 
 (async () => {
@@ -185,6 +260,7 @@ async function addIt(browser) {
   const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
   try {
     const A = await keepHere(browser);
+    await lateCreation(A);
     await addIt(browser);
     await wipe(A);
     await A.context.close();

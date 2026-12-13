@@ -18,7 +18,7 @@ import { renderKnowledge } from "./knowledge-card.js";
 
 for (const [l, strings] of Object.entries(STUDIO_STRINGS)) Object.assign(STRINGS[l], strings); // with the page only
 
-const view = { mode: "list", tab: "agents", key: null, draft: null, base: null, pane: "edit", test: null, ui: null, query: "", idea: "", tried: false };
+const view = { mode: "list", tab: "agents", key: null, draft: null, revision: 0, base: null, pane: "edit", test: null, ui: null, query: "", idea: "", tried: false };
 const tests = new Map(); // agent id → its Tester conversation (kept while the page lives)
 const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
 const locale = () => (lang() === "en" ? "en-GB" : "fr-FR");
@@ -53,9 +53,7 @@ function note(text, kind = "info", opts = {}) {
   return el;
 }
 
-/** An async action on a button: inert while it runs (a double click does it once: dataset.busy), aria-busy and
- *  aria-disabled, a spinner. Never `disabled`: a browser blurs a focused button it disables, the focus fell on the
- *  page and Escape then left the Studio with the form typed in (audit 4). The focus stays where the person is. */
+/** Guard double clicks without disabling the button: losing focus would let Escape close the editor. */
 async function busy(btn, work) {
   if (btn?.dataset.busy) return undefined;
   if (btn) {
@@ -75,7 +73,6 @@ async function busy(btn, work) {
     }
   }
 }
-// a click on a busy button does nothing (its action is already running): caught before any handler of the button
 document.addEventListener("click", (e) => {
   const b = e.target instanceof Element ? e.target.closest("button[data-busy]") : null;
   if (b) (e.preventDefault(), e.stopImmediatePropagation());
@@ -343,15 +340,25 @@ function describeForm(where) {
   const go = button(`${list ? "btn-primary" : "btn-outline"} btn-small sd-describe-go`, "spark", t(list ? "studio.describe.go" : "studio.refine.go"), null, { type: "submit", id: `${id}-go` });
   return h("form", { class: `sd-describe${list ? "" : " sd-refine"}`, onsubmit: async (e) => {
     e.preventDefault();
-    const text = input.value.trim();
+    const raw = input.value, text = raw.trim();
     if (!text) return input.focus();
     if (go.hasAttribute("data-busy")) return;
-    const owner = view.draft;
+    const { draft: owner, revision } = view;
+    // Typing changes the draft in place. Its identity alone cannot protect a newer edit.
+    const current = () => {
+      if (!input.isConnected || input.closest("[hidden]") || input.value !== raw || owner !== view.draft) return false;
+      if (list || revision === view.revision) return true;
+      note(t("studio.refine.changed"));
+      return false;
+    };
     await busy(go, async () => {
       try {
-        const got = await L.draftAgent(text, list ? null : view.draft, lang());
-        // A late answer must not replace another editor or erase a newer request.
-        if (!input.isConnected || input.closest("[hidden]") || input.value.trim() !== text || owner !== view.draft) return;
+        const got = await L.draftAgent(text, list ? null : owner, lang());
+        if (!current()) return;
+        if (!AI_FIELDS.every((f) => {
+          const v = got?.agent?.[f];
+          return f === "tools" || f === "starters" ? Array.isArray(v) && v.every((s) => typeof s === "string") : typeof v === "string";
+        })) return note(t("studio.err.draft_failed"), "error");
         if (list) {
           view.idea = "";
           fromDescription(got);
@@ -360,7 +367,7 @@ function describeForm(where) {
           input.value = "";
         }
       } catch (err) {
-        if (!input.isConnected || input.closest("[hidden]") || owner !== view.draft) return;
+        if (!current()) return;
         // the server tried again and still changed nothing: said in the banner, with requests that would
         // (422 « draft_unchanged »: the server's sentence says why; the tries come from what this agent lacks)
         if (!list && ["draft_unchanged", "unchanged", "no_change", "same"].includes(err?.code)) {
@@ -814,6 +821,7 @@ function dropPristine() {
 }
 
 function leaveEditor(byButton = true) {
+  document.querySelector('#toasts .toast-error[data-scope="studio"]')?.remove();
   dropPristine();
   flushDraft();
   view.test?.controller?.abort();
@@ -1580,7 +1588,10 @@ function touch() {
     view.ai = null;
     banner();
   }
-  if (!view.aiHold) view.pristine = false; // the person changed something: a draft from now on
+  if (!view.aiHold) {
+    view.pristine = false;
+    view.revision++;
+  }
   if (!view.raf) view.raf = requestAnimationFrame(refresh);
   scheduleDraft();
 }
@@ -1720,16 +1731,19 @@ async function publish() {
     return null;
   }
   const snap = JSON.parse(JSON.stringify(a));
+  const current = () => view.ui === ui && !ui.save.closest("[hidden]");
   return busy(ui.save, async () => {
     try {
       const saved = await L.saveAgent(snap, view.base ? view.draftBase ?? view.base.version : null);
+      // After navigation only reconcile the original draft, never recreate a discarded one.
+      if (!current() && D.changedFields(a, L.getDraft(a.id)?.agent).length) return null;
+      if (D.changedFields(a, snap).length) L.putDraft(a, saved.version);
+      else L.dropDraft(a.id);
+      if (!current()) return null;
       view.base = saved;
       view.draftBase = saved.version;
       view.resumed = null;
       banner();
-      const later = D.changedFields(view.draft, snap).length > 0; // typed during the save: kept, still a draft
-      if (later) L.putDraft(view.draft, saved.version);
-      else L.dropDraft(saved.id);
       view.test.agentKey = saved.id;
       refresh();
       ui.check.classList.remove("is-pop");
@@ -1738,19 +1752,19 @@ async function publish() {
       $("sd-test-status") && setText($("sd-test-status"), t("studio.published", { v: saved.version }));
       return saved;
     } catch (e) {
-      if (e?.code === "version_conflict") await conflict();
-      note(errText(e), "error");
+      if (current() && e?.code === "version_conflict") await conflict(current);
+      if (current()) note(errText(e), "error");
       return null;
     }
   });
 }
 
-/** A newer version was published elsewhere: the library is read again, the draft kept, the choice offered. */
-async function conflict() {
+/** Reload the library but keep local edits. */
+async function conflict(current) {
   const from = view.draftBase ?? view.base?.version ?? 0;
   await L.load({ force: true }).catch(() => {});
   const saved = L.findAgent(view.key);
-  if (!view.ui || !saved) return;
+  if (!current() || !saved) return;
   view.base = saved;
   view.stale = { base: from, v: saved.version };
   refresh();
@@ -1759,8 +1773,8 @@ async function conflict() {
 
 /** « Utiliser dans le chat »: published first when there is something to publish. */
 async function useFromEditor() {
-  const saved = view.dirty || !view.base ? await publish() : view.base;
-  if (!saved) return;
+  const saved = await publish();
+  if (!saved || view.dirty) return;
   flushDraft();
   view.test?.controller?.abort();
   cx.closedLayer("studio-editor");

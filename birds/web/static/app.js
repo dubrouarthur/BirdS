@@ -64,6 +64,7 @@ import {
   readDocument,
   readyImages,
   removeImage,
+  safeName,
 } from "./attach.js";
 import * as lazy from "./lazy.js"; // the canvas (decks, documents, code, sheets), widgets, charts: on first need
 import { mountPicker, updatePicker } from "./reflexion.js"; // Mode Réflexion: the bird picker
@@ -2439,13 +2440,7 @@ function addAttachment(name, content, encoding = "text", size = 0) {
       }),
       "error",
     );
-  let safe =
-    name
-      .normalize("NFKD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/[^A-Za-z0-9._-]+/g, "-")
-      .replace(/^[-.]+|[-.]+$/g, "")
-      .slice(0, 60) || "document.txt";
+  let safe = safeName(name, "document.txt");
   if (!/\.[A-Za-z0-9]{1,8}$/.test(safe)) safe += ".txt";
   const stem = safe.replace(/(\.[^.]+)$/, "");
   const ext = safe.slice(stem.length);
@@ -4118,8 +4113,7 @@ async function prepareTurn(conv, turn, extra, resend, headers, agent, model) {
   let docs = photo ? [] : MA.turnDocs(conv, target, lastUser?.content);
   if (!photo && !target && conv.turns.some(t => Array.isArray(t.files) && t.files.some(f => /\.xls[xm]?$/i.test(f?.name))))
     docs = (await import("./workbook-core.js")).workbookDocs(conv, docs, lastUser);
-  const inProject = !photo && prj ? prj.turnExtras(conv, docs) : { attachments: [], payload: {} };
-  if (target) inProject.attachments = MA.reviewDocs(inProject.attachments, target, true);
+  const inProject = !photo && prj ? prj.turnExtras(conv, docs, target, lastUser?.content) : { attachments: [], payload: {} };
   // Retrieve matching passages on this device.
   const inKb = !photo && (kb || conv.kb?.length || conv.project) ? await knowledge().then((m) => m.turnPayload(conv, !!resend), () => ({})) : {};
   // the files this message brings: a table of an earlier message is analysed only when the turn asks for it

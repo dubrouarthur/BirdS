@@ -99,7 +99,7 @@ export function turnDocs(conv, target, text = "") {
       for (const f of t.files) {
         if (f?.nativeEdit && f.originalUpload) replaced.add(f.originalUpload);
         const {family,version} = office(f?.name);
-        if (!target && version > 1) for (const a of uploads)
+        if (version > 1) for (const a of uploads)
           if (a.family === family && a.version < version) replaced.add(a.name);
       }
     } else if (t?.role === "user" && !t.hidden && !t.shared) {

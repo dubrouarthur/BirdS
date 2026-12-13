@@ -90,14 +90,16 @@ export const pending = {
   },
 };
 
-function safeName(name, fallback) {
+export function safeName(name, fallback) {
   const s = String(name || "")
     .normalize("NFKD")
     .replace(/[̀-ͯ]/g, "")
     .replace(/[^A-Za-z0-9._-]+/g, "-")
-    .replace(/^[-.]+|[-.]+$/g, "")
-    .slice(0, 60);
-  return s || fallback;
+    .replace(/^[-.]+|[-.]+$/g, "");
+  if (s.length <= 60) return s || fallback;
+  // Keep the format and Office version even when shortening the title.
+  const tail = s.match(/(?:-v\d{1,2})?\.[a-z0-9]{1,8}$/i)?.[0] || "";
+  return s.slice(0, 60 - tail.length) + tail;
 }
 
 /** Width, height and EXIF orientation from the first bytes of a JPEG, PNG or WebP, without decoding the pixels. */
