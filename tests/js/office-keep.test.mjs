@@ -9,6 +9,38 @@ const conv = { id: "c1" };
 const turn = { id: "t1", role: "assistant" };
 const data = "A".repeat(KEEP_FILE_B64 + 4);
 
+test("a failed IndexedDB open affects only that attempt and a pending upgrade cannot cause a retry loop", async t => {
+  const store = await import("../../birds/web/static/keep.js?reopen");
+  let attempts = 0, closed = 0, request;
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
+  t.after(() => {
+    if (descriptor) Object.defineProperty(globalThis, "indexedDB", descriptor);
+    else delete globalThis.indexedDB;
+  });
+  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: {
+    open() {
+      if (++attempts === 1) throw new DOMException("Test", "SecurityError");
+      request = { result: { close() { closed++; } } };
+      return request;
+    },
+  } });
+  const write = () => store.keepGenerated(conv, turn, { name: "Budget.docx", data });
+  assert.deepEqual(await Promise.all([write(), write()]), [false, false]);
+  assert.equal(attempts, 1);
+  const pending = write();
+  assert.equal(attempts, 2);
+  request.onblocked();
+  assert.equal(await pending, false);
+  assert.equal(await write(), false);
+  assert.equal(attempts, 2);
+  request.onsuccess();
+  assert.equal(closed, 1);
+  const retry = write();
+  assert.equal(attempts, 3);
+  request.onerror();
+  assert.equal(await retry, false);
+});
+
 test("stale tabs retain native revisions in their own conversation and turn only", () => {
   const file = { name: "R-v2.pptx", nativeEdit: true, data: "AAAA" };
   const source = { name: "R.pptx", data: "AAAA" };

@@ -543,7 +543,9 @@ def test_real_cli_verifies_a_lost_git_reply_without_replaying_the_write(
 
 
 @pytest.mark.parametrize("rerun", [False, True])
-def test_real_cli_only_keeps_verdict_after_rerunning_current_revision(tmp_path, local_machine, monkeypatch, rerun):
+@pytest.mark.parametrize("shell_edit", [False, True])
+def test_real_cli_only_keeps_verdict_after_rerunning_current_revision(
+        tmp_path, local_machine, monkeypatch, rerun, shell_edit):
     machine = local_machine
     req, agent, _, plan, remote, _ = _isolated_project(machine, monkeypatch)
     machine.home = tmp_path / "turn"
@@ -553,11 +555,13 @@ def test_real_cli_only_keeps_verdict_after_rerunning_current_revision(tmp_path, 
     claim = "Tous les tests passent."
     prompt = "Écris un script puis change le message et vérifie la dernière version."
     req.messages = [{"role": "user", "content": prompt}]
+    plan_done = rerun or shell_edit
     todos = [{"content": f"private-task-{i}", "id": str(i),
-              "status": "completed" if i < 80 or rerun else "in_progress"} for i in range(81)]
+              "status": "completed" if i < 80 or plan_done else "in_progress"} for i in range(81)]
+    edit = (("run_shell_command", {"command": """printf "%s\\n" "print('B')" > main.py"""}) if shell_edit else
+            ("edit", {**path, "old_string": "print('A')", "new_string": "print('B')"}))
     machine.actions = [
-        ("write_file", {**path, "content": "print('A')\n"}), command, ("read_file", path),
-        ("edit", {**path, "old_string": "print('A')", "new_string": "print('B')"}),
+        ("write_file", {**path, "content": "print('A')\n"}), command, ("read_file", path), edit,
         *([command] if rerun else []), ("todo_write", {"todos": todos}), claim,
     ]
     count = len(machine.actions)
@@ -574,11 +578,64 @@ def test_real_cli_only_keeps_verdict_after_rerunning_current_revision(tmp_path, 
     assert projects.open(run.canvas["project"]["id"]).files_at(None)["main.py"] == b"print('B')\n"
     assert remote.calls.count("commit") == 1
     row = receipt.read()
-    assert row["plan"] == {"done": 81 if rerun else 80, "total": 81}
+    assert row["plan"] == {"done": 81 if plan_done else 80, "total": 81}
     assert row["end"] and not row["failed"] and row["incomplete"] is not rerun
     assert (claim in run.answer) is rerun
     assert ("confirmer les tests" in run.answer) is not rerun
     assert "private-task-" not in str([row, events, run.answer, run.report, run.chips])
+
+
+def test_real_cli_test_predates_a_concurrent_change_in_another_file(tmp_path, local_machine, monkeypatch):
+    """The machine's check succeeds, but after a concurrent edit the same check really fails."""
+    from tests.test_codegit_store import commit, make
+
+    machine = local_machine
+    req, agent, _, plan, remote, _ = _isolated_project(machine, monkeypatch)
+    projects = instance(remote, tmp_path, "writing")
+    editor = instance(remote, tmp_path, "editing")
+    token = make(projects, {"value.txt": b"1"}, owner="user:" + ALICE)
+    doc = canvas_work.files_doc({"value.txt": "1"})
+    req.canvas = {"project": {"id": token, "head": projects.open(token).ref()}, "doc": doc}
+    plan = Plan(mode="patch", kind="code", aid=plan.aid, base=doc, version=1)
+    machine.home = tmp_path / "turn"
+    machine.home.mkdir()
+    claim = "All tests passed."
+    prompt = "Write a check for the current value and run it."
+    req.messages = [{"role": "user", "content": prompt}]
+    check = "assert open('value.txt').read() == '1'\nprint('checked one')\n"
+    machine.actions = [
+        ("write_file", {"file_path": str(machine.home / "project/check.py"), "content": check}),
+        ("run_shell_command", {"command": "python3 check.py"}), claim,
+    ]
+    receipt = atelier_resume.Receipt(machine.db, SECRET, ALICE, "2" * 22)
+    ctx = Obj(seconds_left=lambda: 240, deadline=time.monotonic() + 240, cancel=threading.Event(),
+              emit=lambda _: None, atelier_receipt=receipt)
+    monkeypatch.setattr(codegit_web, "STORE", projects)
+
+    def transport(request):
+        response = local_request(machine, request)
+        if request.url.path == "/v1/bg" and json.loads(request.content).get("action") == "read":
+            # The other user's edit lands just before the snapshot is collected.
+            commit(editor, token, {"value.txt": b"2"}, "Manual update")
+        return response
+
+    with httpx.Client(transport=httpx.MockTransport(transport)) as client:
+        monkeypatch.setattr(turn, "Workspace", lambda *a, **kw: Workspace(*a, client=client, **kw))
+        run = canvas_work.run_work(agent, plan, req, ctx, user_sent=prompt, words=prompt, history=[], lang="en", system=None)
+    assert not machine.actions and len(machine.requests) == 3
+    assert "checked one" in str(machine.requests[-1]["messages"][-1])
+    files = projects.open(token).files_at(None)
+    assert files == {"check.py": check.encode(), "value.txt": b"2"} and remote.calls.count("commit") == 3
+    merged = tmp_path / "merged"
+    merged.mkdir()
+    for path, data in files.items():
+        (merged / path).write_bytes(data)
+    result = subprocess.run(["python3", "check.py"], cwd=merged, capture_output=True, timeout=5)
+    assert result.returncode == 1 and b"AssertionError" in result.stderr
+    assert claim not in run.answer and run.report["atelier_incomplete"]
+    row = receipt.read()
+    assert row["end"] and row["incomplete"] and not row["failed"]
+    assert "Check the result." in receipt.events(row, instance(remote, tmp_path, "resume"))[-3]["content"]
 
 
 def test_real_cli_failed_check_unrelated_success_and_retry(tmp_path, local_machine, monkeypatch):

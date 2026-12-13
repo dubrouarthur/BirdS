@@ -783,6 +783,9 @@ function keepThumbs(conv, user) {
   }
 }
 
+// Transient states only. Neither local history nor account sync should replay them.
+const fileState = new WeakMap();
+
 /** What this browser kept of the conversation's files (IndexedDB): the PDFs and office files come back, and the
  * images of earlier messages get their thumbnails back; what is gone stays « à joindre de nouveau ». */
 async function restoreKept(conv) {
@@ -803,8 +806,9 @@ async function restoreKept(conv) {
   };
   walk(conv.turns);
   if (!lost.length && !ghosts.length && !generated.length) return;
-  const map = await kept.load(conv.id);
-  let changed = false;
+  for (const [, f] of generated) fileState.set(f, "files.opening");
+  const map = await kept.load(conv.id).catch(() => new Map());
+  let changed = generated.length > 0;
   for (const doc of lost) {
     const got = map.get(`doc/${doc.name}`);
     if (got?.content) {
@@ -818,6 +822,7 @@ async function restoreKept(conv) {
     }
   }
   for (const [turn, f] of generated) {
+    fileState.delete(f);
     const data = map.get(`generated/${kept.generatedKey(turn, f)}`)?.content;
     if (!f.data && data) { f.data = data; changed = true; }
   }
@@ -833,6 +838,11 @@ async function restoreKept(conv) {
   renderAttachments();
   updateComposer();
   renderConversation();
+  refreshDeliverables(conv);
+}
+
+function refreshDeliverables(conv) {
+  if (state.conv === conv && $("deliverables").open) T.openDeliverables(conv, openTools);
 }
 
 /** After the first answer: a short title summarised by the model (or a mail's subject), checked here too; the
@@ -3595,7 +3605,14 @@ function endWake(turn) {
 function addGenerated(conv, turn, files) {
   for (const file of files || []) {
     turn.files.push(file);
-    kept.keepGenerated(conv, turn, file);
+    kept.keepGenerated(conv, turn, file).catch(() => false).then(saved => {
+      if (saved || !file.data || turn.shared || pz.isTemp(conv)) return;
+      fileState.set(file, "files.localOnly");
+      if (state.conv === conv && conv.turns.includes(turn)) {
+        updateTurn(turn);
+        refreshDeliverables(conv);
+      }
+    });
   }
 }
 
@@ -4858,8 +4875,25 @@ function showVersion(i, j) {
 
 // — helpers that need no model
 
-/** Run a file step again on the server (same validation and generator, no model call). */
+// The notice and the step details share one request, even after changing chats.
+const retries = new Set();
+const retryId = (turn, step) => JSON.stringify([state.conv?.id, turn.id, step.index]);
 async function retryStep(turn, step) {
+  const id = retryId(turn, step);
+  if (retries.has(id) || step.status !== "error") return;
+  retries.add(id);
+  try {
+    updateTurn(turn);
+    await retryFile(turn, step);
+  } finally {
+    retries.delete(id);
+    const visible = state.conv?.turns.find(t => t.id === turn.id);
+    if (visible && retryId(visible, step) === id) updateTurn(visible);
+  }
+}
+
+/** Run a file step again on the server (same validation and generator, no model call). */
+async function retryFile(turn, step) {
   const conv = state.conv, owner = accountEmail();
   const { index, tool } = step, args = JSON.stringify(step.arguments || {});
   // a second failure never shows the tool's raw error (often English, technical): one calm sentence and the next
@@ -4867,10 +4901,7 @@ async function retryStep(turn, step) {
   const failed = (current, retry, raw) => {
     retry.retryFailed = current.mode === "user" ? String(raw || "").slice(0, 400) : "";
     retry.retryFailedOnce = true;
-    updateTurn(current);
-    toast(t("retry.failed"), "error", {
-      action: { label: t("retry.ask"), run: () => send(t("retry.ask.prompt")) },
-    });
+    toast(t("retry.failed"), "error");
   };
   let response;
   try {
@@ -4912,9 +4943,10 @@ async function retryStep(turn, step) {
   retry.retried = true;
   retry.status = "done";
   retry.summary = t("retry.done");
+  T.recovered(current, tool);
   saveConv(target);
   if (shown) {
-    updateTurn(current);
+    refreshDeliverables(target);
     toast(t("retry.done"), "ok");
   }
 }
@@ -6122,6 +6154,8 @@ async function init() {
       refreshAll();
     },
     onRetryStep: retryStep,
+    retrying: (turn, step) => retries.has(retryId(turn, step)),
+    fileState,
     onChartXlsx: chartXlsx,
     onExport: exportAnswer,
     onLightbox: openLightbox,

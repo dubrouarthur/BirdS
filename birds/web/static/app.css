@@ -2659,6 +2659,7 @@ details[open] > summary > .chev {
   flex: 1;
   min-inline-size: 12rem;
   max-inline-size: 62ch;
+  overflow-wrap: anywhere;
 }
 /* the actions on their own row under the text, aligned with it: the sentence reads at full width (with three
    buttons beside it, it was squeezed into a narrow column) */

@@ -88,6 +88,7 @@ def test_saved_page_receipt(scenario, tmp_path, monkeypatch, case):  # noqa: F81
     if case in ("moved", "other_commit"):
         assert "Other" in str(run.canvas["doc"]) and not cards
         assert "version antérieure" in run.answer or "Non vérifié" in run.answer
+        assert run.report["atelier_incomplete"] and "Terminé." not in run.answer
         return
     card, = cards
     assert card["previews"][0]["width"] == 360
@@ -140,16 +141,20 @@ def test_denial_drops_chained_verdicts_only(scenario, lang, answer, note):  # no
 
 
 @pytest.mark.parametrize("lang", ["fr", "en"])
-@pytest.mark.parametrize("own_save", [False, True])
+@pytest.mark.parametrize("own_save,read_only", [(False, False), (True, False), (False, True)])
 def test_concurrent_save_is_visible_but_not_credited_to_atelier(
-        scenario, tmp_path, monkeypatch, lang, own_save):  # noqa: F811
+        scenario, tmp_path, monkeypatch, lang, own_save, read_only):  # noqa: F811
     args, _, _, ws = scenario
     repo = gitrepo.Repo.init(tmp_path / "site.git")
     base, _ = repo.commit({"index.html": b"<h1>Before</h1>"}, "Create")
     projects, req, agent = args["projects"], args["request"], args["agent"]
     projects.open = lambda _: repo
     monkeypatch.setattr(codegit_web, "STORE", projects)
-    _stream(ws, [("write_file", {"file_path": "style.css", "content": "body{}"}, False)], "")
+    claim = "Tous les tests passent." if lang == "fr" else "All tests passed."
+    if read_only:
+        _stream(ws, [("run_shell_command", {"command": "npm test"}, False)], claim)
+    else:
+        _stream(ws, [("write_file", {"file_path": "style.css", "content": "body{}"}, False)], "")
 
     def execute(**kw):
         run, commits = atelier_turn.drive(**{**args, **kw})
@@ -169,7 +174,7 @@ def test_concurrent_save_is_visible_but_not_credited_to_atelier(
     if own_save:
         assert "style.css" in run.answer
     else:
-        assert run.report["atelier_incomplete"]
+        assert run.report["atelier_incomplete"] and claim not in run.answer
         assert ("en parallèle" if lang == "fr" else "concurrently") in run.answer
         assert ("Aucun fichier" if lang == "fr" else "No file") in run.answer
         assert ("C'est écrit" if lang == "fr" else "It is written") not in run.answer

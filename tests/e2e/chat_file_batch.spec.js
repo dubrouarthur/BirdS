@@ -1,0 +1,136 @@
+// A scripted chat stream, with real files from the local demo's /api/tool.
+const { chromium } = require("playwright");
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+
+const base = process.env.BIRD_URL || "http://127.0.0.1:9411/";
+assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(new URL(base).hostname));
+const shots = process.env.SHOTS;
+
+function intercept(lang) {
+  if (location.protocol === "about:") return;
+  localStorage.setItem("bird.prefs", JSON.stringify({ lang, welcomed: true }));
+  const real = window.fetch.bind(window);
+  window.fetch = async (input, init) => {
+    const url = new URL(input, location.href);
+    if (url.pathname === "/api/chat") {
+      localStorage.setItem("posts", Number(localStorage.getItem("posts")) + 1);
+      const stream = window.events.map(e => "data: " + JSON.stringify(e) + "\n\n").join("");
+      return new Response(stream, {headers: {"content-type":"text/event-stream"}});
+    }
+    if (url.pathname === "/api/tool") {
+      window.calls.push(JSON.parse(init.body));
+      await new Promise(resolve => { window.finish = resolve; });
+    }
+    return real(input, init);
+  };
+}
+
+async function check(browser, lang, width, colorScheme) {
+  const fr = lang === "fr", mobile = width < 600;
+  const context = await browser.newContext({viewport:{width, height:820}, colorScheme, isMobile:mobile, hasTouch:mobile});
+  await context.addInitScript(intercept, lang);
+  const p = await context.newPage(), errors = [];
+  p.setDefaultTimeout(15000);
+  p.on("pageerror", e => errors.push(e.message));
+  const health = p.waitForResponse(r => r.url().includes("/api/health"));
+  await p.goto(base);
+  await health;
+  const word = title => ({tool:"make_document", arguments:{title, sections:[
+    {heading:fr ? "Suivi" : "Review", content:fr ? "Le planning a été validé sur place." : "The schedule was approved on site."},
+  ]}});
+  const paris = word(fr ? "Paris · Rapport de visite" : "Paris site report");
+  const lyon = word(fr ? "Lyon · Rapport de visite" : "Lyon site report");
+  const costs = {tool:"make_sheet", arguments:{title:"Budget", columns:["Site", "EUR"], rows:[["Paris",120],["Lyon",80]]}};
+  async function make(body) {
+    const response = await context.request.post(new URL("/api/tool", base).href,
+      {data:{...body,lang}, headers:{origin:new URL(base).origin}});
+    const result = await response.json();
+    assert.ok(result.ok && result.files[0].data, JSON.stringify(result).slice(0,180));
+    return result.files[0];
+  }
+  const good = [await make(lyon),await make(costs)];
+  const step = (index, body, status) => ({type:"step", index, ...body, status});
+  const events = [
+    step(0, paris, "error"), step(1, lyon, "done"),
+    step(2, {...costs, arguments:{...costs.arguments,title:"  BUDGET "}}, "error"), step(3, costs, "done"),
+    {type:"plan", final:true, partial:true, missing:["document"], items:[
+      {kind:"document",label:"document",status:"failed"},
+      {kind:"sheet",label:fr ? "tableur" : "spreadsheet",status:"done"},
+    ]},
+    {type:"answer",content:fr ? "Le rapport de Lyon et le budget sont prêts." : "The Lyon report and budget are ready.", files:good},
+    {type:"done"},
+  ];
+  await p.evaluate(events => { window.events = events; window.calls = []; }, events);
+  await p.fill("#composer-input", fr ? "Prépare les deux rapports de visite et le budget." : "Prepare both site reports and the budget.");
+  await p.press("#composer-input", "Control+Enter");
+  await p.waitForSelector("#conversation:not(.is-busy) .file-card");
+  const retry = p.locator("[data-retry]");
+  assert.equal(await p.locator(".tplan-partial").count(),1);
+  assert.equal(await p.locator(".tplan-missing").count(),0,"only one alert for the same missing file");
+  assert.doesNotMatch(await p.locator(".file-card").first().innerText(), /1 sections/);
+  assert.equal(await retry.count(), 1, "an unrelated delivery cannot hide the missing Word file");
+  const notice = p.locator(".turn-bird .notice").filter({has:retry});
+  assert.match(await notice.innerText(), /Paris/);
+  assert.doesNotMatch(await notice.innerText(), /Lyon|Budget/);
+  assert.ok(await notice.evaluate(n => n.scrollWidth <= n.clientWidth));
+  if (shots) await p.screenshot({path:path.join(shots,lang+width+"-partial.png")});
+  await p.evaluate(() => document.querySelectorAll(".turn-bird details").forEach(d => d.open = true));
+  assert.equal(await p.locator('[data-retry-step="2"]').count(), 0, "the budget was already repaired");
+  if (mobile) await retry.tap(); else await retry.press("Enter");
+  await p.waitForFunction(() => !!window.finish);
+  await p.evaluate(() => {
+    document.querySelector("[data-retry]")?.click();
+    document.querySelector('[data-retry-step="0"]')?.click();
+  });
+  assert.deepEqual(await p.evaluate(() => window.calls), [{...paris,lang}]);
+  await p.evaluate(() => window.finish());
+  await p.locator(".file-card [data-recovered]").waitFor();
+  await p.reload();
+  const recovered = p.locator(".file-card").filter({has:p.locator("[data-recovered]")});
+  await recovered.waitFor();
+  assert.equal(await p.locator(".file-card").count(), 3);
+  assert.equal(await p.locator(".tplan-partial").count(),0,"retry also reconciles the matching plan item");
+  assert.equal(await p.locator(".tplan-item.is-done").count(),2);
+  assert.equal(await retry.count(), 0);
+  assert.match(await recovered.innerText(), /Paris/i);
+  const files = await p.evaluate(() => JSON.parse(localStorage.getItem("bird.conv."+localStorage.getItem("bird.current"))).turns.at(-1).files);
+  assert.deepEqual(files.slice(0,2).map(f => f.data), good.map(f => f.data));
+  assert.equal(new Set(files.map(f => f.name)).size, 3);
+  assert.equal(await p.evaluate(() => localStorage.getItem("posts")), "1");
+  if (shots) {
+    await recovered.evaluate(card => card.scrollIntoView({block:"center"}));
+    await p.screenshot({path:path.join(shots,lang+width+"-complete.png")});
+    for (const f of files) await fs.writeFile(path.join(shots,lang+width+"-"+path.basename(f.name)),Buffer.from(f.data,"base64"));
+  }
+  // A declined retry cannot be offered via the timeline. The long title belongs to a different file.
+  const long = word("B".repeat(135));
+  const other = [
+    step(0, costs, "error"), step(1, costs, "denied"), step(2, long, "error"), step(3, long, "error"),
+    {type:"answer",content:fr ? "Il reste un rapport à créer." : "One report is still missing."}, {type:"done"},
+  ];
+  await p.evaluate(events => { window.events = events; window.calls = []; }, other);
+  await p.fill("#composer-input", fr ? "Prépare un autre rapport." : "Prepare another report.");
+  await p.press("#composer-input","Control+Enter");
+  await p.waitForSelector("#conversation:not(.is-busy) [data-retry]");
+  assert.equal(await retry.count(),1);
+  assert.match(await retry.getAttribute("aria-label"),/B{135}/);
+  assert.ok(await notice.evaluate(n => n.scrollWidth <= n.clientWidth));
+  await p.evaluate(() => document.querySelectorAll(".turn-bird details").forEach(d => d.open = true));
+  assert.equal(await p.locator('[data-retry-step="0"],[data-retry-step="2"]').count(),0);
+  assert.deepEqual(await p.evaluate(() => window.calls), []);
+  assert.deepEqual(errors, []);
+  console.log(lang,width,colorScheme,"two Word files, one workbook, one targeted retry, reload intact");
+  await context.close();
+}
+
+(async () => {
+  const browser = await chromium.launch();
+  try {
+    await check(browser, "fr", 360, "light");
+    await check(browser, "en", 1280, "dark");
+    await check(browser, "en", 320, "dark");
+    await check(browser, "fr", 1280, "light");
+  } finally { await browser.close(); }
+})().catch(e => {console.error(e);process.exitCode=1;});

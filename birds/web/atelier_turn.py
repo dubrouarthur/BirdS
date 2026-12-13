@@ -43,6 +43,7 @@ class _Checks:
         self._keys = {}
         self._plans = {}
         self._foreground = set()
+        self._shell_edits = set()
         self.ran_command = False
         self.recovered = False
         self.wrote = False
@@ -83,23 +84,28 @@ class _Checks:
         if status == "running":
             key = self._keys.pop(i, None) or self._key(event)
             self.pending[i] = key, self.failures.get(key)
-            if tool == "run_shell_command" and _foreground_run(event.get("arguments") or {}):
-                self._foreground.add(i)
+            if tool == "run_shell_command":
+                changes, runs = _shell_effect(event.get("arguments") or {})
+                if changes:
+                    self._shell_edits.add(i)
+                if runs:
+                    self._foreground.add(i)
             return
         key, prior = self.pending.pop(i, ((tool, i), None))
         work = (event.get("info") or {}).get("work") or {}
-        if i in self._foreground:
-            self._foreground.remove(i)
-            if status == "done" and work.get("exit") == 0:
-                self.ran_command = True
+        can_verify = i in self._foreground and work.get("exit") == 0
+        changes = tool in engine.WRITE_TOOLS or i in self._shell_edits
+        self._foreground.discard(i)
+        self._shell_edits.discard(i)
         if status == "error":
             self.failures[key] = i, event.get("code"), work.get("exit")
         elif status == "done":
-            if tool in engine.WRITE_TOOLS:
+            if changes:
                 # Results already in flight cannot attest to a subsequent edit.
-                self.wrote = True
+                self.wrote |= tool in engine.WRITE_TOOLS
                 self.ran_command = False
                 self._foreground.clear()
+            self.ran_command |= can_verify
             # A success already in flight at the time of failure is not a retry.
             if prior and self.failures.get(key) == prior:
                 del self.failures[key]
@@ -166,13 +172,38 @@ class _Checks:
         return " ".join(lines)
 
 
-def _foreground_run(args):
-    """A completed command is necessary evidence for a test claim. Never infer test coverage from it."""
+_QUOTED = re.compile(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"")
+_INFO = re.compile(
+    r"(?:echo|printf|pwd|ls|cat|true|cd|whoami|which|head|tail|wc|find|tree|grep|rg|"
+    r"git\s+(?:status|log|branch|show|rev-parse)|\S+\s+(?:--version|--help|-V)|"
+    r"(?:npm|pnpm|yarn)\s+(?:ls|list)|(?:python[\d.]*\s+-m\s+)?pip3?\s+(?:list|freeze|show))(?=[\s<>]|$)")
+_WRITES = re.compile(
+    r"(?:cp|mv|rm|tee|touch|install|sed\s+(?:-i\S*|--in-place\S*)|git\s+(?:restore|checkout|reset)|"
+    r"(?:npm|pnpm|yarn)\s+(?:install|add|ci|i)|(?:python[\d.]*\s+-m\s+)?pip3?\s+install)(?=\s|$)")
+
+
+def _shell_effect(args):
+    """Recognize common writes and informational commands, not arbitrary scripts or test coverage.
+
+    Only the final command can supply a successful exit. Never use these hints for permissions.
+    """
     command = args.get("command")
-    if not isinstance(command, str) or not command.strip() or args.get("is_background", False) is not False:
-        return False
-    # A bare informational command cannot run a test. Keep compound commands and custom runners possible.
-    return not re.fullmatch(r"\s*(?:echo|printf|pwd|ls|cat|true|git\s+status)(?=\s|$)[^;&|$<>()`\n]*", command)
+    if not isinstance(command, str) or len(command) > engine.ARG_MAX:
+        return False, False  # a clipped command cannot attest to its final exit
+    edits, runs = False, False
+    # Exclude data (including here-document bodies) and descriptor duplication
+    # before considering separators. An output file is not a test result.
+    line = re.sub(r"\d?>&\d+", " ", _QUOTED.sub("arg", command.strip().rstrip(";")))
+    if "<<" in line:
+        line = line.partition("<<")[0]
+    for part in re.split(r"[;&|\n]+", line):
+        part = part.strip()
+        info = _INFO.match(part)
+        writes = _WRITES.match(part)
+        if writes or (info and ">" in part):
+            edits = True
+        runs = bool(part and not (writes or info))
+    return edits, runs and args.get("is_background", False) is False
 
 
 # Remove unsupported stock verdicts, preserving explanations, suggestions and code.
@@ -362,7 +393,10 @@ def attempt(agent, request, ctx, extra, prompt, history, lang, tainted):
         return None
     run, commits = result
     run.report["engine_mode"] = "atelier"
-    if extra.get("new") and not extra.get("base") and not commits:
+    page = run.report.pop("atelier_page", None)
+    expected = commits[-1] if commits else extra.get("base")
+    stale_page = page and (not expected or page.get("head") != expected)
+    if stale_page or (extra.get("new") and not extra.get("base") and not commits):
         run.report["atelier_incomplete"] = True
     notice = run.report.get("atelier_notice")
     if receipt is not None:
@@ -384,13 +418,14 @@ def attempt(agent, request, ctx, extra, prompt, history, lang, tainted):
     # Never replay an already started task through the conventional loop.
     loop = SimpleNamespace(agent=agent, extra={**extra, "reasked": True, "page": False},
                            project={"base": extra["base"], "made": commits})
-    page = run.report.pop("atelier_page", None)
-    # Never re-label a screenshot with a later commit. finish() also checks the
-    # current Git head in case a concurrent writer moved it during the review.
-    expected = commits[-1] if commits else extra.get("base")
-    if page and expected and page.get("head") == expected:
+    if page and not stale_page:
         loop.project["last_page"] = page
+    # A writer can also move the Git head during review. finish() checks the live
+    # revision and flags that change, even on a read-only turn. Preserve its summary.
+    incomplete = run.report.get("atelier_incomplete")
     run = canvas_work.finish(run, loop, ctx, lang)
+    if stale_page or (not incomplete and run.report.get("atelier_incomplete")):
+        run.answer = _without_verdict(run.answer, unsaved=False)
     # A picture receipt can replace the model's answer during finalization.
     if notice and not run.answer.startswith(notice) and not run.report.get("project_error"):
         run.answer = notice + "\n\n" + run.answer
@@ -648,7 +683,11 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         if page and page["problems"] and reason != "stopped":
             notice = " ".join(filter(None, (notice, *page["problems"])))
             reason = "page_issue"
-        if result.ok and not (issue or save_note or reason or checks.ran_command):
+        # A concurrent edit can merge without a conflict. sync.accept lists the paths
+        # that differ from the machine in resend, including server-side page splits.
+        # Only the later browser check can still cover this exact Git tree.
+        changed_at_save = bool(result.saved and result.saved.resend)
+        if result.ok and not (issue or save_note or reason) and (not checks.ran_command or changed_at_save):
             reviewed = _without_verdict(run.answer, unsaved=False, only_unverified=True,
                                         page_checked=bool(page and page["checked"]))
             if reviewed != run.answer:
@@ -656,6 +695,9 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                 reason = "unverified"
                 warning = ("Je ne peux pas confirmer les tests sur la version actuelle." if lang != "en" else
                            "I can't confirm the test results for the current version.")
+                if changed_at_save and checks.ran_command:
+                    warning = ("Les commandes ont été exécutées sur une autre version. Vérifiez la version enregistrée."
+                               if lang != "en" else "Commands ran on a different version. Check the saved version.")
                 notice = " ".join(filter(None, (notice, warning)))
         if result.ok and (issue or save_note or pending or reason):
             reason = "tool_error" if issue else "partial_save" if save_note else reason or "open_plan"

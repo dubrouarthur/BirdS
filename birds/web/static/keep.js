@@ -16,6 +16,7 @@ let opening = null;
 function db() {
   if (opening) return opening;
   opening = new Promise((resolve) => {
+    const failed = () => { opening = null; resolve(null); };
     try {
       const req = indexedDB.open(DB, 1);
       req.onupgradeneeded = () => {
@@ -23,9 +24,14 @@ function db() {
         s.createIndex("conv", "conv");
       };
       req.onsuccess = () => resolve(req.result);
-      req.onerror = req.onblocked = () => resolve(null);
+      req.onerror = failed;
+      req.onblocked = () => {
+        // The upgrade is still pending. Don't queue more opens behind it.
+        req.onsuccess = () => { req.result.close(); failed(); };
+        resolve(null);
+      };
     } catch {
-      resolve(null);
+      queueMicrotask(failed); // reset after assigning opening
     }
   });
   return opening;

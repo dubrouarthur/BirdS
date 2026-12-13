@@ -835,3 +835,134 @@ def test_native_dimension_drawing_survives_drag_and_skips_malformed_strokes():
     _, skipped = process(_package(parts), [])
     assert "thumb" not in next(b for b in skipped if b["id"] == group["id"])
     assert any(b["text"] == "330 m" for b in skipped)
+
+
+@pytest.mark.parametrize("table", [False, True])
+def test_edit_after_translation_preserves_link_on_soft_line_and_next_paragraph(table):
+    from birds.canvas import pptx_text
+
+    doc = Presentation()
+    slide = doc.slides.add_slide(doc.slide_layouts[6])
+    bounds = (Inches(1), Inches(1), Inches(6), Inches(4))
+    shape = slide.shapes.add_table(1, 1, *bounds) if table else slide.shapes.add_textbox(*bounds)
+    body = shape.table.cell(0, 0).text_frame if table else shape.text_frame
+    first = body.paragraphs[0]
+    first.add_run().text = "Projet"
+    first.add_line_break()
+    link = first.add_run()
+    link.text = "Bilan annuel"
+    link.hyperlink.address = "https://example.invalid/annual"
+    link.font.bold = True
+    second = body.add_paragraph()
+    second.alignment = PP_ALIGN.RIGHT
+    second.add_run().text = "Prévision 2027"
+    slide.notes_slide.notes_text_frame.text = "Voir le bilan"
+    data = pptx_text.replace_text(_bytes(doc), {
+        "s1.p1": "Project", "s1.p2": "Annual report", "s1.p3": "Forecast 2027", "s1.notes.p1": "See report",
+    })
+    block = next(b for b in process(data, [])[1] if b["kind"] == "text")
+    text = "Pilot project\nAnnual report\nForecast 2028"
+    out, blocks = process(data, [dict(id=block["id"], text=text)])
+    assert next(b for b in blocks if b["id"] == block["id"])["text"] == text
+    reopened = Presentation(io.BytesIO(out)).slides[0]
+    target = reopened.shapes[0]
+    frame = target.table.cell(0, 0).text_frame if table else target.text_frame
+    assert frame.text == "Pilot project\vAnnual report\nForecast 2028"
+    assert frame.paragraphs[1].alignment == PP_ALIGN.RIGHT
+    label = frame.paragraphs[0].runs[-1]
+    assert label.text == "Annual report" and label.font.bold
+    assert label.hyperlink.address == "https://example.invalid/annual"
+    assert reopened.notes_slide.notes_text_frame.text == "See report"
+    assert pptx_text.map_text(out) == pptx_text.map_text(data) | {"s1.p1": "Pilot project", "s1.p3": "Forecast 2028"}
+
+
+@pytest.mark.parametrize("prefix", ["", "New line\n"])
+def test_new_text_cannot_inherit_a_link_when_an_unchanged_linked_line_moves(prefix):
+    doc = Presentation()
+    slide = doc.slides.add_slide(doc.slide_layouts[6])
+    body = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(5), Inches(2)).text_frame
+    p = body.paragraphs[0]
+    p.add_run().text = "Read "
+    link = p.add_run()
+    link.text = "the report"
+    link.hyperlink.address = "https://example.invalid/report"
+    p.add_run().text = " by May"
+    data = _bytes(doc)
+    block = process(data, [])[1][0]
+    text = prefix + ("Read the report by May" if prefix else "Check the report by June")
+    out, _ = process(data, [dict(id=block["id"], text=text)])
+    box = Presentation(io.BytesIO(out)).slides[0].shapes[0]
+    assert box.text == text
+    assert [(r.text, r.hyperlink.address) for p in box.text_frame.paragraphs for r in p.runs if r.hyperlink.address] == [
+        ("the report", "https://example.invalid/report")
+    ]
+
+
+@pytest.mark.parametrize(("before", "expected"), [
+    ("Read ", "Read also the report"),
+    ("", "Read the report"),
+    ("", "the report today"),
+    ("", "Intro\nthe report"),
+])
+def test_new_words_outside_a_link_do_not_become_clickable(before, expected):
+    doc = Presentation()
+    slide = doc.slides.add_slide(doc.slide_layouts[6])
+    p = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(8), Inches(3)).text_frame.paragraphs[0]
+    if before:
+        p.add_run().text = before
+    link = p.add_run()
+    link.text = "the report"
+    link.hyperlink.address = "https://example.invalid/report"
+    data = _bytes(doc)
+    block = process(data, [])[1][0]
+    out, _ = process(data, [dict(id=block["id"], text=expected)])
+    box = Presentation(io.BytesIO(out)).slides[0].shapes[0]
+    assert box.text == expected
+    assert [r.text for p in box.text_frame.paragraphs for r in p.runs if r.hyperlink.address] == ["the report"]
+
+
+@pytest.mark.parametrize(("edited", "native"), [
+    ("Intro\nNew\nReport", "Intro\vNew\vReport"),
+    ("Intro\nNew\nReport\nEnd", "Intro\vNew\vReport\nEnd"),
+    ("Report\nEnd", "Report\nEnd"),
+    ("Intro\n\nReport\nEnd", "Intro\v\vReport\nEnd"),
+    ("Report\nNew\nEnd", "Report\nNew\nEnd"),
+])
+def test_insert_delete_and_replace_near_a_soft_break(edited, native):
+    doc = Presentation()
+    slide = doc.slides.add_slide(doc.slide_layouts[6])
+    body = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(8), Inches(3)).text_frame
+    first = body.paragraphs[0]
+    first.add_run().text = "Intro"
+    first.add_line_break()
+    link = first.add_run()
+    link.text = "Report"
+    link.hyperlink.address = "https://example.invalid/report"
+    body.add_paragraph().text = "End"
+    data = _bytes(doc)
+    block = process(data, [])[1][0]
+    out, _ = process(data, [dict(id=block["id"], text=edited)])
+    box = Presentation(io.BytesIO(out)).slides[0].shapes[0]
+    assert box.text == native
+    assert [r.text for p in box.text_frame.paragraphs for r in p.runs if r.hyperlink.address] == ["Report"]
+
+
+def test_typing_after_erasing_a_link_keeps_font_but_not_action():
+    doc = Presentation()
+    slide = doc.slides.add_slide(doc.slide_layouts[6])
+    p = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(8), Inches(3)).text_frame.paragraphs[0]
+    run = p.add_run()
+    run.text = "Report"
+    run.hyperlink.address = "https://example.invalid/report"
+    run.font.size = Pt(25)
+    run.font.name = "Georgia"
+    data = _bytes(doc)
+    block = process(data, [])[1][0]
+    for content in ("Reports", "", "Forecast"):
+        data, _ = process(data, [dict(id=block["id"], text=content)])
+        frame = Presentation(io.BytesIO(data)).slides[0].shapes[0].text_frame
+        visible = [r for r in frame.paragraphs[0].runs if r.text]
+        if content:
+            assert len(visible) == 1 and visible[0].text == content
+            assert visible[0].font.name == "Georgia" and visible[0].font.size.pt == 25
+            assert bool(visible[0].hyperlink.address) == (content == "Reports")

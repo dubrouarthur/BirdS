@@ -404,6 +404,67 @@ def test_verdict_requires_a_result_after_last_edit(scenario, monkeypatch, lang, 
     assert "private-path" not in str(run.report)
 
 
+@pytest.mark.parametrize("lang,claim", [("fr", "Tous les tests passent."), ("en", "All tests passed.")])
+@pytest.mark.parametrize("moved", [False, True])
+def test_shell_evidence_only_covers_the_machine_version(scenario, monkeypatch, lang, claim, moved):
+    from birds.envs.sync import Accepted
+
+    args, _, _, ws = scenario
+    sha = "a" * 40
+
+    def workspace(*a, on_commit, **kw):
+        def harvest(_):
+            on_commit(sha)
+            return Accepted(sha, changed=["program.py"], resend=["private-path"] if moved else [])
+        ws.harvest = harvest
+        return ws
+
+    monkeypatch.setattr(turn, "Workspace", workspace)
+    _stream(ws, [("run_shell_command", {"command": "pytest"}, False)], f"{claim} Notes.\n~~~\n{claim}\n~~~")
+    run, commits = turn.drive(**{**args, "lang": lang})
+    assert commits == [sha] and not run.report.get("engine_failure")
+    assert bool(run.report.get("atelier_incomplete")) is moved
+    assert (claim in run.answer.split("Notes.")[0]) is not moved
+    assert run.answer.endswith(f"Notes.\n~~~\n{claim}\n~~~")
+    if moved:
+        assert ("version enregistrée" if lang == "fr" else "saved version") in run.report["atelier_notice"]
+    assert "private-path" not in str([run.answer, run.report, run.steps])
+
+
+@pytest.mark.parametrize("command", [
+    "git log -3 --oneline", "python3 --version", "npm install", "python3 -m pip list", "npm ls",
+    "pwd && ls -la", "echo 'x; pytest'", "pytest || true", "pytest | tail -1", "git branch --show-current",
+    "printf x 2>&1", "cat > main.py <<'PY'\nraise SystemExit(4)\nPY", "echo>note.txt",
+])
+def test_administrative_or_masked_command_is_not_a_test(scenario, command):
+    args, _, _, ws = scenario
+    _stream(ws, [("run_shell_command", {"command": command}, False)], "All tests passed.")
+    run, _ = turn.drive(**{**args, "lang": "en"})
+    assert "All tests passed." not in run.answer and run.report["atelier_incomplete"]
+
+
+@pytest.mark.parametrize("command,verified", [
+    ("printf '%s' x > main.py", False), ("sed -i 's/1/2/' value.txt", False),
+    ("cp old new", False), ("echo x >> main.py", False), ("cd app && mv main.js index.js", False),
+    ("ls -l", True), ("git status", True), ("echo 'a > b'", True), ("echo x 2>&1", True),
+    ("printf x > value.txt && python3 check.py", True), ("python3 check.py && echo>value.txt", False),
+])
+def test_file_mutation_from_shell_invalidates_previous_tests(scenario, command, verified):
+    args, _, _, ws = scenario
+    _stream(ws, [("run_shell_command", {"command": "cd app && ./my-custom-check"}, False),
+                 ("run_shell_command", {"command": command}, False)], "All tests passed.")
+    run, _ = turn.drive(**{**args, "lang": "en"})
+    assert ("All tests passed." in run.answer) is verified
+    assert bool(run.report.get("atelier_incomplete")) is not verified
+
+
+def test_install_alone_does_not_claim_a_project_write(scenario):
+    args, _, _, ws = scenario
+    _stream(ws, [("run_shell_command", {"command": "npm install"}, False)], "Terminé.")
+    run, _ = turn.drive(**args)
+    assert run.answer == "Terminé." and not run.report.get("atelier_incomplete")
+
+
 def test_command_in_flight_cannot_validate_an_intervening_edit():
     checks = turn._Checks()
     shell = {"tool": "run_shell_command", "arguments": {"command": "./private-local-check"}}

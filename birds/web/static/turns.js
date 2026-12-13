@@ -270,14 +270,51 @@ function argRows(args) {
   });
 }
 
-function renderFailedFiles(turn) {
-  if (turn.status === "running") return null;
-  const failed = turn.steps.filter(
-    (s) => s.status === "error" && /^make_(slides|document|sheet)$/.test(s.tool) && !s.retried,
-  );
-  const made = (turn.files || []).length;
-  if (!failed.length || made >= failed.length) return null;
-  const again = !!failed[0].retryFailedOnce;
+function fileTitle(step) {
+  const title = step.arguments?.title;
+  return typeof title === "string" ? title.trim().replace(/\s+/g, " ") : "";
+}
+
+// A different file is never proof that this one arrived. Keep only the latest
+// failed attempt at the same target and retire it after a matching success.
+function missingFiles(turn) {
+  const pending = new Map();
+  if (turn.status === "running" || turn.shared) return [];
+  for (const s of turn.steps || []) {
+    if (!/^make_(slides|document|sheet)$/.test(s.tool)) continue;
+    const title = fileTitle(s).toLowerCase();
+    const key = s.tool + "/" + (title ? "t" + title : s.index);
+    if (s.status === "done" || s.status === "denied" || s.retried) pending.delete(key);
+    else if (s.status === "error") pending.set(key, s);
+  }
+  return [...pending.values()];
+}
+
+// Reconcile the checklist only when the last failed file of this kind was recovered.
+export function recovered(turn, tool) {
+  const plan = turn.plan;
+  if (!plan?.partial || !plan.final || !Array.isArray(plan.items) || missingFiles(turn).some(s => s.tool === tool) ||
+      turn.steps.some(s => s.tool === tool && s.status === "denied")) return;
+  const kind = tool.slice(5);
+  const item = plan.items.find(i => i.kind === kind && i.status === "failed");
+  if (item) item.status = "done";
+  else if (plan.items.some(i => i.status !== "done")) return;
+  const labels = { slides: ["présentation","slides"], sheet: ["tableur","spreadsheet"], document: ["document"] };
+  plan.missing = (plan.missing || []).filter(m => item ? m !== item.label : !labels[kind]?.includes(m));
+  plan.partial = plan.missing.length > 0 || plan.items.some(i => i.status !== "done");
+}
+
+function retryButton(turn, step, cls, attrs) {
+  const waiting = handlers.retrying?.(turn, step);
+  const label = t(waiting ? "retry.busy" : "retry.step");
+  return button(cls, "retry", label, () => handlers.onRetryStep(turn, step), {
+    ...attrs, "aria-label": label + " · " + (fileTitle(step) || toolLabel(step.tool)),
+    ...(waiting ? { disabled: "", "aria-busy": "true" } : {}),
+  });
+}
+
+function renderFailedFile(turn, step) {
+  const again = !!step.retryFailedOnce;
   return h(
     "div",
     { class: "notice notice-warn", role: "status" },
@@ -285,16 +322,16 @@ function renderFailedFiles(turn) {
     h(
       "div",
       { class: "notice-text" },
-      h("strong", { text: t("retry.title") }),
-      h("p", { text: t(again ? "retry.again" : "retry.text", { tool: toolLabel(failed[0].tool) }) }),
+      h("strong", { dir:"auto", text: fileTitle(step).slice(0, 140) || t("retry.title") }),
+      h("p", { text: t(again ? "retry.again" : "retry.text", { tool: toolLabel(step.tool) }) }),
       // the tool's own words, for one's own server's administrator only, folded
       again &&
-        failed[0].retryFailed &&
+        step.retryFailed &&
         h(
           "details",
           { class: "notice-details" },
           h("summary", {}, icon("chevron", "chev"), t("error.details")),
-          h("pre", { text: failed[0].retryFailed }),
+          h("pre", { text: step.retryFailed }),
         ),
     ),
     h(
@@ -305,11 +342,11 @@ function renderFailedFiles(turn) {
       again &&
         handlers.onSuggest &&
         !busyNow() &&
-        button("btn-primary btn-small", "send", t("retry.ask"), () => handlers.onSuggest(t("retry.ask.prompt")), {
+        button("btn-primary btn-small", "send", t("retry.ask"), () => handlers.onSuggest(
+          t("retry.ask.prompt", { tool: toolLabel(step.tool), n: turn.steps.indexOf(step) + 1 })), {
           "data-act": "retry-ask",
         }),
-      button(again ? "btn-outline btn-small" : "btn-primary btn-small", "retry", t("retry.step"),
-        () => handlers.onRetryStep(turn, failed[0]), { "data-retry": "1" }),  // prettier-ignore
+      retryButton(turn, step, again ? "btn-outline btn-small" : "btn-primary btn-small", { "data-retry": "1" }),
     ),
   );
 }
@@ -469,12 +506,8 @@ function stepRow(turn, raw, asking) {
         h("p", { class: "hint step-trail", text: t("steps.trail", { trail: step.info.trail }) }),
       (step.repairs || []).length > 0 &&
         h("p", { class: "step-repairs" }, icon("check"), t("steps.repaired", { n: step.repairs.length })),
-      step.status === "error" &&
-        /^make_(slides|document|sheet)$/.test(step.tool) &&
-        turn.status !== "running" &&
-        button("btn-outline btn-small", "retry", t("retry.step"), () => handlers.onRetryStep(turn, step), {
-          "data-retry-step": String(step.index),
-        }),
+      step.status === "error" && missingFiles(turn).includes(raw) &&
+        retryButton(turn, raw, "btn-outline btn-small", { "data-retry-step": String(raw.index) }),
     ),
   );
   if (run) {
@@ -1136,7 +1169,8 @@ export function openDeliverables(conv, tools) {
       f && file.name !== name && file.name, d.team && t("deliv.team"),
       file && t("cx.deliv.answer", { n }),
       file?.workbook_too_large && t("cx.deliv.download"),
-      file && !file.data && t(file.error === "too_large" ? "files.toolarge" : "deliv.lost"),
+      file && (handlers.fileState?.has(file) ? t(handlers.fileState.get(file)) :
+        !file.data && t(file.error === "too_large" ? "files.toolarge" : "deliv.lost")),
     ].filter(Boolean).join(" · ");
     const show = () => {
       drawAll(); // the first exchanges of long chats may not have been drawn yet
@@ -1148,7 +1182,7 @@ export function openDeliverables(conv, tools) {
     const open = d.aid ? () => lazy.load().then(m => state.conv === conv && m.canvas.open(d.aid))
       : f?.sheet || f?.review;
     const action = t(open ? "cx.deliv.open" : "deliv.show");
-    const row = h("li", { class: "deliv-item" },
+    const row = h("li", { class: "deliv-item", "data-output": d.id },
       h("button", {
         class: "deliv-main", type: "button", "data-deliv": open ? "open" : "show",
         title: d.at > 1e11 ? `${action} · ${fmtDate(d.at)}` : action,
@@ -1166,6 +1200,12 @@ export function openDeliverables(conv, tools) {
   });
   const ul = h("ul", { class: "deliv-list" }, rows.map(r => r.row));
   const status = h("p", { class: "hint", role: "status", text: list.length ? "" : t("deliv.empty") });
+  // A slow local restore can finish while someone is filtering the list.
+  const active = document.activeElement;
+  const prior = body.querySelector("input");
+  const key = active.closest(".deliv-item")?.dataset.output;
+  const scroll = body.querySelector("ul")?.scrollTop;
+  let next;
   body.replaceChildren();
   if (list.length > 4) {
     const label = t("cx.deliv.search");
@@ -1182,6 +1222,12 @@ export function openDeliverables(conv, tools) {
       status.textContent = n ? `${n} / ${list.length}` : t("cx.deliv.none");
     });
     body.append(h("label", { class: "deliv-search" }, icon("search"), search));
+    if (prior) {
+      search.value = prior.value;
+      search.setSelectionRange(prior.selectionStart, prior.selectionEnd);
+      search.dispatchEvent(new Event("input"));
+      if (active === prior) next = search;
+    }
   }
   body.append(ul, status);
   if (!state.busy && !$("composer-input").value.trim())
@@ -1189,6 +1235,12 @@ export function openDeliverables(conv, tools) {
   if (!dialog.open) {
     dialog.returnTo = document.activeElement;
     dialog.showModal();
+  } else {
+    const same = rows.find(r => !r.row.hidden && r.row.dataset.output === key);
+    const area = same?.row || (!key && body);
+    if (area && active.dataset.deliv) next = area.querySelector(`[data-deliv="${CSS.escape(active.dataset.deliv)}"]`);
+    (next || same?.row.querySelector("button"))?.focus({ preventScroll: true });
+    if (scroll) ul.scrollTop = scroll;
   }
 }
 
@@ -1232,14 +1284,14 @@ function renderFiles(turn) {
       const title = p.title || (/^[\p{L}\p{M}\d ._()-]{1,120}$/u.test(file.name) ? file.name : name);
       const en = state.prefs.lang === "en";
       const slideCount = p.v === 2 ? p.total || 0 : (p.slides || []).length;
+      const sections = p.kind === "document" && (p.v === 2
+        ? (p.blocks || []).filter(b => b?.k === "h" && b.l === 1).length : p.sections?.length || 0);
       const meta =
         p.pages?.length ? (p.total || p.pages.length) + ((p.total || p.pages.length) === 1 ? " page" : " pages") :
         p.kind === "slides"
           ? (slideCount===1 ? (en ? "1 slide" : "1 diapositive") : t("files.slides", { n:slideCount }))
           : p.kind === "document"
-            ? t("files.sections", {
-                n: p.v === 2 ? (p.blocks || []).filter((b) => b && b.k === "h" && b.l === 1).length : (p.sections || []).length,
-              })
+            ? (sections === 1 ? "1 section" : t("files.sections", { n: sections }))
             : p.kind === "sheet"
               ? [
                   t("files.rows", { n: p.total_rows || 0 }),
@@ -1293,6 +1345,9 @@ function renderFiles(turn) {
               })
             : null,
         ),
+        handlers.fileState?.has(file) ?
+          h("p", { class: "card-note", role: "status", [file.data ? "data-local-only" : "data-restoring"]: "" },
+            icon("info"), t(handlers.fileState.get(file))) :
         !file.data &&
           h(
             "p",
@@ -2709,6 +2764,10 @@ function fillAssistant(el, turn, isLast) {
   if (hasText) paintMarkdown(turn, entry);
   const mode = turn.mode || activeMode();
   const planEl = renderPlan(turn);
+  const missing = missingFiles(turn);
+  const left = turn.plan?.items?.filter(i => i.status !== "done");
+  if (left?.length === 1 && missing.some(s => s.tool === "make_" + left[0].kind))
+    planEl?.querySelector(".tplan-missing")?.remove();
   // a failed answer says it once (C8): the error card is the one alert, the checklist above it turns neutral grey
   // and folded (still there to open; the card itself says how many steps were done)
   const planBox = turn.status === "error" ? planEl?.querySelector("details.tplan") : null;
@@ -2833,7 +2892,7 @@ function fillAssistant(el, turn, isLast) {
     !calm && (!turn.crew || turn.crew.done || turn.live?.state === "waking") && liveLine(turn),
     renderConfirm(turn),
     renderSources(turn),
-    renderFailedFiles(turn),
+    ...missing.map(s => renderFailedFile(turn, s)),
     renderFiles(turn),
     renderEmail(turn),
     renderError(turn, isLast),
@@ -3190,6 +3249,7 @@ const altsKey = (key, value) =>
 
 /** The data a turn is drawn from, as a string; null when it cannot be reused (live, in the canvas, or unreadable). */
 export function turnKey(turn, i, isLast, editing = false) {
+  if (turn.files?.some(f => handlers.fileState?.has(f))) return null;
   if (turn.role === "assistant" && (turn.status !== "done" || turn.canvasLive || turn.answer?.canvas)) return null;
   try {
     return `${i}|${isLast ? 1 : 0}|${editing ? 1 : 0}|${JSON.stringify(turn, altsKey)}`;

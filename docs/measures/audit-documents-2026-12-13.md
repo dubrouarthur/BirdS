@@ -59,6 +59,11 @@ Une série d’appels coupée pouvait produire une partie des fichiers, une rele
 pouvait être refusée et un fichier livré pouvait disparaître au rechargement. Le contrôle
 Word vérifie aussi les sections continues et les textes masqués après traduction puis retouche.
 
+Le [cycle de 6 h 30](cycle-2026-12-13-0630.md) suit chaque fichier d’une commande groupée.
+Le chat propose de retrouver le fichier manquant, conserve les autres et prévient si le navigateur
+ne peut pas les garder. Les essais PowerPoint portent sur les liens, sauts de ligne et objets
+masqués après traduction. L’Atelier vérifie que le résultat des tests correspond à la version enregistrée.
+
 ## Prochaines vérifications
 
 Le [cycle de 5 h 30](cycle-2026-12-13-0530.md) couvre la séquence édition, traduction puis nouvelle modification en Word et corrige les formules françaises dans Excel. Restent à comparer les documents complexes dans Microsoft 365 et les demandes de réécriture libre qui suivent une autre voie.

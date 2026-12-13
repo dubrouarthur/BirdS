@@ -399,3 +399,46 @@ def test_styled_label_does_not_swallow_words_from_the_translated_body(label, bod
     out = pptx_text.replace_text(_package(parts), {"s2.p1": label + body})
     runs = Presentation(io.BytesIO(out)).slides[1].shapes[0].text_frame.paragraphs[0].runs
     assert [(r.text, r.font.bold) for r in runs] == [(label, True), (body, None)]
+
+
+def test_hidden_group_chart_and_notes_are_not_sent_for_translation():
+    source = Presentation(io.BytesIO(_deck()))
+    first = source.slides[0]
+    # The group owns the visibility of the linked text and the chart references its own XML part.
+    group, chart = first.shapes[1], first.shapes[4]
+    group._element.nvGrpSpPr.cNvPr.set("hidden", "true")
+    chart._element.nvGraphicFramePr.cNvPr.set("hidden", "1")
+    private = first.shapes.add_textbox(Inches(1), Inches(1), Inches(1), Inches(1))
+    private.text = "Ancienne annotation"
+    private._element.nvSpPr.cNvPr.set("hidden", "1")
+    first.notes_slide.shapes._spTree.append(private._element)
+    out = io.BytesIO()
+    source.save(out)
+    data = out.getvalue()
+    units = pptx_text.map_text(data)
+    assert not set(units.values()).intersection({"la synthèse", "Ventes mensuelles", "Ancienne annotation"})
+    assert units["s1.notes.p1"] == "Présenter les résultats"
+    changes = {k: TRANSLATED[v] for k, v in units.items() if v in TRANSLATED}
+    translated = pptx_text.replace_text(data, changes)
+    assert pptx_text.map_text(translated) == units | changes
+    assert _parts(data)["ppt/charts/chart1.xml"] == _parts(translated)["ppt/charts/chart1.xml"]
+    reread = Presentation(io.BytesIO(translated)).slides[0]
+    assert reread.shapes[1].shapes[0].text == "Voir la synthèse\vChiffres & analyse"
+    assert reread.notes_slide.shapes[-1].text == "Ancienne annotation"
+
+
+@pytest.mark.parametrize("merge", ["hMerge", "vMerge"])
+def test_translation_ignores_text_behind_a_merged_table_cell(merge):
+    doc = Presentation(io.BytesIO(_deck()))
+    table = doc.slides[0].shapes[2].table
+    origin = table.cell(0, 0)
+    covered = table.cell(0, 1) if merge == "hMerge" else table.cell(1, 0)
+    origin.merge(covered)
+    covered.text = "Brouillon masqué"
+    out = io.BytesIO()
+    doc.save(out)
+    data = out.getvalue()
+    assert "Brouillon masqué" not in pptx_text.map_text(data).values()
+    assert all(b["text"] != "Brouillon masqué" for b in native_slides.process(data, [])[1])
+    translated = pptx_text.replace_text(data, {"s1.p1": "Annual results"})
+    assert "Brouillon masqué".encode() in _parts(translated)["ppt/slides/slide1.xml"]

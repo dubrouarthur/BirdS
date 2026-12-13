@@ -71,6 +71,21 @@ def _relations(archive, part):
     return found
 
 
+def _displayed(root, *tags):
+    """Keep concealed shapes and covered cells out of the model's translation request.
+
+    cNvPr belongs to the shape's non-visual properties. Its visibility applies to the
+    enclosing shape and its descendants, including chart references inside groups.
+    """
+    flags = {"1", "true", "on"}
+    hidden = {nv.getparent().getparent() for nv in root.iter(P + "cNvPr") if nv.get("hidden") in flags}
+    hidden.update(cell for cell in root.iter(A + "tc")
+                  if cell.get("vMerge") in flags or cell.get("hMerge") in flags)
+    for node in root.iter(*tags):
+        if not hidden or hidden.isdisjoint(node.iterancestors()):
+            yield node
+
+
 def _parts(archive):
     pres = _xml(archive.read(PRES))
     rels = _relations(archive, PRES)
@@ -89,7 +104,7 @@ def _parts(archive):
         if root.tag != P + "sld":
             raise ValueError("invalid slide part")
         yield prefix, slide, raw, root
-        used = {c.get(R + "id") for c in root.iter(C + "chart")}
+        used = {c.get(R + "id") for c in _displayed(root, C + "chart")}
         charts = 0
         for rid, (kind, part) in _relations(archive, slide).items():
             if kind not in ("notesSlide", "chart") or part in seen or (kind == "chart" and rid not in used):
@@ -129,7 +144,7 @@ def _paragraph(p):
 
 
 def _units(root):
-    for element in root.iter(A + "p", C + "v"):
+    for element in _displayed(root, A + "p", C + "v"):
         parent = element.getparent()
         if element.tag == A + "p" and parent.tag in (P + "txBody", A + "txBody", C + "rich"):
             yield from _paragraph(element)

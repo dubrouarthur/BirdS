@@ -23,6 +23,7 @@ from birds.harness import (
     chartedit,
     codearms,
     correction,
+    deliveries,
     facts,
     followup,
     giveup,
@@ -3914,7 +3915,24 @@ class Agent:
                             self._reset("check")
                         spare = max(spare, gen + 1 - cfg.max_steps)
                         continue
-                    if (af and run.stop_reason == "answer" and af_rounds < agentfirst.GIVEUP_ROUNDS
+                    # The model decides whether to repair a partial delivery. Never replay a successful
+                    # action or enlarge the action or generation budget to correct a contradictory verdict.
+                    batch = deliveries.Batch(run.steps)
+                    partial_batch = bool(batch.done and batch.failed)
+                    if (partial_batch and run.stop_reason == "answer" and not canvas and not correcting
+                            and not run.privacy and not batch.denied and not make_retried
+                            and side_effects < cfg.max_side_effects and gen + 2 < cfg.max_steps + spare
+                            and all(s.tool in offered_names for s in batch.failed.values())
+                            and time.monotonic() < deadline - 15 and batch.conflicts(content, ctx.files)):  # fmt: skip
+                        make_retried = True
+                        if stream is not None and stream.streamed and hooks.on_reset:
+                            self._reset("check")
+                        messages.append({"role": "assistant", "content": parsed["content"],
+                                         "reasoning_content": parsed["reasoning"]})  # fmt: skip
+                        messages.append({"role": "tool", "content": batch.reminder()})
+                        gen += 1
+                        continue
+                    if (af and run.stop_reason == "answer" and not partial_batch and af_rounds < agentfirst.GIVEUP_ROUNDS
                             and not run.privacy and not correcting and not canvas
                             and not turnchecks.small_talk(ctx.request, history)
                             and agentfirst.should_send_back(content, ctx.request, run.steps)
@@ -3960,7 +3978,7 @@ class Agent:
                             continue
                     # ---- end docturn
                     # A failed native write is not a delivery. Give the model one chance to repair the script.
-                    if (af and run.stop_reason == "answer" and agentfirst.native_writers(ctx)
+                    if (af and run.stop_reason == "answer" and not batch.done and agentfirst.native_writers(ctx)
                             and "doccode:unfinished" not in run.notes and time.monotonic() < deadline - 25):  # fmt: skip
                         from birds.harness import doccode
 
@@ -4995,6 +5013,15 @@ class Agent:
             content = turnchecks.drop_data_offer(content)
         if af and getattr(ctx, "todos", None) and run.stop_reason != "confirm":
             run.plan = agentfirst.todo_plan(ctx.todos, run.lang, final=True)  # the model's own checklist, as it left it
+            batch = deliveries.Batch(run.steps)
+            if (not getattr(cfg, "canvas_sink", None) and batch.failed and batch.counts(ctx.files)
+                    and run.plan["done"] == run.plan["total"]):
+                # The model owns its tasks. Keep them intact, but do not display a clean bill of
+                # health beside a failed delivery. Only use the static, translated format labels.
+                run.plan["partial"] = True
+                run.plan["missing"] = [taskplan.KINDS[k][2 + (run.lang == "en")] for k in batch.failed]
+                if hooks.on_plan:
+                    hooks.on_plan(run.plan)
         if run.stop_reason in ("confirm", "canvas"):
             run.answer = ""
         elif run.stop_reason == "answer":
@@ -5020,6 +5047,9 @@ class Agent:
                 from birds.harness import officetools
 
                 content, run.office_check = officetools.grounded_answer(self, content, ctx, run.lang, deadline)
+            if getattr(cfg, "canvas_sink", None) is None:
+                # Check once more after draft restoration or a last answer without tools.
+                content = deliveries.Batch(run.steps).settle(content, ctx.files, run.lang)
             content, run.brand = brandguard.check(content, run.lang, ctx.request, label_of(self.llm))
             if "http" in content:
                 # no link of the answer carries the person's IBAN, card or e-mail address in its address

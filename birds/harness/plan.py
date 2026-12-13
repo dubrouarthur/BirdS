@@ -23,6 +23,8 @@ import difflib
 import re
 from dataclasses import asdict, dataclass
 
+from birds.harness import deliveries
+
 _CREATE = (
     r"(?:fai[st]e?s?|faire|faites|refai\w*|cr[ée]\w*|g[ée]n[èée]r\w*|pr[ée]par\w*|r[ée]dig\w*|[ée]cri(?:s|re|vez|t)|"
     r"produi\w*|mont\w*|construi\w*|dress\w*|[ée]tabli\w*|mets|mettre|mettez|mets-les|ajout\w*|envoi\w*|envoy\w*|"
@@ -339,12 +341,17 @@ def status(items: list[Item], steps, text: str, offered: set[str], figures_ok: b
     """[{kind, label, status}] with status done / todo / failed (the tool ran and failed) / unavailable (the tool
     is not offered on this turn). ``text`` is the answer plus the content of drafts and files made in the run."""
     ok = {s.tool for s in steps if not s.error and s.decision in ("allow", "confirmed")}
+    batch = deliveries.Batch(steps)
     tried = {s.tool for s in steps}
     made = any(t.startswith("make_") and t != "make_chart" for t in ok) or "draft_email" in ok
     out = []
     for it in items:
         tools = KINDS[it.kind][1] if it.kind in KINDS else TOOLS_OF.get(it.kind, ())
         if getattr(it, "done", False):
+            st = "done"
+        elif it.kind in batch.failed or it.kind in batch.unmatched:
+            st = "failed"
+        elif batch.done[it.kind]:
             st = "done"
         elif tools:
             if any(t in ok for t in tools):

@@ -14,6 +14,7 @@ import re
 import zipfile
 from bisect import bisect_left, bisect_right
 from copy import copy, deepcopy
+from difflib import SequenceMatcher
 from itertools import accumulate, pairwise
 from uuid import NAMESPACE_URL, uuid5
 
@@ -140,7 +141,7 @@ def _curves(group, tf):
         if child.tag != P + "sp" or tr is None or tr.attrib or child.find(".//" + A + "t") is not None:
             return None
         nv = child.find(f"{P}nvSpPr/{P}cNvPr")
-        if nv is None or nv.get("hidden") in ("1", "true"):
+        if nv is None or nv.get("hidden") in ("1", "true", "on"):
             return None
         props = child.find(P + "spPr")
         if dimensions and props.find(f"{A}prstGeom[@prst='ellipse']") is not None:
@@ -526,67 +527,153 @@ def _paragraph_text(p):
     return "".join("\n" if r.tag == A + "br" else r.findtext(A + "t", "") for r in p if r.tag in {A + "r", A + "br"})
 
 
-def _replace_runs(p, text):
-    """Change the differing span, preserving the prefix and suffix in their original runs."""
-    if _paragraph_text(p) == text:
+def _lines(paragraphs):
+    """The browser shows both a:br and paragraph boundaries as LF. Keep their distinct owners."""
+    for p in paragraphs:
+        br, runs = None, []
+        for child in p:
+            if child.tag == A + "br":
+                yield p, br, runs
+                br, runs = child, []
+            elif child.tag == A + "r":
+                runs.append(child)
+        yield p, br, runs
+
+
+def _write_run(node, value):
+    """Adjacent words are not part of an unchanged hyperlink or click action."""
+    run = node.getparent()
+    props = run.find(A + "rPr")
+    links = [el for el in props if el.tag in {A + "hlinkClick", A + "hlinkMouseOver"}] if props is not None else []
+    if not value or not node.text:
+        # Erase an obsolete action, not the font that the next edit should inherit.
+        for el in links:
+            props.remove(el)
+    elif links and value != node.text and value.count(node.text) == 1:
+        prefix, _, suffix = value.partition(node.text)
+        if prefix and not prefix[-1].isalnum():
+            run.addprevious(_plain_run(props, prefix))
+            value = value[len(prefix):]
+        if suffix and not suffix[0].isalnum():
+            run.addnext(_plain_run(props, suffix))
+            value = value[:-len(suffix)]
+    node.text = value
+
+
+def _replace_runs(p, br, runs, text):
+    """Match unchanged text inside the line, including links between two separate edits."""
+    nodes = [node for run in runs if (node := run.find(A + "t")) is not None]
+    nodes = [node for node in nodes if node.text] or nodes[:1]
+    if not nodes:
+        if text:
+            r = ET.Element(A + "r")
+            if br is not None:
+                br.addnext(r)
+            else:
+                p.insert(1 if p.find(A + "pPr") is not None else 0, r)
+            ET.SubElement(r, A + "t").text = text
         return
-    for br in p.findall(A + "br"):
-        p.remove(br)
-    runs = p.findall(f"{A}r/{A}t")
-    if not runs:
-        r = ET.Element(A + "r")
-        p.insert(1 if p.find(A + "pPr") is not None else 0, r)
-        ET.SubElement(r, A + "t").text = text
+    if len(nodes) == 1:
+        _write_run(nodes[0], text)
         return
-    old = "".join(t.text or "" for t in runs)
-    start, end = 0, 0
-    while start < min(len(old), len(text)) and old[start] == text[start]:
-        start += 1
-    while end < min(len(old), len(text)) - start and old[-1 - end] == text[-1 - end]:
-        end += 1
-    pos = 0
-    inserted = False
-    for t in runs:
-        s = t.text or ""
-        prefix = s[: max(0, start - pos)]
-        suffix = s[max(0, len(old) - end - pos) :]
-        if not inserted and (start < pos + len(s) or t is runs[-1]):
-            prefix += text[start : len(text) - end]
-            inserted = True
-        t.text = prefix + suffix
-        pos += len(s)
+    old = "".join(t.text for t in nodes)
+    # Bound the quadratic diff for long pastes, as in the Word editor.
+    if len(old) * len(text) <= 1_000_000:
+        matches = SequenceMatcher(None, old, text).get_matching_blocks()
+    else:
+        start = end = 0
+        while start < min(len(old), len(text)) and old[start] == text[start]:
+            start += 1
+        while end < min(len(old), len(text)) - start and old[-1 - end] == text[-1 - end]:
+            end += 1
+        matches = [(0, 0, start), (len(old) - end, len(text) - end, end), (len(old), len(text), 0)]
+    # A pasted replacement may be tiny compared with the source. Store one
+    # boundary per run rather than allocating an owner for every old character.
+    ends = list(accumulate(len(node.text) for node in nodes))
+    pieces = [[] for _ in nodes]
+    i = j = 0
+    for start, at, length in matches:
+        if at > j:
+            pieces[bisect_right(ends, min(i, len(old) - 1))].append(text[j:at])
+        for offset in range(start, start + length):
+            pieces[bisect_right(ends, offset)].append(old[offset])
+        i, j = start + length, at + length
+    for node, chunks in zip(nodes, pieces, strict=True):
+        _write_run(node, "".join(chunks))
+
+
+def _plain_run(props, text):
+    """Inherit only basic typography, never hyperlinks, custom actions or arbitrary extensions."""
+    r = ET.Element(A + "r")
+    if props is not None:
+        rp = ET.SubElement(r, A + "rPr")
+        for attr in ("b", "i", "u", "sz", "lang"):
+            if attr in props.attrib:
+                rp.set(attr, props.get(attr))
+        for child in props:
+            if child.tag in {A + "latin", A + "solidFill"} and len(_bytes(child)) < 2048:
+                rp.append(deepcopy(child))
+    ET.SubElement(r, A + "t").text = text
+    return r
 
 
 def _replace_text(body, text):
     if not isinstance(text, str) or len(text) > 20000 or text.count("\n") > 250 or "\r" in text:
         raise ValueError("invalid text")
     paragraphs = body.findall(A + "p")
-    if text == "\n".join(_paragraph_text(p) for p in paragraphs):
-        return  # preserve explicit line breaks and their run properties in a formatting-only edit
+    original = list(_lines(paragraphs))
+    old = ["".join(r.findtext(A + "t", "") for r in runs) for _, _, runs in original]
+    if text == "\n".join(old):
+        return
     lines = text.split("\n")
-    for p, line in zip(paragraphs, lines, strict=False):
-        _replace_runs(p, line)
-    for p in paragraphs[len(lines) :]:
-        body.remove(p)
-    for line in lines[len(paragraphs) :]:
-        p = ET.SubElement(body, A + "p")
-        if paragraphs:
-            previous = paragraphs[-1].find(A + "pPr")
-            if previous is not None and previous.get("algn") in ALIGNMENT.values():
-                ET.SubElement(p, A + "pPr", algn=previous.get("algn"))
-        r = ET.SubElement(p, A + "r")
-        if paragraphs:
-            props = paragraphs[-1].find(f"{A}r/{A}rPr")
-            if props is not None:
-                # Do not copy hyperlinks, custom actions or arbitrary extensions to new text.
-                rp = ET.SubElement(r, A + "rPr")
-                for attr in ("b", "i", "u", "sz", "lang"):
-                    if attr in props.attrib:
-                        rp.set(attr, props.get(attr))
-                for child in props:
-                    if child.tag in {A + "latin", A + "solidFill"} and len(_bytes(child)) < 2048:
-                        rp.append(deepcopy(child))
-        ET.SubElement(r, A + "t").text = line
+    # Match whole lines before editing their text. Inserting a paragraph above
+    # a link must not give the new paragraph the link and strip the old one.
+    assigned = {}
+    if len(old) > 251:
+        assigned.update((i, i) for i in range(min(len(old), len(lines))))
+    else:
+        for _, a, b, c, d in SequenceMatcher(None, old, lines, autojunk=False).get_opcodes():
+            assigned.update(zip(range(c, d), range(a, b), strict=False))
+    retained = set(assigned.values())
+    used = set()
+    for i, (p, br, runs) in enumerate(original):
+        if br is not None and (i not in retained or p not in used):
+            p.remove(br)
+        if i not in retained:
+            for run in runs:
+                p.remove(run)
+        else:
+            used.add(p)
+    for p in paragraphs:
+        if p not in used:
+            body.remove(p)
+
+    previous = None
+    for i, line in enumerate(lines):
+        if i in assigned:
+            j = assigned[i]
+            p, br, runs = original[j]
+            if old[j] != line:
+                _replace_runs(p, br if br is not None and br.getparent() is p else None, runs, line)
+            previous = p
+            continue
+        # A new line between two soft lines belongs inside the same paragraph.
+        after = next((original[assigned[k]] for k in range(i + 1, len(lines)) if k in assigned), None)
+        run = _plain_run(previous.find(f"{A}r/{A}rPr") if previous is not None else None, line)
+        if after and after[0] is previous:
+            after[1].addprevious(ET.Element(A + "br"))
+            after[1].addprevious(run)
+            continue
+        p = ET.Element(A + "p")
+        if after:
+            after[0].addprevious(p)
+        else:
+            body.append(p)
+        props = previous.find(A + "pPr") if previous is not None else None
+        if props is not None and props.get("algn") in ALIGNMENT.values():
+            ET.SubElement(p, A + "pPr", algn=props.get("algn"))
+        p.append(run)
+        previous = p
 
 
 def _validate_style(edit):
@@ -812,7 +899,7 @@ def _objects(tree, layouts, dims, page, palette):
         if shape.tag not in KINDS:
             continue
         nv = shape.find(".//" + P + "cNvPr")
-        if nv is None or nv.get("hidden") in ("1", "true"):
+        if nv is None or nv.get("hidden") in ("1", "true", "on"):
             continue
         obj_id = f"s{page}:{int(nv.get('id'))}"
         if obj_id in seen:
