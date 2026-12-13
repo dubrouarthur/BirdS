@@ -29,6 +29,7 @@ import ast
 import hashlib
 import io
 import json
+import math
 import os
 import re
 import time
@@ -484,12 +485,16 @@ def unread_sources(manifest: dict, srcs: list[dict], request: str = "") -> list[
 # ---------------------------------------------------------------- the script inside the .pptx
 
 
-def embed(data: bytes, code: str, manifest: dict) -> bytes:
-    """The .pptx with its script and manifest as a custom XML part (PowerPoint keeps it; nothing is shown)."""
+def _descriptor(code: str, manifest: dict) -> bytes:
     from xml.sax.saxutils import escape
 
     xml = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<deck xmlns="{NS}"><script>'
            f"{escape(code)}</script><manifest>{escape(json.dumps(manifest, ensure_ascii=False))}</manifest></deck>")
+    return xml.encode("utf-8")
+
+
+def embed(data: bytes, code: str, manifest: dict) -> bytes:
+    """The .pptx with its script and manifest as a custom XML part (PowerPoint keeps it; nothing is shown)."""
     zin = zipfile.ZipFile(io.BytesIO(data))
     out = io.BytesIO()
     rels_name = "ppt/_rels/presentation.xml.rels"
@@ -506,7 +511,7 @@ def embed(data: bytes, code: str, manifest: dict) -> bytes:
                                     b'openxmlformats.org/officeDocument/2006/relationships/customXml" '
                                     b'Target="../customXml/birdDeck.xml"/></Relationships>')  # fmt: skip
             z.writestr(item, body)
-        z.writestr("customXml/birdDeck.xml", xml.encode("utf-8"))
+        z.writestr("customXml/birdDeck.xml", _descriptor(code, manifest))
     return out.getvalue()
 
 
@@ -538,6 +543,71 @@ def fingerprint(data: bytes) -> str:
             if not _NOT_THE_DECK.match(n):
                 h.update(n.encode("utf-8") + b"\0" + z.read(n) + b"\0")
     return h.hexdigest()[:24]
+
+
+def _chart_digest(data: bytes, remaining: int) -> tuple[bytes, int]:
+    """XlsxWriter stamps a fresh embedded workbook on every chart build. Compare all cells and formats."""
+    with zipfile.ZipFile(io.BytesIO(data)) as book:
+        remaining -= sum(info.file_size for info in book.infolist())
+        names = book.namelist()
+        if remaining < 0 or len(names) > 512 or len(names) != len(set(names)) or "xl/workbook.xml" not in names:
+            raise ValueError("unrecognized chart workbook")
+        h = hashlib.sha256()
+        for name in sorted(names):
+            part = book.read(name)
+            if name == "docProps/core.xml":
+                part = re.sub(rb'(<dcterms:(created|modified) xsi:type="dcterms:W3CDTF">)'
+                              rb'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z(</dcterms:\2>)', rb'\1\3', part)
+            h.update(name.encode() + b"\0" + hashlib.sha256(part).digest())
+        return h.digest(), remaining
+
+
+def reissue_key(name: str, data: bytes) -> str | None:
+    """Compare native creations in one response. Keep revisions and unfamiliar packages separate.
+
+    The edit fingerprint excludes properties, relationships and the embedded script. Check it, then
+    hash every actual part, ignoring the run duration, ZIP container metadata and chart timestamps.
+    """
+    from birds.canvas import officemap
+
+    if not isinstance(name, str) or not name.endswith(".pptx") or not data or len(data) > officecode.MAX_FILE:
+        return None
+    try:
+        officemap.check_zip(data)
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            names = z.namelist()
+            part = PART.lstrip("/")
+            if (len(names) > 3000 or len(names) != len(set(names)) or "ppt/presentation.xml" not in names
+                    or z.getinfo(part).file_size > 512 * 1024):
+                return None
+            found = embedded(data)
+            if not found:
+                return None
+            code, manifest = found
+            slug = _slug(str(manifest.get("title") or "presentation"))
+            if re.search(r"-v[0-9]+$", slug) or not re.fullmatch(rf"{slug}(?:-(?:[2-9]|[1-9][0-9]+))?\.pptx", name):
+                return None
+            seconds = manifest.get("seconds")
+            if (type(seconds) not in (int, float) or not math.isfinite(seconds) or seconds < 0
+                    or z.read(part) != _descriptor(code, manifest) or manifest.get("fp") != fingerprint(data)):
+                return None
+            # The checked edit fingerprint includes the raw workbook timestamps. Recompute
+            # identity below without changing the original bytes or their edit protection.
+            del manifest["seconds"], manifest["fp"]
+            h = hashlib.sha256(_descriptor(code, manifest))
+            remaining = officemap.ZIP_MAX_BYTES
+            for entry in sorted(names):
+                if entry != part:
+                    h.update(entry.encode() + b"\0")
+                    raw = z.read(entry)
+                    if re.fullmatch(r"ppt/embeddings/Microsoft_Excel_Sheet\d+\.xlsx", entry):
+                        digest, remaining = _chart_digest(raw, remaining)
+                        h.update(digest)
+                    else:
+                        h.update(hashlib.sha256(raw).digest())
+            return h.hexdigest()
+    except Exception:  # An unreadable or unsupported package must never hide a download.
+        return None
 
 
 def current(ctx, path: Path) -> tuple[str, dict, bytes] | None:
@@ -660,11 +730,15 @@ def _replace(code: str, edits: list[dict]) -> str:
     return code
 
 
+def _slug(title: str) -> str:
+    slug = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "-", slug.lower()).strip("-")[:40] or "presentation"
+
+
 def _new_path(ctx, title: str) -> Path:
     from birds.harness.tools.files import OUT_DIR
 
-    slug = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode()
-    slug = re.sub(r"[^a-z0-9]+", "-", slug.lower()).strip("-")[:40] or "presentation"
+    slug = _slug(title)
     out = Path(ctx.workspace).resolve() / OUT_DIR
     out.mkdir(parents=True, exist_ok=True)
     p, n = out / f"{slug}.pptx", 1
@@ -738,6 +812,34 @@ def _script_key(code: str) -> str:
     return _sha(ast.dump(ast.parse(code)).encode())
 
 
+def _reusable(ctx, base, inputs: str) -> str | None:
+    """Only reuse the last checked output of this turn, still byte-for-byte intact."""
+    from birds.harness.tools.files import OUT_DIR
+
+    last = getattr(ctx, "_last_deck", None)
+    if not isinstance(last, dict) or last.get("inputs") != inputs:
+        return None
+    name = last.get("file")
+    if (not isinstance(name, str) or not name.endswith(".pptx") or Path(name).name != name
+            or f"{OUT_DIR}/{name}" not in ctx.files):
+        return None
+    path = Path(ctx.workspace).resolve() / OUT_DIR / name
+    if base is not None:
+        if base[0] != path:
+            return None
+        data = base[5]
+    else:
+        if last.get("new") is not True:
+            return None  # An explicit revision is not a previous fresh creation.
+        try:
+            if path.resolve() != path or not path.is_file() or path.stat().st_size > officecode.MAX_FILE:
+                return None
+            data = path.read_bytes()
+        except (OSError, RuntimeError, ValueError):
+            return None
+    return name if hashlib.sha256(data).hexdigest() == last.get("sha256") else None
+
+
 def run(agent, args: dict, run_, ctx) -> str:
     from birds.harness import officetools, runner
 
@@ -799,12 +901,15 @@ def run(agent, args: dict, run_, ctx) -> str:
     original = code
     code = bind_aliases(code, pics)
     metas = [meta for meta, _ in pics]
-    # A model sometimes echoes the whole script with the path it just received. This changes
-    # the tool arguments but not the deck. Reuse only a checked delivery from this very turn.
-    inputs = (getattr(ctx, "request", ""), code, srcs, metas, [_sha(pic) for _, pic in pics])
-    if base and getattr(ctx, "_last_deck", None) == (base[0].name, base[4].get("fp"), inputs):
-        return (f"{base[0].name} is already delivered and checked. The script and data are unchanged. "
+    # A model may replay the same creation with or without the filename it just learned.
+    # Only the digest of the complete inputs travels between MCP calls.
+    payload = (getattr(ctx, "request", ""), code, srcs, metas, [hashlib.sha256(pic).hexdigest() for _, pic in pics])
+    inputs = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+    if not runs and (reused := _reusable(ctx, base, inputs)):
+        ctx.step_info = {"reused_deck": reused}
+        return (f"{reused} is already delivered and checked. The script and data are unchanged. "
                 "No extra version was created. Report the existing file and its main finding now.")
+    ctx._last_deck = None
     ctx._deck_runs = runs + 1
     ctx._deck_repair = []
     ctx._deck_code = original
@@ -978,7 +1083,10 @@ def _deliver(ctx, run_, code, data, manifest, jpegs, defects, base, seconds, pic
     ctx.deck_built = True
     # Only failed runs need a draft. The checked source now travels with this exact file.
     ctx._deck_code, ctx._deck_path = "", path.name
-    ctx._last_deck = (path.name, manifest["fp"], inputs) if checked and not defects and rendered else None
+    ctx._last_deck = None
+    if checked and not defects and rendered and inputs:
+        ctx._last_deck = {"file": path.name, "new": base is None, "inputs": inputs,
+                          "sha256": hashlib.sha256(data).hexdigest()}
     ctx._deck_runs, ctx._deck_fixed, ctx._deck_repair = 0, False, []
     lines = [f"File created: {path.name}"
              + (f" (version {n} of the same deck; the earlier versions are kept)" if n > 1 else "")

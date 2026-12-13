@@ -47,9 +47,10 @@ MAX_LIST = 200  # pages found / read kept
 MAX_CHARTS = 20
 CARRY_CHARS = 200_000  # one carried attribute of the turn (a native document's script, an office edit report)
 # a native document's or deck's state that a later call of the same turn reads (doccode, deckcode, officetools)
-CARRY = ("_doccode", "_deck_code", "_deck_path", "_deck_runs", "_deck_fixed", "_deck_repair",
+CARRY = ("_doccode", "_deck_code", "_deck_path", "_deck_runs", "_deck_fixed", "_deck_repair", "_last_deck",
          "deck_built", "office_reports", "draft_revise")
 _REL = re.compile(r"^[A-Za-z0-9 _.,()+\-/À-ſ]{1,200}$")
+_FKEY_CHARS = 40
 
 PENDING = {
     "fr": "Action en attente de l'accord de la personne : la carte de confirmation est affichée. Ne cherche pas "
@@ -278,7 +279,20 @@ def _extra_tools(agent, session: dict) -> list[catalog.Tool]:
 
 
 def _fkey(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()[:40]
+    return hashlib.sha256(data).hexdigest()[:_FKEY_CHARS]
+
+
+def _reused_deck(state, info) -> bool:
+    """A no-op must refer to the checked, stored output of this turn, never an attachment or a draft."""
+    name = info.get("reused_deck")
+    prior = (state.get("carry") or {}).get("_last_deck")
+    if (not _rel_ok(name) or not name.endswith(".pptx") or PurePosixPath(name).name != name
+            or not isinstance(prior, dict) or prior.get("file") != name):
+        return False
+    item = state["files"].get(f"bird_out/{name}")
+    sha = prior.get("sha256")
+    return (isinstance(item, dict) and not item.get("own") and isinstance(sha, str)
+            and len(sha) == 64 and sha[:_FKEY_CHARS] == item.get("fkey"))
 
 
 def _file_bytes(state: dict) -> int:
@@ -549,6 +563,12 @@ def _merge(turn: Turn, n0: dict, base: dict, bird: str, step, files: list[dict],
         extra and bird in turn.agent.extras and not turn.agent.extras[bird].read_only))  # fmt: skip
     carry = {}
     for k in CARRY:
+        if k == "_last_deck":
+            if bird != "make_deck":
+                continue  # A parallel read cannot restore an older delivery.
+            if step.error:
+                carry[k] = None  # The writer may have run before storage or the content check failed.
+                continue
         if hasattr(ctx, k):
             try:
                 v = _plain(getattr(ctx, k))
@@ -726,8 +746,9 @@ class Executor:
             step.info.pop("preview", None)
             text, images = FILE_SPACE[lang], []
         if native_writer and not step.error:
-            # Missing output is a failed write too. Excel may also be asked to show a file unchanged.
-            unchanged = tool.bird == "make_excel" and (step.info.get("workbook") or {}).get("unchanged") is True
+            # Missing output is a failed write unless the tool verified an existing file.
+            unchanged = ((tool.bird == "make_excel" and (step.info.get("workbook") or {}).get("unchanged") is True)
+                         or (tool.bird == "make_deck" and not files and _reused_deck(st, step.info)))
             if not unchanged and (issue := office_delivery.draft_issue(tool.bird, step.info, files, ws, lang)):
                 step.error, text = issue
                 step.info.pop("preview", None)

@@ -10,6 +10,37 @@ _NATIVE = {"make_word": "document", "make_excel": "workbook", "make_deck": "deck
 _LEGACY = {"make_document": ".docx", "make_sheet": ".xlsx", "make_slides": ".pptx"}
 
 
+def delivery_cards(run, outputs: list[tuple[str, dict]]) -> list[dict]:
+    """Collapse only repeated native creations in one delivery, leaving the agent's files and steps intact."""
+    from birds.harness import deckcode
+
+    if len(outputs) < 2:
+        return [entry for _, entry in outputs]
+    created = set()
+    for step in run.steps:
+        if step.error or step.tool != "make_deck":
+            continue
+        deck = (step.info or {}).get("deck")
+        if isinstance(deck, dict) and deck.get("version") == 1 and isinstance(deck.get("file"), str):
+            created.add("bird_out/" + deck["file"])
+    cards, seen = [], {}
+    for rel, entry in outputs:
+        # A runner export, explicit version or failed download keeps its own card.
+        if len(created) > 1 and rel in created and rel == "bird_out/" + entry["name"] and entry.get("data"):
+            key = deckcode.reissue_key(entry["name"], base64.b64decode(entry["data"], validate=True))
+            if key and key in seen:
+                first = seen[key]
+                preview = entry.get("preview")
+                if preview and (not first["preview"] or
+                                (preview.get("rendered") and not first["preview"].get("rendered"))):
+                    first["preview"] = preview
+                continue
+            if key:
+                seen[key] = entry
+        cards.append(entry)
+    return cards
+
+
 def delivered_previews(run) -> tuple[dict, str | None]:
     from .backends import written_preview
 

@@ -82,11 +82,46 @@ export function replayFiles(files, base = 0) {
   return files.filter(f => f.nativeEdit || base-- > 0 || f.wb || f.recoveredByRetry);
 }
 
+// Only load the ZIP comparison for possible reissues within a turn. Keep keys off
+// the wire and out of saved history, and invalidate them on any edit or rename.
+const indexed = new WeakMap();
+function deckKey(f) {
+  const hit = indexed.get(f);
+  return hit && hit.data === f.data && hit.name === f.name ? hit.key : null;
+}
+
+export function indexDecks(files) {
+  if (!Array.isArray(files) || files.length < 2) return null;
+  const decks = files.filter(f => !f?.nativeEdit && !f?.wb && typeof f?.data === "string" &&
+    f.data.startsWith("UEsD") && typeof f.name === "string" && /^[a-z0-9-]{1,46}\.pptx$/.test(f.name) &&
+    !/-v\d+(?:-\d+)?\.pptx$/.test(f.name));
+  // Only numeric collision suffixes are assigned by the writer. A title can itself end in a number.
+  const stem = f => f.name.slice(0, -5);
+  const base = f => stem(f).replace(/-\d+$/, "");
+  const candidates = decks.filter(f => decks.some(g => g !== f &&
+    (g.name !== f.name || g.data !== f.data) &&
+    (stem(g) === base(f) || stem(f) === base(g) || base(g) === base(f))));
+  // Bound the optional work on old histories. Never drop files we cannot compare.
+  if (!candidates.length || candidates.reduce((n, f) => n + f.data.length, 0) > 12_000_000) return null;
+  return import("./deck-reissue.js").then(async mod => {
+    for (const f of candidates) {
+      if (deckKey(f)) continue;
+      const { name, data } = f;
+      const key = await mod.deckKey({ name, data });
+      if (key && name === f.name && data === f.data) indexed.set(f, { name, data, key });
+    }
+  }).catch(() => {}); // offline or unable to compare: keep both
+}
+
 // Only exact bytes in the same turn can reuse an edited workbook on replay.
 export function acceptFile(files, file, replay = false) {
   if (!file || typeof file.name !== "string") return false;
   if (typeof file.data === "string" && file.data && !file.nativeEdit && !file.wb) {
-    const same = files.find(f => f?.name === file.name && !f.nativeEdit && (replay || !f.wb) && f.data === file.data);
+    const key = deckKey(file);
+    const same = files.find(f => f && !f.nativeEdit && (
+      (f.name === file.name && (replay || !f.wb) && f.data === file.data) ||
+      (key && !f.wb && deckKey(f) === key)
+    ));
     if (same) {
       if (file.preview && (!same.preview || (!same.preview.rendered && file.preview.rendered)))
         same.preview = file.preview;

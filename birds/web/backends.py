@@ -4717,14 +4717,14 @@ class HarnessBackend:
                 canvas_web.adopt_files(run, ctx, run.lang or lang, words,  # a trained tool's file: also in the canvas
                                        request.canvas, agent=agent)  # with its pictures (header, figures)
             report = run.report or {}
-            from .delivery_previews import delivered_previews, render_revision
+            from .delivery_previews import delivered_previews, delivery_cards, render_revision
 
             # A resumed writer can reuse a path from the previous workspace. Only its last
             # bytes remain. Keep the last write order for cards without rewriting the run.
             paths = dict.fromkeys(rel for rel in reversed(run.files) if isinstance(rel, str))
             delivery = run if len(paths) == len(run.files) else replace(run, files=list(reversed(paths)))
             previews, revision = delivered_previews(delivery)
-            files, runner_books = [], []
+            outputs, runner_books = [], []
             for rel in delivery.files:
                 # A console output has no make_* arguments. Workbook previews come from the delivered bytes below.
                 path = output_file(workspace, rel)
@@ -4739,7 +4739,8 @@ class HarnessBackend:
                         if path.parent != workspace.resolve() / "bird_out" / "runner" or Path(rel).name != path.name:
                             continue
                         runner_books.append((path, entry))
-                    files.append(entry)
+                    outputs.append((rel, entry))
+            files = delivery_cards(delivery, outputs)
             if runner_books:
                 from .console_workbooks import publish
 

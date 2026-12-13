@@ -1,5 +1,7 @@
 """From the actual Office writers and the MCP store to the chat, without a model or network."""
 
+import json
+import zipfile
 from dataclasses import asdict
 from io import BytesIO
 from types import SimpleNamespace
@@ -18,6 +20,7 @@ from birds.web.office_delivery import collect
 
 _SECRET = b"test-signing-secret-0123456789abcdef"
 _OWNER = session.owner_key(_SECRET, "one")
+_SCRIPT = 'from birddeck import Deck\nd = Deck("Ville")\nd.cover()\nd.save()'
 
 
 @pytest.fixture
@@ -32,7 +35,7 @@ def turn(tmp_path):
     return db, row["tid"], _OWNER, chat, Run(answer="CLI verdict", stop_reason="finish", report={"cli": True})
 
 
-def _write(ctx, tool, render, pdf, content, base=None):
+def _write(ctx, tool, render, pdf, content, base=None, seconds=1):
     raw, jpeg = BytesIO(), BytesIO()
     Image.new("RGB", (18, 12), "orange").save(jpeg, "JPEG")
     images = [jpeg.getvalue()] if render else []
@@ -53,7 +56,7 @@ def _write(ctx, tool, render, pdf, content, base=None):
             manifest["slides"].append({"n": 2, "layout": "timeline", "title": "Lost slide"})
         if content == "separator":
             manifest["slides"].append({"n": 2, "layout": "blank", "title": ""})
-        return deckcode._deliver(ctx, Run(), "private script", raw.getvalue(), manifest, images, [], base, 1)
+        return deckcode._deliver(ctx, Run(), "private script", raw.getvalue(), manifest, images, [], base, seconds)
     elif tool == "make_excel":
         wb = Workbook()
         wb.active.append(["Ville", "Loyer"])
@@ -289,7 +292,7 @@ def writer(turn, monkeypatch):
             base = None
             if path := args.get("path"):
                 base = deckcode._base(ctx, path) if tool == "make_deck" else doccode._base(ctx, path, "docx")
-            return _write(ctx, tool, True, True, args["code"].splitlines()[-1], base)
+            return _write(ctx, tool, True, True, args["code"].splitlines()[-1], base, seconds=len(ctx.files) + 1)
         return produce
 
     for tool in ("make_word", "make_deck", "make_excel"):
@@ -499,3 +502,161 @@ def test_rollback_without_overwriting_existing_files_or_following_links(turn, ca
     assert not (chat.parent / "paris.pdf").exists()
     if case == "collision":
         assert (out / "runner/paris.pdf").read_bytes() == b"keep"
+
+
+def test_mcp_reissues_collect_one_deck_with_its_own_preview(turn, writer):
+    db, tid, owner, chat, run = turn
+    for cid in ("one", "two", "three"):
+        assert not writer("make_deck", cid, "normal").is_error
+    before = db.load_session(tid)
+    copies = [db.get_file(owner, tid, f["fkey"]) for f in before[0]["state"]["files"].values() if not f.get("own")]
+    assert sorted(deckcode.embedded(raw)[1]["seconds"] for raw in copies) == [1, 2, 3]
+    assert collect(*turn) == 1
+    assert db.load_session(tid) == before
+    assert run.files == ["bird_out/ville.pptx"]
+    assert list((chat / "bird_out").iterdir()) == [chat / run.files[0]]
+    first = db.get_call(owner, tid, "one")["files"][0]
+    assert (chat / run.files[0]).read_bytes() == db.get_file(owner, tid, first["fkey"])
+    assert list(delivered_previews(run)[0]) == run.files
+    assert len(run.steps) == 3  # keep the actual tool history
+
+
+def test_reissue_does_not_hide_same_title_variant_or_explicit_revision(turn, writer):
+    assert not writer("make_deck", "one", "normal").is_error
+    assert not writer("make_deck", "two", "picture").is_error
+    assert not writer("make_deck", "three", "normal", "ville.pptx").is_error
+    assert collect(*turn) == 3
+    assert turn[-1].files == ["bird_out/ville.pptx", "bird_out/ville-2.pptx", "bird_out/ville-v2.pptx"]
+
+
+@pytest.mark.parametrize("broken_first", [False, True])
+def test_reissue_keeps_the_copy_with_its_own_verified_preview(turn, broken_first):
+    def damage(rec):
+        rec["step"]["info"]["preview"]["media"].clear()
+
+    _make(turn, "make_deck", change=damage if broken_first else None)
+    _make(turn, "make_deck", change=None if broken_first else damage)
+    assert collect(*turn) == 1
+    run = turn[-1]
+    assert run.files == ["bird_out/ville-2.pptx" if broken_first else "bird_out/ville.pptx"]
+    assert list(delivered_previews(run)[0]) == run.files
+    assert "office_preview_missing" not in run.report
+
+
+def test_native_reissue_requires_the_same_parts_script_and_automatic_name(turn):
+    work = _make(turn, "make_deck", content="picture")
+    data = (work / "bird_out/ville.pptx").read_bytes()
+    code, manifest = deckcode.embedded(data)
+    key = deckcode.reissue_key("ville.pptx", data)
+    assert key
+    for name in ("ville-1.pptx", "ville-v2.pptx", "ville-final.pptx", "client/ville.pptx"):
+        assert deckcode.reissue_key(name, data) is None
+    assert deckcode.reissue_key("ville-2.pptx", deckcode.embed(data, code + " # edit", manifest)) != key
+    assert deckcode.reissue_key("ville-2.pptx", b"unreadable") is None
+
+    def repack(part=None):
+        out = BytesIO()
+        with zipfile.ZipFile(BytesIO(data)) as src, zipfile.ZipFile(out, "w") as dest:
+            for name in reversed(src.namelist()):
+                body = src.read(name)
+                dest.writestr(zipfile.ZipInfo(name, (2001, 1, 1, 1, 1, 0)), body + (b" " if name == part else b""))
+        return out.getvalue()
+
+    assert deckcode.reissue_key("ville-12.pptx", repack()) == key
+    # Even properties excluded from the edit fingerprint are part of the actual download.
+    props = repack("docProps/core.xml")
+    assert deckcode.fingerprint(props) == manifest["fp"]
+    assert deckcode.reissue_key("ville-2.pptx", props) != key
+    with zipfile.ZipFile(BytesIO(data)) as src:
+        media = next(name for name in src.namelist() if name.startswith("ppt/media/"))
+    assert deckcode.reissue_key("ville-2.pptx", repack(media)) is None  # stale embedded fingerprint
+    deck = Presentation(BytesIO(data))
+    deck.slides[0].notes_slide.notes_text_frame.text = "A confidential speaker note."
+    raw = BytesIO()
+    deck.save(raw)
+    revised = deckcode.embed(raw.getvalue(), code, {**manifest, "fp": deckcode.fingerprint(raw.getvalue())})
+    assert deckcode.reissue_key("ville-2.pptx", revised) != key
+
+
+@pytest.fixture
+def native_deck(turn, monkeypatch):
+    """Run make_deck across fresh MCP contexts. Only the remote runner and its layout check are simulated."""
+    from birds.harness import deckrender, runner
+
+    db, tid, *_ = turn
+    monkeypatch.setenv("BIRD_DECK_NATIVE", "1")
+    backend = SimpleNamespace(config={"runner_url": "http://127.0.0.1:1", "runner_token": "fixture"})
+    ex = execute.Executor(db, lambda _: backend)
+    deck = Presentation()
+    deck.slides.add_slide(deck.slide_layouts[0]).shapes.title.text = "Ville"
+    raw, jpeg = BytesIO(), BytesIO()
+    deck.save(raw)
+    Image.new("RGB", (18, 12), "orange").save(jpeg, "JPEG")
+    manifest = {"title": "Ville", "slides": [{"n": 1, "layout": "cover", "title": "Ville"}]}
+    generated = []
+
+    def remote(cfg, code, **kwargs):
+        if "d.save()" in code:
+            generated.append(code)
+        return {"exit_code": 0}
+
+    files = {"out.pptx": raw.getvalue(), "deck.json": json.dumps(manifest).encode()}
+    monkeypatch.setattr(runner, "put_file", lambda *args: None)
+    monkeypatch.setattr(runner, "execute", remote)
+    monkeypatch.setattr(runner, "get_file", lambda cfg, session, name: files[name])
+    monkeypatch.setattr(deckrender, "render", lambda *args: [jpeg.getvalue()])
+    monkeypatch.setattr(deckrender, "check", lambda *args, **kwargs: [])
+
+    def create(cid, **kwargs):
+        return ex.call(db.load_session(tid)[0], "make_deck", {"code": _SCRIPT, **kwargs}, cid)
+
+    return create, generated
+
+
+def test_mcp_reuses_only_an_intact_checked_creation_in_this_turn(turn, native_deck):
+    db, tid, owner, _, run = turn
+    create, generated = native_deck
+    assert "File created" in create("first").text
+    before = db.load_session(tid)[0]["state"]
+    assert "private" not in repr(before["carry"]["_last_deck"])
+    assert "d.save()" not in repr(before["carry"]["_last_deck"])
+    for cid in ("second", "third"):
+        retry = create(cid)
+        assert not retry.is_error and "already delivered" in retry.text
+        assert not db.get_call(owner, tid, cid)["files"]
+    after = db.load_session(tid)[0]["state"]
+    assert after["calls"] == 3 and len(generated) == 1
+    assert after["files"] == before["files"] and after["file_bytes"] == before["file_bytes"]
+    assert collect(*turn) == 1
+    assert list(delivered_previews(run)[0]) == run.files == ["bird_out/ville.pptx"]
+
+
+@pytest.mark.parametrize("reason", ["failed", "unrendered", "modified", "revision", "other_script", "other_sources"])
+def test_mcp_rebuilds_when_earlier_creation_cannot_be_reused(turn, native_deck, monkeypatch, reason):
+    from birds.harness import deckrender
+    from birds.web import office_delivery
+
+    db, tid, *_ = turn
+    create, generated = native_deck
+    if reason == "failed":
+        with monkeypatch.context() as first:
+            first.setattr(office_delivery, "draft_issue", lambda *_: ("office_unreadable", "unreadable"))
+            assert create("failed").is_error
+    elif reason == "unrendered":
+        with monkeypatch.context() as first:
+            first.setattr(deckrender, "render", lambda *_: [])
+            assert not create("unrendered").is_error
+    elif reason in ("revision", "other_script"):
+        assert not create("earlier", code=_SCRIPT + "\n# earlier version").is_error
+        if reason == "revision":
+            assert "ville-v2.pptx" in create("revision", path="ville.pptx").text
+    elif reason == "modified":
+        assert not create("earlier").is_error
+        original = db.get_file
+        key = db.load_session(tid)[0]["state"]["files"]["bird_out/ville.pptx"]["fkey"]
+        monkeypatch.setattr(db, "get_file", lambda owner, t, k: b"replaced" if k == key else original(owner, t, k))
+    else:
+        assert not create("earlier").is_error
+        monkeypatch.setattr(deckcode, "_sources", lambda _: [{"n": 1, "url": "https://example.org", "title": "Ville"}])
+    assert "File created" in create("next").text
+    assert len(generated) == (3 if reason == "revision" else 2)

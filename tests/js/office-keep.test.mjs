@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import * as K from "../../birds/web/static/keep.js";
+import { zip } from "../../birds/web/static/canvas-code.js";
 import { KEEP_FILE_B64, slimForSync } from "../../birds/web/static/sync-data.js";
 
 const conv = { id: "c1" };
@@ -138,6 +139,41 @@ test("duplicate events keep one editable file, genuine variants and manual revis
   const loaded = K.uniqueFiles([...files, {...f}, ...distinct]);
   assert.deepEqual(loaded, [...files, ...distinct]);
   assert.equal(K.uniqueFiles([{...f}]).length, 1); // separate answer
+});
+
+test("saved PowerPoints compare actual parts and source, never just the title or the supplied fingerprint", async () => {
+  function deck(name, seconds, notes = "First", source = "Deck()") {
+    const meta = { title:"Coût 2026", fp:"a".repeat(24), seconds };
+    const xml = '<deck xmlns="urn:bird:deck:1"><script>' + source + '</script><manifest>' +
+      JSON.stringify(meta) + '</manifest></deck>';
+    const bytes = zip([
+      {name:"ppt/presentation.xml", text:"cover"},
+      {name:"ppt/notesSlides/notesSlide1.xml", text:notes},
+      {name:"customXml/birdDeck.xml", text:xml},
+    ], new Date(2026, 8, 1, 0, 0, seconds));
+    return {name, data:Buffer.from(bytes).toString("base64")};
+  }
+  const first = deck("cout-2026.pptx", 2);
+  const retry = deck("cout-2026-2.pptx", 4);
+  retry.preview = { rendered:true, title:"Coût 2026" };
+  const other = [
+    deck("cout-2026-3.pptx", 6, "Second"),
+    deck("cout-2026-4.pptx", 8, "First", "Other()"),
+    {...first, name:"cout-2026-v2.pptx"},
+    {...first, name:"copie.pptx"},
+    {...first, nativeEdit:true},
+    {...first, name:"cout-2026-5.pptx", data:"UEsDBA=="},
+  ];
+  assert.equal(K.indexDecks([first]), null);
+  const files = [first, retry, ...other];
+  await K.indexDecks(files);
+  assert.deepEqual(K.uniqueFiles(files), [first, ...other]);
+  assert.equal(first.preview, retry.preview);
+  retry.name = "copie.pptx";
+  assert.equal(K.uniqueFiles([first, retry]).length, 2);
+  retry.name = "cout-2026-2.pptx";
+  retry.data = other[0].data;
+  assert.equal(K.uniqueFiles([first, retry]).length, 2);
 });
 
 test("storage pressure saves original file and text first, restores previews independently", () => {

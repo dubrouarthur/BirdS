@@ -165,6 +165,28 @@ def test_office_cli_sees_the_rendered_deck_after_creation(office_driver, monkeyp
     assert 1 <= len(seen) <= 3 and set(seen) <= set(rendered)
 
 
+def test_office_cli_repeated_creation_keeps_one_rendered_deck(office_driver, monkeypatch):
+    prompt = ("Prépare une présentation PowerPoint sur le T3 2026 à partir de ces chiffres. "
+              "CA de 2,4 M€ (+12 %), marge 18 %, 3 nouveaux clients.")
+    writes = []
+    deliver = deckcode._deliver
+
+    def record(*args, **kwargs):
+        writes.append(True)
+        return deliver(*args, **kwargs)
+
+    monkeypatch.setattr(deckcode, "_deliver", record)
+    calls = [("mcp__bird__make_deck", {"code": SCRIPT}) for _ in range(3)]
+    run, _, _, workspace = office_driver(prompt, calls, "Voici la présentation.")
+    assert len(writes) == 1
+    assert run.files == ["bird_out/resultats-du-trimestre.pptx"]
+    assert not run.report.get("atelier_incomplete")
+    assert len(Presentation(workspace / run.files[0]).slides) == 7
+    previews, _ = delivery_previews.delivered_previews(run)
+    assert set(previews) == set(run.files)
+    assert previews[run.files[0]]["total"] == 7
+
+
 def test_office_cli_sees_only_the_rendered_pptx_revision(office_driver, monkeypatch):
     monkeypatch.setattr(canvas_web, "page_sees", lambda agent: True)
     original = Presentation()

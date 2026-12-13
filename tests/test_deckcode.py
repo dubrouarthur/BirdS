@@ -190,16 +190,16 @@ def test_a_deck_is_made_rendered_checked_and_then_edited_as_its_next_version(cfg
     assert prev["v"] == 2 and prev["rendered"] and len(prev["slides"]) == len(prs.slides)
     assert all(prev["media"][s["shapes"][0]["img"]] for s in prev["slides"])  # the rendered pictures themselves
     assert ctx.step_info["deck"]["layouts"] >= 6
-    # A model may replay the same code with the filename it just learned. No second VM
-    # run, and no identical v2 in the user's list of deliverables.
+    # Repeating the creation with or without the filename never starts a second VM run.
     from unittest.mock import patch
 
     from birds.harness import runner
 
     with patch.object(runner, "execute", side_effect=AssertionError("unexpected rebuild")):
-        repeated = deckcode.run(None, {"path": Path(ctx.files[0]).name, "code": SCRIPT}, _Run(), ctx)
-    assert "already delivered" in repeated and len(ctx.files) == 1
-    assert ctx._deck_runs == 0
+        for args in ({"code": SCRIPT}, {"path": Path(ctx.files[0]).name, "code": SCRIPT}):
+            repeated = deckcode.run(None, args, _Run(), ctx)
+            assert "already delivered" in repeated and len(ctx.files) == 1
+            assert ctx._deck_runs == 0
     # the conversation's context now names the deck with its script; a follow-up changes it as its next version
     ctx2 = _ctx(cfg, tmp_path, "mets la diapo des indicateurs en premier")
     ctx2.deck_native = True
