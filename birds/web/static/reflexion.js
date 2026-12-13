@@ -66,9 +66,37 @@ function renderMenu() {
       syncMenu();
     }});
   const stops = h("span",{class:"rf-stops","aria-hidden":"true"});
-  picker.ui = {range,title,hint,model,summary,note,stops};
+  const thumb = h("span",{class:"rf-thumb","aria-hidden":"true"});
+  // The native range selects whole levels. The visible bird follows the pointer between stops.
+  for (const name of ["transitionrun", "transitioncancel", "transitionend"]) {
+    thumb.addEventListener(name, e => {
+      if (e.propertyName === "left") stops.classList.toggle("rf-sliding", name === "transitionrun");
+    });
+  }
+  let drag;
+  range.addEventListener("pointerdown", e => {
+    if (!e.isPrimary || e.button !== 0) return;
+    const box = range.getBoundingClientRect(), r = thumb.offsetWidth / 2;
+    const offset = e.clientX - thumb.getBoundingClientRect().left - r;
+    drag = {id:e.pointerId, start:e.clientX, left:box.left + r + (Math.abs(offset) < r ? offset : 0), width:box.width - 2*r};
+    range.setPointerCapture(e.pointerId);
+  });
+  range.addEventListener("pointermove", e => {
+    if (drag?.id !== e.pointerId || !(drag.width > 0)) return;
+    if (!drag.moved && Math.abs(drag.start - e.clientX) < 2) return;
+    drag.moved = true;
+    thumb.style.setProperty("--point", Math.max(0, Math.min(1, (e.clientX - drag.left) / drag.width)));
+    thumb.classList.add("rf-held");
+  });
+  const release = e => {
+    if (drag?.id !== e.pointerId) return;
+    drag = null;
+    thumb.classList.remove("rf-held");
+  };
+  for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) range.addEventListener(name, release);
+  picker.ui = {range,title,hint,model,summary,note,stops,thumb};
   picker.menu.replaceChildren(h("span",{id:"rf-menu-title",class:"sr-only",text:t("rf.menu")}),
-    h("div",{class:"rf-heading"},title,model),hint,h("div",{class:"rf-track"},stops,range),summary,note);
+    h("div",{class:"rf-heading"},title,model),hint,h("div",{class:"rf-track"},stops,thumb,range),summary,note);
   syncMenu();
 }
 
@@ -102,6 +130,11 @@ function syncMenu() {
     ui.stops.replaceChildren(...ui.points);
   }
   ui.points.forEach((point,n)=>point.setAttribute("data-state", n===i ? "current" : n<i ? "past" : "next"));
+  ui.thumb.style.setProperty("--stop", i / Math.max(1, levels.length - 1));
+  if (ui.thumb.dataset.level !== key) {
+    ui.thumb.setAttribute("data-level", key);
+    ui.thumb.replaceChildren(birdIcon(key));
+  }
   if (ui.range.value !== String(i)) ui.range.value = String(i);
   ui.range.setAttribute("aria-valuetext",label);
   ui.range.title = ui.summary.textContent;

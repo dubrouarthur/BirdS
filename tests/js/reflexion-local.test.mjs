@@ -96,6 +96,8 @@ test("the slider offers available levels and explains local limits", async () =>
   assert.equal(menu.hidden, false);
   const slider = document.getElementById("rf-range");
   const move = n => { slider.value = String(n); slider.dispatch("input"); };
+  const thumb = menu.querySelector(".rf-thumb");
+  assert.equal(thumb.style.props["--stop"], 0);
   assert.equal(slider.max, "2");
   assert.equal(slider.getAttribute("aria-valuetext"), "Auto");
   const note = document.getElementById("rf-local-note");
@@ -108,6 +110,8 @@ test("the slider offers available levels and explains local limits", async () =>
   assert.deepEqual(picked, ["hirondelle"]);
   assert.equal(slider.getAttribute("aria-valuetext"),"Rapide");
   assert.equal(menu.hidden,false);
+  assert.equal(thumb.style.props["--stop"], 1);
+  assert.equal(thumb.dataset.level, "hirondelle");
   // Local capacity can change while the popover is open. Do not lose the saved choice.
   state.reflexionLimits = {levels:["colibri","faucon"],off:{}};
   updatePicker();
@@ -118,6 +122,8 @@ test("the slider offers available levels and explains local limits", async () =>
   state.reflexionLimits = null;
   updatePicker();
   assert.equal(slider.max,"5");
+  assert.equal(thumb, menu.querySelector(".rf-thumb"), "the same thumb slides as the scale changes");
+  assert.equal(thumb.style.props["--stop"], 3 / 5);
   assert.equal(slider.value,"3");
   assert.equal(note.hidden,true);
   move(5);

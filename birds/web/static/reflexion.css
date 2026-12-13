@@ -233,28 +233,42 @@
 .rf-description {display:block; margin-top:1px}
 .rf-track {position:relative; height:48px; margin-top:7px; direction:ltr}
 .rf-stops {position:absolute; inset:0; display:flex; align-items:center; justify-content:space-between}
-.rf-stops > span {
+.rf-stops > span,.rf-thumb {
   position:relative; width:36px; height:36px; border-radius:50%; display:grid; place-items:center;
   background:var(--surface); color:var(--muted);
 }
 .rf-track::before {content:""; position:absolute; inset:50% 16px auto; border-top:1px solid var(--line)}
-.rf-stops .rf-bird {width:23px; height:23px}
-.rf-stops [data-state="current"] {
+.rf-track .rf-bird {width:23px; height:23px}
+.rf-stops [data-state="current"] {visibility:hidden}
+.rf-thumb {
+  position:absolute; top:6px; left:calc((100% - 36px) * var(--stop)); pointer-events:none; transition:none;
   background:var(--rf-tint); color:var(--surface); box-shadow:0 0 0 3px var(--surface),0 0 0 4px var(--rf-tint)
 }
-.rf-stops [data-state="current"] .rf-eye {fill:var(--rf-tint)}
+.rf-thumb .rf-eye {fill:var(--rf-tint)}
+@media (prefers-reduced-motion:no-preference) {
+  .rf-thumb {transition:left .18s cubic-bezier(.2,.75,.25,1),background-color .15s,box-shadow .15s}
+}
+.rf-thumb.rf-held {left:calc((100% - 36px) * var(--point)); transition:none}
+/* Keep the marks clear of the moving bird, even on narrow phones. */
+.rf-stops:is(.rf-sliding,:has(+ .rf-held)) > span {visibility:visible; background:transparent}
+.rf-stops:is(.rf-sliding,:has(+ .rf-held)) .rf-bird {display:none}
+.rf-stops:is(.rf-sliding,:has(+ .rf-held)) > span::after {
+  content:""; width:6px; height:6px; border-radius:50%; background:currentColor; box-shadow:0 0 0 3px var(--surface)
+}
 .rf-stops [data-state="past"] {color:var(--ink-2)}
 #rf-range {
   position:relative; appearance:none; -webkit-appearance:none; padding:0; margin:0;
-  background:transparent; width:100%; height:48px; border:none; cursor:grab; border-radius:22px;
+  background:transparent; width:100%; height:48px; border:none; touch-action:none; cursor:grab; border-radius:22px;
 }
 #rf-range:active {cursor:grabbing}
 #rf-range:focus-visible {outline:2px solid var(--accent); outline-offset:3px}
-#rf-range::-webkit-slider-thumb {-webkit-appearance:none; width:36px; height:36px; background:transparent}
-#rf-range::-moz-range-thumb {width:36px; height:36px; border:none; background:transparent}
+@media (forced-colors:none) {
+  #rf-range::-webkit-slider-thumb {-webkit-appearance:none; width:36px; height:36px; background:transparent}
+  #rf-range::-moz-range-thumb {width:36px; height:36px; border:none; background:transparent}
+}
 @media (forced-colors:active) {
   #rf-range {appearance:auto}
-  .rf-track::before,.rf-stops {display:none}
+  .rf-track::before,.rf-stops,.rf-thumb {display:none}
 }
 .rf-local-note {
   margin: 4px 0 0;
