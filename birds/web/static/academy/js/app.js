@@ -3,7 +3,7 @@
 // data files (static/academy/courses/<id>.json). Internal links move with history.pushState; Back works.
 
 import { accountControls } from "./account.js";
-import { ProgressSync } from "./sync.js";
+import { ProgressSync, request, submissionId } from "./sync.js";
 import { art, credit, loadArt } from "./art.js";
 import { learnerProgram } from "./program.js";
 import { button, fill, h, icon, tr } from "./dom.js";
@@ -57,7 +57,18 @@ let sources = {};
 const main = document.getElementById("ac");
 
 async function json(rel) {
-  if (!cache.has(rel)) cache.set(rel, fetch(new URL(rel, ROOT)).then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status))))));
+  if (!cache.has(rel)) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    const loading = fetch(new URL(rel, ROOT), { signal: controller.signal }).then(r => {
+      if (!r.ok) throw new Error(String(r.status));
+      return r.json();
+    }).catch(error => {
+      cache.delete(rel);
+      throw error;
+    }).finally(() => clearTimeout(timer));
+    cache.set(rel, loading);
+  }
   return cache.get(rel);
 }
 const course = (id) => json(`courses/${id}.json`);
@@ -652,6 +663,7 @@ function certPage() {
 
 function claimCertificate(entry) {
   const owner = sync.scope;
+  const submission = submissionId();
   const dialog = h("dialog", { class: "ac-account-dialog ac-claim", "aria-labelledby": "ac-claim-title" });
   const selected = entry ? [entry] : catalog.courses;
   const msg = h("p", { class: "ac-form-msg", role: "alert" });
@@ -675,28 +687,20 @@ function claimCertificate(entry) {
     if (Array.from(value).length < 2 || !/\p{L}/u.test(value)) return invalidName();
     form.setAttribute("aria-busy", "true");
     const submit = form.querySelector("button");
-    submit.disabled = true;
-    let r, body;
-    try {
-      r = await fetch("/api/academy/certificate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
-        name: value, lang, course: entry?.id, receipts: selected.map(c => progress.receipts[c.id]),
-        pledges: !entry && withPledges.checked ? progress.pledges : [] }) });
-      body = await r.json().catch(() => null);
-    } catch {
-      msg.textContent = t("cert.offline");
-      return;
-    } finally {
-      submit.disabled = false;
-      form.removeAttribute("aria-busy");
-    }
-    if (!form.isConnected) return;
-    if (r.status === 503) { msg.textContent = t("cert.unavailable"); return; }
-    if (r.status === 429) { msg.textContent = t("err.rate"); return; }
-    if (!r.ok || !body?.token) {
+    submit.disabled = name.readOnly = withPledges.disabled = true;
+    const { status, body } = await request("/api/academy/certificate", "POST", {
+      submission_id: submission, name: value, lang, course: entry?.id, receipts: selected.map(c => progress.receipts[c.id]),
+      pledges: !entry && withPledges.checked ? progress.pledges : [],
+    });
+    submit.disabled = name.readOnly = withPledges.disabled = false;
+    form.removeAttribute("aria-busy");
+    if (!form.isConnected || owner !== sync.scope || !dialog.open) return;
+    if (status !== 200 || typeof body?.token !== "string" || !P.TOKEN.test(body.token)) {
       const code = body?.detail?.code || "";
       if (code.startsWith("name")) return invalidName();
-      msg.textContent = t("cert.error");
+      msg.textContent = t(!status ? "cert.offline" : status === 503 ? "cert.unavailable" : status === 429 ? "err.rate" : "err.generic");
       if (["bad_receipt", "courses_missing"].includes(code)) {
+        msg.textContent = t("cert.error");
         const missing = body?.detail?.missing || [];
         for (const c of selected.filter(c => !missing.length || missing.includes(c.id))) {
           const retry = link(courseUrl(c.id) + "#quiz", tr(c.title, lang));
@@ -704,9 +708,9 @@ function claimCertificate(entry) {
           msg.append(" ", retry);
         }
       }
+      submit.focus();
       return;
     }
-    if (owner !== sync.scope || !dialog.open) return;
     if (entry) progress.certificates[entry.id] = body.token;
     else progress.cert = body.token;
     sync.cache();
@@ -732,16 +736,10 @@ async function verifyPage(token, partner = false) {
   document.title = `${ui("cert.heading")} · ${t("app.name")}`;
   const banner = h("p", { class: "ac-banner", role: "status", text: ui("cert.checking") });
   fill(main, banner);
-  let data;
-  try {
-    const path = partner ? "program/verify" : "certificate";
-    const r = await fetch(`/api/academy/${path}/${encodeURIComponent(token)}`, { cache: "no-store" });
-    data = r.ok ? await r.json() : { valid: false, reason: "unavailable" };
-  } catch {
-    data = { valid: false, reason: "unavailable" };
-  }
+  const path = partner ? "program/verify" : "certificate";
+  const { status, body: data } = await request(`/api/academy/${path}/${encodeURIComponent(token)}`);
   if (!banner.isConnected) return;
-  if (data?.reason === "unavailable") {
+  if (status !== 200 || typeof data?.valid !== "boolean" || data.reason === "unavailable") {
     fill(banner, icon("clock"), h("strong", { text: copy("Vérification indisponible.", "Verification unavailable.") }),
       button(t("account.retry"), () => verifyPage(token, partner)));
     return;
@@ -846,7 +844,15 @@ async function companyPage() {
   if (location.href === href) await creator({ main, lang, catalog });
 }
 
+function loadError(retry) {
+  const again = button(t("account.retry"), () => { again.disabled = true; retry(); },
+    { class: "ac-btn ac-btn-primary ac-load-retry" });
+  fill(main, h("div", { class: "ac-load", role: "alert" }, guide("surprised", t("err.load"), { lang }), again));
+  again.focus();
+}
+
 async function route(focus = false, visit = true) {
+  const href = location.href;
   const parts = location.pathname.replace(/\/+$/, "").split("/").filter(Boolean).slice(lang === "en" ? 2 : 1).map(decodeURIComponent);
   try {
     if (!parts.length) await home();
@@ -861,7 +867,8 @@ async function route(focus = false, visit = true) {
     else notFound();
   } catch (err) {
     console.error("academy", err);
-    fill(main, guide("surprised", t("err.load"), { lang }));
+    if (location.href !== href) return;
+    loadError(() => route(true, visit));
   }
   header();
   account.update();
@@ -933,7 +940,7 @@ async function boot() {
   try {
     [catalog, sources] = await Promise.all([json("catalog.json"), json("sources.json"), loadArt(), sync.refresh().then(program.refresh)]);
   } catch {
-    fill(main, h("p", { text: t("err.load") }));
+    loadError(() => location.reload());
     return;
   }
   footer();

@@ -133,6 +133,178 @@ def machine():
         shutil.rmtree(work, ignore_errors=True)
 
 
+@pytest.mark.parametrize("command", [
+    "Path('one').write_bytes(b'1'*54); Path('two').write_bytes(b'2'*54)",
+    "Path('data/out').write_bytes(b'1'*100)",
+    "Path('a/b').mkdir(parents=True); Path('a/b/new').write_bytes(b'2'*100)",
+    "Path('data/source').write_bytes(b'3'*100)",
+    "Path('data/source').write_bytes(b'4'*50); Path('out').write_bytes(b'5'*70)",
+    "Path('data/source').unlink(); Path('out').write_bytes(b'6'*100)",
+    "Path('data').rename('history'); Path('out').write_bytes(b'6'*100)",
+    "Path('data/source').unlink(); Path('data').rmdir(); Path('out').write_bytes(b'6'*100)",
+    "Path('notes').write_bytes(b'7'*100); raise SystemExit(7)",
+])
+def test_quota_recovery_protects_file_contents_and_permissions(machine, command):
+    machine.SESSION_BYTES = 100
+    root = machine.session_dir("tidy")
+    (root / "data").mkdir()
+    initial = {"data/source": b"\0\xff\x80\x01", "notes": b"abc", ".hidden": b"x"}
+    for name, content in initial.items():
+        (root / name).write_bytes(content)
+    (root / "data/source").chmod(0o750)
+    result = machine.execute("tidy", "python", "from pathlib import Path\n" + command, 10)
+    assert result["error"] == "session_full"
+    assert result["exit_code"] == (7 if "SystemExit" in command else 0)
+    assert machine._size(root) <= 100
+    for name, content in initial.items():
+        assert (root / name).read_bytes() == content
+    assert (root / "data/source").stat().st_mode & 0o777 == 0o750
+    assert machine.execute("tidy", "python", "print(42)", 10)["ok"]
+    assert list(machine.ROOT.iterdir()) == [root]
+
+
+def test_quota_recovery_keeps_acknowledged_parallel_edit(machine):
+    machine.SESSION_BYTES = 100
+    root = machine.session_dir("overlap")
+    for i in range(machine.LIST_TOP + 1):
+        (root / str(i)).touch()
+    (root / "notes").write_bytes(b"draft")
+    (root / "data").mkdir()
+    def update(*_):
+        out = machine.execute("overlap", "python", "open('notes','w').write('approved'); open('data/a','w').write('B')", 10)
+        assert out["ok"] and out["exit_code"] == 0
+        (root / "go").touch()
+    code = ("import time, os\nprint('ready')\nwhile not os.path.exists('go'): time.sleep(.02)\n"
+            "open('notes','wb').write(b'z'*150); open('data/a','w').write('wrong')")
+    assert machine.execute("overlap", "python", code, 10, on_chunk=update)["error"] == "session_full"
+    assert (root / "notes").read_bytes() == b"approved"
+    assert (root / "data/a").read_text() == "B"
+
+
+def test_quota_recovery_after_lost_stream(machine):
+    machine.SESSION_BYTES = 100
+    root = machine.session_dir("stream")
+    (root / "draft").write_bytes(b"kept")
+    def broken(*_):
+        raise ConnectionError()
+    out = machine.execute("stream", "python", "open('draft','wb').write(b'x'*101); print('written')", 10, on_chunk=broken)
+    assert out["error"] == "session_full"
+    assert (root / "draft").read_bytes() == b"kept"
+
+
+def test_quota_recovery_unavailable_before_launch(machine, monkeypatch):
+    root = machine.session_dir("disk")
+    (root / "draft").write_bytes(b"kept")
+    def fail(*_):
+        raise OSError(errno.ENOSPC, "disk full")
+    monkeypatch.setattr(machine, "_copy_bytes", fail)
+    assert machine.execute("disk", "python", "open('draft','w').close()", 10)["error"] == "checkpoint_failed"
+    assert (root / "draft").read_bytes() == b"kept"
+
+
+def test_quota_recovery_retry_does_not_replay_commands(machine, monkeypatch):
+    machine.SESSION_BYTES = 100
+    root = machine.session_dir("retry")
+    (root / "notes").write_bytes(b"kept")
+    command = "open('notes','wb').write(b'X'*101); open('runs','a').write('1')"
+    with monkeypatch.context() as patcher:
+        def fail(*_):
+            raise OSError(errno.ENOSPC, "disk full")
+        patcher.setattr(machine.os, "fsync", fail)
+        assert machine.execute("retry", "python", command, 10)["error"] == "recovery_pending"
+        assert machine.execute("retry", "python", command, 10)["error"] == "recovery_pending"
+        assert machine.put_file("retry", "more", b"x")["error"] == "recovery_pending"
+    assert machine.put_file("retry", "more", b"x")["ok"]
+    assert (root / "notes").read_bytes() == b"kept"
+    assert (root / "runs").read_bytes() == b"1"
+    assert "recovery" not in machine.usage(root.name)
+
+
+def test_quota_recovery_skips_replaced_parent_and_restores_other_files(machine):
+    machine.SESSION_BYTES = 100
+    root = machine.session_dir("links")
+    (root / "data").mkdir()
+    (root / "data/one").write_bytes(b"safe")
+    (root / "two").write_bytes(b"kept")
+    code = ("from pathlib import Path\nPath('data').rename('save'); Path('other').mkdir(); "
+            "Path('data').symlink_to('other'); Path('two').write_bytes(b'x'*150)")
+    assert machine.execute("links", "python", code, 10)["error"] == "recovery_pending"
+    assert not (root / "other/one").exists()
+    assert (root / "two").read_bytes() == b"kept"
+    (root / "data").unlink()
+    assert machine.execute("links", "python", "pass", 10)["ok"]
+    assert (root / "data/one").read_bytes() == b"safe"
+
+
+def test_quota_recovery_rechecks_private_archive_across_runs(machine, monkeypatch):
+    machine.SESSION_BYTES = 1000
+    root = machine.session_dir("reuse")
+    (root / "node_modules").mkdir()
+    for i in range(260):
+        (root / "node_modules" / str(i)).write_bytes(b"x")
+    script = "open('node_modules/42','w').write('y'); open('new','w').write('1')"
+    assert machine.execute("reuse", "python", script, 10)["ok"]
+    assert machine.put_file("reuse", "new", b"2")["ok"]
+    changed = []
+    copy = machine._copy_bytes
+    def count(*args):
+        changed.append(args[-1])
+        copy(*args)
+    monkeypatch.setattr(machine, "_copy_bytes", count)
+    assert machine.execute("reuse", "python", "pass", 10)["ok"]
+    assert changed == [1, 1]
+    script = "open('node_modules/42','w').write('z'*1000); open('new','w').close()"
+    assert machine.execute("reuse", "python", script, 10)["error"] == "session_full"
+    assert (root / "node_modules/42").read_text() == "y"
+    assert (root / "new").read_bytes() == b"2"
+    assert root not in machine._WARM
+
+
+def test_quota_recovery_session_expiry_skips_busy_projects(machine):
+    root = machine.session_dir("busy")
+    state = machine.usage(root.name)
+    for key in ("running", "bg"):
+        state[key] = 1
+        machine._expire_sessions(time.time() + 2 * machine.SESSION_TTL)
+        assert root.exists() and machine.usage(root.name) is state
+        state[key] = 0
+    with state["uploads"]:
+        machine._expire_sessions(time.time() + 2 * machine.SESSION_TTL)
+        assert root.exists()
+    machine._expire_sessions(time.time() + 2 * machine.SESSION_TTL)
+    assert not root.exists()
+
+
+def test_quota_after_upload_and_command_rewrite_uses_the_acknowledged_bytes(machine, monkeypatch):
+    machine.SESSION_BYTES = 100
+    folder = machine.session_dir("live")
+    (folder / "data.bin").write_bytes(b"old")
+    launch = machine.subprocess.Popen
+
+    def upload(*args, **kwargs):
+        for i in range(24):
+            assert machine.put_file("live", "data.bin", bytes([i])*16)["ok"]
+        assert machine.put_file("live", "notes", b"abc")["ok"]
+        return launch(*args, **kwargs)
+
+    monkeypatch.setattr(machine.subprocess, "Popen", upload)
+    out = machine.execute("live", "python", "open('data.bin','wb').write(b'x'*99)", 10)
+    assert out["error"] == "session_full"
+    assert (folder / "data.bin").read_bytes() == bytes([23])*16
+    assert (folder / "notes").read_bytes() == b"abc"
+
+
+def test_quota_recovery_does_not_need_a_complete_visible_listing(machine, monkeypatch):
+    monkeypatch.setattr(machine, "WALK_FILES", 2)
+    machine.SESSION_BYTES = 100
+    root = machine.session_dir("many")
+    for i in range(10):
+        (root / str(i)).write_bytes(b"a")
+    assert machine.execute("many", "python", "open('out','wb').write(b'x'*96)", 10)["error"] == "session_full"
+    assert machine._size(root) == 10
+    assert all((root / str(i)).read_bytes() == b"a" for i in range(10))
+
+
 @pytest.mark.parametrize("overflow", [False, True])
 @pytest.mark.parametrize("filename", ["out.csv", "Bilan d’avril – été.csv", "資料.xlsx", ".result"])
 def test_existing_work_survives_a_single_large_export(machine, overflow, filename):

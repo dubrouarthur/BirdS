@@ -2964,6 +2964,16 @@ details[open] > summary > .chev {
   margin-inline: 6px;
   background: var(--line-strong);
 }
+/* Seven touch targets with local speech. */
+@media (pointer: coarse) and (max-width: 375px) {
+  .actions-row {
+    margin-inline: -10px;
+    column-gap: clamp(0px, 20vw - 64px, 4px);
+  }
+  .actions-row .actions-sep {
+    display: none;
+  }
+}
 
 /* — the receipt (signature) */
 .receipt-fold {

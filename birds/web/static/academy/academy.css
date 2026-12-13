@@ -291,6 +291,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .ac-guide.is-surprised { background: var(--warn-bg); border-color: var(--warn-line); }
 .ac-guide-bird .ac-art { border-radius: 14px; }
 .ac-guide-text p { margin: 0; }
+.ac-guide-text:only-child { grid-column: 1 / -1; }
+.ac-load { max-width: 30rem; margin: 8vh auto; text-align: center; }
+.ac-load .ac-guide { text-align: start; }
 .ac-guide-label { font-weight: 700; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 0.25em !important; }
 
 .ac-widget { margin: 32px -24px; padding: 22px 24px 24px; border-radius: 22px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); }

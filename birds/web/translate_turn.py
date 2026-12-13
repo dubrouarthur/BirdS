@@ -124,15 +124,110 @@ def _unique_keys(pairs):
 
 
 _CURRENCY = (
+    r"(?P<CAD>CAD\b|CA?\$|Canadian\s+dollars?\b|dollars?\s+canadiens?\b)|"
     r"(?P<EUR>€|euros?\b|EUR\b)|(?P<USD>\$|USD\b|(?:US\s+)?dollars?\b)|"
     r"(?P<GBP>£|GBP\b|(?:livres?|pounds?)\s+sterling\b)|"
     r"(?P<CHF>CHF\b|francs?\s+suisses?\b)|(?P<JPY>¥|JPY\b|yens?\b)"
 )
 _UNIT = re.compile(_CURRENCY, re.I)
-_PREFIX = re.compile(r"(¥|\b(?:EUR|USD|GBP|CHF|JPY))\s*$")
+_PREFIX = re.compile(r"(¥|\b(?:EUR|USD|CAD|GBP|CHF|JPY|(?i:Canadian\s+dollars?|dollars?\s+canadiens?)))\s*$")
 _AFTER_SCALE = re.compile(rf"\s*(?:(?P<compact>[MK])|de\s+|d['’])?(?:{_CURRENCY})", re.I)
 _BILLION = re.compile(r"\s*(?:Bn?|Mds?)\b", re.I)
 _US = re.compile(r"\s+(?:US|américains?)\b", re.I)
+_LABEL_WORD = r"thousands?|milliers?|millions?|billions?|milliards?"
+_LABEL_SCALE = rf"{_LABEL_WORD}|Mds?|bn|[kmb]"
+_LABEL = re.compile(
+    rf"(?:^|[(:]\s*|\b(?:in|en)\s+)(?P<label>(?:(?P<before>{_LABEL_SCALE})\s*(?:(?:of|de)\s+|d['’])?)?"
+    rf"(?P<currency>CAD|US\$|USD|EUR|GBP|CHF|JPY"
+    rf"|(?:{_CURRENCY})(?:\s+(?:US|américains?))?)(?:\s*(?P<after>{_LABEL_SCALE}))?"
+    rf"|(?P<scale_only>{_LABEL_WORD}))(?=\s*(?:\)|[.:]?$))", re.I,
+)
+_SPREAD = re.compile(
+    r"\s*(?:(?P<bp>bps?|pb|basis[-\s]+points?|points?[-\s]+de[-\s]+base)"
+    r"|(?P<pp>pp(?!\.)|percentage[-\s]+points?|points?[-\s]+de[-\s]+(?:pourcentage|%)))(?!\w)", re.I,
+)
+_RATE_CONTEXT = re.compile(
+    r"\b(?:margin|yield|rates?|spread|taux|marge|rendement|écart|percentage[-\s]+points?"
+    r"|points?[-\s]+de[-\s]+(?:pourcentage|base)|basis[-\s]+points?)\b", re.I,
+)
+
+
+def _label_unit(match):
+    # The values of a native chart stay in the workbook. Its unit can be
+    # written just once, in a title such as "Revenue (USD millions)".
+    if match["scale_only"]:
+        return "", ""
+    if match["currency"].upper() == "US$":
+        currency = "USD"
+    else:
+        currency = _UNIT.match(match["currency"]).lastgroup
+    scale = (match["before"] or match["after"] or "").lower()
+    if scale.startswith(("b", "md", "milliard")):
+        scale = "bn"
+    elif scale.startswith(("k", "thousand", "millier")):
+        scale = "k"
+    elif scale:
+        scale = "m"
+    return currency, scale
+
+
+def _localized_label(label, language):
+    unit = label["label"]
+    # Keep compact labels such as M€ verbatim. Use the ISO currency code
+    # when the scale is spelled out, avoiding the false friend "billion".
+    if language and re.search(_LABEL_WORD, unit, re.I):
+        currency, scale = _label_unit(label)
+        if language == "French":
+            return {"k": "milliers", "m": "millions", "bn": "milliards"}[scale] + " " + currency
+        return currency + " " + {"k": "thousands", "m": "millions", "bn": "billions"}[scale]
+    return unit
+
+
+def _preserve_labels(source, value, language):
+    def labels(text):
+        masked = _PROTECTED.sub(lambda m: "\ufffc" * len(m[0]), text)
+        return [m for m in _LABEL.finditer(masked) if not (m["before"] and m["after"])]
+
+    originals = labels(source)
+    if not any(m["currency"] for m in originals):
+        return value
+    translated = labels(value)
+    if len(originals) == 1 and not translated:
+        label = originals[0]
+        unit = _localized_label(label, language)
+        if label.start() == 0 and not source[label.end():].strip(" ).:"):
+            return unit
+        title = value.rstrip().rstrip(".:")
+        return f"{title} ({unit}){value[len(title):]}"
+    if len(originals) != len(translated):
+        raise Incomplete  # Multiple units: never guess which series lost its currency.
+    pieces, cursor = [], 0
+    for label, other in zip(originals, translated, strict=True):
+        if not label["currency"]:
+            continue
+        if _label_unit(label) == _label_unit(other) and not (
+            language == "French" and "billion" in other["label"].lower()
+        ):
+            continue
+        first, last = other.span("label")
+        pieces.extend((value[cursor:first], _localized_label(label, language)))
+        cursor = last
+    return "".join([*pieces, value[cursor:]])
+
+
+def _spread(figure, text, rate_context):
+    # A basis point is one hundredth of a percentage point. The shared
+    # extractor can end at the number or at the first word of the unit.
+    if figure.kind in ("points", "number") and figure.scale == 1:
+        end = figure.start + len(re.sub(r"\D+$", "", figure.raw))
+        if unit := _SPREAD.match(text, end):
+            # Unsigned "35 pp" can count pages. Uppercase PB also means petabytes.
+            if (unit[0].strip() in ("pp", "PP", "PB") and not rate_context
+                    and not figure.raw.startswith(("+", "-", "−", "–"))):
+                return figure
+            return replace(figure, kind="points", unit=unit.lastgroup,
+                           end=unit.end(), raw=text[figure.start:unit.end()])
+    return figure
 
 
 def _money(figure, text, cursor):
@@ -148,7 +243,7 @@ def _money(figure, text, cursor):
         figure = replace(figure, raw=raw, end=end, kind="number", unit="")
     # The shared parser sees “USD5m” and “¥25” as a length and a number.
     # Never re-use a preceding figure's suffix as a prefix (“50 EUR 2026”).
-    prefix = _PREFIX.search(text, max(cursor, start - 8), start)
+    prefix = _PREFIX.search(text, max(cursor, start - 24), start)
     if figure.kind == "quantity" and figure.unit == "m":
         if not prefix and not _AFTER_SCALE.match(text, end):
             return figure  # metres, unless followed by a currency as in "2.5m USD"
@@ -162,8 +257,9 @@ def _money(figure, text, cursor):
     elif prefix:
         unit, start = _UNIT.fullmatch(prefix[1]).lastgroup, prefix.start()
     if unit:
-        if figure.raw.startswith("$") and text[max(0, start - 2):start] == "US":
-            start -= 2
+        if figure.raw.startswith("$") and (region := re.search(r"\b(US|CA?)$", text[max(0, start - 3):start])):
+            start -= len(region[1])
+            unit = "USD" if region[1] == "US" else "CAD"
         # The harness recognizes €-12 and -12 €, but a loss can also be written -€12.
         if not text[start].isdecimal() and text[start] not in "+-−–":
             before = text[max(0, start - 8):start]
@@ -182,14 +278,40 @@ def _money(figure, text, cursor):
                 scale = 1e6 if compact.upper() == "M" else 1e3
     if not unit:
         return figure
-    if unit == "USD" and (qualifier := _US.match(text, end)):
-        end = qualifier.end()
+    if unit == "USD":
+        if qualifier := _US.match(text, end):
+            end = qualifier.end()
+        elif (text[start:end].endswith("$") or figure.unit.lower().startswith("dollar")) and (
+            canadian := re.match(r"\s*(?:CA|(?i:canadiens?))\b", text[end:])
+        ):
+            unit, end = "CAD", end + canadian.end()
     return replace(figure, kind="amount", unit=unit, scale=scale, value=value,
                    start=start, end=end, raw=text[start:end])
 
 
+def _accounting_amount(figure, text):
+    # Keep the source notation only for a standalone amount or a labelled
+    # balance. An aside like "Lunch ($15) included" is not a negative sign.
+    return (re.search(r"(?:^|:)\s*\(\s*$", text[:figure.start])
+            and re.fullmatch(r"\s*\)\s*\.?\s*", text[figure.end:]))
+
+
+def _cad_amount(item, other, language):
+    # Keep the local spelling of the number when only its currency is wrong.
+    # Fall back to the complete source expression if the sign or scale differs.
+    if (not language or (item.value, item.scale) != (other.value, other.scale)
+            or re.search(r"[+−–-]", item.raw) or item.scale not in (1e6, 1e9)):
+        return item.raw
+    number = re.search(r"\d(?:[\d.,\s]*\d)?", other.raw)[0]
+    if language == "French":
+        unit = "million" if item.scale == 1e6 else "milliard"
+        return f"{number} {unit}{'s' if abs(item.value) >= 2 else ''} CAD"
+    return f"CAD {number} {'million' if item.scale == 1e6 else 'billion'}"
+
+
 def _preserve_rates(source, value, language=None):
     """The same digits can mean -12.5% or 125%, EUR 5 million or USD 5 billion."""
+    value = _preserve_labels(source, value, language)
     if not any(c.isdecimal() for c in source):
         return value
     # A slide can contain only a single figure. A verbatim English "billion"
@@ -197,6 +319,8 @@ def _preserve_rates(source, value, language=None):
     if source == value and not (language == "French" and "billion" in source.lower()):
         return value
     from birds.harness.figures import extract
+
+    rate_context = _RATE_CONTEXT.search(source) or _RATE_CONTEXT.search(value)
 
     def indexed(text):
         # Link escapes such as %20 are not rates. Preserve offsets in the unmasked text.
@@ -215,7 +339,7 @@ def _preserve_rates(source, value, language=None):
             if figure.start in starts:
                 start = starts[figure.start]
                 figure = replace(figure, start=start, raw=text[start:figure.end])
-            figure = _money(figure, text, cursor)
+            figure = _money(_spread(figure, text, rate_context), text, cursor)
             digits += sum(c.isdecimal() for c in text[cursor:figure.start])
             raw = "".join(c for c in figure.raw if c.isdecimal())
             items[digits, raw] = figure
@@ -224,7 +348,8 @@ def _preserve_rates(source, value, language=None):
         return items
 
     def protected(f):
-        return f.kind in ("percent", "amount") or (f.kind == "number" and f.scale > 1)
+        return (f.kind in ("percent", "amount") or (f.kind == "number" and f.scale > 1)
+                or (f.kind == "points" and f.unit in ("bp", "pp")))
 
     original, translated = indexed(source), indexed(value)
     repairs = []
@@ -232,14 +357,28 @@ def _preserve_rates(source, value, language=None):
         if not protected(item):
             continue
         other = translated.get(key)
-        if not other or other.kind not in ("number", item.kind):
+        allowed = ("number", "percent", "points") if item.kind in ("percent", "points") else ("number", item.kind)
+        if not other or other.kind not in allowed:
             raise Incomplete
-        if item.kind == "percent":
-            valid = other.kind == "percent" and other.scale == 1 and set(item.readings) == set(other.readings)
+        if item.kind in ("percent", "points"):
+            valid = (other.kind == item.kind and other.unit == item.unit and other.scale == 1
+                     and set(item.readings) == set(other.readings))
+            if item.kind == "points" and item.raw.startswith("+") and not other.raw.startswith("+"):
+                valid = False
         else:
             valid = (item.unit, item.scale, item.value) == (other.unit, other.scale, other.value)
         raw = other.raw if valid else item.raw
-        if language == "French" and item.scale == 1e9:
+        if not valid and item.unit == "CAD":
+            raw = _cad_amount(item, other, language)
+        if not valid and item.kind == "points" and language:
+            number = re.sub(r"\D+$", "", item.raw)
+            plural = abs(item.value) != 1
+            if language == "French":
+                unit = "de base" if item.unit == "bp" else "de pourcentage"
+                raw = f"{number} point{'s' if plural else ''} {unit}"
+            else:
+                raw = f"{number} {item.unit}{'s' if plural and item.unit == 'bp' else ''}"
+        elif language == "French" and item.scale == 1e9:
             # An English billion is a French milliard. A literal "billion" would mean 10^12.
             word = "milliards" if abs(item.value) >= 2 else "milliard"
             raw = re.sub(r"\bbillions?\b", word, raw, flags=re.I)
@@ -250,6 +389,9 @@ def _preserve_rates(source, value, language=None):
             if language == "French" and abs(item.value) >= 2:
                 word += "s"
             raw = re.sub(r"\b(?:millions?|milliards?|billions?)$", word, raw, flags=re.I)
+        if (item.kind == "amount" and _accounting_amount(item, source)
+                and not (value[:other.start].rstrip().endswith("(") and value[other.end:].lstrip().startswith(")"))):
+            raw = f"({raw})"
         if raw != other.raw:
             repairs.append((other.start, other.end, raw))
     if any(protected(f) and (k not in original or not protected(original[k]))

@@ -52,6 +52,9 @@ Les essais du lanceur utilisent une copie temporaire avec le chemin de l’insta
 
 ## Prochaines vérifications
 
+Le [cycle de 4 h 30](cycle-2026-12-13-0430.md) vérifie les devises des graphiques, les variations en points
+de base dans les notes et la récupération d’un projet après un export trop volumineux.
+
 Le [cycle de 4 h](cycle-2026-12-13-0400.md) complète le contrôle des titres déjà hors cadre,
 des espacements de caractères et de la conservation des fichiers de l’Atelier pendant deux exécutions simultanées.
 

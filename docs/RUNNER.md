@@ -110,12 +110,25 @@ sortie, ses erreurs à part, son état en toutes lettres et sa durée, puis les 
 - Les commandes simultanées partagent les fichiers du projet. Leur code Python arrive séparément par un descripteur
   privé à chaque processus. Dans les traces et dans `__file__`, `.bird_run.py` est un nom de diagnostic.
   Ouvrir ce chemin depuis un script ne permet plus de relire le programme courant.
-- Si un seul nouvel export à la racine excède à lui seul la place disponible, le runner tente de retirer cet export
-  en conservant les fichiers existants et les téléversements concurrents. Les commandes qui constatent l’incident
-  partagent un signal `session_full` avec le code de sortie de chacune. Vérifier les fichiers avant toute relance.
-  **Limite** — si le dépassement reste inexpliqué ou persiste, le nettoyage historique peut encore supprimer la
-  session. Cela concerne notamment les sous-dossiers, les agrandissements de fichiers existants, les inventaires
-  incomplets et les dépassements cumulés. Le dossier de travail reste temporaire.
+- Avant les commandes de premier plan, le lanceur copie les fichiers ordinaires dans une archive anonyme hors
+  du projet. Les dépendances et les fichiers cachés comptent, quelle que soit la longueur de la liste affichée.
+  La copie est commune aux commandes simultanées. Elle intègre les téléversements confirmés et les écritures
+  constatées à la fin d’une commande parallèle réussie. Le lanceur peut garder deux archives de 64 Mio chacune
+  pour réutiliser les données inchangées. Il vérifie chaque entrée à nouveau, puis le ménage périodique ferme
+  les archives inutilisées depuis une minute. Prévoir en plus du quota du projet la place des copies actives
+  et de la réécriture temporaire des archives lors de téléversements répétés.
+- En cas de dépassement, le lanceur signale `session_full` avec le code de sortie de la commande. Quand la dernière
+  commande se termine, il retire les plus gros fichiers nouveaux nécessaires pour revenir dans le quota et
+  restaure les fichiers précédents, y compris dans les dossiers supprimés. Une commande peut avoir écrit
+  des fichiers avant le signal. Vérifier le projet avant de relancer.
+- Si la copie initiale échoue, `checkpoint_failed` indique que la commande n’a pas démarré. Après une exécution
+  concurrente, le même code accompagné du message de fin signale qu’une écriture n’a pas pu être confirmée.
+  En cas d’échec de restauration, le lanceur indique `recovery_pending` et garde le fichier anonyme ouvert.
+  La prochaine demande d’écriture tente d’abord la récupération. Une erreur persistante peut nécessiter une intervention
+  avant l’expiration de la session. Aucune commande n’est rejouée automatiquement.
+- **Limites** — Le dossier reste temporaire. Un arrêt du service pendant la commande interrompt la protection.
+  Les tâches de fond seules ne créent aucune archive. Les écritures simultanées sur un même chemin restent
+  ambiguës et un déplacement peut laisser les deux chemins après récupération.
 - Avant la première exécution d'un tour, le harnais dépose dans le dossier de la session les fichiers de la
   conversation (pièces jointes, documents que Bird vient de créer ; 8 fichiers, 20 Mo chacun) : `POST /v1/files`.
 - Après chaque exécution, les fichiers **écrits ou modifiés par ce run** (le runner compare avant / après) reviennent
@@ -227,7 +240,7 @@ ligne dans le flux de la réponse) ; un projet plus gros se rend zippé.
 | Paquets : chaîne d'approvisionnement (paquet piégé) | `pip` : roues seulement (`PIP_ONLY_BINARY=:all:`, aucun `setup.py` exécuté à l'installation) ; `npm` : `ignore-scripts` ; ce qui s'installe reste dans le dossier de la session et meurt avec elle ; aucun secret dans la machine | `test_child_environment_holds_no_secret` (aucun secret), lecture du code (`PKG_ENV`) |
 | Minage, boucle relancée sans fin | 900 s de calcul par session et par heure ; 2 exécutions à la fois par session (une conversation ne prend pas toutes les places) ; CPU 60 s par processus, délai qui tue le groupe | `test_a_session_has_a_computing_quota_and_one_run_at_a_time`, `test_a_conversation_out_of_computing_time_is_told_so`, `test_deadline_kills_the_whole_group` |
 | Bombe mémoire | `RLIMIT_DATA` 1 Go par processus (mémoire réellement utilisée) ; espace d'adressage plafonné à 16 Go (réservations de Node.js et WebAssembly) | `test_memory_is_bounded_but_node_style_reservations_work`, `test_errors_and_limits` |
-| Disque | 500 Mo par session (paquets compris), 50 Mo par fichier ; dossier vidé au-delà | `test_errors_and_limits` |
+| Disque | 500 Mo par session (paquets compris), 50 Mo par fichier. Récupération des fichiers antérieurs en cas de dépassement au premier plan | `test_errors_and_limits`, `test_quota_recovery_protects_file_contents_and_permissions` |
 | Client lent qui bloque le service | connexion coupée après 30 s de silence, 4 exécutions à la fois | lecture du code |
 | Injection par une sortie ou un fichier | la sortie d'une commande et les fichiers sont des données externes (`guard.EXTERNAL_TOOLS`), marquées comme telles dans le prompt ; une commande est une action comptée et soumise à accord après une page qui donnait des ordres | `test_command_output_stays_untrusted_data`, `tests/test_console.py` |
 

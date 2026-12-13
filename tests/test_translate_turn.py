@@ -19,7 +19,7 @@ from birds.web.backends import ChatRequest, RunContext
 from tests import test_office_backend
 from tests.test_office_review_target import package
 from tests.test_pdf_text import sample
-from tests.test_pptx_text import _fixed_title, _narrow_title
+from tests.test_pptx_text import _deck, _fixed_title, _narrow_title, _parts
 
 backend_fixture = test_office_backend.backend
 
@@ -247,8 +247,98 @@ def test_pdf_translation_repairs_a_currency_swap_without_redrawing(backend_fixtu
     assert list(pdf_text.map_text(source).values())[-1] == "Budget 5,2 M EUR"
 
 
+@pytest.mark.parametrize(("prompt", "heading", "note", "model", "expected"), [
+    ("Traduis en français", "Revenue (USD millions)", "Change −42 bps",
+     ("Revenus (milliards d’euros)", "Variation +42 points de base"),
+     ("Revenus (millions USD)", "Variation −42 points de base")),
+    ("Translate this deck into English", "Revenus (M€)", "Marge +35 points de base",
+     ("Revenue (USD billions)", "Margin -35 percentage points"),
+     ("Revenue (M€)", "Margin +35 bps")),
+    ("Traduis en français", "Budget (CAD millions)", "(C$5.8 million)",
+     ("Budget (millions USD)", "5,8 millions de dollars américains"),
+     ("Budget (millions CAD)", "(5,8 millions CAD)")),
+    ("Translate this deck into English", "Dépenses (CAD)", "(7,2 millions de dollars canadiens)",
+     ("Costs (USD)", "USD 7.2 million"),
+     ("Costs (CAD)", "(CAD 7.2 million)")),
+])
+def test_chart_and_speaker_notes_keep_the_workbook_units_and_signs(
+    backend_fixture, monkeypatch, prompt, heading, note, model, expected
+):
+    keys = ("s1.chart1.p1", "s1.notes.p1")
+    src = pptx_text.replace_text(_deck(), dict(zip(keys, (heading, note), strict=True)))
+    answers = dict(zip(keys, model, strict=True))
+    result, calls = request_file(
+        backend_fixture, monkeypatch, prompt, "Plan.pptx", src, lambda batch: batch | answers,
+    )
+    assert len(calls) == 1
+    (file,) = result["files"]
+    out = base64.b64decode(file["data"])
+    assert pptx_text.map_text(out) == pptx_text.map_text(src) | dict(zip(keys, expected, strict=True))
+    original, translated = _parts(src), _parts(out)
+    chart = "ppt/charts/chart1.xml"
+    assert {k for k in original if original[k] != translated[k]} == {chart, "ppt/notesSlides/notesSlide1.xml"}
+    assert original[chart].split(b"<c:plotArea>")[1] == translated[chart].split(b"<c:plotArea>")[1]
+
+
+@pytest.mark.parametrize(("source", "model", "expected"), [
+    ("Revenue (USD millions)", "Revenus (millions de dollars)", "Revenus (millions de dollars)"),
+    ("Revenue 2025 (USD millions)", "Revenus 2025", "Revenus 2025 (millions USD)"),
+    ("Sales in USD millions.", "Ventes.", "Ventes (millions USD)."),
+    ("Sales (USD millions)", "Ventes (millions de dollars américains)", "Ventes (millions de dollars américains)"),
+    ("Sales in millions of dollars", "Ventes en millions de dollars canadiens", "Ventes en millions USD"),
+    ("Sales (USD millions)", "Ventes (milliards)", "Ventes (millions USD)"),
+    ("Sales (USDm)", "Ventes (M€)", "Ventes (USDm)"),
+    ("Sales (US$m)", "Ventes (M€)", "Ventes (US$m)"),
+    ("Sales (USD millions) in 2026", "CA (Md€) en 2026", "CA (millions USD) en 2026"),
+    ("(USD millions) Sales 2025", "Ventes 2025", "Ventes 2025 (millions USD)"),
+    ("Sales (USD millions), costs (EUR millions)", "CA (M€), coûts (M$)", "CA (millions USD), coûts (millions EUR)"),
+    ("Sales ($m)", "Ventes (Md€)", "Ventes ($m)"),
+    ("Sales (CA$m)", "Ventes (M$)", "Ventes (CA$m)"),
+    ("Sales CA$1.2 billion", "Ventes 1,2 milliard de dollars", "Ventes 1,2 milliard CAD"),
+    ("Sales -C$5.8 million", "Ventes -5,8 millions de dollars", "Ventes -C$5.8 million"),
+    ("Sales C$5.8 million", "Ventes 5,8 millions de dollars canadiens", "Ventes 5,8 millions de dollars canadiens"),
+    ("Sales (USD)", "Ventes en euros", "Ventes en USD"),
+    ("Sales (EUR millions)", "Ventes en millions d’euros", "Ventes en millions d’euros"),
+    ("Sales (USD billions)", "Ventes (USD billions)", "Ventes (milliards USD)"),
+    ("Sales (USD billions)", "Ventes (milliards de dollars)", "Ventes (milliards de dollars)"),
+    ("Sales (estimated)", "Ventes (estimation)", "Ventes (estimation)"),
+    ("Caution https://example.org/(USD)", "Attention https://example.org/(USD)", "Attention https://example.org/(USD)"),
+    ("Change −42 bps", "Variation -42 pb", "Variation -42 pb"),
+    ("Change +42 basis points", "Variation 42 %", "Variation +42 points de base"),
+    ("Change 1 basis point", "Variation 1 point de base", "Variation 1 point de base"),
+    ("Change −2.5 pp", "Variation 2,5 points de base", "Variation −2.5 points de pourcentage"),
+    ("Margin −2.5%", "Marge 2,5 points de pourcentage", "Marge −2.5%"),
+    ("Net −12bp in 2026", "Net 12 en 2026", "Net −12 points de base en 2026"),
+    ("Score 35 points", "Résultat de 35 points", "Résultat de 35 points"),
+    ("Report (35 pp)", "Rapport (35 pages)", "Rapport (35 pages)"),
+    ("Files (12 PB)", "Fichiers (12 Po)", "Fichiers (12 Po)"),
+    ("Margin 2 pp", "Marge 2 %", "Marge 2 points de pourcentage"),
+    ("Change 2 pp", "Variation 2 points de pourcentage", "Variation 2 points de pourcentage"),
+])
+def test_unit_labels_and_rate_differences_are_not_interchangeable(source, model, expected):
+    assert translate_turn._preserve_rates(source, model, "French") == expected
+
+
 @pytest.mark.parametrize(("source", "translated", "expected"), [
     ("Budget €12.5 million", "Budget 12,5 millions d’euros", "Budget 12,5 millions d’euros"),
+    ("Cost C$5", "Coût 5 dollars américains", "Coût C$5"),
+    ("Cost CA$5", "Coût 5 dollars canadiens", "Coût 5 dollars canadiens"),
+    ("Cost CAD 5.8m", "Coût 5,8 M CAD", "Coût 5,8 M CAD"),
+    ("Cost 5 Canadian dollars", "Coût 5 $ CA", "Coût 5 $ CA"),
+    ("Cost Canadian dollars 5", "Coût 5 CAD", "Coût 5 CAD"),
+    ("Cost -CA$5", "Coût 5 CAD", "Coût -CA$5"),
+    ("Cost 5.8m CAD", "Coût 5,8 M$ US", "Coût 5.8m CAD"),
+    ("Cost 5.8 M CAD", "Coût USD 5,8 million", "Coût 5.8 M CAD"),
+    ("Cost USD 5", "Coût 5 dollars canadiens", "Coût USD 5"),
+    ("Cost USD 5", "Coût CA$5", "Coût USD 5"),
+    ("(USD 7.2m)", "7,2 millions de dollars", "(7,2 millions de dollars)"),
+    ("Net income: (USD 7.2m)", "Résultat net : 7,2 millions de dollars", "Résultat net : (7,2 millions de dollars)"),
+    ("(USD 7.2m)", "(7,2 millions de dollars)", "(7,2 millions de dollars)"),
+    ("Net: (USD 7.2m)", "Solde (7,2 millions de dollars)", "Solde (7,2 millions de dollars)"),
+    ("Budget 5 CAD / 10 USD", "Budget 5 USD / 10 CAD", "Budget 5 CAD / 10 USD"),
+    ("(USD 7.2m)", "(-7,2 M€)", "(USD 7.2m)"),
+    ("Coffee (C$5) included", "Café à 5 CAD inclus", "Café à 5 CAD inclus"),
+    ("Meal (USD 3)", "Repas à 3 USD", "Repas à 3 USD"),
     ("CA 4,8 milliards d’euros", "Sales EUR 4.8 billion", "Sales EUR 4.8 billion"),
     ("Sales 2.5 million", "Ventes 2,5 milliards", "Ventes 2.5 million"),
     ("Sales €1,000", "Ventes 1 000 €", "Ventes 1 000 €"),
@@ -285,6 +375,8 @@ def test_local_currency_and_scale_follow_each_number(source, translated, expecte
 
 
 def test_no_invented_money_or_redistributed_digits():
+    with pytest.raises(translate_turn.Incomplete):
+        translate_turn._preserve_rates("Revenue (USD), costs (EUR)", "CA et coûts (USD)")
     with pytest.raises(translate_turn.Incomplete):
         translate_turn._preserve_rates("Users 42", "Utilisateurs 42 €")
     with pytest.raises(translate_turn.Incomplete):

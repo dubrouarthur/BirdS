@@ -299,7 +299,8 @@ l’on mesure, les limites du calcul et la source utilisée.
 
 - **Quiz de parcours.** Le serveur tire dix questions du parcours. Sept bonnes réponses suffisent.
   La correction apparaît après la notation. Le quiz peut être repris dans le même onglet tant que son ticket
-  reste valide, pendant deux heures. Après la correction, l’apprenant peut effectuer un nouveau tirage.
+  reste valide, pendant deux heures. Si la connexion coupe ou si la réponse est incomplète, **Renvoyer mes
+  réponses** récupère la note du même envoi. Après la correction, l’apprenant peut effectuer un nouveau tirage.
 - **Certificat de parcours.** Une réussite permet de demander un certificat nominatif pour ce parcours.
   Un résultat de 8/10 donne un certificat affichant 8/10. Les sept autres quiz restent indépendants.
 - **Certificat final.** Une fois les huit quiz réussis, demandez le certificat final directement.
@@ -377,7 +378,7 @@ Le **guide oiseau** (`guide.js`) accompagne : astuce (oiseau neutre), bonne rép
 | Méthode | Chemin | Rôle |
 | --- | --- | --- |
 | `GET` | `/api/academy/quiz/{parcours}` | Tire 10 questions de la banque, **sans réponses** ; rend `{questions, ticket, expires, pass}`. Le ticket signé associe les questions à leur ordre de réponses pour 2 h |
-| `POST` | `/api/academy/quiz/{parcours}` | `{ticket, answers}` → vérifie le ticket, note côté serveur, rend `{score, total, passed, explanations, receipt}` ; `receipt` = jeton signé `{k:"course", c, s, n, iat}` si réussi |
+| `POST` | `/api/academy/quiz/{parcours}` | `{ticket, answers, submission_id?}` → vérifie le ticket, note côté serveur et rend `{score, total, passed, explanations, receipt}`. Le reçu signé `{k:"course", c, s, n, iat}` accompagne les réussites |
 | `POST` | `/api/academy/certificate` | Avec `{name, lang, course, receipts: [jeton], pledges?}`, vérifie le reçu du parcours demandé. Avec `{name, lang, receipts, pledges?}`, vérifie les huit reçus de parcours distincts. Retourne `{token, id, url, scope, course}`. |
 | `GET` | `/api/academy/certificate/{jeton}` | Vérifie la signature et la révocation. Renvoie notamment `valid`, `scope`, `course`, `legacy_exam`, le nom déclaré, la date, le score, les parcours et l’identifiant, ou `{valid:false, reason}`. |
 
@@ -387,6 +388,21 @@ certificats sur 30 par `legacy_exam: true`. La création d’un certificat deman
 L’absence de `course` dans le corps de la requête sélectionne le certificat final. Une valeur explicite
 `null` est refusée. Si une banque est indisponible, les autres parcours conservent leurs certificats individuels.
 Le serveur signale l’indisponibilité du certificat final par `409 certificate_closed`.
+
+**Reprise des envois.** L’interface ajoute aux deux requêtes POST un `submission_id` aléatoire de
+32 caractères hexadécimaux minuscules. Les anciens clients peuvent l’omettre et conservent le comportement
+à usage unique. Le renvoi du quiz exige le même ticket encore valide, la même session de compte ou
+le même statut anonyme, le même identifiant et les mêmes réponses. Un changement d’identité
+(`409 account_changed`) ou une soumission différente sur ce ticket déjà noté (`409 already_graded`)
+ne donne accès ni à la note, ni aux explications, ni au reçu. Le navigateur garde l’envoi en attente
+dans le stockage de l’onglet tant que le ticket est utilisable, si ce stockage est disponible.
+
+Le formulaire de certificat réutilise son identifiant jusqu’à sa fermeture. Le serveur vérifie les reçus
+à chaque demande et réutilise la date de délivrance pour une demande identique. L’identifiant public
+du certificat reste ainsi le même après une coupure. Les caches sont limités à un processus et à
+20 000 tickets de quiz et 4 096 dates de délivrance. Ils conservent des empreintes HMAC, les reçus
+de réussite et les dates. Aucun nom ou choix de réponse en clair n’y est stocké. Une éviction,
+un redémarrage ou un changement de processus peut faire perdre cette protection contre les doublons.
 
 Limites : `same_origin`, 30 requêtes/min/IP, corps ≤ 16 Kio, nom 2-60 caractères (normalisé NFC, caractères de
 contrôle et bidi refusés, espaces repliés), aucun journal du nom. Erreurs via `ApiError`.
@@ -888,8 +904,10 @@ CSP, server grading, signature forgery and replay, data schema and FR/EN parity,
 forbidden words, pure widget logic and progress; screenshots at 360 px and desktop in light and dark are reviewed
 before delivery.
 
-**Status on 12 December 2026.** All eight bilingual courses and their banks are available. The 55 lessons contain
+**Status on 13 December 2026.** All eight bilingual courses and their banks are available. The 55 lessons contain
 200 local check questions. The server draws course quizzes from 136 questions. Learners can resume a quiz in the
-same tab while the signed ticket remains valid. Issuing a certificate requires a configured signing key.
+same tab while the signed ticket remains valid. After a lost response, an exact retry can retrieve the
+original receipt or certificate while its process-local cache entry remains available.
+Issuing a certificate requires a configured signing key.
 Signed quiz receipts, including earlier guest passes, remain eligible for 366 days. Previously issued certificates
 keep their original score out of 30 and remain verifiable through the original links.

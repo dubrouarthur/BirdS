@@ -3,7 +3,7 @@ export const KEY = "bird.academy.v1";
 export const MAX_BYTES = 64 * 1024;
 const LESSON = /^[a-z0-9-]{2,24}\.[a-z0-9-]{2,24}$/;
 const COURSE = /^[a-z0-9-]{2,24}$/;
-const TOKEN = /^[A-Za-z0-9_-]{8,4000}\.[A-Za-z0-9_-]{8,64}$/;
+export const TOKEN = /^[A-Za-z0-9_-]{8,4000}\.[A-Za-z0-9_-]{8,64}$/;
 const PLEDGE = /^[a-z-]{2,24}$/;
 
 export const empty = () => ({ v: 1, seen: {}, done: [], check: {}, receipts: {}, cert: "", certificates: {}, pledges: [] });
