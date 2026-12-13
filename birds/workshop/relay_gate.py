@@ -17,13 +17,19 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 path = Path("/opt/bird-runner/runner.py")
-old = "513d0ecdef73ef48fb619d105531f933b2e28d218eec8ef0160cfd3ffaf5dae4"
-new = "5153e37bc8cfb2ba8e097bbce21733d74c1bd90558d4be909aacca68acf97bed"
+# Keep the existing v10 checkpoint and the updated document runner independently pinned.
+revisions = {
+    "513d0ecdef73ef48fb619d105531f933b2e28d218eec8ef0160cfd3ffaf5dae4":
+        "5153e37bc8cfb2ba8e097bbce21733d74c1bd90558d4be909aacca68acf97bed",
+    "36823be1bed4248089b39cedbc1100a4c12c1eea2aa9e7ae252acdb1ea832de7":
+        "448f9c089f12ddd216b99300faa0cb418789cdfc984f8476ee37d2947c5a3793",
+}
 data = path.read_bytes()
 digest = sha256(data).hexdigest()
-if digest == new:
+if digest in revisions.values():
     raise SystemExit(0)
-if digest != old:
+new = revisions.get(digest)
+if new is None:
     raise SystemExit("unexpected Atelier runner revision")
 
 source = data.decode()

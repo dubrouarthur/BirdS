@@ -77,6 +77,9 @@ def test_stream_clocks_on_first_real_delta_not_role_or_usage(monkeypatch):
         start, first, end, stats = bench._stream(client, BASE, threading.Barrier(1), {"messages": []})
     assert (start, first, end) == (0, 0.10, 0.25)
     assert stats["headers_ms"] == 5 and stats["event_ms"] == 10
+    assert stats["first_content_ms"] == 200 and "first_tool_ms" not in stats
+    summary = bench._aggregate([[(start, first, end, stats)]])
+    assert summary["first_content_ms"] == 200 and summary["first_tool_ms"] is None
     assert stats["outside_compute_ms"] == 106 and "queue_ms" not in stats
     assert stats["output_tokens"] == 23 and stats["prompt_tokens"] == 100
 

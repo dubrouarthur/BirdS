@@ -19,7 +19,9 @@ Missing metadata stays null. --require-model-id also stops if no ID can be verif
 Compare matching rows across runs on an idle endpoint with a fresh prefix cache. Cold = distinct
 seeded prefixes, warm = immediate replay, never a claim about replica startup or a cache hit.
 Check cached_tokens, actual input and output lengths. Times start at dispatch. headers_ms and
-event_ms mark the headers and first SSE event, TTFT the first nonempty generated piece. Fields
+event_ms mark the headers and first SSE event, TTFT the first nonempty generated piece.
+first_content_ms and first_tool_ms measure the first chat deltas of each kind, not UI display
+time or tool execution. An endpoint can include inline reasoning in the content field. Fields
 are means unless marked as maxima or aggregate. Aggregate tokens/s includes prefill and waiting
 over the whole batch. Missing counters stay null, even when only one response omits a field.
 For 1 vs 2 clients compare the slowest TTFT, server decode time and reported queue_ms. Where
@@ -169,6 +171,13 @@ def _stream(client, route, barrier, body):
             if obj.get("error"):
                 raise ValueError
             stats.setdefault("event_ms", (now - start) * 1000)
+            if chunks:
+                for choice in obj.get("choices") or ():
+                    delta = choice.get("delta") or {}
+                    if delta.get("content"):
+                        stats.setdefault("first_content_ms", (now - start) * 1000)
+                    if delta.get("tool_calls"):
+                        stats.setdefault("first_tool_ms", (now - start) * 1000)
             if first is None and (chunks.feed(obj) if chunks else llm._piece(obj)):
                 first = now
             usage.update(obj.get("usage") or {})
@@ -213,6 +222,8 @@ def _aggregate(batches):
         "cached_tokens",
         "headers_ms",
         "event_ms",
+        "first_content_ms",
+        "first_tool_ms",
         "prompt_ms",
         "predicted_ms",
         "predicted_per_second",

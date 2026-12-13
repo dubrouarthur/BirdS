@@ -36,6 +36,15 @@ def checkpoint(tmp_path):
     return runner, boot
 
 
+def test_unknown_checkpoint_is_not_rewritten(checkpoint):
+    runner, boot = checkpoint
+    unapproved = runner.read_bytes() + b"# unknown revision\n"
+    runner.write_bytes(unapproved)
+    result = boot()
+    assert result.returncode != 0 and "unexpected Atelier runner revision" in result.stderr
+    assert runner.read_bytes() == unapproved
+
+
 def test_on_boot_upgrade_is_atomic_pinned_and_repeatable(checkpoint):
     runner, boot = checkpoint
     assert boot().stdout == "started\n"

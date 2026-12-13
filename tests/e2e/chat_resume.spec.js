@@ -19,6 +19,7 @@ function intercept(lang) {
   const stream = signal => new Response(new ReadableStream({
     start(c) {
       current = c;
+      window.streamSignal = signal;
       signal.addEventListener("abort", () => c.error(signal.reason));
     },
   }), {headers: {"Content-Type":"text/event-stream","X-Bird-Turn":"a".repeat(22)}});
@@ -28,6 +29,9 @@ function intercept(lang) {
     const url = new URL(input, location.href);
     if (url.pathname === "/api/chat") {
       calls.sends++;
+      if (window.noHeaders) return new Promise((resolve, reject) => {
+        init.signal.addEventListener("abort", () => reject(init.signal.reason));
+      });
       return stream(init.signal);
     }
     if (url.pathname === "/api/chat/cancel") {
@@ -146,9 +150,60 @@ async function exercise(browser,lang) {
   assert.equal(calls.cancels,1);
   assert.equal(calls.reads.length,4);
   assert.equal(calls.sends,3);
+  // The POST can stall before a turn id exists. No silent repeat or made-up receipt.
+  await page.evaluate(()=>window.noHeaders=true);
+  await send(4);
+  await input.fill("Draft while waiting");
+  await page.clock.fastForward(65000);
+  await now.filter({hasText:mobile ? /serveur/ : /server/}).waitFor({timeout:3000});
+  await page.clock.fastForward(360000);
+  await turn.locator('[data-error="unconfirmed"]').waitFor({timeout:3000});
+  assert.equal(await input.inputValue(),"Draft while waiting");
+  assert.equal(await resume.count(),0);
+  assert.equal(await page.evaluate(()=>window.calls.sends),4);
+  assert.equal(await page.evaluate(()=>window.calls.reads.length),4);
+  await shot("unconfirmed");
+
+  // Proxy heartbeats alone cannot indefinitely extend the server budget.
+  await page.evaluate(()=>window.noHeaders=false);
+  await send(5);
+  await page.evaluate(()=>window.emit({type:"delta",content:"Saved part"}));
+  await turn.getByText("Saved part").waitFor();
+  for (let i=0;i<38;i++) {
+    await page.evaluate(()=>window.emit());
+    await page.clock.fastForward(10000);
+    if (await page.evaluate(()=>window.streamSignal.aborted)) break;
+  }
+  await read(5);
+  assert.equal(await page.evaluate(()=>window.calls.reads[4][1]),"1");
+  await page.evaluate(()=>window.respond([{type:"answer",content:"Saved part and end"},{type:"done"}]));
+  await turn.getByText("Saved part and end").waitFor();
+  assert.equal(await page.evaluate(()=>window.calls.sends),5);
+  // A slow health check must not steal focus or submit a different control after reload.
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route("**/api/health*", async route => {
+    const r = await route.fetch();
+    await held;
+    await route.fulfill({response:r});
+  });
+  await page.reload();
+  const edit = page.locator('.turn-user [data-act="edit"]').last();
+  try {
+    await edit.focus();
+    assert.equal(await page.locator("body.ready").count(),0);
+  } finally { release(); }
+  await page.waitForSelector("body.ready");
+  assert.equal(await edit.evaluate(el=>el === document.activeElement),true, "focus stayed on the saved question");
+  await page.keyboard.press("Enter");
+  const field = page.locator(".cx-edit-input");
+  await field.waitFor();
+  assert.match(await field.inputValue(),/5$/);
+  await shot("edit");
+  assert.equal(await page.evaluate(()=>window.calls.sends),0);
   assert.deepEqual(errors,[]);
   await page.close();
-  console.log("Chat resume",lang,"heartbeat, silence, offline, timeout, lost stream and Stop passed");
+  console.log("Chat resume",lang,"heartbeat, silence, offline, lost stream, Stop, unconfirmed POST and heartbeat deadline passed");
 }
 
 (async()=>{

@@ -1,11 +1,8 @@
-// Error codes, in words for people (FR and EN, i18n.js « error.<code> »). The server's own sentence (often English,
-// written for an administrator) never takes the card: it goes under « Détails techniques ». Pure: tests/js.
-
-// codes with a sentence of their own (error.<code>); anything else reads error.generic (or error.internal)
+// Localized error.<code> messages. Keep raw server text in technical details.
 export const FRIENDLY_ERRORS = new Set(
   (
     "waking endpoint_down network offline dropped stopped access_code rate_limited confirm_invalid agent_state_used " +
-    "quota_reached unauthorized wrong_route " +
+    "quota_reached unauthorized wrong_route unconfirmed " +
     "unknown_model blocked disabled not_configured host_not_allowed https_only invalid_url address bad_request " +
     "demo invalid_model invalid_token port server timeout unreachable attachment_invalid attachment_too_long " +
     "attachment_type cross_origin image_invalid image_too_large image_too_small image_type invalid_mode " +
@@ -14,8 +11,7 @@ export const FRIENDLY_ERRORS = new Set(
   ).split(" "),
 );
 
-// the cause is the configuration (address, token, model name, access code): « Réessayer » would fail the same way,
-// the card offers « Ouvrir les réglages » only
+// Offer settings instead of a futile retry.
 export const CONFIG_ERRORS = new Set(
   (
     "access_code unauthorized wrong_route unknown_model blocked disabled not_configured host_not_allowed " +
@@ -23,10 +19,7 @@ export const CONFIG_ERRORS = new Set(
   ).split(" "),
 );
 
-/** The sentence of a code, or the generic one; never a server's raw text. ``mode``: on the hosted model
- * (« server », « demo ») the visitor has no settings to change and the request is not at fault, so a timeout and
- * the generic failure read a calm line of their own (« error.<code>.hosted »); one's own server or Bird local keep
- * the sentence that points to the settings. */
+// Hosted accounts cannot change the endpoint settings.
 export function errorText(code, t, mode = "") {
   if (code === "internal") return t("error.internal");
   const hosted = mode === "server" || mode === "demo";
@@ -36,17 +29,14 @@ export function errorText(code, t, mode = "") {
   return hosted && code === "timeout" ? t("error.timeout.hosted") : text;
 }
 
-// ---- answers cut before their end (audit « errors-waits », 02/12/2026)
-
-// an answer that stopped before its end: sent back as « interrupted » history, so the model knows it was cut
+// Mark interrupted history so the model can pick it up.
 export const CUT_REASONS = new Set(["stopped", "length", "repetition", "timeout", "interrupted"]);
 export const interrupted = (turn) => turn?.resume?.project === true || CUT_REASONS.has(turn?.answer?.stop_reason);
 // A question is intact in history, but the next action needs a reply from the user.
 export const unfinished = (turn) => turn?.answer?.awaiting_input === true || interrupted(turn);
-// cut by the time budget, max_tokens or a lost connection: « Continuer » picks it up where it stopped
 const CONTINUABLE = new Set(["length", "timeout", "interrupted"]);
 
-/** Can « Continuer » pick this answer up (words written, cut by the budget or a failure, not by the user)? */
+// Continue only when the user did not stop the answer.
 export function continuable(turn) {
   return !!(turn?.answer?.content && CONTINUABLE.has(turn.answer.stop_reason));
 }
@@ -54,9 +44,7 @@ export function continuable(turn) {
 /** An answer the person stopped, or the connection cut: its words are a partial stream (shown stabilized). */
 export const isCut = (answer) => ["stopped", "interrupted"].includes(answer?.stop_reason);
 
-/** The words already streamed are never lost: a stopped or failed turn keeps them as its answer (« stopped » when
- * the person pressed Stop, « interrupted » when the connection or the server failed), so they are saved, shown
- * after a reload, continuable and sent back as interrupted history. Returns the turn, changed in place. */
+// Preserve streamed text on the turn for display, storage and continuation.
 export function keepPartial(turn) {
   if (!turn || turn.answer || !String(turn.text || "").trim()) return turn;
   if (turn.status !== "stopped" && turn.status !== "error") return turn;
@@ -69,8 +57,7 @@ export function keepPartial(turn) {
   return turn;
 }
 
-/** A turn saved while it ran (a reload, a closed tab): kept as a dropped error, its words as an interrupted answer.
- * A team's state is rewritten only for a turn that had a team: a plain answer never gets a « Mode Agent » chip. */
+// Restoring a running turn must preserve whether a team was involved.
 export function droppedTurn(turn, message) {
   const out = { ...turn, status: "error", error: { code: "dropped", message } };
   if (turn.crew) out.crew = { ...turn.crew, next: "", done: { ok: false, dropped: true, caveats: [] } };

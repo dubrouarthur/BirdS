@@ -329,6 +329,23 @@ def test_first_example_is_a_safe_reply_without_approval(client):
         assert answer["draft_email"] and answer["draft_email"]["to"] == "camille@example.org"
 
 
+def test_silent_worker_cannot_deliver_a_late_answer_before_the_next_heartbeat():
+    class Late:
+        kind, model, tools = "demo", "late", []
+
+        def run(self, request, ctx):
+            if not ctx.cancel.wait(1.5):
+                ctx.emit({"type": "answer", "content": "late", "sources": [], "files": [], "draft_email": None})
+
+    app = create_app(settings(max_seconds=0.25, chat_overrun_seconds=0.1, heartbeat_seconds=10), demo=Late())
+    with TestClient(app) as client:
+        assets.version()  # do not spend this short budget on the initial static file scan
+        events = post_chat(client, {"messages": [{"role": "user", "content": "x"}]})
+    assert "answer" not in types(events)
+    assert one(events, "error")["code"] == "timeout"
+    assert types(events)[-1] == "done"
+
+
 def test_heartbeat_comments_keep_the_stream_open():
     class Slow:
         kind, model, tools = "demo", "slow", []

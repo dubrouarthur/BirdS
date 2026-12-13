@@ -385,6 +385,7 @@ class Settings:
     max_inline_file_bytes: int = 3_000_000
     # time
     max_seconds: float = 260.0  # 300 s hosting limit less 15 s overrun and 25 s for admission and stream close
+    on_vercel: bool = False
     heartbeat_seconds: float = 10.0
     # a stream whose worker is still busy this long past max_seconds ends with « timeout » (a third-party call that
     # ignores the budget must not hold the connection until the platform cuts it)
@@ -423,6 +424,13 @@ class Settings:
     # « Se connecter au Bird local »: the loopback port where the page may reach the user's own Bird (CSP exception,
     # docs/LOCAL.md). BIRD_LOCAL_BIRD_PORT=off removes the choice and the exception
     local_bird_port: int | None = 8765
+
+    def chat_deadline(self, admitted: float, now: float) -> float:
+        """Bound a hosted turn including admission, leaving 15s to close and deliver the stream."""
+        requested = now + self.max_seconds
+        if self.on_vercel:
+            return min(requested, admitted + 285.0 - self.chat_overrun_seconds)
+        return requested
 
     @property
     def energy_config(self) -> dict:
@@ -624,6 +632,7 @@ class Settings:
                                       if h.strip()),  # fmt: skip
             image_ttl=_num(get("BIRD_IMAGE_TTL"), 7 * 86400.0, float, 60.0),
             max_seconds=_num(get("BIRD_MAX_SECONDS"), 260.0, float, 5.0),
+            on_vercel=bool(get("VERCEL")),
             chat_streams_per_client=_num(get("BIRD_CHAT_STREAMS"), 3, int, 1),
             signing_secret=key,
             signing=signing,

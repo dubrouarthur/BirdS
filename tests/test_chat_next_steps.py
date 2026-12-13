@@ -42,3 +42,13 @@ def test_failed_transport_never_implies_execution_or_repeats_a_command(lang):
 def test_default_request_keeps_time_for_final_delivery():
     limits = settings.Settings()
     assert 240 < limits.max_seconds and limits.max_seconds + limits.chat_overrun_seconds <= 275
+
+
+def test_slow_admission_and_custom_budgets_leave_room_to_close_on_vercel():
+    limits = settings.Settings.from_env({"VERCEL": "1"})
+    assert limits.chat_deadline(100, 103) == 363
+    assert limits.chat_deadline(100, 150) + limits.chat_overrun_seconds == 385
+    custom = settings.Settings.from_env({"VERCEL": "1", "BIRD_MAX_SECONDS": "450"})
+    assert custom.chat_deadline(100, 102) + custom.chat_overrun_seconds == 385
+    own = settings.Settings.from_env({"BIRD_MAX_SECONDS": "450"})
+    assert own.chat_deadline(100, 150) == 600

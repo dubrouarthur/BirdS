@@ -1,9 +1,19 @@
 # Réponses qui reprennent après une coupure
 
-Si le réseau saute pendant une réponse (train, tunnel, passage du Wi-Fi à la 4G) ou si la page est rechargée, la
-réponse **reprend là où elle était** au lieu d'être perdue ou refaite. Rien n'est généré deux fois : pas de Wh
-dépensés pour un « Réessayer ». Idée n° 10 du relevé des interfaces open source (« flux reprenables »), écrite pour
-Bird ; aucun code repris.
+Après une coupure, Bird peut relire un tour tant que le serveur le garde et que la page a reçu son identifiant.
+**Reprendre** relit la réponse existante. **Réessayer** envoie une autre demande et peut donc répéter une action.
+
+## Quand le serveur tarde à répondre
+
+Avant le premier en-tête, la page ne sait pas si le serveur a reçu la demande. Après une minute sans nouvelle,
+elle signale que l’envoi est en attente. Si l’attente dépasse le budget annoncé par le serveur augmenté de
+45 secondes, elle rend la main, conserve le message et invite à vérifier le résultat. Elle ne renvoie pas le
+message automatiquement. Le bouton Arrêter reste disponible.
+
+Une fois la réponse ouverte, un commentaire de connexion signale que le canal fonctionne. Il ne prouve aucune
+progression de la tâche. Au terme du budget de lecture, un flux sans événement utile depuis plus de 35 secondes
+déclenche une tentative de reprise si le tour est récupérable. Ces délais côté page portent sur l’onglet visible.
+La limite d’exécution du serveur s’applique même lorsque l’onglet est masqué.
 
 ## Comment ça marche
 
@@ -81,6 +91,7 @@ Sur Bird local et un serveur auto-hébergé (un seul processus), la reprise fonc
   (`/api/chat` → `X-Bird-Turn`, `/api/chat/resume`, `/api/chat/cancel`).
 - Page : `app.js` (`reattach`, `resumeTurn`, `canResume`, le compteur `turn.resume.n`), carte « Reprendre » dans
   `turns.js`, phrases `rs.*` dans `chatux-i18n.js`.
+- `tests/e2e/chat_resume.spec.js` couvre les envois sans en-tête, les flux silencieux, l’arrêt et les commentaires de connexion seuls.
 - Tests : `tests/test_live_turns.py` (relecture depuis n'importe quel événement, battement de cœur, abandon, bornes,
   arrêt, conversation temporaire, même origine) ; partie `resume` de `tests/e2e/chat_ux.spec.js` (flux coupé puis
   repris au bon événement, réseau absent → « Reprendre », rechargement pendant une réponse, « Arrêter » prévient le
