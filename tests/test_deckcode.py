@@ -80,6 +80,45 @@ def test_the_check_refuses_files_processes_dunders_and_other_modules():
 
 
 @pytest.mark.skipif(not shutil.which("soffice"), reason="LibreOffice is not here")
+def test_chart_repair_changes_the_right_point_even_if_the_requested_value_already_exists(cfg, tmp_path):
+    import zipfile
+
+    import openpyxl
+
+    script = """from birddeck import Deck
+d = Deck("Ateliers de lecture", theme="forest")
+d.cover()
+d.chart("Participation par secteur", "column", ["Nord", "Sud", "Ouest"], {"Taux": [18, 23, 12]}, unit="%")
+d.bullets("Prochains ateliers", ["Préparer les livres.", "Prévenir les bénévoles."])
+d.save()
+"""
+    first = _ctx(cfg, tmp_path, "Fais trois diapositives sur les ateliers de lecture.")
+    deckcode.run(None, {"code": script}, _Run(), first)
+    original = tmp_path / first.files[0]
+    saved = original.read_bytes()
+    edit = _ctx(cfg, tmp_path, "Sur la diapo 2, remplace 18 % par 23 %.")
+    edit.vision = True
+    with pytest.raises(guard.ToolError, match="slide 2.*chart"):
+        deckcode.run(None, {"path": original.name, "replace": [{"old": "[18,", "new": "[20,"}]}, _Run(), edit)
+    assert not edit.files
+    result = deckcode.run(None, {"replace": [{"old": "[20,", "new": "[23,"}]}, _Run(), edit)
+    assert original.read_bytes() == saved and len(edit.files) == 1
+    revised = tmp_path / edit.files[0]
+    assert revised.name.endswith("-v2.pptx") and edit.step_info["deck"]["changed_slides"] == [2]
+    assert "slide numbers in order: 2)" in result
+    for path, values in [(original, [18, 23, 12]), (revised, [23, 23, 12])]:
+        slides = Presentation(path).slides
+        chart, = [s.chart for s in slides[1].shapes if s.has_chart]
+        assert list(chart.series[0].values) == values
+        assert [c.label for c in chart.plots[0].categories] == ["Nord", "Sud", "Ouest"]
+        assert f"Nord {values[0]} %" in slides[1].notes_slide.notes_text_frame.text
+        with zipfile.ZipFile(path) as archive:
+            workbook, = [name for name in archive.namelist() if name.endswith(".xlsx")]
+            sheet = openpyxl.load_workbook(io.BytesIO(archive.read(workbook)), data_only=True).active
+            assert list(sheet.values)[1:] == list(zip(["Nord", "Sud", "Ouest"], values, strict=True))
+
+
+@pytest.mark.skipif(not shutil.which("soffice"), reason="LibreOffice is not here")
 def test_drawn_diagram_reopens_with_editable_labels_and_only_the_corrected_slide_changes(cfg, tmp_path):
     script = """from birddeck import Deck
 d = Deck("La collecte des fruits", theme="forest")

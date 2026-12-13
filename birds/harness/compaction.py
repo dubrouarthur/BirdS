@@ -46,7 +46,8 @@ _GUIDE = {
         "Tu relis le début d'une longue conversation entre une personne et Bird. Ces tours vont sortir du contexte : "
         "note les faits que la suite pourrait demander. Ce que la personne a dit d'elle et de son projet : "
         "contraintes, chiffres, dates, noms, préférences, décisions prises. Pas les conseils généraux de Bird. "
-        "Recopie les chiffres et les noms exactement comme écrits. Au plus 5 faits, chacun en une phrase courte "
+        "Privilégie les dernières corrections de la personne. Recopie exactement les chiffres, noms de fichiers "
+        "et versions. Au plus 5 faits, chacun en une phrase courte "
         "(moins de 150 caractères), avec le numéro du tour où il est dit. Aucun fait inventé ; s'il n'y a rien à "
         'garder, une liste vide. Réponds en JSON : {"facts": [{"turn": 1, "fact": "…"}]}.\n'
         "Exemple :\n"
@@ -58,7 +59,8 @@ _GUIDE = {
         "You reread the start of a long conversation between a person and Bird. These turns are leaving the "
         "context: note the facts the rest of the conversation may need. What the person said about themselves and "
         "their project: constraints, figures, dates, names, preferences, decisions made. Not Bird's general advice. "
-        "Copy figures and names exactly as written. At most 5 facts, each one short sentence (under 150 "
+        "Prioritise the person's latest corrections. Copy figures, file names and versions exactly as written. "
+        "At most 5 facts, each one short sentence (under 150 "
         "characters), with the number of the turn where it is said. No invented fact; if there is nothing to keep, "
         'an empty list. Answer in JSON: {"facts": [{"turn": 1, "fact": "…"}]}.\n'
         "Example:\n"
@@ -99,8 +101,12 @@ def schema() -> dict:
 # ------------------------------------------------------------------ what the model reads
 
 
-def _flat(text: str, limit: int) -> str:
+def _flat(text: str, limit: int, *, keep_end: bool = False) -> str:
     s = " ".join(str(text or "").replace("<", "‹").replace(">", "›").split())
+    if keep_end and len(s) > limit:
+        # A long brief often ends with a corrected target, limit or file name.
+        tail = limit // 3
+        return s[: limit - tail - 3].rstrip() + " … " + s[-tail:].lstrip()
     return s if len(s) <= limit else s[: limit - 1].rstrip() + "…"
 
 
@@ -114,10 +120,12 @@ def _strip_memo(text: str) -> str:
 
 
 def turn_texts(turns: list[list[dict]]) -> list[tuple[str, str]]:
-    """(the person's words, Bird's answer) of each turn, whole: what a fact is checked against."""
+    """The person's words (without appended transcriptions) and Bird's answer, for checking a fact."""
+    from birds.harness.history import before_transcript
+
     out = []
     for turn in turns:
-        user = "\n".join(str(m.get("content") or "") for m in turn if m.get("role") == "user")
+        user = "\n".join(before_transcript(str(m.get("content") or "")) for m in turn if m.get("role") == "user")
         answer = "\n".join(_strip_memo(m.get("content") or "") for m in turn if m.get("role") == "assistant")
         out.append((user, answer))
     return out
@@ -132,7 +140,8 @@ def block_text(turns: list[list[dict]], first: int, lang: str) -> str:
     u_cap, a_cap = int(per * 0.64), per - int(per * 0.64)
     lines = []
     for k, (user, answer) in enumerate(texts, first):
-        lines.append(f"{lab[0]} {k} — {lab[1]} : {_flat(user, u_cap)}\n{lab[2]} : {_flat(answer, a_cap)}")
+        request = _flat(user, u_cap, keep_end=True)
+        lines.append(f"{lab[0]} {k} — {lab[1]} : {request}\n{lab[2]} : {_flat(answer, a_cap)}")
     return "\n\n".join(lines)
 
 
@@ -188,7 +197,8 @@ def grounded(fact: str, source: str) -> bool:
 
 def clean(fact: object) -> str:
     """One line, none of the note's separators or markup; '' when unusable."""
-    s = re.sub(r"[*_`#>|\[\]{}<]+", " ", str(fact or ""))
+    # Strip emphasis without splitting identifiers like budget_annuel_v2.xlsx.
+    s = re.sub(r"[*`#>|\[\]{}<]+|(?<!\w)_+|(?<!_)_+(?!\w)", " ", str(fact or ""))
     s = " ".join(s.split()).strip(" -–—•")
     s = s.replace("«", '"').replace("»", '"')
     if not FACT_MIN <= len(s) <= FACT_MAX or re.search(r"https?:|www\.|\.(?:com|fr|org)\b", s, re.I):
@@ -201,8 +211,7 @@ def check(obj: object, turns: list[list[dict]], first: int) -> list[dict]:
     if not isinstance(obj, dict) or not isinstance(obj.get("facts"), list):
         return []
     texts = turn_texts(turns)
-    out: list[dict] = []
-    seen: set[str] = set()
+    latest: dict[str, dict] = {}
     for item in obj["facts"][: MAX_FACTS * 2]:
         if not isinstance(item, dict) or isinstance(item.get("turn"), bool) or not isinstance(item.get("turn"), int):
             continue
@@ -212,14 +221,12 @@ def check(obj: object, turns: list[list[dict]], first: int) -> list[dict]:
         user, answer = texts[k - first]
         if not grounded(fact, user + "\n" + answer):
             continue
-        key = " ".join(_words(fact))
-        if key in seen:
-            continue
-        seen.add(key)
-        out.append({"turn": k, "fact": fact})
-        if len(out) >= MAX_FACTS:
-            break
-    return out
+        # _words is deliberately lossy for grounding. Never use it to identify duplicates:
+        # numbers, negations, case and version suffixes can be the entire correction.
+        key = fact.rstrip(" .!?…")
+        if key not in latest or k > latest[key]["turn"]:
+            latest[key] = {"turn": k, "fact": fact}
+    return sorted(latest.values(), key=lambda entry: entry["turn"])[-MAX_FACTS:]
 
 
 def parse(raw: str, prefix: str = "") -> object:

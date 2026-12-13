@@ -4,14 +4,17 @@
 
 ### Prochaines validations du chat et de l’agent
 
+Le [bilan des contrôles et de l’inférence](measures/agent-controles-et-inference-2026-12-13.md) détaille les essais du 13 décembre sur le Full et les rejeux dans Qwen Code. Le contrôle tactile a été testé en local. La correction de graphique a été vérifiée sur des fichiers PowerPoint rouverts et rendus avec LibreOffice.
+
 La [boucle de correction de l’Atelier](measures/agent-boucle-2026-12-13.md) est vérifiée avec Qwen Code, Chromium et des réponses simulées. Les [300 scénarios hors ligne](measures/bird-benchmark.md) donnent une base reproductible. Voir les [preuves de reprise et de contrôle des livrables](measures/fiabilite-reprise-2026-12-13.md).
 
-1. Rejouer avec Bird 35B les cas du bouton inactif, de la partie jamais lancée et de la demande de retouche comportant plusieurs actions. Comparer les contrôles du brouillon et de la version enregistrée.
+1. Rejouer la correction de l’herbier en direct de bout en bout avec Bird 35B. Ajouter le cas d’une partie jamais lancée et un échec persistant. Comparer les contrôles du brouillon et de la version enregistrée.
 2. Comparer les résultats de la vue locale **Modèles → Qualité de l’agent** avec un échantillon agrégé de production. Compléter le temps d’assemblage des appels par la durée réelle d’exécution des outils. Distinguer corrections publiées et résultats acceptés par l’utilisateur.
 3. Ouvrir les fichiers dans Microsoft 365 et comparer le texte, les images, la mise en page et les éléments éditables après plusieurs modifications dans le chat.
-4. Mesurer les délais par étape dans le navigateur isolé, puis vérifier un geste tactile dans un jeu sur mobile. Conserver un résultat incomplet quand l’effet ne peut pas être prouvé.
+4. Ajouter au navigateur distant un parcours tactile à 360 px qui mesure le score ou le déplacement après le lancement. Comparer ses résultats au canevas mobile local.
 5. Rejouer les interruptions de publication sur un dépôt de test autorisé et réconcilier les débits incertains grâce à une référence unique. Préserver la version locale et éviter les doubles écritures.
 6. Vérifier les objectifs composés sur plusieurs tours, y compris après réduction du contexte. Tester les choix de styles dans une présentation dense et dans un site à plusieurs pages, puis contrôler le dernier aperçu et le fichier exporté.
+7. Mesurer la réutilisation des préfixes des requêtes successives, avec texte, images et appels d’outils. Comparer le premier contenu, le premier outil et la durée du parcours complet avant de changer la configuration vLLM.
 
 Les bilans [présentations et quotas](measures/abonnements-agent-2026-12-13.md) et [interactions et corrections](measures/agent-interactions-2026-12-13.md) distinguent les vérifications locales des essais du modèle.
 
