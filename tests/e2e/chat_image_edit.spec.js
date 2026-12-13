@@ -103,9 +103,72 @@ async function scenario(browser, lang, typed = false, source = "", scene = false
     assert.deepEqual(size, source === "paste" ? [920, 640] : [900, 900]);
     assert.equal(sent[0].made, undefined);
     assert.deepEqual(sent[0].attachments, []);
+    // Let the real IndexedDB thumbnail arrive after editing has started.
+    await p.addInitScript(() => {
+      const open = IDBFactory.prototype.open;
+      IDBFactory.prototype.open = function(name, ...args) {
+        const req = open.call(this, name, ...args);
+        if (name === "bird-files") req.addEventListener("success", event => {
+          event.stopImmediatePropagation();
+          window.releaseFiles = () => req.onsuccess(event);
+        }, {once: true});
+        return req;
+      };
+    });
+    await p.reload();
+    const edit = p.locator('.turn-user [data-act="edit"]');
+    await p.locator('.turn-user [data-act="photo-edit"]').waitFor();
+    await p.fill("#composer-input", "Autre brouillon");
+    // A discarded upload in the composer must never replace a missing original with the same name.
+    await p.setInputFiles("#file-input", {name: image.name, mimeType:"image/jpeg", buffer:Buffer.from(jpeg,"base64")});
+    await p.locator(".att-tray .att-card img").waitFor();
+    const remove = p.locator(".att-tray .att-x");
+    if (phone) await remove.tap(); else await remove.press("Enter");
+    await remove.waitFor({state:"detached"});
+    if (phone) await edit.tap(); else await edit.press("Enter");
+    const field = p.locator(".cx-edit-input");
+    const draft = phone ? "Un café près de la Seine" : "A café by the Seine";
+    assert.equal(await field.getAttribute("aria-describedby"), "cx-edit-note");
+    assert.match(await p.locator(".cx-edit-note").innerText(), phone ? /joindre à nouveau/ : /attach the original/);
+    await field.fill(draft);
+    await p.waitForFunction(() => window.releaseFiles);
+    await field.evaluate(async el => {
+      const entry = document.querySelector('script[src$="app.js"]').src;
+      const {state} = await import(new URL("core.js", entry).href);
+      el.setSelectionRange(3, 5);
+      window.restored = () => state.conv.turns[0].images[0].thumb;
+      window.releaseFiles();
+    });
+    await p.waitForFunction(() => window.restored());
+    await p.waitForFunction(() => document.querySelector(".image-picture")?.naturalWidth === 900);
+    if (process.env.SHOTS) await p.screenshot({path:path.join(process.env.SHOTS,"edit-restored-"+lang+".png")});
+    assert.equal(await field.inputValue(), draft);
+    assert.deepEqual(await field.evaluate(el => [el.selectionStart,el.selectionEnd]), [3,5]);
+    assert.equal(await p.inputValue("#composer-input"), "Autre brouillon");
+    const instructions = phone ? "Floute le fond de ma photo" : "Blur the background";
+    await field.fill(instructions);
+    if (phone) await p.locator('[data-act="edit-send"]').tap(); else await field.press("Enter");
+    assert.equal(await field.count(), 1, "an edited photo request must wait for the full-size upload");
+    const attach = p.getByRole("button", {name: phone ? "Joindre l’image" : "Attach image", exact: true});
+    await attach.waitFor();
+    assert.equal(await field.inputValue(), instructions);
+    assert.equal(await p.inputValue("#composer-input"), "Autre brouillon");
+    const chooser = p.waitForEvent("filechooser");
+    if (phone) await attach.tap(); else await attach.press("Enter");
+    await (await chooser).setFiles([]);
+    await attach.waitFor({state:"detached"});
+    if (phone) await p.locator('[data-act="edit-cancel"]').tap(); else await field.press("Escape");
+    await p.locator(".bubble-gallery img").waitFor();
+    const retry = p.locator('.turn-bird [data-act="regenerate"]');
+    if (phone) await retry.tap(); else await retry.press("Enter");
+    await attach.waitFor();
+    if (process.env.SHOTS) await p.screenshot({path:path.join(process.env.SHOTS,"original-missing-"+lang+".png"),animations:"disabled"});
+    assert.equal(await p.inputValue("#composer-input"), "Autre brouillon");
+    assert.equal(await p.locator(".turn-bird .cx-pager").count(), 0);
+    assert.equal(sent.length, 1);
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
-    console.log(lang, source, "one full-size reference, no duplicate made file");
+    console.log(lang, source, "one original, late thumbnail kept both drafts, no replay of a removed upload");
     await p.close();
     return;
   }
@@ -390,8 +453,24 @@ async function scenario(browser, lang, typed = false, source = "", scene = false
   assert.deepEqual(sent[6].attachments, []);
   // A delayed file chooser cannot attach pixels to a different chat.
   await p.reload();
-  await press(retry);
+  if (phone) await press(retry);
+  else {
+    // Let file restoration or health refresh land after Tab and before Enter.
+    await retry.waitFor();
+    assert.equal(await p.evaluate(async () => {
+      const entry = document.querySelector('script[src$="app.js"]').src;
+      const turns = await import(new URL("turns.js", entry).href);
+      const current = () => [...document.querySelectorAll(".turn-bird")].at(-1).querySelector('[data-act="regenerate"]');
+      current().focus();
+      turns.forgetRendered();
+      turns.renderConversation();
+      return document.activeElement === current();
+    }), true, "refresh lost the regenerate action");
+    await p.keyboard.press("Enter");
+  }
   await notice.waitFor();
+  assert.equal(await p.inputValue("#composer-input"), "Brouillon privé");
+  if (process.env.SHOTS) await p.screenshot({path:path.join(process.env.SHOTS,"retry-restored-"+lang+".png"),animations:"disabled"});
   const pending = await choose();
   await p.locator(phone ? "#btn-new-top" : "#btn-new").click();
   await p.locator(".turn-user").first().waitFor({state:"detached"});

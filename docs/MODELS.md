@@ -251,7 +251,7 @@ les modèles à activer pour que je puisse les gérer » (Bird disait encore dé
   modèle de secours disponible ne suffisent pas. L’utilisateur peut fermer la fenêtre, préparer son message,
   vérifier la disponibilité et rouvrir la fenêtre avec « Contact et Académie ». « Nous contacter » ouvre un
   formulaire distinct du chat. « Visiter l’Académie » ouvre les cours dans la langue du chat.
-  Le film vertical « Les petits robots » est lu sur demande avec son et sous-titres en français.
+  Le film « Une journée avec Bird » (1 min 44, 16/9, sans son, texte en français) est lu sur demande.
   Il est hébergé par Bird et partagé avec la page À propos.
 - **Où vit le choix** : la base de Bird, `public.bird_models_enabled(op, keys)` sur `bird.app_settings`
   (`deploy/supabase/migrations/0016_models_enabled.sql` : RLS, rien pour `anon` / `authenticated`, fonction

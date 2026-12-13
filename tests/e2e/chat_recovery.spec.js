@@ -106,7 +106,8 @@ async function popup(browser, lang, status) {
   await play.locator("img").evaluate(img => img.decode());
   assert.equal(c.films, 0, "do not preload the video");
   assert.match(await title.innerText(), /préserver l’environnement|protect the environment/);
-  assert.match(await play.innerText(), /petits robots|little robots/);
+  assert.match(await play.innerText(), /Une journée avec Bird|A day with Bird/);
+  assert.match(await play.innerText(), /1:44/);
   assert.equal(await dialog.evaluate(d => d.scrollWidth <= d.clientWidth && d.scrollHeight <= d.clientHeight), true);
   assert.equal(await page.locator("#btn-send").isDisabled(), true);
   const shot = async name => {
@@ -173,7 +174,8 @@ async function popup(browser, lang, status) {
   await page.waitForFunction(() => document.querySelector(".bp-video")?.currentTime > 0.1);
   const video = await dialog.locator("video").elementHandle();
   assert.equal(await video.evaluate(v => v.controls && v.playsInline && !v.loop &&
-    !v.muted && v.videoWidth >= 720 && v.videoWidth * 16 === v.videoHeight * 9 && Math.abs(v.duration - 66.33) < .1), true);
+    !v.muted && v.videoWidth >= 960 && v.videoWidth * 9 === v.videoHeight * 16 && Math.abs(v.duration - 104) < .1 &&
+    Math.abs(v.clientWidth * 9 / 16 - v.clientHeight) <= 1 && (innerWidth < 1000 || v.clientWidth >= 800)), true);
   await shot("player");
   await dialog.locator(".bp-player .btn-outline").click();
   assert.equal(await video.evaluate(v => v.paused && !v.hasAttribute("src")), true);

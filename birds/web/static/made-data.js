@@ -1,6 +1,6 @@
 import { familyOf } from "./workbook-family.js";
 import { editIntent } from "./photo-intent.js";
-export { photoFollowUp, photoSource, attachOriginal } from "./photo-intent.js";
+export { photoFollowUp, photoSource, attachOriginal, editIntent } from "./photo-intent.js";
 
 export const MADE_MAX = 8; // files sent back with one message
 export const MADE_SUFFIX = /\.(?:docx|pptx|xlsx|xlsm|pdf|png|jpe?g|webp|gif|csv|tsv|json|txt|md|zip)$/i;

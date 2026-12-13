@@ -4,6 +4,7 @@ import { $, h, icon, state, store, toast } from "./core.js";
 import { openEnvSettings } from "./env-settings.js";
 import * as D from "./session-panel-data.js";
 import { tr } from "./session-panel-i18n.js";
+import { sheet } from "./lazy.js";
 
 const OPEN_KEY = "bird.session.blocks"; // {block: true | false}: what the person folded, per device
 const QUIET_KEY = "bird.session.quiet"; // "1": the person closed the panel once, it never opens by itself again
@@ -489,8 +490,7 @@ function onKey(e) {
 export function mountSessionPanel({ headers } = {}) {
   if (ui.mounted || !document.querySelector("header.top") || !document.querySelector(".app")) return false;
   if (typeof headers === "function") ui.headers = headers;
-  const sheet = new URL("./session-panel.css", import.meta.url).href;
-  if (!document.querySelector(`link[href="${sheet}"]`)) document.head.append(h("link", { rel: "stylesheet", href: sheet }));
+  sheet("session-panel.css");
   chip = h("button", { id: "btn-session", class: "btn btn-chip sp-chip", type: "button", hidden: true, "aria-haspopup": "true", "aria-expanded": "false", "aria-controls": "session-panel",
     onclick: () => (ui.open ? close({ byPerson: true }) : open()) },
     ic("environment"), h("span", { class: "sp-dot", "aria-hidden": "true" }), h("span", { class: "sp-chip-label", text: T("chip") }), h("span", { class: "sp-chip-fact num" }), h("span", { class: "sp-chip-short num", "aria-hidden": "true" })); // prettier-ignore

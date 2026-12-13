@@ -66,7 +66,7 @@
   gap: 12px;
   padding: 18px;
   width: 100%;
-  aspect-ratio: 1.6;
+  aspect-ratio: 16/9;
   margin-bottom: 22px;
   overflow: hidden;
   border: 0;
@@ -111,11 +111,15 @@
   text-shadow: 0 1px 5px #000;
 }
 .bp-caption strong { display: block; font-size: 1rem }
-.bp-player { display: grid; justify-items: center; gap: 12px }
+.bp-sheet:has(.bp-player) {
+  inline-size: min(62rem, 100vw - 24px, max(19rem, (100dvh - 180px) * 16 / 9));
+}
+.bp-player { display: grid; grid-template-columns: minmax(0,1fr); justify-items: center; gap: 12px }
 .bp-player .bp-title { font-size: 1.05rem; padding: 12px 40px }
 .bp-video {
-  width: min(100%, max(96px, (100dvh - 190px) * .5625));
-  aspect-ratio: 9/16;
+  width: 100%;
+  aspect-ratio: 16/9;
+  object-fit: contain;
   border-radius: 14px;
   background: black;
 }

@@ -2561,13 +2561,16 @@ function widgetsFor(turn, entry, { held = false } = {}) {
   const list = (held ? cards.filter((w) => !w || w.type !== "terminal") : threadCards(cards)).filter(w => !captured(w));
   if (!list.length || !heavy()) return null;
   // a page found older than its server (state.stale) draws them again: a card it cannot draw says so
-  if (entry.widgetsOf !== cards || entry.widgetsHeld !== held || entry.widgetsStale !== state.stale) {
+  // A slow local restore can outlast the image card's initial lookup.
+  const pending = turn.files?.some(f => handlers.fileState?.has(f));
+  if (entry.widgetsOf !== cards || entry.widgetsHeld !== held || entry.widgetsStale !== state.stale || entry.pending !== pending) {
+    entry.pending = pending;
     entry.widgetsOf = cards;
     entry.widgetsHeld = held;
     entry.widgetsStale = state.stale;
     // the answer's cards are most often the early ones again: the same cards keep their DOM (and its state: an
     // open full screen, an expanded list); others are drawn again and take over a full screen left open
-    const key = JSON.stringify(list) + state.stale;
+    const key = JSON.stringify(list) + state.stale + pending;
     if (key !== entry.widgetsKey) {
       entry.widgetsKey = key;
       const old = entry.widgets;
@@ -3071,7 +3074,7 @@ function renderUser(turn, i) {
       { class: "turn turn-user is-editing" },
       h("h2", { class: "sr-only", text: t("turn.you") }),
       inlineEditor(turn.content, {
-        keeps: files,
+        note: handlers.missingPhoto?.(turn) ? t("cx.edit.photo") : files && t("cx.edit.keeps"),
         onCancel: done,
         onSend: (text) => {
           editingTurn = null;
@@ -3211,11 +3214,14 @@ function pagerFor(turns, i, onSwitch) {
 let rendered = new WeakMap();
 let renderedFor = "";
 
-// A late health refresh must not replace the textarea being edited.
+// Keep the editor. Redraw the focused answer in place so fillAssistant restores the same action.
 function resetRendered() {
   const edit = rendered.get(editingTurn);
+  const el = document.activeElement?.closest?.(".turn-bird");
+  const turn = el && state.conv?.turns.find(t => rendered.get(t)?.el === el);
   rendered = new WeakMap();
   if (edit?.el.isConnected) rendered.set(editingTurn, edit);
+  if (turn) rendered.set(turn, { el });
 }
 
 /** Everything outside the turns a drawing reads: when it changes, every turn is drawn again. */
@@ -3255,10 +3261,12 @@ const altsKey = (key, value) =>
 
 /** The data a turn is drawn from, as a string; null when it cannot be reused (live, in the canvas, or unreadable). */
 export function turnKey(turn, i, isLast, editing = false) {
+  // A restored thumbnail changes the bubble, not the live draft in its place.
+  if (editing && !turn.hidden) return `edit:${i}`;
   if (turn.files?.some(f => handlers.fileState?.has(f))) return null;
   if (turn.role === "assistant" && (turn.status !== "done" || turn.canvasLive || turn.answer?.canvas)) return null;
   try {
-    return `${i}|${isLast ? 1 : 0}|${editing ? 1 : 0}|${JSON.stringify(turn, altsKey)}`;
+    return `${i}|${isLast ? 1 : 0}|${JSON.stringify(turn, altsKey)}`;
   } catch {
     return null;
   }

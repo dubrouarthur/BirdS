@@ -27,11 +27,9 @@ export async function openReview(file, save, conv, hooks = {}, inspected = null)
     if (current===file) return active.querySelector(".dr-stage").focus();
     active.querySelector(".ne-close").click();
   }
-  const {canvas} = await (await import("./lazy.js")).load();
+  const {load, sheet} = await import("./lazy.js");
+  const [{canvas}] = await Promise.all([load(), sheet("doc-review.css", 1500)]);
   if (conv !== state.conv || document.querySelector("dialog.dr[open]")) return;
-  const href = new URL("./doc-review.css", import.meta.url).href;
-  if (!document.querySelector('link[href="' + href + '"]'))
-    document.head.append(h("link", { rel:"stylesheet", href }));
   const p = file.preview || {}, en = state.prefs.lang === "en";
   const slides = /\.pptx$/i.test(file.name) || (p.kind === "slides" && !/\.docx$/i.test(file.name));
   const L = (fr, eng) => en ? eng : fr;

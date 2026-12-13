@@ -4168,7 +4168,7 @@ function resumeTurn(turn) {
   runTurn(turn, { reattach: true }, partial);
 }
 
-async function prepareTurn(conv, turn, extra, resend, headers, agent, model) {
+async function prepareTurn(conv, turn, extra, resend, headers, agent, model, repo) {
   await studioReady(conv);
   if (conv.project) await projects().catch(() => null);
   await prj?.ready(conv);
@@ -4197,7 +4197,7 @@ async function prepareTurn(conv, turn, extra, resend, headers, agent, model) {
     return;
   }
   const sentModel = (await import("./model-picker-data.js")).modelForRequest(model, state.health, headers["X-Bird-Mode"]);
-  const sentRepo = photo || state.health?.bird_local ? {} : (await import("./repo-picker-data.js")).repoPayload(conv);
+  const sentRepo = photo || state.health?.bird_local ? {} : (await import("./repo-picker-data.js")).repoPayload({repo});
   const body = photo ? {
     ...files, lang: state.prefs.lang, conversation_id: conv.cid, temporary: !!pz.isTemp(conv),
     ...(sentModel ? { model: sentModel } : {}),
@@ -4248,6 +4248,7 @@ async function prepareTurn(conv, turn, extra, resend, headers, agent, model) {
 
 async function runTurn(turn, extra = {}, partial = null) {
   const conv = state.conv, owner = accountEmail(), headers = requestHeaders();
+  const repo = conv.repo; // A later choice applies to the next message.
   const agent = turn.agent || state.agent, model = state.prefs.hostedModel;
   if (state.late) state.late.abort(); // the previous turn's late next steps: this new request comes first
   const controller = new AbortController();
@@ -4285,7 +4286,7 @@ async function runTurn(turn, extra = {}, partial = null) {
     await lazy.load().catch(() => null);
     // Reading a live stream never needs a new request body or a second file upload.
     const prepared = reattachOnly ? { docs: MA.reviewDocs(conv.attachments) }
-      : await prepareTurn(conv, turn, extra, resend, headers, agent, model);
+      : await prepareTurn(conv, turn, extra, resend, headers, agent, model, repo);
     if (!prepared) return;
     const { body, docs } = prepared;
     // Another chat can open while files load. A different account or endpoint cannot inherit this request.
@@ -4596,13 +4597,13 @@ function send(text, opts = {}) {
   // Hold only the last send while loading. Read the draft again when ready.
   if (!T) {
     const first = !sendWaits;
-    sendWaits = { text, opts, typed: text === input().value, conv: state.conv, owner: accountEmail(), mode: activeMode() };
+    sendWaits = { text, opts, typed: text === input().value, conv: state.conv, repo: state.conv?.repo?.id, owner: accountEmail(), mode: activeMode() };
     if (first)
       engine().then(
         () => {
           const w = sendWaits;
           sendWaits = null;
-          if (w.conv !== state.conv || w.owner !== accountEmail() || w.mode !== activeMode()) return;
+          if (w.conv !== state.conv || w.repo !== state.conv?.repo?.id || w.owner !== accountEmail() || w.mode !== activeMode()) return;
           send(w.typed ? input().value : w.text, w.opts);
         },
         () => ((sendWaits = null), needEngine()),
@@ -4798,8 +4799,15 @@ function missingOriginals(conv, user) {
   return user.attachments?.some(({ name }) => !conv.attachments.some(a => a.name === name && !a.lost && a.content));
 }
 
+// A direct upload has no photo scope. Never replay a retouch from a thumbnail or transcript.
+function photoRequest(user, prompt = user.content) {
+  return user.scope?.kind === "photo" || (!user.scope && !user.shared && !user.hidden &&
+    user.images?.length === 1 && !user.attachments?.length && !user.quotes?.length &&
+    state.health?.tools?.includes("generate_image") && MA.editIntent(prompt, false, true));
+}
+
 function requestFiles(conv, user, prompt = user.content) {
-  if (user.scope?.kind === "photo") return reattachPhoto(conv, user, prompt);
+  if (photoRequest(user, prompt)) return reattachPhoto(conv, user, prompt);
   if (!input().value && !state.editing) {
     input().value = user.content;
     setDraft(conv, user.content);
@@ -4820,7 +4828,7 @@ function regenerate(at, intent = "retry") {
   const dropped = turns[i], user = turns[i - 1];
   const failed = dropped.status === "error";
   if (dropped.error?.code === "rate_limited" && dropped.error.retryAt > Date.now()) return;
-  if ((failed || user.scope?.kind === "photo") && missingOriginals(conv, user)) return requestFiles(conv, user);
+  if ((failed || photoRequest(user)) && missingOriginals(conv, user)) return requestFiles(conv, user);
   if (state.waitTurn) stopWaiting(false);
   const turn = newAssistantTurn();
   // Record redo intent and the size used for comparison.
@@ -5093,7 +5101,7 @@ function editSend(i, text) {
     offlineNotice();
     return false;
   }
-  if (old.scope?.kind === "photo" && missingOriginals(conv, old)) {
+  if (photoRequest(old, text) && missingOriginals(conv, old)) {
     requestFiles(conv, old, text);
     return false;
   }
@@ -6185,6 +6193,8 @@ async function init() {
     onVersion: showVersion,
     onEdit: editLast,
     onEditSend: editSend,
+    missingPhoto: turn => (turn.scope?.kind === "photo" || (turn.images?.length && !turn.attachments?.length)) &&
+      missingOriginals(state.conv, turn),
     onEditing: composerWaits,
     onDrawn: (turn) => (markConvLang(turn), rateCountdown(turn), adsMod?.place()), // a redrawn answer keeps its sponsored card
     onContinue: continueAnswer,
@@ -6659,7 +6669,9 @@ function sawVersion(ver, now = false) {
           turns: state.conv?.turns.length || 0,
           text: input().value,
           draftKept: !pz.isTemp(state.conv) && state.convs.some((c) => c.id === state.conv?.id),
-          files: (state.conv?.attachments || []).filter((a) => !a.sent).length + readyImages().length,
+          // A new chat's attached repository is only in memory until the first send.
+          files: (state.conv?.attachments || []).filter((a) => !a.sent).length + readyImages().length +
+            Number(!!state.conv?.repo && !state.conv.turns.length),
         }),
         beforeReload: () => {
           if (state.conv && !state.editing) setDraft(state.conv, input().value);

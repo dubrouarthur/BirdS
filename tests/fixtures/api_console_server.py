@@ -18,14 +18,18 @@ import random
 import sys
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from birds.web import accounts  # noqa: E402
 from birds.web.api_calls import Call, MemoryCallLog  # noqa: E402
 from birds.web.api_keys import KeyChecker, MemoryKeyStore, key_hash, new_key, prefix_of  # noqa: E402
 from birds.web.backends import usage_event  # noqa: E402
 from birds.web.server import create_app  # noqa: E402
 from birds.web.settings import Settings  # noqa: E402
+from birds.web.studio.chat_store import MemoryStore as MemoryConnectors  # noqa: E402
+from birds.web.studio.store import MemoryStore as MemoryStudio  # noqa: E402
 from birds.web.wallet import MemoryWallet  # noqa: E402
 from tests.fake_supabase import PUBLISHABLE, SECRET, URL, FakeSupabase  # noqa: E402
 
@@ -71,9 +75,11 @@ def main() -> None:
     s = Settings(demo_delay=0.0, rate_limit=0, signing="configured", signing_secret=b"e2e-api-console-key" * 3,
                  supabase_url=URL, supabase_secret_key=SECRET, supabase_publishable_key=PUBLISHABLE,
                  user_daily_messages=100, user_daily_agent=10, api_enabled=True, api_key_pepper=PEPPER)  # fmt: skip
-    app = create_app(s, server_backend=Model())
     fake = FakeSupabase(fixed_code="123456")
-    app.state.accounts.auth._client = fake.client()
+    # Startup itself can read the deployment's image preferences via the auth client.
+    # Bind the in-memory service before create_app, not after its first RPC.
+    with patch.object(accounts, "from_settings", return_value=accounts.from_settings(s, client=fake.client())):
+        app = create_app(s, server_backend=Model())
     for window in [*app.state.accounts.windows.values(), *app.state.sso.windows.values()]:
         window.n = 1000
     app.state.quota_shared = None
@@ -81,6 +87,10 @@ def main() -> None:
     api.minute_store = None
 
     def fresh() -> None:
+        # A signed-in session also loads its Studio library and the connectors
+        # in Settings. Neither should try to contact the placeholder Supabase.
+        app.state.studio.store = MemoryStudio()
+        app.state.connectors.store = MemoryConnectors()
         api.key_store = MemoryKeyStore()
         api.wallet = MemoryWallet()
         api.calls = MemoryCallLog()

@@ -69,7 +69,7 @@ from .settings import ENERGY_SOURCES, Settings
 
 STATIC_DIR = Path(__file__).parent / "static"
 SITE_DIR = Path(__file__).resolve().parents[2] / "site"  # corporate site, served under /a-propos/
-FILM_URL = "/films/petits-robots-hd-v1.mp4"
+FILM_URL = "/films/une-journee-avec-bird-v1.mp4"
 
 
 class _PageGZip:
@@ -2730,14 +2730,21 @@ def create_app(
         def local_film():
             return FileResponse(film_path, media_type="video/mp4", headers={"Cache-Control": assets.IMMUTABLE})
 
+    @app.api_route("/films/petits-robots-hd-v1.mp4", methods=["GET", "HEAD"], include_in_schema=False)
     @app.api_route("/static/media/petits-robots.mp4", methods=["GET", "HEAD"], include_in_schema=False)
     def previous_film():
         return RedirectResponse(FILM_URL, status_code=307)
+
+    @app.api_route("/static/media/petits-robots.jpg", methods=["GET", "HEAD"], include_in_schema=False)
+    def previous_poster():
+        return RedirectResponse("/static/media/une-journee-avec-bird.jpg", status_code=307)
 
     @app.api_route("/static/v/{ver}/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
     def static_versioned(ver: str, path: str):
         if path == "media/petits-robots.mp4":
             return previous_film()
+        if path == "media/petits-robots.jpg":
+            return previous_poster()
         if path == assets.BUNDLE:  # the first screen's style sheets, as one file
             cache = assets.IMMUTABLE if assets.served(ver) else "no-cache"
             return PlainTextResponse(assets.bundle_css(), media_type="text/css", headers={"Cache-Control": cache})

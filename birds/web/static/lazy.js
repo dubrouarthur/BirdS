@@ -15,21 +15,23 @@ export function onFail(fn) {
   failed = fn;
 }
 
-export function sheet(name) {
+const pendingSheets = new Map();
+
+/** Share pending styles. A failed request can be retried on the next open. */
+export function sheet(name, timeout = 0) {
+  if (!globalThis.document?.head || !document.querySelector) return Promise.resolve();
   const href = new URL(`./${name}`, import.meta.url).href; // versioned like this file (birds/web/assets.py)
-  if (
-    typeof document === "undefined" ||
-    document.querySelector(`link[href="${href}"]`)
-  )
-    return Promise.resolve();
-  return new Promise((done) => {
-    const link = Object.assign(document.createElement("link"), {
-      rel: "stylesheet",
-      href,
-    });
-    link.onload = link.onerror = () => done();
-    document.head.append(link);
-  });
+  if (pendingSheets.has(href)) return pendingSheets.get(href);
+  if (document.querySelector(`link[href="${href}"]`)) return Promise.resolve();
+  const link = Object.assign(document.createElement("link"), { rel: "stylesheet", href });
+  const ready = new Promise(resolve => {
+    const timer = timeout && setTimeout(resolve, timeout);
+    link.onload = () => { if (timer) clearTimeout(timer); resolve(); };
+    link.onerror = () => { link.remove(); link.onload(); };
+  }).finally(() => pendingSheets.delete(href));
+  pendingSheets.set(href, ready);
+  document.head.append(link);
+  return ready;
 }
 
 /** Load everything once; resolves with `mods`. `quiet`: a failure is not told (the idle preload). */

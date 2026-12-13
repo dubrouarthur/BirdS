@@ -49,7 +49,7 @@
 
   // Le film est partagé avec le chat. Seul un geste de lecture crée le lecteur et déclenche la requête.
   function setupFilm(link, dialog) {
-    link.setAttribute("href", "/films/petits-robots-hd-v1.mp4");
+    link.setAttribute("href", link.pathname);
     if (!dialog || !dialog.showModal) return;
     var status = dialog.querySelector("[role=status]");
     status.querySelector("a").href = link.href;
@@ -64,7 +64,7 @@
       video.lang = "fr";
       video.setAttribute("aria-labelledby", "film-title");
       video.setAttribute("aria-describedby", "film-info");
-      video.poster = "/static/media/petits-robots.jpg";
+      video.poster = "/static/media/une-journee-avec-bird.jpg";
       video.src = link.href;
       status.hidden = true;
       dialog.appendChild(video);

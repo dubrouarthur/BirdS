@@ -4,6 +4,7 @@
 // what was refused and why, what was preserved (tables, pictures, masters, formulas…), and the versions kept, with
 // one tap to go back to an earlier one. Every word comes from the harness's report (``widgets``, type
 // « officeedit »), never from the model's text. Built with h() only (text nodes), no style attribute (CSP).
+import { sheet } from "./lazy.js";
 import { h, icon, t } from "./core.js";
 import { STRINGS } from "./i18n.js";
 
@@ -88,14 +89,6 @@ const WHATS = new Set(["changed", "added", "removed", "note", "more"]);
 const fmt = (s, vars) => String(s).replace(/\{(\w+)\}/g, (_, k) => (k in vars ? String(vars[k]) : ""));
 const num = (v) => (Number.isFinite(Number(v)) ? Math.max(0, Math.round(Number(v))) : 0);
 const str = (v, n) => (typeof v === "string" ? v : "").slice(0, n);
-
-/** The card's own style sheet, versioned like this file (birds/web/assets.py), loaded with the first card. */
-function sheet() {
-  if (typeof document === "undefined" || !document.head || !document.querySelector) return;
-  const href = new URL("./officeedit.css", import.meta.url).href;
-  if (document.querySelector(`link[href="${href}"]`)) return;
-  document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href }));
-}
 
 /**
  * The card's content from the harness's report, as data: {title, file, kind, version, counts: [text], changes:
@@ -192,7 +185,7 @@ function change(c) {
 
 /** The card (modules.js MODULES.officeedit). */
 export function renderOfficeEdit(w) {
-  sheet();
+  sheet("officeedit.css");
   const v = officeEditView(w);
   const label = `${v.title} : ${v.file}, ${v.version}`;
   return h(

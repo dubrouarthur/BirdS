@@ -23,8 +23,8 @@ test("French and English say the same things", () => {
   assert.equal(betaText("de").title, betaText("fr").title);
   assert.match(betaText("en").title, /protect the environment/);
   for (const lang of ["fr", "en"]) assert.doesNotMatch(betaText(lang).down, /environ|maintenance/);
-  assert.equal(betaText("fr").film, "Les petits robots");
-  assert.equal(BETA_FILM.seconds, 66);
+  assert.equal(betaText("fr").film, "Une journée avec Bird");
+  assert.equal(BETA_FILM.seconds, 104);
 });
 
 test("no owner address or login required, and no draft storage", () => {
@@ -83,7 +83,7 @@ test("the film plays on request with inline controls and stops on close", () => 
 
 test("the film and its poster are served from Bird's own origin, loaded only with the dialog", () => {
   assert.ok(existsSync(static_(BETA_FILM.poster)));
-  assert.match(BETA_FILM.src, /^\/films\/petits-robots-hd-v\d+\.mp4$/);
+  assert.match(BETA_FILM.src, /^\/films\/une-journee-avec-bird-v\d+\.mp4$/);
   const film = new URL("../../public" + BETA_FILM.src, import.meta.url);
   assert.ok(statSync(film).size < 40_000_000);
   const app = readFileSync(static_("app.js"), "utf8");

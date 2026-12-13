@@ -63,9 +63,10 @@ export function touchNewline() {
 }
 
 /** The inline editor that replaces a bubble: Annuler / Envoyer, Enter sends (a new line on a phone), Escape cancels. */
-export function inlineEditor(text, { onSend, onCancel, keeps = false }) {
+export function inlineEditor(text, { onSend, onCancel, note }) {
   const area = h("textarea", { class: "cx-edit-input", rows: "2", "aria-label": t("cx.edit.label"), maxlength: "24000" });
   area.value = text;
+  if (note) area.setAttribute("aria-describedby", "cx-edit-note");
   const fit = () => {
     area.style.height = "auto";
     area.style.height = `${Math.min(area.scrollHeight, 320)}px`;
@@ -90,7 +91,7 @@ export function inlineEditor(text, { onSend, onCancel, keeps = false }) {
     "div",
     { class: "cx-edit" },
     area,
-    keeps && h("p", { class: "cx-edit-note", text: t("cx.edit.keeps") }),
+    note && h("p", { class: "cx-edit-note", id: "cx-edit-note", text: note }),
     h(
       "div",
       { class: "cx-edit-acts" },

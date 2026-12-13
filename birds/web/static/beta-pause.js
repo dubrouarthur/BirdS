@@ -1,21 +1,9 @@
+import { sheet } from "./lazy.js";
 import { legalLinks } from "./account-data.js";
 import { button, h, icon, modelState, state } from "./core.js";
 import { BETA_FILM, betaText, contactBody, contactErrorKey } from "./beta-pause-data.js";
 
 let dialog = null;
-
-function sheet() {
-  const href = new URL("./beta-pause.css", import.meta.url).href; // versioned like this file (birds/web/assets.py)
-  if (document.querySelector(`link[href="${href}"]`)) return Promise.resolve();
-  const link = Object.assign(document.createElement("link"), { rel: "stylesheet", href });
-  const done = new Promise((resolve) => {
-    link.addEventListener("load", resolve, { once: true });
-    link.addEventListener("error", resolve, { once: true });
-    setTimeout(resolve, 1500);
-  });
-  document.head.append(link);
-  return done;
-}
 
 async function post(body) {
   try {
@@ -155,7 +143,7 @@ function build(active) {
   play.onclick = () => {
     const exit = button("btn-outline", null, w.back, () => { stop(); back(play); });
     const error = h("p", { role: "alert", hidden: true, text: w.unavailable });
-    video = h("video", { class: "bp-video", poster, controls: true, playsinline: true, preload: "none",
+    video = h("video", { class: "bp-video", lang: "fr", poster, controls: true, playsinline: true, preload: "none",
       src: new URL(BETA_FILM.src, import.meta.url).href, "aria-label": w.film });
     const player = h("div", { class: "bp-player" },
       h("h2", { id: "bp-film", class: "bp-title", text: w.film }), video, error, exit);
@@ -177,7 +165,7 @@ export async function openBetaPause(active) {
   if (dialog) return;
   dialog = {};
   try {
-    await sheet();
+    await sheet("beta-pause.css", 1500);
     while (active()) {
       const other = document.querySelector("dialog:modal");
       if (!other) {

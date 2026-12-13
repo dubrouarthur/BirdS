@@ -9,8 +9,8 @@ async function checkFilm(page, lang, requests) {
   const play = page.locator(".brand-play");
   const dialog = page.locator("dialog.brand-film");
   const video = dialog.locator("video");
-  const src = "/films/petits-robots-hd-v1.mp4";
-  const poster = "/static/media/petits-robots.jpg";
+  const src = "/films/une-journee-avec-bird-v1.mp4";
+  const poster = "/static/media/une-journee-avec-bird.jpg";
   const shots = process.env.SHOTS;
   assert.equal(await play.getAttribute("href"), src);
   assert.equal(await video.count(), 0);
@@ -24,7 +24,8 @@ async function checkFilm(page, lang, requests) {
     else await play.press("Enter");
     await dialog.waitFor();
     assert.ok(await dialog.evaluate(el => el.matches(":modal")));
-    assert.equal(await dialog.locator("h2").innerText(), lang === "en" ? "Bird’s little robots" : "Les petits robots");
+    assert.equal(await dialog.locator("h2").innerText(), lang === "en" ? "A day with Bird" : "Une journée avec Bird");
+    assert.equal(await dialog.locator("time").getAttribute("datetime"), "PT1M44S");
     assert.equal(await video.getAttribute("poster"), poster);
     assert.equal(await video.getAttribute("src"), base + src);
     await page.waitForFunction(() => {
@@ -40,11 +41,22 @@ async function checkFilm(page, lang, requests) {
       };
     });
     assert.ok(!viewing.error && viewing.visible && viewing.playing, JSON.stringify(viewing));
-    assert.ok(viewing.width >= 720 && viewing.height >= 1280 && viewing.width * 16 === viewing.height * 9);
-    assert.ok(Math.abs(viewing.duration - 66) < 2);
+    assert.ok(viewing.width >= 960 && viewing.width * 9 === viewing.height * 16);
+    assert.ok(Math.abs(viewing.duration - 104) < .1);
+    const frame = await video.boundingBox();
+    assert.ok(Math.abs(frame.width * 9 / 16 - frame.height) < 1 && (width < 1000 || frame.width >= 800));
     assert.ok(requests.includes(base + src) && requests.includes(base + poster));
     const handle = await video.elementHandle();
+    await video.evaluate(v => { v.currentTime = 3; });
+    await page.waitForFunction(v => !v.seeking && v.currentTime >= 3 && v.readyState >= 2, handle);
     if (shots) await page.screenshot({ path: path.join(shots, `film-${lang}-${width}.png`) });
+    if (width === 360) {
+      await page.setViewportSize({ width: 768, height: 360 });
+      await video.evaluate(v => { v.currentTime = 80; });
+      await page.waitForFunction(v => !v.seeking && v.currentTime >= 80 && v.readyState >= 2, handle);
+      assert.ok(await dialog.evaluate(el => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth));
+      if (shots) await page.screenshot({ path: path.join(shots, `landscape-${lang}.png`) });
+    }
     if (width === 360) await dialog.locator("button").tap();
     else await page.keyboard.press("Escape");
     await video.waitFor({ state: "detached" });
@@ -68,7 +80,7 @@ async function check(browser, lang, colorScheme) {
   });
   const errors = [];
   const media = [];
-  page.on("request", r => { if (r.url().includes("petits-robots")) media.push(r.url()); });
+  page.on("request", r => { if (r.url().includes("une-journee-avec-bird")) media.push(r.url()); });
   page.on("pageerror", e => errors.push(e.message));
   const english = lang === "en";
   await page.route("**/api/contact", route => route.fulfill({ json: { open: true } }));

@@ -8,6 +8,7 @@
 //
 // A new key is shown once, in a dialog, with « Copier » and the warning never to put it in a web page. Dialogs are
 // native <dialog> (focus kept inside, Escape closes, focus back where it was). Logic: api-keys-data.js.
+import { sheet } from "./lazy.js";
 import { accountEmail, openPanel } from "./account.js";
 import { announce, button, copyText, fmtInt, h, state, t } from "./core.js";
 import { API_KEYS_STRINGS } from "./api-keys-i18n.js";
@@ -18,12 +19,6 @@ for (const [lang, strings] of Object.entries(API_KEYS_STRINGS)) Object.assign(ST
 
 const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
 const URL_STATUS = "/api/account/api";
-
-function sheet() {
-  const href = new URL("./api-keys.css", import.meta.url).href; // versioned like this file (birds/web/assets.py)
-  if (document.querySelector(`link[href="${href}"]`)) return;
-  document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href }));
-}
 
 // the last answer, kept across renders of Réglages: {view, ...} or null (not asked yet), and whose it is
 let cache = null;
@@ -93,7 +88,7 @@ const credits = (n) => t(n === 1 ? "apikeys.credit" : "apikeys.credits", { n: fm
  * person stands (balance and keys, request sent, not signed in) and « Ouvrir la console API », where everything is. */
 export function apiKeysPanel() {
   if (!state.health?.api?.enabled) return null;
-  sheet();
+  sheet("api-keys.css");
   const section = h("section", { class: "panel apikeys", id: "reglages-api", "aria-labelledby": "apikeys-title" });
   const draw = () => {
     if (cache === null) return; // an answer dropped for the previous person: the next one draws

@@ -90,8 +90,19 @@ def test_film_is_served_outside_the_function_and_can_seek():
         f.seek(-64, 2)
         end = f.read()
     with TestClient(create_app()) as client:
-        for path in ("/static/media/petits-robots.mp4", "/static/v/previous/media/petits-robots.mp4"):
+        for path in (
+            "/films/petits-robots-hd-v1.mp4",
+            "/static/media/petits-robots.mp4",
+            "/static/v/previous/media/petits-robots.mp4",
+        ):
             assert client.head(path, follow_redirects=False).headers["location"] == FILM_URL
+        # A tab opened before the change may request its poster long after it fetched the page.
+        poster_url = "/static/media/une-journee-avec-bird.jpg"
+        poster = client.get(poster_url)
+        assert poster.status_code == 200 and poster.headers["content-type"] == "image/jpeg"
+        for path in ("/static/media/petits-robots.jpg", "/static/v/previous/media/petits-robots.jpg"):
+            assert client.head(path, follow_redirects=False).headers["location"] == poster_url
+            assert client.get(path).content == poster.content
         for first, data in ((0, start[:64]), (size - 64, end)):
             r = client.get(FILM_URL, headers={"Range": f"bytes={first}-{first + 63}"})
             assert r.status_code == 206 and r.content == data
