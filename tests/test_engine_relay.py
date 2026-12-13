@@ -564,6 +564,7 @@ def test_stream_latency_separates_reasoning_text_and_tool_without_recording_them
     assert b"write_file" in b"".join(response.stream)
     rec = json.loads(logs[-1])
     assert (rec["ttft_ms"], rec["first_content_ms"], rec["first_tool_ms"]) == (125, 375, 875)
+    assert rec["tool_ready_ms"] >= rec["first_tool_ms"]
     assert "private" not in logs[-1] and "write_file" not in logs[-1]
 
 

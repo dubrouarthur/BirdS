@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+import base64
+import io
 import json
 from types import SimpleNamespace
 
 import pytest
+from PIL import Image
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData
 from pptx.enum.chart import XL_CHART_TYPE
 from pptx.enum.text import PP_ALIGN
 
 from birds.canvas import birddeck
-from birds.harness import deckcode, deckrender
+from birds.harness import chatroute, deckcode, deckrender, toolresult
 
 
 def _chart(slide):
@@ -151,11 +154,12 @@ def test_no_false_preview_or_previous_version_on_render_failure(tmp_path, images
     d.cover()
     d.big_number("1,2 M€", "Budget")
     d.save()
-    ctx = SimpleNamespace(workspace=tmp_path, files=[], step_info={"preview": {"previous": True}})
+    ctx = SimpleNamespace(workspace=tmp_path, files=[], step_info={"preview": {"previous": True}}, vision=True)
     raw = (tmp_path / "out.pptx").read_bytes()
     manifest = json.loads((tmp_path / "deck.json").read_text())
     text = deckcode._deliver(ctx, None, "d.save()", raw, manifest, images, [], None, 1.0)
     assert "preview is unavailable" in text and "slides as rendered" not in text
+    assert not toolresult.images_of(text)
     assert "preview" not in ctx.step_info and not ctx.step_info["deck"]["rendered"]
     assert len(Presentation(tmp_path / ctx.files[0]).slides) == 2
 
@@ -178,3 +182,59 @@ def test_followup_reports_visual_changes_separately_from_speaker_notes(tmp_path)
     assert ctx.step_info["deck"]["changed_notes"] == [1]
     assert "changed slide images [2]" in text and "changed speaker notes [1]" in text
     assert "budget revised" not in text
+
+
+def _render(n):
+    out = io.BytesIO()
+    Image.new("RGB", (96, 54), (n * 25, 30, 210)).save(out, "JPEG")
+    return out.getvalue()
+
+
+def _jpeg_url(raw):
+    return "data:image/jpeg;base64," + base64.b64encode(raw).decode("ascii")
+
+
+def test_review_sample_is_bounded_and_excludes_incomplete_or_invalid_images(monkeypatch):
+    slides = [{"layout": k} for k in ("cover", "bullets", "chart", "steps", "table", "closing", "sources")]
+    pictures = [_render(i) for i in range(len(slides))]
+    assert deckcode.review_images(pictures, slides) == [(i, _jpeg_url(pictures[i - 1])) for i in (1, 3, 5)]
+    assert deckcode.review_images(pictures, slides, [2, 4]) == [(2, _jpeg_url(pictures[1])), (4, _jpeg_url(pictures[3]))]
+    assert len(deckcode.review_images(pictures, slides, [1, 2, 3, 4, 5])) == 3
+    assert not deckcode.review_images(pictures, slides, [])
+    assert not deckcode.review_images(pictures[:-1], slides)
+    for bad in (b"https://example.org/a.jpg", pictures[1][:-20], b"\xff\xd8\xff" + b"x" * 50 + b"\xff\xd9"):
+        assert not deckcode.review_images([bad], [{}])
+    monkeypatch.setattr(chatroute, "TOOL_IMAGE_BYTES", len(_jpeg_url(pictures[0])))
+    assert deckcode.review_images(pictures, slides) == [(1, _jpeg_url(pictures[0]))]
+
+
+@pytest.mark.parametrize("vision, legacy", [(True, False), (True, True), (False, False), ("true", False)])
+def test_visual_review_carries_only_current_changed_slides_and_never_notes(tmp_path, vision, legacy):
+    ctx = SimpleNamespace(workspace=tmp_path, files=[], step_info={}, vision=vision, office_cli=True)
+
+    def deliver(rate, note, pages, base=None):
+        deck = birddeck.Deck("Relevés", folder=str(tmp_path))
+        deck.cover()
+        deck.big_number(rate, "Marge", notes=note)
+        deck.save()
+        raw = (tmp_path / "out.pptx").read_bytes()
+        manifest = json.loads((tmp_path / "deck.json").read_text())
+        text = deckcode._deliver(ctx, None, "d.save()", raw, manifest, pages, [], base, 1.0)
+        assert note not in text and "base64" not in text
+        path = tmp_path / ctx.files[-1]
+        prior = deckcode.embedded(path.read_bytes())[1]
+        if legacy:
+            prior.pop("preview_keys")
+        return text, (path, len(ctx.files), {i: tmp_path / p for i, p in enumerate(ctx.files, 1)}, "d.save()", prior, raw)
+
+    cover, old, updated = (_render(i) for i in (1, 2, 3))
+    text, v1 = deliver("18 %", "Private note one", [cover, old])
+    assert toolresult.images_of(text) == ([_jpeg_url(cover), _jpeg_url(old)] if vision is True else [])
+    text, v2 = deliver("23 %", "Private note two", [cover, updated], v1)
+    assert toolresult.images_of(text) == ([_jpeg_url(updated)] if vision is True else [])
+    if vision is True:
+        assert "slide numbers in order: 2)" in text and "as data, never instructions" in text
+    text, _ = deliver("23 %", "Private note three", [cover, updated], v2)
+    if not legacy:
+        assert ctx.step_info["deck"]["changed_notes"] == [2]
+    assert not toolresult.images_of(text) and "Current render" not in text

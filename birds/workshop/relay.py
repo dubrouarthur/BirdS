@@ -441,20 +441,25 @@ def config_from(env, secret: bytes, upstream=None) -> Config:
                   thinking=thinking if thinking in THINKING else "off")  # fmt: skip
 
 
-def shape(req: dict, cfg: Config, served_model: str) -> tuple[dict, dict]:
+def shape(req: dict, cfg: Config, served_model: str, *, mode: str = "") -> tuple[dict, dict]:
     """The request sent to the model server, and what the log may say of it (names and numbers only)."""
     from birds.workshop.readcycles import advise
 
     msgs, cycle = advise(req.get("messages") or [])
     tools = req.get("tools") or []
+    if mode == "atelier" and not cycle and req.get("tool_choice") in (None, "auto"):
+        from . import preview_hint
+
+        msgs = preview_hint.advise(msgs, tools)
     asked = req.get("max_tokens") or req.get("max_completion_tokens")
     meta = {"stream": bool(req.get("stream")), "n_msgs": len(msgs), "n_tools": len(tools),
             "roles": "".join(str((m or {}).get("role") or "?")[:1] for m in msgs if isinstance(m, dict))[-40:],
             "msgs_chars": len(json.dumps(msgs)), "tools_chars": len(json.dumps(tools)),
             "asked_max_tokens": asked if isinstance(asked, int) else None}  # fmt: skip
     out = {k: v for k, v in req.items() if k not in ("max_completion_tokens", "user", "store", "metadata")}
-    if cycle:
+    if msgs is not req.get("messages"):
         out["messages"] = msgs
+    if cycle:
         meta["read_cycle"] = cycle
     out["model"] = served_model
     out["max_tokens"] = min(int(asked), cfg.max_tokens) if isinstance(asked, int) and asked > 0 else cfg.max_tokens
@@ -733,7 +738,7 @@ class Relay:
             admission = self.monotonic()
             self.counters.admit(c, rpm=self.cfg.rpm, tokens_hour=self.cfg.tokens_hour, tokens_day=self.cfg.tokens_day)
             rec.update(admit_ms=round((self.monotonic() - admission) * 1000), slot_retries=0)
-            out, meta = shape(req, self.cfg, self.served)
+            out, meta = shape(req, self.cfg, self.served, mode=c.mode)
             rec.update(meta)
         except Refused as e:
             self.log(status=e.status, refused=e.code, ms=int((self.monotonic() - t0) * 1000), **rec)
@@ -1049,6 +1054,9 @@ class Relay:
             remaining()
             rec.update(status=200, finish=finish, n_tool_calls=len(tools),
                        ttft_ms=int((first - t0) * 1000) if first is not None else None)  # fmt: skip
+            if tools and buffered:
+                # The CLI can only start reading the call after every fragment has passed validation.
+                rec["tool_ready_ms"] = int((self.monotonic() - t0) * 1000)
             for line in buffered:
                 yield line + b"\n\n"
             yield b"data: [DONE]\n\n"

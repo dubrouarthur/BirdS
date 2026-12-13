@@ -5,6 +5,7 @@ store exercise the real launcher, relay, MCP server, Office Runner and output se
 """
 
 import base64
+import hashlib
 import io
 import json
 import threading
@@ -20,7 +21,7 @@ from starlette.requests import Request
 
 from birds.harness import deckcode, doccode
 from birds.harness.agent import Agent
-from birds.web import accounts, atelier_turn, backends, delivery_previews
+from birds.web import accounts, atelier_turn, backends, canvas_web, delivery_previews
 from birds.web.studio import identity
 from tests import test_atelier_qwen_cli as cli
 from tests.test_atelier_plan import _tasks
@@ -124,6 +125,72 @@ def office_driver(tmp_path, local_machine, cfg, monkeypatch):  # noqa: F811
             return run, events, machine, workspace
 
         yield invoke
+
+
+def _model_jpegs(request):
+    """Inspect Qwen's actual upstream request. splitToolMedia may put pictures in a separate message."""
+    images = []
+    for msg in request["messages"]:
+        content = msg.get("content")
+        if not isinstance(content, list):
+            continue
+        for part in content:
+            if part.get("type") == "image_url":
+                head, _, encoded = part["image_url"]["url"].partition(",")
+                assert head == "data:image/jpeg;base64"
+                raw = base64.b64decode(encoded, validate=True)
+                assert raw.startswith(b"\xff\xd8\xff") and raw.endswith(b"\xff\xd9")
+                images.append(hashlib.sha256(raw).digest())
+    return images
+
+
+def _preview_jpegs(preview):
+    assert preview["kind"] == "slides" and preview["rendered"]
+    keys = [page["shapes"][0]["img"] for page in preview["slides"]]
+    return [hashlib.sha256(base64.b64decode(preview["media"][key], validate=True)).digest() for key in keys]
+
+
+def test_office_cli_sees_the_rendered_deck_after_creation(office_driver, monkeypatch):
+    monkeypatch.setattr(canvas_web, "page_sees", lambda agent: True)
+    prompt = ("Prépare une présentation PowerPoint sur le T3 2026 à partir de ces chiffres. "
+              "CA de 2,4 M€ (+12 %), marge 18 %, 3 nouveaux clients.")
+    run, _, machine, workspace = office_driver(
+        prompt, [("mcp__bird__make_deck", {"code": SCRIPT})], "Voici la présentation.")
+    rel, = run.files
+    assert len(Presentation(workspace / rel).slides) == 7
+    previews, _ = delivery_previews.delivered_previews(run)
+    rendered = _preview_jpegs(previews[rel])
+    assert not _model_jpegs(machine.requests[0])
+    seen = _model_jpegs(machine.requests[1])
+    assert 1 <= len(seen) <= 3 and set(seen) <= set(rendered)
+
+
+def test_office_cli_sees_only_the_rendered_pptx_revision(office_driver, monkeypatch):
+    monkeypatch.setattr(canvas_web, "page_sees", lambda agent: True)
+    original = Presentation()
+    for title in ("Plan de financement", "Budget 2024"):
+        original.slides.add_slide(original.slide_layouts[0]).shapes.title.text = title
+    buf = io.BytesIO()
+    original.save(buf)
+    name = "Plan-v1.pptx"
+    made = [{"name": name, "turn": 1, "content": base64.b64encode(buf.getvalue()).decode()}]
+    prompt = (f"Modifie « {name} ».\nPage 2 — Remplace Budget 2024 par Budget 2026.\n"
+              "Conserve le reste et fournis une nouvelle version modifiable.")
+    actions = [("mcp__bird__read_attachment", {"path": name}),
+               ("mcp__bird__edit_office_file", {"path": name, "operations": [
+                   {"op": "replace_text", "find": "Budget 2024", "replace": "Budget 2026"}]})]
+    run, _, machine, workspace = office_driver(prompt, actions, "Voici la version corrigée.", made=made)
+    rel = "bird_out/Plan-v2.pptx"
+    assert run.files == [rel]
+    assert [s.shapes.title.text for s in Presentation(workspace / rel).slides] == ["Plan de financement", "Budget 2026"]
+    previews, revised = delivery_previews.delivered_previews(run)
+    assert revised == rel
+    step = next(s for s in run.steps if s.tool == "edit_office_file" and not s.error)
+    rendered = _preview_jpegs(step.info["preview"])
+    assert rendered == _preview_jpegs(previews[rel])
+    assert len(rendered) == 2 and rendered[0] != rendered[1]
+    assert not any(_model_jpegs(call) for call in machine.requests[:2])
+    assert _model_jpegs(machine.requests[2]) == [rendered[1]]
 
 
 @pytest.mark.parametrize("ext", ["docx", "pptx"])

@@ -4,7 +4,7 @@
 //   node check_page.cjs <input.json>        -> one JSON object on stdout
 // input: {doc: {kind: "code", code: {files: [...]}}, bundler: {"canvas-code.js", "canvas-vendor.js", "manifest.js"},
 //         frame: {html, csp}, widths: [360, 1280], shot: 0 | 360 | 1280, budget_s,
-//         shots: [360, 1280] (optional), dark: true (optional)}
+//         shots: [360, 1280] (optional), dark: true (optional), after_shot: true (optional)}
 // The page is built by the SAME bundler as the preview (canvas-code.js, sent by Bird with each check), put in the
 // preview frame's own document (canvas_web.FRAME_HTML) under the preview frame's own CSP (FRAME_CSP, as a response
 // header), and three.js comes from Bird's copies baked read-only into the image (vendor/three/). Nothing reaches a
@@ -15,6 +15,8 @@
 // ``shots`` (runner v7): screenshots for the model to look at, one per width asked (the page from its top, at most
 // SHOT_MAX_H px tall, shrunk to SHOT_W px wide at most, JPEG), and with ``dark`` one more at the narrowest width with
 // the system in dark mode (kept only when it differs from the light one). A client that does not ask gets none.
+// With explicit after_shot, a first successful before/after pair may append one phase:"after"
+// JPEG of the measured 1280 px viewport. No typing or editable fields, four JPEGs at most.
 // ``accept`` (runner v10): acceptance checks stated by the model that wrote the page (birds/canvas/acceptance.py), each
 // a few steps a person would do (press a key, click, type) and the visible change expected. Each one runs on a fresh
 // load of the page at 1280 px; what comes back is what the browser observed (the step that found no element, the
@@ -294,6 +296,61 @@ async function checkWidth(browser, analysis, input, html, libs, width, cc, deadl
 const ACCEPT_W = 1280;
 const norm = (s) => String(s || "").toLowerCase().replace(/\s+/g, " ").trim();
 
+function safeAction(step) {
+  if (step?.do === "press")
+    return typeof step.key === "string" && /^(Enter|Space|Escape|Arrow(?:Up|Down|Left|Right))$/.test(step.key);
+  return step?.do === "click" && typeof step.target === "string" && step.target.trim() &&
+    !/password|passcode|secret|credential|token|mot de passe|api[_-]?key|e-?mail|@|:\/\//i.test(step.target);
+}
+
+// Only the first paired walkthrough can supply a picture. Never relabel another page or
+// a later retry as its result. The ordinary width captures keep their original order.
+function wantsAfterShot(input, checks) {
+  const [before, after] = checks;
+  return input.after_shot === true && Array.isArray(input.shots) && input.shots.includes(ACCEPT_W) &&
+    !out.timed_out && out.shots.length < 4 && out.widths[ACCEPT_W]?.rendered === true &&
+    out.shots.some(s => s.width === ACCEPT_W && s.scheme === "light") &&
+    before?.name === "before" && Array.isArray(before.steps) && before.steps.length === 0 &&
+    after?.name === "after" && (before.page || "") === (after.page || "") &&
+    Array.isArray(after.steps) && after.steps.length > 0 && after.steps.length <= 4 &&
+    after.steps.every(safeAction);
+}
+
+// Match the evidence required by flow_status. A running timer or a no-op key on an
+// already animated page is not evidence that the game started.
+function visibleAction(expect, before, facts) {
+  if (!facts.pixels_changed) return false;
+  const initial = norm(before.text + " " + before.values + " " + before.title);
+  if (expect.gone) return facts.text_changed && initial.includes(norm(expect.gone));
+  if (expect.text) return facts.text_changed && !initial.includes(norm(expect.text));
+  return expect.changed === true && !facts.animated && facts.handlers > 0;
+}
+
+// Optional work may not consume the time needed to return the measurements. Fail closed if
+// inspecting the DOM or encoding the image is slow. The checked page never sees the PNG.
+async function optional(deadline, ms, work) {
+  const left = Math.min(ms, deadline - Date.now() - 150);
+  if (left <= 0) return null;
+  let timer;
+  try {
+    return await Promise.race([work(), new Promise(resolve => { timer = setTimeout(() => resolve(null), left); })]);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function noFields(page, deadline) {
+  // Use Playwright's own selector world, including open shadow roots. Even hidden fields,
+  // editable regions and embedded documents disqualify an additional picture.
+  if (deadline - Date.now() < 350) return false;
+  return await optional(deadline, 200, async () => page.frames().length === 1 && await page.locator(
+    'form,input,textarea,select,[contenteditable],[role="textbox" i],[role="searchbox" i],[role="combobox" i],' +
+    '[autocomplete],iframe,frame,embed,object'
+  ).count() === 0) === true;
+}
+
 // in the page: the element a step names. A CSS selector when it is one and matches something visible; else the
 // control whose text, value, label, placeholder, title or id says it (exact first, then contains).
 function locate([target, kind]) {
@@ -372,7 +429,7 @@ function sigDiff(a, b) {
 }
 const handled = (a, b) => INPUT_EVENTS.reduce((n, k) => n + Math.max(0, (b.calls[k] || 0) - (a.calls[k] || 0)), 0);
 
-async function acceptOne(browser, input, html, libs, cc, check, deadline) {
+async function acceptOne(browser, input, html, libs, cc, check, deadline, keepFrame) {
   const row = { name: String(check.name || "").slice(0, 80), pass: false, ran: false, why: "", facts: {} };
   const ctx = await browser.newContext({ viewport: { width: ACCEPT_W, height: HEIGHT[ACCEPT_W] }, javaScriptEnabled: true,
     acceptDownloads: false });
@@ -397,31 +454,55 @@ async function acceptOne(browser, input, html, libs, cc, check, deadline) {
     await page.waitForTimeout(250);
     await page.evaluate(wrapProps).catch(() => {});
     const errs0 = { msgs: (await collected(page)).errors.length, page: seen.errors.length };
-    // does the page move by itself (a game loop, an animation)? then moving pixels prove nothing about the steps
     await page.mouse.move(1, 1).catch(() => {});
-    const p0 = await page.screenshot({ type: "png", timeout: 3000 });
-    await page.waitForTimeout(220);
-    const p1 = await page.screenshot({ type: "png", timeout: 3000 });
-    const animated = !p0.equals(p1);
-    // what the page changes BY ITSELF (a clock, a falling piece), element by element, over a second: a change
-    // the steps are credited with must be one the page does not make alone. Live 11/12/2026: a Tetris whose board
-    // stayed empty passed « play with the keyboard: changed » four times, its timer being the only thing that moved.
-    let idle = null, sig1 = null;
-    if (check.expect && check.expect.changed === true && Date.now() < deadline - 2400) {
-      const sig0 = await page.evaluate(signature).catch(() => null);
-      await page.waitForTimeout(1150);
-      sig1 = await page.evaluate(signature).catch(() => null);
-      idle = sig0 && sig1 ? sigDiff(sig0, sig1) : null;
+    // Text alone needs neither pixel comparisons nor a PNG. An empty expectation
+    // still measures the idle baseline of a paired "changed" check.
+    const ex = check.expect || {};
+    const textOnly = !keepFrame && (ex.text || ex.gone) && Object.keys(ex).every(k => k === "text" || k === "gone");
+    let p1 = null, animated, idle = null, sig1 = null;
+    if (!textOnly) {
+      // does the page move by itself (a game loop, an animation)? then moving pixels prove nothing about the steps
+      const p0 = await page.screenshot({ type: "png", timeout: 3000 });
+      // Both probes observe the idle page. Overlap the two sampling windows, keeping
+      // the full interval for delayed changes and time for the optional action image.
+      const watchIdle = ex.changed === true && Date.now() < deadline - 2800;
+      const sig0 = watchIdle ? await page.evaluate(signature).catch(() => null) : null;
+      const idleStart = Date.now();
+      await page.waitForTimeout(220);
+      p1 = await page.screenshot({ type: "png", timeout: 3000 });
+      animated = !p0.equals(p1);
+      // what the page changes BY ITSELF (a clock, a falling piece), element by element, over a second: a change
+      // the steps are credited with must be one the page does not make alone. Live 11/12/2026: a Tetris whose board
+      // stayed empty passed « play with the keyboard: changed » four times, its timer being the only thing that moved.
+      if (sig0 && Date.now() < deadline - 1250) {
+        await page.waitForTimeout(Math.max(0, 1150 - (Date.now() - idleStart)));
+        sig1 = await page.evaluate(signature).catch(() => null);
+        idle = sig1 ? sigDiff(sig0, sig1) : null;
+      }
     }
     const before = await page.evaluate(readState);
+    let control = null;
     row.ran = true;
     for (const st of check.steps || []) {
+      if (keepFrame && !(await noFields(page, deadline))) keepFrame = null;
       if (Date.now() > deadline - 600) { row.why = "the check ran out of time before its last steps"; row.timeout = true; break; }
       if (st.do === "wait") { await page.waitForTimeout(Math.min(1500, Math.max(0, Number(st.ms) || 300))); continue; }
       if (st.do === "press") {
         const times = Math.min(20, Math.max(1, Number(st.times) || 1));
+        // A disappearing menu is not evidence that the game responds. Sample the
+        // scene *after* launching, then isolate the effect of this arrow key.
+        const probe = check.steps.length === 2 && check.steps[0].do === "click" &&
+          /^Arrow(Left|Right|Up|Down)$/.test(st.key) && ex.gone && ex.changed === true;
+        if (probe && Date.now() < deadline - 1700) {
+          const a = await page.evaluate(signature).catch(() => null);
+          await page.waitForTimeout(300);
+          const b = await page.evaluate(signature).catch(() => null);
+          const state = await page.evaluate(readState).catch(() => null);
+          if (a && b && state && !norm(state.text + " " + state.values + " " + state.title).includes(norm(ex.gone)))
+            control = { idle: sigDiff(a, b), baseline: b, state };
+        }
         try {
-          for (let i = 0; i < times; i++) { await page.keyboard.press(String(st.key), { delay: 20 }); await page.waitForTimeout(40); }
+          for (let i = 0; i < times; i++) { await page.keyboard.press(String(st.key), { delay: control ? 120 : 20 }); await page.waitForTimeout(40); }
         } catch (e) { row.why = `the key « ${String(st.key).slice(0, 20)} » is not a key name the browser knows`; break; }
         await page.waitForTimeout(120);
         continue;
@@ -455,17 +536,37 @@ async function acceptOne(browser, input, html, libs, cc, check, deadline) {
     }).catch(() => {});
     await page.waitForTimeout(Math.min(450, Math.max(0, deadline - Date.now() - 500)));
     const after = await page.evaluate(readState).catch(() => before);
-    const p2 = await page.screenshot({ type: "png", timeout: 3000 }).catch(() => p1);
+    if (keepFrame && !(await noFields(page, deadline))) keepFrame = null;
+    const captured = textOnly ? null : await page.screenshot({ type: "png", timeout: 3000 }).catch(() => null);
+    if (keepFrame && !(await noFields(page, deadline))) keepFrame = null;
+    const p2 = captured || p1; // retain the previous fallback for metrics, never publish it as a new image
     const errors = (await collected(page)).errors.slice(errs0.msgs).map((e) => e.text)
       .concat(seen.errors.slice(errs0.page)).filter((e) => !NET_LINE.test(e));
     const jsErr = errors[0] || "";
     const all = norm(after.text + " " + after.values + " " + after.title);
     const f = row.facts;
+    if (control && !row.why && !jsErr && !row.timeout) {
+      const current = await page.evaluate(signature).catch(() => null);
+      if (current) {
+        const keyed = ["keydown", "keyup"].some(k => (after.calls[k] || 0) > (control.state.calls[k] || 0));
+        // A countdown or score label outside a canvas may tick independently of the key.
+        // Require a previously stable canvas to change when this is a canvas game.
+        const distinct = [...sigDiff(control.baseline, current)].some(k => {
+          if (control.idle.has(k)) return false;
+          if (!control.baseline.canv.length) return !current.canv.length;
+          if (!k.startsWith("c")) return false;
+          const i = Number(k.slice(1));
+          return [control.baseline.canv[i], current.canv[i]].every(v => v && v !== "x");
+        });
+        f.control = !keyed ? "unobserved" : distinct ? "effect" : "handled";
+      }
+    }
     f.text_changed = norm(before.text + before.values) !== norm(after.text + after.values);
-    f.pixels_changed = !p1.equals(p2);
-    f.animated = animated;
-    const ex0 = check.expect || {};
-    if (typeof ex0.moving === "boolean") {
+    if (!textOnly) {
+      f.pixels_changed = !p1.equals(p2);
+      f.animated = animated;
+    }
+    if (typeof ex.moving === "boolean") {
       // is the page moving by itself once the steps are done (a game running, a timer counting) or at rest (a
       // pause, a game over)? Captures a moment apart: what a person would see, whatever draws it. Up to three,
       // over about a second: a game that steps three times a second (live 11/12/2026, a snake at 3 cells/s) was
@@ -480,7 +581,6 @@ async function acceptOne(browser, input, html, libs, cc, check, deadline) {
     }
     f.handlers = handled(before, after);
     f.text_after = after.text.replace(/\s+/g, " ").trim().slice(0, 240);
-    const ex = check.expect || {};
     if (!row.why) {
       const fails = [];
       if (jsErr) fails.push(`JavaScript error during the steps: « ${String(jsErr).replace(/\s+/g, " ").slice(0, 200)} »`);
@@ -514,6 +614,8 @@ async function acceptOne(browser, input, html, libs, cc, check, deadline) {
       row.why = fails.join("; ");
       row.pass = !fails.length;
     }
+    if (keepFrame && row.pass && !row.timeout && captured && after !== before && Date.now() < deadline &&
+        visibleAction(ex, before, f)) keepFrame(captured);
   } catch (e) {
     row.why = row.why || `the check could not run: ${String(e.message || e).split("\n")[0].slice(0, 160)}`;
   } finally {
@@ -596,13 +698,11 @@ async function collected(page) {
   }
   // the acceptance checks, each on a fresh load (the time left is shared; one not reached is said « not run »)
   const accept = Array.isArray(input.accept) ? input.accept.slice(0, 6) : [];
-  for (const [i, check] of accept.entries()) {
-    const left = deadline - Date.now();
-    if (left < 1800) {
-      out.accept.push({ name: String(check.name || "").slice(0, 80), pass: false, ran: false, why: "not run: the check's time was spent", timeout: true, facts: {} });
-      continue;
-    }
-    const until = Math.min(deadline, Date.now() + Math.max(1800, left / (accept.length - i)) + 400);
+  let afterPng = null;
+  async function runCheck(i, until) {
+    const check = accept[i];
+    if (deadline - Date.now() < 1800)
+      return { name: String(check.name || "").slice(0, 80), pass: false, ran: false, why: "not run: the check's time was spent", timeout: true, facts: {} };
     // a site of several pages: a check may name the page it plays on (« commande.html »); only an HTML file the
     // document holds (the bundler's own linkedPage), built as the preview builds it when a link is followed
     let pageHtml = html;
@@ -611,18 +711,46 @@ async function collected(page) {
       const other = name ? cc.bundle(input.doc, { page: name }) : null;
       if (!other?.html) {
         const pages = (input.doc?.code?.files || []).map((f) => String(f.name)).filter((n) => /\.html?$/i.test(n)).slice(0, 8);
-        out.accept.push({ name: String(check.name || "").slice(0, 80), pass: false, ran: false,
-          why: `no HTML page « ${check.page.slice(0, 60)} » in the project (its pages: ${pages.join(", ")})`, facts: {} });
-        continue;
+        return { name: String(check.name || "").slice(0, 80), pass: false, ran: false,
+          why: `no HTML page « ${check.page.slice(0, 60)} » in the project (its pages: ${pages.join(", ")})`, facts: {} };
       }
       pageHtml = withProbe(other.html, COLLECT + PROBE);
     }
-    out.accept.push(await acceptOne(browser, input, pageHtml, libs, cc, check, until));
+    const keep = i === 1 && wantsAfterShot(input, accept) ? png => { afterPng = png; } : null;
+    return acceptOne(browser, input, pageHtml, libs, cc, check, until, keep);
+  }
+  // Two independent contexts at most. Keep each journey's actions sequential,
+  // keep receipt order deterministic, and never retry a partially played action.
+  // An isolated baseline has no steps. Let it load alongside the action so
+  // the longer launch + key probe does not lose its time to the idle page.
+  const paired = accept.length === 2 && accept[0].name === "before" &&
+    accept[0].steps?.length === 0 && accept[1].name === "after";
+  const batch = paired || accept.length > 2 ? 2 : 1;
+  for (let i = 0; i < accept.length; i += batch) {
+    const left = deadline - Date.now();
+    const groups = Math.ceil((accept.length - i) / batch);
+    const until = Math.min(deadline, Date.now() + Math.max(1800, left / groups) + 400);
+    const pending = accept.slice(i, i + batch).map((_, offset) => runCheck(i + offset, until));
+    out.accept.push(...await Promise.all(pending));
+  }
+  if (afterPng) {
+    const baseline = out.accept[0];
+    const idle = baseline.facts;
+    const changeOnly = !accept[1].expect.text && !accept[1].expect.gone;
+    if (!baseline.pass || baseline.timeout || (changeOnly &&
+        (idle.animated !== false || idle.text_changed !== false || idle.pixels_changed !== false))) afterPng = null;
   }
   const rows = input.widths.map((w) => out.widths[w]).filter(Boolean);
   out.rendered = rows.length === input.widths.length && rows.every((r) => r.rendered);
   out.fits_360 = out.widths[360] ? out.widths[360].overflow_px != null && out.widths[360].overflow_px <= 1 : null;
   out.handlers_ok = out.clicks.errors === 0;
+  // Encode only after every requested check has had its time. Reuse the exact post-action
+  // viewport measured above, never a later screenshot or a new load of the menu.
+  if (afterPng && out.rendered && !out.timed_out && !out.accept.some(row => row.timeout)) {
+    const image = await timed("capture", () => optional(deadline, 500, () => measure(analysis, afterPng, { model: true })));
+    if (image?.jpeg && Date.now() < deadline)
+      out.shots.push({ width: ACCEPT_W, scheme: "light", phase: "after", jpeg: image.jpeg });
+  }
   clearTimeout(guard);
   emit();
   await Promise.race([browser.close().catch(() => {}), new Promise((r) => setTimeout(r, 1500))]);

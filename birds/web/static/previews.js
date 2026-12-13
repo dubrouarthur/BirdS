@@ -526,7 +526,7 @@ export function deckPreview(p, { onDownload, onEdit, full = false } = {}) {
 // landscape where the browser allows it), so it is never smaller than the slide in the chat
 const SMALL = "(max-width: 700px), (max-height: 500px)";
 
-function openFull(p, at, onDownload) {
+async function openFull(p, at, onDownload) {
   const deck = deckPreview(p, { onDownload, full: true });
   const close = button(
     "btn-icon btn-ghost deck-close",
@@ -544,8 +544,22 @@ function openFull(p, at, onDownload) {
     deck,
     h("p", { class: "deck-rotate", text: t("files.deck.rotate") }),
   );
+  // Fullscreen puts the document on the top layer. Open the dialog afterwards so it stays above the chat.
   let fs = false;
+  if (window.matchMedia?.(SMALL).matches && !document.fullscreenElement && document.documentElement.requestFullscreen) {
+    try {
+      await document.documentElement.requestFullscreen({ navigationUI: "hide" });
+      fs = true;
+    } catch {
+      // The dialog still fills the viewport when browser fullscreen is unavailable.
+    }
+  }
+  const onFull = () => {
+    if (!document.fullscreenElement && dlg.open) dlg.close();
+  };
+  if (fs) document.addEventListener("fullscreenchange", onFull);
   dlg.addEventListener("close", () => {
+    document.removeEventListener("fullscreenchange", onFull);
     if (fs && document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
     try {
       screen.orientation?.unlock?.();
@@ -555,25 +569,11 @@ function openFull(p, at, onDownload) {
     dlg.remove();
   });
   dlg.addEventListener("click", (e) => e.target === dlg && dlg.close());
-  // leaving the browser's full screen (Esc, back gesture) leaves the view too
-  document.addEventListener("fullscreenchange", function off() {
-    if (document.fullscreenElement) return;
-    document.removeEventListener("fullscreenchange", off);
-    if (fs && dlg.open) dlg.close();
-  });
   document.body.append(dlg);
   dlg.showModal();
   deck.go(at);
   deck.querySelector(".deck-stage").focus();
-  if (window.matchMedia?.(SMALL).matches && document.documentElement.requestFullscreen) {
-    document.documentElement
-      .requestFullscreen({ navigationUI: "hide" })
-      .then(() => {
-        fs = true;
-        return screen.orientation?.lock?.("landscape");
-      })
-      .catch(() => {});
-  }
+  if (fs) screen.orientation?.lock?.("landscape")?.catch(() => {});
 }
 
 // ------------------------------------------------------------------ document: an A4 page

@@ -66,7 +66,7 @@ def missing_colour(words, check):
     wanted = goal["hue"]
     missing = []
     for shot in check.shots:
-        if shot.scheme != "light" or shot.width not in check.overflow:
+        if shot.scheme != "light" or getattr(shot, "after", False) or shot.width not in check.overflow:
             continue
         try:
             with Image.open(io.BytesIO(base64.b64decode(shot.data, validate=True))) as im:

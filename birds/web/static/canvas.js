@@ -421,6 +421,7 @@ function pushVersion(a, doc, label, changes = null, opts = {}) {
 let git = null; // canvas-git.js, once loaded
 let gitQuiet = false; // a version that comes from the repository itself: nothing to commit
 const gitTimers = new Map();
+const gitWriting = new WeakSet();
 const gitPending = new Map(); // aid → the files changed since the last commit (only those are sent: a file the
 // model changed in the repository with its tools, open here unchanged, is never written back over its new text)
 const loadGit = () => (git ? Promise.resolve(git) : import("./canvas-git.js").then((m) => (git = m)));
@@ -449,23 +450,23 @@ function gitSync(a, source, prev, doc) {
   gitPending.set(a.aid, names);
   if (!names.size) return;
   clearTimeout(gitTimers.get(a.aid));
+  const v = a.versions.at(-1);
   const send = () => {
     clearTimeout(gitTimers.get(a.aid));
     gitTimers.delete(a.aid);
     gitFlushes.delete(a.aid);
     const only = [...(gitPending.get(a.aid) || [])];
     gitPending.delete(a.aid);
-    // the files as the page holds them now (what follows, a restore, never changes what this commit says)
-    const v = a.versions.at(-1);
-    const files = cc.filesOf(current(a));
-    return autoProject.queue(a.aid, () =>
-      loadGit()
-        .then((m) => m.sync(gitCtx(a, c, files), lastWords(c), source, only))
-        .then((got) => {
-          if (got?.state?.head && v) v.sha = got.state.head; // this version is that commit: « Annuler » restores it
-          return got;
-        }),
-    );
+    // History navigation during the debounce never changes the approved files.
+    const files = cc.filesOf(doc);
+    return autoProject.queue(a.aid, async () => {
+      gitWriting.add(a);
+      try {
+        const got = await (await loadGit()).sync(gitCtx(a, c, files), lastWords(c), source, only);
+        if (got?.state?.head && v) v.sha = got.state.head;
+        return got;
+      } finally { gitWriting.delete(a); }
+    });
   };
   gitFlushes.set(a.aid, send);
   gitTimers.set(a.aid, setTimeout(send, 1500)); // a run of typing is one commit
@@ -493,6 +494,7 @@ function gitCtx(a, c = conv, files = null) {
   return {
     a,
     doc: () => current(a),
+    committing: () => gitWriting.has(a) || gitFlushes.has(a.aid),
     files: () => files || cc.filesOf(current(a)),
     headers: () => handlers.headers(),
     save: () => handlers.save(c),

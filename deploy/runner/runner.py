@@ -1321,7 +1321,8 @@ def check_request(req: dict) -> dict:
     if not isinstance(shots, list) or len(shots) > 3 or any(w not in widths for w in shots):
         raise ValueError
     dark = req.get("dark", False)
-    if not isinstance(dark, bool):
+    after_shot = req.get("after_shot", False)
+    if not isinstance(dark, bool) or not isinstance(after_shot, bool):
         raise ValueError
     timeout = min(max(float(req.get("timeout", CHECK_S)), 3.0), CHECK_S)
     return {"doc": {"kind": "code", "code": {"files": [{"name": str(f["name"]), "text": str(f.get("text", ""))}
@@ -1330,6 +1331,7 @@ def check_request(req: dict) -> dict:
             "frame": {"html": _text(frame.get("html"), 100_000), "csp": _text(frame.get("csp"), 4_000)},
             "widths": [int(w) for w in widths], "shot": int(shot), "clicks": req.get("clicks") is not False,
             "shots": sorted({int(w) for w in shots}), "dark": dark and bool(shots),
+            **({"after_shot": True} if after_shot and 1280 in shots else {}),
             "accept": accept_request(req.get("accept")),
             "budget_s": max(3.0, timeout - 1.0)}  # fmt: skip
 

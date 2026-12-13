@@ -8,6 +8,29 @@ import * as gd from "../../birds/web/static/canvas-git-data.js";
 
 const STATIC = new URL("../../birds/web/static/", import.meta.url);
 
+test("a repository read never replaces a newer turn, a local edit, a pending write or a selected version", () => {
+  const project = { id:"cp_test", head:"abc" }, doc = {};
+  const a = { project, cur:0, versions:[{doc}] };
+  const ctx = {a, doc:()=>a.draft || a.versions[a.cur].doc, committing:()=>!!a.saving};
+  const first = gd.refreshGuard(ctx), latest = gd.refreshGuard(ctx);
+  assert.ok(!first() && latest());
+  a.project = {...project, head:"def"};
+  assert.ok(!latest());
+  const pending = gd.refreshGuard(ctx);
+  a.versions.push({doc:{}});
+  assert.ok(!pending() && !gd.refreshGuard(ctx)());
+  a.cur++;
+  assert.ok(!pending() && gd.refreshGuard(ctx)());
+  const files = gd.refreshGuard(ctx);
+  a.draft = {};
+  assert.ok(!files() && !gd.refreshGuard(ctx)());
+  a.draft = null;
+  a.saving = true;
+  assert.ok(!gd.refreshGuard(ctx)());
+  a.saving = false;
+  assert.ok(gd.refreshGuard(ctx)());
+});
+
 test("project checkout shares unchanged photos but never overwrites the bytes of an older version", () => {
   const meta = { file: "images/photo.jpg", kind: "user", fmt: "jpeg" };
   const entry = { ...meta, id: "ab9999", data: "one" };

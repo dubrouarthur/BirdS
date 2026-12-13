@@ -125,7 +125,7 @@ def _visible(slide: dict, shapes: list[dict]) -> dict:
     """Roles come from birddeck. Check the actual text and table headings, never the truncated log or notes."""
     boxes = []
     for box in slide.get("boxes") or []:
-        if box.get("role") not in {"title", "column-title", "message", "item", "table", "takeaway"}:
+        if box.get("role") not in {"title", "column-title", "message", "item", "table", "takeaway", "value"}:
             continue
         # birddeck stores coordinates rounded to 0.001 inch. An ambiguous match gives no evidence.
         matches = [s for s in shapes if (s["text"] or s.get("headers"))
@@ -306,6 +306,32 @@ _SPARE = re.compile(
     r"(?:titres?|mots[- ]clés?|photos?|images?) seuls?|mot pour mot|verbatim|word for word)\b", re.I)
 
 
+_RANK = re.compile(
+    r"\b(?:(?:is|are) the (?:leading preference|top choice|most popular (?:choice|option))|"
+    r"(?:arrive(?:nt)?|se place(?:nt)?) en t[êe]te|(?:est|sont) le premier choix)\b", re.I)
+_SHARE = re.compile(r"(?<![\d.,])(\d{1,3}(?:[.,]\d+)?)\s*%")
+
+
+def _survey_rank(request, visible):
+    """A closed brief with just one minority share gives no evidence of first place."""
+    if not re.search(r"\b(?:use only|using only|utilis(?:e[rz]?|ant) (?:seulement|uniquement))\b", request, re.I):
+        return ""
+    shares = _SHARE.findall(request)
+    if (len(shares) != 1 or float(shares[0].replace(",", ".")) > 50
+            or re.search(r"\b(?:lead\w*|rank\w*|first|top|most popular|premi[eè]\w*|t[êe]te|plus populaire\w*|"
+                         r"classement|majorit\w*|plurality|verbatim|mot pour mot)\b", request, re.I)):
+        return ""
+    for n, slide in enumerate(visible, 1):
+        if slide.get("layout") != "big_number":
+            continue
+        boxes = {b["role"]: b["text"] for b in slide["boxes"]}
+        title = boxes.get("title", "")
+        if (_RANK.search(title) and "?" not in title and _SHARE.findall(boxes.get("value", "")) == shares):
+            return (f"slide {n}: {shares[0]}% alone does not establish a ranking. Use a descriptive title. "
+                    "Keep the exact share, population and survey limitations.")
+    return ""
+
+
 def _depth_advice(request, manifest, shapes, visible):
     """New presentations only. Never return slide text as instructions or require a word count."""
     if not visible or _SPARE.search(request) or len(shapes) != len(visible) or not all(shapes):
@@ -415,6 +441,8 @@ def check(data: bytes, manifest: dict, jpegs: list[bytes], request: str = "", *,
                        "Keep the facts and the requested slide count.")
     if request:
         missing = missing_figures(request, manifest)
+        if fresh and not attached and not manifest.get("sources") and (issue := _survey_rank(request, visible)):
+            out.append(issue)
         if fresh and suggestions is not None:
             if detail := _depth_advice(request, manifest, shapes, visible):
                 suggestions.insert(0, detail)
@@ -469,7 +497,7 @@ _REPLACE_FIGURE = re.compile(
 )
 
 
-def _metric_edit(text, old, slides):
+def _metric_edit(text, old, slides, *, keep_notes=False):
     """Verify a simple substitution on its own slide. A note or another page is not the visible edit."""
     edits, targets = list(_REPLACE_FIGURE.finditer(text)), list(_SLIDE.finditer(text))
     if len(edits) != 1 or len(targets) != 1 or re.search(
@@ -518,12 +546,72 @@ def _metric_edit(text, old, slides):
         return f"slide {n} must show {m['after']} instead of {was}. Update the visible figure there"
     if count and prior.get("layout") == revised.get("layout") and wanted not in values(revised.get("data") or []):
         return f"slide {n} needs {m['after']} in the editable data, not just its message"
-    if m["unit"] and wanted != was and not re.search(r"\b(?:garde|keep|conserve|retain)\b[^.!?]*\bnotes?\b", text):
+    if m["unit"] and wanted != was and not keep_notes:
         # A source title can legitimately keep the original value.
         original, current = [str(s.get("notes") or "").split("\nSources : ")[0] for s in (prior, revised)]
         if was in values([original]) and was in values([current]):
             return f"slide {n} still has {m['before']} in its notes. Update the speaker notes too"
     return ""
+
+
+_SCOPE = r"\b(?:(?:en|sur la|on|in) )?" + _SLIDE.pattern
+_QUOTED = re.compile(r'[«“"][^«“"»”]*[»”"]')
+_EDIT_PART = re.compile(
+    _QUOTED.pattern + "|"  # skip separators and even other instructions inside quoted copy
+    rf"(?P<sep>[.!?;] +|, +(?={_SCOPE})|,? (?:et|puis|and|then) +(?={_SCOPE}|"
+    r"(?:remplace[rz]?|replace|change[rz]?|ajoute[rz]?|add|insert)\b))")
+_EDIT_TEXT = re.compile(r'(?:(?:ajoute[rz]?|add|insert) (?:(?:le texte|la phrase|the text|the sentence) )?|'
+                        r'(?:remplace[rz]?|replace) [«“"]([^»”"]+)[»”"] (?:par|with) )[«“"]([^»”"]+)[»”"]')
+
+
+def _literal_edit(part, old, slides):
+    """Only direct requests for quoted text on one numbered slide. Never echo that text as instructions."""
+    scope = re.match(_SCOPE, part) or re.search(_SCOPE + "$", part)
+    if not scope:
+        return ""
+    command = (part[:scope.start()] + part[scope.end():]).strip(" ,:")
+    match = _EDIT_TEXT.fullmatch(command)
+    n = int(scope[1])
+    if not match or not 1 <= n <= len(slides) or len(slides) != len(old):
+        return ""
+    slide = slides[n - 1]
+    boxes = slide.get("boxes") or []
+    if slide.get("layout") == "custom" or any(len(str(b.get("text") or "")) >= 200 for b in boxes):
+        return ""  # custom shapes and truncated manifest excerpts are not proof of absence
+
+    def normal(s):
+        return " ".join(str(s).casefold().replace("’", "'").split())
+
+    def body(s):
+        labels = [b.get("text") or "" for b in s.get("boxes") or [] if b.get("role") != "number"]
+        return normal(" ".join([s.get("title") or "", *labels, *(s.get("data") or [])]))
+
+    wanted = normal(match[2])
+    if wanted in body(slide) or (match[1] and normal(match[1]) not in body(old[n - 1])):
+        return ""
+    reason = "appears only in the notes" if wanted in normal(slide.get("notes") or "") else "is missing"
+    return f"slide {n}: the requested quoted text {reason}. Add it visibly to that slide"
+
+
+def _revision_problems(text, old, slides):
+    """Check independent requests against their own slide. Do not infer new numbers across insertions."""
+    cuts = [(m.start(), m.end()) for m in _EDIT_PART.finditer(text) if m["sep"]] if len(old) == len(slides) else []
+    keep = re.search(r"\b(?:garde|keep|conserve|retain)\b[^.!?]*\bnotes?\b", _QUOTED.sub("…", text))
+    start = 0
+    shared = ""
+    for stop, following in [*cuts, (len(text), len(text))]:
+        part = text[start:stop].strip(" ,;.!?")
+        if shared and _EDIT_TEXT.fullmatch(part):
+            part = shared + ", " + part
+        scope = re.match(_SCOPE, part)
+        shared = scope[0] if scope and text[stop:following].strip(" ,") in ("et", "and", "then", "puis") else ""
+        start = following
+        instruction = _QUOTED.sub("…", part)
+        if re.search(r"\b(?:dans les notes|in (?:the )?(?:speaker )?notes|notes only)\b", instruction):
+            shared = ""
+            continue
+        if problem := _metric_edit(instruction, old, slides, keep_notes=bool(keep)) or _literal_edit(part, old, slides):
+            yield problem
 
 
 _CONCLUSION = re.compile(
@@ -675,8 +763,8 @@ def structure_problems(request: str, manifest: dict, previous: dict | None = Non
         hint = ("Use d.save(sources_slide=False) to keep credits and references in notes"
                 if slides[-1].get("layout") == "sources" else "Remove a redundant trailing d.closing()")
         problems.append(f"the last slide must be « {last} ». {hint}")
-    if old and (problem := _metric_edit(text, old, slides)):
-        problems.append(problem)
+    if old:
+        problems.extend(_revision_problems(text, old, slides))
     return problems
 
 

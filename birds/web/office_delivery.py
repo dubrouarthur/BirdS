@@ -196,6 +196,22 @@ def _office_info(tool, info, path, data):
         safe["rendered"] = bool(preview and preview.get("rendered"))
         if preview:
             out["preview"] = preview
+    elif ext in ("docx", "pptx") and info.get("preview_fkey") == execute._fkey(data):
+        # Only the sealed result of this exact copy. Rebuild the public preview
+        # rather than returning an internal call record or arbitrary media.
+        prev = info.get("preview") or {}
+        manifest = {"title": path.stem, "pages": prev.get("total")}
+        if ext == "pptx":
+            from pptx import Presentation
+
+            count = len(Presentation(BytesIO(data)).slides)
+            if count != len(prev.get("slides", [])):
+                return out
+            manifest["slides"] = [{"title": str(s.get("title") or "")[:160]} for s in prev["slides"]]
+        preview = _preview(info, {"rendered": True}, manifest, ext, data)
+        if preview:
+            out["preview"] = preview
+            safe["rendered"] = True
     return out
 
 

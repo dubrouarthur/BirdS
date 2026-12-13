@@ -15,7 +15,7 @@ import openpyxl
 import pytest
 from docx import Document
 
-from birds.harness import agentfirst, doccode, docrender, guard
+from birds.harness import agentfirst, doccode, docrender, guard, toolresult
 from birds.harness.config import Config, Context
 from tests.fixtures.local_runner import office_runner
 
@@ -173,6 +173,7 @@ def test_cover_edit_does_not_drop_the_body_or_prevent_standalone_export(cfg, tmp
 @LO
 def test_a_document_is_made_rendered_and_then_changed_as_its_next_version(cfg, tmp_path):
     ctx = _ctx(cfg, tmp_path)
+    ctx.vision = True
     text = doccode.run(None, {"code": WORD, "pdf": True}, _Run(), ctx, "docx")
     assert "File created" in text and "Les horaires" in text and "2 field(s)" in text
     docx, pdf = ctx.files
@@ -188,6 +189,7 @@ def test_a_document_is_made_rendered_and_then_changed_as_its_next_version(cfg, t
     assert pages and all(p.rstrip()[-1].isdigit() for p in pages)  # the contents' page numbers, filled
     prev = ctx.step_info["preview"]
     assert prev["kind"] == "document" and prev["v"] == 2 and prev["rendered"]
+    _assert_rendered_pages(text, prev)
     assert len(prev["pages"]) == ctx.step_info["document"]["pages"] >= 2
     assert all(prev["media"][p["img"]] for p in prev["pages"]) and "horaires" in json.dumps(prev["pages"])
     # the conversation's context names the document with its script; a follow-up changes it as its next version
@@ -219,13 +221,22 @@ def test_contents_match_a_wrapped_heading_and_leave_missing_entries_unset():
     assert docrender.toc_pages(pages, entries) == {"b": "3", "c": "4"}
 
 
+def _assert_rendered_pages(text, prev):
+    images = toolresult.images_of(text)
+    assert 1 <= len(images) <= 3
+    expected = {"data:image/jpeg;base64," + prev["media"][p["img"]] for p in prev["pages"]}
+    assert set(images) <= expected
+
+
 @LO
 def test_a_workbook_is_recalculated_and_its_errors_go_back_twice(cfg, tmp_path):
     ctx = _ctx(cfg, tmp_path, "Un suivi des dépenses du club avec un graphique")
+    ctx.vision = True
     text = doccode.run(None, {"code": EXCEL}, _Run(), ctx, "xlsx")
     assert "3 sheet(s)" in text and "recalculated" in text and "cotisation" in text
     prev = ctx.step_info["preview"]
     assert prev["pages"] and {p.get("label") for p in prev["pages"]} >= {"Synthèse", "Dépenses"}
+    _assert_rendered_pages(text, prev)
     wb = openpyxl.load_workbook(tmp_path / ctx.files[0])
     assert "Depenses" in wb["Dépenses"].tables and len(wb["Dépenses"]._charts) == 1
     # a division by an empty input: Bird's recalculation finds it; it goes back once, then the file is delivered

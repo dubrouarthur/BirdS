@@ -107,7 +107,7 @@ export async function sync(ctx, words = "", source = "bird", only = null) {
   if (!files.length) return null;
   try {
     const got = await api(ctx, "/api/code/project/commit", { project: p.id, files, words, source });
-    if (got.state) remember(ctx, got.state);
+    if (got.state && ctx.a.project === p) remember(ctx, got.state);
     if (got.commit) {
       announce(t("git.committed", { subject: got.commit.subject }));
       if (ui.aid === ctx.a.aid) ctx.render();
@@ -124,15 +124,16 @@ export async function sync(ctx, words = "", source = "bird", only = null) {
  *  editor read again from the new head (a new canvas version when they changed). */
 export async function refresh(ctx) {
   const p = ctx.a.project;
-  if (!p?.id) return;
+  const current = gd.refreshGuard(ctx);
+  if (!p?.id || !current()) return;
   try {
     const st = await api(ctx, "/api/code/project/state", { project: p.id });
-    const moved = st.head !== p.head;
-    remember(ctx, st);
-    if (moved) await reloadOpen(ctx, st, "git.committed");
+    if (!current() || st.project !== p.id) return;
+    if (st.head !== p.head) await reloadOpen(ctx, st, "git.committed", current);
+    else remember(ctx, st);
     ctx.render();
   } catch (e) {
-    if (e.status === 404) ui = { ...ui, aid: ctx.a.aid, lost: true };
+    if (current() && e.status === 404) ui = { ...ui, aid: ctx.a.aid, lost: true };
   }
 }
 
@@ -154,14 +155,17 @@ export async function recoverMedia(ctx, rev) {
     ctx.setFiles([], "", { media: got.media, repair: true });
 }
 
-async function reloadOpen(ctx, st, label) {
+async function reloadOpen(ctx, st, label, current) {
   const doc = ctx.doc();
   const open = ctx.files().map((f) => f.name);
   const known = new Set(st.files.map((f) => f.path));
   const paths = open.filter((p) => known.has(p));
-  if (!paths.length) return;
-  const got = await readFiles(ctx, st, paths);
-  if (ctx.doc() !== doc || ctx.a.project?.head !== st.head) return;
+  const got = paths.length && await readFiles(ctx, st, paths);
+  if (current) {
+    if (!current()) return;
+    remember(ctx, st);
+  } else if (ctx.doc() !== doc || ctx.a.project?.head !== st.head) return;
+  if (!got) return;
   const files = sources(got);
   const same = files.every((f) => ctx.files().find((x) => x.name === f.name)?.text === f.text);
   if (files.length && (!same || got.media))

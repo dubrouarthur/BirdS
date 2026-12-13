@@ -1,8 +1,7 @@
-// Loaded only when a page check includes screenshots.
 import { b64ToBytes, h, icon, t } from "./core.js";
 import { shotLabel } from "./pagecheck.js";
 
-// Only bounded JPEG frames from the runner, never a URL supplied by a page or agent.
+// Only bounded JPEG frames, never a URL.
 function jpeg(raw) {
   if (typeof raw !== "string" || raw.length > 300000 || raw.length % 4 || !/^\/9j\/[a-zA-Z0-9+/]+={0,2}$/.test(raw)) return;
   let b;
@@ -27,7 +26,11 @@ export function captures(list) {
   const valid = new Map();
   for (const p of Array.isArray(list) ? list.slice(0, 4) : []) {
     if (![360, 1280].includes(p?.width) || !["light", "dark"].includes(p.scheme)) continue;
-    const key = String(p.width) + (p.scheme === "dark" ? "-dark" : "");
+    let key = String(p.width) + (p.scheme === "dark" ? "-dark" : "");
+    if (p.phase !== undefined) {
+      if (p.phase !== "after" || key !== "1280") continue;
+      key += "-after";
+    }
     const blob = jpeg(p.jpeg);
     if (blob) valid.set(key, { key, blob, label: shotLabel(key) });
   }
@@ -44,7 +47,7 @@ export function activity(v, shots, measurements, visual) {
   const title = h("span");
   const strip = h("div", { class: "pc-strip" });
   const count = () => {
-    // The widget budget can omit a thumbnail even when Bird reviewed its full-size screenshot.
+    // Reviewed images may outnumber thumbnails.
     const viewed = v.looked.length;
     const key = viewed ? (viewed === 1 ? "pc.one" : "pc.viewed") : (shots.length === 1 ? "pc.capture" : "pc.shots");
     title.textContent = shots.length ? t(key, { n: viewed || shots.length }) : t("pc.details");
@@ -61,6 +64,10 @@ export function activity(v, shots, measurements, visual) {
       shots = shots.filter(s => s !== shot);
       count();
     }));
+    if (shot.key === "1280-after") {
+      button.classList.add("pc-after");
+      button.append(shot.label);
+    }
     strip.append(button);
   }
   const alert = v.defects?.length || v.status === "issues";

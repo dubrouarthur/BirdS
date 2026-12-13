@@ -14,7 +14,7 @@ from tests.test_atelier_turn import _stream, scenario  # noqa: F401
     ("en", "The bike is fixed.", "I changed the handlebar position in the code."),
 ])
 @pytest.mark.parametrize("case", ["slow", "missing", "no_flow", "start", "change", "add", "failed", "passed", "moved",
-                                  "visual_only"])
+                                  "visual_only", "skipped", "command", "repaired"])
 def test_game_claim_requires_a_final_check(scenario, tmp_path, monkeypatch, lang, claim, detail, case):  # noqa: F811
     args, _, _, ws = scenario
     repo = gitrepo.Repo.init(tmp_path / "bike.git")
@@ -48,6 +48,8 @@ def test_game_claim_requires_a_final_check(scenario, tmp_path, monkeypatch, lang
         report["interactive"] = True
         if case not in ("no_flow", "slow"):
             report["accept"] = {"status": "ran", "total": 1, "passed": int(case != "failed")}
+        if case == "skipped":
+            report["accept"]["skipped"] = 1
         if case in ("start", "change", "add"):
             report["interaction_kind"] = case
             report["card"]["looked"] = ["360"]
@@ -57,7 +59,13 @@ def test_game_claim_requires_a_final_check(scenario, tmp_path, monkeypatch, lang
 
     monkeypatch.setattr(atelier_turn, "Workspace", workspace)
     monkeypatch.setattr(atelier_page.Snapshot, "verify", verify)
-    _stream(ws, [], f"{claim} {detail}")
+    actions = []
+    if case in ("command", "repaired"):
+        actions = [("run_shell_command", {"command": "npm test"}, True),
+                   ("run_shell_command", {"command": "npm test" if case == "repaired" else "pytest"}, False)]
+    ready = "Le jeu est prêt !" if lang == "fr" else "The game is now ready!"
+    warning = "Vérifie les collisions." if lang == "fr" else "Check collisions."
+    _stream(ws, actions, f"{claim} {detail} **{ready}** {warning}")
     agent.cfg = SimpleNamespace()
     req.runner_ask = False
     req.atelier_turn = lambda **kw: atelier_turn.drive(**{**args, **kw})
@@ -65,9 +73,13 @@ def test_game_claim_requires_a_final_check(scenario, tmp_path, monkeypatch, lang
              "visual_edit": case in ("missing", "visual_only")}
     run = atelier_turn.attempt(agent, req, args["ctx"], extra, args["prompt"], [], lang, False)
     assert not run.report.get("engine_failure")
-    assert detail in run.answer
-    assert (claim in run.answer) == (case == "passed")
-    assert bool(run.report.get("atelier_incomplete")) == (case != "passed")
+    confirmed = case in ("passed", "repaired")
+    assert detail in run.answer and warning in run.answer
+    assert (claim in run.answer) == confirmed
+    assert (ready in run.answer) == confirmed
+    assert bool(run.report.get("atelier_incomplete")) != confirmed
+    if case == "command":
+        assert "code 9" in run.answer
     if case in ("slow", "no_flow", "failed", "moved"):
         assert "Page vérifiée" not in run.answer and "Page checked in a browser" not in run.answer
     if case == "slow":
@@ -93,6 +105,8 @@ def test_game_claim_requires_a_final_check(scenario, tmp_path, monkeypatch, lang
 @pytest.mark.parametrize("claim", [
     "Le vélo est **corrigé**.", "J’ai vérifié le rendu.", "Le jeu fonctionne désormais.",
     "The bike has been fixed.", "The bike is now working.", "The screenshot shows the rider after clicking Play.",
+    "J’ai corrigé la collision.", "Tout fonctionne parfaitement !", "Le jeu est enfin prêt à jouer !",
+    "I’ve fixed the collision.", "Everything works now!", "The game’s ready to play!",
 ])
 def test_only_the_unsupported_verdict_is_removed(claim):
     detail = "J’ai modifié le calcul. Je ne peux pas confirmer que le vélo est corrigé."
@@ -100,6 +114,32 @@ def test_only_the_unsupported_verdict_is_removed(claim):
     code = f"\x60{claim}\x60\n\x60\x60\x60\n{claim}\n\x60\x60\x60"
     text = f"{detail} {claim} {caveat}\n{code}"
     assert atelier_turn._without_verdict(text, unsaved=False, unconfirmed_page=True) == f"{detail} {caveat}\n{code}"
+
+
+@pytest.mark.parametrize("lang,claim,warning", [
+    ("fr", "J’ai corrigé le jeu, mais", "la collision reste à tester."),
+    ("en", "I fixed the game, but", "the collision still needs testing."),
+    ("fr", "J’ai corrigé `game.js`, mais", "je ne peux pas confirmer le résultat."),
+    ("en", "I fixed `game.js`, but", "I can't confirm the outcome."),
+])
+def test_command_failure_preserves_caveat_on_same_line(scenario, lang, claim, warning):  # noqa: F811
+    args, _, _, ws = scenario
+    _stream(ws, [("run_shell_command", {"command": "npm test"}, True)], f"{claim} {warning}")
+    run, _ = atelier_turn.drive(**{**args, "lang": lang})
+    assert run.report["atelier_incomplete"] and "code 9" in run.answer
+    assert claim not in run.answer and warning.lower() in run.answer.lower()
+
+
+@pytest.mark.parametrize("answer,expected", [
+    ("Le jeu est prêt : la vitesse augmente à chaque tour.", "La vitesse augmente à chaque tour."),
+    ("The speed increases each turn — everything works as expected.", "The speed increases each turn."),
+    ("Le jeu n’est pas prêt. Est-ce que tout fonctionne ?", None),
+    ("I can't confirm whether the game is ready. Is everything working?", None),
+    ("« Avertissement : le jeu est prêt ! »", None),
+    ("> Example: the game is ready!", None),
+])
+def test_conditional_and_quoted_statements_are_not_verdicts(answer, expected):
+    assert atelier_turn._without_verdict(answer, unsaved=False, unconfirmed_page=True) == (expected or answer)
 
 
 def test_preview_prompt_distinguishes_changed_pixels_from_an_application_outcome(scenario, monkeypatch):  # noqa: F811
@@ -110,4 +150,5 @@ def test_preview_prompt_distinguishes_changed_pixels_from_an_application_outcome
     atelier_turn.drive(**args)
     assert '"expect":{"gone":"Jouer"}' in spec["system_prompt"]
     assert '"expect":{"changed":true}' in spec["system_prompt"]
-    assert "Screenshots are taken before" in spec["system_prompt"]
+    assert "Only screenshots explicitly marked phase=after show the result" in spec["system_prompt"]
+    assert "test gameplay beyond Start" in spec["system_prompt"]

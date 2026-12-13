@@ -23,6 +23,11 @@ def delivered_previews(run) -> tuple[dict, str | None]:
             name = (info.get("office") or {}).get("file")
             if name and f"bird_out/{name}" in files and Path(name).suffix.lower() in (".docx", ".pptx"):
                 revision = f"bird_out/{name}"
+                matched.pop(revision, None)
+                preview = info.get("preview")
+                if (isinstance(preview, dict) and preview.get("rendered") is True
+                        and preview.get("kind") == _TYPES[Path(name).suffix.lower()]):
+                    matched[revision] = preview
             continue
         if tool not in _LEGACY and tool not in _NATIVE:
             continue
@@ -48,33 +53,41 @@ def delivered_previews(run) -> tuple[dict, str | None]:
 
 def render_revision(entry, cfg, ctx, lang) -> dict | None:
     """At most one new rendering per turn, only for a native Office edit that has no preview of its own."""
+    try:
+        raw = base64.b64decode(entry["data"], validate=True)
+    except (ValueError, KeyError, TypeError):
+        return None
+    return render_copy(entry["name"], raw, cfg, lang, lambda: 0 if ctx.cancel.is_set() else ctx.seconds_left())
+
+
+def render_copy(name, raw, cfg, lang, remaining) -> dict | None:
+    """Render the checked output bytes in a fresh directory, within the current turn's budget."""
     from birds.harness import runner
 
     if (not runner.configured(cfg) or getattr(cfg, "runner_ask", None) is not False
-            or ctx.cancel.is_set() or ctx.seconds_left() < 60):
+            or remaining() < 60):
         return None
     try:
         from birds.canvas import officecode
         from birds.harness import deckrender, docrender
 
-        ext = Path(entry["name"]).suffix.lower().lstrip(".")
+        ext = Path(name).suffix.lower().lstrip(".")
         if ext not in ("docx", "pptx"):
             return None
-        raw = base64.b64decode(entry["data"], validate=True)
         if officecode.validate(raw, ext):
             return None
         # A fresh isolated directory prevents collisions with previous generations, uploads or console jobs.
         session, src = secrets.token_hex(20), "out." + ext
         runner.put_file(cfg, session, src, raw)
-        if ctx.cancel.is_set() or ctx.seconds_left() < 45:
+        if remaining() < 45:
             return None
         res = runner.execute(cfg, docrender.program(src, lang, keep_pdf=False), session=session, timeout=25)
-        if res.get("exit_code") != 0 or ctx.cancel.is_set():
+        if res.get("exit_code") != 0 or remaining() <= 0:
             return None
         render = docrender.unpack(runner.get_file(cfg, session, "render.zip"))
         if not render.jpegs or len(render.jpegs) != min(render.pages, docrender.MAX_PAGES):
             return None
-        title = Path(entry["name"]).stem
+        title = Path(name).stem
         if ext == "pptx":
             slides = [{"title": " ".join(t.split())[:160]} for t in render.texts]
             preview = deckrender.preview({"title": title, "slides": slides}, render.jpegs)

@@ -64,6 +64,62 @@ def test_plan_outage_does_not_grant_access_or_charge_twice(monkeypatch, failure)
             res = c.post("/api/chat", json=MSG)
             assert res.status_code == 503 and res.json()["detail"]["code"] == "plan_unavailable"
         assert not reached and len([m for _, m, *_ in db.operations if m > 0]) <= 1
+        assert db.usage[db.user_id(EMAIL), DAY] == [0, 0]
+
+
+@pytest.mark.parametrize("receipt", ["no_plan", "refused", "bad_count", "inconsistent", "lost", "undo_lost"])
+def test_missing_policy_reverses_only_a_confirmed_reservation_once(monkeypatch, receipt):
+    app, db = make(Plans())
+    reached = []
+    monkeypatch.setattr(Model, "run", lambda *a: reached.append(True))
+    with TestClient(app) as c:
+        sign_in(c)
+        key = db.user_id(EMAIL), DAY
+        db.usage[key] = [7 if receipt == "refused" else 3, 1]
+        original = db.rpc
+
+        def rpc(name, args):
+            res = original(name, args)
+            if name != "bird_plan_usage":
+                return res
+            if receipt == "lost" or (receipt == "undo_lost" and args["dm"] < 0):
+                raise httpx.ReadTimeout("Lost receipt")
+            data = res.json()
+            data.pop("plan")
+            if receipt == "bad_count":
+                data["m"] = True
+            if receipt == "inconsistent":
+                data["scope"] = "messages"
+            return httpx.Response(200, json=data)
+
+        monkeypatch.setattr(db, "rpc", rpc)
+        for _ in range(2):
+            res = chat(c, "Équipe", agent="on")
+            assert res.status_code == 503 and res.json()["detail"]["code"] == "plan_unavailable"
+        assert not reached
+        undo = receipt in ("no_plan", "undo_lost")
+        changes = [(m, a) for _, m, a, *_ in db.operations if m or a]
+        assert changes == ([(1, 1), (-1, -1)] if undo else [(1, 1)])
+        assert db.usage[key] == ([3, 1] if undo else [7, 1] if receipt == "refused" else [4, 2])
+
+
+def test_malformed_plan_at_auto_start_refunds_mission_and_message_during_pause(monkeypatch):
+    app, db = make(Plans())
+    launched = []
+
+    def run(self, request, ctx):
+        db.plan["access"] = {"agent": "bad value"}
+        ctx.emit({"type": "agent_start"})
+        launched.append(True)
+
+    monkeypatch.setattr(Model, "run", run)
+    with TestClient(app) as c:
+        sign_in(c)
+        res = chat(c, "Lance mon équipe", agent="auto")
+        assert not launched and any(e.get("code") == "plan_unavailable" for e in events(res))
+        assert chat(c).status_code == 503
+        assert db.usage[db.user_id(EMAIL), DAY] == [0, 0]
+        assert [(m, a) for _, m, a, *_ in db.operations if m or a] == [(1, 0), (0, 1), (0, -1), (-1, 0)]
 
 
 def test_downgrade_between_chat_and_auto_start_refunds_both(monkeypatch):

@@ -145,6 +145,25 @@ test("the screenshots the model looked at, as a note in words; anything else in 
   state.prefs.lang = "fr";
 });
 
+test("after action is one reviewed image, never evidence of a width, a click or an extra check", () => {
+  const looked = ["1280-after", "1280-after", "360-after", "1280-dark-after", ["1280-after"], "1280-<private>"];
+  const w = { ...VERIFIED, clicked: 0, widths: [360], looked, previews: [{ width: 1280, phase: "after", jpeg: "private" }] };
+  for (const [lang, label] of [["fr", "Après action · 1 280 px"], ["en", "After action · 1,280 px"]]) {
+    state.prefs.lang = lang;
+    assert.equal(sp(pc.shotLabel("1280-after")), label);
+    const v = pageCheckView(w);
+    assert.deepEqual(v.looked, ["1280-after"]);
+    assert.equal(v.status, "issues");
+    assert.deepEqual(v.rows, pageCheckView({ ...w, looked: [], previews: [] }).rows);
+    assert.match(v.rows[0].text, /1280 px/);
+    const text = pageCheckText(w);
+    assert.ok(text.includes(label));
+    assert.doesNotMatch(text, /private|click|clic|1280-after/);
+    assert.equal(pageCheckView({ ...w, review_state: "unavailable" }).seen, undefined);
+  }
+  state.prefs.lang = "fr";
+});
+
 test("the card is a harness module", async () => {
   const src = await import("node:fs").then((fs) => fs.readFileSync(new URL("../../birds/web/static/modules.js", import.meta.url), "utf8"));
   assert.match(src, /pagecheck: renderPageCheck/);
@@ -180,6 +199,13 @@ test("page previews accept only bounded local JPEG frames in known viewports, wi
   const accepted = captures([p, p, dark, { ...p, width: 1280 }, { ...dark, width: 1280 }]);
   assert.deepEqual(accepted.map(s => s.key), ["360", "360-dark", "1280"]);
   assert.ok(accepted.every(s => s.blob.type === "image/jpeg"));
+  const desktop = { ...p, width: 1280 }, after = { ...desktop, phase: "after" };
+  assert.deepEqual(captures([p, desktop, after, dark]).map(s => s.key), ["360", "1280", "1280-after", "360-dark"]);
+  assert.deepEqual(captures([after, after, desktop]).map(s => s.key), ["1280-after", "1280"]);
+  for (const phase of ["before", "load", "after-dark", null, 0, "", ["after"], "<private>"])
+    assert.deepEqual(captures([{ ...desktop, phase }]), []);
+  assert.deepEqual(captures([{ ...after, width: 360 }, { ...after, scheme: "dark" },
+    { ...after, jpeg: "https://example.org/a.jpg" }]), []);
   const wide = Buffer.from(jpeg, "base64");
   const frame = wide.indexOf(Buffer.from([255, 192]));
   assert.ok(frame > 0);

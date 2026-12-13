@@ -254,6 +254,21 @@ test("highlighter: every language, every line self-contained", () => {
   assert.match(highlight(samples.excel, "excel").join(""), /<span class="tk-ref">&#39;Ma feuille&#39;!\$A\$1:\$C\$9<\/span>/);
 });
 
+test("the final line, blank lines and quoted variables survive the highlighter's line boundary", () => {
+  const snippet = 'echo "a<&$HOME\n$USER > b"';
+  const code = "\n".repeat(1998) + snippet;
+  const painted = highlight(code, "bash");
+  assert.equal(painted.length, 2000);
+  assert.equal(painted[0], "");
+  assert.match(painted[1998], /&lt;&amp;.*tk-var.*\$HOME/);
+  assert.match(painted[1999], /tk-var.*\$USER.*&gt; b&quot;<\/span>$/);
+  const plain = highlight(code + "\n", "bash");
+  assert.equal(plain.length, 2001);
+  assert.equal(plain[2000], "");
+  assert.equal(plain[1999], "$USER &gt; b&quot;");
+  assert.deepEqual(highlight("", "python"), [""]);
+});
+
 test("highlighter fuzz: hostile and broken input stays escaped text", () => {
   const nasty = ["</span><script>alert(1)</script>", '"unterminated', "'''open", "/* never closed", "<<EOF\nno end", "x".repeat(10_000), "\u0000\u0001"];
   for (const lang of ["python", "javascript", "sql", "json", "bash", "html", "css", "excel", "yaml"])

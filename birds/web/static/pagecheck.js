@@ -8,7 +8,7 @@ const FR = {
   "pc.one": "1 image vue",
   "pc.shots": "{n} captures",
   "pc.capture": "1 capture",
-  "pc.open": "Agrandir la capture de {shot}",
+  "pc.open": "Agrandir la capture « {shot} »",
   "pc.in": "Zoom avant",
   "pc.out": "Zoom arrière",
   "pc.close": "Fermer",
@@ -45,6 +45,7 @@ const FR = {
   "pc.looked": "Relue en image par Bird : {shots}",
   "pc.seen": "Retouchée après relecture en image : {r} passage(s)",
   "pc.shot.dark": "{w} px en mode sombre",
+  "pc.after": "Après action · 1 280 px",
   "pc.at": "{file}, ligne {line}",
   "pc.ok": "Réussi :",
   "pc.and": "et",
@@ -65,7 +66,7 @@ const EN = {
   "pc.one": "1 image viewed",
   "pc.shots": "{n} screenshots",
   "pc.capture": "1 screenshot",
-  "pc.open": "Enlarge {shot} screenshot",
+  "pc.open": "Enlarge screenshot “{shot}”",
   "pc.in": "Zoom in",
   "pc.out": "Zoom out",
   "pc.close": "Close",
@@ -102,6 +103,7 @@ const EN = {
   "pc.looked": "Looked over in screenshots by Bird: {shots}",
   "pc.seen": "Touched up after looking at the screenshots: {r} round(s)",
   "pc.shot.dark": "{w} px in dark mode",
+  "pc.after": "After action · 1,280 px",
   "pc.at": "{file}, line {line}",
   "pc.ok": "Passed:",
   "pc.and": "and",
@@ -123,7 +125,8 @@ for (const [k, v] of Object.entries(EN)) STRINGS.en[k] ??= v;
 const REASONS = new Set(["runner_off", "runner_down", "no_browser", "busy", "quota", "time", "failed", "not_page"]);
 const fmt = (s, vars) => String(s).replace(/\{(\w+)\}/g, (_, k) => (k in vars ? String(vars[k]) : ""));
 const num = (v) => (Number.isFinite(Number(v)) ? Math.max(0, Math.round(Number(v))) : 0);
-export const shotLabel = key => key.endsWith("-dark") ? fmt(t("pc.shot.dark"), { w: key.split("-")[0] }) : key + " px";
+export const shotLabel = key => key === "1280-after" ? t("pc.after") :
+  key.endsWith("-dark") ? fmt(t("pc.shot.dark"), { w: key.split("-")[0] }) : key + " px";
 const defects = new Set(["overflow", "overlap", "contrast", "clipped", "spacing", "readability", "hierarchy", "missing"]);
 
 export function pageCheckView(w) {
@@ -167,7 +170,7 @@ export function pageCheckView(w) {
   else if (num(w.rounds)) view.notes.push(fmt(t("pc.tried"), { r: num(w.rounds) }));
   const unavailable = ["unavailable", "skipped"].includes(w.review_state);
   const keys = !unavailable && Array.isArray(w.looked) ? w.looked.slice(0, 8) : [];
-  view.looked = [...new Set(keys.filter(k => typeof k === "string" && /^(360|1280)(-dark)?$/.test(k)))];
+  view.looked = [...new Set(keys.filter(k => typeof k === "string" && /^((360|1280)(-dark)?|1280-after)$/.test(k)))];
   if (view.looked.length) {
     view.seen = fmt(t("pc.looked"), { shots: view.looked.map(shotLabel).join(", ") });
     const issues = Array.isArray(w.review) ? w.review.slice(0, 8) : [];
@@ -230,7 +233,7 @@ export function renderPageCheck(w) {
     source,
   );
   if (!v.looked || !Array.isArray(w.previews) || !w.previews.length) return fallback();
-  const slot = h("div", { "aria-busy": "true" });
+  const slot = h("div", { class: "pc-slot", "aria-busy": "true" });
   Promise.all([import("./pagecheck-preview.js"), sheet("pagecheck.css")]).then(([m]) => {
     const shots = m.captures(w.previews);
     slot.replaceChildren(shots.length ? m.activity(v, shots, [rows, items, ...notes, source], visual) : fallback());

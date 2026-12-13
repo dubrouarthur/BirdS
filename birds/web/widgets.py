@@ -424,8 +424,16 @@ def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: by
 
         before = _size(card)
         limited = []
-        for p in previews[:3]:
-            if (not isinstance(p, dict) or set(p) != {"width", "scheme", "jpeg"}
+        for p in previews[:4]:
+            if not isinstance(p, dict):
+                continue
+            fields = {"width", "scheme", "jpeg"}
+            if "phase" in p:
+                if (p["phase"] != "after" or p.get("width") != 1280 or p.get("scheme") != "light"
+                        or any("phase" in frame for frame in limited)):
+                    continue
+                fields.add("phase")
+            if (set(p) != fields
                     or (p["width"], p["scheme"]) not in PREVIEW_VIEWS or not isinstance(p["jpeg"], str)
                     or len(p["jpeg"]) > PREVIEW_CHARS or not is_data_image("data:image/jpeg;base64," + p["jpeg"])):
                 continue
