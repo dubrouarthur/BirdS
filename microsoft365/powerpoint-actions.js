@@ -1,4 +1,6 @@
 // PowerPointApi 1.10. The plan holds only plain data between the preview and the user's click.
+import { revisionScope } from "./action-preview.js";
+
 const fields = ["id", "creationId", "name", "type", "level", "visible", "rotation", "left", "top", "width", "height"];
 const textTypes = ["TextBox", "GeometricShape", "Placeholder"];
 const validId = value => typeof value === "string" && !!value.trim();
@@ -267,14 +269,15 @@ async function verify(ctx, state, result, ids, drawn) {
 }
 
 export async function preparePowerPoint(actions) {
-  const plan = parse(actions);
+  let plan = parse(actions);
+  const sameScope = revisionScope(actions);
   let snapshot, result;
   try {
     snapshot = await globalThis.PowerPoint.run(ctx => inspect(ctx, plan));
     result = layout(plan, snapshot);
   } catch { throw new Error("unsupported"); }
   let spent = false;
-  return async () => {
+  const apply = async () => {
     if (spent) throw new Error("changed");
     spent = true;
     let writing = false;
@@ -317,4 +320,14 @@ export async function preparePowerPoint(actions) {
       });
     } catch { throw new Error(writing ? "verify" : "changed"); }
   };
+  // Return only a copy of the proposed slides, never the existing shapes.
+  apply.slides = () => ({ w:snapshot.w, h:snapshot.h, slides:JSON.parse(JSON.stringify(result.slides)) });
+  apply.revise = next => {
+    if (spent) throw new Error("changed");
+    const updated = parse(next);
+    sameScope(next);
+    result = layout(updated, snapshot);
+    plan = updated;
+  };
+  return apply;
 }

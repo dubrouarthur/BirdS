@@ -45,7 +45,7 @@ from docx.oxml.ns import qn
 from docx.shared import Cm, Emu, Pt, RGBColor
 
 __all__ = ["Doc", "DocError", "THEMES", "KINDS"]
-WORD_LAYOUT = 2  # doccode pins this to 1 when the user revises a file made with the previous styles.
+WORD_LAYOUT = 3  # doccode pins old scripts to their original pagination and table geometry.
 
 # ---------------------------------------------------------------- design tokens
 # the palettes of birddeck.THEMES (tests/test_birddoc.py checks they are equal): one Bird look, decks and documents
@@ -209,6 +209,56 @@ def _column_total(header: str, values: list, lang: str) -> str:
     if prefix:
         return unit + (" " if unit.isalpha() else "") + text
     return text + (" " + unit if unit else "")
+
+
+def _quantity(text: str) -> bool:
+    """Alignment only. Never feed an inferred quantity into a calculation."""
+    text = text.strip().removeprefix("**").removesuffix("**").strip()
+    return bool(re.fullmatch(
+        r"[+−-]?\s*(?:[$£€]|USD|EUR|GBP)?\s*\d+(?:[., \xa0\u202f]\d+)*"
+        r"(?:\s*(?:%|[$£€]|USD|EUR|GBP|k€|M€|Md€|h|j|ans?|kg|t|km|m²|m|pts?))?", text))
+
+
+def _table_weights(header, columns, totals, numeric, page_cm):
+    """Reserve room for intact words and amounts before giving prose the space left on the page."""
+    # Approximate Arial advances in em. Include both 5 pt insets and a rounding allowance.
+    advances = {c: w for w, chars in ((.28, " ilIjt.,:;/'\xa0\u202f"), (.34, "fr()"), (.72, "ABCDEFGHKLNOPQRSTUVXYZ"),
+                                     (.9, "MWmw%")) for c in chars}
+
+    def points(text, bold):
+        scale = (SIZE["small"] + .5) * (1.07 if bold else 1)
+        return 12 + scale * sum(advances.get(c, .57) for c in text)
+
+    available = page_cm * 72 / 2.54
+    minimum, preferred = [], []
+    for j, col in enumerate(columns):
+        width = full = 36
+        for i, text in enumerate((header[j], *col, totals[j])):
+            bold = i in (0, len(col) + 1) or (j == 0 and len(header) > 2) or "**" in text
+            text = text.replace("**", "")
+            full = max(full, points(text, bold))
+            if not numeric[j]:
+                for word in re.split(r"[ \t\r\n]+", text):
+                    width = max(width, points(word, bold))
+        # A long identifier should not consume all the space needed by neighbouring columns.
+        minimum.append(min(130, full if numeric[j] else width))
+        preferred.append(min(310, full))
+    # At high density let prose wrap first, then share any unavoidable compression.
+    if sum(minimum) > available:
+        spare = available - 36 * len(header)
+        weights = [36] * len(header)
+        for numbers in (True, False):
+            ids = [j for j, n in enumerate(numeric) if n == numbers]
+            need = sum(minimum[j] - 36 for j in ids)
+            factor = min(1., spare / (need or 1))
+            for j in ids:
+                weights[j] += (minimum[j] - 36) * factor
+            spare = max(0., spare - need)
+        return weights
+    if sum(preferred) <= available:
+        return preferred
+    fraction = (available - sum(minimum)) / (sum(preferred) - sum(minimum))
+    return [lo + (hi - lo) * fraction for lo, hi in zip(minimum, preferred, strict=True)]
 
 
 # ---------------------------------------------------------------- low-level XML helpers
@@ -1139,6 +1189,13 @@ class Doc:
         numeric = [bool(totals[j]) or (any(_num(v) for v in col)
                    and all(_num(v) or NUMERIC.match(str(v)) or not str(v).strip() for v in col))
                    for j, col in enumerate(columns)]  # fmt: skip
+        designed = self.editorial and WORD_LAYOUT >= 3
+        if designed:
+            shown = [[self._show(v) for v in col] for col in columns]
+            for j, col in enumerate(shown):
+                values = [value for value in col if value.strip() not in ("", "—", "–", "-")]
+                if values and all(_quantity(value) for value in values):
+                    numeric[j] = True
         if total and totals:
             totals[0] = str(total) if isinstance(total, str) else self.w["total"]
         if title:
@@ -1150,17 +1207,23 @@ class Doc:
         t = self.doc.add_table(rows=n_rows, cols=max(1, len(header)))
         t.alignment = WD_TABLE_ALIGNMENT.CENTER
         t.autofit = False
-        _cell_margins(t, 50, 50, 100, 100)
+        padding = 80 if designed and len(rows) <= 8 else 50
+        _cell_margins(t, padding, padding, 100, 100)
         _borders(t._tbl.tblPr, "tblBorders", {"top": None, "left": None, "right": None, "insideV": None,
                                               "bottom": (8, self.c["head"]), "insideH": (4, self.c["hair"])})  # fmt: skip
         ws = list(widths or [])
         if len(ws) != len(header) or not all(_num(x) and x > 0 for x in ws):
-            ws = [max(4, min(30, max([len(header[j]), len(totals[j])] + [len(self._show(v)) for v in col])))
-                  for j, col in enumerate(columns)]
+            if designed:
+                ws = _table_weights(header, shown, totals, numeric, self.text_w)
+            else:
+                ws = [max(4, min(30, max([len(header[j]), len(totals[j])] + [len(self._show(v)) for v in col])))
+                      for j, col in enumerate(columns)]
         tot = float(sum(ws)) or 1.0
         _widths(t, [self.text_w * wj / tot for wj in ws])
         for j, (h, c) in enumerate(zip(header, t.rows[0].cells, strict=True)):
             _shade(c, self.c["head"])
+            if designed:
+                c.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
             p = c.paragraphs[0]
             p.paragraph_format.space_after = Pt(0)
             p.alignment = WD_ALIGN_PARAGRAPH.RIGHT if numeric[j] else WD_ALIGN_PARAGRAPH.LEFT
@@ -1176,6 +1239,8 @@ class Doc:
                 self._check(where, "cell", v)
                 if i % 2 == 0:
                     _shade(c, self.c["tint"])
+                if designed:
+                    c.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
                 p = c.paragraphs[0]
                 p.paragraph_format.space_after = Pt(0)
                 p.alignment = WD_ALIGN_PARAGRAPH.RIGHT if numeric[j] else WD_ALIGN_PARAGRAPH.LEFT
@@ -1185,6 +1250,8 @@ class Doc:
             if self.editorial:
                 _no_split(t.rows[i])
             for j, c in enumerate(t.rows[i].cells):
+                if designed:
+                    _borders(c._tc.get_or_add_tcPr(), "tcBorders", {"top": (8, self.c["accent"])})
                 _shade(c, self.c["soft"])
                 p = c.paragraphs[0]
                 p.paragraph_format.space_after = Pt(0)

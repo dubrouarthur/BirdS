@@ -379,7 +379,9 @@ async function model(browser, opts) {
   await p.fill("#composer-input", "Bonjour");
   await p.keyboard.press("Control+Enter");
   await p.waitForSelector(".notice[data-error='endpoint_down']");
-  const card = await p.locator(".notice").last().innerText();
+  // The composer's unsaved-chat banner can also be present outside the reply.
+  const notice = p.locator(".turn-bird .notice").last();
+  const card = await notice.innerText();
   check(
     !/quelques minutes|few minutes|Hugging Face/.test(card),
     `${tag}: no delay promised, no infrastructure named`,
@@ -389,9 +391,7 @@ async function model(browser, opts) {
       card.includes(fr ? "Votre message est conservé." : "Your message is saved."),
     `${tag}: the card explains that the models are paused and the message is saved`,
   );
-  const acts = await p
-    .locator(".notice")
-    .last()
+  const acts = await notice
     .locator(".notice-actions [data-act]")
     .evaluateAll((b) => b.map((x) => x.dataset.act));
   check(
@@ -405,7 +405,7 @@ async function model(browser, opts) {
   await p.screenshot({ path: path.join(SHOTS, `model-paused-${tag}.png`) });
   await p.locator('[data-act="notify"]').click();
   check(
-    /30 s/.test(await p.locator(".notice").last().innerText()),
+    /30 s/.test(await notice.innerText()),
     `${tag}: « Me prévenir » says it checks every 30 s`,
   );
   await p.locator('[data-act="stop-wait"]').click();
@@ -414,7 +414,7 @@ async function model(browser, opts) {
   await p.fill("#composer-input", "Encore");
   await p.keyboard.press("Control+Enter");
   await p.waitForSelector(".notice [data-until]");
-  const r = await p.locator(".notice").last().innerText();
+  const r = await notice.innerText();
   check(
     !/HTTP 429/.test(r.split(fr ? "Détails" : "Technical")[0]) &&
       /demandes|requests/.test(r),
@@ -431,8 +431,8 @@ async function model(browser, opts) {
   const before = p.chats.length;
   await p.fill("#composer-input", "Encore une fois");
   await p.keyboard.press("Control+Enter");
-  await p.waitForFunction(() => /déjà en cours|already running/.test([...document.querySelectorAll(".notice")].pop()?.innerText || ""));
-  const rc = await p.locator(".notice").last().innerText();
+  await p.waitForFunction(() => /déjà en cours|already running/.test([...document.querySelectorAll(".turn-bird .notice")].pop()?.innerText || ""));
+  const rc = await notice.innerText();
   await p.screenshot({ path: path.join(SHOTS, `model-busy-${tag}.png`) });
   // the card's primary button (« Passer sur Bird local ») reads: its words against its own background, WCAG AA
   const ratio = await p.evaluate(() => {

@@ -1,7 +1,7 @@
 // A conversation belongs to one open task pane. No workbook or chat data goes into web storage.
 import {captureRange,verifyRange} from "./excel-context.js";
 import {renderReply} from "./chat-reply.js";
-import {budgetTable,sumExcel} from "./action-preview.js";
+import {budgetTable,previewActions,rateDecimals,sumExcel} from "./action-preview.js";
 
 const glyphs={
   add:"M12 5v14M5 12h14",send:"M12 19V5m-6 6 6-6 6 6",stop:"M6 6h12v12H6z",
@@ -30,6 +30,109 @@ function control(el,name,label){
   el.replaceChildren(icon(name));el.title=label;el.setAttribute("aria-label",label);return el;
 }
 
+// Use the very geometry the adapter will write. Native fonts and autofit
+// still depend on the Office host, so the complete copy stays available.
+function slideSample({w,h},slide){
+  const frame=node("div","ec-slide");
+  frame.setAttribute("aria-hidden","true");
+  frame.style.aspectRatio=w+" / "+h;
+  frame.style.backgroundColor=slide.background;
+  for(const part of slide.parts){
+    const shape=node("span","",part.text);
+    const {left,top,width,height}=part.rect;
+    Object.assign(shape.style,{left:left/w*100+"%",top:top/h*100+"%",width:width/w*100+"%",height:height/h*100+"%"});
+    if(part.kind){
+      shape.style.backgroundColor=part.color;
+      if(part.kind==="Parallelogram")shape.style.clipPath="polygon(20% 0,100% 0,80% 100%,0 100%)";
+    }else{
+      shape.style.color=part.color;
+      shape.style.fontSize=part.size/w*100+"cqw";
+      shape.style.fontWeight=part.bold?"700":"400";
+      shape.style.textAlign=part.alignment.toLowerCase();
+      shape.style.justifyContent=({Top:"start",Middle:"center",Bottom:"end"})[part.vertical];
+    }
+    frame.append(shape);
+  }
+  return frame;
+}
+
+// One draft at a time. Nothing in this dialog is sent to the agent.
+function editProposal(action,cell,tr,commit){
+  const dialog=node("dialog","ec-edit");
+  const title=node("h2","",tr("Modifier l’aperçu","Edit preview"));
+  title.id="ec-edit-title";
+  dialog.setAttribute("aria-labelledby",title.id);
+  dialog.append(title);
+  const fields=[];
+  function field(label,initial,options){
+    const input=node(options?"select":"textarea");
+    if(options)for(const [value,text] of Object.entries(options))input.add(new Option(text,value));
+    else input.rows=initial.length>80?5:2;
+    input.autocomplete="off";
+    input.dir="auto";
+    input.value=initial;
+    const group=node("label","",label);
+    group.append(input);
+    dialog.append(group);
+    fields.push(input);
+    return input;
+  }
+  let update;
+  if(cell){
+    const [row,column]=cell;
+    const original=action.rows[row][column];
+    const numeric=typeof original==="number";
+    const label=tr("Ligne ","Row ")+(row+1)+tr(" · Colonne "," · Column ")+(column+1);
+    const edit=field(label,String(original));
+    if(numeric)edit.inputMode="decimal";
+    update=()=>{
+      const rows=action.rows.map(r=>r.slice());
+      let value=edit.value;
+      if(numeric){
+        const decimal=value.trim().replace(",",".");
+        if(!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(decimal) ||
+           !Number.isFinite(Number(decimal)) || (Number(decimal)===0 && /[1-9]/.test(decimal.split(/[eE]/)[0])))
+          throw new Error("number");
+        value=Number(decimal);
+      }
+      rows[row][column]=value;
+      return {...action,rows};
+    };
+  }else{
+    const slide=action.op==="add_slide";
+    const styles=slide?
+      {cover:tr("Couverture","Cover"),content:tr("Contenu","Content"),highlight:tr("Mise en avant","Highlight")}:
+      action.op==="append_text"?
+      {title:tr("Titre","Title"),heading1:tr("Titre 1","Heading 1"),heading2:tr("Titre 2","Heading 2"),body:tr("Corps de texte","Body")}:
+      {heading:tr("Titre","Heading"),body:tr("Corps de texte","Body"),caption:tr("Légende","Caption")};
+    const heading=slide?field(tr("Titre","Title"),action.title):null;
+    const text=field(tr("Texte","Text"),slide?action.body:action.text);
+    const style=field(slide?tr("Disposition","Layout"):tr("Style","Style"),action.style,styles);
+    update=()=>({...action,style:style.value,...(slide?{title:heading.value,body:text.value}:{text:text.value})});
+  }
+  dialog.append(node("p","note",tr("Seul l’aperçu change. Vos retouches restent ici.",
+    "Only the preview changes. Your edits stay here.")));
+  const cancel=node("button","",tr("Annuler","Cancel")),save=node("button","primary",tr("Actualiser","Update"));
+  const buttons=node("div","row"),warning=node("p","ec-edit-error");
+  warning.setAttribute("role","alert");
+  buttons.append(cancel,save);dialog.append(warning,buttons);
+  dialog.oninput=()=>{warning.textContent=""};
+  cancel.onclick=()=>dialog.close();
+  save.onclick=()=>{
+    try {commit(update());dialog.close()}
+    catch(e){
+      warning.textContent=fields.some(f=>!f.value.trim())?tr("Renseignez le champ vide.","Fill in the empty field."):
+        e.message==="number"?tr("Saisissez un nombre.","Enter a number."):
+        cell?tr("Vérifiez la valeur. Les formules ne sont pas acceptées.","Check the value. Formulas are not supported."):
+        tr("Vérifiez la longueur du texte et retirez les sauts de ligne.","Check the text length and remove line breaks.");
+      fields.find(field=>!field.value.trim() || field.value.includes("\n"))?.focus();
+    }
+  };
+  dialog.onclose=()=>dialog.remove();
+  document.body.append(dialog);dialog.showModal();
+  fields[0].focus();fields[0].select();
+}
+
 // Compact the exact native budget sequence only. Every underlying operation
 // remains available in the preview, including its target and unrounded values.
 function budgetPreview(actions,tr){
@@ -42,7 +145,8 @@ function budgetPreview(actions,tr){
   wrap.tabIndex=0;
   const currency={style:"currency",currency:"EUR"};
   const euros=new Intl.NumberFormat(document.documentElement.lang,currency);
-  const rates=new Intl.NumberFormat(document.documentElement.lang,{...currency,maximumFractionDigits:6});
+  const rates=new Intl.NumberFormat(document.documentElement.lang,{...currency,maximumFractionDigits:20});
+  const tiny=new Intl.NumberFormat(document.documentElement.lang,{...currency,notation:"scientific",maximumSignificantDigits:17});
   const rows=table.rows.slice(1);
   const value=sumExcel(rows.map(row=>row[1]));
   if(!Number.isFinite(value))return null;
@@ -53,7 +157,7 @@ function budgetPreview(actions,tr){
     let text=amount;
     if(i===table.rows.length)text=euros.format(Math.abs(amount)<.005?0:amount);
     else if(i){
-      text=rates.format(amount);
+      text=(rateDecimals(amount)===null?tiny:rates).format(amount);
       if(text!==euros.format(amount))precise=true;
     }
     tr.append(node(tag,"",category),node(tag,"",text));
@@ -285,24 +389,96 @@ export function officeChat({$,tr,app,host,hint,capture,check,reset}){
     if(excel)await verifyRange(snapshot);
     else await snapshot.verify();
   }
+  function showPlan(actions,apply,focus){
+    const card=excel && budgetPreview(actions,tr);
+    summary.replaceChildren();
+    full.open=false;
+    summary.hidden=full.hidden=!card;
+    $("review-note").hidden=!!card;
+    last.card=card;
+    const steps=$("steps");
+    if(card){
+      $("preview-title").textContent=tr("Aperçu du budget","Budget preview");
+      $("apply-plan").textContent=tr("Créer la feuille","Create worksheet");
+      full.querySelector("summary").textContent=tr("Vérifier les 8 modifications","Review all 8 changes");
+      summary.append(card);
+      full.append(steps);
+    }else full.after(steps);
+    function bind(button,i,cell){
+      const key=[i,...(cell||[])].join("-");
+      button.dataset.edit=key;
+      button.onclick=()=>{
+        if(locked || checking || preview.hidden || !button.isConnected)return;
+        editProposal(actions[i],cell,tr,updated=>{
+          if(!button.isConnected || locked || preview.hidden)throw new Error("changed");
+          const next=actions.slice();
+          next[i]=updated;
+          const fragment=previewActions(app,next,document.documentElement.lang);
+          apply.revise(next);
+          last.revised=true;
+          // A follow-up always closes the previous preview. Only verified
+          // application (or an uncertain write) can supersede this status.
+          last.assistant.content=tr("Proposition non appliquée. Les retouches sont restées dans le volet.",
+            "Proposal not applied. Edits stayed in the task pane.");
+          steps.replaceChildren(fragment);
+          showPlan(next,apply,key);
+        });
+      };
+    }
+    const deck=apply.slides?.();
+    let slide=0;
+    actions.forEach((action,i)=>{
+      const step=steps.children[i];
+      if(action.op==="add_slide" && deck){
+        const copy=node("details","ec-copy");
+        copy.append(node("summary","",tr("Texte complet","Full text")),...step.querySelectorAll(".value"));
+        step.append(slideSample(deck,deck.slides[slide++]),copy);
+      }
+      if(action.op==="append_text")step.querySelector(".value").classList.add("ec-word",action.style);
+      if(!apply.revise || typeof HTMLDialogElement==="undefined")return;
+      if(["append_text","add_slide","add_textbox"].includes(action.op)){
+        const edit=control(node("button","ec-pencil"),"pen",tr("Modifier l’action ","Edit action ")+(i+1));
+        step.prepend(edit);bind(edit,i);
+      }else if(action.rows && (!card || i===1)){
+        const table=(card||step).querySelector("table");
+        if(!card)step.querySelector("p").textContent+=tr(" · Cellules modifiables"," · Editable cells");
+        for(const [r,row] of action.rows.entries())for(let c=0;c<row.length;c++){
+          const item=table.rows[r].cells[c];
+          const edit=node("button","ec-cell-edit",item.textContent);
+          edit.title=tr("Modifier la cellule","Edit cell");
+          edit.setAttribute("aria-label",edit.title+" · "+item.textContent);
+          item.replaceChildren(edit);
+          bind(edit,i,[r,c]);
+        }
+      }
+    });
+    if(card && card.querySelector("button"))card.querySelector(".note").prepend(
+      node("span","ec-tip",tr("Sélectionnez une cellule pour la modifier.","Select a cell to edit it.")));
+    if(focus){
+      const button=preview.querySelector('[data-edit="'+focus+'"]');
+      button?.classList.add("ec-updated");
+      requestAnimationFrame(()=>button?.focus());
+    }else preview.scrollIntoView({block:preview.offsetHeight+24>feed.clientHeight?"start":"nearest"});
+  }
   return {
     sync,forget,begin,abort,
     verify,
-    revealPreview(actions){
-      const card=excel && budgetPreview(actions,tr);
+    revealPreview:showPlan,
+    dismissEditor(){
+      document.querySelector("dialog.ec-edit[open]")?.close();
+      // Keep local corrections in the visible chat even if the host has
+      // changed or the next message replaces the proposal. No live controls.
+      if(last?.revised && !last.copy && !preview.hidden){
+        const copy=node("details","ec-local");
+        const body=(last.card||$("steps")).cloneNode(true);
+        body.removeAttribute("id");
+        for(const button of body.querySelectorAll("button"))button.replaceWith(button.textContent);
+        body.querySelector(".ec-tip")?.remove();
+        copy.append(node("summary","",tr("Votre version locale","Your local revision")),body);
+        last.note.before(copy);
+        last.copy=copy;
+      }
       summary.replaceChildren();
-      full.open=false;
-      summary.hidden=full.hidden=!card;
-      $("review-note").hidden=!!card;
-      if(card){
-        $("preview-title").textContent=tr("Aperçu du budget","Budget preview");
-        $("apply-plan").textContent=tr("Créer la feuille","Create worksheet");
-        full.querySelector("summary").textContent=tr("Vérifier les 8 modifications","Review all 8 changes");
-        summary.append(card);
-        full.append($("steps"));
-        last.card=card;
-      }else full.after($("steps"));
-      preview.scrollIntoView({block:preview.offsetHeight+24>feed.clientHeight?"start":"nearest"});
     },
     async request(body){
       if(snapshot){
@@ -335,8 +511,15 @@ export function officeChat({$,tr,app,host,hint,capture,check,reset}){
     },
     applied(){
       if(last){
-        last.record(applied);
-        if(last.card)last.note.before(last.card);
+        if(last.revised)last.assistant.content=applied+tr(" Modifications locales. Demander la sélection pour relire les valeurs.",
+          " Edited locally. Ask for the selection to check the values.");
+        else last.record(applied);
+        if(last.card){
+          last.copy?.remove();
+          for(const button of last.card.querySelectorAll("button"))button.replaceWith(button.textContent);
+          last.card.querySelector(".ec-tip")?.remove();
+          last.note.before(last.card);
+        }
         last.note.textContent=applied;
       }
       snapshot=null;showContext();

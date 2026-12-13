@@ -1,5 +1,5 @@
 // ExcelApi 1.16. Plans contain data and fixed operations only, never executable model output.
-import { budgetTable, sumExcel } from './action-preview.js';
+import { budgetTable, rateDecimals, revisionScope, sumExcel } from './action-preview.js';
 
 const formats = { currency: '#,##0.00 "€"', percent: '0.00%' };
 const navy = '#153462';
@@ -92,9 +92,10 @@ function compile(actions) {
     const format = formats[step.style];
     if (!format) continue;
     step.numbers = Array.from({ length: step.box.height }, (_, i) => {
-      const amount = budget?.rows[i + 1]?.[1];
-      const precise = Number.isFinite(amount) && Number(amount.toFixed(2)) !== amount;
-      return Array(step.box.width).fill(precise ? '#,##0.00#### "€"' : format);
+      const digits = rateDecimals(budget?.rows[i + 1]?.[1]);
+      const display = digits === null ? '0.00############E+00 "€"' :
+        digits > 2 ? '#,##0.00' + '#'.repeat(Math.max(6, digits) - 2) + ' "€"' : format;
+      return Array(step.box.width).fill(display);
     });
   }
   return { names, steps, boxes };
@@ -264,6 +265,7 @@ function verify(expected, cells) {
 export async function prepareExcel(actions) {
   let plan, before;
   try { plan = compile(actions); } catch { throw new Error('invalid'); }
+  const sameScope = revisionScope(actions);
   const api = globalThis.Excel;
   try {
     const requirements = globalThis.Office?.context?.requirements;
@@ -274,7 +276,7 @@ export async function prepareExcel(actions) {
     });
   } catch { throw new Error('unsupported'); }
   let used = false;
-  return async () => {
+  const apply = async () => {
     if (used || globalThis.Excel !== api) throw new Error('changed');
     used = true;
     let writing = false;
@@ -291,4 +293,12 @@ export async function prepareExcel(actions) {
       });
     } catch { throw new Error(writing ? 'verify' : 'changed'); }
   };
+  apply.revise = next => {
+    if (used) throw new Error('changed');
+    const updated = compile(next);
+    sameScope(next);
+    before.expected = project(updated, new Map(JSON.parse(before.snapshot)));
+    plan = updated;
+  };
+  return apply;
 }

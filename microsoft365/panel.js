@@ -242,6 +242,7 @@ function mount(host){
   let planning=false, prepared=null, planRevision=0, hostIssue=null, chat, linked=false;
   function invalidate(restore=false){
     if(restore && chat && prepared && !$("goal").value)$("goal").value=prepared.instruction;
+    chat?.dismissEditor();
     prepared=null;
     planRevision++;
     $("preview").hidden=true;
@@ -466,7 +467,7 @@ function mount(host){
     $("examples").open=false;
     status(""); refresh();
     $("preview-title").focus({preventScroll:true});
-    chat.revealPreview(result.actions);
+    chat.revealPreview(result.actions,result.apply);
   },"unavailable");
   $("apply-plan").onclick=()=>perform(tr("Application et relecture…","Applying and checking…"),async turn=>{
     // Consume this exact prepared function before the first write. A failed

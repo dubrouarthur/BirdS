@@ -47,7 +47,7 @@ from pptx.oxml.ns import nsdecls
 from pptx.util import Emu, Inches, Pt
 
 __all__ = ["Deck", "DeckError", "THEMES", "LAYOUTS"]
-ART_VERSION = 5  # replay older native scripts in their original layout (deckcode._runnable)
+ART_VERSION = 6  # replay older native scripts in their original layout (deckcode._runnable)
 
 # ---------------------------------------------------------------- design tokens
 # Bird's deck palettes, the same values as birds/canvas/tokens.PRESETS[*]["deck"] + ["office"]["CHART"]
@@ -194,9 +194,9 @@ def text_height(paras: list[str], width: float, size: float, bold: bool = False,
     return n * size * LINE / 72 + max(0, len(paras) - 1) * gap / 72
 
 
-def _balanced_width(text: str, width: float, size: float) -> float:
+def _balanced_width(text: str, width: float, size: float, bold: bool = True) -> float:
     """Keep short title lines balanced by changing only the box, never the editable text."""
-    lines = wrap(text, width, size, True)
+    lines = wrap(text, width, size, bold)
     if len(lines) != 2 or "\n" in text:
         return width
     words = text.split()
@@ -204,18 +204,39 @@ def _balanced_width(text: str, width: float, size: float) -> float:
         awkward = first.split()[-1].casefold() in {"à", "de", "des", "du", "en", "et", "par", "the", "of", "a", "to"}
         return abs(left - right) + (2 if awkward else 0)
 
-    best = cost(lines[0], text_width(lines[0], size, True), text_width(lines[1], size, True))
+    best = cost(lines[0], text_width(lines[0], size, bold), text_width(lines[1], size, bold))
     result = width
     for i in range(1, len(words)):
         if words[i - 1][-1:].isdigit() and words[i][:1].isdigit():
             continue
         first, second = " ".join(words[:i]), " ".join(words[i:])
-        left, right = text_width(first, size, True), text_width(second, size, True)
+        left, right = text_width(first, size, bold), text_width(second, size, bold)
         candidate = max(left, right) + 0.13
         score = cost(first, left, right)
-        if candidate < width and score + 0.25 < best and wrap(text, candidate, size, True) == [first, second]:
+        if candidate < width and score + 0.25 < best and wrap(text, candidate, size, bold) == [first, second]:
             result, best = candidate, score
     return result
+
+
+def _whole_words(texts, width, height, sizes, *, bold=False):
+    """Reserve a little room for differences between Office and the server's font metrics.
+    A line count alone can accept a single letter wrapped onto its own line.
+    """
+    return next((pt for pt in sizes if all(
+        all(text_width(word, pt, bold) <= width - .1 for word in text.split())
+        and text_height([text], width - .1, pt, bold) <= height for text in texts)), None)
+
+
+def _headline_size(title, width, height, sizes):
+    """Prefer a slightly smaller heading when it saves a line. Keep manual breaks intact."""
+    largest = _whole_words([title], width, height, sizes, bold=True)
+    if not largest or "\n" in title:
+        return largest
+    lines = len(wrap(title, width - .1, largest, True))
+    if lines < 3:
+        return largest
+    return min((size for size in sizes if .8 * largest <= size <= largest),
+               key=lambda s: len(wrap(title, width - .1, s, True)))
 
 
 def _words(text) -> int:
@@ -438,6 +459,7 @@ class Deck:
         if motif not in MOTIF_CHOICES:
             self.problems.append(f"Deck: unknown motif {motif!r}; use {', '.join(MOTIF_CHOICES)}")
         self.motif = MOTIFS[theme] if motif == "auto" else motif
+        self._automatic_art = motif == "auto"
         self.c = dict(THEMES[theme])
         if accent:
             a = str(accent).lstrip("#")
@@ -860,8 +882,39 @@ class Deck:
 
     # ------------------------------------------------------------ the layouts
 
+    def _opening(self, e, kicker, subtitle):
+        """Fit type first, lending the art column's space to long titles when necessary."""
+        label = str(kicker or "").upper()
+        widths = (6.7, 7.5, 8.25, W - 2*M) if self.motif != "none" else (W - 2*M,)
+        for width in widths:
+            title_size = _headline_size(self.title, width, 2.85, range(84, 37, -2))
+            sub_size = _whole_words([subtitle], width, 1.65, (26, 24, 22, 20))
+            if title_size and sub_size and text_width(label, 15, True) <= width - .1:
+                break
+        else:
+            return False  # use the existing full slide fit for denser copy
+        inset = width + 2*M
+        paper = self._automatic_art and not self.dark_theme and self.motif != "none" and width < W - 2*M
+        if paper:
+            self._fill(e["_slide"], 0, 0, inset, H, self.c["bg"], e, role="page")
+        title_ink = self.c["head"] if paper else "FFFFFF"
+        detail_ink = self.c["ink"] if paper else self.c["on-dark"]
+        accent = self.accent_ink if paper else _legible(self.c["accent2"], self.c["dark"])
+        if label:
+            self._text(e, M, .68, width, .34, label, (15,), accent, True, role="kicker")
+        th = text_height([self.title], width, title_size, True)
+        sh = text_height([subtitle], width, sub_size) if subtitle else 0
+        y = (H - th - sh - (.38 if subtitle else 0)) / 2 + (.16 if label else 0)
+        self._title(e, self.title, M, y, width, th + .06, title_ink, (title_size,), anchor="t")
+        if subtitle:
+            sw = _balanced_width(subtitle, width, sub_size, False)
+            self._text(e, M, y + th + .38, sw, sh + .06, subtitle, (sub_size,), detail_ink, role="subtitle")
+        if width < W - 2*M:
+            self._motif(e, inset, 0, W - inset, H)
+        return True
+
     def cover(self, image: str | None = None, kicker: str = "", notes: str | None = None, source=None) -> None:
-        """The title slide: the deck's title and subtitle on the dark colour; ``image`` (an id of images.json)
+        """The title slide: the deck's title and subtitle in the selected palette; ``image`` (an id of images.json)
         sits above or beside the title; ``kicker``: one short line above the title (an event, a date, a team)."""
         e = self._new("cover", self.title, notes, kicker=kicker, bg="dark")
         # A photograph can use the full width or height. Keep the factual source in
@@ -878,6 +931,8 @@ class Deck:
             subtitle = ""
         s = e["_slide"]
         m = self._image(e["_where"], image)
+        if ART_VERSION >= 6 and not m and self._opening(e, kicker, subtitle):
+            return
         art = (not m and self.motif != "none" and text_height([self.title], 7.15, 36, True) <= 2.6
                and text_height([subtitle], 7.15, 20) <= 1.6)
         tw = 6.6 if m else 7.15 if art else W - 2 * M
@@ -1209,6 +1264,71 @@ class Deck:
             page = self._new("bullets", title, None, entry["_source"], kicker)
             page["continuation"] = True
 
+    def _short_list(self, e, items):
+        """Short prose can sit opposite a headline. Explicit label/detail pairs align across a shared gutter."""
+        if not 2 <= len(items) <= 3:
+            return False
+        if all(isinstance(s, str) and s.strip() for s in items):
+            labels, copy = [], items
+        elif all(isinstance(pair, (list, tuple)) and len(pair) == 2 and
+                 all(isinstance(s, str) and s.strip() for s in pair) for pair in items):
+            labels, copy = zip(*items, strict=True)
+        else:
+            return False
+        # Keep compound measurements and ranges in the original list, with their qualifiers.
+        if any(re.search(r"\d", s) for s in (*labels, *copy)):
+            return False
+        title, kicker = e["title"], str(e["_kicker"] or "").upper()
+        slide = e["_slide"]
+        if labels:
+            width, x = W - 2*M, M
+            title_size = _whole_words([title], width, 1.06, (44, 40, 36, 32), bold=True)
+            label_size = _whole_words(labels, 4.12, .65, (32, 30, 28, 26, 24), bold=True)
+            if not title_size or not label_size:
+                return False
+            top = 2.15
+            offset = max(3.1, max(text_width(label, label_size, True) for label in labels) + .58)
+        else:
+            offset = 0
+            pane = 5.45
+            x, width = pane + M, W - pane - 2*M
+            title_size = _headline_size(title, pane - 2*M, 4.3, range(48, 33, -2))
+            if not title_size or text_width(kicker, 14, True) > pane - 2*M - .1:
+                return False
+            top = .48
+        pitch = (CONTENT_BOTTOM - top) / len(items)
+        pt = _whole_words(copy, width - offset, pitch - .44, (32, 30, 28, 26, 24, 22))
+        if not pt:
+            return False
+        if labels:
+            self._kicker(e, kicker)
+            self._title(e, title, h=1.06, sizes=(title_size,))
+        else:
+            self._fill(slide, 0, 0, pane, H, self.c["tint"], e, role="page")
+            if kicker:
+                self._text(e, M, .7, pane - 2*M, .32, kicker, (14,), self.accent_ink, True, role="kicker")
+            self._title(e, title, M, 1.45, pane - 2*M, 4.3, self.accent_ink, (title_size,), anchor="m")
+        self._distinct(e["_where"], copy)
+        for i, detail in enumerate(copy):
+            label = labels[i] if labels else ""
+            self._check_text(e["_where"], "item", f"{label} {detail}")
+            y = top + i * pitch
+            if i or labels:
+                self._fill(slide, x, y, width, .018, self.c["hair"], e, role="rule")
+            # Keep each row easy to select. Empty gutters must remain outside the
+            # text boxes so a render check can still detect stray ink there.
+            length = _balanced_width(detail, width - offset, pt, False)
+            height = text_height([detail], length, pt)
+            if labels:
+                height = max(height, text_height([label], offset - .34, label_size, True))
+            height += .08
+            y += (pitch - height) / 2
+            if labels:
+                self._text(e, x, y, offset - .34, height, label, (label_size,), self.accent_ink, True,
+                           anchor="m", role="label")
+            self._text(e, x + offset, y, length, height, detail, (pt,), self.c["ink"], anchor="m", role="item")
+        return True
+
     def bullets(self, title: str, items: list, message: str = "", kicker: str = "", source=None,
                 notes: str | None = None, *, literal: bool = False) -> None:  # fmt: skip
         """A list fitted to the available space. An item may be (label, text). ``message``: the one sentence the
@@ -1226,6 +1346,9 @@ class Deck:
         e = self._new("bullets", title, notes, source, kicker)
         if not items:
             self.problems.append(f"{e['_where']}: give at least one item")
+            return
+        if ART_VERSION >= 6 and not literal and not message and self._short_list(e, items):
+            self._footer(e)
             return
         if not literal and not message and self._service_grid(e, items):
             self._kicker(e, kicker)

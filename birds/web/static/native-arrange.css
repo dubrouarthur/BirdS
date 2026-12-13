@@ -1,0 +1,28 @@
+.dr .nd-tools {
+  display:flex; gap:2px; align-items:center; flex:none;
+  padding-inline-start:6px; border-inline-start:1px solid var(--line)
+}
+.dr .nd-tools > span {color:var(--ink-2); font-size:.8rem; margin-inline:3px}
+.dr .nd-tools button {
+  display:grid; place-items:center; padding:0; width:34px;
+  background:none; color:var(--ink); border:0
+}
+.dr .nd-tools button:enabled:hover {color:var(--accent); background:var(--accent-soft)}
+.dr .nd-tools button span {
+  width:19px; height:15px; display:flex; justify-content:space-between; align-items:center
+}
+.nd-tools i {background:currentColor; border-radius:1px; width:3px; height:100%}
+.nd-tools i:nth-child(2) {height:68%; width:4px}
+.nd-y span {transform:rotate(90deg)}
+.ne-slide .na-hit[aria-pressed=true] {cursor:grab; touch-action:none}
+.ne-slide .na-hit.nd-drag {cursor:grabbing}
+@container office (max-width:510px) {
+  .dr .nd-tools {padding-inline-start:2px; gap:0}
+  .dr .nd-tools > span {display:none}
+  .dr .ne-tools.na-selecting .na-align {width:86px; min-width:0}
+}
+@container office (max-width:360px) {
+  .dr .ne-tools.na-selecting .wb-fsep {display:none}
+  .dr .ne-tools.na-selecting .na-align {width:75px}
+  .dr .ne-tools.na-selecting .nr-history button {min-width:28px}
+}

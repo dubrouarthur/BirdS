@@ -5,7 +5,7 @@ import { sheet } from "./lazy.js";
 const fonts=["Arial","Aptos","Calibri","Georgia","Times New Roman","Verdana"];
 const spacing=[1,1.15,1.5,2];
 
-export function wordBar({box,stage,L,controls,review,insert,change}){
+export function wordBar({box,stage,L,controls,review,insert,change,batch}){
   sheet("native-word.css");
   box.classList.add("nw-doc");
   function menu(key,label,values,convert) {
@@ -40,6 +40,10 @@ export function wordBar({box,stage,L,controls,review,insert,change}){
   box.append(dock);
   const home=controls.parentElement.querySelector(".ne-mode");
   const save=home.querySelector(".ne-save");
+  let search,disposed;
+  import("./native-find.js").then(({wordSearch})=>{
+    if(!disposed)search=wordSearch({box,stage,controls,save,L,change,batch,active:()=>active});
+  },()=>{}); // The document stays editable if the optional command cannot load.
   let frame,target,span;
   function position(){
     cancelAnimationFrame(frame);
@@ -80,11 +84,14 @@ export function wordBar({box,stage,L,controls,review,insert,change}){
       numbers.setAttribute("aria-pressed",String(active?.paragraphStyle==="number"));
       table.disabled=controls.querySelector(".ne-structure").disabled;
       const edit=box.classList.contains("ne-editing");
+      search?.sync(edit);
       if(edit && review.parentElement!==dock) dock.append(review);
       if(!edit && review.parentElement!==home) home.insertBefore(review,save);
       position();
     },
     dispose(){
+      disposed=true;
+      search?.dispose();
       cancelAnimationFrame(frame);
       observer.disconnect();
       stage.removeEventListener("scroll",position);

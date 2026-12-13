@@ -74,9 +74,11 @@ SHARED = {
 def _component_classes(a: str, b: str) -> set[str]:
     """Only related sheets may restyle a shared component. Its name stays protected everywhere else."""
     pair = {a.removesuffix(".css"), b.removesuffix(".css")}
-    native = {"doc-review", "native-alignment", "native-context", "native-filmstrip", "native-guides",
+    native = {"doc-review", "native-alignment", "native-arrange", "native-find", "native-context", "native-filmstrip", "native-guides",
               "native-layout", "native-ribbon", "native-structure", "native-target", "native-word"}
     shared: set[str] = set()
+    if pair == {"native-alignment", "native-arrange"}:
+        shared.update("na-selecting na-align na-hit nd-tools".split())
     if pair <= native:
         shared.update("""dr dr-side dr-stage dr-title nc-deck nc-dock nc-floating nc-format nc-quick nc-show nc-text
                       ne-actions ne-active ne-add ne-align ne-alignments ne-arrange ne-block ne-editing ne-grid ne-info

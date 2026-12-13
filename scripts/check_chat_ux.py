@@ -23,6 +23,7 @@ SUITES = (
     "native_guides", "workbook_selection", "ms365", "native_filmstrip", "native_alignment", "composer_split",
     "github_connector", "office_tabs", "native_mobile_text", "workbook_draft", "pagecheck", "admin_contacts",
     "project_recovery", "studio_draft_recovery", "studio_conflicts", "chat_file_batch", "chat_storage_failure", "chat_quota",
+    "native_find", "native_arrange", "workbook_entry",
 )
 
 

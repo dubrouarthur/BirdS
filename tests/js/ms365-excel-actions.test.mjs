@@ -265,6 +265,23 @@ test('only new budget lines with fractional cents get extra decimals, never the 
   assert.equal(cell(5, 1, state.active).formula, '=SUM(B2:B5)');
 });
 
+test('a revised budget shows small rates without rounding them to zero and one two-decimal total', async t => {
+  const { state, cell } = host(t);
+  const actions = monthlyBudget();
+  const apply = await prepareExcel(actions);
+  const values = [4e-7, 0.123456789, 3.1e-22, -1.25];
+  values.forEach((amount, i) => { actions[1].rows[i + 1][1] = amount; });
+  apply.revise(actions);
+  assert.deepEqual(state.writes, []);
+  await apply();
+  assert.deepEqual(values.map((_, i) => cell(i + 1, 1, state.active).value), values);
+  assert.deepEqual(values.map((_, i) => cell(i + 1, 1, state.active).number), [
+    '#,##0.00##### "€"', '#,##0.00####### "€"', '0.00############E+00 "€"', '#,##0.00 "€"',
+  ]);
+  assert.equal(cell(5, 1, state.active).number, '#,##0.00 "€"');
+  assert.equal(cell(5, 1, state.active).formula, '=SUM(B2:B5)');
+});
+
 test('a correct sum cannot hide a changed sixth decimal or a missing rate format', async t => {
   for (const corrupt of [
     item => { item.value = 10_000_000.123457; },
@@ -570,4 +587,34 @@ test('a removed target or an equal-value replacement formula before confirmation
     await assert.rejects(apply(), { message: 'changed' });
     assert.deepEqual(h.state.writes, []);
   }
+});
+
+test('budget edits recalculate totals, reject unsafe cells and keep the original addresses and workbook', async t => {
+  const { state, cell } = host(t);
+  const actions = monthlyBudget();
+  const apply = await prepareExcel(actions);
+  actions[1].rows[1][1] = 38.25;
+  actions[1].rows[2][1] = 0.075;
+  apply.revise(actions);
+  for (const change of [
+    p => {p[1].address = 'D1';}, p => {p[3].source = 'B2:B4';},
+    p => {p[1].rows[1][0] = '=A3';}, p => {p[1].rows[1][1] = '10';},
+  ]) {
+    const next = structuredClone(actions);
+    change(next);
+    assert.throws(() => apply.revise(next));
+  }
+  assert.deepEqual(state.writes, []);
+  await apply();
+  assert.equal(cell(1, 1, state.active).value, 38.25);
+  assert.equal(cell(2, 1, state.active).number, '#,##0.00#### "€"');
+  assert.equal(cell(5, 1, state.active).formula, '=SUM(B2:B5)');
+  assert.equal(cell(5, 1, state.active).value, 38.325);
+  assert.throws(() => apply.revise(actions));
+  const other = host(t);
+  const pending = await prepareExcel(monthlyBudget());
+  other.state.name = 'Other.xlsx';
+  pending.revise(actions);
+  await assert.rejects(pending(), {message:'changed'});
+  assert.deepEqual(other.state.writes, []);
 });

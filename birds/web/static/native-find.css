@@ -1,0 +1,16 @@
+.dr .ne-mode .nw-find {margin-inline-start:auto; min-height:35px; height:35px; width:35px; min-width:35px}
+.dr .nw-find:not([hidden])+.ne-save {margin-left:3px}
+.nw-find[aria-expanded=true] {background:var(--accent-soft); color:var(--accent)}
+.nw-search {margin-top:7px; background:var(--surface); border-radius:12px; border:1px solid var(--line); padding:4px 6px}
+.nw-search>div {display:flex; align-items:center; gap:3px; min-width:0}
+.nw-search>div+div {border-top:1px solid var(--line); padding-top:3px; margin-top:3px}
+.nw-search input {min-width:0; flex:1; font:inherit; border:0; border-radius:7px; background:none; color:var(--ink); padding:7px}
+.nw-search input:focus {background:var(--surface-2); outline:1px solid var(--accent)}
+.nw-search button {height:35px; min-height:35px; padding:4px; min-width:34px; width:34px}
+.nw-search [role=status] {font:500 .78rem var(--sans); font-variant-numeric:tabular-nums; color:var(--ink-2); padding-inline:4px}
+.nw-prev svg {transform:rotate(-90deg)}
+.nw-next svg {transform:rotate(90deg)}
+.nw-search .nw-replace {width:auto; background:var(--accent-soft); color:var(--accent); padding-inline:13px}
+.nw-search .nw-all {width:auto; padding-inline:8px}
+.nw-mark {background-color:#ffdc76; color:#142340}
+::highlight(nw-hit) {background-color:#ffdc76; color:#142340}

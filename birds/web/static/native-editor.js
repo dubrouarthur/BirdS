@@ -55,7 +55,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
   const size = h("input",{type:"number",min:1,max:400,step:.5,placeholder:"pt","aria-label":L("Taille en points","Size in points"),
     onchange:()=>size.checkValidity() && size.value ? style("size",Number(size.value)) : refresh()});
   const color = h("input",{type:"color","aria-label":L("Couleur","Color"),onchange:()=>style("color",color.value)});
-  const history = (from,to,label,symbol) => h("button",{type:"button",text:symbol,title:label,"aria-label":label,onclick:()=>{
+  const history = (from,to,label,symbol) => h("button",{type:"button",text:symbol,title:label,"aria-label":label,onclick:e=>{
     if (saving || !from.length) return;
     typing = null;
     const {id,before,n,order,ids} = from.pop();
@@ -68,7 +68,14 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     }
     page = n;
     draw();
-    if (ids) multi.start(ids); else select(id);
+    if (ids) multi.start(ids);
+    else {
+      select(id);
+      const target=field() || nodes.get(id)?.querySelector("button,[tabindex]") || stage;
+      // Keep keyboard shortcuts in the editor without opening a touch keyboard on a toolbar tap.
+      (e.detail ? stage : target).focus({preventScroll:true});
+      target.scrollIntoView({block:"nearest"});
+    }
   }});
   const back = history(undo,redo,L("Annuler","Undo"),"↶"), forward = history(redo,undo,L("Rétablir","Redo"),"↷");
   const controls = h("div",{class:"ne-tools"},back,forward,bold,italic,underline,size,color,add);
@@ -102,23 +109,26 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     const ids=slides ? new Set([...byId.keys(),...edits.keys()]) : nodes.keys();
     outline(Array.from(ids,current),edits,page);
   }
-  const context=contextBar({box,stage,slides,selectPage,L,controls,review,total,insert,change});
-  const multi=slides ? alignmentTools({h,L,box,controls,info,stage,nodes,current,place,select,
-    selected:()=>selected,apply(ids,changes){
-      if (saving || !changes.length) return;
-      if (new Set([...edits.keys(),...changes.map(b=>b.id)]).size>200)
-        return toast(L("Enregistrez avant de poursuivre.","Save before continuing."));
-      undo.push({ids,n:page,order:new Map(edits)});
-      if (undo.length>100) undo.shift();
-      redo.length=0;
-      for (const {id,...patch} of changes) {
-        const next={...edits.get(id),...patch};
-        for (const k in patch) if (Math.abs(next[k]-original(id)[k])<1e-10) delete next[k];
-        if (Object.keys(next).length) edits.set(id,next); else edits.delete(id);
-        paint(nodes.get(id),current(id));
-      }
-      updateOutline(); geometry(); refresh();
-    }}) : null;
+  const context=contextBar({box,stage,slides,selectPage,L,controls,review,total,insert,change,
+    batch:{nodes,current,apply}});
+  const multi=slides ? alignmentTools({h,L,box,controls,info,stage,nodes,current,place,select,geometry,
+    selected:()=>selected,apply}) : null;
+  // One snapshot for a selection of objects or a document-wide replacement.
+  function apply(ids,changes){
+    if (saving || !changes.length) return;
+    if (new Set([...edits.keys(),...changes.map(b=>b.id)]).size>200) {
+      toast(L("Trop de blocs à modifier en une fois. Procédez par étapes.",
+        "Too many blocks to edit at once. Make the changes in stages."));
+      return;
+    }
+    undo.push({ids,id:changes[0].id,n:page,order:new Map(edits)});
+    if (undo.length>100) undo.shift();
+    redo.length=0;
+    typing=range=null;
+    for (const {id,...patch} of changes) setPatch(id,patch);
+    updateOutline(); geometry(); refresh();
+    return true;
+  }
   const field = () => nodes.get(selected)?.querySelector(":scope > .ne-text");
   targetBar({box,L,review,draft,prepare,get:()=>({b:selected && current(selected),range,field:field()})});
   function rememberRange(){
@@ -226,19 +236,25 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
         L("Vue simplifiée · Sélectionnez un paragraphe pour le modifier ou le déplacer.",
           "Simplified view · Select a paragraph to edit or move it.");
   }
+  function setPatch(id,patch,typingText=false){
+    const base=original(id), next={...edits.get(id),...patch};
+    for (const key of Object.keys(next)) {
+      if (key !== "rank" && (next[key] === base[key] ||
+          (slides && ["x","y"].includes(key) && Math.abs(next[key]-base[key])<1e-10))) delete next[key];
+    }
+    if (Object.keys(next).length) edits.set(id,next); else edits.delete(id);
+    paint(nodes.get(id),current(id),typingText);
+  }
   function change(patch, typingText = false){
     if (!selected || saving) return;
-    const id = selected, before = edits.get(id), base = original(id);
+    const id = selected, before = edits.get(id);
     if (!typingText || typing !== id) {
       undo.push({id,before,n:page});
       if (undo.length > 100) undo.shift();
     }
     typing = typingText ? id : null;
     redo.length = 0;
-    const next = {...before,...patch};
-    for (const key of Object.keys(next)) if (key !== "rank" && next[key] === base[key]) delete next[key];
-    if (Object.keys(next).length) edits.set(id,next); else edits.delete(id);
-    paint(nodes.get(id),current(id),typingText);
+    setPatch(id,patch,typingText);
     if (!typingText) updateOutline();
     else if (slides || /^(title|heading)/.test(current(id).paragraphStyle)) {
       clearTimeout(outlineTimer);

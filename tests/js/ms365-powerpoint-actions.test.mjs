@@ -269,3 +269,28 @@ test("lost writes, interrupted sync and readback drift yield verify without retr
     assert.equal(h.writes.length,count);
   }
 });
+
+test("slide edits use the preview geometry and never switch to a different presentation", async t=>{
+  const h=mock(t);
+  const apply=await preparePowerPoint([page(),align()]);
+  const edited=[{...page("cover"),title:"September review"},align()];
+  apply.revise(edited);
+  assert.throws(()=>apply.revise([page(),align("right")]));
+  assert.throws(()=>apply.revise([{...page(),title:""},align()]));
+  const view=apply.slides();
+  assert.equal(view.w,960);
+  assert.equal(view.slides[0].parts.find(p=>p.bold).text,"September review");
+  view.slides[0].parts.find(p=>p.bold).text="Unapproved";
+  assert.deepEqual(h.writes,[]);
+  await apply();
+  const added=h.doc.slides.at(-1);
+  assert.equal(added.background.color,view.slides[0].background);
+  assert.equal(added.shapes.find(s=>s.type==="TextBox").frame.range.text,"September review");
+  assert.throws(()=>apply.revise(edited));
+  const other=mock(t);
+  const pending=await preparePowerPoint([page()]);
+  other.doc.properties.revisionNumber++;
+  pending.revise([page("cover")]);
+  await assert.rejects(pending(),{message:"changed"});
+  assert.deepEqual(other.writes,[]);
+});

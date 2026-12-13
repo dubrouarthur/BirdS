@@ -6,6 +6,7 @@ import { retryAfter } from "./errors.js";
 import * as lazy from "./lazy.js"; // the canvas, which hosts the grid beside the chat
 import * as K from "./workbook-core.js";
 import { showSelection } from "./workbook-selection.js";
+import { entryBar } from "./workbook-entry.js";
 
 const { L, fill } = K;
 const ROW_H = 28;
@@ -1120,7 +1121,8 @@ class Viewer {
         this.address.select();
       } });
     this.fbar = h("input", { class: "wb-fbar", type: "text", "aria-label": w.formulaBar, spellcheck: "false", autocomplete: "off",
-      oninput: () => this.noteDraft(), onkeydown: (e) => this.fbarKey(e) }); // prettier-ignore
+      oninput: () => this.noteDraft() });
+    this.entry = entryBar(this, h, icon);
     const names = h("label", { class: "wb-en", title: w.englishNames },
       h("input", { type: "checkbox", "aria-label": w.englishNames, onchange: (e) => this.setEnglish(e.target.checked) }),
       h("span", { class: "wb-en-long", text: w.englishNames }), h("span", { class: "wb-en-short", "aria-hidden": "true", text: "EN" })); // prettier-ignore
@@ -1137,7 +1139,8 @@ class Viewer {
     const fbar = h("div", { class: `wb-formula${this.fmtOpen ? " is-fmtopen" : ""}` },
       this.importNotice && h("p", { class: "wb-delivered", role: "note" }, icon("info"), h("span", { text: this.importNotice })),
       note || this.fmtBar,
-      h("div", { class: "wb-fline" }, this.address, this.addressError, this.nameBox, h("span", { class: "wb-fx", "aria-hidden": "true", text: "fx" }), this.fbar, this.locked ? null : this.fmtBtn, names)); // prettier-ignore
+      h("div", { class: "wb-fline" }, this.address, this.addressError, this.nameBox, h("span", { class: "wb-fx", "aria-hidden": "true", text: "fx" }), this.fbar, this.locked ? null : this.fmtBtn, names),
+      this.entry.bar);
     this.fwrap = fbar;
     this.grid = h("div", { class: "wb-grid", role: "grid", tabindex: "0", "aria-multiselectable": "true",
       onkeydown: (e) => this.key(e), onscroll: () => this.paint(true) }); // prettier-ignore
@@ -2039,7 +2042,7 @@ class Viewer {
 
   markDraft(on = this.drafts.has(this.draftKey())) {
     this.nameBox.textContent = this.selName() + (on ? " *" : "");
-    this.fbar.ariaDescription = on ? this.w.draft : "";
+    this.entry.sync(on);
   }
 
   syncFormula() {
@@ -2181,26 +2184,6 @@ class Viewer {
       this.fbar.value = e.key;
       this.noteDraft();
       this.fbar.focus();
-    }
-  }
-
-  async fbarKey(e) {
-    if (e.isComposing) return;
-    if (e.key === "Enter") {
-      e.preventDefault();
-      if (this.writing) return;
-      const value = this.fbar.value;
-      const op = K.editOp(this.sheet.name, this.cur.r, this.cur.c, value);
-      this.writing = true;
-      try {
-        await this.commit(op, "", false, { draft: { key: this.draftKey(), value } });
-      } finally { this.writing = false; }
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      this.drafts.delete(this.draftKey());
-      this.syncFormula();
-      this.grid.focus({ preventScroll: true });
     }
   }
 
@@ -2504,7 +2487,7 @@ class Viewer {
       if (adding) return err.message;
       // A truncated 200 response fails in response.json() before the patch can be recorded.
       const unsaved = draft && this.drafts.has(draft.key) && (err instanceof TypeError || err instanceof SyntaxError || err.status >= 500);
-      const text = unsaved ? fill(w.unsaved, { cell: draft.key }) : String(err.message || err);
+      const text = unsaved ? draft.retry || fill(w.unsaved, { cell: draft.key }) : String(err.message || err);
       if (!draft || !this.root?.isConnected) return toast(text, "error");
       this.draftAlert?.remove();
       this.draftAlert = h("p", { class: "wb-delivered", role: "alert" }, icon("alert"), h("span", { text }));

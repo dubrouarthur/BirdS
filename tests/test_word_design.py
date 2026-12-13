@@ -36,7 +36,7 @@ def test_native_lead_and_timeline_remain_editable_and_cited(tmp_path):
     assert any("Note de la mairie" in p.text for p in doc.paragraphs)
     assert any(p.text == "Un rendez-vous est prévu sur place." for p in doc.paragraphs)
     manifest = json.loads((tmp_path / "doc.json").read_text())
-    assert manifest["word_layout"] == 2
+    assert manifest["word_layout"] == 3
     assert docrender.word_problems("Introduction de deux phrases", manifest, None) == []
     assert docrender.word_problems("Conserve l’introduction", {"blocks": []}, manifest)
 
@@ -154,3 +154,78 @@ d.save()"""
         body = z.read("word/document.xml").decode()
         assert "wp:anchor" in body and "Ouverture en mai." in body
     assert Document(io.BytesIO(changed)).styles["Title"].font.name == "Arial"
+
+
+def test_second_word_layout_keeps_its_table_after_an_agent_revision(cfg, tmp_path, monkeypatch):  # noqa: F811
+    ctx = _ctx(cfg, tmp_path, "Modifie la date dans la note.")
+    original = tmp_path / "bird_out"
+    original.mkdir(exist_ok=True)
+    header = ["École", "Travaux", "Montant"]
+    rows = [["École du centre", "Réfection des salles de lecture", "12 000 €"]]
+    with monkeypatch.context() as legacy:
+        legacy.setattr(birddoc, "WORD_LAYOUT", 2)
+        d = birddoc.Doc("Travaux", kind="memo", folder=tmp_path)
+        d.para("Début en avril.")
+        d.table(header, rows)
+        raw = Path(d.save()).read_bytes()
+    script = f"""from birddoc import Doc
+d = Doc("Travaux", kind="memo")
+d.para("Début en avril.")
+d.table({header!r}, {rows!r})
+d.save()"""
+    meta = json.loads((tmp_path / "doc.json").read_text())
+    meta["fp"] = doccode.fingerprint(raw)
+    (original / "travaux.docx").write_bytes(doccode.embed(raw, script, meta, "docx"))
+    doccode.run(None, {"path": "travaux.docx", "replace": [{"old": "avril", "new": "mai"}]}, _Run(), ctx, "docx")
+    changed = (tmp_path / ctx.files[0]).read_bytes()
+    assert doccode.embedded(changed)[1]["word_layout"] == 2
+    doc = Document(io.BytesIO(changed))
+    assert any(p.text == "Début en mai." for p in doc.paragraphs)
+    assert doc.tables[0]._tbl.xml == Document(io.BytesIO(raw)).tables[0]._tbl.xml
+
+
+@pytest.mark.parametrize("lang,amount,rate", [("fr", "128 450 €", "82 %"), ("en", "$128,450", "82%")])
+def test_numeric_strings_fit_native_columns_and_stay_editable(tmp_path, lang, amount, rate):
+    from birds.web.native_word import process
+
+    doc = birddoc.Doc("Budget", kind="memo", lang=lang, folder=tmp_path)
+    heading = "Montant" if lang == "fr" else "Amount"
+    doc.table(["Site", "Description", heading, "Responsable", "Taux"],
+              [["Les Marronniers", "Rénovation des deux salles de lecture", amount, "Direction des services", rate],
+               ["Jean Moulin", "Préau", "**" + amount + "**", "Bureau des travaux", "4%"]])
+    raw = Path(doc.save()).read_bytes()
+    table, = Document(io.BytesIO(raw)).tables
+    assert table.columns[2].width.pt >= 55  # 9.5 pt Arial bold amount, plus the 10 pt cell insets
+    assert table.columns[4].width.pt >= 35
+    assert sum(c.width.cm for c in table.columns) == pytest.approx(doc.text_w, abs=0.01)
+    for row in table.rows:
+        for j in (2, 4):
+            assert row.cells[j].paragraphs[0].alignment == birddoc.WD_ALIGN_PARAGRAPH.RIGHT
+    assert table.cell(2, 2).paragraphs[0].runs[0].bold
+    _, blocks = process(raw, [])
+    target = next(b for b in blocks if b["text"] == "Préau")
+    edited, _ = process(raw, [{"id": target["id"], "text": "Gymnase"}])
+    updated, = Document(io.BytesIO(edited)).tables
+    assert updated.cell(2, 1).text == "Gymnase"
+    assert updated.cell(1, 2).text == amount
+    assert updated._tbl.tblGrid.xml == table._tbl.tblGrid.xml
+
+
+def test_explicit_widths_and_mixed_text_remain_under_the_authors_control(tmp_path):
+    d = birddoc.Doc("Plan", kind="memo", folder=tmp_path)
+    d.table(["Nom", "Note"], [["Alice", "18 %"], ["Léon", "Appeler le 30 juin"]], widths=[3, 7])
+    table, = Document(d.save()).tables
+    assert table.columns[0].width.cm == pytest.approx(d.text_w * .3, abs=.01)
+    assert table.cell(1, 1).paragraphs[0].alignment == birddoc.WD_ALIGN_PARAGRAPH.LEFT
+
+
+def test_dense_tables_wrap_prose_before_amounts_and_preserve_the_page_width(tmp_path):
+    d = birddoc.Doc("Budget", kind="memo", folder=tmp_path)
+    header = ["Commune", "École", "Intervention", "Pilote", "Priorité", "Validation", "Montant", "Taux"]
+    row = ["Clermont-Ferrand", "Les Marronniers", "Remplacement des menuiseries", "Municipalité",
+           "Immédiate", "Commission départementale", "128\u202f450 €", "82 %"]
+    d.table(header, [row])
+    table, = Document(d.save()).tables
+    assert table.columns[6].width.pt >= 55
+    assert sum(c.width.cm for c in table.columns) == pytest.approx(d.text_w, abs=.01)
+    assert [c.text for c in table.rows[1].cells] == row

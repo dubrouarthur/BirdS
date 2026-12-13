@@ -48,7 +48,8 @@ async function pane(browser,origin,host,width,language="fr-FR",boot="normal",cha
     if (url===root+host.toLowerCase()+"-actions.js") return route.fulfill({contentType:"text/javascript",
       body:"export async function prepare"+host+"(actions){ window.prepared=actions;"+
         "if(window.preparationError)throw Error(window.preparationError);"+
-        "return async()=>{if(window.applyError)throw Error(window.applyError);window.writes.push(actions)};}"});
+        "const apply=async()=>{if(window.applyError)throw Error(window.applyError);window.writes.push(actions)};"+
+        "apply.revise=next=>{actions=next};return apply;}"});
     if (url===root+"excel-context.js") return route.fulfill({contentType:"text/javascript",body:
       "export async function captureRange(){window.reads++;if(window.refuse)throw Error(window.refuse);"+
       "return {address:'Budget!B2:B3',values:[['42,50 €'],['124 €']]}}"+
@@ -562,18 +563,21 @@ async function textChat(browser,host){
   console.log(host,"chat, explicit selection, bullets, table and stale target OK");
 }
 
-async function preciseBudget(browser,width,fr){
-  const {p,state,errors}=await pane(browser,hosted,"Excel",width,fr?"fr-FR":"en-US","normal",true);
+function ratesBudget(fr){
   const sheet=fr?"Consommation":"Usage";
   const rows=[[fr?"Poste":"Item",fr?"Montant (€)":"Amount (€)"],
     [fr?"Heures pleines":"Peak",0.01],[fr?"Heures creuses":"Off-peak",0.075]];
-  const actions=[
+  return [
     {op:"add_sheet",name:sheet},{op:"write_table",sheet,address:"A1",rows},
     {op:"write_table",sheet,address:"A4",rows:[["Total"]]},
     {op:"sum",sheet,address:"B4",source:"B2:B3"},
     ...[["A1:B1","header"],["B2:B4","currency"],["A4:B4","bold"],["A1:B4","autofit"]]
       .map(([address,style])=>({op:"format_range",sheet,address,style})),
   ];
+}
+async function preciseBudget(browser,width,fr){
+  const {p,state,errors}=await pane(browser,hosted,"Excel",width,fr?"fr-FR":"en-US","normal",true);
+  const actions=ratesBudget(fr);
   state.reply={json:{engine:"qwen-code",message:fr?"Je conserve les deux tarifs.":"Both rates are preserved.",actions}};
   const prompt=fr?"Compare 0,01 € et 0,075 € dans une feuille.":"Compare €0.01 and €0.075 in a worksheet.";
   await p.fill("#goal",prompt);
@@ -594,6 +598,62 @@ async function preciseBudget(browser,width,fr){
   assert.deepEqual(errors,[]);
   await p.close();
   console.log("Budget precision",width,fr?"fr":"en","source values, total and explicit approval OK");
+}
+
+async function revisedBudgetHistory(browser,width,fr){
+  const {p,state,errors,requests}=await pane(browser,hosted,"Excel",width,fr?"fr-FR":"en-US","normal",true);
+  const prompt=fr?"Compare deux tarifs.":"Compare two rates.";
+  const actions=ratesBudget(fr);
+  state.reply=actionReply(actions);
+  await p.fill("#goal",prompt);
+  await p.press("#goal","Enter");
+  const cell=p.locator('#preview [data-edit="1-1-1"]');
+  const edit=async value=>{
+    await cell.click();
+    await p.fill("dialog.ec-edit textarea",value);
+    await p.click("dialog.ec-edit .primary");
+    await p.locator("dialog.ec-edit").waitFor({state:"detached"});
+  };
+  await edit(fr?"0,0000004":"0.0000004");
+  if(fr){
+    await p.evaluate(()=>window.applyError="changed");
+    await p.click("#apply-plan");
+    await p.getByText(/document a changé/).waitFor();
+    await p.evaluate(()=>window.applyError="");
+  }else await p.click("#discard-plan");
+  assert.equal(await p.inputValue("#goal"),prompt);
+  assert.deepEqual(await p.evaluate(()=>window.writes),[]);
+  const local=p.locator(".ec-local").first();
+  await local.locator("summary").click();
+  assert.equal(await local.locator("button").count(),0);
+  await view(p,"local-budget-"+width);
+  await p.press("#goal","Enter");
+  await cell.waitFor();
+  assert.match(requests.at(-1).body.history.at(-1).content,fr?/non appliquée/:/not applied/);
+  assert.doesNotMatch(JSON.stringify(requests.at(-1).body),/0000004|4e-7|write_table/);
+  assert.match(await local.innerText(),/0[.,]0000004/);
+  assert.equal(await local.getByText("Total",{exact:true}).count(),1);
+  assert.match(await cell.innerText(),/0[.,]01/);
+  await edit("0.123456789");
+  // Replacing a preview by a newly attached selection must not send local values.
+  await p.click(".ec-attach");
+  await p.waitForSelector(".ec-attachment:visible");
+  await p.waitForSelector("#preview",{state:"hidden"});
+  await p.fill("#goal",fr?"Vérifie la sélection.":"Check the selection.");
+  state.reply={json:{engine:"qwen-code",message:"OK",actions:[]}};
+  await p.press("#goal","Enter");
+  await p.getByText("OK",{exact:true}).waitFor();
+  assert.equal(requests.length,3);
+  const followup=requests.at(-1).body;
+  assert.equal(followup.selection.address,"Budget!B2:B3");
+  assert.match(followup.history.at(-1).content,fr?/non appliquée/:/not applied/);
+  assert.doesNotMatch(JSON.stringify(followup),/123456789|0000004|4e-7|write_table/);
+  assert.match(await local.innerText(),/0[.,]0000004/);
+  assert.match(await p.locator(".ec-local").last().textContent(),/0[.,]123456789/);
+  assert.deepEqual(await p.evaluate(()=>window.writes),[]);
+  assert.deepEqual(errors,[]);
+  await p.close();
+  console.log("Budget",width,"exact local rates, cancelled or stale draft, second preview and private follow-up OK");
 }
 
 async function longBudgetHistory(browser,oversized){
@@ -673,9 +733,61 @@ async function budgetChat(browser,width){
   console.log("Budget",width,"French in English Office, review, apply and follow-up OK");
 }
 
+async function revisePreview(browser,host,width,language){
+  const {p,state,requests,errors}=await pane(browser,hosted,host,width,language,"normal",true);
+  const excel=host==="Excel", ppt=host==="PowerPoint", fr=language==="fr-FR";
+  await p.emulateMedia({colorScheme:fr?"light":"dark"});
+  const instruction=fr?"Prépare un bilan des trajets.":"Prepare a travel report.";
+  const privateText=fr?"Projet Orion":"Project Orion";
+  const plan=structuredClone(actions[host]);
+  const press=async target=>width===320 ? target.tap() : target.press("Enter");
+  state.reply=actionReply(plan);
+  await p.fill("#goal",instruction);
+  await press(p.locator("#plan"));
+  const edit=p.locator(excel?'[data-edit="1-1-1"]':ppt?'[data-edit="2"]':'[data-edit="1"]');
+  await press(edit);
+  const dialog=p.locator("dialog.ec-edit");
+  await dialog.waitFor();
+  await p.keyboard.press("Escape");
+  await dialog.waitFor({state:"detached"});
+  assert.ok(await edit.evaluate(el=>document.activeElement===el));
+  await press(edit);
+  const input=dialog.locator("textarea").first();
+  await input.fill(excel?"=2+2":"");
+  await press(dialog.locator(".primary"));
+  await dialog.locator('[role="alert"]:not(:empty)').waitFor();
+  await input.fill(excel?(fr?"38,25":"38.25"):privateText);
+  if(!excel)await dialog.locator("select").selectOption(ppt?"cover":"title");
+  await view(p,"revise-"+host+"-"+width);
+  await press(dialog.locator(".primary"));
+  await dialog.waitFor({state:"detached"});
+  assert.equal(requests.length,1);
+  assert.deepEqual(await p.evaluate(()=>window.writes),[]);
+  assert.ok((await p.innerText("#steps")).includes(excel?"38.25":privateText));
+  await press(p.locator("#apply-plan"));
+  await p.locator(".ec-result:not(:empty)").waitFor();
+  if(excel)plan[1].rows[1][1]=38.25;
+  else if(ppt)Object.assign(plan[2],{title:privateText,style:"cover"});
+  else Object.assign(plan[1],{text:privateText,style:"title"});
+  assert.deepEqual(await p.evaluate(()=>window.writes),[plan]);
+  assert.equal(await p.locator(".ec-local button").count(),0);
+  await p.fill("#goal","Check");
+  state.reply={json:{engine:"qwen-code",message:"Checked.",actions:[]}};
+  await p.press("#goal","Enter");
+  await p.getByText("Checked.",{exact:true}).waitFor();
+  assert.equal(requests.length,2);
+  assert.ok(!JSON.stringify(requests.at(-1).body).includes(excel?"38.25":privateText));
+  assert.deepEqual(errors,[]);
+  await p.close();
+  console.log(host,width,"local revision, keyboard, one write and private follow-up OK");
+}
+
 (async()=>{
   const browser=await chromium.launch();
   try {
+    for (const [width,fr] of [[320,true],[400,false]]) await revisedBudgetHistory(browser,width,fr);
+    for (const host of ["Word","Excel","PowerPoint"])
+      for (const [width,language] of [[320,"fr-FR"],[400,"en-US"]]) await revisePreview(browser,host,width,language);
     for (const oversized of [false,true]) await longBudgetHistory(browser,oversized);
     for (const width of [400,320]) await budgetChat(browser,width);
     for (const width of [400,320]) for (const fr of [true,false]) await preciseBudget(browser,width,fr);

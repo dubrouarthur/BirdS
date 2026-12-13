@@ -3,9 +3,9 @@ import { h,button } from "./core.js";
 import { sheet } from "./lazy.js";
 import { wordBar } from "./native-word.js";
 
-export function contextBar({box,stage,slides,selectPage,L,controls,review,total,insert,change}){
+export function contextBar({box,stage,slides,selectPage,L,controls,review,total,insert,change,batch}){
   sheet("native-context.css").catch(()=>{});
-  if(!slides) return wordBar({box,stage,L,controls,review,insert,change});
+  if(!slides) return wordBar({box,stage,L,controls,review,insert,change,batch});
   box.classList.add("nc-deck");
   const tool=(name,symbol,label,action)=>button("btn-quiet btn-icon nc-"+name,symbol,label,action);
   const palette=h("div",{class:"nc-format",role:"group","aria-label":L("Texte","Text")});

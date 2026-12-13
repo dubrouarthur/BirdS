@@ -18,6 +18,23 @@ function label(choices,key){
   return choices[key];
 }
 
+// Revising a draft must not rebind it to whatever workbook, range or slide
+// is active now. Freeze the scope before Office's first async read. Only
+// proposed copy, its own style and values of the same type can change.
+export function revisionScope(actions){
+  const signature=list=>JSON.stringify(list.map(action=>{
+    switch(action.op){
+      case "append_text": case "add_textbox": case "add_slide":
+        return {op:action.op};
+      case "append_table": case "write_table":
+        return {...action,rows:action.rows.map(row=>row.map(cell=>typeof cell))};
+      default: return action;
+    }
+  }));
+  const original=signature(actions);
+  return next=>requireValue(signature(next)===original);
+}
+
 // Keep refunds and half-cent ties consistent between the preview and the Excel
 // read-back. Never round an input just to fit the fixed-point calculation.
 export function sumExcel(values){
@@ -35,6 +52,15 @@ export function sumExcel(values){
     units+=BigInt(whole+fraction)*BigInt(10)**BigInt(power-scale);
   }
   return Number(units+"e"+scale);
+}
+
+// Fractional cents must remain readable after closing the full preview.
+// Use scientific notation past the portable Intl limit of 20 decimal places.
+export function rateDecimals(amount){
+  if(!Number.isFinite(amount))return 2;
+  const [mantissa,power="0"]=String(amount).split("e");
+  const digits=(mantissa.split(".")[1]||"").length-Number(power);
+  return digits>20?null:Math.max(2,digits);
 }
 
 // Only compact and adapt the exact native budget plan, after validating its actions.
