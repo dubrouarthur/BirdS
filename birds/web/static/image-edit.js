@@ -1,6 +1,6 @@
 import { button, h, icon, state, toast } from "./core.js";
 
-import { generatedPhoto as generated, editIntent, bytes, photoURL } from "./photo-intent.js";
+import { generatedPhoto as generated, editIntent, photoSource } from "./photo-intent.js";
 const prefix = lang => lang === "en" ? "Edit this image. " : "Retouche cette image. ";
 const copy = (fr, en) => state.prefs.lang === "en" ? en : fr;
 const missing = () => copy("Joignez de nouveau l’image d’origine pour la retoucher.", "Attach the original image again to edit it.");
@@ -12,21 +12,12 @@ export function locate(conv, { file, turn, index }) {
   return { kind: "photo", source: owner.id, name, index: file ? owner.files.indexOf(file) : index };
 }
 
-export function pixels(conv, scope, sent) {
-  if (!scope?.source || !Number.isInteger(scope.index) || scope.index < 0) return null;
-  const at = conv.turns.findIndex(t => t.id === scope.source && !t.shared && !t.hidden);
-  const owner = conv.turns[at];
+export function pixels(conv, scope, sent, user) {
+  const owner = photoSource(conv, scope, sent, user);
   if (!owner) return null;
   const { name, index } = scope;
-  if (owner.role === "user") {
-    const original = sent.get(owner)?.[index];
-    return owner.images?.[index]?.name === name && original?.name === name &&
-      photoURL.test(original.url) ?
-      { images: [{ name, url: original.url }] } : null;
-  }
-  const file = owner.files?.[index];
-  if (owner.role !== "assistant" || file?.name !== name || !generated.test(name) ||
-      !file.data || !bytes.test(file.data)) return null;
+  if (owner.role === "user") return { images: [{ name, url: sent.get(owner)[index].url }] };
+  const file = owner.files[index], at = conv.turns.indexOf(owner);
   const newer = conv.turns.slice(at + 1).some(t =>
     !t.hidden && t.role === "assistant" && t.files?.some(f => generated.test(f.name)));
   return newer ? { images: [{ name, url: "data:image/jpeg;base64," + file.data }] } :
@@ -34,9 +25,7 @@ export function pixels(conv, scope, sent) {
 }
 
 export function editPayload(conv, user, sent) {
-  const at = conv.turns.indexOf(user);
-  if (at >= 0 && !conv.turns.slice(0, at).some(t => t.id === user.scope?.source)) return null;
-  const ref = pixels(conv, user.scope, sent);
+  const ref = pixels(conv, user.scope, sent, user);
   if (!ref) return null;
   // A branch travels as an upload. Only contextual visual instructions need the edit verb.
   let { content } = user;

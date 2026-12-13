@@ -69,6 +69,70 @@ def test_incomplete_stream_never_confirms_success(events):
     assert result.answer == engine.failure("incomplete", "en")
 
 
+def _call(name):
+    use = {"type": "tool_use", "name": "run_shell_command", "id": name, "input": {"command": "pytest"}}
+    return {"type": "assistant", "message": {"content": [use]}}
+
+
+def _reply(name, **fields):
+    block = {"type": "tool_result", "tool_use_id": name, "content": "private output", **fields}
+    return {"type": "user", "message": {"content": [block]}}
+
+
+@pytest.mark.parametrize("events", [
+    [_reply("orphan", is_error=True)],
+    [_call("a"), _reply("a"), _reply("a", is_error=True)],
+    [_call("a"), _call("a"), _reply("a")],
+    [_call("a"), _reply("a", is_error=None)],
+    [_call("a"), _reply("a", content=None)],
+    [_call("a"), {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "a"}]}}],
+])
+def test_incoherent_tool_receipt_never_certifies_success(events):
+    result = finish(INIT, *events, SUCCESS, EXIT)
+    assert not result.ok and result.reason == "incomplete"
+    assert result.answer == engine.failure("incomplete", "en")
+
+
+def test_parallel_calls_out_of_order_and_child_events_are_still_complete():
+    # Long real IDs can share prefixes. The display limit must not truncate the correlation key.
+    a, b = "x" * 80 + "a", "x" * 80 + "b"
+    nested = {**_reply("nested", is_error=True), "parent_tool_use_id": a}
+    result = finish(INIT, _call(a), _call(b), nested, _reply(b, content=""), _reply(a), SUCCESS, EXIT)
+    assert result.ok and result.answer == SUCCESS["result"]
+
+
+def test_real_cli_can_explicitly_report_a_silent_command():
+    # Headless CLI 0.29.9 omits content for some commands; is_error is still meaningful.
+    block = {"type": "tool_result", "tool_use_id": "a", "is_error": False}
+    reply = {"type": "user", "message": {"content": [block]}}
+    assert finish(INIT, _call("a"), reply, SUCCESS, EXIT).ok
+
+
+@pytest.mark.parametrize("event", [
+    {"type": "content_block_delta", "delta": "not a block"},
+    {"type": "tool_progress", "tool_use_id": "a", "content": ["not a block"]},
+    {"type": "tool_progress", "tool_use_id": "a", "content": {"type": "shell_progress", "elapsedMs": "later"}},
+])
+def test_bad_optional_progress_does_not_prevent_harvest_or_hide_a_real_result(event):
+    result = finish(INIT, _call("a"), {"type": "stream_event", "event": event}, _reply("a"), SUCCESS, EXIT)
+    assert result.ok and result.answer == SUCCESS["result"]
+
+
+def test_finished_stream_with_unread_bytes_and_no_cursor_progress_keeps_files():
+    saves = []
+
+    def read(*args, **kwargs):
+        return dict(text="", status="done", next=80, size=120, exit_code=0)
+
+    ws = SimpleNamespace(read=read, harvest=saves.append, _exec=lambda *_: {}, target=lambda: None)
+    state = {"run": {"tid": "t1", "offset": 80, "mapper": {"result": {"ok": True, "text": "Everything passed."}}}}
+    turn = engine.EngineTurn(ws, relay_url="", token="", turn_id="t", state=state, win=32768, env={})
+    turn.poll()
+    assert turn.done
+    result = turn.finish(label="save")
+    assert result.reason == "incomplete" and saves == ["save"]
+
+
 @pytest.mark.parametrize(("status", "code", "marker", "reason"), [
     ("timed_out", 0, 0, "timeout"), ("stopped", None, 0, "stopped"),
     ("unknown", 0, 0, "incomplete"), ("done", None, 0, "incomplete"),

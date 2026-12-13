@@ -4671,7 +4671,6 @@ function editPhoto(detail) {
 }
 let sentImages = new WeakMap(); // user turn -> originals in memory for retries and edits
 
-// Reuse originals in memory, otherwise the text received by the model.
 function againFor(user) {
   const imgs = (user && sentImages.get(user)) || [];
   if ((user?.images || []).length && imgs.length) {
@@ -4682,12 +4681,13 @@ function againFor(user) {
 }
 
 function missingOriginals(conv, user) {
-  // Thumbnails and image transcripts cannot replace originals for a failed request.
+  if (user.scope?.kind === "photo") return !MA.photoSource(conv, user.scope, sentImages, user);
   if ((user.images?.length || 0) > (sentImages.get(user)?.length || 0)) return true;
   return user.attachments?.some(({ name }) => !conv.attachments.some(a => a.name === name && !a.lost && a.content));
 }
 
 function requestFiles(conv, user) {
+  if (user.scope?.kind === "photo") return toast(MA.attachOriginal(state.prefs.lang), "info");
   if (!input().value && !state.editing) {
     input().value = user.content;
     setDraft(conv, user.content);
@@ -4705,10 +4705,10 @@ function regenerate(at, intent = "retry") {
   const turns = conv.turns;
   const i = Number.isInteger(at) ? at : turns.length - 1;
   if (turns[i]?.role !== "assistant" || turns[i - 1]?.role !== "user") return;
-  const failed = turns[i].status === "error";
-  const dropped = turns[i];
+  const dropped = turns[i], user = turns[i - 1];
+  const failed = dropped.status === "error";
   if (dropped.error?.code === "rate_limited" && dropped.error.retryAt > Date.now()) return;
-  if (failed && missingOriginals(conv, turns[i - 1])) return requestFiles(conv, turns[i - 1]);
+  if ((failed || user.scope?.kind === "photo") && missingOriginals(conv, user)) return requestFiles(conv, user);
   if (state.waitTurn) stopWaiting(false);
   const turn = newAssistantTurn();
   // Record redo intent and the size used for comparison.
@@ -4730,7 +4730,7 @@ function regenerate(at, intent = "retry") {
   renderChat();
   scrollToEnd(true);
   announce(r.key === "retry" ? t(failed ? "cx.retry.note" : "toast.regenerated") : t("am.redo.asked", { what: t(`am.redo.${r.key}`) }));
-  runTurn(turn, { ...againFor(turns[i - 1]), fresh: true, ...asked }); // « Régénérer »: a new generation, never a replay
+  runTurn(turn, { ...againFor(user), fresh: true, ...asked });
 }
 
 /** What goes between the words written before Stop and the ones « Continuer » adds. */
@@ -4926,14 +4926,23 @@ function editLast() {
   if (last) T?.editUser(last);
 }
 
-/** A question edited in place: a new version of the conversation from there, its files and images kept. */
+const offlineNotice = () => toast(t("toast.offline"), "error", { key: "network" });
+
+// Return false to keep the editor and both drafts open.
 function editSend(i, text) {
   const conv = state.conv;
   const turns = conv.turns;
   const old = turns[i];
-  if (state.busy || old?.role !== "user" || !state.online) return renderChat();
-  // the text the model got for it, with the new words in front: image transcriptions and file notes stay; the
-  // quoted passages (« Citer un passage ») stay in front of the question, between their markers (withQuotes)
+  if (state.busy || old?.role !== "user") return renderChat();
+  if (!state.online) {
+    offlineNotice();
+    return false;
+  }
+  if (old.scope?.kind === "photo" && missingOriginals(conv, old)) {
+    requestFiles(conv, old);
+    return false;
+  }
+  // Preserve quotes, transcripts and file notes.
   const quotes = (old.quotes || []).filter(Boolean);
   const lang = conv.lang || state.prefs.lang;
   const before = withQuotes(old.content, quotes, lang);
@@ -5763,7 +5772,7 @@ function bind() {
   });
   window.addEventListener("offline", () => {
     state.online = false;
-    toast(t("toast.offline"), "error", { key: "network" });
+    offlineNotice();
     updateComposer();
   });
   window

@@ -33,6 +33,7 @@ Bird's own work loop runs the turn (the fallback, always there).
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -250,6 +251,15 @@ def _result_text(content) -> str:
     return ""
 
 
+def _call_id(value) -> str:
+    """Bound the saved key without making two long IDs with a common prefix interchangeable."""
+    if not isinstance(value, str) or not value.strip():
+        return ""
+    if len(value) <= 80:
+        return value
+    return "long-tool-call-id:" + hashlib.sha256(value.encode("utf-8", "surrogatepass")).hexdigest()
+
+
 _EXIT = re.compile(r"^(?:Command exited with code|Exit Code):[ \t]*(-?\d{1,5})\s*$", re.M)
 
 
@@ -403,6 +413,10 @@ class Mapper:
         return out
 
     def _tool_use(self, b: dict) -> list[dict]:
+        cid = _call_id(b.get("id"))
+        if not cid or cid in self.st["calls"]:
+            self.st["incomplete"] = True
+            return []
         name = str(b.get("name") or "tool")[:64]
         if name in ("mcp__bird__web_search", "mcp__bird__read_page"):
             name = name.removeprefix("mcp__bird__")
@@ -416,7 +430,6 @@ class Mapper:
             self.on_tool_start(index, name, args)
         shown = _clip(shown, 2000 if name in WRITE_TOOLS else ARG_MAX)
         self.st["steps"] += 1
-        cid = str(b.get("id") or f"call_{index}")[:80]
         info: dict = {"engine": True}
         if name == "run_shell_command":
             info["runner"] = {"remote": True}
@@ -432,9 +445,14 @@ class Mapper:
         return out
 
     def _tool_result(self, b: dict) -> list[dict]:
-        cid = str(b.get("tool_use_id") or "")
+        cid = _call_id(b.get("tool_use_id"))
         call = self.st["calls"].pop(cid, None)
-        if call is None:
+        # A missing call or a contradictory second result can hide a failed check. Qwen's
+        # headless adapter may omit empty output; its explicit error flag then suffices.
+        if (call is None or not isinstance(b.get("is_error", False), bool)
+                or ("content" in b and not isinstance(b["content"], (str, list)))
+                or ("content" not in b and "is_error" not in b)):
+            self.st["incomplete"] = True
             return []
         name, args, index = call["name"], call["args"], call["index"]
         secs = max(0.0, self.clock() - float(call.get("t") or self.clock()))
@@ -529,15 +547,21 @@ class Mapper:
         e = ev.get("event") or {}
         if not isinstance(e, dict):
             return []
-        if e.get("type") == "content_block_delta" and (e.get("delta") or {}).get("type") == "text_delta":
-            piece = str(e["delta"].get("text") or "")
+        # Optional progress must never stop the reader before the tool verdict or file harvest.
+        delta = e.get("delta")
+        if e.get("type") == "content_block_delta" and isinstance(delta, dict) and delta.get("type") == "text_delta":
+            piece = delta.get("text")
+            if not isinstance(piece, str):
+                return []
             self.st["partial"] += piece
             return [{"type": "delta", "content": piece}] if piece else []
         if e.get("type") == "tool_progress":
-            c = e.get("content") or {}
-            call = self.st["calls"].get(str(e.get("tool_use_id") or ""))
-            if call and c.get("type") == "shell_progress":
-                return [{"type": "step_progress", "index": call["index"], "elapsed_ms": int(c.get("elapsedMs") or 0)}]
+            c = e.get("content")
+            call = self.st["calls"].get(_call_id(e.get("tool_use_id")))
+            if call and isinstance(c, dict) and c.get("type") == "shell_progress":
+                elapsed = c.get("elapsedMs")
+                if type(elapsed) is int and elapsed >= 0:
+                    return [{"type": "step_progress", "index": call["index"], "elapsed_ms": elapsed}]
         return []
 
     def _result(self, ev: dict) -> list[dict]:
@@ -781,18 +805,19 @@ class EngineTurn:
         tid = self.run.get("tid")
         if not tid or self.done:
             return []
+        offset = int(self.run.get("offset") or 0)
         try:
-            got = self.ws.read(tid, offset=int(self.run.get("offset") or 0), wait_s=wait_s, limit=64_000)
+            got = self.ws.read(tid, offset=offset, wait_s=wait_s, limit=64_000)
         except WorkspaceError as e:
             self.run.update(ended=True, lost=e.code)
             return []
         text = str(got.get("text") or "")
         nxt = int(got.get("next") or 0)
-        if int(got.get("dropped") or 0) > int(self.run.get("offset") or 0):
+        if int(got.get("dropped") or 0) > offset:
             # The runner retained only the end. Never splice unrelated JSON fragments or certify
             # success based on a final answer when an earlier failed command could be missing.
             self.run.update(dropped=int(got["dropped"]), buf="")
-        self.run["offset"] = max(int(self.run.get("offset") or 0), nxt)
+        self.run["offset"] = max(offset, nxt)
         events: list[dict] = []
         buf = self.run.get("buf", "") + text
         *lines, rest = buf.split("\n")
@@ -808,7 +833,11 @@ class EngineTurn:
             else:
                 events.extend(self.mapper.feed(ln))
         status = got.get("status")
-        if status != "running" and nxt >= int(got.get("size") or 0):
+        size = int(got.get("size") or 0)
+        if status != "running" and (nxt >= size or nxt <= offset):
+            if nxt < size:
+                # The process has ended. Repeating the same page cannot complete its log.
+                self.run.update(incomplete=True, buf="")
             if self.run["buf"]:
                 events.extend(self.mapper.feed(self.run["buf"]))
                 self.run["buf"] = ""

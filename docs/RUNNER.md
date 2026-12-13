@@ -117,6 +117,12 @@ sortie, ses erreurs à part, son état en toutes lettres et sa durée, puis les 
   pour réutiliser les données inchangées. Il vérifie chaque entrée à nouveau, puis le ménage périodique ferme
   les archives inutilisées depuis une minute. Prévoir en plus du quota du projet la place des copies actives
   et de la réécriture temporaire des archives lors de téléversements répétés.
+- Un déplacement reconnu pendant une autre commande ne compte qu’une fois dans le quota. Si le fichier a gardé
+  son identité sur disque, ses permissions, sa date de modification et ses octets, le lanceur peut protéger son
+  nouveau chemin et laisser l’ancien libre, même pour un fichier caché d’un dossier déplacé. Il compare les deux
+  versions archivées par blocs, car un numéro d’inode peut être réutilisé. Prévoir de la place sur disque pour
+  les deux versions pendant le contrôle. Un nouvel envoi confirmé à l’ancien emplacement reste protégé,
+  même si les octets sont identiques.
 - En cas de dépassement, le lanceur signale `session_full` avec le code de sortie de la commande. Quand la dernière
   commande se termine, il retire les plus gros fichiers nouveaux nécessaires pour revenir dans le quota et
   restaure les fichiers précédents, y compris dans les dossiers supprimés. Une commande peut avoir écrit
@@ -127,8 +133,10 @@ sortie, ses erreurs à part, son état en toutes lettres et sa durée, puis les 
   La prochaine demande d’écriture tente d’abord la récupération. Une erreur persistante peut nécessiter une intervention
   avant l’expiration de la session. Aucune commande n’est rejouée automatiquement.
 - **Limites** — Le dossier reste temporaire. Un arrêt du service pendant la commande interrompt la protection.
-  Les tâches de fond seules ne créent aucune archive. Les écritures simultanées sur un même chemin restent
-  ambiguës et un déplacement peut laisser les deux chemins après récupération.
+  Les tâches de fond seules ne créent aucune archive. Les commandes partagent le même dossier. Le lanceur
+  constate les changements à la fin d’une commande réussie sans pouvoir attribuer chaque écriture à un processus.
+  Il peut conserver les deux chemins en cas de doute, notamment si le contenu a changé pendant le déplacement,
+  si la destination existait déjà ou si plusieurs liens physiques désignent le fichier.
 - Avant la première exécution d'un tour, le harnais dépose dans le dossier de la session les fichiers de la
   conversation (pièces jointes, documents que Bird vient de créer ; 8 fichiers, 20 Mo chacun) : `POST /v1/files`.
 - Après chaque exécution, les fichiers **écrits ou modifiés par ce run** (le runner compare avant / après) reviennent
@@ -268,6 +276,12 @@ même temps, `RUNNER_BG_MAX_S` (900 s) chacune, temps compté dans le quota hora
 les tâches d'une session expirée. `/healthz` annonce `"version": 8` et `"background": {max_s, per_session, join,
 keep_kb}` ; un harnais face à un runner v7 n'offre pas la fonction (rétrocompatible). Tests :
 `tests/test_runner_bg.py` (service réel), `tests/test_work_background.py` (boucle de travail).
+
+Pour lire la suite, reprendre l’`offset` indiqué par `next`. Ce curseur compte les octets effectivement lus,
+y compris quand la sortie contient un octet invalide. Un caractère UTF-8 coupé à la fin d’une page attend la
+suivante, même si la commande est terminée. Avec un `offset` explicite et une limite de 1 à 3 octets, la page
+peut contenir un seul caractère plus long que cette limite pour faire avancer le curseur. La limite zéro
+reste réservée aux métadonnées. Le maximum par lecture reste de 64 000 octets.
 
 ## Vérifier une page : le navigateur de Bird (runner v6, 10/12/2026)
 

@@ -13,6 +13,7 @@ from birds.harness import router
 from birds.harness.agent import Run, Step
 from birds.harness.tools.actions import MADE_DIR
 from birds.harness.tools.files import OUT_DIR, safe_path
+from birds.web import translation_units
 
 _LANGS = {"francais": "French", "french": "French", "anglais": "English", "english": "English"}
 _TARGET = re.compile(r"\b(?:en|vers|to|into|in|version) (?:(?:le |l['’]?))?(francais|anglais|french|english)\b")
@@ -137,10 +138,15 @@ _US = re.compile(r"\s+(?:US|américains?)\b", re.I)
 _LABEL_WORD = r"thousands?|milliers?|millions?|billions?|milliards?"
 _LABEL_SCALE = rf"{_LABEL_WORD}|Mds?|bn|[kmb]"
 _LABEL = re.compile(
-    rf"(?:^|[(:]\s*|\b(?:in|en)\s+)(?P<label>(?:(?P<before>{_LABEL_SCALE})\s*(?:(?:of|de)\s+|d['’])?)?"
+    rf"(?:^|[\[(:]\s*|\b(?:in|en)\s+|{translation_units.BARE_POWER})"
+    rf"(?P<label>(?:(?P<before>{_LABEL_SCALE})\s*(?:(?:of|de)\s+|d['’])?)?"
     rf"(?P<currency>CAD|US\$|USD|EUR|GBP|CHF|JPY"
-    rf"|(?:{_CURRENCY})(?:\s+(?:US|américains?))?)(?:\s*(?P<after>{_LABEL_SCALE}))?"
-    rf"|(?P<scale_only>{_LABEL_WORD}))(?=\s*(?:\)|[.:]?$))", re.I,
+    rf"|(?:{_CURRENCY})(?:\s+(?:US|américains?))?)(?:\s*(?P<after>{_LABEL_SCALE}))?(?:{translation_units.PRICE_LABEL})?"
+    rf"|(?P<scale_only>{_LABEL_WORD})|(?P<measure>{translation_units.LABEL}))"
+    r"(?=\s*(?:\]|\)|[.:]?$)|\s+(?:[–—-]\s+|(?:in|en)\s+\d{4}\b)|(?<=Wh)\s+[^\W\d_])", re.I,
+)
+_QUANTITY_PREFIX = re.compile(
+    rf"(?:\d\s*(?:{_LABEL_SCALE})\s*(?:(?:of|de)\s+)?|(?:{_CURRENCY})\s+(?:per|par|le)\s+)$", re.I,
 )
 _SPREAD = re.compile(
     r"\s*(?:(?P<bp>bps?|pb|basis[-\s]+points?|points?[-\s]+de[-\s]+base)"
@@ -155,6 +161,8 @@ _RATE_CONTEXT = re.compile(
 def _label_unit(match):
     # The values of a native chart stay in the workbook. Its unit can be
     # written just once, in a title such as "Revenue (USD millions)".
+    if match["measure"]:
+        return translation_units.canonical(match["measure"]), ""
     if match["scale_only"]:
         return "", ""
     if match["currency"].upper() == "US$":
@@ -173,10 +181,14 @@ def _label_unit(match):
 
 def _localized_label(label, language):
     unit = label["label"]
+    if label["measure"]:
+        return translation_units.local_unit(unit, language)
     # Keep compact labels such as M€ verbatim. Use the ISO currency code
     # when the scale is spelled out, avoiding the false friend "billion".
     if language and re.search(_LABEL_WORD, unit, re.I):
         currency, scale = _label_unit(label)
+        if label["per"]:
+            currency += "/" + translation_units.local_unit(label["per"], language)
         if language == "French":
             return {"k": "milliers", "m": "millions", "bn": "milliards"}[scale] + " " + currency
         return currency + " " + {"k": "thousands", "m": "millions", "bn": "billions"}[scale]
@@ -186,14 +198,21 @@ def _localized_label(label, language):
 def _preserve_labels(source, value, language):
     def labels(text):
         masked = _PROTECTED.sub(lambda m: "\ufffc" * len(m[0]), text)
-        return [m for m in _LABEL.finditer(masked) if not (m["before"] and m["after"])]
+        return [
+            m for m in _LABEL.finditer(masked)
+            if not (m["before"] and m["after"])
+            # In "3 million MWh" and "10 € per MWh" the unit belongs to the amount.
+            and not (m["measure"] and _QUANTITY_PREFIX.search(masked, max(0, m.start("label") - 40), m.start("label")))
+        ]
 
     originals = labels(source)
-    if not any(m["currency"] for m in originals):
+    if not any(m["currency"] or m["measure"] for m in originals):
         return value
     translated = labels(value)
     if len(originals) == 1 and not translated:
         label = originals[0]
+        if label["measure"] and len(label["measure"]) == 1:
+            return value  # an isolated (L) can label a size
         unit = _localized_label(label, language)
         if label.start() == 0 and not source[label.end():].strip(" ).:"):
             return unit
@@ -203,9 +222,10 @@ def _preserve_labels(source, value, language):
         raise Incomplete  # Multiple units: never guess which series lost its currency.
     pieces, cursor = [], 0
     for label, other in zip(originals, translated, strict=True):
-        if not label["currency"]:
+        if not (label["currency"] or label["measure"]):
             continue
-        if _label_unit(label) == _label_unit(other) and not (
+        same_price = translation_units.canonical(label["per"] or "") == translation_units.canonical(other["per"] or "")
+        if same_price and _label_unit(label) == _label_unit(other) and not (
             language == "French" and "billion" in other["label"].lower()
         ):
             continue
@@ -336,10 +356,16 @@ def _preserve_rates(source, value, language=None):
         cursor = digits = 0
         items = {}
         for figure in extract(joined, lenient=True, cap=len(text)):
+            if figure.start < cursor:
+                continue  # a digit inside a completed unit, e.g. kgCO2e
             if figure.start in starts:
                 start = starts[figure.start]
                 figure = replace(figure, start=start, raw=text[start:figure.end])
             figure = _money(_spread(figure, text, rate_context), text, cursor)
+            figure = translation_units.measurement(figure, text)
+            if items and figure.kind == "measure":
+                previous = next(reversed(items))
+                items[previous] = translation_units.complete_range(items[previous], figure, text)
             digits += sum(c.isdecimal() for c in text[cursor:figure.start])
             raw = "".join(c for c in figure.raw if c.isdecimal())
             items[digits, raw] = figure
@@ -348,7 +374,7 @@ def _preserve_rates(source, value, language=None):
         return items
 
     def protected(f):
-        return (f.kind in ("percent", "amount") or (f.kind == "number" and f.scale > 1)
+        return (f.kind in ("percent", "amount", "measure") or (f.kind == "number" and f.scale > 1)
                 or (f.kind == "points" and f.unit in ("bp", "pp")))
 
     original, translated = indexed(source), indexed(value)
@@ -360,6 +386,11 @@ def _preserve_rates(source, value, language=None):
         allowed = ("number", "percent", "points") if item.kind in ("percent", "points") else ("number", item.kind)
         if not other or other.kind not in allowed:
             raise Incomplete
+        if item.kind == "measure":
+            raw = translation_units.repaired(item, other, language)
+            if raw != other.raw:
+                repairs.append((other.start, translation_units.repair_end(item, other, value), raw))
+            continue
         if item.kind in ("percent", "points"):
             valid = (other.kind == item.kind and other.unit == item.unit and other.scale == 1
                      and set(item.readings) == set(other.readings))
@@ -392,8 +423,23 @@ def _preserve_rates(source, value, language=None):
         if (item.kind == "amount" and _accounting_amount(item, source)
                 and not (value[:other.start].rstrip().endswith("(") and value[other.end:].lstrip().startswith(")"))):
             raw = f"({raw})"
-        if raw != other.raw:
-            repairs.append((other.start, other.end, raw))
+        end = other.end
+        if item.kind == "amount":
+            # The denominator is not part of a parsed currency amount. A change
+            # from €/MWh to €/kWh must not survive a correct currency check.
+            src_unit = translation_units.PRICE_UNIT.match(source, item.end)
+            dst_unit = translation_units.PRICE_UNIT.match(value, other.end)
+            if dst_unit and not src_unit:
+                raise Incomplete
+            if src_unit and (
+                not dst_unit
+                or translation_units.canonical(src_unit["per"]) != translation_units.canonical(dst_unit["per"])
+            ):
+                raw += "/" + translation_units.local_unit(src_unit["per"], language)
+                if dst_unit:
+                    end = dst_unit.end()
+        if raw != value[other.start:end]:
+            repairs.append((other.start, end, raw))
     if any(protected(f) and (k not in original or not protected(original[k]))
            for k, f in translated.items()):
         raise Incomplete

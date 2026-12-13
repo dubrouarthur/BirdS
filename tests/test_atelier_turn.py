@@ -389,6 +389,36 @@ def test_unresolved_failure_preserves_diagnostic_without_exposing_arguments(scen
     assert "private-" not in str([log, run.answer, run.report, events, run.steps])
 
 
+@pytest.mark.parametrize("lang,verdict,explanation", [
+    ("fr", "Tous les tests sont passés.", "Vérifie la configuration."),
+    ("en", "Everything passed.", "Check your environment."),
+    ("en", "All checks passed.", "Check your environment."),
+])
+@pytest.mark.parametrize("failed", [True, None])
+def test_failed_or_missing_receipt_drops_only_the_contradictory_verdict(scenario, lang, verdict, explanation, failed):
+    args, _, _, ws = scenario
+    _stream(ws, [("run_shell_command", {"command": "pytest"}, failed)], f"{verdict} {explanation}")
+    run, _ = turn.drive(**{**args, "lang": lang})
+    assert run.report["atelier_incomplete"] and verdict not in run.answer
+    assert run.answer == run.report["atelier_notice"] + "\n\n" + explanation
+
+
+def test_a_malformed_progress_event_does_not_lose_a_save_or_a_failed_command(scenario):
+    args, _, _, ws = scenario
+    saves = []
+    ws.harvest = saves.append
+    tool = {"type": "tool_use", "name": "run_shell_command", "id": "t", "input": {"command": "private-cmd"}}
+    progress = {"type": "tool_progress", "tool_use_id": "t", "content": {"type": "shell_progress", "elapsedMs": "?"}}
+    failure = {"type": "tool_result", "tool_use_id": "t", "is_error": True, "content": "private-log\nExit Code: 7"}
+    events = [{"type": "assistant", "message": {"content": [tool]}}, {"type": "stream_event", "event": progress},
+              {"type": "user", "message": {"content": [failure]}},
+              {"type": "result", "subtype": "success", "result": "Everything passed."}]
+    ws.read = lambda *a, **kw: {"text": "\n".join(map(json.dumps, events)), "status": "done", "exit_code": 0}
+    run, _ = turn.drive(**{**args, "lang": "en"})
+    assert saves == ["Bird Atelier"] and run.report["atelier_incomplete"]
+    assert "exit code 7" in run.answer and "passed" not in run.answer and "private" not in run.answer
+
+
 @pytest.mark.parametrize("actions,denied,expected", [
     ([("edit", {"file_path": "one.py"}, True)], False, "file change failed"),
     ([("mcp__bird__calculate", {"question": "x"}, True)], False, "workspace action failed"),
@@ -442,6 +472,35 @@ def test_stop_after_launch_takes_precedence_over_a_missing_result(scenario):
     run, changes = turn.drive(**args)
     assert stops == ["test1"] and not changes and run.report["engine_failure"] == "stopped"
     assert run.answer == "Arrêté à votre demande."
+
+
+@pytest.mark.parametrize("when,lang", [("read", "fr"), ("harvest", "en")])
+def test_stop_during_final_read_or_harvest_keeps_the_commit_without_claiming_success(
+    scenario, monkeypatch, capsys, when, lang,
+):
+    args, _, _, ws = scenario
+    original_read = ws.read
+
+    def workspace(*a, on_commit, **kw):
+        def read(*a, **kw):
+            if when == "read":
+                args["ctx"].cancel.set()
+            return original_read(*a, **kw)
+
+        def harvest(label):
+            if when == "harvest":
+                args["ctx"].cancel.set()
+            on_commit("a" * 40)
+
+        ws.read, ws.harvest = read, harvest
+        return ws
+
+    monkeypatch.setattr(turn, "Workspace", workspace)
+    run, changes = turn.drive(**{**args, "lang": lang})
+    assert changes == ["a" * 40]
+    assert run.report.get("engine_failure") == "stopped"
+    assert run.answer == engine.failure("stopped", lang)
+    assert _last_event(capsys)["reason"] == "stopped"
 
 
 def test_new_project_failure_keeps_explanation_and_honours_consent():

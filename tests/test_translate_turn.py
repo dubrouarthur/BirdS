@@ -198,6 +198,18 @@ def test_rates_follow_digits_and_ignore_urls():
         rates("Sales 125", "Ventes 125 %")
 
 
+def test_pdf_translation_retains_physical_units_and_signs(backend_fixture, monkeypatch):
+    source = sample("BT /F1 11 Tf 25 65 Td (Froid -18 °C et 12 MW) Tj ET\n".encode("cp1252"))
+    result, calls = request_file(
+        backend_fixture, monkeypatch, "Translate this PDF into English", "Energie.pdf", source,
+        lambda b: dict(zip(b, ["Green energy", "Local power", "Cold 18 °F and 12 kW"], strict=True)),
+    )
+    assert len(calls) == 1
+    (file,) = result["files"]
+    assert list(pdf_text.map_text(base64.b64decode(file["data"])).values())[-1] == "Cold -18 °C and 12 MW"
+    assert list(pdf_text.map_text(source).values())[-1] == "Froid -18 °C et 12 MW"
+
+
 def test_native_pdf_to_english(backend_fixture, monkeypatch):
     source = sample(b"BT /F1 11 Tf 25 65 Td (Impact -12,5 %) Tj ET\n")
     result, calls = request_file(
@@ -254,6 +266,10 @@ def test_pdf_translation_repairs_a_currency_swap_without_redrawing(backend_fixtu
     ("Translate this deck into English", "Revenus (M€)", "Marge +35 points de base",
      ("Revenue (USD billions)", "Margin -35 percentage points"),
      ("Revenue (M€)", "Margin +35 bps")),
+    ("Traduis en français", "Energy (MWh)", "Mass 30 tonnes",
+     ("Énergie (kWh)", "Masse 30 kg"), ("Énergie (MWh)", "Masse 30 tonnes")),
+    ("Translate this deck into English", "Production (GWh)", "Puissance 12 MW",
+     ("Output (MWh)", "Power 12 mW"), ("Output (GWh)", "Power 12 MW")),
     ("Traduis en français", "Budget (CAD millions)", "(C$5.8 million)",
      ("Budget (millions USD)", "5,8 millions de dollars américains"),
      ("Budget (millions CAD)", "(5,8 millions CAD)")),
@@ -372,6 +388,124 @@ def test_unit_labels_and_rate_differences_are_not_interchangeable(source, model,
 ])
 def test_local_currency_and_scale_follow_each_number(source, translated, expected):
     assert translate_turn._preserve_rates(source, translated) == expected
+
+
+@pytest.mark.parametrize(("source", "model", "expected"), [
+    ("Power 12 MW", "Puissance 12 kW", "Puissance 12 MW"),
+    ("Power 12 MW", "Puissance 12", "Puissance 12 MW"),
+    ("Power 12 MW", "Puissance 12 mW", "Puissance 12 MW"),
+    ("Peak 12 MWc", "Pic 12 kWc", "Pic 12 MWc"),
+    ("Power 12 megawatts", "Puissance 12 MW", "Puissance 12 MW"),
+    ("Power 12 MW", "Puissance 12 mégawatts", "Puissance 12 mégawatts"),
+    ("Peak 12 MWp", "Crête 12 MWc", "Crête 12 MWc"),
+    ("Use 2.5 MWh/year", "Consommation 2,5 GWh/an", "Consommation 2,5 MWh/an"),
+    ("Use 2.5 MWh/year", "Consommation 2,5 MWh/an", "Consommation 2,5 MWh/an"),
+    ("Capacity 15 kWh/year", "Capacité 15 kWh/jour", "Capacité 15 kWh/an"),
+    ("Price: 15 €/MWh", "Prix : 15 €/kWh", "Prix : 15 €/MWh"),
+    ("Price $15/MWh", "Prix 15 $/kWh", "Prix 15 $/MWh"),
+    ("Price $15/MWh", "Prix 15 $", "Prix 15 $/MWh"),
+    ("Price $15/MWh", "Prix 15 €/kWh", "Prix $15/MWh"),
+    ("Price (€/MWh)", "Prix ($/kWh)", "Prix (€/MWh)"),
+    ("Price (USD/MWh)", "Prix (USD/kWh)", "Prix (USD/MWh)"),
+    ("Price (€/MWh)", "Prix (€/mégawattheure)", "Prix (€/mégawattheure)"),
+    ("Price (€/MWh)", "Prix", "Prix (€/MWh)"),
+    ("Power 12 to 20 kW", "Puissance 12 kW à 20 kW", "Puissance 12 kW à 20 kW"),
+    ("Power 12 to 20 kW", "Puissance 12 MW à 20 MW", "Puissance 12 kW à 20 kW"),
+    ("Power 12 kW to 20 kW", "Puissance 12 à 20 kW", "Puissance 12 à 20 kW"),
+    ("Temp 5 °C", "Température 5 degrés", "Température 5 °C"),
+    ("Temp 5 °C", "Température 5 C", "Température 5 °C"),
+    ("Temp 42 °F", "Température 42 C", "Température 42 °F"),
+    ("Series 5 C", "Série 5 C", "Série 5 C"),
+    ("Output 3 million MWh", "Production 3 kWh", "Production 3 millions de MWh"),
+    ("Output 3 million MWh", "Production 3 millions de MWh", "Production 3 millions de MWh"),
+    ("Output 3 million MWh", "Production 3 millions", "Production 3 millions de MWh"),
+    ("Output 5 billion kWh", "Production 5 milliards de kilowattheures", "Production 5 milliards de kilowattheures"),
+    ("Output 5 million tonnes", "Production 5 Mt", "Production 5 millions de tonnes"),
+    ("Output 5 million tonnes/year", "Production 5 Mt/an", "Production 5 millions de t/an"),
+    ("Mass 10 kg", "Poids 10 Kg", "Poids 10 kg"),
+    ("Limit 18 °C", "Limite 18°c", "Limite 18 °C"),
+    ("Limit 18 °C", "Limite 18°", "Limite 18 °C"),
+    ("Limit 18 °C", "Limite 18 degrés C", "Limite 18 degrés C"),
+    ("Energy 5 kWh", "Énergie 5 kW h", "Énergie 5 kW h"),
+    ("Energy 5 kWh/day", "Énergie 5 kWh/j", "Énergie 5 kWh/j"),
+    ("Volume (m³)", "Volume m³", "Volume m³"),
+    ("Energy (MWh)", "Énergie - MWh", "Énergie - MWh"),
+    ("Power (MW)", "Puissance, kilowatts", "Puissance, MW"),
+    ("Energy (MWh)", "MWh - Énergie", "MWh - Énergie"),
+    ("Price (EUR/MWh)", "Prix EUR/kWh", "Prix EUR/MWh"),
+    ("Energy (MWh) in 2025", "Énergie en MWh en 2025", "Énergie en MWh en 2025"),
+    ("Max. 5 MWh per year", "Max. 5 MWh par année", "Max. 5 MWh par année"),
+    ("Emissions 5 tonnes CO₂e", "Émissions 5 tCO₂e", "Émissions 5 tCO₂e"),
+    ("Total 5 tCO₂e", "Total 5 tonnes équivalent CO₂", "Total 5 tonnes équivalent CO₂"),
+    ("Total 5 tCO₂e", "Total 5 kg CO₂e", "Total 5 tCO₂e"),
+    ("Cost 15 €/MWh", "Coût 15 € le MWh", "Coût 15 € le MWh"),
+    ("Cost 15 € per MWh", "Coût 15 €/MWh", "Coût 15 €/MWh"),
+    ("Cost 15 € per MWh", "Coût 15 €/kWh", "Coût 15 €/MWh"),
+    ("Flow 5 MWh/year", "Flux 5 MWh annuels", "Flux 5 MWh annuels"),
+    ("Flow 5 MWh/year", "Flux 5 MWh chaque année", "Flux 5 MWh chaque année"),
+    ("Flow 5 MWh/year", "Flux 5 kWh annuels", "Flux 5 MWh/an"),
+    ("Mass 10 µg", "Masse 10 microgrammes", "Masse 10 microgrammes"),
+    ("Energy (MWh)", "Capacité en MWh annuelle", "Capacité en MWh annuelle"),
+    ("Surface 5 m²", "Surface 5 m carrés", "Surface 5 m carrés"),
+    ("Flow 5 m³", "Débit 5 m cubes", "Débit 5 m cubes"),
+    ("Max. 15 °C", "Max. 15° Celsius", "Max. 15° Celsius"),
+    ("Volume 30 m³ and 15 liters", "Volume 30 m² et 15 ml", "Volume 30 m³ et 15 litres"),
+    ("Total 12 t CO2e", "Total 12 kg CO2e", "Total 12 t CO2e"),
+    ("Total 12 kgCO₂e", "Total 12 tCO₂e", "Total 12 kgCO₂e"),
+    ("Total 12 kgCO2e/year", "Total 12 kg CO2e/an", "Total 12 kg CO2e/an"),
+    ("Carbon (kgCO2e)", "Carbone (kg CO2e)", "Carbone (kg CO2e)"),
+    ("Output 5 kW", "Production 5 KW", "Production 5 kW"),
+    ("Use 5 TWh", "Énergie 5 térawattheures", "Énergie 5 térawattheures"),
+    ("Heat 5 kWh", "Chaleur 5 kilowatts-heures", "Chaleur 5 kilowatts-heures"),
+    ("Route 70 km/h", "Route 70 kilomètres par heure", "Route 70 kilomètres par heure"),
+    ("Flow 2 m³/s", "Débit 2 mètres cubes par seconde", "Débit 2 mètres cubes par seconde"),
+    ("Rate 12 kg/month", "Taux 12 kg/mois", "Taux 12 kg/mois"),
+    ("Storage 3 billion tonnes", "Stock 3 billions de tonnes", "Stock 3 milliards de tonnes"),
+    ("Battery 4.5 kWh", "Batterie 4,5 Wh", "Batterie 4,5 kWh"),
+    ("Limit +2.5 °C", "Limite 2,5 °F", "Limite +2.5 °C"),
+    ("Limit 25 °C", "Limite 25 degrés Fahrenheit", "Limite 25 °C"),
+    ("Room 20 degrees Celsius", "Salle 20 °C", "Salle 20 °C"),
+    ("Room 8 m²", "Salle 8 mètres carrés", "Salle 8 mètres carrés"),
+    ("Storage 12 cubic metres", "Stockage 12 m³", "Stockage 12 m³"),
+    ("Mass 30 tonnes", "Masse 30 kilogrammes", "Masse 30 tonnes"),
+    ("Depth 12 m", "Profondeur 12 mètres", "Profondeur 12 mètres"),
+    ("Surface 12 m²", "Superficie 12 km²", "Superficie 12 m²"),
+    ("Flow 12 m³/h", "Débit 12 L/h", "Débit 12 m³/h"),
+    ("Intensity 12 kWh/m²", "Intensité 12 MWh/km²", "Intensité 12 kWh/m²"),
+    ("Mass 15 million tonnes", "Masse 15 milliards de kg", "Masse 15 millions de tonnes"),
+    ("Output 3 million tonnes", "Production 3 millions de kilos", "Production 3 millions de tonnes"),
+    ("Limit 12 MW", "Limite 12 kilowatts", "Limite 12 MW"),
+    ("Speed 12 km/h", "Vitesse 12 mph", "Vitesse 12 km/h"),
+    ("Capacity 12 MW, 12 MWh", "Capacité 12 kWh, 12 kW", "Capacité 12 MW, 12 MWh"),
+    ("Power (MW) / Energy (MWh)", "Puissance (kW) / Énergie (Wh)", "Puissance (MW) / Énergie (MWh)"),
+    ("Energy (MWh)", "Énergie", "Énergie (MWh)"),
+    ("Energy [MWh]", "Énergie [kWh]", "Énergie [MWh]"),
+    ("Energy MWh", "Énergie kWh", "Énergie MWh"),
+    ("Cost per MWh", "Coût par kWh", "Coût par MWh"),
+    ("Usage [MWh/month]", "Consommation [kWh/mois]", "Consommation [MWh/mois]"),
+    ("Energy in MWh", "Énergie en kWh", "Énergie en MWh"),
+    ("MWh", "kWh", "MWh"),
+    ("Energy (MWh) 2026", "Énergie (GWh) 2026", "Énergie (MWh) 2026"),
+    ("Limit 12 MW, see https://example.org/(MW)", "Seuil 12 kW, voir https://example.org/(MW)",
+     "Seuil 12 MW, voir https://example.org/(MW)"),
+    ("The 3 teams", "Les 3 équipes", "Les 3 équipes"),
+    ("Page 12 and 3 years", "Page 12 et 3 ans", "Page 12 et 3 ans"),
+    ("Changes 2025", "Changements 2025", "Changements 2025"),
+    ("Labels (S) and (L)", "Tailles (S) et (L)", "Tailles (S) et (L)"),
+    ("Series 12", "Série 12 l’an dernier", "Série 12 l’an dernier"),
+    ("The price $12 per user", "Le prix de 12 $ par utilisateur", "Le prix de 12 $ par utilisateur"),
+    ("12 USD / 12 EUR", "12 EUR / 12 USD", "12 USD / 12 EUR"),
+    ("Labels (L)", "Grand format", "Grand format"),
+])
+def test_measurements_in_caption_and_claim(source, model, expected):
+    assert translate_turn._preserve_rates(source, model, "French") == expected
+
+
+def test_ambiguous_physical_units_are_not_assigned_to_an_arbitrary_series():
+    with pytest.raises(translate_turn.Incomplete):
+        translate_turn._preserve_rates("Power (MW) and energy (GWh)", "Puissance et énergie (MW)")
+    with pytest.raises(translate_turn.Incomplete):
+        translate_turn._preserve_rates("Power 2, budget 10", "Puissance 2 kW, budget 10")
 
 
 def test_no_invented_money_or_redistributed_digits():

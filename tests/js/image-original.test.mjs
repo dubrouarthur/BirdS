@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { install } from "../fixtures/fakedom.mjs";
 install();
-const { photoFollowUp } = await import("../../birds/web/static/photo-intent.js");
+const { photoFollowUp, photoSource } = await import("../../birds/web/static/photo-intent.js");
 const { editPayload } = await import("../../birds/web/static/image-edit.js");
 
 const pair = (id, version, bytes) => [
@@ -23,6 +23,22 @@ function failed(scope, status="error") {
   return conv;
 }
 const selected = {kind:"photo", source:"123456781", name:"bird-image-12345678-v1.jpg", index:1};
+
+test("retry and submission require the very same earlier, unambiguous image", () => {
+  for (const state of ["ok", "later", "missing", "duplicate", "shared", "hidden", "wrong-index", "empty"]) {
+    const conv = failed({...selected});
+    const user = conv.turns.at(-2), owner = conv.turns[3], sent = new WeakMap();
+    user.content = "Edit this image. Blue sky.";
+    if (state === "later") conv.turns.unshift(conv.turns.splice(-2,1)[0]);
+    if (state === "missing") conv.turns.splice(3,1);
+    if (state === "duplicate") conv.turns.push({...owner});
+    if (state === "shared" || state === "hidden") owner[state] = true;
+    if (state === "wrong-index") user.scope.index = 0;
+    if (state === "empty") owner.files[1].data = "";
+    assert.equal(photoSource(conv,user.scope,sent,user), state === "ok" ? owner : undefined, state);
+    assert.equal(!!editPayload(conv,user,sent), state === "ok", state);
+  }
+});
 test("a failed scoped edit keeps the selected old version, including after a reload", () => {
   const sent = new WeakMap();
   for (const status of ["error","stopped","done"]) {

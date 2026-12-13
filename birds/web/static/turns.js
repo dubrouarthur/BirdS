@@ -3004,7 +3004,7 @@ function renderUser(turn, i) {
         onCancel: done,
         onSend: (text) => {
           editingTurn = null;
-          handlers.onEditSend(i, text);
+          if (handlers.onEditSend(i, text) === false) editingTurn = turn;
         },
       }),
     );

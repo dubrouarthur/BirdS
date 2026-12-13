@@ -966,11 +966,13 @@ html[data-restoring] #empty {
 .conversation.is-busy [data-idle-only] {
   display: none;
 }
-/* the turns read before stay out of layout and paint until they are near the view: a streamed token no longer lays
-   out the whole conversation (100-190 ms a frame in a 160-turn chat on a mid phone) */
+/* Skip distant turns while streaming. The focused question's actions float below its paint box. */
 .conversation > .turn:not(:nth-last-child(-n + 2)) {
   content-visibility: auto;
   contain-intrinsic-size: auto 320px;
+}
+.conversation > .turn-user:is(:hover, :focus-within) {
+  content-visibility: visible;
 }
 @media print {
   .conversation > .turn {

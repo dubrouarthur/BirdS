@@ -145,8 +145,8 @@ class _Checks:
 
 # Remove unsupported stock verdicts, preserving explanations, suggestions and code.
 _DONE = re.compile(
-    r"^(?:terminé|fini|c[’']est fait|tout (?:fonctionne|est prêt)|done|completed|all done|everything works|"
-    r"(?:tous )?les tests (?:passent|ont réussi)|(?:all )?tests (?:pass(?:ed)?|are passing))"
+    r"^(?:terminé|fini|c[’']est fait|tout (?:fonctionne|est prêt|est passé)|done|completed|all done|everything (?:works|passed)|"
+    r"(?:tous )?les tests (?:passent|ont réussi|sont passés)|(?:all )?(?:tests|checks) (?:pass(?:ed)?|are passing))"
     r"(?:\s*[*!.✅]+\s*|$)", re.I)
 _SAVED = re.compile(
     r"^(?:j[’']ai (?:ajouté|modifié|corrigé|enregistré|créé|mis à jour)|"
@@ -544,6 +544,9 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                 if page:
                     page["head"] = head
                     run.report["atelier_page"] = page
+        if result.ok and ctx.cancel.is_set():
+            # A stop can arrive during the final read or file harvest. Keep the commit and usage.
+            result.ok, result.reason, result.answer = False, "stopped", engine.failure("stopped", lang)
         if not result.ok:
             run.report["engine_failure"] = result.reason
             reason = result.reason if result.reason in engine.FAILURES else "failed"
@@ -571,7 +574,7 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         if pending:
             run.report["atelier_plan_open"] = True
             notice = " ".join(filter(None, (notice, plan.notice(lang))))
-        if page and page["problems"]:
+        if page and page["problems"] and reason != "stopped":
             notice = " ".join(filter(None, (notice, *page["problems"])))
             reason = "page_issue"
         if result.ok and (issue or save_note or pending or reason):

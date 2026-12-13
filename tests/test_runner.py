@@ -133,6 +133,46 @@ def machine():
         shutil.rmtree(work, ignore_errors=True)
 
 
+@pytest.mark.parametrize("status", ["running", "done"])
+@pytest.mark.parametrize("prefix", [b"", "�".encode(), b"\xff"])
+def test_background_page_keeps_the_entire_next_character(machine, status, prefix):
+    task = machine.BgTask(machine.ROOT, {}, "", 10)
+    task.status = status
+    task.buf.extend(prefix + b"a" * (machine.BG_PAGE - len(prefix) - 1) + "été".encode())
+    first = task.view(0)
+    assert first["next"] == machine.BG_PAGE - 1
+    second = task.view(first["next"])
+    assert first["text"] + second["text"] == task.buf.decode("utf-8", errors="replace")
+    assert second["next"] == second["size"] == len(task.buf)
+
+
+@pytest.mark.parametrize("end", ["done", "stopped", "timed_out"])
+def test_background_page_waits_for_live_bytes_then_flushes_incomplete_tail(machine, end):
+    task = machine.BgTask(machine.ROOT, {}, "", 10)
+    task.base = 19
+    task.buf.extend(b"ok\xf0\x9f")
+    first = task.view(0)
+    assert first["offset"] == 19 and first["next"] == 21 and first["text"] == "ok"
+    assert task.view(21)["next"] == 21
+    task.buf.extend(b"\x90\xa6\xff\xc3")
+    task.status = end
+    assert task.view(21, 0)["next"] == 21
+    emoji = task.view(21, 1)
+    assert emoji["text"] == "🐦" and emoji["next"] == 25
+    invalid = task.view(25, 1)
+    assert invalid["text"] == "�" and invalid["next"] == 26
+    last = task.view(26)
+    assert last["text"] == "�" and last["next"] == last["size"] == 27
+
+
+def test_background_page_invalid_lead_does_not_consume_the_following_byte(machine):
+    task = machine.BgTask(machine.ROOT, {}, "", 10)
+    task.buf.extend(b"\xc3A")
+    first = task.view(0, 1)
+    assert first["text"] == "�" and first["next"] == 1
+    assert task.view(first["next"], 1)["text"] == "A"
+
+
 @pytest.mark.parametrize("command", [
     "Path('one').write_bytes(b'1'*54); Path('two').write_bytes(b'2'*54)",
     "Path('data/out').write_bytes(b'1'*100)",
@@ -179,6 +219,125 @@ def test_quota_recovery_keeps_acknowledged_parallel_edit(machine):
     assert machine.execute("overlap", "python", code, 10, on_chunk=update)["error"] == "session_full"
     assert (root / "notes").read_bytes() == b"approved"
     assert (root / "data/a").read_text() == "B"
+
+
+@pytest.mark.parametrize("limit", [100, 9])
+def test_quota_recovery_keeps_only_acknowledged_move_targets(machine, limit):
+    machine.SESSION_BYTES = limit
+    root = machine.session_dir("moves")
+    (root / "data").mkdir()
+    (root / "data/.bin").write_bytes(b"\0\xff\x80\x01")
+    (root / "data/.bin").chmod(0o750)
+    (root / "notes").write_bytes(b"draft")
+
+    def move(*_):
+        for command in ("Path('notes').rename('done'); Path('data').rename('archive')", "Path('done').rename('final')"):
+            out = machine.execute("moves", "python", "from pathlib import Path\n" + command, 10)
+            assert out["ok"] and out["exit_code"] == 0, out
+        (root / "go").touch()
+
+    code = (
+        "import time, os\nprint('ready')\nwhile not os.path.exists('go'): time.sleep(.02)\n"
+        "open('final','wb').write(b'x'*101); open('archive/.bin','wb').close()"
+    )
+    assert machine.execute("moves", "python", code, 10, on_chunk=move)["error"] == "session_full"
+    assert not any((root / path).exists() for path in ("data", "notes", "done"))
+    assert (root / "final").read_bytes() == b"draft"
+    assert (root / "archive/.bin").read_bytes() == b"\0\xff\x80\x01"
+    assert (root / "archive/.bin").stat().st_mode & 0o777 == 0o750
+    assert machine._size(root) == 9
+
+
+@pytest.mark.parametrize("change", ["copy", "edited", "hardlink", "inflight"])
+def test_quota_recovery_preserves_original_when_move_is_uncertain(machine, change):
+    machine.SESSION_BYTES = 100
+    root = machine.session_dir("uncertain")
+    old, new = root / "before", root / "after"
+    old.write_bytes(b"prior")
+    if change == "hardlink":
+        os.link(old, root / "alias")
+    checkpoint = machine._Checkpoint(root)
+    try:
+        checkpoint.capture()
+        initial = old.stat()
+        if change == "inflight":
+            old.write_bytes(b"other")
+        before = {path: machine._identity(info) for path, _, _, info in machine._project_files(root)}
+        if change == "copy":
+            shutil.copy2(old, new)
+            old.unlink()
+        else:
+            old.rename(new)
+        if change == "edited":
+            new.write_bytes(b"other")
+            os.utime(new, ns=(initial.st_atime_ns, initial.st_mtime_ns))
+        checkpoint.confirm(before, checkpoint.upload_id)
+        (root / "export").write_bytes(b"x" * 101)
+        checkpoint.restore()
+        assert old.read_bytes() == b"prior"
+        assert new.read_bytes() == (b"other" if change in ("edited", "inflight") else b"prior")
+    finally:
+        checkpoint.archive.close()
+
+
+def test_quota_recovery_rejects_an_incomplete_move_without_changing_the_archive(machine, monkeypatch):
+    machine.SESSION_BYTES = 5
+    root = machine.session_dir("incomplete")
+    (root / "file").write_bytes(b"prior")
+    checkpoint = machine._Checkpoint(root)
+    try:
+        checkpoint.capture()
+        before = {path: item.identity for path, item in checkpoint.files.items()}
+        (root / "file").rename(root / "moved")
+        with monkeypatch.context() as patcher:
+            pread = machine.os.pread
+            patcher.setattr(
+                machine.os, "pread", lambda fd, n, pos: b"" if fd == checkpoint.archive.fileno() else pread(fd, n, pos)
+            )
+            with pytest.raises(OSError, match="cannot be confirmed"):
+                checkpoint.confirm(before, checkpoint.upload_id)
+        assert set(checkpoint.files) == {"file"} and checkpoint.size == 5
+        (root / "export").write_bytes(b"x" * 100)
+        checkpoint.restore()
+        assert (root / "file").read_bytes() == b"prior"
+    finally:
+        checkpoint.archive.close()
+
+
+@pytest.mark.parametrize("when", ["earlier", "later", "directory"])
+def test_quota_recovery_distinguishes_a_move_from_reuse_of_its_name(machine, monkeypatch, when):
+    machine.SESSION_BYTES = 100
+    root = machine.session_dir("reuse-name")
+    (root / "a").write_bytes(b"first")
+    launch = machine.subprocess.Popen
+
+    def overlap(*args, **kwargs):
+        monkeypatch.setattr(machine.subprocess, "Popen", launch)
+        if when == "earlier":
+            assert machine.put_file("reuse-name", "a", b"first")["ok"]
+
+        def upload(*_):
+            # An identical upload was acknowledged at the old path after the move.
+            assert machine.put_file("reuse-name", "a", b"first")["ok"]
+            (root / "a").unlink()
+
+        code = "from pathlib import Path\nPath('a').rename('b')\nprint('done')"
+        if when == "directory":
+            code += "\nPath('a').mkdir(); Path('a/sub').write_bytes(b'new')"
+        saved = machine.execute("reuse-name", "python", code, 10, on_chunk=upload if when == "later" else None)
+        assert saved["ok"] and saved["exit_code"] == 0
+        return launch(*args, **kwargs)
+
+    monkeypatch.setattr(machine.subprocess, "Popen", overlap)
+    result = machine.execute("reuse-name", "python", "open('out','wb').write(b'x'*101)", 10)
+    assert result["error"] == "session_full"
+    assert (root / "b").read_bytes() == b"first"
+    if when == "directory":
+        assert (root / "a/sub").read_bytes() == b"new"
+    elif when == "later":
+        assert (root / "a").read_bytes() == b"first"
+    else:
+        assert not (root / "a").exists()
 
 
 def test_quota_recovery_after_lost_stream(machine):

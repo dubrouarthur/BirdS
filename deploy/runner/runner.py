@@ -459,6 +459,7 @@ class _Original(NamedTuple):
     size: int
     mode: int
     identity: tuple | None
+    upload_id: int = 0
 
 
 class _SessionFull(OSError):
@@ -466,7 +467,13 @@ class _SessionFull(OSError):
 
 
 def _identity(info):
-    return info.st_dev, info.st_ino, info.st_ctime_ns, info.st_mtime_ns, info.st_size, info.st_mode
+    return info.st_dev, info.st_ino, info.st_ctime_ns, info.st_mtime_ns, info.st_size, info.st_mode, info.st_nlink
+
+
+def _move_key(identity):
+    # A rename can change ctime. Never infer a move from a multiply linked file.
+    device, inode, _, modified, size, mode, links = identity
+    return (device, inode, modified, size, mode) if links == 1 else None
 
 
 def _project_files(root):
@@ -492,6 +499,7 @@ class _Checkpoint:
         self.root = d
         self.files: dict[str, _Original] = {}
         self.size = 0
+        self.upload_id = 0
         self.archive = tempfile.TemporaryFile(dir=d.parent, buffering=0)
 
     def release(self):
@@ -528,7 +536,49 @@ class _Checkpoint:
             size += info.st_size
         self.files, self.size = files, size
 
-    def confirm(self, before):
+    def _same_bytes(self, old, new):
+        # Inodes can be reused. Compare stable ranges in the private archive, not live project files.
+        if old.size != new.size or old.mode != new.mode:
+            return False
+        fd = self.archive.fileno()
+        block = 1024 * 1024
+        for offset in range(0, old.size, block):
+            size = min(block, old.size - offset)
+            data = os.pread(fd, size, old.offset + offset)
+            if len(data) != size or data != os.pread(fd, size, new.offset + offset):
+                return False
+        return True
+
+    def _moved(self, before, saved, initial_upload_id):
+        """Only retire an old file if the run preserved it at one new path."""
+        added = {}
+        for path, new in saved.items():
+            if path not in before and path not in self.files and (key := _move_key(new.identity)):
+                added[key] = new if key not in added else None  # ambiguous during the walk
+        if not added:
+            return
+        for path, old in self.files.items():
+            start = before.get(path)
+            # Even a byte-identical upload acknowledged later belongs at its own path.
+            if path in saved or not start or old.upload_id > initial_upload_id:
+                continue
+            if old.identity is not None and old.identity != start:
+                continue
+            if not (new := added.get(_move_key(start))):
+                continue
+            try:
+                with _parent_folder(self.root, path) as (parent, name):
+                    # The former file name may now be a directory holding new work.
+                    if not stat.S_ISDIR(os.stat(name, dir_fd=parent, follow_symlinks=False).st_mode):
+                        continue
+            except FileNotFoundError:
+                pass
+            except OSError:
+                continue  # a replaced parent or inaccessible entry is not proof of a move
+            if self._same_bytes(old, new):
+                yield path
+
+    def confirm(self, before, initial_upload_id):
         """Preserve acknowledged parallel edits, including changes omitted from the UI's short listing."""
         saved = {}
         size = self.size
@@ -539,8 +589,12 @@ class _Checkpoint:
                 continue
             size += info.st_size - (self.files[path].size if path in self.files else 0)
             saved[path] = self._save(path, parent, name, info)
+        moved = list(self._moved(before, saved, initial_upload_id))
+        size -= sum(self.files[path].size for path in moved)
         if size > SESSION_BYTES:
             raise OSError("concurrent edit cannot be confirmed")
+        for path in moved:
+            del self.files[path]
         self.files.update(saved)
         self.size = size
 
@@ -574,7 +628,8 @@ class _Checkpoint:
             self.archive.seek(offset)
             self.archive.truncate()
             raise
-        self.files[name] = _Original(offset, len(data), 0o600, None)
+        self.upload_id += 1
+        self.files[name] = _Original(offset, len(data), 0o600, None, self.upload_id)
         self.size = size
         return True
 
@@ -1161,6 +1216,7 @@ def execute(session: str, kind: str, code: str, timeout: float, on_chunk=None, j
                         return {"ok": False, "error": "session_full", "message": "this session's folder is full"}
                     return {"ok": False, "error": "checkpoint_failed",
                             "message": "could not preserve existing files; the command did not start"}
+            initial_upload_id = u["checkpoint"].upload_id
         started = True
         result = _execute(d, u, kind, code, timeout, on_chunk, into)
         return result
@@ -1173,7 +1229,7 @@ def execute(session: str, kind: str, code: str, timeout: float, on_chunk=None, j
                 u["overflow"] = True  # interrupted output stream
             if result and result.get("ok") and not last and result.get("exit_code") == 0 and not result.get("timed_out"):
                 try:
-                    u["checkpoint"].confirm(before)
+                    u["checkpoint"].confirm(before, initial_upload_id)
                 except _SessionFull:
                     u["overflow"] = True
                     result.update(ok=False, error="session_full", message="check saved files before retrying any command")
@@ -1366,15 +1422,25 @@ class BgTask:
     def view(self, offset: int | None = None, limit: int = BG_PAGE) -> dict:
         """The task's state and its output from ``offset`` (bytes since its start; None: its last ``limit`` bytes)."""
         with self.lock:
-            size = self.base + len(self.buf)
-            start = max(self.base, size - limit) if offset is None else max(self.base, min(int(offset), size))
-            chunk = bytes(self.buf[start - self.base : start - self.base + limit])
+            base, size = self.base, self.base + len(self.buf)
+            start = max(base, size - limit) if offset is None else max(base, min(int(offset), size))
+            # At an explicit cursor, allow one complete character to fit even in a 1–3 byte request.
+            span = max(4, limit) if offset is not None and limit else limit
+            chunk = bytes(self.buf[start - base : start - base + span])
             status, code, ended = self.status, self.exit_code, self.ended
-        # a character cut at the page's end waits for the next page (unless the task ended: nothing will follow)
-        text = codecs.getincrementaldecoder("utf-8")("replace").decode(chunk, final=status != "running")
-        used = len(text.encode("utf-8")) if "�" not in text else len(chunk)
+        # Only the actual end of a finished stream is final. Count source bytes, even for invalid
+        # input or a literal replacement character. A partial live character waits for more data.
+        n = min(limit, len(chunk))
+        while True:
+            text, used = codecs.utf_8_decode(chunk[:n], "replace", status != "running" and start + n == size)
+            if used or n == len(chunk):
+                break
+            n += 1
+        if used > limit and len(text) > 1:
+            # A malformed prefix was followed by a separate byte. Leave it for the next read.
+            text, used = text[:1], used - len(text) + 1
         return {"ok": True, "id": self.id, "status": status, "exit_code": code, "text": text, "offset": start,
-                "next": start + min(used, len(chunk)), "size": size, "dropped": self.base,
+                "next": start + used, "size": size, "dropped": base,
                 "duration_ms": int(((ended or time.monotonic()) - self.started) * 1000)}  # fmt: skip
 
     def inside(self) -> int | None:

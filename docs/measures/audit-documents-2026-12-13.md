@@ -52,6 +52,10 @@ Les essais du lanceur utilisent une copie temporaire avec le chemin de l’insta
 
 ## Prochaines vérifications
 
+Le [cycle de 5 h](cycle-2026-12-13-0500.md) vérifie les unités physiques et les prix par unité des PDF et PPTX.
+Deux présentations et deux PDF ont retrouvé les 14 valeurs altérées dans les réponses simulées. La comparaison
+des six pages après traduction inverse inclut le graphique et les notes. L’édition libre de Word reste à traiter.
+
 Le [cycle de 4 h 30](cycle-2026-12-13-0430.md) vérifie les devises des graphiques, les variations en points
 de base dans les notes et la récupération d’un projet après un export trop volumineux.
 
