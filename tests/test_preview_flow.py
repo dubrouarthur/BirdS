@@ -70,6 +70,29 @@ def test_unprobed_combinations_never_get_credit_for_just_a_click(target, expect,
     assert info["flow"] == "inconclusive" and info["control_note"]
 
 
+@pytest.mark.parametrize(("start", "expect", "action"), [
+    ("Jouer", {"changed": True}, {"do": "click", "target": "Gauche"}),
+    ("#start", {"gone": "Start game"}, {"do": "click", "target": "#left"}),
+    ("Play", {"gone": "Play"}, {"do": "press", "key": "Space"}),
+])
+def test_menu_change_is_not_evidence_for_a_second_game_control(start, expect, action):
+    steps = [{"do": "click", "target": start}, action]
+    checks = preview.flow_checks({"steps": steps, "expect": expect})
+    # Both buttons handled the click. Only the first made a visible change.
+    rows = receipt(after={**MOVED, "text_changed": True, "handlers": 2})
+    payload = {**GOOD, "accept": rows}
+    block, = preview._observations(payload, False, 0, 1, flow=checks)
+    info = json.loads(block["text"])
+    assert info["flow"] == "inconclusive" and "appears" in info["control_note"]
+    assert not preview.verified_after(payload, checks)
+    assert "control" not in info and "Gauche" not in block["text"]
+    concrete = preview.flow_checks({"steps": steps, "appears": "Checkpoint 2"})
+    assert preview.flow_status(rows, concrete) == "passed"
+    assert preview.flow_status(receipt(), concrete) == "inconclusive"
+    rows[1]["pass"] = False
+    assert preview.flow_status(rows, checks) == "failed"
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="the production runner imports Linux modules")
 def test_all_flow_keys_and_expectations_survive_the_runner_validator():
     from deploy.runner import runner

@@ -190,9 +190,12 @@ def test_qwen_receives_real_screens_before_edit_and_after_then_publishes_only_sa
     # A real Qwen CLI places JPEGs in a separate turn following the MCP receipt.
     broken = html.replace(".onclick=", ".ondblclick=")
     repaired = html.replace(bad, good)
+    # Bird 35B sometimes returns the nested flow as JSON text. The pinned CLI must
+    # restore the structured argument before both the draft check and saved replay.
+    retry = ("mcp__preview__check_page", {"entry": "index.html", "flow": json.dumps(flow, ensure_ascii=False)})
     machine.actions = [("write_file", {**path, "content": broken}), preview, "Terminé sans correction.",
                        ("run_shell_command", {"command": "printf would-have-run"}),
-                       ("edit", {**path, "old_string": broken, "new_string": repaired}), preview, None]
+                       ("edit", {**path, "old_string": broken, "new_string": repaired}), retry, None]
     emitted, published, reviewed = [], [], []
 
     def review(messages, *args, **kwargs):

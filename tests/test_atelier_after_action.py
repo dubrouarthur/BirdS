@@ -54,6 +54,29 @@ def test_another_journey_cannot_turn_an_inert_key_into_an_after_image():
     assert any(s.after for s in pagecheck.parse(result, checks=checks + extra).shots)
 
 
+@pytest.mark.parametrize(("expect", "verified"), [
+    ({"changed": True}, False), ({"gone": "Jouer"}, False),
+    ({"text": "Score 1"}, True), ({"gone": "Score 0"}, True),
+])
+def test_saved_replay_distinguishes_a_missing_menu_from_a_specific_game_result(expect, verified):
+    snapshot = atelier_page.Snapshot("fr", rename=False)
+    snapshot.head = "saved"
+    snapshot.doc = canvas_work.page_doc({"index.html": "<!doctype html><canvas></canvas><button>Jouer</button>"
+                                                      "<button>Droite</button><output>Score 0</output>"})
+    steps = [*START["steps"], {"do": "click", "target": "Droite"}]
+    checks = preview.flow_checks({"steps": steps, "expect": expect})
+    result = _response()
+    result["accept"][1]["facts"]["handlers"] = 2
+    with fake_runner(result) as client:
+        report = snapshot.verify(head="saved", target=cfg(), client=client, session="flight-replay",
+                                 health={"browser": True, "check": {"accept": {}}}, layout="",
+                                 ctx=Obj(seconds_left=lambda: 120, cancel=threading.Event()),
+                                 flow=[("index.html", checks)])
+    assert report["checked"] and report["ok"] is verified
+    assert (report.get("accept", {}).get("passed") == 1) is verified
+    assert any(p.get("phase") == "after" for p in _delivery(report["card"])["previews"]) is verified
+
+
 def _delivery(card):
     ctx = Obj(geo={}, secret=None)
     req = Obj(tz=None, messages=[], attachments=None, resume=None)

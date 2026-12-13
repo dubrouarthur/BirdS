@@ -852,7 +852,7 @@ def run(agent, args: dict, run_, ctx) -> str:
 
     request = str(getattr(ctx, "request", "") or "")
     previous = base[4] if base is not None else None
-    problems = deckrender.structure_problems(request, manifest, previous)
+    problems = deckrender.structure_problems(request, manifest, previous, native=(base[5], data) if base else None)
     before = set(deckrender.conflicts(previous)) if previous else set()
     problems.extend(p for p in deckrender.conflicts(manifest) if p not in before)
     if previous is None and (year_issue := deckrender.unsupported_cover_year(ctx, manifest)):

@@ -1,8 +1,10 @@
 """A failed preview can request one continuation in the same private CLI process."""
+import io
 import json
 import os
 import shlex
 import subprocess
+from types import SimpleNamespace
 
 import pytest
 
@@ -118,10 +120,86 @@ def test_missing_preview_only_for_an_edited_page_and_never_without_budget(folder
     write = dict(EDIT, tool_input={"file_path": "private-path.html"})
     preview_stop.hook(write, fd, 180, started)
     repairs.signal(2, opening=True)
-    assert not preview_stop.hook(STOP, fd, 180, started)
+    assert not preview_stop.hook(STOP, fd, 180, started + 121)
     preview_stop.hook(write, fd, 180, started)
     repairs.signal(0)
     assert not preview_stop.hook(STOP, fd, 180, started)
+
+
+@pytest.mark.parametrize("case", ["missing", "unavailable", "timeout", "partial", "different", "superseded",
+                                    "no-overflow", "no-errors", "inconclusive",
+                                    "other-html", "unlinked", "missing-css", "complete", "linked", "two-edits"])
+def test_preview_only_covers_the_files_really_measured_after_their_last_edit(
+        folder, tmp_path, monkeypatch, capsys, case):
+    fd, started = folder
+    monkeypatch.chdir(tmp_path)
+    site = tmp_path / "herbier"
+    site.mkdir()
+    (tmp_path / "index.html").write_text("<p>Other page</p>")
+    (site / "index.html").write_text('<link rel="stylesheet" href="leaf.css"><p>Page</p>')
+    (site / "leaf.css").write_text("body{color:green}")
+
+    def edit(path):
+        preview_stop.hook(dict(EDIT, tool_input={"file_path": str(site / path)}), fd, 180, started)
+
+    edit("leaf.css" if case == "linked" else "other.css" if case == "unlinked" else "index.html")
+    if case == "two-edits":
+        edit("index.html")
+    if case == "other-html":
+        edit("gallery.html")
+    if case == "missing-css":
+        (site / "leaf.css").unlink()
+
+    def browser(*_args):
+        if case == "unavailable":
+            raise TimeoutError
+        if case == "superseded":
+            edit("index.html")
+        result = measured(ok=True, clicks={}, timed_out=case == "timeout", vendor_missing=[])
+        if case == "partial":
+            del result["widths"]["360"]
+        if case == "no-overflow":
+            del result["widths"]["360"]["overflow_px"]
+        if case == "no-errors":
+            del result["errors_total"]
+        if case == "inconclusive":
+            result["accept"] = [{"name": name, "ran": True, "pass": True} for name in ("before", "after")]
+        return result
+
+    entry = {"missing": "missing.html", "different": "index.html"}.get(case, "./herbier/index.html")
+    request = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+               "params": {"name": "check_page", "arguments": {"entry": entry}}}
+    if case == "inconclusive":
+        request["params"]["arguments"]["flow"] = {"steps": [{"do": "click", "target": "Start"}], "appears": "Ready"}
+    monkeypatch.setattr(preview, "_browser", browser)
+    monkeypatch.setattr(preview.sys, "stdin", SimpleNamespace(buffer=io.BytesIO(json.dumps(request).encode())))
+    preview.serve({"repair": True, "vision": False})
+    result = json.loads(capsys.readouterr().out)["result"]
+    assert bool(result.get("isError")) == (case in {"missing", "unavailable"})
+    assert all("herbier" not in name and ".css" not in name for name in os.listdir(fd) if name.startswith("preview-"))
+    decision = preview_stop.hook(STOP, fd, 180, started)
+    if case in {"complete", "linked", "two-edits"}:
+        assert decision is None
+    else:
+        assert decision == {"decision": "block", "reason": preview_stop.PREVIEW}
+    assert not preview_stop.hook(STOP, fd, 180, started)
+
+
+@pytest.mark.parametrize("entry", ["site/index.html", "site/index.htm", "index.htm", None])
+def test_script_only_edit_in_a_nested_site_gets_a_preview_without_probing_other_projects(
+        folder, tmp_path, monkeypatch, entry):
+    fd, started = folder
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "site" / "assets").mkdir(parents=True)
+    (tmp_path / "unrelated").mkdir()
+    (tmp_path / "unrelated" / "index.html").write_text("<p>other</p>")
+    if entry:
+        (tmp_path / entry).write_text('<script src="assets/game.js"></script>')
+    else:
+        (tmp_path / "site" / "index.html").symlink_to(tmp_path / "unrelated" / "index.html")
+    path = tmp_path / "site" / "assets" / "game.js"
+    preview_stop.hook(dict(EDIT, tool_input={"file_path": str(path)}), fd, 180, started)
+    assert bool(preview_stop.hook(STOP, fd, 180, started)) == bool(entry)
 
 
 def test_new_page_without_preview_gets_one_request_for_a_real_interaction(folder):
@@ -130,6 +208,22 @@ def test_new_page_without_preview_gets_one_request_for_a_real_interaction(folder
     decision = preview_stop.hook(STOP, fd, 180, started)
     assert "primary action" in decision["reason"] and "private-path" not in decision["reason"]
     assert not preview_stop.hook(STOP, fd, 180, started)
+
+
+@pytest.mark.parametrize("repeat_action", [False, True])
+def test_plain_render_cannot_substitute_for_an_inconclusive_action(folder, repeat_action):
+    fd, started = folder
+    preview_stop.hook(dict(EDIT, tool_input={"file_path": "index.html"}), fd, 180, started)
+    doc = {"code": {"files": [{"name": "index.html", "text": "<button>Start</button>"}]}}
+    repairs = preview.Repairs()
+    repairs.signal(2, opening=True)
+    repairs.observe(doc, {}, CLICK, measured("inconclusive"))
+    repairs.signal(2)
+    assert not repairs.pending  # No measured failure that would justify editing the project.
+    repairs.signal(1, opening=True)
+    repairs.observe(doc, {}, OTHER if repeat_action else [], measured("passed"))
+    repairs.signal(1)
+    assert bool(preview_stop.hook(STOP, fd, 180, started)) != repeat_action
 
 
 def test_repair_cannot_replay_commands_or_external_actions_and_never_grants_access(folder):

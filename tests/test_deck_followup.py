@@ -57,6 +57,32 @@ def test_multiple_explicit_data_edits_do_not_cancel_each_other():
         assert "slide 2 must show" in error
 
 
+@pytest.mark.parametrize("prompt", [
+    "Sur la diapo 2, remplace 4,35 MW par 4,75 MW.",
+    "Replace 4.35 MW with 4.75 MW on slide 2.",
+])
+def test_native_chart_verifies_series_and_category_even_after_sorting(tmp_path, prompt):
+    def chart(categories, **series):
+        deck = Deck("Power demand", lang="en", folder=str(tmp_path))
+        deck.cover()
+        deck.chart("Peak demand", "column", categories, series, unit="MW")
+        deck.save()
+        return json.loads((tmp_path / "deck.json").read_text()), (tmp_path / "out.pptx").read_bytes()
+
+    old, source = chart(["North", "South"], Winter=[4.35, 4.75], Summer=[4.75, 4.1])
+
+    def review(categories, **series):
+        manifest, data = chart(categories, **series)
+        return deckrender.structure_problems(prompt, manifest, old, native=(source, data))
+
+    # Other bars contain 4.75 already, including the same sector in a different series.
+    error, = review(["South", "North"], Summer=[4.1, 4.75], Winter=[4.75, 4.5])
+    assert "slide 2" in error and "chart" in error
+    missing, = review(["South"], Winter=[4.75], Summer=[4.1])
+    assert "disappeared" in missing
+    assert not review(["South", "North"], Summer=[4.1, 4.75], Winter=[4.75, 4.75])
+
+
 def test_actions_joined_on_one_slide_share_the_target_but_not_across_sentences(tmp_path):
     old = _deck(tmp_path)
     partial = _deck(tmp_path, "23 %", revised=True)

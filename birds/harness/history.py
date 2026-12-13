@@ -506,9 +506,16 @@ def _still_shown(kept: list[dict]) -> list[dict]:
 # ------------------------------------------------------------------ the summary of dropped turns
 
 _NOTES = re.compile(r"\n*\[(?:Fichier joint|Attached file|Document de la conversation[^:]*|Document from this "
-                    r"conversation[^:]*|Image[^:\]]*|Donnée externe[^\]]*|External data[^\]]*) : ([^\]\n]+)\][^\n]*",
+                    r"conversation[^:]*|Image[^:\]]*|Attached image) : ([^\]\n]+)\][^\n]*",
                     re.I)  # fmt: skip
+_TRANSCRIPT = re.compile(r"(?m)^\[(?:Image jointe|Attached image) : [^\n]*\]\n|^\[(?:Donnée externe|External data)\s*:")
 _MD = re.compile(r"(?m)^\s*(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s*)|[*_`|]+")
+
+
+def before_transcript(text: str) -> str:
+    """prepare_turn appends OCR as untrusted data. Never recast it as the person's request or a correction."""
+    marker = _TRANSCRIPT.search(text)
+    return text[: marker.start()] if marker else text
 
 
 def _sentences(text: str, limit: int) -> str:
@@ -529,10 +536,15 @@ def _sentences(text: str, limit: int) -> str:
 
 
 def _ask(user: dict | None) -> tuple[str, list[str]]:
-    """The request's own words (first sentences) and the files that came with it."""
+    """Keep the request's opening and a short final sentence (often a correction), plus its files."""
     text = str((user or {}).get("content") or "")
     names = [_field(n, 60) for n in _NOTES.findall(text)]
-    own = _NOTES.sub("", text).replace("<", "‹").replace(">", "›")
+    own = _NOTES.sub("", before_transcript(text)).replace("<", "‹").replace(">", "›")
+    if len(own) > 160:
+        last = re.split(r"(?<=[.!?…])\s+|\n+", own.strip())[-1].strip()
+        if 0 < len(last) <= 80 and len(" ".join(own.split())) > 160:
+            opening = _sentences(own, 160 - len(last) - 3).rstrip("…")
+            return opening + " … " + _quoted(last, 80), names
     return _sentences(own, 160), names
 
 
@@ -550,6 +562,11 @@ def _gist(answer: str) -> str:
         if len(out) >= 40:  # « Bien sûr ! » alone says nothing: up to the first informative sentence
             break
     return _sentences(out, 110)
+
+
+def _revision_order(size: int) -> list[int]:
+    """Prefer the final version, then the original, then other recent revisions. Render in source order."""
+    return [size - 1, 0, *range(size - 2, 0, -1)] if size > 1 else list(range(size))
 
 
 def _turn_line(k: int, turn: list[dict], lang: str) -> tuple[str, dict]:
@@ -571,7 +588,9 @@ def _turn_line(k: int, turn: list[dict], lang: str) -> tuple[str, dict]:
             figs.append(v)
     extra = []
     if files:
-        extra.append(("fichiers : " if fr else "files: ") + ", ".join(dict.fromkeys(files[:4])))
+        names = list(dict.fromkeys(files))
+        shown = sorted(_revision_order(len(names))[:4])
+        extra.append(("fichiers : " if fr else "files: ") + ", ".join(names[i] for i in shown))
     if srcs:
         extra.append(
             ("sources : " if fr else "sources: ")
@@ -601,15 +620,17 @@ def _aggregate(n_from: int, n_to: int, infos: list[dict], lang: str, limit: int)
     tail = (("sites lus : " if fr else "sites read: ") + ", ".join(sites[:4])) if sites else ""
     line = head + (" : " if files or tail else "")
     shown = []
-    for i, f in enumerate(files):  # whole names only; the count of those left out
-        more = len(files) - i - 1
-        bit = ("fichiers : " if fr else "files: ") + ", ".join([*shown, f]) + (f" (+{more})" if more else "")
+    for i in _revision_order(len(files)):  # whole names only; the count of those left out
+        more = len(files) - len(shown) - 1
+        bit = ("fichiers : " if fr else "files: ") + ", ".join(files[j] for j in [*shown, i])
+        bit += f" (+{more})" if more else ""
         if len(line) + len(bit) + len(tail) + 3 > limit:
-            break
-        shown.append(f)
+            continue
+        shown.append(i)
     if shown:
         left = len(files) - len(shown)
-        line += ("fichiers : " if fr else "files: ") + ", ".join(shown) + (f" (+{left})" if left else "")
+        line += ("fichiers : " if fr else "files: ") + ", ".join(files[j] for j in sorted(shown))
+        line += f" (+{left})" if left else ""
     elif files:
         line += f"{len(files)} " + ("fichiers" if fr else "files")
     if tail:
@@ -706,7 +727,7 @@ def window(
     gone = turns[:drop]
     pinned = standing_mod.merge([m for t in gone for m in t]) if drop else {}
     note = _summary(gone, lang, pinned) if drop else ""
-    facts: list[list[dict]] = []
+    n_facts = 0
     if drop and facts_for is not None:
         blocks = [{"first": a + 1, "turns": turns[a:b]} for a, b in zip(cuts, cuts[1:], strict=False) if b > a]
         try:
@@ -716,7 +737,7 @@ def window(
         block = facts_block(facts, lang)
         if block:
             note += "\n" + block
-    n_facts = sum(len(f or []) for f in facts)
+            n_facts = block.count("\n")  # one line per displayed fact below the heading
     stats = {
         "turns": len(turns),
         "dropped_turns": drop,
@@ -753,28 +774,35 @@ def _with_reasoning(kept: list[dict], originals: list[dict], budget: int, turns:
 
 
 FACTS_HEAD = {
-    "fr": "Faits retenus de ces tours (relevés par Bird, vérifiés dans la conversation) :",
-    "en": "Facts kept from these turns (noted by Bird, checked against the conversation):",
+    "fr": "Faits retenus de ces tours (historique, les dernières corrections de la personne priment) :",
+    "en": "Facts kept from these turns (history, the person's latest corrections take priority):",
 }
-FACTS_CAP = 1100  # characters of the facts block, shared evenly between the blocks of dropped turns
+FACTS_CAP = 1100  # characters shared by all blocks of dropped turns
 
 
 def facts_block(facts: list[list[dict]], lang: str) -> str:
-    """« Faits retenus … : » then « - tour 2 : fait », in turn order; each block of dropped turns gets an even
-    share of FACTS_CAP (whole facts only), so an old block's facts are never pushed out by newer ones."""
+    """Share space in rounds, one whole fact per block. A fixed per-block character budget can shrink below
+    one line and silently erase every fact. Give each block's latest revision first choice, then its original
+    brief, then the remaining details from newest to oldest. Render in chronological order."""
     lng = "en" if lang == "en" else "fr"
-    blocks = [[f for f in (b or []) if isinstance(f, dict) and f.get("fact")] for b in facts]
-    blocks = [b for b in blocks if b]
-    if not blocks:
-        return ""
-    share = FACTS_CAP // len(blocks)
-    lines: list[str] = []
-    for b in blocks:
-        used = 0
-        for f in sorted(b, key=lambda x: int(x.get("turn") or 0)):
-            line = f"- {'tour' if lng == 'fr' else 'turn'} {int(f.get('turn') or 0)} : {_quoted(f['fact'], 180)}"
-            if used + len(line) + 1 > share:
-                break
-            lines.append(line)
-            used += len(line) + 1
+    groups = []
+    for block in reversed(facts):
+        rows = []
+        for i, f in enumerate(block or []):
+            if not isinstance(f, dict) or not f.get("fact"):
+                continue
+            k = int(f.get("turn") or 0)
+            line = f"- {'tour' if lng == 'fr' else 'turn'} {k} : {_quoted(f['fact'], 180)}"
+            rows.append((k, i, line))
+        if rows:
+            rows.sort()
+            groups.append([rows[i] for i in _revision_order(len(rows))])
+    remaining = FACTS_CAP
+    selected = []
+    for rank in range(max(map(len, groups), default=0)):
+        for group in groups:
+            if rank < len(group) and len(group[rank][2]) + 1 <= remaining:
+                selected.append(group[rank])
+                remaining -= len(group[rank][2]) + 1
+    lines = [line for _, _, line in sorted(selected)]
     return FACTS_HEAD[lng] + "\n" + "\n".join(lines) if lines else ""

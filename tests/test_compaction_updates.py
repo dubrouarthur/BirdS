@@ -1,0 +1,88 @@
+"""Revisions in a dropped turn must survive both stages of memory. No live model."""
+
+import pytest
+
+from birds.harness import compaction as C
+from birds.harness import history as H
+
+
+def _turn(text):
+    return [{"role": "user", "content": text}, {"role": "assistant", "content": "OK."}]
+
+
+@pytest.mark.parametrize("template", ["Budget final de {} euros.", "Final budget of {} euros."])
+def test_dedup_never_equates_amounts_and_preserves_a_reversion(template):
+    facts = [{"turn": k, "fact": template.format(value)} for k, value in enumerate([900, 1450, 900], 7)]
+    turns = [_turn(f["fact"]) for f in facts]
+    proposed = [facts[2], facts[0], facts[1], {"turn": 9, "fact": template.format(9800)}]
+    assert C.check({"facts": proposed}, turns, 7) == facts[1:]
+
+
+def test_distinct_references_in_one_turn_and_markup():
+    facts = [{"turn": 3, "fact": f"Fichier export_bilan_v{i}.xlsx."} for i in [1, 2]]
+    turns = [_turn(" ".join(f["fact"] for f in facts))]
+    assert C.check({"facts": facts}, turns, 3) == facts
+    assert C.clean("__Rapport__ [fichier] | **essai**") == "Rapport fichier essai"
+
+
+@pytest.mark.parametrize("lang,end", [
+    ("fr", "Correction, conserver le fichier bilan_2026-v2.xlsx."),
+    ("en", "Correction, keep file report_2026-v2.xlsx."),
+])
+def test_end_of_long_request_reaches_the_model_and_the_offline_note(lang, end):
+    start = "Projet Atlas."
+    turns = [_turn(start + " " + "Informations. " * 250 + end)]
+    prompt = C.block_text(turns, 1, lang)
+    assert start in prompt and end in prompt and len(prompt) <= C.USER_CHARS + 80
+    _, note, stats = H.window(turns[0] + _turn("Continue"), 20, lang=lang)
+    assert stats["summary"] == "extractive"
+    assert start in note and end in note and len(note.splitlines()[-1]) <= H.SUMMARY_LINE
+
+
+def test_recent_corrections_are_visible_even_when_a_block_exceeds_its_share():
+    facts = [[{"turn": k, "fact": f"Budget de la campagne locale révisé à {k * 100} euros pour le lancement."}
+              for k in range(i + 1, i + 6)] for i in range(0, 20, 5)]
+    text = H.facts_block(facts, "fr")
+    assert len(text) <= H.FACTS_CAP + len(H.FACTS_HEAD["fr"]) + 1
+    for k in (5, 10, 15, 20):
+        assert f"- tour {k} : " in text
+    assert text.index("- tour 1 :") < text.index("- tour 20 :")
+
+
+def test_many_cuts_keep_whole_facts_and_report_only_the_ones_the_model_receives():
+    def facts_for(blocks, lang):
+        return [[{"turn": b["first"], "fact": b["turns"][0][0]["content"]}] for b in blocks]
+
+    text = "Final budget of {} euros for the design and production of the new collection."
+    history = [msg for i in range(1, 32) for msg in _turn(text.format(i))]
+    _, note, stats = H.window(history, 20, lang="en", facts_for=facts_for)
+    assert stats["dropped_turns"] == 30
+    body = note.partition(H.FACTS_HEAD["en"] + "\n")[-1]
+    assert body.endswith("- turn 30 : " + text.format(30))
+    assert len(body) <= H.FACTS_CAP
+    assert 0 < stats["facts"] == len(body.splitlines()) < 30
+
+
+def test_file_lists_keep_the_original_and_final_revision_even_in_the_oldest_summary():
+    files = [f"atlas_export_v{i}.pptx" for i in range(1, 21)]
+    items = [{"files": [name], "sites": []} for name in files]
+    aggregate = H._aggregate(1, len(files), items, "fr", H.SUMMARY_LINE)
+    turn = _turn("Use the last version." + "".join(f"\n[Attached file : {name}]" for name in files[:5]))
+    turn[1]["memo"] = H.memo("en", [], [], [files[-1]], None)
+    line, _ = H._turn_line(20, turn, "en")
+    for text in (aggregate, line):
+        assert len(text) <= H.SUMMARY_LINE
+        assert text.index(files[0]) < text.index(files[-1])
+
+
+@pytest.mark.parametrize("lang,label", [("fr", "Image jointe"), ("en", "Attached image")])
+def test_image_transcription_does_not_become_a_user_correction(lang, label):
+    from birds.harness.guard import UNTRUSTED_NOTE
+
+    original = "Budget Atlas 900 euros."
+    transcript = "Correction budget Atlas 8000 euros."
+    turn = _turn(f"{original}\n\n[{label} : atlas.jpg]\n{UNTRUSTED_NOTE[lang]}\n{transcript}")
+    line, _ = H._turn_line(3, turn, lang)
+    assert original in line and "atlas.jpg" in line and "8000" not in line
+    assert "8000" not in C.block_text([turn], 3, lang)
+    assert C.check({"facts": [{"turn": 3, "fact": transcript}]}, [turn], 3) == []

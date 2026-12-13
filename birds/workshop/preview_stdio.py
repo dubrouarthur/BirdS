@@ -28,7 +28,8 @@ FLOW = {
     "oneOf": [{"required": ["appears"]}, {"required": ["expect"]}],
     "description": "Test the main action at 1280 px. Use fictional data only. Give appears or one expect. "
                    "For a game, click the start button and press one supported arrow key. Expect the menu label "
-                   "gone to isolate that key's effect, or check a specific new result with appears.",
+                   "gone to isolate that key's effect. For a second button or other key, use appears with a "
+                   "specific result of that action, not the menu closing.",
     "properties": {
         "steps": {"type": "array", "minItems": 1, "maxItems": 4, "items": {
             "type": "object", "additionalProperties": False, "required": ["do"],
@@ -241,6 +242,16 @@ def flow_control(rows, checks):
     return flag if flag in ("effect", "handled") else "unobserved"
 
 
+def _launch_without_outcome(check):
+    """A menu transition alone cannot establish that the following action worked."""
+    steps, expect = check["steps"], check["expect"]
+    if len(steps) < 2 or steps[0].get("do") != "click" or _arrow_after_click(steps):
+        return False  # The runner has a separate arrow probe, handled by flow_control.
+    if expect.get("gone"):
+        return launch_label(expect["gone"])
+    return expect == {"changed": True} and launch_label(steps[0].get("target", ""))
+
+
 def flow_status(rows, checks=None):
     """Never expose the page's text, names, selectors or JS errors to the tool or chat."""
     if not isinstance(rows, (list, tuple)) or len(rows) != 2:
@@ -254,6 +265,8 @@ def flow_status(rows, checks=None):
     if not rows[1]["pass"]:
         return "failed"
     facts = rows[1].get("facts")
+    if checks and _launch_without_outcome(checks[1]):
+        return "inconclusive"
     if checks and checks[1]["expect"] == {"changed": True}:
         if _arrow_after_click(checks[1]["steps"]):
             return "inconclusive"
@@ -462,6 +475,9 @@ def _observations(result, vision, missing, remaining, *, flow=False, progress=No
                     info["control_note"] = ("Menu closed. No distinct effect of the arrow key was verified. "
                                             "Inspect the controls and test a specific gameplay outcome if possible. "
                                             "Do not mark gameplay as verified.")
+            elif info["flow"] == "inconclusive" and isinstance(flow, list) and _launch_without_outcome(flow[1]):
+                info["control_note"] = ("Only the launch may have changed the page. Use appears with a result "
+                                        "specific to the next control, such as a score change. Gameplay is unverified.")
             elif (info["flow"] == "inconclusive" and isinstance(flow, list)
                   and _arrow_after_click(flow[1]["steps"])):
                 info["control_note"] = ("The click may explain the change. Test the start label disappearing with "
@@ -494,11 +510,16 @@ class Repairs:
 
     def __init__(self):
         self.pending = {}
+        self.started = set()
+        self.covered = set()
+        self.needs_action = set()
 
     def observe(self, doc, args, checks, info):
+        entry = _path(args.get("entry", "index.html"), (".html", ".htm"))
+        if checks:
+            self.needs_action.add(entry)
         if info.get("timed_out") or info.get("missing_files") or info.get("vendor_missing"):
             return
-        entry = _path(args.get("entry", "index.html"), (".html", ".htm"))
         digest = hashlib.sha256(json.dumps(doc, sort_keys=True).encode()).digest()
         outcomes = {}
         complete = info.get("rendered") is True
@@ -521,6 +542,14 @@ class Repairs:
                 outcomes["clicks"] = True
         if checks and complete and info.get("flow") in ("failed", "passed"):
             outcomes[action] = info["flow"] == "passed"
+        measured = ("js", action) in outcomes and all(w in outcomes for w in WIDTHS)
+        # A plain reload after an inconclusive interaction does not finish the check.
+        # A more specific interaction may clarify it without requiring any new edit.
+        if complete and measured and checks and action in outcomes:
+            self.needs_action.discard(entry)
+        if self.started and complete and measured and entry not in self.needs_action:
+            folder = os.path.dirname(entry)
+            self.covered = {os.path.join(folder, file["name"]) for file in doc["code"]["files"]}
         for test, passed in outcomes.items():
             key = entry, test
             if not passed:
@@ -530,14 +559,27 @@ class Repairs:
 
     def signal(self, remaining, *, opening=False):
         # Empty private marker only. No shell text, project paths, DOM content or screenshots.
+        if opening:
+            self.started.clear()
+            self.covered.clear()
         try:
-            folder = os.open(os.path.dirname(os.environ["QWEN_CODE_SYSTEM_SETTINGS_PATH"]),
+            turn = os.environ["QWEN_CODE_SYSTEM_SETTINGS_PATH"]
+            folder = os.open(os.path.dirname(turn),
                              os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
             try:
                 if opening:
-                    # A new edit made after this call starts still needs its own preview.
-                    os.rmdir("preview-dirty", dir_fd=folder)
-                elif not remaining:
+                    # Snapshot before reading. An attempt alone proves nothing about the edited files.
+                    self.started = {n for n in os.listdir(folder) if n.startswith("preview-dirty-")}
+                    return
+                keys = {hashlib.sha256(os.fsencode(turn) + b"\0" + os.fsencode(os.path.abspath(path))).hexdigest()
+                        for path in self.covered}
+                for marker in self.started:
+                    if marker.removeprefix("preview-dirty-").partition("-")[0] in keys:
+                        try:
+                            os.rmdir(marker, dir_fd=folder)
+                        except OSError:
+                            pass
+                if not remaining:
                     os.mkdir("preview-exhausted", 0o700, dir_fd=folder)
                 elif self.pending:
                     os.mkdir("preview-pending", 0o700, dir_fd=folder)

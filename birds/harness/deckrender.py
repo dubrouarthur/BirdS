@@ -497,7 +497,36 @@ _REPLACE_FIGURE = re.compile(
 )
 
 
-def _metric_edit(text, old, slides, *, keep_notes=False):
+def _chart_points(slide):
+    """Keep the series and category together. A sorted chart may move a bar between revisions."""
+    charts = [sh.chart for sh in slide.shapes if sh.has_chart]
+    if len(charts) != 1 or len(charts[0].plots) != 1:
+        return []
+    plot = charts[0].plots[0]
+    labels = [c.label for c in plot.categories]
+    return [((series.name, label), value) for series in plot.series
+            for label, value in zip(labels, series.values, strict=True)]
+
+
+def _chart_edit(decks, n, was, wanted):
+    try:
+        before, after = (_chart_points(slides[n - 1]) for slides in decks())
+    except Exception:  # noqa: BLE001 - malformed or unreadable native chart, no claim of success
+        return f"slide {n}: could not read the editable chart. Check its categories and series"
+    targets = [key for key, value in before if value == float(was)]
+    if len(targets) != 1 or sum(key == targets[0] for key, _ in before) != 1:
+        return ""  # repeated names or values cannot identify the original point
+    matches = [value for key, value in after if key == targets[0]]
+    if len(matches) == 1 and matches[0] != float(wanted):
+        return (f"slide {n}: change the original chart point from {was} to {wanted} in its own series "
+                "and category. A matching value elsewhere does not count")
+    # A renamed category or series is not proof of data loss.
+    if not matches and {key for key, _ in after} < {key for key, _ in before}:
+        return f"slide {n}: the original chart point disappeared. Replace {was} with {wanted} without dropping it"
+    return ""
+
+
+def _metric_edit(text, old, slides, *, keep_notes=False, decks=None):
     """Verify a simple substitution on its own slide. A note or another page is not the visible edit."""
     edits, targets = list(_REPLACE_FIGURE.finditer(text)), list(_SLIDE.finditer(text))
     if len(edits) != 1 or len(targets) != 1 or re.search(
@@ -546,6 +575,9 @@ def _metric_edit(text, old, slides, *, keep_notes=False):
         return f"slide {n} must show {m['after']} instead of {was}. Update the visible figure there"
     if count and prior.get("layout") == revised.get("layout") and wanted not in values(revised.get("data") or []):
         return f"slide {n} needs {m['after']} in the editable data, not just its message"
+    if count and decks and prior.get("layout") == revised.get("layout") == "chart":
+        if issue := _chart_edit(decks, n, was, wanted):
+            return issue
     if m["unit"] and wanted != was and not keep_notes:
         # A source title can legitimately keep the original value.
         original, current = [str(s.get("notes") or "").split("\nSources : ")[0] for s in (prior, revised)]
@@ -593,8 +625,16 @@ def _literal_edit(part, old, slides):
     return f"slide {n}: the requested quoted text {reason}. Add it visibly to that slide"
 
 
-def _revision_problems(text, old, slides):
+def _revision_problems(text, old, slides, native=None):
     """Check independent requests against their own slide. Do not infer new numbers across insertions."""
+    from functools import cache
+
+    @cache
+    def decks():
+        from pptx import Presentation
+
+        return tuple(Presentation(io.BytesIO(data)).slides for data in native)
+
     cuts = [(m.start(), m.end()) for m in _EDIT_PART.finditer(text) if m["sep"]] if len(old) == len(slides) else []
     keep = re.search(r"\b(?:garde|keep|conserve|retain)\b[^.!?]*\bnotes?\b", _QUOTED.sub("…", text))
     start = 0
@@ -610,7 +650,8 @@ def _revision_problems(text, old, slides):
         if re.search(r"\b(?:dans les notes|in (?:the )?(?:speaker )?notes|notes only)\b", instruction):
             shared = ""
             continue
-        if problem := _metric_edit(instruction, old, slides, keep_notes=bool(keep)) or _literal_edit(part, old, slides):
+        issue = _metric_edit(instruction, old, slides, keep_notes=bool(keep), decks=decks if native else None)
+        if problem := issue or _literal_edit(part, old, slides):
             yield problem
 
 
@@ -721,7 +762,8 @@ def unsupported_cover_year(ctx, manifest: dict) -> str:
     return ""
 
 
-def structure_problems(request: str, manifest: dict, previous: dict | None = None) -> list[str]:
+def structure_problems(request: str, manifest: dict, previous: dict | None = None, *,
+                       native: tuple[bytes, bytes] | None = None) -> list[str]:
     """Only enforce unambiguous lengths. An insertion is relative to the original, including its cover."""
     slides = manifest.get("slides") or []
     old = (previous or {}).get("slides") or []
@@ -764,7 +806,7 @@ def structure_problems(request: str, manifest: dict, previous: dict | None = Non
                 if slides[-1].get("layout") == "sources" else "Remove a redundant trailing d.closing()")
         problems.append(f"the last slide must be « {last} ». {hint}")
     if old:
-        problems.extend(_revision_problems(text, old, slides))
+        problems.extend(_revision_problems(text, old, slides, native))
     return problems
 
 

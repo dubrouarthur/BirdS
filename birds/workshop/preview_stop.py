@@ -4,6 +4,7 @@ Runs from system settings via /usr/bin/python3 -I -c. The preview process
 shares empty markers with the hooks in this turn's private launcher
 directory. No paths, prompts, tool arguments or command output are persisted.
 """
+import hashlib
 import json
 import os
 import stat
@@ -26,9 +27,10 @@ REASON = (
     "finish with the specific limitation. State what was actually verified."
 )
 PREVIEW = (
-    "Bird preview check. This local web edit has no subsequent draft preview. "
+    "Bird preview check. At least one edited web file still lacks a complete preview. "
     "Respect the user's scope and any instruction to skip checks. If appropriate, use check_page "
-    "on the edited page now. For an interactive app, include the primary action and a specific result. "
+    "on the edited page with its linked files at both widths. For an interactive app, include the primary action "
+    "and a specific result. "
     "Correct a confirmed defect, then repeat the same check. Do not retry commands or external actions. "
     "If blocked, finish with the specific limitation."
 )
@@ -49,6 +51,32 @@ def _mark(folder, name):
         return False
 
 
+def _web_asset(path):
+    """Look only for an ancestor entry within the preview's four-component project limit."""
+    parts = os.path.relpath(path).split(os.sep)
+    if len(parts) > 4 or parts[0] == "..":
+        return False
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    folder = os.open(".", flags)
+    try:
+        for i, part in enumerate(parts):
+            for entry in ("index.html", "index.htm"):
+                try:
+                    if stat.S_ISREG(os.stat(entry, dir_fd=folder, follow_symlinks=False).st_mode):
+                        return True
+                except FileNotFoundError:
+                    pass
+            if i < len(parts) - 1:
+                child = os.open(part, flags, dir_fd=folder)
+                os.close(folder)
+                folder = child
+    except OSError:
+        return False
+    finally:
+        os.close(folder)
+    return False
+
+
 def hook(event, folder, seconds, now):
     if not isinstance(event, dict):
         return
@@ -67,8 +95,12 @@ def hook(event, folder, seconds, now):
         args = event.get("tool_input")
         path = args.get("file_path") if isinstance(args, dict) else None
         if isinstance(path, str) and path.lower().endswith((".html", ".htm", ".css", ".js", ".mjs")):
-            if path.lower().endswith((".html", ".htm")) or os.path.isfile("index.html"):
-                _mark(folder, "preview-dirty")
+            if path.lower().endswith((".html", ".htm")) or _web_asset(path):
+                # The standalone preview script matches this digest. A new edit while the
+                # browser is running must survive even when it touches the same file.
+                turn = os.fsencode(os.environ["QWEN_CODE_SYSTEM_SETTINGS_PATH"])
+                key = hashlib.sha256(turn + b"\0" + os.fsencode(os.path.abspath(path))).hexdigest()
+                _mark(folder, f"preview-dirty-{key}-{os.urandom(8).hex()}")
         return
     if kind != "Stop" or event.get("stop_hook_active") is not False or event.get("background_tasks"):
         return
@@ -78,7 +110,7 @@ def hook(event, folder, seconds, now):
     if not _marked(folder, "preview-edited") or _marked(folder, "preview-exhausted"):
         return
     failed = _marked(folder, "preview-pending")
-    if not failed and not _marked(folder, "preview-dirty"):
+    if not failed and not any(n.startswith("preview-dirty-") and _marked(folder, n) for n in os.listdir(folder)):
         return
     # One claim across batches, hook chains and concurrent invocations. Never relaunch the CLI.
     if _mark(folder, "preview-continued"):
