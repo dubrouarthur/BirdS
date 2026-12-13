@@ -58,10 +58,11 @@ def test_preview_only_for_private_code_and_only_images_for_vision():
     ('{"issues":["overlap"], "text":"private-diagnostic"}', "unavailable"),
     ('{"issues":null}', "unavailable"), ("private-diagnostic", "unavailable"), (None, "unavailable"),
 ])
-def test_review_only_accepts_bounded_observations_and_preserves_playwright_facts(reply, state):
+@pytest.mark.parametrize(("lang", "issue"), [("fr", "chevauchement"), ("en", "overlap")])
+def test_review_only_accepts_bounded_observations_and_preserves_playwright_facts(reply, state, lang, issue):
     check = pagecheck.PageCheck("checked", rendered=True, overflow={360: 0, 1280: 0},
                                 shots=(pagecheck.Shot(360, "light", "local"),))
-    report = {"ok": True, "card": check.card("fr"), "problems": []}
+    report = {"ok": True, "card": check.card(lang), "problems": []}
     ctx = Obj(seconds_left=lambda: 60, cancel=threading.Event())
 
     def generate(messages, maximum, **kwargs):
@@ -77,6 +78,7 @@ def test_review_only_accepts_bounded_observations_and_preserves_playwright_facts
     assert "private-diagnostic" not in str(report)
     if state == "complete":
         assert not report["ok"] and card["looked"] == ["360"] and card["review"] == ["overlap"]
+        assert report["problems"][0].lower().count(issue) == 1
         assert card["status"] == "issues"
     else:
         assert report["ok"] and not card["looked"] and "review" not in card
@@ -184,8 +186,12 @@ def test_qwen_receives_real_screens_before_edit_and_after_then_publishes_only_sa
     flow = {"steps": [{"do": "type", "target": "#tree", "text": "Chêne"},
                       {"do": "click", "target": "Identifier"}], "appears": "Chêne"}
     preview = ("mcp__preview__check_page", {"entry": "index.html", "flow": flow})
-    machine.actions = [("write_file", {**path, "content": html}), preview,
-                       ("edit", {**path, "old_string": bad, "new_string": good}), preview, None]
+    # The first draft has both a desktop-only layout and a button that does nothing.
+    # A real Qwen CLI places JPEGs in a separate turn following the MCP receipt.
+    broken = html.replace(".onclick=", ".ondblclick=")
+    repaired = html.replace(bad, good)
+    machine.actions = [("write_file", {**path, "content": broken}), preview,
+                       ("edit", {**path, "old_string": broken, "new_string": repaired}), preview, None]
     emitted, published, reviewed = [], [], []
 
     def review(messages, *args, **kwargs):
@@ -215,6 +221,8 @@ def test_qwen_receives_real_screens_before_edit_and_after_then_publishes_only_sa
         run = canvas_work.run_new(agent, plan, req, ctx, user_sent=words, words=words, history=[], lang="fr", system=None)
     assert not run.report.get("engine_failure") and not machine.actions
     assert len(machine.requests) == 5
+    assert "Do not weaken the check" in machine.requests[2]["messages"][0]["content"]
+    assert "Bird preview observation:" not in machine.requests[4]["messages"][0]["content"]
     before = _images(machine.requests[2]["messages"])
     after = _images(machine.requests[4]["messages"])
     assert {w for w, _ in before} == {360, 640}

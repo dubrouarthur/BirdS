@@ -192,22 +192,22 @@ const KW = {
   ),
 };
 
-/** Run `step(s, i, st)` -> [type, length] until the end; returns [[type, text], …] (adjacent same types merged). */
-function lex(code, step) {
-  const toks = [];
+/** Emit each run of the same colour directly. Long answers need no intermediate array of tokens. */
+function lex(code, step, emit) {
   const st = { prev: "", cmd: true, tag: false, depth: 0 };
-  let i = 0;
+  let i = 0, start = 0, colour = "";
   while (i < code.length) {
     let [type, len] = step(code, i, st);
     if (!len) len = 1;
-    const text = code.slice(i, i + len);
-    const last = toks[toks.length - 1];
-    if (last && last[0] === type) last[1] += text;
-    else toks.push([type, text]);
-    if (type && type !== "com") st.prev = text; // whitespace is always untyped
+    if (colour !== type) {
+      if (i > start) emit(colour, code.slice(start, i));
+      start = i;
+      colour = type;
+    }
+    if (type && type !== "com") st.prev = code.slice(i, i + len); // whitespace is always untyped
     i += len;
   }
-  return toks;
+  if (i > start) emit(colour, code.slice(start));
 }
 
 const at = (re, s, i) => {
@@ -537,24 +537,18 @@ export const MAX_BYTES = 120_000;
 /** One HTML string per source line, each self-contained (a token across lines is reopened on the next one). */
 export function highlight(code, key) {
   const step = STEP[key];
-  let toks;
-  if (!step || code.length > MAX_BYTES || code.split("\n").length > MAX_LINES)
-    toks = [["", code]];
-  else
-    toks = lex(code, step).flatMap((t) =>
-      t[0] === "dq" ? splitDq(t[1]) : [t],
-    );
+  if (!step || code.length > MAX_BYTES) return code.split("\n").map(esc);
+  let count = 1;
+  for (let i = code.indexOf("\n"); i >= 0; i = code.indexOf("\n", i + 1))
+    if (++count > MAX_LINES) return code.split("\n").map(esc);
   const lines = [];
   let cur = "";
   const add = (type, part) => {
     if (part)
       cur += type ? `<span class="tk-${type}">${esc(part)}</span>` : esc(part);
   };
-  for (const [type, text] of toks) {
-    if (!text.includes("\n")) {
-      add(type, text);
-      continue;
-    }
+  const paint = (type, text) => {
+    if (!text.includes("\n")) return add(type, text);
     const parts = text.split("\n");
     for (let k = 0; k < parts.length; k++) {
       if (k) {
@@ -563,7 +557,12 @@ export function highlight(code, key) {
       }
       add(type, parts[k]);
     }
-  }
+  };
+  lex(code, step, (type, text) => {
+    if (type === "dq") {
+      for (const [kind, part] of splitDq(text)) paint(kind, part);
+    } else paint(type, text);
+  });
   lines.push(cur);
   return lines;
 }

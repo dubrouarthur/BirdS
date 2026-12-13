@@ -1,4 +1,4 @@
-// A multi-page site revised through three chat turns. Only the model stream is scripted.
+// Three turns, a manual edit and delayed project snapshots. Chat and Git responses are simulated.
 // BIRD_URL=http://127.0.0.1:9707/ SHOTS=/tmp/shots node tests/e2e/code_refresh.spec.js
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
@@ -8,6 +8,7 @@ const { chromium } = require("playwright");
 const { chooseDownload, closeMenus, openReady, pickVersion, versionCount } = require("./canvas-ui.js");
 
 const url = process.env.BIRD_URL || "http://127.0.0.1:9707/";
+assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname));
 const shots = process.env.SHOTS;
 if (shots) fs.mkdirSync(shots, { recursive: true });
 const aid = "ac123456789ab";
@@ -59,14 +60,38 @@ async function run(browser, width, lang, colorScheme) {
   const errors = [];
   const tag = lang + "-" + width + "-" + colorScheme;
   page.on("pageerror", e => errors.push(e.message));
-  await page.addInitScript(lang => {
-    if (window === window.top) localStorage.setItem("bird.prefs", JSON.stringify({ lang, welcomed: true }));
-  }, lang);
+  await page.addInitScript(({lang,files}) => {
+    if (window !== window.top) return;
+    localStorage.setItem("bird.prefs", JSON.stringify({ lang, welcomed: true }));
+    const fetch = window.fetch;
+    window.states = [];
+    window.reads = 0;
+    window.fetch = (input, init) => {
+      if (input === "/api/code/project/state") return new Promise(resolve => {
+        window.states.push(st => resolve({ok:true,json:async () => st}));
+      });
+      if (input === "/api/code/project/files") {
+        window.reads++;
+        return Promise.resolve({ok:true,json:async () => ({files})});
+      }
+      return fetch(input,init);
+    };
+  }, {lang,files:site(1,lang).code.files.map(f=>({path:f.name,text:f.text}))});
+  const projectId = "cp_"+"1".repeat(32);
+  const snapshot = n => ({project:projectId,head:String(n).repeat(40),branch:"main",name:"Studio",
+    files:site(1,lang).code.files.map(f=>({path:f.name})),log:[]});
+  const release = async (index,n) => page.evaluate(async ({index,st}) => {
+    window.states[index](st);
+    await new Promise(resolve=>setTimeout(resolve,0));
+  }, {index,st:snapshot(n)});
+  await page.route("**/*",route => new URL(route.request().url()).origin === new URL(url).origin ?
+    route.continue() : route.abort());
+  await page.route("**/api/code/project/commit",route=>route.fulfill({ json:{state:snapshot(4)} }));
   const turns = [];
   await page.route("**/api/chat", async route => {
     const n = turns.push(route.request().postDataJSON());
     const doc = site(n, lang);
-    const project = { id: "cp_" + "1".repeat(32), head: String(n).repeat(40), branch: "main", name: doc.title };
+    const project = { id: projectId, head: String(n).repeat(40), branch: "main", name: doc.title };
     const canvas = { type: "canvas", aid, base: n > 1 ? n - 1 : null, kind: "code", open: true, project };
     const events = [
       { ...canvas, phase: "stream", doc: site(Math.max(1, n - 1), lang) },
@@ -77,6 +102,7 @@ async function run(browser, width, lang, colorScheme) {
     await route.fulfill({ contentType: "text/event-stream", body: events.map(e => "data: " + JSON.stringify(e) + "\n\n").join("") });
   });
   await page.goto(url);
+  await page.locator("#starters .starter").first().waitFor();
   const prompts = lang === "fr" ? ["Crée le site", "Ajoute tokens.css", "Passe le bandeau en orange"]
     : ["Create the site", "Add tokens.css", "Change the banner to orange"];
   for (const [i, prompt] of prompts.entries()) {
@@ -94,9 +120,15 @@ async function run(browser, width, lang, colorScheme) {
     if (shots) await page.screenshot({ path: path.join(shots, tag + "-v" + (i + 1) + ".png") });
     assert.equal(banner, i === 2 ? orange : black);
     assert.equal(border, i > 0 ? orange : black);
+    await page.waitForFunction(count=>window.states.length >= count, i+1);
+    if (!i) await release(0,1);
   }
   const doc = site(3, lang);
   await inspect(page, doc.title, orange);
+  // A state fetch begun on v2 completes after the final v3 has already arrived.
+  await release(1,8);
+  assert.equal(await versionCount(page),3,"a previous turn must not replace the current project");
+  await inspect(page,doc.title,orange);
   const download = page.waitForEvent("download");
   await chooseDownload(page, "zip");
   const file = await download;
@@ -106,6 +138,31 @@ async function run(browser, width, lang, colorScheme) {
   for (const { name, text } of doc.code.files) assert.equal(files[name], text, name);
   if (shots) await file.saveAs(path.join(shots, tag + ".zip"));
   await closeMenus(page);
+  const manual = doc.title+" 2027";
+  const text = doc.code.files[0].text.replace(doc.title,manual);
+  await page.locator("#cv-tab-code").click();
+  await page.locator('#canvas [data-k="file-index.html"]').click();
+  const editor = page.locator("#canvas textarea.cv-code");
+  await editor.fill(text);
+  const commit = page.waitForRequest("**/api/code/project/commit");
+  const apply = page.locator('#canvas [data-k="apply"]');
+  if (mobile) await apply.tap();
+  else {
+    // Choose v1 within the same tick, before the debounced commit reads its files.
+    await apply.evaluate(btn=>{
+      btn.click();
+      Array.from(document.querySelectorAll("#canvas .cv-versions .cv-ver")).at(-1).click();
+    });
+    await commit;
+    await pickVersion(page,3);
+  }
+  await release(2,9);
+  assert.equal(await versionCount(page),4,"a pending state must not overwrite a manual edit");
+  assert.equal(await page.evaluate(()=>window.reads),0);
+  await page.locator("#cv-tab-preview").click();
+  await inspect(page,manual,orange);
+  if (shots) await page.screenshot({path:path.join(shots,tag+"-manual.png")});
+  assert.deepEqual((await commit).postDataJSON().files,[{path:"index.html",text}]);
   await pickVersion(page, 1);
   await inspect(page, doc.title, black);
   await pickVersion(page, 2);

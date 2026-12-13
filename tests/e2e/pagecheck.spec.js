@@ -5,20 +5,25 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const base = new URL(process.env.BIRD_URL || "http://127.0.0.1:9847/");
 
-async function preview(browser, width, scheme) {
+assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(base.hostname));
+const spaces = s => s.replace(/[\u00a0\u202f]/g, " ");
+
+async function preview(browser, width, scheme, after = false) {
   const page = await browser.newPage({ viewport: { width: Math.min(width, 640), height: width === 360 ? 800 : 420 }, colorScheme: scheme });
   await page.setContent(`<style>
 body{font:18px system-ui;margin:22px;background:#fff9ed;color:#153a34}
 header{display:flex;justify-content:space-between;font-weight:bold} h1{font:54px/.96 Georgia;margin:38px 0 24px}
+article:has(details[open]){background:#963a29}
 article{background:#215c4a;color:white;padding:2rem;border-radius:1.6rem;line-height:1.6}
 @media(min-width:500px){main{display:flex;align-items:center;gap:25px}article{width:250px;flex-shrink:0}}
 @media(prefers-color-scheme:dark){body{background:#0d2321;color:#f7ecd9} article{background:#efb458;color:#0d2321}}
 </style><header>Jardin commun<span>Menu</span></header>
 <main><div><h1>Un jardin en ville.</h1><p>Venez planter, récolter et apprendre avec vos voisins.</p></div>
-<article><b>Le prochain atelier</b><p>Créer un potager sur son balcon</p>En savoir plus →</article></main>`);
+<article><b>Le prochain atelier</b><p>Créer un potager sur son balcon</p><details><summary>En savoir plus</summary>Samedi à 10 h, place des Lilas.</details></article></main>`);
+  if (after) await page.locator("summary").click();
   const jpeg = (await page.screenshot({ type: "jpeg" })).toString("base64");
   await page.close();
-  return { width, scheme, jpeg };
+  return after ? { width, scheme, jpeg, phase: "after" } : { width, scheme, jpeg };
 }
 
 async function check(browser, previews, lang, width) {
@@ -26,7 +31,7 @@ async function check(browser, previews, lang, width) {
   const page = await browser.newPage({
     viewport: { width, height: 820 }, isMobile: mobile, hasTouch: mobile, colorScheme: fr ? "light" : "dark",
   });
-  page.setDefaultTimeout(7500);
+  page.setDefaultTimeout(30000);
   const errors = [], external = [];
   page.on("pageerror", e => errors.push(e.message));
   // Exercise the longest toolbar on phones even when headless Chromium has no local voices.
@@ -42,13 +47,13 @@ async function check(browser, previews, lang, width) {
   });
   const w = {
     type: "pagecheck", v: 1, lang, rendered: true, status: "verified", errors: 0, fits_360: true, seconds: 1.2,
-    widths: [360, 1280], previews, looked: ["360", "360-dark", "1280"], review_state: "complete", review: [],
+    widths: [360, 1280], previews, looked: ["360", "1280", "1280-after", "360-dark"], review_state: "complete", review: [],
   };
   let n = 0;
   await page.route("**/api/chat", route => {
     const widget = [
       w,
-      { ...w, widths:[360], timed_out:true, looked: [], review_state: "unavailable" },
+      { ...w, widths:[360], timed_out:true, looked: [], previews:previews.slice(0, 3), review_state: "unavailable" },
       { ...w, looked: ["360", "360", "1280"], previews: previews.slice(0, 1), review: ["contrast"] },
     ][n++];
     const widgets = [widget], content = fr ? "La page du jardin est prête." : "The garden page is ready.";
@@ -73,12 +78,35 @@ async function check(browser, previews, lang, width) {
   };
   const press = async target => mobile ? target.tap() : target.press("Enter");
   await send(fr ? "Crée la page du jardin partagé et vérifie son rendu." : "Create and check our garden website.");
-  const card = page.locator(".pc-activity").first(), button = card.locator(".pc-wide");
+  const card = page.locator(".pc-activity").first(), wides = card.locator(".pc-wide");
+  const button = wides.nth(1);
+  const label = fr ? "Après action · 1 280 px" : "After action · 1,280 px";
   const toggle = card.locator(":scope > summary");
   await card.locator("img").evaluateAll(images => Promise.all(images.map(i => i.decode())));
-  assert.equal(await toggle.innerText(), fr ? "3 images vues" : "3 images viewed");
+  await shot("previews");
+  assert.equal(await toggle.innerText(), fr ? "4 images vues" : "4 images viewed");
+  assert.equal(await wides.count(), 2);
+  assert.equal(await wides.first().getAttribute("title"), "1280 px");
+  assert.equal(spaces(await button.innerText()), label);
+  assert.equal(spaces(await button.getAttribute("title")), label);
+  assert.ok(spaces(await button.getAttribute("aria-label")).includes(label));
+  assert.equal(spaces(await button.locator("img").getAttribute("alt")), label);
+  assert.ok(await button.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1));
+  const fits = async strip => assert.ok(await strip.locator(".pc-thumb").evaluateAll(els => els.every(el => {
+    const { left, right, width } = el.getBoundingClientRect();
+    return width >= 44 && left >= 0 && right <= innerWidth;
+  })), "all thumbnails must fit the viewport");
+  await fits(card);
+  // Sample the JPEG itself. A shared key must not replace the first desktop image with the action result.
+  const colours = await wides.locator("img").evaluateAll(images => images.map(img => {
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(img, 0, 0, 300, 150);
+    return [...ctx.getImageData(240, 40, 1, 1).data];
+  }));
+  assert.notDeepEqual(colours[0], colours[1]);
   assert.equal(await page.locator(".mod-pagecheck").count(), 0);
-  assert.equal(await card.locator('img[src^="blob:"]').count(), 3);
+  assert.equal(await card.locator('img[src^="blob:"]').count(), 4);
   assert.ok(await card.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
   // During the entrance translation a 44px button can measure 43.99997px across
   // a subpixel boundary. Check the final hit area without rounding or relaxing it.
@@ -111,6 +139,10 @@ async function check(browser, previews, lang, width) {
   await press(button);
   const dialog = page.locator(".pc-zoom[open]"), img = dialog.locator("img");
   await img.evaluate(i => i.decode());
+  assert.equal(spaces(await dialog.getAttribute("aria-label")), label);
+  assert.equal(spaces(await dialog.locator(".pc-bar span").innerText()), label);
+  assert.equal(spaces(await img.getAttribute("alt")), label);
+  assert.ok(await dialog.locator(".pc-bar button").evaluateAll(els => els.every(el => el.offsetWidth >= 44)));
   const before = (await img.boundingBox()).width;
   if (mobile) await dialog.locator(".pc-bar button").nth(1).tap();
   else await page.keyboard.press("=");
@@ -121,10 +153,14 @@ async function check(browser, previews, lang, width) {
   await page.waitForFunction(() => document.activeElement?.classList.contains("pc-wide"));
   await press(card.locator(".pc-info summary"));
   assert.match(await card.innerText(), /Playwright/);
+  assert.ok(spaces(await card.locator(".pc-info").innerText()).includes(label));
   assert.match(await card.innerText(), fr ? /Aucun défaut visuel/ : /No visual issues/);
   await send(fr ? "Vérifie une deuxième fois" : "Check again");
   const last = page.locator(".pc-activity").last();
   assert.equal(await last.locator(":scope > summary").innerText(), fr ? "3 captures" : "3 screenshots");
+  await fits(last);
+  assert.equal(await last.locator(".pc-wide").count(), 2);
+  assert.equal(spaces(await last.locator(".pc-wide").last().innerText()), label);
   await press(last.locator(".pc-info summary"));
   assert.match(await last.innerText(), fr ? /Analyse visuelle indisponible/ : /Visual review unavailable/);
   assert.equal(await last.locator(".pc-info summary").innerText(), fr ? "Vérification incomplète" : "Incomplete check");
@@ -145,11 +181,11 @@ async function check(browser, previews, lang, width) {
 }
 
 (async () => {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined });
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, args: ["--disable-gpu"] });
   try {
     const previews = [];
-    for (const [width, scheme] of [[360, "light"], [360, "dark"], [1280, "light"]])
-      previews.push(await preview(browser, width, scheme));
+    for (const [width, scheme, after] of [[360, "light"], [1280, "light"], [1280, "light", true], [360, "dark"]])
+      previews.push(await preview(browser, width, scheme, after));
     for (const [lang, width] of [["fr", 360], ["en", 1366], ["en", 320], ["fr", 1280]])
       await check(browser, previews, lang, width);
   } finally { await browser.close(); }

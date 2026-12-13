@@ -32,6 +32,9 @@ def _saved(body):
     ('<button>Suivant</button>', "change", 1),
     ('<button>Start game</button>', "start", 1),
     ('<canvas></canvas><script>window.onkeydown=move</script>', "game", 0),
+    ('<canvas></canvas><script>window.onkeydown=e=>e.key==="ArrowLeft" && move()</script>', "change", 1),
+    ('<canvas></canvas><script>window.onkeydown=move</script><button>Start flight</button>ArrowUp', "start", 2),
+    ('<canvas></canvas><script>window.onkeydown=move</script><button>Buy</button>ArrowUp', "game", 0),
     ('<canvas></canvas><script>requestAnimationFrame(paint)</script>', "", 0),
     ('<button>Play</button><video></video>', "", 0),
     ('<input placeholder="email"><button>Ajouter</button>', "", 0),
@@ -55,6 +58,15 @@ def _verify(snapshot, client, health, head="saved"):
         head=head, target=SimpleNamespace(runner_url="https://test.invalid", runner_token="test"),
         client=client, session="isolated", health=health,
         ctx=SimpleNamespace(seconds_left=lambda: 120, cancel=threading.Event()), layout="")
+
+
+@pytest.mark.parametrize(("lang", "expected"), [("fr", "commande à tester"), ("en", "control to test")])
+def test_unknown_game_controls_are_distinguished_from_a_failed_action(lang, expected):
+    snapshot = _saved("<canvas></canvas><script>window.onkeydown=move</script>")
+    snapshot.lang = lang
+    report = _verify(snapshot, None, {})
+    assert not report["ok"] and "accept" not in report
+    assert any(expected in problem for problem in report["problems"])
 
 
 def test_no_browser_or_stale_head_never_proves_gameplay():

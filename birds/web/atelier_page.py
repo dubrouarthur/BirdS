@@ -172,6 +172,8 @@ class Snapshot:
                 flows = inferred
             elif any(pair[1].get("expect", {}).get("gone") for _, pair in flows):
                 kind = "start" if kind == "start" else "change"
+                if kind == "start":
+                    flows = atelier_journey.extend_start(flows, inferred)
             elif any(pair[1].get("expect", {}).get("changed") for _, pair in flows):
                 kind = "change"
             else:
@@ -213,10 +215,12 @@ class Snapshot:
                 report["ok"] = False
                 if check.checked:
                     report["card"]["status"] = "issues"
-                report["problems"].append("Aucune commande de jeu n’a pu être testée." if self.lang != "en" else
-                                          "No game control could be tested.")
+                report["problems"].append(
+                    "Bird n’a pas identifié de commande à tester. La jouabilité reste à vérifier."
+                    if self.lang != "en" else
+                    "Bird could not identify a control to test. Gameplay is still unverified.")
             if flows:
-                from birds.workshop.preview_stdio import flow_status
+                from birds.workshop.preview_stdio import flow_control, flow_status
 
                 # Bind each result to its own request before restoring the names expected by flow_status.
                 rows = check.outcomes
@@ -228,6 +232,9 @@ class Snapshot:
                     for i in range(0, len(rows), 2):
                         pair = ({**rows[i], "name": "before"}, {**rows[i + 1], "name": "after"})
                         statuses.append(flow_status(pair, checks[i:i+2]))
+                        if statuses[-1] in ("passed", "inconclusive") and all(r["pass"] for r in pair):
+                            if control := flow_control(pair, checks[i:i+2]):
+                                report["control"] = control
                 passed, failed = statuses.count("passed"), statuses.count("failed")
                 total = len(flows)
                 pending = total - passed - failed

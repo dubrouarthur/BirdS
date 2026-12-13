@@ -89,6 +89,32 @@ def test_native_agent_can_gather_the_missing_subject_before_writing(tmp_path, mo
     assert "requested points" in first and "permitted sources" in first
 
 
+@pytest.mark.parametrize(("brief", "title", "label", "caveat"), [
+    ("Use only these facts. 38% of respondents prefer an evening session. Current members only.",
+     "Evening sessions are the leading preference", "of respondents prefer an evening session", "Current members only"),
+    ("Utilise seulement ces données. 38 % des membres préfèrent le soir. Sondage réservé aux membres.",
+     "Le soir arrive en tête", "des membres préfèrent le soir", "Sondage réservé aux membres"),
+])
+def test_one_survey_share_does_not_establish_a_ranking(tmp_path, brief, title, label, caveat):
+    def render(headline):
+        deck = Deck("Horaires", folder=str(tmp_path))
+        deck.cover()
+        deck.big_number("38 %", label, title=headline, context=caveat)
+        deck.save()
+        return (tmp_path / "out.pptx").read_bytes(), json.loads((tmp_path / "deck.json").read_text())
+
+    sample = render(title)
+    error, = deckrender.check(*sample, [], brief, suggestions=[])
+    assert "slide 2" in error and "ranking" in error and "38" in error
+    for request in (brief + " " + title, "Translate this deck."):
+        _advice(sample, request)
+    other_shares = brief + " 32% morning. 30% noon."
+    assert not any("ranking" in issue for issue in deckrender.check(*sample, [], other_shares, suggestions=[]))
+    _advice(sample, brief, previous=sample[1])
+    _advice(sample, brief, attached=True)
+    _advice(render("Horaires"), brief)
+
+
 def test_qwen_receives_the_native_depth_instructions(monkeypatch):
     from tests.test_engine_execute import Backend, world
     from tests.test_native_office_routing import ASK, RUNNER

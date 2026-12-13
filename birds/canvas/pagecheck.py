@@ -72,9 +72,12 @@ class Shot:
     scheme: str  # light | dark
     data: str
     mime: str = "jpeg"
+    after: bool = False
 
     @property
     def key(self) -> str:
+        if self.after:
+            return f"{self.width}-after"
         return f"{self.width}-dark" if self.scheme == "dark" else str(self.width)
 
     @property
@@ -83,6 +86,8 @@ class Shot:
 
     def label(self) -> str:
         shrunk = " (shrunk to 640 px wide)" if self.width > 640 else ""
+        if self.after:
+            return f"{self.width} px wide, after the first tested interaction{shrunk}"
         return f"{self.width} px wide, {'system in dark mode' if self.scheme == 'dark' else 'light mode'}{shrunk}"
 
 
@@ -172,7 +177,7 @@ class PageCheck:
                  overflow_360=self.overflow.get(360), overflow_1280=self.overflow.get(1280), csp=len(self.csp_blocked),
                  clicks=self.clicks_tried, clicked=self.clicked, click_errors=self.click_errors, timed_out=self.timed_out,
                  widths=sorted(int(x) for x in self.overflow), rounds=rounds, fixed=fixed,
-                 seconds=round(self.seconds, 1), looked=[x for x in looked if re.fullmatch(r"\d{3,4}(-dark)?", x)][:4],
+                 seconds=round(self.seconds, 1), looked=[x for x in looked if re.fullmatch(r"\d{3,4}(-dark)?|1280-after", x)][:4],
                  seen_rounds=min(int(seen_rounds), int(rounds)),
                  items=[{"text": _quote(e.text, 160), "file": e.file, "line": e.line} for e in self.errors[:3]])  # fmt: skip
         return w
@@ -183,18 +188,23 @@ class PageCheck:
         if not self.checked or not self.shots:
             return card
         previews = []
-        for width, scheme in PREVIEW_VIEWS:
+        sequence = [(360, "light", False), (1280, "light", False), (1280, "light", True), (360, "dark", False)]
+        has_action = any(isinstance(s, Shot) and s.after for s in self.shots[:4])
+        for width, scheme, after in sequence:
             room = PREVIEW_CHARS - len(json.dumps(previews))
-            if width == 360 and scheme == "light" and any(
+            if has_action and not after and scheme == "light":
+                room = min(room, 10_500)
+            elif width == 360 and scheme == "light" and any(
                 isinstance(s, Shot) and (s.width, s.scheme) == (1280, "light") for s in self.shots[:4]
             ):
                 room = min(room, 15_000)  # reserve room for the wide view before adding dark mode
             for shot in self.shots[:4]:
-                if not isinstance(shot, Shot) or (shot.width, shot.scheme) != (width, scheme):
+                if not isinstance(shot, Shot) or (shot.width, shot.scheme, shot.after) != (width, scheme, after):
                     continue
-                jpeg = _preview_jpeg(shot, room)
+                jpeg = _preview_jpeg(shot, room - (20 if after else 0))
                 if jpeg:
-                    previews.append({"width": width, "scheme": scheme, "jpeg": jpeg})
+                    previews.append({"width": width, "scheme": scheme, "jpeg": jpeg,
+                                     **({"phase": "after"} if after else {})})
                     break
         if previews:
             card["previews"] = previews
@@ -302,7 +312,7 @@ def request_body(doc: dict, frame: tuple[str, str], session: str, shot: int = 12
             **({"shots": list(SHOT_WIDTHS), "dark": True} if shots else {})}  # fmt: skip
 
 
-def parse(got: dict, seconds: float = 0.0) -> PageCheck:
+def parse(got: dict, seconds: float = 0.0, *, checks=()) -> PageCheck:
     """The runner's answer as a PageCheck (every field checked: a malformed answer is « failed »)."""
     if not isinstance(got, dict) or got.get("ok") is not True:
         return unavailable("failed")
@@ -347,7 +357,15 @@ def parse(got: dict, seconds: float = 0.0) -> PageCheck:
         if (isinstance(x, dict) and x.get("width") in WIDTHS and x.get("scheme") in ("light", "dark")
                 and isinstance(x.get("jpeg"), str) and len(x["jpeg"]) <= 300_000 and _B64.fullmatch(x["jpeg"])
                 and is_data_image("data:image/jpeg;base64," + x["jpeg"])):  # a real JPEG, or no screenshot
-            shots.append(Shot(int(x["width"]), x["scheme"], x["jpeg"]))
+            if "phase" in x:
+                from birds.workshop.preview_stdio import verified_after
+
+                initial = next((s for s in shots if s.width == 1280 and s.scheme == "light" and not s.after), None)
+                if (not initial or initial.data == x["jpeg"]
+                        or x["phase"] != "after" or x["width"] != 1280 or x["scheme"] != "light"
+                        or 1280 not in overflow or any(s.after for s in shots) or not verified_after(got, checks)):
+                    continue
+            shots.append(Shot(int(x["width"]), x["scheme"], x["jpeg"], after="phase" in x))
     if (not shots and png and isinstance(shot.get("width"), int) and shot["width"] in WIDTHS
             and is_data_image("data:image/png;base64," + png)):
         shots.append(Shot(int(shot["width"]), "light", png, "png"))  # a runner of v6: its one small PNG
@@ -428,7 +446,7 @@ def _recover_width(first, got, body, send, ctx):
         if response.status_code != 200 or ctx.cancel.is_set():
             return first, rows
         raw = response.json()
-        second = parse(raw, time.monotonic() - started)
+        second = parse(raw, time.monotonic() - started, checks=retry.get("accept"))
     except (httpx.HTTPError, TypeError, ValueError):
         return first, rows
     if not second.checked or set(second.overflow) != {width}:
@@ -468,6 +486,8 @@ def _flow_facts(raw) -> dict:
     if not isinstance(raw, dict):
         return {}
     facts = {k: raw[k] for k in ("text_changed", "pixels_changed", "animated") if type(raw.get(k)) is bool}
+    if raw.get("control") in ("effect", "handled", "unobserved"):
+        facts["control"] = raw["control"]
     if type(raw.get("handlers")) is int and 0 <= raw["handlers"] <= 100_000_000:
         facts["handlers"] = raw["handlers"]
     return facts
@@ -493,6 +513,11 @@ def check(cfg, doc: dict, frame: tuple[str, str], *, session: str = "", shot: in
             body["dark"] = False
         if checks:
             body.update(accept=checks, clicks=False)
+            if shots:
+                from birds.workshop.preview_stdio import can_capture
+
+                if can_capture(checks):
+                    body["after_shot"] = True
     except OSError:
         return unavailable("failed")  # Bird's own bundler is missing from this install
     url = str(cfg.runner_url).rstrip("/") + "/v1/check-page"
@@ -527,7 +552,7 @@ def check(cfg, doc: dict, frame: tuple[str, str], *, session: str = "", shot: in
                   }.get(code or "", "runner_down" if r.status_code in (502, 503, 504) else "failed")  # fmt: skip
         _LOG.info("page check refused: HTTP %s %s", r.status_code, code)
         return unavailable(reason)
-    out = parse(got, time.monotonic() - t0)
+    out = parse(got, time.monotonic() - t0, checks=checks)
     rows = got.get("accept")
     missing_width = got.get("timed_out") is True and len(out.overflow) == 1
     missed_actions = bool(checks and len(out.overflow) == len(WIDTHS) and rows

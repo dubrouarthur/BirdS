@@ -44,7 +44,7 @@ USAGE_S = 30.0  # the day's use shown on a page open is read again at most this 
 REFRESH_MARGIN_S = 60  # the access token is refreshed this long before it expires
 AUTH_TIMEOUT_S = 8.0
 USAGE_TIMEOUT_S = 1.5
-PAUSE_S = 30.0  # after a failure of the database, counting is left alone this long (the turn goes)
+PAUSE_S = 30.0  # suspend new reservations and reads after a store failure, not refunds
 CACHE_MAX = 5000
 EMAIL_MAX = 254
 _EMAIL = re.compile(r"^[^@\s\x00-\x1f]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?)+$")  # fmt: skip
@@ -502,36 +502,45 @@ class Accounts:
         return self._plans_seen or self._monotonic() >= self._legacy_until
 
     def _meter(self, member, day, dm, da, caps):
+        """Return the receipt and exact RPC used, so an unusable grant can be reversed once."""
         args = {"uid": member.id, "d": day, "dm": dm, "da": da}
         if self.requires_plan:
             defaults = {k: {"messages": m, "agent": a} for k, (m, a) in self.caps.items()}
+            params = {**args, "defaults": defaults}
             try:
                 # The tier in the session may be stale. Select the defaults under the assignment lock.
-                result = self.auth.rpc("bird_plan_usage", {**args, "defaults": defaults})
+                result = self.auth.rpc("bird_plan_usage", params)
             except AuthError as exc:
                 if exc.status != 404 or self._plans_seen:
                     raise  # a timed-out debit must never be attempted again
             else:
                 self._plans_seen = True
-                if not isinstance(result, dict) or "plan" not in result:
-                    raise AuthError("unavailable")
-                return result
-        result = self.auth.rpc("bird_usage", {**args, "cap_m": caps[0], "cap_a": caps[1]})
+                return result, "bird_plan_usage", params
+        params = {**args, "cap_m": caps[0], "cap_a": caps[1]}
+        result = self.auth.rpc("bird_usage", params)
         if isinstance(result, dict) and "plan" in result:
             self._plans_seen = True
         elif isinstance(result, dict) and type(result.get("ok")) is bool:
             self._legacy_until = self._monotonic() + 300
-        return result
+        return result, "bird_usage", params
 
     def _run(self, member: Member, day: str, dm: int, da: int, caps: tuple[int, int]) -> dict | None:
-        if self._monotonic() < self._paused_until:
+        # A failed automatic mission check can still owe the earlier message back.
+        refund = dm <= 0 and da <= 0 and (dm < 0 or da < 0)
+        if self._monotonic() < self._paused_until and not refund:
             return None
         try:
-            got = self._meter(member, day, dm, da, caps)
+            got, rpc, params = self._meter(member, day, dm, da, caps)
             if (not isinstance(got, dict) or type(got.get("ok")) is not bool
                     or any(type(got.get(k)) is not int or got[k] < 0 for k in ("m", "a"))):
                 raise AuthError("unavailable")
             if self.requires_plan and _usage_state(day, got).plan is None:
+                # The atomic debit succeeded, but access cannot be granted. Undo only a
+                # confirmed reservation, never a refusal, a read, or another refund.
+                # Use the same operation directly, without fallback or retry on a lost reply.
+                if (got["ok"] and got.get("scope") is None and (dm > 0 or da > 0)
+                        and 0 <= dm <= got["m"] and 0 <= da <= got["a"]):
+                    self.auth.rpc(rpc, {**params, "dm": -dm, "da": -da})
                 raise AuthError("unavailable")
             with self._lock:  # the totals after this call: what a page open shows for the next USAGE_S
                 if len(self._usage) > CACHE_MAX:
@@ -539,6 +548,8 @@ class Accounts:
                 self._usage[(member.id, day)] = (self._monotonic() + USAGE_S, dict(got))
             return got
         except Exception:  # noqa: BLE001 - fail closed on hosted features when the plan is unknown
+            with self._lock:
+                self._usage.pop((member.id, day), None)
             self._paused_until = self._monotonic() + PAUSE_S
             print(json.dumps({"event": "account_store", "ok": False}), flush=True)  # no id, no email
             return None

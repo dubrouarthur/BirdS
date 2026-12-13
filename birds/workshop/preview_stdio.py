@@ -203,6 +203,21 @@ def flow_checks(flow):
             {"name": "after", "steps": [dict(s) for s in steps], "expect": after}]
 
 
+def flow_control(rows, checks):
+    """A closed menu cannot substitute for missing or inconclusive in-game evidence."""
+    if not isinstance(checks, (list, tuple)) or len(checks) != 2 or not checks[1]["expect"].get("gone"):
+        return None
+    steps = checks[1]["steps"]
+    if (len(steps) != 2 or steps[0].get("do") != "click" or steps[1].get("do") != "press"
+            or not steps[1].get("key", "").startswith("Arrow")):
+        return None
+    facts = rows[1].get("facts")
+    if not isinstance(facts, dict) or facts.get("text_changed") is not True:
+        return None
+    flag = facts.get("control")
+    return flag if flag in ("effect", "handled") else "unobserved"
+
+
 def flow_status(rows, checks=None):
     """Never expose the page's text, names, selectors or JS errors to the tool or chat."""
     if not isinstance(rows, (list, tuple)) or len(rows) != 2:
@@ -230,7 +245,34 @@ def flow_status(rows, checks=None):
         if facts.get("pixels_changed") is True or facts.get("text_changed") is True:
             return "passed"
         return "inconclusive"
+    if flow_control(rows, checks) in ("handled", "unobserved"):
+        return "inconclusive"
     return "passed" if isinstance(facts, dict) and facts.get("text_changed") is True else "inconclusive"
+
+
+def can_capture(checks):
+    """Only the first isolated scenario. Never include a field value in an action screenshot."""
+    if not isinstance(checks, (list, tuple)) or len(checks) < 2:
+        return False
+    before, after = checks[:2]
+    if (not isinstance(before, dict) or not isinstance(after, dict)
+            or before.get("name") != "before" or after.get("name") != "after"
+            or before.get("steps") != [] or before.get("page") != after.get("page")):
+        return False
+    steps = after.get("steps")
+    return isinstance(steps, list) and 1 <= len(steps) <= 4 and all(
+        isinstance(s, dict) and s.get("do") in ("click", "press") for s in steps)
+
+
+def verified_after(result, checks):
+    if not can_capture(checks) or result.get("timed_out") is not False:
+        return False
+    rows = result.get("accept")
+    widths = result.get("widths")
+    desktop = widths.get("1280") if isinstance(widths, dict) else None
+    return (isinstance(desktop, dict) and desktop.get("rendered") is True
+            and isinstance(rows, list) and flow_status(rows[:2], checks) == "passed"
+            and rows[1]["facts"].get("pixels_changed") is True)
 
 
 def _browser(config, doc, checks):
@@ -241,6 +283,11 @@ def _browser(config, doc, checks):
             "clicks": not checks, "budget_s": 14 if checks else 12}
     if checks:
         spec["accept"] = checks
+        if spec["shots"] and can_capture(checks):
+            spec["after_shot"] = True
+        # Preserve the budget for interactions. A dark stylesheet still gets its own test.
+        if not any("color-scheme" in f["text"].lower() for f in doc["code"]["files"]):
+            spec["dark"] = False
     return _run(spec)
 
 
@@ -249,7 +296,7 @@ def _run(spec, *, driver=None):
     with tempfile.TemporaryDirectory(prefix="bird-preview-", dir="/tmp") as tmp:
         env = {"PATH": "/usr/bin:/bin", "HOME": tmp, "TMPDIR": tmp, "LANG": "C.UTF-8",
                "XDG_CONFIG_HOME": tmp, "XDG_CACHE_HOME": tmp, "XDG_DATA_HOME": tmp, "FONTCONFIG_PATH": "/etc/fonts"}
-        checker, limit = CHECKER, 700_000
+        checker, limit = CHECKER, 920_000 if spec.get("after_shot") else 700_000
         if driver is not None:
             checker, limit = os.path.join(tmp, "site_probe.cjs"), 2048
             with open(checker, "x", encoding="utf-8") as script:
@@ -352,8 +399,16 @@ def _observations(result, vision, missing, remaining, *, flow=False, progress=No
         row = result["widths"].get(str(width), {})
         widths[str(width)] = {"rendered": row.get("rendered") is True, "overflow_px": _number(row.get("overflow_px"))}
     images, shots = [], []
-    for shot in result.get("shots", [])[:3] if vision is True else []:
+    for shot in result.get("shots", [])[:4] if vision is True else []:
+        if not isinstance(shot, dict):
+            continue
         pair = {"width": _number(shot.get("width")), "scheme": shot.get("scheme")}
+        if "phase" in shot:
+            if (shot["phase"] != "after" or pair != {"width": 1280, "scheme": "light"}
+                    or pair not in shots or images[shots.index(pair)]["data"] == shot.get("jpeg")
+                    or not verified_after(result, flow)):
+                continue
+            pair["phase"] = "after"
         if pair["width"] not in WIDTHS or pair["scheme"] not in ("light", "dark") or pair in shots:
             continue
         data = shot.get("jpeg")
@@ -374,6 +429,14 @@ def _observations(result, vision, missing, remaining, *, flow=False, progress=No
             "screenshots": shots, "remaining": remaining}
     if flow:
         info["flow"] = flow_status(result.get("accept"), flow if isinstance(flow, list) else None)
+        if info["flow"] in ("passed", "inconclusive") and all(r["pass"] for r in result["accept"]):
+            control = flow_control(result["accept"], flow)
+            if control:
+                info["control"] = control
+                if control != "effect":
+                    info["control_note"] = ("Menu closed. No distinct effect of the arrow key was verified. "
+                                            "Inspect the controls and test a specific gameplay outcome if possible. "
+                                            "Do not mark gameplay as verified.")
         if info["flow"] == "passed" and (info["timed_out"] or not widths["1280"]["rendered"]):
             info["flow"] = "unverified"
         info["flow_width"] = 1280

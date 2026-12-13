@@ -1,3 +1,4 @@
+.pc-slot { min-width:0; }
 .pc-activity { color:var(--muted); font-size:.9rem; }
 .pc-activity summary {
   display:flex;
@@ -32,7 +33,15 @@
   height:100px;
   min-width:44px;
 }
-.pc-thumb.pc-wide { width:142px; }
+.pc-wide { width:142px; }
+.pc-after {
+  display:grid;
+  grid-template-rows:minmax(0,1fr) auto;
+  min-width:85px;
+  color:var(--ink);
+  font-size:11px;
+  line-height:1.55;
+}
 .pc-thumb img { display:block; width:100%; height:100%; object-fit:cover; object-position:top; }
 .pc-thumb:hover { border-color:var(--muted); }
 .pc-info summary { font-size:.82rem; }
@@ -55,6 +64,7 @@
 .pc-bar { display:flex; align-items:center; padding:4px 8px 4px 16px; }
 .pc-bar span { margin-right:auto; font-size:.9rem; }
 .pc-bar button {
+  flex:none;
   display:grid;
   place-items:center;
   background:none;

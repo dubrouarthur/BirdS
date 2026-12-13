@@ -288,26 +288,45 @@ _SAVED = re.compile(
 # outcome claims sentence by sentence, leaving edit details, caveats and code intact.
 _PAGE_CLAIM = re.compile(
     r"^(?:(?:j[’']ai |nous avons |i(?:[’']ve| have)? |we(?:[’']ve| have)? )?"
+    r"(?:(?:enfin|bien|maintenant|désormais|now|finally)\s+)*"
     r"(?:corrigé|vérifié|réparé|résolu|validé|fixed|verified|repaired|resolved|confirmed|checked)\b|"
     r"(?:[^.!?\x60«»“”\"]{1,110}?\s)?"
     r"(?:(?:est|sont|a été|ont été|c[’']est)\s+(?:(?:bien|désormais|maintenant|enfin|entièrement)\s+)*"
-    r"(?:corrigé|réparé|vérifié|résolu|réglé|validé|fonctionnel|opérationnel)e?s?|"
-    r"(?:is|are|has been|have been|was|were|it[’']s)\s+(?:(?:now|fully|successfully)\s+)*"
-    r"(?:fixed|repaired|resolved|verified|confirmed|working|functional)|"
+    r"(?:corrigé|réparé|vérifié|résolu|réglé|validé|fonctionnel|opérationnel|prêt)e?s?|"
+    r"(?:is|are|has been|have been|was|were|(?:it|game)[’']s)\s+(?:(?:now|fully|successfully|finally)\s+)*"
+    r"(?:fixed|repaired|resolved|verified|confirmed|working|functional|ready)|"
     r"(?:fonctionne(?:nt)?|marche(?:nt)?|works?)(?:\s+(?:correctement|maintenant|désormais|bien|"
-    r"à nouveau|parfaitement|properly|now|again|correctly|perfectly))?(?=[.!*✅]|$))\b)", re.I)
+    r"à nouveau|parfaitement|comme prévu|properly|now|again|correctly|perfectly|as expected))*"
+    r"(?=\s*(?:[.!*✅]|$)))\b)", re.I)
 _UNCERTAIN = re.compile(
     r"(?:\b(?:si|whether|if|unless|cannot|can[’']t|not sure|not confirmed|not verified)\b|"
     r"\b(?:ne (?:peux|peut|puisse|sais) pas|à vérifier|sans (?:confirmer|vérifier))\b)", re.I)
 _AFTER_ACTION = re.compile(
     r"(?=.*\b(?:captures?|screenshots?)\b)(?=.*\b(?:après (?:le |un )?clic|after (?:the |a )?click(?:ing)?))", re.I)
+_SENTENCES = re.compile(r"(?:(?<=[.!?])|(?<=[.!?]\*\*)|(?<=[.!?]__))(?=[ \t])")
+_QUALIFIER = re.compile(r"(?:\b(?:mais|but)|[:;—–])\s+", re.I)
 
 
 def _claims_page_result(part):
-    text = part.lstrip(" #\t*✅-").replace("**", "").replace("__", "")
+    text = part.lstrip(" #\t*✅-").replace("**", "").replace("__", "").rstrip()
     if not text or text[0] in '\x60«“">' or text.endswith("?") or _UNCERTAIN.search(text):
         return False
     return bool(_PAGE_CLAIM.match(text) or _AFTER_ACTION.match(text))
+
+
+def _review_outcome(part):
+    # Keep a concrete explanation or limitation attached to a verdict, even
+    # when the turn saved nothing and the leading edit itself is unsupported.
+    if part.lstrip().startswith(("`", "«", "“", '"', ">")):
+        return part
+    if split := _QUALIFIER.search(part):
+        before, after = part[:split.start()].rstrip(" ,"), part[split.end():]
+        if before.count("`") % 2 == 0:
+            if _claims_page_result(before):
+                return "" if _claims_page_result(after) else (" " + after[:1].upper() + after[1:])
+            if before and not _UNCERTAIN.search(before) and _claims_page_result(after):
+                return before + "."
+    return "" if _claims_page_result(part) else part
 
 
 def _without_verdict(text, *, unsaved, only_unverified=False, page_checked=False, command_checked=False,
@@ -329,17 +348,19 @@ def _without_verdict(text, *, unsaved, only_unverified=False, page_checked=False
                         unverified = True
                     line = body = body[hit.end():]
                 elif unsaved and _SAVED.match(body):
-                    parts = re.split(r"(?<=[.!?])\s+", body, maxsplit=1)
-                    line = body = parts[1] if len(parts) > 1 else ""
+                    parts = _SENTENCES.split(body, maxsplit=1)
+                    if unconfirmed_page and _review_outcome(parts[0]) != parts[0]:
+                        break  # preserve any qualification in the sentence pass below
+                    line = body = parts[1].lstrip() if len(parts) > 1 else ""
                 else:
                     break
             # Keep the explanation before a standalone verdict. Don't parse quoted
             # snippets, inline code or a qualified statement such as "tests passed before the edit".
-            parts = re.split(r"(?<=[.!?])(?=[ \t])", line)
+            parts = _SENTENCES.split(line)
             inline = ""
             for i, part in enumerate(parts):
-                if unconfirmed_page and not inline and _claims_page_result(part):
-                    parts[i] = ""
+                if unconfirmed_page and not inline:
+                    parts[i] = _review_outcome(part)
                 if i and not inline:
                     claim = _DONE.fullmatch(part.lstrip(" \t*✅"))
                     if claim and unsupported(claim):
@@ -383,7 +404,13 @@ def _page_evidence(page, lang, *, visual=False):
             lines.append("Le délai du contrôle a expiré." if fr else "The browser check timed out.")
         if len(absent) == 1:
             lines.append(f"Aucune mesure à {absent[0]} px." if fr else f"No measurement at {absent[0]} px.")
-        if kind == "start" and ran:
+        if page.get("control") == "effect":
+            lines.append("Après le démarrage, une touche fléchée a produit un changement distinct dans la scène."
+                         if fr else "After launch, an arrow key produced a distinct change in the scene.")
+        elif page.get("control"):
+            lines.append("Le menu a disparu. L’effet de la touche en jeu reste à confirmer." if fr else
+                         "The menu closed. The effect of the in-game key remains unconfirmed.")
+        elif kind == "start" and ran:
             lines.append("Le contrôle de démarrage cherche uniquement à voir si le menu disparaît." if fr else
                          "The startup check only tests whether the menu disappears.")
         elif kind == "add" and ran:
@@ -393,7 +420,14 @@ def _page_evidence(page, lang, *, visual=False):
             lines.append("Le scénario recherche un changement visuel, sans valider le résultat attendu." if fr else
                          "The scenario checks for a visual change without validating the expected outcome.")
         if ran and (card.get("previews") or card.get("looked")):
-            lines.append("Les captures précèdent l’action." if fr else "Screenshots are from before the action.")
+            if "1280-after" in (card.get("looked") or ()):
+                lines.append("Bird a examiné la vue après interaction à 1 280 px." if fr else
+                             "Bird reviewed the view after the interaction at 1,280 px.")
+            elif any(p.get("phase") == "after" for p in card.get("previews") or () if isinstance(p, dict)):
+                lines.append("La capture après interaction à 1 280 px est disponible, sans examen visuel par Bird."
+                             if fr else "The 1,280 px post-action screenshot is available. Bird did not review it.")
+            else:
+                lines.append("Les captures précèdent l’action." if fr else "Screenshots are from before the action.")
         if visual and not card.get("looked"):
             lines.append("Bird n’a pas examiné les captures de cette version." if fr else
                          "Bird did not review screenshots of this revision.")
@@ -751,7 +785,10 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                 '{"flow":{"steps":[{"do":"click","target":"Jouer"}],"expect":{"gone":"Jouer"}}} '
                 'tests dismissal only. Prefer "appears":"new result text" in flow for an observable result. '
                 'For canvas, "expect":{"changed":true} detects a visual change only. Neither confirms the '
-                'requested behavior. Screenshots are taken before these actions. Report only what was tested.'
+                'requested behavior. Only screenshots explicitly marked phase=after show the result. Inspect '
+                'that frame against the requested change. For a game, test gameplay beyond Start with a '
+                'control the app implements and a specific observable result. A menu disappearing alone does '
+                'not establish that gameplay or object geometry is correct. Report only what was tested.'
             )
         with manager.heartbeat(owner, project):
             # Preparing the model's context and opening the session may outlast a cancellation.
@@ -927,7 +964,8 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
             reason = "tool_error" if issue else "partial_save" if save_note else reason or "open_plan"
             run.report["atelier_incomplete"] = True
         if reason or (not commits and (checks.wrote or _SAVED.match(run.answer.lstrip(" #*✅-")))):
-            run.answer = _without_verdict(run.answer, unsaved=not commits or bool(save_note))
+            run.answer = _without_verdict(run.answer, unsaved=not commits or bool(save_note),
+                                          unconfirmed_page=bool(result.ok and issue))
         if notice:
             run.report["atelier_notice"] = notice
             run.answer = (notice + "\n\n" + run.answer).strip()

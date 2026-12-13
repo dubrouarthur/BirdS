@@ -12,7 +12,7 @@ from birds.canvas import code
 from birds.workshop.preview_stdio import flow_checks
 
 _START = re.compile(r"(?:jouer|demarrer|lancer|commencer|play|start|begin)(?: (?:le jeu|la partie|la course|maintenant|"
-                    r"game|the game|race|now|la simulation|simulation|the simulation|la demo|demo))?")
+                    r"game|the game|race|now|le vol|the flight|flight|la simulation|simulation|the simulation|la demo|demo))?")
 _ADD = re.compile(r"(?:ajouter|add|create|creer)(?: (?:une? |a |la |the )?(?:tache|task|todo|item|note|element))?")
 _SIMPLE = re.compile(r"suivant|next|incrementer|increment|compter|count|flip|retourner|afficher la reponse|show answer")
 _FIELD = re.compile(r"\b(?:tache|task|todo|item|element|note|liste|list|courses)\w*\b")
@@ -58,6 +58,18 @@ class _Controls(HTMLParser):
             self._text = None
 
 
+def extend_start(flows, inferred):
+    """Only extend the exact launch already chosen by the model on the same page."""
+    if len(flows) != 1 or len(inferred) != 1:
+        return flows
+    entry, pair = inferred[0]
+    steps = pair[1]["steps"]
+    if len(steps) != 2 or steps[1].get("do") != "press":
+        return flows
+    launch = [pair[0], {**pair[1], "steps": steps[:1]}]
+    return inferred if flows[0] == (entry, launch) else flows
+
+
 def infer(doc):
     """Return kind and one bounded before/after pair, or an unverified game when controls are unknown."""
     files = code.files_of(doc)
@@ -75,9 +87,18 @@ def infer(doc):
     simple = [label for label, key in buttons if _SIMPLE.fullmatch(key)]
     kind = "game" if game else ""
     flow = None
+    key = None
+    if game and not controls.fields and any(re.search(r"\b(?:on)?key(?:down|up)\b", s, re.I) for s in scripts):
+        key = next((k for k in ("ArrowRight", "ArrowUp", "ArrowLeft", "ArrowDown")
+                    if any(re.search(rf"\b{k}\b", script) for script in scripts)), None)
     if len(start) == 1 and (scene or re.search(r"\b(?:jeu|partie|game|course|race)\b", _fold(start[0]))):
         kind = "start"
         flow = {"steps": [{"do": "click", "target": start[0]}], "expect": {"gone": start[0]}}
+        if key:
+            flow["steps"].append({"do": "press", "key": key})
+    elif key and not buttons:
+        kind = "change"
+        flow = {"steps": [{"do": "press", "key": key}], "expect": {"changed": True}}
     elif len(add) == 1 and len(controls.fields) == 1:
         field = controls.fields[0]
         ident = field.get("id") or ""

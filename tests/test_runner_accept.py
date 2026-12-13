@@ -73,10 +73,17 @@ def test_a_todo_list_whose_enter_key_adds_nothing_is_caught(service):
                                         {"do": "click", "target": "Supprimer"}], "expect": {"gone": "Oeufs"}},
         {"name": "inerte", "steps": [{"do": "click", "target": "Tout effacer"}], "expect": {"changed": True}},
         {"name": "absent", "steps": [{"do": "click", "target": "Filtrer"}], "expect": {"changed": True}}], "acc-todo")  # fmt: skip
-    assert got["bouton"]["pass"] and got["supprimer"]["pass"]
+    assert got["bouton"]["pass"] and got["supprimer"]["pass"], got
     assert not got["entrée"]["pass"] and "« Lait » is not on the page" in got["entrée"]["why"]
     assert not got["inerte"]["pass"] and "nothing" in got["inerte"]["why"]
     assert not got["absent"]["pass"] and "ajouter" in got["absent"]["facts"]["controls"]
+    # Text checks keep the actual DOM observations. Unmeasured pixels are not proof of stillness.
+    assert got["bouton"]["facts"]["text_changed"] is True
+    assert got["entrée"]["facts"]["text_changed"] is False
+    for name in ("bouton", "entrée", "supprimer"):
+        assert {"animated", "pixels_changed"}.isdisjoint(got[name]["facts"])
+    assert got["inerte"]["facts"]["animated"] is False
+    assert got["inerte"]["facts"]["pixels_changed"] is False
 
 
 @needs_browser

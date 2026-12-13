@@ -63,7 +63,7 @@ PREVIEW = 200
 MACHINE_TOOLS = ("run_shell_command", "read_file", "write_file", "edit", "glob", "grep_search", "list_directory",
                  "read_many_files", "todo_write", "task_stop")  # fmt: skip
 WRITE_TOOLS = ("write_file", "edit")
-_PROPS: dict[tuple[str, str], tuple[float, int | None]] = {}
+_PROPS: dict[tuple[str, str, str], tuple[float, int | None]] = {}
 
 
 # ------------------------------------------------------------------ switch, context, settings
@@ -88,11 +88,11 @@ def served_context(env=None, *, client=None, now=time.monotonic) -> int | None:
     from birds.harness import capacity
 
     env = os.environ if env is None else env
-    ep = relay_mod.endpoint(env)
+    profile, ep = relay_mod.deployment(env)
     if ep is None:
         return None
     base = ep.base_url.rstrip("/")
-    key = (base, ep.model)
+    key = (profile, base, ep.model)
     hit = _PROPS.get(key)
     if hit is not None and now() - hit[0] < (PROPS_TTL_S if hit[1] else PROPS_RETRY_S):
         return _bounded(hit[1], ep.context)
@@ -103,13 +103,30 @@ def served_context(env=None, *, client=None, now=time.monotonic) -> int | None:
         root = base.removesuffix("/v1")
         headers = {"Authorization": f"Bearer {ep.api_key}"} if ep.api_key else {}
         http = client or httpx.Client(timeout=6.0, follow_redirects=False)
+
+        def metadata(url):
+            try:
+                r = http.get(url, headers=headers)
+                return r.json() if r.status_code == 200 else None
+            except ValueError:  # malformed response; transport errors must not incur another timeout
+                return None
+
         try:
-            r = http.get(root + "/props", headers=headers)
-            props = r.json() if r.status_code == 200 else None
-            got, _ = capacity.read_context(None, props, ep.model)
+            # Full normally runs vLLM. Skip llama.cpp's /props only when the
+            # selected model explicitly confirms both the engine and its limit.
+            full = profile == "bird-35b"
+            models = metadata(base + "/models") if full else None
+            cards = models.get("data") if isinstance(models, dict) else None
+            if isinstance(cards, list):
+                matches = [c for c in cards if isinstance(c, dict) and c.get("id") == ep.model]
+                if len(matches) == 1 and matches[0].get("owned_by") == "vllm":
+                    got, _ = capacity.read_context(models, None, ep.model)
             if got is None:
-                r = http.get(base + "/models", headers=headers)
-                got, _ = capacity.read_context(r.json() if r.status_code == 200 else None, None, ep.model)
+                got, _ = capacity.read_context(None, metadata(root + "/props"), ep.model)
+            if got is None:
+                if not full:
+                    models = metadata(base + "/models")
+                got, _ = capacity.read_context(models, None, ep.model)
         finally:
             if client is None:
                 http.close()
@@ -187,9 +204,11 @@ def settings(win: int, *, web: bool = True, mcp: dict | None = None, profile: st
             # Only Bird's server can install this local tool. No new HTTP origin or bearer token.
             out["mcpServers"]["preview"] = mcp["preview"]
             out["mcp"]["allowed"].append("preview")
-            if mcp.get("vision") is True:
-                # The alias bird-code has no built-in vision capabilities in the pinned CLI.
-                out["model"]["generationConfig"].update(modalities={"image": True}, splitToolMedia=True)
+        # The CLI cannot infer image support from Bird's aliases. Office receives
+        # rendered pages from the existing MCP channel, never a browsing capability.
+        if ((profile == "code" and mcp.get("preview") and mcp.get("vision") is True)
+                or (profile == "chat" and mcp.get("office_visual") is True)):
+            out["model"]["generationConfig"].update(modalities={"image": True}, splitToolMedia=True)
     for k, v in (voice_settings or {}).items():
         if isinstance(v, dict) and isinstance(out.get(k), dict):
             out[k] = {**out[k], **v}

@@ -2,6 +2,16 @@
 // unified diff read into lines to paint, the « Bird / Vous / Import » source of a commit, a relative time, and the
 // strings FR/EN. Pure functions: tests/js/canvas-git.test.mjs runs them under Node.
 
+// A late /state or /files response cannot replace a newer turn, a local edit or history.
+const reads = new WeakMap();
+export function refreshGuard(ctx) {
+  const { a } = ctx, project = a.project, doc = ctx.doc();
+  const current = () => reads.get(a) === current && a.project === project && !a.draft &&
+    ctx.doc() === doc && doc === a.versions.at(-1)?.doc && !ctx.committing();
+  reads.set(a, current);
+  return current;
+}
+
 /** The files of a project ({path, size, kind}) as a tree: folders first, then files, each sorted by name. */
 export function buildTree(files) {
   const root = { name: "", path: "", dirs: new Map(), files: [] };
