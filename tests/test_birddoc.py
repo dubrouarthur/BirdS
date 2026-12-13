@@ -154,12 +154,16 @@ def test_the_document_palettes_are_the_decks():
         assert doc["dark"] == deck["dark"]
 
 
-def test_too_many_fields_is_refused_and_a_field_shows_highlighted(tmp_path):
+def test_long_form_keeps_all_named_fields_and_highlights_them(tmp_path):
     d = Doc("Fiche", kind="memo", folder=str(tmp_path))
     d.heading("Coordonnées", 1)
     d.para(" ".join(f"{{{{Champ {i}}}}}" for i in range(32)))
-    with pytest.raises(DocError, match="fields to fill"):
-        d.save()
+    d.table(["Nom", "Courriel"], [[f"{{{{Nom {i}}}}}", f"{{{{Courriel {i}}}}}"] for i in range(1, 21)])
+    form = Document(d.save())
+    assert form.tables[0].rows[-1].cells[1].text == "[Courriel 20]"
+    assert len(form.element.body.xpath(".//w:highlight")) == 72
+    manifest = json.loads((tmp_path / "doc.json").read_text())
+    assert len(manifest["fields"]) == manifest["field_uses"] == 72
     d2 = Doc("Fiche", kind="memo", folder=str(tmp_path))
     d2.heading("Coordonnées", 1)
     d2.para("Le responsable est {{Nom du responsable}}.")

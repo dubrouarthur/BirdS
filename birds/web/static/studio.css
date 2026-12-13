@@ -210,6 +210,7 @@
 .sd-sec-head {display:grid;gap:2px}
 .sd-sec-title {margin:0;font:600 var(--fs-m) / 1.3 var(--display);letter-spacing:var(--track)}
 .sd-hint {margin:0;font-size:var(--fs-s);color:var(--muted)}
+.sd-wait {padding:0 var(--sp-3) var(--sp-2)}
 .sd-field {display:grid;gap:var(--sp-1)}
 .sd-label {font-size:var(--fs-s);font-weight:600}
 .sd-label-row {display:flex;align-items:baseline;justify-content:space-between;gap:var(--sp-3)}
@@ -387,6 +388,7 @@ textarea.sd-input {line-height:1.55;resize:vertical}
 .sd-confirm > p:first-child {display:flex;align-items:center;gap:var(--sp-2);margin:0;font-weight:600}
 .sd-confirm-actions {display:flex;gap:var(--sp-2)}
 .sd-jump {position:absolute;inset-block-end:var(--sp-3);inset-inline-start:50%;display:inline-flex;align-items:center;gap:var(--sp-1);min-block-size:36px;padding:0 var(--sp-3);border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);color:var(--ink);font:inherit;font-size:var(--fs-s);box-shadow:var(--elev);transform:translateX(-50%);cursor:pointer}
+@media(max-width:600px){.sd-jump {inline-size:42px;block-size:42px;border-radius:50%;justify-content:center;padding:0}.sd-jump span {display:none}}
 .sd-jump:hover {background:linear-gradient(var(--hover), var(--hover)), var(--surface)}
 .sd-stale {display:flex;align-items:center;gap:var(--sp-2);margin:0 var(--sp-3) var(--sp-2);padding:var(--sp-1) var(--sp-3);border:1px solid var(--line);border-radius:var(--radius-s);background:var(--accent-soft);color:var(--ink);font:inherit;font-size:var(--fs-s);text-align:start;cursor:pointer;animation:sd-msg-in var(--dur-2) var(--ease)}
 .sd-stale:hover {border-color:var(--accent)}

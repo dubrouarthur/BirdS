@@ -136,8 +136,7 @@ def test_upload_then_edit_the_latest_version_passes_the_right_pixels_to_both_mod
     from tests.test_imagegen import KEY, Provider, fal_answer
 
     image.register()
-    provider = Provider(fal_answer(color="blue"), fal_answer(color="green"), fal_answer(color="yellow"),
-                        fal_answer(color="red"))
+    provider = Provider(*(fal_answer(color=c) for c in ("blue", "green", "red", "green", "yellow", "red")))
     monkeypatch.setattr(guard, "resolve", lambda host: ["93.184.216.34"])
     monkeypatch.setattr(IG, "configured", lambda *_: True)
     monkeypatch.setattr(IG, "active", lambda: IG.BUILTIN)
@@ -154,6 +153,8 @@ def test_upload_then_edit_the_latest_version_passes_the_right_pixels_to_both_mod
         if body.get("tools") and body["messages"][-1]["role"] == "user":
             # The model can accidentally omit 'edit'. The HTTP request owns source selection.
             args = {"prompt": f"Make the requested visual change number {len(provider.seen) + 1}."}
+            if len(provider.seen) == 3:
+                args["edit"] = "change"  # the previous request omitted the flag, both need the selected pixels
             delta, reason = {"tool_calls": [{"index": 0, "type": "function", "id": "test",
                                             "function": {"name": "generate_image", "arguments": json.dumps(args)}}]}, "tool_calls"
         chunk = {"choices": [{"index": 0, "delta": delta, "finish_reason": reason}],
@@ -177,16 +178,23 @@ def test_upload_then_edit_the_latest_version_passes_the_right_pixels_to_both_mod
     with httpx.Client(transport=provider) as http:
         backend = HarnessBackend(client, tok, model=model.key, http=http,
                                  config={"agent_first": True, "router": "regex", "pin_dns": False})
+        ident = None
+        scene = "elle bois un café et s'est fait un maquillage violet , elle dis que cest parce quelle a le teint jaune"
         for i, (text, channel) in enumerate([
             ("fais un rendu ultra realiste de cette personne assise a un café a paris :"
              if model == models.BIRD_35B else "ameliore le met le dans un avion", 0), (followup, 2),
-            ("Retouche cette image. Ajoute un bonnet.", 1), ("Reprends la version 1, ajoute des lunettes", 2),
+            (scene, 1), (scene, 0), ("Retouche cette image. Ajoute un bonnet.", 1),
+            ("Reprends la version 1, ajoute des lunettes", 2),
         ]):
             calls.clear()
             events = []
             turn = ChatRequest(messages=[{"role": "user", "content": text}], lang="fr", reflexion="auto",
-                               images=[] if i else [{"name": "source.png", "url": png("red")}], made=made)
-            token = IG.begin(for_turn(IG.Caller("fixture", 4), turn, text))
+                               images=[] if i else [{"name": "source.png", "url": png("red")}],
+                               made=made[:1] if text == scene else made)
+            actor = for_turn(IG.Caller("fixture", 6), turn, text)
+            if text == scene:
+                assert ident and actor.edit_requested and actor.edit_source == (2 * i - 1, IG.file_name(ident, i))
+            token = IG.begin(actor)
             try:
                 ctx = RunContext(events.append, threading.Event(), lambda _: "signed", time.monotonic() + 120)
                 backend.run(turn, ctx)
@@ -211,7 +219,7 @@ def test_upload_then_edit_the_latest_version_passes_the_right_pixels_to_both_mod
             if not i:
                 match = IG.FILE_NAME.fullmatch(file["name"])
                 ident = match[1]
-            if i == 3:
+            if i == 5:
                 # The earlier image is a new branch. Avoid overwriting its existing second version.
                 assert IG.FILE_NAME.fullmatch(file["name"])[1] != ident
                 assert answer["widgets"][0]["version"] == 1

@@ -104,7 +104,7 @@ editorial headings, accent="RRGGBB" for a distinctive readable colour.
 # report / memo / procedure / course
 # Open directly on useful content. Only for a long report or an explicit request, optionally start with
 # d.cover(kicker="…", summary="Main finding", facts=[("Période", "…")], image="img1")  # all optional
-# d.toc() for navigation in 5+ pages.
+# d.toc() when requested or useful for navigation.
 d.lead("The most important insight in one or two precise sentences.", source=1)
 # On a one-page illustrated brief use kind="memo", d.lead(text, source=1, image="img1") with a real supplied \
 photo beside the text, 2-4 dated events or short sections, no cover, no contents, no repeated image.
@@ -118,11 +118,11 @@ d.chart("column", ["2024", "2025"], {"Ventes": [120, 150]}, title="the point it 
 | line | pie | doughnut | stacked; numbers only
 d.callout("the message to remember", kind="key", title="À retenir")   # key | note | warning
 d.quote("a real quotation", "Author"); d.image("img1", caption="…"); d.page_break()
-# letter (kind="letter", one page, French layout)
+# letter (kind="letter", French layout)
 d.letter(sender=["{{Prénom Nom}}", "{{Adresse}}"], recipient=["{{Entreprise}}", "Service …"], subject="…", \
-salutation="Madame, Monsieur,", body=["3-5 paragraphs of real sentences"], closing="the formula of politeness", \
+salutation="Madame, Monsieur,", body=["One paragraph per main idea"], closing="the formula of politeness", \
 signature="{{Prénom Nom}}")
-# cv (kind="cv", one page: a band, a side column, the main column)
+# cv (kind="cv", a band, a side column, the main column)
 d.cv_header("{{Prénom Nom}}", "the job sought", ["{{e-mail}}", "{{téléphone}}", "{{Ville}}"], summary="2-3 \
 sentences")
 d.cv_side("Compétences", ["…"]); d.cv_side("Langues", [("Anglais", "B2")])
@@ -796,6 +796,13 @@ def _deliver(ctx, kind, code, data, manifest, rendered, defects, base, seconds, 
         lines.append("Still seen by Bird's check (say it plainly): " + "; ".join(defects[:6]) + ".")
         if kind == "xlsx":
             lines.append("Never call the workbook ready or complete while these remain.")
+    if kind == "docx":
+        try:
+            advice = docrender.doc_advice(manifest, rendered, getattr(ctx, "request", "") or "", revision=base is not None)
+        except Exception:  # noqa: BLE001 - optional feedback cannot invalidate a finished file
+            advice = []
+        if advice:
+            lines.append("Optional editorial notes for the author. No retry required. " + " ".join(advice))
     if card is not None and card.get("sample"):
         lines.append("Bird labelled its figures « Valeurs d'exemple » on the card (none came from a source): say "
                      "they are example values to replace.")  # fmt: skip

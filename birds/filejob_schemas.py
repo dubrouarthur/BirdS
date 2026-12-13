@@ -13,7 +13,7 @@ from __future__ import annotations
 from birds.opendata_schemas import _fn
 
 FILEJOB_NAMES = ["file_job"]
-JOB_NAMES = ["pdf_to_images", "images_to_pdf", "merge_pdf", "split_pdf", "convert_image", "convert_table",
+JOB_NAMES = ["pdf_to_images", "pdf_to_pptx", "images_to_pdf", "merge_pdf", "split_pdf", "convert_image", "convert_table",
              "zip_files", "office_to_pdf", "compress_pdf", "ocr_pdf_or_image"]  # fmt: skip
 FORMATS = ["jpg", "png", "webp", "xlsx", "csv", "json"]
 QUALITIES = ["screen", "ebook", "printer"]
@@ -22,7 +22,9 @@ FILEJOB_SCHEMAS: list[dict] = [
     _fn(
         "file_job",
         "Convert or assemble the files of the conversation (the attachments, a file you just made) on Bird's remote "
-        "computer, with a tested program: pdf_to_images (each page as JPG or PNG), images_to_pdf, merge_pdf, "
+        "computer, with a tested program: pdf_to_images (each page as JPG or PNG), pdf_to_pptx (faithful visual "
+        "copy only: each PDF page is a whole image on a PowerPoint slide. Tell the user objects and text are "
+        "not individually editable. Never use for a rewrite, translation or editable reconstruction), images_to_pdf, merge_pdf, "
         "split_pdf (keep some pages), convert_image (JPG, PNG, WebP; resize), convert_table (CSV, Excel, JSON), "
         "zip_files, office_to_pdf (Word, PowerPoint, Excel, OpenDocument, Markdown, HTML, text to PDF), compress_pdf "
         "(a smaller PDF), ocr_pdf_or_image (the text of a scan, as a .txt). The results are given to the user as "

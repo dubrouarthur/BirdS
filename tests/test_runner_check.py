@@ -164,6 +164,8 @@ def test_screenshots_for_the_model_light_and_dark_beside_the_output(service):
         assert raw[:3] == b"\xff\xd8\xff" and len(raw) <= 160_000
     c = pagecheck.parse(out)
     assert [(s.width, s.scheme) for s in c.shots] == [(360, "light"), (360, "dark"), (1280, "light")]
+    assert 0 < c.timing_ms["launch"] < out["duration_ms"]
+    assert 0 < c.timing_ms["capture"] < out["duration_ms"]
     assert not list(work.rglob(".bird_check_images.json"))  # nothing left in the session
     # a client of v6 asks for none: none comes, the rest is the same
     old = check(url, body(DARK, "shots")).json()

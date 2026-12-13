@@ -104,10 +104,9 @@ FLOOR = 14  # body text never below this; sources and credits (meta) at 11-12
 LINE = 1.2  # line height, in font sizes
 LAYOUTS = ("cover", "section", "bullets", "big_number", "kpis", "two_columns", "compare", "table", "image_text",
            "timeline", "steps", "chart", "quote", "closing", "custom", "sources")  # fmt: skip
-MAX_ITEMS = {"bullets": 5, "kpis": 4, "timeline": 6, "steps": 5, "compare_rows": 6, "table_rows": 8,
-             "closing": 4, "column_items": 5, "image_text": 4}  # fmt: skip
-# A full-width recommendation beneath a table can use two lines. _text still checks the fit at 20 pt.
-MAX_WORDS = {"item": 14, "message": 22, "table_message": 28, "title": 14, "cell": 12, "quote": 45, "text": 70}
+# Capacity per page, never a limit on the number of records in the source.
+PAGE_CAPACITY = {"kpis": 4, "timeline": 6, "steps": 5, "compare": 6, "table": 8, "closing": 4}
+MAX_CONTENT_SLIDES = 30
 PLACEHOLDER = re.compile(
     r"(?i)\b(?:[àa]\s+(?:pr[ée]ciser|compl[ée]ter|chiffrer|d[ée]finir|confirmer|venir|d[ée]terminer)|tbd|tbc|todo|"
     r"lorem ipsum|xxx+|to be (?:defined|confirmed|completed)|n/?a)\b|\[[^\]]{0,40}\]|\?\?|^\s*(?:…|\.\.\.)\s*$")
@@ -459,8 +458,8 @@ class Deck:
         self._load()
         if not self.title:
             self.problems.append("Deck: the deck has no title (Deck(title, …))")
-        self._check_text("Deck", "title", self.title, MAX_WORDS["title"])
-        self._check_text("Deck", "subtitle", self.subtitle, MAX_WORDS["message"])
+        self._check_text("Deck", "title", self.title)
+        self._check_text("Deck", "subtitle", self.subtitle)
 
     # ------------------------------------------------------------ files the harness put in the folder
 
@@ -496,7 +495,7 @@ class Deck:
     def _where(self, layout: str) -> str:
         return f"slide {len(self.slides) + 1} ({layout})"
 
-    def _check_text(self, where: str, what: str, text, max_words: int) -> None:
+    def _check_text(self, where: str, what: str, text) -> None:
         t = str(text or "")
         # ---- agent vs Qwen Code (live 11/12/2026, J4 after 2): « trois filières [1] » was refused 3 times as a
         # placeholder, with « cite its source » for the fix: a numbered citation is no placeholder, the error says
@@ -515,9 +514,6 @@ class Deck:
                                  "result of this turn gave it (cite its source); otherwise delete this item, or "
                                  "replace the whole slide by one that needs no figure (how it works, uses, stakes, "
                                  "takeaways). Never turn an unchecked figure into a certain one")  # fmt: skip
-        if _words(t) > max_words:
-            self.problems.append(f"{where}: {what} has {_words(t)} words, at most {max_words}: shorten it "
-                                 "(the details go in notes=)")  # fmt: skip
         if GENERIC.match(t):
             self.problems.append(f"{where}: {what} « {t.strip()} » says nothing: name the real step, part or goal "
                                  "(or drop the slide if the facts are missing)")  # fmt: skip
@@ -575,7 +571,7 @@ class Deck:
 
     def _new(self, layout: str, title: str, notes, source=None, kicker: str = "", bg: str = "") -> dict:
         where = self._where(layout)
-        self._check_text(where, "title", title, MAX_WORDS["title"])
+        self._check_text(where, "title", title)
         if not str(title or "").strip():
             self.problems.append(f"{where}: the slide needs a title (a short sentence that says its point)")
         slide = self.prs.slides.add_slide(self.prs.slide_layouts[5])  # « Title Only »: a real title (outline)
@@ -675,10 +671,8 @@ class Deck:
                 break
         if chosen is None:
             chosen = sizes[-1]
-            words = sum(_words(p) for p in flat)
-            fit = max(1, int(words * h / max(0.01, text_height(flat, w, chosen, bold, gap * chosen))))
-            self.problems.append(f"{entry['_where']}: the {role} text ({words} words) does not fit its place even at "
-                                 f"{chosen} pt: cut it to about {fit} words, or move details to notes=")  # fmt: skip
+            self.problems.append(f"{entry['_where']}: the {role} text in a {w:.2f} × {h:.2f} inch box does not fit even at "
+                                 f"{chosen} pt. Widen it or continue the text on the next slide.")  # fmt: skip
         if floor is not None and chosen < floor:
             chosen = floor
         if bold and align == "l" and (role == "message" or role in ("title", "label") and chosen >= 34):
@@ -815,7 +809,7 @@ class Deck:
         rows = []
         for it in items:
             head, text = (it[0], it[1]) if isinstance(it, (tuple, list)) and len(it) == 2 else ("", it)
-            self._check_text(where, "item", f"{head} {text}", MAX_WORDS["item"])
+            self._check_text(where, "item", f"{head} {text}")
             rows.append((str(head or ""), str(text or "")))
         if not rows:
             return
@@ -832,9 +826,8 @@ class Deck:
         free = h - sum(heights)
         step = min(0.7 if center else 0.5, max(0.12, free / max(1, len(rows))))
         if sum(heights) + step * (len(rows) - 1) > h + 0.01:
-            words = sum(_words(f) for f in flat)
-            self.problems.append(f"{where}: {len(rows)} items ({words} words) do not fit at {sizes[-1]} pt: keep "
-                                 f"{max(2, len(rows) - 1)} items or shorten each to about 8 words")  # fmt: skip
+            self.problems.append(f"{where}: the items do not fit at {sizes[-1]} pt. Widen the list or continue "
+                                 "it on another slide.")  # fmt: skip
         used = sum(heights) + step * (len(rows) - 1)
         cy = y + (max(0.0, (h - used) / 2) if center else 0.0)  # a few points sit in the middle of their place
         for i, ((hd, tx), hh) in enumerate(zip(rows, heights, strict=True)):
@@ -929,7 +922,7 @@ class Deck:
                        (96, 80), self.accent_ink, True, role="number-big")  # fmt: skip
         self._title(e, title, M + 0.5, 3.2, W - 2 * M - 1, 1.6, None, (44, 40, 36), anchor="t")
         if subtitle:
-            self._check_text(e["_where"], "subtitle", subtitle, MAX_WORDS["message"])
+            self._check_text(e["_where"], "subtitle", subtitle)
             self._text(e, M + 0.5, 4.9, 9.5, 1.0, subtitle, (22, 20), self.c["muted"], role="subtitle")
 
     def _dimension_art(self, e, x, y, side):
@@ -1144,9 +1137,81 @@ class Deck:
             font.size, font.bold, font.color.rgb = Pt(display), True, _rgb(self.accent_ink)
         return True
 
+    def _service_grid(self, entry, items):
+        """A labelled list can use a two-row grid when both headings and descriptions fit."""
+        if len(items) not in (4, 6) or not all(isinstance(v, (tuple, list)) and len(v) == 2
+                                               and all(isinstance(s, str) and s.strip() for s in v) for v in items):
+            return False
+        columns = len(items) // 2
+        gap = .42
+        width = (W - 2 * M - (columns - 1) * gap) / columns
+        heading = next((pt for pt in (24, 22, 20, 18)
+                        if all(text_width(a, pt, True) <= width for a, _ in items)), None)
+        if not heading:
+            return False
+        body = next((pt for pt in (20, 18, 17, 16)
+                     if pt < heading and all(text_height([b], width, pt) <= 1.53 for _, b in items)), None)
+        if not body:
+            return False
+        self._distinct(entry["_where"], [a for a, _ in items])
+        for i, (head, detail) in enumerate(items):
+            self._check_text(entry["_where"], "item", head + " " + detail)
+            x = M + (i % columns) * (width + gap)
+            y = CONTENT_TOP + .08 + 2.46 * (i // columns)
+            self._fill(entry["_slide"], x, y, width, .018, self.c["hair"], entry, role="rule")
+            self._fill(entry["_slide"], x, y, .46, .045, self.c["accent"], entry, role="rule")
+            self._text(entry, x, y + .14, width, .43, head, (heading,), self.accent_ink, True, role="label")
+            self._text(entry, x, y + .67, width, 1.55, detail, (body,), self.c["ink"], role="item")
+        return True
+
+    def _continued_list(self, entry, items, message):
+        """Use full-width rows, keeping each item intact. Split only when the measured rows run out of space."""
+        width = W - 2 * M
+        title, kicker = entry["title"], entry["_kicker"]
+        rows = []
+        for it in items:
+            pair = isinstance(it, (list, tuple)) and len(it) == 2
+            text = " — ".join(map(str, it)) if pair else str(it)
+            rows.append((it, text_height([text], width - .38, 18, pair)))
+        page = entry
+        while rows:
+            self._kicker(page, kicker)
+            self._title(page, title)
+            top = CONTENT_TOP
+            if message:
+                self._check_text(page["_where"], "message", message)
+                height = min(4.4, text_height([message], width, 21, True))
+                self._text(page, M, top, width, height, message, (21, 19, 18), self.accent_ink, True, role="message")
+                top += height + .25
+            room = CONTENT_BOTTOM - top
+            used = 0
+            n = 0
+            for _, h in rows:
+                if used + h > room:
+                    break
+                used += h + .14
+                n += 1
+            if n == len(rows) - 1 and n >= 3:
+                n -= 1  # avoid an isolated final item
+            if not n and not message:
+                n = 1  # _items checks the actual fit down to the readable floor
+            if n:
+                self._items(page, [it for it, _ in rows[:n]], M, top, width, room,
+                            sizes=(24, 22, 20, 18, 16, FLOOR), center=True)
+                del rows[:n]
+            self._footer(page)
+            if not rows:
+                break
+            if len(self.slides) >= MAX_CONTENT_SLIDES + 1:
+                self.problems.append(f"The presentation exceeds {MAX_CONTENT_SLIDES} content slides. Split it into two files.")
+                break
+            message = ""
+            page = self._new("bullets", title, None, entry["_source"], kicker)
+            page["continuation"] = True
+
     def bullets(self, title: str, items: list, message: str = "", kicker: str = "", source=None,
                 notes: str | None = None, *, literal: bool = False) -> None:  # fmt: skip
-        """A few points (2-5, ≤ 14 words each; an item may be (label, text)). ``message``: the one sentence the
+        """A list fitted to the available space. An item may be (label, text). ``message``: the one sentence the
         slide must leave, shown large beside the points. Use literal=True to keep figures in a list."""
         items = list(items or [])
         metric = not literal and _single_metric(items, message)
@@ -1159,13 +1224,25 @@ class Deck:
         split = (message and text_height([title], 4.65, 34, True) <= 2.4
                  and text_height([message], 4.65, 22) <= 2.55 and text_width(str(kicker).upper(), 14, True) < 4.65)
         e = self._new("bullets", title, notes, source, kicker)
-        if not 1 <= len(items) <= MAX_ITEMS["bullets"]:
-            self.problems.append(f"{e['_where']}: {len(items)} items, 1 to {MAX_ITEMS['bullets']}: merge or split "
-                                 "into two slides")  # fmt: skip
-            items = items[: MAX_ITEMS["bullets"]]
+        if not items:
+            self.problems.append(f"{e['_where']}: give at least one item")
+            return
+        if not literal and not message and self._service_grid(e, items):
+            self._kicker(e, kicker)
+            self._title(e, title)
+            self._footer(e)
+            return
+        width, height = ((W - M - 6.45, 5.95) if split else
+                         (W - M - 5.75 - .38, 4.2) if message else (W - 2 * M - .38, 4.3))
+        heights = sum(text_height([" — ".join(map(str, it))], width, 18, True)
+                      if isinstance(it, (tuple, list)) else text_height([str(it)], width, 18) for it in items)
+        if (heights + .14 * (len(items) - 1) > height
+                or (message and not split and text_height([message], 3.9, 22, True) > 3.85)):
+            self._continued_list(e, items, message)
+            return
         dimensions = ART_VERSION >= 4 and not literal and not message and self._dimensions(e, items)
         if split:
-            self._check_text(e["_where"], "message", message, MAX_WORDS["message"])
+            self._check_text(e["_where"], "message", message)
             self._fill(e["_slide"], 0, 0, 5.85, H, self.c["dark"], e, role="page")
             if kicker:
                 self._text(e, M, 0.5, 4.65, 0.38, str(kicker).upper(), (14,), self.c["on-dark"], True,
@@ -1180,7 +1257,7 @@ class Deck:
             self._kicker(e, kicker)
             self._title(e, title)
         if message and not split:
-            self._check_text(e["_where"], "message", message, MAX_WORDS["message"])
+            self._check_text(e["_where"], "message", message)
             self._fill(e["_slide"], M, CONTENT_TOP + 0.1, 4.6, 4.45, self.c["tint"], e)
             self._fill(e["_slide"], M, CONTENT_TOP + 0.1, 0.09, 4.45, self.c["accent"], e, role="rule")
             self._text(e, M + 0.4, CONTENT_TOP + 0.4, 3.9, 3.85, message, (28, 26, 24, 22), self.c["head"], True,
@@ -1193,7 +1270,7 @@ class Deck:
                 e["_facts"] = items
                 self._distinct(e["_where"], items)
                 for item in items:
-                    self._check_text(e["_where"], "item", item, MAX_WORDS["item"])
+                    self._check_text(e["_where"], "item", item)
             else:
                 self._items(e, items, M, CONTENT_TOP + 0.25, W - 2 * M, 4.3, sizes=(26, 24, 22, 20, 18), center=True)
         self._footer(e)
@@ -1212,9 +1289,9 @@ class Deck:
         dark = standalone or display
         e = self._new("big_number", title or label, notes, source, kicker, bg="dark" if dark else "bg")
         where = e["_where"]
-        self._check_text(where, "value", value, 4)
-        self._check_text(where, "label", label, 12)
-        self._check_text(where, "context", context, MAX_WORDS["message"])
+        self._check_text(where, "value", value)
+        self._check_text(where, "label", label)
+        self._check_text(where, "context", context)
         if not re.search(r"\d", str(value)):
             self.problems.append(f"{where}: value « {value} » holds no figure: big_number is for a number "
                                  "(otherwise use bullets with message=)")  # fmt: skip
@@ -1258,9 +1335,36 @@ class Deck:
                        self.c["muted"], align="c", role="context")
         self._footer(e)
 
+    def _panels(self, layout, items, title, notes, source, kicker="", *, fits=None):
+        """Balance consecutive, intact records across slides. Keep just one copy of the speaker's notes."""
+        capacity = PAGE_CAPACITY[layout]
+        available = MAX_CONTENT_SLIDES - sum(e["layout"] not in ("cover", "sources") for e in self.slides)
+        if not items:
+            self.problems.append(f"{self._where(layout)}: give at least one item")
+            return
+        offset = 0
+        while offset < len(items):
+            remaining = len(items) - offset
+            if remaining > available * capacity:
+                self.problems.append(f"The presentation exceeds {MAX_CONTENT_SLIDES} content slides. Split it into two files.")
+                return
+            # Nine rows at eight per page should give five and four, not eight and one.
+            pages = math.ceil(remaining / capacity)
+            count = math.ceil(remaining / pages)
+            while fits and count > 1 and not fits(items[offset:offset + count], count == remaining):
+                pages += 1
+                count = min(count - 1, math.ceil(remaining / pages))
+            e = self._new(layout, title, notes if not offset else None, source, kicker,
+                          bg="dark" if layout == "closing" else "")
+            if offset:
+                e["continuation"] = True
+            yield e, items[offset:offset + count], offset, count == remaining
+            offset += count
+            available -= 1
+
     def kpis(self, title: str, items: list, message: str = "", kicker: str = "", source=None,
              notes: str | None = None) -> None:  # fmt: skip
-        """2-4 key figures side by side. A single figure uses the full big_number layout."""
+        """Up to four figures per page. A single figure uses the full big_number layout."""
         items = [tuple(i) for i in items or []]
         if len(items) == 1 and len(items[0]) in (2, 3):
             # A single metric can result from revising a group of KPIs. Keep all supporting
@@ -1269,12 +1373,24 @@ class Deck:
             context = " · ".join(str(t).strip() for t in [*detail, message] if t is not None and str(t).strip())
             return self.big_number(str(value), str(label), context=context, title=title, kicker=kicker,
                                    source=source, notes=notes)
-        e = self._new("kpis", title, notes, source, kicker)
-        self._kicker(e, kicker)
-        self._title(e, title)
-        if not 2 <= len(items) <= MAX_ITEMS["kpis"]:
-            self.problems.append(f"{e['_where']}: {len(items)} figures, 2 to 4 (one figure: big_number)")
-            items = items[:4]
+
+        def fits(part, last):
+            # Reserve at least two lines per label, with more width for a long value or detail.
+            cw = (W - 2 * M - 0.35 * (len(part) - 1)) / len(part)
+            detail = any(len(it) > 2 and it[2] for it in part)
+            end = 5.55 if message and last else 6.55
+            detail_height = end - ((CONTENT_TOP + end) / 2 + 0.05) - 0.89
+            return all(text_width(str(it[0]), 32, True) <= cw - 0.25
+                       and (len(it) < 2 or text_height([str(it[1])], cw, 18, True) <= (0.81 if detail else 1.21))
+                       and (len(it) < 3 or not it[2] or text_height([str(it[2])], cw, 14) <= detail_height + 0.01)
+                       for it in part)
+
+        for e, page, _, last in self._panels("kpis", items, title, notes, source, kicker, fits=fits):
+            self._kicker(e, kicker)
+            self._title(e, title)
+            self._kpi_page(e, page, message if last else "")
+
+    def _kpi_page(self, e, items, message):
         if _repeats_metrics(message, items):
             message = ""
         n = max(1, len(items))
@@ -1291,8 +1407,8 @@ class Deck:
         for i, it in enumerate(items):
             value, label = str(it[0]), str(it[1]) if len(it) > 1 else ""
             detail = str(it[2]) if len(it) > 2 else ""
-            self._check_text(e["_where"], "value", value, 4)
-            self._check_text(e["_where"], "label", f"{label} {detail}", MAX_WORDS["item"])
+            self._check_text(e["_where"], "value", value)
+            self._check_text(e["_where"], "label", f"{label} {detail}")
             x = M + i * (cw + gap)
             if i:
                 self._fill(e["_slide"], x - gap / 2, CONTENT_TOP + 0.32, 0.025, end - CONTENT_TOP - 0.64,
@@ -1305,7 +1421,7 @@ class Deck:
                 self._text(e, x, label_y + 0.89, cw, end - label_y - 0.89, detail, (18, 16, 15, 14),
                            self.c["muted"], align="c", role="detail")
         if message:
-            self._check_text(e["_where"], "message", message, MAX_WORDS["message"])
+            self._check_text(e["_where"], "message", message)
             self._text(e, M, end + 0.2, W - 2 * M, 0.95, message, (24, 22, 20), self.c["head"], True,
                        align="c", role="message")
         self._footer(e)
@@ -1320,10 +1436,7 @@ class Deck:
 
     def _column(self, e, col, x, y, w, h):
         head, items = col
-        if len(items) > MAX_ITEMS["column_items"]:
-            self.problems.append(f"{e['_where']}: a column has {len(items)} items, at most 5")
-            items = items[:5]
-        self._check_text(e["_where"], "column title", head, 8)
+        self._check_text(e["_where"], "column title", head)
         self._text(e, x, y, w, 0.5, str(head), (26, 24, 22, 20), self.accent_ink, True, role="column-title")
         self._fill(e["_slide"], x, y + 0.62, w, 0.04, self.c["accent"], e, role="rule")
         self._items(e, items, x, y + 0.95, w, h - 0.95, sizes=(22, 20, 18), marker=True)
@@ -1341,8 +1454,8 @@ class Deck:
         if not pt:
             return False
         for i, (head, items) in enumerate(columns):
-            self._check_text(e["_where"], "column title", head, 8)
-            self._check_text(e["_where"], "item", items[0], MAX_WORDS["item"])
+            self._check_text(e["_where"], "column title", head)
+            self._check_text(e["_where"], "item", items[0])
             x = M + i * (width + 0.7)
             self._text(e, x, 2.4, width, 0.4, head, (20,), self.c["muted"], True, role="column-title")
             self._text(e, x, 2.98, width, h, items[0], (pt,), self.accent_ink if i else self.c["head"],
@@ -1372,7 +1485,7 @@ class Deck:
         else:
             return False  # keep the wider, denser list layout
         for i, (head, items) in enumerate(columns):
-            self._check_text(e["_where"], "column title", head, 8)
+            self._check_text(e["_where"], "column title", head)
             self._distinct(e["_where"], items)
             x = i * W / 2
             bg = self.c["tint" if i else "dark"]
@@ -1382,7 +1495,7 @@ class Deck:
                        self.accent_ink if i else "FFFFFF", True, role="column-title")
             y = top + title_h + 2 * gap
             for k, item in enumerate(items):
-                self._check_text(e["_where"], "item", item, MAX_WORDS["item"])
+                self._check_text(e["_where"], "item", item)
                 if k:
                     self._fill(e["_slide"], x + M, y - gap / 2, width, 0.015,
                                _blend(bg, ink, 0.3), e, role="rule")
@@ -1412,30 +1525,16 @@ class Deck:
             self._column(e, columns[0], M, CONTENT_TOP + 0.2, cw, h)
             self._column(e, columns[1], M + cw + 0.7, CONTENT_TOP + 0.2, cw, h)
         if message:
-            self._check_text(e["_where"], "message", message, MAX_WORDS["message"])
+            self._check_text(e["_where"], "message", message)
             self._fill(e["_slide"], M, 5.95, W - 2 * M, 0.75, self.c["tint"], e)
             self._text(e, M + 0.3, 6.03, W - 2 * M - 0.6, 0.6, message, (22, 20, 18), self.c["head"], True,
                        anchor="m", role="message")  # fmt: skip
         self._footer(e)
 
-    def _table(self, e, header, rows, x, y, w, h, first_bold=True, highlight=None):
-        where = e["_where"]
+    @staticmethod
+    def _grid_geometry(header, rows, w, h, first_bold):
+        """Use the same font metrics for breaking tables across slides and placing their native cells."""
         ncol = len(header)
-        if not ncol:
-            return 0.0  # table() has already recorded the missing header
-        rows = [[str(c) for c in r] for r in rows]
-        for r in rows:
-            if len(r) != ncol:
-                self.problems.append(f"{where}: a row has {len(r)} cells, the header {ncol}: give each row "
-                                     f"{ncol} cells")  # fmt: skip
-        rows = [(r + [""] * ncol)[:ncol] for r in rows]
-        body = [c for r in rows for c in r[1:]]
-        if body and sum(bool(EMPTY_CELL.match(c)) for c in body) * 3 > len(body):
-            self.problems.append(f"{where}: most cells are empty (« — »): a table holds the facts you have; drop "
-                                 "the columns or rows you have no figure for")  # fmt: skip
-        for r in rows:
-            for c in r:
-                self._check_text(where, "cell", c, MAX_WORDS["cell"])
         pad = 0.12
         grid = [header, *rows]
         # Compare a regular grid with one that gives spare width to the text-heavy
@@ -1446,7 +1545,7 @@ class Deck:
                   for j in range(ncol)]
         adaptive = [1.0 + (w - ncol) * k / sum(demand) for k in demand] if any(demand) and ncol < w else regular
 
-        compare = ART_VERSION >= 5 and e["layout"] == "compare" and ncol in (3, 4)
+        compare = ART_VERSION >= 5 and first_bold and ncol in (3, 4)
         choices = [regular, adaptive]
         if compare:
             # Keep options equally prominent when a short criterion leaves room for longer answers.
@@ -1463,6 +1562,27 @@ class Deck:
                              key=lambda pair: sum(pair[0]))
             if sum(row_h) <= h:
                 break
+        return pad, compare, size, row_h, cws
+
+    def _table(self, e, header, rows, x, y, w, h, first_bold=True, highlight=None, geometry=None):
+        where = e["_where"]
+        ncol = len(header)
+        if not ncol:
+            return 0.0  # table() has already recorded the missing header
+        rows = [[str(c) for c in r] for r in rows]
+        for r in rows:
+            if len(r) != ncol:
+                self.problems.append(f"{where}: a row has {len(r)} cells, the header {ncol}: give each row "
+                                     f"{ncol} cells")  # fmt: skip
+        rows = [(r + [""] * ncol)[:ncol] for r in rows]
+        body = [c for r in rows for c in r[1:]]
+        if body and sum(bool(EMPTY_CELL.match(c)) for c in body) * 3 > len(body):
+            self.problems.append(f"{where}: most cells are empty (« — »): a table holds the facts you have; drop "
+                                 "the columns or rows you have no figure for")  # fmt: skip
+        for r in rows:
+            for c in r:
+                self._check_text(where, "cell", c)
+        pad, compare, size, row_h, cws = geometry or self._grid_geometry(header, rows, w, h, first_bold)
         header_pt = size
         if compare:
             # A larger heading is useful only if it preserves both wrapping and the body type size.
@@ -1474,7 +1594,7 @@ class Deck:
                     break
         if sum(row_h) > h + 0.01:
             self.problems.append(f"{where}: the table does not fit at 14 pt ({len(rows)} rows): keep fewer rows or "
-                                 "shorter cells (about 6 words each)")  # fmt: skip
+                                 "continue the table on the next slide")  # fmt: skip
         else:
             # Share only the space that remains. Forcing all rows up to the average
             # previously rejected a perfectly fitting grid with one wrapped cell.
@@ -1536,49 +1656,58 @@ class Deck:
     def compare(self, title: str, columns: list, rows: list, message: str = "", kicker: str = "", source=None,
                 notes: str | None = None) -> None:  # fmt: skip
         """A native table. ``columns`` = 2-3 audience-facing labels in the deck language, printed verbatim
-        (« Solaire », « Éolien »). ``rows`` = [(criterion, value for each option)], 2-6 comparable criteria."""
-        e = self._new("compare", title, notes, source, kicker)
-        self._comparison_title(e, title, kicker)
+        (« Solaire », « Éolien »). ``rows`` = [(criterion, value for each option)], six criteria per page."""
         if not 2 <= len(columns or []) <= 3:
-            self.problems.append(f"{e['_where']}: compare takes 2 or 3 options, got {len(columns or [])}. "
+            self.problems.append(f"{self._where('compare')}: compare takes 2 or 3 options, got {len(columns or [])}. "
                                  "Use the option names as headers in the requested language. "
                                  "Put the criterion first in each row, not in columns.")
-        rows = list(rows or [])
-        if not 2 <= len(rows) <= MAX_ITEMS["compare_rows"]:
-            self.problems.append(f"{e['_where']}: {len(rows)} rows, 2 to {MAX_ITEMS['compare_rows']}")
-            rows = rows[: MAX_ITEMS["compare_rows"]]
-        h = 3.6 if message else 4.5
-        used = self._table(e, ["", *[str(c) for c in columns or []]], rows, M, CONTENT_TOP + 0.15, W - 2 * M, h)
-        if message:
-            self._check_text(e["_where"], "message", message, MAX_WORDS["table_message"])
-            self._text(e, M, CONTENT_TOP + 0.35 + used, W - 2 * M, 0.85, message, (24, 22, 20), self.c["head"], True,
-                       role="message")  # fmt: skip
-        self._footer(e)
+            return
+        self._tables("compare", title, ["", *map(str, columns)], rows, message, kicker, source, notes)
 
     def table(self, title: str, header: list, rows: list, message: str = "", kicker: str = "", source=None,
               notes: str | None = None) -> None:  # fmt: skip
-        """A native table (≤ 8 rows, ≤ 5 columns, short cells)."""
-        e = self._new("table", title, notes, source, kicker)
-        self._kicker(e, kicker)
-        self._title(e, title)
+        """A native table with repeated headers on each slide (2–5 columns)."""
         if not 2 <= len(header or []) <= 5:
-            self.problems.append(f"{e['_where']}: a table takes 2 to 5 columns, got {len(header or [])}")
-        rows = list(rows or [])
-        if not 1 <= len(rows) <= MAX_ITEMS["table_rows"]:
-            self.problems.append(f"{e['_where']}: {len(rows)} rows, 1 to {MAX_ITEMS['table_rows']}")
-            rows = rows[: MAX_ITEMS["table_rows"]]
-        h = 3.6 if message else 4.5
-        used = self._table(e, [str(c) for c in header or []], rows, M, CONTENT_TOP + 0.15, W - 2 * M, h,
-                           first_bold=False)  # fmt: skip
-        if message:
-            self._check_text(e["_where"], "message", message, MAX_WORDS["table_message"])
-            self._text(e, M, CONTENT_TOP + 0.35 + used, W - 2 * M, 0.85, message, (24, 22, 20), self.c["head"], True,
-                       role="message")  # fmt: skip
-        self._footer(e)
+            self.problems.append(f"{self._where('table')}: a table takes 2 to 5 columns, got {len(header or [])}")
+            return
+        self._tables("table", title, list(map(str, header)), rows, message, kicker, source, notes)
+
+    def _tables(self, layout, title, header, rows, message, kicker, source, notes):
+        compare = layout == "compare"
+        rows = [list(map(str, row)) for row in rows or []]
+        geometry = None
+
+        def fits(part, last):
+            nonlocal geometry
+            geometry = None
+            if any(len(row) != len(header) for row in part):
+                return True  # _table reports malformed cells, resizing cannot fix them.
+            h = 3.6 if last and message else 4.5
+            candidate = self._grid_geometry(header, part, W - 2 * M, h, compare)
+            if sum(candidate[3]) > h + 0.01:
+                return False
+            geometry = candidate  # reuse the chosen widths and heights without a second round of font measurements
+            return True
+
+        for e, page, _, last in self._panels(layout, rows, title, notes, source, kicker, fits=fits):
+            if compare:
+                self._comparison_title(e, title, kicker)
+            else:
+                self._kicker(e, kicker)
+                self._title(e, title)
+            h = 3.6 if last and message else 4.5
+            used = self._table(e, header, page, M, CONTENT_TOP + 0.15, W - 2 * M, h,
+                               first_bold=compare, geometry=geometry)
+            geometry = None
+            if last and message:
+                self._check_text(e["_where"], "message", message)
+                self._text(e, M, CONTENT_TOP + 0.35 + used, W - 2 * M, 0.85, message, (24, 22, 20), self.c["head"],
+                           True, role="message")
+            self._footer(e)
 
     def image_text(self, title: str, image: str, text: str = "", items: list | None = None, side: str = "left",
                    kicker: str = "", source=None, notes: str | None = None) -> None:  # fmt: skip
-        """An uncropped picture beside a short text or 2-4 items. The copy and visual share an optical centre."""
+        """An uncropped picture beside text or a list of items. The copy and visual share an optical centre."""
         e = self._new("image_text", title, notes, source, kicker)
         m = self._image(e["_where"], image)
         left = side != "right"
@@ -1587,17 +1716,13 @@ class Deck:
         if text:
             if items:
                 self.problems.append(f"{e['_where']}: choose text= or items=, move extra details to notes=")
-            self._check_text(e["_where"], "text", text, MAX_WORDS["text"])
+            self._check_text(e["_where"], "text", text)
             lines = [text]
         elif not items:
             self.problems.append(f"{e['_where']}: give text= or items= beside the picture")
             lines = []
         else:
             items = list(items)
-            limit = MAX_ITEMS["image_text"]
-            if len(items) > limit:
-                self.problems.append(f"{e['_where']}: {len(items)} items, at most {limit}: merge or split over two slides")
-                items = items[:limit]
             lines = [" — ".join(map(str, it)) if isinstance(it, (list, tuple)) else str(it) for it in items]
 
         def copy_height(width, size):
@@ -1657,8 +1782,8 @@ class Deck:
             return False
         for i, (date, text) in enumerate(zip(dates, copy, strict=True)):
             y = CONTENT_TOP + step * i
-            self._check_text(e["_where"], "date", date, 4)
-            self._check_text(e["_where"], "event", text, MAX_WORDS["item"])
+            self._check_text(e["_where"], "date", date)
+            self._check_text(e["_where"], "event", text)
             if i:
                 self._fill(e["_slide"], M, y, width, 0.015, self.c["hair"], e, role="rule")
             self._text(e, M, y + 0.06, dw, h, date, (dt,), self.accent_ink, True, anchor="m", role="date")
@@ -1666,15 +1791,14 @@ class Deck:
         return True
 
     def timeline(self, title: str, events: list, kicker: str = "", source=None, notes: str | None = None) -> None:
-        """Dates in order on a line: events = [(date, what happened)], 2-6, ≤ 14 words each."""
-        e = self._new("timeline", title, notes, source, kicker)
-        self._kicker(e, kicker)
-        self._title(e, title)
+        """Consecutive dates on a timeline, up to six dates per page."""
         events = [(x, "") if isinstance(x, str) else tuple(x) for x in events or []]
-        if not 2 <= len(events) <= MAX_ITEMS["timeline"]:
-            self.problems.append(f"{e['_where']}: {len(events)} dates, 2 to {MAX_ITEMS['timeline']}: merge some or "
-                                 "split into two slides")  # fmt: skip
-            events = events[: MAX_ITEMS["timeline"]]
+        for e, page, _, _ in self._panels("timeline", events, title, notes, source, kicker):
+            self._kicker(e, kicker)
+            self._title(e, title)
+            self._timeline_page(e, page)
+
+    def _timeline_page(self, e, events):
         n = max(1, len(events))
         cw = (W - 2 * M) / n
         # Place the line between the first and last dates. With two bare endpoints,
@@ -1696,12 +1820,12 @@ class Deck:
             line = self._fill(e["_slide"], M + inset, 3.03, W - 2 * (M + inset), 2.22, self.c["accent"],
                               e, role="line")
             _curve(line, [(0, 1000), (600, 1000), (400, 0), (1000, 0)], 14, self.c["accent"])
-        else:
+        elif n > 1:
             self._fill(e["_slide"], M + inset, line_y, W - 2 * (M + inset), 0.05, self.c["hair"], e, role="line")
         for i, ev in enumerate(events):
             date, text = str(ev[0]), str(ev[1]) if len(ev) > 1 else ""
-            self._check_text(e["_where"], "date", date, 4)
-            self._check_text(e["_where"], "event", text, MAX_WORDS["item"])
+            self._check_text(e["_where"], "date", date)
+            self._check_text(e["_where"], "event", text)
             x = M + i * cw
             if interval:
                 self._text(e, x + (0.25 if i else 0), 3.85 if i else 2.52, cw - 0.25, 1.75, date,
@@ -1726,32 +1850,40 @@ class Deck:
 
     def steps(self, title: str, steps: list, kicker: str = "", source=None, notes: str | None = None,
               *, message: str = "") -> None:
-        """A process in order: steps = [(label, text)] or [label], 2-5; numbered circles linked by a line."""
-        e = self._new("steps", title, notes, source, kicker)
-        self._kicker(e, kicker)
-        self._title(e, title)
+        """A process in order: steps = [(label, text)] or [label], numbered across pages."""
         steps = [tuple(s) if isinstance(s, (list, tuple)) else (str(s), "") for s in steps or []]
-        if not 2 <= len(steps) <= MAX_ITEMS["steps"]:
-            self.problems.append(f"{e['_where']}: {len(steps)} steps, 2 to {MAX_ITEMS['steps']}")
-            steps = steps[: MAX_ITEMS["steps"]]
+
+        def fits(part, last):
+            width = (W - 2 * M) / len(part) - 0.35
+            h = 1.04 if last and message else 1.9
+            return all(text_height([str(st[0])], width, 20, True) <= 0.96 and
+                       (len(st) < 2 or text_height([str(st[1])], width, 15) <= h + 0.01) for st in part)
+
+        for e, page, start, last in self._panels("steps", steps, title, notes, source, kicker, fits=fits):
+            self._kicker(e, kicker)
+            self._title(e, title)
+            self._steps_page(e, page, start, message if last else "")
+
+    def _steps_page(self, e, steps, start, message):
         n = max(1, len(steps))
         cw = (W - 2 * M) / n
-        self._fill(e["_slide"], M + 0.45, 3.0, cw * (n - 1), 0.05, self.c["hair"], e, role="line")
+        if n > 1:
+            self._fill(e["_slide"], M + 0.45, 3.0, cw * (n - 1), 0.05, self.c["hair"], e, role="line")
         self._distinct(e["_where"], [st[1] for st in steps if len(st) > 1 and st[1]])
         for i, st in enumerate(steps):
             label, text = str(st[0]), str(st[1]) if len(st) > 1 else ""
-            self._check_text(e["_where"], "step", f"{label} {text}", MAX_WORDS["item"] + 4)
-            self._check_text(e["_where"], "step label", label, 6)
+            self._check_text(e["_where"], "step", f"{label} {text}")
+            self._check_text(e["_where"], "step label", label)
             x = M + i * cw
             circle = self._fill(e["_slide"], x, 2.57, 0.9, 0.9, self.c["accent"], e, MSO_SHAPE.OVAL, "dot")
-            self._text(e, x, 2.57, 0.9, 0.9, str(i + 1), (28,), _ink_on(self.c["accent"]), True, "c", "m", role="step-number",
-                       shape=circle)  # fmt: skip
+            self._text(e, x, 2.57, 0.9, 0.9, str(start + i + 1), (28, 24, 20), _ink_on(self.c["accent"]),
+                       True, "c", "m", role="step-number", shape=circle)
             self._text(e, x, 3.8, cw - 0.35, 0.95, label, (26, 24, 22, 20), self.c["head"], True, role="step-label")
             if text:
                 self._text(e, x, 4.8, cw - 0.35, 1.04 if message else 1.9, text, (20, 18, 16, 15),
                            self.c["ink"], role="step-text")
         if message:
-            self._check_text(e["_where"], "message", message, MAX_WORDS["message"])
+            self._check_text(e["_where"], "message", message)
             self._fill(e["_slide"], M, 5.95, 0.07, 0.75, self.c["accent"], e)
             self._text(e, M + 0.25, 5.95, W - 2 * M - 0.25, 0.75, message, (22, 20, 18),
                        self.c["head"], True, anchor="m", role="message")
@@ -1854,7 +1986,7 @@ class Deck:
                          for name, vals in ser.items()]
             e["boxes"].append({"role": "chart", "x": M, "y": CONTENT_TOP, "w": cw, "h": ch})
         if message:
-            self._check_text(where, "message", message, MAX_WORDS["message"])
+            self._check_text(where, "message", message)
             if wide:
                 self._text(e, M, CONTENT_TOP + ch + 0.1, cw, 0.9, message, (24, 22, 20, 18),
                            self.accent_ink, True, anchor="m", role="message")
@@ -1958,7 +2090,7 @@ class Deck:
               notes: str | None = None) -> None:  # fmt: skip
         """A quotation that carries the slide (≤ 45 words, a real quote from your sources, with its author)."""
         e = self._new("quote", title or author, notes, source, bg="tint")
-        self._check_text(e["_where"], "quote", text, MAX_WORDS["quote"])
+        self._check_text(e["_where"], "quote", text)
         self._text(e, M + 0.2, 0.3, 1.5, 1.65, "\u201c", (96,), self.accent_ink, True, role="mark")
         self._text(e, M + 1.0, 2.0, W - 2 * M - 1.6, 2.9, str(text), (34, 32, 30, 28, 26, 24), self.c["head"],
                    italic=True, anchor="m", role="quote")  # fmt: skip
@@ -1967,8 +2099,7 @@ class Deck:
         self._footer(e)
 
     def closing(self, title: str, takeaways: list, call: str = "", notes: str | None = None, source=None) -> None:
-        """The last slide: 1-4 takeaways on the dark colour and, if useful, one call to action (a decision, a next
-        step, a contact)."""
+        """Up to four takeaways per page, with an optional final call to action."""
         # A bare field label is not an action. Keep any specific instruction, including
         # ones beginning with these words, and never strip the speaker's own notes.
         if ART_VERSION >= 2 and _copy_key(call).rstrip(" :") in {
@@ -1976,31 +2107,36 @@ class Deck:
             "appel à l’action", "appel à l'action", "the next step", "next step", "next steps", "call to action",
         }:
             call = ""
-        e = self._new("closing", title, notes, source, bg="dark")
+
+        def fits(part, last):
+            height = (3.3 if last and call else 4.2) / len(part) - 0.12
+            return all(text_height([str(t)], W - 2 * M - 1.0, 18) <= height + 0.01 for t in part)
+
+        for e, page, start, last in self._panels("closing", list(takeaways or []), title, notes, source, fits=fits):
+            self._closing_page(e, page, start, call if last else "")
+
+    def _closing_page(self, e, tk, start, call):
+        title = e["title"]
         e["_dark"] = True
         s = e["_slide"]
         tall = ART_VERSION >= 2 and text_height([title], W - 2 * M, 32, True) > 1.0
         self._title(e, title, M, 0.50 if tall else 0.7, W - 2 * M, 1.42 if tall else 1.0, "FFFFFF", (36, 34, 32))
-        tk = list(takeaways or [])
-        if not 1 <= len(tk) <= MAX_ITEMS["closing"]:
-            self.problems.append(f"{e['_where']}: {len(tk)} takeaways, 1 to 4")
-            tk = tk[:4]
         y = 2.1
         avail = 3.3 if call else 4.2
         hh = avail / max(1, len(tk))
         for i, t in enumerate(tk):
-            self._check_text(e["_where"], "takeaway", t, MAX_WORDS["item"])
+            self._check_text(e["_where"], "takeaway", t)
             if len(tk) == 1:
                 if not str(t).strip() or _copy_key(t) == _copy_key(title):
                     self.problems.append(f"{e['_where']}: give the reason behind the title or drop this slide")
                 self._text(e, M, y, W - 2 * M, avail, str(t), (36, 32, 28, 24), self.c["on-dark"],
                            anchor="m", role="takeaway")
                 continue
-            self._text(e, M, y + i * hh, 0.8, 0.6, f"{i + 1:02d}", (26, 24), self.c["accent2"], True, role="index")
+            self._text(e, M, y + i * hh, 0.8, 0.6, f"{start + i + 1:02d}", (26, 24, 20), self.c["accent2"], True, role="index")
             self._text(e, M + 1.0, y + i * hh + 0.04, W - 2 * M - 1.0, hh - 0.12, str(t), (24, 22, 20, 18), "FFFFFF",
                        role="takeaway")  # fmt: skip
         if call:
-            self._check_text(e["_where"], "call", call, MAX_WORDS["message"])
+            self._check_text(e["_where"], "call", call)
             self._fill(s, M, 5.75, W - 2 * M, 0.03, self.c["on-dark"], e, role="rule")
             self._text(e, M, 5.95, W - 2 * M, 0.8, call, (26, 24, 22, 20), self.c["accent2"], True, role="call")
         self._footer(e)
@@ -2067,7 +2203,7 @@ class Deck:
         if not text or len(text) > 200:
             self.problems.append(f"{e['_where']}: give d.label a short text of 1–200 characters")
             return None
-        self._check_text(e["_where"], "label", text, MAX_WORDS["message"])
+        self._check_text(e["_where"], "label", text)
         # A tall, narrow box must not disguise an over-wide word by stacking individual letters.
         bold = bool(bold)
         sizes = [size, *range(math.ceil(size) - 1, FLOOR - 1, -1)]
@@ -2129,8 +2265,8 @@ class Deck:
         content = [s for s in self.slides if s["layout"] not in ("cover", "sources")]
         if self.slides and self.slides[0]["layout"] != "cover":
             self.problems.append("Deck: the first slide should be d.cover()")
-        if len(content) > 30:
-            self.problems.append(f"Deck: {len(content)} slides, at most 30")
+        if len(content) > MAX_CONTENT_SLIDES:
+            self.problems.append(f"Deck: {len(content)} slides, at most {MAX_CONTENT_SLIDES}")
         if sources_slide and not any(s["layout"] == "sources" for s in self.slides):
             self._sources_slide()
         if self.problems:

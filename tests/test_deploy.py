@@ -72,6 +72,33 @@ def test_vercel_entrypoint_and_config():
     )
 
 
+def test_film_is_served_outside_the_function_and_can_seek():
+    from fastapi.testclient import TestClient
+
+    from birds.web.server import FILM_URL, create_app
+
+    cfg = json.loads((ROOT / "vercel.json").read_text())
+    assert "public/**" in cfg["functions"]["app.py"]["excludeFiles"]
+    assert "!public" + FILM_URL in (ROOT / ".vercelignore").read_text().splitlines()
+    rule = next(h for h in cfg["headers"] if h["source"] == FILM_URL)
+    assert any(h["key"].lower() == "cache-control" and "immutable" in h["value"] for h in rule["headers"])
+    film = ROOT / "public" / FILM_URL.lstrip("/")
+    size = film.stat().st_size
+    with film.open("rb") as f:
+        start = f.read(128_000)
+        assert b"ftyp" in start[:32] and b"moov" in start and b"mdat" not in start.split(b"moov")[0]
+        f.seek(-64, 2)
+        end = f.read()
+    with TestClient(create_app()) as client:
+        for path in ("/static/media/petits-robots.mp4", "/static/v/previous/media/petits-robots.mp4"):
+            assert client.head(path, follow_redirects=False).headers["location"] == FILM_URL
+        for first, data in ((0, start[:64]), (size - 64, end)):
+            r = client.get(FILM_URL, headers={"Range": f"bytes={first}-{first + 63}"})
+            assert r.status_code == 206 and r.content == data
+            assert r.headers["content-type"] == "video/mp4"
+            assert r.headers["content-range"] == f"bytes {first}-{first + 63}/{size}"
+
+
 def test_only_one_fastapi_entrypoint_candidate_is_uploaded():
     """Vercel scans for `app = FastAPI(...)`; with the allowlist, tests/ is never uploaded, so only app.py matches."""
     assert re.search(r"^app = ", (ROOT / "app.py").read_text(), re.M)

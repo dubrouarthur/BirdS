@@ -49,7 +49,7 @@
 
   // Le film est partagé avec le chat. Seul un geste de lecture crée le lecteur et déclenche la requête.
   function setupFilm(link, dialog) {
-    link.setAttribute("href", "/static/media/petits-robots.mp4");
+    link.setAttribute("href", "/films/petits-robots-hd-v1.mp4");
     if (!dialog || !dialog.showModal) return;
     var status = dialog.querySelector("[role=status]");
     status.querySelector("a").href = link.href;

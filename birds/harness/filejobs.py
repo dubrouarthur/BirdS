@@ -50,6 +50,8 @@ class Job:
 JOBS = {j.name: j for j in (
     Job("pdf_to_images", "PDF en images", "PDF to images", (".pdf",),
         params={"format": Param("enum", "jpg", ("jpg", "png")), "dpi": Param("int", 150, lo=72, hi=300)}),
+    Job("pdf_to_pptx", "PDF en PowerPoint · pages en images", "PDF to PowerPoint · pages as images",
+        (".pdf",), timeout=55.0),
     Job("images_to_pdf", "Images en un PDF", "Images to one PDF", IMAGES, max_files=MAX_INPUTS),
     Job("merge_pdf", "Fusion de PDF", "Merge PDFs", (".pdf",), min_files=2, max_files=MAX_INPUTS),
     Job("split_pdf", "Extraction de pages d'un PDF", "Extract pages of a PDF", (".pdf",),
@@ -199,6 +201,79 @@ if len(out) > 6:  # many pages: one archive instead of a pile of downloads
 else:
     print(f"{{n}} pages")
     done(*out)
+''',
+    "pdf_to_pptx": '''
+from io import BytesIO
+import math
+import pypdfium2 as pdfium
+from PIL import Image
+from pptx import Presentation
+
+def picture(im, budget):
+    # Prefer lossless text and diagrams. Dense scans may need JPEG and downsampling
+    # to fit the chat's download budget. Never crop a page or drop the last slides.
+    stream = BytesIO()
+    im.save(stream, "PNG", compress_level=3)
+    if stream.tell() <= budget:
+        return stream
+    for quality in (93, 85, 78, 75, 72, 70):
+        stream = BytesIO()
+        im.save(stream, "JPEG", quality=quality)
+        if stream.tell() <= budget:
+            return stream
+        scale = max(0.45, min(0.85, math.sqrt(budget / stream.tell())))
+        im = im.resize(tuple(max(1, round(d * scale)) for d in im.size), Image.Resampling.LANCZOS)
+    sys.exit("the PDF is too large to convert without losing detail")
+
+pdf = pdfium.PdfDocument(FILES[0])
+n = len(pdf)
+if not n:
+    sys.exit("the PDF is empty")
+if n > {max_pages}:
+    sys.exit(f"the PDF has {{n}} pages; at most {max_pages} are converted at once")
+pdf.init_forms()
+deck = Presentation()
+# A PowerPoint deck has one page size. Preserve the first page in points
+# within PowerPoint's legal dimensions, then centre any other aspect ratios.
+remaining = 3_000_000 - 60_000 - 2_000 * n
+for i in range(n):
+    page = pdf[i]
+    w, h = page.get_size()
+    if not all(math.isfinite(x) and x > 0 for x in (w, h)):
+        sys.exit("the PDF page size could not be read")
+    if not i:
+        factor = min(56 / max(w, h), max(1 / min(w, h), 1 / 72))
+        sw, sh = [max(914400, round(x * factor * 914400)) for x in (w, h)]
+        deck.slide_width, deck.slide_height = sw, sh
+    scale = min(3, 2400 / max(w, h))
+    bitmap = page.render(scale=scale, draw_annots=True)
+    image = bitmap.to_pil().convert("RGB")
+    bitmap.close()
+    page.close()
+    stream = picture(image, remaining // (n - i))
+    remaining -= stream.tell()
+    fit = min(sw / w, sh / h)
+    width, height = max(1, round(w * fit)), max(1, round(h * fit))
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    slide.shapes.add_picture(stream, (sw-width)//2, (sh-height)//2, width, height)
+pdf.close()
+result = BytesIO()
+deck.save(result)
+if result.tell() > 3_000_000:
+    sys.exit("the presentation is too large to transfer")
+for version in range(1, 101):
+    name = stem(FILES[0]) + ("" if version == 1 else f"-pages-{{version}}") + ".pptx"
+    try:
+        with open(name, "xb") as out:
+            out.write(result.getbuffer())
+        break
+    except FileExistsError:
+        continue
+else:
+    sys.exit("too many previous copies of this presentation")
+print(f"{{n}} pages, {{n}} PowerPoint slides. Tell the user this is a visual copy: one full-page image per slide, "
+      "not editable object by object.")
+done(name)
 ''',
     "images_to_pdf": '''
 from PIL import Image
@@ -441,7 +516,7 @@ def program(job: str, files: list[str], params: dict | None = None) -> str:
     j, names, clean = check(job, files, params)
     args = json.dumps({"files": names, "params": clean}, ensure_ascii=False)
     body = _BODY[j.name]
-    if j.name == "pdf_to_images":
+    if j.name in ("pdf_to_images", "pdf_to_pptx"):
         body = body.format(max_pages=MAX_PAGES)
     elif j.name == "ocr_pdf_or_image":
         body = body.format(max_ocr=MAX_OCR_PAGES)

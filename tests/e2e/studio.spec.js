@@ -213,6 +213,7 @@ async function run(browser, cfg) {
   check(testRequest.postDataJSON().studio?.agent?.instructions === original, "Tester receives the restored instructions without deleted steps");
   await page.waitForSelector(".sd-msg-bot .sd-msg-actions", { timeout: 15000 });
   check((await page.evaluate(() => document.activeElement?.id)) === "sd-test-input", "a Tester starter leaves the focus in the test box");
+  check(!await page.locator("#sd-test-log .sd-step").count(), "configured tools alone never appear as test activity");
   await shot(page, cfg, "tester");
   // a failed test says it in words (never « HTTP 429 » or « Failed to fetch »), with « Réessayer » under the turn
   let limitedRequests = 0;
@@ -357,15 +358,71 @@ async function run(browser, cfg) {
     await page.click("#sd-ptab-test");
     check((await focused(page)) !== "BODY", "focus is not on BODY after a pane switch");
   }
+  // Hold the first request so the next draft is typed while the response is still in flight.
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await page.route("**/api/chat", async r => { await pending; await r.continue(); }, { times: 1 });
   await page.fill("#sd-test-input", tx.ask);
+  const firstTest = page.waitForRequest("**/api/chat");
   await page.press("#sd-test-input", lang === "fr" ? "Enter" : "Control+Enter");
+  await firstTest;
+  try {
+    await page.fill("#sd-test-input", tx.note);
+    await page.press("#sd-test-input", "Enter");
+    const wait = page.locator("#sd-test-status.sd-wait");
+    check(await wait.isVisible() && (await wait.textContent()).includes(lang === "fr" ? "Brouillon" : "Draft") &&
+      await page.inputValue("#sd-test-input") === tx.note, "early Enter explains why the next draft is still in the box");
+  } finally { release(); }
   await page.waitForFunction(() => /Réunion budget 2027/.test(document.getElementById("sd-test-log")?.textContent || ""), null, { timeout: 15000 });
   check(true, "« Tester » answers with the MCP tool's result");
+  const lastReply = page.locator("#sd-test-log .sd-msg-bot").last();
+  const activity = lastReply.locator(".sd-step-card > summary");
+  check(await activity.count() === 1 && (await activity.innerText()).includes("Chercher dans le carnet") &&
+    (await activity.innerText()).includes(lang === "fr" ? "terminé" : "done"), "a completed test shows only the called tool, once");
   await page.click(".sd-step-card > summary");
   const card = page.locator(".sd-step-card .mcp-card").first();
   check((await card.isVisible()) && (await card.getAttribute("data-mcp-server")) === "Carnet" && /search_notes/.test(await card.innerText()) && /Réunion budget 2027/.test(await card.innerText()) && !/[{}]/.test(await card.innerText()),
     "an MCP step unfolds as a card: the server, the tool, what was sent and the answer in words, no raw JSON");
   await shot(page, cfg, "tester-mcp");
+
+  // The demo MCP server asks before writing. Declining resumes without info.studio on the final step.
+  await page.waitForSelector("#sd-test-send:not(.is-stop)");
+  check(await page.inputValue("#sd-test-input") === tx.note && !await page.locator(".sd-wait").count(),
+    "the draft stays ready when the reply is complete, without auto-sending");
+  await page.press("#sd-test-input", "Enter");
+  await page.waitForSelector("[data-sd-deny]");
+  check(!await activity.count(), "a pending approval is not listed as a tool already running");
+  await page.click("[data-sd-deny]");
+  await lastReply.locator(".sd-step.is-denied").waitFor();
+  check(await activity.count() === 1 && (await activity.innerText()).includes("Créer une note") &&
+    (await activity.innerText()).includes(lang === "fr" ? "refusé" : "denied") && !await lastReply.locator(".sd-step-source").count(),
+    "a declined action keeps the connector label without claiming execution");
+  await lastReply.locator(".sd-msg-actions").waitFor();
+
+  // Simulate a connector failure, including a duplicate terminal frame and another available but unused tool.
+  const lookup = lang === "fr" ? "Recherche · Carnet" : "Lookup · Carnet";
+  const offline = lang === "fr" ? "Le carnet est hors ligne." : "The notebook is offline.";
+  const failure = { type: "step", index: 0, tool: "lookup", status: "error", summary: offline };
+  const frames = [{ type: "studio", tools: { lookup, unused: "Unused" } },
+    { ...failure, status: "running" }, failure, failure, { type: "answer", content: offline }];
+  await page.route("**/api/chat", r => r.fulfill({ contentType: "text/event-stream",
+    body: frames.map(e => `data: ${JSON.stringify(e)}\n\n`).join("") }), { times: 1 });
+  await page.fill("#sd-test-input", tx.ask);
+  await page.press("#sd-test-input", "Enter");
+  await lastReply.locator(".sd-step.is-error").waitFor();
+  check(await activity.count() === 1 && (await activity.innerText()).includes(lookup) &&
+    (await activity.innerText()).includes(lang === "fr" ? "échec" : "failed") && !(await lastReply.innerText()).includes("Unused"),
+    "one failed action, with the supplied label and no extra tool");
+  if (mobile) {
+    await page.locator("#sd-test-log").evaluate(el => { el.scrollTop = 0; });
+    const jump = page.locator("#sd-test-jump");
+    await jump.waitFor();
+    check((await jump.boundingBox()).width <= 48 && !!(await jump.getAttribute("aria-label")),
+      "a named compact arrow leaves the messages readable on mobile");
+    await jump.click();
+    await jump.waitFor({ state: "hidden" });
+  }
+  await shot(page, cfg, "tester-outcomes");
   if (mobile) await page.click("#sd-ptab-edit");
 
   // the draft survives a reload; Back goes to the list

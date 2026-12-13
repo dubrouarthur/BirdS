@@ -79,7 +79,10 @@ FORMATS = {  # number formats: the codes are Excel's, shown in the reader's own 
 NUMERIC_FORMATS = {k for k in FORMATS if k not in ("date", "month", "text")}
 HIGHLIGHTS = ("negative", "positive", "databar", "scale", "top")
 CHART_KINDS = ("column", "bar", "line", "pie", "doughnut", "stacked", "area")
-MAX = {"rows": 400, "cols": 20, "sheets": 8, "tables": 6, "inputs": 30, "kpis": 4}
+# This library is copied alone into the runner. Match the chat reader's sheet capacity
+# (workbook.model.MAX_SHEETS) and keep the previous 400 × 20 data-cell budget per table.
+MAX = {"cells": 8_000, "cols": 20, "sheets": 40, "inputs": 30}
+KPI_COLUMNS = 4
 NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{2,40}$")
 CELLISH = re.compile(r"^[A-Za-z]{1,3}\d{1,7}$|^[RrCc]\d*$")
 TABLE_NAME = re.compile(r"^[^\W\d][\w]{0,40}$")
@@ -169,13 +172,23 @@ class _Sheet:
         self.blocks.append({"kind": "text", "text": str(text)})
 
     def kpis(self, items: list) -> None:
-        """2-4 key figures across the top of the sheet: (label, formula or value, format), e.g. ("Chiffre
+        """Key figures in rows of up to four: (label, formula or value, format), e.g. ("Chiffre
         d'affaires 2027", "=SUM(Ventes[CA])", "eur"). Each is a formula of the workbook: it moves with the data."""
+        items = list(items or [])
+        if not items or any(not isinstance(x, (list, tuple)) or len(x) < 2 for x in items):
+            self.book.problems.append(f"{self.name}!B{self.row} (kpis): provide key figures as (label, value, format)")
+            return
+        # Balance the rows to avoid a lone indicator below a full row.
+        rows = (len(items) + KPI_COLUMNS - 1) // KPI_COLUMNS
+        width, extra = divmod(len(items), rows)
+        start = 0
+        for i in range(rows):
+            end = start + width + (i < extra)
+            self._kpi_row(items[start:end])
+            start = end
+
+    def _kpi_row(self, items: list) -> None:
         where = f"{self.name}!B{self.row}"
-        items = [tuple(x) for x in items or [] if isinstance(x, (list, tuple)) and len(x) >= 2]
-        if not 1 <= len(items) <= MAX["kpis"]:
-            self.book.problems.append(f"{where} (kpis): {len(items)} key figures, 1 to {MAX['kpis']}")
-            items = items[: MAX["kpis"]]
         c = self.book.c
         accent = Side(style="medium", color=c["accent"])
         thin = Side(style="thin", color=c["hair"])
@@ -232,14 +245,16 @@ class _Sheet:
         cols = [str(x).strip() for x in columns or []]
         if not 1 <= len(cols) <= MAX["cols"]:
             b.problems.append(f"{where}: {len(cols)} columns, 1 to {MAX['cols']}")
+            return
         if len(set(x.lower() for x in cols)) != len(cols) or not all(cols):
             b.problems.append(f"{where}: column names must be non-empty and all different")
         rows = [list(r) for r in rows or [] if isinstance(r, (list, tuple))]
         if not rows:
             b.problems.append(f"{where}: a table needs rows")
-        if len(rows) > MAX["rows"]:
-            b.problems.append(f"{where}: {len(rows)} rows, at most {MAX['rows']}")
-            rows = rows[: MAX["rows"]]
+        if len(rows) * len(cols) > MAX["cells"]:
+            b.problems.append(f"{where}: {len(rows)} × {len(cols)} cells, at most {MAX['cells']} data cells "
+                              f"per table. Split it into tables of up to {MAX['cells'] // len(cols)} rows.")
+            return
         formats = {str(k): str(v) for k, v in (formats or {}).items()}
         for k in formats:
             if k not in cols:

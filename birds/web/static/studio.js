@@ -2036,7 +2036,8 @@ function tester() {
     if (near !== !ui.jump.hidden) return;
     ui.jump.hidden = near;
   }, { passive: true });
-  ui.jump = h("button", { class: "sd-jump", id: "sd-test-jump", type: "button", hidden: true, onclick: () => stickBottom(true) }, icon("down"), h("span", { text: t("studio.test.latest") }));
+  const latest = t("studio.test.latest");
+  ui.jump = h("button", { class: "sd-jump", "aria-label": latest, id: "sd-test-jump", type: "button", hidden: true, onclick: () => stickBottom(true) }, icon("down"), h("span", { text: latest }));
   ui.stale = h("button", { class: "sd-stale", id: "sd-test-stale", type: "button", hidden: true, onclick: rerunLast }, icon("retry"), h("span", { text: t("studio.test.stale") }));
   ui.testStatus = h("p", { class: "sr-only", id: "sd-test-status", "aria-live": "polite" });
   const reset = button("btn-quiet btn-icon btn-small", "trash", t("studio.test.reset"), clearTest, { id: "sd-test-reset", "aria-keyshortcuts": mac() ? "Meta+Shift+K" : "Control+Shift+K", title: `${t("studio.test.reset")} (${mac() ? "⌘" : "Ctrl+"}⇧K)` });
@@ -2097,6 +2098,7 @@ function paintBusy() {
   const ui = view.ui;
   if (!ui) return;
   const on = !!view.test.busy;
+  if (!on) ui.testStatus.className = "sr-only";
   if (ui.sendBtn.classList.contains("is-stop") === on) return;
   ui.sendBtn.classList.toggle("is-stop", on);
   ui.sendBtn.replaceChildren(icon(on ? "stop" : "send"));
@@ -2155,9 +2157,12 @@ function history() {
 function send(text) {
   const ui = view.ui;
   const words = String(text ?? ui?.input.value ?? "").trim();
-  if (!words || view.test.busy) return;
-  // a template only tried in « Tester » stays a template: no draft, no « Brouillon » card (audit 8); an edit or a
-  // publish makes it the person's
+  if (!words) return;
+  if (view.test.busy) {
+    ui.testStatus.className = "sd-hint sd-wait";
+    return setText(ui.testStatus, t("studio.test.wait"));
+  }
+  // Trying a template alone never saves it as a personal draft.
   if (ui && text === undefined) {
     ui.input.value = "";
     view.test.unsent = "";
@@ -2245,10 +2250,13 @@ function paintAssistant(turn) {
       turn.unavailable?.length > 0 && h("p", { class: "sd-msg-note is-bad" }, icon("alert"), h("span", { text: t("studio.test.unavailable", { names: turn.unavailable.join(", ") }) })),
     ].filter(Boolean));
   }
-  const stepsKey = JSON.stringify(turn.steps.map((s) => [s.index, s.status, s.seconds, (s.flags || []).length]));
+  const steps = turn.steps;
+  const ended = !!(turn.stopped || turn.error || turn.done);
+  const stepsKey = JSON.stringify(steps.map((s) => [s.index, s.tool, s.label, s.status, s.seconds, (s.flags || []).length, s.status === "running" && ended]));
   if (k.steps !== stepsKey) {
     k.steps = stepsKey;
-    el.steps.replaceChildren(turn.steps.length ? h("ul", { class: "sd-steps" }, turn.steps.map(stepCard)) : "");
+    el.steps.replaceChildren(steps.length ? h("ul", { class: "sd-steps" }, steps.map((s) =>
+      stepCard(s.status === "running" && ended ? { ...s, status: "stopped" } : s))) : "");
   }
   const thinking = !turn.done && !turn.error && !turn.stopped && !turn.text && !turn.confirm && !turn.steps.some((s) => s.status === "running");
   if (k.think !== thinking) {
@@ -2340,20 +2348,23 @@ function paintCards(turn) {
 
 /** A tool step as in the chat: label, status, duration; unfolded, its arguments, its result and where it ran. */
 function stepCard(s) {
-  const label = s.info?.studio?.label || toolLabel(s.tool);
+  const label = s.label || toolLabel(s.tool);
+  const status = s.status === "error" ? t("plan.status.failed") : t(`status.${s.status}`);
   const args = Object.entries(s.arguments || {}).slice(0, 8);
   const secs = s.seconds ? `${s.seconds.toLocaleString(locale(), { maximumFractionDigits: 1 })} s` : "";
   return h("li", { class: `sd-step is-${s.status}` },
     h("details", { class: "sd-step-card" },
-      h("summary", null, s.status === "running" ? h("span", { class: "spinner sd-step-spin", "aria-hidden": "true" }) : icon(s.status === "done" ? "check" : s.status === "error" || s.status === "denied" ? "ban" : "tool"),
-        h("span", { class: "sd-step-label", text: label }), (s.flags || []).includes("possible_injection") && h("span", { class: "sd-badge is-write", text: t("studio.test.flagged") }),
+      h("summary", null, s.status === "running" ? h("span", { class: "spinner sd-step-spin", "aria-hidden": "true" }) : icon(s.status === "done" ? "check" : s.status === "error" ? "alert" : s.status === "denied" ? "ban" : "tool"),
+        h("span", { class: "sd-step-label", text: label, title: label }), (s.flags || []).includes("possible_injection") && h("span", { class: "sd-badge is-write", text: t("studio.test.flagged") }),
+        status !== `status.${s.status}` && h("span", { class: "sd-step-time", text: status }),
         secs && h("span", { class: "sd-step-time num", text: secs })),
       // an MCP tool: the chat's card (mcp-step.js), so « Tester » shows exactly what the chat will
       isMcpStep(s) ? h("div", { class: "sd-step-body sd-step-mcp" }, mcpCard(s, { flat: true })) : h("div", { class: "sd-step-body" },
         args.length > 0 && h("dl", { class: "sd-step-args" }, args.flatMap(([key, v]) => [h("dt", { text: key }), h("dd", { text: typeof v === "string" ? v.slice(0, 300) : JSON.stringify(v).slice(0, 300) })])),
         s.summary && h("p", { class: "sd-hint", text: s.summary }),
         s.preview && h("pre", { class: "sd-step-preview", text: String(s.preview).slice(0, 300) }),
-        h("p", { class: "sd-step-source" }, icon("shield"), h("span", { text: t("studio.test.source.bird") })))));
+        s.status === "done" && !s.label && D.TOOL_GROUPS.some(g => g.tools.includes(s.tool)) &&
+          h("p", { class: "sd-step-source" }, icon("shield"), h("span", { text: t("studio.test.source.bird") })))));
 }
 
 async function copyAnswer(turn) {
@@ -2470,19 +2481,29 @@ function apply(turn, ev) {
       turn.text = "";
       break;
     case "studio":
+      turn.tools = new Map(Object.entries(ev.tools || {}));
       turn.skills = (ev.skills || []).map(String);
       turn.unavailable = (ev.unavailable || []).map(String);
       break;
     case "step": {
+      if (!ev.tool) break;
       const i = turn.steps.findIndex((s) => s.index === ev.index);
+      // A refused call may carry only its id, with no MCP details on resumption.
+      ev.label = ev.info?.studio?.label || turn.tools?.get(ev.tool) || (turn.steps[i]?.tool === ev.tool && turn.steps[i].label);
       if (i >= 0) turn.steps[i] = ev;
       else turn.steps.push(ev);
       paintTurn(turn); // a step chip shows at once
       break;
     }
-    case "confirm":
-      turn.confirm = { token: ev.token, label: ev.label || toolLabel(ev.tool), reason: ev.reason };
+    case "confirm": {
+      // The approval replaces the provisional step. Wait for the server to report what happened.
+      const i = turn.steps.findLastIndex(s => s.tool === ev.tool && s.status === "running");
+      const label = ev.label || turn.steps[i]?.label || turn.tools?.get(ev.tool);
+      if (label) (turn.tools ||= new Map()).set(ev.tool, label);
+      if (i >= 0) turn.steps.splice(i, 1);
+      turn.confirm = { token: ev.token, label: label || toolLabel(ev.tool), reason: ev.reason };
       break;
+    }
     case "answer":
       turn.text = String(ev.content ?? "");
       turn.sources = (Array.isArray(ev.sources) ? ev.sources : []).filter((x) => x?.kind === "kb" && x.kb);

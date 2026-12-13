@@ -140,15 +140,12 @@ def test_every_layout_builds_and_reopens_as_a_real_editable_deck(tmp_path):
 
 @pytest.mark.parametrize("build,expect", [
     (lambda d: d.bullets("T", ["Objectif : [à préciser]", "b"]), "placeholder"),
-    (lambda d: d.bullets("T", ["un deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze"]),
-     "15 words"),
-    (lambda d: d.bullets("T", list("abcdefg")), "7 items"),
-    (lambda d: d.image_text("T", "img1", items=list("abcde")), "5 items"),
+    (lambda d: d.bullets("T", []), "at least one item"),
     (lambda d: d.image_text("T", "", text="Légende"), "image id"),
     (lambda d: d.image_text("T", "img1", text="Détails", items=["A", "B"]), "choose text= or items="),
     (lambda d: d.cover(image="eiffel_tower.jpg"), "image 'eiffel_tower.jpg' is unknown"),
     (lambda d: d.big_number("330 m", "haut", source=7), "source 7 is unknown"),
-    (lambda d: d.timeline("T", [(str(1880 + i), "x") for i in range(8)]), "8 dates"),
+    (lambda d: d.timeline("T", []), "at least one item"),
     (lambda d: d.chart("T", "column", ["a", "b"], {"s": [1, "2 %"]}), "numbers only"),
     (lambda d: d.chart("T", "radar", ["a"], {"s": [1]}), "kind 'radar' unknown"),
     (lambda d: d.big_number("Beaucoup", "de gens"), "holds no figure"),
@@ -179,14 +176,52 @@ def test_every_problem_is_listed_at_once(tmp_path):
     assert len(str(e.value).splitlines()) >= 2
 
 
-def test_text_too_long_for_its_place_is_refused_with_a_word_count(tmp_path):
+def test_text_that_physically_overflows_is_still_refused(tmp_path):
+    _assets(tmp_path)
     d = Deck("T", folder=str(tmp_path))
     d.cover()
-    d.image_text("T", "", text=" ".join(["mot"] * 69))
-    d.kpis("T", [("1 234 567 890 123", "x"), ("2", "y")])
+    d.image_text("T", "img1", text=" ".join(["développement"] * 120))
     with pytest.raises(DeckError) as e:
         d.save()
-    assert "does not fit" in str(e.value) or "words" in str(e.value)
+    assert "does not fit" in str(e.value) and "words" not in str(e.value)
+
+
+def test_measured_lists_and_service_labels_survive_translation(tmp_path):
+    _assets(tmp_path)
+    d = Deck("Les six services proposés aux équipes qui accompagnent les clients dans chacune de nos régions",
+             folder=str(tmp_path))
+    d.cover()
+    sentence = "Chaque équipe peut consulter le résultat de ses ventes et le détail des commandes encore ouvertes."
+    d.bullets("Notre activité", [sentence])
+    services = ["Conseil", "Formation", "Suivi", "Accompagnement", "Assistance", "Maintenance"]
+    d.bullets("Les six services", [(name, f"{name} pour les équipes dans chaque région") for name in services])
+    d.bullets("Priorités", services + ["Prévention"])
+    d.image_text("Agences", "img1", items=services)
+    d.save(sources_slide=False)
+    prs = Presentation(tmp_path / "out.pptx")
+    assert len(prs.slides) == 5
+    texts = [[s.text for s in slide.shapes if s.has_text_frame] for slide in prs.slides]
+    assert sentence in texts[1] and "Prévention" in texts[3]
+    assert all(all(name in page for name in services) for page in texts[2:])
+
+
+def test_paginate_without_losing_list_items_notes_or_sources(tmp_path):
+    d = Deck("Services", folder=str(tmp_path))
+    d.cover()
+    points = [f"Direction {i} accompagne les entreprises qui souhaitent automatiser les contrôles de gestion "
+              "en préservant les règles de confidentialité et les formules existantes dans leurs classeurs."
+              for i in range(1, 21)]
+    d.bullets("Organisation", points, notes="Présentation annuelle", source="Rapport annuel",
+              message="Un interlocuteur par région")
+    d.save(sources_slide=False)
+    prs = Presentation(tmp_path / "out.pptx")
+    slides = list(prs.slides)[1:]
+    assert len(slides) >= 3 and all(e.get("continuation") for e in d.slides[2:])
+    text = [s.text for slide in slides for s in slide.shapes if s.has_text_frame]
+    assert [s for s in text if s.startswith("Direction ")] == points
+    assert text.count("Un interlocuteur par région") == 1
+    assert "Présentation annuelle" in slides[0].notes_slide.notes_text_frame.text
+    assert all("Rapport annuel" in slide.notes_slide.notes_text_frame.text for slide in slides)
 
 
 def test_measurement_steps_down_the_scale_then_holds(tmp_path):

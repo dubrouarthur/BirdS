@@ -94,35 +94,35 @@ use notes= for the supporting detail. No invented next step or generic closing f
 Give each slide one clear focal point. Vary scale and whitespace, align elements and reserve the accent for what \
 the reader should notice. Choose visuals for their meaning. Use a line for a trend, a bar for ranks or small shares, \
 a comparison for choices, a timeline for dates and steps for a process. One standout figure uses big_number, \
-several comparable metrics use kpis. Alternate dense and quiet slides. Avoid three identical layouts in succession. Reserve bullets for brief \
-lists (at most a third of slides). A message adds an implication, never a repetition. Put the explanation, \
+several comparable metrics use kpis. Alternate dense and quiet slides. Avoid three identical layouts in succession. Use bullets for \
+related points. A message adds an implication. Put the explanation, \
 example or caveat the speaker needs in notes=. Use a relevant provided photo on the cover or beside the point it \
 illustrates. A picture ID from a verified entry is available to the script. Prefer the actual subject to an abstract \
 motif. When the subject has a structure or a mechanism, explain it with an original labelled diagram using \
 d.custom, even when you have a cover photo. Use measured proportions only for verified data. Take colour cues \
 from the subject. Avoid grids of interchangeable cards.
 Respect the requested order and total including cover and closing. For exact counts use d.save(sources_slide=False) \
-to keep sources in notes. Unless brief or a count is requested, include at least 4 content slides excluding cover, \
-sections, closing and sources. Aim for 7 to 12 slides for a detailed talk. Avoid padding.
-Word limits: title 14, item 14, cell 12, message 22. Put details in notes=. Keep [1] out of visible text.
+to keep sources in notes. Let the evidence guide the length. Avoid padding. Pass complete lists, tables, \
+steps and timelines. They can span slides. Check the final count.
+Fit the layout to the text. Keep requested wording and complete lists visible. Keep [1] out of visible text.
 from birddeck import Deck
 d = Deck(title, subtitle="", theme="modern", motif="auto", lang="fr") # corporate | modern | warm | forest | night \
 or themes below. Optional accent="RRGGBB"
 # motif: auto by theme, arches, waves, routes, orbit, track, vessel or none. Keep strong photos plain.
 d.cover(kicker="")  # set title and subtitle in Deck(). Add image="img1" only if available
 d.section(title, number=1, subtitle="")                # a divider (long decks only)
-d.bullets(title, ["≤ 14 words", ("Label", "text")], message="the one sentence to remember")  # 2-5 items, \
-omit message for 2-4 measures with units. Use literal=True when a plain list of figures is requested
+d.bullets(title, ["Paragraph", ("Label", "Description")], message="")  # pass the full list in order. \
+Long lists may span slides. Count rendered slides. Use literal=True for a plain list of figures.
 d.big_number("15 min", "de trajet à vélo", context="30 min à pied", title="Le vélo divise le trajet par deux")
-d.kpis(title, [("2,4 M€", "chiffre d'affaires", "+12 % sur un an"), ("18 %", "marge")], message="")  # 2-4 figures
+d.kpis(title, [("2,4 M€", "chiffre d'affaires", "+12 % sur un an"), ("18 %", "marge")], message="")
 d.two_columns(title, ("Avant", ["…", "…"]), ("Après", ["…", "…"]), message="")
 # Write all labels in the deck language. Keep proper names. Compare on matching criteria without copying earlier bullets.
-d.compare(title, ["Solaire", "Éolien"], [("Coût", "…", "…"), ("Emprise", "…", "…")], message="")  # 2-6 rows
+d.compare(title, ["Solaire", "Éolien"], [("Coût", "…", "…"), ("Emprise", "…", "…")], message="")
 d.table(title, ["Col 1", "Col 2", "Col 3"], [["…", "…", "…"]], message="")
-d.image_text(title, "img2", text="…", side="left")  # 1-3 short sentences OR items=[…] (2-4). Explain one \
+d.image_text(title, "img2", text="…", side="left")  # text OR items=[…]. Explain one \
 documented detail and why it matters. Vary left/right across photos. Credits are automatic.
-d.timeline(title, [("1887", "Construction"), ("1889", "Ouverture")])  # 2-6 dates, or ["Janvier","Juin"] for a range
-d.steps(title, [("Vérifier", "l'expéditeur"), ("Signaler", "…")], message="")  # 2-5 steps, label ≤6 words
+d.timeline(title, [("1887", "Construction"), ("1889", "Ouverture")])  # or ["Janvier","Juin"] for a range
+d.steps(title, [("Vérifier", "l'expéditeur"), ("Signaler", "…")], message="")  # clear labels
 # Free drawing in PowerPoint. Compose one slide at a time with the following calls. Left, top, width, height \
 are percentages of the content area. Coordinates start at top left. Keep each box within 0..100. Draw first, \
 label last. Use tight, non-overlapping label boxes. Use ink on soft, white (FFFFFF) on dark or a contrasting \
@@ -150,7 +150,7 @@ illustration is not documentary evidence. The image and credit are embedded auto
 By default Bird adds a sources slide when needed. For advanced drawings, s = \
 d.custom(title) returns a python-pptx slide (draw inside d.area = x, y, w, h in inches, Arial ≥ 14 pt). Only \
 birddeck, pptx and plain standard modules. No file or network access. Read the rendering checks. For clipping or \
-overlap, shorten copy or move detail into notes, then rerun the corrected script and check again. Report missing \
+overlap, change the layout or split content without dropping facts. Rerun and check again. Report missing \
 previews or checks. To CHANGE a deck made this way, give its file name in `path` and either the whole \
 new `code` or `replace` (exact replacements in its script). On edits there is NO minimum slide count. Keep the \
 other slides and their order. Insert only the requested slides. Replace every instance of the changed fact on the \
@@ -851,11 +851,12 @@ def run(agent, args: dict, run_, ctx) -> str:
         jpegs = []
         ctx._deck_render_error = f"{type(e).__name__}: {str(e)[:160]}"
     checked = True
+    suggestions = []
     try:
-        defects = deckrender.check(data, manifest, jpegs, request, previous=previous)
+        defects = deckrender.check(data, manifest, jpegs, request, previous=previous,
+                                   attached=bool(getattr(ctx, "attached", False)), suggestions=suggestions)
         if base is None and metas and not manifest.get("images"):
-            defects.append("deck: no picture used, while Bird found " + "; ".join(
-                f"{m['id']} ({m['alt'][:50]})" for m in metas) + " — use one on the cover or in image_text")
+            suggestions.append("deck: a picture is available for the cover or image_text if relevant")
     except Exception:  # noqa: BLE001 - a check that fails never loses the deck
         defects, checked = [], False
     if defects and not getattr(ctx, "_deck_fixed", False):
@@ -868,6 +869,8 @@ def run(agent, args: dict, run_, ctx) -> str:
         raise guard.ToolError("Bird found these defects in the deck (nothing was delivered yet). Fix "
                               "them in the script and call make_deck again now (whole `code`, or `replace` without "
                               "path):\n- " + "\n- ".join(defects[:12]))  # fmt: skip
+    if suggestions:
+        manifest = {**manifest, "design_suggestions": suggestions}
     return _deliver(ctx, run_, code, data, manifest, jpegs, defects, base, time.monotonic() - t0, pics,
                     checked=checked, inputs=inputs)
 
@@ -921,6 +924,9 @@ def _deliver(ctx, run_, code, data, manifest, jpegs, defects, base, seconds, pic
     if manifest.get("sources"):
         lines.append("Sources cited on the slides: " + "; ".join(f"[{k}] {v['title']}" for k, v in
                                                                 manifest["sources"].items()) + ".")  # fmt: skip
+    if advice := manifest.get("design_suggestions"):
+        lines.append("Optional design feedback only. Keep the user's layout and content. "
+                     "No retry required. " + " ".join(advice[:3]))
     if defects:
         lines.append("Still seen by Bird's check (say it plainly): " + "; ".join(defects[:6]) + ".")
     if not prev:

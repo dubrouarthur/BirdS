@@ -6,6 +6,11 @@
 !pyproject.toml
 !requirements.txt
 !vercel.json
+!public/
+public/*
+!public/films/
+public/films/*
+!public/films/petits-robots-hd-v1.mp4
 !site
 !microsoft365/
 microsoft365/*

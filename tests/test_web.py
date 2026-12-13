@@ -766,7 +766,7 @@ def test_static_payload_budget():
     # Keep the first-message transport separate from on-demand Office editors.
     # Native editing must never be fetched by a plain conversation.
     revisions = {STATIC_DIR / name for name in ("made-data.js", "workbook-family.js", "photo-intent.js")}
-    assert sum(p.stat().st_size for p in revisions) < 19_500
+    assert sum(p.stat().st_size for p in revisions) < 22_900
     direct = {STATIC_DIR / name for name in ("doc-review.js", "doc-review.css", "native-editor.js", "native-order.js")}
     # The multi-selection controls are only loaded with the native editor.
     # Include the editor's undo/redo wiring in the same budget as the controls.
@@ -835,8 +835,8 @@ def test_static_payload_budget():
     files = [p for p in files if p != dev_form and p not in image_ui]
     total = sum(p.stat().st_size for p in files if p not in connector_assets | studio_ui | revisions
                 and not {fonts, vendor, brand_type, media, academy} & set(p.parents))
-    # The pause dialog and About share the portrait film. Only a play action fetches the MP4.
-    assert sum(p.stat().st_size for p in media.iterdir()) < 2_300_000
+    # Only the poster ships in the app. The HD video is on the CDN and never preloaded.
+    assert sum(p.stat().st_size for p in media.iterdir()) < 90_000
     # the brand type (DM Sans + Plus Jakarta Sans, latin + latin-ext variable woff2, unicode-range: a page in French
     # loads two files), cached for a year: its own budget
     assert sum(p.stat().st_size for p in brand_type.iterdir()) < 160_000

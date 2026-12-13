@@ -186,7 +186,7 @@ liée au sujet et réserve l’accent au détail décisif. Aligne les éléments
 Chaque titre porte un constat que le visuel permet de vérifier. Montre les chiffres demandés. \
 Choisis un graphique modifiable pour une tendance, un schéma légendé avec d.custom, d.draw et d.label pour \
 un mécanisme. Explique ce que le public doit y repérer. Alterne vues d’ensemble et détails selon le récit. \
-Évite les grilles de cartes répétées. Place les précisions dans les notes et cite les preuves avec source=.
+Évite les grilles de cartes répétées. Garde tous les éléments demandés visibles. Compte les suites de d.bullets dans le total. Cite les preuves avec source=.
 3. Pour un exposé détaillé, vise {D[0]} à {D[1]} diapos. Respecte le total demandé, couverture comprise. \
 Avec d.save(sources_slide=False), les références restent dans les notes sans ajouter de diapo.
 4. Après le rendu, lis les contrôles retournés. Corrige les textes coupés, chevauchements et légendes illisibles \
@@ -207,7 +207,7 @@ verified photo if it explains the point. Otherwise rely on a strong title and sp
 subject and reserve the accent for the decisive detail. Align elements and vary scale. Each headline states \
 a finding the visual supports. Show the requested figures. Choose an editable chart for a trend or a labelled \
 diagram with d.custom, d.draw and d.label for a mechanism. Explain where to look. Vary overview and detail \
-as the story warrants. Avoid recurring grids of cards. Put detail in speaker notes and cite evidence with source=.
+as the story warrants. Avoid recurring grids of cards. Keep all requested items visible. Count any continuation slides from d.bullets. Cite evidence with source=.
 3. Aim for {D[0]} to {D[1]} slides for a detailed talk. Respect the requested total including the cover. \
 Use d.save(sources_slide=False) to keep references in the notes without adding a slide.
 4. Read the rendering checks. Resolve clipping, overlaps and illegible captions by simplifying the composition, \

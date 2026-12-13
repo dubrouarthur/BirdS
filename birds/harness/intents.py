@@ -1402,6 +1402,39 @@ _FJ_PX = re.compile(r"\b(\d{2,4})\s*(?:px|pixels?)\b", re.I)
 _FJ_DPI = re.compile(r"\b(\d{2,3})\s*(?:dpi|ppp)\b", re.I)
 _FJ_KIND = {".pdf": "pdf", ".csv": "table", ".tsv": "table", ".xlsx": "table", ".json": "table"}
 
+# A literal format change only. A presentation *about* a PDF, translation,
+# editable objects, selected pages and any extra instruction stay with the agent.
+_FJ_DECK = r"(?:power\s?point|pptx?)"
+_FJ_EXACT = re.compile(
+    r"(?:(?:peux[- ]tu|tu peux|pourrais[- ]tu|pouvez[- ]vous|can you|could you|please) (?:me )?)?"
+    r"(?:(?:converti\w*|convert|transform\w*|passe[rsz]?|export\w*|turn|save|met[sz]?|mettre)"
+    r"(?:[- ](?:moi|le|la|it|[çc]a))? )?"
+    r"(?:(?:(?:ce|cet|cette|le|la|mon|ma|this|my|the) )?(?:(?:fichier|document|attached) )?"
+    rf"(?P<src>pdf|{_FJ_DECK}|pr[ée]sentation|slides?|fichier|document|file)(?: (?:joint|ci-joint|file|presentation))? ?)?"
+    r"(?:en|vers|au format|to|into|as|in|→|->|=>) *(?:(?:un|une|a|an) )?"
+    rf"(?:(?:format|fichier|pr[ée]sentation) )?\.?(?P<dest>pdf|{_FJ_DECK})(?: (?:file|presentation))?"
+    r"(?:[ ,.:;-]+(?:[àa] l'identique|fid[èe]lement|sans (?:rien )?modifier(?: le contenu)?|"
+    r"(?:en (?:conservant|gardant|respectant)|garde|conserve|sans changer) la mise en page(?: d'origine)?|"
+    r"(?:une|1) (?:diapo(?:sitive)?|slide) par page|as is|faithfully|one slide per page|"
+    r"(?:keeping|preserving|without changing) the (?:original )?layout))?", re.I)
+
+
+def deck_conversion(text: str) -> str:
+    """Unambiguous visual exports, also used to skip redrafting an attached file."""
+    if not text or len(text) > 250:
+        return ""
+    words = unicodedata.normalize("NFC", text).replace("’", "'")
+    words = " ".join(_POLITE.sub(" ", words).lower().split()).strip(" ,.?!")
+    match = _FJ_EXACT.fullmatch(words)
+    if not match:
+        return ""
+    src, dest = match["src"], match["dest"]
+    if dest != "pdf" and src in ("pdf", "fichier", "document", "file", None):
+        return "pdf_to_pptx"
+    if dest == "pdf" and src not in (None, "pdf", "fichier", "document", "file"):
+        return "office_to_pdf"
+    return ""
+
 
 def _fj_pages(words: str) -> str:
     parts = []
@@ -1455,7 +1488,12 @@ def file_job(text: str, lang: str = "fr", files=None) -> Intent | None:
         generic, said, tgt = True, set(), bare.group("t").lower().replace("jpeg", "jpg")
     elif tgt and files and not said and len(t) <= 40 and not re.search(r"\b(?:une?|des|an?|some)\b", t, re.I):
         generic = True  # « convertis en PNG » with one file at hand: that file
-    if _FJ_OCR.search(t):
+    if job := deck_conversion(t):
+        if files is not None and (len(files) != 1 or not str(files[0]).lower().endswith(
+                ".pdf" if job == "pdf_to_pptx" else (".pptx", ".ppt", ".odp"))):
+            return None
+        args = {"job": job}
+    elif _FJ_OCR.search(t):
         args = {"job": "ocr_pdf_or_image"}
     elif (m := _FJ_PAGES.search(t)) or (m := _FJ_FIRST.search(t)):
         if "p" in m.groupdict():
@@ -1581,6 +1619,8 @@ def file_job_veto(text: str) -> str:
 def file_job_ground(args: dict, text: str) -> str:
     """'' when the job's numbers (pages, dpi, max_side) are the user's, else why not: a small model must not make
     up which pages to keep."""
+    if args.get("job") == "pdf_to_pptx" and deck_conversion(text) != "pdf_to_pptx":
+        return "a visual PDF copy was not requested"
     own = file_job(text)
     mine = (own.args or {}) if own is not None else {}
     said = set(re.findall(r"\d+", text or ""))

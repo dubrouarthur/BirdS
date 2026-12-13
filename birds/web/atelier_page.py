@@ -5,11 +5,15 @@ chat can display the resulting images, never project code or a page's own error 
 """
 from __future__ import annotations
 
+import logging
 import posixpath
+import time
 from html.parser import HTMLParser
 from urllib.parse import unquote, urlsplit
 
 from birds.canvas import code, pagecheck
+
+_LOG = logging.getLogger("birds.pagecheck")
 
 
 def layout(request):
@@ -168,10 +172,17 @@ class Snapshot:
                 check = pagecheck.check(target, self.doc, (canvas_web.FRAME_HTML, canvas_web.FRAME_CSP),
                                         session=session, shot=0, shots=True, client=client)
             report = _report(self.doc, check, self.lang, layout)
+            review_ms = None
             if check.checked and check.shots:
                 from . import atelier_visual
 
+                started = time.monotonic()
                 atelier_visual.review(reviewer, check, ctx, report)
+                if report["card"].get("review_state") != "skipped":
+                    review_ms = round((time.monotonic() - started) * 1000)
+            _LOG.info("atelier page ms: runner=%s launch=%s capture=%s review=%s state=%s",
+                      round(check.seconds * 1000) if check.checked else None, check.timing_ms.get("launch"),
+                      check.timing_ms.get("capture"), review_ms, report["card"].get("review_state", "skipped"))
             return report
         except Exception:  # noqa: BLE001 - malformed HTML or an unavailable checker must not hide a successful save
             return {"checked": False, "ok": False, "problems": [], "reason": "failed"}

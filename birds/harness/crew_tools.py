@@ -143,7 +143,7 @@ PRODUCT = {t["function"]["name"]: t for t in PRODUCT_TOOLS}
 # What a good deliverable looks like, per tool (the drafters' brief ends with it).
 SHAPE = {
     "fr": {
-        "make_slides": "Une présentation de {n} diapositives : un titre court par diapositive, 2 à 4 puces courtes, "
+        "make_slides": "Une présentation de {n} diapositives : un titre par diapositive, tous les points demandés, "
         "chaque chiffre suivi de sa source [n]",
         "make_document": "Un document structuré en sections avec un titre clair, des phrases rédigées (pas des notes "
         "recopiées)",
@@ -156,7 +156,7 @@ SHAPE = {
         "(| a | b |) ; une conclusion ou recommandation qui dit sur quoi elle s'appuie",
     },
     "en": {
-        "make_slides": "A deck of {n} slides: a short title per slide, 2 to 4 short bullets, every figure followed by "
+        "make_slides": "A deck of {n} slides: a title per slide, all requested points, every figure followed by "
         "its source [n]",
         "make_document": "A structured document in sections with a clear title, written sentences (not copied notes)",
         "draft_email": "An email of 150 to 350 words: clear subject, one line of context, the offers as a list or "

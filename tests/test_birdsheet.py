@@ -109,6 +109,74 @@ def test_kpi_gap_is_narrow_only_when_not_used_by_a_later_table(tmp_path):
     assert wb["Détail"].column_dimensions["D"].width >= 10
 
 
+def test_yearly_dashboard_opens_in_chat_with_twelve_months_and_twelve_live_indicators(tmp_path):
+    from birds.harness.workbook import made
+
+    book = Book("Suivi annuel", folder=str(tmp_path))
+    summary = book.sheet("Synthèse")
+    indicators = []
+    for month in range(1, 13):
+        name = f"Mois {month:02}"
+        table = f"Ventes_{month:02}"
+        book.sheet(name).table(table, ["Lot", "Coût", "Quantité", "Total"],
+                               [[n, month + 1, n, "=[Coût]*[Quantité]"] for n in range(1, 8)],
+                               formats={"Total": "eur"}, total={"Total": "sum"})
+        indicators.append((name, f"=SUM({table}[Total])", "eur"))
+    summary.kpis(indicators)
+    summary.text("Suivi par mois")
+    out = book.save()
+    wb = openpyxl.load_workbook(out)
+    assert len(wb.sheetnames) == 13
+    assert wb["Synthèse"]["B13"].value == "Suivi par mois"
+    checked = made.open_checked(Path(out))
+    assert not made.check(checked)
+    assert len(made.book_card(checked, lang="fr", tool="make_excel")["sheets"]) == 13
+    for i, (label, _, _) in enumerate(indicators):
+        row, col = 4 + i // 4 * 3, 2 + i % 4 * 3
+        assert wb["Synthèse"].cell(row, col).value == label
+        assert wb["Synthèse"].cell(row + 1, col).data_type == "f"
+        assert checked.value("Synthèse", row + 1, col) == (i + 2) * 28
+
+
+def test_indicator_rows_balance_and_next_table_remains_editable(tmp_path):
+    book = Book("Suivi", folder=str(tmp_path))
+    sheet = book.sheet("Suivi")
+    sheet.kpis([(f"Mesure {i}", i) for i in range(1, 6)])
+    sheet.table("Flux", ["Région", "Montant"], [["Paris", 20], ["Lyon", 30]])
+    ws = openpyxl.load_workbook(book.save())["Suivi"]
+    assert [ws[k].value for k in ("B5", "E5", "H5", "B8", "E8")] == [1, 2, 3, 4, 5]
+    assert ws.tables["Flux"].ref == "B10:C12" and ws["C12"].value == 30
+
+
+def test_sheet_limit_matches_reader_and_does_not_silently_drop_sheets(tmp_path):
+    from birds.harness.workbook.model import MAX_SHEETS
+
+    assert birdsheet.MAX["sheets"] == MAX_SHEETS
+    book = Book("Détails", folder=str(tmp_path))
+    for i in range(MAX_SHEETS + 1):
+        book.sheet(f"Feuille {i}")
+    with pytest.raises(BookError, match=f"at most {MAX_SHEETS} sheets"):
+        book.save()
+    assert not (tmp_path / "out.xlsx").exists()
+
+
+def test_table_budget_counts_cells_and_keeps_last_row_in_total(tmp_path):
+    book = Book("Suivi", folder=str(tmp_path))
+    sheet = book.sheet("Détail")
+    sheet.table("Flux", ["Article", "Montant"], [[f"Produit {i}", i] for i in range(1, 601)], total={"Montant": "sum"})
+    ws = openpyxl.load_workbook(book.save())["Détail"]
+    assert ws.tables["Flux"].ref == "B4:C604" and ws["C604"].value == 600
+    assert ws["C605"].value == "=SUM(C5:C604)"
+
+
+def test_table_over_cell_budget_is_not_truncated(tmp_path):
+    book = Book("Suivi", folder=str(tmp_path))
+    book.sheet("Détail").table("Flux", [f"Mesure {j}" for j in range(20)], [[1] * 20] * 401)
+    with pytest.raises(BookError, match="8000 data cells"):
+        book.save()
+    assert not (tmp_path / "out.xlsx").exists()
+
+
 def test_every_problem_comes_back_at_once_with_its_cell(tmp_path):
     b = Book("Suivi", folder=str(tmp_path))
     b.inputs("Hypothèses", [("A1", "Taux", 0.1, "pct"), ("loyer", "Loyer", "1 200 €", "eur"),

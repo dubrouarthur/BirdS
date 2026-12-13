@@ -14,7 +14,7 @@ async function setup(browser, lang, status, first = false) {
   });
   page.setDefaultTimeout(7500);
   const ctx = { page, posts: [], errors: [], status, probes: 0, films: 0 };
-  page.on("request", r => { if (r.url().endsWith("petits-robots.mp4")) ctx.films++; });
+  page.on("request", r => { if (r.url().endsWith(".mp4")) ctx.films++; });
   page.on("pageerror", e => ctx.errors.push(e.message));
   await page.addInitScript(prefs => localStorage.setItem("bird.prefs", JSON.stringify(prefs)), { lang, welcomed: !first });
   await page.route("**/api/health*", async route => {
@@ -116,7 +116,7 @@ async function popup(browser, lang, status) {
   await page.waitForFunction(() => document.querySelector(".bp-video")?.currentTime > 0.1);
   const video = await dialog.locator("video").elementHandle();
   assert.equal(await video.evaluate(v => v.controls && v.playsInline && !v.loop &&
-    !v.muted && v.videoWidth * 16 === v.videoHeight * 9 && Math.abs(v.duration - 66.33) < .1), true);
+    !v.muted && v.videoWidth >= 720 && v.videoWidth * 16 === v.videoHeight * 9 && Math.abs(v.duration - 66.33) < .1), true);
   await shot("player");
   await dialog.locator(".bp-player .btn-outline").click();
   assert.equal(await video.evaluate(v => v.paused && !v.hasAttribute("src")), true);

@@ -7,9 +7,8 @@ as in their Word or Excel), then ``pdftoppm`` makes one JPEG per page and ``pdft
 workbook is also recalculated by LibreOffice (openpyxl writes formulas without their values). Everything comes back
 in one archive; Bird reads it as data and lists the defects a person would see, with no model:
 
-- a Word document: an empty page, a letter on two pages, a CV past two pages or with a near-empty last page, more
-  pages than the person asked, a long report with no contents, too many fields to fill, figures of the request
-  missing;
+- a Word document: blank pages, the requested page count and missing figures. Suggestions on length, contents
+  and form fields go to the author separately after delivery, without triggering an automatic rewrite;
 - a workbook: every cell in error after recalculation (#REF!, #DIV/0!, #NAME?…), with the formula as the script
   wrote it; a workbook of zeros; charts asked and none made; figures of the request missing.
 
@@ -285,6 +284,16 @@ _INTRO_LENGTH = re.compile(
 def word_problems(request: str, manifest: dict, previous: dict | None) -> list[str]:
     """Explicit constraints take priority over a report's usual target length."""
     errors = []
+    # Guard empty shells without requiring a word count. A table, image, form or explicitly requested outline
+    # can stand alone. Missing block metadata in an older revision is not evidence that its body is blank.
+    if "blocks" in manifest:
+        body = [b for b in (manifest["blocks"] or []) if b.get("kind") not in ("cover", "toc", "page_break")
+                and (b.get("kind") not in ("para", "heading") or str(b.get("text") or "").strip())]
+        if not body:
+            errors.append("the document is empty — add the requested content")
+        elif (not previous and all(b.get("kind") == "heading" for b in body)
+              and not re.search(r"\b(?:plan|outline|structure|sommaire|titres?|headings?|template|modèle)\b", request, re.I)):
+            errors.append("the document contains only headings — add the requested content under them")
     if previous:
         for keep in _PRESERVE.finditer(request.lower()):
             parts = keep["parts"]
@@ -314,63 +323,61 @@ def check_doc(manifest: dict, r: Rendered, request: str = "", *, revision: bool 
                 out.append(f"page {i + 1}: the page is empty — remove the page break or the empty block before it")
         except Exception:  # noqa: BLE001 - an unreadable picture: no verdict
             continue
-    last = r.texts[n - 1] if 0 < n <= len(r.texts) else ""
-    last_lines = [x for x in last.splitlines() if x.strip()][:-1]  # the footer line is not content
-    if kind == "letter" and n > 1:
-        out.append(f"document: the letter runs on {n} pages — a letter holds on one: shorten the body (3-5 short "
-                   "paragraphs)")  # fmt: skip
-    if kind == "cv" and n > 2:
-        out.append(f"document: the CV runs on {n} pages — keep it to one page (two at most): fewer bullets, the "
-                   "essentials")  # fmt: skip
-    elif kind == "cv" and n == 2 and len(last_lines) < 12:
-        out.append("document: the CV's second page holds only a few lines — fit it on one page (shorter summary, "
-                   "fewer bullets)")  # fmt: skip
-    elif kind == "cv" and n == 1 and r.jpegs:
-        try:
-            down = _bottom(r.jpegs[0])
-        except Exception:  # noqa: BLE001 - an unreadable picture: no verdict
-            down = 1.0
-        if down < 0.72:
-            out.append(f"document: the CV fills {round(down * 100)} % of its page — fill it: a projects section, "
-                       "2-3 achievements per role (a verb, a result), the tools, interests")  # fmt: skip
     asked = pages_asked(request)
-    if (asked == 1 and n > 1 and not revision and kind in ("report", "memo")
+    if (asked == 1 and n > 1 and not revision and kind in ("report", "memo", "letter", "cv")
             and not re.search(r"\b(?:ajoute\w*|ins[èe]re\w*|add|insert|at least|au moins|minimum|"
                               r"par|per|each|de garde|de couverture|de titre)\b", request, re.I)):
-        out.append(f"document: {n} pages for a one-page brief. Keep facts and sources. Use kind='memo', "
-                   "remove cover and contents. Put the picture beside the introduction with "
-                   "d.lead(text, image='img1') if available. Shorten repeated explanations.")
-    elif n and asked and kind != "letter" and abs(n - asked) > max(1, asked // 3):
+        out.append(f"document: {n} pages for a one-page brief. Preserve facts and sources. "
+                   "Shorten repeated explanations or reduce the space taken by the cover and contents.")
+    elif n and asked and abs(n - asked) > max(1, asked // 3):
         out.append(f"document: {n} pages for the {asked} asked — " + ("shorten it" if n > asked else "develop the "
                    "sections the request needs"))  # fmt: skip
-    heads = [b for b in manifest.get("blocks") or [] if b.get("kind") == "heading" and b.get("level") == 1]
-    if kind == "report" and n >= 5 and len(heads) >= 4 and not manifest.get("toc"):
-        out.append(f"document: a report of {n} pages and {len(heads)} sections with no contents — add d.toc() after "
-                   "the cover")  # fmt: skip
-    if kind in ("report", "memo") and manifest.get("toc") and 0 < n <= 3:
-        out.append(f"document: a contents page for a document of {n} pages — remove d.toc() (contents from 4 pages)")
-    words = int(manifest.get("words") or 0)
-    uses = int(manifest.get("field_uses") or 0)
-    if kind in ("report", "memo") and uses > max(8, words // 12):
-        out.append(f"document: {uses} blanks for {words} words — a fill-in form, not a document: write the general "
-                   "content for real (what the section holds, how, why it matters) and keep fields for names and "
-                   "figures only, at most one per sentence")  # fmt: skip
-    compact = _INTRO_LENGTH.search(request) or re.search(
-        r"\b(?:tableau|table)\b", request, re.I) and not heads and any(
-            b.get("kind") == "table" for b in manifest.get("blocks") or [])
-    if kind == "report" and words < 350 and not (asked or revision or compact):
-        out.append(f"document: a report of {words} words — develop each section with real sentences (what was done, "
-                   "results, next steps)")  # fmt: skip
-    fields = list(manifest.get("fields") or [])
-    if len(fields) > 18:
-        out.append(f"document: {len(fields)} fields to fill — write the content you know; keep fields only for facts "
-                   "about the person you were not given (name, address, company, dates, their figures)")  # fmt: skip
     if request:
         missing = missing_figures(request, manifest)
         if missing:
             out.append("document: figures of the request are missing — " + ", ".join(missing[:6]) +
                        " — put each where it belongs (kpis, a table, a sentence)")  # fmt: skip
     return list(dict.fromkeys(out))
+
+
+def doc_advice(manifest: dict, r: Rendered, request: str = "", *, revision: bool = False) -> list[str]:
+    """Optional review of a finished file. A preference can never count as a failed check."""
+    if revision:
+        return []  # An edit must not reformat the author's other pages.
+    kind = manifest.get("kind") or "report"
+    n = r.pages or len(r.jpegs)
+    asked = pages_asked(request)
+    out = []
+    if not asked and kind == "letter" and n > 1:
+        out.append(f"The letter runs on {n} pages. Check whether a shorter version would serve the reader.")
+    if not asked and kind == "cv":
+        if n > 2:
+            out.append(f"The CV runs on {n} pages. Consider highlighting the most relevant experience first.")
+        elif n == 2 and len(r.texts) == 2 and len(r.texts[-1].strip().splitlines()) < 13:
+            out.append("The CV's second page has few lines. Check spacing before removing content.")
+        elif n == 1 and r.jpegs:
+            try:
+                down = _bottom(r.jpegs[0])
+            except Exception:  # noqa: BLE001 - an unreadable picture: no verdict
+                down = 1.0
+            if down < 0.72:
+                out.append(f"The CV fills {round(down * 100)} % of its page. Consider spacing or relevant supplied facts.")
+    heads = [b for b in manifest.get("blocks") or [] if b.get("kind") == "heading" and b.get("level") == 1]
+    if not re.search(r"\b(?:sommaire|table des matières|contents|toc)\b", request, re.I):
+        if kind == "report" and n >= 5 and len(heads) >= 4 and not manifest.get("toc"):
+            out.append("Consider a table of contents to help readers find sections.")
+        if kind in ("report", "memo") and manifest.get("toc") and 0 < n <= 3:
+            out.append("Check whether the contents page helps readers in this short document.")
+    words = int(manifest.get("words") or 0)
+    uses = int(manifest.get("field_uses") or 0)
+    if not re.search(r"\b(?:formulaire|champs?|modèle|form|fields?|template)\b", request, re.I):
+        if (kind in ("report", "memo") and uses > max(8, words // 12)) or len(manifest.get("fields") or []) > 18:
+            out.append("Several fields remain. Check whether the user has already supplied their values.")
+    compact = _INTRO_LENGTH.search(request) or re.search(
+        r"\b(?:tableau|table|bref|court|concis|synthèse|short|brief|concise|summary)\b", request, re.I)
+    if kind == "report" and words < 350 and not (asked or compact):
+        out.append(f"The report has {words} words. Check coverage of the requested points without adding filler.")
+    return out
 
 
 def check_book(manifest: dict, r: Rendered, request: str = "") -> list[str]:

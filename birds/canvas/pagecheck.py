@@ -108,6 +108,7 @@ class PageCheck:
     shot_width: int | None = None
     shots: tuple[Shot, ...] = ()  # the screenshots for the model (runner v7), 360 light, 360 dark, 1280 light
     seconds: float = 0.0
+    timing_ms: dict[str, int] = field(default_factory=dict)  # diagnostics only, never on a card or in the prompt
 
     @property
     def checked(self) -> bool:
@@ -333,6 +334,9 @@ def parse(got: dict, seconds: float = 0.0) -> PageCheck:
     if (not shots and png and isinstance(shot.get("width"), int) and shot["width"] in WIDTHS
             and is_data_image("data:image/png;base64," + png)):
         shots.append(Shot(int(shot["width"]), "light", png, "png"))  # a runner of v6: its one small PNG
+    timings = got.get("timing_ms")
+    timings = timings if isinstance(timings, dict) else {}
+    duration = got.get("duration_ms")
     return PageCheck(
         status="checked", rendered=rendered and not (timed_out and not widths), errors=tuple(errors),
         errors_total=max(len(errors), int(got.get("errors_total") or 0)),
@@ -344,7 +348,9 @@ def parse(got: dict, seconds: float = 0.0) -> PageCheck:
         vendor_missing=tuple(_quote(x, 80) for x in (got.get("vendor_missing") or [])[:8] if isinstance(x, str)),
         shot=png, shot_width=int(shot["width"]) if png and isinstance(shot.get("width"), int) else None,
         shots=tuple(sorted(shots, key=lambda x: (x.width, x.scheme != "light"))),
-        seconds=float(got.get("duration_ms") or 0) / 1000 or seconds,
+        seconds=duration / 1000 if type(duration) in (float, int) and 0 < duration <= 60_000 else seconds,
+        timing_ms={k: timings[k] for k in ("launch", "capture")
+                   if type(timings.get(k)) is int and 0 <= timings[k] <= CHECK_S * 1000},
     )  # fmt: skip
 
 

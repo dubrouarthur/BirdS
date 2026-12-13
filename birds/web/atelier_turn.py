@@ -332,8 +332,11 @@ def attempt(agent, request, ctx, extra, prompt, history, lang, tainted):
     loop = SimpleNamespace(agent=agent, extra={**extra, "reasked": True, "page": False},
                            project={"base": extra["base"], "made": commits})
     page = run.report.pop("atelier_page", None)
-    if page and (commits or (page.get("head") and page["head"] == extra.get("base"))):
-        loop.project["last_page"] = {**page, "head": commits[-1] if commits else page["head"]}
+    # Never re-label a screenshot with a later commit. finish() also checks the
+    # current Git head in case a concurrent writer moved it during the review.
+    expected = commits[-1] if commits else extra.get("base")
+    if page and expected and page.get("head") == expected:
+        loop.project["last_page"] = page
     run = canvas_work.finish(run, loop, ctx, lang)
     # A picture receipt can replace the model's answer during finalization.
     if notice and not run.answer.startswith(notice) and not run.report.get("project_error"):
@@ -572,8 +575,9 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         if reason or (not commits and (checks.wrote or _SAVED.match(run.answer.lstrip(" #*✅-")))):
             run.answer = _without_verdict(run.answer, unsaved=not commits or bool(save_note))
         elif page and not page["checked"]:
-            run.answer = _without_verdict(run.answer, unsaved=False) or (
-                "Les fichiers sont enregistrés." if lang != "en" else "The files were saved.")
+            run.answer = _without_verdict(run.answer, unsaved=not commits)
+            if not run.answer and commits:
+                run.answer = "Les fichiers sont enregistrés." if lang != "en" else "The files were saved."
         if notice:
             run.report["atelier_notice"] = notice
             run.answer = (notice + "\n\n" + run.answer).strip()

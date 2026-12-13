@@ -62,6 +62,16 @@ def fake_runner(answer=GOOD, *, health=None, status=200, seen=None):
 # ---------------------------------------------------------------- the client
 
 
+def test_browser_timings_are_optional_bounded_and_not_part_of_the_public_receipt():
+    assert pagecheck.parse(GOOD).timing_ms == {}
+    for bad in (None, "bad", {"launch": -7, "capture": 10**20}, {"launch": True, "capture": "slow"}):
+        assert pagecheck.parse({**GOOD, "timing_ms": bad, "duration_ms": "bad"}, 3).seconds == 3
+        assert pagecheck.parse({**GOOD, "timing_ms": bad}).timing_ms == {}
+    check = pagecheck.parse({**GOOD, "timing_ms": {"launch": 126, "capture": 172, "unknown": 32}})
+    assert check.timing_ms == {"launch": 126, "capture": 172}
+    assert check.preview_card("fr") == pagecheck.parse(GOOD).preview_card("fr")
+
+
 def test_a_good_page_is_verified_and_the_request_carries_the_preview_s_own_code():
     seen: list[dict] = []
     c = pagecheck.check(cfg(), PAGE, FRAME, session="s1", client=fake_runner(seen=seen))

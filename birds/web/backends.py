@@ -4366,12 +4366,22 @@ class HarnessBackend:
                     side = workspace / (key + ".txt")
                     if key not in fresh_images and not side.exists():
                         side.write_text(guard.truncate(text, IMAGE_TEXT_CHARS), encoding="utf-8")
+                # Native translation reads text operators directly. OCR can mistake a short title for a scan.
+                from birds.harness import agentfirst
+
+                from . import translate_turn
+
+                translation = None
+                if (not (studio or api or pure_ocr or request.images or edit_image or request.canvas)
+                        and (new_names or old_names or request.made) and self.model_key in ("bird-35b-fast", "bird-35b")
+                        and agentfirst.enabled(cfg)):
+                    translation = translate_turn.plan(agent, words, new_names, old_names, request.made)
                 scan_pages: list[dict] = []
                 scan_usage = self._read_scanned_pdfs(
                     # a job on the file itself (« convertis ce PDF en JPG », a scan most of the time) reads nothing
                     # of it: its pages are not sent to the vision model first (six pages, about a minute, before the
                     # conversion even started). Asked with a task on the content, or without Bird Runner: read.
-                    [] if file_job_alone(cfg, words, rl, names) else
+                    [] if translation or file_job_alone(cfg, words, rl, names) else
                     [(i, workspace / n) for i, n in enumerate(names) if i not in already_read],
                     ctx,
                     rl,
@@ -4523,8 +4533,6 @@ class HarnessBackend:
                         # in one agent loop. No canvas planner for a new deliverable (the model calls
                         # create_in_canvas), no team decided from the words; a change of the deliverable open in the
                         # canvas keeps the canvas's own edit path (the router reads edit | new | none on it)
-                        from birds.harness import agentfirst
-
                         af = (studio is None and not api and data_prep is None and agentfirst.enabled(cfg))
                         if not af:
                             cfg.agent_first = False  # an API call, a Studio agent, a data turn: as before
@@ -4549,7 +4557,10 @@ class HarnessBackend:
                         canvas_kw = dict(user_sent=user_sent, words=words, system=system, history=kept, lang=rl,
                                          mode="server", attached=joined or back == "file", single=bool(back))  # fmt: skip
                         office_run = None
-                        if (af and self.model_key in ("bird-35b-fast", "bird-35b") and cplan is None and not edit_image
+                        if translation and af and cplan is None:
+                            office_run = translate_turn.attempt(agent, ctx, rl, translation)
+                        if (office_run is None and af and self.model_key in ("bird-35b-fast", "bird-35b")
+                                and cplan is None and not edit_image
                                 and not joined and not old_names and (not kept or request.made) and request.atelier_turn):
                             from . import office_turn
 

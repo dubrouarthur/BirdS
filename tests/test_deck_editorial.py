@@ -70,6 +70,73 @@ def _saved(folder, deck):
     return (folder / "out.pptx").read_bytes(), json.loads((folder / "deck.json").read_text())
 
 
+@pytest.mark.parametrize(("request_text", "attached"), [
+    ("améliore cette présentationmet la en francais", True),
+    ("Mets-la en français", True),
+    ("Traduis Bird-Investors-EN.pdf en français.", False),
+    ("Translate this deck into French.", False),
+    ("Put it in English.", True),
+])
+def test_translation_can_keep_the_source_length_and_layout(tmp_path, request_text, attached):
+    deck = Deck("Services", lang="fr", folder=str(tmp_path))
+    deck.cover()
+    for service in ("Recherche", "Révision", "Création", "Formation"):
+        deck.bullets(service, [f"{service} en équipe", f"{service} en autonomie"])
+    data, meta = _saved(tmp_path, deck)
+    assert not deckrender.check(data, meta, [], request_text, attached=attached)
+    short = {**meta, "slides": meta["slides"][:2]}
+    assert not deckrender.check(data, short, [], request_text, attached=attached)
+
+
+def test_translation_keeps_physical_editorial_and_fact_checks(tmp_path):
+    raw, meta = _render(tmp_path, True)
+    prs = Presentation(io.BytesIO(raw))
+    prs.slides[0].shapes[0].left = prs.slide_width
+    out = io.BytesIO()
+    prs.save(out)
+    item = next(b for b in meta["slides"][1]["boxes"] if b["role"] == "item")
+    item["pt"] = 10
+    ask = "Traduis cette présentation en anglais, conserve le budget de 45 000 €."
+    issues = deckrender.check(out.getvalue(), meta, [], ask, attached=True)
+    assert any("past the edge" in issue for issue in issues)
+    assert any("under 14 pt" in issue for issue in issues)
+    assert any("points repeat" in issue for issue in issues)
+    assert any("figures of the request are missing" in issue for issue in issues)
+    assert deckrender.structure_problems("Translate this deck into exactly 3 slides", meta)
+
+
+def _layout(kind, continuation=False):
+    return {"layout": kind, "continuation": continuation, "boxes": [{"role": "body", "text": "Test", "pt": 18}]}
+
+
+@pytest.mark.parametrize(("request_text", "attached"), [
+    ("Crée une présentation en français sur ces chiffres.", True),
+    ("Fais un exposé sur la traduction automatique.", True),
+    ("Prepare a presentation in English.", False),
+    ("Create a deck about how to translate books.", True),
+    ("Mets les résultats en français sur une nouvelle diapositive.", False),
+])
+def test_new_decks_still_need_substance_and_variety(request_text, attached):
+    meta = {"slides": [_layout("bullets")]}
+    assert any("only 1 content" in e for e in deckrender.check(b"", meta, [], request_text, attached=attached))
+    meta["slides"] *= 4
+    issues = deckrender.check(b"", meta, [], request_text, attached=attached)
+    for reason in ("three bullets", "too many lists", "no visual slide"):
+        assert any(reason in issue for issue in issues)
+
+
+def test_continuations_count_as_pages_but_not_separate_layout_choices():
+    slides = [_layout("bullets"), _layout("bullets", True), _layout("bullets", True), _layout("chart")]
+    assert not deckrender.check(b"", {"slides": slides}, [], "Fais une présentation.")
+    assert deckrender.structure_problems("Crée exactement 3 slides", {"slides": slides})
+    slides.extend([_layout("timeline"), _layout("quote")])
+    assert not deckrender.check(b"", {"slides": slides}, [], "Fais une présentation.")
+    slides[3:3] = [_layout("bullets"), _layout("bullets")]
+    issues = deckrender.check(b"", {"slides": slides}, [], "Fais une présentation.")
+    assert any("slides 1-5: three bullets" in issue for issue in issues)
+    assert any("too many lists" in issue for issue in issues)
+
+
 def test_sapins_flags_both_problems_in_one_pass_then_reads_the_actual_fixed_shapes(tmp_path):
     deck = Deck("Sapin de Noël, naturel ou plastique ?", lang="fr", folder=str(tmp_path))
     deck.cover()

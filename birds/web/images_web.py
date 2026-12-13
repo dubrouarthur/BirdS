@@ -114,6 +114,30 @@ _QUICK_EDIT = re.compile(
     r"(?:(?:et |and )?(?:maintenant |now )?)?(?:(?:ameliore[rz]?|recadre|eclaircis)[ -](?:la|le|ca)|"
     r"(?:enhance|improve|crop|brighten) (?:it|this))(?:,? (?:stp|s'il te plait|please))?[.! ]*")
 _VERSION = re.compile(r"\bv(?:ersion)?\s*(\d+)\b")
+# The short scene descriptions accepted by photo-intent.js only apply to the
+# last generated subject. A pronoun on its own never authorises a photo upload.
+_CONTINUATION = re.compile(
+    r"(?:(?:ils?|elles?) (?:maintenant )?(?:"
+    r"(?:boi[st]|boivent|tient|tiennent|prend|prennent) (?:un |une |le |la |du |des |de l')?"
+    r"(?:cafe|the|chocolat|verre|tasse|jus|eau|limonade|vin|biere|lait|livre|bouquet|fleurs)|"
+    r"porte(?:nt)? (?:un |une |des |son |sa |ses )?(?:veste|robe|pull|pantalon|lunettes|chapeau|casquette|"
+    r"chemise|manteau|foulard|costume|maquillage)s?|"
+    r"(?:(?:est|sont) (?:assis|assise|debout|allongee?|maquillee?|habillee?)s?|marche(?:nt)?) "
+    r"(?:a|au|dans|devant|sur|en|avec|sous|pres|dehors|face))|"
+    r"(?:he|she|they)(?:'s|'re| is| are)? (?:now )?(?:"
+    r"(?:drink|hold)(?:s|ing)? (?:a |an |the |some )?(?:coffee|tea|chocolate|glass|cup|juice|water|"
+    r"lemonade|wine|beer|milk|book|bouquet|flowers)|"
+    r"wear(?:s|ing)? (?:a |an |their |her |his )?(?:[a-z]+ ){0,2}(?:jacket|dress|sweater|pants|glasses|"
+    r"hat|cap|shirt|coat|scarf|suit|makeup)|(?:walking|sitting|standing) (?:at|in|by|on|with|under|near|outside)))\b")
+_NOT_CONTINUATION = re.compile(
+    r"[?？]|\b(?:sans|pas|non|not|no|never|without|jamais|aucun\w*|decri\w*|descrip\w*|ecri\w*|redig\w*|"
+    r"corrig\w*|tradui\w*|resum\w*|dialogue|histoire|raconte|phrases?|mots?|poem\w*|recit|avis|pourquoi|"
+    r"write|writing|words?|story|correct|translate|summari\w*|advice|tell|what|when|where|why|"
+    r"version\w*|original\w*|previous|precedent\w*|https?|first|premiere|how|site|ne|"
+    r"quels?|quelles? (?:est|sont|couleur|marque|heure)|combien|quand|est.ce que|que faire|tous les|chaque|"
+    r"daily|every|nouve(?:au|lle)|autre|"
+    r"new|another|redaction|donne|propose|trouve|aide|liste|parle|dis.moi|meaning|explain|lyrics|suggest|help|"
+    r"can you|could you)\b")
 # Elliptical changes advertised in the image tool's schema only apply to the last Bird creation.
 # A new upload always needs a request to edit it.
 _FOLLOWUP = re.compile(
@@ -180,7 +204,15 @@ def for_turn(who: IG.Caller, request, words: str) -> IG.Caller:
     style = _STYLE.fullmatch(text)
     if style and (photos or _NOT_ART.search(text)):
         return who
-    if not explicit and (photos or not (style or _FOLLOWUP.fullmatch(text))):
+    scene = _CONTINUATION.match(text)
+    if scene:
+        # editPayload sends one scoped user turn and the selected JPEG. No
+        # guessing from ordinary chat history, even if it includes a past image.
+        if (photos or len(text) > 280 or _NOT_CONTINUATION.search(text) or _VERSION.search(text)
+                or len(request.made) != 1 or len(request.messages) != 1
+                or request.messages[0].get("role") != "user" or request.messages[0].get("content") != words):
+            return who
+    elif not explicit and (photos or not (style or _FOLLOWUP.fullmatch(text))):
         return who
     selected = None
     fork = False

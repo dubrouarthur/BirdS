@@ -673,6 +673,8 @@ MODULES += (
          "max_side": Arg("num", fr="plus grand côté en px", en="longest side in px", soft=True),
          "quality": Arg("enum", choices=tuple(_FJ_QUALITIES), fr="qualité", en="quality", soft=True)},
         (("convertis ce PDF en JPG", {"job": "pdf_to_images", "format": "jpg"}),
+         ("convertis ce PDF en PowerPoint à l'identique", {"job": "pdf_to_pptx"}),
+         ("convert this PDF to PPTX without changing the layout", {"job": "pdf_to_pptx"}),
          ("fusionne ces deux PDF", {"job": "merge_pdf"}),
          ("extrais les pages 2 à 4", {"job": "split_pdf", "pages": "2-4"}),
          ("convertis ce CSV en Excel", {"job": "convert_table", "format": "xlsx"}),

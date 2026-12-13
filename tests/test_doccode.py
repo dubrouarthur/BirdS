@@ -294,6 +294,8 @@ def test_word_writer_checks_the_lead_against_the_chronology():
     assert "Check the lead against the dates" in guide
     assert "A later use or outcome cannot explain an earlier decision" in guide
     assert "describe events in order" in guide
+    assert 'kind="letter", one page' not in guide and 'kind="cv", one page' not in guide
+    assert "when requested or useful for navigation" in guide
 
 
 def test_with_make_word_the_templates_cannot_be_loaded_even_by_exact_name():
@@ -315,15 +317,57 @@ def test_with_make_word_the_templates_cannot_be_loaded_even_by_exact_name():
     assert "make_excel" in index and "make_sheet" not in index
 
 
-def test_the_render_checks_name_the_defect_and_the_fix():
+def test_editorial_feedback_never_forces_rewriting_a_valid_letter_or_report():
     r = docrender.Rendered(texts=["a", "b\nc\nPage 2 sur 2"], pages=2)
-    out = docrender.check_doc({"kind": "letter", "words": 300}, r, "")
-    assert any("the letter runs on 2 pages" in x for x in out)
-    out = docrender.check_doc({"kind": "report", "words": 120, "blocks": []}, docrender.Rendered(pages=1), "")
-    assert any("a report of 120 words" in x for x in out)
+    letter = {"kind": "letter", "words": 300}
+    assert not docrender.check_doc(letter, r)
+    assert any("letter runs on 2 pages" in x for x in docrender.doc_advice(letter, r))
+    assert not docrender.doc_advice(letter, r, "Une lettre de deux pages")
+    assert not docrender.check_doc(letter, r, "Une lettre de deux pages")
+    assert any("one-page brief" in x for x in docrender.check_doc(letter, r, "Une lettre d’une page"))
+    report = {"kind": "report", "words": 120, "blocks": [{"kind": "para", "text": "Un résultat."}]}
+    assert not docrender.check_doc(report, r)
+    assert any("120 words" in x for x in docrender.doc_advice(report, r))
+    assert not docrender.doc_advice(report, r, "Rédige un court rapport")
+    assert not docrender.doc_advice(report, r, revision=True)
     assert docrender.pages_asked("un rapport en deux pages") == 2 and docrender.pages_asked("un rapport") is None
     out = docrender.check_book({"charts": 0}, docrender.Rendered(), "un budget avec graphiques")
     assert any("asked for charts" in x for x in out)
+
+
+def test_empty_shells_and_missing_evidence_still_require_attention():
+    for blocks in ([], [{"kind": "cover"}, {"kind": "page_break"}], [{"kind": "para", "text": "  "}]):
+        assert docrender.word_problems("Un rapport", {"blocks": blocks}, None)
+    outline = {"blocks": [{"kind": "heading", "text": "Bilan"}]}
+    assert docrender.word_problems("Un rapport", outline, None)
+    assert not docrender.word_problems("Un plan", outline, None)
+    assert not docrender.word_problems("Un tableau", {"blocks": [{"kind": "table", "rows": 2}]}, None)
+    assert not docrender.word_problems("Une image", {"blocks": [{"kind": "image"}]}, None)
+    blank = io.BytesIO()
+    from PIL import Image
+
+    Image.new("L", (100, 100), 255).save(blank, "JPEG")
+    errors = docrender.check_doc({"kind": "report"}, docrender.Rendered(jpegs=[blank.getvalue()]),
+                                 "Le budget est de 17 450 euros")
+    assert any("page is empty" in x for x in errors)
+    assert any("figures of the request" in x for x in errors)
+
+
+@LO
+def test_short_word_report_delivered_in_one_run_with_advice_only(cfg, tmp_path):
+    ctx = _ctx(cfg, tmp_path, "Rédige un rapport sur le lancement du club")
+    code = """from birddoc import Doc
+d = Doc("Le lancement du club", kind="report")
+d.heading("Les inscriptions")
+d.para("Les familles inscrivent leur enfant à la rentrée auprès du secrétariat de l’école.")
+d.save()
+"""
+    result = doccode.run(None, {"code": code}, _Run(), ctx, "docx")
+    assert "Optional editorial notes" in result and "Still seen" not in result
+    assert len(ctx.files) == 1 and ctx.step_info["document"]["defects"] == 0
+    assert ctx.step_info["document"]["rendered"]
+    doc = Document(tmp_path / ctx.files[0])
+    assert any("secrétariat" in p.text for p in doc.paragraphs)
 
 
 def _page(down: float) -> bytes:
@@ -336,20 +380,31 @@ def _page(down: float) -> bytes:
     return buf.getvalue()
 
 
-def test_the_render_checks_see_a_half_empty_cv_a_needless_contents_and_a_form():
+def test_cv_contents_and_form_suggestions_are_independent_of_defects():
     half = docrender.Rendered(jpegs=[_page(0.5)], texts=["Jeanne\nDéveloppeuse"], pages=1)
-    out = docrender.check_doc({"kind": "cv", "words": 200}, half, "")
-    assert any("the CV fills" in x for x in out)
+    cv = {"kind": "cv", "words": 200}
+    assert not docrender.check_doc(cv, half)
+    assert any("CV fills" in x for x in docrender.doc_advice(cv, half))
     full = docrender.Rendered(jpegs=[_page(0.85)], texts=["Jeanne\nDéveloppeuse"], pages=1)
-    assert not any("the CV fills" in x for x in docrender.check_doc({"kind": "cv", "words": 400}, full, ""))
-    out = docrender.check_doc({"kind": "memo", "words": 500, "toc": True}, docrender.Rendered(pages=3), "")
-    assert any("remove d.toc()" in x for x in out)
-    out = docrender.check_doc({"kind": "memo", "words": 500, "toc": True}, docrender.Rendered(pages=4), "")
-    assert not any("remove d.toc()" in x for x in out)
-    out = docrender.check_doc({"kind": "report", "words": 480, "field_uses": 50}, docrender.Rendered(pages=4), "")
-    assert any("a fill-in form" in x for x in out)
-    out = docrender.check_doc({"kind": "contract", "words": 480, "field_uses": 50}, docrender.Rendered(pages=2), "")
-    assert not any("a fill-in form" in x for x in out)  # a contract's blanks are its parties, dates, sums
+    assert not docrender.doc_advice(cv, full)
+    for longer in [docrender.Rendered(pages=3), docrender.Rendered(pages=2, texts=["Jeanne", "Langues"])]:
+        assert not docrender.check_doc(cv, longer)
+        assert docrender.doc_advice(cv, longer)
+    memo = {"kind": "memo", "words": 500, "toc": True}
+    short = docrender.Rendered(pages=3)
+    assert not docrender.check_doc(memo, short)
+    assert any("contents page" in x for x in docrender.doc_advice(memo, short))
+    assert not docrender.doc_advice(memo, short, "Ajoute un sommaire")
+    assert not docrender.doc_advice(memo, docrender.Rendered(pages=4))
+    long = {"kind": "report", "words": 800, "blocks": [{"kind": "heading", "level": 1}] * 4}
+    assert not docrender.check_doc(long, docrender.Rendered(pages=7))
+    assert docrender.doc_advice(long, docrender.Rendered(pages=7))
+    for details in [{"field_uses": 50}, {"fields": [str(i) for i in range(25)]}]:
+        report = {"kind": "report", "words": 480, **details}
+        assert not docrender.check_doc(report, short)
+        assert any("fields" in x for x in docrender.doc_advice(report, short))
+        assert not docrender.doc_advice(report, short, "Un formulaire de contact")
+    assert not docrender.doc_advice({"kind": "contract", "words": 480, "field_uses": 50}, short)
 
 
 def test_a_failed_make_call_answered_as_made_is_sent_back_while_runs_remain():
@@ -459,9 +514,11 @@ def test_word_table_revisions_respect_the_original_introduction_and_title():
     assert len(docrender.word_problems("Conserve le titre et modifie l’introduction", other, first)) == 1
     assert not docrender.word_problems("Change le titre et l’introduction", other, first)
     assert not docrender.check_doc(edited, docrender.Rendered(), request, revision=True)
-    assert docrender.check_doc(first, docrender.Rendered(), "Écris un rapport détaillé")
+    assert not docrender.check_doc(first, docrender.Rendered(), "Écris un rapport détaillé")
+    assert docrender.doc_advice(first, docrender.Rendered(), "Écris un rapport détaillé")
     for prompt in ("Une introduction de deux phrases, puis un tableau.", "A two-sentence introduction and a table."):
         assert not docrender.check_doc(first, docrender.Rendered(), prompt)
+        assert not docrender.doc_advice(first, docrender.Rendered(), prompt)
         assert not docrender.word_problems(prompt, first, None)
         assert docrender.word_problems(prompt, other, None)
 

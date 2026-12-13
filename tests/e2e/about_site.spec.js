@@ -9,8 +9,8 @@ async function checkFilm(page, lang, requests) {
   const play = page.locator(".brand-play");
   const dialog = page.locator("dialog.brand-film");
   const video = dialog.locator("video");
-  const src = "/static/media/petits-robots.mp4";
-  const poster = src.replace(".mp4", ".jpg");
+  const src = "/films/petits-robots-hd-v1.mp4";
+  const poster = "/static/media/petits-robots.jpg";
   const shots = process.env.SHOTS;
   assert.equal(await play.getAttribute("href"), src);
   assert.equal(await video.count(), 0);
@@ -40,7 +40,7 @@ async function checkFilm(page, lang, requests) {
       };
     });
     assert.ok(!viewing.error && viewing.visible && viewing.playing, JSON.stringify(viewing));
-    assert.ok(Math.abs(viewing.width / viewing.height - 9 / 16) < .02);
+    assert.ok(viewing.width >= 720 && viewing.height >= 1280 && viewing.width * 16 === viewing.height * 9);
     assert.ok(Math.abs(viewing.duration - 66) < 2);
     assert.ok(requests.includes(base + src) && requests.includes(base + poster));
     const handle = await video.elementHandle();
@@ -52,7 +52,7 @@ async function checkFilm(page, lang, requests) {
     assert.ok(await play.evaluate(el => document.activeElement === el));
   }
   // A missing film still offers a direct link and leaves the rest of the site usable.
-  await page.route("**/petits-robots.mp4", route => route.fulfill({ status: 404 }));
+  await page.route("**" + src, route => route.fulfill({ status: 404 }));
   await play.click();
   await dialog.locator("[role=status]").waitFor();
   assert.equal(await dialog.locator("[role=status] a").getAttribute("href"), base + src);

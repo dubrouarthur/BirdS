@@ -23,17 +23,27 @@ const renders = [
 ];
 
 const pose=/^(?:(?:cette (?:personne|femme)|cet homme) (?:assise?|debout|allongee?|a genoux) (?:a|dans|devant|sur|au|aux|en|avec|sous|pres de)|this (?:person|woman|man) (?:sitting|seated|standing|lying) (?:in|on|at|by|with|under|near)) [a-z0-9][a-z0-9'-]*(?: [a-z0-9'-]+){0,7}[.! :]*$/;
-export function editIntent(words, generated=false, attached=false) {
-  const prompt = words.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/’/g, "'")
+const normalized = words => words.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/’/g, "'")
     .replace(/\s+/g, " ").trim().replace(/^(?:et |and )?(?:maintenant |now )?(?:stp |please )?/, "");
+// The object being edited, not an adjective in “give the picture an original style”.
+const original = /^(?:retouche|transforme?|modifie|ameliore|recadre|edit|improve|crop) (?:l'originale?|(?:l'image|la photo|le portrait|l'affiche) (?:originale?|d'origine)|(?:the |my )?original (?:image|photo|picture|portrait|poster))(?=[.,! ]|$)/;
+// A visible change to the last generated subject. A pronoun alone is never permission to resend an image.
+const scene = [
+  /^(?:ils?|elles?) (?:maintenant )?(?:(?:boi[st]|boivent|tient|tiennent|prend|prennent) (?:un |une |le |la |du |des |de l')?(?:cafe|the|chocolat|verre|tasse|jus|eau|limonade|vin|biere|lait|livre|bouquet|fleurs)|porte(?:nt)? (?:un |une |des |son |sa |ses )?(?:veste|robe|pull|pantalon|lunettes|chapeau|casquette|chemise|manteau|foulard|costume|maquillage)s?|(?:(?:est|sont) (?:assis|assise|debout|allongee?|maquillee?|habillee?)s?|marche(?:nt)?) (?:a|au|dans|devant|sur|en|avec|sous|pres|dehors|face))\b/,
+  /^(?:he|she|they)(?:'s|'re| is| are)? (?:now )?(?:(?:drink|hold)(?:s|ing)? (?:a |an |the |some )?(?:coffee|tea|chocolate|glass|cup|juice|water|lemonade|wine|beer|milk|book|bouquet|flowers)|wear(?:s|ing)? (?:a |an |their |her |his )?(?:[a-z]+ ){0,2}(?:jacket|dress|sweater|pants|glasses|hat|cap|shirt|coat|scarf|suit|makeup)|(?:walking|sitting|standing) (?:at|in|by|on|with|under|near|outside))\b/,
+];
+const notScene = /[?？]|\b(?:sans|non|no|not|never|without|jamais|aucun\w*|decri\w*|descrip\w*|ecri\w*|redig\w*|corrig\w*|tradui\w*|resum\w*|dialogue|histoire|raconte|phrases?|mots?|poem\w*|recit|avis|write|writing|words?|story|correct|translate|summari\w*|advice|tell|what|when|where|version\w*|original\w*|previous|precedent\w*|https?|quels?|quelles? (?:est|sont|couleur|marque|heure)|combien|quand|est.ce que|que faire|tous les|chaque|daily|every|nouve(?:au|lle)|autre|new|another|redaction|donne|propose|trouve|aide|liste|parle|dis.moi|meaning|explain|lyrics|suggest|help|can you|could you)\b/;
+export function editIntent(words, generated=false, attached=false) {
+  const prompt = normalized(words);
   if (notPhotoEdit.test(prompt)) return false;
+  if (generated && prompt.length <= 280 && scene.some(re => re.test(prompt))) return !notScene.test(prompt);
   if ((attached && pose.test(prompt)) || renders.some(re => re.test(prompt))) {
     // “A portrait of me in a few words” asks for text. Never auto-select a photo for it.
     return !/\b(?:jamais|sans|aucun\w*|not|without|description|decrire|describing|tutorial|tuto\w*|mots?|lignes?|redig\w*|ecrit\w*|words?|lines?|written|write|prose|poem\w*)\b/.test(prompt);
   }
   return !/^make (?:a|an|another|new) /.test(prompt) &&
     !/\b(?:nouvelle|nouveau|autre|new|another) (?:photo|image|portrait|picture)\b/.test(prompt) &&
-    (editPhoto.some(re => re.test(prompt)) || generated && art.test(prompt) &&
+    (editPhoto.some(re => re.test(prompt)) || generated && original.test(prompt) || generated && art.test(prompt) &&
       !/\b(?:redaction|ecriture|writing|css|email|version|article|letter|lettre|resume|conseil)\b/.test(prompt));
 }
 
@@ -50,6 +60,17 @@ export function photoFollowUp(conv, words, sent, lang) {
   if (!owner.id || !sources.length) return null;
   if (sources.length !== 1) return { error: lang === "en" ?
     "Choose Edit under the picture you want to change." : "Choisissez « Retoucher » sous l’image à modifier." };
+  if (generated && original.test(normalized(words))) {
+    // Never silently fall back to the latest file or to a different series after reload.
+    const name = files[0].name.replace(/-v\d+\.jpg$/, "-v1.jpg");
+    const matches = conv.turns.filter(t => t.role === "assistant" && !t.hidden && !t.shared &&
+      t.files?.some(f => f?.name === name));
+    const first = matches[0], index = first?.files.findIndex(f => f?.name === name);
+    if (matches.length !== 1 || !first.id || !first.files[index].data ||
+        first.files.slice(index+1).some(f => f?.name === name)) return { error: lang === "en" ?
+      "The original image is unavailable. Attach it again." : "L’image d’origine est indisponible. Joignez-la de nouveau." };
+    return { scope: { kind: "photo", source: first.id, name, index } };
+  }
   const name = sources[0]?.name;
   const uploaded = sent.get(owner)?.[0];
   const available = generated ? files[0].data : uploaded?.name === name && uploaded?.url;

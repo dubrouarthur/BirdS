@@ -11,7 +11,7 @@ function answer(version, jpeg) {
   const widget = {
     type: "image", v: 1, state: "ok", id: "00112233", file: name(version), version, title,
     width: 900, height: 900, aspect: "square", alt: title, prompt: "Summer poster", source: {},
-    history: version === 2 ? [{ version: 1, file: name(1), title: "Festival d’été" }] : [],
+    history: Array.from({length: version-1}, (_, i) => ({version:i+1, file:name(i+1), title:"Festival d’été"})),
     left: 0, limit: 1, resets: Math.floor(Date.now() / 1000) + 3600,
   };
   return {
@@ -20,7 +20,7 @@ function answer(version, jpeg) {
   };
 }
 
-async function scenario(browser, lang, typed = false, source = "") {
+async function scenario(browser, lang, typed = false, source = "", scene = false) {
   const phone = lang === "fr";
   const p = await browser.newPage({ viewport: phone ? { width: 360, height: 780 } : { width: 1280, height: 840 },
     isMobile: phone, hasTouch: phone, colorScheme: phone ? "light" : "dark" });
@@ -57,10 +57,12 @@ async function scenario(browser, lang, typed = false, source = "") {
     return c.toDataURL("image/jpeg").split(",")[1];
   });
   const first = Buffer.concat([Buffer.from(jpeg, "base64"), Buffer.alloc(360000, 1)]).toString("base64");
+  const third = Buffer.concat([Buffer.from(jpeg, "base64"), Buffer.from("version3")]).toString("base64");
   await p.route("**/api/chat", route => {
     sent.push(route.request().postDataJSON());
     const turn = sent.length === 1 ? answer(1, first) : sent.length === 2 ? answer(2, jpeg) :
-      typed ? answer(3, "QUJD") : // valid base64 but the picture cannot be decoded
+      scene && sent.length === 3 ? answer(3, third) :
+      typed && !scene ? answer(3, "QUJD") : // valid base64 but the picture cannot be decoded
       { type: "answer", content: "OK", stop_reason: "answer" };
     if (!typed && sent.length === 1) turn.files.push({ name: "annexe.txt", data: "QUJD", size: 3, mime: "text/plain" });
     const body = [turn, { type: "final", pending: [] }, { type: "done" }].map(e => `data: ${JSON.stringify(e)}\n\n`).join("");
@@ -130,6 +132,8 @@ async function scenario(browser, lang, typed = false, source = "") {
   if(typed){
     const edit = async (version,words,bytes)=>{
       await p.fill("#composer-input",words);
+      if (scene && version === 2 && process.env.SHOTS)
+        await p.screenshot({path:path.join(process.env.SHOTS,"scene-request-"+lang+".png")});
       await p.click("#btn-send");
       await p.waitForFunction(n=>document.querySelectorAll(".turn-user").length===n && !document.querySelector("#conversation.is-busy"),version+1);
       const body=sent[version];
@@ -143,6 +147,27 @@ async function scenario(browser, lang, typed = false, source = "") {
     await p.reload();
     await cards.nth(1).locator(".image-picture").waitFor();
     await fileCard(2).waitFor({state:"detached"});
+    if (scene) {
+      await edit(2, phone ? "elle bois un café et s'est fait un maquillage violet , elle dis que cest parce quelle a le teint jaune" :
+        "She is drinking coffee and wearing purple makeup.", jpeg);
+      await cards.nth(2).locator(".image-picture").waitFor();
+      await p.reload();
+      await cards.nth(2).locator(".image-picture").waitFor();
+      const request = phone ? "Retouche l’image originale en aquarelle." : "Edit the original image, in watercolor.";
+      await p.fill("#composer-input",request);
+      if (process.env.SHOTS) await p.screenshot({path:path.join(process.env.SHOTS,"scene-"+lang+".png")});
+      await p.click("#btn-send");
+      await p.waitForFunction(()=>document.querySelectorAll(".turn-user").length===4 && !document.querySelector("#conversation.is-busy"));
+      assert.deepEqual(sent[3].messages,[{role:"user",content:request}]);
+      assert.deepEqual(sent[3].images,[{name:name(1), url:"data:image/jpeg;base64,"+first}]);
+      assert.equal(sent[3].made,undefined);
+      assert.deepEqual(sent[3].attachments,[]);
+      assert.deepEqual(errors,[]);
+      assert.deepEqual(external,[]);
+      console.log(lang,"typed style → reload → scene from v2 → reload → explicit original v1 only");
+      await p.close();
+      return;
+    }
     await edit(2,phone?"en aquarelle":"in watercolor",jpeg);
     await p.locator('.widget-image[data-state="gone"]').waitFor();
     await fileCard(3).locator(".card-dl").waitFor();
@@ -212,6 +237,7 @@ async function scenario(browser, lang, typed = false, source = "") {
     for (const lang of ["fr", "en"]) {
       await scenario(browser, lang);
       await scenario(browser, lang, true);
+      await scenario(browser, lang, true, "", true);
     }
   } finally { await browser.close(); }
 })().catch(err => { console.error(err.message.slice(0, 500), err.stack?.slice(-500)); process.exitCode = 1; });

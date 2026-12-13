@@ -25,6 +25,7 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { performance } = require("perf_hooks");
 const { PROBE, watch, withProbe, wrapProps, CSP_LINE, CHROMIUM_ARGS } = require("./page_probe.cjs");
 
 const FRAME_URL = "https://preview.bird.invalid/canvas/frame"; // never resolved: answered from memory (route)
@@ -38,7 +39,14 @@ const SHOTS_BYTES = 160_000; // one JPEG for the model, base64 excluded (a large
 const started = Date.now();
 const out = { ok: true, widths: {}, errors: [], errors_total: 0, csp_blocked: [], csp_total: 0, network_blocked: [],
   clicks: { tried: 0, clicked: 0, errors: 0 }, external: [], vendor_missing: [], shot: null, shots: [], timed_out: false,
-  accept: [] };
+  accept: [], timing_ms: { launch: 0, capture: 0 } };
+
+// Keep stage timings on the driver side. The page can neither supply labels nor access the measurements.
+async function timed(stage, work) {
+  const start = performance.now();
+  try { return await work(); }
+  finally { out.timing_ms[stage] += Math.round(performance.now() - start); }
+}
 
 // the pictures (« shot », « shots ») go to a file of their own beside the input when the service names one
 // (``images_to``): its stdout keeps the last 64 000 characters only, which a screenshot alone can pass
@@ -160,11 +168,16 @@ async function measure(analysis, png, shrinkTo) {
 
 // a screenshot for the model: the page from its top (beyond the screen when it is longer), shrunk and as JPEG, read
 // in the blank analysis page (the checked page never sees it); null when it would be too large or time is short
-async function snap(page, analysis, width, deadline) {
-  const tall = await page.evaluate(() => Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight || 0))
-    .catch(() => 0);
+async function snap(page, analysis, width, deadline, measured) {
+  const { tall, atTop } = await page.evaluate(() => ({
+    tall: Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight || 0),
+    atTop: !window.scrollX && !window.scrollY,
+  })).catch(() => ({ tall: 0, atTop: false }));
   const height = Math.max(HEIGHT[width] || 800, Math.min(tall || 0, SHOT_MAX_H[width] || 1400));
-  const png = await page.screenshot({ type: "png", fullPage: true, clip: { x: 0, y: 0, width, height },
+  // Use the exact frame we measured when the entire light page fits in the viewport.
+  // Longer, scrolled and dark-mode pages must be captured separately.
+  const png = measured && atTop && height === HEIGHT[width] ? measured :
+    await page.screenshot({ type: "png", fullPage: true, clip: { x: 0, y: 0, width, height },
     timeout: Math.max(800, deadline - Date.now() - 800) });
   const jpeg = await analysis.evaluate(
     async ([b64, w]) => {
@@ -221,8 +234,8 @@ async function checkWidth(browser, analysis, input, html, libs, width, cc, deadl
     return { overflow: Math.max(0, Math.round(se.scrollWidth - window.innerWidth)), visible: vis,
       text: (document.body?.innerText || "").trim().length, ctx: (window.__probe?.ctx || []).slice() };
   });
-  const png = await page.screenshot({ type: "png", timeout: Math.max(1000, deadline - Date.now()) });
-  const m = await measure(analysis, png, input.shot === width ? Math.min(width, 640) : 0);
+  const png = await timed("capture", () => page.screenshot({ type: "png", timeout: Math.max(1000, deadline - Date.now()) }));
+  const m = await timed("capture", () => measure(analysis, png, input.shot === width ? Math.min(width, 640) : 0));
   const row = { painted: m.painted, overflow_px: state.overflow, visible: state.visible, text: state.text,
     context: state.ctx.includes("webgl2") ? "webgl2" : state.ctx.find((c) => /webgl/.test(c)) || state.ctx[0] || null };
   row.rendered = m.painted >= 0.003 || (state.visible > 0 && state.text > 0);
@@ -232,12 +245,12 @@ async function checkWidth(browser, analysis, input, html, libs, width, cc, deadl
   const asked = Array.isArray(input.shots) ? input.shots : [];
   if (asked.includes(width) && Date.now() < deadline - 2500) {
     try {
-      const light = await snap(page, analysis, width, deadline);
+      const light = await timed("capture", () => snap(page, analysis, width, deadline, png));
       if (light) out.shots.push({ width, scheme: "light", jpeg: light });
       if (input.dark === true && width === Math.min(...asked) && Date.now() < deadline - 2200) {
         await page.emulateMedia({ colorScheme: "dark" });
         await page.waitForTimeout(250);
-        const dark = await snap(page, analysis, width, deadline);
+        const dark = await timed("capture", () => snap(page, analysis, width, deadline));
         await page.emulateMedia({ colorScheme: "light" });
         if (dark && dark !== light) out.shots.push({ width, scheme: "dark", jpeg: dark });
       }
@@ -270,7 +283,7 @@ async function checkWidth(browser, analysis, input, html, libs, width, cc, deadl
         /* covered, moved or removed by an earlier click: not an error of the page */
       }
     }
-    await page.waitForTimeout(Math.min(300, Math.max(0, deadline - Date.now() - 1000)));
+    if (n || input.scripted) await page.waitForTimeout(Math.min(300, Math.max(0, deadline - Date.now() - 1000)));
     const after = await collected(page);
     const js = (list) => list.filter((e) => !NET_LINE.test(typeof e === "string" ? e : e.text)).length;
     out.clicks.errors = Math.max(js(after.errors.slice(before.msgs)), js(seen.errors.slice(before.page)), 0);
@@ -554,6 +567,8 @@ async function collected(page) {
   if (!b?.previewable || !b.html) fail("not_previewable", "this code has no page to show");
   out.external = (b.external || []).map((x) => String(x.name).slice(0, 80)).slice(0, 8);
   const html = withProbe(b.html, COLLECT + PROBE);
+  // Keep the entire observation window for delayed scripts, even when there is no button.
+  input.scripted = /<script\b|\son\w+\s*=|<iframe\b/i.test(b.html);
   const libs = libsFor(b, files, web);
   let pw;
   try {
@@ -569,8 +584,8 @@ async function collected(page) {
   const args = CHROMIUM_ARGS;
   let browser;
   try {
-    browser = await pw.chromium.launch({ executablePath: exe, args, headless: true, timeout: 8000,
-      env: { ...process.env, HOME: os.tmpdir() } });
+    browser = await timed("launch", () => pw.chromium.launch({ executablePath: exe, args, headless: true, timeout: 8000,
+      env: { ...process.env, HOME: os.tmpdir() } }));
   } catch (e) {
     fail("no_browser", `chromium did not start: ${String(e.message || e).split("\n")[0]}`);
   }

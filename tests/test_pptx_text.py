@@ -1,0 +1,222 @@
+"""Translate an existing deck with native content. Compare the package itself, not just extracted strings."""
+
+import io
+import re
+import zipfile
+
+import pytest
+from PIL import Image
+from pptx import Presentation
+from pptx.chart.data import CategoryChartData
+from pptx.enum.chart import XL_CHART_TYPE
+from pptx.enum.text import MSO_AUTO_SIZE
+from pptx.util import Inches, Pt
+
+from birds.canvas import pptx_text
+
+
+def _deck():
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    title = slide.shapes.add_textbox(Inches(.6), Inches(.2), Inches(9), Inches(1))
+    p = title.text_frame.paragraphs[0]
+    for text, bold in [("Résultats ", False), ("annuels", True)]:
+        run = p.add_run()
+        run.text, run.font.bold, run.font.size = text, bold, Pt(28)
+        run.font.name = "Liberation Sans"
+    group = slide.shapes.add_group_shape()
+    box = group.shapes.add_textbox(Inches(.65), Inches(1.3), Inches(8), Inches(.9))
+    p = box.text_frame.paragraphs[0]
+    p.add_run().text = "Voir "
+    link = p.add_run()
+    link.text = "la synthèse"
+    link.hyperlink.address = "https://example.invalid/synthese"
+    p.add_line_break()
+    p.add_run().text = "Chiffres & analyse"
+    table = slide.shapes.add_table(2, 2, Inches(.7), Inches(2.6), Inches(3.8), Inches(1.35)).table
+    table.cell(0, 0).text = "Trimestre"
+    table.cell(0, 1).text = "Ventes"
+    table.cell(1, 0).text = "T1"
+    table.cell(1, 1).text = "125"
+    img = io.BytesIO()
+    Image.new("RGB", (240, 120), "#347f78").save(img, "PNG")
+    slide.shapes.add_picture(img, Inches(.7), Inches(4.5), Inches(3.8))
+    data = CategoryChartData()
+    data.categories = ["Janvier", "Février"]
+    data.add_series("Chiffre d’affaires", (40, 85))
+    chart = slide.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, Inches(5), Inches(2.5), Inches(4.5),
+                                   Inches(4), data).chart
+    chart.has_title = True
+    chart.chart_title.text_frame.text = "Ventes mensuelles"
+    chart.has_legend = True
+    slide.notes_slide.notes_text_frame.text = "Présenter les résultats\nRépondre aux questions"
+    second = prs.slides.add_slide(prs.slide_layouts[6])
+    second.shapes.add_textbox(Inches(.8), Inches(1), Inches(8), Inches(1)).text = "Ventes"
+    out = io.BytesIO()
+    prs.save(out)
+    return out.getvalue()
+
+
+def _parts(data):
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        assert archive.testzip() is None
+        return {part: archive.read(part) for part in archive.namelist()}
+
+
+def _package(parts):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for key, raw in parts.items():
+            z.writestr(key, raw)
+    return buf.getvalue()
+
+
+TRANSLATED = {"Résultats annuels": "Annual results", "Voir ": "See ", "la synthèse": "the summary",
+              "Chiffres & analyse": "Figures & analysis", "Ventes": "Sales", "Trimestre": "Quarter",
+              "Ventes mensuelles": "Monthly sales", "Présenter les résultats": "Present the results",
+              "Répondre aux questions": "Answer questions"}
+
+
+def _translated(src):
+    units = pptx_text.map_text(src)
+    assert set(TRANSLATED) <= set(units.values())
+    return {k: TRANSLATED[v] for k, v in units.items() if v in TRANSLATED and k.startswith("s1.")}
+
+
+def test_real_deck_round_trip_changes_character_data_only():
+    data = _deck()
+    units = pptx_text.map_text(data)
+    assert "Janvier" not in units.values() and "Chiffre d’affaires" not in units.values()
+    assert units["s1.p1"] == "Résultats annuels" and units["s2.p1"] == "Ventes"
+    assert units["s1.notes.p1"] == "Présenter les résultats"
+    assert units["s1.chart1.p1"] == "Ventes mensuelles"
+    new = _translated(data)
+    out = pptx_text.replace_text(data, new)
+    assert pptx_text.map_text(out) == units | new
+    assert pptx_text.replace_text(out, new) == out
+    before, after = _parts(data), _parts(out)
+    assert before.keys() == after.keys()
+    changed = {k for k in before if before[k] != after[k]}
+    assert changed == {"ppt/slides/slide1.xml", "ppt/notesSlides/notesSlide1.xml", "ppt/charts/chart1.xml"}
+    for part in changed:
+        def masked(blob):
+            return re.sub(rb"(<a:t[^>]*>)[^<]*(</a:t>)", rb"\1\2", blob)
+
+        assert masked(before[part]) == masked(after[part])
+    reopened = Presentation(io.BytesIO(out))
+    slide = reopened.slides[0]
+    runs = slide.shapes[0].text_frame.paragraphs[0].runs
+    assert [(r.text, r.font.bold) for r in runs] == [("Annual ", False), ("results", True)]
+    assert all(r.font.name == "Liberation Sans" and r.font.size == Pt(28) for r in runs)
+    group = slide.shapes[1].shapes[0]
+    assert group.text == "See the summary\vFigures & analysis"
+    assert group.text_frame.paragraphs[0].runs[1].hyperlink.address == "https://example.invalid/synthese"
+    assert slide.shapes[2].table.cell(0, 1).text == "Sales"
+    assert slide.shapes[4].chart.chart_title.text_frame.text == "Monthly sales"
+    assert slide.shapes[4].chart.series[0].values == (40.0, 85.0)
+    assert reopened.slides[1].shapes[0].text == "Ventes"
+
+
+def test_preserves_slide_order_fields_xml_entities_and_nonstandard_parts():
+    parts = _parts(_deck())
+    order = "ppt/presentation.xml"
+    slides = re.findall(rb"<p:sldId [^>]+/>", parts[order])
+    parts[order] = parts[order].replace(b"".join(slides), b"".join(reversed(slides)))
+    part = "ppt/slides/slide2.xml"
+    field = (b'<a:fld id="{00000000-0000-0000-0000-000000000001}" type="slidenum"><a:t>2</a:t></a:fld>')
+    parts[part] = parts[part].replace(b"<a:t>Ventes</a:t></a:r>",
+        b'<a:t xml:space="preserve">&amp; A &gt; B</a:t></a:r>' + field +
+        b'<!-- <a:t>not visible</a:t> --><a:r><a:t><![CDATA[X < Y]]></a:t></a:r>')
+    parts["customXml/item42.xml"] = b"<data>untouched</data>"
+    data = _package(parts)
+    assert {k: v for k, v in pptx_text.map_text(data).items() if k.startswith("s1.")} == {
+        "s1.p1": "& A > B", "s1.p2": "X < Y"}
+    changes = {"s1.p1": "<Révision & 2> 🐦", "s1.p2": "Nouveau"}
+    out = pptx_text.replace_text(data, changes)
+    result = _parts(out)
+    assert field in result[part] and b"<!-- <a:t>not visible</a:t> -->" in result[part]
+    assert result["customXml/item42.xml"] == parts["customXml/item42.xml"]
+    assert pptx_text.map_text(out) == pptx_text.map_text(data) | changes
+
+
+def test_unknown_or_invalid_changes_are_atomic_and_unsafe_packages_refused():
+    data = _deck()
+    assert pptx_text.replace_text(data, {}) == data
+    assert pptx_text.replace_text(data, pptx_text.map_text(data)) == data
+    for changes in ({"s1.p1": "OK", "s99.p1": "No"}, {"s1.p1": ""}, {"s1.p1": "\x00"},
+                    {"s1.p1": 42}, {"s1.p1": "x" * 40_001}, ["no"]):
+        with pytest.raises(ValueError):
+            pptx_text.replace_text(data, changes)
+    parts = _parts(data)
+    xml = "ppt/slides/slide1.xml"
+    for invalid in (b"not an archive", _package({**parts, "ppt/vbaProject.bin": b"macro"}),
+                    _package({**parts, xml: b'<!DOCTYPE test [<!ENTITY x "no">]><test>&x;</test>'}),
+                    _package({**parts, "large": b"x" * 4_000_000})):
+        with pytest.raises(ValueError):
+            pptx_text.map_text(invalid)
+
+
+def test_styled_figures_and_literal_chart_legend():
+    parts = _parts(_deck())
+    slide, chart = "ppt/slides/slide2.xml", "ppt/charts/chart1.xml"
+    suffix = b'<a:r><a:rPr b="1"/><a:t>125</a:t></a:r><a:r><a:t>%</a:t></a:r>'
+    parts[slide] = parts[slide].replace(b"<a:t>Ventes</a:t></a:r>", b"<a:t>Total </a:t></a:r>" + suffix)
+    parts[chart] = re.sub(rb"<c:tx><c:strRef>.*?</c:strRef></c:tx>", b"<c:tx><c:v>Montants</c:v></c:tx>",
+                          parts[chart], count=1)
+    src = _package(parts)
+    changes = {key: {"Total 125%": "Yearly sales total 125%", "Montants": "Amounts"}[text]
+               for key, text in pptx_text.map_text(src).items() if text in ("Total 125%", "Montants")}
+    assert len(changes) == 2
+    out = _parts(pptx_text.replace_text(src, changes))
+    assert suffix in out[slide]
+    assert out[chart] == parts[chart].replace(b"<c:v>Montants</c:v>", b"<c:v>Amounts</c:v>")
+
+
+def _fixed_title():
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    box = slide.shapes.add_textbox(Inches(.6), Inches(.8), Inches(7.15), Inches(2.1))
+    frame = box.text_frame
+    frame.auto_size = MSO_AUTO_SIZE.NONE
+    frame.word_wrap = True
+    frame.margin_top = frame.margin_bottom = frame.margin_left = frame.margin_right = 0
+    p = frame.paragraphs[0]
+    p.line_spacing = Pt(72)
+    title = p.add_run()
+    title.font.name, title.font.bold, title.font.size = "Arial", True, Pt(60)
+    title.text = "Six services for the finance team"
+    buf = io.BytesIO()
+    prs.save(buf)
+    return buf.getvalue()
+
+
+def test_fit_adjusts_only_the_size_of_a_translated_title_that_overflows_a_fixed_box():
+    before = _fixed_title()
+    part = "ppt/slides/slide1.xml"
+    raw = _parts(before)[part]
+    title = b"Six services for the finance team"
+    short = pptx_text.replace_text(before, {"s1.p1": "Six services"})
+    assert _parts(short)[part] == raw.replace(title, b"Six services")
+    value = "Six services pour l'équipe financière"
+    fitted = pptx_text.replace_text(before, {"s1.p1": value})
+    assert _parts(fitted)[part] == raw.replace(title, value.encode("ascii", "xmlcharrefreplace")).replace(
+        b'sz="6000"', b'sz="5850"')
+    assert pptx_text.map_text(fitted) == {"s1.p1": value}
+    with pytest.raises(ValueError, match="fixed PowerPoint box"):
+        pptx_text.replace_text(before, {"s1.p1": value * 5})
+
+
+@pytest.mark.parametrize(("label", "body"), [
+    ("Prévision — ", "Les prévisions sont revues chaque lundi."),
+    ("Rapport — ", "À la fin du mois, les équipes font le point."),
+])
+def test_styled_label_does_not_swallow_words_from_the_translated_body(label, body):
+    parts = _parts(_deck())
+    part = "ppt/slides/slide2.xml"
+    parts[part] = parts[part].replace(
+        b"<a:t>Ventes</a:t></a:r>",
+        '<a:rPr b="1"/><a:t>Customer reporting — </a:t></a:r><a:r><a:t>Staff updates it monthly.</a:t></a:r>'.encode(),
+    )
+    out = pptx_text.replace_text(_package(parts), {"s2.p1": label + body})
+    runs = Presentation(io.BytesIO(out)).slides[1].shapes[0].text_frame.paragraphs[0].runs
+    assert [(r.text, r.font.bold) for r in runs] == [(label, True), (body, None)]

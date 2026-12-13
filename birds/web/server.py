@@ -69,6 +69,7 @@ from .settings import ENERGY_SOURCES, Settings
 
 STATIC_DIR = Path(__file__).parent / "static"
 SITE_DIR = Path(__file__).resolve().parents[2] / "site"  # corporate site, served under /a-propos/
+FILM_URL = "/films/petits-robots-hd-v1.mp4"
 
 
 class _PageGZip:
@@ -2721,8 +2722,22 @@ def create_app(
         lang = assets.page_lang(request.headers.get("accept-language"))
         return HTMLResponse(assets.index_html(lang=lang), headers={"Vary": "Accept-Language"})
 
+    # Vercel serves this one versioned asset directly from public/, outside the function.
+    # Serve exactly the same file with byte-range support in local checkouts.
+    film_path = SITE_DIR.parent / "public" / FILM_URL.lstrip("/")
+    if film_path.is_file():
+        @app.api_route(FILM_URL, methods=["GET", "HEAD"], include_in_schema=False)
+        def local_film():
+            return FileResponse(film_path, media_type="video/mp4", headers={"Cache-Control": assets.IMMUTABLE})
+
+    @app.api_route("/static/media/petits-robots.mp4", methods=["GET", "HEAD"], include_in_schema=False)
+    def previous_film():
+        return RedirectResponse(FILM_URL, status_code=307)
+
     @app.api_route("/static/v/{ver}/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
     def static_versioned(ver: str, path: str):
+        if path == "media/petits-robots.mp4":
+            return previous_film()
         if path == assets.BUNDLE:  # the first screen's style sheets, as one file
             cache = assets.IMMUTABLE if assets.served(ver) else "no-cache"
             return PlainTextResponse(assets.bundle_css(), media_type="text/css", headers={"Cache-Control": cache})
@@ -2815,7 +2830,7 @@ def create_app(
         import mimetypes
         import re as _re
 
-        from fastapi.responses import RedirectResponse, Response
+        from fastapi.responses import Response
 
         site_root = SITE_DIR.resolve()
         # the site is written for its own domain (links like "/demarche", "/assets/site.css"): under /a-propos/

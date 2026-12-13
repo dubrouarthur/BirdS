@@ -62,7 +62,10 @@ def review(llm, check, ctx, report):
     card = report["card"]
     shots = check.shots[:3]
     card["review_state"] = "skipped"
-    if not shots or ctx.cancel.is_set() or ctx.seconds_left() < 24 or not hasattr(llm, "chat"):
+    # A slow browser may have taken a picture while the page was still loading.
+    # Keep the partial measurements and thumbnail, but skip a verdict on this frame.
+    if (not shots or check.timed_out or ctx.cancel.is_set()
+            or ctx.seconds_left() < 24 or not hasattr(llm, "chat")):
         return
     card["review_state"] = "unavailable"
     deadline = time.monotonic() + min(15, ctx.seconds_left() - 10)
@@ -74,7 +77,7 @@ def review(llm, check, ctx, report):
     messages = [{"role": "system", "content": REVIEW}, {"role": "user", "content": content}]
     try:
         kind = router.structured_kind(llm, deadline=min(deadline, time.monotonic() + 3))
-        if ctx.cancel.is_set():
+        if ctx.cancel.is_set() or time.monotonic() >= deadline:
             return
         out = llm.chat(messages, 96, deadline=deadline, cancel=ctx.cancel, thinking=False,
                        extra={"temperature": 0, **router.structured_extra(kind, SCHEMA)})
@@ -82,7 +85,10 @@ def review(llm, check, ctx, report):
                  if type(out.get(k)) in (int, float) and out[k] >= 0}
         if usage:
             report["review_usage"] = usage
-        if ctx.cancel.is_set() or out.get("finish_reason") in ("length", "error"):
+        # A filtered or late generation can contain valid JSON. Keep its cost,
+        # but do not count any view as inspected. Some clients omit the reason.
+        if (ctx.cancel.is_set() or time.monotonic() >= deadline or out.get("refusal")
+                or out.get("finish_reason") not in (None, "stop")):
             return
         parsed = json.loads(out["text"])
         if not isinstance(parsed, dict) or set(parsed) != {"issues"}:

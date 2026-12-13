@@ -2502,8 +2502,9 @@ class Viewer {
       }
     } catch (err) {
       if (adding) return err.message;
-      const offline = draft && (err instanceof TypeError || err.status >= 500);
-      const text = offline ? fill(w.unsaved, { cell: draft.key }) : String(err.message || err);
+      // A truncated 200 response fails in response.json() before the patch can be recorded.
+      const unsaved = draft && this.drafts.has(draft.key) && (err instanceof TypeError || err instanceof SyntaxError || err.status >= 500);
+      const text = unsaved ? fill(w.unsaved, { cell: draft.key }) : String(err.message || err);
       if (!draft || !this.root?.isConnected) return toast(text, "error");
       this.draftAlert?.remove();
       this.draftAlert = h("p", { class: "wb-delivered", role: "alert" }, icon("alert"), h("span", { text }));

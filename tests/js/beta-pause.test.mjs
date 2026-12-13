@@ -74,8 +74,10 @@ test("the film plays on request with inline controls and stops on close", () => 
 });
 
 test("the film and its poster are served from Bird's own origin, loaded only with the dialog", () => {
-  for (const f of [BETA_FILM.src, BETA_FILM.poster]) assert.ok(existsSync(static_(f)), f);
-  assert.ok(statSync(static_(BETA_FILM.src)).size < 2_300_000);
+  assert.ok(existsSync(static_(BETA_FILM.poster)));
+  assert.match(BETA_FILM.src, /^\/films\/petits-robots-hd-v\d+\.mp4$/);
+  const film = new URL("../../public" + BETA_FILM.src, import.meta.url);
+  assert.ok(statSync(film).size < 40_000_000);
   const app = readFileSync(static_("app.js"), "utf8");
   assert.ok(app.includes('import("./beta-pause.js")') && !app.includes('from "./beta-pause.js"'));
   assert.ok(!app.includes(BETA_FILM.src));

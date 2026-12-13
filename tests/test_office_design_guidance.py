@@ -95,6 +95,8 @@ def test_native_tools_and_localised_skills_offer_distinct_optional_compositions(
         assert [p.parent.name for p in guides] == [WRITERS[name]]
         guide = guides[0].read_text(encoding="utf-8")
         assert offered in guide and len(guide) < 2600
+        if name == "make_deck":
+            assert "d.bullets" in guide and "pass the full list in order" in description
         assert "Optional theme=" in description and "Preserve branding on edits" in description
         assert ("facultatifs" in guide and "Préserve la charte" in guide if lang == "fr"
                 else "Optional" in guide and "Preserve branding" in guide)
@@ -112,8 +114,19 @@ def test_native_deck_limits_and_revision_target_match_the_writer(tmp_path):
     guide = fn["description"]
     assert f"at least {deckrender.MIN_CONTENT} content slides" in guide
     assert "excluding cover, sections, closing and sources" in guide
-    for role in ("title", "item", "cell", "message"):
-        assert f"{role} {birddeck.MAX_WORDS[role]}" in guide
+    assert "Keep requested wording and complete lists visible" in guide
+    bullets = next(line for line in guide.splitlines() if line.startswith("d.bullets("))
+    assert "Long lists may span slides" in bullets
+    assert not re.search(r"\d+\s*(?:-|to|items?)", bullets)
+    brief = "Crée un bilan en 2 diapositives. Termine par une recommandation pour T3."
+    hint = deckrender.draft_hint(brief)
+    assert "T3" in hint and "d.bullets" in hint
+    slides = [{"layout": "cover"}, {"layout": "chart"}, {"layout": "closing"}]
+    fixes = [*deckrender.structure_problems(brief, {"slides": slides}),
+             *deckrender.structure_problems(brief, {"slides": slides[:2]})]
+    assert len(fixes) == 2 and all("T3" in fix for fix in fixes)
+    for instruction in (guide, hint, *fixes):
+        assert not re.search(r"Word limits|\d+\s+words?\b", instruction, re.I)
     assert "Omit path" in fn["parameters"]["properties"]["replace"]["description"]
     deck = birddeck.Deck("Arbres de Noël", folder=str(tmp_path))
     deck.source(1, "Exemple", "https://example.org")

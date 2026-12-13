@@ -18,7 +18,6 @@ import re
 
 ROUNDS = 2  # fix rounds per turn; then the deck is built and what is left is said
 MIN_CONTENT = 6  # content slides of a presentation when the person asked for no number
-MAX_CONTENT = 10
 THIN_WORDS = 6  # a slide whose bullets hold fewer words than this says nothing
 _HOLDER = re.compile(r"(?is)^[\s\W_]*(?:(?:todo|tbd|tbc|n/?a|lorem\s+ipsum\b.*|contenu|content|placeholder|"
                      r"sous[- ]?titre|subtitle|titre|title|texte|text|[àa]\s+compl[ée]ter|to\s+be\s+completed|"
@@ -52,10 +51,13 @@ def _words(texts: list[str]) -> int:
     return sum(len(re.findall(r"\w+", t, flags=re.UNICODE)) for t in texts)
 
 
-def defects(args: dict, total: int | None = None) -> list[str]:
+def defects(args: dict, total: int | None = None, *, suggestions: list[str] | None = None) -> list[str]:
     """What is wrong with the deck as called, in the model's terms (slide numbers as it gave them, 1-based)."""
     out: list[str] = []
+    advice = out if suggestions is None else suggestions
     slides = [s for s in args.get("slides") or [] if isinstance(s, dict)]
+    if not slides:
+        out.append("the deck has no content: include the requested slides")
     if holder(args.get("title")):
         out.append("the deck's title is empty or a placeholder: give the real title")
     sub = args.get("subtitle")
@@ -73,28 +75,22 @@ def defects(args: dict, total: int | None = None) -> list[str]:
             out.append(f"slide {i} has no real title")
         if not good:
             out.append(f"slide {i} (« {title[:50]} ») has only a title" + (
-                " (its bullets are placeholders)" if raw else "") + ": write its 3 to 5 bullets")
+                " (its bullets are placeholders)" if raw else "") + ": add the missing content")
         elif len(raw) != len(good):
             out.append(f"slide {i} (« {title[:50]} ») holds a placeholder bullet (« … », « à compléter »): replace "
                        "it with real content or remove it")
         elif len(good) < 2 or _words(good) < THIN_WORDS:
-            out.append(f"slide {i} (« {title[:50]} ») is thin ({len(good)} bullet{'s' if len(good) > 1 else ''}, "
-                       f"{_words(good)} words): 3 to 5 bullets, each a concrete fact (a date, a figure, a name)")
+            advice.append(f"slide {i} (« {title[:50]} ») is thin ({len(good)} bullet{'s' if len(good) > 1 else ''}, "
+                       f"{_words(good)} words): check whether the point needs more evidence")
         key = " ".join(re.findall(r"\w+", title.lower(), flags=re.UNICODE))
         if key and key in seen:
-            out.append(f"slides {seen[key]} and {i} have the same title (« {title[:50]} »): merge them or name "
+            advice.append(f"slides {seen[key]} and {i} have the same title (« {title[:50]} »): merge them or name "
                        "what each one adds")
         elif key:
             seen[key] = i
-    if not total and len(slides) < MIN_CONTENT:
-        out.append(f"the deck holds {len(slides)} content slide{'s' if len(slides) != 1 else ''}: a presentation is "
-                   f"a title slide (made from `title`), {MIN_CONTENT} to {MAX_CONTENT} content slides and a closing "
-                   "slide with the key takeaways. If the person asked for a number of slides, give it as `total`; "
-                   "otherwise plan the outline, gather what is missing with your tools (several sources, not one "
-                   "card) and give the full deck. If your tools gave no more, keep to the facts you hold and give "
-                   "each one its slide (what it is, where, who and why, when, the key figures, what it is today, "
-                   "the takeaways), 2 to 4 bullets each: never an invented figure, and never another kind of file "
-                   "(the person asked for slides)")
+    if slides and not total and len(slides) < MIN_CONTENT:
+        advice.append(f"the deck holds {len(slides)} content slide{'s' if len(slides) != 1 else ''}. Check coverage "
+                      "against the request and its `total`. Never add filler.")
     return out
 
 
@@ -125,9 +121,10 @@ def review(args: dict, ctx, total: int | None = None) -> tuple[dict, str]:
     left in this turn (``ctx.deck_rounds``)."""
     from birds.harness.guard import ToolError
 
-    found = defects(args, total)
+    advice: list[str] = []
+    found = defects(args, total, suggestions=advice)
     if not found:
-        return args, ""
+        return args, (" Optional design feedback. No retry needed. " + "; ".join(advice[:3])) if advice else ""
     done = int(getattr(ctx, "deck_rounds", 0) or 0)
     # Production, 11/12/2026 (« Fais une présentation sur la tour Eiffel »): the model sent the SAME 5-slide deck
     # three times; the third identical call was stopped by the loop's repetition guard and the person got no deck
@@ -145,7 +142,7 @@ def review(args: dict, ctx, total: int | None = None) -> tuple[dict, str]:
         raise ToolError("the deck is not ready, nothing was built. Fix these and call make_slides again with the "
                         "whole deck:\n- " + "\n- ".join(found[:12]) + last)
     fixed, removed = clean(args)
-    left = defects(fixed, total)
+    left = defects(fixed, total, suggestions=[])
     note = ""
     if removed:
         note += " Removed before building: " + "; ".join(removed[:8]) + "."

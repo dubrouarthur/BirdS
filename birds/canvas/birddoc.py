@@ -34,6 +34,7 @@ import json
 import os
 import re
 from decimal import Decimal
+from itertools import islice
 
 from docx import Document
 from docx.enum.section import WD_ORIENT
@@ -96,8 +97,8 @@ KINDS = {  # page margins (cm): top, bottom, left, right
     "cv": (1.3, 1.2, 1.4, 1.4), "contract": (2.3, 2.2, 2.5, 2.5),
 }  # fmt: skip
 PAGE_W, PAGE_H = 21.0, 29.7
-MAX = {"title": 16, "heading": 14, "para": 170, "item": 45, "items": 10, "cell": 40, "cols": 8, "rows": 60,
-       "kpis": 4, "fields": 30, "quote": 70, "callout": 80}  # fmt: skip
+# Word reflows prose and paginates lists and tables. Bound expansion of generated data, not editorial style.
+MAX = {"items": 480, "cols": 8, "table_cells": 480, "chart_values": 4_096, "text_chars": 1_000_000}
 FIELD = re.compile(r"\{\{\s*([^{}]{1,60}?)\s*\}\}")
 REFERENCE = re.compile(r"\[([0-9]{1,5})\]")
 PLACEHOLDER = re.compile(
@@ -401,6 +402,7 @@ class Doc:
         self.w = WORDS[self.lang]
         self.folder = folder
         self.problems: list[str] = []
+        self._text_chars = 0
         if kind not in KINDS:
             self.problems.append(f"Doc: unknown kind {kind!r}; use one of {', '.join(KINDS)}")
             kind = "report"
@@ -444,8 +446,8 @@ class Doc:
         self._setup()
         if not self.title:
             self.problems.append("Doc: the document has no title (Doc(title, …))")
-        self._check("Doc", "title", self.title, MAX["title"])
-        self._check("Doc", "subtitle", self.subtitle, 30)
+        self._check("Doc", "title", self.title)
+        self._check("Doc", "subtitle", self.subtitle)
 
     # ------------------------------------------------------------ files the harness put in the folder
 
@@ -593,8 +595,12 @@ class Doc:
     def _where(self, kind: str) -> str:
         return f"block {len(self.blocks) + 1} ({kind})"
 
-    def _check(self, where: str, what: str, text, max_words: int) -> None:
-        t = FIELD.sub("F", str(text or ""))
+    def _check(self, where: str, what: str, text) -> None:
+        raw = str(text or "")
+        self._text_chars += len(raw)
+        if self._text_chars > MAX["text_chars"]:
+            raise DocError(f"{where}: document exceeds the {MAX['text_chars']} character budget; split it into files")
+        t = FIELD.sub("F", raw)
         # A reference belongs to its sentence, even in the middle of a paragraph. Keep the
         # marker there, register its source and exclude only numeric markers from placeholder checks.
         if "[" in t:
@@ -608,8 +614,6 @@ class Doc:
             self.problems.append(f"{where}: {what} holds « {m.group(0)} », a placeholder: write the real text; a fact "
                                  "about the person you were not given (name, address, company, date, figure of "
                                  "theirs) is a field: {{Nom de la société}}")  # fmt: skip
-        if _words(t) > max_words:
-            self.problems.append(f"{where}: {what} has {_words(t)} words, at most {max_words}: split or shorten it")
 
     def _runs(self, p, text, size=None, color=None, bold=False, italic=False) -> None:
         """``text`` into ``p``: **bold** spans and {{fields}} (highlighted, bracketed: the person fills them in)."""
@@ -717,7 +721,7 @@ class Doc:
         if self.kind not in ("report", "memo"):
             self.problems.append(f"{where}: a {self.kind} has no cover (reports and memos only)")
             return
-        self._check(where, "kicker", kicker, 12)
+        self._check(where, "kicker", kicker)
         self._has_cover = True
         if self.editorial or summary:
             self._front_page(where, kicker, facts, image, summary)
@@ -748,11 +752,11 @@ class Doc:
                 used = m["id"]
         foot = self._p()
         foot.paragraph_format.space_before = Pt(250 if not image else 18)
-        rows = [(str(a), str(b)) for a, b in (facts or [])][:5] or [("Date", self.date)]
+        rows = [(str(a), str(b)) for a, b in (facts or [])] or [("Date", self.date)]
         if not any(a.lower() == "date" for a, _ in rows) and len(rows) < 5:
             rows.append(("Date", self.date))
         for label, value in rows:
-            self._check(where, "fact", value, 14)
+            self._check(where, "fact", value)
             fp = self._p()
             fp.paragraph_format.space_after = Pt(2)
             self._runs(fp, label.upper() + "   ", SIZE["meta"], self.c["muted"], bold=True)
@@ -765,7 +769,7 @@ class Doc:
         # A photograph can take up the upper half of the page. A text-only opening gives the hierarchy
         # to the title and the finding. No absolute coordinates or white text on a floating background.
         used = None
-        rows = [(str(a), str(b)) for a, b in (facts or [])][:5]
+        rows = [(str(a), str(b)) for a, b in (facts or [])]
         if not any(a.casefold() == "date" for a, _ in rows) and len(rows) < 5:
             rows.append(("Date", self.date))
         if image and (m := self._image(where, image)):
@@ -785,10 +789,10 @@ class Doc:
         if self.subtitle:
             self._runs(self._p("Subtitle"), self.subtitle)
         if summary:
-            self._check(where, "summary", summary, 60)
+            self._check(where, "summary", summary)
             self._runs(self._p(), summary, 12, self.c["ink"])
         for i, (label, value) in enumerate(rows):
-            self._check(where, "fact", value, 14)
+            self._check(where, "fact", value)
             p = self._p()
             p.paragraph_format.space_before = Pt(18 if used or summary else 40) if i == 0 else Pt(0)
             p.paragraph_format.space_after = Pt(4)
@@ -853,7 +857,7 @@ class Doc:
         if level not in (1, 2, 3):
             self.problems.append(f"{where}: level {level}, use 1, 2 or 3")
             level = 1
-        self._check(where, "heading", text, MAX["heading"])
+        self._check(where, "heading", text)
         if not str(text or "").strip():
             self.problems.append(f"{where}: an empty heading")
         prev = [b for b in self.blocks if b["kind"] == "heading"]
@@ -898,13 +902,13 @@ class Doc:
         return p
 
     def para(self, text: str, source=None, align: str = "left") -> None:
-        """A paragraph of real sentences (≤ 170 words): **bold** for the key words, {{field}} for what the person
+        """A paragraph of real sentences: **bold** for the key words, {{field}} for what the person
         fills in. ``align``: left | justify | center."""
         self._para(text, source, align, lead=False)
 
     def _para(self, text, source, align, *, lead: bool, image=None) -> None:
         where = self._where("lead" if lead else "para")
-        self._check(where, "paragraph", text, 70 if lead else MAX["para"])
+        self._check(where, "paragraph", text)
         if not str(text or "").strip():
             self.problems.append(f"{where}: an empty paragraph")
         if lead and "Lead" not in self.doc.styles:
@@ -930,10 +934,14 @@ class Doc:
     def timeline(self, events: list, source=None) -> None:
         """Paired dates and events in the author's order. Each milestone stays together across page breaks."""
         where = self._where("timeline")
-        rows = list(events or [])
-        if not 2 <= len(rows) <= 16 or any(not isinstance(x, (list, tuple)) or len(x) != 2 or
-                                         not all(str(v or "").strip() for v in x) for x in rows):
-            self.problems.append(f"{where}: use 2 to 16 (date, event) pairs, each with a date and a description")
+        max_events = MAX["table_cells"] // 2
+        rows = list(islice(events or [], max_events + 1))
+        if len(rows) > max_events:
+            self.problems.append(f"{where}: more than {max_events} events; split the timeline into sections")
+            return
+        if not rows or any(not isinstance(x, (list, tuple)) or len(x) != 2 or
+                           not all(str(v or "").strip() for v in x) for x in rows):
+            self.problems.append(f"{where}: use (date, event) pairs, each with a date and a description")
             return
         t = self.doc.add_table(rows=len(rows), cols=2)
         t.alignment = WD_TABLE_ALIGNMENT.CENTER
@@ -944,8 +952,8 @@ class Doc:
         _widths(t, [date_w, self.text_w - date_w])
         for row, (date, event) in zip(t.rows, rows, strict=True):
             _no_split(row)
-            self._check(where, "date", date, 8)
-            self._check(where, "event", event, 45)
+            self._check(where, "date", date)
+            self._check(where, "event", event)
             left, right = (c.paragraphs[0] for c in row.cells)
             left.paragraph_format.space_after = right.paragraph_format.space_after = Pt(0)
             self._runs(left, date, SIZE["body"], self.c["accent"], bold=True)
@@ -954,15 +962,16 @@ class Doc:
         self._block("timeline", text=" ".join(f"{date} {event}" for date, event in rows))
 
     def bullets(self, items: list, numbered: bool = False, source=None) -> None:
-        """A list (2-10 items, each ≤ 45 words): a string, or (label, text) shown « **label** — text »."""
+        """A native list of strings or (label, text) pairs shown « **label** — text »."""
         where = self._where("bullets")
-        items = list(items or [])
+        items = list(islice(items or [], MAX["items"] + 1))
         if not 1 <= len(items) <= MAX["items"]:
-            self.problems.append(f"{where}: {len(items)} items, 1 to {MAX['items']}")
+            self.problems.append(f"{where}: use 1 to {MAX['items']} items per list; split longer lists into sections")
+            return
         texts = []
-        for it in items[: MAX["items"]]:
+        for it in items:
             label, text = (it[0], it[1]) if isinstance(it, (list, tuple)) and len(it) >= 2 else ("", it)
-            self._check(where, "item", f"{label} {text}", MAX["item"])
+            self._check(where, "item", f"{label} {text}")
             p = self._p("List Number" if numbered else "List Bullet")
             if label:
                 self._runs(p, str(label), bold=True)
@@ -977,9 +986,9 @@ class Doc:
         self._block("bullets", items=texts, words=_written_words(texts))
 
     def callout(self, text: str, kind: str = "key", title: str = "", source=None) -> None:
-        """A framed box: ``kind`` key (the message to remember) | note | warning; ≤ 80 words."""
+        """A framed box: ``kind`` key (the message to remember) | note | warning."""
         where = self._where("callout")
-        self._check(where, "callout", f"{title} {text}", MAX["callout"])
+        self._check(where, "callout", f"{title} {text}")
         color = {"warning": "C27A2C", "note": self.c["muted"]}.get(kind, self.c["accent"])
         t = self.doc.add_table(rows=1, cols=1)
         t.alignment = WD_TABLE_ALIGNMENT.CENTER
@@ -1002,7 +1011,7 @@ class Doc:
     def quote(self, text: str, author: str = "", source=None) -> None:
         """A real quotation, with its author (never one you are not sure of)."""
         where = self._where("quote")
-        self._check(where, "quote", text, MAX["quote"])
+        self._check(where, "quote", text)
         p = self._p()
         ppr = p._p.get_or_add_pPr()
         _borders(ppr, "pBdr", {"left": (18, self.c["accent"], 12)})
@@ -1024,13 +1033,39 @@ class Doc:
     # ------------------------------------------------------------ figures: key figures, tables, charts, pictures
 
     def kpis(self, items: list, source=None) -> None:
-        """2-4 key figures side by side: (value, label) or (value, label, context), the value as written
-        (« 1 240 », « +8 % », « 42 k€ »)."""
+        """Key figures, at most four across: (value, label) or (value, label, context)."""
         where = self._where("kpis")
-        items = [tuple(x) for x in items or [] if isinstance(x, (list, tuple)) and len(x) >= 2]
-        if not 2 <= len(items) <= MAX["kpis"]:
-            self.problems.append(f"{where}: {len(items)} key figures, 2 to {MAX['kpis']}")
-            items = items[: MAX["kpis"]] or [("—", "—")]
+        items = list(islice(items or [], MAX["table_cells"] + 1))
+        if not items or len(items) > MAX["table_cells"]:
+            self.problems.append(f"{where}: use 1 to {MAX['table_cells']} key figures per group")
+            return
+        if any(not isinstance(x, (list, tuple)) or len(x) not in (2, 3) for x in items):
+            self.problems.append(f"{where}: each key figure needs a value and label, with optional context")
+            return
+        blank = [str(it[0]) for it in items if FIELD.search(str(it[0])) and not re.search(r"\d", FIELD.sub("", str(it[0])))]
+        if blank:
+            self.problems.append(f"{where}: « {blank[0]} » as a key figure is no figure — kpis show figures you have "
+                                 "(given or read by a tool); without them leave kpis out and say it in a sentence "
+                                 "with a field where the person writes their figure")  # fmt: skip
+        # Balance the rows (e.g. 3+2 rather than 4+1) and let Word break between them.
+        rows = (len(items) + 3) // 4
+        width, extra = divmod(len(items), rows)
+        start = 0
+        for i in range(rows):
+            stop = start + width + (i < extra)
+            if start:
+                gap = self._p()
+                gap.paragraph_format.line_spacing = Pt(3)
+                gap.paragraph_format.space_after = Pt(0)
+            self._kpi_row(where, items[start:stop])
+            start = stop
+        self._source_line(self._cite(where, source))
+        if not self._cite(where, source):
+            self._p().paragraph_format.space_after = Pt(4)
+        labels = [" ".join(str(x) for x in it) for it in items]
+        self._block("kpis", items=labels, words=_written_words(labels))
+
+    def _kpi_row(self, where, items):
         t = self.doc.add_table(rows=1, cols=len(items))
         t.alignment = WD_TABLE_ALIGNMENT.CENTER
         t.autofit = False
@@ -1039,16 +1074,11 @@ class Doc:
         _borders(tblPr, "tblBorders", {"insideV": (24, "FFFFFF"), "top": None, "bottom": None, "left": None,
                                        "right": None, "insideH": None})  # fmt: skip
         _widths(t, [self.text_w / len(items)] * len(items))
-        blank = [str(it[0]) for it in items if FIELD.search(str(it[0])) and not re.search(r"\d", FIELD.sub("", str(it[0])))]
-        if blank:
-            self.problems.append(f"{where}: « {blank[0]} » as a key figure is no figure — kpis show figures you have "
-                                 "(given or read by a tool); without them leave kpis out and say it in a sentence "
-                                 "with a field where the person writes their figure")  # fmt: skip
         for i, it in enumerate(items):
             value, label = str(it[0]), str(it[1])
             context = str(it[2]) if len(it) > 2 else ""
-            self._check(where, "value", value, 4)
-            self._check(where, "label", f"{label} {context}", 16)
+            self._check(where, "value", value)
+            self._check(where, "label", f"{label} {context}")
             cell = t.cell(0, i)
             _shade(cell, self.c["tint"])
             p = cell.paragraphs[0]
@@ -1061,28 +1091,28 @@ class Doc:
                 c = cell.add_paragraph()
                 c.paragraph_format.space_after = Pt(0)
                 self._runs(c, context, SIZE["meta"], self.c["muted"])
-        self._source_line(self._cite(where, source))
-        if not self._cite(where, source):
-            self._p().paragraph_format.space_after = Pt(4)
-        labels = [" ".join(str(x) for x in it) for it in items]
-        self._block("kpis", items=labels, words=_written_words(labels))
 
     def table(self, header: list, rows: list, title: str = "", total: bool | str = False, widths: list | None = None,
               source=None, note: str = "") -> None:  # fmt: skip
         """A real Word table: ``header`` the column names, ``rows`` lists of cells (numbers as numbers: 42000 shows
         « 42 000 », right-aligned), ``title`` its caption (« Tableau 2 — Budget par poste »), ``total`` True: a total
         row summing numeric columns, including amounts such as « 80 000 € » with a consistent unit. The first
-        column holds the total's label. ``widths`` relative widths. ≤ 8 columns, ≤ 60 rows. The header repeats."""
+        column holds the total's label. ``widths`` relative widths. ≤ 8 columns, ≤ 480 data cells. The header repeats."""
         where = self._where("table")
         header = [str(h) for h in header or []]
         rows = [list(r) for r in rows or [] if isinstance(r, (list, tuple))]
         if not 1 <= len(header) <= MAX["cols"]:
             self.problems.append(f"{where}: {len(header)} columns, 1 to {MAX['cols']}")
+            return
         if not rows:
             self.problems.append(f"{where}: a table needs rows")
-        if len(rows) > MAX["rows"]:
-            self.problems.append(f"{where}: {len(rows)} rows, at most {MAX['rows']} (a long list goes in a workbook)")
-            rows = rows[: MAX["rows"]]
+        # A narrow appendix flows onto subsequent pages. Bound the total work by
+        # the same cell budget as the original 60 rows × 8 columns.
+        max_rows = MAX["table_cells"] // len(header)
+        if len(rows) > max_rows:
+            self.problems.append(f"{where}: {len(rows)} rows, at most {max_rows} for {len(header)} columns. "
+                                 "Split the table into sections with their own headings")
+            return
         for i, r in enumerate(rows, 1):
             if len(r) != len(header):
                 self.problems.append(f"{where}: row {i} has {len(r)} cells for {len(header)} columns")
@@ -1091,14 +1121,13 @@ class Doc:
         if cells and empty > cells / 3:
             self.problems.append(f"{where}: {empty} of {cells} cells are empty or « — »: keep the columns you can "
                                  "fill, or write a field {{…}} where the person fills a value in")  # fmt: skip
-        # rows named by fields (« [Action 1] | [Date] | [Résultat] ») are a form, not content; real rows whose
-        # values the person fills in (« Accueil | {{heures}} ») are a table they asked for (live 12/12/2026)
-        if rows and sum(1 for r in rows if r and _only_field(str(r[0]))) > len(rows) / 2:
+        # A reusable form can be built as a memo. A report should have some actual data in the row labels.
+        if self.kind == "report" and rows and sum(1 for r in rows if r and _only_field(str(r[0]))) > len(rows) / 2:
             self.problems.append(f"{where}: the rows are named by fields: a grid of blanks is a form, not content — "
                                  "name the rows yourself (the usual items, activities, steps) and keep a field only "
                                  "for a value the person alone has, or leave the table out")  # fmt: skip
         for h in header:
-            self._check(where, "header", h, 8)
+            self._check(where, "header", h)
         columns = [[r[j] for r in rows if j < len(r)] for j in range(len(header))]
         totals = [_column_total(header[j], col, self.lang) if total and j else "" for j, col in enumerate(columns)]
         if total and not any(totals):
@@ -1111,7 +1140,7 @@ class Doc:
             totals[0] = str(total) if isinstance(total, str) else self.w["total"]
         if title:
             self._n["table"] += 1
-            self._check(where, "title", title, 16)
+            self._check(where, "title", title)
             cp = self._p("Caption")
             self._runs(cp, f"{self.w['table']} {self._n['table']} — {title}")
         n_rows = len(rows) + 1 + (1 if total else 0)
@@ -1127,8 +1156,7 @@ class Doc:
                   for j, col in enumerate(columns)]
         tot = float(sum(ws)) or 1.0
         _widths(t, [self.text_w * wj / tot for wj in ws])
-        for j, h in enumerate(header):
-            c = t.cell(0, j)
+        for j, (h, c) in enumerate(zip(header, t.rows[0].cells, strict=True)):
             _shade(c, self.c["head"])
             p = c.paragraphs[0]
             p.paragraph_format.space_after = Pt(0)
@@ -1137,12 +1165,12 @@ class Doc:
         if self.editorial:
             _no_split(t.rows[0])
         _header_row(t.rows[0])
-        for i, r in enumerate(rows, 1):
-            _no_split(t.rows[i])
-            for j in range(len(header)):
+        # Table.cell walks the whole grid on each access. Resolve each row once.
+        for i, (r, row) in enumerate(zip(rows, t.rows[1:len(rows) + 1], strict=True), 1):
+            _no_split(row)
+            for j, c in enumerate(row.cells):
                 v = r[j] if j < len(r) else ""
-                self._check(where, "cell", v, MAX["cell"])
-                c = t.cell(i, j)
+                self._check(where, "cell", v)
                 if i % 2 == 0:
                     _shade(c, self.c["tint"])
                 p = c.paragraphs[0]
@@ -1153,8 +1181,7 @@ class Doc:
             i = n_rows - 1
             if self.editorial:
                 _no_split(t.rows[i])
-            for j in range(len(header)):
-                c = t.cell(i, j)
+            for j, c in enumerate(t.rows[i].cells):
                 _shade(c, self.c["soft"])
                 p = c.paragraphs[0]
                 p.paragraph_format.space_after = Pt(0)
@@ -1175,7 +1202,7 @@ class Doc:
             self._p().paragraph_format.space_after = Pt(4)
         self._block("table", title=str(title), header=header, rows=len(rows), cols=len(header),
                     words=_written_words([title, note, *header]) + _written_words(c for r in rows for c in r),
-                    cells=[self._show(c) for r in rows for c in r][:200])  # fmt: skip
+                    cells=[self._show(c) for r in rows for c in r])  # fmt: skip
 
     def _show(self, v) -> str:
         return fmt_number(v, self.lang) if _num(v) else str(v if v is not None else "")
@@ -1204,9 +1231,10 @@ class Doc:
         if any(FIELD.search(x) for x in [*cats, *ser, str(unit or ""), str(title or "")]):
             self.problems.append(f"{where}: a chart with fields ({{{{…}}}}) draws figures nobody gave — a chart shows "
                                  "real figures only (given or read by a tool); without them, leave the chart out")  # fmt: skip
-        if len(cats) > 16:
-            self.problems.append(f"{where}: {len(cats)} categories, at most 16")
-        self._check(where, "title", title, 18)
+        if len(cats) * len(ser) > MAX["chart_values"]:
+            self.problems.append(f"{where}: more than {MAX['chart_values']} chart values; split the series")
+            return
+        self._check(where, "title", title)
         ok = cats and ser and all(len(v) == len(cats) and all(_num(x) for x in v) for v in ser.values())
         if title:
             self._n["figure"] += 1
@@ -1359,7 +1387,7 @@ class Doc:
         m = self._image(where, image)
         if caption:
             self._n["figure"] += 1
-            self._check(where, "caption", caption, 18)
+            self._check(where, "caption", caption)
             cp = self._p("Caption")
             cp.paragraph_format.keep_with_next = True
             self._runs(cp, f"{self.w['figure']} {self._n['figure']} — {caption}")
@@ -1405,13 +1433,14 @@ class Doc:
         if self.kind != "letter":
             self.problems.append(f"{where}: d.letter() needs Doc(…, kind=\"letter\")")
         body = [str(x) for x in body or [] if str(x).strip()]
-        if not 2 <= len(body) <= 7:
-            self.problems.append(f"{where}: {len(body)} body paragraphs, 2 to 7")
+        if not 1 <= len(body) <= MAX["items"]:
+            self.problems.append(f"{where}: use 1 to {MAX['items']} body paragraphs")
+            return
         for x in body:
-            self._check(where, "paragraph", x, 120)
+            self._check(where, "paragraph", x)
         for x in [*sender, *recipient]:
-            self._check(where, "address line", x, 14)
-        self._check(where, "subject", subject, 18)
+            self._check(where, "address line", x)
+        self._check(where, "subject", subject)
         fr = self.lang == "fr"
         for line in sender or []:
             p = self._p()
@@ -1469,7 +1498,7 @@ class Doc:
         where = self._where("cv_header")
         if self.kind != "cv":
             self.problems.append(f"{where}: cv_header needs Doc(…, kind=\"cv\")")
-        self._check(where, "summary", summary, 70)
+        self._check(where, "summary", summary)
         self._cv["header"] = {"name": str(name), "role": str(role), "contacts": [str(c) for c in contacts or []],
                               "summary": str(summary)}  # fmt: skip
         self._block("cv_header", text=f"{name} {role} {summary}")
@@ -1479,17 +1508,18 @@ class Doc:
         ("Anglais", "B2"))."""
         where = self._where("cv_side")
         items = list(items or [])
-        if not 1 <= len(items) <= 12:
-            self.problems.append(f"{where}: {len(items)} items, 1 to 12")
+        if not 1 <= len(items) <= MAX["items"]:
+            self.problems.append(f"{where}: use 1 to {MAX['items']} items per section")
+            return
         for it in items:
-            self._check(where, "item", " ".join(map(str, it)) if isinstance(it, (list, tuple)) else it, 12)
+            self._check(where, "item", " ".join(map(str, it)) if isinstance(it, (list, tuple)) else it)
         self._cv["side"].append({"title": str(title), "items": items})
         self._block("cv_side", title=str(title), items=[" ".join(map(str, i)) if isinstance(i, (list, tuple)) else
                                                         str(i) for i in items])  # fmt: skip
 
     def cv_section(self, title: str) -> None:
         """A section of the main column: Expérience, Formation, Projets…"""
-        self._check(self._where("cv_section"), "title", title, 6)
+        self._check(self._where("cv_section"), "title", title)
         self._cv["main"].append({"section": str(title)})
         self._block("cv_section", title=str(title))
 
@@ -1499,13 +1529,14 @@ class Doc:
         (« 2024 – 2025 »), ``place``, ``bullets`` 1-4 achievements (a verb, a result), or ``text``."""
         where = self._where("cv_entry")
         bl = [str(b) for b in bullets or []]
-        if len(bl) > 5:
-            self.problems.append(f"{where}: {len(bl)} bullets, at most 5")
+        if len(bl) > MAX["items"]:
+            self.problems.append(f"{where}: at most {MAX['items']} bullets per entry")
+            return
         for b in bl:
-            self._check(where, "bullet", b, 30)
-        self._check(where, "text", text, 50)
+            self._check(where, "bullet", b)
+        self._check(where, "text", text)
         self._cv["main"].append({"title": str(title), "org": str(org), "dates": str(dates), "place": str(place),
-                                 "bullets": bl[:5], "text": str(text)})  # fmt: skip
+                                 "bullets": bl, "text": str(text)})  # fmt: skip
         self._block("cv_entry", text=" ".join([str(title), str(org), str(dates), *bl, str(text)]))
 
     def _cv_build(self) -> None:
@@ -1620,7 +1651,7 @@ class Doc:
             p = cell.paragraphs[0]
             p.paragraph_format.space_after = Pt(2)
             for j, line in enumerate(lines or []):
-                self._check(where, "line", line, 30)
+                self._check(where, "line", line)
                 q = p if j == 0 else cell.add_paragraph()
                 q.paragraph_format.space_after = Pt(1)
                 self._runs(q, line)
@@ -1644,7 +1675,7 @@ class Doc:
         paras = [paragraphs] if isinstance(paragraphs, str) else [str(x) for x in paragraphs or []]
         if not paras:
             self.problems.append(f"{where}: an article needs its text")
-        self._check(where, "title", title, 10)
+        self._check(where, "title", title)
         p = self._p("Heading 2")
         self._runs(p, f"{self.w['article']} {n} — {title}")
         self._bid += 1
@@ -1652,12 +1683,12 @@ class Doc:
         _bookmark(p, mark, self._bid)
         self.toc_entries.append({"text": p.text, "level": 2, "bookmark": mark})
         for x in paras:
-            self._check(where, "paragraph", x, 140)
+            self._check(where, "paragraph", x)
             q = self._p()
             q.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
             self._runs(q, x)
         for it in items or []:
-            self._check(where, "item", it, 45)
+            self._check(where, "item", it)
             q = self._p("List Bullet")
             self._runs(q, str(it))
         self._block("article", n=n, title=str(title), text=" ".join(paras + [str(i) for i in items or []]))
@@ -1752,15 +1783,12 @@ class Doc:
         self._sources_part()
         self._toc_par = getattr(self, "_toc_par", None)
         if self._toc_par is not None:
-            if len(self.toc_entries) < 3:
-                self.problems.append("toc: a contents needs at least 3 headings (d.heading) after it")
+            if not self.toc_entries:
+                self.problems.append("toc: no headings found. Add d.heading() after d.toc() or remove d.toc()")
             self._toc_fill()
         content = [b for b in self.blocks if b["kind"] not in ("cover", "toc", "page_break")]
         if not content:
             self.problems.append("Doc: the document is empty")
-        if len(set(self.fields)) > MAX["fields"]:
-            self.problems.append(f"Doc: {len(set(self.fields))} fields to fill: write the real text where you can "
-                                 f"(at most {MAX['fields']} fields; only facts about the person you were not given)")
         if self.problems:
             raise DocError("\n".join(dict.fromkeys(self.problems)))
         # a stable body: python-docx leaves an empty first paragraph in a fresh document only if nothing was added

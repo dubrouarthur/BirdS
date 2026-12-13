@@ -1,5 +1,5 @@
 // Same-origin contact form. The chat and any attachments stay out of the request.
-export const BETA_FILM = { src: "media/petits-robots.mp4", poster: "media/petits-robots.jpg", seconds: 66 };
+export const BETA_FILM = { src: "/films/petits-robots-hd-v1.mp4", poster: "media/petits-robots.jpg", seconds: 66 };
 
 export const BETA_STRINGS = {
   fr: {

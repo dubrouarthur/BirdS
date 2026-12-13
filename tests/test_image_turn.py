@@ -234,7 +234,47 @@ def test_discussion_writing_questions_and_version_choices_are_not_implicit_edits
     assert for_turn(WHO, ChatRequest([], made=[PREV]), text) is WHO
 
 
-def test_style_from_the_chat_sends_the_selected_jpeg_only_on_that_request():
+@pytest.mark.parametrize("text", [
+    "Il boit un thé sur une terrasse", "Elle porte une veste rouge et un chapeau",
+    "Elle est assise à la terrasse d'un café", "Ils tiennent un bouquet de fleurs",
+    "She is drinking coffee and wearing purple makeup", "He wears a blue jacket",
+    "They’re standing near the Eiffel Tower",
+])
+def test_scene_continuation_needs_the_isolated_generated_image_and_obeys_quota(text):
+    user = {"role": "user", "content": text}
+    latest = {"turn": 5, "name": "bird-image-123456ab-v3.jpg"}
+    actor = for_turn(WHO, ChatRequest([user], made=[latest]), text)
+    assert actor.edit_requested and actor.edit_source == (5, latest["name"])
+    assert not actor.references and not actor.edit_fork
+    quota = ig.Quota()
+    assert quota.take(WHO)[0] and quota.take(actor) == (False, "person", 0)
+    for opts in ({}, {"images": [PHOTO]}, {"images": [PHOTO], "made": [latest]},
+                 {"made": [latest, PREV]}, {"made": [latest], "canvas": {"doc": {"kind": "deck"}}},
+                 {"made": [latest], "attachments": [{"name": "a.pdf", "fresh": False}]}):
+        assert for_turn(WHO, ChatRequest([user], **opts), text) is WHO
+    history = [{"role": "assistant", "content": latest["name"]}, user]
+    assert for_turn(WHO, ChatRequest(history, made=[latest]), text) is WHO
+
+
+@pytest.mark.parametrize("text", [
+    "Elle boit un café ?", "Elle boit un café, ne renvoie pas sa photo", "Elle boit un café sans retoucher l'image",
+    "Elle porte une veste rouge, rédige une histoire", "Elle porte une veste rouge comme sur la v2",
+    "Elle tient un bouquet, traduis cette phrase", "Elle est assise au café. Explique la scène",
+    "Elle est gentille", "Elle aime le café", "She wears a hat, write a story",
+    "She is drinking coffee. Don't share this.", "He wears a blue jacket in the previous version",
+    "He drinks coffee, what does that mean", "They’re holding a book for a PDF",
+    "Elle boit un café tous les matins", "Elle boit un café, donne-moi des idées",
+    "She is drinking coffee every day", "Elle porte une robe rouge, crée une autre image",
+])
+def test_description_discussion_and_denials_cannot_trigger_an_implicit_scene_change(text):
+    assert for_turn(WHO, ChatRequest([{"role": "user", "content": text}], made=[PREV]), text) is WHO
+
+
+@pytest.mark.parametrize("text", [
+    "dans un style wes anderson",
+    "elle bois un café et s'est fait un maquillage violet , elle dis que cest parce quelle a le teint jaune",
+])
+def test_style_from_the_chat_sends_the_selected_jpeg_only_on_that_request(text):
     from uuid import uuid4
 
     seen = []
@@ -250,7 +290,7 @@ def test_style_from_the_chat_sends_the_selected_jpeg_only_on_that_request():
     data = io.BytesIO()
     Image.new("RGB", (850, 500)).save(data, "JPEG")
     file = {**PREV, "content": base64.b64encode(data.getvalue()).decode()}
-    msg = {"role": "user", "content": "dans un style wes anderson"}
+    msg = {"role": "user", "content": text}
     body = {"messages": [msg], "agent": "auto", "attachments": [], "conversation_id": str(uuid4())}
     app = create_app(Settings(demo_delay=0.0, anon_daily_images=1), server_backend=Backend())
     with TestClient(app) as client:

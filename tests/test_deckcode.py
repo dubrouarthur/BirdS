@@ -210,15 +210,15 @@ def test_a_deck_is_made_rendered_checked_and_then_edited_as_its_next_version(cfg
 
 
 @pytest.mark.skipif(not shutil.which("soffice"), reason="LibreOffice is not here")
-def test_defects_go_back_once_then_the_deck_is_delivered(cfg, tmp_path):
+def test_style_advice_does_not_block_the_first_delivery(cfg, tmp_path):
     ctx = _ctx(cfg, tmp_path, "Fais une présentation sur le vélo")
     same = SCRIPT.replace('d.big_number("2,4 M€"', 'd.bullets("Un", ["a", "b"])\nd.bullets("Deux", ["c", "d"])\n'
                           'd.bullets("Trois", ["e", "f"])\nd.big_number("2,4 M€"')
-    with pytest.raises(guard.ToolError) as e:
-        deckcode.run(None, {"code": same}, _Run(), ctx)
-    assert "three bullets slides in a row" in str(e.value) and not ctx.files
     text = deckcode.run(None, {"code": same}, _Run(), ctx)
-    assert "Still seen" in text and len(ctx.files) == 1
+    assert "Optional design feedback" in text and "three bullets slides in a row" in text
+    assert len(ctx.files) == 1 and not ctx._deck_fixed
+    saved = deckcode.embedded((tmp_path / ctx.files[0]).read_bytes())[1]
+    assert not saved["defects"] and saved["design_suggestions"]
 
 
 TREES = "Fais une présentation sur les sapins de noels en plastique ou des vrais ? un choix difficile"
@@ -233,7 +233,7 @@ d.save()
 '''
 TREE_FIX = {"replace": [
     {"old": 'd.bullets("Le plastique se range", ["Démonter le sapin", "Conserver le carton"])',
-     "new": 'd.steps("Le plastique se range", [("Démonter", "Séparer les branches"), ("Ranger", "Conserver le carton")])'},
+     "new": 'd.steps("Le plastique se range (32 €)", [("Démonter", "Séparer les branches"), ("Ranger", "Conserver le carton")])'},
     {"old": 'd.bullets("La collecte varie selon la commune", ["Vérifier la date", "Retirer les décorations"])',
      "new": 'd.two_columns("Préparer la collecte", ("En mairie", ["Vérifier la date"]), ("À la maison", ["Retirer les décorations"]))'},
 ]}
@@ -245,12 +245,12 @@ def test_last_script_reaches_layout_then_a_changed_deck_can_finish(cfg, tmp_path
 
     from birds.harness import doccode
 
-    ctx = _ctx(cfg, tmp_path, TREES)
+    ctx = _ctx(cfg, tmp_path, TREES + " Indique le prix de 32 €.")
     ctx.deck_native = True
     for theme in ("pine", "spruce", "fir"):
         with pytest.raises(guard.ToolError, match="unknown theme"):
             deckcode.run(None, {"code": TREE_DECK.replace("forest", theme)}, _Run(), ctx)
-    with pytest.raises(guard.ToolError, match="three bullets slides"):
+    with pytest.raises(guard.ToolError, match="figures of the request are missing"):
         deckcode.run(None, {"code": TREE_DECK}, _Run(), ctx)
     assert not ctx.files and ctx._deck_runs == deckcode.MAX_RUNS
     assert doccode.unfinished([SimpleNamespace(tool="make_deck", error="layout")], ctx) == "make_deck"
@@ -273,7 +273,7 @@ def test_last_script_reaches_layout_then_a_changed_deck_can_finish(cfg, tmp_path
 def test_no_extra_script_for_a_stalled_deck_or_a_second_layout_retry(cfg, tmp_path, failure, monkeypatch):
     from birds.harness import runner
 
-    ctx = _ctx(cfg, tmp_path, TREES)
+    ctx = _ctx(cfg, tmp_path, TREES + " Indique le prix de 32 €.")
     bad = TREE_DECK.replace("forest", "pine")
     execute = runner.execute
 
@@ -287,7 +287,7 @@ def test_no_extra_script_for_a_stalled_deck_or_a_second_layout_retry(cfg, tmp_pa
     for theme in ("pine", "spruce", "fir"):
         with pytest.raises(guard.ToolError, match="unknown theme|timed out"):
             deckcode.run(None, {"code": bad if failure == "same" else bad.replace("pine", theme)}, _Run(), ctx)
-    with pytest.raises(guard.ToolError, match="unknown theme|three bullets slides"):
+    with pytest.raises(guard.ToolError, match="unknown theme|figures of the request are missing"):
         deckcode.run(None, {"code": bad if failure == "same" else TREE_DECK}, _Run(), ctx)
     if failure == "last_repair":
         with pytest.raises(guard.ToolError, match="No attempts remain"):

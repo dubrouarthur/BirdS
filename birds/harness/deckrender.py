@@ -283,8 +283,28 @@ def conflicts(manifest: dict) -> list[str]:
     return out
 
 
-def check(data: bytes, manifest: dict, jpegs: list[bytes], request: str = "", *, previous: dict | None = None) -> list[str]:
-    """The defects of the rendered deck, each « slide N (layout): what — expected fix ». [] = nothing seen."""
+def _translating_deck(request: str, attached: bool) -> bool:
+    """A translated upload may have no previous Bird manifest. A language preference alone is not a translation."""
+    text = " ".join((request or "").casefold().split())
+    text = re.sub(r"(pr[ée]sentation|diaporama)(?=mets?\b)", r"\1 ", text)
+    if not attached and not re.search(
+        r"\.(?:pdf|pptx?)\b|\b(?:ce|cette|ces|la|le|les|ma|mon|mes|this|these|the|my) "
+        r"(?:pr[ée]sentation|diaporama|diapo(?:sitive)?s?|slides?|deck|powerpoint|pdf|pptx?)\b", text
+    ):
+        return False
+    if re.search(r"\b(?:comment |ne pas )traduire\b|\b(?:how to|do not|don['’]t) translate\b", text):
+        return False
+    if re.search(r"\b(?:traduis(?:ez)?|traduire|translate)\b", text):
+        return True
+    return bool(re.search(r"\b(?:mets?|mettre|passe[rz]?|put|switch|convert)\b.{0,60}\b(?:en|in|into|to) "
+                          r"(?:fran[çc]ais|anglais|french|english)\b", text))
+
+
+def check(data: bytes, manifest: dict, jpegs: list[bytes], request: str = "", *,
+          previous: dict | None = None, attached: bool = False, suggestions: list[str] | None = None) -> list[str]:
+    """Inspect the deck. Delivery passes a separate sink for optional design guidance.
+    Standalone reviews still include those observations in the complete report.
+    """
     out: list[str] = []
     slides = manifest.get("slides") or []
     try:
@@ -326,27 +346,29 @@ def check(data: bytes, manifest: dict, jpegs: list[bytes], request: str = "", *,
     if previous is None:
         visible = [_visible(slide, shapes[i] if i < len(shapes) else []) for i, slide in enumerate(slides)]
         out.extend(editorial_issues({**manifest, "slides": visible}, request))
-    lays = [s.get("layout") for s in slides]
-    # A revision keeps its own length and layout choices. Never ask the model to pad a short deck,
-    # redesign existing slides, or restore a figure the person just asked to replace.
-    for i in range(len(lays) - 2):
-        if previous is not None:
-            break
-        if lays[i] == lays[i + 1] == lays[i + 2] and lays[i] not in ("custom",):
-            out.append(f"slides {i + 1}-{i + 3}: three {lays[i]} slides in a row — use another layout for one of "
+    advice = suggestions if suggestions is not None else out
+    # A translation can preserve the original's length and layout, even when reconstructed from a PDF.
+    # Splitting one list across pages adds real slides, not new layout decisions.
+    fresh = previous is None and not _translating_deck(request, attached)
+    lays = [(n, s.get("layout")) for n, s in enumerate(slides, 1) if not s.get("continuation")]
+    for (first, layout), (_, middle), (last, end) in zip(lays, lays[1:], lays[2:], strict=False):
+        if fresh and layout == middle == end and layout != "custom":
+            advice.append(f"slides {first}-{last}: three {layout} slides in a row — use another layout for one of "
                        "them (big_number, chart, compare, timeline, steps, two_columns, quote…)")  # fmt: skip
             break
-    content = [x for x in lays if x not in ("cover", "sources", "closing", "section")]
-    if previous is None and len(content) < MIN_CONTENT and not asked_count(request) and not re.search(
+    framing = ("cover", "sources", "closing", "section")
+    pages = sum(s.get("layout") not in framing for s in slides)
+    if fresh and pages < MIN_CONTENT and not asked_count(request) and not re.search(
             r"\b(?:courte?|br[eè]ve|express|flash|succincte?|brief|short|concise)\b", request, re.I):
-        out.append(f"deck: only {len(content)} content slides — give at least {MIN_CONTENT} substantive slides "
+        (advice if pages else out).append(f"deck: only {pages} content slides — give at least {MIN_CONTENT} substantive slides "
                    "with distinct evidence, not filler or section headings")
-    if previous is None and len(content) >= 4 and not re.search(
+    content = [x for _, x in lays if x not in framing]
+    if fresh and len(content) >= 4 and not re.search(
             r"\b(?:puces|bullet(?:ed)?(?: points?)?|texte seul|text[ -]only)\b", request, re.I):
         if not any(x in VISUAL or x == "custom" for x in content):
-            out.append("deck: no visual slide — show at least one figure, chart, comparison, timeline or picture")
+            advice.append("deck: no visual slide — show at least one figure, chart, comparison, timeline or picture")
         if content.count("bullets") * 2 >= len(content):
-            out.append("deck: too many lists. Show the sequence, scale or contrast with editable visuals. "
+            advice.append("deck: too many lists. Show the sequence, scale or contrast with editable visuals. "
                        "Keep the facts and the requested slide count.")
     if request:
         missing = missing_figures(request, manifest)
@@ -526,7 +548,7 @@ def draft_hint(request: str) -> str:
     closing = ""
     if conclusion or re.search(r"\b(?:conclus|concluez|termine[rz]?|finish|end|conclude) (?:avec|par|with)\b", text):
         closing = (f" Put the requested conclusion{period} on slide {n}. When space is tight, use message= "
-                   "on the last data slide for a concrete action in 15 words or fewer instead of adding d.closing().")
+                   "on the last data slide for a concrete action instead of adding d.closing().")
     comparison = ""
     if (re.search(r"\b(?:écarts?|gaps?|variances?|deltas?)\b", text)
             and re.search(r"\b(?:objectifs?|targets?|budgets?|prévisions?|forecasts?)\b", text)
@@ -537,8 +559,8 @@ def draft_hint(request: str) -> str:
                       "Do not repeat the headline in the message. Give a decision-maker a next step tied to "
                       "an observed gap: what to check, when and how the finding changes a decision. No invented "
                       "causes or targets. Avoid vague advice like 'confirm the target' or 'maintain momentum'.")
-    return (f"\n(For a new make_deck presentation: exactly {n} slides. With a cover, only {n-1} more slide "
-            f"calls fit.{closing}{comparison} Keep sources in notes with d.save(sources_slide=False).)")
+    return (f"\n(For a new make_deck presentation: exactly {n} slides. With a cover, only {n-1} more slides "
+            f"fit, including any continuation of d.bullets.{closing}{comparison} Keep sources in notes with d.save(sources_slide=False).)")
 
 
 def unsupported_cover_year(ctx, manifest: dict) -> str:
@@ -597,13 +619,13 @@ def structure_problems(request: str, manifest: dict, previous: dict | None = Non
             period = _quarter_at_end(text, slides[:-1])
             keep = f" for {period} (name {period} explicitly)" if period else ""
             hint = (f" Replace message= on d.{slides[-2]['layout']}() (slide {target}) with the proposed "
-                    f"action{keep} in 15 words or fewer, then delete the d.closing() call (slide {target + 1}). "
+                    f"action{keep}, then delete the d.closing() call (slide {target + 1}). "
                     "Keep the data. Changing d.save() alone cannot fix this.")
         problems.append(f"expected exactly {target} slides including the cover and any sources, got {len(slides)}. "
                         + (hint.strip() if hint else "Do not pad the deck or add an unrequested d.closing()."))
     elif not old and (period := _quarter_at_end(text, slides)):
         problems.append(f"Keep the recommendation for {period} visible on the final content slide. Name {period} "
-                        "and state a concrete action in 15 words or fewer in its message or title. Do not add a slide")
+                        "and state a concrete action in its message or title. Do not add a slide")
     if last and slides and last not in str(slides[-1].get("title") or "").lower():
         hint = ("Use d.save(sources_slide=False) to keep credits and references in notes"
                 if slides[-1].get("layout") == "sources" else "Remove a redundant trailing d.closing()")

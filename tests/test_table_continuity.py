@@ -245,7 +245,7 @@ def test_after_the_fix_rounds_the_deck_is_built_without_what_must_not_ship(tmp_p
             deckcheck.review({**THIN, "title": f"{THIN['title']} {i}"}, ctx)
     fixed, note = deckcheck.review(THIN, ctx)
     assert "subtitle" not in fixed and [s["title"] for s in fixed["slides"]] == ["Présentation"]
-    assert "Removed before building" in note and "Still weak" in note
+    assert "Removed before building" in note and "placeholder subtitle" in note
 
 
 def test_the_deck_check_is_the_agents_only(tmp_path):
@@ -299,10 +299,15 @@ def test_a_deck_sent_back_and_resubmitted_unchanged_is_built_not_refused_again()
                                               "Un second fait précis et complet sur sa construction"]}
         for i in range(1, 6)]}
     ctx = SimpleNamespace()
+    # A short but complete presentation should ship on the first attempt.
+    built, note = deckcheck.review(dict(args), ctx)
+    assert len(built["slides"]) == 5 and "Optional design feedback" in note and not deckcheck.pending(ctx)
+    # Actual placeholders still require a correction, without looping on the same input.
+    args["subtitle"] = "…"
     with pytest.raises(ToolError):
         deckcheck.review(dict(args), ctx)
-    built, note = deckcheck.review(dict(args), ctx)  # unchanged: built now
-    assert len(built["slides"]) == 5 and "Still weak" in note
+    built, note = deckcheck.review(dict(args), ctx)
+    assert len(built["slides"]) == 5 and "subtitle" not in built and "Removed before building" in note
 
 
 def test_a_missing_or_date_only_subtitle_is_not_sent_back():

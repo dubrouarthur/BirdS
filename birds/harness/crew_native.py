@@ -214,13 +214,14 @@ class Writer:
             "Preserve the verified figures, entities, actions, dates and amounts. Add no new facts. "
             "Cite [n] with source=n on the relevant block, never copy the Sources list. Call only "
             f"{NATIVE[brief.tool]} with the complete script in code. Use the user's language. "
-            + (f"Exactly {self.total} slides: d.cover() followed by ONLY {self.total - 1} more slide calls. "
+            + (f"Exactly {self.total} slides. If each call fills one slide, use d.cover() followed by "
+               f"ONLY {self.total - 1} more slide calls. "
                "Use a supplied relevant photo on the cover. Build a story by merging related facts. "
                "Show every required value with its meaning and unit. Titles must describe exactly what is shown. "
                "Each column needs distinct evidence beyond its heading. Only compare genuinely comparable "
                "things. Prefer a simple explanation to a forced comparison. Use timelines for dated milestones, "
-               "tables or charts for data, comparisons for contrasts. Do not copy sentences onto the slide. "
-               "Aim for 8 words per item. Move detail to notes=. Use d.bullets at most once unless requested. "
+               "tables or charts for data, comparisons for contrasts. Preserve requested wording. "
+               "Keep each requested item visible. Count any d.bullets continuation. Use notes= for context. "
                "Finish with d.save(sources_slide=False)." if self.deck else
                "Use a native Word table for structured data. Keep actions, owners and deadlines in the same row. "
                "Start short notes with the finding. Reserve the cover and contents for reports that need them."))
@@ -304,11 +305,9 @@ def assemble(crew, brief, args, sources, actx, caveats):
             break
         feedback = "\n" + guard.wrap_untrusted(guard.defang(str(call.get("code", ""))[:9000] + "\n" + result[:1000]), crew.lang)
         feedback += " Fix these errors in the previous script and call the tool again with the full corrected code."
-        if writer.deck and "at most 14" in result:
-            feedback += (" Replace long lists with a visual or a table. Keep each label under 8 words. "
-                         "Preserve all required values with their units.")
         if writer.deck:
-            feedback += f" Count the calls: 1 cover + {writer.total - 1} content slides, no extra slide."
+            feedback += (f" Fit all requested items and units into 1 cover + {writer.total - 1} content slides. "
+                         "Adapt the layout and count rendered slides, including any d.bullets continuation.")
     caveats.insert(0, "La création par code n’a pas abouti. Voici la version simplifiée du travail vérifié par l’équipe."
                    if crew.lang == "fr" else
                    "Native assembly did not complete. This is a simplified version of the team’s checked work.")

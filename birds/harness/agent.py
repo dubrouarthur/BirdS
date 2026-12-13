@@ -2702,6 +2702,17 @@ class Agent:
         plan = None  # the router's plan of this turn (a resumed run has none: its checks read no decision)
         # « l'agent a la main » (agentfirst.py, Bird 35B): one agent loop, no rule routing before the model
         af = resume is None and agentfirst.enabled(cfg)
+        # A faithful file conversion has no authoring step. Reuse the normal file_job
+        # prefill, confirmation and download path only for one matching input.
+        instruction = user if request_text is None else request_text
+        export = False
+        if af and (job := intents.deck_conversion(instruction)):
+            probe = Context(config=cfg, http=self.http, search=self.search, attached=attached)
+            self._job_names = self._job_files(probe)
+            if self._job_tiers and "file_job" in self._allowed():
+                hit = intents.file_job(instruction, files=self._job_tiers[0])
+                if hit and hit.args == {"job": job}:
+                    af, export = False, True
         af_hinted: list[str] = []
         brief_opening = False
         edit_focus = False
@@ -3089,7 +3100,8 @@ class Agent:
                     picker.start()
             elif reflexion in reflex.LEVELS:
                 choice = reflex.Choice(reflexion, "user")
-            plan = router.plan_turn(self, req, history, attached=attached, lang=run.lang, deadline=deadline)
+            plan = router.Plan() if export else router.plan_turn(
+                self, req, history, attached=attached, lang=run.lang, deadline=deadline)
             if picker is not None:
                 picker.join(timeout=reflex.BUDGET_S * 1.5 + 0.5)
                 choice = box.get("c") or reflex.Choice(
@@ -3442,9 +3454,14 @@ class Agent:
                 # search item, so the final check reminds the model once to search instead of answering from memory
                 tplan = taskplan.with_search(tplan, run.lang, len(req))
             if prefill and prefill.tool == "file_job" and intents.file_job_only(req):
-                for item in tplan:  # the harness works on the attached file itself: « lecture de x » is not owed
-                    if item.kind == "read":
-                        item.done = True
+                # On an exact conversion the file job is the entire task. « PowerPoint » is the source
+                # or target format, never a second request for make_slides after delivery.
+                if (job := intents.deck_conversion(req)) and prefill.args == {"job": job}:
+                    tplan = []
+                else:
+                    for item in tplan:  # no separate read_file is owed for a job on the file itself
+                        if item.kind == "read":
+                            item.done = True
             if taskplan.active(tplan):
                 messages[-1]["content"] += taskplan.note(tplan, run.lang)
             # ---- a table compiled from public sources, answered by the single agent (no team: API, router off…):

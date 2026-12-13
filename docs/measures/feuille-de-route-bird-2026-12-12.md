@@ -1,5 +1,7 @@
 # Bird · Feuille de route du 12 décembre 2026
 
+[Mise à jour du 13 décembre · audit des blocages, tests de rendu et priorités](audit-documents-2026-12-13.md)
+
 [Studio en blocs, comparaison des captures et essai réel du modèle Full](atelier-vision-studio-2026-12-12.md) · [Prochaines vérifications du Studio et de l’Atelier](#suite-de-laudit-du-studio-et-de-latelier)
 
 [Vérifications des éditeurs et résultats de performance](editeurs-et-reprise-2026-12-12.md) · [Avancement des cinq chantiers et résultats des vérifications](validation-cinq-axes-2026-12-12.md)
