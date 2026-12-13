@@ -2,6 +2,10 @@
 
 13 décembre 2026 · Agent, Atelier, chat et fichiers Office
 
+## Publication vérifiée
+
+Le [commit de publication](https://github.com/dubrouarthur/BirdS/commit/15653b3d17bc3633b2c57f8869c57946946e0e74) est servi sur www.askbird.io. À 17 h 11 à Paris, Vercel confirmait cette révision et le service public annonçait le panneau Session actif. Les sept fichiers du panneau, du dialogue et du chargement à la demande étaient identiques à la copie testée sous `/static/v/e2d996763328/`. Les trois endpoints GPU étaient en pause. Aucun essai avec un compte réel ou un modèle en ligne n’a été effectué pendant cette validation.
+
 ## Résultats observés
 
 | Demande ou incident | Ce que Bird vérifie |
