@@ -216,6 +216,8 @@ def _office_info(tool, info, path, data):
 
 
 def _read(db, row):
+    from birds.harness import deckcode
+
     files = row["state"]["files"]
     inputs = {f["fkey"] for f in files.values() if f.get("own")}
     calls, outputs, steps, companions = {}, {}, {}, {}
@@ -286,7 +288,25 @@ def _read(db, row):
     # JSON object order is not reliable in a store. Deliver revisions in tool order, each PDF after its source.
     rejected = {cid for cid, (_, _, info) in steps.items() if "issue" in info}
     by_turn = sorted(outputs.items(), key=lambda pair: pair[1][:2])
-    ordered = {rel: data for rel, (_, _, data, cid) in by_turn if cid not in rejected}
+    # Validate every call above, including reissues. Keep all steps and the first verified copy
+    # with its own preview. A repeated title or an explicit edit is never evidence of a retry.
+    ordered, seen = {}, {}
+    multiple = sum(tool == "make_deck" for _, tool, _ in steps.values()) > 1
+    for rel, (_, _, data, cid) in by_turn:
+        if cid in rejected:
+            continue
+        _, tool, info = steps[cid]
+        if multiple and tool == "make_deck" and info["deck"].get("version") == 1:
+            key = deckcode.reissue_key(info["deck"]["file"], data)
+            if key is not None:
+                rendered = bool(info.get("preview"))
+                if key in seen:
+                    prior, has_preview = seen[key]
+                    if has_preview or not rendered:
+                        continue
+                    del ordered[prior]
+                seen[key] = rel, rendered
+        ordered[rel] = data
     return ordered, sorted(steps.values(), key=lambda s: s[0])
 
 
@@ -352,7 +372,8 @@ def collect(db, tid, owner_key, workspace, run) -> int:
             issues[tool] = info["issue"]
             continue
         issues.pop(tool, None)
-        missing_preview[tool] = not info.get("preview")
+        if tool != "make_deck" or str(_OUTPUT / info["deck"]["file"]) in outputs:
+            missing_preview[tool] = not info.get("preview")
         match = next((s for s in run.steps if not s.error and s.tool.removeprefix("mcp__bird__") == tool
                       and not any(k in s.info for k in ("deck", "document", "workbook", "office"))), None)
         if match is None:

@@ -823,12 +823,14 @@ const fileState = new WeakMap(), restoring = new WeakMap();
 async function restoreKept(conv) {
   if (pz.isTemp(conv)) return;
   const lost = (conv.attachments || []).filter((a) => a.lost);
-  const ghosts = [], generated = [], previews = [];
+  const ghosts = [], generated = [], previews = [], decks = [];
   const walk = (list) => {
     for (const turn of list || []) {
       if (turn.role === "user" && turn.id)
         for (const img of turn.images || [])
           if (!img.thumb) ghosts.push([turn, img]);
+      if (turn.role === "assistant" && !turn.shared && !turn.resume && turn.files?.length > 1 &&
+          turn.files.some(f => f?.name?.endsWith?.(".pptx"))) decks.push(turn);
       if (turn.role === "assistant" && !turn.shared)
         for (const f of turn.files || []) {
           if (!f?.data && kept.generatedKey(turn, f)) generated.push([turn, f]);
@@ -839,9 +841,10 @@ async function restoreKept(conv) {
     }
   };
   walk(conv.turns);
-  if (!lost.length && !ghosts.length && !generated.length && !previews.length) return;
+  const needsStore = lost.length || ghosts.length || generated.length || previews.length;
+  if (!needsStore && !decks.length) return;
   for (const [, f] of generated) fileState.set(f, "files.opening");
-  const load = kept.load(conv.id).catch(() => new Map());
+  const load = needsStore ? kept.load(conv.id).catch(() => new Map()) : Promise.resolve(new Map());
   restoring.set(conv, load);
   const map = await load;
   restoring.delete(conv);
@@ -865,6 +868,14 @@ async function restoreKept(conv) {
     if (!f.data && data) { f.data = data; changed = true; }
   }
   for (const turn of new Set(generated.map(([turn]) => turn))) turn.files = kept.uniqueFiles(turn.files);
+  for (const turn of decks) {
+    const check = kept.indexDecks(turn.files);
+    if (!check) continue;
+    await check;
+    if (turn.resume || turn.status === "running") continue;
+    const unique = kept.uniqueFiles(turn.files);
+    if (unique.length !== turn.files.length) { turn.files = unique; changed = true; }
+  }
   for (const [turn, img] of ghosts) {
     const blob = map.get(`img/${turn.id}:${img.name}`)?.blob;
     if (blob instanceof Blob) {
@@ -881,7 +892,20 @@ async function restoreKept(conv) {
 }
 
 function refreshDeliverables(conv) {
-  if (state.conv === conv && $("deliverables").open) T.openDeliverables(conv, openTools);
+  if (state.conv !== conv) return;
+  syncDeliverableCount();
+  if ($("deliverables").open) T.openDeliverables(conv, openTools);
+}
+
+function syncDeliverableCount() {
+  const count = state.view === "chat" ? outputsOf(state.conv, true) : 0;
+  const outputs = $("btn-deliverables");
+  outputs.hidden = !count;
+  $("deliverables-n").textContent = count ? String(count) : "";
+  if (count) {
+    outputs.title = t("deliv.open");
+    outputs.setAttribute("aria-label", `${outputs.title} · ${count}`);
+  }
 }
 
 /** After the first answer: a short title summarised by the model (or a mail's subject), checked here too; the
@@ -1818,14 +1842,7 @@ function updateTop() {
   syncPause();
   // « Bird API »: only where the deployment opens the API and its accounts (the console holds a person's keys)
   $("nav-api-item").hidden = !(state.health?.api?.enabled && state.health?.accounts);
-  const count = state.view === "chat" ? outputsOf(state.conv, true) : 0;
-  const outputs = $("btn-deliverables");
-  outputs.hidden = !count;
-  $("deliverables-n").textContent = count ? String(count) : "";
-  if (count) {
-    outputs.title = t("deliv.open");
-    outputs.setAttribute("aria-label", `${outputs.title} · ${count}`);
-  }
+  syncDeliverableCount();
   if (V) syncFootprintChip(V.totals(V.convUsages(state.conv))); // no answer measured before views.js is here
   pz.syncTemp(); // « Conversation temporaire »: its switch on an empty chat, its banner
   MP?.updateModelPicker(); // the hosted models offered here, the one chosen (model-picker.js)
@@ -4465,6 +4482,13 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
         for (;;) {
           const { value: event, done } = await events.next();
           if (done) break;
+          if ((event.type === "answer" || event.type === "confirm") && Array.isArray(event.files) && event.files.length) {
+            const check = kept.indexDecks([...turn.files, ...event.files]);
+            if (check) {
+              await check;
+              controller.signal.throwIfAborted();
+            }
+          }
           lastFrame = Date.now();
           streamNotice(turn);
           if (turn.resume) {
