@@ -1,22 +1,18 @@
-// Reuse earlier files. birds/web/made.py checks their names, types, sizes and count.
-
 import { familyOf } from "./workbook-family.js";
 import { editIntent } from "./photo-intent.js";
-export { photoFollowUp } from "./photo-intent.js";
+export { photoFollowUp, photoSource, attachOriginal, editIntent } from "./photo-intent.js";
 
 export const MADE_MAX = 8; // files sent back with one message
 export const MADE_SUFFIX = /\.(?:docx|pptx|xlsx|xlsm|pdf|png|jpe?g|webp|gif|csv|tsv|json|txt|md|zip)$/i;
 const B64 = /^[A-Za-z0-9+/=]+$/;
 
-// Keep a review bound to the exact card in this tab, then to that one user turn (retry).
-// No bytes or file references in the composer, draft storage, conversation JSON or queue.
+// Keep exact review bindings in memory only, including retries.
 const reviews = new WeakMap();
 const footer = /Conserve le reste et fournis une nouvelle version modifiable\.|Preserve the rest and return a new editable version\./;
 const visible = (t) => t?.role === "assistant" && !t.hidden && !t.shared && Array.isArray(t.files);
 const owner = (turns, file) => turns.findIndex((t) => visible(t) && t.files.includes(file));
 
-// Match backends.sanitize_filename and officetools.family before comparing names. Bare
-// names resolve to the *latest* version; give the original an explicit -v1 if ambiguous.
+// Match backends.sanitize_filename and officetools.family.
 export function office(name) {
   const safe = String(name || "").split(/[\\/]/).pop().normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9._-]+/g, "-")
@@ -87,15 +83,31 @@ export function reviewDocs(docs, target, project = false) {
   return docs.filter((a) => a.content && !a.lost && !(target?.family && (a.sent || project) && sameVersion(target, a)));
 }
 
-// Use the same attachments for the size check and the request. The generated
-// footer says “version”, even when the user has not asked for the original.
+// “An English version” still refers to the latest copy.
+const historyAsked = /\b(?:compar\w*|versions|(?<!mise en page )original\w*(?! (?:layout|formatting|design)\b)|fichier joint|attached file|(?:previous|earlier|prior|old|first|premi[eè]re|ancienne) version|version (?:initiale|pr[eé]c[eé]dente|d['’]origine))\b/i;
+const requested = text => new Set(Array.from(String(text).matchAll(/\bv(?:ersion\s*)?([1-9]\d?)\b/gi), m => +m[1]));
+
 export function turnDocs(conv, target, text = "") {
   const docs = reviewDocs(conv.attachments || [], target);
   if (target?.header) text = text.replace(target.header, "").replace(footer, "");
-  if (!docs.length || /\b(?:compar\w*|versions?|original\w*|v1|fichier joint|attached file)\b/i.test(text)) return docs;
-  const files = target ? [target.file] : conv.turns.filter(visible).flatMap(t => t.files);
-  const replaced = new Set(files.filter(f => f?.nativeEdit && f.data && f.originalUpload).map(f => f.originalUpload));
-  return docs.filter(a => !a.sent || !replaced.has(a.name));
+  if (!docs.length || historyAsked.test(text)) return docs;
+  const named = requested(text);
+  const replaced = new Set();
+  const uploads = docs.map(a => ({name:a.name,...office(a.name)}));
+  for (const t of target ? [{role:"assistant", files:[target.file]}] : conv.turns) {
+    if (visible(t)) {
+      for (const f of t.files) {
+        if (f?.nativeEdit && f.originalUpload) replaced.add(f.originalUpload);
+        const {family,version} = office(f?.name);
+        if (version > 1) for (const a of uploads)
+          if (a.family === family && a.version < version) replaced.add(a.name);
+      }
+    } else if (t?.role === "user" && !t.hidden && !t.shared) {
+      // A new upload already has sent=true when prepareTurn runs.
+      for (const a of t.attachments || []) replaced.delete(a?.name);
+    }
+  }
+  return docs.filter(a => !a.sent || !replaced.has(a.name) || named.has(office(a.name).version));
 }
 
 export function reviewError(target, conv, state, images, blocked = false, text) {
@@ -118,8 +130,7 @@ export function reviewError(target, conv, state, images, blocked = false, text) 
   return "";
 }
 
-// Keep the newest other versions for numbering, ahead of unrelated files. A later
-// homonym, including a different spelling of the same version, can never replace the target.
+// Keep later versions for numbering. A homonym must never replace the target.
 function reviewFiles(turns, target, budget, max) {
   const at = owner(turns, target.file);
   if (at < 0 || target.data.length > budget || max < 1) return [];
@@ -145,7 +156,6 @@ function reviewFiles(turns, target, budget, max) {
   return out;
 }
 
-// Newest copy per name, within the base64 budget. Skip stale canvas exports.
 export function madeFiles(turns, { budget = 0, stale = () => false, max = MADE_MAX, sent = () => [], target = null } = {}) {
   const list = Array.isArray(turns) ? turns : [];
   const out = target ? reviewFiles(list, target, budget, max) : [];
@@ -169,13 +179,13 @@ export function madeFiles(turns, { budget = 0, stale = () => false, max = MADE_M
       continue;
     }
     if (!visible(turn)) continue;
-    for (const f of Array.isArray(turn.files) ? turn.files : []) {
+    for (const f of turn.files) {
       if (out.length >= max) break;
-      if (!f || typeof f.name !== "string" || typeof f.data !== "string" || !f.data) continue;
+      if (typeof f?.name !== "string") continue;
       if (!MADE_SUFFIX.test(f.name) || seen.has(f.name)) continue;
       if (target && office(f.name).family === target.family) continue;
-      seen.add(f.name); // an older file of the same name is never sent in place of the newer one
-      if (f.data.length > left || !B64.test(f.data) || stale(turn, f)) continue;
+      seen.add(f.name); // Missing bytes also shadow older copies.
+      if (typeof f.data !== "string" || !f.data || f.data.length > left || !B64.test(f.data) || stale(turn, f)) continue;
       left -= f.data.length;
       out.push({ name: f.name.slice(0, 160), content: f.data, turn: Math.min(i, 9998) });
     }
@@ -186,31 +196,31 @@ export function madeFiles(turns, { budget = 0, stale = () => false, max = MADE_M
 export function madePayload(conv, turn, { target, docs, images, health, canvas, lastUser, resend, sent }) {
   // An open canvas could rebuild a different version under the same name on the server.
   const payload = target ? {} : canvas?.payload(conv) || {};
-  // The actual upload already travels in images. For an explicit edit, avoid a second
-  // base64 copy under made and never substitute an unrelated picture from the chat.
   if (images?.length && !target && !payload.canvas && !docs.length && !conv.repo && !conv.project && !conv.studio &&
       health?.tools?.includes("generate_image") && editIntent(lastUser?.content || "",false,images.length===1)) return payload;
   const aid = payload.canvas?.doc ? payload.canvas.aid : null;
   const budget = room(health, docs, images);
   // A second copy under made would reopen an unpatched workbook or a newer -vN.
   const books = new Set(docs.filter(a => a.workbookSource).map(a => familyOf(a.name)));
-  // Keep the older cards available to the user. For an ordinary follow-up, avoid
-  // sending a stale generator or using the old document if the new one cannot fit.
+  // Missing newer revisions also shadow older ones.
   const prior = conv.turns.slice(0, Math.max(0, conv.turns.indexOf(turn)));
-  const edited = new Map();
-  if (!target && !/\b(?:compar\w*|versions?|original\w*|v\d+)\b|\.(?:docx|pptx)\b/i.test(lastUser?.content || "")) {
-    for (const t of prior) if (visible(t)) for (const f of t.files) if (f?.nativeEdit) {
+  const text = lastUser?.content || "";
+  const latest = new Map(), named = requested(text);
+  if (!target && !historyAsked.test(text)) {
+    for (const t of prior) if (visible(t)) for (const f of t.files) if (f?.name) {
       const {family,version} = office(f.name);
-      if (family) edited.set(family,Math.max(edited.get(family)||0,version));
+      if (version > (latest.get(family) || 1)) latest.set(family,version);
     }
   }
   const media = aid && namesFormat(lastUser?.content) ? canvas.mediaFor?.(conv, budget / 2) || {} : {};
   if (Object.keys(media).length) payload.canvas_media = media;
   const made = resend && !target ? [] : madeFiles(prior, {
     budget: budget - Object.values(media).reduce((n, d) => n + d.length, 0),
-    stale: (tn, f) => (books.size && books.has(familyOf(f.name))) ||
-      (edited.size && office(f.name).version < edited.get(office(f.name).family)) ||
-      !!canvas?.fileStale?.(conv, tn, f.name, aid),
+    stale: (tn, f) => {
+      const {family,version} = latest.size ? office(f.name) : {};
+      return (books.size && books.has(familyOf(f.name))) ||
+        (version < latest.get(family) && !named.has(version)) || canvas?.fileStale?.(conv, tn, f.name, aid);
+    },
     sent,
     target,
   });
@@ -218,7 +228,6 @@ export function madePayload(conv, turn, { target, docs, images, health, canvas, 
   return made.length ? { ...payload, made } : payload;
 }
 
-// Include current canvas pictures for file exports.
 export const namesFormat = (text) => /\b(?:pdf|zip|jpe?g|png)\b/i.test(String(text || ""));
 
 /** {media id: base64} of the pictures a document uses, within `budget` characters (the smallest first). */

@@ -39,7 +39,8 @@ async function scenario(browser, lang, typed = false, source = "", scene = false
     const res = await route.fetch();
     const data = await res.json();
     data.tools = [...data.tools, "generate_image"];
-    if(typed) Object.assign(data,{modes:{server:true},default_mode:"server",images_modes:{server:true},
+    // Both a direct edit and the message typed after a failed edit use the chat's server mode.
+    Object.assign(data,{modes:{server:true},default_mode:"server",images_modes:{server:true},
       model_label:"Bird 35B",model_state:"ready",model_choice:false,
       models:[{id:"bird-35b",label:"Bird 35B",default:true,available:true,caps:{images:"native"}}]});
     await route.fulfill({ response: res, json: data });
@@ -102,9 +103,72 @@ async function scenario(browser, lang, typed = false, source = "", scene = false
     assert.deepEqual(size, source === "paste" ? [920, 640] : [900, 900]);
     assert.equal(sent[0].made, undefined);
     assert.deepEqual(sent[0].attachments, []);
+    // Let the real IndexedDB thumbnail arrive after editing has started.
+    await p.addInitScript(() => {
+      const open = IDBFactory.prototype.open;
+      IDBFactory.prototype.open = function(name, ...args) {
+        const req = open.call(this, name, ...args);
+        if (name === "bird-files") req.addEventListener("success", event => {
+          event.stopImmediatePropagation();
+          window.releaseFiles = () => req.onsuccess(event);
+        }, {once: true});
+        return req;
+      };
+    });
+    await p.reload();
+    const edit = p.locator('.turn-user [data-act="edit"]');
+    await p.locator('.turn-user [data-act="photo-edit"]').waitFor();
+    await p.fill("#composer-input", "Autre brouillon");
+    // A discarded upload in the composer must never replace a missing original with the same name.
+    await p.setInputFiles("#file-input", {name: image.name, mimeType:"image/jpeg", buffer:Buffer.from(jpeg,"base64")});
+    await p.locator(".att-tray .att-card img").waitFor();
+    const remove = p.locator(".att-tray .att-x");
+    if (phone) await remove.tap(); else await remove.press("Enter");
+    await remove.waitFor({state:"detached"});
+    if (phone) await edit.tap(); else await edit.press("Enter");
+    const field = p.locator(".cx-edit-input");
+    const draft = phone ? "Un café près de la Seine" : "A café by the Seine";
+    assert.equal(await field.getAttribute("aria-describedby"), "cx-edit-note");
+    assert.match(await p.locator(".cx-edit-note").innerText(), phone ? /joindre à nouveau/ : /attach the original/);
+    await field.fill(draft);
+    await p.waitForFunction(() => window.releaseFiles);
+    await field.evaluate(async el => {
+      const entry = document.querySelector('script[src$="app.js"]').src;
+      const {state} = await import(new URL("core.js", entry).href);
+      el.setSelectionRange(3, 5);
+      window.restored = () => state.conv.turns[0].images[0].thumb;
+      window.releaseFiles();
+    });
+    await p.waitForFunction(() => window.restored());
+    await p.waitForFunction(() => document.querySelector(".image-picture")?.naturalWidth === 900);
+    if (process.env.SHOTS) await p.screenshot({path:path.join(process.env.SHOTS,"edit-restored-"+lang+".png")});
+    assert.equal(await field.inputValue(), draft);
+    assert.deepEqual(await field.evaluate(el => [el.selectionStart,el.selectionEnd]), [3,5]);
+    assert.equal(await p.inputValue("#composer-input"), "Autre brouillon");
+    const instructions = phone ? "Floute le fond de ma photo" : "Blur the background";
+    await field.fill(instructions);
+    if (phone) await p.locator('[data-act="edit-send"]').tap(); else await field.press("Enter");
+    assert.equal(await field.count(), 1, "an edited photo request must wait for the full-size upload");
+    const attach = p.getByRole("button", {name: phone ? "Joindre l’image" : "Attach image", exact: true});
+    await attach.waitFor();
+    assert.equal(await field.inputValue(), instructions);
+    assert.equal(await p.inputValue("#composer-input"), "Autre brouillon");
+    const chooser = p.waitForEvent("filechooser");
+    if (phone) await attach.tap(); else await attach.press("Enter");
+    await (await chooser).setFiles([]);
+    await attach.waitFor({state:"detached"});
+    if (phone) await p.locator('[data-act="edit-cancel"]').tap(); else await field.press("Escape");
+    await p.locator(".bubble-gallery img").waitFor();
+    const retry = p.locator('.turn-bird [data-act="regenerate"]');
+    if (phone) await retry.tap(); else await retry.press("Enter");
+    await attach.waitFor();
+    if (process.env.SHOTS) await p.screenshot({path:path.join(process.env.SHOTS,"original-missing-"+lang+".png"),animations:"disabled"});
+    assert.equal(await p.inputValue("#composer-input"), "Autre brouillon");
+    assert.equal(await p.locator(".turn-bird .cx-pager").count(), 0);
+    assert.equal(sent.length, 1);
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
-    console.log(lang, source, "one full-size reference, no duplicate made file");
+    console.log(lang, source, "one original, late thumbnail kept both drafts, no replay of a removed upload");
     await p.close();
     return;
   }
@@ -162,6 +226,32 @@ async function scenario(browser, lang, typed = false, source = "", scene = false
       assert.deepEqual(sent[3].images,[{name:name(1), url:"data:image/jpeg;base64,"+first}]);
       assert.equal(sent[3].made,undefined);
       assert.deepEqual(sent[3].attachments,[]);
+      // The last request has no image output. A fresh edit must still target v1, not v3.
+      await p.reload();
+      await cards.nth(2).locator(".image-picture").waitFor();
+      assert.equal(sent.length,4);
+      const next = phone ? "En aquarelle" : "She is wearing a jacket";
+      await p.fill("#composer-input",next);
+      await p.click("#btn-send");
+      await p.waitForFunction(()=>document.querySelectorAll(".turn-user").length===5 && !document.querySelector("#conversation.is-busy"));
+      assert.equal(sent.length,5);
+      assert.deepEqual(sent[4].images,sent[3].images);
+      assert.equal(sent[4].made,undefined);
+      assert.deepEqual(sent[4].attachments,[]);
+      assert.deepEqual(sent[4].messages,[{role:"user",content:(phone ? "Retouche cette image. " : "Edit this image. ")+next}]);
+      const shown = await p.locator(".turn-user").last().innerText();
+      assert.ok(shown.includes(next));
+      assert.doesNotMatch(shown,/Retouche cette image\.|Edit this image\./);
+      // An older generated version is still available after reload. Retry only that version.
+      await p.reload();
+      const retry = p.locator('.turn-bird [data-act="regenerate"]').last();
+      if (phone) await retry.tap(); else await retry.press("Enter");
+      await p.waitForFunction(() => document.querySelector('.turn-bird .cx-pager[data-versions="2/2"]') &&
+        !document.querySelector("#conversation.is-busy"));
+      assert.equal(sent.length,6);
+      assert.deepEqual(sent[5].images,sent[3].images);
+      assert.equal(sent[5].made,undefined);
+      assert.deepEqual(sent[5].attachments,[]);
       assert.deepEqual(errors,[]);
       assert.deepEqual(external,[]);
       console.log(lang,"typed style → reload → scene from v2 → reload → explicit original v1 only");
@@ -221,9 +311,173 @@ async function scenario(browser, lang, typed = false, source = "", scene = false
   assert.match(sent[3].messages[0].content, phone ? /dessin animé/ : /cartoon/);
   await p.reload();
   await cards.first().locator(".image-picture").waitFor();
-  await p.locator('[data-act="photo-edit"]').first().click();
-  await p.locator("#toasts .toast").filter({ hasText: phone ? /image d’origine/ : /original image/ }).waitFor();
+  const last = p.locator(".turn-bird").last(), retry = last.locator('[data-act="regenerate"]');
+  const press = el => phone ? el.tap() : el.press("Enter");
+  const previous = await last.innerText();
+  await p.fill("#composer-input", "Mon brouillon");
+  await press(retry);
+  const notice = p.locator("#toasts .toast").filter({ hasText: phone ? /Joignez/ : /Reattach/ }).last();
+  await notice.waitFor();
+  await notice.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
+  if (process.env.SHOTS) await p.screenshot({path:path.join(process.env.SHOTS,"retry-missing-" + lang + ".png")});
+  assert.equal(await last.innerText(), previous);
+  assert.equal(await p.inputValue("#composer-input"), "Mon brouillon");
   assert.equal(sent.length, 4);
+  const choose = async () => {
+    const button = p.getByRole("button", {name: phone ? "Joindre l’image" : "Attach image", exact: true});
+    assert.equal(await button.count(), 1);
+    const picked = p.waitForEvent("filechooser");
+    await press(button);
+    return picked;
+  };
+  // Cancelling the system picker must leave the previous answer and the composer alone.
+  if (!phone) assert.equal(await notice.locator("button").evaluate(el => document.activeElement === el), true);
+  await (await choose()).setFiles([]);
+  assert.equal(await dialog.count(), 0);
+  assert.equal(await last.innerText(), previous);
+  assert.equal(await p.inputValue("#composer-input"), "Mon brouillon");
+  // The upload is gone after reload. Keep both drafts, without inventing a new version.
+  const edit = p.locator('.turn-user [data-act="edit"]').last();
+  await press(edit);
+  const field = p.locator(".cx-edit-input");
+  const changed = phone ? "Floute le fond de ma photo." : "Blur my photo’s background.";
+  await field.fill(changed);
+  await p.context().setOffline(true);
+  const offline = p.locator("#toasts .toast").filter({ hasText: phone ? /Hors ligne/ : /Offline/ });
+  await offline.waitFor();
+  await press(p.locator('[data-act="edit-send"]'));
+  if (process.env.SHOTS) await p.screenshot({path:path.join(process.env.SHOTS,"edit-offline-" + lang + ".png"), animations:"disabled"});
+  assert.equal(await field.count(), 1);
+  assert.equal(await field.inputValue(), changed);
+  await p.context().setOffline(false);
+  await offline.waitFor({state:"detached"});
+  await press(p.locator('[data-act="edit-send"]'));
+  await notice.waitFor();
+  await notice.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
+  if (process.env.SHOTS) await p.screenshot({path:path.join(process.env.SHOTS,"edit-missing-" + lang + ".png")});
+  assert.equal(await field.inputValue(), changed);
+  assert.equal(await p.inputValue("#composer-input"), "Mon brouillon");
+  assert.equal(sent.length, 4);
+  const replacement = {
+    name: "new-photo.jpg", mimeType: "image/jpeg",
+    buffer: Buffer.from(await p.evaluate(() => {
+      const c = document.createElement("canvas");
+      c.width = 960; c.height = 620;
+      const g = c.getContext("2d");
+      g.fillStyle = "#51678e"; g.fillRect(0, 0, 960, 620);
+      g.fillStyle = "#f9c798"; g.beginPath(); g.arc(540, 310, 210, 0, 7); g.fill();
+      return c.toDataURL("image/jpeg").split(",")[1];
+    }), "base64"),
+  };
+  const preview = async text => {
+    const before = sent.length;
+    const chooser = await choose();
+    await chooser.setFiles(replacement);
+    await dialog.waitFor();
+    await p.waitForFunction(() => document.querySelector(".image-source img")?.naturalWidth === 960);
+    assert.equal(await dialog.locator("textarea").inputValue(), text);
+    assert.match(await dialog.innerText(), phone ? /Nouvelle demande/ : /New request/);
+    assert.equal(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
+    assert.equal(await submit.isEnabled(), !!text);
+    assert.equal(sent.length, before);
+  };
+  await preview(changed);
+  if (process.env.SHOTS) await p.screenshot({path:path.join(process.env.SHOTS,"reattach-" + lang + ".png"), animations:"disabled"});
+  if (phone) await dialog.locator("footer .btn-ghost").tap(); else await p.keyboard.press("Escape");
+  await dialog.waitFor({state:"detached"});
+  assert.equal(await field.inputValue(), changed);
+  assert.equal(await p.inputValue("#composer-input"), "Mon brouillon");
+  assert.equal(sent.length, 4);
+  if (phone) await p.locator('[data-act="edit-cancel"]').tap(); else await field.press("Escape");
+  assert.equal(await edit.evaluate(el => document.activeElement === el), true);
+  assert.equal(await last.innerText(), previous);
+  await p.locator('[data-act="photo-edit"]').first().click();
+  await notice.waitFor();
+  await preview("");
+  await p.keyboard.press("Escape");
+  await dialog.waitFor({state:"detached"});
+  const draft = phone ? "Améliore cette photo" : "Improve this photo";
+  await p.fill("#composer-input",draft);
+  await p.click("#btn-send");
+  const lost = p.locator("#toasts .toast").filter({ hasText: phone ? /Joignez de nouveau l’image d’origine\./ :
+    /Reattach the original picture\./ });
+  await lost.waitFor();
+  await lost.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
+  if (process.env.SHOTS) await p.screenshot({path: path.join(process.env.SHOTS,"expired-" + lang + ".png")});
+  assert.equal(await p.inputValue("#composer-input"),draft);
+  assert.equal(sent.length, 4);
+  await p.fill("#composer-input", "Brouillon privé");
+  await preview(draft);
+  if (phone) await submit.tap(); else await dialog.locator("textarea").press("Control+Enter");
+  await p.waitForFunction(() => document.querySelectorAll(".turn-user").length === 5 && !document.querySelector("#conversation.is-busy"));
+  assert.equal(await p.inputValue("#composer-input"), "Brouillon privé");
+  assert.equal(sent.length, 5);
+  assert.equal(sent[4].images.length, 1);
+  assert.equal(sent[4].images[0].name, replacement.name);
+  assert.notEqual(sent[4].images[0].url, sent[0].images[0].url);
+  assert.deepEqual(sent[4].messages, [{role:"user",content:(phone ? "Retouche cette image. " : "Edit this image. ") + draft}]);
+  assert.equal(sent[4].made, undefined);
+  assert.deepEqual(sent[4].attachments, []);
+  assert.equal(await p.locator(".turn-bird").nth(3).innerText(), previous);
+  assert.equal(await p.evaluate(bytes => JSON.stringify(localStorage).includes(bytes), sent[4].images[0].url.split(",")[1]), false);
+  // The replacement is available for a retry but cannot overwrite a previous request.
+  await press(retry);
+  await last.locator('.cx-pager[data-versions="2/2"]').waitFor();
+  await p.waitForFunction(() => !document.querySelector("#conversation.is-busy"));
+  assert.equal(sent.length, 6);
+  assert.deepEqual(sent[5].images, sent[4].images);
+  assert.deepEqual(sent[5].attachments, []);
+  await p.reload();
+  await press(edit);
+  await field.fill(changed);
+  // A late refresh after reload previously replaced this textarea and restored the old request.
+  assert.equal(await field.evaluate(async el => {
+    const entry = document.querySelector('script[src$="app.js"]').src;
+    const turns = await import(new URL("turns.js", entry).href);
+    turns.forgetRendered();
+    turns.renderConversation();
+    return el.isConnected;
+  }), true);
+  assert.equal(await field.inputValue(), changed);
+  await press(p.locator('[data-act="edit-send"]'));
+  await notice.waitFor();
+  await preview(changed);
+  await press(submit);
+  await p.waitForFunction(() => document.querySelectorAll(".turn-user").length === 6 && !document.querySelector("#conversation.is-busy"));
+  assert.equal(await field.count(), 0);
+  assert.equal(await p.inputValue("#composer-input"), "Brouillon privé");
+  assert.ok((await p.locator(".turn-user").nth(4).innerText()).includes(draft));
+  assert.equal(sent.length, 7);
+  assert.deepEqual(sent[6].messages, [{role:"user",content:(phone ? "Retouche cette image. " : "Edit this image. ") + changed}]);
+  assert.deepEqual(sent[6].images, sent[4].images);
+  assert.deepEqual(sent[6].attachments, []);
+  // A delayed file chooser cannot attach pixels to a different chat.
+  await p.reload();
+  if (phone) await press(retry);
+  else {
+    // Let file restoration or health refresh land after Tab and before Enter.
+    await retry.waitFor();
+    assert.equal(await p.evaluate(async () => {
+      const entry = document.querySelector('script[src$="app.js"]').src;
+      const turns = await import(new URL("turns.js", entry).href);
+      const current = () => [...document.querySelectorAll(".turn-bird")].at(-1).querySelector('[data-act="regenerate"]');
+      current().focus();
+      turns.forgetRendered();
+      turns.renderConversation();
+      return document.activeElement === current();
+    }), true, "refresh lost the regenerate action");
+    await p.keyboard.press("Enter");
+  }
+  await notice.waitFor();
+  assert.equal(await p.inputValue("#composer-input"), "Brouillon privé");
+  if (process.env.SHOTS) await p.screenshot({path:path.join(process.env.SHOTS,"retry-restored-"+lang+".png"),animations:"disabled"});
+  const pending = await choose();
+  await p.locator(phone ? "#btn-new-top" : "#btn-new").click();
+  await p.locator(".turn-user").first().waitFor({state:"detached"});
+  await pending.setFiles(replacement);
+  assert.equal(await dialog.count(), 0);
+  assert.equal(await p.locator(".att-tray .att-card").count(), 0);
+  assert.equal(sent.length, 7);
   assert.deepEqual(errors, []);
   assert.deepEqual(external, []);
   console.log(lang, "original, latest and earlier images, edited prompts, draft, reload, local persistence OK");

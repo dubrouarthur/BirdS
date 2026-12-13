@@ -14,11 +14,12 @@ import json
 import re
 import secrets
 import time
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal, localcontext
 
 from birds.engine import modes, session, voice
 from birds.envs import route
 from birds.harness import guard, runner
+from birds.harness.lang import first_lang
 from birds.workshop import engine, relay, store
 from birds.workshop.workspace import WorkspaceError, manager_connect
 
@@ -156,9 +157,12 @@ def plan(*, settings, state, owner, host, instruction, lang, cancel) -> list[dic
         selection=None,
     )
     try:
-        return ms365_plan.parse(answer, host)
+        actions = ms365_plan.parse(answer, host)
     except ValueError:
         raise Unavailable("invalid") from None
+    if host == "powerpoint" and ms365_plan.powerpoint_conflict(instruction, actions):
+        raise Unavailable("invalid")
+    return actions
 
 
 def _chat_message(text):
@@ -178,6 +182,214 @@ def valid_reply(reply, host):
         and _chat_message(reply["message"])
         and (reply["actions"] == [] or ms365_plan.validate(reply["actions"], host))
     )
+
+
+_ESTIMATE = re.compile(
+    r"\b(?:estim(?:e[rz]?|[ée]e?s?|ations?|ati(?:f|ve)s?|ates?|ated|ating)|chiffr(?:e[rz]?|[ée]e?s?)|"
+    r"ballpark|rough costs?|approximate costs?)\b", re.I,
+)
+_TEMPLATE = re.compile(
+    r"\b(?:[aà] (?:remplir|compl[ée]ter)|(?:feuille|budget|grille|tableau|mod[eè]le) (?:vierge|vide)|"
+    r"sans (?:(?:aucune?|les) )?(?:montants?|chiffres?|estimations?)|n['’]estime pas|blank|empty|to fill in|"
+    r"(?:no|without) (?:amounts?|estimates?|estimated figures)|(?:do not|don['’]t) estimate)\b", re.I,
+)
+_VALUE = r"[0-9]+(?:[., \u00a0\u202f][0-9]{3})*(?:[.,][0-9]+)?"
+_PRICE = re.compile(rf"(?:€|\beur(?:os?)?)\s*({_VALUE})|(?<!\w)({_VALUE})\s*(?:€|eur(?:os?)?\b)", re.I)
+
+
+def _amounts(text):
+    """Flag nonzero euro amounts without inferring a locale or parsing cell addresses as prices."""
+    return [bool(re.search(r"[1-9]", a or b)) for a, b in _PRICE.findall(text)]
+
+
+_EUROS = rf"(?:[−+-]?(?:€|EUR)[ \u00a0\u202f]*[−+-]?{_VALUE}|[−+-]?{_VALUE}[ \u00a0\u202f]*(?:€|euros?\b|EUR\b))"
+# Only an explicit total of this proposal. A target, a quoted amount, a weekly
+# rate or a subtotal is not a claim about the result of the Excel formula.
+_TOTAL = re.compile(
+    r"(?:^|(?<=[.!?;]))[ \t]*(?:[-•] )?"
+    r"(?:(?:(?:(?:le |the |je propose un |i propose a )?(?:grand |estimated |proposed |budget )?total"
+    r"(?: estimé| proposé| de la proposition| général)?|montant total)"
+    r"(?: est de| est estimé à| est| de| of| is| comes to| s['’]élève à)?|les postes totalisent|les dépenses totalisent)"
+    rf"[ \t]*[:=]?[ \t]*(?P<after>{_EUROS})|"
+    rf"(?:(?:soit|cela fait|that['’]s|that is) )?(?P<before>{_EUROS}) (?:au total|in total))"
+    r"(?=[ \t]*(?:$|[.;!,]))[.;!,]?", re.I | re.M,
+)
+_REFERENCE_PERIOD = re.compile(
+    r"\b(?:(?:mois|semaine|année|trimestre) (?:derni(?:er|ère)|passé\w*|précédent\w*)|"
+    r"(?:last|previous) (?:week|month|year|quarter))\b", re.I,
+)
+_TOTAL_ROW = re.compile(r"(?:grand total|total(?: g[ée]n[ée]ral)?)", re.I)
+_SUPPLIER = re.compile(
+    r"\b(?:(?:chez|at|supplier|merchant|fournisseur|poste|enseigne|catégorie|category) [«“\"']?total\b|"
+    r"(?:et|and) total (?:[0-9€]|EUR\b))", re.I,
+)
+_EXPENSE_REPLY = re.compile(
+    r"(?:(?:c['’]est |total est )?une dépense|(?:it['’]s |(?:this|it|total) is )?an expense)[.!]?", re.I,
+)
+_TOTAL_REPLY = re.compile(
+    r"(?:(?:c['’]est |la dernière ligne est )?(?:le|un) total(?:, pas une dépense)?|"
+    r"(?:it['’]s |(?:this|it|the last row) is )?(?:the|a) total(?:, not an expense)?)[.!]?", re.I,
+)
+_TOTAL_INPUT = re.compile(r"\btotal\b\s*[:=]?\s*(?:[-+−€\d]|EUR\b)", re.I)
+
+
+def _sum_money(values):
+    # Decimal covers all finite input doubles, including cancellation between
+    # large entries. Round only once, as in the displayed Excel total.
+    with localcontext() as ctx:
+        ctx.prec = 650
+        value = sum(Decimal(str(v)) for v in values)
+        return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) or Decimal("0.00")
+
+
+def _budget_message(message, values, fr):
+    """Reconcile a stated total in the assistant's preview, never a source cell or instruction."""
+    if not _TOTAL.search(message):
+        return message
+    total = _sum_money(values)
+    unsigned = f"{abs(total):,.2f}"
+    label = unsigned.replace(",", "\u202f").replace(".", ",") + " €" if fr else "€" + unsigned
+    if total < 0:
+        label = "-" + label
+
+    def reconcile(match, compact=False):
+        # A period heading or quotation can span more than one line. Never
+        # rewrite a table or quote that might be summarizing an older budget.
+        before = message[:match.start()]
+        if (_REFERENCE_PERIOD.search(before) or before.count('"') % 2
+                or before.count("“") > before.count("”") or before.count("«") > before.count("»")):
+            return match[0]
+        claimed = match["after"] or match["before"]
+        raw = re.sub(r"(?i)€|euros?|eur|\s|\+", "", claimed).replace("−", "-")
+        # Keep equivalent amounts and the model's original notation verbatim.
+        normalized = re.sub(r"[,.](?=\d{3}(?:[,.]|$))", "", raw).replace(",", ".")
+        if re.fullmatch(r"-?[0-9]+(?:\.[0-9]+)?", normalized) and Decimal(normalized) == total:
+            return match[0]
+        return "" if compact else match[0].replace(claimed, label, 1)
+
+    corrected = _TOTAL.sub(reconcile, message)
+    if _chat_message(corrected):
+        return corrected
+    # The Office transcript has a UTF-16 limit. Keep the explanation when
+    # the longer replacement won't fit. The card still shows the exact total.
+    kept = _TOTAL.sub(lambda m: reconcile(m, compact=True), message).strip()
+    if _chat_message(kept):
+        return kept
+    return f"Les postes proposés totalisent {label}." if fr else f"The proposed amounts total {label}."
+
+
+def _budget_reply(reply, instruction, lang, *, has_selection=False):
+    """A validated grid is useful on its own, but cannot substantiate an estimate."""
+    values = ms365_plan.budget_amounts(reply["actions"])
+    if values is None:
+        return reply
+    fr = first_lang(instruction, lang) == "fr"
+    actions = reply["actions"]
+    header, *rows = actions[1]["rows"]
+    # The model sometimes includes its own grand total as a last input. The
+    # native formula already sums the rows. Never silently discard a mismatch.
+    supplier = _SUPPLIER.search(instruction)
+    totals = [i for i, row in enumerate(rows) if _TOTAL_ROW.fullmatch(row[0].strip())
+              and not (supplier and row[0].strip().casefold() == "total")]
+    expense = len(totals) == 1 and _EXPENSE_REPLY.fullmatch(instruction.strip())
+    if len(rows) > 1 and totals and not expense:
+        if totals != [len(rows) - 1]:
+            return {"actions": [], "message": (
+                "Quelles lignes faut-il additionner ? Une ligne « Total » figure parmi les dépenses."
+                if fr else "Which rows should be added up? A “Total” row appears among the expenses."
+            )}
+        # Equal prices do not prove that a user-supplied row is a summary.
+        confirmed = _TOTAL_REPLY.fullmatch(instruction.strip())
+        mismatch = Decimal(str(values[-1])) != _sum_money(values[:-1])
+        if confirmed and mismatch:
+            return {"actions": [], "message": (
+                "La somme des dépenses diffère du total indiqué. Quels montants faut-il corriger ?"
+                if fr else "The expenses do not add up to the stated total. Which amounts should I correct?"
+            )}
+        if mismatch or (not confirmed and (has_selection or _TOTAL_INPUT.search(instruction))):
+            return {"actions": [], "message": (
+                "La dernière ligne « Total » est-elle une dépense ou le montant attendu pour l’ensemble du budget ?"
+                if fr else "Is the last “Total” row an expense or the intended total for the whole budget?"
+            )}
+        reply = {**reply, "actions": ms365_plan.expand_budget([{
+            "op": "create_budget", "name": actions[0]["name"], "headers": header, "rows": rows[:-1],
+        }])}
+        values = values[:-1]
+    if any(values):
+        return {**reply, "message": _budget_message(reply["message"], values, fr)}
+    # Never infer an amount from the size of a household, an earlier turn or a cell label.
+    prices = _amounts(instruction)
+    supplied = any(prices)
+    template = bool(_TEMPLATE.search(instruction)) or (bool(prices) and not supplied)
+    if not template and (supplied or _ESTIMATE.search(instruction)):
+        if supplied:
+            message = (
+                "Les montants indiqués n’ont pas été repris. Dois-je les reporter tels quels ou les répartir par poste ?"
+                if fr else "The amounts you gave were left out. Should I use them as given or split them by category?"
+            )
+        else:
+            message = (
+                "Il me manque une base pour cette estimation. Voulez-vous partir de vos dépenses habituelles "
+                "ou d’un exemple avec des hypothèses explicites ?"
+                if fr else "I need a basis for this estimate. Should I use your usual spending "
+                "or an example with clearly stated assumptions?"
+            )
+        return {"message": message, "actions": []}
+    if any(_amounts(reply["message"])) or _ESTIMATE.search(reply["message"]):
+        # Keep the usable blank template, without claiming to have put money in it.
+        return {**reply, "message": (
+            "Je propose une grille à remplir. Les montants commencent à zéro et le total se mettra à jour."
+            if fr else "I propose a blank template. The amounts start at zero and the total will update as you type."
+        )}
+    return reply
+
+
+def _powerpoint_reply(reply, instruction, lang):
+    claims_success = re.match(
+        r"(?i)(?:applied and checked|j['’]ai (?:ajouté|modifié|inséré)|i (?:have )?(?:added|changed|inserted))\b",
+        reply["message"],
+    )
+    if not reply["actions"] and not claims_success:
+        return reply  # advice or a clarifying question
+    issue = ms365_plan.powerpoint_conflict(instruction, reply["actions"])
+    if not issue and not claims_success:
+        return reply
+    fr = first_lang(instruction, lang) == "fr"
+    if not issue and reply["actions"]:
+        return {**reply, "message": (
+            "Vérifiez les modifications proposées avant de les appliquer."
+            if fr else "Review the proposed changes before applying them."
+        )}
+    if issue == "photo":
+        message = (
+            "Sélectionnez la diapositive à modifier. Dans le volet Bird, utilisez « Choisir une photo » "
+            "pour joindre le fichier local et vérifiez la mise en forme avant de valider."
+            if fr else
+            "Select the slide to edit. In the Bird pane, use “Choose a photo” to attach a local file "
+            "and check the formatting before applying."
+        )
+    elif not reply["actions"]:
+        message = "Aucun changement n’a été appliqué." if fr else "No changes have been applied."
+    elif issue == "repeat":
+        message = (
+            "La proposition ajouterait des diapositives en double ou en trop. Quel contenu souhaitez-vous sur chacune ?"
+            if fr else "The proposal would add duplicate or extra slides. What should each slide contain?"
+        )
+    elif issue == "format":
+        message = (
+            "La proposition ne reprend pas la mise en forme demandée. Pour conserver la diapositive, "
+            "sélectionnez-la et réglez directement le fond ou la police dans PowerPoint."
+            if fr else "The proposal misses the requested formatting. To keep the slide, "
+            "select it and set its background or font in PowerPoint."
+        )
+    else:
+        message = (
+            "La proposition ajouterait du contenu sans modifier la diapositive comme demandé. "
+            "Sélectionnez la diapositive à modifier et précisez l’élément à changer."
+            if fr else "The proposal would add content without making the requested edit. "
+            "Select the slide and specify which element to change."
+        )
+    return {"actions": [], "message": message}
 
 
 def chat(*, settings, state, owner, host, instruction, lang, cancel, history=None, selection=None) -> dict:
@@ -206,7 +418,9 @@ def chat(*, settings, state, owner, host, instruction, lang, cancel, history=Non
         raise Unavailable("invalid") from None
     if not valid_reply(reply, host):
         raise Unavailable("invalid")
-    return reply
+    if host == "powerpoint":
+        return _powerpoint_reply(reply, instruction, lang)
+    return _budget_reply(reply, instruction, lang, has_selection=selection is not None) if host == "excel" else reply
 
 
 def _chat_prompt(host, lang):
@@ -238,10 +452,13 @@ def _chat_prompt(host, lang):
         + (
             " When the user asks to CREATE a new budget or expense tracker in euros use only ONE create_budget action. "
             'Exact example of syntax: {"op":"create_budget","name":"Travel","headers":["Category","Amount (€)"],'
-            '"rows":[["Train",0],["Hotel",0]]}. Choose a short worksheet name, the two headers, and 3-12 distinct '
-            "categories tailored to the user's specific purpose. Each row has exactly two fields, a category and a "
-            "JSON number, never a string for money. Use numeric 0 for each amount not provided unless "
-            "estimates are explicitly requested. Do not ask for a total to get started. Do not include totals or "
+            '"rows":[["Train",0],["Hotel",0]]}. Choose a short worksheet name, two headers and distinct categories '
+            "tailored to the request. Each row has a category and a JSON number, never a string for money. "
+            "Preserve supplied amounts, including explicit zeros. For a tracker or an unspecified budget, "
+            "use numeric 0 for missing amounts, describe it as a template to fill in, and do not ask for a total. "
+            "For an explicit estimate, explain the assumptions and label estimated values. If you cannot supply "
+            "figures, ask a useful question with actions empty. Never present placeholders as an estimate. "
+            "Let the preview show the calculated total instead of guessing it in your message. Do not include totals or "
             "formats in the actions: Excel will add a live total formula and format this sheet automatically. "
             "In the message, describe the proposal and editable amounts in future tense. Do not claim it was "
             "already applied. For all creation tasks choose a sensible destination yourself. Answer and name things "

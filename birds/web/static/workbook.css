@@ -121,6 +121,13 @@
 /* Format and formula bars */
 .wb-formula {position:relative;z-index:8;/* its colour lists and its popover open over the grid */ display:grid;grid-template-columns:minmax(0, 1fr);border-block-end:1px solid var(--line);background:var(--surface-2)}
 .wb-fline {display:flex;align-items:center;gap:8px;padding:8px 12px}
+.wb-entry:not([hidden]) {display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:5px;padding:0 10px 8px}
+.wb-entry .btn {padding:5px 10px;min-block-size:34px;font-size:.84rem;white-space:nowrap}
+.wb-entry .wb-entry-cancel {padding:5px;min-inline-size:34px}
+.wb-entry .icon {inline-size:17px;block-size:17px}
+.wb-entry-note {margin-inline-end:auto;color:var(--muted);font-size:.8rem}
+@container (max-width:480px) {.wb-entry-note {display:none}}
+@media (pointer:coarse) {.wb-entry .btn {min-block-size:40px;min-inline-size:40px}}
 .wb-fmt {display:flex;align-items:center;gap:2px;padding:5px 8px;border-block-end:1px solid var(--line);background:var(--surface)}
 .wb-fbtn {display:inline-grid;place-items:center;flex:none;inline-size:28px;block-size:28px;padding:0;border:0;border-radius:6px;background:none;color:var(--ink-2);font:inherit;cursor:pointer}
 .wb-fbtn:hover {background:var(--hover);color:var(--ink)}
@@ -182,6 +189,8 @@
 .wb-en {display:inline-flex;align-items:center;gap:6px;color:var(--ink-2);font-size:0.8rem;white-space:nowrap}
 @container wbpane (max-width:359px) {
   .wb-fline {gap:4px;padding-inline:8px}
+  .wb-fx {display:none}
+  .wb-fbar {padding-inline:6px}
   .wb-namebox {min-inline-size:4em}
 }
 

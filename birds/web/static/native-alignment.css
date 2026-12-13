@@ -1,5 +1,5 @@
 .dr .ne-tools .na-toggle {order:-1; font-size:.82rem}
-.dr .ne-tools.na-selecting > :not(.nr-history,.wb-fsep,.na-toggle,.na-align) {display:none}
+.dr .ne-tools.na-selecting > :not(.nr-history,.wb-fsep,.na-toggle,.na-align,.nd-tools) {display:none}
 .dr .ne-tools.na-selecting .na-align {margin-inline-start:auto; min-width:90px}
 .ne-slide .na-hit {
   position:absolute; z-index:4; background:transparent; padding:0; border:1px dashed #476394a6;

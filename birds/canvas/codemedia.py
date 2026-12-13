@@ -134,6 +134,10 @@ def edit_hint(words: str) -> str:
         return "replace"
     if _ADDING.search(w):
         return "add"
+    if re.search(r"(?i)\b(?:prends?|prendre|prenez)\s+(?:des|les|une?|quelques)\s+photos?\b", w) and re.search(
+        r"(?i)\b(?:site|page|mini-site)\b", w,
+    ) and not re.search(r"(?i)\b(?:ne|pas|sans)\b", w):
+        return "add"
     if _REPLACE.search(w):
         return "replace"
     return "add" if wants(w) else ""

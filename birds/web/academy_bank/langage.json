@@ -350,8 +350,8 @@
    ],
    "answer": 0,
    "why": {
-    "fr": "Un aiguilleur envoie chaque jeton vers quelques experts : le calcul par mot baisse.",
-    "en": "A router sends each token to a few experts: computation per word drops."
+    "fr": "Un aiguilleur choisit quelques experts pour chaque jeton. Les paramètres actifs servent à estimer le calcul par jeton.",
+    "en": "A router selects a few experts for each token. The active parameters help estimate the work per token."
    },
    "id": "langage-q13",
    "lesson": "taille"

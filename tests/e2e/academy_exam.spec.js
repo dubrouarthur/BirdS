@@ -20,7 +20,7 @@ const banks = catalog.courses.filter(c => c.quiz).flatMap(c => require("../../bi
   const b = await chromium.launch();
   try {
     const page = await b.newPage({
-      locale: lang, colorScheme: lang === "fr" ? "light" : "dark",
+      locale: lang, colorScheme: lang === "fr" ? "light" : "dark", hasTouch: lang === "fr",
       viewport: { width: lang === "fr" ? 360 : 1280, height: 800 },
     });
     const errors = [], claims = [];
@@ -41,6 +41,18 @@ const banks = catalog.courses.filter(c => c.quiz).flatMap(c => require("../../bi
       }
     };
     async function answer(n, resume) {
+      const sent = [], replies = [];
+      if (resume) await page.route(origin + "/api/academy/quiz/travail", async route => {
+        if (route.request().method() !== "POST") return route.continue();
+        sent.push(route.request().postDataJSON());
+        const response = await route.fetch();
+        replies.push(await response.json());
+        // A real grade has been recorded before the first response is lost.
+        if (sent.length === 1) return route.abort("failed");
+        if (sent.length === 2) return route.fulfill({ status: 409, json: { detail: { code: "quiz_changed" } } });
+        if (sent.length === 3) return route.fulfill({ json: { passed: true } });
+        await route.fulfill({ response });
+      });
       await loc(".ac-remote button").first().click();
       for (let i = 0; i < n; i++) {
         const text = await loc(".ac-remote .ac-q-text").innerText();
@@ -57,6 +69,41 @@ const banks = catalog.courses.filter(c => c.quiz).flatMap(c => require("../../bi
         }
         await loc(".ac-quiz-nav button").last().click();
       }
+      if (resume) {
+        const retry = loc(".ac-remote .ac-actions .ac-btn-primary");
+        async function checkAlert() {
+          const visible = await loc(".ac-remote .ac-guide").evaluate(guide => {
+            const header = document.querySelector(".ac-head").getBoundingClientRect();
+            const actions = guide.nextElementSibling.getBoundingClientRect();
+            return guide.getBoundingClientRect().top >= header.bottom - 1 && actions.bottom <= innerHeight + 1;
+          });
+          assert(visible, "the sticky header must not cover the feedback or the retry buttons");
+        }
+        await retry.waitFor();
+        assert.equal(replies[0].passed, true);
+        assert.equal(await retry.evaluate(el => el === document.activeElement), true);
+        await checkAlert();
+        assert.match(sent[0].submission_id, /^[a-f0-9]{32}$/);
+        if (out) await loc(".ac-remote").screenshot({ path: path.join(out, lang + "-retry.png") });
+        if (lang === "fr") await retry.tap();
+        else await page.keyboard.press("Enter");
+        const changed = loc(".ac-remote .ac-guide").filter({ hasText: lang === "fr" ? "questions ont changé" : "questions have changed" });
+        await changed.waitFor();
+        await checkAlert();
+        assert.equal(await retry.evaluate(el => el === document.activeElement), true);
+        if (out) await page.screenshot({ path: path.join(out, lang + "-questions-changed.png") });
+        await retry.click();
+        await changed.waitFor({ state: "detached" });
+        await loc('.ac-remote-body[aria-busy="false"] .ac-btn-primary:enabled').waitFor();
+        assert.equal(await loc(".ac-score, .ac-remote .ac-course-cert").count(), 0);
+        await checkAlert();
+        await page.reload();
+        await retry.click();
+        await loc(".ac-score").waitFor();
+        assert.equal(sent.length, 4);
+        assert(sent.every(attempt => JSON.stringify(attempt) === JSON.stringify(sent[0])));
+        assert(replies.every(result => result.passed && result.receipt === replies[0].receipt));
+      }
       await loc(".ac-score.is-pass").waitFor();
       assert.equal(await loc(".ac-explain li").count(), n);
       assert.equal(await page.evaluate(() => Object.keys(sessionStorage).filter(k => k.startsWith("bird.academy.attempt:")).length), 0);
@@ -72,7 +119,30 @@ const banks = catalog.courses.filter(c => c.quiz).flatMap(c => require("../../bi
       await loc(".ac-claim .ac-form button").click();
       await loc('#ac-name[aria-invalid="true"]').waitFor();
       await field.fill("Camille Exemple");
+      const issued = [];
+      if (number === 8) {
+        await page.route(origin + "/api/academy/certificate", async route => {
+          const response = await route.fetch();
+          issued.push(await response.json());
+          if (issued.length === 1) return route.abort("failed");
+          await route.fulfill({ response });
+        });
+        // The signature is real. Interrupt once during issuance, and once during verification.
+        await page.route(origin + "/api/academy/certificate/*", route => route.abort("failed"), { times: 1 });
+      }
       await loc(".ac-claim .ac-form button").click();
+      if (number === 8) {
+        const retry = loc(".ac-claim .ac-form button:enabled");
+        await retry.waitFor();
+        assert.equal(await retry.evaluate(el => el === document.activeElement), true);
+        assert.equal(await field.inputValue(), "Camille Exemple");
+        assert.equal(await loc(".ac-claim .ac-form-msg a").count(), 0);
+        if (out) await loc(".ac-claim").screenshot({ path: path.join(out, lang + "-claim-retry.png") });
+        await page.keyboard.press("Enter");
+        await loc(".ac-banner button").click();
+        assert.equal(issued.length, 2);
+        assert(issued[0].token && issued[0].token === issued[1].token);
+      }
       await loc(".ac-cert-name").waitFor();
       assert.equal(await loc(".ac-cert-name").textContent(), "Camille Exemple");
       assert.equal(await loc(".ac-cert-courses li").count(), number);
@@ -96,7 +166,14 @@ const banks = catalog.courses.filter(c => c.quiz).flatMap(c => require("../../bi
       const png = fs.readFileSync(await file.path());
       assert.equal(png.readUInt32BE(16), 3508);
       assert.equal(png.readUInt32BE(20), 2480);
+      await page.emulateMedia({media: "print"});
+      const paper = await page.evaluate(() => {
+        const root = getComputedStyle(document.documentElement);
+        return [root.colorScheme, root.backgroundColor];
+      });
+      assert.deepEqual(paper, ["light", "rgb(255, 255, 255)"], "certificate margins must stay white in dark mode");
       const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true });
+      await page.emulateMedia({media: "screen"});
       assert.ok(pdf.toString("latin1").includes("/URI (" + page.url() + ")"), "complete verification link in PDF");
       assert.equal((pdf.toString("latin1").match(/\/Type\s*\/Page\b/g) || []).length, 1);
       if (out) {
@@ -127,7 +204,8 @@ const banks = catalog.courses.filter(c => c.quiz).flatMap(c => require("../../bi
     await shot("ready");
     await loc(".ac-final-cert").click();
     const final = await issue(8);
-    assert.equal(claims.length, 9);
+    assert.equal(claims.length, 10);
+    assert.equal(new Set(claims.map(c => c.submission_id)).size, 9);
     assert(!("course" in claims.at(-1)));
     await shot("certificate");
     await download("result");

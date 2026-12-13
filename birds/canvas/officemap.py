@@ -94,6 +94,7 @@ OP_SCHEMA = {
                   "format": {"type": "string", "minLength": 1, "maxLength": MAX_FORMAT},
                   "position": {"type": "integer", "minimum": 1, "maximum": 999},
                   "bold": {"type": "boolean"}, "italic": {"type": "boolean"},
+                  "font": {"type": "string", "minLength": 1, "maxLength": 80},
                   "align": {"enum": list(ALIGNS)},
                   "theme": {"enum": list(LOOKS)}}},
 }  # fmt: skip
@@ -329,6 +330,9 @@ def _frame_look(tf) -> str:
     if name and name != "left":
         out.append("centered" if name == "center" else f"aligned {name}")
     runs = [r for p in paras for r in p.runs if r.text.strip()]
+    faces = {r.font.name for r in runs}
+    if len(faces) == 1 and (face := faces.pop()):
+        out.append(face)
     for attr in ("bold", "italic"):
         if runs and all(getattr(r.font, attr) for r in runs):
             out.append(attr)
@@ -337,6 +341,8 @@ def _frame_look(tf) -> str:
 
 def _pptx_items(data: bytes, slide: int | None = None) -> list[dict]:
     from pptx import Presentation
+
+    from birds.canvas.pptx_style import background
 
     prs = Presentation(io.BytesIO(data))
     items: list[dict] = []
@@ -355,17 +361,20 @@ def _pptx_items(data: bytes, slide: int | None = None) -> list[dict]:
             "background": _master_bg(prs), "look": bird_look(prs)})
         selected = enumerate(prs.slides, 1)
     for k, s in selected:
-        items.append({"id": f"s{k}", "type": "slide", "layout": s.slide_layout.name, "text": ""})
+        color = background(s, prs.slide_width, prs.slide_height)
+        items.append({"id": f"s{k}", "type": "slide", "layout": s.slide_layout.name, "text": "",
+                      "look": f"#{color}" if color else ""})
         for sh, depth in _walk(s.shapes):
             base = {"id": f"s{k}.{sh.shape_id}", "name": sh.name, "depth": depth}
             stype = str(sh.shape_type or "")
             if getattr(sh, "has_table", False) and sh.has_table:
-                rows = [[c.text for c in r.cells] for r in sh.table.rows]
-                items.append({**base, "type": "table", "text": "", "rows": len(rows),
-                              "cols": len(rows[0]) if rows else 0})  # fmt: skip
-                for i, cells in enumerate(rows, 1):
+                items.append({**base, "type": "table", "text": "", "rows": len(sh.table.rows),
+                              "cols": len(sh.table.columns)})  # fmt: skip
+                for i, row in enumerate(sh.table.rows, 1):
+                    cells = [c.text for c in row.cells]
+                    look = dict.fromkeys(_frame_look(c.text_frame) for c in row.cells if c.text.strip())
                     items.append({"id": f"{base['id']}.r{i}", "type": "row", "text": " | ".join(cells),
-                                  "cells": cells, "depth": depth + 1})  # fmt: skip
+                                  "look": ", ".join(filter(None, look)), "cells": cells, "depth": depth + 1})  # fmt: skip
             elif "GROUP" in stype:
                 items.append({**base, "type": "group", "text": "", "members": len(list(sh.shapes))})
             elif "PICTURE" in stype:
@@ -591,7 +600,7 @@ def _line(it: dict) -> str | None:
         return (f"[workbook] sheets: {', '.join(it['sheets'])}"
                 + (f"; names: {'; '.join(it['names'][:12])}" if it.get("names") else ""))
     if t == "slide":
-        return f"[{i}] slide {it['layout']}".rstrip()
+        return f"[{i}] slide {it['layout']}".rstrip() + (f"; background={it['look']}" if it.get("look") else "")
     if t == "sheet":
         extra = "".join([f"; merged: {', '.join(it['merged'])}" if it.get("merged") else "",
                          f"; formats: {it['formats']}" if it.get("formats") else "",
@@ -676,19 +685,33 @@ def outline(data: bytes, name: str, start: int = 0, limit: int = MAX_LINES, *,
 
 def _set_runs(paragraphs, text: str) -> None:
     """Keep the original runs for unchanged PowerPoint words, including their links and font settings."""
+    from birds.canvas.pptx_style import write_piece
+
     first, *others = paragraphs
     if first.text != text:
-        parts = [(r, r.text) for r in first.runs if r.text]
+        # python-pptx's runs omit manual breaks. They must occupy their real position in the diff.
+        parts = [(r, r.text) for r in first._p.xpath("./a:r|./a:br") if r.text]
         if parts:
             old = "".join(t for _, t in parts)
-            for run, value in _splice_text(parts, _text_edits(old, text)):
-                run.text = value
+            if "\v" in old and old.count("\v") == text.count("\v"):
+                # When each line was rewritten, its first word still belongs to that line's style.
+                changes = []
+                pos = 0
+                for before, after in zip(old.split("\v"), text.split("\v"), strict=True):
+                    changes.extend((pos + a, pos + b, value) for a, b, value in _text_edits(before, after))
+                    pos += len(before) + 1
+            else:
+                changes = _text_edits(old, text)
+            for node, value in _splice_text(parts, changes):
+                write_piece(node, value)
         elif text:
             run = first.runs[0] if first.runs else first.add_run()
-            run.text = text
+            write_piece(run._r, text)
     for p in others:
         for r in p.runs:
             r.text = ""
+        for br in p._p.xpath("./a:br"):
+            p._p.remove(br)
 
 
 def _set_frame(tf, text: str) -> None:
@@ -701,6 +724,9 @@ def _set_frame(tf, text: str) -> None:
             p = paras[i]
         else:
             new = copy.deepcopy(paras[-1]._p)
+            # A new paragraph inherits the look, not links and dynamic fields from the previous line.
+            for el in new.xpath("./a:fld|.//a:hlinkClick|.//a:hlinkMouseOver"):
+                el.getparent().remove(el)
             paras[-1]._p.addnext(new)
             p = type(paras[-1])(new, paras[-1]._parent)
             paras.append(p)
@@ -711,6 +737,8 @@ def _set_frame(tf, text: str) -> None:
 
 def _replace_runs(runs, find: str, repl: str) -> int:
     """PowerPoint runs omit fields and soft breaks. Never match text across those boundaries."""
+    from birds.canvas.pptx_style import write_piece
+
     groups = []
     previous = None
     for run in runs:
@@ -723,7 +751,7 @@ def _replace_runs(runs, find: str, repl: str) -> int:
         text = "".join(t for _, t in parts)
         changes = [(m.start(), m.end(), repl) for m in re.finditer(re.escape(find), text)]
         for run, value in _splice_text(parts, changes):
-            run.text = value
+            write_piece(run._r, value)
         count += len(changes)
     return count
 
@@ -786,7 +814,12 @@ def check_ops(ops) -> list[str]:
             bad.append(f"operation {i + 1}: set_theme needs theme, colors and / or background")
         elif op["op"] == "set_theme" and op.get("theme") is not None and op["theme"] not in LOOKS:
             bad.append(f"operation {i + 1}: set_theme theme is one of {' | '.join(LOOKS)}")
-        elif op["op"] == "format_text" and not any(k in op for k in ("bold", "italic", "align")):
+        elif "font" in op and (op["op"] != "format_text" or not re.fullmatch(r"s\d+(?:\.\d+)?", op["id"])
+                               or not isinstance(op["font"], str) or not re.fullmatch(r"[\w][\w .'-]{0,79}", op["font"])):
+            bad.append(f"operation {i + 1}: font needs format_text on a PowerPoint slide or text shape and a font name")
+        elif op["op"] == "add_slide" and ("background" in op or "image" in op):
+            bad.append(f"operation {i + 1}: use set_theme or insert_image on an existing slide instead of add_slide")
+        elif op["op"] == "format_text" and not any(k in op for k in ("bold", "italic", "align", "font")):
             bad.append(f"operation {i + 1}: format_text needs bold, italic and / or align")
         elif op["op"] == "format_text" and (op.get("align") is not None and op["align"] not in ALIGNS
                                             or any(k in op and not isinstance(op[k], bool) for k in ("bold", "italic"))):
@@ -807,7 +840,7 @@ def _wrong(op: dict, kind: str, log: list[str]) -> None:
 
 
 _FOR = {"docx": {"set_text", "insert_after", "insert_image", "delete", "replace_text", "add_rows", "set_theme", "format_text"},
-        "pptx": {"set_text", "delete", "replace_text", "add_slide", "add_rows", "set_theme", "move_slide",
+        "pptx": {"set_text", "delete", "replace_text", "add_slide", "add_rows", "set_theme", "move_slide", "insert_image",
                  "format_text"},
         "xlsx": {"set_value", "set_text", "replace_text", "add_rows", "set_theme", "add_chart", "add_sheet",
                  "set_format"}}  # fmt: skip
@@ -957,31 +990,83 @@ def _text_edits(old: str, new: str) -> list[tuple[int, int, str]]:
             for tag, a, b, x, y in difflib.SequenceMatcher(None, before, after).get_opcodes() if tag != "equal"]
 
 
-def _docx_set_text(paragraphs, text):
-    """A complete rewrite replaces the label of a single link, or the full mixed text including its links."""
+def _docx_text_sections(p, old, value):
+    """Partition an edit around intact links. A new word next to a link must not become clickable."""
     from docx.oxml.ns import qn
     from docx.text.run import Run
 
-    for i, p in enumerate(paragraphs):
-        value = text if i == 0 else ""
-        if value == p.text:
+    from birds.canvas.native_runs import matches
+
+    links = p.hyperlinks
+    if not links:
+        yield p.runs, value, None
+        return
+
+    def inside_word(text, index):
+        return 0 < index < len(text) and text[index - 1].isalnum() and text[index].isalnum()
+
+    spans = iter(matches(old, value))
+    start, at, length = next(spans)
+    pos = cursor = 0
+    runs = []
+    for item in list(p.iter_inner_content()):
+        end = pos + len(item.text)
+        if isinstance(item, Run):
+            runs.append(item)
+            pos = end
             continue
-        links = p._p.findall(qn("w:hyperlink"))
-        runs = [r for r in p.runs if r.text]
-        if value and not runs and len(links) == 1:
-            runs = [Run(r, p) for r in links[0].findall(qn("w:r"))]
+        # Match by original offset, not by searching for the label in the new text:
+        # two identical labels may have different targets.
+        while length and start + length <= pos:
+            start, at, length = next(spans)
+        left, right = at + pos - start, at + end - start
+        kept = start <= pos < end <= start + length
+        # A whole linked word must not survive as a fragment of a different word.
+        if kept and any(inside_word(value, j) and not inside_word(old, i) for i, j in ((pos, left), (end, right))):
+            kept = False
+        link = item._element
+        if kept:
+            yield runs, value[cursor:left], link
+            cursor, runs = right, []
+        elif value and len(links) == 1 and pos == 0 and end == len(old):
+            # Preserve the existing operation for renaming a standalone link.
+            yield item.runs, value, None
+            return
         else:
-            for link in links:
-                rid = link.get(qn("r:id"))
-                if rid and rid in p.part.rels:
-                    p.part.drop_rel(rid)  # keeps a relationship still in use elsewhere
-                p._p.remove(link)
-        parts = [part for group in _docx_text_groups(runs) for part in group]
-        if parts:
-            old = "".join(s for _, s in parts)
-            _docx_splice(parts, _text_edits(old, value))
-        elif value:
-            p.add_run(value)
+            rid = link.get(qn("r:id"))
+            if rid and rid in p.part.rels:
+                p.part.drop_rel(rid)  # keeps a relationship still in use elsewhere
+            p._p.remove(link)
+        pos = end
+    yield runs, value[cursor:], None
+
+
+def _docx_set_text(paragraphs, text):
+    """A cell with unchanged paragraph boundaries can be corrected one paragraph at a time."""
+    original = [p.text for p in paragraphs]
+    if not original or "\n".join(original) == text:
+        return
+    values = [text] + [""] * (len(paragraphs) - 1)
+    if len(original) > 1:
+        # Cell.text uses the same separator for soft breaks and paragraph boundaries.
+        # Keep each paragraph's own line count when the total has not changed.
+        lines, pos = text.split("\n"), 0
+        sizes = [line.count("\n") + 1 for line in original]
+        if sum(sizes) == len(lines):
+            for i, size in enumerate(sizes):
+                values[i] = "\n".join(lines[pos:pos + size])
+                pos += size
+    for p, old, value in zip(paragraphs, original, values, strict=True):
+        if old == value:
+            continue
+        for runs, new, before in _docx_text_sections(p, old, value):
+            parts = [part for group in _docx_text_groups(runs) for part in group]
+            if parts:
+                _docx_splice(parts, _text_edits("".join(s for _, s in parts), new))
+            elif new:
+                run = p.add_run(new)
+                if before is not None:
+                    before.addprevious(run._r)
 
 
 def _docx_paragraphs(d):
@@ -1162,6 +1247,8 @@ def _look_said(op: dict) -> str:
     parts = [("bold" if op["bold"] else "not bold") if "bold" in op else "",
              ("italic" if op["italic"] else "not italic") if "italic" in op else "",
              f"aligned {op['align']}" if op.get("align") else ""]  # fmt: skip
+    if op.get("font"):
+        parts.append(op["font"])
     return ", ".join(x for x in parts if x)
 
 
@@ -1181,10 +1268,14 @@ def _format_frame(tf, op: dict) -> None:
     from pptx.enum.text import PP_ALIGN
 
     for para in tf.paragraphs:
+        if op.get("font"):
+            para.font.name = op["font"].strip()
         if op.get("align"):
             para.alignment = {"left": PP_ALIGN.LEFT, "center": PP_ALIGN.CENTER, "right": PP_ALIGN.RIGHT,
                               "justify": PP_ALIGN.JUSTIFY}[op["align"]]  # fmt: skip
         for r in para.runs:
+            if op.get("font"):
+                r.font.name = op["font"].strip()
             for attr in ("bold", "italic"):
                 if attr in op:
                     setattr(r.font, attr, bool(op[attr]))
@@ -1313,9 +1404,10 @@ def _fill_slide(prs, new, heading, bullets):
                 p.space_after = Pt(10)
 
 
-def _apply_pptx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
+def _apply_pptx(data: bytes, ops: list[dict], log: list[str], images=None) -> bytes:
     from pptx import Presentation
 
+    from birds.canvas import pptx_style
     from birds.harness import office_deck
 
     prs = Presentation(io.BytesIO(data))
@@ -1332,7 +1424,7 @@ def _apply_pptx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
         name, oid = op["op"], str(op.get("id") or "")
         m = re.fullmatch(r"s(\d+)(?:\.(\d+|notes)(?:\.r(\d+)(?:\.c(\d+))?)?)?", oid)
         k = int(m.group(1)) if m else 0
-        if name == "set_theme":
+        if name == "set_theme" and oid in ("", "deck"):
             _pptx_theme(prs, op, log)
             if themed:
                 theme = bird_look(prs)
@@ -1352,6 +1444,28 @@ def _apply_pptx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
             continue
         s = slides[k - 1]
         part, ri, ci = m.group(2), m.group(3), m.group(4)
+        if name == "set_theme" and part is None:
+            color = _hex(op.get("background"))
+            if not color or op.get("colors") or op.get("theme"):
+                log.append(f"refused set_theme on {oid}: use background RRGGBB only for a single slide")
+                continue
+            reason = pptx_style.set_background(s, prs.slide_width, prs.slide_height, color)
+            log.append(f"refused set_theme on {oid}: {reason}" if reason else f"set_theme {oid} background -> {color}")
+            continue
+        if name == "format_text" and part is None:
+            count = 0
+            for frame in _pptx_frames(s):
+                if frame.text.strip():
+                    _format_frame(frame, op)
+                    count += 1
+            log.append(f"format_text {oid}: {_look_said(op)}" if count else
+                       f"refused format_text on {oid}: no editable slide text")
+            continue
+        if name == "insert_image" and part is None:
+            media = (images or {}).get(op["image"])
+            reason = pptx_style.insert_picture(s, prs.slide_width, prs.slide_height, media, op.get("text", ""))
+            log.append(f"refused insert_image on {oid}: {reason}" if reason else f"insert_image {oid}")
+            continue
         if name == "move_slide" and part is None:
             lst = prs.slides._sldIdLst
             el = by_id[id(s)]
@@ -1608,17 +1722,12 @@ def formula_problem(value: str) -> tuple[str, str]:
         if t.type == Token.OPERAND and t.subtype != Token.TEXT and _OUTSIDE_REF.search(t.value):
             return value, (f"« {_short(value, 80)} » refers to another file or program: a formula only reads "
                            "this workbook's own cells")
-    try:
-        from birds.harness.workbook.funcs_fr import EN_FR, FR_EN
-    except Exception:  # noqa: BLE001 - the names table is a comfort
-        return value, ""
-    changed = False
-    for t in tok.items:
-        if t.type == Token.FUNC and t.subtype == Token.OPEN:
-            name = t.value[:-1].upper()
-            if name not in EN_FR and name in FR_EN:
-                t.value, changed = FR_EN[name] + "(", True
-    return (tok.render() if changed else value), ""
+    from birds.harness.workbook.formula import localized_edits
+
+    edits = localized_edits(tok.items)
+    for i, replacement in edits.items():
+        tok.items[i].value = replacement
+    return (tok.render() if edits else value), ""
 
 
 def _apply_xlsx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
@@ -1967,8 +2076,10 @@ def apply(data: bytes, name: str, ops, *, images=None) -> tuple[bytes | None, li
         check_zip(data)
         if kind == "docx":
             out = _apply_docx(data, ops, log, images)
+        elif kind == "pptx":
+            out = _apply_pptx(data, ops, log, images)
         else:
-            out = {"pptx": _apply_pptx, "xlsx": _apply_xlsx}[kind](data, ops, log)
+            out = _apply_xlsx(data, ops, log)
         items_of(out, name)  # the result must open again: else nothing is given back
     except Exception as exc:  # noqa: BLE001
         return None, log + [f"the edited file does not open: {type(exc).__name__}: {_short(str(exc), 120)}"]
@@ -2087,6 +2198,8 @@ def report(before: bytes, after: bytes, name: str, log: list[str] | None = None,
                     old, new = (f"format {v.get('formats') or 'General'}" for v in (x, y))
                 elif x["type"] == "deck" and x.get("look") != y.get("look"):  # set_theme theme: the look changed
                     old, new = (f"{v.get('look') or 'template'}" for v in (x, y))
+                elif x["type"] == "slide" and x.get("look") != y.get("look"):
+                    old, new = (v.get("look") or v["layout"] for v in (x, y))
                 elif x["type"] in ("deck", "workbook", "table", "group"):
                     old, new = _line(x) or "", _line(y) or ""
                 elif old == new and x.get("look") != y.get("look"):  # format_text: the look is the change

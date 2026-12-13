@@ -1,6 +1,4 @@
-// Strings of the chat's working comforts (chatux.js): the message queue (qu.*), the answer that picks up after a
-// dropped connection (rs.*). French first, English parity
-// (tests/js/queue.test.mjs checks the keys). Kept apart from i18n.js and merged into its STRINGS at load.
+// Chat queue and connection recovery (tests/js/queue.test.mjs).
 
 export const CHATUX_STRINGS = {
   fr: {
@@ -32,7 +30,8 @@ export const CHATUX_STRINGS = {
     "qu.steer.sent": "Message envoyé à l'agent : il le lira à sa prochaine étape.",
     "qu.steer.seen": "L'agent a lu votre message.",
     // an answer that picks up after a dropped connection
-    "rs.reconnecting": "Connexion perdue : reprise de la réponse…",
+    "rs.reconnecting": "Connexion perdue. Reprise de la réponse…",
+    "rs.waiting": "En attente de la suite depuis plus d’une minute…",
     "rs.picking": "Reprise de la réponse en cours…",
     "rs.resumed": "Réponse reprise là où elle s'était arrêtée.",
     "rs.lost": "La connexion a coupé pendant la réponse.",
@@ -95,7 +94,8 @@ export const CHATUX_STRINGS = {
     "qu.steer.read": "Read by the agent",
     "qu.steer.sent": "Message sent to the agent: it reads it at its next step.",
     "qu.steer.seen": "The agent read your message.",
-    "rs.reconnecting": "Connection lost: picking the answer up again…",
+    "rs.reconnecting": "Connection lost. Reconnecting…",
+    "rs.waiting": "Waiting for an update for over a minute…",
     "rs.picking": "Picking the answer up again…",
     "rs.resumed": "Answer picked up where it stopped.",
     "rs.lost": "The connection dropped during the answer.",

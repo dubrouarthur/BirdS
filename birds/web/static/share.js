@@ -10,20 +10,14 @@ import { SHARE_STRINGS, tn as tnOf } from "./share-i18n.js";
 import * as D from "./share-data.js";
 import { confirmDialog } from "./conversation.js";
 import { accountEmail, openPanel } from "./account.js";
+import { sheet } from "./lazy.js";
 
 for (const [lang, strings] of Object.entries(SHARE_STRINGS)) Object.assign(STRINGS[lang], strings);
 const tn = (key, n, vars) => tnOf(t, key, n, vars);
 // app.js apiMessages: a resumed conversation's exchanges as quoted context (share-data.js)
 export const { quotedContext, startsQuoted } = D;
 
-// the look: share.css, once, beside this module (versioned like it)
-try {
-  const href = new URL("./share.css", import.meta.url).href;
-  if (!document.querySelector(`link[href="${href}"]`))
-    document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href }));
-} catch {
-  /* no page (node tests): nothing to style */
-}
+sheet("share.css");
 
 // Icons are constants here, never model output (core.js drawing rules: 20×20, stroke 1.6).
 const ICONS = {

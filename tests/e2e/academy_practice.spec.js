@@ -2,6 +2,8 @@
 // BIRD_URL=http://127.0.0.1:9420 node tests/e2e/academy_practice.spec.js
 const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
+const path = require("node:path");
+const fs = require("node:fs");
 
 const origin = new URL(process.env.BIRD_URL || "http://127.0.0.1:9420").origin;
 assert.equal(new URL(origin).hostname, "127.0.0.1");
@@ -9,7 +11,7 @@ assert.equal(new URL(origin).hostname, "127.0.0.1");
 async function practice(browser, lang, width) {
   const fr = lang === "fr";
   const page = await browser.newPage({
-    locale: lang, colorScheme: fr ? "light" : "dark", viewport: { width, height: 800 },
+    locale: lang, colorScheme: fr ? "light" : "dark", viewport: { width, height: 800 }, hasTouch: width === 320,
   });
   const errors = [];
   page.setDefaultTimeout(7500);
@@ -26,7 +28,35 @@ async function practice(browser, lang, width) {
     assert.ok(await loc("#ac-activity").evaluate(el => el.scrollWidth <= el.clientWidth + 1));
   };
 
-  await open("consigne");
+  // Dropping the course request must not poison the cache or require a full page reload.
+  let interrupted = true, requested = 0;
+  await page.route(origin + "/static/**/academy/courses/usage.json", route => {
+    ++requested;
+    return interrupted ? route.abort("failed") : route.continue();
+  });
+  await page.goto(origin + (fr ? "/academie" : "/en/academy") + "/usage/consigne#ac-activity");
+  const retry = loc("#ac .ac-load-retry");
+  await retry.waitFor();
+  assert(requested > 0);
+  const requestsBeforeRetry = requested;
+  if (process.env.SHOTS) {
+    fs.mkdirSync(process.env.SHOTS, { recursive: true });
+    await page.screenshot({ path: path.join(process.env.SHOTS, lang + "-" + width + "-interrupted.png") });
+  }
+  interrupted = false;
+  if (width === 320) await retry.tap();
+  else await retry.press("Enter");
+  await loc("#ac-activity .aw-prompt-builder").waitFor();
+  assert(requested > requestsBeforeRetry);
+  assert.equal(await page.evaluate(() => performance.getEntriesByType("navigation")[0].type), "navigate");
+  if (process.env.SHOTS) {
+    await page.evaluate(() => document.fonts.ready);
+    const clip = await loc("#ac-activity").evaluate(el => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return { x: x + scrollX, y: y + scrollY, width, height };
+    });
+    await page.screenshot({ path: path.join(process.env.SHOTS, lang + "-" + width + "-resumed.png"), fullPage: true, clip });
+  }
   const prompt = loc(".aw-built");
   const base = await prompt.textContent();
   const toggles = loc(".aw-prompt-builder .aw-opt");

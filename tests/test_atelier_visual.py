@@ -82,6 +82,36 @@ def test_review_only_accepts_bounded_observations_and_preserves_playwright_facts
         assert report["ok"] and not card["looked"] and "review" not in card
 
 
+@pytest.mark.parametrize("case,expected", [
+    ("duplicate", ["360", "360-dark", "1280"]), ("no_mobile_measurement", ["1280"]), ("no_measurement", []),
+])
+def test_review_only_sends_distinct_views_with_a_browser_measurement(case, expected):
+    def shot(width, scheme, color):
+        data = io.BytesIO()
+        Image.new("RGB", (min(width, 640), 240), color).save(data, format="JPEG")
+        return {"width": width, "scheme": scheme, "jpeg": base64.b64encode(data.getvalue()).decode()}
+
+    row = {"rendered": True, "overflow_px": 0}
+    widths = {360: row, 1280: row} if case == "duplicate" else {1280: row} if case == "no_mobile_measurement" else {}
+    result = pagecheck.parse({"ok": True, "widths": widths, "shots": [
+        shot(360, "light", "green"), shot(360, "light", "red"),
+        shot(360, "dark", "green"), shot(1280, "light", "green"),
+    ]})
+    report = {"card": result.preview_card("en"), "ok": result.ok, "problems": []}
+    ctx = Obj(seconds_left=lambda: 180, cancel=threading.Event())
+    images = []
+
+    def review(messages, *a, **kw):
+        images.extend(_images(messages))
+        return {"text": '{"issues":[]}'}
+
+    atelier_visual.review(Obj(chat=review, router_structured=""), result, ctx, report)
+    assert report["card"]["looked"] == expected
+    assert report["card"]["review_state"] == ("complete" if expected else "skipped")
+    assert [w for w, _ in images] == [640 if key == "1280" else 360 for key in expected]
+    assert all(g > r for _, (r, g, _) in images)
+
+
 def test_no_visual_inference_or_receipt_when_budget_is_short_or_cancelled():
     check = pagecheck.PageCheck("checked", shots=(pagecheck.Shot(360, "light", "local"),))
     ctx = Obj(seconds_left=lambda: 10, cancel=threading.Event())
@@ -93,6 +123,34 @@ def test_no_visual_inference_or_receipt_when_budget_is_short_or_cancelled():
             ctx.seconds_left = lambda: 60
         atelier_visual.review(llm, check, ctx, report)
         assert not report["card"]["looked"] and report["card"]["review_state"] == "skipped"
+
+
+@pytest.mark.skipif(not os.getenv("BIRD_PLAYWRIGHT") or not shutil.which("chromium"),
+                    reason="set BIRD_PLAYWRIGHT with Chromium installed")
+def test_late_measurement_keeps_complete_frame_but_never_passes_a_crop_as_the_page(tmp_path):
+    from birds.web.canvas_web import FRAME_CSP, FRAME_HTML
+
+    html = ("<!doctype html><style>body{margin:0;background:#08844a}"
+            "@media(max-width:480px){main{min-height:1300px}}</style><main><h1>Herbier</h1></main>")
+    doc = {"kind": "code", "code": {"files": [{"name": "index.html", "text": html}]}}
+    body = pagecheck.request_body(doc, (FRAME_HTML, FRAME_CSP), "sample", shots=True)
+    # Deterministically put each viewport inside the reserve after measuring it. No extra browser sleep.
+    marker = "out.widths[width] = row;"
+    source = CHECK.read_text()
+    assert source.count(marker) == 1
+    script = tmp_path / CHECK.name
+    script.write_text(source.replace(marker, marker + "\n  deadline = Date.now() + 1800;"))
+    shutil.copyfile(CHECK.with_name("page_probe.cjs"), tmp_path / "page_probe.cjs")
+    path = tmp_path / "request.json"
+    path.write_text(json.dumps(body))
+    out = json.loads(subprocess.run(["node", str(script), str(path)], capture_output=True,
+                                    check=True, timeout=30).stdout)
+    check = pagecheck.parse(out)
+    assert check.checked and not check.timed_out and set(check.overflow) == {360, 1280}
+    assert [(s["width"], s["scheme"]) for s in out["shots"]] == [(1280, "light")]
+    with Image.open(io.BytesIO(base64.b64decode(out["shots"][0]["jpeg"], validate=True))) as im:
+        assert im.format == "JPEG" and im.size == (640, 400)
+        assert im.getpixel((8, 8))[1] > 100
 
 
 @pytest.mark.skipif(not CLI or not os.getenv("BIRD_PLAYWRIGHT") or not shutil.which("chromium"),
@@ -135,7 +193,8 @@ def test_qwen_receives_real_screens_before_edit_and_after_then_publishes_only_sa
         body = json.loads(request.content)
         published.append(body)
         data = tmp_path / "input.json"
-        data.write_bytes(request.content)
+        # Mirror runner.check_request's one-second reserve when bypassing the HTTP runner.
+        data.write_text(json.dumps({**body, "budget_s": max(3, body["timeout"] - 1)}))
         proc = subprocess.run(["node", str(CHECK), str(data)], capture_output=True, timeout=30, check=True)
         return httpx.Response(200, json=json.loads(proc.stdout))
 

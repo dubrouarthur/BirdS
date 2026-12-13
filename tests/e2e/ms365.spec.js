@@ -12,10 +12,10 @@ const mime={html:"text/html",js:"text/javascript",css:"text/css"};
 const valid={json:{engine:"qwen-code",proposal:suggestion}};
 const serveLocal=!!(process.env.BIRD_OFFICE_CERT && process.env.BIRD_OFFICE_KEY);
 
-async function pane(browser,origin,host,width,language="fr-FR",boot="normal",chat=false){
+async function pane(browser,origin,host,width,language="fr-FR",boot="normal",chat=false,nativeAdapter=false){
   const loopback=serveLocal && origin===local;
   const p=await browser.newPage({serviceWorkers:"block",viewport:{width,height:780},ignoreHTTPSErrors:loopback,
-    locale:language,hasTouch:width<=320,colorScheme:host==="Excel"&&width<=320?"dark":"light"});
+    locale:language,hasTouch:width<=320,colorScheme:(host==="Excel"||nativeAdapter)&&width<=320?"dark":"light"});
   if (boot!=="normal") await p.clock.install();
   p.setDefaultTimeout(5000);
   const root=origin+"/microsoft365/", requests=[],errors=[];
@@ -45,10 +45,15 @@ async function pane(browser,origin,host,width,language="fr-FR",boot="normal",cha
       body:"export async function read"+host+"(){window.reads++;return {text:window.input??'"+sample+"',target:'Sélection "+host+
         "',async verify(){if(window.changed)throw new Error('changed')},"+
         "async apply(text){if(window.changed)throw new Error('changed');window.writes.push(text);return text}}}"});
+    if(nativeAdapter && url===root+"test-host.js") return route.fulfill({contentType:mime.js,
+      path:path.resolve(__dirname,"../js/ms365-"+host.toLowerCase()+"-host.mjs")});
+    if(nativeAdapter && url===root+host.toLowerCase()+"-actions.js") return route.fulfill({contentType:mime.js,
+      path:path.join(folder,host.toLowerCase()+"-actions.js")});
     if (url===root+host.toLowerCase()+"-actions.js") return route.fulfill({contentType:"text/javascript",
       body:"export async function prepare"+host+"(actions){ window.prepared=actions;"+
         "if(window.preparationError)throw Error(window.preparationError);"+
-        "return async()=>{if(window.applyError)throw Error(window.applyError);window.writes.push(actions)};}"});
+        "const apply=async()=>{if(window.applyError)throw Error(window.applyError);window.writes.push(actions)};"+
+        "apply.revise=next=>{actions=next};return apply;}"});
     if (url===root+"excel-context.js") return route.fulfill({contentType:"text/javascript",body:
       "export async function captureRange(){window.reads++;if(window.refuse)throw Error(window.refuse);"+
       "return {address:'Budget!B2:B3',values:[['42,50 €'],['124 €']]}}"+
@@ -562,6 +567,324 @@ async function textChat(browser,host){
   console.log(host,"chat, explicit selection, bullets, table and stale target OK");
 }
 
+function ratesBudget(fr){
+  const sheet=fr?"Consommation":"Usage";
+  const rows=[[fr?"Poste":"Item",fr?"Montant (€)":"Amount (€)"],
+    [fr?"Heures pleines":"Peak",0.01],[fr?"Heures creuses":"Off-peak",0.075]];
+  return [
+    {op:"add_sheet",name:sheet},{op:"write_table",sheet,address:"A1",rows},
+    {op:"write_table",sheet,address:"A4",rows:[["Total"]]},
+    {op:"sum",sheet,address:"B4",source:"B2:B3"},
+    ...[["A1:B1","header"],["B2:B4","currency"],["A4:B4","bold"],["A1:B4","autofit"]]
+      .map(([address,style])=>({op:"format_range",sheet,address,style})),
+  ];
+}
+async function preciseBudget(browser,width,fr){
+  const {p,state,errors}=await pane(browser,hosted,"Excel",width,fr?"fr-FR":"en-US","normal",true);
+  const actions=ratesBudget(fr);
+  state.reply={json:{engine:"qwen-code",message:fr?"Je conserve les deux tarifs.":"Both rates are preserved.",actions}};
+  const prompt=fr?"Compare 0,01 € et 0,075 € dans une feuille.":"Compare €0.01 and €0.075 in a worksheet.";
+  await p.fill("#goal",prompt);
+  if(width===320) await p.tap("#plan"); else await p.press("#goal","Enter");
+  await p.waitForSelector("#apply-plan:enabled");
+  const table=p.locator("#preview .ec-budget");
+  const amounts=await table.locator("td:last-child").allTextContents();
+  await view(p,"precision-"+(fr?"fr":"en")+"-"+width);
+  assert.equal(amounts.length,3);
+  assert.match(amounts[1],/0[.,]075/);
+  assert.match(amounts[2],/0[.,]09/);
+  assert.match(await table.innerText(),fr?/avant arrondi/:/before rounding/);
+  assert.ok(await table.evaluate(el=>el.clientWidth>=el.scrollWidth));
+  assert.deepEqual(await p.evaluate(()=>window.writes),[]);
+  if(width===320) await p.tap("#apply-plan"); else await p.press("#apply-plan","Enter");
+  await p.waitForSelector(".ec-result:not(:empty)");
+  assert.deepEqual(await p.evaluate(()=>window.writes),[actions]);
+  assert.deepEqual(errors,[]);
+  await p.close();
+  console.log("Budget precision",width,fr?"fr":"en","source values, total and explicit approval OK");
+}
+
+async function revisedBudgetHistory(browser,width,fr){
+  const {p,state,errors,requests}=await pane(browser,hosted,"Excel",width,fr?"fr-FR":"en-US","normal",true);
+  const prompt=fr?"Compare deux tarifs.":"Compare two rates.";
+  const actions=ratesBudget(fr);
+  state.reply=actionReply(actions);
+  await p.fill("#goal",prompt);
+  await p.press("#goal","Enter");
+  const cell=p.locator('#preview [data-edit="1-1-1"]');
+  const edit=async value=>{
+    await cell.click();
+    await p.fill("dialog.ec-edit textarea",value);
+    await p.click("dialog.ec-edit .primary");
+    await p.locator("dialog.ec-edit").waitFor({state:"detached"});
+  };
+  await edit(fr?"0,0000004":"0.0000004");
+  if(fr){
+    await p.evaluate(()=>window.applyError="changed");
+    await p.click("#apply-plan");
+    await p.getByText(/document a changé/).waitFor();
+    await p.evaluate(()=>window.applyError="");
+  }else await p.click("#discard-plan");
+  assert.equal(await p.inputValue("#goal"),prompt);
+  assert.deepEqual(await p.evaluate(()=>window.writes),[]);
+  const local=p.locator(".ec-local").first();
+  await local.locator("summary").click();
+  assert.equal(await local.locator("button").count(),0);
+  await view(p,"local-budget-"+width);
+  await p.press("#goal","Enter");
+  await cell.waitFor();
+  assert.match(requests.at(-1).body.history.at(-1).content,fr?/non appliquée/:/not applied/);
+  assert.doesNotMatch(JSON.stringify(requests.at(-1).body),/0000004|4e-7|write_table/);
+  assert.match(await local.innerText(),/0[.,]0000004/);
+  assert.equal(await local.getByText("Total",{exact:true}).count(),1);
+  assert.match(await cell.innerText(),/0[.,]01/);
+  await edit("0.123456789");
+  // Replacing a preview by a newly attached selection must not send local values.
+  await p.click(".ec-attach");
+  await p.waitForSelector(".ec-attachment:visible");
+  await p.waitForSelector("#preview",{state:"hidden"});
+  await p.fill("#goal",fr?"Vérifie la sélection.":"Check the selection.");
+  state.reply={json:{engine:"qwen-code",message:"OK",actions:[]}};
+  await p.press("#goal","Enter");
+  await p.getByText("OK",{exact:true}).waitFor();
+  assert.equal(requests.length,3);
+  const followup=requests.at(-1).body;
+  assert.equal(followup.selection.address,"Budget!B2:B3");
+  assert.match(followup.history.at(-1).content,fr?/non appliquée/:/not applied/);
+  assert.doesNotMatch(JSON.stringify(followup),/123456789|0000004|4e-7|write_table/);
+  assert.match(await local.innerText(),/0[.,]0000004/);
+  assert.match(await p.locator(".ec-local").last().textContent(),/0[.,]123456789/);
+  assert.deepEqual(await p.evaluate(()=>window.writes),[]);
+  assert.deepEqual(errors,[]);
+  await p.close();
+  console.log("Budget",width,"exact local rates, cancelled or stale draft, second preview and private follow-up OK");
+}
+
+async function longBudgetHistory(browser,oversized){
+  const {p,state,errors,requests}=await pane(browser,hosted,"Excel",320,oversized?"fr-FR":"en-US","normal",true);
+  const sheet="Voyage", headers=["Poste","Montant (€)"];
+  const rows=Array.from({length:48},(_,n)=>[(oversized?"Déplacement pour une formation à distance du site ":"Déplacement en train n° ")+(n+1),n+1]);
+  const plan=[
+    {op:"add_sheet",name:sheet},{op:"write_table",sheet,address:"A1",rows:[headers,...rows]},
+    {op:"write_table",sheet,address:"A50",rows:[["Total"]]},
+    {op:"sum",sheet,address:"B50",source:"B2:B49"},
+    ...[["A1:B1","header"],["B2:B50","currency"],["A50:B50","bold"],["A1:B50","autofit"]]
+      .map(([address,style])=>({op:"format_range",sheet,address,style})),
+  ];
+  assert.ok(JSON.stringify(plan).length>2000);
+  state.reply={json:{engine:"qwen-code",message:"Voici les 48 trajets.",actions:plan}};
+  await p.fill("#goal","Prépare une feuille de frais de voyage.");
+  await p.press("#goal","Enter");
+  await p.waitForSelector("#apply-plan:enabled");
+  await p.tap("#apply-plan");
+  await p.waitForSelector(".ec-result:not(:empty)");
+  state.reply={json:{engine:"qwen-code",message:"Voyage",actions:[]}};
+  await p.fill("#goal","Quel est le nom de la feuille ?");
+  await p.press("#goal","Enter");
+  await p.locator(".ec-turn").nth(1).locator(".ec-reply").waitFor();
+  const history=requests[1].body.history[1].content;
+  assert.ok(history.length<=2000 && !history.endsWith("…"),"never send a truncated plan");
+  if(oversized){
+    assert.match(history,/Appliqué et vérifié dans Excel/);
+    assert.match(history,/sélection/);
+    assert.doesNotMatch(history,/Déplacement|write_table/);
+  }else{
+    assert.match(history,/Applied and checked in Excel/);
+    assert.deepEqual(JSON.parse(history.split("\n").at(-1)),[{op:"create_budget",name:sheet,headers,rows}]);
+  }
+  assert.deepEqual(await p.evaluate(()=>window.writes),[plan]);
+  assert.deepEqual(errors,[]);
+  await p.close();
+}
+
+// Real Excel adapter, queued synthetic host. Only the follow-up may reach the mock server.
+async function budgetShares(browser,width,lang){
+  const fr=lang==="fr";
+  const {p,state,requests,errors}=await pane(browser,hosted,"Excel",width,fr?"fr-FR":"en-US","normal",true,true);
+  const press=selector=>width<=320?p.tap(selector):p.press(selector,"Enter");
+  await p.evaluate(async()=>{
+    const {budgetHost}=await import("./test-host.js");
+    window.budget=budgetHost();
+  });
+  const writes=()=>p.evaluate(()=>window.budget.state.writes);
+  const snapshot=()=>p.evaluate(()=>Array.from({length:9},(_,r)=>
+    [0,1,2].map(c=>({...window.budget.cell(r,c)}))));
+  const before=await snapshot();
+  const prompt=fr?"calcule le % du budget en colonne c":"Calculate the percentage of the budget in column C";
+  const submit=async()=>{
+    await p.fill("#goal",prompt);
+    await press("#plan");
+    await p.waitForSelector("#goal:enabled");
+    assert.deepEqual(requests,[],"no remote request for a local calculation");
+  };
+  await submit();
+  assert.ok(await p.isEnabled("#apply-plan"),await p.innerText("#status"));
+  assert.equal(await p.innerText("#apply-plan"),fr?"Appliquer les 7 formules":"Apply 7 formulas");
+  const steps=await p.innerText("#steps");
+  for(const ref of ["Budget","C2:C8","B2:B8","B9"])assert.ok(steps.includes(ref),steps);
+  const amounts=[20,30,100,40,40,80,10];
+  const rates=["6.25","9.38","31.25","12.50","12.50","25.00","3.13"];
+  const cells=await p.locator("#steps tbody td").allTextContents();
+  assert.deepEqual(cells.map(v=>v.replace(/\s/g,"")),rates.flatMap((rate,i)=>[
+    "C"+(i+2),"=B"+(i+2)+"/$B$9",(fr?rate.replace(".",","):rate)+"%",
+  ]));
+  assert.deepEqual(await writes(),[]);
+  assert.deepEqual(await snapshot(),before);
+  await view(p,"shares-preview-"+lang);
+  await press("#discard-plan");
+  assert.equal(await p.inputValue("#goal"),prompt);
+  assert.deepEqual(await writes(),[]);
+
+  // Neither pre-existing data nor edits made after preview may be overwritten.
+  await p.evaluate(()=>window.budget.cell(4,2).value="Private note");
+  await submit();
+  assert.ok(await p.isHidden("#preview"));
+  assert.match(await p.innerText("#status"),fr?/contient déjà/:/already contains/);
+  assert.deepEqual(await writes(),[]);
+  await p.evaluate(()=>window.budget.cell(4,2).value="");
+  await submit();
+  await p.evaluate(()=>window.budget.cell(4,2).value="New note");
+  await press("#apply-plan");
+  await p.waitForSelector("#goal:enabled");
+  assert.deepEqual(await writes(),[]);
+  assert.equal((await snapshot())[4][2].value,"New note");
+  assert.equal(await p.inputValue("#goal"),prompt);
+  assert.match(await p.innerText("#status"),fr?/a changé/:/changed/);
+  assert.ok(await p.isHidden("#preview"));
+  await p.evaluate(()=>window.budget.cell(4,2).value="");
+
+  await submit();
+  await press("#apply-plan");
+  await p.waitForSelector("#goal:enabled");
+  assert.deepEqual(requests,[]);
+  const expected=structuredClone(before);
+  for(const [i,n] of amounts.entries())Object.assign(expected[i+1][2],{
+    formula:"=B"+(i+2)+"/$B$9",number:"0.00%",value:n/320,
+  });
+  assert.deepEqual(await snapshot(),expected,"write only C2:C8 and keep the total and title intact");
+  assert.deepEqual((await writes()).sort(),["calculate","formula","number"]);
+  assert.match(await p.locator(".ec-result").last().innerText(),fr?/Appliqué et vérifié dans Excel/:/Applied and checked in Excel/);
+  assert.ok(await p.isHidden("#preview"));
+  await view(p,"shares-applied-"+lang);
+  const instruction=fr?"Comment fonctionne une formule ?":"How does a formula work?";
+  state.reply={json:{engine:"qwen-code",message:"OK",actions:[]}};
+  await p.fill("#goal",instruction);
+  await p.press("#goal","Enter");
+  await p.getByText("OK",{exact:true}).waitFor();
+  assert.equal(requests.length,1);
+  assert.deepEqual(requests[0].body,{host:"excel",lang,instruction});
+  assert.deepEqual(await p.evaluate(()=>[localStorage.length,sessionStorage.length]),[0,0]);
+  assert.deepEqual(errors,[]);
+  await p.close();
+  console.log("Budget shares",width,lang,"local preview, discard, conflicts, formulas and private follow-up OK");
+}
+
+// Edit the very same cover with the native adapter. A synthetic PNG exercises the
+// actual file picker and image decoder without sharing a local photo or path.
+async function styleCover(browser,width,lang){
+  const fr=lang==="fr";
+  const {p,state,requests,errors}=await pane(browser,hosted,"PowerPoint",width,fr?"fr-FR":"en-US","normal",true,true);
+  const press=selector=>width<=320?p.tap(selector):p.press(selector,"Enter");
+  const prompt=fr?"je veux que la slide soit orange avec une police de texte Georgia, et la photo d'une paire de Jumping Hermès":
+    "Make the slide orange with Georgia font and a photo of a pair of Hermès Jumping boots";
+  const photo=await p.evaluate(async()=>{
+    const {mock}=await import("./test-host.js");
+    const {preparePowerPoint}=await import("./powerpoint-actions.js");
+    const h=window.deck=mock();
+    const create=await preparePowerPoint([{op:"add_slide",style:"cover",title:"Bottes Jumping",body:"Private test collection"}]);
+    await create();
+    h.writes=[];
+    const canvas=document.createElement("canvas");
+    canvas.width=120;canvas.height=80;
+    const ctx=canvas.getContext("2d");
+    ctx.fillStyle="#F6EBDB";ctx.fillRect(0,0,120,80);
+    ctx.fillStyle="#593927";
+    for (const x of [25,65]) {ctx.fillRect(x,12,16,52);ctx.fillRect(x,54,30,10)}
+    return canvas.toDataURL("image/png").split(",")[1];
+  });
+  const writes=()=>p.evaluate(()=>window.deck.writes);
+  const slides=()=>p.evaluate(()=>window.deck.doc.slides);
+  const original=await slides();
+  const input=p.locator('#preview input#slide-photo[type="file"]');
+  async function pick(buffer){
+    const [chooser]=await Promise.all([p.waitForEvent("filechooser"),press("#preview .ec-photo button")]);
+    assert.ok(!chooser.isMultiple());
+    await chooser.setFiles({name:"private-boots.png",mimeType:"image/png",buffer});
+  }
+  const choose=async(retry=false)=>{
+    await p.fill("#goal",prompt);
+    await press("#plan");
+    await input.waitFor({state:"attached"});
+    await p.waitForSelector("#goal:enabled");
+    assert.ok(await p.isDisabled("#apply-plan"),"must await a local picture");
+    assert.equal(await p.innerText("#preview-title"),fr?"Diapositive 3":"Slide 3");
+    assert.match(await p.innerText("#preview"),/#C44D00/);
+    assert.match(await p.innerText("#preview"),/Georgia/);
+    assert.deepEqual(await writes(),[]);
+    assert.deepEqual(requests,[]);
+    if(retry)await view(p,"slide-photo-pending-"+lang);
+    await pick(Buffer.from(photo,"base64"));
+    await p.waitForSelector("#apply-plan:enabled");
+    assert.ok(await p.isVisible("#preview .ec-photo canvas"));
+    if (retry){
+      // Replacing a valid picture with a malformed file must revoke the earlier approval.
+      await pick(Buffer.from("not a PNG"));
+      await p.locator("#status").filter({hasText:/PNG/}).waitFor();
+      assert.ok(await p.isDisabled("#apply-plan"));
+      assert.ok(await p.isHidden("#preview .ec-photo canvas"));
+      await pick(Buffer.from(photo,"base64"));
+      await p.waitForSelector("#apply-plan:enabled");
+      await view(p,"slide-photo-ready-"+lang);
+    }
+    assert.deepEqual(await writes(),[]);
+    assert.deepEqual(await slides(),original);
+  };
+  await choose();
+  // Changing slides after selecting a file must never retarget the proposed edit.
+  await p.evaluate(()=>{window.deck.selected=["240"]});
+  await press("#apply-plan");
+  await p.waitForSelector("#goal:enabled");
+  assert.deepEqual(await writes(),[]);
+  assert.deepEqual(await slides(),original);
+  assert.match(await p.innerText("#status"),fr?/a changé/:/changed/);
+  assert.equal(await p.inputValue("#goal"),prompt);
+  await p.evaluate(()=>{window.deck.selected=[window.deck.doc.slides.at(-1).id]});
+  await press(".ec-new");
+  await press("#continue");
+  await choose(true);
+  // A repeated click while PowerPoint is busy must not insert another shape.
+  await p.locator("#apply-plan").evaluate(btn=>btn.addEventListener("click",()=>queueMicrotask(()=>btn.click()),{once:true}));
+  await press("#apply-plan");
+  await p.waitForSelector("#goal:enabled");
+  assert.ok(await p.isHidden("#preview"));
+  assert.deepEqual(requests,[]);
+  const final=await slides(), cover=final.at(-1);
+  assert.equal(final.length,original.length);
+  assert.deepEqual(final.slice(0,-1),original.slice(0,-1));
+  assert.equal(cover.id,original.at(-1).id);
+  assert.equal(cover.background.color,"#C44D00");
+  const expected=original.at(-1).shapes;
+  for (const shape of expected) if(shape.frame.range.text)shape.frame.range.font.name="Georgia";
+  assert.deepEqual(cover.shapes.slice(0,-1),expected,"keep every original shape and all text");
+  const picture=cover.shapes.at(-1);
+  assert.equal(picture.fill.base64,photo);
+  assert.ok(Math.abs(picture.width/picture.height-1.5)<.001);
+  const ops=await writes();
+  for (const op of ["photo","bg","addShape"]) assert.equal(ops.filter(s=>s===op).length,1,op);
+  assert.match(await p.locator(".ec-result").last().innerText(),fr?/Appliqué et vérifié dans PowerPoint/:/Applied and checked in PowerPoint/);
+  await view(p,"slide-photo-applied-"+lang);
+  const instruction=fr?"Comment présenter un produit ?":"How should I present a product?";
+  state.reply={json:{engine:"qwen-code",message:"OK",actions:[]}};
+  await p.fill("#goal",instruction);
+  await p.press("#goal","Enter");
+  await p.getByText("OK",{exact:true}).waitFor();
+  assert.deepEqual(requests.map(r=>r.body),[{host:"powerpoint",lang,instruction}]);
+  assert.deepEqual(await p.evaluate(()=>[localStorage.length,sessionStorage.length]),[0,0]);
+  assert.deepEqual(errors,[]);
+  await p.close();
+  console.log("PowerPoint cover",width,lang,"photo, changed slide, single edit and private follow-up OK");
+}
+
 async function budgetChat(browser,width){
   const {p,state,errors,requests}=await pane(browser,hosted,"Excel",width,"en-US","normal",true);
   const instruction="cree un budjet courses d'un mois pour une famille de 4";
@@ -602,10 +925,66 @@ async function budgetChat(browser,width){
   console.log("Budget",width,"French in English Office, review, apply and follow-up OK");
 }
 
+async function revisePreview(browser,host,width,language){
+  const {p,state,requests,errors}=await pane(browser,hosted,host,width,language,"normal",true);
+  const excel=host==="Excel", ppt=host==="PowerPoint", fr=language==="fr-FR";
+  await p.emulateMedia({colorScheme:fr?"light":"dark"});
+  const instruction=fr?"Prépare un bilan des trajets.":"Prepare a travel report.";
+  const privateText=fr?"Projet Orion":"Project Orion";
+  const plan=structuredClone(actions[host]);
+  const press=async target=>width===320 ? target.tap() : target.press("Enter");
+  state.reply=actionReply(plan);
+  await p.fill("#goal",instruction);
+  await press(p.locator("#plan"));
+  const edit=p.locator(excel?'[data-edit="1-1-1"]':ppt?'[data-edit="2"]':'[data-edit="1"]');
+  await press(edit);
+  const dialog=p.locator("dialog.ec-edit");
+  await dialog.waitFor();
+  await p.keyboard.press("Escape");
+  await dialog.waitFor({state:"detached"});
+  assert.ok(await edit.evaluate(el=>document.activeElement===el));
+  await press(edit);
+  const input=dialog.locator("textarea").first();
+  await input.fill(excel?"=2+2":"");
+  await press(dialog.locator(".primary"));
+  await dialog.locator('[role="alert"]:not(:empty)').waitFor();
+  await input.fill(excel?(fr?"38,25":"38.25"):privateText);
+  if(!excel)await dialog.locator("select").selectOption(ppt?"cover":"title");
+  await view(p,"revise-"+host+"-"+width);
+  await press(dialog.locator(".primary"));
+  await dialog.waitFor({state:"detached"});
+  assert.equal(requests.length,1);
+  assert.deepEqual(await p.evaluate(()=>window.writes),[]);
+  assert.ok((await p.innerText("#steps")).includes(excel?"38.25":privateText));
+  await press(p.locator("#apply-plan"));
+  await p.locator(".ec-result:not(:empty)").waitFor();
+  if(excel)plan[1].rows[1][1]=38.25;
+  else if(ppt)Object.assign(plan[2],{title:privateText,style:"cover"});
+  else Object.assign(plan[1],{text:privateText,style:"title"});
+  assert.deepEqual(await p.evaluate(()=>window.writes),[plan]);
+  assert.equal(await p.locator(".ec-local button").count(),0);
+  await p.fill("#goal","Check");
+  state.reply={json:{engine:"qwen-code",message:"Checked.",actions:[]}};
+  await p.press("#goal","Enter");
+  await p.getByText("Checked.",{exact:true}).waitFor();
+  assert.equal(requests.length,2);
+  assert.ok(!JSON.stringify(requests.at(-1).body).includes(excel?"38.25":privateText));
+  assert.deepEqual(errors,[]);
+  await p.close();
+  console.log(host,width,"local revision, keyboard, one write and private follow-up OK");
+}
+
 (async()=>{
   const browser=await chromium.launch();
   try {
+    for (const [width,lang] of [[320,"fr"],[400,"en"]]) await styleCover(browser,width,lang);
+    for (const [width,lang] of [[320,"fr"],[400,"en"]]) await budgetShares(browser,width,lang);
+    for (const [width,fr] of [[320,true],[400,false]]) await revisedBudgetHistory(browser,width,fr);
+    for (const host of ["Word","Excel","PowerPoint"])
+      for (const [width,language] of [[320,"fr-FR"],[400,"en-US"]]) await revisePreview(browser,host,width,language);
+    for (const oversized of [false,true]) await longBudgetHistory(browser,oversized);
     for (const width of [400,320]) await budgetChat(browser,width);
+    for (const width of [400,320]) for (const fr of [true,false]) await preciseBudget(browser,width,fr);
     for (const host of ["Word","PowerPoint"]) await textChat(browser,host);
     for (const width of [400,320]) await testChat(browser,width);
     await exerciseStartup(browser);

@@ -5,16 +5,14 @@
 import { announce, button, h, icon, store, t } from "./core.js";
 import { STRINGS } from "./i18n.js";
 import { CHATUX_STRINGS } from "./chatux-i18n.js";
+import { sheet } from "./lazy.js";
 import * as Q from "./queue-data.js";
 import * as SS from "./search-scope-data.js";
 
 for (const [lang, strings] of Object.entries(CHATUX_STRINGS)) Object.assign(STRINGS[lang], strings);
 
-/** chatux.css, linked once. */
 export function ensureStyles() {
-  if (typeof document === "undefined") return;
-  if (document.querySelector('link[href$="/chatux.css"]')) return;
-  document.head.append(h("link", { rel: "stylesheet", href: new URL("./chatux.css", import.meta.url).href }));
+  sheet("chatux.css");
 }
 ensureStyles();
 

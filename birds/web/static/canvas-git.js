@@ -9,15 +9,11 @@ import { dialogShell } from "./conversation.js";
 import { githubAccess, startGithub } from "./github-access.js";
 import * as gd from "./canvas-git-data.js";
 import { STRINGS } from "./i18n.js";
+import { sheet } from "./lazy.js";
 
 for (const [lang, strings] of Object.entries(gd.GIT_STRINGS)) Object.assign(STRINGS[lang], strings);
 
-(function sheet() {
-  if (typeof document === "undefined") return;
-  const href = new URL("./canvas-git.css", import.meta.url).href;
-  if (!document.querySelector(`link[href="${href}"]`))
-    document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href }));
-})();
+sheet("canvas-git.css");
 
 const MAX_UPLOAD = 3 * 1024 * 1024;
 const lang = () => (state.prefs?.lang === "en" ? "en" : "fr");

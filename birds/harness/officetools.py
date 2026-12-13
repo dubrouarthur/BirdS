@@ -343,12 +343,15 @@ EDIT_DESC = (
     "(omit id only for the whole file; s2 targets visible slide 2 text, s2.notes targets only its notes, "
     "s2.3 targets one shape; use an explicit id per change in a multi-slide review; formatting kept); insert_after {id, "
     "text, style?} (.docx: a new paragraph after a paragraph or a table); insert_image {id, image, text?} "
-    "(.docx: insert after p1 or t1, image is the exact chat picture name e.g. bird-image-…jpg, 'generated' for "
-    "the latest generation or img1 for the first available picture, text is an optional caption); delete {id} (a paragraph, a table row, a "
+    "(.docx: insert after p1 or t1, text is a caption. .pptx: place on the existing slide s2 in free space, "
+    "text is alt text. Use the exact chat picture name, 'generated' for the latest generation or img1 for the "
+    "first available picture. Never invent a photo or add a slide to change its style); delete {id} (a paragraph, a table row, a "
     "slide, a shape); add_slide {id: the slide it follows, title, bullets, notes?, layout?}; move_slide {id: « s3 », "
     "position: its new number, 1 = first} (the slide and everything on it moves, the others keep their order); "
     "format_text {id: a paragraph « p1 » or a shape « s2.3 », bold?, italic?, align?: left|center|right|justify} "
-    "(the look of the text, never its words); add_rows {id: a table "
+    "(PowerPoint also accepts font, e.g. Georgia, and id s2 for all visible text on slide 2, excluding notes); "
+    "set_theme {id: s2, background: RRGGBB} changes only slide 2. Always specify its id for a targeted edit. "
+    "add_rows {id: a table "
     "or « Sheet! », rows: [[cells]]}; set_value {id: « Sheet!A1 » or a range « Sheet!F2:F41 », value, format?} (a "
     "formula is written for the FIRST cell with real A1 references, =AVERAGE(Ventes!B2:B4), and is filled down the "
     "range, its references shifting by themselves: never a template such as B{r}; format is an Excel number "
@@ -668,7 +671,9 @@ def edit(agent, args: dict, run, ctx) -> str:
         return text
     ops = _review_replacements(ctx, ops)
     images = None
-    if src.suffix.lower() == ".docx" and any(isinstance(op, dict) and op.get("op") == "insert_image" for op in ops):
+    if src.suffix.lower() in (".docx", ".pptx") and any(
+        isinstance(op, dict) and op.get("op") == "insert_image" for op in ops
+    ):
         from birds.harness import doccode
 
         images = doccode.insertion_images(ctx, ops)

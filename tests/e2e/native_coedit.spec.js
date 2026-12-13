@@ -82,14 +82,15 @@ function rendered({ ext, original, untouched, third }) {
   };
 }
 
-async function openEditor(browser, width, ext, data, firstText=original) {
+async function openEditor(browser, width, ext, data, firstText=original, withMockPreview=true) {
   const mobile = width < 600, lang = mobile ? "fr" : "en";
   const page = await browser.newPage({ viewport: { width, height: mobile ? 780 : 900 },
     isMobile: mobile, hasTouch: mobile, locale: lang, colorScheme: mobile ? "light" : "dark", serviceWorkers: "block" });
   page.setDefaultTimeout(10000);
   const errors = [], sent = [], writes = [];
+  let opening = false;
   const file = { name: "Rapport." + ext, data, size: Buffer.from(data, "base64").length };
-  if (!mobile) file.preview = await page.evaluate(rendered, firstText==="Lire le ciel" ?
+  if (!mobile && withMockPreview) file.preview = await page.evaluate(rendered, firstText==="Lire le ciel" ?
     { ext, original:firstText, untouched:"Journal des observations", third:"Carnet de terrain" } :
     firstText===original ? { ext, original, untouched, third } :
     { ext, original:"La CSRD en Europe", untouched:"Calendrier de publication", third:"Union européenne" });
@@ -101,6 +102,8 @@ async function openEditor(browser, width, ext, data, firstText=original) {
   });
   page.on("request", r => {
     const url = new URL(r.url());
+    if (!opening && /\/(native-arrange|native-find|native-replace|workbook-entry)\.(js|css)$/.test(url.pathname))
+      errors.push("Editor extension loaded in chat before opening a file");
     if (url.pathname === "/api/office") errors.push("legacy regeneration");
     if (url.pathname === "/api/office/native" && r.method() === "POST") {
       const body = r.postDataJSON();
@@ -132,6 +135,7 @@ async function openEditor(browser, width, ext, data, firstText=original) {
   };
   await send(mobile ? "Prépare le bilan." : "Prepare the report.");
   const inspected = page.waitForResponse(r => new URL(r.url()).pathname === "/api/office/native");
+  opening = true;
   await page.locator('.file-card [data-act="open-office"]').click();
   const panel = page.locator("#canvas.is-hosted dialog.dr[open]");
   await panel.waitFor();

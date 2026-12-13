@@ -64,6 +64,7 @@ import {
   readDocument,
   readyImages,
   removeImage,
+  safeName,
 } from "./attach.js";
 import * as lazy from "./lazy.js"; // the canvas (decks, documents, code, sheets), widgets, charts: on first need
 import { mountPicker, updatePicker } from "./reflexion.js"; // Mode Réflexion: the bird picker
@@ -273,13 +274,13 @@ const PASTE_AS_FILE = 3000; // characters: longer pasted text becomes an attache
 
 // — conversations (localStorage)
 
-// The answers being written, by conversation id: {conv, turn, controller}. Each conversation has its own; the
-// composer's busy state and Stop follow the conversation on screen.
+// The composer follows only the visible chat's stream.
 const running = new Map();
 function syncBusy() {
   const r = state.conv && running.get(state.conv.id);
   state.busy = !!r;
   state.abort = r ? r.controller : null;
+  if (unsaved.size) saveNotice();
   // the controls that wait for the answer (edit a question) step aside without drawing the turns again
   document.getElementById("conversation")?.classList.toggle("is-busy", state.busy);
   renderQueue();
@@ -449,8 +450,7 @@ function browserTz() {
 function slim(conv) {
   return {
     ...conv,
-    // office files and PDFs are kept in memory only (too large for localStorage): after a reload they are listed
-    // but must be attached again to be read
+    // Large attachments are restored separately from IndexedDB.
     attachments: (conv.attachments || []).map((a) =>
       a.encoding === "base64" ? { ...a, content: null, lost: true } : a,
     ),
@@ -458,11 +458,11 @@ function slim(conv) {
   };
 }
 
-/** The turns as stored, the hidden versions (« ‹ 1/2 › ») included. */
+// Include hidden answer versions.
 function slimTurns(list) {
   return (
     list
-      // a signed state the server no longer accepts is not kept (it holds the pages read: up to ~160 kB)
+      // Drop expired checkpoints (~160 kB).
       .map((turn) =>
         turn.crew?.checkpoint && !(turn.crew.checkpointExp > Date.now() / 1000)
           ? {
@@ -483,6 +483,7 @@ function slimTurns(list) {
           turn.status !== "running" ||
           turn.crew?.checkpoint ||
           turn.resume?.id ||
+          turn.cont ||
           turn.alts,
       )
       .map((turn) => {
@@ -508,7 +509,7 @@ function slimTurn(turn) {
   if (turn.role === "user")
     return {
       ...turn,
-      // images are never stored: only their name and size survive a reload
+      // Keep metadata only.
       images: (turn.images || []).map(({ name, w, h: hh, sent }) => ({
         name,
         w,
@@ -516,13 +517,39 @@ function slimTurn(turn) {
         sent,
       })),
     };
-  const { ui, live, text, thinkingLive, thinkDrawn, workFrom, ...rest } = turn; // transient: never stored
+  const { ui, live, text, thinkingLive, thinkDrawn, workFrom, cont, stepBase, ...rest } = turn; // transient: never stored
   return {
     ...rest,
     files: (rest.files || []).map((f) =>
       f.data && f.data.length > kept.KEEP_FILE_B64 ? { ...f, data: null } : f,
     ),
   };
+}
+
+// A rejected browser write must never evict another local chat or its draft.
+// Keep the latest copy in this tab, under the same account, until saved or discarded.
+const unsaved = new Map();
+function pendingSave(id) {
+  const item = unsaved.get(id);
+  return item?.owner === accountEmail() ? item?.conv : null;
+}
+function saveNotice() {
+  const box = $("chat-unsaved");
+  box.hidden = !pendingSave(state.conv?.id);
+  box.querySelector("button").disabled = !!state.busy;
+}
+function guardSave(e) {
+  if (unsaved.size) {
+    e.preventDefault();
+    e.returnValue = true;
+  }
+}
+function saveResult(conv, saved) {
+  if (saved && !unsaved.delete(conv.id)) return;
+  if (!saved) unsaved.set(conv.id, {conv, owner:accountEmail()});
+  if (unsaved.size) window.addEventListener("beforeunload", guardSave);
+  else window.removeEventListener("beforeunload", guardSave);
+  if (conv === state.conv) saveNotice();
 }
 
 function saveConv(conv = state.conv) {
@@ -547,7 +574,7 @@ function saveConv(conv = state.conv) {
       ...(conv.project ? { project: conv.project } : {}), // « Projets »
     });
     state.convs = [entry, ...state.convs.filter((c) => c.id !== conv.id)];
-    // Batch writes during streaming. Save the question and the final turn immediately.
+    // Coalesce streaming saves only.
     if (running.has(conv.id)) {
       laterBodies.set(conv.id, conv);
       if (!bodyTimer) bodyTimer = window.setTimeout(flushBodies, 1000);
@@ -557,34 +584,37 @@ function saveConv(conv = state.conv) {
     laterBodies.delete(conv.id);
     persisted = writeBody(conv);
   }
-  store.set("bird.convs", JSON.stringify(state.convs));
-  // a conversation saved in the background (its answer ended after a switch) never takes the "current" slot
-  if (conv === state.conv)
+  const saved = persisted !== false && store.set("bird.convs", JSON.stringify(state.convs));
+  saveResult(conv, !conv.turns.length || saved);
+  // Never select a background chat.
+  if (saved && conv === state.conv)
     store.set("bird.current", conv.turns.length ? conv.id : null);
   if (conv.turns.length) wsp.touch(conv); // the synced workspace: sent in 2 s (never a temporary chat)
   sidebarSoon();
-  return persisted;
+  return saved;
 }
 
 const laterBodies = new Map(); // conversation id -> conversation: a write coalesced during its answer
 let bodyTimer = 0;
-/** Write the coalesced saves now (a timer, the page hidden or left, a conversation opened or deleted). */
+// Flush before hiding the page or changing chats.
 function flushBodies() {
   window.clearTimeout(bodyTimer);
   bodyTimer = 0;
   if (!laterBodies.size) return;
+  const written = [];
   for (const [id, conv] of laterBodies) {
     laterBodies.delete(id);
-    if (conv.turns.length && state.convs.some((c) => c.id === id)) writeBody(conv); // deleted since: not written back
+    if (conv.turns.length && state.convs.some((c) => c.id === id)) written.push([conv, writeBody(conv)]);
   }
-  store.set("bird.convs", JSON.stringify(state.convs));
+  const indexed = store.set("bird.convs", JSON.stringify(state.convs));
+  for (const [conv, saved] of written) saveResult(conv, saved && indexed);
   if (state.conv?.turns.length && !pz.isTemp(state.conv)) {
-    store.set("bird.current", state.conv.id);
+    if (!pendingSave(state.conv.id)) store.set("bird.current", state.conv.id);
     wsp.touch(state.conv);
   }
 }
 
-/** Redraw the sidebar once per frame, however many saves the frame made (each redraw rebuilds every row). */
+// Coalesce sidebar rebuilds.
 let sidebarFrame = 0;
 function sidebarSoon() {
   if (sidebarFrame) return;
@@ -594,8 +624,7 @@ function sidebarSoon() {
   });
 }
 
-// Do not parse the whole stored conversation on every streaming flush. Only
-// reconcile tabs which saw an external write. Keep the current model input intact.
+// Parse history only after an external write. Merge revisions into the saved copy.
 const changedElsewhere = new WeakSet();
 window.addEventListener("storage", e => {
   if (!e.newValue || !e.key?.startsWith("bird.conv.")) return;
@@ -609,21 +638,14 @@ function writeBody(conv) {
   if (changedElsewhere.has(conv)) kept.includeRevisions(kept.revisions(body, store.json(key, null)));
   const json = JSON.stringify(body);
   let saved = store.set(key, json);
-  // storage full: first the bodies safely kept on the person's account (they come back when opened)
+  // Evict synced copies only.
   for (let i = 0; !saved && i < 20 && wsp.evictOne(conv.id); i++)
     saved = store.set(key, json);
-  for (let i = 0; !saved && i < 6 && state.convs.length > 1; i++) {
-    const oldest = state.convs.pop(); // storage full: let the oldest conversation go
-    store.set(`bird.conv.${oldest.id}`, null);
-    store.set(`bird.draft.${oldest.id}`, null);
-    saved = store.set(key, json);
-    if (i === 0) toast(t("toast.storage"), "error");
-  }
   return saved;
 }
-// printing shows the whole conversation, the older exchanges of a long one included (turns.js draws them lazily)
+// Print lazy turns too.
 window.addEventListener("beforeprint", () => T?.drawAll?.());
-// Deltas can arrive long after the last coalesced save. Snapshot resumable answers when leaving the page.
+// Include deltas since the last flush.
 function saveRunning() {
   for (const [id, { turn, conv }] of running)
     if (turn.resume?.id && !pz.isTemp(conv)) laterBodies.set(id, conv);
@@ -634,6 +656,8 @@ document.addEventListener("visibilitychange", () => document.hidden && saveRunni
 
 function loadConv(id) {
   flushBodies();
+  const held = pendingSave(id);
+  if (held) return prj ? prj.reconcile(held) : held;
   const raw = store.json(`bird.conv.${id}`, null);
   if (!raw || !Array.isArray(raw.turns)) return null;
   raw.attachments = Array.isArray(raw.attachments) ? raw.attachments : [];
@@ -641,7 +665,7 @@ function loadConv(id) {
   return prj ? prj.reconcile(raw) : raw; // « Projets »: the index entry says which project (it follows the account)
 }
 
-/** Stored turns back in memory, their hidden versions included (a broken group is dropped, never half-shown). */
+// Discard broken version groups as a unit.
 function loadTurns(list) {
   return (Array.isArray(list) ? list : [])
     .filter((x) => x && (x.role === "user" || x.role === "assistant"))
@@ -652,20 +676,20 @@ function loadTurns(list) {
               role: "user",
               ...(typeof x.id === "string" ? { id: x.id } : {}),
               content: String(x.content ?? ""),
-              // the exact text the model got (image and scan transcriptions included): keep it for the history
+              // Replay the exact prompt, including transcriptions.
               sent: typeof x.sent === "string" ? x.sent : undefined,
               attachments: (x.attachments || []).map((a) =>
                 typeof a === "string" ? { name: a } : a,
               ),
               images: Array.isArray(x.images) ? x.images : [],
-              // « Citer un passage »: the quoted passages stay with the question after a reload (shown, sent again)
+              // Keep quotes with the question.
               ...(Array.isArray(x.quotes) && x.quotes.length
                 ? { quotes: x.quotes.filter((q) => typeof q === "string" && q).slice(0, 3) }
                 : {}),
               ...(x.scope?.kind === "photo" ? { scope: x.scope } : {}),
               ...(x.hidden ? { hidden: true } : {}),
               ...(x.shared ? { shared: true } : {}), // copied from someone else's link (share.js): quoted, never replayed
-              // asked from a workbook's Bird panel: the panel shows it again, the bubble names the range
+              // Workbook panel and selected range.
               ...(x.scope?.kind === "workbook" && typeof x.scope.name === "string" && typeof x.scope.sheet === "string"
                 ? { scope: { kind: "workbook", name: x.scope.name.slice(0, 160), sheet: x.scope.sheet.slice(0, 64),
                     ...(typeof x.scope.range === "string" ? { range: x.scope.range.slice(0, 40) } : {}) } }
@@ -688,10 +712,7 @@ function loadTurns(list) {
     });
 }
 
-// — drafts, one per conversation
-// What is typed and not sent stays with its own conversation: a new chat starts empty, coming back gives the text
-// back. In memory for every conversation, in this browser for a saved one (bird.draft.<id>); a temporary chat never
-// writes it. Cleared on send.
+// Per-chat drafts. Temporary ones stay in memory. Clear on send.
 const drafts = new Map();
 let draftTimer = 0;
 
@@ -703,10 +724,10 @@ function setDraft(conv, text) {
   else drafts.delete(conv.id);
   if (pz.isTemp(conv)) return;
   const saved = state.convs.some((c) => c.id === conv.id);
-  store.set(`bird.draft.${conv.id}`, value.trim() && saved ? value.slice(0, 24000) : null);
+  return store.set(`bird.draft.${conv.id}`, value.trim() && saved ? value.slice(0, 24000) : null);
 }
 
-/** Typing: kept after a short pause (a save per key would write the store on every letter). */
+// Debounce draft writes.
 function draftSoon() {
   const conv = state.conv;
   if (!conv || state.editing) return;
@@ -730,13 +751,13 @@ function openConv(id) {
     document.removeEventListener("pointerdown", convMenuOutside, true);
   }
   if (id && id === state.conv?.id) {
-    // the conversation already open (maybe still streaming): just come back to it
+    // Keep live streams.
     showView("chat");
     closeDrawer();
     return;
   }
-  // a conversation kept on the person's account only (another device wrote it): fetched, then opened
-  const remote = id && !running.has(id) && state.convs.find((c) => c.id === id && c.remote);
+  // Fetch account-only chats before switching.
+  const remote = id && !running.has(id) && !pendingSave(id) && state.convs.find((c) => c.id === id && c.remote);
   if (remote && !store.get(`bird.conv.${id}`)) {
     const area = $("conversation");
     area?.setAttribute("aria-busy", "true");
@@ -772,7 +793,7 @@ function openConv(id) {
   closeDrawer();
 }
 
-/** The thumbnails of a question's images, kept in this browser so a reload shows them (never sent anywhere). */
+// Thumbnails never leave this browser.
 function keepThumbs(conv, user) {
   if (pz.isTemp(conv)) return;
   for (const img of user?.images || []) {
@@ -781,8 +802,10 @@ function keepThumbs(conv, user) {
   }
 }
 
-/** What this browser kept of the conversation's files (IndexedDB): the PDFs and office files come back, and the
- * images of earlier messages get their thumbnails back; what is gone stays « à joindre de nouveau ». */
+// Transient states only. Neither local history nor account sync should replay them.
+const fileState = new WeakMap();
+
+// Restore local files and thumbnails. Missing originals require reattachment.
 async function restoreKept(conv) {
   if (pz.isTemp(conv)) return;
   const lost = (conv.attachments || []).filter((a) => a.lost);
@@ -801,8 +824,9 @@ async function restoreKept(conv) {
   };
   walk(conv.turns);
   if (!lost.length && !ghosts.length && !generated.length) return;
-  const map = await kept.load(conv.id);
-  let changed = false;
+  for (const [, f] of generated) fileState.set(f, "files.opening");
+  const map = await kept.load(conv.id).catch(() => new Map());
+  let changed = generated.length > 0;
   for (const doc of lost) {
     const got = map.get(`doc/${doc.name}`);
     if (got?.content) {
@@ -816,6 +840,7 @@ async function restoreKept(conv) {
     }
   }
   for (const [turn, f] of generated) {
+    fileState.delete(f);
     const data = map.get(`generated/${kept.generatedKey(turn, f)}`)?.content;
     if (!f.data && data) { f.data = data; changed = true; }
   }
@@ -831,6 +856,11 @@ async function restoreKept(conv) {
   renderAttachments();
   updateComposer();
   renderConversation();
+  refreshDeliverables(conv);
+}
+
+function refreshDeliverables(conv) {
+  if (state.conv === conv && $("deliverables").open) T.openDeliverables(conv, openTools);
 }
 
 /** After the first answer: a short title summarised by the model (or a mail's subject), checked here too; the
@@ -1247,10 +1277,11 @@ function deleteConv(id, title) {
   flushBodies();
   running.get(id)?.controller.abort(); // an answer still being written there stops with it
   pz.forgetHabits(id); // its clicks leave « Vos habitudes » too
-  const raw =
-    wasOpen && state.conv.turns.length
-      ? JSON.stringify(slim(state.conv))
-      : store.get(`bird.conv.${id}`);
+  const latest = wasOpen ? state.conv : pendingSave(id);
+  const backup = latest || loadConv(id);
+  const raw = latest?.turns.length ? JSON.stringify(slim(latest)) : store.get(`bird.conv.${id}`);
+  const owner = accountEmail(), draft = wasOpen && !state.editing ? input().value : getDraft({id});
+  unsaved.delete(id);
   const at = state.convs.findIndex((c) => c.id === id);
   const entry = state.convs[at];
   store.set(`bird.conv.${id}`, null);
@@ -1282,14 +1313,17 @@ function deleteConv(id, title) {
     action: {
       label: t("act.undo"),
       run: () => {
-        if (!raw || !entry || state.convs.some((c) => c.id === id)) return;
-        store.set(`bird.conv.${id}`, raw);
+        if (!raw || !entry || accountEmail() !== owner || state.convs.some((c) => c.id === id)) return;
+        const saved = store.set(`bird.conv.${id}`, raw);
         state.convs.splice(
           Math.min(Math.max(at, 0), state.convs.length),
           0,
           entry,
         );
-        store.set("bird.convs", JSON.stringify(state.convs));
+        const indexed = store.set("bird.convs", JSON.stringify(state.convs));
+        if (draft) drafts.set(id, draft);
+        const noted = !draft || store.set(`bird.draft.${id}`, draft.slice(0, 24000));
+        if (backup && (!saved || !indexed || !noted)) saveResult(backup, false);
         if (wasOpen && !state.conv?.turns.length) openConv(id);
         else renderSidebar();
         sideFocus = null;
@@ -1321,6 +1355,7 @@ async function clearAll() {
   for (const key of store.keys("bird.draft.")) store.set(key, null); // nor what was typed and not sent
   window.clearTimeout(draftTimer);
   drafts.clear();
+  unsaved.clear();
   pending.drop();
   input().value = "";
   kept.dropAll();
@@ -1435,6 +1470,7 @@ function trapDrawer(e) {
   }
 }
 const closeDrawer = () => isNarrow() && setSidebar(false);
+const showOffice = pair => import("./office-install.js").then(m=>m.openOffice(pair),needEngine);
 
 // — the profile row (N3)
 // One row pinned at the foot of the sidebar: the person's initials and name, « Se connecter », or « Sur cet appareil »
@@ -1937,6 +1973,7 @@ const needsHeavy = (conv) =>
   );
 
 function renderChat() {
+  saveNotice();
   // the canvas follows the conversation shown: loaded now when it has something for it, else whenever it comes
   if (needsHeavy(state.conv) || Object.keys(state.conv?.canvas?.list || {}).length) lazy.whenReady(canvasFollows);
   else lazy.whenLoaded(canvasFollows);
@@ -2439,13 +2476,7 @@ function addAttachment(name, content, encoding = "text", size = 0) {
       }),
       "error",
     );
-  let safe =
-    name
-      .normalize("NFKD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/[^A-Za-z0-9._-]+/g, "-")
-      .replace(/^[-.]+|[-.]+$/g, "")
-      .slice(0, 60) || "document.txt";
+  let safe = safeName(name, "document.txt");
   if (!/\.[A-Za-z0-9]{1,8}$/.test(safe)) safe += ".txt";
   const stem = safe.replace(/(\.[^.]+)$/, "");
   const ext = safe.slice(stem.length);
@@ -3594,6 +3625,22 @@ function endWake(turn) {
   }
 }
 
+// A file can arrive with an answer, before approval or through an individual retry.
+// Assign its local key before saveConv strips large payloads from the text history.
+function addGenerated(conv, turn, files) {
+  for (const file of files || []) {
+    turn.files.push(file);
+    kept.keepGenerated(conv, turn, file).catch(() => false).then(saved => {
+      if (saved || !file.data || turn.shared || pz.isTemp(conv)) return;
+      fileState.set(file, "files.localOnly");
+      if (state.conv === conv && conv.turns.includes(turn)) {
+        updateTurn(turn);
+        refreshDeliverables(conv);
+      }
+    });
+  }
+}
+
 function handleEvent(turn, event, conv = state.conv, docs = []) {
   if (turn.wakeStart && event.type !== "status") endWake(turn);
   switch (event.type) {
@@ -3740,7 +3787,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
         token: event.token,
         ...(event.label ? { label: String(event.label).slice(0, 120) } : {}), // a Studio agent's MCP tool
       };
-      turn.files.push(...(event.files || []));
+      addGenerated(conv, turn, event.files);
       turn.status = "confirm";
       announce(t("live.confirm"));
       break;
@@ -3805,8 +3852,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       };
       if (event.plan !== undefined) turn.plan = PL.cleanPlan(event.plan); // the final checklist, or none
       lazy.mods.canvas?.onAnswer(conv, turn, event.canvas);
-      turn.files.push(...(event.files || []));
-      for (const f of event.files || []) kept.keepGenerated(conv, turn, f);
+      addGenerated(conv, turn, event.files);
       turn.text = "";
       if (turn.resume?.id && turn.files.length) {
         saveConv(conv);
@@ -3917,6 +3963,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       break;
     }
     case "error":
+      if (event.code === "turn_gone") turn.resume = null;
       turn.error = event.code === "rate_limited" ? rateLimitError(event) : {
         code: event.code || "internal",
         message: event.code === "turn_gone" ? t("rs.gone") : String(event.message || t("turn.error")),
@@ -4036,14 +4083,20 @@ const backOnline = (ms, signal) =>
       })
     : Promise.resolve();
 
-// Resume a stream at frame n. Explicit project checks make one request per click.
+function streamNotice(turn, key) {
+  if (turn.ui?.streamNotice === key) return;
+  (turn.ui ||= {}).streamNotice = key;
+  if (state.conv?.turns.includes(turn)) updateTurn(turn);
+}
+
+// Explicit project checks make one request per click.
 async function reattach(turn, controller, setAttempt, said = "rs.reconnecting") {
   const r = turn.resume;
   if (!r?.id) return null;
-  turn.reconnecting = true;
-  const notice = !r.tries && state.conv?.turns.includes(turn) ? toast(t(said)) : null;
+  streamNotice(turn, said);
+  if (!r.tries && state.conv?.turns.includes(turn)) announce(t(said));
   try {
-    // A proxy can return 200 and immediately close the stream. Only a new frame resets the backoff.
+    // Only a new frame resets the backoff.
     for (const wait of r.project ? [0] : RESUME_WAITS.slice(r.tries || 0)) {
       await pause(wait, controller.signal);
       controller.signal.throwIfAborted();
@@ -4059,7 +4112,7 @@ async function reattach(turn, controller, setAttempt, said = "rs.reconnecting") 
           cache: "no-store",
         });
         if (res.status === 404) {
-          r.gone = true; // ended long ago, or asked of another instance: « Réessayer » runs it again
+          r.gone = true;
           return null;
         }
         if (res.ok && res.body) return res;
@@ -4069,8 +4122,7 @@ async function reattach(turn, controller, setAttempt, said = "rs.reconnecting") 
     }
     return null;
   } finally {
-    notice?.remove();
-    turn.reconnecting = false;
+    streamNotice(turn);
   }
 }
 
@@ -4089,7 +4141,8 @@ function canResume(turn) {
 const replays = new WeakMap();
 function keepReplay(turn, prior) {
   if ((prior.answer?.content?.length || 0) > (turn.answer?.content?.length || 0)) turn.answer = prior.answer;
-  if (!turn.files.length) turn.files = prior.files || [];
+  if (prior.files?.length > turn.files.length) turn.files = prior.files;
+  if (prior.steps?.length > turn.steps.length) turn.steps = prior.steps;
   if (!turn.canvasMade && prior.canvasMade) turn.canvasMade = prior.canvasMade;
 }
 
@@ -4101,6 +4154,20 @@ function resumeTurn(turn) {
   const partial = { ...turn };
   replays.set(turn, partial);
   const kept = Object.fromEntries(KEPT_ON_RESUME.filter((k) => turn[k] !== undefined).map((k) => [k, turn[k]]));
+  // Only the last request is replayed. A confirmation, refusal or continuation
+  // never delivers the previous files again. Manual Office revisions are local.
+  const base = turn.resume.base;
+  const files = turn.files || [];
+  kept.files = files.filter(f => f.nativeEdit);
+  if (base && Number.isInteger(base.files) && base.files >= 0 && Number.isInteger(base.steps) && base.steps >= 0) {
+    key.base = base;
+    kept.steps = turn.steps.slice(0, base.steps);
+    kept.files.push(...files.filter(f => !f.nativeEdit).slice(0, base.files));
+    if (Number.isInteger(base.chars) && base.chars > 0 && turn.answer?.content?.length >= base.chars) {
+      kept.text = kept.cont = turn.answer.content.slice(0, base.chars);
+      kept.stepBase = base.steps;
+    }
+  }
   for (const k of Object.keys(turn)) delete turn[k];
   Object.assign(turn, newAssistantTurn(), kept, { resume: key });
   renderChat();
@@ -4108,7 +4175,7 @@ function resumeTurn(turn) {
   runTurn(turn, { reattach: true }, partial);
 }
 
-async function prepareTurn(conv, turn, extra, resend, headers, agent, model) {
+async function prepareTurn(conv, turn, extra, resend, headers, agent, model, repo) {
   await studioReady(conv);
   if (conv.project) await projects().catch(() => null);
   await prj?.ready(conv);
@@ -4118,8 +4185,7 @@ async function prepareTurn(conv, turn, extra, resend, headers, agent, model) {
   let docs = photo ? [] : MA.turnDocs(conv, target, lastUser?.content);
   if (!photo && !target && conv.turns.some(t => Array.isArray(t.files) && t.files.some(f => /\.xls[xm]?$/i.test(f?.name))))
     docs = (await import("./workbook-core.js")).workbookDocs(conv, docs, lastUser);
-  const inProject = !photo && prj ? prj.turnExtras(conv, docs) : { attachments: [], payload: {} };
-  if (target) inProject.attachments = MA.reviewDocs(inProject.attachments, target, true);
+  const inProject = !photo && prj ? prj.turnExtras(conv, docs, target, lastUser?.content) : { attachments: [], payload: {} };
   // Retrieve matching passages on this device.
   const inKb = !photo && (kb || conv.kb?.length || conv.project) ? await knowledge().then((m) => m.turnPayload(conv, !!resend), () => ({})) : {};
   // the files this message brings: a table of an earlier message is analysed only when the turn asks for it
@@ -4138,7 +4204,7 @@ async function prepareTurn(conv, turn, extra, resend, headers, agent, model) {
     return;
   }
   const sentModel = (await import("./model-picker-data.js")).modelForRequest(model, state.health, headers["X-Bird-Mode"]);
-  const sentRepo = photo || state.health?.bird_local ? {} : (await import("./repo-picker-data.js")).repoPayload(conv);
+  const sentRepo = photo || state.health?.bird_local ? {} : (await import("./repo-picker-data.js")).repoPayload({repo});
   const body = photo ? {
     ...files, lang: state.prefs.lang, conversation_id: conv.cid, temporary: !!pz.isTemp(conv),
     ...(sentModel ? { model: sentModel } : {}),
@@ -4189,6 +4255,7 @@ async function prepareTurn(conv, turn, extra, resend, headers, agent, model) {
 
 async function runTurn(turn, extra = {}, partial = null) {
   const conv = state.conv, owner = accountEmail(), headers = requestHeaders();
+  const repo = conv.repo; // A later choice applies to the next message.
   const agent = turn.agent || state.agent, model = state.prefs.hostedModel;
   if (state.late) state.late.abort(); // the previous turn's late next steps: this new request comes first
   const controller = new AbortController();
@@ -4210,23 +4277,33 @@ async function runTurn(turn, extra = {}, partial = null) {
   let late = false; // « final » came with events still to read (readLate)
   let events = null;
   const ticker = window.setInterval(tick, 1000);
-  // A silent stream has missed several 10 s heartbeats.
-  let stalled = false;
-  let lastByte = Date.now();
-  let watchdog = 0;
-  let attempt = null; // the AbortController of the current read, linked to `controller` (the person's Stop)
+  let stalled = false, lastByte, lastFrame, attempt, watchdog;
   const onVisible = () => {
-    if (!document.hidden) lastByte = Date.now(); // a background tab's reads were paused, not lost
+    if (!document.hidden) lastByte = Date.now();
+  };
+  // Each GET gets its own silence window, including the wait for headers.
+  const watch = next => {
+    attempt = next;
+    lastByte = lastFrame = Date.now();
+    if (watchdog) return;
+    document.addEventListener("visibilitychange", onVisible);
+    watchdog = window.setInterval(() => {
+      if (document.hidden) return;
+      if (Date.now() - lastByte > STALL_MS) {
+        stalled = true;
+        attempt.abort();
+      } else if (!finished && !turn.answer && !turn.ui?.streamNotice && turn.status === "running" && Date.now() - lastFrame >= 60000)
+        streamNotice(turn, "rs.waiting");
+    }, 5000);
   };
   try {
-    // reattach: a turn the server still runs (a reload during the answer): read on, nothing sent again
     const { resend, reattach: reattachOnly, ...rest } = extra;
     extra = rest;
     if (!conv.cid) conv.cid = randomId();
     await lazy.load().catch(() => null);
     // Reading a live stream never needs a new request body or a second file upload.
     const prepared = reattachOnly ? { docs: MA.reviewDocs(conv.attachments) }
-      : await prepareTurn(conv, turn, extra, resend, headers, agent, model);
+      : await prepareTurn(conv, turn, extra, resend, headers, agent, model, repo);
     if (!prepared) return;
     const { body, docs } = prepared;
     // Another chat can open while files load. A different account or endpoint cannot inherit this request.
@@ -4239,7 +4316,7 @@ async function runTurn(turn, extra = {}, partial = null) {
     }
     attempt = linkedAbort(controller);
     let response = reattachOnly
-      ? await reattach(turn, controller, (a) => (attempt = a), "rs.picking")
+      ? await reattach(turn, controller, watch, "rs.picking")
       : await fetch("/api/chat", {
           method: "POST",
           headers: { ...current, Accept: "text/event-stream" },
@@ -4288,24 +4365,23 @@ async function runTurn(turn, extra = {}, partial = null) {
     if (!reattachOnly) {
       const liveId = response.headers.get("x-bird-turn");
       turn.resume = liveId ? { id: liveId, n: 0, at: Date.now() } : null;
+      if (liveId && (turn.cont || turn.files.length || turn.steps.length)) turn.resume.base = {
+        chars: turn.cont?.length || 0, steps: turn.steps.length, files: turn.files.filter(f => !f.nativeEdit).length,
+      };
       if (liveId) saveConv(conv); // a reload from here on finds the turn to read on
     }
-    lastByte = Date.now();
-    document.addEventListener("visibilitychange", onVisible);
-    watchdog = window.setInterval(() => {
-      if (!document.hidden && Date.now() - lastByte > STALL_MS) {
-        stalled = true;
-        attempt.abort(); // this read only: the turn reads on from where it was (reattach below)
-      }
-    }, 5000);
+    watch(attempt);
     for (;;) {
       events = sseEvents(response.body.getReader(), () => (lastByte = Date.now()));
       try {
         for (;;) {
           const { value: event, done } = await events.next();
           if (done) break;
+          lastFrame = Date.now();
+          streamNotice(turn);
           if (turn.resume) {
-            if (turn.resume.tries && state.conv === conv) announce(t("rs.resumed"));
+            if (turn.resume.tries && state.conv === conv && !["done", "error"].includes(event.type))
+              announce(t("rs.resumed"));
             turn.resume.tries = 0;
             turn.resume.n++;
           }
@@ -4344,8 +4420,8 @@ async function runTurn(turn, extra = {}, partial = null) {
         if (controller.signal.aborted || !turn.resume) throw error;
       }
       if (finished || controller.signal.aborted || !turn.resume || turn.resume.project) break;
-      response = await reattach(turn, controller, (a) => (attempt = a));
-      if (!response) break; // the « Reprendre » card below (or « Réessayer » when the turn is gone)
+      response = await reattach(turn, controller, watch);
+      if (!response) break;
       stalled = false;
       lastByte = Date.now();
     }
@@ -4395,6 +4471,7 @@ async function runTurn(turn, extra = {}, partial = null) {
     }
   } finally {
     window.clearInterval(ticker);
+    if (turn.ui) delete turn.ui.streamNotice;
     const stopWatch = () => {
       window.clearInterval(watchdog);
       document.removeEventListener("visibilitychange", onVisible);
@@ -4534,13 +4611,13 @@ function send(text, opts = {}) {
   // Hold only the last send while loading. Read the draft again when ready.
   if (!T) {
     const first = !sendWaits;
-    sendWaits = { text, opts, typed: text === input().value, conv: state.conv, owner: accountEmail(), mode: activeMode() };
+    sendWaits = { text, opts, typed: text === input().value, conv: state.conv, repo: state.conv?.repo?.id, owner: accountEmail(), mode: activeMode() };
     if (first)
       engine().then(
         () => {
           const w = sendWaits;
           sendWaits = null;
-          if (w.conv !== state.conv || w.owner !== accountEmail() || w.mode !== activeMode()) return;
+          if (w.conv !== state.conv || w.repo !== state.conv?.repo?.id || w.owner !== accountEmail() || w.mode !== activeMode()) return;
           send(w.typed ? input().value : w.text, w.opts);
         },
         () => ((sendWaits = null), needEngine()),
@@ -4598,14 +4675,15 @@ function send(text, opts = {}) {
   if (!conv.turns.length) conv.title = autoTitle(content);
   const turn = newAssistantTurn();
   if (opts.agent) turn.agent = opts.agent; // « Envoyer en mode simple »
-  // the files and quotes waiting in the message box go with the next message typed there, never with a panel's question
+  // A panel must leave pending files and quotes in the composer.
   const newDocs = scope ? [] : conv.attachments.filter((a) => !a.sent && !a.lost);
-  // no chip (the message box, or the panel on « Tout le classeur »): what is selected in the open sheet goes along
+  // An explicit range or image overrides the sheet selection.
   const sheetSel = scope?.range || scope?.kind === "photo" ? null : openSheetSelection(conv, scope);
   const quotes = scope ? [] : (conv.quotes || []).slice(); // « Citer un passage »: shown apart, sent delimited (withQuotes)
   const followUp = !scope && !edited && !review && !sheetSel && !quotes.length && !images.length && !newDocs.length &&
     state.health?.tools?.includes("generate_image") && activeMode() === "server" &&
     MA.photoFollowUp(conv, content, sentImages, state.prefs.lang);
+  if (followUp?.lost) return reattachPhoto(conv, conv.turns.at(-2), content);
   if (followUp?.error) return toast(followUp.error, "info");
   if (!scope) conv.quotes = [];
   conv.turns.push(
@@ -4632,9 +4710,10 @@ function send(text, opts = {}) {
     },
     turn,
   );
+  if (opts.fromEdit) T.endEdit(opts.fromEdit);
   for (const a of newDocs) a.sent = true;
   keepThumbs(conv, conv.turns[conv.turns.length - 2]);
-  saveConv(conv); // the question is stored before the answer starts: a reload or a switch never loses it
+  saveConv(conv); // Save the question before the answer starts.
   const payload = images.map(({ name, url }) => ({ name, url }));
   sentImages.set(conv.turns[conv.turns.length - 2], payload);
   if (review) MA.bindReview(conv.turns.at(-2), review);
@@ -4668,16 +4747,57 @@ function send(text, opts = {}) {
   });
 }
 
-function editPhoto(detail) {
-  import("./image-edit.js").then(m => m.openEdit(detail, sentImages, (text, scope) => {
+// Keep replacements off the old turn and the composer.
+function reattachPhoto(conv, user, prompt = "") {
+  const sent = sentImages, tail = conv.turns.at(-1), back = document.activeElement, owner = accountEmail();
+  const editor = () => document.querySelector(".cx-edit-input");
+  const field = editor();
+  const current = () => state.conv === conv && state.view === "chat" && sent === sentImages &&
+    owner === accountEmail() && conv.turns.includes(user) && conv.turns.at(-1) === tail && !user.hidden && !user.shared &&
+    field === editor() && (!field || field.value.trim() === prompt);
+  if (!current()) return;
+  const run = () => {
+    if (!current()) return;
+    const pick = h("input", { type: "file", accept: "image/*", hidden: true });
+    const done = () => {
+      pick.remove();
+      if (current() && back?.isConnected) back.focus({ preventScroll: true });
+    };
+    pick.oncancel = done;
+    pick.onchange = async () => {
+      const file = pick.files[0];
+      done();
+      if (!file || !current()) return;
+      if (!isImageFile(file)) return toast(t("att.img.unreadable"), "error");
+      const photo = await addImage(file, null, true).catch(() => {
+        if (current()) toast(t("att.img.unreadable"), "error");
+      });
+      if (!photo || !current()) return;
+      const upload = { kind: "photo", name: photo.name, index: 0 };
+      sent.set(upload, [photo]);
+      editPhoto({ upload, back, fromEdit: user, prompt: prompt.replace(/^(?:Retouche cette image|Edit this image)\. /, "") }, current);
+    };
+    document.body.append(pick);
+    pick.click();
+  };
+  const lang = state.prefs.lang;
+  const el = toast(MA.attachOriginal(lang), "info", { key: "photo", ms: 15000,
+    action: { label: lang === "en" ? "Attach\u00a0image" : "Joindre\u00a0l’image", run } });
+  if (back?.matches(":focus-visible")) el.querySelector("button").focus({ preventScroll: true });
+}
+
+function editPhoto(detail, current = () => true) {
+  if (detail.turn && !sentImages.get(detail.turn)?.[detail.index])
+    return reattachPhoto(state.conv, detail.turn);
+  import("./image-edit.js").then(m => current() && m.openEdit(detail, sentImages, (text, scope) => {
+    if (!current()) return false;
     const n = state.conv.turns.length;
-    send(text, { scope, agent: "auto" });
+    send(text, { scope, agent: "auto", fromEdit: detail.fromEdit });
     return state.conv.turns.length > n;
   })).catch(() => toast(t("error.network"), "error"));
 }
-let sentImages = new WeakMap(); // user turn -> originals in memory for retries and edits
+let sentImages = new WeakMap(); // user turn or one-off scope -> originals
 
-// Reuse originals in memory, otherwise the text received by the model.
 function againFor(user) {
   const imgs = (user && sentImages.get(user)) || [];
   if ((user?.images || []).length && imgs.length) {
@@ -4688,12 +4808,20 @@ function againFor(user) {
 }
 
 function missingOriginals(conv, user) {
-  // Thumbnails and image transcripts cannot replace originals for a failed request.
+  if (user.scope?.kind === "photo") return !MA.photoSource(conv, user.scope, sentImages, user);
   if ((user.images?.length || 0) > (sentImages.get(user)?.length || 0)) return true;
   return user.attachments?.some(({ name }) => !conv.attachments.some(a => a.name === name && !a.lost && a.content));
 }
 
-function requestFiles(conv, user) {
+// A direct upload has no photo scope. Never replay a retouch from a thumbnail or transcript.
+function photoRequest(user, prompt = user.content) {
+  return user.scope?.kind === "photo" || (!user.scope && !user.shared && !user.hidden &&
+    user.images?.length === 1 && !user.attachments?.length && !user.quotes?.length &&
+    state.health?.tools?.includes("generate_image") && MA.editIntent(prompt, false, true));
+}
+
+function requestFiles(conv, user, prompt = user.content) {
+  if (photoRequest(user, prompt)) return reattachPhoto(conv, user, prompt);
   if (!input().value && !state.editing) {
     input().value = user.content;
     setDraft(conv, user.content);
@@ -4711,10 +4839,10 @@ function regenerate(at, intent = "retry") {
   const turns = conv.turns;
   const i = Number.isInteger(at) ? at : turns.length - 1;
   if (turns[i]?.role !== "assistant" || turns[i - 1]?.role !== "user") return;
-  const failed = turns[i].status === "error";
-  const dropped = turns[i];
+  const dropped = turns[i], user = turns[i - 1];
+  const failed = dropped.status === "error";
   if (dropped.error?.code === "rate_limited" && dropped.error.retryAt > Date.now()) return;
-  if (failed && missingOriginals(conv, turns[i - 1])) return requestFiles(conv, turns[i - 1]);
+  if ((failed || photoRequest(user)) && missingOriginals(conv, user)) return requestFiles(conv, user);
   if (state.waitTurn) stopWaiting(false);
   const turn = newAssistantTurn();
   // Record redo intent and the size used for comparison.
@@ -4724,7 +4852,7 @@ function regenerate(at, intent = "retry") {
     turn.reflexion = r.reflexion;
     turn.thinking = thinks(r.reflexion);
   }
-  // a failed version retried keeps its intent and the length it was measured against (it has no text of its own)
+  // Failed answers inherit the last length target.
   const sized = r.redo === "shorter" || r.redo === "longer";
   const fromWords = sized ? (prevText ? wordCount(prevText) : dropped.redo?.key === r.key ? dropped.redo.from : 0) || null : null;
   if (r.key !== "retry") turn.redo = { key: r.key, from: fromWords };
@@ -4736,17 +4864,16 @@ function regenerate(at, intent = "retry") {
   renderChat();
   scrollToEnd(true);
   announce(r.key === "retry" ? t(failed ? "cx.retry.note" : "toast.regenerated") : t("am.redo.asked", { what: t(`am.redo.${r.key}`) }));
-  runTurn(turn, { ...againFor(turns[i - 1]), fresh: true, ...asked }); // « Régénérer »: a new generation, never a replay
+  runTurn(turn, { ...againFor(user), fresh: true, ...asked });
 }
 
-/** What goes between the words written before Stop and the ones « Continuer » adds. */
 function joinCont(before, next) {
   return !before || /\s$/.test(before) || /^[\s.,;:!?)\]»]/.test(next)
     ? ""
     : " ";
 }
 
-/** « Continuer »: the stopped answer is picked up where it stopped, in the same turn (no new question shown). */
+// Continue in place.
 function continueAnswer(turn) {
   const conv = state.conv;
   const turns = conv.turns;
@@ -4763,6 +4890,7 @@ function continueAnswer(turn) {
     { role: "assistant", content: partial, interrupted: true },
     { role: "user", content: t("cx.continue.prompt") },
   ];
+  turn.resume = null; // Never attach a new continuation to the previous request.
   turn.cont = partial;
   turn.text = partial;
   turn.answer = null;
@@ -4773,7 +4901,7 @@ function continueAnswer(turn) {
   runTurn(turn, { messages });
 }
 
-/** Show version j of the group headed by turns[i] (an answer regenerated, a question edited). */
+// Show version j of turn i.
 function showVersion(i, j) {
   if (state.busy) return;
   const turns = state.conv.turns;
@@ -4792,17 +4920,32 @@ function showVersion(i, j) {
 
 // — helpers that need no model
 
-/** Run a file step again on the server (same validation and generator, no model call). */
+// The notice and the step details share one request, even after changing chats.
+const retries = new Set();
+const retryId = (turn, step) => JSON.stringify([state.conv?.id, turn.id, step.index]);
 async function retryStep(turn, step) {
-  // a second failure never shows the tool's raw error (often English, technical): one calm sentence and the next
-  // action, Bird writing the file again from the conversation; the raw text only for one's own server (details)
-  const failed = (raw) => {
-    step.retryFailed = turn.mode === "user" ? String(raw || "").slice(0, 400) : "";
-    step.retryFailedOnce = true;
+  const id = retryId(turn, step);
+  if (retries.has(id) || step.status !== "error") return;
+  retries.add(id);
+  try {
     updateTurn(turn);
-    toast(t("retry.failed"), "error", {
-      action: { label: t("retry.ask"), run: () => send(t("retry.ask.prompt")) },
-    });
+    await retryFile(turn, step);
+  } finally {
+    retries.delete(id);
+    const visible = state.conv?.turns.find(t => t.id === turn.id);
+    if (visible && retryId(visible, step) === id) updateTurn(visible);
+  }
+}
+
+// Retry with the same generator and no model call.
+async function retryFile(turn, step) {
+  const conv = state.conv, owner = accountEmail();
+  const { index, tool } = step, args = JSON.stringify(step.arguments || {});
+  // Only self-hosted users can inspect raw tool errors.
+  const failed = (current, retry, raw) => {
+    retry.retryFailed = current.mode === "user" ? String(raw || "").slice(0, 400) : "";
+    retry.retryFailedOnce = true;
+    toast(t("retry.failed"), "error");
   };
   let response;
   try {
@@ -4810,13 +4953,14 @@ async function retryStep(turn, step) {
       method: "POST",
       headers: requestHeaders(),
       body: JSON.stringify({
-        tool: step.tool,
+        tool,
         arguments: step.arguments || {},
-        lang: state.conv?.lang || state.prefs.lang,
+        lang: conv.lang || state.prefs.lang,
       }),
     });
   } catch {
-    return toast(t(state.online ? "error.network" : "toast.offline"), "error");
+    if (state.conv === conv && owner === accountEmail()) toast(t(state.online ? "error.network" : "toast.offline"), "error");
+    return;
   }
   let data = null;
   try {
@@ -4824,15 +4968,42 @@ async function retryStep(turn, step) {
   } catch {
     data = null;
   }
-  if (!response.ok) return toast(httpMessage(response.status, data?.detail), "error");
-  if (!data?.ok) return failed(data?.error);
-  turn.files.push(...(data.files || []));
-  step.retried = true;
-  step.status = "done";
-  step.summary = t("retry.done");
-  updateTurn(turn);
-  saveConv();
-  toast(t("retry.done"), "ok");
+  // Resolve the latest copy. Never restore a deleted chat.
+  if (owner !== accountEmail()) return;
+  const open = state.conv?.id === conv.id;
+  if (!open && !state.convs.some(c => c.id === conv.id && !c.remote)) return;
+  const target = open ? state.conv : running.get(conv.id)?.conv || loadConv(conv.id);
+  // Regeneration may have moved this answer into an inactive version.
+  function original(list) {
+    for (const t of list || []) {
+      if (t === turn || (turn.id && t.id === turn.id)) return t;
+      for (const tail of t.alts?.list || []) {
+        const found = tail && original(tail);
+        if (found) return found;
+      }
+    }
+  }
+  const current = original(target?.turns);
+  if (!current || current.shared) return;
+  const shown = open && target.turns.includes(current);
+  const retry = current?.steps?.find(s => Number.isInteger(index) ? s.index === index : s === step);
+  if (retry?.status !== "error" || retry.tool !== tool || JSON.stringify(retry.arguments || {}) !== args) return;
+  const files = Array.isArray(data?.files)
+    ? data.files.filter(f => f?.name && !f.error && typeof f.data === "string" && f.data) : [];
+  if (!response.ok || !data?.ok || !files.length) {
+    if (shown) return response.ok ? failed(current, retry, data?.error) : toast(httpMessage(response.status, data?.detail), "error");
+    return;
+  }
+  addGenerated(target, current, files.map(file => ({ ...file, recoveredByRetry: true })));
+  retry.retried = true;
+  retry.status = "done";
+  retry.summary = t("retry.done");
+  T.recovered(current, tool);
+  saveConv(target);
+  if (shown) {
+    refreshDeliverables(target);
+    toast(t("retry.done"), "ok");
+  }
 }
 
 /** A chart's data as an .xlsx, made by the existing make_sheet generator on the server (no model call). */
@@ -4932,14 +5103,23 @@ function editLast() {
   if (last) T?.editUser(last);
 }
 
-/** A question edited in place: a new version of the conversation from there, its files and images kept. */
+const offlineNotice = () => toast(t("toast.offline"), "error", { key: "network" });
+
+// Return false to keep the editor and both drafts open.
 function editSend(i, text) {
   const conv = state.conv;
   const turns = conv.turns;
   const old = turns[i];
-  if (state.busy || old?.role !== "user" || !state.online) return renderChat();
-  // the text the model got for it, with the new words in front: image transcriptions and file notes stay; the
-  // quoted passages (« Citer un passage ») stay in front of the question, between their markers (withQuotes)
+  if (state.busy || old?.role !== "user") return renderChat();
+  if (!state.online) {
+    offlineNotice();
+    return false;
+  }
+  if (photoRequest(old, text) && missingOriginals(conv, old)) {
+    requestFiles(conv, old, text);
+    return false;
+  }
+  // Preserve quotes, transcripts and file notes.
   const quotes = (old.quotes || []).filter(Boolean);
   const lang = conv.lang || state.prefs.lang;
   const before = withQuotes(old.content, quotes, lang);
@@ -5247,6 +5427,15 @@ function stop() {
 // — wiring
 
 function bind() {
+  $("chat-unsaved").querySelector("button").addEventListener("click", () => {
+    if (state.busy || !pendingSave(state.conv?.id)) return;
+    const saved = saveConv();
+    if (!state.editing && setDraft(state.conv, input().value) === false) saveResult(state.conv, false);
+    if (saved && !pendingSave(state.conv.id)) {
+      input().focus({preventScroll:true});
+      announce(t("set.saved"));
+    } else toast(t("chat.saveFailed"), "error");
+  });
   const el = input();
   $("composer").addEventListener("submit", (e) => {
     e.preventDefault();
@@ -5382,10 +5571,7 @@ function bind() {
   });
   for (const id of ["nav-connectors", "plus-connectors"]) $(id).prepend(icon("connect_mcp"));
   $("nav-office").prepend(icon("make_document"));
-  $("nav-office").onclick=()=>{
-    closeDrawer();
-    import("./office-install.js").then(m=>m.openOffice(),needEngine);
-  };
+  $("nav-office").onclick = () => { closeDrawer(); showOffice(); };
   $("nav-connectors").addEventListener("click", () => {
     closeDrawer();
     openChatConnectors($(isNarrow() ? "btn-menu" : "nav-connectors"));
@@ -5762,16 +5948,15 @@ function bind() {
     if (history.state?.birdLayer) return;
     openFromHash();
   });
-  window.addEventListener("online", () => {
-    state.online = true;
-    toast(t("toast.online"), "ok", { key: "network" }); // replaces « Hors ligne » (C4): one network toast at a time
+  const connectivity = online => {
+    state.online = online;
+    toast(t(online ? "toast.online" : "toast.offline"), online ? "ok" : "error", { key: "network" });
     updateComposer();
-  });
-  window.addEventListener("offline", () => {
-    state.online = false;
-    toast(t("toast.offline"), "error", { key: "network" });
-    updateComposer();
-  });
+    const last = state.conv?.turns.at(-1);
+    if (last?.error) updateTurn(last);
+  };
+  window.addEventListener("online", () => connectivity(true));
+  window.addEventListener("offline", () => connectivity(false));
   window
     .matchMedia("(prefers-color-scheme: dark)")
     .addEventListener("change", applyTheme);
@@ -5985,14 +6170,18 @@ async function init() {
     onChange: () => updateComposer(), // Send held or free again (quotaHold) as soon as the state changes
   });
   initAccount({
-    onAccount: (account, workspace) => wsp.initWorkspace(account, workspace),
+    // Leave the sync prompt for a chat visit.
+    onAccount: (account, ws) => wsp.initWorkspace(account, office && ws ? {...ws, ask:false} : ws),
     beforeSignOut: () => wsp.signingOut(),
     afterSignOut: (remove) => {
       pending.drop();
       stopWaiting(false);
       const owner = wsp.owner();
       if (remove && owner)
-        for (const entry of state.convs) if (entry.own === owner) kept.drop(entry.id);
+        for (const entry of state.convs) if (entry.own === owner) {
+          unsaved.delete(entry.id);
+          kept.drop(entry.id);
+        }
       wsp.signedOut(remove);
     },
     typed: () => input().value.trim(),
@@ -6002,6 +6191,7 @@ async function init() {
     closeSide: () => isNarrow() && setSidebar(false),
     refresh: () => loadHealth().then(() => state.health && refreshAll()),
   });
+  const office = location.search === "?office=1";
   onEngine(({ turns }) => turns.setHandlers({
     onConfirm: answerConfirm,
     onRegenerate: (turn) => regenerate(state.conv.turns.indexOf(turn)),
@@ -6015,6 +6205,8 @@ async function init() {
     onVersion: showVersion,
     onEdit: editLast,
     onEditSend: editSend,
+    missingPhoto: turn => (turn.scope?.kind === "photo" || (turn.images?.length && !turn.attachments?.length)) &&
+      missingOriginals(state.conv, turn),
     onEditing: composerWaits,
     onDrawn: (turn) => (markConvLang(turn), rateCountdown(turn), adsMod?.place()), // a redrawn answer keeps its sponsored card
     onContinue: continueAnswer,
@@ -6029,6 +6221,8 @@ async function init() {
       refreshAll();
     },
     onRetryStep: retryStep,
+    retrying: (turn, step) => retries.has(retryId(turn, step)),
+    fileState,
     onChartXlsx: chartXlsx,
     onExport: exportAnswer,
     onLightbox: openLightbox,
@@ -6272,6 +6466,7 @@ async function init() {
     },
     onReset: () => {
       pending.drop();
+      unsaved.clear();
       state.convs = [];
       state.reflexion = "auto";
       store.set("bird.reflexion", "auto");
@@ -6448,12 +6643,14 @@ async function init() {
   const sharedIn = /[?&]partage=/.test(location.search);
   if (sharedIn) engine().then(() => V.share.resume(), needEngine);
   if (openFromHash()) return; // a reloaded or shared #reglages / #empreinte opens that page
-  const office = location.search === "?office=1";
-  const catalog = office || location.search === "?connecteurs=1";
+  const install = location.search === "?office=install";
+  const catalog = office || install || location.search === "?connecteurs=1";
   if (catalog) {
     history.replaceState(history.state, "", location.pathname + location.hash);
-    if (office) $("nav-office").click();
-    else openChatConnectors($(isNarrow() ? "btn-menu" : "nav-connectors"));
+    if (office || install) {
+      if (paused()) betaSeen = true;
+      showOffice(office);
+    } else openChatConnectors($(isNarrow() ? "btn-menu" : "nav-connectors"));
   }
   const linked = catalog || quickFromLink() || academyFromLink();
   if (!state.prefs.welcomed && !sharedIn && !catalog && !paused()) engine().then(() => {
@@ -6461,17 +6658,13 @@ async function init() {
     if (state.view === "chat" && !state.busy && !paused() && !document.querySelector("dialog[open]")) V.openWelcome();
   }, needEngine);
   else {
-    // a touch screen opens on its one-line message box, unfocused (as ChatGPT): a focus there would expand it and
-    // hide the notes before anyone touched it
+    // Avoid opening the keyboard on touch screens.
     if (!linked && !window.matchMedia("(pointer: coarse)").matches) input().focus();
   }
   if (state.health?.model_state === "probing") settleProbe();
 }
 
-// — a newer deployment (update.js)
-// The page's version is the one its URLs carry (birds/web/assets.py); the server says its own (/api/health
-// « version », X-Bird-Version on a chat response). Only when they differ is update.js loaded: it reloads the page at a
-// safe moment (once per version) or offers « Nouvelle version de Bird disponible · Recharger » above the message box.
+// Load update.js on a version mismatch only. Never auto-reload with unsaved work.
 const BAKED = /\/static\/v\/([0-9a-f]{12})\//.exec(import.meta.url)?.[1] || "";
 let upd = null; // update.js, once a newer version was seen
 let versionAt = 0; // when the server's version was last asked (the tab seen again: at most once a minute)
@@ -6481,9 +6674,8 @@ function sawVersion(ver, now = false) {
     if (!upd) {
       upd = m;
       m.setUpdateHooks({
-        // what a reload would lose: a streaming answer, a question being edited, a dialog, an unsaved text or file
         snapshot: () => ({
-          busy: !!state.busy,
+          busy: !!state.busy || unsaved.size > 0,
           editing: !!state.editing,
           dialog: !!document.querySelector("dialog[open]"),
           view: state.view,
@@ -6491,7 +6683,9 @@ function sawVersion(ver, now = false) {
           turns: state.conv?.turns.length || 0,
           text: input().value,
           draftKept: !pz.isTemp(state.conv) && state.convs.some((c) => c.id === state.conv?.id),
-          files: (state.conv?.attachments || []).filter((a) => !a.sent).length + readyImages().length,
+          // A new chat's attached repository is only in memory until the first send.
+          files: (state.conv?.attachments || []).filter((a) => !a.sent).length + readyImages().length +
+            Number(!!state.conv?.repo && !state.conv.turns.length),
         }),
         beforeReload: () => {
           if (state.conv && !state.editing) setDraft(state.conv, input().value);
@@ -6509,7 +6703,7 @@ function sawVersion(ver, now = false) {
     m.seen(ver, now);
   }, () => {});
 }
-/** The version of a chat response, from this page's own server only (a Bird local's is another server's). */
+// Ignore versions reported by remote endpoints.
 function responseVersion(response) {
   try {
     if (new URL(response.url, location.href).origin === location.origin)
@@ -6518,8 +6712,7 @@ function responseVersion(response) {
     /* no version: nothing to do */
   }
 }
-// every answer of this page's own server carries its version (X-Bird-Version on /api/*): a page left open learns of
-// a deployment at its next request, whatever it is. Seen this way it never reloads by itself (the line is offered)
+// Response headers can offer an update but never trigger a reload.
 if (BAKED && typeof window.fetch === "function") {
   const rawFetch = window.fetch.bind(window);
   window.fetch = async (...args) => {
@@ -6544,15 +6737,15 @@ document.addEventListener("visibilitychange", () => {
   if (state.stale && upd) upd.moment() || upd.offer();
   else checkVersion();
 });
-// the window focused again (a click back from another window): asked, but never a reload under that click (the line)
+// No reload under a focus click.
 window.addEventListener("focus", () => booted && !state.stale && checkVersion(false));
-// a page brought back from the browser's back/forward cache, or a phone tab resumed after days: asked at once
+// Recheck on bfcache restore.
 window.addEventListener("pageshow", (e) => {
   if (!e.persisted || !booted || state.stale) return;
   versionAt = 0;
   checkVersion();
 });
-// the network is back, or the page stayed in view for a long time (a second screen): asked, never a reload by itself
+// Offer only on reconnect or periodic checks.
 window.addEventListener("online", () => booted && !state.stale && checkVersion(false));
 setInterval(() => booted && !document.hidden && !state.stale && checkVersion(false), 30 * 60 * 1000);
 

@@ -48,6 +48,138 @@ def _roles(entry, role):
     return [b for b in entry["boxes"] if b["role"] == role]
 
 
+@pytest.mark.parametrize(("theme", "amount"), [("corporate", "182 740 000 €"), ("night", "$182,740,000")])
+def test_large_amounts_share_a_slide_instead_of_splitting_four_indicators(tmp_path, theme, amount):
+    deck = birddeck.Deck("Results", theme=theme, folder=tmp_path)
+    deck.cover()
+    rows = [(amount, "Revenue", "Down 3%"), ("18.4%", "Operating margin", "Up two points"),
+            (138, "New customers", "Including 32 in Europe")]
+    grid = [(amount, "Online sales"), ("32%", "Share of sales"), ("+6%", "Annual growth"),
+            ("4.6 / 5", "Customer satisfaction")]
+    deck.kpis("Margins improve as sales decline", rows, message="Higher margins offset the decline.")
+    deck.kpis("Online sales", grid, source="Example budget", notes="Quarterly review")
+    deck.save()
+    prs, manifest = _read(tmp_path)
+    assert not deckrender.structure_problems("Create a presentation with 3 slides.", manifest)
+    _, annotated, four = manifest["slides"]
+    values = _roles(four, "value")
+    assert [b["text"] for b in values] == [v for v, _ in grid]
+    assert len({b["x"] for b in values}) == len({b["y"] for b in values}) == 2
+    assert len({b["pt"] for b in values}) == 1
+    assert all(b["pt"] >= 40 and birddeck.text_width(b["text"], b["pt"], True) < b["w"] for b in values)
+    assert [b["text"] for b in _roles(annotated, "detail")] == [row[2] for row in rows]
+    assert len({b["y"] for b in _roles(annotated, "value")}) == 3
+    assert len(_roles(annotated, "message")) == 1
+    assert prs.slides[2].notes_slide.notes_text_frame.text.startswith("Quarterly review")
+    fields = {shape.text: shape for shape in prs.slides[2].shapes if shape.has_text_frame}
+    assert any("Example budget" in s for s in fields)
+    assert all(label in fields and fields[label].left == fields[value].left for value, label in grid)
+    fields["+6%"].text = "+7%"
+    prs.save(tmp_path / "edit.pptx")
+    edited = Presentation(tmp_path / "edit.pptx")
+    texts = {shape.text for shape in edited.slides[2].shapes if shape.has_text_frame}
+    assert texts == (set(fields) - {"+6%"}) | {"+7%"}
+
+
+def test_v6_keeps_delivered_kpi_pagination_and_old_column_layout(monkeypatch, tmp_path):
+    monkeypatch.setattr(birddeck, "ART_VERSION", 6)
+    deck = birddeck.Deck("Bilan", folder=tmp_path)
+    deck.cover()
+    deck.kpis("Ventes", [("182 740 000 €", "Montant"), ("32 %", "Part en ligne"),
+                         ("+6 %", "Croissance"), ("4,6 / 5", "Avis")])
+    deck.save()
+    _, meta = _read(tmp_path)
+    assert deckrender.structure_problems("Fais une présentation de 2 diapositives.", meta)
+    _, first, second = meta["slides"]
+    assert second["continuation"]
+    assert len(_roles(first, "value")) == len(_roles(second, "value")) == 2
+
+
+def test_annotated_metrics_keep_the_takeaway_and_check_each_detail(tmp_path):
+    rows = [("12 M€", "Budget", "Annuel"), ("6 M€", "Dépenses", "Premier semestre"),
+            ("6 M€", "Solde", "Fin juin"), (0, "Retards", "Jusqu’en juin")]
+    message = "Suivre les dépenses du second semestre."
+    deck = birddeck.Deck("Comptes", folder=tmp_path)
+    deck.cover()
+    deck.kpis("Le budget", rows, message=message)
+    deck.save()
+    _, meta = _read(tmp_path)
+    _, slide = meta["slides"]
+    assert [b["text"] for b in _roles(slide, "value")] == [str(r[0]) for r in rows]
+    assert [b["text"] for b in _roles(slide, "detail")] == [r[2] for r in rows]
+    takeaway, = _roles(slide, "message")
+    assert takeaway["text"] == message
+    assert all(b["y"] + b["h"] <= takeaway["y"] for b in _roles(slide, "detail"))
+    deck.kpis("Prévisions", rows[:3] + [(0, "Retards", "À préciser")], message=message)
+    with pytest.raises(birddeck.DeckError, match="placeholder"):
+        deck.save()
+
+
+@pytest.mark.parametrize(("title", "subtitle", "lang"), [
+    ("Réindustrialisation", "Quel avenir pour le marché national de la céramique artisanale ?", "fr"),
+    ("The neighborhood library", "What readers want from their local branch", "en"),
+])
+def test_text_cover_keeps_words_whole_and_avoids_a_line_for_the_article(tmp_path, title, subtitle, lang):
+    deck = birddeck.Deck(title, subtitle=subtitle, theme="warm", lang=lang, folder=tmp_path)
+    deck.cover(kicker="Orion")
+    deck.bullets("Budget", ["Ateliers", "Formation"])
+    deck.save()
+    prs, manifest = _read(tmp_path)
+    slide = prs.slides[0]
+    assert slide.shapes.title.text == title
+    heading, = _roles(manifest["slides"][0], "title")
+    assert all(birddeck.text_width(word, heading["pt"], True) < heading["w"] for word in title.split())
+    assert len(birddeck.wrap(title, heading["w"], heading["pt"], True)) == (1 if lang == "fr" else 2)
+    art, = (shape for shape in slide.shapes if shape.shape_type == MSO_SHAPE_TYPE.GROUP)
+    assert all(s.left + s.width <= art.left for s in slide.shapes if s.has_text_frame and s.text)
+    assert subtitle in [s.text for s in slide.shapes if s.has_text_frame]
+
+
+@pytest.mark.parametrize("theme", birddeck.THEMES)
+def test_short_lists_keep_native_bodies_sources_and_editable_labels(tmp_path, theme):
+    deck = birddeck.Deck("Les ateliers", theme=theme, accent="FCF577", folder=tmp_path)
+    deck.cover()
+    items = ["Préparer les plantations", "Réserver un emplacement pour le jardin partagé"]
+    deck.bullets("Au programme", items, kicker="En pratique", source="Plan de la ville")
+    pairs = [("Printemps", "Tracer les allées"), ("Été", "Arroser le potager"), ("Automne", "Récolter les fruits")]
+    deck.bullets("Le calendrier", pairs)
+    deck.save()
+    prs, manifest = _read(tmp_path)
+    _, plain, labelled = manifest["slides"]
+    assert [b["text"] for b in _roles(plain, "item")] == items
+    assert "Plan de la ville" in prs.slides[1].notes_slide.notes_text_frame.text
+    head = prs.slides[1].shapes.title
+    assert birddeck._contrast(str(head.text_frame.paragraphs[0].runs[0].font.color.rgb), deck.c["tint"]) >= 4.5
+    assert _roles(plain, "title")[0]["pt"] > _roles(plain, "item")[0]["pt"] >= 22
+    assert [b["text"] for b in _roles(labelled, "label")] == [k for k, _ in pairs]
+    cells = {s.text: s for s in prs.slides[2].shapes if s.has_text_frame and s.text}
+    for label, detail in pairs:
+        assert cells[label].top == cells[detail].top
+        assert cells[label].left + cells[label].width < cells[detail].left
+        assert label in prs.slides[2].notes_slide.notes_text_frame.text
+    cells["Été"].text = "Juillet"
+    prs.save(tmp_path / "edited.pptx")
+    edited = Presentation(tmp_path / "edited.pptx")
+    copy = {s.text for s in edited.slides[2].shapes if s.has_text_frame}
+    assert {"Juillet", "Arroser le potager"} <= copy and "Été" not in copy
+
+
+@pytest.mark.parametrize("variant", ["literal", "v5", "long_word", "long_title"])
+def test_short_prose_falls_back_to_full_width_when_needed(monkeypatch, tmp_path, variant):
+    if variant == "v5":
+        monkeypatch.setattr(birddeck, "ART_VERSION", 5)
+    deck = birddeck.Deck("Les projets de la ville", folder=tmp_path)
+    deck.cover()
+    first = "RapportSurLesMobilitésIntercommunalesEtLesTransports.pdf" if variant == "long_word" else "Mobilité et transports"
+    title = "Intergouvernementalisation" if variant == "long_title" else "Le projet"
+    deck.bullets(title, [first, "Retour sur la concertation"], literal=variant == "literal")
+    deck.save()
+    _, manifest = _read(tmp_path)
+    cover, content = manifest["slides"]
+    assert len(_roles(content, "marker")) == 2
+    assert bool(_roles(cover, "page")) == (variant != "v5")
+
+
 @pytest.mark.parametrize("title", ["La tour Eiffel", "Un nouveau bâtiment"])
 def test_spatial_dimensions_are_drawn_as_one_editable_group(tmp_path, title):
     d = birddeck.Deck(title, folder=tmp_path)
@@ -124,7 +256,7 @@ def test_short_statements_and_long_dates_use_their_own_measure(tmp_path, theme):
     deck.save()
     prs, manifest = _read(tmp_path)
     _, stat, dates, years, comparison, end = manifest["slides"]
-    assert manifest["art_version"] == 5
+    assert manifest["art_version"] == 7
     metric, = _roles(stat, "value")
     assert metric["pt"] >= 158 and metric["y"] + metric["h"] <= _roles(stat, "label")[0]["y"]
     date_rows = _roles(dates, "date")
@@ -163,7 +295,9 @@ def test_portrait_spans_the_cover_without_cropping_or_obscuring_the_credit(tmp_p
 
 def test_replaying_a_previously_delivered_file_keeps_its_layout(monkeypatch, tmp_path):
     script = "from birddeck import Deck"
-    assert deckcode._runnable(script) == deckcode._runnable(script, {"art_version": 5})
+    assert deckcode._runnable(script) == deckcode._runnable(script, {"art_version": 7})
+    assert "_m.ART_VERSION = 6;" in deckcode._runnable(script, {"art_version": 6})
+    assert "_m.ART_VERSION = 5;" in deckcode._runnable(script, {"art_version": 5})
     assert "_m.ART_VERSION = 4;" in deckcode._runnable(script, {"art_version": 4})
     assert "_m.ART_VERSION = 3;" in deckcode._runnable(script, {"art_version": 3})
     assert "_m.ART_VERSION = 2;" in deckcode._runnable(script, {"art_version": 2})

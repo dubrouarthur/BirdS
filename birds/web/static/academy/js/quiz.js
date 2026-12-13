@@ -3,6 +3,8 @@
 
 import { button, fill, h, icon, live, tr } from "./dom.js";
 import { guide } from "./guide.js";
+import { peek, TOKEN } from "./progress.js";
+import { request, submissionId } from "./sync.js";
 
 /** Pure: local grading of a lesson check. answers[i] is a choice index or null. */
 export function grade(questions, answers) {
@@ -105,21 +107,17 @@ export function lessonCheck(questions, { lang, t, previous = null, onDone }) {
   return root;
 }
 
-async function call(url, init) {
-  let r;
-  try {
-    r = await fetch(url, { credentials: "same-origin", headers: { "Content-Type": "application/json" }, ...init });
-  } catch {
-    return { error: "offline" };
-  }
-  let body = null;
-  try {
-    body = await r.json();
-  } catch {
-    /* no JSON */
-  }
-  if (!r.ok) return { error: (body && body.detail && body.detail.code) || `http_${r.status}`, status: r.status, body };
-  return { body };
+// A partial or unrelated response must not erase a complete attempt. The server checks the signature.
+export function matchesGrade(data, quiz, answers, course) {
+  const qs = quiz.questions, n = qs.length, items = data?.explanations;
+  if (data?.total !== n || !Array.isArray(items) || items.length !== n ||
+      !items.every((e, i) => e?.id === qs[i].id && e.chosen === answers[i] && e.why &&
+        Number.isInteger(e.answer) && qs[i].choices[e.answer] && e.ok === (e.answer === e.chosen)) ||
+      data.score !== items.filter(e => e.ok).length || data.passed !== (data.score / n >= quiz.pass)) return false;
+  if (!data.passed) return !data.receipt;
+  const r = peek(data.receipt);
+  return typeof data.receipt === "string" && TOKEN.test(data.receipt) &&
+    r?.k === "course" && r.c === course && r.n === n && r.s === data.score;
 }
 
 const PREFIX = "bird.academy.attempt:";
@@ -131,17 +129,21 @@ export function clearAttempts(scope = "") {
   } catch { /* storage disabled */ }
 }
 
+const usable = (quiz, now) => Number.isFinite(quiz?.expires) && quiz.expires * 1000 > now &&
+  typeof quiz.ticket === "string" && !!quiz.ticket && Array.isArray(quiz.questions) &&
+  [10, 30].includes(quiz.questions.length) &&
+  quiz.questions.every(q => q?.q && Array.isArray(q.choices) && q.choices.length >= 2);
+
 // Only this tab, only until the server ticket expires. Always submit the original signed ticket for grading.
 export function readAttempt(raw, now = Date.now()) {
   try {
     const data = JSON.parse(raw);
-    const { quiz, answers, at } = data;
+    const { quiz, answers, at, submission } = data;
+    if (!usable(quiz, now) || !Array.isArray(answers)) return null;
     const qs = quiz.questions;
-    if (!Number.isFinite(quiz.expires) || quiz.expires * 1000 <= now || typeof quiz.ticket !== "string" ||
-        !Array.isArray(qs) || !Array.isArray(answers) || ![10, 30].includes(qs.length) ||
-        answers.length !== qs.length || !Number.isInteger(at) || at < 0 || at >= qs.length ||
-        !qs.every((q, i) => q.q && Array.isArray(q.choices) && q.choices.length >= 2 &&
-          (answers[i] === null || (Number.isInteger(answers[i]) && answers[i] >= 0 && answers[i] < q.choices.length)))) return null;
+    if (answers.length !== qs.length || !Number.isInteger(at) || at < 0 || at >= qs.length ||
+        !answers.every((a, i) => a === null || (Number.isInteger(a) && a >= 0 && a < qs[i].choices.length))) return null;
+    if (submission !== undefined && (typeof submission !== "string" || !/^[a-f0-9]{32}$/.test(submission) || !complete(qs, answers))) return null;
     return data;
   } catch { return null; }
 }
@@ -156,30 +158,40 @@ export function remoteQuiz({ url, lang, t, scope = "", onResult }) {
   const say = live(root);
   const body = h("div", { class: "ac-remote-body", "aria-busy": "false" });
   root.prepend(body);
-  let quiz = null;
+  let quiz = null, submission;
   let answers = [];
   let at = 0;
   const remember = () => {
-    try { sessionStorage.setItem(key, JSON.stringify({ quiz, answers, at })); } catch { /* private browsing */ }
+    try { sessionStorage.setItem(key, JSON.stringify({ quiz, answers, at, submission })); } catch { /* private browsing */ }
   };
 
   const fail = (code) => {
-    const key = code === "offline" ? "err.offline" : code === "rate_limited" ? "err.rate" : code === "bad_ticket" ? "err.ticket"
-      : "err.generic";
-    const retry = quiz && code !== "bad_ticket" && complete(quiz.questions, answers);
-    if (!retry) discard();
-    fill(body, guide("surprised", t(key), { lang }), h("p", {},
+    const closed = code === "bad_ticket" || code === "already_graded";
+    const retry = submission && !closed;
+    const key = code === "rate_limited" ? "err.rate" : code === "bad_ticket" ? "err.ticket"
+      : code === "already_graded" ? "quiz.already" : code === "account_changed" ? "quiz.account"
+      : code === "quiz_changed" ? "quiz.changed"
+      : retry ? "quiz.pending" : code === "offline" ? "err.offline" : "err.generic";
+    if (closed) { submission = undefined; discard(); }
+    fill(body, guide("surprised", t(key), { lang }), h("p", { class: "ac-actions" },
       retry ? button(t("quiz.retrySend"), send, { class: "ac-btn ac-btn-primary" }) : null,
-      button(t("quiz.restart"), start, { class: "ac-btn" })));
+      button(t("quiz.restart"), start, { class: "ac-btn ac-btn-quiet" })));
     say(t(key));
+    body.querySelector("button").focus();
+    // Focusing the retry button alone can leave the reason behind the sticky course header.
+    body.scrollIntoView({ block: "nearest" });
   };
 
   async function start() {
     body.setAttribute("aria-busy", "true");
     fill(body, h("p", { class: "ac-muted", text: t("quiz.loading") }));
-    const { body: data, error } = await call(url, { method: "GET" });
+    const { body: data, status } = await request(url);
+    if (!root.isConnected) return;
     body.setAttribute("aria-busy", "false");
-    if (error || !data) return fail(error || "response");
+    if (status !== 200 || !usable(data, Date.now()) || !Number.isFinite(data.pass) ||
+        data.pass <= 0 || data.pass > 1 || !data.questions.every(q => q.id))
+      return fail(status ? data?.detail?.code : "offline");
+    submission = undefined;
     quiz = data;
     answers = quiz.questions.map(() => null);
     at = 0;
@@ -220,14 +232,19 @@ export function remoteQuiz({ url, lang, t, scope = "", onResult }) {
 
   async function send() {
     if (body.getAttribute("aria-busy") === "true" || !complete(quiz.questions, answers)) return;
+    submission ??= submissionId();
+    remember();
     body.setAttribute("aria-busy", "true");
     for (const control of body.querySelectorAll("button, input")) control.disabled = true;
-    const { body: data, error } = await call(url, { method: "POST", body: JSON.stringify({ ticket: quiz.ticket, answers }) });
+    const { body: data, status } = await request(url, "POST", { ticket: quiz.ticket, answers, submission_id: submission });
+    if (!root.isConnected) return;
     body.setAttribute("aria-busy", "false");
-    if (error || !data) return fail(error || "response");
-    discard();
+    if (status !== 200) return fail(status ? data?.detail?.code : "offline");
+    if (data?.note === "already_graded") return fail(data.note);
+    if (!matchesGrade(data, quiz, answers, url.split("/").pop())) return fail("response");
     results(data);
-
+    submission = undefined;
+    discard();
   }
 
   function results(res) {
@@ -248,7 +265,6 @@ export function remoteQuiz({ url, lang, t, scope = "", onResult }) {
         h("p", { class: "ac-score-pct", text: `${pct} %` })),
       guide(res.passed ? "happy" : "surprised", msg, { lang }),
       onResult?.(res),
-      res.note === "already_graded" ? h("p", { class: "ac-muted", text: t("quiz.already") }) : null,
       h("details", { class: "ac-details", open: !res.passed }, h("summary", { text: t("quiz.explanations") }), list),
       h("p", {}, button(t("quiz.restart"), start, { class: "ac-btn ac-btn-quiet" })));
     body.querySelector(".ac-score")?.focus();
@@ -257,7 +273,10 @@ export function remoteQuiz({ url, lang, t, scope = "", onResult }) {
 
   let saved;
   try { saved = readAttempt(sessionStorage.getItem(key)); } catch { /* private browsing */ }
-  if (saved) {
+  if (saved?.submission) {
+    ({ quiz, answers, at, submission } = saved);
+    fail("pending");
+  } else if (saved) {
     body.append(h("p", { class: "ac-actions" },
       button(t("quiz.resume", saved.at + 1, saved.answers.length), () => {
         if (saved.quiz.expires * 1000 <= Date.now()) return fail("bad_ticket");

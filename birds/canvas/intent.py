@@ -730,6 +730,63 @@ def _add(doc: dict, c: components.Component, after: str, words: str, en: bool, r
 
 _LINK_TOKENS = '<link rel="stylesheet" href="tokens.css">'
 
+_SITE_COLOR = r"(?:" + "|".join(rx for rx, _ in brand.NAMED) + r"|#[\da-f]{3}(?:[\da-f]{3})?)"
+_SITE_FEEDBACK = re.compile(
+    r"(?:(?:non|no)[,!. ]+)?(?:(?:ce |c'|le site |la page )(?:n')?est (?:toujours |encore )?pas (?:en )?|"
+    r"(?:it|this|the (?:site|page|website)) (?:still )?is(?:n't| not) |it's (?:still )?not |still not )"
+    + _SITE_COLOR + r"[.! ]*", re.I,
+)
+_SITE_WISH = re.compile(
+    r"^(?:je (?:veux|voudrais|souhaite)|j'aimerais|i (?:want|would like)|i'd like|make|mets?)\b", re.I,
+)
+_SITE = re.compile(r"\b(?:le|mon|ce|la|ma|cette|notre|the|my|our|this) (?:(?:whole|entire) )?"
+                   r"(?:(?:mini-?)?site|page|website)\b", re.I)
+NEW_SITE = re.compile(r"\b(?:un nouveau|une nouvelle|a new|another)\s+(?:mini[- ]?)?(?:site|page|website)\b", re.I)
+_HUE = re.compile(rf"(?<!\w){_SITE_COLOR}(?!\w)", re.I)
+
+
+def site_request(words: str) -> bool:
+    """Explicit requests and corrections without an edit verb, only while a web page is open."""
+    w = " ".join(words.replace("’", "'").split())
+    return bool(_SITE_FEEDBACK.fullmatch(w) or (
+        _SITE_WISH.match(w) and _SITE.search(w) and not NEW_SITE.search(w)
+        and (re.search(r"\b(?:couleurs?|colou?rs?|palette|police|font)\b", w, re.I)
+             or re.search(rf"\b(?:site|page|website) (?:to be |soit |en )?{_SITE_COLOR}\b", w, re.I))
+    ))
+
+
+def _kit_palette(words: str, files: list[dict]) -> bool:
+    """Fast path for a simple accent change on an unmodified Bird kit. Uncertain CSS needs an editor."""
+    from . import codekit
+
+    rest = _HUE.sub(" ", words.casefold().replace("’", "'"))
+    if not set(re.findall(r"\w+", rest)) <= {
+        "passe", "mets", "met", "change", "utilise", "la", "le", "en", "au", "de", "du", "mon", "couleur",
+        "principale", "site", "page", "palette", "accent", "make", "the", "main", "colour", "color", "s",
+        "website", "use", "primary", "to", "set", "switch", "please", "stp",
+    }:
+        return False
+    html = [f["text"] for f in files if f["lang"] == "html"]
+    css = {f["name"]: f["text"] for f in files if f["lang"] == "css"}
+    if len(html) != 1 or css.pop("kit.css", "") != codekit.kit_css() or "tokens.css" in css:
+        return False
+    if '<link rel="stylesheet" href="kit.css">' not in html[0] or not codekit._KIT_USED.search(html[0]):
+        return False
+    return not re.search(r"<style\b|--accent\s*:|\b(?:color|background(?:-color)?)\s*:",
+                         "\n".join([html[0], *css.values()]), re.I)
+
+
+SITE_STYLE = {
+    "fr": "Traite toute la demande dans le projet existant, y compris les images et les textes demandés. "
+          "Lis les styles réellement chargés et modifie les règles qui déterminent le rendu. Un changement de "
+          "tokens.css seul ne prouve rien. Vérifie le résultat visible à 360 et 1280 px si possible et précise "
+          "ce qui manque ou n’a pas été vérifié.",
+    "en": "Handle the entire request in the existing project, including any requested images and text. "
+          "Inspect the loaded styles and edit the rules that actually control rendering. A change to tokens.css "
+          "alone proves nothing. Check the visible result at 360 and 1280 px when possible and state what is "
+          "missing or unverified.",
+}
+
 
 # an element of class « art » (the kit's illustrations) with its own --tone in its style attribute
 _ART_TONE = re.compile(r'(<[a-z]+\b[^>]*\bclass="[^"]*\bart\b[^"]*"[^>]*?)\s+style="(\s*--tone\s*:\s*#[0-9a-fA-F]{3,8}\s*;?)'
@@ -874,12 +931,24 @@ class Edit:
     intents: list[dict]
     hint: str = ""
     source: str = "rules"
+    site_restyle: bool = False
 
 
-def plan(words: str, doc: dict, lang: str = "fr", pointed: str | None = None, decide_fn=None) -> Edit | None:
+def plan(words: str, doc: dict, lang: str = "fr", pointed: str | None = None, decide_fn=None, *,
+         project: bool = False) -> Edit | None:
     """The design edit of ``words`` on ``doc``: each step decided (``decide_fn(words, doc)`` -> Decided, else the
     rules) and executed in code. None when no step could be done by code (the model's PATCH then, as before)."""
     en = lang == "en"
+    site = False
+    if doc.get("kind") == "code":
+        from . import code, codemedia
+
+        files = code.files_of(doc)
+        site = any(f.get("lang") == "html" for f in files) and (project or not _kit_palette(words, files))
+        if site and (site_request(words) or brand.extract(words)["hex"]
+                     or _STYLE_WORD.search(words) and (codemedia.edit_hint(words) or len(steps(words)) > 1)):
+            # Keep the whole request in one project turn, before a short classifier can drop a second goal.
+            return Edit([], "", "", [], [], [], SITE_STYLE["en" if en else "fr"], site_restyle=True)
     cur = doc
     ops: list[dict] = []
     labels, said, notes, chips, intents, hints = [], [], [], [], [], []
@@ -895,6 +964,8 @@ def plan(words: str, doc: dict, lang: str = "fr", pointed: str | None = None, de
             it["target"] = last_target
         source = d.source if k == 0 else source
         intents.append(it)
+        if site and it.get("action") == "restyle" and it.get("style"):
+            return Edit([], "", "", [], [], intents, SITE_STYLE["en" if en else "fr"], source, site_restyle=True)
         r = apply(it, cur, step, lang)
         notes += d.notes + r.notes
         if not r.applied:

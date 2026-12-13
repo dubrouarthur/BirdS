@@ -21,7 +21,7 @@ from functools import lru_cache
 from openpyxl.formula.tokenizer import Token, Tokenizer, TokenizerError
 
 from birds.harness.workbook import values as V
-from birds.harness.workbook.funcs_fr import DYNAMIC, XLFN, en_name, fr_name
+from birds.harness.workbook.funcs_fr import DYNAMIC, FR_EN, XLFN, en_name, fr_name
 from birds.harness.workbook.refs import MAX_COL, MAX_ROW, RefError, col_index, col_letter, parse_area, split_sheet
 
 MAX_CELLS = 200_000
@@ -236,6 +236,23 @@ def references(formula: str, sheet: str) -> list[tuple[str, int, int, int, int]]
 # ---------------------------------------------------------------- text forms: display (FR), store (EN), R1C1
 
 
+def _contexts(items: list[Token]) -> dict[int, list[int]]:
+    """Group tokens by their enclosing call. Excel array literals keep their own column/row syntax."""
+    stack = [-1]
+    contexts = {-1: []}
+    for i, t in enumerate(items):
+        if t.type in (Token.FUNC, Token.ARRAY):
+            if t.subtype == Token.OPEN:
+                stack.append(i)
+                if t.type == Token.FUNC:
+                    contexts[i] = []
+            elif len(stack) > 1:
+                stack.pop()
+        elif stack[-1] in contexts:
+            contexts[stack[-1]].append(i)
+    return contexts
+
+
 def to_display(formula: str, lang: str = "fr") -> str:
     """The formula as a reader of ``lang`` sees it in Excel: French names and « ; » in French; English otherwise.
     Stored ``_xlfn.`` prefixes are never shown."""
@@ -246,59 +263,96 @@ def to_display(formula: str, lang: str = "fr") -> str:
     except (TokenizerError, ValueError, IndexError):
         return formula
     fr = lang != "en"
-    out = ["="]
-    for t in items:
-        v = t.value
-        if t.type == Token.FUNC and t.subtype == Token.OPEN:
-            name = en_name(v[:-1])
-            v = (fr_name(name) if fr else name) + "("
-        elif fr and t.type == Token.SEP and t.subtype == Token.ARG:
-            v = ";"
-        elif fr and t.type == Token.OPERAND and t.subtype == Token.NUMBER:
-            v = v.replace(".", ",")
-        elif fr and t.type == Token.OPERAND and t.subtype == Token.LOGICAL:
-            v = "VRAI" if v.upper() == "TRUE" else "FAUX"
-        elif fr and t.type == Token.OPERAND and t.subtype == Token.ERROR:
-            v = V.XLError(v).display("fr")
-        out.append(v)
-    return "".join(out)
+    out = [t.value for t in items]
+    logical = []
+    localized = False
+    for start, group in _contexts(items).items():
+        decimal = True
+        if start >= 0:
+            name = en_name(out[start][:-1])
+            shown = fr_name(name) if fr else name
+            out[start] = shown + "("
+            localized |= shown != name
+            if fr and not any(items[i].type == Token.SEP for i in group):
+                # MAX(1,25) also means the larger of 1 and 25. Keep the dot if accepting this
+                # field again would turn a decimal into another argument.
+                decimal = shown != name and sum(
+                    items[i].subtype == Token.NUMBER and "." in out[i] for i in group
+                ) == 1
+        if not fr:
+            continue
+        for i in group:
+            t = items[i]
+            if t.type == Token.SEP and t.subtype == Token.ARG:
+                out[i] = ";"
+                localized = True
+            elif decimal and t.subtype == Token.NUMBER:
+                out[i] = t.value.replace(".", ",")
+            elif t.subtype == Token.LOGICAL:
+                logical.append(i)
+            elif t.subtype == Token.ERROR:
+                out[i] = V.XLError(t.value).display("fr")
+    # With no French marker the reader cannot distinguish VRAI or FAUX from a named range.
+    if localized:
+        for i in logical:
+            out[i] = "VRAI" if out[i].upper() == "TRUE" else "FAUX"
+    return "=" + "".join(out)
 
 
-def _fr_to_en_text(text: str) -> str:
-    """« =SOMME.SI(A:A;"x";B:B)*1,5 » → « =SUMIF(A:A,"x",B:B)*1.5 » (strings and quoted sheet names untouched)."""
-    out, i = [], 0
-    while i < len(text):
-        ch = text[i]
-        if ch in "\"'":
-            j = i + 1
-            while j < len(text):
-                if text[j] == ch:
-                    if j + 1 < len(text) and text[j + 1] == ch:
-                        j += 2
-                        continue
-                    break
-                j += 1
-            out.append(text[i : j + 1])
-            i = j + 1
+# No single argument is valid for these localized functions. In ARRONDI(A1*2,1) a lone
+# comma must separate the expression and the precision, even though both sides end in digits.
+_MULTI = frozenset({
+    "ROUND", "ROUNDUP", "ROUNDDOWN", "POWER", "SUMIF", "SUMIFS", "COUNTIF", "AVERAGEIF", "AVERAGEIFS",
+    "COUNTIFS", "CEILING", "FLOOR", "FILTER",
+    "MAXIFS", "MINIFS", "IF", "IFS", "IFERROR", "IFNA", "SWITCH", "VLOOKUP", "HLOOKUP", "XLOOKUP", "MATCH",
+    "XMATCH", "CHOOSE", "MID", "TEXTJOIN", "SUBSTITUTE", "REPLACE", "FIND", "SEARCH", "TEXT", "EDATE",
+    "EOMONTH", "NETWORKDAYS", "WORKDAY", "RANK", "RANK.EQ", "LARGE", "SMALL", "SUBTOTAL", "REPT", "DAYS", "OFFSET",
+})
+
+
+def localized_edits(items: list[Token]) -> dict[int, str]:
+    """OOXML spellings for the native editor and edit_office_file. Work per call: a French SI can
+    contain an English DATE(2026,12,31). Never rewrite quoted text, sheet names or table references."""
+    edits = {}
+    decimal = []
+    for i, t in enumerate(items):
+        if t.subtype == Token.RANGE and re.fullmatch(r"\d{1,3}(?:[\u00a0\u202f]\d{3})+", t.value):
+            edits[i] = "".join(t.value.split())
+        elif (t.type == Token.WSPACE and 0 < i < len(items) - 1
+              and items[i - 1].value.isdecimal() and re.fullmatch(r"\d{3}", items[i + 1].value)):
+            edits[i] = ""  # grouped digits, never the intersection of two cell ranges
+
+    french = False
+    for start, group in _contexts(items).items():
+        decimal.extend(i for i in group if items[i].type == Token.OP_IN and items[i].value == ",")
+        if start < 0:
             continue
-        m = re.match(r"[A-Za-zÀ-ÿ_][\w.À-ÿ]*(?=\()", text[i:])
-        if m:
-            out.append(en_name(m.group(0)))
-            i += len(m.group(0))
+        indices = [i for i in group if items[i].type == Token.SEP]
+        name = items[start].value[:-1].upper()
+        translated = name in FR_EN and FR_EN[name] != name
+        if translated:
+            stored = FR_EN[name]
+            edits[start] = ("_xlfn." if stored in XLFN else "") + stored + "("
+        semis = [i for i in indices if items[i].value == ";"]
+        french |= translated or bool(semis)
+        for i in semis:
+            edits[i] = ","
+        if semis or (translated and len(indices) == 1 and FR_EN[name] not in _MULTI):
+            decimal.extend(i for i in indices if items[i].value == ",")
+    if french:
+        for i, t in enumerate(items):
+            if t.subtype == Token.RANGE and t.value.upper() in ("VRAI", "FAUX"):
+                edits[i] = FR_EN[t.value.upper()]
+    for i in decimal:
+        if not 0 < i < len(items) - 1 or not edits.get(i - 1, items[i - 1].value).isdecimal():
             continue
-        m = re.match(r"\d+,\d+", text[i:])
-        if m and (i == 0 or not re.match(r"[A-Za-z$]", text[i - 1])):
-            out.append(m.group(0).replace(",", "."))
-            i += len(m.group(0))
-            continue
-        m = re.match(r"(?i)(VRAI|FAUX)(?![\w(])", text[i:])
-        if m and (i == 0 or not re.match(r"[\w!]", text[i - 1])):
-            out.append("TRUE" if m.group(1).upper() == "VRAI" else "FALSE")
-            i += len(m.group(0))
-            continue
-        out.append("," if ch == ";" else ch)
-        i += 1
-    return "".join(out)
+        fraction = items[i + 1].value
+        # openpyxl splits 9,12E+3 into 9 / , / 12E / + / 3, but keeps 9,1E+3's exponent together.
+        if i + 3 < len(items) and re.fullmatch(r"\d+[Ee]", fraction) and items[i + 2].value in ("+", "-"):
+            fraction += items[i + 2].value + items[i + 3].value
+        if re.fullmatch(r"\d+(?:[Ee][+-]?\d+)?", fraction):
+            edits[i] = "."
+    return edits
 
 
 def to_store(text: str) -> str:
@@ -307,18 +361,14 @@ def to_store(text: str) -> str:
     s = (text or "").strip()
     if not s.startswith("="):
         s = "=" + s
-    french = ";" in _outside_strings(s) or any(
-        en_name(n) != n.upper() for n in re.findall(r"([A-Za-zÀ-ÿ_][\w.À-ÿ]*)\(", _outside_strings(s))
-    )
-    if french:
-        s = _fr_to_en_text(s)
     try:
         items = Tokenizer(s).items
     except (TokenizerError, ValueError, IndexError) as e:
         raise FormulaError(str(e)) from None
     out = ["="]
-    for t in items:
-        v = t.value
+    edits = localized_edits(items)
+    for i, t in enumerate(items):
+        v = edits.get(i, t.value)
         if t.type == Token.FUNC and t.subtype == Token.OPEN:
             name = en_name(v[:-1])
             v = ("_xlfn." if name in XLFN else "") + name + "("

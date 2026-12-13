@@ -291,10 +291,14 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .ac-guide.is-surprised { background: var(--warn-bg); border-color: var(--warn-line); }
 .ac-guide-bird .ac-art { border-radius: 14px; }
 .ac-guide-text p { margin: 0; }
+.ac-guide-text:only-child { grid-column: 1 / -1; }
+.ac-load { max-width: 30rem; margin: 8vh auto; text-align: center; }
+.ac-load .ac-guide { text-align: start; }
 .ac-guide-label { font-weight: 700; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 0.25em !important; }
 
 .ac-widget { margin: 32px -24px; padding: 22px 24px 24px; border-radius: 22px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); }
 .ac-widget-k { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); margin-bottom: 0.6em; }
+@media (max-width: 1080px) { .ac-widget { margin-inline: -12px; padding-inline: 12px; } }
 @media (max-width: 760px) { .ac-widget { margin: 28px -8px; padding: 16px 14px 18px; } }
 
 .ac-box { max-width: var(--col); margin: 0 auto 28px; padding: 22px 24px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); }
@@ -814,7 +818,7 @@ button.aw-pledge:disabled { opacity: 0.5; cursor: not-allowed; }
 
 /* machine learning (ml.js) */
 .aw-ml { display: grid; gap: 12px; }
-.aw-plane, .aw-net, .aw-calib { width: 100%; max-width: 520px; height: auto; display: block; margin: 0 auto; touch-action: manipulation; }
+.aw-plane, .aw-calib { width: 100%; max-width: 520px; height: auto; display: block; margin: 0 auto; touch-action: manipulation; }
 .aw-axis { stroke: var(--line-strong); stroke-width: 1.5; fill: none; }
 .aw-axis-label { fill: var(--muted); font-size: 11px; font-family: var(--sans); }
 .aw-pt.is-0 { fill: var(--s0); }
@@ -823,12 +827,6 @@ button.aw-pledge:disabled { opacity: 0.5; cursor: not-allowed; }
 .aw-mystery { fill: var(--surface); stroke: var(--ink); stroke-width: 2; stroke-dasharray: 3 3; }
 .aw-mystery-q { fill: var(--ink); font-weight: 700; font-size: 12px; font-family: var(--sans); text-anchor: middle; }
 .aw-centre { stroke: var(--ink); stroke-width: 2; }
-.aw-node { fill: var(--surface); stroke: var(--accent); stroke-width: 2; }
-.aw-node-label, .aw-node-v { fill: var(--ink); font-size: 11px; font-family: var(--sans); text-anchor: middle; }
-.aw-node-v { font-weight: 700; }
-.aw-link { stroke-linecap: round; opacity: 0.85; }
-.aw-link.is-pos { stroke: var(--s0); }
-.aw-link.is-neg { stroke: var(--s1); stroke-dasharray: 5 4; }
 .aw-tokens { display: flex; flex-wrap: wrap; gap: 4px; margin: 10px 0; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.88rem; }
 .aw-token { min-height: 0; padding: 3px 7px; border-radius: 6px; cursor: default; font-weight: 500; }
 .aw-token:nth-child(6n + 1) { background: color-mix(in srgb, var(--s0) 18%, var(--surface)); }
@@ -926,7 +924,9 @@ circle.aw-spot.is-on { fill: var(--s5); }
 
 @media print {
   @page { size: A4 landscape; margin: 10mm; }
-  :root { color-scheme: light; --bg: #fff; --surface: #fff; --ink: #000; --muted: #444; }
+  :root, :root:has(.ac-cert) {
+    color-scheme: light; background: #fff; --bg: #fff; --surface: #fff; --ink: #000; --muted: #444;
+  }
   body { background: #fff; font-size: 11pt; }
   .ac-head, .ac-foot, .ac-banner, .ac-cert-actions, .ac-skip, .ac-crumbs { display: none !important; }
   .ac-main { padding: 0; max-width: none; min-height: 0; }
@@ -973,9 +973,6 @@ rect.aw-cell.is-2 { fill: color-mix(in srgb, var(--s2) 12%, var(--surface)); }
 .aw-centre.is-0 { stroke: var(--s0); } .aw-centre.is-1 { stroke: var(--s1); }
 circle.aw-cursor { fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 3 3; }
 .aw-plane:not(:focus-visible) circle.aw-cursor { opacity: 0.35; }
-.aw-net { max-width: 460px; }
-circle.aw-node { fill: color-mix(in srgb, var(--accent) calc(var(--v, 0) * 55%), var(--surface)); }
-.aw-net text.aw-node-v { font-size: 12px; }
 /* timeline: a horizontal track of milestones (dot, year, title), the chosen one detailed below */
 .aw-tl-bar { display: flex; gap: 0; overflow-x: auto; padding: 4px 2px 12px; margin: 0 0 12px; scroll-snap-type: x proximity; scrollbar-width: thin; }
 .aw-tl-bar::before { content: none; }

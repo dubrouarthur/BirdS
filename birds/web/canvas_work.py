@@ -595,8 +595,9 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
                     "retrying. Previous browser report:\n" + inconclusive[3])
         inconclusive = None
         session = rn.session_of(agent.cfg, ctx)
+        visual_edit = bool(extra and extra.get("visual_edit"))
         c = pagecheck.check(agent.cfg, doc, (canvas_web.FRAME_HTML, canvas_web.FRAME_CSP), session=session,
-                            shots=sees)  # fmt: skip
+                            shots=sees or visual_edit)  # fmt: skip
         last.clear()
         last["pagecheck"] = c.card(lang)
         if not c.checked:
@@ -632,6 +633,14 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
         if lk is not None:
             defects = list(lk.defects)
             last["looked"] = bool(lk.looked)
+        if visual_edit:
+            from . import site_review
+
+            missing = site_review.missing_colour(words, c)
+            if missing:
+                defects.append(site_review.warning(missing, "en") +
+                               " Check the winning declarations on the visible surfaces, not just tokens.css.")
+                last["pagecheck"]["status"] = "issues"
         failed = acc.failures() if acc.ran else []
         if acc.ran:  # ``acc.outcomes`` follow ``checks`` in order (acceptance.run)
             lost = {_check_key(k) for k, o in zip(checks, acc.outcomes, strict=False) if not o.timed and not o.passed}
@@ -648,8 +657,12 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
         if live is not None and c.shots:
             # Only the current request holds the pixels. Neither project nor signed resume state contains them.
             live["page_preview"] = (st["last_page"], c)
-        used = ", ".join(f["name"] for f in codefiles.files_of(doc))
-        head_line = f"Page {doc['code']['entry']} checked in a browser ({used})"
+        if visual_edit and missing:
+            st["last_page"]["visual_warning"] = site_review.warning(missing, lang)
+            st["last_page"]["card"]["status"] = "issues"
+        head_line = f"Page {doc['code']['entry']} checked in a browser"
+        if sum(f["lang"] == "html" for f in codefiles.files_of(doc)) > 1:
+            head_line += " (entry view only, other pages not certified)"
         lines = "".join(f"\n- {x}" for x in problems)
         if defects:
             lines += "\nSeen in the screenshots:" + "".join(f"\n- {x}" for x in defects)
@@ -867,6 +880,10 @@ def run_work(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, s
     if ready is not None:
         return ready
     ask = ("Demande de l'utilisateur" if lg == "fr" else "The user's request") + f" :\n{user_sent}"
+    if (p.design or {}).get("site_restyle"):
+        extra["visual_edit"] = True
+        if p.hint:
+            ask += "\n\n" + p.hint
     # the project's files are data, like a project_read result: secrets redacted, chat markers defanged, wrapped
     # as untrusted, and text that looks like orders makes every run ask (the same door as extras.call)
     overview = workmod.unforge(guard.defang(guard.redact(_overview(repo, lg, names))))
@@ -945,6 +962,12 @@ def run_new(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, sy
     else:
         body = ask + "\n\n" + ("Le projet est neuf et vide (dépôt git créé pour cette demande)." if lg == "fr" else
                                 "The project is new and empty (a git repository made for this request).")  # fmt: skip
+        if not attached:
+            from birds.canvas.codekit.web_patterns import project_example
+
+            example = project_example(p.kit, lg)
+            if example:
+                body += "\n\n" + example
     if not repo.ref() and re.search(r"\b(jeu|game|fps)\b", words, re.I):
         body += ("\nÉcris d’abord un index.html jouable. Prévois démarrage, commandes clavier et tactiles, "
                  "objectif et redémarrage. Vérifie que le jeu réagit aux commandes." if lg == "fr" else
@@ -1168,6 +1191,10 @@ def chips(project: dict, lang: str, repo=None) -> list[dict]:
     page = project.get("last_page") or {}
     undo = {"label": "Annule ce tour" if fr else "Undo this turn",
             "prompt": "Annule les changements de ce tour." if fr else "Undo this turn's changes."}  # fmt: skip
+    if last.get("unverified"):
+        return [{"label": "Faire le point" if fr else "Review progress",
+                 "kind": "fill", "prompt": "Vérifie l’état des fichiers sans relancer la commande." if fr else
+                 "Check the current files without repeating the command."}]
     if last and not last.get("ok"):
         cmd = " ".join(str(last.get("command") or "").split())[:60]
         return [{"label": "Corrige l'erreur" if fr else "Fix the error",
@@ -1243,7 +1270,9 @@ def verified_lines(project: dict, head: str | None, lang: str, page: bool = True
     if last:
         cmd = " ".join(str(last.get("command") or "").split())[:80]
         stale = bool(head) and last.get("head") != head
-        if last.get("ok"):
+        if last.get("unverified"):
+            said = "Dernière commande, résultat indisponible" if fr else "Last command, no result available"
+        elif last.get("ok"):
             said = f"Commande lancée : `{cmd}`, terminée sans erreur" if fr else f"Command run: `{cmd}`, ended without error"
         else:
             state = ("délai dépassé" if fr else "timed out") if last.get("timed_out") else f"exit {last.get('exit')}"
@@ -1588,6 +1617,19 @@ def _finish(run, loop, ctx, lang: str):
             head = repo.ref()
             sources.update({f["name"]: f["text"] for f in codefiles.files_of(doc)})
     text = _no_memo((run.answer or "").strip())
+    if (extra.get("visual_edit") and run.stop_reason == "answer" and not save_error
+            and not run.report.get("engine_failure") and not run.report.get("atelier_incomplete")):
+        from . import site_review
+
+        review = project.get("last_page") or {}
+        current = bool(head and review.get("head") == head and review.get("checked"))
+        if base == head:
+            text = site_review.unconfirmed(lang, current)
+        if current and review.get("visual_warning"):
+            text = review["visual_warning"]
+        elif not current and base != head:
+            text = ("Files saved. I couldn't verify this revision in the browser." if lang == "en" else
+                    "Fichiers enregistrés. Je n’ai pas pu vérifier cette version dans le navigateur.")
     if save_error:
         run.report["project_error"] = save_error
         text = (("Only part of the changes could be saved. " if lang == "en" else
@@ -1616,6 +1658,8 @@ def _finish(run, loop, ctx, lang: str):
         checked, report = (getattr(loop, "live", None) or {}).get("page_preview", (None, None))
         if checked is pg:  # use only the very last report on this revision
             card = report.preview_card(lang, looked=tuple(card.get("looked", ())))
+            if pg.get("visual_warning"):
+                card["status"] = "issues"
         run.widgets = [*(getattr(run, "widgets", None) or []), card]
     if extra.get("new"):
         if not head:

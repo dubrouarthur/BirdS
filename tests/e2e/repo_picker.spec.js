@@ -11,26 +11,30 @@ const repos = [
   { full_name: "atelier/guide-des-promenades-et-des-villages-de-la-vallee-de-la-loire", default_branch: "main" },
 ];
 
-async function check(browser, width, lang, session) {
+async function check(browser, width, lang, session, phase) {
   let linked = false;
   const phone = width <= 640;
   const page = await browser.newPage({ viewport: { width, height: phone ? 720 : 810 },
     isMobile: phone, hasTouch: phone, locale: lang, colorScheme: phone ? "dark" : "light" });
   const errors = [], sent = [], attached = [];
+  const slow = phase === "preparing", early = phase === "boot", rollout = phase === "update";
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
   page.setDefaultTimeout(7500);
   page.on("pageerror", e => errors.push(e.message));
   const recent = ["Carnet de voyage", "Atelier vélos", "Budget du festival", "Affiche de saison",
     "Site du café", "Un projet avec un nom très long pour tester les limites du menu"]
     .map((name, i) => ({ id: id(i), name, at: 9 - i, branch: i ? "main" : "refonte" }));
   await page.addInitScript(({ lang, recent }) => {
-    localStorage.setItem("bird.prefs", JSON.stringify({ lang, welcomed: true }));
-    localStorage.setItem("bird.repos", JSON.stringify(recent));
+    if (!localStorage.getItem("bird.prefs")) localStorage.setItem("bird.prefs", JSON.stringify({ lang, welcomed: true }));
+    if (!localStorage.getItem("bird.repos")) localStorage.setItem("bird.repos", JSON.stringify(recent));
     window.environments = 0;
     document.addEventListener("bird:project-environment", () => window.environments++, true);
   }, { lang, recent });
   await page.route("**/*", async r => {
     const req = r.request(), u = new URL(req.url());
     if (u.origin !== url.origin) return r.abort();
+    if ((slow && u.pathname.endsWith("/canvas.js")) || (early && u.pathname.endsWith("/turns.js"))) await gate;
     if (u.pathname === "/api/health") {
       const health = await (await r.fetch({ maxRedirects: 0 })).json();
       return r.fulfill({ json: { ...health, session_panel: session } });
@@ -56,7 +60,8 @@ async function check(browser, width, lang, session) {
       case "github/attach": {
         const { repo, branch } = req.postDataJSON();
         attached.push({ repo, branch });
-        return r.fulfill({ json: { project: id(9), branch, source: { kind: "github", full_name: repo } } });
+        return r.fulfill({ headers: rollout ? {"X-Bird-Version": "a1b2c3d4e5f6"} : {},
+          json: { project: id(9), branch, source: { kind: "github", full_name: repo } } });
       }
       case "project/new": return r.fulfill({ json: { project: id(8), name: req.postDataJSON().name, branch: "main" } });
       default: return r.fulfill({ json: {} });
@@ -73,7 +78,8 @@ async function check(browser, width, lang, session) {
     if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, width + "-" + lang + "-" + label + ".png") });
   };
   try {
-    await page.goto(url.href, { waitUntil: "networkidle", timeout: 30000 });
+    await page.goto(url.href, { waitUntil: slow || early ? "domcontentloaded" : "networkidle", timeout: 30000 });
+    if (slow || early) await page.locator("#btn-model:not(.is-pending)").waitFor({state:"attached"});
     await btn.press("Enter");
     await act("gh-connect").waitFor();
     assert.equal(await act("gh-connect").innerText(), lang === "fr" ? "Connecter GitHub" : "Connect GitHub");
@@ -131,10 +137,56 @@ async function check(browser, width, lang, session) {
     await menu.waitFor({ state: "hidden" });
     assert.deepEqual(attached, [{ repo: "atelier/calendrier", branch: "refonte" }]);
     assert.match(await btn.getAttribute("aria-label"), /atelier\/calendrier.*refonte/);
+    if (rollout) await page.locator("#update-line").waitFor();
+    if (early) {
+      // Before a turn exists, switching projects cancels the pending send but keeps its draft.
+      await page.fill("#composer-input", "Keep my draft");
+      await page.tap("#btn-send");
+      await btn.tap();
+      await menu.locator('[data-repo="' + id(0) + '"]').tap();
+      release();
+      await page.waitForLoadState("networkidle");
+      assert.equal(await page.inputValue("#composer-input"), "Keep my draft");
+      assert.equal(sent.length, 0);
+      if (process.env.SHOTS) await page.screenshot({path: path.join(process.env.SHOTS, "draft-kept.png")});
+      await btn.tap();
+      await menu.locator('[data-repo="' + id(9) + '"]').tap();
+    }
     await page.fill("#composer-input", "Vérifie le calendrier");
     await page.click("#btn-send");
+    const change = async repo => {
+      await btn.click();
+      await act("change").click();
+      await menu.locator('[data-repo="' + repo + '"]').click();
+      await menu.waitFor({state:"hidden"});
+    };
+    if (slow) {
+      // A turn is already visible. Changing the project now applies to the next message.
+      await page.locator("#conversation.is-busy").waitFor();
+      await change(id(0));
+      assert.equal(sent.length,0);
+      release();
+    }
     await page.locator("#conversation:not(.is-busy) .turn-bird").waitFor();
     assert.deepEqual(sent.map(r => r.repo), [{ id: id(9) }]);
+    if (rollout) assert.equal(await page.evaluate(() => performance.getEntriesByType("navigation")[0].type), "navigate");
+    if (slow) {
+      const ask = async text => {
+        const n = sent.length;
+        await page.fill("#composer-input", text);
+        await page.press("#composer-input", "Control+Enter");
+        await page.locator("#conversation:not(.is-busy) .turn-bird").nth(n).waitFor();
+      };
+      await ask("Check the travel notes");
+      assert.deepEqual(sent[1]?.repo, {id:id(0)});
+      await change("");
+      await ask("No project");
+      assert.equal(sent.length,3);
+      assert.ok(!("repo" in sent[2]));
+      assert.deepEqual(errors, []);
+      console.log("OK", width, lang, "switch during load and explicit removal");
+      return;
+    }
     await btn.click();
     await act("change").waitFor();
     assert.equal(await menu.locator("[data-gh], [data-repo]").count(), 0);
@@ -160,13 +212,13 @@ async function check(browser, width, lang, session) {
     }
     assert.deepEqual(errors, []);
     console.log("OK", width, lang, session);
-  } finally { await page.close(); }
+  } finally { release(); await page.close(); }
 }
 
 (async () => {
   const browser = await chromium.launch();
   try {
-    for (const args of [[1280, "fr", "1"], [360, "fr", "owner"], [320, "fr", "0"], [390, "en", "1"], [1024, "en", "0"]])
+    for (const args of [[1280, "fr", "1", "update"], [360, "fr", "owner"], [320, "fr", "0"], [390, "en", "1", "boot"], [1024, "en", "0", "preparing"]])
       await check(browser, ...args);
   } finally { await browser.close(); }
 })().catch(err => { console.error(err); process.exitCode = 1; });

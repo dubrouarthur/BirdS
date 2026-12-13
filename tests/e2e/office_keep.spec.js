@@ -57,7 +57,12 @@ async function run(browser) {
   const input = page.locator("#composer-input");
   const text = page.locator(".ne-text"), panel = page.locator("dialog.dr[open]");
   const sidebar = async () => {
-    if (!await page.locator("#btn-new").isVisible()) await page.locator("#btn-menu").click();
+    // The editor can still be collapsing. Only a closed drawer needs the menu.
+    const toggle = page.locator('#btn-menu[aria-expanded="false"]:visible');
+    const open = page.locator("#sidebar:not([inert]) .conv-open:visible").first();
+    await open.or(toggle).first().waitFor();
+    if (await toggle.isVisible()) await toggle.click();
+    await open.waitFor();
   };
   const other = page.locator(".conv-open").filter({hasText:"Calendrier"});
   const report = page.locator(".conv-open").filter({hasText:"Rapport"});
@@ -137,6 +142,7 @@ async function run(browser) {
   assert.equal(changes.length,1);
   assert.equal(await protectsReload(),false);
   await sidebar();
+  if (process.env.SHOTS) await page.screenshot({path:process.env.SHOTS + "/return-to-sidebar.png"});
   await report.click();
   await card(revision).locator(".file-actions button").click();
   assert.equal(await text.textContent(),"Nouvelle version");

@@ -384,23 +384,44 @@ def attach(store: EngineStore, session: dict, rel: str, data: bytes) -> dict:
     return store.update_session(session["tid"], add)
 
 
-def _harvest(store: EngineStore, session: dict, turn: Turn, before: int) -> list[dict]:
+def _harvest(store: EngineStore, session: dict, turn: Turn, before: int, *,
+             pair: tuple[str, str] | None = None) -> list[dict]:
     """The files this call made (``ctx.files`` past ``before``), stored sealed. ``StoreError('limit_bytes')`` when the
     turn's 25 MB are used."""
     out = []
     limit = int((session.get("limits") or {}).get("file_bytes") or 0)
     root = Path(turn.cfg.workspace)
-    for rel in dict.fromkeys(turn.ctx.files[before:]):
+    paths = list(dict.fromkeys(turn.ctx.files[before:]))
+    native, companion = pair or ("", "")
+    if companion in paths:
+        # A PDF copy must never consume the space needed by the editable original.
+        paths.remove(companion)
+        paths.append(companion)
+    for rel in paths:
         if not _rel_ok(rel):
+            continue
+        if rel == companion and not any(f["name"] == native for f in out):
             continue
         p = root / rel
         if not p.is_file():
             continue
         if session.get("mode") == "work-docs" and limit <= 0:
             raise StoreError("limit_bytes")
-        data = p.read_bytes()
+        try:
+            data = p.read_bytes()
+        except OSError:
+            if rel == companion:
+                continue
+            raise
+        if rel == companion and not (data.startswith(b"%PDF-") and data.rstrip().endswith(b"%%EOF")):
+            continue
         fkey = _fkey(data)
-        store.put_file(session["owner"], session["tid"], fkey, data, limit)
+        try:
+            store.put_file(session["owner"], session["tid"], fkey, data, limit)
+        except StoreError as e:
+            if rel == companion and e.code == "limit_bytes":
+                continue
+            raise
         out.append({"name": rel, "fkey": fkey, "size": len(data)})
     return out
 
@@ -645,23 +666,32 @@ class Executor:
                 result = re.sub(r"(?m)^Verified photo of this entry available in [^\n]*\n", "", str(result))
         images = _images(result)
         text = guard.truncate(_renamed(str(result), turn), int(turn.cfg.max_result_chars or 6000))
+        native_writer = (session.get("mode") == "work-docs" and tool.bird in ("make_word", "make_deck", "make_excel")
+                         and not step.error and step.decision in ("allow", "confirmed"))
+        pair = None
+        if native_writer:
+            from birds.web import office_delivery
+
+            pair = office_delivery.pdf_pair(tool.bird, step)
         try:
-            files = _harvest(self.store, session, turn, files_before)
+            files = _harvest(self.store, session, turn, files_before, pair=pair)
         except StoreError as e:
             if e.code != "limit_bytes":
                 raise
             files, step.error = [], "file space of the turn is full"
             step.info = {**(step.info or {}), "code": "file_budget"}
+            step.info.pop("preview", None)
             text, images = FILE_SPACE[lang], []
-        if (session.get("mode") == "work-docs" and tool.bird in ("make_word", "make_deck")
-                and files and not step.error and step.decision in ("allow", "confirmed")):
-            from birds.web import office_delivery
-
-            if issue := office_delivery.draft_issue(tool.bird, step.info, files, ws, lang):
+        if native_writer and not step.error:
+            # Missing output is a failed write too. Excel may also be asked to show a file unchanged.
+            unchanged = tool.bird == "make_excel" and (step.info.get("workbook") or {}).get("unchanged") is True
+            if not unchanged and (issue := office_delivery.draft_issue(tool.bird, step.info, files, ws, lang)):
                 step.error, text = issue
-                text = guard.truncate(text, int(turn.cfg.max_result_chars or 6000))
                 step.info.pop("preview", None)
                 images = []
+            elif pair and not any(f["name"] == pair[1] for f in files):
+                text = office_delivery.missing_pdf(tool.bird, step.info, text, lang)
+            text = guard.truncate(text, int(turn.cfg.max_result_chars or 6000))
         step.chars, step.result = len(text), text[:200]
         rec = _record(tool.name, tool.bird, call_id, step, text, turn, n0, files, len(images))
         if not self.store.put_call(session["owner"], session["tid"], call_id, rec, replace=replace):

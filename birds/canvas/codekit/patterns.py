@@ -8,6 +8,8 @@ light and dark through the kit's variables, and draws without any network (no im
 
 from __future__ import annotations
 
+from .web_patterns import STANDALONE
+
 PATTERNS: dict[str, dict[str, str]] = {
     "header-nav": {
         "fr": "en-tête collant avec navigation et bouton Menu sur mobile",
@@ -259,4 +261,5 @@ document.getElementById("reset").addEventListener("click", () => { clearInterval
   <article class="card" style="border-color:var(--accent)"><span class="badge">Conseillé</span><h3>Pro</h3><p class="kpi"><span class="value" data-month="19">19 €</span> / mois</p><a class="btn" href="#">Choisir</a></article>
 </div>""",
     },
+    **STANDALONE,
 }

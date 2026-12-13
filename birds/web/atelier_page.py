@@ -156,7 +156,7 @@ class Snapshot:
         except Exception:  # noqa: BLE001 - a concurrent checkout may have moved
             self.doc, self.head = None, None
 
-    def verify(self, *, head, target, client, session, health, ctx, layout, reviewer=None):
+    def verify(self, *, head, target, client, session, health, ctx, layout, reviewer=None, visual_edit=""):
         """One bounded browser check per accepted web edit, only after the save succeeds."""
         if not self.doc or head != self.head:
             return None
@@ -172,6 +172,14 @@ class Snapshot:
                 check = pagecheck.check(target, self.doc, (canvas_web.FRAME_HTML, canvas_web.FRAME_CSP),
                                         session=session, shot=0, shots=True, client=client)
             report = _report(self.doc, check, self.lang, layout)
+            if visual_edit:
+                from . import site_review
+
+                missing = site_review.missing_colour(visual_edit, check)
+                if missing:
+                    report["ok"] = False
+                    report["card"]["status"] = "issues"
+                    report["problems"].append(site_review.warning(missing, self.lang))
             review_ms = None
             if check.checked and check.shots:
                 from . import atelier_visual

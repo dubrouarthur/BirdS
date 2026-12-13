@@ -223,3 +223,25 @@ test("Word reads back every write and never retries a partially applied batch or
     assert.equal(s.writes.length, writes);
   }
 });
+
+test("Word revises content locally without rebinding the original selection or accepting formulas", async t => {
+  const s = host(t);
+  const apply = await prepareWord([text(),table()]);
+  const edited = [text("Septembre", "heading1"),table([["Ligne","Euros"],["Rail",31]])];
+  apply.revise(edited);
+  assert.throws(() => apply.revise([text(),format("bold")]));
+  assert.throws(() => apply.revise([text(),table([["Ligne","Euros"],["=A1",31]])]));
+  edited[0].text = "Obsolete";
+  assert.deepEqual(s.writes, []);
+  await apply();
+  assert.equal(s.blocks[0].text,"Septembre");
+  assert.equal(s.blocks[0].styleBuiltIn,"Heading1");
+  assert.equal(s.blocks[1].values[1][1],"31");
+  assert.throws(() => apply.revise(edited));
+  const otherHost = host(t);
+  const pending = await prepareWord([text()]);
+  otherHost.body += "!";
+  pending.revise([text("Edited")]);
+  await assert.rejects(pending(), {message:"changed"});
+  assert.deepEqual(otherHost.writes, []);
+});

@@ -1,5 +1,5 @@
 // BIRD_URL=http://127.0.0.1:9241/ node tests/e2e/native_upload.spec.js
-// Run against scripts/serve.py --demo. Only chat SSE is scripted. Both answers are text only.
+// Run against scripts/serve.py --demo. Only chat SSE is scripted. Answers are text only.
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
@@ -42,7 +42,7 @@ async function check(browser, width, ext, buffer) {
   const mobile = width === 360;
   const name = "Bilan." + ext, slides = ext === "pptx";
   const page = await browser.newPage({ viewport: { width, height: mobile ? 780 : 900 },
-    isMobile: mobile, hasTouch: mobile, locale: "fr-FR", colorScheme: mobile ? "dark" : "light",
+    isMobile: mobile, hasTouch: mobile, locale: mobile ? "en-US" : "fr-FR", colorScheme: mobile ? "dark" : "light",
     serviceWorkers: "block", acceptDownloads: true });
   page.setDefaultTimeout(12000);
   const errors = [], sent = [], writes = [];
@@ -55,7 +55,8 @@ async function check(browser, width, ext, buffer) {
       if (body.edits?.length) writes.push(body);
     }
   });
-  await page.addInitScript(() => localStorage.setItem("bird.prefs", JSON.stringify({ lang: "fr", welcomed: true })));
+  await page.addInitScript(lang => localStorage.setItem("bird.prefs", JSON.stringify({ lang, welcomed: true })),
+    mobile ? "en" : "fr");
   await page.route("**/*", route => {
     const url = new URL(route.request().url());
     if (url.origin === base.origin || ["blob:", "data:"].includes(url.protocol)) return route.continue();
@@ -64,7 +65,9 @@ async function check(browser, width, ext, buffer) {
   });
   await page.route("**/api/chat", route => {
     sent.push(route.request().postDataJSON());
-    const answer = { type: "answer", content: slides ? "Deux diapositives." : "Deux paragraphes.", stop_reason: "answer" };
+    const summary = mobile ? (slides ? "Two slides." : "Two paragraphs.") :
+      (slides ? "Deux diapositives." : "Deux paragraphes.");
+    const answer = { type: "answer", content: summary, stop_reason: "answer" };
     return route.fulfill({ contentType: "text/event-stream",
       body: [answer, { type: "done" }].map(e => "data: " + JSON.stringify(e) + "\n\n").join("") });
   });
@@ -83,7 +86,8 @@ async function check(browser, width, ext, buffer) {
     (slides ? "presentationml.presentation" : "wordprocessingml.document");
   await page.setInputFiles("#file-input", { name, buffer, mimeType });
   await page.locator('.att-tray [data-att="' + name + '"]').waitFor();
-  await send(slides ? "Combien de diapositives contient cette présentation ?" : "Combien de paragraphes contient ce document ?");
+  await send(mobile ? (slides ? "How many slides are there?" : "How many paragraphs are there?") :
+    (slides ? "Combien de diapositives contient cette présentation ?" : "Combien de paragraphes contient ce document ?"));
   const upload = sent[0].attachments;
   assert.equal(upload.length, 1);
   assert.equal(upload[0].name, name);
@@ -95,7 +99,8 @@ async function check(browser, width, ext, buffer) {
   const panel = page.locator("#canvas.is-hosted dialog.dr[open]");
   const title = panel.locator(".ne-text").first();
   async function openOriginal() {
-    await open.click();
+    if (mobile) await open.tap();
+    else await open.click();
     await panel.waitFor();
     assert.equal(await page.locator("dialog.dr[open]").count(), 1);
     await panel.locator(".ne-edit:visible, .ne-text:visible").first().waitFor();
@@ -107,6 +112,13 @@ async function check(browser, width, ext, buffer) {
   if (process.env.SHOTS) {
     fs.mkdirSync(process.env.SHOTS, { recursive: true });
     await page.screenshot({path: path.join(process.env.SHOTS, "upload-" + width + "-" + ext + ".png")});
+  }
+  if (mobile && slides) {
+    const gap = await title.evaluate(field => {
+      const handle = field.closest(".ne-block").querySelector(".ne-move");
+      return handle.getBoundingClientRect().top - field.getBoundingClientRect().bottom;
+    });
+    assert.ok(gap >= 4, "move handle must clear the active text editor, gap = " + gap);
   }
   const [response] = await Promise.all([
     page.waitForResponse(r => new URL(r.url()).pathname === "/api/office/native" &&
@@ -128,7 +140,8 @@ async function check(browser, width, ext, buffer) {
   await panel.waitFor({ state: "hidden" });
   assert.equal(sent.length, 1, "manual editing must not issue another model request");
 
-  const followup = slides ? "Change le titre de la première diapositive" : "Modifie la première phrase du document";
+  const followup = mobile ? (slides ? "Change the title of slide one" : "Edit the first sentence") :
+    (slides ? "Change le titre de la première diapositive" : "Modifie la première phrase du document");
   await send(followup);
   assert.equal(sent[1].messages.at(-1).content, followup);
   assert.equal(sent[1].attachments?.length || 0, 0, "the old upload must not shadow the edited file");
@@ -139,13 +152,17 @@ async function check(browser, width, ext, buffer) {
   assert.equal(digest(next), saved.sha256);
   assert.deepEqual(JSON.parse(office(ext, next).toString()), [updated, other]);
 
+  await send(mobile ? "Make an English version" : "Fais une version en français");
+  assert.equal(sent[2].attachments?.length || 0, 0, "asking for a version must not restore the upload");
+  assert.deepEqual(sent[2].made, sent[1].made, "reuse exactly the last saved edit");
+
   // Omitting the initial attachment from the next model input must not remove it from its message.
   await openOriginal();
   const [download] = await Promise.all([page.waitForEvent("download"), panel.locator(".dr-download").click()]);
   assert.equal(download.suggestedFilename(), name);
   assert.equal(digest(fs.readFileSync(await download.path())), digest(buffer));
   await panel.locator(".ne-close").click();
-  assert.equal(sent.length, 2);
+  assert.equal(sent.length, 3);
   assert.equal(writes.length, 1);
   assert.deepEqual(errors, []);
   console.log("native upload", width, ext, "source intact, V2 alone reused by chat");

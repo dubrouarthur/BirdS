@@ -13,14 +13,12 @@ import posixpath
 import re
 import unicodedata
 import zipfile
-from bisect import bisect_left
 from copy import copy
 from xml.parsers import expat
-from xml.sax.saxutils import escape
 
 from lxml import etree as ET
 
-from . import officecode, officemap
+from . import office_text, officecode, officemap
 
 P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
 A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
@@ -32,7 +30,7 @@ MAX_PARTS, MAX_UNITS, MAX_CHARS = 6000, 20_000, 1_000_000
 # Approximate advances in thousandths of an em measured with Liberation Sans.
 # The web service can run without fonts. Never load a typeface supplied by a document.
 _ADVANCES = tuple(
-    {char: width for width, chars in groups for char in chars}
+    {char: width for width, chars in (*groups, (200, "\u202f"), (278, "\xa0"), (400, "°")) for char in chars}
     for groups in (
         ((191, "'"), (222, "ijl’‘"), (278, " !,./:;I[\\]ft"), (333, "()-{}r"), (355, '"'),
          (500, "Jcksvxyz"), (611, "FTZ"), (667, "&ABEKPSVXY"), (722, "CDHNRUw"), (778, "GOQ"),
@@ -42,7 +40,6 @@ _ADVANCES = tuple(
          (833, "M"), (889, "%m"), (944, "Wœ"), (1000, "@—…Œ")),
     )
 )
-_SIZE = re.compile(rb"""<[^\s/>]+(?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*?\s+sz\s*=\s*['"](\d+)['"]""")
 
 
 def _xml(raw):
@@ -74,6 +71,21 @@ def _relations(archive, part):
     return found
 
 
+def _displayed(root, *tags):
+    """Keep concealed shapes and covered cells out of the model's translation request.
+
+    cNvPr belongs to the shape's non-visual properties. Its visibility applies to the
+    enclosing shape and its descendants, including chart references inside groups.
+    """
+    flags = {"1", "true", "on"}
+    hidden = {nv.getparent().getparent() for nv in root.iter(P + "cNvPr") if nv.get("hidden") in flags}
+    hidden.update(cell for cell in root.iter(A + "tc")
+                  if cell.get("vMerge") in flags or cell.get("hMerge") in flags)
+    for node in root.iter(*tags):
+        if not hidden or hidden.isdisjoint(node.iterancestors()):
+            yield node
+
+
 def _parts(archive):
     pres = _xml(archive.read(PRES))
     rels = _relations(archive, PRES)
@@ -92,7 +104,7 @@ def _parts(archive):
         if root.tag != P + "sld":
             raise ValueError("invalid slide part")
         yield prefix, slide, raw, root
-        used = {c.get(R + "id") for c in root.iter(C + "chart")}
+        used = {c.get(R + "id") for c in _displayed(root, C + "chart")}
         charts = 0
         for rid, (kind, part) in _relations(archive, slide).items():
             if kind not in ("notesSlide", "chart") or part in seen or (kind == "chart" and rid not in used):
@@ -132,7 +144,7 @@ def _paragraph(p):
 
 
 def _units(root):
-    for element in root.iter(A + "p", C + "v"):
+    for element in _displayed(root, A + "p", C + "v"):
         parent = element.getparent()
         if element.tag == A + "p" and parent.tag in (P + "txBody", A + "txBody", C + "rich"):
             yield from _paragraph(element)
@@ -142,158 +154,161 @@ def _units(root):
             yield [element]  # literal chart labels only, never formulas, string caches or numeric values
 
 
-def _divide(nodes, value):
-    """Keep the original runs and their fonts. Prefer word boundaries at the original relative positions."""
-    if len(nodes) == 1:
-        return [value]
-    # A label and explanation can change length independently in translation.
-    # Preserve an unambiguous separator on its own side of the style boundary.
-    if len(nodes) == 2:
-        left, right = (n.text for n in nodes)
-        for marker in (" — ", " – ", " : ", ": "):
-            if value.count(marker) == 1 and (left + right).count(marker) == 1:
-                if left.endswith(marker):
-                    cut = value.index(marker) + len(marker)
-                    return [value[:cut], value[cut:]]
-                if right.startswith(marker):
-                    cut = value.index(marker)
-                    return [value[:cut], value[cut:]]
-    # Keep unchanged runs (notably styled figures or units) at either end on their own.
-    left, right, start, end = 0, len(nodes), 0, len(value)
-    while left + 1 < right and value.startswith(nodes[left].text, start, end):
-        start += len(nodes[left].text)
-        left += 1
-    while left + 1 < right and value.endswith(nodes[right - 1].text, start, end):
-        right -= 1
-        end -= len(nodes[right].text)
-    if start or end != len(value):
-        return ([n.text for n in nodes[:left]] + _divide(nodes[left:right], value[start:end])
-                + [n.text for n in nodes[right:]])
-    total = sum(len(n.text) for n in nodes)
-    before = [m.start() for m in re.finditer(r"\s+", value)]
-    after = [m.end() for m in re.finditer(r"\s+", value)]
-    cuts, passed = [0], 0
-    for left, right in zip(nodes, nodes[1:], strict=False):
-        passed += len(left.text)
-        at = round(passed * len(value) / total)
-        boundaries = after if left.text[-1].isspace() else before if right.text[0].isspace() else []
-        if boundaries:
-            i = bisect_left(boundaries, at)
-            at = min(boundaries[max(0, i - 1):i + 1], key=lambda b: abs(b - at))
-        cuts.append(max(cuts[-1], at))
-    cuts.append(len(value))
-    return [value[a:b] for a, b in zip(cuts, cuts[1:], strict=False)]
-
-
-def _fit(node, value):
-    """Measure simple fixed boxes only. Leave inherited, mixed or auto-fit styles to Office."""
-    run = node.getparent()
-    paragraph = run.getparent()
-    body = paragraph.getparent()
-    if (node.tag != A + "t" or body.tag != P + "txBody"
-            or len(body.findall(A + "p")) != 1 or len(paragraph.findall(A + "r")) != 1
-            or any(e.tag not in (A + "pPr", A + "r", A + "endParaRPr") for e in paragraph)):
+def _metrics(style):
+    latin = style.find(A + "latin") if style is not None else None
+    if latin is None or latin.get("typeface") not in ("Arial", "Liberation Sans"):
         return None
-    props = run.find(A + "rPr")
+    try:
+        size = int(style.get("sz", 0))  # hundredths of points
+        tracking = int(style.get("spc", 0))  # fixed hundredths between characters
+    except ValueError:
+        return None
+    if not 0 < size <= 40000:
+        return None
+    return _ADVANCES[style.get("b") in ("1", "true")], size, tracking
+
+
+def _fit(paragraph, edits, *, slide, review):
+    """Measure all runs together after translation, including unchanged link labels."""
+    body = paragraph.getparent()
+    if (body.tag != P + "txBody"
+            or body.find(A + "p") is not paragraph or len(body.findall(A + "p")) != 1
+            or any(e.tag not in (A + "pPr", A + "r", A + "br", A + "fld", A + "endParaRPr") for e in paragraph)):
+        return None
     box = body.find(A + "bodyPr")
     extent = body.find(f"../{P}spPr/{A}xfrm/{A}ext")
     spacing = paragraph.find(f"{A}pPr/{A}lnSpc/{A}spcPts")
-    if (props is None or extent is None or box is None or spacing is None
+    if (extent is None or box is None or spacing is None
             or box.find(A + "noAutofit") is None or box.get("wrap") != "square"
             or box.get("vert", "horz") != "horz" or box.get("rot", "0") != "0"):
         return None
-    latin = props.find(A + "latin")
-    if latin is None or latin.get("typeface") not in ("Arial", "Liberation Sans"):
+    try:
+        width = int(extent.get("cx", 0)) - int(box.get("lIns", 91440)) - int(box.get("rIns", 91440))
+        height = int(extent.get("cy", 0)) - int(box.get("tIns", 45720)) - int(box.get("bIns", 45720))
+        line = int(spacing.get("val", 0)) * 127  # to EMU
+    except ValueError:
         return None
-    width = int(extent.get("cx", 0)) - int(box.get("lIns", 91440)) - int(box.get("rIns", 91440))
-    height = int(extent.get("cy", 0)) - int(box.get("tIns", 45720)) - int(box.get("bIns", 45720))
-    size = int(props.get("sz", 0))  # hundredths of points
-    line = int(spacing.get("val", 0)) * 127  # to EMU
-    if not (1200 < size <= 40000 and 0 < width <= 51_206_400 and 0 < line <= height):
+    if not (0 < width <= 51_206_400 and 0 < line <= height):
         return None
     rows = height // line
+    lines, sizes = [[]], {}
+    has_field = paragraph.find(A + "fld") is not None
+    for run in paragraph:
+        if run.tag == A + "br":
+            if len(lines) >= rows:
+                if review is not None:
+                    review.add(slide)
+                return None
+            lines.append([])
+            continue
+        # The native editor retains empty runs to hold the style for future typing.
+        node = run.find(A + "t")
+        style = run.find(A + "rPr")
+        metrics = _metrics(style) if node is not None and node.text else None
+        if run.tag == A + "fld" and metrics is None:
+            # A field with an inherited font or no cached text has unknown width.
+            # A zero-width word boundary gives a lower bound for the surrounding text.
+            lines[-1].append(None)
+            continue
+        if node is None or not node.text:
+            continue
+        if metrics is None:
+            return None
+        sizes[style] = metrics[1]
+        lines[-1].append((node, *metrics))
+    if not sizes:
+        return None
+    smallest, size = min(sizes.values()), max(sizes.values())
 
-    advances = _ADVANCES[props.get("b") in ("1", "true")]
+    def measure(runs, changes):
+        # Weight each character by its own point size, even across a mid-word
+        # style change. A space may have a different size than either word.
+        words = []
+        word = gap = word_extra = gap_extra = previous = 0
+        for run in runs:
+            if run is None:
+                if word:
+                    words.append((gap, word, gap_extra, word_extra))
+                word = gap = word_extra = gap_extra = previous = 0
+                continue
+            node, advances, points, extra = run
+            text = changes.get(node, node.text)
+            for char in unicodedata.normalize("NFD", text):
+                if unicodedata.combining(char):
+                    continue
+                # Neither French thousands separator permits breaking a single amount.
+                if char.isspace() and char not in ("\xa0", "\u202f"):
+                    if word:
+                        words.append((gap, word, gap_extra, word_extra))
+                        word = gap = word_extra = gap_extra = 0
+                    gap += advances[" "] * points
+                    gap_extra += previous
+                else:
+                    if word:
+                        word_extra += previous
+                    else:
+                        gap_extra += previous
+                    word += advances.get(char, 556) * points
+                previous = extra
+        if word:
+            words.append((gap, word, gap_extra, word_extra))
+        return words
 
-    def measure(text):
-        return [sum(advances.get(c, 556) for c in w if not unicodedata.combining(c))
-                for w in unicodedata.normalize("NFD", text).split()]
-
-    def fits(words, hundredths):
-        remaining, used = rows, 0
-        max_width = width * 1000 // (127 * hundredths)
-        for word in words:
-            if word > max_width:
-                return False
-            if used + word > max_width:
-                remaining -= 1
-                if not remaining:
+    def fits(lengths, hundredths, *, reserve=False):
+        # Each manual break starts a new row, even when the row is blank.
+        # Only the remaining rows can be used for automatic word wrapping.
+        spare = rows - len(lengths)
+        # Reserve 0.1% or half a point when resizing. LibreOffice still wrapped
+        # a 147 pt label with 0.45 pt left after accounting for letter spacing.
+        available = width - max(width // 1000, 6350) if reserve else width
+        # Glyph advances scale with type size. Character spacing stays fixed,
+        # and the spacing around a word break disappears when it wraps.
+        max_width = available * 1000 * size // 127
+        for words in lengths:
+            used = 0
+            for gap, word, gap_extra, word_extra in words:
+                gap = gap * hundredths + gap_extra * 1000 * size
+                word = word * hundredths + word_extra * 1000 * size
+                if word > max_width:
                     return False
-                used = 0
-            used += word + advances[" "]
+                if used and used + gap + word > max_width:
+                    if not spare:
+                        return False
+                    spare -= 1
+                    used = 0
+                used += word + (gap if used else 0)
         return True
 
-    lengths = measure(value)
-    if fits(lengths, size) or not fits(measure(node.text), size):
-        return None  # Never shrink because of a mismatch with the original layout.
-    # Search half-point steps, keeping the line grid and at least 12 pt and two thirds of the original size.
-    lo, hi = max(24, (size * 2 + 299) // 300), (size - 1) // 50
+    lengths = [measure(runs, edits) for runs in lines]
+    if fits(lengths, size):
+        return None  # The source may overflow even though the translation fits.
+    # The cached text of an automatic field can change on open. Its current
+    # width can flag a collision, but never change its formatting to fix one.
+    if has_field:
+        if review is not None:
+            review.add(slide)
+        return None
+    # Search half-point steps on the largest run, preserving the line grid and
+    # the size ratios. Even the smallest run must stay at or above 12 pt.
+    lo, hi = max((24 * size + smallest - 1) // smallest, (size * 2 + 299) // 300), (size - 1) // 50
     while lo < hi:
         mid = (lo + hi + 1) // 2
-        if fits(lengths, mid * 50):
+        if fits(lengths, mid * 50, reserve=True):
             lo = mid
         else:
             hi = mid - 1
     if lo * 50 >= size or not fits(lengths, lo * 50):
-        raise ValueError("translated text cannot fit the fixed PowerPoint box at a readable size")
-    return props, lo * 50
+        # A caller that can show a warning can still deliver the complete text,
+        # with the original styles, even if this particular box needs attention.
+        if review is not None:
+            review.add(slide)
+        elif len(lines) == 1 and smallest > 1200 and fits([measure(lines[0], {})], size):
+            raise ValueError("translated text cannot fit the fixed PowerPoint box at a readable size")
+        return None
+    return {style: points * lo * 50 // size for style, points in sizes.items()}
 
 
-def _patch(raw, root, edits):
-    # lxml identified the exact nodes. Locate their UTF-8 byte ranges with a real
-    # XML parser, so even prefixes, comments and attribute quoting survive unchanged.
-    parser = expat.ParserCreate(namespace_separator="}")
-    elements = iter(e for e in root.iter() if isinstance(e.tag, str))
-    pieces, cursor, active = [], 0, None
-
-    def start(name, attrs):
-        nonlocal active, cursor
-        element = next(elements, None)
-        if element is None or element.tag != ("{" + name if "}" in name else name):
-            raise ValueError("ambiguous XML address")
-        if element in edits:
-            if element.tag == A + "rPr":
-                # Only the numeric value of this exact run's size attribute.
-                attr = _SIZE.match(raw, parser.CurrentByteIndex)
-                if not attr or int(attr[1]) != int(attrs["sz"]):
-                    raise ValueError("cannot identify PowerPoint run size")
-                pieces.extend((raw[cursor:attr.start(1)], str(edits.pop(element)).encode("ascii")))
-                cursor = attr.end(1)
-                return
-            if len(element):
-                raise ValueError("non-text run")
-            active = element
-
-    def content(*_):
-        if active is not None and active in edits:
-            pieces.append(raw[cursor:parser.CurrentByteIndex])
-            pieces.append(escape(edits.pop(active), {"\r": "&#13;"}).encode("ascii", "xmlcharrefreplace"))
-
-    def end(name):
-        nonlocal cursor, active
-        if active is not None:
-            cursor = parser.CurrentByteIndex
-            active = None
-
-    parser.StartElementHandler, parser.EndElementHandler = start, end
-    parser.CharacterDataHandler = parser.StartCdataSectionHandler = content
-    parser.Parse(raw, True)
-    if edits:
-        raise ValueError("missing text node")
-    return b"".join([*pieces, raw[cursor:]])
-
-
-def _scan(archive, changes):
+def _scan(archive, changes, review):
     parts, texts, size = {}, {}, 0
     for prefix, path, raw, root in _parts(archive):
         edits = {}
@@ -308,15 +323,20 @@ def _scan(archive, changes):
             texts[key] = text
             value = changes.get(key, text)
             if value != text:
-                edits.update((n, v) for n, v in zip(nodes, _divide(nodes, value), strict=True) if n.text != v)
-                if len(nodes) == 1 and root.tag == P + "sld" and (fit := _fit(nodes[0], value)):
-                    edits[fit[0]] = fit[1]
+                pieces = office_text.divide(nodes, value)
+                edits.update((n, v) for n, v in zip(nodes, pieces, strict=True) if n.text != v)
+        if edits and root.tag == P + "sld":
+            # Links split translation units, not layout. Measure each changed paragraph just once.
+            paragraphs = dict.fromkeys(n.getparent().getparent() for n in edits if n.tag == A + "t")
+            for paragraph in paragraphs:
+                if fit := _fit(paragraph, edits, slide=int(prefix[1:]), review=review):
+                    edits.update(fit)
         if edits:
-            parts[path] = _patch(raw, root, edits)
+            parts[path] = office_text.patch(raw, root, edits)
     return texts, parts
 
 
-def _process(data, changes):
+def _process(data, changes, review=None):
     if not isinstance(data, bytes) or len(data) > officecode.MAX_FILE:
         raise ValueError("invalid PowerPoint size")
     officemap.check_zip(data)
@@ -332,7 +352,7 @@ def _process(data, changes):
                         el.get("ContentType", "").endswith("presentationml.presentation.main+xml") for el in types)
                     or any("macroenabled" in el.get("ContentType", "").lower() for el in types)):
                 raise ValueError("unsupported PowerPoint package")
-            texts, parts = _scan(archive, changes)
+            texts, parts = _scan(archive, changes, review)
             if changes.keys() - texts.keys():
                 raise ValueError("unknown PowerPoint text address")
             if not parts:
@@ -352,14 +372,21 @@ def map_text(data: bytes) -> dict[str, str]:
     return _process(data, {})[0]
 
 
-def replace_text(data: bytes, changes: dict[str, str]) -> bytes:
-    """Apply a subset atomically. Reject unknown addresses, invalid XML and changes that fail to reopen."""
+def replace_text(data: bytes, changes: dict[str, str], *, review_slides: set[int] | None = None) -> bytes:
+    """Apply a subset atomically. Reject unknown addresses, invalid XML and changes that fail to reopen.
+
+    Pass a set to accept a complete copy with unresolved text overflow and
+    receive the one-based slide numbers to check after verification.
+    """
     if (not isinstance(changes, dict) or len(changes) > MAX_UNITS
             or any(not isinstance(k, str) or not isinstance(v, str) or not v.strip()
                    or len(v) > 40_000 or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]", v)
                    for k, v in changes.items()) or sum(map(len, changes.values())) > MAX_CHARS):
         raise ValueError("invalid PowerPoint text changes")
-    original, out = _process(data, changes)
+    review = set() if review_slides is not None else None
+    original, out = _process(data, changes, review)
     if out is not data and (map_text(out) != original | changes or officecode.validate(out, "pptx")):
         raise ValueError("PowerPoint verification failed")
+    if review:
+        review_slides.update(review)
     return out

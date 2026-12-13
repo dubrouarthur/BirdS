@@ -1,5 +1,6 @@
 import {readExcel} from "./excel.js";
 import {officeChat} from "./office-chat.js";
+import {budgetColumn,sharesPreview,slideFormat} from "./action-preview.js";
 import {readWord} from "./word.js";
 import {readPowerPoint} from "./powerpoint.js";
 
@@ -11,6 +12,29 @@ const instructions={
 function validLine(text,max=2000){
   return typeof text==="string" && text.length<=max && !!text.trim() &&
     !/[\p{C}\u2028\u2029\ufffc]/u.test(text);
+}
+
+// Decode only a local raster selected for this preview. Nothing goes into history.
+async function localPicture(file,canvas){
+  if(!file || !/^image\/(?:png|jpeg)$/.test(file.type) || file.size>3*1024*1024)throw new Error("photo");
+  const url=await new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(reader.result);
+    reader.onerror=reader.onabort=()=>reject(new Error("photo"));
+    reader.readAsDataURL(file);
+  });
+  const base64=url.split(",")[1];
+  if(!/^(?:iVBORw0KGgo|\/9j\/)/.test(base64))throw new Error("photo");
+  const bitmap=await createImageBitmap(file);
+  try{
+    const {width,height}=bitmap;
+    if(width>4096 || height>4096)throw new Error("photo");
+    const ratio=Math.min(192/width,132/height,1);
+    canvas.width=Math.max(1,Math.round(width*ratio));
+    canvas.height=Math.max(1,Math.round(height*ratio));
+    canvas.getContext("2d").drawImage(bitmap,0,0,canvas.width,canvas.height);
+    return {base64,width,height};
+  }finally{bitmap.close()}
 }
 
 function validText(host,text){
@@ -160,6 +184,16 @@ function mount(host){
     invalid:tr("La réponse est incomplète ou inadaptée à la sélection. Votre texte est conservé.","The response is incomplete or unsuitable for this selection. Your text was kept."),
   };
   const planMessages={...messages,
+    photo:tr("Choisissez un fichier PNG ou JPEG de 3 Mo et 4 096 px maximum. Vérifiez aussi l’espace libre sur la diapositive.",
+      "Choose a PNG or JPEG up to 3 MB and 4,096 px. Check the slide has space for it."),
+    shareSelection:tr("Sélectionnez la cellule du total calculé par SOMME, juste à gauche de la colonne à remplir, puis renvoyez la demande.",
+      "Select the SUM total just left of the column to fill, then send your request again."),
+    shareData:tr("Vérifiez les en-têtes et les montants du budget. Les lignes doivent être visibles et le total à jour.",
+      "Check the budget headers and amounts. Rows must be visible and the total up to date."),
+    shareOccupied:tr("La colonne de destination contient déjà des données. Aucune cellule n’a été modifiée.",
+      "The destination column already contains data. No cells were changed."),
+    shareZero:tr("Le total est nul. Impossible de calculer des parts du budget.",
+      "The total is zero. Budget shares cannot be calculated."),
     instruction:tr("Saisissez une demande de 500 caractères maximum.","Enter a request up to 500 characters."),
     readonly:tr("Le document est en lecture seule. Ouvrez-le en mode modification pour utiliser ces actions.",
       "This document is read-only. Open it in editing mode to use these actions."),
@@ -242,6 +276,7 @@ function mount(host){
   let planning=false, prepared=null, planRevision=0, hostIssue=null, chat, linked=false;
   function invalidate(restore=false){
     if(restore && chat && prepared && !$("goal").value)$("goal").value=prepared.instruction;
+    chat?.dismissEditor();
     prepared=null;
     planRevision++;
     $("preview").hidden=true;
@@ -297,7 +332,7 @@ function mount(host){
     $("plan").hidden=!!controller;
     $("plan-stop").hidden=!controller || !planning;
     $("preview").hidden=!prepared;
-    $("apply-plan").disabled=locked || !prepared;
+    $("apply-plan").disabled=locked || !prepared?.apply;
     $("discard-plan").disabled=locked;
     chat?.sync(locked,hostIssue,planning);
   }
@@ -441,6 +476,66 @@ function mount(host){
     }
   }
 
+  async function formatPreview({photo,...style},generation){
+    const {prepareFormat}=await import("./powerpoint-actions.js");
+    let draft=await prepareFormat(style,null);
+    const preview=document.createElement("li"), swatch=document.createElement("span");
+    preview.className="ec-style";
+    if(style.background){
+      swatch.className="ec-swatch";
+      swatch.style.backgroundColor=style.background;
+      preview.append(swatch,style.background);
+    }
+    if(style.font){
+      const sample=document.createElement("strong");
+      sample.textContent=style.font;
+      sample.style.fontFamily=style.font;
+      preview.append(style.background?" · ":"",sample);
+    }
+    if(photo){
+      const input=document.createElement("input"), choose=document.createElement("button");
+      const row=document.createElement("div"), thumb=document.createElement("canvas");
+      row.className="ec-photo";
+      input.type="file"; input.accept="image/png,image/jpeg"; input.id="slide-photo";
+      thumb.hidden=input.hidden=true;
+      choose.type="button";
+      choose.textContent=tr("Choisir une photo","Choose a photo");
+      choose.onclick=()=>input.click();
+      input.onchange=async()=>{
+        const file=input.files[0];
+        if(!file || !prepared || generation!==planRevision || busy || choose.disabled)return;
+        const current=prepared;
+        current.apply=null;
+        thumb.hidden=true; choose.disabled=true; input.value="";
+        refresh(); status(tr("Vérification de la photo…","Checking picture…"));
+        try {
+          const picture=await localPicture(file,thumb);
+          if(current!==prepared)return;
+          draft=await draft.withPhoto(picture);
+          if(current!==prepared)return;
+          current.apply=draft.apply;
+          thumb.hidden=false;
+          choose.textContent=tr("Changer de photo","Change photo");
+          status("");
+        }catch(e){
+          if(current!==prepared)return;
+          if(e.message==="changed")invalidate(true);
+          status(planMessages[e.message==="changed"?"changed":"photo"],true);
+        }finally{
+          choose.disabled=false;
+          refresh();
+        }
+      };
+      row.append(input,thumb,choose);
+      preview.append(row);
+    }
+    return {actions:[],count:1,preview,apply:photo?null:draft.apply,
+      title:tr("Diapositive ","Slide ")+draft.target.slideNumber,
+      message:photo?tr("Choisissez la photo exacte à insérer. Elle restera dans PowerPoint.",
+        "Choose the exact picture to insert. It stays in PowerPoint."):
+        tr("Je modifierai la diapositive sélectionnée en conservant son contenu.",
+          "I’ll update the selected slide and keep its content.")};
+  }
   $("plan").onclick=()=>perform(tr("Bird réfléchit…","Bird is thinking…"),async turn=>{
     invalidate();
     // The document may have switched to read-only while the pane stayed open.
@@ -453,27 +548,42 @@ function mount(host){
       await chat.request(body);
       if(turn!==revision || generation!==planRevision)throw new Error("changed");
     }
-    const result=await askAgent(body,turn);
+    const column=app==="excel" && !body.selection && budgetColumn(body.instruction);
+    const design=app==="powerpoint" && slideFormat(body.instruction);
+    let result;
+    if(design){
+      status(tr("Vérification de la diapositive…","Checking slide…"));
+      if(body.selection)await chat.verify();
+      result=await formatPreview(design,generation);
+    }else if(column){
+      status(tr("Vérification dans Excel…","Checking in Excel…"));
+      const {prepareShares}=await import("./excel-actions.js");
+      const shares=await prepareShares(column);
+      result={apply:shares.apply,actions:[],count:shares.formulas.length,preview:sharesPreview(shares,lang),
+        message:tr("Chaque montant sera divisé par le total sélectionné. Les données restent dans Excel.",
+          "Each amount will be divided by the selected total. Your data stays in Excel.")};
+    }else result=await askAgent(body,turn);
     if (turn!==revision) return;
     if (generation!==planRevision || goal!==$("goal").value) throw new Error("changed");
-    chat.answer(body.instruction,result.message,result.actions);
+    chat.answer(body.instruction,result.message,result.actions,!!(column||design));
     if(!result.count){status("");return}
     prepared={apply:result.apply,goal:$("goal").value,instruction:goal};
-    const count=result.count+" action"+(result.count===1?"":"s");
-    $("preview-title").textContent=tr("Aperçu","Preview")+" · "+count;
-    $("apply-plan").textContent=tr("Appliquer ","Apply ")+count;
+    const count=result.count+(column?tr(" formule"," formula"):" action")+(result.count===1?"":"s");
+    $("preview-title").textContent=design?result.title:tr("Aperçu","Preview")+" · "+count;
+    $("apply-plan").textContent=design?tr("Appliquer","Apply"):
+      (column?tr(result.count===1?"Appliquer la ":"Appliquer les ","Apply "):tr("Appliquer ","Apply "))+count;
     $("steps").replaceChildren(result.preview);
     $("examples").open=false;
     status(""); refresh();
     $("preview-title").focus({preventScroll:true});
-    chat.revealPreview(result.actions);
+    chat.revealPreview(result.actions,result.apply);
   },"unavailable");
   $("apply-plan").onclick=()=>perform(tr("Application et relecture…","Applying and checking…"),async turn=>{
     // Consume this exact prepared function before the first write. A failed
     // verification must never leave a second attempt on the same plan.
     const current=prepared;
     invalidate();
-    if (!current || current.goal!==$("goal").value) throw new Error("changed");
+    if (!current?.apply || current.goal!==$("goal").value) throw new Error("changed");
     try {
       if(chat)await chat.verify();
       if(turn!==revision)return;

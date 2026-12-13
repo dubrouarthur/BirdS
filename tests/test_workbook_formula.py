@@ -195,6 +195,17 @@ def test_store_adds_xlfn_prefixes_and_keeps_strings():
     assert F.to_store("='Mes ventes'!A1") == "='Mes ventes'!A1"
 
 
+@pytest.mark.parametrize("stored", [
+    "=9.12E+3", "=SUM(1.23E-4)", "=MAX(7.83E+4,4.2E-2)",
+    "=TRUE", "=MAX(FALSE)", "=TRUE+FALSE", "=AND(TRUE)",
+    "=MAX(1.25)", "=ABS(1.25)", "=SUM(1.25)", "=SUM(A12*1.25+B12*1.35)",
+    "=SUM({1,2;3,4},A12)", "=IF(B12>0.25,MAX(B12*1.25),DATE(2026,12,31))",
+    "=IF(B12>0.25,MAX(1.25,2.5),DATE(2026,12,31))", '=SUMIF(A:A,"prix; 1,5 €",B:B)',
+])
+def test_confirming_the_french_formula_bar_keeps_values_and_array_dimensions(stored):
+    assert F.to_store(F.to_display(stored, "fr")) == stored
+
+
 def test_r1c1_patterns_and_translation():
     assert F.r1c1("=C9*D9", 9, 5) == "=RC[-2]*RC[-1]"
     assert F.r1c1("=C9*D8", 9, 5) == "=RC[-2]*R[-1]C[-1]"

@@ -17,21 +17,24 @@ from urllib.request import ProxyHandler, build_opener
 ROOT = Path(__file__).resolve().parents[1]
 SUITES = (
     "model_picker", "reflexion_slider", "repo_picker", "session_web", "model_capabilities", "home_quick",
-    "chat_recovery", "native_office_review", "native_coedit", "native_upload", "native_table", "native_size", "office_keep",
-    "native_structure", "workbook_delivered_edit", "workbook_retry", "workbook_address", "image_progress", "chat_image_edit",
+    "chat_recovery", "chat_resume", "native_office_review", "native_coedit", "native_upload", "native_table", "native_size", "office_keep",
+    "native_structure", "native_recovery", "workbook_delivered_edit", "workbook_retry", "workbook_address", "image_progress", "chat_image_edit",
     "office_install", "workbook_chart_move", "native_reading", "workbook_add_sheet", "native_target",
     "native_guides", "workbook_selection", "ms365", "native_filmstrip", "native_alignment", "composer_split",
     "github_connector", "office_tabs", "native_mobile_text", "workbook_draft", "pagecheck", "admin_contacts",
+    "chat_file_batch", "chat_storage_failure", "chat_quota",
+    "native_find", "native_arrange", "workbook_entry", "code_refresh",
 )
 
 
 ACADEMY = (
+    "academy_network", "academy_courses", "academy_energy", "academy_prompt",
     "academy_orientation", "academy_explore", "academy_interactions", "academy_simulations",
     "academy_practice", "academy_glossary", "academy_account",
 )
 
 
-def run(suites, output, *, exam=None, programme=False):
+def run(suites, output, *, exam=None, programme=False, account=False):
     with tempfile.TemporaryDirectory(prefix="bird-ux-") as tmp:
         # Do not inherit provider credentials, BIRD_URL or a production database.
         keep = ("PATH", "HOME", "NODE_PATH", "LANG", "PLAYWRIGHT_BROWSERS_PATH", "BROWSER_PATH", "SystemRoot")
@@ -43,6 +46,8 @@ def run(suites, output, *, exam=None, programme=False):
         shots = output.resolve() if output else Path(tmp)
         env.update(BIRD_URL=url, TMPDIR=tmp, BIRD_RATE_LIMIT="0", BIRD_IMG_RATE_LIMIT="0")
         script = ["tests/fixtures/academy_program_server.py"] if programme else ["scripts/serve.py", "--demo"]
+        if account:
+            script = ["tests/fixtures/account_server.py", "--workspace", "--messages", "100"]
         server_env = {**env, "BIRD_SIGNING_SECRET": secrets.token_hex(32)} if exam else env
         server = subprocess.Popen(
             [sys.executable, "-I", *script, "--port", port], cwd=ROOT, env=server_env,
@@ -94,7 +99,8 @@ def main():
         print("All Academy UX suites passed.")
     else:
         run(SUITES, args.shots)
-        print(f"All {len(SUITES)} chat UX suites passed.")
+        run(("workspace_studio",), args.shots, account=True)
+        print(f"All {len(SUITES) + 1} chat UX suites passed.")
 
 
 if __name__ == "__main__":

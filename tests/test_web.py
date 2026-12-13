@@ -785,6 +785,16 @@ def test_static_payload_budget():
     word_bar = {STATIC_DIR / name for name in ("native-word.js", "native-word.css")}
     assert sum(p.stat().st_size for p in word_bar) < 8_000
     revisions |= word_bar
+    # Interactive editor extensions. Each ships only with its editor. Keep the
+    # initial chat budget and the existing editor budgets unchanged.
+    for module, budget in (("native-arrange", 8500), ("native-find", 11000), ("workbook-entry", 6500)):
+        assets = {STATIC_DIR / (module + ".js")}
+        if module == "native-find":
+            assets.add(STATIC_DIR / "native-replace.js")
+        if module.startswith("native-"):
+            assets.add(STATIC_DIR / (module + ".css"))
+        assert sum(p.stat().st_size for p in assets) < budget
+        revisions |= assets
     # Text ranges, paragraph controls and object positioning load only inside the editor.
     layout = {STATIC_DIR / name for name in ("native-text.js", "native-layout.js", "native-layout.css")}
     assert sum(p.stat().st_size for p in layout) < 12_000

@@ -37,6 +37,13 @@ HITS_MAX = 60
 COMMAND_MAX = 2000
 
 
+def _require_exit(result: dict) -> None:
+    # A transport-level "ok" is not a process exit. In particular False == 0 in Python.
+    code = result.get("exit_code")
+    if not result.get("timed_out") and (not isinstance(code, int) or isinstance(code, bool)):
+        raise gitrepo.GitError("runner", "No exit status received. The command result is unknown.")
+
+
 def _schema(name: str, desc: str, props: dict, required: list[str]) -> dict:
     return {"type": "function", "function": {"name": name, "description": desc, "parameters": {
         "type": "object", "properties": props, "required": required, "additionalProperties": False}}}
@@ -186,6 +193,7 @@ def tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None) -> l
                                  session=session)  # fmt: skip
         except runner.RunnerError as e:
             raise gitrepo.GitError("runner", str(e)) from None
+        _require_exit(got)
         out = str(got.get("stdout") or "")[-6000:]
         err = str(got.get("stderr") or "")[-3000:]
         state = "timed out" if got.get("timed_out") else f"exit code {got.get('exit_code')}"
@@ -994,6 +1002,9 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
             return start_background(command, args)
         r = repo()
         head = r.ref()
+        # Invalidate the previous receipt before upload. If the connection drops, the command may have
+        # run without returning a result. Never replay it at the end gate or report an earlier success.
+        st["last_run"] = {"command": command, "head": head, "ok": False, "unverified": True}
         wall = float(getattr(cfg, "runner_wall_s", 0) or 0) or float(getattr(cfg, "python_wall_s", 30) or 30)
         want = args.get("timeout_s")
         if isinstance(want, int | float) and not isinstance(want, bool):
@@ -1016,6 +1027,7 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
             raise gitrepo.GitError("runner_down", str(e)) from None
         except runner.RunnerError as e:
             raise gitrepo.GitError("runner", str(e)) from None
+        _require_exit(got)
         out_n = int(getattr(cfg, "runner_out_chars", 4000) or 4000)
         err_n = int(getattr(cfg, "runner_err_chars", 1500) or 1500)
         out, err = str(got.get("stdout") or ""), str(got.get("stderr") or "")
@@ -1023,13 +1035,14 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
         # exit status 1 of grep / rg / diff / test is the command's ANSWER (no match, the files differ), never a
         # failed run: it must not feed the end gate nor « the same error ×3 » (work.py ``exit_one_answer``)
         answer = workmod.exit_one_answer(command) if code == 1 and not got.get("timed_out") else None
-        failed = bool(got.get("timed_out")) or (code not in (0, None) and answer is None)
+        failed = bool(got.get("timed_out")) or (code != 0 and answer is None)
         status = "timed out" if got.get("timed_out") else f"exit code {code}" + (
             f": {answer} (an answer, not an error)" if answer else "")
         st["head"] = head
         # the failure's end (both streams: a test runner may write its summary on either), for « the same error »
         error = (err[-700:] + "\n" + out[-800:]).strip() if failed else ""
-        st["last_run"] = {"command": command[:300], "ok": not failed, "exit": code, "head": head,
+        # Only displays may abbreviate a command. The gate uses this value as executable input.
+        st["last_run"] = {"command": command, "complete": True, "ok": not failed, "exit": code, "head": head,
                           "timed_out": bool(got.get("timed_out")), "error": error,
                           **({"answer": answer} if answer else {})}  # fmt: skip
         last.clear()

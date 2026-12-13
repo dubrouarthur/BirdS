@@ -157,11 +157,27 @@ part("edit", async (page, name, fail, shot, ctx) => {
   await send(page, "Résume ce document.");
   await send(page, "Quelle heure est-il à Tokyo ?");
   const firstUser = page.locator(".turn-user").first();
-  await firstUser.hover().catch(() => {});
+  await firstUser.scrollIntoViewIfNeeded();
+  const copy = firstUser.locator('[data-act="copy-user"]');
+  const edit = firstUser.locator('[data-act="edit"]');
+  if (await page.evaluate(() => matchMedia("(hover: hover)").matches)) {
+    await page.mouse.move(0, 0);
+    await copy.focus();
+    await page.keyboard.press("Tab");
+    if (!(await edit.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return el === document.activeElement && el.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2));
+    }))) fail("R6: the focused edit action on an older question is clipped");
+    await shot("r6-keyboard");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(".cx-edit textarea");
+    await page.keyboard.press("Escape");
+    await firstUser.hover();
+  }
   await reveal(firstUser);
-  await firstUser.locator('[data-act="copy-user"]').click();
+  await copy.click();
   await page.waitForSelector('.toast:has-text("Message copié")', { timeout: 3000 }).catch(() => fail("R6: no copy toast"));
-  await firstUser.locator('[data-act="edit"]').click();
+  await edit.click();
   await page.waitForSelector(".cx-edit textarea");
   if ((await page.locator(".cx-edit textarea").inputValue()) !== "Résume ce document.") fail("R6: the editor lost the text");
   if (!(await page.locator(".cx-edit-note").count())) fail("R6: no note that the files are kept");
@@ -180,7 +196,7 @@ part("edit", async (page, name, fail, shot, ctx) => {
   if ((await u.locator(".cx-pager").getAttribute("data-versions").catch(() => "")) !== "2/2") fail("R6: no 2/2 on the question");
   await shot("r6-edited");
   await u.locator('[data-act="ver-prev"]').click();
-  await page.waitForTimeout(300);
+  await page.locator(".turn-user").nth(1).waitFor({ state: "attached", timeout: 5000 });
   if ((await page.locator(".turn-user").count()) !== 2) fail("R6: version 1/2 did not bring the old tail back");
   if (!(await page.locator(".turn-user").last().innerText()).includes("Tokyo")) fail("R6: the old follow-up is missing");
 });

@@ -1,6 +1,8 @@
 // The server's cookie selects the account. Never select one from browser storage, the URL or an OAuth result.
 import * as P from "./progress.js";
 
+export const submissionId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+
 export async function request(url, method = "GET", data) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), method === "GET" ? 4500 : 15000);

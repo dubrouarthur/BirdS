@@ -16,13 +16,14 @@ import unicodedata
 import zipfile
 from copy import copy
 from dataclasses import dataclass, field
-from difflib import SequenceMatcher
 from heapq import heappop, heappush
 from itertools import groupby, pairwise
 from urllib.parse import unquote
 
 from lxml import etree as ET
 from PIL import Image, ImageOps
+
+from birds.canvas import native_runs
 
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _WP = "{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}"
@@ -51,9 +52,13 @@ _SPACING = {1: "240", 1.15: "276", 1.5: "360", 2: "480"}  # w:lineRule=auto uses
 _STYLE = {"bold": "b", "italic": "i", "underline": "u", "size": "sz", "color": "color"}
 _ORDER = {(_W + name): i for i, name in enumerate(
     "rStyle rFonts b bCs i iCs caps smallCaps strike dstrike outline shadow emboss imprint noProof "
-    "snapToGrid vanish webHidden color spacing w kern position sz szCs highlight u".split())}
+    "snapToGrid vanish webHidden color spacing w kern position sz szCs highlight u "
+    "effect bdr shd fitText vertAlign rtl cs em lang eastAsianLayout specVanish oMath".split())}
 _BREAKS = {_W + "tab": "\t", _W + "br": "\n", _W + "cr": "\n"}
 _SKIP = {_W + n for n in ("sdt", "ins", "del", "moveFrom", "moveTo", "txbxContent", "fldSimple")}
+_HIDDEN = {_W + tag for tag in ("vanish", "webHidden", "specVanish")}
+_DEFAULT_CHARACTER = object()  # None already denotes a paragraph without a named style.
+_TABLE_DELETIONS = {_W + "tr": f"{_W}trPr/{_W}del", _W + "tc": f"{_W}tcPr/{_W}cellDel"}
 _MAX_TEXT = 20_000
 _MAX_RANGES = 500
 _MAX_BLOCKS = 5_000
@@ -78,6 +83,62 @@ def _on(node):
 def _val(parent, name):
     child = parent.find(_W + name) if parent is not None else None
     return child.get(_VAL) if child is not None else None
+
+
+def _hidden(props, inherited=frozenset()):
+    if props is None:
+        return inherited
+    flags = set(inherited)
+    for n in props:
+        if n.tag in _HIDDEN:
+            if _on(n):
+                flags.add(n.tag)
+            else:
+                flags.discard(n.tag)
+    return frozenset(flags)
+
+
+def _run_hidden(run, paragraph, hidden):
+    props = run.find(_W + "rPr")
+    character = _val(props, "rStyle") or _DEFAULT_CHARACTER
+    return _hidden(props, paragraph | hidden.get(character, frozenset()))
+
+
+def _hidden_styles(root):
+    """Resolve hidden text identically in the editor and the whole-file translator."""
+    if not any(node.tag in _HIDDEN for node in root.iter()):
+        return {}
+    hidden = {None: _hidden(root.find(f"{_W}docDefaults/{_W}rPrDefault/{_W}rPr"))}
+    children, styles, defaults = {}, {}, {}
+    for style in root.findall(_W + "style"):
+        name = style.get(_W + "styleId")
+        if not name:
+            continue
+        styles[name] = style
+        if style.get(_W + "default") in ("1", "true", "on") and style.get(_W + "type") in ("paragraph", "character"):
+            defaults[style.get(_W + "type")] = name
+    for name, style in styles.items():
+        parent = _val(style, "basedOn")
+        children.setdefault(parent if parent in styles else None, []).append(name)
+    pending = [None]
+    while pending:
+        parent = pending.pop()
+        for name in children.get(parent, []):
+            hidden[name] = _hidden(styles[name].find(_W + "rPr"), hidden[parent])
+            pending.append(name)
+    if len(hidden) != len(styles) + 1:
+        raise ValueError("circular Word style inheritance")
+    if "paragraph" in defaults:
+        hidden[None] = hidden[defaults["paragraph"]]
+    if "character" in defaults:
+        hidden[_DEFAULT_CHARACTER] = hidden[defaults["character"]]
+    return hidden
+
+
+def _deleted_table_part(node):
+    # A tracked row or cell deletion can leave ordinary w:t nodes underneath it.
+    path = _TABLE_DELETIONS.get(node.tag)
+    return path is not None and node.find(path) is not None
 
 
 def _property(parent, name, value):
@@ -113,6 +174,30 @@ def _free_id(root, tag, attr, start):
     return str(start)
 
 
+def _sections(body):
+    """Section properties live at the end of the section they describe."""
+    for p in body.iterchildren(_W + "p"):
+        section = p.find(f"{_W}pPr/{_W}sectPr")
+        if section is not None:
+            yield p, section
+    yield None, body.find(_W + "sectPr")
+
+
+def _related_xml(z, rels, kind):
+    """Read settings and styles by relationship, including nonstandard part names."""
+    rel = next((r for r in rels if r.get("Type") == _R[1:-1] + "/" + kind), None)
+    if rel is not None and rel.get("TargetMode", "Internal") != "Internal":
+        raise ValueError("invalid Word relationship")
+    target = rel.get("Target") if rel is not None else None
+    path = posixpath.normpath(posixpath.join("word", unquote(target or kind + ".xml"))).lstrip("/")
+    if not path.startswith("word/") or path in (_MAIN, _RELS) or not path.endswith(".xml"):
+        raise ValueError("invalid Word style part")
+    root = _xml(z.read(path)) if path in z.NameToInfo else ET.Element(_W + kind, nsmap={"w": _W[1:-1]})
+    if root.tag != _W + kind:
+        raise ValueError("invalid Word style root")
+    return path, root
+
+
 class _Styles:
     """Resolve the document's own styles first. Only add parts on demand."""
 
@@ -120,14 +205,8 @@ class _Styles:
         self.rels = _xml(z.read(_RELS)) if _RELS in z.NameToInfo else ET.Element(_PKG + "Relationships", nsmap={None: _PKG[1:-1]})
         self.paths, self.roots, self.dirty = {}, {}, set()
         for kind in ("styles", "numbering"):
-            target = next((r.get("Target") for r in self.rels if r.get("Type") == _R[1:-1] + "/" + kind), None)
-            path = posixpath.normpath(posixpath.join("word", unquote(target or kind + ".xml"))).lstrip("/")
-            if not path.startswith("word/") or path in (_MAIN, _RELS) or not path.endswith(".xml"):
-                raise ValueError("invalid Word style part")
-            self.paths[kind] = path
-            self.roots[kind] = _xml(z.read(path)) if path in z.NameToInfo else ET.Element(_W + kind, nsmap={"w": _W[1:-1]})
-            if self.roots[kind].tag != _W + kind:
-                raise ValueError("invalid Word style root")
+            self.paths[kind], self.roots[kind] = _related_xml(z, self.rels, kind)
+        self.hidden = _hidden_styles(self.roots["styles"])
         self.defs, self.by_kind, self.default = {}, {}, None
         for style in self.roots["styles"].iterchildren(_W + "style"):
             key = style.get(_W + "styleId")
@@ -254,6 +333,8 @@ class _Styles:
         style = ET.SubElement(root, _W + "style", {_W + "type": "paragraph", _W + "styleId": key})
         _property(style, "name", name)
         if base:
+            if base in self.hidden:
+                self.hidden[key] = self.hidden[base]
             _property(style, "basedOn", base)
             _property(style, "next", base if kind not in ("bullet", "number") else key)
         ET.SubElement(style, _W + "qFormat")
@@ -317,19 +398,29 @@ def _format(run):
     return style
 
 
-def _style(run, changes):
+def _run_props(run):
     props = run.find(_W + "rPr")
     if props is None:
         props = ET.Element(_W + "rPr")
         run.insert(0, props)
+    return props
+
+
+def _run_prop(props, name):
+    prop = props.find(name)
+    if prop is None:
+        prop = ET.Element(name)
+        # Keep the schema order, including highlight before underline.
+        index = next((i for i, child in enumerate(props) if _ORDER.get(child.tag, 100) > _ORDER[name]), len(props))
+        props.insert(index, prop)
+    return prop
+
+
+def _style(run, changes):
+    props = _run_props(run)
     for key, value in changes.items():
         name = _W + ("rFonts" if key == "font" else _STYLE[key])
-        prop = props.find(name)
-        if prop is None:
-            prop = ET.Element(name)
-            # Keep the schema order, including highlight before underline.
-            index = next((i for i, child in enumerate(props) if _ORDER.get(child.tag, 100) > _ORDER[name]), len(props))
-            props.insert(index, prop)
+        prop = _run_prop(props, name)
         if key == "font":
             # A theme attribute wins over a literal family. Leave CJK and complex-script fonts alone.
             for attr in ("ascii", "hAnsi"):
@@ -620,20 +711,28 @@ def _blocks(body, raw, styles):
     stamp = hashlib.sha256(raw).hexdigest()[:16]
     cells, grids = _cells(body)
     cover = _cover(body)
+    hidden = styles.hidden
+    # A break before section B is described by B's properties, not A's.
+    page_ends = {p for (p, _), (_, following) in pairwise(_sections(body))
+                 if _val(following, "type") in (None, "nextPage", "evenPage", "oddPage")}
     blocks, page, fields = {}, 1, 0
     for index, p in enumerate(body.iter(_W + "p")):
-        if p.getparent().tag not in (_W + "body", _W + "tc") or any(a.tag in _SKIP for a in p.iterancestors()):
+        if p.getparent().tag not in (_W + "body", _W + "tc") or any(
+            a.tag in _SKIP or _deleted_table_part(a) for a in p.iterancestors()
+        ):
             continue
         if _on(p.find(f"{_W}pPr/{_W}pageBreakBefore")) and index:
             page += 1
         # Leave field instructions and their generated results together, even across paragraphs.
         protected = bool(fields) or any(c.tag in _SKIP for c in p)
+        paragraph = hidden.get(_val(p.find(_W + "pPr"), "pStyle"), frozenset())
         pieces = [[]]
         pictures = [[]]
         for run in p.iter(_W + "r"):
             parent = run.getparent()
             if parent is not p and not (parent.tag == _W + "hyperlink" and parent.getparent() is p):
                 continue
+            concealed = _run_hidden(run, paragraph, hidden)
             for node in run:
                 if node.tag == _W + "fldChar":
                     mode = node.get(_W + "fldCharType")
@@ -641,6 +740,10 @@ def _blocks(body, raw, styles):
                     protected = True
                 elif node.tag == _W + "instrText":
                     protected = True
+                elif concealed:
+                    # Preserve hidden text verbatim. It cannot own any character
+                    # of the user's replacement, nor expose a hidden image.
+                    continue
                 elif node.tag == _W + "br" and node.get(_W + "type") == "page":
                     pieces.append([])
                     pictures.append([])
@@ -681,11 +784,8 @@ def _blocks(body, raw, styles):
             block = _Block(p, nodes, info, pictures[part])
             _read_styles(block)
             blocks[key] = block
-        section = p.find(f"{_W}pPr/{_W}sectPr")
-        if section is not None:
-            how = section.find(_W + "type")
-            if how is None or how.get(_VAL) in ("nextPage", "evenPage", "oddPage"):
-                page += 1
+        if p in page_ends:
+            page += 1
     _move_groups(blocks)
     _map_targets(body, blocks)
     return blocks
@@ -713,35 +813,9 @@ def _set_text(node, text):
 
 
 def _rewrite(block, text):
-    old = block.info["text"]
     parts = [_content(n) for n in block.nodes]
-    if len(parts) == 1 or not old:
-        block.nodes[:1] = _set_text(block.nodes[0], text)
-        return
-    # Keep every matching character on its own run. Bound the quadratic diff on
-    # long paragraphs by matching their unchanged prefix and suffix instead.
-    owners = [i for i, s in enumerate(parts) for _ in s]
-    if len(old) * len(text) <= 1_000_000:
-        matches = SequenceMatcher(None, old, text).get_matching_blocks()
-    else:
-        end = min(len(old), len(text))
-        a = b = 0
-        while a < end and old[a] == text[a]:
-            a += 1
-        while b < end - a and old[-b - 1] == text[-b - 1]:
-            b += 1
-        matches = [(0, 0, a), (len(old) - b, len(text) - b, b), (len(old), len(text), 0)]
-    result = [[] for _ in parts]
-    i = j = 0
-    for start, at, length in matches:
-        if at > j:
-            result[owners[min(i, len(old) - 1)]].append(text[j:at])
-        for k in range(length):
-            result[owners[start + k]].append(old[start + k])
-        i, j = start + length, at + length
     nodes = []
-    for node, previous, chunks in zip(block.nodes, parts, result, strict=True):
-        updated = "".join(chunks)
+    for node, previous, updated in zip(block.nodes, parts, native_runs.rewrite(parts, text), strict=True):
         nodes.extend(_set_text(node, updated) if updated != previous else [node])
     block.nodes = nodes
 
@@ -971,6 +1045,15 @@ def _paragraph(p, updates, styles):
             style = ET.Element(_W + "pStyle")
             props.insert(0, style)
         key = styles.ensure(kind)
+        # Applying a heading must not reveal a draft or make the visible title disappear.
+        old = styles.hidden.get(style.get(_VAL), frozenset())
+        new = styles.hidden.get(key, frozenset())
+        if old != new:
+            for run in p.iter(_W + "r"):
+                before = _run_hidden(run, old, styles.hidden)
+                after = _run_hidden(run, new, styles.hidden)
+                for name in sorted(before ^ after):
+                    _run_prop(_run_props(run), name).set(_VAL, "1" if name in before else "0")
         style.set(_VAL, key)
         # A local list override wins over the requested paragraph style.
         num = props.find(_W + "numPr")

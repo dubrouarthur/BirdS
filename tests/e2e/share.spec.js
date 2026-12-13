@@ -229,11 +229,15 @@ async function flow(browser) {
   await A.page.click('#settings-shares [data-sh="revoke"]');
   await A.page.waitForSelector("#settings-shares .sh-empty", { timeout: 8000 });
   check(true, "the list is empty once removed");
-  const g = await browser.newPage();
-  const gone = await g.goto(url);
-  check(gone.status() === 404 && (await g.locator("h1").innerText()).includes("plus disponible"), "the removed link says so");
-  await shot(g, "share-gone-desk-light.png");
-  await g.close();
+  for (const [locale, heading] of [["fr-FR", "plus disponible"], ["en-US", "no longer available"]]) {
+    const g = await browser.newPage({ locale });
+    const gone = await g.goto(url);
+    check(gone.status() === 404 && (await g.locator("h1").innerText()).includes(heading),
+      `the removed link says so in ${locale}`);
+    check(await g.locator("#sh-thread").count() === 0, "a revoked conversation has no thread");
+    await shot(g, `share-gone-${locale}.png`);
+    await g.close();
+  }
 
   console.log("\n[6] deleting a shared conversation takes its link down");
   await A.page.goto(URL);

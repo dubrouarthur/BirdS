@@ -1254,13 +1254,13 @@ def files_budget_for(cfg) -> int:
 
 
 def design_plan(words: str, doc: dict, kind: str, aid: str, ver: int, target: str | None, lang: str,
-                decide=None) -> Plan | None:
+                decide=None, *, project: bool = False) -> Plan | None:
     """A design edit (colours, fonts, layout, a component: ``intents.design_hint``): EditIntent says what, code does
     it (birds/canvas/intent.py). A direct plan when code could change the document; a question with chips when the
     words name no colour to apply; a patch with a one-line hint when the model must write the block; else None."""
     from . import intent
 
-    e = intent.plan(words, doc, lang, target, decide)
+    e = intent.plan(words, doc, lang, target, decide, project=project)
     if e is None:
         return None
     info = {"intents": e.intents, "source": e.source}
@@ -1274,6 +1274,8 @@ def design_plan(words: str, doc: dict, kind: str, aid: str, ver: int, target: st
         return p
     if e.hint:
         p = Plan("patch", kind, aid, doc, ver, target if kind in ("deck", "doc") else None)
+        if e.site_restyle:
+            info["site_restyle"] = True
         p.hint, p.design = e.hint, info
         return p
     return None
@@ -1352,6 +1354,13 @@ def plan(words: str, canvas: dict | None, lang: str, enabled: bool = True, attac
                         ops=[{"op": "restore", "to": to, "next": max(n for n, _ in versions) + 1}], said=said,
                         label=(f"Version {to} restored" if en else f"Version {to} restaurée"))  # fmt: skip
         design = kind in ("deck", "doc", "code") and intents.design_hint(words, kind, shown=shown)
+        if kind == "code" and shown:
+            from . import intent
+
+            if intent.NEW_SITE.search(words):
+                design = False  # a colour in a new site's brief must not restyle the open one
+            elif not design and intent.site_request(words):
+                design = any(f.get("lang") == "html" for f in codefiles.files_of(doc))
         if design or intents.edit_ask(words, kind or "deck", targeted=bool(target), shown=shown) or (
                 kind == "code" and shown and not target and _picture_ask(words)):  # fmt: skip
             # (« ajoute une vignette à chaque château » on an open page: its pictures, searched by the harness)
@@ -1400,7 +1409,7 @@ def plan(words: str, canvas: dict | None, lang: str, enabled: bool = True, attac
                 return direct_plan(kind, aid, doc, ver, ops, what, lang)
             made = None
             if design:  # colours, fonts, layout, a component: EditIntent says what, code does it
-                made = design_plan(words, doc, kind, aid, ver, target, lang, decide)
+                made = design_plan(words, doc, kind, aid, ver, target, lang, decide, project=bool(canvas.get("project")))
                 if made is not None and made.mode != "patch":
                     return made
             variants = 2 if target and canvas.get("variants") and kind == "doc" else 0
@@ -1417,7 +1426,7 @@ def plan(words: str, canvas: dict | None, lang: str, enabled: bool = True, attac
                 p.hint = TREAT_HINT[_lang2(lang)]
             if made is not None:  # the block the model writes, in the component EditIntent named
                 p.hint, p.design = made.hint, made.design
-            if kind == "code" and design:
+            if kind == "code" and design and not (p.design or {}).get("site_restyle"):
                 from . import intent
 
                 p.hint = intent.site_hint(words, doc, lang) or p.hint  # « ajoute une section tarifs »: the kit's pattern

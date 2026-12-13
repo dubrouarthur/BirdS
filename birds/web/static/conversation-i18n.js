@@ -29,6 +29,7 @@ export const CONVERSATION_STRINGS = {
     "cx.edit.cancel": "Annuler",
     "cx.edit.send": "Envoyer",
     "cx.edit.keeps": "Les pièces jointes de ce message sont gardées.",
+    "cx.edit.photo": "Pour une retouche, vous devrez joindre à nouveau l’image d’origine.",
     "cx.copy.user": "Copier le message",
     "cx.copied.user": "Message copié",
     // continue a stopped answer (R23)
@@ -88,6 +89,7 @@ export const CONVERSATION_STRINGS = {
     "cx.edit.cancel": "Cancel",
     "cx.edit.send": "Send",
     "cx.edit.keeps": "The attachments of this message are kept.",
+    "cx.edit.photo": "To edit the image, you’ll need to attach the original again.",
     "cx.copy.user": "Copy the message",
     "cx.copied.user": "Message copied",
     "cx.continue": "Continue",

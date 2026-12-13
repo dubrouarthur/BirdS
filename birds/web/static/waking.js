@@ -11,6 +11,7 @@
 // waits on it); « Prêt » then closes it, a model gone « down » closes it for the page's paused or opening card. Logic: waking-data.js; strings:
 // waking-i18n.js; styles: waking.css (loaded with the sheet). Never shown in the demo, Bird local or « Mon endpoint ».
 
+import { sheet } from "./lazy.js";
 import { announce, button, h, icon, savePrefs, state, t } from "./core.js";
 import { STRINGS } from "./i18n.js";
 import {
@@ -76,20 +77,6 @@ function writeBest(n) {
   } catch {
     /* private window: the record lives for this visit only */
   }
-}
-
-function sheet() {
-  const href = new URL("./waking.css", import.meta.url).href; // versioned like this file (birds/web/assets.py)
-  const there = document.querySelector(`link[href="${href}"]`);
-  if (there) return Promise.resolve();
-  const link = Object.assign(document.createElement("link"), { rel: "stylesheet", href });
-  const done = new Promise((resolve) => {
-    link.addEventListener("load", resolve, { once: true });
-    link.addEventListener("error", resolve, { once: true });
-    setTimeout(resolve, 1500);
-  });
-  document.head.append(link);
-  return done;
 }
 
 function mark() {
@@ -491,7 +478,7 @@ export async function openWaking({ key = wakeEpisode(state.health), queued = fal
   finalScore = null;
   const mine = ++gen;
   opening = (async () => {
-    await sheet();
+    await sheet("waking.css", 1500);
     // a newer opening, a close meanwhile, or a sheet already there: this one builds nothing
     if (mine !== gen || S.phase === "closed" || dialog) return;
     dialog = build();

@@ -7,25 +7,19 @@ import io
 import json
 import os
 import shutil
-import socket
-import subprocess
-import sys
-import tempfile
-import time
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 
-import httpx
 import openpyxl
 import pytest
 from docx import Document
 
 from birds.harness import agentfirst, doccode, docrender, guard
 from birds.harness.config import Config, Context
+from tests.fixtures.local_runner import office_runner
 
-ROOT = Path(__file__).resolve().parents[1]
-TOKEN = "test-token-0123456789abcdefgh"
+cfg = office_runner
 LO = pytest.mark.skipif(not shutil.which("soffice") or not shutil.which("pdftoppm"), reason="LibreOffice is not here")
 
 WORD = """from birddoc import Doc
@@ -59,34 +53,6 @@ r.kpis([("Recettes", "=cotisation*membres", "eur"), ("Dépenses", "=SUM(Depenses
         ("Solde", "=cotisation*membres-SUM(Depenses[Total])", "eur")])
 b.save()
 """
-
-
-def _port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
-@pytest.fixture(scope="module")
-def cfg(tmp_path_factory):
-    work, port = Path(tempfile.mkdtemp(prefix="bird-doc-runner-")), _port()
-    work.chmod(0o755)  # the runner's sandbox user walks to its folder
-    env = {"PATH": os.environ.get("PATH", ""), "RUNNER_TOKEN": TOKEN, "RUNNER_WORK": str(work), "PORT": str(port)}
-    p = subprocess.Popen([sys.executable, "-I", str(ROOT / "deploy/runner/runner.py")], env=env,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # fmt: skip
-    url = f"http://127.0.0.1:{port}"
-    for _ in range(100):
-        try:
-            if httpx.get(url + "/healthz", timeout=1).status_code == 200:
-                break
-        except httpx.HTTPError:
-            time.sleep(0.1)
-    else:
-        p.kill()
-        pytest.skip("the runner did not start here")
-    yield Config(workspace=tmp_path_factory.mktemp("ws"), audit_file=None, runner_url=url, runner_token=TOKEN)
-    p.kill()
-    shutil.rmtree(work, ignore_errors=True)
 
 
 class _Run:
@@ -156,6 +122,52 @@ def test_a_part_fetched_from_outside_is_refused(tmp_path):
 
 
 # ---------------------------------------------------------------- the tool, on a real runner
+
+
+@LO
+@pytest.mark.parametrize("lang,request_text", [
+    ("fr", "Crée seulement la page de garde de mon dossier."),
+    ("en", "Make just a cover page for my report."),
+])
+def test_cover_only_when_requested_and_no_trailing_page(cfg, tmp_path, lang, request_text):
+    code = 'from birddoc import Doc\nd = Doc("Orion", kind="memo", lang="' + lang + '")\nd.cover()\nd.save()'
+    ctx = _ctx(cfg, tmp_path, request_text)
+    ctx.lang = lang
+    doccode.run(None, {"code": code, "pdf": True}, _Run(), ctx, "docx")
+    assert ctx.step_info["document"]["pages"] == 1
+    docx = tmp_path / ctx.files[0]
+    assert "Orion" in [p.text for p in Document(docx).paragraphs]
+    prior = docx.read_bytes()
+    other = _ctx(cfg, tmp_path, "Rédige un rapport complet avec une page de garde.")
+    with pytest.raises(guard.ToolError, match="empty"):
+        doccode.run(None, {"code": code}, _Run(), other, "docx")
+    assert not other.files and docx.read_bytes() == prior
+
+
+@LO
+def test_cover_edit_does_not_drop_the_body_or_prevent_standalone_export(cfg, tmp_path):
+    ctx = _ctx(cfg, tmp_path, "Crée un rapport Word.")
+    code = ('from birddoc import Doc\nd = Doc("Orion", kind="memo", lang="fr")\n'
+            'd.cover()\nd.para("Corps à garder.")\nd.save()')
+    doccode.run(None, {"code": code}, _Run(), ctx, "docx")
+    first = tmp_path / ctx.files[0]
+    original = first.read_bytes()
+    change = {"path": first.name, "replace": [{"old": 'd.para("Corps à garder.")', "new": ""}]}
+    edit = _ctx(cfg, tmp_path, "Modifie uniquement la page de garde.")
+    with pytest.raises(guard.ToolError, match="body"):
+        doccode.run(None, change, _Run(), edit, "docx")
+    assert not edit.files and original == first.read_bytes()
+    extract = _ctx(cfg, tmp_path, "Extrais uniquement la page de garde.")
+    doccode.run(None, change, _Run(), extract, "docx")
+    assert extract.files[0].endswith("-v2.docx") and original == first.read_bytes()
+    translate = _ctx(cfg, tmp_path, "Translate to English, then export to PDF.")
+    doccode.run(None, {"path": Path(extract.files[0]).name, "pdf": True,
+                       "replace": [{"old": 'lang="fr"', "new": 'lang="en"'}]}, _Run(), translate, "docx")
+    assert translate.files[0].endswith("-v3.docx") and translate.step_info["document"]["pages"] == 1
+    assert len(translate.files) == 2 and original == first.read_bytes()
+    # English month day, year regardless of the calendar date on the runner.
+    cover = Document(tmp_path / translate.files[0])
+    assert any(", " in p.text and p.text[-4:].isdigit() for p in cover.paragraphs)
 
 
 @LO

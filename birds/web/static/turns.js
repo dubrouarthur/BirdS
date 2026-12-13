@@ -270,14 +270,50 @@ function argRows(args) {
   });
 }
 
-function renderFailedFiles(turn) {
-  if (turn.status === "running") return null;
-  const failed = turn.steps.filter(
-    (s) => s.status === "error" && /^make_(slides|document|sheet)$/.test(s.tool) && !s.retried,
-  );
-  const made = (turn.files || []).length;
-  if (!failed.length || made >= failed.length) return null;
-  const again = !!failed[0].retryFailedOnce;
+function fileTitle(step) {
+  const title = step.arguments?.title;
+  return typeof title === "string" ? title.trim().replace(/\s+/g, " ") : "";
+}
+
+// An empty draft is still missing, but supersedes the previous retry.
+function unresolvedFiles(turn) {
+  const pending = new Map();
+  if (turn.status === "running" || turn.shared) return [];
+  for (const s of turn.steps || []) {
+    if (!/^make_(slides|document|sheet)$/.test(s.tool)) continue;
+    const title = fileTitle(s).toLowerCase();
+    const key = s.tool + "/" + (title ? "t" + title : s.index);
+    if (s.status === "done" || s.status === "denied" || s.retried) pending.delete(key);
+    else if (s.status === "error" || s.status === "empty") pending.set(key, s);
+  }
+  return [...pending.values()];
+}
+
+// Complete the group only after the last recovery.
+export function recovered(turn, tool) {
+  const plan = turn.plan;
+  if (!plan?.partial || !plan.final || !Array.isArray(plan.items) || unresolvedFiles(turn).some(s => s.tool === tool) ||
+      turn.steps.some(s => s.tool === tool && s.status === "denied")) return;
+  const kind = tool.slice(5);
+  const item = plan.items.find(i => i.kind === kind && i.status === "failed");
+  if (item) item.status = "done";
+  else if (plan.items.some(i => i.status !== "done")) return;
+  const labels = { slides: ["présentation","slides"], sheet: ["tableur","spreadsheet"], document: ["document"] };
+  plan.missing = (plan.missing || []).filter(m => item ? m !== item.label : !labels[kind]?.includes(m));
+  plan.partial = plan.missing.length > 0 || plan.items.some(i => i.status !== "done");
+}
+
+function retryButton(turn, step, cls, attrs) {
+  const waiting = handlers.retrying?.(turn, step);
+  const label = t(waiting ? "retry.busy" : "retry.step");
+  return button(cls, "retry", label, () => handlers.onRetryStep(turn, step), {
+    ...attrs, "aria-label": label + " · " + (fileTitle(step) || toolLabel(step.tool)),
+    ...(waiting ? { disabled: "", "aria-busy": "true" } : {}),
+  });
+}
+
+function renderFailedFile(turn, step) {
+  const again = !!step.retryFailedOnce;
   return h(
     "div",
     { class: "notice notice-warn", role: "status" },
@@ -285,16 +321,16 @@ function renderFailedFiles(turn) {
     h(
       "div",
       { class: "notice-text" },
-      h("strong", { text: t("retry.title") }),
-      h("p", { text: t(again ? "retry.again" : "retry.text", { tool: toolLabel(failed[0].tool) }) }),
+      h("strong", { dir:"auto", text: fileTitle(step).slice(0, 140) || t("retry.title") }),
+      h("p", { text: t(again ? "retry.again" : "retry.text", { tool: toolLabel(step.tool) }) }),
       // the tool's own words, for one's own server's administrator only, folded
       again &&
-        failed[0].retryFailed &&
+        step.retryFailed &&
         h(
           "details",
           { class: "notice-details" },
           h("summary", {}, icon("chevron", "chev"), t("error.details")),
-          h("pre", { text: failed[0].retryFailed }),
+          h("pre", { text: step.retryFailed }),
         ),
     ),
     h(
@@ -305,11 +341,11 @@ function renderFailedFiles(turn) {
       again &&
         handlers.onSuggest &&
         !busyNow() &&
-        button("btn-primary btn-small", "send", t("retry.ask"), () => handlers.onSuggest(t("retry.ask.prompt")), {
+        button("btn-primary btn-small", "send", t("retry.ask"), () => handlers.onSuggest(
+          t("retry.ask.prompt", { tool: toolLabel(step.tool), n: turn.steps.indexOf(step) + 1 })), {
           "data-act": "retry-ask",
         }),
-      button(again ? "btn-outline btn-small" : "btn-primary btn-small", "retry", t("retry.step"),
-        () => handlers.onRetryStep(turn, failed[0]), { "data-retry": "1" }),  // prettier-ignore
+      retryButton(turn, step, again ? "btn-outline btn-small" : "btn-primary btn-small", { "data-retry": "1" }),
     ),
   );
 }
@@ -469,12 +505,8 @@ function stepRow(turn, raw, asking) {
         h("p", { class: "hint step-trail", text: t("steps.trail", { trail: step.info.trail }) }),
       (step.repairs || []).length > 0 &&
         h("p", { class: "step-repairs" }, icon("check"), t("steps.repaired", { n: step.repairs.length })),
-      step.status === "error" &&
-        /^make_(slides|document|sheet)$/.test(step.tool) &&
-        turn.status !== "running" &&
-        button("btn-outline btn-small", "retry", t("retry.step"), () => handlers.onRetryStep(turn, step), {
-          "data-retry-step": String(step.index),
-        }),
+      step.status === "error" && unresolvedFiles(turn).includes(raw) &&
+        retryButton(turn, raw, "btn-outline btn-small", { "data-retry-step": String(raw.index) }),
     ),
   );
   if (run) {
@@ -1136,7 +1168,8 @@ export function openDeliverables(conv, tools) {
       f && file.name !== name && file.name, d.team && t("deliv.team"),
       file && t("cx.deliv.answer", { n }),
       file?.workbook_too_large && t("cx.deliv.download"),
-      file && !file.data && t(file.error === "too_large" ? "files.toolarge" : "deliv.lost"),
+      file && (handlers.fileState?.has(file) ? t(handlers.fileState.get(file)) :
+        !file.data && t(file.error === "too_large" ? "files.toolarge" : "deliv.lost")),
     ].filter(Boolean).join(" · ");
     const show = () => {
       drawAll(); // the first exchanges of long chats may not have been drawn yet
@@ -1148,7 +1181,7 @@ export function openDeliverables(conv, tools) {
     const open = d.aid ? () => lazy.load().then(m => state.conv === conv && m.canvas.open(d.aid))
       : f?.sheet || f?.review;
     const action = t(open ? "cx.deliv.open" : "deliv.show");
-    const row = h("li", { class: "deliv-item" },
+    const row = h("li", { class: "deliv-item", "data-output": d.id },
       h("button", {
         class: "deliv-main", type: "button", "data-deliv": open ? "open" : "show",
         title: d.at > 1e11 ? `${action} · ${fmtDate(d.at)}` : action,
@@ -1166,6 +1199,12 @@ export function openDeliverables(conv, tools) {
   });
   const ul = h("ul", { class: "deliv-list" }, rows.map(r => r.row));
   const status = h("p", { class: "hint", role: "status", text: list.length ? "" : t("deliv.empty") });
+  // A slow local restore can finish while someone is filtering the list.
+  const active = document.activeElement;
+  const prior = body.querySelector("input");
+  const key = active.closest(".deliv-item")?.dataset.output;
+  const scroll = body.querySelector("ul")?.scrollTop;
+  let next;
   body.replaceChildren();
   if (list.length > 4) {
     const label = t("cx.deliv.search");
@@ -1182,6 +1221,12 @@ export function openDeliverables(conv, tools) {
       status.textContent = n ? `${n} / ${list.length}` : t("cx.deliv.none");
     });
     body.append(h("label", { class: "deliv-search" }, icon("search"), search));
+    if (prior) {
+      search.value = prior.value;
+      search.setSelectionRange(prior.selectionStart, prior.selectionEnd);
+      search.dispatchEvent(new Event("input"));
+      if (active === prior) next = search;
+    }
   }
   body.append(ul, status);
   if (!state.busy && !$("composer-input").value.trim())
@@ -1189,6 +1234,12 @@ export function openDeliverables(conv, tools) {
   if (!dialog.open) {
     dialog.returnTo = document.activeElement;
     dialog.showModal();
+  } else {
+    const same = rows.find(r => !r.row.hidden && r.row.dataset.output === key);
+    const area = same?.row || (!key && body);
+    if (area && active.dataset.deliv) next = area.querySelector(`[data-deliv="${CSS.escape(active.dataset.deliv)}"]`);
+    (next || same?.row.querySelector("button"))?.focus({ preventScroll: true });
+    if (scroll) ul.scrollTop = scroll;
   }
 }
 
@@ -1232,14 +1283,14 @@ function renderFiles(turn) {
       const title = p.title || (/^[\p{L}\p{M}\d ._()-]{1,120}$/u.test(file.name) ? file.name : name);
       const en = state.prefs.lang === "en";
       const slideCount = p.v === 2 ? p.total || 0 : (p.slides || []).length;
+      const sections = p.kind === "document" && (p.v === 2
+        ? (p.blocks || []).filter(b => b?.k === "h" && b.l === 1).length : p.sections?.length || 0);
       const meta =
         p.pages?.length ? (p.total || p.pages.length) + ((p.total || p.pages.length) === 1 ? " page" : " pages") :
         p.kind === "slides"
           ? (slideCount===1 ? (en ? "1 slide" : "1 diapositive") : t("files.slides", { n:slideCount }))
           : p.kind === "document"
-            ? t("files.sections", {
-                n: p.v === 2 ? (p.blocks || []).filter((b) => b && b.k === "h" && b.l === 1).length : (p.sections || []).length,
-              })
+            ? (sections === 1 ? "1 section" : t("files.sections", { n: sections }))
             : p.kind === "sheet"
               ? [
                   t("files.rows", { n: p.total_rows || 0 }),
@@ -1276,6 +1327,8 @@ function renderFiles(turn) {
           h(
             "div",
             { class: "card-title" },
+            file.recoveredByRetry && file.data && !file.nativeEdit &&
+              h("p", { class: "step-repairs", "data-recovered": "" }, icon("check"), t("retry.recovered")),
             h("p", { class: "card-name", text: title, title }),
             h("p", {
               class: "card-meta",
@@ -1291,6 +1344,9 @@ function renderFiles(turn) {
               })
             : null,
         ),
+        handlers.fileState?.has(file) ?
+          h("p", { class: "card-note", role: "status", [file.data ? "data-local-only" : "data-restoring"]: "" },
+            icon("info"), t(handlers.fileState.get(file))) :
         !file.data &&
           h(
             "p",
@@ -2166,9 +2222,9 @@ function renderError(turn, isLast) {
   const calm = code === "waking" || down;
   const config = CONFIG_ERRORS.has(code);
   const http = /^http_(\d+)$/.exec(code);
-  const gone = code === "dropped" && turn.resume?.gone;
+  const gone = code === "turn_gone" || (code === "dropped" && turn.resume?.gone);
   const received = gone && turn.answer?.stop_reason === "answer";
-  const text = gone ? t("rs.gone") : down
+  const text = gone ? t("rs.gone") : code === "dropped" && !state.online ? t("toast.offline") : down
     ? t(ownDown ? "error.pause.own" : "error.pause")
     : http
       ? Number(http[1]) >= 502 && Number(http[1]) <= 504
@@ -2179,8 +2235,7 @@ function renderError(turn, isLast) {
       : code === "rate_limited" && turn.error.cause === "concurrency_limit"
         ? t("error.concurrency_limit") // answers already running from this network: not « too many requests »
         : errorText(code, t, turn.mode);
-  // the server's own sentence (often English, for an administrator) is only a technical detail; for the hosted
-  // model, where the visitor can do nothing about it, it is not shown at all
+  // Keep the diagnostic folded.
   const raw =
     gone || (down && turn.mode !== "user") // only one's own server's administrator can act on its sentence
       ? ""
@@ -2191,7 +2246,7 @@ function renderError(turn, isLast) {
       ? h("p", { class: "notice-steps", text: t(done === 1 ? "error.steps.one" : "error.steps.many", { n: done }) })
       : null;
   const waiting = state.waitTurn === turn.id;
-  // the connection dropped while the server went on with the answer (docs/RESUME.md): « Reprendre » reads it on
+  // Resume reads the saved stream. Continue generates a new suffix.
   const live = isLast && !busyNow() && state.online !== false && !!handlers.canResume?.(turn);
   const resume = isLast && !busyNow() && !calm && !config && state.online !== false && continuable(turn) && !live;
   const until = turn.error.retryAt && turn.error.retryAt > Date.now() ? turn.error.retryAt : 0;
@@ -2275,14 +2330,11 @@ function renderError(turn, isLast) {
         button("btn-outline btn-small", "play", t("rs.resume"), () => handlers.onResumeTurn(turn), {
           "data-act": "resume-turn",
         }),
-      // the words already written are kept: « Continuer » picks them up (first, outlined: .notice-error .btn keeps
-      // the ink colour), « Réessayer » starts over (quiet)
       resume &&
         button("btn-outline btn-small", "send", t("cx.continue"), () => handlers.onContinue(turn), {
           "data-act": "continue",
         }),
-      // any failed turn can be tried again, even after later messages (« ‹ 1/2 › »); never when the cause is the
-      // configuration (it would fail the same way), and secondary when the model is paused
+      // Retry starts over.
       !busyNow() &&
         !config &&
         button(
@@ -2290,7 +2342,7 @@ function renderError(turn, isLast) {
           "retry",
           t("turn.retry"),
           () => handlers.onRetry(turn),
-          { "data-act": "retry", ...(until ? { disabled: "" } : {}) },
+          { "data-act": "retry", disabled: !!until || (isLast && !state.online) },
         ),
     ),
   );
@@ -2505,13 +2557,16 @@ function widgetsFor(turn, entry, { held = false } = {}) {
   const list = (held ? cards.filter((w) => !w || w.type !== "terminal") : threadCards(cards)).filter(w => !captured(w));
   if (!list.length || !heavy()) return null;
   // a page found older than its server (state.stale) draws them again: a card it cannot draw says so
-  if (entry.widgetsOf !== cards || entry.widgetsHeld !== held || entry.widgetsStale !== state.stale) {
+  // A slow local restore can outlast the image card's initial lookup.
+  const pending = turn.files?.some(f => handlers.fileState?.has(f));
+  if (entry.widgetsOf !== cards || entry.widgetsHeld !== held || entry.widgetsStale !== state.stale || entry.pending !== pending) {
+    entry.pending = pending;
     entry.widgetsOf = cards;
     entry.widgetsHeld = held;
     entry.widgetsStale = state.stale;
     // the answer's cards are most often the early ones again: the same cards keep their DOM (and its state: an
     // open full screen, an expanded list); others are drawn again and take over a full screen left open
-    const key = JSON.stringify(list) + state.stale;
+    const key = JSON.stringify(list) + state.stale + pending;
     if (key !== entry.widgetsKey) {
       entry.widgetsKey = key;
       const old = entry.widgets;
@@ -2707,8 +2762,19 @@ function fillAssistant(el, turn, isLast) {
   if (hasText) paintMarkdown(turn, entry);
   const mode = turn.mode || activeMode();
   const planEl = renderPlan(turn);
-  // a failed answer says it once (C8): the error card is the one alert, the checklist above it turns neutral grey
-  // and folded (still there to open; the card itself says how many steps were done)
+  const pending = unresolvedFiles(turn);
+  const missing = pending.filter(s => s.status === "error");
+  const left = turn.plan?.items?.filter(i => i.status !== "done");
+  const warning = planEl?.querySelector(".tplan-missing");
+  if (warning && left?.length === 1) {
+    const sameKind = pending.filter(s => s.tool === "make_" + left[0].kind);
+    const drafts = sameKind.filter(s => s.status === "empty");
+    // Retry cards already name their own file.
+    if (drafts.length === 1 && fileTitle(drafts[0]))
+      warning.querySelector("span").textContent = t("plan.draft.empty", { title: fileTitle(drafts[0]).slice(0, 140) });
+    else if (!drafts.length && sameKind.length) warning.remove();
+  }
+  // A failed answer has one alert. Keep its checklist folded.
   const planBox = turn.status === "error" ? planEl?.querySelector("details.tplan") : null;
   if (planBox) {
     planBox.classList.add("tplan-failed");
@@ -2831,7 +2897,7 @@ function fillAssistant(el, turn, isLast) {
     !calm && (!turn.crew || turn.crew.done || turn.live?.state === "waking") && liveLine(turn),
     renderConfirm(turn),
     renderSources(turn),
-    renderFailedFiles(turn),
+    ...missing.map(s => renderFailedFile(turn, s)),
     renderFiles(turn),
     renderEmail(turn),
     renderError(turn, isLast),
@@ -2973,6 +3039,10 @@ function birdMark() {
 
 let editingTurn = null; // the question being edited in place, if any
 
+export function endEdit(turn) {
+  if (editingTurn === turn) editingTurn = null;
+}
+
 /** Edit the question turns[i] in place (the last one by default): the bubble becomes an editor. */
 export function editUser(turn) {
   if (state.busy || !turn || turn.role !== "user") return;
@@ -3000,11 +3070,11 @@ function renderUser(turn, i) {
       { class: "turn turn-user is-editing" },
       h("h2", { class: "sr-only", text: t("turn.you") }),
       inlineEditor(turn.content, {
-        keeps: files,
+        note: handlers.missingPhoto?.(turn) ? t("cx.edit.photo") : files && t("cx.edit.keeps"),
         onCancel: done,
         onSend: (text) => {
           editingTurn = null;
-          handlers.onEditSend(i, text);
+          if (handlers.onEditSend(i, text) === false) editingTurn = turn;
         },
       }),
     );
@@ -3140,6 +3210,16 @@ function pagerFor(turns, i, onSwitch) {
 let rendered = new WeakMap();
 let renderedFor = "";
 
+// Keep the editor. Redraw the focused answer in place so fillAssistant restores the same action.
+function resetRendered() {
+  const edit = rendered.get(editingTurn);
+  const el = document.activeElement?.closest?.(".turn-bird");
+  const turn = el && state.conv?.turns.find(t => rendered.get(t)?.el === el);
+  rendered = new WeakMap();
+  if (edit?.el.isConnected) rendered.set(editingTurn, edit);
+  if (turn) rendered.set(turn, { el });
+}
+
 /** Everything outside the turns a drawing reads: when it changes, every turn is drawn again. */
 function globalKey() {
   let prefs = "";
@@ -3177,9 +3257,12 @@ const altsKey = (key, value) =>
 
 /** The data a turn is drawn from, as a string; null when it cannot be reused (live, in the canvas, or unreadable). */
 export function turnKey(turn, i, isLast, editing = false) {
+  // A restored thumbnail changes the bubble, not the live draft in its place.
+  if (editing && !turn.hidden) return `edit:${i}`;
+  if (turn.files?.some(f => handlers.fileState?.has(f))) return null;
   if (turn.role === "assistant" && (turn.status !== "done" || turn.canvasLive || turn.answer?.canvas)) return null;
   try {
-    return `${i}|${isLast ? 1 : 0}|${editing ? 1 : 0}|${JSON.stringify(turn, altsKey)}`;
+    return `${i}|${isLast ? 1 : 0}|${JSON.stringify(turn, altsKey)}`;
   } catch {
     return null;
   }
@@ -3274,7 +3357,7 @@ export function renderConversation() {
   for (const id of cache.keys()) if (!keep.has(id)) cache.delete(id);
   const g = globalKey();
   if (g !== renderedFor) {
-    rendered = new WeakMap();
+    resetRendered();
     renderedFor = g;
   }
   const busy = !!state.busy;
@@ -3348,7 +3431,7 @@ export function updateStream(turn) {
 
 export function forgetRendered() {
   cache.clear();
-  rendered = new WeakMap();
+  resetRendered();
 }
 
 // — export as Markdown

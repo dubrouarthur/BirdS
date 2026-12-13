@@ -50,6 +50,35 @@ test("a link to another page of the site opens that page in the preview; an addr
   assert.ok(cc.bundle(doc, { page: "nope.html" }).html.includes("<title>Accueil</title>"));
 });
 
+test("page-specific scripts and styles stay on their pages, implicit project files work everywhere", () => {
+  const site = { code: { files: [
+    { name: "index.html", text: '<link rel="stylesheet" href="css/global.css">' },
+    { name: "pages/archive.html", text: '<link href="/css/global.css" rel="stylesheet">' +
+        '<link rel="stylesheet" href="../css/archive.css?v=4"><script src="./archive.js#test"></script>' },
+    { name: "css/global.css", text: "header{background:orange}" },
+    { name: "css/archive.css", text: "header{background:black}" },
+    { name: "pages/archive.js", text: "archive()" },
+    { name: "tokens.css", text: ":root{--accent:orange}" },
+    { name: "implicit.js", text: "common()" },
+  ] } };
+  const start = cc.bundle(site);
+  const next = cc.bundle(site, { page: "pages/archive.html" });
+  assert.doesNotMatch(start.html, /archive\(\)|background:black/);
+  assert.match(next.html, /background:black/);
+  assert.match(next.html, /archive\(\)/);
+  for (const result of [start, next]) {
+    assert.match(result.html, /background:orange/);
+    assert.match(result.html, /--accent:orange/);
+    assert.match(result.html, /common\(\)/);
+    assert.doesNotMatch(result.html, /console\.warn/);
+    assert.equal(result.html.match(/background:orange/g).length, 1);
+  }
+  assert.equal(cc.linkedPage(site, "/pages/archive.html"), "pages/archive.html");
+  assert.equal(cc.linkedPage(site, "../index.html#start", "pages/archive.html"), "index.html");
+  for (const path of ["../../index.html", "//example.com/index.html", "https://example.com/index.html"])
+    assert.equal(cc.linkedPage(site, path, "pages/archive.html"), null);
+});
+
 test("canvas.js binds a page to its project only with a project id of the store's shape", async () => {
   const src = readFileSync(new URL("../../birds/web/static/canvas.js", import.meta.url), "utf8");
   assert.ok(src.includes("export function projectOf(ev)"));

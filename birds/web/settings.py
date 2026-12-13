@@ -384,7 +384,7 @@ class Settings:
     max_tokens: int = 1536  # per generation: a full make_slides call needs room
     max_inline_file_bytes: int = 3_000_000
     # time
-    max_seconds: float = 240.0  # agent budget for one request; keep it below the function's maxDuration
+    max_seconds: float = 260.0  # 300 s hosting limit less 15 s overrun and 25 s for admission and stream close
     heartbeat_seconds: float = 10.0
     # a stream whose worker is still busy this long past max_seconds ends with « timeout » (a third-party call that
     # ignores the budget must not hold the connection until the platform cuts it)
@@ -623,7 +623,7 @@ class Settings:
             api_test_key_hashes=tuple(h.strip().lower() for h in (get("BIRD_API_TEST_KEY_HASHES") or "").split(",")
                                       if h.strip()),  # fmt: skip
             image_ttl=_num(get("BIRD_IMAGE_TTL"), 7 * 86400.0, float, 60.0),
-            max_seconds=_num(get("BIRD_MAX_SECONDS"), 240.0, float, 5.0),
+            max_seconds=_num(get("BIRD_MAX_SECONDS"), 260.0, float, 5.0),
             chat_streams_per_client=_num(get("BIRD_CHAT_STREAMS"), 3, int, 1),
             signing_secret=key,
             signing=signing,

@@ -6928,7 +6928,8 @@ function onFrameMessage(e) {
     // a link to another page of the site (a project of several pages): the preview opens that page
     const link = e.data.level === "info" && /^link: /.test(String(e.data.text || ""));
     const held = link && frame === [...view.frames.keys()].at(-1) ? art(view.aid) : null;
-    const target = held ? cc.linkedPage(current(held), String(e.data.text).slice(6, 300)) : null;
+    const target = held ? cc.linkedPage(current(held), String(e.data.text).slice(6, 300),
+      view.page?.aid === held.aid ? view.page.name : null) : null;
     if (target) {
       view.page = { aid: held.aid, name: target };
       render();

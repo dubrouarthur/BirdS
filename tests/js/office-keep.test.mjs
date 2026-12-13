@@ -9,6 +9,38 @@ const conv = { id: "c1" };
 const turn = { id: "t1", role: "assistant" };
 const data = "A".repeat(KEEP_FILE_B64 + 4);
 
+test("a failed IndexedDB open affects only that attempt and a pending upgrade cannot cause a retry loop", async t => {
+  const store = await import("../../birds/web/static/keep.js?reopen");
+  let attempts = 0, closed = 0, request;
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
+  t.after(() => {
+    if (descriptor) Object.defineProperty(globalThis, "indexedDB", descriptor);
+    else delete globalThis.indexedDB;
+  });
+  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: {
+    open() {
+      if (++attempts === 1) throw new DOMException("Test", "SecurityError");
+      request = { result: { close() { closed++; } } };
+      return request;
+    },
+  } });
+  const write = () => store.keepGenerated(conv, turn, { name: "Budget.docx", data });
+  assert.deepEqual(await Promise.all([write(), write()]), [false, false]);
+  assert.equal(attempts, 1);
+  const pending = write();
+  assert.equal(attempts, 2);
+  request.onblocked();
+  assert.equal(await pending, false);
+  assert.equal(await write(), false);
+  assert.equal(attempts, 2);
+  request.onsuccess();
+  assert.equal(closed, 1);
+  const retry = write();
+  assert.equal(attempts, 3);
+  request.onerror();
+  assert.equal(await retry, false);
+});
+
 test("stale tabs retain native revisions in their own conversation and turn only", () => {
   const file = { name: "R-v2.pptx", nativeEdit: true, data: "AAAA" };
   const source = { name: "R.pptx", data: "AAAA" };
@@ -46,6 +78,24 @@ test("large Office revisions get unique keys synchronously even if IndexedDB is 
     assert.equal(K.generatedKey(turn, { name, localRevision: "../" }), "");
     assert.equal(K.generatedKey({ ...turn, shared: true }, original), "");
   }
+});
+
+test("a large generated PDF keeps a separate local key per version and never syncs its bytes", async () => {
+  const file = { name: "Rapport.PDF", mime: "application/pdf", data: "JVBERi0" + data };
+  const other = { ...file };
+  for (const sample of [file, other]) {
+    assert.equal(await K.keepGenerated(conv, turn, sample), false); // no IndexedDB in Node
+    const stored = { ...sample, data: null };
+    assert.ok(K.generatedKey(turn, stored));
+    assert.equal(K.generatedKey(turn, { ...stored, mime: "text/plain" }), "");
+    assert.equal(K.generatedKey(turn, { ...stored, name: "Rapport.pdf.exe" }), "");
+    assert.deepEqual(slimForSync({ turns: [{ ...turn, files: [stored] }] }).turns[0].files, []);
+  }
+  assert.notEqual(K.generatedKey(turn, file), K.generatedKey(turn, other));
+  const fresh = { ...file, localRevision: undefined };
+  assert.equal(await K.keepGenerated({ ...conv, temp: true }, turn, fresh), false);
+  assert.equal(await K.keepGenerated(conv, { ...turn, shared: true }, fresh), false);
+  assert.equal(fresh.localRevision, undefined);
 });
 
 test("temporary and shared files stay out of the store, old image keys remain valid", async () => {

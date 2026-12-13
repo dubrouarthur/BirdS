@@ -105,6 +105,66 @@ def test_excel_footer_has_room_above_page_edge(tmp_path):
     assert 72 * (ws.page_margins.bottom - ws.page_margins.footer) >= 1.5 * ws.oddFooter.left.size
 
 
+@pytest.mark.parametrize("lang", ["fr", "en"])
+def test_native_print_layout_counts_wrapped_lines_without_changing_cells(tmp_path, lang):
+    book = Book("Maintenance", lang=lang, folder=str(tmp_path))
+    sheet = book.sheet("Suivi")
+    task = "Intervention" if lang == "fr" else "Work order"
+    hours = "Heures" if lang == "fr" else "Hours"
+    cost = "Coût" if lang == "fr" else "Cost"
+    note = "Préparer les plans\nVérifier la pose\nRanger" if lang == "fr" else "Draw plans\nCheck the fit\nClean up"
+    rows = [[f"R{i:03d}", note, 6, f"=[{hours}]*40"] for i in range(36)]
+    header = ["Site", task, hours, cost]
+    sheet.table("Sites", header, rows, formats={cost: "eur"}, total={cost: "sum"}, widths={task: 30})
+    book.sheet("Compact").table("Brief", header, [[r[0], "Maintenance", *r[2:]] for r in rows])
+    ws, compact = load_workbook(book.save()).worksheets
+    assert ws.sheet_properties.pageSetUpPr.fitToPage
+    assert ws.page_setup.fitToWidth == 1 and ws.page_setup.fitToHeight == 0
+    assert ws.print_title_rows == "$4:$4" and ws.freeze_panes == "C5"
+    assert ws.tables["Sites"].ref == "B4:E40" and ws.column_dimensions["C"].width == 30
+    assert ws["C5"].value == note and ws["E40"].value == "=D40*40"
+    assert ws["E41"].value == "=SUM(E5:E40)" and compact.page_setup.fitToHeight == 1
+
+
+def test_long_sheet_repeats_only_the_header_that_applies_to_every_page(tmp_path):
+    book = Book("Planning", folder=str(tmp_path))
+    rows = [[f"S{i:03d}", 3] for i in range(120)]
+    book.sheet("Sites").table("Visites", ["Site", "Durée"], rows)
+    mixed = book.sheet("Mixte")
+    mixed.table("Planning", ["Site", "Durée"], rows)
+    mixed.table("Achats", ["Matériel", "Coût"], [["Bois", 35]])
+    single, multiple = load_workbook(book.save()).worksheets
+    assert single.print_title_rows == "$4:$4"
+    assert multiple.print_title_rows is None
+
+
+def test_native_print_titles_skip_key_figures_and_keep_explicit_print_choices(tmp_path):
+    book = Book("Planning", folder=str(tmp_path))
+    rows = [[f"S{i:03d}", 3] for i in range(120)]
+    overview = book.sheet("Suivi")
+    overview.kpis([("Durée totale", "=SUM(Visites[Durée])", "hours")])
+    overview.table("Visites", ["Site", "Durée"], rows)
+    custom = book.sheet("Détail")
+    custom.table("Annexe", ["Site", "Durée"], rows)
+    custom.ws.print_title_rows = "1:2"
+    custom.ws.page_setup.orientation = "landscape"
+    custom.ws.page_setup.fitToWidth = 2
+    custom.ws.page_setup.fitToHeight = 1
+    summary, detail = load_workbook(book.save()).worksheets
+    assert summary.print_title_rows == "$7:$7" and summary["B7"].value == "Site"
+    assert summary["B5"].value == "=SUM($C$8:$C$127)"
+    assert detail.print_title_rows == "$1:$2" and detail.page_setup.orientation == "landscape"
+    assert detail.page_setup.fitToWidth == 2 and detail.page_setup.fitToHeight == 1
+
+
+def test_multiline_input_notes_paginate_with_their_own_headings(tmp_path):
+    book = Book("Hypothèses", folder=str(tmp_path))
+    book.inputs("Taux", [(f"taux_{i}", f"Service {i}", .02, "pct", "Taux fixe\nAnnuel\nHors taxes") for i in range(24)])
+    ws = load_workbook(book.save()).active
+    assert ws.page_setup.fitToHeight == 0 and ws.print_title_rows == "$4:$4"
+    assert ws["C28"].value == .02 and ws["D28"].value == "Taux fixe\nAnnuel\nHors taxes"
+
+
 def test_birdsheet_wraps_in_requested_width_without_shrinking_other_tables(tmp_path):
     book = Book("Suivi", folder=str(tmp_path))
     sheet = book.sheet("Travaux")

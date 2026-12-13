@@ -29,6 +29,10 @@ async function check(browser, previews, lang, width) {
   page.setDefaultTimeout(7500);
   const errors = [], external = [];
   page.on("pageerror", e => errors.push(e.message));
+  // Exercise the longest toolbar on phones even when headless Chromium has no local voices.
+  if (mobile) await page.addInitScript(() => Object.defineProperty(window, "speechSynthesis", { value: {
+    getVoices: () => ["fr-FR", "en-GB"].map(lang => ({ localService: true, lang })), cancel() {},
+  }}));
   await page.addInitScript(lang => localStorage.setItem("bird.prefs", JSON.stringify({ lang, welcomed: true })), lang);
   await page.route("**/*", route => {
     const url = new URL(route.request().url());
@@ -76,7 +80,31 @@ async function check(browser, previews, lang, width) {
   assert.equal(await page.locator(".mod-pagecheck").count(), 0);
   assert.equal(await card.locator('img[src^="blob:"]').count(), 3);
   assert.ok(await card.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  // During the entrance translation a 44px button can measure 43.99997px across
+  // a subpixel boundary. Check the final hit area without rounding or relaxing it.
+  await card.evaluate(el => Promise.allSettled(el.closest(".turn-bird").getAnimations()
+    .filter(a => a.animationName === "fx-turn").map(a => a.finished)));
   await shot("activity");
+  if (mobile) {
+    const boxes = await page.locator(".turn-bird .actions-row button:visible").evaluateAll(buttons =>
+      buttons.map(button => {
+        const { x, y, width, height } = button.getBoundingClientRect();
+        return { x, y, width, height };
+      }));
+    assert.equal(boxes.length, 7);
+    assert.ok(boxes.every(b => b.width >= 44 && b.height >= 44 && b.x >= 0 && b.x + b.width <= width),
+      `Touch targets at ${width}px: ${JSON.stringify(boxes)}`);
+    assert.ok(boxes.every(b => Math.abs(b.y - boxes[0].y) < 1), JSON.stringify(boxes));
+  }
+  const more = page.locator('.turn-bird .actions-row [data-act="more"]').first();
+  await press(more);
+  const menu = page.locator(".turn-bird .actions-row [role=menu]:visible");
+  const bounds = await menu.boundingBox();
+  assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width);
+  await shot("menu");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.activeElement?.dataset.act === "more");
+  assert.equal(await menu.count(), 0);
   await press(toggle);
   assert.ok(!(await button.isVisible()));
   await press(toggle);

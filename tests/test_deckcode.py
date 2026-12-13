@@ -6,23 +6,19 @@ import io
 import json
 import os
 import shutil
-import socket
 import subprocess
 import sys
-import tempfile
-import time
 from pathlib import Path
 
-import httpx
 import pytest
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 
 from birds.harness import agentfirst, deckcode, deckrender, guard
 from birds.harness.config import Config, Context
+from tests.fixtures.local_runner import office_runner
 
-ROOT = Path(__file__).resolve().parents[1]
-TOKEN = "test-token-0123456789abcdefgh"
+cfg = office_runner
 
 SCRIPT = """from birddeck import Deck
 d = Deck("Résultats du trimestre", subtitle="Une PME qui grandit : CA, marge et clients", theme="modern")
@@ -37,35 +33,6 @@ d.two_columns("Ce qui a porté le trimestre", ("Moteurs", ["Trois nouveaux clien
 d.closing("À retenir", ["CA de 2,4 M€, +12 %", "Marge de 18 %"], call="Valider le plan 2027")
 d.save()
 """
-
-
-def _port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
-@pytest.fixture(scope="module")
-def cfg(tmp_path_factory):
-    # the runner's sandbox user must be able to walk to its folder (pytest's own tmp root is private to root)
-    work, port = Path(tempfile.mkdtemp(prefix="bird-deck-runner-")), _port()
-    work.chmod(0o755)
-    env = {"PATH": os.environ.get("PATH", ""), "RUNNER_TOKEN": TOKEN, "RUNNER_WORK": str(work), "PORT": str(port)}
-    p = subprocess.Popen([sys.executable, "-I", str(ROOT / "deploy/runner/runner.py")], env=env,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # fmt: skip
-    url = f"http://127.0.0.1:{port}"
-    for _ in range(100):
-        try:
-            if httpx.get(url + "/healthz", timeout=1).status_code == 200:
-                break
-        except httpx.HTTPError:
-            time.sleep(0.1)
-    else:
-        p.kill()
-        pytest.skip("the runner did not start here")
-    yield Config(workspace=tmp_path_factory.mktemp("ws"), audit_file=None, runner_url=url, runner_token=TOKEN)
-    p.kill()
-    shutil.rmtree(work, ignore_errors=True)
 
 
 class _Run:

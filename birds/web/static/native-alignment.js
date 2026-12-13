@@ -1,24 +1,8 @@
 import { sheet } from "./lazy.js";
+import { actions, alignObjects, arrange } from "./native-arrange.js";
+export { alignObjects };
 
-// Align within the selection's bounding box in slide coordinates, never against the page.
-const actions = ["left","center","right","top","middle","bottom"];
-export function alignObjects(items, action) {
-  const i=actions.indexOf(action);
-  if(i<0 || items.length<2 || items.some(b=>b.table || b.page!==items[0].page) ||
-     new Set(items.map(b=>b.id)).size!==items.length) return [];
-  const [axis,size]=i<3 ? ["x","w"] : ["y","h"];
-  const lo=Math.min(...items.map(b=>b[axis]));
-  const hi=Math.max(...items.map(b=>b[axis]+b[size]));
-  const changes=[];
-  for(const b of items) {
-    const at=lo+(hi-lo-b[size])*(i%3)/2;
-    if(!Number.isFinite(at) || b[size]<=0 || at < -1e-8 || at+b[size]>1+1e-8) return [];
-    if(Math.abs(at-b[axis])>1e-10) changes.push({id:b.id,[axis]:Math.min(1-b[size],Math.max(0,at))});
-  }
-  return changes;
-}
-
-export function alignmentTools({h,L,box,controls,info,stage,nodes,current,place,select,selected,apply}) {
+export function alignmentTools({h,L,box,controls,info,stage,nodes,current,place,select,selected,apply,geometry}) {
   sheet("native-alignment.css").catch(()=>{});
   const chosen=new Set(), hits=new Map();
   const title=L("Sélection multiple","Select multiple objects");
@@ -38,11 +22,14 @@ export function alignmentTools({h,L,box,controls,info,stage,nodes,current,place,
     group(L("Horizontalement","Horizontally"),0,L(["À gauche","Au centre","À droite"],["Left","Center","Right"])),
     group(L("Verticalement","Vertically"),3,L(["En haut","Au milieu","En bas"],["Top","Middle","Bottom"])));
   controls.append(toggle,menu);
+  const events=new AbortController();
+  const layout=arrange({h,L,controls,nodes,current,place,geometry,apply,chosen,hits,update,signal:events.signal});
   function update() {
+    layout.refresh();
     menu.disabled=chosen.size<2;
     info.textContent=menu.disabled ?
       L("Sélectionnez au moins deux objets.","Select at least two objects.") :
-      chosen.size+L(" objets · Alignement sur la sélection"," objects · Align within selection");
+      chosen.size+L(" objets · Glissez pour les déplacer ensemble"," objects · Drag to move together");
     for (const [id,hit] of hits) {
       hit.setAttribute("aria-pressed",String(chosen.has(id)));
       place(hit,current(id));
@@ -63,6 +50,7 @@ export function alignmentTools({h,L,box,controls,info,stage,nodes,current,place,
       const b=current(id);
       const name=L("Objet ","Object ")+(hits.size+1)+(b.text ? " · "+b.text.slice(0,70) : "");
       const hit=h("button",{type:"button",class:"na-hit","aria-label":name,onclick:()=>pick(id)});
+      layout.attach(hit,id);
       hits.set(id,hit);
       node.inert=true;
       slide.append(hit);
@@ -83,6 +71,7 @@ export function alignmentTools({h,L,box,controls,info,stage,nodes,current,place,
   }
   function stop() {
     if(!hits.size) return;
+    layout.reset();
     for(const [id,hit] of hits) {
       nodes.get(id).inert=false;
       hit.remove();
@@ -95,7 +84,6 @@ export function alignmentTools({h,L,box,controls,info,stage,nodes,current,place,
     toggle.textContent=L("Sélection","Select");
     select(null);
   }
-  const events=new AbortController();
   const listen=(el,event,handler)=>el.addEventListener(event,handler,{capture:true,signal:events.signal});
   listen(stage,"pointerdown",e=>{
     if(hits.size || !e.shiftKey || e.button!==0 || !e.isPrimary || e.target.closest(".ne-move,.ne-resize")) return;

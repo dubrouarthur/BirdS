@@ -65,7 +65,9 @@ def test_shrink_gives_up_reasoning_before_tool_results_and_the_persons_words():
     assert A.shrink_messages(msgs, 1) and all(m["reasoning_content"] == "" for m in older)
     assert all(len(m["content"]) > 6000 for m in msgs if m["role"] == "tool")
     assert A.shrink_messages(msgs, 1)  # then the tool results, as before
-    assert any(m["content"].endswith(A._SHRUNK_MARK) for m in msgs if m["role"] == "tool")
+    results = [m["content"] for m in msgs if m["role"] == "tool"]
+    assert all("characters cut" in r and r.endswith("x") and len(r) <= A.SHRUNK_RESULT for r in results[:-1])
+    assert len(results[-1]) > 6000
 
 
 def test_the_4b_template_replays_a_trimmed_reasoning_as_written():

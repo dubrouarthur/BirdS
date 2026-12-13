@@ -278,22 +278,22 @@
    },
    "choices": [
     {
-     "fr": "0,11 g de CO₂e",
-     "en": "0.11 g of CO₂e"
+     "fr": "0,11 g de CO₂",
+     "en": "0.11 g of CO₂"
     },
     {
-     "fr": "11 g de CO₂e",
-     "en": "11 g of CO₂e"
+     "fr": "11 g de CO₂",
+     "en": "11 g of CO₂"
     },
     {
-     "fr": "0,0011 g de CO₂e",
-     "en": "0.0011 g of CO₂e"
+     "fr": "0,0011 g de CO₂",
+     "en": "0.0011 g of CO₂"
     }
    ],
    "answer": 0,
    "why": {
-    "fr": "0,24 ÷ 1 000 × 473 ≈ 0,11 g, contre environ 0,007 g sur le réseau français.",
-    "en": "0.24 ÷ 1,000 × 473 ≈ 0.11 g, against about 0.007 g on the French grid."
+    "fr": "0,24 ÷ 1 000 × 473 ≈ 0,11 g de CO₂. Le facteur mondial d’Ember porte sur la production électrique.",
+    "en": "0.24 ÷ 1,000 × 473 ≈ 0.11 g of CO₂. Ember’s world factor covers electricity generation."
    },
    "id": "consomme-q11",
    "lesson": "carbone"

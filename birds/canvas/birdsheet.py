@@ -90,10 +90,10 @@ PLACEHOLDER = re.compile(
     r"(?i)\b(?:[àa]\s+(?:pr[ée]ciser|compl[ée]ter|chiffrer|d[ée]finir|confirmer|remplir)|tbd|todo|lorem ipsum|"
     r"xxx+)\b|\[[^\]]{0,40}\]$|^\s*\?\?\s*$")
 TEXT_NUMBER = re.compile(r"^\s*[+\-−]?\d[\d\s  .,]*\s?(?:€|k€|%|\$|£)\s*$")
-WORDS = {"fr": {"total": "Total", "inputs_head": ("Hypothèse", "Valeur", "Unité / note"), "page": "Page",
+WORDS = {"fr": {"total": "Total", "inputs_head": ("Hypothèse", "Valeur", "Note"), "page": "Page",
                 "inputs_note": "Les cellules bleues sont les hypothèses : modifiez-les, tout le classeur se "
                                "recalcule.", "source": "Source"},
-         "en": {"total": "Total", "inputs_head": ("Assumption", "Value", "Unit / note"), "page": "Page",
+         "en": {"total": "Total", "inputs_head": ("Assumption", "Value", "Note"), "page": "Page",
                 "inputs_note": "Blue cells are the assumptions: change them and the whole workbook recalculates.",
                 "source": "Source"}}  # fmt: skip
 _STRING = r'"(?:[^"]|"")*"'  # Excel escapes a double quote by doubling it
@@ -506,16 +506,38 @@ class _Sheet:
         if self.freeze:
             ws.freeze_panes = self.freeze
         ps = ws.page_setup
-        # the page's shape follows the sheet's: a wide table lies down, a tall sheet (charts below) stands
-        width_cm, height_cm = sum(self.widths.values()) * 0.2 + (9 if self.max_col > 8 else 0), self.row * 0.5
-        ps.orientation = "landscape" if width_cm > 1.15 * height_cm or width_cm > 30 else "portrait"
-        ps.paperSize = ws.PAPERSIZE_A4
-        # a sheet of a usual size prints (and previews) on one page; a long one keeps its width and runs on
-        ps.fitToWidth, ps.fitToHeight = 1, (1 if self.row <= 70 else 0)
-        ws.sheet_properties.pageSetUpPr.fitToPage = True
+        blocks = [block["kind"] for block in self.blocks]
+        # Charts can extend past the last populated row. Keep their reserved canvas together as before.
+        default = ws.sheet_format.defaultRowHeight
+        height = ws.max_row * default + sum((d.height or default) - default for d in ws.row_dimensions.values())
+        height_cm = self.row * 0.5 if "chart" in blocks else height * 2.54 / 72
+        width_cm = sum(self.widths.values()) * 0.2 + (9 if self.max_col > 8 else 0)
+        if ps.orientation is None:
+            ps.orientation = "landscape" if width_cm > 1.15 * height_cm or width_cm > 30 else "portrait"
+        if ps.paperSize is None:
+            ps.paperSize = ws.PAPERSIZE_A4
+        if ws.sheet_properties.pageSetUpPr.fitToPage is None:
+            ws.sheet_properties.pageSetUpPr.fitToPage = True
         ws.print_options.horizontalCentered = True
         ws.page_margins.left = ws.page_margins.right = 0.5
         ws.page_margins.top, ws.page_margins.bottom = 0.6, 0.6
+        # A few dozen wrapped rows can be several pages tall. Let Excel paginate vertically before
+        # fitting the height of a table to one A4 page would reduce 10 pt body text below 8 pt.
+        page_cm = 21 if ps.orientation == "landscape" else 29.7
+        printable = 72 * (page_cm / 2.54 - ws.page_margins.top - ws.page_margins.bottom)
+        if ps.fitToWidth is None:
+            ps.fitToWidth = 1
+        if ps.fitToHeight is None:
+            one_page = self.row <= 70 if "chart" in blocks else height * 0.8 <= printable
+            ps.fitToHeight = 1 if one_page else 0
+        # Excel repeats print titles across the whole sheet. Repeat only a single table's own headings,
+        # not its introductory KPIs, and never put one table's labels above another table.
+        if ps.fitToHeight == 0 and not ws.print_title_rows:
+            if blocks == ["inputs"]:
+                ws.print_title_rows = "4:4"
+            elif blocks in (["table"], ["kpis", "table"], ["text", "table"]):
+                top = self.book.tables[self.blocks[-1]["name"]]["top"]
+                ws.print_title_rows = f"{top}:{top}"
         # A default 0.5-inch footer leaves only 7.2 pt for an 8 pt line in Calc.
         ws.page_margins.footer = min(ws.page_margins.footer, 0.3)
         ws.oddFooter.left.text = self.book.title.replace("&", "&&")[:80] + " — &A"
@@ -716,24 +738,30 @@ class Book:
             if isinstance(value, str) and not value.startswith("=") and TEXT_NUMBER.match(value):
                 self.problems.append(f"{name}: input « {key} » = « {value} » is text: write the number, the format "
                                      "shows the unit")  # fmt: skip
-            s.ws.cell(r, 2, label).font = Font(name=FONT, size=10, color=c["ink"])
+            lc = s.ws.cell(r, 2, label)
+            lc.data_type = "s"
+            lc.font = Font(name=FONT, size=10, color=c["ink"])
+            lc.alignment = Alignment(vertical="center", wrap_text=True)
             vc = s.ws.cell(r, 3)
             self._formula(s, vc, value, None, None)
             vc.font = Font(name=FONT, size=10, bold=True, color="1F4ED8")
             vc.fill = _fill("FFF8DC")
             vc.number_format = self._fmt(f"{name}!C{r}", fmt)
-            vc.alignment = Alignment(horizontal="right")
-            unit = {"eur": "€", "eur2": "€", "keur": "k€", "pct": "%", "pct0": "%", "hours": "h"}.get(fmt, "")
-            nc = s.ws.cell(r, 4, " — ".join(x for x in (unit, note_) if x))
+            vc.alignment = Alignment(horizontal="right", vertical="center")
+            # The native number format already carries the unit. A note is always literal text.
+            nc = s.ws.cell(r, 4, note_)
+            nc.data_type = "s"
             nc.font = Font(name=FONT, size=9, color=c["muted"])
-            nc.alignment = Alignment(indent=1)
+            nc.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True, indent=1)
             for j in range(3):
                 s.ws.cell(r, 2 + j).border = Border(bottom=thin)
             ref = f"{quote_sheetname(s.name)}!$C${r}"
             self.names[key] = {"label": label, "cell": ref, "format": fmt}
             self.wb.defined_names[key] = DefinedName(key, attr_text=ref)
-            s._width(2, len(label) + 3)
-            s._width(4, len(note_) + len(unit) + 4)
+            s._width(2, _text_width(label) + 3)
+            s._width(4, _text_width(note_) + 5)
+            lines = max(_table_lines(label, s.widths[2]), _table_lines(note_, s.widths[4] - 3))
+            s.ws.row_dimensions[r].height = min(408, 14 * lines + 6)
         s._width(3, 16)
         s._width(4, len(head[2]) + 4)
         s.row = top + len(items) + 3

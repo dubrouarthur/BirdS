@@ -102,6 +102,7 @@ def _near_tool(raw: str, offered: set[str]) -> str:
 _JSON_IN_TAG = re.compile(r"<tool_call>\s*(?:```[a-z_]*\s*)?(\{.*?\})\s*(?:```\s*)?(?:</tool_call>|$)", re.S)
 # an output that starts as tool markup no parser here reads: never an answer to show (agent: malformed_output)
 RAW_CALL = re.compile(r"\s*(?:<tool_calls?>|<tool_response>|\{\s*\"tool_calls\"\s*:)")
+INCOMPLETE_BATCH = "incomplete JSON tool batch"
 _SMART_QUOTES = {0x201C: '"', 0x201D: '"', 0x2018: "'", 0x2019: "'", 0x00AB: '"', 0x00BB: '"'}
 # a fence that holds nothing but one JSON object (no language other than json / tool_call)
 _FENCE = re.compile(r"```(?:json|tool_call|tool)?[ \t]*\n?\s*(\{.*?\})\s*```", re.S)
@@ -227,6 +228,9 @@ def salvage_calls(
         if got and resolve_tool(got[0], offered)[0] in offered:
             calls.append({"name": got[0], "arguments": got[1]})
             cut = m.start() if cut is None else cut
+    # Never salvage a subset from a batch containing another unfinished or unknown call.
+    if calls and len(calls) != text.count("<tool_call>"):
+        return [], text, INCOMPLETE_BATCH
     if calls:
         return calls, text[:cut].strip(), "tool call written as JSON read"
     if code_ask or flagged:
@@ -253,6 +257,8 @@ def salvage_calls(
                 break
             calls.append({"name": got[0], "arguments": got[1]})
             cut, prev = (a if cut is None else cut), b
+        if calls and text[prev:].lstrip(" \t\r\n,;").startswith(("{", "<tool_call>", "<function=")):
+            return [], text, INCOMPLETE_BATCH
     if calls:
         return calls, text[:cut].strip(), "tool call written as JSON in the text read"
     m = next((m for m in _PY_CALL.finditer(text) if not _in_fence(text, m.start())), None)

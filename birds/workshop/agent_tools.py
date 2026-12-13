@@ -264,16 +264,28 @@ def atelier_tools(store, token: str, ws: Workspace, *, lang: str = "fr", on_comm
             return start_task(command, directory, args)
         facts_max = float((ws.st.get("facts") or {}).get("timeout_s") or 600)
         wall = min(timeout_of(args), facts_max)
+        # A disconnect can leave files on the machine. Invalidate the previous check before dispatch.
+        check = {"command": command, "head": st.get("head"), "ok": False, "unverified": True}
+        if directory:
+            check["directory"] = directory
+        st["last_run"] = check
         ran = ws.run(command, directory=directory, timeout_s=wall, on_output=live.get("on_output"))
         got, saved = ran["got"], ran["saved"]
+        check["head"] = ran["head"]
+        cg._require_exit(got)
         out, err = str(got.get("stdout") or ""), str(got.get("stderr") or "")
         code = got.get("exit_code")
         answer = workmod.exit_one_answer(command) if code == 1 and not got.get("timed_out") else None
-        failed = bool(got.get("timed_out")) or (code not in (0, None) and answer is None)
+        failed = bool(got.get("timed_out")) or (code != 0 and answer is None)
         error = (err[-700:] + "\n" + out[-800:]).strip() if failed else ""
-        st["last_run"] = {"command": command[:300], "ok": not failed, "exit": code, "head": ran["head"],
-                          "timed_out": bool(got.get("timed_out")), "error": error,
-                          **({"answer": answer} if answer else {})}  # fmt: skip
+        # The end gate can execute this receipt. Never substitute the shortened command shown on a card.
+        check.update(complete=True, ok=not failed, exit=code, timed_out=bool(got.get("timed_out")), error=error)
+        if answer:
+            check["answer"] = answer
+        # "ok" describes the process. A write cannot verify the resulting revision, and replaying
+        # it could duplicate changes even when the harvest only partly succeeded.
+        if not ran.get("harvest_error") and not (saved and (saved.sha or saved.skipped or saved.conflicts)):
+            del check["unverified"]
         files = [*(saved.changed if saved else []), *(f"−{p}" for p in (saved.removed if saved else []))][:12]
         card = terminal_card(command, got, files, "sh")
         imgs = pictures(saved)

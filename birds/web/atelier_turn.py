@@ -11,6 +11,7 @@ import time
 from types import SimpleNamespace
 
 from birds import workshop
+from birds.canvas.gitrepo import GitError
 from birds.engine import extras, modes, session, skills, voice
 from birds.envs import public_web, route
 from birds.harness import guard, runner
@@ -40,6 +41,10 @@ class _Checks:
         self.pending = {}
         self.failures = {}
         self._keys = {}
+        self._plans = {}
+        self._foreground = set()
+        self._shell_edits = set()
+        self.ran_command = False
         self.recovered = False
         self.wrote = False
 
@@ -69,7 +74,9 @@ class _Checks:
         return tool, hashlib.sha256(raw.encode("utf-8", "surrogatepass")).digest()
 
     def record_start(self, index, tool, args):
-        # Called before clipping. Keep only the identity, until the corresponding step is observed.
+        # The display mapper clips lists at 80 entries. Count the full snapshot, never keep its text.
+        if tool == "todo_write":
+            self._plans[index] = atelier_plan.Progress.from_args(args)
         self._keys[index] = self._key({"index": index, "tool": tool, "arguments": args}, complete=True)
 
     def observe(self, event):
@@ -77,17 +84,36 @@ class _Checks:
         if status == "running":
             key = self._keys.pop(i, None) or self._key(event)
             self.pending[i] = key, self.failures.get(key)
+            if tool == "run_shell_command":
+                changes, runs = _shell_effect(event.get("arguments") or {})
+                if changes:
+                    self._shell_edits.add(i)
+                if runs:
+                    self._foreground.add(i)
             return
         key, prior = self.pending.pop(i, ((tool, i), None))
+        work = (event.get("info") or {}).get("work") or {}
+        can_verify = i in self._foreground and work.get("exit") == 0
+        changes = tool in engine.WRITE_TOOLS or i in self._shell_edits
+        self._foreground.discard(i)
+        self._shell_edits.discard(i)
         if status == "error":
-            work = (event.get("info") or {}).get("work") or {}
             self.failures[key] = i, event.get("code"), work.get("exit")
         elif status == "done":
-            self.wrote |= tool in engine.WRITE_TOOLS
+            if changes:
+                # Results already in flight cannot attest to a subsequent edit.
+                self.wrote |= tool in engine.WRITE_TOOLS
+                self.ran_command = False
+                self._foreground.clear()
+            self.ran_command |= can_verify
             # A success already in flight at the time of failure is not a retry.
             if prior and self.failures.get(key) == prior:
                 del self.failures[key]
                 self.recovered = True
+        if i in self._plans:
+            progress = self._plans.pop(i)
+            return progress if atelier_plan.Progress.accepted(event) else None
+        return atelier_plan.Progress.from_step(event)
 
     def incident(self, denied=0):
         """One bounded summary per turn, never individual tools, arguments, hashes, codes or paths."""
@@ -131,7 +157,10 @@ class _Checks:
         files = sum(tool in engine.WRITE_TOOLS for tool, _ in self.failures)
         if files:
             lines.append("Une modification de fichier a échoué." if fr else "A file change failed.")
-        if len(self.failures) > len(shell) + files:
+        plans = sum(tool == "todo_write" for tool, _ in self.failures)
+        if plans:
+            lines.append("Le plan n’a pas pu être mis à jour." if fr else "The plan could not be updated.")
+        if len(self.failures) > len(shell) + files + plans:
             lines.append("Une action de l’Atelier a échoué." if fr else "A workspace action failed.")
         if self.pending:
             lines.append("Le résultat d’une action reste inconnu." if fr else "An action returned no result.")
@@ -143,10 +172,46 @@ class _Checks:
         return " ".join(lines)
 
 
+_QUOTED = re.compile(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"")
+_INFO = re.compile(
+    r"(?:echo|printf|pwd|ls|cat|true|cd|whoami|which|head|tail|wc|find|tree|grep|rg|"
+    r"git\s+(?:status|log|branch|show|rev-parse)|\S+\s+(?:--version|--help|-V)|"
+    r"(?:npm|pnpm|yarn)\s+(?:ls|list)|(?:python[\d.]*\s+-m\s+)?pip3?\s+(?:list|freeze|show))(?=[\s<>]|$)")
+_WRITES = re.compile(
+    r"(?:cp|mv|rm|tee|touch|install|sed\s+(?:-i\S*|--in-place\S*)|git\s+(?:restore|checkout|reset)|"
+    r"(?:npm|pnpm|yarn)\s+(?:install|add|ci|i)|(?:python[\d.]*\s+-m\s+)?pip3?\s+install)(?=\s|$)")
+
+
+def _shell_effect(args):
+    """Recognize common writes and informational commands, not arbitrary scripts or test coverage.
+
+    Only the final command can supply a successful exit. Never use these hints for permissions.
+    """
+    command = args.get("command")
+    if not isinstance(command, str) or len(command) > engine.ARG_MAX:
+        return False, False  # a clipped command cannot attest to its final exit
+    edits, runs = False, False
+    # Exclude data (including here-document bodies) and descriptor duplication
+    # before considering separators. An output file is not a test result.
+    line = re.sub(r"\d?>&\d+", " ", _QUOTED.sub("arg", command.strip().rstrip(";")))
+    if "<<" in line:
+        line = line.partition("<<")[0]
+    for part in re.split(r"[;&|\n]+", line):
+        part = part.strip()
+        info = _INFO.match(part)
+        writes = _WRITES.match(part)
+        if writes or (info and ">" in part):
+            edits = True
+        runs = bool(part and not (writes or info))
+    return edits, runs and args.get("is_background", False) is False
+
+
 # Remove unsupported stock verdicts, preserving explanations, suggestions and code.
 _DONE = re.compile(
     r"^(?:terminé|fini|c[’']est fait|tout (?:fonctionne|est prêt)|done|completed|all done|everything works|"
-    r"(?:tous )?les tests (?:passent|ont réussi)|(?:all )?tests (?:pass(?:ed)?|are passing))"
+    r"(?P<tests>(?:tous )?les tests (?:passent|ont réussi|sont passés)|tests (?:réussis|passés)|"
+    r"(?:all )?tests (?:pass(?:ed)?|are passing))|"
+    r"(?P<checks>tout est passé|everything passed|(?:all )?checks (?:pass(?:ed)?|are passing)))"
     r"(?:\s*[*!.✅]+\s*|$)", re.I)
 _SAVED = re.compile(
     r"^(?:j[’']ai (?:ajouté|modifié|corrigé|enregistré|créé|mis à jour)|"
@@ -155,24 +220,38 @@ _SAVED = re.compile(
     r"(?:the )?files? (?:was |were |has been |have been )?saved)\b", re.I)
 
 
-def _without_verdict(text, *, unsaved):
+def _without_verdict(text, *, unsaved, only_unverified=False, page_checked=False):
     kept, fenced = [], False
+    unverified = False
     for line in text.splitlines():
         if line.lstrip().startswith(("```", "~~~")):
             fenced = not fenced
         elif not fenced:
             body = line.lstrip(" #*✅-")
-            # A denied edit may be followed by another stock verdict on the same
-            # line. Stop at the first explanation, never search inside it.
+            # A denied edit may be followed by another stock verdict on the same line.
             while body:
                 if hit := _DONE.match(body):
+                    if hit["tests"] or (hit["checks"] and not page_checked):
+                        unverified = True
                     line = body = body[hit.end():]
                 elif unsaved and _SAVED.match(body):
                     parts = re.split(r"(?<=[.!?])\s+", body, maxsplit=1)
                     line = body = parts[1] if len(parts) > 1 else ""
                 else:
                     break
+            # Keep the explanation before a standalone verdict. Don't parse quoted
+            # snippets, inline code or a qualified statement such as "tests passed before the edit".
+            if "`" not in line:
+                parts = re.split(r"(?<=[.!?])(?=[ \t])", line)
+                for i in range(1, len(parts)):
+                    claim = _DONE.fullmatch(parts[i].lstrip(" \t*✅"))
+                    if claim and (claim["tests"] or (claim["checks"] and not page_checked)):
+                        unverified = True
+                        parts[i] = ""
+                line = "".join(parts)
         kept.append(line)
+    if only_unverified and not unverified:
+        return text
     return "\n".join(kept).strip()
 
 
@@ -282,7 +361,7 @@ def bind(request, settings, model_key=None):
 def attempt(agent, request, ctx, extra, prompt, history, lang, tainted):
     from birds.harness.llm import Cancelled
 
-    from . import canvas_web, canvas_work, codegit_web
+    from . import canvas_work, codegit_web
 
     execute = getattr(request, "atelier_turn", None)
     if not execute:
@@ -301,8 +380,9 @@ def attempt(agent, request, ctx, extra, prompt, history, lang, tainted):
         receipt.canvas = (extra.get("aid"), extra.get("version") or None)
     if hasattr(ctx, "atelier_capacity"):
         del ctx.atelier_capacity  # a previous attempt is not evidence about this project
+    review = {"visual_edit": extra["words"]} if extra.get("visual_edit") else {}
     result = execute(agent=agent, request=request, ctx=ctx, projects=codegit_web.STORE,
-                     token=extra["token"], prompt=prompt, history=history, lang=lang)
+                     token=extra["token"], prompt=prompt, history=history, lang=lang, **review)
     if result is None:
         # A stop during preparation must never start the classic loop.
         if cancel is not None and cancel.is_set():
@@ -313,13 +393,30 @@ def attempt(agent, request, ctx, extra, prompt, history, lang, tainted):
             extra["atelier_limit"] = limit
         return None
     run, commits = result
+    # Only the final project read can confirm that the displayed revision is
+    # still the one we checked. Save that result for a reload on another worker.
+    finished = False
+    try:
+        run = _finalize(run, commits, agent, ctx, extra, lang)
+        finished = True
+        return run
+    finally:
+        if receipt is not None:
+            receipt.end(commits[-1] if commits else None, extra.get("aid"), extra.get("version") or None,
+                        bool(run.report.get("engine_failure")),
+                        incomplete=not finished or bool(run.report.get("atelier_incomplete")))
+
+
+def _finalize(run, commits, agent, ctx, extra, lang):
+    from . import canvas_web, canvas_work
+
     run.report["engine_mode"] = "atelier"
-    if extra.get("new") and not extra.get("base") and not commits:
+    page = run.report.pop("atelier_page", None)
+    expected = commits[-1] if commits else extra.get("base")
+    stale_page = page and (not expected or page.get("head") != expected)
+    if stale_page or (extra.get("new") and not extra.get("base") and not commits):
         run.report["atelier_incomplete"] = True
     notice = run.report.get("atelier_notice")
-    if receipt is not None:
-        receipt.end(commits[-1] if commits else None, extra.get("aid"), extra.get("version") or None,
-                    bool(run.report.get("engine_failure")), incomplete=bool(run.report.get("atelier_incomplete")))
     if run.report.get("atelier_recovery_pending"):
         run.chips = []  # never suggest repeating a command whose outcome is still unknown
         return run
@@ -331,27 +428,44 @@ def attempt(agent, request, ctx, extra, prompt, history, lang, tainted):
                        "Aucun fichier n’a été enregistré dans le projet.")
             details = _without_verdict(run.answer, unsaved=True)
             run.answer = (details + "\n\n" if details else "") + no_file
-        run.chips = [canvas_web.retry_chip(extra["words"], lang)]
+        retry = canvas_web.retry_chip(extra["words"], lang)
+        if run.report.get("engine_failure") == "timeout":
+            # There is no saved revision to resume. Let the person inspect or
+            # amend the original request before they start another run.
+            run.chips = [{**retry, "kind": "fill"}, atelier_plan.timeout_choices(lang)[1]]
+        else:
+            run.chips = [retry]
         return run
     # Never replay an already started task through the conventional loop.
     loop = SimpleNamespace(agent=agent, extra={**extra, "reasked": True, "page": False},
                            project={"base": extra["base"], "made": commits})
-    page = run.report.pop("atelier_page", None)
-    # Never re-label a screenshot with a later commit. finish() also checks the
-    # current Git head in case a concurrent writer moved it during the review.
-    expected = commits[-1] if commits else extra.get("base")
-    if page and expected and page.get("head") == expected:
+    if page and not stale_page:
         loop.project["last_page"] = page
+    # A writer can also move the Git head during review. finish() checks the live
+    # revision and flags that change, even on a read-only turn. Preserve its summary.
+    incomplete = run.report.get("atelier_incomplete")
     run = canvas_work.finish(run, loop, ctx, lang)
+    if run.report.get("project_error"):
+        run.report["atelier_incomplete"] = True
+    if stale_page or (not incomplete and run.report.get("atelier_incomplete")):
+        run.answer = _without_verdict(run.answer, unsaved=False)
     # A picture receipt can replace the model's answer during finalization.
     if notice and not run.answer.startswith(notice) and not run.report.get("project_error"):
         run.answer = notice + "\n\n" + run.answer
-    if run.report.get("atelier_plan_open") and not run.report.get("project_error"):
+    if run.report.get("engine_failure") == "timeout" and not run.report.get("project_error"):
+        run.chips = atelier_plan.timeout_choices(lang)
+    elif run.report.get("atelier_plan_open") and not run.report.get("project_error"):
         run.chips = [atelier_plan.resume_chip(lang), *(run.chips or [])[:2]]
     return run
 
 
-def drive(*, settings, owner, state, agent, request, ctx, projects, token, prompt, history, lang):
+def _check_stop(ctx, receipt):
+    """A final read, a save or a page review may outlive a stop accepted by another web instance."""
+    if not ctx.cancel.is_set() and receipt is not None and receipt.started and receipt.stopped():
+        ctx.cancel.set()
+
+
+def drive(*, settings, owner, state, agent, request, ctx, projects, token, prompt, history, lang, visual_edit=""):
     """Only fall back before launch. A new jail per turn avoids stale uploads and concurrent writers
     sharing a token file. Git plus the recent conversation are the continuation across VM replacements."""
     from birds.harness.agent import Run, Step
@@ -450,10 +564,13 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                                web="on" if web_tools else "off-admin")
         system += atelier_sources.instructions(web_tools, policy)
         system += (f"\nBudget: {seconds}s, {budget.generations} turns, {budget.calls} tool calls. "
+                   "For a large follow-up, save the first useful change early, then work incrementally. "
+                   "Reuse existing files and assets. Avoid repeated searches for the same missing image. "
                    "You decide when to end the turn. Saving a file or passing a check is not a stop signal. "
                    "Inspect the current files before editing. Keep the requested goal and acceptance checks in "
                    "your plan. Test the changed behavior. Never weaken a test to pass. After a failure, fix its "
-                   "cause and rerun the same check. Report unresolved failures. Do not claim a save or a commit. "
+                   "cause and rerun the same check. A test before a later edit or a background launch cannot "
+                   "verify that edit. Report unresolved failures. Do not claim a save or a commit. "
                    "When resuming, compare the original request with the current files and continue only the "
                    "unfinished work. Before answering, match each requested outcome to actual files or test "
                    "results. Update todo_write if used. Leave unverified items open and say what remains.")
@@ -497,10 +614,14 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                 for event in active.poll(wait_s=2):
                     if event["type"] != "step":
                         continue
-                    checks.observe(event)
+                    if (event["tool"] == "todo_write" and event["status"] == "done"
+                            and not atelier_plan.Progress.accepted(event)):
+                        # The CLI can encode a veto in an ordinary result. Never expose the hook's text.
+                        event = {**event, "status": "error", "code": "engine_tool",
+                                 "summary": "Plan inchangé" if lang != "en" else "Plan unchanged"}
+                    progress = checks.observe(event)
                     # Tool stdout, arguments and file contents may contain project secrets.
                     label = guard.redact(event["summary"].replace(auth, "***").replace(mcp_token, "***"))[:200]
-                    progress = atelier_plan.Progress.from_step(event)
                     if progress is not None:
                         plan = progress
                         label = plan.summary(lang)
@@ -517,9 +638,18 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                 reason = run.report["engine_failure"] = "unavailable"
                 run.answer = engine.failure("unavailable", lang)
                 return run, []
-            result = active.finish(label="Bird Atelier")
-            denied = result.denied
             recovered, collecting = None, False
+            try:
+                result = active.finish(label="Bird Atelier")
+            except GitError as exc:
+                if exc.code != "store_error" or receipt is None or not receipt.candidate or commits:
+                    raise
+                # The acknowledgement may have been lost after Git accepted the archive.
+                # Verify the exact publication. Never retry the upload or the user's command.
+                active._revoke()
+                result = engine.TurnResult(False, engine.failure("save", lang), reason="save")
+                recovered, collecting = receipt.recover_publication(projects)
+            denied = result.denied
             disconnected = active.run.get("lost") == "down" or active.run.get("harvest_interrupted")
             if (disconnected and not commits and receipt is not None and not active.run.get("stopped")
                     and not ctx.cancel.is_set()):
@@ -527,23 +657,35 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                 # revoked. Never restart Qwen or execute a command to reconstruct its answer.
                 stage = "recover"
                 recovered, collecting = receipt.recover_lost(settings, projects, ctx.seconds_left())
-                if recovered:
-                    commits.append(recovered)
+            if recovered:
+                commits.append(recovered)
+            if result.ok:
+                _check_stop(ctx, receipt)
             page = None
             head = commits[-1] if commits else None
-            if (not head and result.ok and not result.saved and not ctx.cancel.is_set()
-                    and any(s.tool == "check_page" and not s.error for s in run.steps)):
-                head = ws.st["sync"].get("commit")
+            # A request to correct the rendering needs evidence even if the CLI
+            # concludes that the source already contains the desired style.
+            previewed = bool(visual_edit) or any(s.tool == "check_page" and not s.error for s in run.steps)
+            # A successful CLI preview can accompany a README-only commit or an
+            # identical harvest. Neither prepares an HTML snapshot at save time.
+            # Re-read only the accepted revision, never another writer's live tree.
+            if (previewed and result.ok and not ctx.cancel.is_set() and not snapshot.head
+                    and not (result.saved and (result.saved.conflicts or result.saved.skipped))):
+                head = head or ws.st["sync"].get("commit")
                 snapshot.unchanged(projects, token, head)
             if result.ok and head and not ctx.cancel.is_set():
                 stage = "page"
                 page = snapshot.verify(head=head, target=target, layout=layout if commits else "",
                                        session=route.session_for(secret, owner, project + turn_id + "-page"),
                                        client=ws._client, health=health, ctx=ctx,
-                                       reviewer=agent.llm if vision else None)
-                if page:
-                    page["head"] = head
-                    run.report["atelier_page"] = page
+                                       reviewer=agent.llm if vision else None, visual_edit=visual_edit)
+                _check_stop(ctx, receipt)
+        if result.ok and ctx.cancel.is_set():
+            # Keep the commit and usage, but never publish screenshots from a cancelled review.
+            result.ok, result.reason, result.answer = False, "stopped", engine.failure("stopped", lang)
+        elif page:
+            page["head"] = head
+            run.report["atelier_page"] = page
         if not result.ok:
             run.report["engine_failure"] = result.reason
             reason = result.reason if result.reason in engine.FAILURES else "failed"
@@ -571,14 +713,40 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         if pending:
             run.report["atelier_plan_open"] = True
             notice = " ".join(filter(None, (notice, plan.notice(lang))))
-        if page and page["problems"]:
+        if not reason and page and page["problems"]:
             notice = " ".join(filter(None, (notice, *page["problems"])))
             reason = "page_issue"
+        elif not reason and previewed and result.ok and not (page and page["checked"]) and not save_note:
+            # An explicit preview step needs a receipt for the saved tree. A
+            # missing or expired final check stays partial, including after reload.
+            reason = "page_issue"
+            if not page:
+                warning = ("Je n’ai pas pu vérifier le rendu de la version enregistrée." if lang != "en" else
+                           "I couldn’t verify the rendering of the saved version.")
+                notice = " ".join(filter(None, (notice, warning)))
+        # A concurrent edit can merge without a conflict. sync.accept lists the paths
+        # that differ from the machine in resend, including server-side page splits.
+        # Only the later browser check can still cover this exact Git tree.
+        changed_at_save = bool(result.saved and result.saved.resend)
+        if result.ok and not (issue or save_note or reason) and (not checks.ran_command or changed_at_save):
+            reviewed = _without_verdict(run.answer, unsaved=False, only_unverified=True,
+                                        page_checked=bool(page and page["checked"]))
+            if reviewed != run.answer:
+                run.answer = reviewed
+                reason = "unverified"
+                warning = ("Je ne peux pas confirmer les tests sur la version actuelle." if lang != "en" else
+                           "I can't confirm the test results for the current version.")
+                if changed_at_save and checks.ran_command:
+                    warning = ("Les commandes ont été exécutées sur une autre version. Vérifiez la version enregistrée."
+                               if lang != "en" else "Commands ran on a different version. Check the saved version.")
+                notice = " ".join(filter(None, (notice, warning)))
         if result.ok and (issue or save_note or pending or reason):
             reason = "tool_error" if issue else "partial_save" if save_note else reason or "open_plan"
             run.report["atelier_incomplete"] = True
         if reason or (not commits and (checks.wrote or _SAVED.match(run.answer.lstrip(" #*✅-")))):
             run.answer = _without_verdict(run.answer, unsaved=not commits or bool(save_note))
+            if visual_edit and reason == "page_issue":
+                run.answer = ""
         elif page and not page["checked"]:
             run.answer = _without_verdict(run.answer, unsaved=not commits)
             if not run.answer and commits:

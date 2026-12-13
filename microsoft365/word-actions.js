@@ -1,5 +1,7 @@
 // Native WordApi 1.6 operations. The preview keeps a local fingerprint, not
 // Office proxies or a copy of the user's document. Never submit the snapshot.
+import { revisionScope } from "./action-preview.js";
+
 const styles = { title: "Title", heading1: "Heading1", heading2: "Heading2", body: "Normal" };
 const guid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
@@ -154,12 +156,13 @@ async function writeAndVerify(ctx, target, plan) {
 export async function prepareWord(actions) {
   let plan, expected;
   try { plan = validate(actions); } catch { throw new Error("invalid"); }
+  const sameScope = revisionScope(actions);
   try {
     expected = await globalThis.Word.run(async ctx => (await inspect(ctx, plan)).fingerprint);
   } catch { throw new Error("unsupported"); }
 
   let used = false;
-  return async () => {
+  const apply = async () => {
     if (used) throw new Error("changed");
     used = true;
     let writing = false;
@@ -175,4 +178,11 @@ export async function prepareWord(actions) {
       throw new Error(writing ? "verify" : "changed");
     }
   };
+  apply.revise = next => {
+    if (used) throw new Error("changed");
+    const updated = validate(next);
+    sameScope(next);
+    plan = updated;
+  };
+  return apply;
 }

@@ -14,6 +14,96 @@ const file = (name, data = "QUJD") => ({ name, data, mime: "application/octet-st
 const bird = (...files) => ({ role: "assistant", content: "", files });
 const me = (content) => ({ role: "user", content });
 
+test("a translation version is not a request for the source, even after losing the edited bytes", () => {
+  for (const ext of ["pptx", "docx"]) {
+    const old = {name:"Plan." + ext, content:"VjE=", encoding:"base64", sent:true};
+    const copy = {...file("Plan-v2." + ext, "VjI="), nativeEdit:true, originalUpload:old.name};
+    const lastUser = me(""), turn = bird();
+    const conv = {attachments:[old], turns:[bird(copy), lastUser, turn]};
+    const send = text => {
+      lastUser.content = text;
+      const docs = turnDocs(conv, null, text);
+      return [docs, madePayload(conv, turn, {docs, lastUser}).made?.map(f => f.name)];
+    };
+    for (const q of ["Fais une version en français", "Make an English version", "Convert the latest version to PDF",
+      "Translate into French and keep the original layout", "Traduis en gardant la mise en page originale"])
+      assert.deepEqual(send(q), [[], [copy.name]]);
+    copy.data = null;
+    for (const q of ["Traduis-la en français", "Translate " + copy.name + " into French", "Convert the latest version to PDF"])
+      assert.deepEqual(send(q), [[], undefined]);
+    for (const q of ["Translate the original", "Traduis la première version", "Convert the previous version", "Compare les versions", "Export V1"])
+      assert.deepEqual(send(q), [[old], undefined]);
+    old.sent = false;
+    assert.deepEqual(send("Translate the latest version"), [[old], undefined]);
+    // The composer flips sent before prepareTurn builds the payload.
+    old.sent = true;
+    lastUser.attachments = [{name:old.name}];
+    assert.deepEqual(send("Translate this upload"), [[old], undefined]);
+    copy.data = "VjI=";
+    assert.deepEqual(send("Translate this upload"), [[old], [copy.name]]);
+  }
+});
+
+test("manual revisions keep independent families and explicit version requests", () => {
+  const v2 = {...file("Plan-v2.pptx"), nativeEdit:true};
+  const v3 = {...file("Plan-v3.pptx"), nativeEdit:true};
+  const other = {...file("Other-v2.pptx"), nativeEdit:true};
+  const lastUser = me("Translate the latest version"), turn = bird();
+  const conv = {turns:[bird(v3,v2,file("Plan.pptx")), bird(other,file("Other.pptx")), lastUser, turn]};
+  const send = () => madePayload(conv,turn,{docs:[],lastUser}).made.map(f => f.name);
+  assert.deepEqual(send(), [other.name,v3.name]);
+  for (const text of ["Traduis la version 2", "Translate Plan-v2.pptx into French"]) {
+    lastUser.content = text;
+    assert.deepEqual(send(), [other.name,v3.name,v2.name]);
+  }
+});
+
+test("a generated revision supersedes the earlier upload even without a manual edit", () => {
+  const old = {name:"Plan.pptx", encoding:"base64", content:"VjE=", sent:true};
+  const another = {...old, name:"Plan.docx"};
+  const conv = {attachments:[old,another],turns:[bird(file("Plan-v2.pptx", null))]};
+  assert.deepEqual(turnDocs(conv,null,"Translate into English"), [another]);
+  assert.deepEqual(turnDocs(conv,null,"Compare versions"), [old,another]);
+  assert.deepEqual(turnDocs(conv,null,"Traduis la V1"), [old,another]);
+  conv.turns.push({...me("Nouveau"),attachments:[{name:old.name}]});
+  assert.deepEqual(turnDocs(conv,null,"Traduis ce fichier"), [old,another]);
+});
+
+test("a generated V3 supersedes the native V2 even if V3 cannot be sent", () => {
+  const original = {name:"Plan.pptx",content:"VjE=",encoding:"base64",sent:true};
+  const v2 = {...file("Plan-v2.pptx"), nativeEdit:true, originalUpload:original.name};
+  const v3 = file("Plan-v3.pptx", null);
+  const lastUser = me("Traduis la dernière version en anglais"), turn = bird();
+  const conv = {attachments:[original], turns:[bird(v2), bird(v3), lastUser, turn]};
+  const send = () => {
+    const docs = turnDocs(conv, null, lastUser.content);
+    assert.deepEqual(docs, []);
+    return madePayload(conv,turn,{docs,lastUser,health:ui.health}).made?.map(f => f.name);
+  };
+  assert.equal(send(), undefined);
+  v3.data = "AAAA".repeat(5); // 20 characters for a 16-character base64 budget.
+  assert.equal(send(), undefined);
+  v3.data = "VjM=";
+  assert.deepEqual(send(), [v3.name]);
+  assert.equal(nextOfficeName(conv,v2), "Plan-v4.pptx");
+  lastUser.content = "Convert V2 to PDF";
+  assert.deepEqual(send(), [v3.name, v2.name]);
+});
+
+test("a missing copy never falls back to a homonym or generator, including an explicit request for V2", () => {
+  const base = file("Plan.pptx");
+  const v2 = {...file("Plan-v2.pptx", null), nativeEdit:true};
+  const other = file("Other.docx");
+  const lastUser = me("Traduis Plan-v2.pptx en anglais"), turn = bird();
+  const conv = {turns:[bird(base,other), bird(file(v2.name)), bird(v2), lastUser, turn]};
+  const send = () => madePayload(conv,turn,{docs:[],lastUser}).made?.map(f => f.name);
+  assert.deepEqual(send(), [other.name]);
+  v2.data = "VjI=";
+  assert.deepEqual(send(), [v2.name,other.name]);
+  lastUser.content = "Compare versions";
+  assert.deepEqual(send(), [v2.name,base.name,other.name]);
+});
+
 test("the native revision replaces stale sources unless both versions are requested", () => {
   const before = file("Plan.pptx"), after = {...file("Plan-v2.pptx","QUJE"),nativeEdit:true};
   const lastUser = me("Change le titre"), turn = bird();

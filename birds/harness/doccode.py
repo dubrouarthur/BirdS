@@ -578,9 +578,13 @@ def run(agent, args: dict, run_, ctx, kind: str) -> str:
     out_name = f"out.{kind}"
     try:
         library = (LIBS / f"{k['lib']}.py").read_bytes()
-        if kind == "docx" and base and base[4].get("word_layout", 1) == 1:
-            # Replaying a pre-versioned script must keep its original title band, typography and pagination.
-            library += b"\nWORD_LAYOUT = 1\n"
+        if kind == "docx" and base:
+            # Preserve the title band, typography and table layout of earlier scripts.
+            layout = base[4].get("word_layout", 1)
+            if layout == 1:
+                library += b"\nWORD_LAYOUT = 1\n"
+            elif layout == 2:
+                library += b"\nWORD_LAYOUT = 2\n"
         runner.put_file(ctx.config, session, f"{k['lib']}.py", library)
         runner.put_file(ctx.config, session, "sources.json", json.dumps(srcs, ensure_ascii=False).encode())
         for meta, pic in pics:

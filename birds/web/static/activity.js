@@ -1,8 +1,4 @@
-// While Bird is still working on a turn: ONE activity line, at one place (right under « Bird »), that always says in
-// plain words what Bird is doing now, and that folds into one quiet summary line when the answer starts to write
-// (docs/UX.md « Pendant que Bird travaille »). The rules are in activity-data.js (pure, tested with node); here is
-// the element. It is built once per turn and then updated in place: the dot keeps turning, the reader's focus and the
-// open state stay, and only a text that really changed fades in. Every word comes from the stream's events.
+// Update the activity line in place to preserve focus and open steps (docs/UX.md).
 import { elapsed, fmtSeconds, h, icon, state, stepTool, t, toolLabel } from "./core.js";
 import * as A from "./activity-data.js";
 import { flyingSub, flyingText } from "./reflexion.js";
@@ -74,6 +70,8 @@ export function summaryNodes(text) {
 
 /** What Bird is doing now, in words: `{ state, tool, text, ctx }` (ctx: the quiet line under it). */
 export function activityText(turn) {
+  if (turn.ui?.streamNotice)
+    return { state: "waiting", tool: "", text: t(turn.ui.streamNotice), ctx: "" };
   const now = A.activityNow(turn);
   let text;
   const working = now.state === "tool" ? workNowText(turn) : ""; // « Modifie script.js », « Lance les tests »
@@ -104,6 +102,7 @@ export function activityText(turn) {
 
 /** The line of a long wait at this instant (blank before 20 s). */
 export function slowText(started, kind) {
+  if (kind === "waiting") return "";
   const key = A.slowKey((Date.now() - Number(started)) / 1000, kind);
   return key ? t(key) : "";
 }
@@ -209,11 +208,7 @@ function build(turn) {
   return a;
 }
 
-/**
- * The activity of a running turn, kept in `entry` (the turn's render cache) and updated in place. `body()` gives the
- * details shown when the reader opens the line (the steps' timeline, the reasoning). Null when there is nothing to
- * say: the answer writes and the turn did nothing else (a quick answer keeps no line).
- */
+/** Keep live activity in the render cache. A quick answer needs no activity line. */
 export function activityEl(turn, entry, body, { held = 0, work: worky = false, image = false } = {}) {
   const view = activityText(turn);
   const writing = view.state === "writing";
@@ -225,12 +220,12 @@ export function activityEl(turn, entry, body, { held = 0, work: worky = false, i
   const a = entry.act || (entry.act = build(turn));
   a.turn = turn;
   a.fill = body;
-  // opened on the reasoning while it was written: folded again once the answer streams (reopened, it stays open)
+  // Fold once when writing starts.
   if (A.foldsOnAnswer(a.el.dataset.state, view.state) && turn.ui.steps === true) turn.ui.steps = undefined;
   a.el.dataset.state = view.state;
   a.box.className = `steps act${writing ? " act-folded" : " act-live"}${work ? "" : " act-flat"}`;
   a.summary.tabIndex = work ? 0 : -1;
-  const text = writing ? summaryText(turn) || t("steps.title") : image ? "Bird Image" : view.text;
+  const text = writing ? summaryText(turn) || t("steps.title") : image && view.state !== "waiting" ? "Bird Image" : view.text;
   if (a.text !== text) {
     if (writing) a.now.replaceChildren(...summaryNodes(text).filter(Boolean)); // (a null child would read « null »)
     else a.now.textContent = text;
@@ -261,7 +256,6 @@ export function activityEl(turn, entry, body, { held = 0, work: worky = false, i
   if (a.box.open !== open) a.box.open = open;
   if (open) a.body.replaceChildren(...body());
   else if (a.body.firstChild) a.body.replaceChildren();
-  // the quiet line under it: its place is kept while Bird works, so that nothing moves when it fills
   a.sub.hidden = writing || (image && !held);
   if (a.ctx.textContent !== view.ctx) a.ctx.textContent = view.ctx;
   a.auto.dataset.started = since;
@@ -269,7 +263,7 @@ export function activityEl(turn, entry, body, { held = 0, work: worky = false, i
   const slow = writing ? "" : slowText(since, view.state);
   if (a.auto.textContent !== slow) a.auto.textContent = slow;
   a.auto.hidden = !slow;
-  // while the reasoning is written (« reasoning_live »), its freshest lines; then the summary of the whole one
+  // Live reasoning, then its summary.
   const live = !writing && typeof turn.thinkingLive === "string";
   const peek = writing ? "" : live ? A.thinkingTail(turn.thinkingLive, 200) : A.reasoningPeek(turn.reasoning);
   if (a.peekText.textContent !== peek) a.peekText.textContent = peek;
@@ -277,8 +271,7 @@ export function activityEl(turn, entry, body, { held = 0, work: worky = false, i
   if (live) a.peek.setAttribute("aria-hidden", "true");
   else a.peek.removeAttribute("aria-hidden");
   a.peek.hidden = !peek && !live; // a live reasoning keeps its two lines from its first word: nothing jumps
-  // … and a turn that may reason keeps that room from its first frame to its answer (work-view.css « wk-reserve »;
-  // measured live on 11/12/2026: 57 → 102 → 80 px as the reasoning came and went)
+  // Reserve space to avoid shifting the answer.
   a.el.classList.toggle("wk-reserve", !writing && (!!turn.thinking || live || !!peek));
   const note = writing ? "" : failureNote(turn); // hidden while the list is open (CSS): the step's row says it
   if (a.note.textContent !== note) a.note.textContent = note;

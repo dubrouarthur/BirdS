@@ -8,6 +8,7 @@ export const KEEP_DAYS = 30;
 export const KEEP_FILE_B64 = 400_000;
 const GENERATED_IMAGE = /^bird-image-[0-9a-f]{8}-v\d{1,3}\.jpg$/;
 const OFFICE = /\.(?:docx|pptx|xls[xm]?)$/i;
+const revisionFile = f => OFFICE.test(f.name) || (f.mime === "application/pdf" && /\.pdf$/i.test(f.name));
 const DB = "bird-files";
 const STORE = "files";
 
@@ -15,6 +16,7 @@ let opening = null;
 function db() {
   if (opening) return opening;
   opening = new Promise((resolve) => {
+    const failed = () => { opening = null; resolve(null); };
     try {
       const req = indexedDB.open(DB, 1);
       req.onupgradeneeded = () => {
@@ -22,9 +24,14 @@ function db() {
         s.createIndex("conv", "conv");
       };
       req.onsuccess = () => resolve(req.result);
-      req.onerror = req.onblocked = () => resolve(null);
+      req.onerror = failed;
+      req.onblocked = () => {
+        // The upgrade is still pending. Don't queue more opens behind it.
+        req.onsuccess = () => { req.result.close(); failed(); };
+        resolve(null);
+      };
     } catch {
-      resolve(null);
+      queueMicrotask(failed); // reset after assigning opening
     }
   });
   return opening;
@@ -67,14 +74,14 @@ export function generatedKey(turn, file) {
   if (!turn?.id || turn.shared || !file?.name) return "";
   const name = `${turn.id}:${file.name}`;
   if (GENERATED_IMAGE.test(file.name)) return name; // previous versions used this key
-  return OFFICE.test(file.name) && /^[a-f0-9]{32}$/.test(file.localRevision || "")
+  return revisionFile(file) && /^[a-f0-9]{32}$/.test(file.localRevision || "")
     ? `${name}:${file.localRevision}` : "";
 }
 
 export async function keepGenerated(conv, turn, file) {
   if (!conv?.id || conv.temp || !turn?.id || turn.shared || !file?.data || typeof file.data !== "string") return false;
   if (file.data.length <= KEEP_FILE_B64) return true; // saveConv keeps smaller files inline
-  if (OFFICE.test(file.name)) {
+  if (revisionFile(file)) {
     if (!globalThis.crypto?.getRandomValues) return false;
     file.localRevision = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, "0")).join("");
   }

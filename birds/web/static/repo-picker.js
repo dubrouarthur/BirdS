@@ -1,16 +1,12 @@
 // Choose a code project for this conversation. GitHub credentials stay sealed.
 import { activeMode, announce, h, icon, savePrefs, state, store, t, toast } from "./core.js";
 import { STRINGS } from "./i18n.js";
+import { sheet } from "./lazy.js";
 import * as D from "./repo-picker-data.js";
 
 for (const [lang, strings] of Object.entries(D.RP_STRINGS)) Object.assign(STRINGS[lang], strings);
 
-(function sheet() {
-  if (typeof document === "undefined") return;
-  const href = new URL("./repo-picker.css", import.meta.url).href;
-  if (!document.querySelector(`link[href="${href}"]`))
-    document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href }));
-})();
+sheet("repo-picker.css");
 
 const GH_ICON =
   '<path d="M10 2.8a7.2 7.2 0 0 0-2.3 14c.400.1.500-.2.500-.4v-1.3c-2 .400-2.4-.9-2.4-.9-.3-.8-.8-1.1-.8-1.1-.7-.4 0-.4 0-.4.700.1 1.1.700 1.1.700.6 1.1 1.7.800 2.1.600.1-.5.300-.8.500-1-1.6-.2-3.3-.8-3.3-3.5 0-.8.300-1.4.700-1.9-.1-.2-.3-.9.100-1.9 0 0 .600-.2 2 .700a6.9 6.9 0 0 1 3.6 0c1.4-.9 2-.7 2-.7.400 1 .200 1.7.100 1.9.500.5.700 1.1.700 1.9 0 2.7-1.7 3.3-3.3 3.5.300.2.500.7.500 1.3v2c0 .200.1.500.5.400A7.2 7.2 0 0 0 10 2.8z"/>';

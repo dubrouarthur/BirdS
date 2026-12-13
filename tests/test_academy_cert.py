@@ -9,6 +9,8 @@ import base64
 import json
 import shutil
 import time
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
@@ -124,7 +126,8 @@ def test_quiz_is_served_without_answers(eight):
     text = json.dumps(served)
     assert '"answer"' not in text and '"why"' not in text and '"exam"' not in text
     t = payload(served["ticket"])  # the ticket holds ids and permutations, never the answers
-    assert set(t) == {"k", "c", "q", "o", "iat", "x", "v"}
+    assert set(t) == {"k", "c", "q", "o", "iat", "x", "v", "bank"}
+    assert len(t["bank"]) == 32  # opaque, per-ticket keyed digest, not a list of answers
     assert served["expires"] == t["iat"] + cert.TICKET_TTL
 
 
@@ -168,6 +171,64 @@ def test_ticket_replay_tamper_and_other_quiz(eight):
     other = make(eight, S(secret=b"another-secret"))  # another deployment's key
     r = other.post("/api/academy/quiz/decouvrir", json=body)
     assert r.status_code == 400 and r.json()["detail"]["code"] == "bad_ticket"
+
+
+@pytest.mark.parametrize("passed", [True, False])
+def test_recover_lost_quiz_response_only_for_exact_submission(eight, monkeypatch, passed):
+    client = make(eight)
+    url = "/api/academy/quiz/travail"
+    served = client.get(url).json()
+    right = right_answers(eight, served)
+    wrong = [(i + 1) % len(q["choices"]) for i, q in zip(right, served["questions"], strict=True)]
+    body = {"ticket": served["ticket"], "submission_id": "a" * 32, "answers": right if passed else wrong}
+    issued = []
+    sign = cert.sign
+
+    def record(payload, key):
+        issued.append(payload["k"])
+        return sign(payload, key)
+
+    monkeypatch.setattr(cert, "sign", record)
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        results = list(pool.map(lambda _: client.post(url, json=body).json(), range(3)))
+    assert results[0]["passed"] is passed
+    assert results[0] == results[1] == results[2]
+    assert issued == (["course"] if passed else [])
+    for changed in (
+        {**body, "submission_id": "b" * 32},
+        {**body, "answers": wrong if passed else right},
+        {"ticket": body["ticket"], "answers": body["answers"]},
+    ):
+        denied = client.post(url, json=changed)
+        assert denied.status_code == 409 and denied.json()["detail"]["code"] == "already_graded"
+        assert {"receipt", "explanations", "score"}.isdisjoint(denied.json())
+    assert client.post(url, json=body).json() == results[0]
+    assert issued == (["course"] if passed else [])
+
+
+def test_submission_stays_with_original_quiz_account(eight, monkeypatch):
+    client = make(eight)
+    url = "/api/academy/quiz/usage"
+    owner = SimpleNamespace(id="first")
+    member = owner
+    monkeypatch.setattr(academy.accounts, "current_user", lambda request: member)
+    served = client.get(url).json()
+    body = {"ticket": served["ticket"], "submission_id": "c" * 32, "answers": right_answers(eight, served)}
+    assert client.post(url, json={**body, "submission_id": "invalid"}).status_code == 400
+    first = None
+    for _ in range(2):
+        for other in (SimpleNamespace(id="other"), None):
+            member = other
+            refused = client.post(url, json=body)
+            assert refused.status_code == 409 and refused.json()["detail"]["code"] == "account_changed"
+            assert {"receipt", "explanations", "score"}.isdisjoint(refused.json())
+        member = owner
+        grade = client.post(url, json=body).json()
+        assert payload(grade["receipt"])["u"] == payload(served["ticket"])["u"]
+        if first is not None:
+            assert grade == first
+        else:
+            first = grade
 
 
 def test_stale_ticket_cannot_grade_fewer_questions_or_changed_choices(eight):
@@ -308,6 +369,21 @@ def test_old_anonymous_passes_and_issued_certificates_keep_their_meaning(eight):
     assert not checked["legacy_exam"] and (checked["score"], checked["total"]) == (56, 80)
     one = {"name": "Charlie Test", "receipts": receipts[:1], "course": eight.plan_ids[0]}
     assert c.post("/api/academy/certificate", json=one).json()["scope"] == "course"
+
+
+def test_lost_certificate_reply_keeps_one_id_and_rechecks_receipts(eight, monkeypatch):
+    client = make(eight)
+    cid = eight.plan_ids[0]
+    receipt = pass_quiz(client, eight, cid)
+    url = "/api/academy/certificate"
+    body = {"submission_id": "d" * 32, "name": "Camille Test", "course": cid, "receipts": [receipt]}
+    first = client.post(url, json=body).json()
+    monkeypatch.setattr(academy, "time", SimpleNamespace(time=lambda: payload(first["token"])["iat"] + 5))
+    assert client.post(url, json=body).json() == first
+    assert client.post(url, json={**body, "receipts": ["bad"]}).status_code == 400
+    renamed = client.post(url, json={**body, "name": "Sam Test"}).json()
+    assert renamed["id"] != first["id"] and payload(renamed["token"])["n"] == "Sam Test"
+    assert "submission_id" not in payload(first["token"])
 
 
 def test_course_requires_one_matching_pass_and_cannot_be_upgraded(eight):

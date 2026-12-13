@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { complete, grade, percent, readAttempt, retryAnswers } from "../../birds/web/static/academy/js/quiz.js";
+import { complete, grade, matchesGrade, percent, readAttempt, retryAnswers } from "../../birds/web/static/academy/js/quiz.js";
 
 const Q = [
   { q: "a", choices: ["x", "y", "z"], answer: 1 },
@@ -61,4 +61,28 @@ test("the tab remembers an unfinished quiz only while its questions and ticket a
   for (const change of [{ at: 10 }, { at: -1 }, { answers: [] }, { answers: Array(10).fill(2) }, { quiz: {} }])
     assert.equal(readAttempt(JSON.stringify({ ...draft, ...change }), 5000), null);
   assert.equal(readAttempt("{"), null);
+});
+
+test("resume a submitted attempt only with the original complete answers and a valid submission ID", () => {
+  const state = { quiz: { expires: 8, ticket: "ticket", questions: Array(10).fill(Q[1]) }, at: 9,
+    answers: Array(10).fill(1), submission: "a".repeat(32) };
+  assert.deepEqual(readAttempt(JSON.stringify(state), 5000), state);
+  for (const change of [{ answers: [null, ...state.answers.slice(1)] }, { submission: "lost" }, { submission: null }])
+    assert.equal(readAttempt(JSON.stringify({ ...state, ...change }), 5000), null);
+});
+
+test("a truncated or unrelated grade must not replace a complete attempt", () => {
+  const quiz = { questions: Q.map((q, id) => ({ ...q, id })), pass: 0.7 };
+  const answers = [1, 0, 3];
+  const explanations = answers.map((answer, id) => ({ id, ok: true, chosen: answer, answer, why: "OK" }));
+  const receipt = Buffer.from(JSON.stringify({ k: "course", s: 3, n: 3, c: "usage" })).toString("base64url") + ".12345678";
+  const result = { score: 3, total: 3, passed: true, explanations, receipt };
+  assert(matchesGrade(result, quiz, answers, "usage"));
+  assert(!matchesGrade(result, quiz, answers, "travail"));
+  for (const change of [{ receipt: null }, { score: 1 }, { total: 4 }, { passed: false },
+    { explanations: explanations.slice(1) }, { explanations: Array(3).fill(explanations[0]) }])
+    assert(!matchesGrade({ ...result, ...change }, quiz, answers, "usage"));
+  const failed = { passed: false, score: 2, total: 3, explanations: [...explanations] };
+  failed.explanations[0] = { ...explanations[0], chosen: 2, ok: false };
+  assert(matchesGrade(failed, quiz, [2, 0, 3], "usage"));
 });

@@ -166,7 +166,7 @@ export async function explore(course, lesson, lang) {
         l("Les deux peuvent réserver. Garder une alternative réduit l’exclusion.","Both can book. Keeping an alternative improves access.")][i]));
     });
   } else {
-    title = l("Repérez le détail inventé dans la réponse.", "Spot the invented detail in the answer.");
+    title = l("Quelle affirmation contredit l’annonce ?", "Which claim contradicts the notice?");
     stage.append(txt(l("Annonce du musée · Samedi, ouverture à 10 h. Visite gratuite sur réservation.",
       "Museum notice · Saturday, opens at 10 am. Free tours with a reservation.")));
     choices([l("Samedi","Saturday"),l("À 10 h","At 10 am"),l("Sans réservation","No booking needed")],i=>{

@@ -178,6 +178,53 @@ def test_office_cli_preserves_the_manual_revision(office_driver, ext, script):
         assert slide.shapes.title.text == "Retouche 2026"
         assert slide.notes_slide.notes_text_frame.text == "Notes conservées"
 
+    # A follow-up without the review header must use the actual latest bytes, not reopen the manual source.
+    machine.requests.clear()
+    latest = dest.name
+    made.insert(0, {"name": latest, "turn": 3, "content": base64.b64encode(dest.read_bytes()).decode()})
+    actions = [("mcp__bird__read_attachment", {"path": latest}),
+               ("mcp__bird__edit_office_file", {"path": latest, "operations": [
+                   {"op": "replace_text", "find": "2026", "replace": "2027"}]})]
+    run, _, machine, workspace = office_driver("Remplace 2026 par 2027 dans le titre.", actions, "Corrigé.", made=made)
+    assert "Retouche 2026" in str(machine.requests[1]["messages"])
+    assert run.files == ["bird_out/Plan-v4." + ext]
+    if ext == "docx":
+        p = Document(workspace / run.files[0]).paragraphs[0]
+        assert p.text == "Retouche 2027" and p.runs[0].bold
+    else:
+        slide = Presentation(workspace / run.files[0]).slides[0]
+        assert slide.shapes.title.text == "Retouche 2027"
+        assert slide.notes_slide.notes_text_frame.text == "Notes conservées"
+
+
+@pytest.mark.parametrize("duplicate", [False, True])
+def test_office_cli_does_not_confirm_a_missing_photo_or_send_a_duplicate_slide(office_driver, duplicate):
+    from tests.test_office_review_target import package
+    from tests.test_office_visual_revision import CLAIM, REQUEST
+
+    name = "Mode-v1.pptx"
+    made = [{"name": name, "turn": 1, "content": base64.b64encode(package("pptx", "Collection")).decode()}]
+    actions = [("mcp__bird__read_attachment", {"path": name}),
+               ("mcp__bird__edit_office_file", {"path": name, "operations": [
+                   {"op": "set_theme", "id": "s1", "background": "F37021"},
+                   {"op": "format_text", "id": "s1", "font": "Georgia"}]})]
+    if duplicate:
+        code = ('from pptx import Presentation\nd = Presentation("in.pptx")\n'
+                's = d.slides.add_slide(d.slide_layouts[0])\ns.shapes.title.text = "Collection"\n'
+                'd.save("out.pptx")')
+        actions = [("mcp__bird__run_office_script", {"path": name, "code": code})]
+    run, _, _, workspace = office_driver(REQUEST, actions, CLAIM, made=made)
+    if duplicate:
+        assert len(Presentation(workspace / "bird_out/Mode-v2.pptx").slides) == 2  # Rejected after checking bytes.
+        assert not run.files and delivery_previews.delivered_previews(run) == ({}, None)
+        assert run.report["atelier_incomplete"] and "diapositives" in run.answer and CLAIM not in run.answer
+        return
+    assert run.files == ["bird_out/Mode-v2.pptx"] and run.report["atelier_incomplete"]
+    assert "photo" in run.answer and CLAIM not in run.answer
+    slide, = Presentation(workspace / run.files[0]).slides
+    assert str(slide.background.fill.fore_color.rgb) == "F37021"
+    assert slide.shapes.title.text_frame.paragraphs[0].runs[0].font.name == "Georgia"
+
 
 @pytest.mark.parametrize(
     "subject,format_name,script,ext",
@@ -369,6 +416,30 @@ def test_office_cli_sees_an_empty_body_before_its_next_call_and_repairs_that_dra
     assert run.files == ["bird_out/resultats-du-trimestre-v2.docx"]
     assert not (workspace / "bird_out" / name).exists()
     assert any(p.text == "Bilan du T3 2026" for p in Document(workspace / run.files[0]).paragraphs)
+
+
+def test_office_cli_preserves_word_and_rejects_a_claim_about_a_missing_pdf_copy(office_driver, monkeypatch):
+    deliver = doccode._deliver
+
+    def lose_pdf(ctx, *args, **kwargs):
+        result = deliver(ctx, *args, **kwargs)
+        for rel in ctx.files:
+            if rel.endswith(".pdf"):
+                (ctx.workspace / rel).unlink()
+        return result
+
+    monkeypatch.setattr(doccode, "_deliver", lose_pdf)
+    prompt = "Prépare une note Word sur le T3 2026. CA 2,4 M€ (+12 %), marge 18 %, 3 nouveaux clients."
+    claim = "Le PDF est prêt."
+    run, events, machine, workspace = office_driver(
+        prompt, [("mcp__bird__make_word", {"code": NOTE, "pdf": True})], claim + " La marge est de 18 %."
+    )
+    reply = next(m for m in reversed(machine.requests[1]["messages"]) if m["role"] == "tool")
+    assert "PDF non joint" in str(reply) and "resultats-du-trimestre.pdf" not in str(reply)
+    assert claim in machine.result["text"] and claim not in run.answer and claim not in str(events)
+    assert run.report["atelier_incomplete"] and "copie PDF" in run.answer and "18 %" in run.answer
+    assert run.files == ["bird_out/resultats-du-trimestre.docx"]
+    assert any(p.text == "Activité du T3 2026" for p in Document(workspace / run.files[0]).paragraphs)
 
 
 @pytest.mark.parametrize("claim", ["Voici le fichier.", "La présentation est prête, veux-tu aussi le PDF ?"])

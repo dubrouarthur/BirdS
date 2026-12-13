@@ -305,6 +305,12 @@ GATE_TODO = {
     "en": "Your to-do list still has: {items}. Finish them, or update the list "
           "(todo_write) and say what is left.",
 }  # fmt: skip
+GATE_UNVERIFIED = {
+    "fr": "Résultat indisponible ou commande enregistrée incomplète. Ne la répète pas automatiquement. "
+          "Indique clairement ce qui reste à vérifier.",
+    "en": "Result unavailable or saved command incomplete. Do not automatically replay it. "
+          "State clearly what remains unverified.",
+}
 NUDGE = {
     "fr": "Les dernières étapes n'ont rien modifié ni rien lu de nouveau. Change "
           "d'approche : modifie un fichier, lance une autre commande, ou conclus en disant ce qui bloque.",
@@ -808,7 +814,7 @@ REPEAT_NOTES = (
     "result. Write your final answer now, in text only: what is done, what blocks you.",
 )
 REPEAT_RUN = ("Error: not run again. This exact command already ran {n} times on this same version of the project "
-              "and gave the same result ({state}). Change something first (edit a file), run a different command, "
+              "and gave the same result{state}. Change something first (edit a file), run a different command, "
               "or use that result.")  # fmt: skip
 # The same change applied again and again: each application succeeds, so the project's version moves and the streak
 # above never sees it. It can only apply twice when something undid it in between: two edits that undo each other.
@@ -962,7 +968,7 @@ class Loop:
         from birds.harness.agent import MAX_CONTEXT_RETRIES, Run, Step, context_gap, shrink_messages
         from birds.harness.config import Context
         from birds.harness.llm import EndpointError
-        from birds.parse import dangling_call, parse_output
+        from birds.parse import dangling_call, parse_output, parse_step
         from birds.render import prompt as render_prompt
 
         agent, policy, hooks = self.agent, self.policy, self.agent.hooks
@@ -1370,18 +1376,29 @@ class Loop:
                 if think and "</think>" not in text:
                     cut = dangling_call(text) if ("<function" in text or "<tool_call>" in text) else None
                     text = "<think>" + text + "</think>" if cut is None else "<think>" + text[:cut] + "</think>" + text[cut:]
-                parsed = parse_output(text)
+                limit_hit = out.get("finish_reason") == "length"
+                parsed, _ = parse_step(text, truncated=limit_hit)
                 if parsed["reasoning"]:
                     agent._thought(run, parsed["reasoning"], stream, t_gen)
                 calls = parsed["tool_calls"][: cfg.max_calls_per_step]
                 said = parsed["content"]
                 # a generation that ended by the output limit inside a tool call: that call is incomplete, whatever
                 # a parser makes of it; it is never executed (module comment « a generation cut by the output limit »)
-                limit_hit = out.get("finish_reason") == "length"
                 answer = text.split("</think>", 1)[-1]
                 dangling = cut_call(answer) if limit_hit else None
-                if dangling is not None and not calls:
-                    said = answer[: dangling["at"]].strip()
+                if dangling is not None:
+                    # A closed parameter alone is not a closed call. Only preserve an independent,
+                    # complete local file version before a cut to another file. Never run a command
+                    # or apply a mixed batch from a partial response.
+                    calls = []
+                    prior, broken = parse_step(answer[: dangling["at"]], truncated=True)
+                    said = prior["content"] if not broken else ""
+                    earlier = prior["tool_calls"]
+                    if (len(earlier) == 1 and earlier[0]["name"] == dangling["name"] == "project_write"
+                            and getattr(self.tools.get("project_write"), "origin", "") == "project"
+                            and dangling["path"] and earlier[0]["arguments"].get("path") != dangling["path"]
+                            and not earlier[0]["arguments"].get("append")):
+                        calls = earlier
                 content = guard.redact(said)
                 if not calls and said and dangling is None:
                     got, before, note = repair.salvage_calls(said, offered_names, flagged=run.flagged)
@@ -1444,6 +1461,8 @@ class Loop:
                         # the harness runs the last check again itself (a command, or the page in the browser)
                         call = {"name": "project_run", "arguments": {"command": gate[1]}} if gate[0] == "rerun" \
                             else {"name": "check_page", "arguments": {}}  # fmt: skip
+                        if gate[0] == "rerun" and (directory := self.project["last_run"].get("directory")):
+                            call["arguments"]["directory"] = directory
                         queue = [{**call, "gate": True}]
                         pre_notes = [[]]
                         messages.append({"role": "assistant", "content": "", "tool_calls": [
@@ -1527,8 +1546,13 @@ class Loop:
                         refused = REPEAT_NOTES[2].format(n=len(same))
                     elif tool.kind == "exec":
                         last_run = self.project.get("last_run") or {}
-                        state = "passes" if last_run.get("ok") else "timed out" if last_run.get("timed_out") \
-                            else f"exit {last_run.get('exit')}"  # fmt: skip
+                        state = ""
+                        if (name == "project_run" and not args.get("background") and last_run.get("head") == head
+                                and last_run.get("command") == str(args.get("command") or "").strip()
+                                and (last_run.get("directory") or "") == (args.get("directory") or "")
+                                and not last_run.get("unverified")):
+                            state = " (passes)" if last_run.get("ok") else " (timed out)" if last_run.get("timed_out") \
+                                else f" (exit {last_run.get('exit')})"  # fmt: skip
                         refused = REPEAT_RUN.format(n=len(same), state=state)
                     if refused:
                         queue.pop(0)
@@ -1735,8 +1759,10 @@ class Loop:
         if last:
             state = ("passe" if fr else "passes") if last.get("ok") else \
                 ("délai dépassé" if fr else "timed out") if last.get("timed_out") else f"exit {last.get('exit')}"  # fmt: skip
-            stale = "" if last.get("head") == head else (" (avant tes derniers changements : à relancer)" if fr
-                                                         else " (before your last changes: run it again)")  # fmt: skip
+            stale = "" if last.get("head") == head else (" (avant tes derniers changements)" if fr
+                                                         else " (before your last changes)")  # fmt: skip
+            if last.get("unverified"):
+                state = "résultat indisponible" if fr else "result unavailable"
             rows.append(("- Dernière commande : " if fr else "- Last command: ")
                         + f"`{str(last.get('command') or '')[:160]}` → {state}{stale}"
                         + (("\n  " + str(last.get("error") or "")[-600:].replace("\n", "\n  ")) if not last.get("ok")
@@ -1866,6 +1892,16 @@ class Loop:
             return None
         last = self.project.get("last_run") or {}
         head = self.head() if callable(self.head) else self.project.get("head")
+        # Older suspended segments kept only the first 300 characters. Such a prefix can be a valid
+        # but entirely different command. An interrupted run may also have had side effects already.
+        incomplete = not last.get("complete") and len(last.get("command") or "") == 300
+        # A resumed Workshop check must never silently switch from a subdirectory to the project root.
+        missing_dir = last.get("directory") and not getattr(self.tools.get("project_run"), "info", {}).get("atelier")
+        if last.get("unverified") or (last.get("head") != head and (incomplete or missing_dir)):
+            if not mem.get("unverified_told"):
+                mem["unverified_told"] = True
+                return "note", GATE_UNVERIFIED[lang]
+            last = {}
         if last and not last.get("ok"):
             if last.get("head") == head:
                 state = "timeout" if last.get("timed_out") else f"exit {last.get('exit')}"
@@ -1980,7 +2016,9 @@ def check_line(project: dict, lang: str) -> str:
     out = ""
     if last:
         cmd = str(last.get("command") or "")[:80]
-        if last.get("ok"):
+        if last.get("unverified"):
+            out = f"Résultat indisponible pour `{cmd}`." if fr else f"Result unavailable for `{cmd}`."
+        elif last.get("ok"):
             out = f"Vérifié : `{cmd}` passe." if fr else f"Checked: `{cmd}` passes."
         else:
             state = ("délai dépassé" if fr else "timed out") if last.get("timed_out") else f"exit {last.get('exit')}"
