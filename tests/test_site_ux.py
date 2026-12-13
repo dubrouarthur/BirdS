@@ -96,7 +96,10 @@ def test_header_language_link_is_always_visible_and_the_press_room_is_in_the_men
     mark = ' aria-current="page"' if current else ""
     item = f'<li class="nav-extra"><a href="{press}"{mark}>'
     assert item + ("Press" if en else "Presse") + "</a></li>" in nav
-    assert len(re.findall(r"<li><a href=", nav)) <= 6  # the bar keeps six pages at most (Énergie, put forward)
+    academy, label = ("en/academy", "Academy") if en else ("academie", "Académie")
+    link = f'<li><a href="https://www.askbird.io/{academy}" rel="noopener" data-academy>{label}</a></li>'
+    assert link in nav and nav.count("data-academy") == 1
+    assert len(re.findall(r"<li><a href=", nav)) <= 7
     assert nav.count('aria-current="page"') <= 1
 
 

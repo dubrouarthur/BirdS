@@ -443,8 +443,7 @@ figcaption {
   font: 1.75rem/1 var(--sans);
 }
 @media (min-width: 901px) {
-  /* Sur bureau, la barre garde ses six pages ; une page du menu complet (Sécurité, Presse) s'y ajoute quand on y
-     est, marquée comme page courante. L'accueil, c'est la marque. */
+  /* L'Académie reste visible. Les pages secondaires (Sécurité, Presse) apparaissent quand elles sont actives. */
   .nav .nav-extra:not(:has(> a[aria-current="page"])),
   .nav .nav-home {
     display: none;
@@ -453,14 +452,14 @@ figcaption {
     white-space: nowrap;
   }
 }
-/* Six pages dans la barre (Énergie mise en avant), sept sur une page du menu complet : on resserre l'espacement
-   des liens sur les petits bureaux pour qu'ils tiennent sur une ligne. */
+/* Garder la navigation sur une ligne sans réduire la zone cliquable en hauteur. */
 @media (min-width: 901px) and (max-width: 1099px) {
+  .bar { column-gap: .5rem; }
   .nav ul {
     gap: 0;
   }
   .nav a {
-    padding: 0 0.55rem;
+    padding: 0 clamp(.3rem, calc(2vw - .8rem), .55rem);
   }
 }
 @media (max-width: 900px) {

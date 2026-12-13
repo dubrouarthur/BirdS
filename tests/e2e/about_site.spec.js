@@ -79,7 +79,11 @@ async function check(browser, lang, colorScheme) {
   // The bottom of the sticky menu must remain reachable on a landscape phone.
   const menu = page.locator(".menu-btn");
   const nav = page.locator("#nav");
+  const dest = english ? "/en/academy" : "/academie";
+  const academy = nav.getByRole("link", { name: english ? "Academy" : "Académie", exact: true });
   await menu.click();
+  assert.equal(await academy.getAttribute("href"), dest);
+  assert.ok(await academy.evaluate(a => a.getBoundingClientRect().bottom <= innerHeight));
   const box = await nav.boundingBox();
   assert.ok(box.y + box.height <= 361);
   const last = nav.locator("a:visible").last();
@@ -92,6 +96,19 @@ async function check(browser, lang, colorScheme) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.waitForFunction(() => document.querySelector(".menu-btn").getAttribute("aria-expanded") === "false");
   assert.ok(await nav.isVisible());
+  for (const width of [901, 960, 1099, 1100, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const fits = await page.locator(".site-header").evaluate(el => {
+      const parts = [".brand", "#nav", ".header-end"].map(s => el.querySelector(s).getBoundingClientRect());
+      return parts[0].right <= parts[1].left && parts[1].right <= parts[2].left &&
+        parts[2].right <= innerWidth && parts[1].height <= 48;
+    });
+    assert(fits, `header overlaps at ${width}px in ${lang}`);
+    assert.ok(await academy.isVisible());
+    if (process.env.SHOTS && [901, 1440].includes(width)) {
+      await page.locator(".site-header").screenshot({ path: path.join(process.env.SHOTS, `menu-${lang}-${width}.png`) });
+    }
+  }
   assert.ok(await page.locator(".feature-controls").isHidden());
 
   // The hero diagram and additional guidance work without a pointer.
@@ -157,11 +174,37 @@ async function check(browser, lang, colorScheme) {
   }
 
   // Never send a learner from a preview to production or to /a-propos/academie.
-  const dest = english ? "/en/academy" : "/academie";
-  assert.deepEqual(await page.locator("[data-academy]").evaluateAll(as => as.map(a => a.getAttribute("href"))), [dest, dest]);
+  assert.deepEqual(await page.locator("[data-academy]").evaluateAll(as => as.map(a => a.getAttribute("href"))), [dest, dest, dest]);
+  for (const width of [360, 1366]) {
+    await page.setViewportSize({width, height: 800});
+    if (width === 360) {
+      await menu.tap();
+      if (process.env.SHOTS) await page.screenshot({path: path.join(process.env.SHOTS, `menu-${lang}-360.png`)});
+      await academy.tap();
+    } else await academy.press("Enter");
+    await page.waitForURL(base + dest);
+    await page.locator(".ac-nav").waitFor();
+    assert.equal(await page.locator("html").getAttribute("lang"), lang);
+    assert.equal(await page.locator('.ac-nav a[href*="a-propos"]').count(), 0);
+    await page.goBack();
+    await page.locator(".site-header").waitFor();
+    assert.equal(await menu.getAttribute("aria-expanded"), "false");
+  }
   await page.locator(".academy-link").click();
   await page.waitForURL(base + dest);
-  assert.equal(await page.locator("html").getAttribute("lang"), lang);
+  // On narrow desktops the current secondary section joins the other links.
+  await page.setViewportSize({width: 901, height: 800});
+  for (const section of (english ? ["en/press", "en/safety"] : ["presse", "securite"])) {
+    await page.goto(base + "/a-propos/" + section);
+    await page.evaluate(() => document.fonts.ready);
+    assert.equal(await academy.getAttribute("href"), dest);
+    assert.ok(await academy.isVisible());
+    assert.ok(await page.evaluate(() => {
+      const rect = sel => document.querySelector(sel).getBoundingClientRect();
+      return rect(".brand").right <= rect("#nav").left && rect("#nav").right <= rect(".header-end").left &&
+        rect(".header-end").right <= innerWidth && rect(".header-end").height <= 48;
+    }), section);
+  }
   assert.deepEqual(errors, []);
   await page.close();
   console.log("OK", lang, colorScheme);
