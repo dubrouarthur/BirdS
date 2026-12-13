@@ -144,11 +144,35 @@ def test_every_reviewed_service_is_found_by_name_without_contacting_the_registry
 
 
 @pytest.mark.parametrize("text", [
+    "Add the most recommended books to my reading list", "Ajoute Notion Docs à ma bibliographie",
+    "Add the most recommended books on science", "Remove Most Recommended Books from the bibliography",
     "Add a buffer of 32 bytes", "Ajoute un buffer audio", "Add a mural to my photo", "Add a sanity check",
     "Installe Prisma dans le projet", "Install Svelte", "Add Framer Motion to the app",
 ])
 def test_catalogue_expansion_does_not_turn_other_edits_into_connections(text):
     assert CI.connectors(text) is None
+
+
+@pytest.mark.parametrize(("request_text", "name"), [
+    ("Connecte-moi à Notion Docs", "Notion Docs"),
+    ("Connecte la documentation de Notion", "Notion Docs"),
+    ("Connect Notion API docs", "Notion Docs"),
+    ("Connect Notion", "Notion"),
+    ("Connect the Zapier documentation", "Zapier Docs"),
+    ("Ajoute le connecteur Most Recommended Books", "Most Recommended Books"),
+])
+def test_exact_connector_choice_does_not_also_suggest_a_private_workspace(monkeypatch, request_text, name):
+    from birds.harness.tools import connectors as tool
+
+    monkeypatch.delenv("BIRD_STUDIO_LIBRARY", raising=False)
+    monkeypatch.setattr(tool, "search_registry", lambda *_: pytest.fail("unexpected registry request"))
+    intent = CI.connectors(request_text)
+    assert intent and intent.args["name"] == name and not CI.ground(intent.args, request_text)
+    if name == "Notion Docs":
+        assert CI.ground({"action": "add", "name": "Notion"}, request_text)
+    ctx = SimpleNamespace(lang="fr", request=request_text, connectors=[])
+    tool.connect_mcp(intent.args, ctx)
+    assert [c["name"] for c in ctx.step_info["widget"]["candidates"]] == [name]
 
 
 def test_two_connectors_from_one_host_link_and_remove_independently(monkeypatch):

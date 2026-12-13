@@ -525,6 +525,9 @@ de la bibliothèque : jamais avec le chat, jamais avec le premier écran du Stud
   *Ajouter à l'agent (n outils)*. Un connecteur à jeton se connecte d'abord, puis montre sa liste à cocher.
 - **OAuth seulement** : carte en pointillés « bientôt », fiche sans *Connecter*, qui dit pourquoi (§ 10).
 
+Le [contrôle du 13 décembre](MCP.md#ajouts-du-13-décembre-2026) détaille les six accès publics ajoutés
+à la bibliothèque et les actions pour lesquelles le chat et les agents demandent une confirmation.
+
 ### Le catalogue du 09/12/2026
 
 Chaque entrée a été vérifiée **depuis l'environnement de revue, avec le client MCP de Bird**

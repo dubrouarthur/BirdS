@@ -310,7 +310,9 @@ def connect_mcp(args: dict, ctx) -> str:
     else:
         # A product name takes precedence over another product from the same publisher.
         cat = [(max(_score(name, e["name"], e["id"]), min(2, _score(name, e["publisher"]))), e) for e in _catalogue()]
-        cat = [(s, e) for s, e in cat if s >= 2]
+        # An exact product is enough. Never pair "Notion Docs" with access to private Notion pages.
+        threshold = 3 if any(s == 3 for s, _ in cat) else 2
+        cat = [(s, e) for s, e in cat if s >= threshold]
         cat.sort(key=lambda x: -x[0])
         found += [_from_catalogue(e, lang) for _, e in cat[:2]]
         if name and not any(s == 3 or _score(name, e["publisher"]) == 3 for s, e in cat):

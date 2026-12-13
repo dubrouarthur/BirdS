@@ -9,6 +9,11 @@ trademark rights. Published as a local SVG with individual named views.
 Inline styles were removed or converted to equivalent fill attributes.
 Paths were optimized for display at small sizes using SVGO.
 
+Bird's own pictograms for the six public services below identify their
+purpose. They are not publisher logos.
+Notion Docs, Zapier Docs, Mintlify Docs, Wikimedia Enterprise Docs,
+Artbook Society, Most Recommended Books.
+
 SVG Logos by Gil Barbara, via @iconify-json/logos 1.2.21
 CC0-1.0, https://creativecommons.org/publicdomain/zero/1.0/legalcode
 https://registry.npmjs.org/@iconify-json/logos/-/logos-1.2.21.tgz

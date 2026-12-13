@@ -48,7 +48,8 @@ test("search: every word must match, accents and case ignored, name, publisher, 
   assert.deepEqual(ids({ query: "documentation cloudflare" }), ["cloudflare-docs"]); // both words
   assert.deepEqual(ids({ query: "zzzz" }), []);
   assert.deepEqual(ids({ category: "documentation" }), CAT.connectors.filter((c) => c.category === "documentation").map((c) => c.id));
-  assert.deepEqual(ids({ category: "documentation", query: "wiki" }), ["deepwiki"]);
+  assert.deepEqual(ids({ category: "documentation", query: "wiki" }).sort(), ["deepwiki", "wikimedia-docs"]);
+  assert.deepEqual(ids({ query: "Notion", access: "free" }), ["notion-docs"]);
   assert.deepEqual(C.filterConnectors(null, { query: "x" }), []);
 });
 
