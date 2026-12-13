@@ -6,6 +6,7 @@ accepted Git revision can produce chat thumbnails or a review receipt.
 from __future__ import annotations
 
 import json
+import shlex
 import time
 from pathlib import Path
 
@@ -59,7 +60,20 @@ REVIEW = (
 )
 
 
-def server(vision: bool, *, site=None) -> dict | None:
+def repair_hooks(seconds: int) -> dict:
+    """Use only the deployed code, with a fixed command and the remaining CLI time budget."""
+    try:
+        source = (Path(__file__).parents[1] / "workshop" / "preview_stop.py").read_text(encoding="utf-8")
+    except OSError:
+        return {}
+    command = "/usr/bin/python3 -I -c " + shlex.quote(source) + " " + str(int(seconds))
+    task = {"type": "command", "command": command, "timeout": 3}
+    return {"PreToolUse": [{"matcher": ".*", "hooks": [task]}],
+            "PostToolUse": [{"matcher": "^(write_file|edit)$", "hooks": [task]}],
+            "Stop": [{"hooks": [task]}]}
+
+
+def server(vision: bool, *, site=None, repair=False) -> dict | None:
     """Fixed local stdio server. No user arguments, path from the repo, API key or project code in its settings."""
     from birds.web import canvas_web
 
@@ -67,6 +81,8 @@ def server(vision: bool, *, site=None) -> dict | None:
         source = CHECKER.read_text(encoding="utf-8")
         config = {"vision": vision, "frame": {"html": canvas_web.FRAME_HTML, "csp": canvas_web.FRAME_CSP},
                   "bundler": pagecheck.bundler()}
+        if repair:
+            config["repair"] = True
         if site:
             from .site_goals import PROBE
 

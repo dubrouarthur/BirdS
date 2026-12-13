@@ -4,6 +4,12 @@
 
 ### Prochaines validations du chat et de l’agent
 
+La [boucle de correction de l’Atelier](measures/agent-boucle-2026-12-13.md) est vérifiée avec Qwen Code, Chromium et des réponses simulées. Les [100 scénarios hors ligne](measures/bird-benchmark.md) donnent une base reproductible.
+
+1. Rejouer avec Bird 35B les cas du bouton inactif, de la partie jamais lancée et de la demande de retouche comportant plusieurs actions. Comparer les contrôles du brouillon et de la version enregistrée.
+2. Afficher dans l’administration les contrôles conclusifs, les corrections rejouées et les échecs par étape, en séparant attente du modèle et attente des outils. Vérifier les résultats sur un échantillon avant toute optimisation du GPU.
+3. Ouvrir les fichiers dans Microsoft 365 et comparer le texte, les images, la mise en page et les éléments éditables après plusieurs modifications dans le chat.
+
 Les bilans [présentations et quotas](measures/abonnements-agent-2026-12-13.md) et [interactions et corrections](measures/agent-interactions-2026-12-13.md) distinguent les vérifications locales des essais du modèle.
 
 | Priorité | Risque | Test à réussir |

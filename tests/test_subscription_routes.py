@@ -21,6 +21,7 @@ class Fixture(FakeSupabase):
         super().__init__(fixed_code="123456")
         self.ops = []
         self.failure = None
+        self.access = {}
 
     def rpc(self, name, args):
         if name != "bird_subscriptions":
@@ -30,6 +31,7 @@ class Fixture(FakeSupabase):
         if self.failure:
             return httpx.Response(200, json=self.failure)
         plans = [dict(id=k, name=name, tier=k, price_cents=price, status="active", version=1, members=0,
+                      access=self.access.get(k, {}),
                       **p["defaults"][k]) for k, name, price in (("anon", "Non connecté", 0), ("free", "Free", 0),
                                                               ("pro", "Premium", 1999))]
         daily = [dict(day=(date.fromisoformat(p["day"]) - timedelta(days=i)).isoformat(), messages=i,
@@ -42,7 +44,12 @@ class Fixture(FakeSupabase):
         elif op == "history":
             data.update(plan=plans[1], daily=daily)
         elif op == "save":
-            data["plan"] = {**p["plan"], "version": p["plan"]["version"] + 1, "members": 0}
+            # SQL replaces the whole access object if present, retaining it only if omitted.
+            item = p["plan"]
+            if "access" in item:
+                self.access[item["id"]] = item["access"]
+            data["plan"] = {**item, "access": self.access.get(item["id"], {}),
+                            "version": item["version"] + 1, "members": 0}
         elif op == "assignments":
             data["assignments"] = {uid: "pro" for uid in p["uids"]}
         elif op == "assign":
@@ -111,6 +118,40 @@ def test_private_usage_ignores_other_account_id_and_strips_admin_fields(env):
     assert data.json()["daily"][0]["day"] == "2026-11-03"
     c.post("/api/auth/logout")
     assert c.get(PRIVATE).status_code == 401
+
+
+@pytest.mark.parametrize("tier", ["anon", "free", "pro"])
+def test_partial_access_edit_never_opens_unmentioned_features(env, tier):
+    c, db, _ = env
+    signed(c)
+    db.access[tier] = {"files": False, "office": False, "max_reflexion": "colibri",
+                       "images": None if tier == "anon" else 0}
+    plan = next(p for p in c.get(PATH).json()["plans"] if p["id"] == tier)
+    plan.pop("members")
+    changes = {"agent": False}
+    if tier == "pro":
+        changes["images"] = None  # an explicit reset differs from an omitted setting
+    saved = c.post(PATH, headers=WRITE, json={**plan, "access": changes})
+    assert saved.status_code == 200
+    expected = {**plan["access"], **changes}
+    assert db.access[tier] == saved.json()["plan"]["access"] == expected
+
+
+def test_access_edits_keep_version_lock_and_normal_saves_need_no_extra_read(env):
+    c, db, _ = env
+    signed(c)
+    db.access["free"] = {"chat": False}
+    plan = c.get(PATH).json()["plans"][1]
+    plan.pop("members")
+    db.ops.clear()
+    stale = {**plan, "version": 42, "access": {"files": False}}
+    assert c.post(PATH, headers=WRITE, json=stale).status_code == 409
+    assert [op for op, _ in db.ops] == ["list"]
+    db.ops.clear()
+    for edit in (plan, {**plan, "access": {}}, {k: v for k, v in plan.items() if k != "access"}):
+        response = c.post(PATH, headers=WRITE, json=edit)
+        assert response.status_code == 200 and not response.json()["plan"]["access"]["chat"]
+    assert [op for op, _ in db.ops] == ["save"] * 3
 
 
 def test_strict_admin_inputs_optimistic_version_and_no_false_success(env):

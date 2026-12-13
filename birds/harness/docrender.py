@@ -35,8 +35,9 @@ LOCALES = {"fr": "fr-FR", "en": "en-GB"}
 # the render, run on the runner by the harness: one LibreOffice conversion to PDF (and, for a workbook, one to xlsx:
 # the recalculated values), then JPEG pages and the text of each page, zipped for one transfer back
 _PROGRAM = r'''
-import glob, json, os, re, shutil, subprocess, sys, zipfile
+import glob, json, os, re, shutil, subprocess, sys, time, zipfile
 SRC, RECALC, WIDTH, MAXP = {src!r}, {recalc!r}, {width!r}, {maxp!r}
+deadline = time.monotonic() + {seconds!r} - 5  # leave time to package completed outputs
 exe = shutil.which("soffice") or shutil.which("libreoffice")
 if not exe:
     sys.exit("LibreOffice is not installed on this computer")
@@ -55,35 +56,38 @@ r = subprocess.run(cmd + ["--convert-to", "pdf", "--outdir", here, os.path.abspa
                    text=True, timeout=90)
 if r.returncode or not os.path.isfile("out.pdf"):
     sys.exit("render failed: " + last(r))
+def optional(args, limit, **options):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        return None
+    try:
+        p = subprocess.run(args, capture_output=True, timeout=min(remaining, limit), **options)
+    except (OSError, UnicodeError, subprocess.TimeoutExpired):
+        return None
+    return p if p.returncode == 0 else None
+
+# A missing or slow preview utility cannot invalidate an already rendered PDF or workbook.
 if RECALC:
     os.makedirs("recalc", exist_ok=True)
-    try:
-        calc = subprocess.run(cmd + ["--convert-to", "xlsx:Calc MS Excel 2007 XML", "--outdir",
-                              os.path.join(here, "recalc"), os.path.abspath(SRC)], env=env, capture_output=True,
-                              timeout=45)
-        RECALC = calc.returncode == 0
-    except (OSError, subprocess.TimeoutExpired):
-        RECALC = False  # keep the rendered pages even when the second conversion failed
-info = subprocess.run(["pdfinfo", "out.pdf"], capture_output=True, text=True, timeout=30).stdout
-m = re.search(r"Pages:\s+(\d+)", info)
+    RECALC = optional(cmd + ["--convert-to", "xlsx:Calc MS Excel 2007 XML", "--outdir",
+                      os.path.join(here, "recalc"), os.path.abspath(SRC)], 45, env=env) is not None
+info = optional(["pdfinfo", "out.pdf"], 30, text=True)
+m = re.search(r"Pages:\s+(\d+)", info.stdout if info else "")
 n = int(m.group(1)) if m else 0
-r = subprocess.run(["pdftoppm", "-jpeg", "-jpegopt", "quality=80", "-scale-to-x", str(WIDTH), "-scale-to-y", "-1",
-                    "-l", str(MAXP), "out.pdf", "page"], capture_output=True, text=True, timeout=90)
-if r.returncode:
-    sys.exit("pdftoppm failed: " + last(r))
+images = optional(["pdftoppm", "-jpeg", "-jpegopt", "quality=80", "-scale-to-x", str(WIDTH), "-scale-to-y", "-1",
+                   "-l", str(MAXP), "out.pdf", "page"], 90)
 # Poppler emits one form feed per page, including empty pages. Keep the indexes
 # aligned with the JPEGs without reopening the same PDF up to forty times.
 limit = min(n, 40)
 texts = [""] * limit
 if limit:
-    t = subprocess.run(["pdftotext", "-layout", "-f", "1", "-l", str(limit), "out.pdf", "-"],
-                       capture_output=True, text=True, timeout=30)
-    if not t.returncode:
+    t = optional(["pdftotext", "-layout", "-f", "1", "-l", str(limit), "out.pdf", "-"], 30, text=True)
+    if t:
         for i, page in enumerate(t.stdout.split("\f")[:limit]):
             texts[i] = page[:8000]
 with open("pages.json", "w", encoding="utf-8") as fh:
     json.dump({"pages": n, "text": texts}, fh)
-names = sorted(glob.glob("page-*.jpg"), key=lambda s: int(re.sub(r"\D", "", s) or 0))
+names = sorted(glob.glob("page-*.jpg"), key=lambda s: int(re.sub(r"\D", "", s) or 0)) if images else []
 with zipfile.ZipFile("render.zip", "w") as z:
     for f in names:
         z.write(f)
@@ -110,6 +114,7 @@ def _profile(lang: str) -> str:
 def program(src: str, lang: str = "fr", *, keep_pdf: bool = True) -> str:
     """The render program for ``src`` (out.docx / out.xlsx) in the session folder."""
     return (_PROGRAM.replace("{src!r}", repr(src)).replace("{recalc!r}", repr(src.endswith(".xlsx")))
+            .replace("{seconds!r}", repr(RENDER_SECONDS))
             .replace("{width!r}", repr(PREVIEW_W)).replace("{maxp!r}", repr(MAX_PAGES))
             .replace("{keep_pdf!r}", repr(keep_pdf)).replace("{profile!r}", repr(_profile(lang))))  # fmt: skip
 

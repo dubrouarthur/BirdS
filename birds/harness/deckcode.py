@@ -755,11 +755,16 @@ def run(agent, args: dict, run_, ctx) -> str:
         path = previous_path
     if runs == MAX_RUNS and path and path != previous_path:
         raise guard.ToolError("The final layout repair must target the same deck. Use `replace` without path.")
+    repair_delivery = bool(not path and previous_path and edits and not code and not runs and getattr(ctx, "deck_built", False))
     if not path and (selected := officetools.review_request(ctx)):
-        if not (edits and runs and getattr(ctx, "_deck_path", "")):
+        if not (edits and previous_path and (runs or repair_delivery)):
             raise officetools.review_error(selected)
     if not path and getattr(ctx, "office_reports", None):
         officetools.no_rebuild(ctx, "make_deck")
+    if repair_delivery:
+        # A visual follow-up can be a bare patch. Resolve the file again to keep its
+        # pictures, sources and version lineage, and reject a stale script after manual edits.
+        path = previous_path
     base = None
     if path:
         base = _base(ctx, path)
@@ -768,7 +773,7 @@ def run(agent, args: dict, run_, ctx) -> str:
                 raise guard.ToolError("give the whole new `code`, or `replace` with exact changes of the script")
             code = _replace(base[3], edits)
     elif edits:
-        last = getattr(ctx, "_deck_code", "")
+        last = getattr(ctx, "_deck_code", "") if runs else ""
         if not last:
             raise guard.ToolError("`replace` needs `path` (the deck to change) or a script sent earlier in this turn")
         code = _replace(last, edits)
@@ -971,6 +976,8 @@ def _deliver(ctx, run_, code, data, manifest, jpegs, defects, base, seconds, pic
     if not prev:
         ctx.step_info.pop("preview", None)
     ctx.deck_built = True
+    # Only failed runs need a draft. The checked source now travels with this exact file.
+    ctx._deck_code, ctx._deck_path = "", path.name
     ctx._last_deck = (path.name, manifest["fp"], inputs) if checked and not defects and rendered else None
     ctx._deck_runs, ctx._deck_fixed, ctx._deck_repair = 0, False, []
     lines = [f"File created: {path.name}"

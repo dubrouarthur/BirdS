@@ -886,6 +886,7 @@ class Caller:
     edit_source: tuple[int, str] | None = field(default=None, repr=False)  # exact turn and file selected for this edit
     edit_fork: bool = False  # an explicitly selected earlier version starts a separate series
     upload_present: bool = False  # receipt alone never grants access to the pixels
+    missing_edit_source: bool = False  # a requested edit must not fall back to another picture or text-only generation
 
 
 _CALLER: ContextVar[Caller | None] = ContextVar("bird_image_caller", default=None)

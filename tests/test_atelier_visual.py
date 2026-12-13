@@ -190,7 +190,8 @@ def test_qwen_receives_real_screens_before_edit_and_after_then_publishes_only_sa
     # A real Qwen CLI places JPEGs in a separate turn following the MCP receipt.
     broken = html.replace(".onclick=", ".ondblclick=")
     repaired = html.replace(bad, good)
-    machine.actions = [("write_file", {**path, "content": broken}), preview,
+    machine.actions = [("write_file", {**path, "content": broken}), preview, "Terminé sans correction.",
+                       ("run_shell_command", {"command": "printf would-have-run"}),
                        ("edit", {**path, "old_string": broken, "new_string": repaired}), preview, None]
     emitted, published, reviewed = [], [], []
 
@@ -220,11 +221,15 @@ def test_qwen_receives_real_screens_before_edit_and_after_then_publishes_only_sa
         monkeypatch.setattr(atelier_turn, "Workspace", lambda *a, **kw: Workspace(*a, client=client, **kw))
         run = canvas_work.run_new(agent, plan, req, ctx, user_sent=words, words=words, history=[], lang="fr", system=None)
     assert not run.report.get("engine_failure") and not machine.actions
-    assert len(machine.requests) == 5
+    assert len(machine.requests) == 7
     assert "Do not weaken the check" in machine.requests[2]["messages"][0]["content"]
-    assert "Bird preview observation:" not in machine.requests[4]["messages"][0]["content"]
+    assert "Bird repair check" in str(machine.requests[3]["messages"][-1])
+    assert "Bird preview repair only" in str(machine.requests[4]["messages"][-1])
+    assert run.report["preview_repair"] == "rechecked"
+    assert "Bird preview observation:" not in machine.requests[6]["messages"][0]["content"]
+    assert "sans correction" not in run.answer
     before = _images(machine.requests[2]["messages"])
-    after = _images(machine.requests[4]["messages"])
+    after = _images(machine.requests[6]["messages"])
     assert {w for w, _ in before} == {360, 640}
     assert all(r > g for _, (r, g, _) in before)
     assert {w for w, (r, g, _) in after if g > r} == {360, 640}

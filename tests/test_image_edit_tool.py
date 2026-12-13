@@ -229,3 +229,45 @@ def test_missing_selected_generation_never_falls_back_to_another_picture(tmp_pat
     finally:
         IG.end(token)
     assert len(provider.seen) == 1
+
+
+@pytest.mark.parametrize(("lang", "words"), [
+    ("fr", "Reprends la version 1 et ajoute des lunettes"),
+    ("en", "Go back to v1 and change the background"),
+    ("fr", "Retouche cette image. Ajoute des nuages."),
+    ("en", "Edit this image. Add some clouds."),
+])
+def test_missing_latest_series_in_full_chat_never_edits_a_different_picture(tmp_path, provider, lang, words):
+    from birds.harness.history import memo
+    from birds.web import images_web
+    from birds.web.backends import ChatRequest
+    from birds.web.made import write
+
+    c = ctx(tmp_path, provider, lang)
+    image.generate_image({"prompt": "Orange sunset"}, c)
+    first = c.step_info["widget"]["file"]
+    older = {"name": first, "turn": 1, "content": base64.b64encode((tmp_path / c.files[0]).read_bytes()).decode()}
+    # The user can see two series. Only the older JPEG still fits in the browser's return payload.
+    latest = "bird-image-87654321-v2.jpg"
+
+    def reply(name):
+        return {"role": "assistant", "content": "OK", "memo": memo(lang, [], [], [name], None)}
+
+    history = [{"role": "user", "content": "A"}, reply(first), {"role": "user", "content": "B"},
+               reply(latest), {"role": "user", "content": words}]
+    request = ChatRequest(history, made=[older])
+    workspace = tmp_path / "next-turn"
+    write(workspace, request.made)
+    actor = images_web.for_turn(IG.Caller("editor", 1), request, words)
+    token = IG.begin(actor)
+    try:
+        # A missing or incorrect edit flag cannot trigger paid text-only generation either.
+        for extra in ({}, {"edit": "new"}, {"edit": "change"}):
+            with pytest.raises(IG.ImageError, match="Retoucher" if lang == "fr" else "click Edit") as err:
+                image.generate_image({"prompt": "Add the requested detail", **extra}, ctx(workspace, provider, lang))
+            assert err.value.code == "bad_reference"
+        assert not actor.edit_requested and not actor.references and not actor.edit_source
+        assert len(provider.seen) == 1
+        assert IG.QUOTA.take(actor)[0]
+    finally:
+        IG.end(token)

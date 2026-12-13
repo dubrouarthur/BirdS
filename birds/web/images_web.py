@@ -226,8 +226,10 @@ def for_turn(who: IG.Caller, request, words: str) -> IG.Caller:
                 or not IG.FILE_NAME.fullmatch(request.made[0]["name"])):
             return who
         selected = (request.made[0].get("turn", 0), request.made[0]["name"])
-        if (style or not explicit) and not _last_picture(request.messages, selected[1]):
-            return who
+        # A browser can omit the newest JPEG (missing bytes, size limit) while still sending
+        # older files. Verify the series before resolving "v1" or accepting an explicit edit.
+        if not _last_picture(request.messages, selected[1]):
+            return replace(who, missing_edit_source=True) if explicit and not style else who
         if any(m.get("turn", 0) == selected[0] and (style or IG.FILE_NAME.fullmatch(m["name"]))
                for m in request.made[1:]):
             return who  # more than one candidate: the edit dialog can send the exact selection

@@ -42,7 +42,7 @@ import { enhanceAnswer } from "./modules.js";
 import { markFigures, renderFigures, wireFigures } from "./figures.js"; // « Zéro chiffre inventé »
 import { renderChips, transforms } from "./followups.js";
 import { inlineEditor, versionPager } from "./conversation.js"; // « ‹ 1/2 › », editing a question in place
-import { outputsOf, resultCards, versionInfo } from "./conversation-data.js";
+import { outputsOf, resultCards, turnCards, versionInfo } from "./conversation-data.js";
 import { redoChoices, redoNote } from "./answer-menu-data.js"; // « Refaire autrement »: the intents, the version's measure
 import { branchBanner, branchNotes, quotedBlocks } from "./answer-menu.js"; // quotes, branches (docs/UX.md)
 import { noteHabit, personalBadge, prefChip, speakButton } from "./personal.js"; // read aloud, « Pourquoi ? », proposals
@@ -1264,7 +1264,7 @@ function imageDownloadReady({ target: img }) {
 function renderFiles(turn) {
   const inCanvas = turn.answer?.canvas?.files || []; // a Word document is one card: the canvas card
   // one spreadsheet (workbook/made.py): a workbook Bird made is one card too, the Classeur's (workbook.js)
-  const inClasseur = [...(turn.answer?.widgets || []), ...(turn.widgets || []).flatMap((w) => w?.widgets || [w])]
+  const inClasseur = turnCards(turn, state.conv)
     .filter((w) => w?.type === "workbook" && typeof w.made?.file === "string")
     .map((w) => w.made.file);
   const files = (turn.files || []).filter(
@@ -2552,12 +2552,8 @@ function captureActivity(turn, entry) {
 }
 
 function widgetsFor(turn, entry, { held = false } = {}) {
-  // the answer's cards, or the ones sent as each pre-called tool returned (`widget` event): shown while the model
-  // writes, and kept when it fails
-  const cards = turn.answer?.widgets?.length ? turn.answer.widgets : turn.widgets || [];
-  // the console of Bird Runner never sits in the thread, neither while Bird works nor after (owner, 11/12/2026: « pas
-  // besoin d'afficher le runner dans l'UI si on clique pas sur le détail du think ») : each run opens on its console
-  // from its step in the details (stepRow). The pictures a run drew stay, as their own card, once the answer is here
+  const cards = turnCards(turn, state.conv);
+  // Runner stays in the activity. Its pictures can appear below the answer.
   const selected = held ? cards.filter((w) => !w || w.type !== "terminal") : threadCards(cards);
   const list = resultCards(state.conv?.turns || [], turn, selected).filter(w => !captured(w));
   if (!list.length || !heavy()) return null;

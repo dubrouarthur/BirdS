@@ -6,7 +6,8 @@ import pytest
 from pptx import Presentation
 
 from birds.canvas.birddeck import Deck
-from birds.harness import deckrender
+from birds.harness import deckcode, deckrender, guard, runner
+from birds.harness.config import Config, Context
 
 ACTION = "Revoir le contrat des transporteurs avant le 30 juin"
 EDIT = f"Sur la diapo 2, remplace 18 % par 23 %. Sur la diapo 3, ajoute « {ACTION} »."
@@ -92,3 +93,99 @@ def test_quoted_replacement_and_preserving_original_notes_are_independent():
 def test_do_not_guess_a_visible_change_or_override_notes(tmp_path, prompt):
     original = _deck(tmp_path)
     assert not deckrender.structure_problems(prompt, original, original)
+
+
+_SCRIPT = '''from birddeck import Deck
+d = Deck("Distribution à vélo", lang="fr", theme="forest")
+d.cover()
+d.big_number("{rate}", "des livraisons sont faites à vélo", title="Part des livraisons à vélo")
+d.bullets("Actions à engager", ["Élargir la zone pilote aux quartiers nord.", "Ouvrir des créneaux de livraison le samedi."], message="{message}")
+d.save()'''
+_RATE = {"old": "18 %", "new": "23 %"}
+_MESSAGE = {"old": 'message=""', "new": f'message="{ACTION}"'}
+
+
+@pytest.fixture
+def correction(tmp_path, monkeypatch):
+    """Local transport for three known scripts. Real native files, validators, version resolver and delivery."""
+    host = tmp_path / "host"
+    host.mkdir()
+    ctx = Context(config=Config(workspace=tmp_path, audit_file=None), http=None)
+    ctx.request = "Crée 3 slides sur la distribution à vélo."
+    calls = []
+
+    def execute(_config, code, **kwargs):
+        if "from birddeck import Deck" in code:
+            for rate, message in [("18 %", ""), ("23 %", ""), ("23 %", ACTION), ("24 %", ACTION)]:
+                if code.endswith(_SCRIPT.format(rate=rate, message=message)):
+                    calls.append((rate, message))
+                    _deck(host, rate, message)
+                    break
+            else:
+                pytest.fail("the repair did not use the expected draft")
+        return {"exit_code": 0}
+
+    monkeypatch.setattr(runner, "configured", lambda *_: True)
+    monkeypatch.setattr(runner, "session_of", lambda *_: "test")
+    monkeypatch.setattr(runner, "put_file", lambda *_: None)
+    monkeypatch.setattr(runner, "execute", execute)
+    monkeypatch.setattr(runner, "get_file", lambda cfg, session, name: (host / name).read_bytes())
+    monkeypatch.setattr(deckrender, "render", lambda *_: [])
+    deckcode.run(None, {"code": _SCRIPT.format(rate="18 %", message="")}, None, ctx)
+    original = tmp_path / ctx.files[0]
+    ctx.request = "Affiche 23 % sur la diapo 2 et ajoute la décision en diapo 3."
+    return ctx, original, calls
+
+
+def test_automatic_repair_without_path_preserves_the_latest_version(correction):
+    ctx, original, _ = correction
+    before = original.read_bytes()
+    deckcode.run(None, {"replace": [_RATE, _MESSAGE]}, None, ctx)
+    assert ctx.files[-1] == "bird_out/distribution-a-velo-v2.pptx"
+    assert ctx.step_info["deck"]["version"] == 2 and original.read_bytes() == before
+    version_two = original.parent / "distribution-a-velo-v2.pptx"
+    saved = version_two.read_bytes()
+    ctx.request = "On slide 2, replace 23% with 24%. Keep the decision on the last slide."
+    deckcode.run(None, {"replace": [{"old": "23 %", "new": "24 %"}]}, None, ctx)
+    assert ctx.files[-1] == "bird_out/distribution-a-velo-v3.pptx" and version_two.read_bytes() == saved
+    assert ACTION in deckcode.embedded((original.parent / "distribution-a-velo-v3.pptx").read_bytes())[0]
+    assert not ctx._deck_code
+
+
+def test_repair_does_not_ask_for_the_replaced_value_to_be_reintroduced(correction):
+    ctx, _, _ = correction
+    ctx.request = EDIT
+    deckcode.run(None, {"replace": [_RATE, _MESSAGE]}, None, ctx)
+    assert ctx.step_info["deck"]["defects"] == 0
+
+
+def test_repair_does_not_skip_the_second_edit_after_qwen_state_restore(correction):
+    from birds.engine.execute import CARRY
+
+    first, original, calls = correction
+    restored = Context(config=first.config, http=None)
+    restored.request = f"Replace 18% with 23% on slide 2 and add “{ACTION}” on slide 3."
+    for key in CARRY:
+        if hasattr(first, key):
+            setattr(restored, key, json.loads(json.dumps(getattr(first, key))))
+    with pytest.raises(guard.ToolError, match="slide 3"):
+        deckcode.run(None, {"replace": [_RATE]}, None, restored)
+    assert not restored.files
+    deckcode.run(None, {"replace": [_MESSAGE]}, None, restored)
+    assert calls == [("18 %", ""), ("23 %", ""), ("23 %", ACTION)]
+    assert restored.files == ["bird_out/distribution-a-velo-v2.pptx"]
+    pages = Presentation(original.parent / "distribution-a-velo-v2.pptx").slides
+    assert any(s.text == "23 %" for s in pages[1].shapes if s.has_text_frame)
+    assert any(ACTION in s.text for s in pages[2].shapes if s.has_text_frame)
+
+
+def test_repair_cannot_replay_a_script_over_manual_changes(correction):
+    ctx, original, calls = correction
+    deck = Presentation(original)
+    deck.slides[0].shapes.title.text = "Titre modifié dans PowerPoint"
+    deck.save(original)
+    edited = original.read_bytes()
+    with pytest.raises(guard.ToolError, match="edit_office_file"):
+        deckcode.run(None, {"replace": [_RATE, _MESSAGE]}, None, ctx)
+    assert calls == [("18 %", "")]
+    assert original.read_bytes() == edited and len(ctx.files) == 1

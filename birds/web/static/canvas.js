@@ -38,6 +38,7 @@ import { highlight } from "./richcode.js";
 import { hasInline, inlineSpans } from "./canvas-inline.js";
 import { hasRichMarks, markRuns } from "./canvas-marks.js"; // a document's italic, underline, links
 import { branchMoves } from "./canvas-branch.js";
+import { autoCanvas, excelTwin } from "./conversation-data.js";
 import { popShift, roveIndex } from "./canvas-keys.js";
 import { addVersion, canUndo } from "./canvas-history.js";
 import { autoGit, chipOf } from "./canvas-autogit.js"; // every page Bird writes becomes a project by itself
@@ -633,7 +634,7 @@ export function setConversation(c) {
     else hosted.onConversation?.(c);
     return;
   }
-  if (!s.active || !s.list[s.active]) close(false);
+  if (!s.active || !autoCanvas(c, c === prev && view.aid)) close(false);
   else open(s.active, { focus: false });
 }
 
@@ -1059,7 +1060,7 @@ export function onAnswer(c, turn, ref) {
       edited = true;
     }
     // a Word-like document made by the trained tool: the canvas opens on it at once (one deliverable, one card)
-    if (ref.open && c === conv) {
+    if (ref.open && c === conv && !excelTwin(turn, s.list[ref.aid])) {
       s.active = ref.aid;
       const shown = panel && !panel.hidden && view.aid === ref.aid;
       if (isModal() && !shown) offer(s.list[ref.aid]);
@@ -1080,8 +1081,8 @@ export function payload(c) {
   const s = store(c);
   const shown = !!panel && !panel.hidden && c === conv && view.aid;
   const aid = shown || s.active;
-  const a = aid && s.list[aid];
   const tgt = target;
+  const a = shown ? s.list[aid] : autoCanvas(c, tgt?.aid);
   target = null;
   if (!a || !a.versions.length) return {};
   const v = a.versions[a.cur];
@@ -1196,7 +1197,7 @@ export function canvasCard(turn) {
   const ref = turn.answer?.canvas || turn.canvasLive;
   if (!ref?.aid) return null;
   const a = art(ref.aid);
-  if (!a) return null;
+  if (!a || excelTwin(turn, a)) return null;
   const v = ref.version ? a.versions.find((x) => x.n === ref.version) : null;
   const doc = v?.doc || current(a);
   if (!doc) return null;

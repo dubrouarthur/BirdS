@@ -1,5 +1,6 @@
 """Exercise the chat-to-Office boundary with a local stand-in for the Atelier launcher."""
 import base64
+import io
 import threading
 import time
 from types import SimpleNamespace
@@ -89,6 +90,64 @@ def backend(monkeypatch):
     chat = HarnessBackend(client, tok, model=spec.key, config=config)
     chat.model_key = spec.key
     return chat
+
+
+@pytest.mark.parametrize("lang", ["fr", "en"])
+def test_refused_workbook_history_does_not_send_the_request_to_another_writer(backend, monkeypatch, lang):
+    from openpyxl import Workbook
+    from openpyxl.worksheet.table import Table
+
+    book = Workbook()
+    ws = book.active
+    ws.title = "Population"
+    ws.append(["Année", "France", "Paris"])
+    ws.append([2023, 100, 10])
+    ws.append([2024, 110, 12])
+    ws.add_table(Table(displayName="PopulationTable", ref="A1:C3"))
+    other = book.create_sheet("Synthèse")
+    other.append(["=Population!B3", "=Population!C3"])
+    data = io.BytesIO()
+    book.save(data)
+    name = "population-france-et-paris.xlsx"
+    patches = [{"origin": "user", "ops": [
+        {"op": "set_values", "range": sheet + "!B3", "values": [[111]]}
+    ]} for sheet in ("Population", "Missing")]
+    attachment = {"name": name, "encoding": "base64", "content": base64.b64encode(data.getvalue()).decode(),
+                  "patches": patches, "fresh": False}
+    prompt = "oui ajoute la vari en %" if lang == "fr" else "yes add the change in %"
+    messages = [{"role": "user", "content": "Population France Paris Excel"},
+                {"role": "assistant", "content": name}, {"role": "user", "content": prompt}]
+    request = ChatRequest(messages=messages, attachments=[attachment], lang=lang, runner_ask=False,
+                          reflexion="auto", agent_flow="run")
+    events = []
+    monkeypatch.setattr("birds.harness.analysis.planner.resolve_mode", lambda *a, **k: ("rules", ""))
+    backend.run(request, RunContext(events.append, threading.Event(), lambda _: "signed", time.monotonic() + 180))
+    reply, = [e for e in events if e["type"] == "answer"]
+    assert name in reply["content"] and ("incomplet" in reply["content"].lower())
+    assert not reply["canvas"] and not reply["files"] and not reply.get("widgets")
+    assert not any(e["type"] in ("act", "suggestions", "work_steer_open") for e in events)
+
+
+@pytest.mark.parametrize("with_card", [True, False])
+def test_excel_tool_does_not_turn_the_same_workbook_into_a_second_canvas(tmp_path, with_card):
+    from birds.harness.config import Config, Context
+    from birds.harness.tools.files import make_sheet
+
+    args = {"title": "Population", "columns": ["Année", "France", "Paris"],
+            "rows": [[2023, 100, 10], [2024, 110, 12]]}
+    ctx = Context(config=Config(workspace=tmp_path, audit_file=None), http=None)
+    make_sheet(args, ctx)
+    run = Run(lang="fr", answer="Voici votre classeur.", stop_reason="answer")
+    run.steps.append(Step(0, "make_sheet", args))
+    run.files = list(ctx.files)
+    run.widgets = ctx.widgets if with_card else []
+    canvas_web.adopt_files(run, None, "fr", "Excel")
+    assert not getattr(run, "canvas", None) and not canvas_web.ref(run)
+    assert len(run.files) == 1 and run.files[0].endswith(".xlsx")
+    if with_card:
+        card, = run.widgets
+        assert card["type"] == "workbook" and run.files[0].endswith(card["made"]["file"])
+    assert not any(c.get("label") == "Ajoute une ligne Total" for c in run.chips or [])
 
 
 @pytest.mark.parametrize(("brief", "tool", "outcome", "expected"), [

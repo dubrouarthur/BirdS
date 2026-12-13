@@ -435,7 +435,43 @@ def _formulas_of(wb) -> dict:
             if c.data_type == "f" and isinstance(c.value, str)}  # fmt: skip
 
 
-def _formula_notes(wb, before: dict, max_runs: int = 8, *, engine=None) -> list[str]:
+def _ratio_issue(ws, row: int, col: int, formula: str) -> tuple[str, bool] | None:
+    """Direct percentage arithmetic only. A conditional, a range or a template can intentionally use blanks."""
+    from openpyxl.utils import get_column_letter
+
+    from birds.harness.workbook import formula as F
+
+    if "/" not in formula or "%" not in (ws.cell(row, col).number_format or ""):
+        return None
+    try:
+        node = F.parse(formula)
+    except (ValueError, RecursionError, ArithmeticError):
+        return None
+    if node[:2] == ("bin", "-") and node[3] == ("n", 1.0):
+        node = node[2]
+    if node[:2] != ("bin", "/"):
+        return None
+    left, right = node[2:]
+    refs = [*left[2:], right] if left[:2] == ("bin", "-") else [left, right]
+    blanks = []
+    for ref in refs:
+        if ref[0] != "ref" or ref[1] not in (None, ws.title) or ref[2:4] != ref[4:6]:
+            return None
+        r, c = ref[2:4]
+        if (row, col) == (r, c):
+            return "circular reference to its own cell", True
+        cell = ws._cells.get((r, c))
+        if cell is None or cell.value is None:
+            address = f"{get_column_letter(c)}{r}"
+            if address in ws.merged_cells:
+                return None
+            blanks.append(address)
+    if blanks and len(blanks) < len(refs):
+        return f"percentage references empty {blanks[0]}", False
+    return None
+
+
+def _formula_notes(wb, before: dict, max_runs: int = 8, *, engine=None, checks=None) -> list[str]:
     """What the formulas written by this edit give, computed by Bird's engine, for the operations' log: one
     « values » line per run of cells (the model reads the numbers its formulas produce), and a « warning » for a
     formula that gives an error or reads past the last value of a column (the signature of a range that shifted
@@ -466,11 +502,13 @@ def _formula_notes(wb, before: dict, max_runs: int = 8, *, engine=None) -> list[
         return last_row[(sheet, col)]
 
     for (sheet, r, c), f in written[:400]:
+        ref = f"{sheet}!{get_column_letter(c)}{r}"
+        if checks is not None and len(checks) < 6 and (issue := _ratio_issue(wb[sheet], r, c, f)):
+            checks.append((ref, *issue))
         try:
             v = eng.value(sheet, r, c)
         except Exception:  # noqa: BLE001 - a value Bird cannot compute is not reported
             continue
-        ref = f"{sheet}!{get_column_letter(c)}{r}"
         if (sheet, r, c) in eng.unverified:
             if len(warnings) < 6:
                 warnings.append(f"warning {ref}: formula saved, recalculate in Excel to check its value")
@@ -502,6 +540,37 @@ def _formula_notes(wb, before: dict, max_runs: int = 8, *, engine=None) -> list[
         shown = ", ".join(str(x) for x in vals[:8]) + (f", … ({len(vals)} cells)" if len(vals) > 8 else "")
         lines.append(f"values {where} computed by Bird: {shown}")
     return lines + warnings
+
+
+def _annual_axis(ws) -> str:
+    """Optional geometry hint for an unambiguous ascending yearly grid. Never issue an edit."""
+    from openpyxl.utils import get_column_letter
+
+    if not (2 <= ws.max_column <= 9 and 3 <= ws.max_row <= 500) or ws.merged_cells.ranges:
+        return ""
+
+    def value(r, c):
+        return getattr(ws._cells.get((r, c)), "value", None)
+
+    if str(value(1, 1)).strip().casefold() not in ("year", "years", "année", "annee", "années"):
+        return ""
+    years = [value(r, 1) for r in range(2, ws.max_row + 1)]
+    if not all(type(y) is int and 1000 <= y <= 9999 for y in years) or any(
+            b != a + 1 for a, b in zip(years, years[1:], strict=False)):
+        return ""
+    pairs = []
+    last = ws.max_column
+    for c in range(2, last + 1):
+        if not isinstance(value(1, c), str) or not all(type(value(r, c)) in (int, float)
+                                                       for r in range(2, ws.max_row + 1)):
+            return ""
+        if any(value(r, c) == 0 for r in range(2, ws.max_row)):
+            return ""
+        src, dest = get_column_letter(c), get_column_letter(last + c - 1)
+        target = f"{dest}3" + (f":{dest}{ws.max_row}" if ws.max_row > 3 else "")
+        pairs.append(f"{src} → header {dest}1, {target} ={src}3/{src}2-1")
+    return ("; years run DOWN column A. For year-on-year % change only, append one column per requested "
+            "series (first year blank, format 0.0%): " + "; ".join(pairs))
 
 
 def _xlsx_items(data: bytes) -> list[dict]:
@@ -574,7 +643,7 @@ def _xlsx_items(data: bytes) -> list[dict]:
                       "merged": [str(m) for m in ws.merged_cells.ranges][:20], "formats": fmt, "charts": charts,
                       "formats_all": hashlib.sha1("|".join(every).encode()).hexdigest()[:12] if every else "",
                       "formulas": formulas, "rows": ws.max_row, "cols": ws.max_column,
-                      "frozen": ws.freeze_panes or ""})  # fmt: skip
+                      "frozen": ws.freeze_panes or "", "axis": _annual_axis(ws)})  # fmt: skip
         items.extend(rows)
     if cached is not None:
         cached.close()
@@ -607,7 +676,7 @@ def _line(it: dict) -> str | None:
                          f"; formats: {it['formats']}" if it.get("formats") else "",
                          f"; charts: {', '.join(it['charts'])}" if it.get("charts") else "",
                          f"; frozen at {it['frozen']}" if it.get("frozen") else ""])
-        return f"[{i}] sheet {it['range']}, {it.get('formulas', 0)} formula(s){extra}"
+        return f"[{i}] sheet {it['range']}, {it.get('formulas', 0)} formula(s){extra}" + it.get("axis", "")
     if t == "paragraph":
         pics = "".join(f" [picture: {_short(a, 60) or 'no alt text'}]" for a in it.get("pictures") or [])
         if not it["text"].strip() and not pics:
@@ -1763,7 +1832,7 @@ def formula_problem(value: str) -> tuple[str, str]:
     return (tok.render() if edits else value), ""
 
 
-def _apply_xlsx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
+def _apply_xlsx(data: bytes, ops: list[dict], log: list[str], checks=None) -> bytes:
     from openpyxl import load_workbook
 
     from birds.harness.workbook import chartcache, export, model
@@ -1785,7 +1854,7 @@ def _apply_xlsx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
             # Start from the edited cells, with no stale values from an earlier version of this attachment.
             book = model.book_from_openpyxl(wb, "edited.xlsx")
             chartcache.refresh(book)
-            log.extend(_formula_notes(wb, formulas, engine=book.engine))
+            log.extend(_formula_notes(wb, formulas, engine=book.engine, checks=checks))
     except Exception:  # noqa: BLE001 - the computed values are a comfort, never a reason to lose the edit
         log.append("warning: incomplete calculation, check the workbook in Excel")
     out = io.BytesIO()
@@ -2118,7 +2187,7 @@ def _xlsx_chart(wb, ws, anchor: str, op: dict, log: list[str]) -> None:
                + (f"; left out, not a range: {', '.join(_short(x, 30) for x in ignored[:4])}" if ignored else ""))  # fmt: skip
 
 
-def apply(data: bytes, name: str, ops, *, images=None) -> tuple[bytes | None, list[str]]:
+def apply(data: bytes, name: str, ops, *, images=None, formula_checks=None) -> tuple[bytes | None, list[str]]:
     """The file with ``ops`` applied (None and the reasons when the operations are malformed or the result does not
     open again). Every refused operation is named in the log (« refused … »); the others are applied."""
     kind = kind_of(name)
@@ -2141,7 +2210,7 @@ def apply(data: bytes, name: str, ops, *, images=None) -> tuple[bytes | None, li
         elif kind == "pptx":
             out = _apply_pptx(data, ops, log, images)
         else:
-            out = _apply_xlsx(data, ops, log)
+            out = _apply_xlsx(data, ops, log, formula_checks)
         items_of(out, name)  # the result must open again: else nothing is given back
     except Exception as exc:  # noqa: BLE001
         return None, log + [f"the edited file does not open: {type(exc).__name__}: {_short(str(exc), 120)}"]

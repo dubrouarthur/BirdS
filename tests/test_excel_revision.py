@@ -52,6 +52,91 @@ def native(wb):
     return out.getvalue()
 
 
+def annual():
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Suivi"
+    ws.append(["Année", "Nord", "Sud"])
+    ws.append([2023, 100, 10])
+    ws.append([2024, 111, 12])
+    wb.create_sheet("Bilan").append(["=Suivi!B3", "=Suivi!C3"])
+    return wb
+
+
+def test_yearly_hints_use_sheet_coordinates_and_skip_ambiguous_axes():
+    wb = annual()
+    ws = wb.active
+    ws.append([2025, 120, 11])
+    text = officemap.outline(native(wb), "series.xlsx")["text"]
+    assert "D3:D4 =B3/B2-1" in text and "E3:E4 =C3/C2-1" in text
+    for cell, value in [("A4", 2026), ("A1", "ID"), ("C2", 0), ("C2", None)]:
+        original = ws[cell].value
+        ws[cell].value = value
+        assert "year-on-year" not in officemap.outline(native(wb), "series.xlsx")["text"]
+        ws[cell].value = original
+
+
+@pytest.mark.parametrize("target,formula,reason", [
+    ("D3", "=D2/B2", "D2"), ("D3", "=B4/B3-1", "B4"),
+    ("D3", "=(B4-B3)/B3", "B4"), ("C3", "=C3/B3-1", "circular"),
+])
+def test_agent_corrects_bad_percentage_before_first_delivery(tmp_path, target, formula, reason):
+    from birds.harness.guard import ToolError
+
+    ctx = Context(config=Config(workspace=tmp_path, audit_file=None), http=None, lang="fr")
+    ctx.agent_first = True
+    path = tmp_path / "series.xlsx"
+    original = native(annual())
+    path.write_bytes(original)
+
+    def revise(*pairs):
+        ops = [{"op": "set_value", "id": "Suivi!" + cell, "value": expr, "format": "0.0%"}
+               for cell, expr in pairs]
+        return officetools.edit(None, {"path": path.name, "operations": ops}, Run(), ctx)
+
+    with pytest.raises(ToolError, match=reason):
+        revise((target, formula))
+    assert not ctx.files and path.read_bytes() == original
+    revise(("D3", "=B3/B2-1"), ("E3", "=C3/C2-1"))
+    assert ctx.files == ["bird_out/series-v2.xlsx"]
+    result = load_workbook(tmp_path / ctx.files[0], data_only=True)
+    assert result["Suivi"]["D3"].value == pytest.approx(.11)
+    assert result["Suivi"]["E3"].value == pytest.approx(.20)
+    assert result["Bilan"]["A1"].value == 111 and result["Bilan"]["B1"].value == 12
+
+
+@pytest.mark.parametrize("expr", ["=IF(D2=\"\",\"\",D2/B2)", "=B3/B2-1", "=SUM(B2:B3)/C3"])
+def test_conditional_or_populated_percentages_do_not_trigger_false_refusals(expr):
+    wb = annual()
+    wb.active["B3"] = 0
+    issues = []
+    data, _ = officemap.apply(native(wb), "series.xlsx", [
+        {"op": "set_value", "id": "Suivi!D3", "value": expr, "format": "0.0%"},
+    ], formula_checks=issues)
+    assert data and not issues
+
+
+def test_ratio_checks_read_the_whole_batch_and_keep_intentional_placeholders(tmp_path):
+    from birds.harness.guard import ToolError
+
+    ctx = Context(config=Config(workspace=tmp_path, audit_file=None), http=None, lang="en")
+    ctx.agent_first = True
+    path = tmp_path / "series.xlsx"
+    path.write_bytes(native(annual()))
+    operation = {"op": "set_value", "id": "Suivi!D3", "value": "=D2/B2", "format": "0.0%"}
+    issues = []
+    data, _ = officemap.apply(path.read_bytes(), path.name, [
+        operation, {"op": "set_value", "id": "Suivi!D2", "value": 20},
+    ], formula_checks=issues)
+    assert data and not issues
+    args = {"path": path.name, "operations": [operation]}
+    with pytest.raises(ToolError, match="D2"):
+        officetools.edit(None, args, Run(), ctx)
+    assert not ctx.files
+    officetools.edit(None, args, Run(), ctx)
+    assert load_workbook(tmp_path / ctx.files[0])["Suivi"]["D3"].value == "=D2/B2"
+
+
 def test_version_read_and_download_after_two_native_edits(tmp_path):
     ctx = Context(config=Config(workspace=tmp_path, audit_file=None), http=None, lang="fr")
     ctx.agent_first = True

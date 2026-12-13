@@ -1,12 +1,5 @@
-// Conversation engine, pure part (no DOM): versions of a turn (regenerate, edit), search in the messages, the title
-// the model proposes, the documents in context. Tested in tests/js/conversation.test.mjs.
-
-// ------------------------------------------------------------------ versions (« ‹ 1/2 › »)
-//
-// The conversation shown is the list `turns`. A turn that was regenerated (an answer) or edited (a question) heads a
-// version group `turn.alts = {list, at}`: `list[k]` is the whole tail of the conversation from that turn on, as it
-// was in version k; the version on screen is `list[at]`, kept as null (it lives in `turns`). Older tails keep their own
-// groups deeper down, so every branch can be shown again as it was.
+// Conversation state without DOM. Each turn.alts.list stores alternate tails,
+// except list[at] (null), the branch currently shown in turns.
 
 export const MAX_VERSIONS = 12;
 
@@ -243,9 +236,37 @@ export function deliverableTitle(conv, turn) {
   return doc && (kind === "deck" || kind === "doc") ? String(doc.title || "").trim() : "";
 }
 
-// The header, the Session panel and the picker share this inventory. Keep file bytes and mail
-// recipients out of the panel snapshot. A file belongs to its own turn, including when a later
-// answer uses the same filename for another version.
+// Old answers could deliver the same Excel file as both a workbook and a sheet.
+export function excelTwin(turn, a) {
+  if (a?.kind !== "sheet" || a.draft || a.versions?.length !== 1) return false;
+  const ref = turn?.answer?.canvas, v = a.versions[0];
+  if (!ref?.aid || ref.aid !== a.aid || v?.you || v?.prev || v?.doc?.kind !== "sheet" ||
+      (ref.version && ref.version !== v.n) || (ref.kind && ref.kind !== "sheet") ||
+      turn.hidden || turn.shared || turn.role !== "assistant" || !Array.isArray(ref.files) || ref.files.length !== 1) return false;
+  const [name] = ref.files;
+  if (typeof name !== "string" || !/\.xls[xm]?$/i.test(name) || !Array.isArray(turn.files)) return false;
+  const files = turn.files.filter(f => f?.name === name);
+  return files.length === 1 && !files[0].lost && typeof files[0].data === "string" && !!files[0].data &&
+    [...(turn.answer.widgets || []), ...(turn.widgets || []).flatMap(w => w?.widgets || [w])]
+      .find(w => w?.type === "workbook" && w.made?.file === name);
+}
+
+export function turnCards(turn, c) {
+  const answer = turn.answer;
+  const cards = answer?.widgets?.length ? answer.widgets.filter(w =>
+    !(w?.type === "workbook" && w.text_note === "refused" && w.error && !w.made && !w.patch &&
+      !w.sheets && !w.next?.length && answer.content?.includes(w.error) && answer.content.includes(w.name))
+  ) : turn.widgets || [];
+  const twin = excelTwin(turn, c?.canvas?.list?.[turn.answer?.canvas?.aid]);
+  return twin && !cards.includes(twin) ? [...cards, twin] : cards;
+}
+
+export function autoCanvas(c, choice) {
+  const s = c?.canvas, a = s?.list?.[s.active];
+  return a?.kind === "sheet" && choice !== a.aid && c.turns?.some(t => excelTwin(t, a)) ? null : a;
+}
+
+// Keep file bytes and mail recipients out of the shared inventory.
 const OUTPUT_KIND = new Map([
   ["doc", "document"], ["document", "document"], ["slides", "deck"], ["deck", "deck"],
   ["sheet", "sheet"], ["code", "code"], ["page", "page"],
@@ -253,9 +274,11 @@ const OUTPUT_KIND = new Map([
 export function outputsOf(conv, countOnly = false) {
   const out = [];
   let count = 0;
-  for (const a of Object.values(conv?.canvas?.list || {})) {
+  const list = conv?.canvas?.list || {}, turns = conv?.turns || [];
+  const twins = new Set(turns.filter(t => excelTwin(t, list[t?.answer?.canvas?.aid])).map(t => t.answer.canvas.aid));
+  for (const a of Object.values(list)) {
     const last = a?.versions?.at?.(-1);
-    if (!last) continue;
+    if (!last || twins.has(a.aid)) continue;
     count++;
     if (countOnly) continue;
     const doc = a.versions[a.cur]?.doc || last.doc;
@@ -264,7 +287,6 @@ export function outputsOf(conv, countOnly = false) {
       name: String(doc?.title || "").trim(), version: a.versions.length, at: Number(last.at) || 0,
     });
   }
-  const turns = conv?.turns || [];
   for (let i = turns.length - 1; i >= 0; i--) {
     const turn = turns[i];
     if (turn?.role !== "assistant") continue;
@@ -275,7 +297,8 @@ export function outputsOf(conv, countOnly = false) {
       if (!countOnly) out.push({ id: `m:${turn.id}`, type: "mail", kind: "mail", name: String(mail.subject), turn: turn.id, at });
     }
     if (!turn.files?.length) continue;
-    const inCanvas = turn.answer?.canvas?.files || [];
+    const ref = turn.answer?.canvas;
+    const inCanvas = twins.has(ref?.aid) ? [] : ref?.files || [];
     turn.files.forEach((f, index) => {
       if (typeof f?.name !== "string" || !f.name || inCanvas.includes(f.name)) return;
       count++;

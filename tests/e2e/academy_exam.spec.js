@@ -54,12 +54,14 @@ const banks = catalog.courses.filter(c => c.quiz).flatMap(c => require("../../bi
         await route.fulfill({ response });
       });
       await loc(".ac-remote button").first().click();
+      const skipped = [];
       for (let i = 0; i < n; i++) {
         const text = await loc(".ac-remote .ac-q-text").innerText();
         const q = banks.find(x => x.q[lang] === text);
         assert(q, "question in the test bank");
         const label = q.choices[q.answer][lang];
-        await page.getByRole("radio", { name: label, exact: true }).check();
+        if (resume && (i === 0 || i === 4)) skipped.push({ text, label });
+        else await page.getByRole("radio", { name: label, exact: true }).check();
         if (resume && i === 3) {
           await page.reload();
           await loc(".ac-remote .ac-btn-primary").first().click();
@@ -70,6 +72,27 @@ const banks = catalog.courses.filter(c => c.quiz).flatMap(c => require("../../bi
         await loc(".ac-quiz-nav button").last().click();
       }
       if (resume) {
+        // After reaching the last question, go straight to each gap, then submit
+        // without walking through the already answered questions a second time.
+        for (const [i, gap] of skipped.entries()) {
+          assert.equal(await loc(".ac-remote .ac-q-text").innerText(), gap.text);
+          const option = page.getByRole("radio", { name: gap.label, exact: true });
+          if (lang === "fr") await option.tap();
+          else await option.press("Space");
+          const action = i ? (lang === "fr" ? "Envoyer mes réponses" : "Send my answers")
+            : (lang === "fr" ? "Répondre à la question 5" : "Answer question 5");
+          const shortcut = page.getByRole("button", { name: action, exact: true });
+          assert.equal(await shortcut.count(), 1, action);
+          assert.equal(sent.length, 0, "never submit automatically");
+          if (i) {
+            await loc(".ac-quiz-nav button").last().click();
+            await loc(".ac-quiz-nav button").first().click();
+            assert(await option.isChecked(), "review preserves the answer");
+          }
+          if (out) await loc(".ac-remote").screenshot({ path: path.join(out, lang + "-gap-" + i + ".png") });
+          if (lang === "fr") await shortcut.tap();
+          else await shortcut.press("Enter");
+        }
         const retry = loc(".ac-remote .ac-actions .ac-btn-primary");
         async function checkAlert() {
           const visible = await loc(".ac-remote .ac-guide").evaluate(guide => {

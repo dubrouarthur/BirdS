@@ -48,7 +48,7 @@ DESC = (
     "Change the table or workbook of the conversation that is open in Bird's spreadsheet (the context names it), in "
     "place: the SAME element gets its next version, the person sees the change on the grid and can undo it. Use it "
     "for any change of that table (a row, a column, a value, a formula, a sort, a format, a chart); never make "
-    "another table for a change (create_in_canvas, make_sheet, a table written in the answer). Operations: add_rows "
+    "another table for a change. For .xlsx files use the Office editor instead. Operations: add_rows "
     "{rows: [[cell, …], …]} (new rows under the table, one cell per column, in the columns' order); set_values "
     "{range, values: [[…]]}; set_formula {range, formula}; add_column {region, header, formula | values}; "
     "insert_rows / delete_rows {sheet, at, count}; insert_cols / delete_cols; sort_range {region, by: [{col, dir}]}; "
@@ -63,13 +63,12 @@ DESC = (
 CONTEXT = {
     "fr": ("le tableau « {name} » de la conversation est ouvert dans le tableur de Bird (version {v}) — {map}. Si ce "
            "message le change (ajouter une ligne ou une colonne, corriger, trier, formule, mise en forme), appelle "
-           "edit_workbook : c'est le même tableau qui passe à la version suivante. N'en crée un autre "
-           "(create_in_canvas, make_sheet, tableau écrit dans la réponse) que si la personne demande un nouveau "
-           "tableau ou un autre format"),
+           "edit_workbook avec son nom pour enregistrer une nouvelle version du même tableau. Utilise {writer} "
+           "uniquement si la personne demande un classeur Excel séparé"),
     "en": ("the table \"{name}\" of the conversation is open in Bird's spreadsheet (version {v}) — {map}. If this "
-           "message changes it (add a row or a column, fix, sort, formula, format), call edit_workbook: the same "
-           "table gets its next version. Make another one (create_in_canvas, make_sheet, a table written in the "
-           "answer) only if the person asks for a new table or another format"),
+           "message changes it (add a row or a column, fix, sort, formula, format), call edit_workbook with its "
+           "name to save the next version of the same table. Use {writer} only if the person requests a separate "
+           "Excel workbook"),
 }
 
 
@@ -139,9 +138,8 @@ def on(ctx) -> dict | None:
     return {"name": next(iter(files))}
 
 
-def _state(ctx, asked: str = "", *, lang: str | None = None):
-    """(state, findings, rel name) of the workbook ``asked`` names (the only one, or the first, by default), with
-    the browser's patch log and this turn's earlier changes replayed."""
+def _state(ctx, asked: str = "", *, lang: str | None = None, writing: bool = False):
+    """Replay the requested file. Reading a default map never authorizes writing an ambiguous target."""
     from birds.harness.workbook import audit as A
     from birds.harness.workbook import hooks
 
@@ -149,11 +147,17 @@ def _state(ctx, asked: str = "", *, lang: str | None = None):
     if not files:
         raise guard.ToolError("no workbook is open in this conversation")
     want = re.split(r"[\\/]", str(asked or "").strip())[-1].lower()
-    rel = next((n for n in files if Path(n).name.lower() == want), None) if want else None
-    if rel is None:
-        if want and len(files) > 1:
-            raise guard.ToolError("no such workbook; the conversation holds: " + ", ".join(Path(n).name for n in files))
-        rel = next(iter(files))
+    # .xlsx belongs to the Office tools and was filtered out of files. A lone CSV is never a substitute.
+    if want.endswith(".xlsx"):
+        office = getattr(ctx, "office", None) or {}
+        hint = ("Use read_file then edit_office_file on that .xlsx." if office.get("files")
+                else "Check list_environment for the available files.")
+        raise guard.ToolError("edit_workbook cannot edit an .xlsx. Nothing changed. " + hint)
+    matches = [n for n in files if not want or Path(n).name.lower() == want]
+    if not matches or (writing and len(matches) != 1):
+        raise guard.ToolError("Supply the name of exactly one workbook. Nothing changed. Available files: "
+                              + ", ".join(Path(n).name for n in files))
+    rel = matches[0]
     lang = "en" if (lang or getattr(ctx, "lang", "fr")) == "en" else "fr"
     done = (getattr(ctx, "workbook_done", None) or {}).get(rel, [])
     patches = [*files[rel], *done]
@@ -163,6 +167,10 @@ def _state(ctx, asked: str = "", *, lang: str | None = None):
     if err:
         raise guard.ToolError(hooks.HISTORY_ERROR[lang])
     return st, A.run(st.book, st.map, lang), rel
+
+
+def _writer(ctx) -> str:
+    return "make_excel" if getattr(ctx, "docs_native", False) else "make_sheet"
 
 
 def context_line(ctx, lang: str) -> str:
@@ -180,7 +188,7 @@ def context_line(ctx, lang: str) -> str:
     from .hooks import import_info
 
     notice = import_info(st, lg).get("import_notice", "")
-    return (CONTEXT[lg].format(name=name, v=st.version, map=text[:MAP_CHARS]) + " " + notice).rstrip()
+    return (CONTEXT[lg].format(name=name, v=st.version, map=text[:MAP_CHARS], writer=_writer(ctx)) + " " + notice).rstrip()
 
 
 def schema() -> dict:
@@ -241,7 +249,7 @@ def run(agent, args: dict, run_, ctx) -> str:
     from birds.harness.workbook.model import map_text
 
     lang = "en" if getattr(run_, "lang", getattr(ctx, "lang", "fr")) == "en" else "fr"
-    st, findings, rel = _state(ctx, args.get("name") or "", lang=lang)
+    st, findings, rel = _state(ctx, args.get("name") or "", lang=lang, writing=True)
     if len(st.history) >= MAX_PATCHES:
         raise guard.ToolError(hooks.HISTORY_FULL[lang])
     obj = {"intent": "edit", "patch": {"title": str(args.get("title") or "")[:80],
@@ -280,7 +288,7 @@ def run(agent, args: dict, run_, ctx) -> str:
 
 
 def no_new_table(ctx, tool: str) -> None:
-    """The first call of the turn that would build ANOTHER table (create_in_canvas kind sheet, make_sheet) while a
+    """The first call of the turn that would build ANOTHER table (make_sheet) while a
     workbook is open and untouched is sent back once, with the facts; the model's second call stands (the person
     did ask for a new table or another format). A fact of the conversation, never the person's words."""
     if not getattr(ctx, "agent_first", False) or getattr(ctx, "workbook_warned", False):
@@ -294,5 +302,5 @@ def no_new_table(ctx, tool: str) -> None:
     raise guard.ToolError(
         f"the table « {Path(got['name']).name} » is already open in Bird's spreadsheet: {tool} would make a SECOND "
         "table of another kind and leave that one unchanged. If the person asks to change their table (a row, a "
-        "column, a value, a formula), call edit_workbook: the same table gets its next version. If they really ask "
-        f"for a new, separate table or another format, call {tool} again.")
+        "column, a value, a formula), call edit_workbook: the same table gets its next version. If they ask "
+        f"for a new, separate Excel workbook, call {_writer(ctx)}.")

@@ -73,7 +73,11 @@ def test_turn1_knowledge_table_is_answered_inline_after_the_empty_sheet_is_refus
 
 
 def test_turn1_a_filled_sheet_opens_with_its_rows_its_chips_and_no_dead_link():
+    import base64
+    import io
+
     from fastapi.testclient import TestClient
+    from openpyxl import load_workbook
 
     rows = [["Loss", "Écart aux cibles"], ["Perplexité", "Lisible"], ["F1", "Classes rares"]]
     said = "Le tableau est prêt : [métriques-dentrainement-et-interet-20261204-162931.xlsx](//) avec deux colonnes."
@@ -81,14 +85,18 @@ def test_turn1_a_filled_sheet_opens_with_its_rows_its_chips_and_no_dead_link():
     with TestClient(app) as client:
         events = _chat(client, ASK1)
     answer = next(e for e in events if e["type"] == "answer")
-    assert answer["canvas"]["doc"]["sheet"]["rows"] == rows
+    assert not answer["canvas"]
+    entry, = answer["files"]
+    card, = answer["widgets"]
+    assert card["type"] == "workbook" and card["made"]["file"] == entry["name"]
+    book = load_workbook(io.BytesIO(base64.b64decode(entry["data"])))
+    assert [list(r) for r in book.active.iter_rows(min_row=2, values_only=True)] == rows
     assert "(//)" not in answer["content"] and "20261204" not in answer["content"]
     # the answer was only the file's line: the harness says what the card holds, counted
-    assert answer["content"].startswith("Le tableau « Métriques d'entraînement et intérêt » est dans le canevas : "
-                                        "3 lignes, 2 colonnes.")  # fmt: skip
+    assert "Métriques d'entraînement et intérêt" in answer["content"] and "3 lignes" in answer["content"]
     chips = [c for e in events if e["type"] == "suggestions" for c in e["items"]]
     labels = [c["label"] for c in chips]
-    assert "Ajoute trois lignes" in labels and not any("section" in x.lower() or "couleur" in x.lower() for x in labels)
+    assert not any(x == "Ajoute trois lignes" or "section" in x.lower() or "couleur" in x.lower() for x in labels)
 
 
 # ------------------------------------------------------------------ turn 2: the edit applies, version N+1
