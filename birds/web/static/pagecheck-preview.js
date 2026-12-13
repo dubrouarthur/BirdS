@@ -68,7 +68,7 @@ export function activity(v, shots, measurements, visual) {
     h("summary", {}, icon("image"), title, icon("chevron")),
     h("div", { class: "pc-thread" }, strip,
       h("details", { class: "pc-info" },
-        h("summary", {}, alert && icon("alert"), alert ? t("pc.title.issues") : t("pc.details"), icon("chevron")),
+        h("summary", {}, alert && icon("alert"), v.status === "issues" ? v.title : t(alert ? "pc.title.issues" : "pc.details"), icon("chevron")),
         h("strong", { text: t("pc.visual") }),
         v.seen && h("p", { text: v.seen }), visual,
         h("strong", { text: t("pc.measures") }), measurements,

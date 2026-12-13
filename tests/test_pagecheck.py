@@ -107,10 +107,51 @@ def test_problems_are_factual_quoted_and_capped():
 
 def test_a_page_that_never_finishes_or_draws_nothing_is_told():
     c = pagecheck.parse({"ok": True, "timed_out": True, "widths": {}, "errors": []})
-    assert c.timed_out and not c.rendered and "never finished loading" in c.problems()[0]
+    assert c.timed_out and not c.rendered and "check timed out" in c.problems()[0]
     blank = pagecheck.parse({**GOOD, "rendered": False,
                              "widths": {"360": {"overflow_px": 0, "rendered": False}}})  # fmt: skip
     assert blank.blank == (360,) and "shows nothing" in blank.problems()[0] and not blank.ok
+
+
+@pytest.mark.parametrize("row", [None, {}, {"overflow_px": 0}, {"rendered": True},
+                                 {"rendered": False, "overflow_px": None, "error": "Timeout"},
+                                 *({"rendered": True, "overflow_px": n} for n in (-1, False, 0.5, float("nan")))])
+def test_missing_or_unusable_viewports_never_count_as_verified(row):
+    widths = {"360": GOOD["widths"]["360"], "1280": row, "768": GOOD["widths"]["1280"]}
+    c = pagecheck.parse({**GOOD, "widths": widths})
+    assert c.checked and not c.complete and not c.ok and not c.blank
+    assert c.card()["status"] == "issues" and c.card()["widths"] == [360]
+    assert "no complete browser measurement at 1280 px" in c.problems()
+    assert "Incomplete check" in pagecheck.tool_result(c)
+    assert pagecheck.worse(pagecheck.parse(BAD), c)
+
+
+def test_partial_results_preserve_only_measured_facts():
+    c = pagecheck.parse({**GOOD, "widths": {"1280": GOOD["widths"]["1280"]}})
+    assert not c.ok and c.card()["overflow_360"] is None and c.fits_360 is None
+    assert "no complete browser measurement at 360 px" in pagecheck.tool_result(c)
+    timed = pagecheck.parse({**GOOD, "timed_out": True})
+    assert not timed.ok and "timed out" in pagecheck.tool_result(timed)
+    for check in (timed, c, pagecheck.unavailable("busy")):
+        result = pagecheck.tool_result(check)
+        assert all(x not in result for x in ("no JavaScript error", "each button", "endless", "15 s"))
+    for key, value, fact in (("rendered", False, "shows nothing"), ("overflow_px", 44, "44 px wider")):
+        widths = {**GOOD["widths"], "1280": {**GOOD["widths"]["1280"], key: value}}
+        c = pagecheck.parse({**GOOD, "widths": widths})
+        assert c.complete and not c.ok and fact in pagecheck.tool_result(c)
+
+
+def test_only_completed_clicks_are_proof_and_click_errors_are_not_lost():
+    for clicked in (None, 0, 1):
+        clicks = {"tried": 3, **({"clicked": clicked} if clicked is not None else {})}
+        c = pagecheck.parse({**GOOD, "clicks": clicks})
+        assert c.ok and c.clicks_tried == 3 and c.card()["clicked"] == (clicked or 0)
+        assert ("Completed button clicks: 1" in pagecheck.tool_result(c)) == bool(clicked)
+        assert "each button" not in pagecheck.tool_result(c)
+    c = pagecheck.parse({**GOOD, "clicks": {"tried": 3, "clicked": 1, "errors": 1}})
+    assert not c.ok and c.card()["errors"] == 1 and "1 JavaScript error" in pagecheck.tool_result(c)
+    for malformed in ("1", -1, True):
+        assert not pagecheck.parse({**GOOD, "clicks": {"clicked": malformed}}).ok
 
 
 @pytest.mark.parametrize(("conf", "runner", "reason"), [
@@ -213,12 +254,20 @@ def _turn(outputs, spec=models.BIRD_35B):
     return llm, events, final, cards
 
 
+def test_an_interrupted_measurement_alone_does_not_rewrite_the_page(monkeypatch):
+    calls = _script(monkeypatch, [pagecheck.parse({**GOOD, "timed_out": True})])
+    llm, _, final, cards = _turn([f"```html\n{FIXED}\n```", "never asked"])
+    assert len(llm.prompts) == len(calls) == 1 and cards[0]["status"] == "issues"
+    assert "document.title='Jeu'" in final["doc"]["code"]["files"][0]["text"]
+
+
 def test_errors_go_back_to_the_model_and_the_fixed_page_is_shown(monkeypatch):
     calls = _script(monkeypatch, [checked([PROBLEM]), checked()])
     llm, events, final, cards = _turn([f"Voici :\n```html\n{BROKEN}\n```", f"```html\n{FIXED}\n```"])
     assert len(llm.prompts) == 2 and len(calls) == 2 and "boom()" in calls[0] and "boom()" not in calls[1]
     ask = json.loads(llm.prompts[1])["messages"][-1]["content"]
     assert "Bird ran the page you just wrote in a real browser" in ask
+    assert "one click on each" not in ask
     assert "JavaScript error in index.html line 1, while the page loads: « ReferenceError: boom is not defined »" in ask
     assert "document.title='Jeu'" in final["doc"]["code"]["files"][0]["text"]
     assert final["phase"] == "final"

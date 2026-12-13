@@ -607,6 +607,22 @@ def checker(tmp_path, monkeypatch, outcomes):
     return tool, st, repo, played
 
 
+def test_project_browser_report_keeps_missing_widths_and_unconfirmed_clicks_out_of_success(tmp_path, monkeypatch):
+    from birds.canvas import pagecheck
+
+    tool, st, _, _ = checker(tmp_path, monkeypatch, [[True], [True]])
+    partial = pagecheck.PageCheck("checked", rendered=True, overflow={360: 0}, clicks_tried=3)
+    monkeypatch.setattr(pagecheck, "check", lambda *a, **k: partial)
+    report = tool.run({"checks": [PLAYS]})
+    assert "Incomplete check" in report and "no complete browser measurement at 1280 px" in report
+    assert "Problems to fix" not in report and "clicked without error" not in report
+    assert not st["last_page"]["ok"] and not st["last_page"]["browser_ok"]
+    passed = pagecheck.PageCheck("checked", rendered=True, overflow={360: 0, 1280: 0}, clicks_tried=3, clicked=1)
+    monkeypatch.setattr(pagecheck, "check", lambda *a, **k: passed)
+    report = tool.run({"checks": [PLAYS]})
+    assert st["last_page"]["ok"] and "Completed button clicks: 1." in report
+
+
 def test_a_failed_check_is_questioned_before_the_page_is_touched(tmp_path, monkeypatch):
     """Live 11/12/2026 (3D game, r2): « click Play, wait 1.5 s, see "Partie terminée" » failed on a sound game, the
     harness said « Fix the page so each failed check passes », and the model narrowed the asteroids' spawn zone five

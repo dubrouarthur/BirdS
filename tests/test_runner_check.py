@@ -334,7 +334,7 @@ def test_an_endless_page_is_stopped_within_the_ceiling_and_leaves_nothing(servic
     took = time.monotonic() - t
     assert out["ok"] and out["timed_out"] and took < 17, (took, out)
     c = pagecheck.parse(out)
-    assert not c.ok and "never finished loading" in c.problems()[0]
+    assert not c.ok and "check timed out" in c.problems()[0]
     for _ in range(30):
         if not _session_processes():
             break

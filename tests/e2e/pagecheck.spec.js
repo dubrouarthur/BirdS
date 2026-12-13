@@ -38,13 +38,13 @@ async function check(browser, previews, lang, width) {
   });
   const w = {
     type: "pagecheck", v: 1, lang, rendered: true, status: "verified", errors: 0, fits_360: true, seconds: 1.2,
-    previews, looked: ["360", "360-dark", "1280"], review_state: "complete", review: [],
+    widths: [360, 1280], previews, looked: ["360", "360-dark", "1280"], review_state: "complete", review: [],
   };
   let n = 0;
   await page.route("**/api/chat", route => {
     const widget = [
       w,
-      { ...w, looked: [], review_state: "unavailable" },
+      { ...w, widths:[360], timed_out:true, looked: [], review_state: "unavailable" },
       { ...w, looked: ["360", "360", "1280"], previews: previews.slice(0, 1), review: ["contrast"] },
     ][n++];
     const widgets = [widget], content = fr ? "La page du jardin est prête." : "The garden page is ready.";
@@ -99,6 +99,11 @@ async function check(browser, previews, lang, width) {
   assert.equal(await last.locator(":scope > summary").innerText(), fr ? "3 captures" : "3 screenshots");
   await press(last.locator(".pc-info summary"));
   assert.match(await last.innerText(), fr ? /Analyse visuelle indisponible/ : /Visual review unavailable/);
+  assert.equal(await last.locator(".pc-info summary").innerText(), fr ? "Vérification incomplète" : "Incomplete check");
+  assert.match(await last.innerText(), fr ? /Mesure manquante à 1280 px/ : /Missing measurement at 1280 px/);
+  assert.match(await last.innerText(), fr ? /délai/ : /timed out/);
+  assert.doesNotMatch(await last.innerText(), /S'affiche|Shows at|0 erreur|0 JavaScript/);
+  await shot("partial");
   await send(fr ? "Vérifie le contraste" : "Check the contrast");
   assert.equal(await last.locator("img").count(), 1);
   assert.equal(await last.locator(":scope > summary").innerText(), fr ? "2 images vues" : "2 images viewed");

@@ -1,9 +1,4 @@
-// The « Vérifiée » card of a page of the code canvas: what Bird's remote computer measured when it ran the page in
-// a real browser (birds/canvas/pagecheck.py, deploy/runner/check_page.cjs): the page draws, no JavaScript error on
-// load nor on a click, fits a 360 px screen; the automatic fix rounds; or, plainly, why the page was not checked.
-// With a model that sees, the screenshots Bird gave it to look at (« looked »: 360 px, 360 px dark, 1280 px).
-// Every word comes from the check's result (``widgets``, type « pagecheck »), never from the model's text. Built with
-// h() only (text nodes), no style attribute (CSP).
+// Browser measurements from PageCheck.card(). Keep visual review separate and errors as text.
 import { fmtNum, h, icon, t } from "./core.js";
 import { sheet } from "./lazy.js";
 import { STRINGS } from "./i18n.js";
@@ -40,8 +35,10 @@ const FR = {
   "pc.errors.none.clicks": "0 erreur JavaScript, au chargement et après {n} clic(s)",
   "pc.errors": "{n} erreur(s) JavaScript",
   "pc.fits": "Tient sur un écran de 360 px",
-  "pc.fits.no": "Dépasse de {px} px sur un écran de 360 px",
-  "pc.timeout": "La page n'a pas fini de se charger (boucle sans fin ?)",
+  "pc.fits.no": "Dépasse de {px} px sur un écran de {w} px",
+  "pc.partial": "Vérification incomplète",
+  "pc.missing": "Mesure manquante à {widths} px",
+  "pc.timeout": "Le délai de vérification a été atteint",
   "pc.csp": "{n} ressource(s) en ligne non chargée(s) : l'aperçu n'a pas de réseau",
   "pc.fixed": "Corrigée automatiquement : {n} problème(s) réglé(s) en {r} passage(s)",
   "pc.tried": "{r} correction(s) automatique(s) tentée(s)",
@@ -95,8 +92,10 @@ const EN = {
   "pc.errors.none.clicks": "0 JavaScript errors, on load and after {n} click(s)",
   "pc.errors": "{n} JavaScript error(s)",
   "pc.fits": "Fits a 360 px screen",
-  "pc.fits.no": "{px} px too wide on a 360 px screen",
-  "pc.timeout": "The page never finished loading (an endless loop?)",
+  "pc.fits.no": "{px} px too wide on a {w} px screen",
+  "pc.partial": "Incomplete check",
+  "pc.missing": "Missing measurement at {widths} px",
+  "pc.timeout": "The browser check timed out",
   "pc.csp": "{n} online resource(s) not loaded: the preview has no network",
   "pc.fixed": "Fixed automatically: {n} problem(s) solved in {r} round(s)",
   "pc.tried": "{r} automatic fix round(s) tried",
@@ -127,10 +126,6 @@ const num = (v) => (Number.isFinite(Number(v)) ? Math.max(0, Math.round(Number(v
 export const shotLabel = key => key.endsWith("-dark") ? fmt(t("pc.shot.dark"), { w: key.split("-")[0] }) : key + " px";
 const defects = new Set(["overflow", "overlap", "contrast", "clipped", "spacing", "readability", "hierarchy", "missing"]);
 
-/**
- * The card's content from the check's result, as data: {status, title, rows: [{ok, text}], items: [{where, text}],
- * notes: [text], source}. ``ok`` is true (passed), false (to review) or null (information). Pure: tested on its own.
- */
 export function pageCheckView(w) {
   const status = ["verified", "issues", "unverified"].includes(w?.status) ? w.status : "unverified";
   const view = { status, title: t(`pc.title.${status}`), rows: [], items: [], notes: [], source: "" };
@@ -140,19 +135,25 @@ export function pageCheckView(w) {
     if (why !== "not_page") view.notes.push(t("pc.why.hint"));
     return view;
   }
-  const widths = (Array.isArray(w.widths) && w.widths.length ? w.widths : [360, 1280]).map(num).join(` ${t("pc.and")} `);
-  if (w.timed_out && !w.rendered) view.rows.push({ ok: false, text: t("pc.timeout") });
-  else view.rows.push({ ok: !!w.rendered, text: w.rendered ? fmt(t("pc.renders"), { widths }) : t("pc.renders.no") });
-  const errors = num(w.errors);
-  view.rows.push(
-    errors
-      ? { ok: false, text: fmt(t("pc.errors"), { n: errors }) }
-      : { ok: true, text: num(w.clicks) ? fmt(t("pc.errors.none.clicks"), { n: num(w.clicks) }) : t("pc.errors.none") },
-  );
-  if (w.fits_360 != null)
-    view.rows.push(
-      w.fits_360 ? { ok: true, text: t("pc.fits") } : { ok: false, text: fmt(t("pc.fits.no"), { px: num(w.overflow_360) }) },
-    );
+  const widths = [360, 1280];
+  const missing = widths.filter(n => !Array.isArray(w.widths) || !w.widths.includes(n) || (n === 360 && typeof w.fits_360 !== "boolean"));
+  const partial = w.timed_out || missing.length;
+  const errors = Math.max(num(w.errors), num(w.click_errors));
+  if (partial || w.rendered !== true || w.errors !== 0 || errors || !w.fits_360 || w.overflow_1280 > 1) {
+    view.status = "issues";
+    view.title = t(partial ? "pc.partial" : "pc.title.issues");
+  }
+  const join = a => a.join(` ${t("pc.and")} `);
+  const row = (ok, text) => view.rows.push({ ok, text });
+  if (w.timed_out) row(false, t("pc.timeout"));
+  if (missing.length) row(false, fmt(t("pc.missing"), { widths: join(missing) }));
+  if (!partial) row(w.rendered === true, w.rendered === true ? fmt(t("pc.renders"), { widths: join(widths) }) : t("pc.renders.no"));
+  // Older receipts only counted targets. Only the runner's completed clicks are evidence.
+  const n = Number.isInteger(w.clicked) && w.clicked > 0 ? w.clicked : 0;
+  if (errors) row(false, fmt(t("pc.errors"), { n: errors }));
+  else if (!partial && w.errors === 0) row(true, n ? fmt(t("pc.errors.none.clicks"), { n }) : t("pc.errors.none"));
+  if (!missing.includes(360)) row(w.fits_360, w.fits_360 ? t("pc.fits") : fmt(t("pc.fits.no"), { px: num(w.overflow_360), w: 360 }));
+  if (!missing.includes(1280) && w.overflow_1280 > 1) row(false, fmt(t("pc.fits.no"), { px: num(w.overflow_1280), w: 1280 }));
   for (const e of (Array.isArray(w.items) ? w.items : []).slice(0, 3)) {
     const text = String(e?.text || "").slice(0, 160);
     if (!text) continue;

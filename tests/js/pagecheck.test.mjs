@@ -23,7 +23,7 @@ const renderPageCheck = pc.renderPageCheck;
 // the cards as birds/canvas/pagecheck.py PageCheck.card() builds them
 const VERIFIED = {
   type: "pagecheck", v: 1, lang: "fr", status: "verified", rendered: true, errors: 0, fits_360: true, overflow_360: 0,
-  csp: 0, clicks: 3, click_errors: 0, timed_out: false, widths: [360, 1280], rounds: 1, fixed: 2, seconds: 3.4, items: [],
+  csp: 0, clicks: 5, clicked: 3, click_errors: 0, timed_out: false, widths: [360, 1280], rounds: 1, fixed: 2, seconds: 3.4, items: [],
 };
 const ISSUES = {
   ...VERIFIED, status: "issues", errors: 2, fits_360: false, overflow_360: 548, csp: 1, rounds: 2, fixed: 0,
@@ -81,6 +81,25 @@ test("problems: what is wrong, where, and the page's own message as text only", 
     "2 correction(s) automatique(s) tentée(s)",
   ]);
   for (const n of el._all()) assert.equal(n.getAttribute?.("style") ?? null, null); // strict CSP: no style attribute
+});
+
+test("partial or stale receipts never invent widths, successful clicks or timeout causes", () => {
+  state.prefs.lang = "fr";
+  for (const widths of [undefined, [], [360], [1280], [360, 360, 800]]) {
+    const card = { ...VERIFIED, widths };
+    assert.equal(pageCheckView(card).status, "issues");
+    assert.match(pageCheckText(card), /^Vérification incomplète\n✗ Mesure manquante/);
+    assert.doesNotMatch(pageCheckText(card), /S'affiche|0 erreur|clic/);
+  }
+  assert.doesNotMatch(pageCheckText({ ...VERIFIED, clicked: undefined }), /clic/);
+  assert.doesNotMatch(pageCheckText({ ...VERIFIED, clicked: 0 }), /clic/);
+  const late = { ...VERIFIED, timed_out: true };
+  assert.match(pageCheckText(late), /délai/);
+  assert.doesNotMatch(pageCheckText(late), /boucle|chargement/);
+  state.prefs.lang = "en";
+  assert.match(pageCheckText(late), /^Incomplete check\n✗ The browser check timed out/);
+  assert.match(pageCheckText({ ...VERIFIED, overflow_1280: 23 }), /✗ 23 px too wide on a 1280 px screen/);
+  state.prefs.lang = "fr";
 });
 
 test("not verified: said plainly, with the reason, never a green tick", () => {

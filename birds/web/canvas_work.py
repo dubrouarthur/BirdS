@@ -653,11 +653,14 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
         lines = "".join(f"\n- {x}" for x in problems)
         if defects:
             lines += "\nSeen in the screenshots:" + "".join(f"\n- {x}" for x in defects)
-        if c.ok and not defects:
-            text = (f"{head_line}: it renders at 360 and 1280 px, no JavaScript error, {c.clicks_tried} button(s) "
-                    "clicked without error, no sideways scrolling.")  # fmt: skip
+        if not c.complete:
+            text = f"{head_line}. Incomplete check. Missing measurements do not establish a page defect.{lines}"
+        elif c.ok and not defects:
+            text = f"{head_line}: it renders and fits at 360 and 1280 px, no JavaScript error."
         else:
             text = f"{head_line}. Problems to fix:{lines}"
+        if c.clicked:
+            text += f"\nCompleted button clicks: {c.clicked}."
         if checks or not can:
             text += "\n" + acc.lines()
             if failed:
