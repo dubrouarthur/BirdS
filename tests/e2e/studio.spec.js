@@ -420,7 +420,10 @@ async function run(browser, cfg) {
     check((await jump.boundingBox()).width <= 48 && !!(await jump.getAttribute("aria-label")),
       "a named compact arrow leaves the messages readable on mobile");
     await jump.click();
-    await jump.waitFor({ state: "hidden" });
+    await page.waitForFunction(() => {
+      const log = document.getElementById("sd-test-log");
+      return log.scrollHeight - log.clientHeight - log.scrollTop < 2 && document.getElementById("sd-test-jump").hidden;
+    }, null, { timeout: 5000 });
   }
   await shot(page, cfg, "tester-outcomes");
   if (mobile) await page.click("#sd-ptab-edit");

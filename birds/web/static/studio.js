@@ -2037,7 +2037,10 @@ function tester() {
     ui.jump.hidden = near;
   }, { passive: true });
   const latest = t("studio.test.latest");
-  ui.jump = h("button", { class: "sd-jump", "aria-label": latest, id: "sd-test-jump", type: "button", hidden: true, onclick: () => stickBottom(true) }, icon("down"), h("span", { text: latest }));
+  ui.jump = h("button", { class: "sd-jump", "aria-label": latest, id: "sd-test-jump", type: "button", hidden: true, onclick: () => {
+    stickBottom(true);
+    requestAnimationFrame(() => requestAnimationFrame(() => view.ui === ui && stickBottom(true)));
+  } }, icon("down"), h("span", { text: latest }));
   ui.stale = h("button", { class: "sd-stale", id: "sd-test-stale", type: "button", hidden: true, onclick: rerunLast }, icon("retry"), h("span", { text: t("studio.test.stale") }));
   ui.testStatus = h("p", { class: "sr-only", id: "sd-test-status", "aria-live": "polite" });
   const reset = button("btn-quiet btn-icon btn-small", "trash", t("studio.test.reset"), clearTest, { id: "sd-test-reset", "aria-keyshortcuts": mac() ? "Meta+Shift+K" : "Control+Shift+K", title: `${t("studio.test.reset")} (${mac() ? "⌘" : "Ctrl+"}⇧K)` });
@@ -2460,8 +2463,7 @@ async function run(messages, extra = {}, resumeTurn = null) {
       paintBusy();
       paintStale();
       setText(view.ui?.testStatus, turn.error ? t("studio.test.error", { message: turn.error }) : turn.confirm ? t("studio.test.confirm", { label: turn.confirm.label }) : t("studio.test.done"));
-      // a failure's « Réessayer » never left under the composer: two frames later, once the finished turn's
-      // content-visibility has measured its real height (its placeholder size held before, without the new tail)
+      // Let offscreen messages acquire their real height.
       if (stick || turn.error) requestAnimationFrame(() => requestAnimationFrame(() => view.test === tt && stickBottom(true)));
     }
   }

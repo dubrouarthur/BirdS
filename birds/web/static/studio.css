@@ -341,7 +341,7 @@ textarea.sd-input {line-height:1.55;resize:vertical}
 @keyframes sd-msg-in {from {opacity:0;transform:translateY(4px);}
 }
 
-.sd-msg-done {content-visibility:auto;contain-intrinsic-size:auto 120px}
+.sd-msg-done:nth-last-child(n+5) {content-visibility:auto;contain-intrinsic-size:auto 120px}
 .sd-msg-user {justify-self:end;max-inline-size:85%;padding:var(--sp-2) var(--sp-3);border-radius:var(--radius);background:var(--user-bg);white-space:pre-wrap;overflow-wrap:anywhere}
 .sd-msg-by {display:flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-s);font-weight:600}
 .sd-msg-body {min-inline-size:0;overflow-wrap:anywhere}
