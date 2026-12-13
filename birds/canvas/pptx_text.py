@@ -185,7 +185,7 @@ def _divide(nodes, value):
     return [value[a:b] for a, b in zip(cuts, cuts[1:], strict=False)]
 
 
-def _fit(nodes, values):
+def _fit(nodes, values, *, slide, review):
     """Fit one whole fixed paragraph. An inline edit may split a word across several runs."""
     if nodes[0].tag != A + "t":
         return None
@@ -206,7 +206,7 @@ def _fit(nodes, values):
             or box.find(A + "noAutofit") is None or box.get("wrap") != "square"
             or box.get("vert", "horz") != "horz" or box.get("rot", "0") != "0"):
         return None
-    props, fonts, sizes = [], [], []
+    props, fonts, sizes, tracking = [], [], [], []
     for node in nodes:
         style = node.getparent().find(A + "rPr")
         if style is None:
@@ -217,38 +217,55 @@ def _fit(nodes, values):
         props.append(style)
         fonts.append(_ADVANCES[style.get("b") in ("1", "true")])
         sizes.append(int(style.get("sz", 0)))  # hundredths of points
+        try:
+            tracking.append(int(style.get("spc", 0)))  # fixed hundredths between characters
+        except ValueError:
+            return None
     width = int(extent.get("cx", 0)) - int(box.get("lIns", 91440)) - int(box.get("rIns", 91440))
     height = int(extent.get("cy", 0)) - int(box.get("tIns", 45720)) - int(box.get("bIns", 45720))
     smallest, size = min(sizes), max(sizes)
     line = int(spacing.get("val", 0)) * 127  # to EMU
-    if not (1200 < smallest <= size <= 40000 and 0 < width <= 51_206_400 and 0 < line <= height):
+    if not (0 < smallest <= size <= 40000 and 0 < width <= 51_206_400 and 0 < line <= height):
         return None
     rows = height // line
 
     def measure(pieces):
         # Weight each character by its own point size, even across a mid-word
         # style change. A space may have a different size than either word.
-        words, word, gap = [], 0, 0
-        for text, advances, points in zip(pieces, fonts, sizes, strict=True):
+        words = []
+        word = gap = word_extra = gap_extra = previous = 0
+        for text, advances, points, extra in zip(pieces, fonts, sizes, tracking, strict=True):
             for char in unicodedata.normalize("NFD", text):
+                if unicodedata.combining(char):
+                    continue
                 if char.isspace():
                     if word:
-                        words.append((gap, word))
-                        word = gap = 0
+                        words.append((gap, word, gap_extra, word_extra))
+                        word = gap = word_extra = gap_extra = 0
                     gap += advances[" "] * points
-                elif not unicodedata.combining(char):
+                    gap_extra += previous
+                else:
+                    if word:
+                        word_extra += previous
+                    else:
+                        gap_extra += previous
                     word += advances.get(char, 556) * points
+                previous = extra
         if word:
-            words.append((gap, word))
+            words.append((gap, word, gap_extra, word_extra))
         return words
 
     def fits(words, hundredths, *, reserve=False):
         remaining, used = rows, 0
-        # When resizing, leave 0.1% for font rounding. LibreOffice wrapped
-        # "operational budget" even with 0.24 pt left on a 443 pt line.
-        units = 999 if reserve else 1000
-        max_width = width * units * size // (127 * hundredths)
-        for gap, word in words:
+        # Reserve 0.1% or half a point when resizing. LibreOffice still wrapped
+        # a 147 pt label with 0.45 pt left after accounting for letter spacing.
+        available = width - max(width // 1000, 6350) if reserve else width
+        # Glyph advances scale with type size. Character spacing stays fixed,
+        # and the spacing around a word break disappears when it wraps.
+        max_width = available * 1000 * size // 127
+        for gap, word, gap_extra, word_extra in words:
+            gap = gap * hundredths + gap_extra * 1000 * size
+            word = word * hundredths + word_extra * 1000 * size
             if word > max_width:
                 return False
             if used and used + gap + word > max_width:
@@ -260,8 +277,8 @@ def _fit(nodes, values):
         return True
 
     lengths = measure(values)
-    if fits(lengths, size) or not fits(measure(n.text for n in nodes), size):
-        return None  # Never shrink because of a mismatch with the original layout.
+    if fits(lengths, size):
+        return None  # The source may overflow even though the translation fits.
     # Search half-point steps on the largest run, preserving the line grid and
     # the size ratios. Even the smallest run must stay at or above 12 pt.
     lo, hi = max((24 * size + smallest - 1) // smallest, (size * 2 + 299) // 300), (size - 1) // 50
@@ -272,7 +289,13 @@ def _fit(nodes, values):
         else:
             hi = mid - 1
     if lo * 50 >= size or not fits(lengths, lo * 50):
-        raise ValueError("translated text cannot fit the fixed PowerPoint box at a readable size")
+        # A caller that can show a warning can still deliver the complete text,
+        # with the original styles, even if this particular box needs attention.
+        if review is not None:
+            review.add(slide)
+        elif smallest > 1200 and fits(measure(n.text for n in nodes), size):
+            raise ValueError("translated text cannot fit the fixed PowerPoint box at a readable size")
+        return None
     return {style: points * lo * 50 // size for style, points in zip(props, sizes, strict=True)}
 
 
@@ -320,7 +343,7 @@ def _patch(raw, root, edits):
     return b"".join([*pieces, raw[cursor:]])
 
 
-def _scan(archive, changes):
+def _scan(archive, changes, review):
     parts, texts, size = {}, {}, 0
     for prefix, path, raw, root in _parts(archive):
         edits = {}
@@ -337,14 +360,14 @@ def _scan(archive, changes):
             if value != text:
                 pieces = _divide(nodes, value)
                 edits.update((n, v) for n, v in zip(nodes, pieces, strict=True) if n.text != v)
-                if root.tag == P + "sld" and (fit := _fit(nodes, pieces)):
+                if root.tag == P + "sld" and (fit := _fit(nodes, pieces, slide=int(prefix[1:]), review=review)):
                     edits.update(fit)
         if edits:
             parts[path] = _patch(raw, root, edits)
     return texts, parts
 
 
-def _process(data, changes):
+def _process(data, changes, review=None):
     if not isinstance(data, bytes) or len(data) > officecode.MAX_FILE:
         raise ValueError("invalid PowerPoint size")
     officemap.check_zip(data)
@@ -360,7 +383,7 @@ def _process(data, changes):
                         el.get("ContentType", "").endswith("presentationml.presentation.main+xml") for el in types)
                     or any("macroenabled" in el.get("ContentType", "").lower() for el in types)):
                 raise ValueError("unsupported PowerPoint package")
-            texts, parts = _scan(archive, changes)
+            texts, parts = _scan(archive, changes, review)
             if changes.keys() - texts.keys():
                 raise ValueError("unknown PowerPoint text address")
             if not parts:
@@ -380,14 +403,21 @@ def map_text(data: bytes) -> dict[str, str]:
     return _process(data, {})[0]
 
 
-def replace_text(data: bytes, changes: dict[str, str]) -> bytes:
-    """Apply a subset atomically. Reject unknown addresses, invalid XML and changes that fail to reopen."""
+def replace_text(data: bytes, changes: dict[str, str], *, review_slides: set[int] | None = None) -> bytes:
+    """Apply a subset atomically. Reject unknown addresses, invalid XML and changes that fail to reopen.
+
+    Pass a set to accept a complete copy with unresolved text overflow and
+    receive the one-based slide numbers to check after verification.
+    """
     if (not isinstance(changes, dict) or len(changes) > MAX_UNITS
             or any(not isinstance(k, str) or not isinstance(v, str) or not v.strip()
                    or len(v) > 40_000 or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]", v)
                    for k, v in changes.items()) or sum(map(len, changes.values())) > MAX_CHARS):
         raise ValueError("invalid PowerPoint text changes")
-    original, out = _process(data, changes)
+    review = set() if review_slides is not None else None
+    original, out = _process(data, changes, review)
     if out is not data and (map_text(out) != original | changes or officecode.validate(out, "pptx")):
         raise ValueError("PowerPoint verification failed")
+    if review:
+        review_slides.update(review)
     return out

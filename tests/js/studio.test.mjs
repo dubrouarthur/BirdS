@@ -46,6 +46,9 @@ test("SKILL.md: valid, folded description, and the server's error codes", () => 
   };
   for (const [text, code] of Object.entries(cases)) assert.equal(D.parseSkill(text).code, code, text.slice(0, 20));
   assert.equal(D.parseSkill(D.skillText(ok.skill)).skill.body, ok.skill.body);
+  const licensed = D.parseSkill(D.skillText({ ...ok.skill, license: "Apache-2.0" })).skill;
+  assert.equal(licensed.license, "Apache-2.0");
+  assert.equal(licensed.body, ok.skill.body);
   assert.ok(D.parseSkill(D.SKILL_TEMPLATE.fr).ok && D.parseSkill(D.SKILL_TEMPLATE.en).ok);
 });
 

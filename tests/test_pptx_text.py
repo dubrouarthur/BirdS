@@ -191,6 +191,78 @@ def _fixed_title():
     return buf.getvalue()
 
 
+def _narrow_title():
+    """Two lines available, but the source already needs three in LibreOffice."""
+    prs = Presentation(io.BytesIO(_fixed_title()))
+    box = prs.slides[0].shapes[0]
+    box.width = Inches(6.15)
+    p = box.text_frame.paragraphs[0]
+    first = p.runs[0]
+    first.text, first.font.name, first.font.size = "Six services", "Liberation Sans", Pt(64)
+    second = p.add_run()
+    second.text = " for the finance team"
+    second.font.name, second.font.bold, second.font.size = "Arial", True, Pt(60)
+    buf = io.BytesIO()
+    prs.save(buf)
+    return buf.getvalue()
+
+
+@pytest.mark.parametrize(("suffix", "sizes"), [
+    (" pour les équipes financières", (45.5, 42.65)),
+    (" pour l'équipe", (64, 60)),
+])
+def test_translated_title_can_fit_even_if_the_source_did_not(suffix, sizes):
+    src = _narrow_title()
+    before = _parts(src)
+    changes = {"s1.p1": "Six services" + suffix}
+    out = pptx_text.replace_text(src, changes)
+    runs = Presentation(io.BytesIO(out)).slides[0].shapes[0].text_frame.paragraphs[0].runs
+    assert [(r.text, r.font.name, r.font.bold) for r in runs] == [
+        ("Six services", "Liberation Sans", True), (suffix, "Arial", True)
+    ]
+    assert tuple(r.font.size.pt for r in runs) == pytest.approx(sizes)
+    review = set()
+    assert _parts(pptx_text.replace_text(src, changes, review_slides=review)) == _parts(out)
+    assert not review
+    assert _parts(src) == before
+
+
+def test_only_report_unresolved_overflow_after_validating_the_whole_copy():
+    src = _narrow_title()
+    changes = {"s1.p1": ("Six services pour les équipes chargées de la comptabilité, du contrôle de gestion "
+                         "et de la planification financière à long terme")}
+    review = set()
+    with pytest.raises(ValueError, match="unknown PowerPoint"):
+        pptx_text.replace_text(src, {**changes, "s99.p1": "absent"}, review_slides=review)
+    assert not review
+    out = pptx_text.replace_text(src, changes, review_slides=review)
+    assert review == {1}
+    assert pptx_text.map_text(out) == changes
+    part = "ppt/slides/slide1.xml"
+    suffix = changes["s1.p1"].removeprefix("Six services").encode("ascii", "xmlcharrefreplace")
+    assert _parts(out)[part] == _parts(src)[part].replace(b" for the finance team", suffix)
+
+
+@pytest.mark.parametrize(("width", "tracking", "expected"), [(142, 0, 16.5), (147, -100, 19), (147, 100, 15.5)])
+def test_shrinking_a_label_respects_absolute_letter_spacing(width, tracking, expected):
+    prs = Presentation(io.BytesIO(_fixed_title()))
+    box = prs.slides[0].shapes[0]
+    box.width, box.height = Pt(width), Pt(30)
+    p = box.text_frame.paragraphs[0]
+    p.line_spacing = Pt(28)
+    run = p.runs[0]
+    run.text, run.font.size = "Team", Pt(24)
+    run._r.get_or_add_rPr().set("spc", str(tracking))
+    buf = io.BytesIO()
+    prs.save(buf)
+    review = set()
+    out = pptx_text.replace_text(buf.getvalue(), {"s1.p1": "Équipe financière"}, review_slides=review)
+    result = Presentation(io.BytesIO(out)).slides[0].shapes[0].text_frame.paragraphs[0].runs[0]
+    assert not review
+    assert result.font.size.pt == expected
+    assert result._r.rPr.get("spc") == str(tracking)
+
+
 def test_fit_adjusts_only_the_size_of_a_translated_title_that_overflows_a_fixed_box():
     before = _fixed_title()
     part = "ppt/slides/slide1.xml"

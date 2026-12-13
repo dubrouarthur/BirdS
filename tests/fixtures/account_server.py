@@ -111,9 +111,11 @@ def workspace(app) -> None:
     import json as _json
 
     from birds.harness import memory
+    from birds.web.studio.store import MemoryStore
     from birds.web.workspace import crypto
     from birds.web.workspace.store import MemoryWorkspace
 
+    app.state.studio.store = MemoryStore()
     cfg = app.state.workspace
     cfg.enabled, cfg.sync_mode, cfg.memory_mode = True, "1", "1"
     cfg.ring = crypto.Keyring.parse("k1:" + "QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI")

@@ -39,7 +39,7 @@ mode sécurisé : rien ne change, le module ne fait rien.
 | Conversations dont un tour vient de Bird local ou d'un point d'accès personnel | **Jamais** (`device: true`, icône « Sur cet appareil seulement ») |
 | Page servie par Bird local / mode sécurisé | **Jamais** (`/api/health` y annonce `workspace: {sync: false, memory: false}`) |
 | Projets (nom, icône, couleur, consignes, fichiers texte ; appartenance des conversations dans la `meta` scellée) | Oui, chiffrés, table `bird.ws_projects` (`0013_projects.sql`, `docs/PROJECTS.md`) ; leurs PDF et fichiers bureautiques restent sur l'appareil |
-| Agents du Studio | Déjà côté serveur pour un compte ; ceux du navigateur sont transférés à l'étape 2 (jetons MCP à retaper) |
+| Agents du Studio enregistrés sur cet appareil | Copie facultative vers le compte avec les compétences liées. Les connecteurs, sources, brouillons et anciennes versions restent sur l’appareil. |
 
 Choix par défaut à confirmer par le propriétaire : une conversation Bird local n'est jamais synchronisée (CLAUDE.md
 dit que Bird local garde toutes les fonctions en ligne ; la politique dit que ses messages restent sur l'ordinateur).
@@ -52,7 +52,15 @@ personne. `ask` : une option disponible et pas encore choisie, ou « Plus tard �
 fois ; ensuite, seulement dans les Réglages. La feuille `#ws-consent` (dialogue modal, focus piégé, Échap = « Plus
 tard pour les deux ») s'ouvre après la connexion, jamais pendant une réponse. **Rien n'est envoyé avant le choix**
 (vérifié par l'e2e : aucun `PUT`). Chaque clic appelle `POST /api/workspace/consent` et ajoute une ligne à
-`bird.consents`. Désactiver la mémoire efface ses repères.
+`bird.consents`. Désactiver la mémoire efface ses repères. La page attend une confirmation de l’état demandé.
+Après une erreur, la question reste ouverte et la personne peut réessayer.
+
+Avec la synchronisation activée, les agents enregistrés dans ce navigateur ont leur propre choix.
+S’il y a aussi des conversations ou des projets, l’option Studio est décochée au départ.
+Sinon, une demande dédiée permet d’importer les agents. Échap à cette étape les laisse sur l’appareil.
+On peut revenir à cette décision dans **Réglages → Données → Synchronisation**, même après un ancien transfert
+incomplet. Une interruption après envoi peut masquer la confirmation d’un import déjà terminé.
+On peut alors renvoyer le même lot sans doublon. Voir le [fonctionnement du Studio](STUDIO.md#copier-les-agents-du-navigateur).
 
 ## Moteur (navigateur)
 

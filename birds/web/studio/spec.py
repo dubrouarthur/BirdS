@@ -36,7 +36,7 @@ SOURCE_ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")  # a base's id, as birds/web/kn
 MAX_SOURCE_NAME = 60
 MAX_PAYLOAD = 200_000  # characters of one Studio payload sent with a chat request
 AUTH_KINDS = ("none", "bearer", "header")
-_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff]")
 _TEMPLATE = re.compile(r"<\|[^|<>\n]{1,40}\|>|</?(?:tool_call|tool_response|think)>", re.I)
 
 
@@ -146,6 +146,48 @@ def clean_skill(raw) -> dict:
         return skills.from_record(raw)
     except skills.SkillError as e:
         raise SpecError("skill_" + e.code, "skill") from None
+
+
+def clean_import(raw: dict) -> dict:
+    """Only published agent specs and their exact skill closure can leave the browser.
+
+    Unlike a draft, a transfer must not silently discard unsupported fields, instructions or references.
+    The server validates every element before forwarding a single write to the account store.
+    """
+    agents, linked = raw.get("agents"), raw.get("skills")
+    if not isinstance(agents, list) or not agents or len(agents) > MAX_AGENTS:
+        raise SpecError("invalid_import")
+    if not isinstance(linked, list) or len(linked) > MAX_SKILLS:
+        raise SpecError("invalid_import")
+    clean_agents, clean_skills = [], []
+    for a in agents:
+        if not isinstance(a, dict) or a.get("mcp", []) != [] or a.get("knowledge", []) != []:
+            raise SpecError("invalid_import")
+        tools = a.get("tools", [])
+        if not isinstance(tools, list) or len(tools) > len(BUILTIN):
+            raise SpecError("invalid_import")
+        clean = clean_agent(a)
+        if not ID.fullmatch(clean["id"]) or a.keys() - clean.keys():
+            raise SpecError("invalid_import")
+        for field, value in a.items():
+            if isinstance(clean[field], list):
+                if not isinstance(value, list) or len(value) != len(clean[field]):
+                    raise SpecError("invalid_import")
+            elif not isinstance(value, str) or (field in ("reflexion", "color") and value != clean[field]):
+                raise SpecError("invalid_import")
+        clean_agents.append(clean)
+    for record in linked:
+        if not isinstance(record, dict) or set(record) != {"id", "text"} or not isinstance(record["text"], str):
+            raise SpecError("invalid_import")
+        clean = clean_skill(record)
+        if not ID.fullmatch(clean["id"]):
+            raise SpecError("invalid_import")
+        clean_skills.append(clean)
+    needed = {sid for agent in clean_agents for sid in agent["skills"]}
+    if (len({a["id"] for a in clean_agents}) != len(agents) or len(needed) != len(linked)
+            or needed != {s["id"] for s in clean_skills}):
+        raise SpecError("invalid_import")
+    return {"agents": clean_agents, "skills": clean_skills}
 
 
 def clean_tools_listing(tools) -> list[dict]:

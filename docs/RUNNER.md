@@ -105,6 +105,17 @@ sortie, ses erreurs à part, son état en toutes lettres et sa durée, puis les 
 
 ## Fichiers : l'ordinateur de Bird travaille sur les pièces jointes (v2)
 
+- Pour un remplacement, le quota porte sur le volume final. Le runner écrit un fichier temporaire sur le même
+  volume, hors du dossier de la session. Seul un fichier complet et synchronisé remplace la version précédente.
+- Les commandes simultanées partagent les fichiers du projet. Leur code Python arrive séparément par un descripteur
+  privé à chaque processus. Dans les traces et dans `__file__`, `.bird_run.py` est un nom de diagnostic.
+  Ouvrir ce chemin depuis un script ne permet plus de relire le programme courant.
+- Si un seul nouvel export à la racine excède à lui seul la place disponible, le runner tente de retirer cet export
+  en conservant les fichiers existants et les téléversements concurrents. Les commandes qui constatent l’incident
+  partagent un signal `session_full` avec le code de sortie de chacune. Vérifier les fichiers avant toute relance.
+  **Limite** — si le dépassement reste inexpliqué ou persiste, le nettoyage historique peut encore supprimer la
+  session. Cela concerne notamment les sous-dossiers, les agrandissements de fichiers existants, les inventaires
+  incomplets et les dépassements cumulés. Le dossier de travail reste temporaire.
 - Avant la première exécution d'un tour, le harnais dépose dans le dossier de la session les fichiers de la
   conversation (pièces jointes, documents que Bird vient de créer ; 8 fichiers, 20 Mo chacun) : `POST /v1/files`.
 - Après chaque exécution, les fichiers **écrits ou modifiés par ce run** (le runner compare avant / après) reviennent

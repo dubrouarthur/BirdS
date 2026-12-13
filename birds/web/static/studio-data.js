@@ -111,11 +111,14 @@ export function parseSkill(text) {
   if (!description) return { ok: false, code: "no_description" };
   if (description.length > 1024) return { ok: false, code: "long_description" };
   if (!body) return { ok: false, code: "empty_body" };
-  return { ok: true, skill: { name, description, body, size } };
+  const skill = { name, description, body, size };
+  if (front.license) skill.license = front.license.slice(0, 120);
+  return { ok: true, skill };
 }
 
 export function skillText(skill) {
-  return `---\nname: ${skill.name}\ndescription: ${oneLine(skill.description)}\n---\n\n${String(skill.body || "").trim()}\n`;
+  const license = skill.license ? `license: ${oneLine(skill.license)}\n` : "";
+  return `---\nname: ${skill.name}\ndescription: ${oneLine(skill.description)}\n${license}---\n\n${String(skill.body || "").trim()}\n`;
 }
 
 export const SKILL_TEMPLATE = {

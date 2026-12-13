@@ -13,8 +13,25 @@ première ouverture de la bibliothèque de connecteurs, § 9), `studio-chip.css`
 `tests/e2e/studio.spec.js`, `tests/e2e/studio_connectors.spec.js`. Base :
 `deploy/supabase/migrations/0003_studio.sql`, puis
 [`20261213033000_studio_write_order.sql`](../deploy/supabase/migrations/20261213033000_studio_write_order.sql)
-avant de mettre à jour l’API. La seconde migration remplace la fonction de publication sans réécrire les données.
+et [`20261213040000_studio_library_import.sql`](../deploy/supabase/migrations/20261213040000_studio_library_import.sql)
+avant de mettre à jour l’API. Ces deux migrations remplacent la fonction de publication sans réécrire les données.
 Les contrôles de concurrence sont dans `tests/test_studio_concurrency_sql.py` et `tests/e2e/studio_conflicts.spec.js`.
+
+### Copier les agents du navigateur
+
+Le [choix de transfert](SYNC.md#consentement) porte sur les agents enregistrés et leurs compétences liées.
+La copie conserve la licence des compétences. Elle exclut les définitions des connecteurs, leurs jetons,
+les références aux sources locales, les brouillons, l’historique et les compétences inutilisées.
+Le navigateur conserve ses originaux. Les consignes et le texte des compétences font partie de la copie.
+
+`POST /api/studio/import` vérifie que la session correspond au compte présent lors du choix.
+Seule la session authentifiée détermine le propriétaire en base. PostgreSQL traite tout le lot en une transaction.
+Une reprise avec le même contenu conserve les versions. Un identifiant présent avec un contenu différent
+ou un quota dépassé annule tout le lot. Le navigateur vérifie le reçu complet des agents et des compétences
+avant de marquer le transfert comme terminé. Le marqueur historique ne bloque pas l’import manuel.
+
+Les tests se trouvent dans `tests/test_studio_import.py`, `tests/test_studio_import_sql.py` et
+`tests/e2e/workspace_studio.spec.js`. Le dernier utilise un serveur local et un compte fictif.
 
 ## 1. Ce que voit la personne
 

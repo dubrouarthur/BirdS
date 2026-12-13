@@ -52,6 +52,9 @@ Les essais du lanceur utilisent une copie temporaire avec le chemin de l’insta
 
 ## Prochaines vérifications
 
+Le [cycle de 4 h](cycle-2026-12-13-0400.md) complète le contrôle des titres déjà hors cadre,
+des espacements de caractères et de la conservation des fichiers de l’Atelier pendant deux exécutions simultanées.
+
 | Priorité | Travail | Critère de sortie |
 |---|---|---|
 | P0 | Documents investisseurs réels, polices incorporées, scans, schémas, texte vertical | Comparer textes, illustrations et positions page par page. Signaler avant traitement les blocs qui ne peuvent pas être modifiés. |

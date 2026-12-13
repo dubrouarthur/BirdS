@@ -91,9 +91,12 @@ import socket
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
+from contextlib import nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from itertools import islice
 from pathlib import Path
 
 VERSION = 10  # 10: acceptance checks in the page check ("accept": steps a person would do and the change expected, stated by the model, observed by the browser; backwards compatible). 9: the look at a site (POST /v1/look-site: a fetched page drawn offline, its design facts). 8: background tasks (POST /v1/bg; "join" on /v1/exec; backwards compatible). 7: screenshots for the model in the page check ("shots", "dark"; backwards compatible). 6: the page check (POST /v1/check-page, headless Chromium in the session's sandbox). 5: a working computer: loopback, private /tmp, files in subfolders, one uid per session, quotas,
@@ -349,10 +352,12 @@ def session_dir(session: str) -> Path:
     return d
 
 
-def _size(d: Path) -> int:
+def _size(d: Path, *, replacing: str = "") -> int:
     total = 0
     for base, _, files in os.walk(d):
         for f in files:
+            if f == replacing and base == str(d):
+                continue  # just the entry being replaced, never a namesake in a subfolder
             try:
                 total += os.lstat(os.path.join(base, f)).st_size
             except OSError:
@@ -390,6 +395,32 @@ def _snapshot(d: Path) -> dict[str, tuple[int, int]]:
     return out
 
 
+def _discard_large_export(d: Path, prior: set[str], used: int) -> bool:
+    """Drop one new root file only if it alone exceeds the space left by the protected files."""
+    if len(prior) >= WALK_FILES:
+        return False  # incomplete initial inventory
+    try:
+        new = {}
+        with os.scandir(d) as entries:
+            for entry in entries:
+                if entry.name in prior:
+                    continue
+                info = entry.stat(follow_symlinks=False)
+                if stat.S_ISREG(info.st_mode):
+                    new[entry.name] = info.st_size
+                    if len(new) >= WALK_FILES:
+                        return False
+        # Count concurrent uploads and replacements at their current size.
+        room = SESSION_BYTES - (used - sum(new.values()))
+        large = [name for name, size in new.items() if size > room]
+        if room < 0 or len(large) != 1:
+            return False
+        (d / large[0]).unlink()  # basename from scandir, never a user-supplied path
+    except OSError:
+        return False
+    return _size(d) <= SESSION_BYTES
+
+
 def _listing(d: Path, before: dict[str, tuple[int, int]]) -> tuple[list[dict], dict]:
     """The plain files of the session folder (``changed``: written or rewritten since ``before`` was taken): those at
     its top, then those of its subfolders this run changed; and {"changed", "files"}: how many of the subfolders'
@@ -408,36 +439,50 @@ def _clip(b: bytes) -> tuple[str, bool]:
 
 
 def _write(d: Path, name: str, data: bytes) -> None:
-    """``data`` as the plain file ``name`` of the session folder, never through a link the code left there."""
-    fd = os.open(d, os.O_RDONLY | os.O_DIRECTORY)
+    """Publish a complete file in one rename, never opening the old file or following a link."""
+    fd = os.open(d, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        try:
-            os.unlink(name, dir_fd=fd)
-        except FileNotFoundError:
-            pass
-        out = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)
-        try:
-            if ids_for(d):
-                os.fchown(out, *ids_for(d))
-            view = memoryview(data)
-            while view:
-                view = view[os.write(out, view):]
-        finally:
-            os.close(out)
+        # Same volume, outside the session: a concurrent run must never count both versions.
+        # A private folder also lets the existing janitor reclaim an interrupted upload after a crash.
+        with tempfile.TemporaryDirectory(dir=d.parent, prefix=".bird-upload-", ignore_cleanup_errors=True) as staging:
+            pending = Path(staging) / "part"
+            out = os.open(pending, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            try:
+                view = memoryview(data)
+                while view:
+                    written = os.write(out, view)
+                    if not written:
+                        raise OSError("file write made no progress")
+                    view = view[written:]
+                if ids := ids_for(d):
+                    os.fchown(out, *ids)
+                os.fsync(out)
+            finally:
+                os.close(out)
+            os.replace(pending, name, dst_dir_fd=fd)
     finally:
         os.close(fd)
 
 
 def put_file(session: str, name: str, data: bytes) -> dict:
     d = session_dir(session)
-    if _size(d) + len(data) > SESSION_BYTES:
-        return {"ok": False, "error": "session_full", "message": "this session's folder is full"}
-    try:
-        if (d / name).is_dir() and not (d / name).is_symlink():
+    # Check and commit one upload at a time in this session. Charge the size after replacement.
+    u = usage(d.name)
+    with u["uploads"]:
+        try:
+            old = (d / name).lstat()
+        except FileNotFoundError:
+            old = None
+        if old and stat.S_ISDIR(old.st_mode):
             return {"ok": False, "error": "bad_request", "message": "a folder has this name"}
-        _write(d, name, data)
-    except IsADirectoryError:
-        return {"ok": False, "error": "bad_request", "message": "a folder has this name"}
+        if _size(d, replacing=name) + len(data) > SESSION_BYTES:
+            return {"ok": False, "error": "session_full", "message": "this session's folder is full"}
+        try:
+            _write(d, name, data)
+            if "prior" in u and len(u["prior"]) < WALK_FILES:
+                u["prior"].add(name)  # a concurrent upload is never a generated export
+        except IsADirectoryError:
+            return {"ok": False, "error": "bad_request", "message": "a folder has this name"}
     return {"ok": True, "name": name, "bytes": len(data)}
 
 
@@ -470,7 +515,7 @@ def get_file(session: str, name: str) -> dict:
 # figures it left open and never saved written as figure-N.png (plt.show() draws nothing here:
 # there is no screen). The pictures then come back like any file the run wrote.
 _LAUNCH = r"""
-import builtins, os, sys, warnings
+import builtins, linecache, os, sys, warnings
 # v5: what the session installed (pip, in its own folder) and the modules it wrote next to the program can be
 # imported, AFTER the image's own libraries (a file named « json.py » never hides the real one)
 _user = os.path.join(os.environ.get("PYTHONUSERBASE", ""), "lib", "python%d.%d" % sys.version_info[:2], "site-packages")
@@ -502,8 +547,11 @@ def _figures():
         print("figures not saved: %s" % e, file=sys.stderr)
 warnings.filterwarnings("ignore", message=".*non-interactive.*")
 sys.argv = [".bird_run.py"]
-with open(".bird_run.py", encoding="utf-8") as _f:
-    _code = compile(_f.read(), ".bird_run.py", "exec")
+_source = sys.stdin.buffer.read().decode("utf-8")
+with open(os.devnull, "rb") as _empty:
+    os.dup2(_empty.fileno(), 0)
+linecache.cache[".bird_run.py"] = (len(_source), None, _source.splitlines(True), ".bird_run.py")
+_code = compile(_source, ".bird_run.py", "exec")
 try:
     exec(_code, {"__name__": "__main__", "__file__": ".bird_run.py"})
 except SystemExit:
@@ -600,7 +648,10 @@ _USAGE_LOCK = threading.Lock()
 
 def usage(name: str) -> dict:
     with _USAGE_LOCK:
-        return _USAGE.setdefault(name, {"runs": [], "running": 0, "up": 0, "down": 0, "opened": [], "blocked": ""})
+        if name not in _USAGE:
+            _USAGE[name] = {"runs": [], "running": 0, "up": 0, "down": 0, "opened": [], "blocked": "",
+                            "uploads": threading.Lock()}
+        return _USAGE[name]
 
 
 def _log(line: str) -> None:
@@ -849,8 +900,6 @@ def execute(session: str, kind: str, code: str, timeout: float, on_chunk=None, j
     """``on_chunk(name, text)``: called with what the program prints while it runs ("stream": true). ``join``: the id
     of a running background task of the session, whose namespaces the run joins (v8)."""
     d = session_dir(session)
-    if _size(d) > SESSION_BYTES:
-        return {"ok": False, "error": "session_full", "message": "this session's folder is full"}
     u = usage(d.name)
     with _USAGE_LOCK:
         now = time.monotonic()
@@ -867,15 +916,26 @@ def execute(session: str, kind: str, code: str, timeout: float, on_chunk=None, j
         into = join_prefix(d, join) if join and kind == "shell" else None
         if join and into is None:
             return {"ok": False, "error": "not_running", "message": "this background task is not running"}
+        with u["uploads"]:
+            used_bytes = _size(d)
+            if used_bytes > SESSION_BYTES or u.get("overflow"):
+                return {"ok": False, "error": "session_full", "message": "this session's folder is full"}
+            # Overlapping runs share their initial inventory. A later command may
+            # see a half-written export that did not exist before the first one.
+            if "prior" not in u:
+                with os.scandir(d) as entries:
+                    u["prior"] = {e.name for e in islice(entries, WALK_FILES)}
         return _execute(d, u, kind, code, timeout, on_chunk, into)
     finally:
-        with _USAGE_LOCK:
+        with u["uploads"], _USAGE_LOCK:
             u["running"] -= 1
+            if not u["running"]:
+                u.pop("prior", None)
+                u.pop("overflow", None)
 
 
 def _execute(d: Path, u: dict, kind: str, code: str, timeout: float, on_chunk=None, into=None) -> dict:
     if kind == "python":
-        _write(d, ".bird_run.py", code.encode("utf-8"))
         # when the output is sent as it comes, a printed line is not held back until the program ends
         live = "import sys\nsys.stdout.reconfigure(line_buffering=True)\n" if on_chunk else ""
         cmd = [sys.executable, "-I", "-X", "utf8", "-c", live + _LAUNCH]
@@ -898,9 +958,15 @@ def _execute(d: Path, u: dict, kind: str, code: str, timeout: float, on_chunk=No
     timed_out = False
     try:
         env = {**_env(d, gate is not None), **(_check_env(d) if kind in ("check", "look") else {})}
-        p = subprocess.Popen([*wrap, *cmd], cwd=d, env=env,
-                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                             start_new_session=True, preexec_fn=_limits_for(ids_for(d), kind in ("check", "look"), bool(into)))  # fmt: skip
+        # A private anonymous file per launch. Concurrent programs can neither overwrite each other's
+        # source nor leave it in the project on timeout. Even large scripts stay off the command line.
+        with (tempfile.TemporaryFile(dir=d) if kind == "python" else nullcontext(subprocess.DEVNULL)) as source:
+            if kind == "python":
+                source.write(code.encode("utf-8"))
+                source.seek(0)
+            p = subprocess.Popen([*wrap, *cmd], cwd=d, env=env,
+                                 stdin=source, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                 start_new_session=True, preexec_fn=_limits_for(ids_for(d), kind in ("check", "look"), bool(into)))  # fmt: skip
         holder.append(p)
         try:
             if on_chunk is not None:
@@ -926,9 +992,17 @@ def _execute(d: Path, u: dict, kind: str, code: str, timeout: float, on_chunk=No
             u["runs"].append((time.monotonic(), time.monotonic() - started))
     so, t1 = _clip(out)
     se, t2 = _clip(err)
-    if _size(d) > SESSION_BYTES:  # the run filled its folder past the quota: nothing of it is kept
-        shutil.rmtree(d, ignore_errors=True)
-        return {"ok": False, "error": "session_full", "message": "the run wrote more than this session may keep"}
+    with u["uploads"]:
+        used_bytes = _size(d)
+        if used_bytes > SESSION_BYTES:
+            u["overflow"] = True
+            if not _discard_large_export(d, u["prior"], used_bytes) and _size(d) > SESSION_BYTES:
+                shutil.rmtree(d, ignore_errors=True)  # existing hard limit for unresolvable excess
+        if u.get("overflow"):
+            # The session is shared. Preserve the actual exit status without
+            # certifying a missing output or blaming an unrelated command.
+            return {"ok": False, "error": "session_full", "exit_code": p.returncode, "timed_out": timed_out,
+                    "message": "the session exceeded its file quota; check saved files before retrying any command"}
     files, nested = _listing(d, before)
     got = {"ok": True, "exit_code": p.returncode, "stdout": so, "stderr": se, "timed_out": timed_out,
            "truncated": t1 or t2, "duration_ms": int((time.monotonic() - started) * 1000), "files": files,

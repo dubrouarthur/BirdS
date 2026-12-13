@@ -1,11 +1,7 @@
-// The synced workspace and the memory in the page (docs/SYNC.md). Signed in, with the person's yes:
-//   - the conversations (and their documents' versions), the settings and the custom instructions follow them from
-//     one device to another; the server seals them before storing them (BIRD_DATA_KEY), the page never talks to
-//     Supabase (strict CSP: every call is /api/workspace/* on Bird's own server);
-//   - « Ce que Bird retient »: a few notes on how they work, seen, edited, paused and erased in Personnalisation.
-// Without an account, offline, on Bird local's own page or in secure mode, or without the person's yes: this module
-// does nothing at all (the page works exactly as before). Pure logic in sync-data.js, strings in workspace-i18n.js.
+// Account sync and memory. Consent, storage and privacy boundaries in docs/SYNC.md.
 
+import { skillText } from "./studio-data.js";
+import { load as loadStudio } from "./studio-lib.js";
 import { $, announce, button, h, icon, onLocalOrigin, prefsListeners, savePrefs, state, store, t, toast } from "./core.js";
 import { legalLinks } from "./account-data.js";
 import { STRINGS } from "./i18n.js";
@@ -17,20 +13,27 @@ for (const [lang, strings] of Object.entries(WORKSPACE_STRINGS)) Object.assign(S
 const KEY = "bird.sync";
 const POLL_MS = 60_000;
 const DEBOUNCE_MS = 2000;
-// what app.js gives: slim(conv), loadConv(id), saveIndex(), renderSidebar(), openConv(id), refreshAll(),
-// runningIds(), currentId(), settings() {reflexion, agent, brief_city, footprint}, applySettings(obj)
 let hooks = {};
 export const setWorkspaceHooks = (value) => (hooks = value || {});
-/** « Projets » (projects.js) follows the same sync: called after each pull, and after a sign-out ({remove}). */
+// Projects listen for pulls, sign-out and unlinks.
 export const pullListeners = new Set();
 export const signOutListeners = new Set();
-/** The epoch moved or the sync stopped (keepHere): the synced copies stay on this device, unlinked. */
 export const keepListeners = new Set();
 /** Other things made on this device that join the account only with the person's yes, asked with the conversations
  * (step 2): {ready(): Promise (their pull), count(): n, note(nConvs): line, add(nConvs): button | null, settle(yes)}. */
 export const adoptProviders = new Set();
 const adoptExtra = () => [...adoptProviders].reduce((n, p) => n + (p.count() || 0), 0);
-const adoptPending = () => !!ws.adopt && (ws.adopt.length > 0 || adoptExtra() > 0);
+const adoptPending = () => !!ws.adopt && (ws.adopt.length || adoptExtra() || ws.studio);
+function studioLocal() {
+  const lib = store.json("bird.studio.v1", null);
+  return Array.isArray(lib?.agents) && lib.agents.length ? lib : null;
+}
+
+function resetConsent() {
+  ws.transfer?.abort();
+  Object.assign(ws, { answers: {}, changing: null, adopt: null, studio: null, sheetShown: false });
+  $("ws-consent")?.close();
+}
 
 const ws = {
   account: null, // {email, tier}
@@ -54,11 +57,9 @@ const ws = {
 prefsListeners.add(() => prefsChanged());
 
 const syncOn = () => !!(ws.info?.sync?.on && ws.owner && !onLocalOrigin() && !ws.stopped);
-/** Is this device syncing now? (« Tout effacer » then says the synced conversations go everywhere.) */
 export const syncing = () => syncOn();
 export const owner = () => (ws.account ? ws.owner : "");
-/** BIRD_PERSONALIZE for this person: {on} « Votre ton », « Pourquoi ? », the proposals; {recall} the recall tools
- * (their synced copy is searched). Everyone when the deployment says so (health), else the server's word (/api/auth/me). */
+// Personalization can be enabled globally or per account. Recall requires sync.
 export const perso = () => ({
   on: state.health?.personalize === true || !!ws.info?.perso?.on,
   recall: !!ws.info?.perso?.recall && syncOn(),
@@ -75,13 +76,13 @@ function saveState() {
   if (ws.st) store.set(KEY, JSON.stringify(ws.st));
 }
 
-async function api(path, { method = "GET", body, keepalive = false } = {}) {
+async function api(path, { method = "GET", body, signal, keepalive = false } = {}) {
   let r;
   try {
     r = await fetch(path, {
       method,
       cache: "no-store",
-      keepalive,
+      keepalive, signal,
       headers: body === undefined ? {} : { "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -97,10 +98,10 @@ async function api(path, { method = "GET", body, keepalive = false } = {}) {
   return { ok: r.ok, status: r.status, data };
 }
 
-// ------------------------------------------------------------------ start, sign-in, sign-out
+// start, sign-in, sign-out
 
-/** Called each time /api/auth/me answers (app.js, through account.js). */
 export async function initWorkspace(account, info) {
+  if (ws.account?.email !== account?.email) resetConsent();
   ws.account = account || null;
   ws.info = account ? info || null : null;
   if (!account) {
@@ -108,7 +109,9 @@ export async function initWorkspace(account, info) {
     state.wsOwner = "";
     return;
   }
-  ws.owner = await D.ownerOf(account.email);
+  const owner = await D.ownerOf(account.email);
+  if (ws.account !== account) return;
+  ws.owner = owner;
   state.wsOwner = ws.owner;
   if (!info || onLocalOrigin()) return hooks.renderSidebar?.();
   let st = readState();
@@ -151,8 +154,7 @@ function keepHere() {
   for (const fn of keepListeners) fn({ owner: ws.owner });
 }
 
-/** Sign-out of a synced account: the sheet with « Retirer mes conversations synchronisées de cet appareil » (ticked
- * by default, for shared computers). Resolves {go, remove}; without sync, {go: true} at once. */
+// {go, remove}. Remove is checked by default on shared devices.
 export function signingOut() {
   if (!ws.account || !ws.st || !state.convs.some((e) => e.own === ws.owner)) return Promise.resolve({ go: true, remove: false });
   return new Promise((resolve) => {
@@ -177,8 +179,8 @@ export function signingOut() {
   });
 }
 
-/** After the sign-out: the synced bodies leave this device when asked (the device-only ones always stay). */
 export function signedOut(remove) {
+  resetConsent();
   const synced = !!ws.info?.sync?.on;
   const oldOwner = ws.owner;
   if (remove && ws.owner) {
@@ -194,14 +196,14 @@ export function signedOut(remove) {
   for (const fn of signOutListeners) fn({ remove, owner: oldOwner });
   state.wsOwner = "";
   if (remove && synced && state.prefs.custom) {
-    // the custom instructions followed the account (they are on it): they leave a shared computer with it
+    // Remove account instructions from a shared device.
     state.prefs.custom = { on: false, about: "", style: "" };
     savePrefs(); // the sync is off by now (no account): nothing is sent
   }
   hooks.renderSidebar?.();
 }
 
-// ------------------------------------------------------------------ pull
+// pull
 
 let pulling = null;
 export function pull() {
@@ -258,7 +260,7 @@ function applyChanges(items) {
     fetchBody(open).then((conv) => conv && hooks.reopen?.(open));
 }
 
-/** The body of a conversation kept on the server only: fetched, kept here (the browser's cache), returned. */
+// Cache a remote conversation on first open.
 export async function fetchBody(id) {
   const { ok, data } = await api(`/api/workspace/convs/${encodeURIComponent(id)}`);
   if (!ok || !data?.conv) return null;
@@ -283,14 +285,13 @@ export function evictOne(except = null) {
   return id;
 }
 
-// ------------------------------------------------------------------ push
+// push
 
 function eligibleEntry(entry, conv) {
   return D.eligible(conv, entry, { on: syncOn(), owner: ws.owner, localOrigin: onLocalOrigin() });
 }
 
-/** Is this conversation kept off the account (« Ramifier ici » keeps its branch here too)? Flagged for this device,
- * or, while syncing, not (yet) sent to this account: never adopted, someone else's, or refused for its size. */
+// Local-only branches include unadopted, oversized and other accounts’ chats.
 export function keptHere(id) {
   const entry = state.convs.find((e) => e.id === id);
   if (!entry) return false;
@@ -298,7 +299,7 @@ export function keptHere(id) {
   return syncOn() && !!ws.owner && entry.own !== ws.owner;
 }
 
-/** saveConv saved this conversation here: send it in 2 s (after its answer, when one is being written). */
+// Debounce local edits until the reply ends.
 export function touch(conv) {
   if (!syncOn() || !conv?.id) return;
   const entry = state.convs.find((e) => e.id === conv.id);
@@ -313,13 +314,13 @@ export function touch(conv) {
   queue(conv.id, "put");
 }
 
-/** Deleted here (after the « Annuler » window): a tombstone on the server, the other devices follow. */
+// Propagate a tombstone after the undo window.
 export function removed(id, entry) {
   if (!syncOn() || !entry || entry.own !== ws.owner) return;
   queue(id, entry.rev ? "del" : null);
 }
 
-/** Pinned, archived or renamed here: only those fields go (last write wins), never the body again. */
+// Last write wins for metadata only.
 export function flagged(id) {
   if (!syncOn()) return;
   const entry = state.convs.find((e) => e.id === id);
@@ -419,8 +420,7 @@ async function putConv(entry, conv, base, depth) {
   return "ok";
 }
 
-/** Both devices moved: push when the server's copy is a prefix of ours, take theirs when ours is a prefix of theirs,
- * else keep both (ours under a new id, « copie de cet appareil »). Nothing is ever lost. */
+// Merge prefixes. Fork divergent conversations to keep both edits.
 async function resolveConflict(entry, conv, detail, depth) {
   if (detail.deleted) {
     forkLocal(entry.id, conv);
@@ -467,22 +467,27 @@ function setEntry(id, patch) {
   hooks.renderSidebar?.();
 }
 
-// ------------------------------------------------------------------ first pull, adoption, settings
+// first pull, adoption, settings
 
 async function firstPull() {
+  const owner = ws.owner;
   await pull();
+  if (!syncOn() || owner !== ws.owner) return;
   await pullSettings();
   const local = state.convs.filter((e) => !e.own && !e.device && store.get(`bird.conv.${e.id}`));
   const mine = local.filter((e) => eligibleEntry(e, hooks.loadConv?.(e.id)));
   await Promise.all([...adoptProviders].map((p) => p.ready?.().catch(() => null)));
+  if (!syncOn() || owner !== ws.owner || ws.adopt) return;
   const convs = ws.st.adoptAsked ? [] : mine;
-  if (convs.length || adoptExtra()) offerAdoption(convs);
+  const studio = !ws.st.studioAsked && !ws.st.studioMoved && studioLocal();
+  if (convs.length || adoptExtra() || studio) offerAdoption(convs, studio);
   push();
 }
 
 async function pullSettings() {
+  const owner = ws.owner;
   const { ok, data } = await api("/api/workspace/prefs");
-  if (!ok) return;
+  if (!ok || !syncOn() || owner !== ws.owner) return;
   ws.st.prefsRev = data?.rev || 0;
   const localOut = D.settingsOut(state.prefs, hooks.settings?.() || {});
   const m = D.mergeSettings(localOut, data?.prefs);
@@ -509,7 +514,6 @@ function applySettings(p) {
   }
 }
 
-/** savePrefs ran (a setting changed here): the allowlisted ones go in 1 s. */
 export function prefsChanged() {
   if (!syncOn() || ws.applying) return;
   clearTimeout(ws.prefsTimer);
@@ -531,19 +535,23 @@ async function pushSettings(again = true) {
   }
 }
 
-function offerAdoption(list) {
+function offerAdoption(list, studio = null) {
+  ws.studio = studio;
   ws.adopt = list;
-  if (!$("ws-consent")?.open) openConsent({ step: 2 });
+  const dlg = $("ws-consent");
+  if (!dlg?.open || !questionsLeft()) openConsent({ step: 2 });
 }
 
-/** Something made on this device while syncing (a project imported from a file): the same question, now. */
+// Also offer newly imported projects.
 export function askAdoption() {
   if (!syncOn() || ws.adopt || !adoptExtra()) return;
   offerAdoption([]);
 }
 
-async function adopt(yes) {
+function adopt(yes) {
   const list = ws.adopt || [];
+  if (ws.studio) ws.st.studioAsked = true;
+  ws.studio = null;
   ws.adopt = null;
   if (list.length) ws.st.adoptAsked = true;
   for (const p of adoptProviders) p.settle(yes);
@@ -558,34 +566,35 @@ async function adopt(yes) {
   store.set("bird.convs", JSON.stringify(state.convs));
   saveState();
   hooks.renderSidebar?.();
-  if (yes && list.length) {
-    push();
-    moveStudio();
-  }
+  if (yes && list.length) push();
+  paintSync();
 }
 
-/** The Studio agents made before signing in (this browser's library) go to the account; tokens cannot follow
- * (they were sealed for this browser): the person types them again. */
-async function moveStudio() {
-  const lib = store.json("bird.studio.v1", null);
-  if (!lib || !Array.isArray(lib.agents) || !lib.agents.length || ws.st.studioMoved) return;
-  const notes = [];
-  for (const s of lib.servers || []) {
-    const { token_sealed, sealed, ...server } = s;
-    await api(`/api/studio/servers/${encodeURIComponent(s.id)}`, { method: "PUT", body: { server } });
-    if (token_sealed || sealed || s.auth?.kind !== "none") notes.push(s.label || s.url);
-  }
-  for (const s of lib.skills || []) {
-    const text = `---\nname: ${s.name}\ndescription: ${s.description}\n---\n${s.body || ""}`;
-    await api(`/api/studio/skills/${encodeURIComponent(s.id)}`, { method: "PUT", body: { text } });
-  }
-  for (const a of lib.agents) await api(`/api/studio/agents/${encodeURIComponent(a.id)}`, { method: "PUT", body: { agent: a } });
-  ws.st.studioMoved = true;
-  saveState();
-  for (const label of notes.slice(0, 3)) toast(t("ws.step2.token", { label }), "info", { ms: 9000 });
+// Copy only the agents shown at consent and their linked skills. Never include
+// credentials, server definitions, local sources, drafts or history.
+async function copyStudio(signal) {
+  const lib = ws.studio;
+  const agents = lib.agents.map(a => {
+    const spec = { mcp: [], knowledge: [] };
+    for (const key of ["id", "name", "description", "instructions", "color", "reflexion", "starters", "tools", "skills"]) {
+      const value = a[key];
+      if (value === undefined) continue;
+      if (typeof value !== "string" && !(Array.isArray(value) && value.every(v => typeof v === "string"))) throw Error();
+      spec[key] = value;
+    }
+    return spec;
+  });
+  const needed = new Set(agents.flatMap(a => a.skills));
+  const skills = (lib.skills || []).filter(s => needed.has(s.id)).map(s => ({ id: s.id, text: skillText(s) }));
+  const body = { owner: ws.owner, agents, skills };
+  const { ok, data, status } = await api("/api/studio/import", { method: "POST", body, signal });
+  if (ok && data?.ok === true && ["agents", "skills"].every(k => Array.isArray(data[k]) &&
+      data[k].length === body[k].length && data[k].every((id, i) => id === body[k][i].id))) return;
+  if (data?.detail?.code === "import_conflict") return "ws.step2.conflict";
+  return status === 409 || status === 422 ? "ws.step2.review" : "ws.step2.failed";
 }
 
-// ------------------------------------------------------------------ watching
+// watching
 
 let watching = false;
 function watch() {
@@ -605,9 +614,8 @@ async function refreshInfo() {
   paintSync();
 }
 
-// ------------------------------------------------------------------ consent sheet
+// consent sheet
 
-/** « Votre espace Bird vous suit partout »: two questions, each with Oui / Plus tard; nothing is sent before. */
 export function openConsent({ step = 1 } = {}) {
   ws.sheetShown = true;
   let dlg = $("ws-consent");
@@ -615,49 +623,96 @@ export function openConsent({ step = 1 } = {}) {
     dlg = h("dialog", { id: "ws-consent", class: "ws-sheet", "aria-labelledby": "ws-consent-title", "aria-modal": "true" });
     dlg.addEventListener("cancel", (e) => {
       e.preventDefault();
-      if (ws.adopt) adopt(false);
-      else laterBoth();
+      ws.transfer?.abort();
+      laterBoth();
       dlg.close();
     });
-    dlg.addEventListener("close", () => $("composer-input")?.focus({ preventScroll: true }));
+    dlg.addEventListener("close", () => {
+      if ($("ws-studio-import")?.offsetWidth) $("ws-studio-import").focus({ preventScroll: true });
+      else if (!document.querySelector("dialog[open]")) $("composer-input")?.focus({ preventScroll: true });
+    });
     document.body.append(dlg);
   }
-  ws.answers = ws.answers || {};
   paintConsent(step);
   if (!dlg.open) dlg.showModal();
   dlg.querySelector("[data-ws-focus]")?.focus();
 }
 
+function adoptionCard(dlg) {
+  const list = ws.adopt, n = list.length, k = ws.studio?.agents?.length;
+  const extra = [...adoptProviders].filter(p => p.count());
+  const label = n ? t(n === 1 ? "ws.step2.add.one" : "ws.step2.add", { n }) : extra[0]?.add(n);
+  const agents = k && t(k === 1 ? "ws.step2.agent" : "ws.step2.agents", { k, name: ws.studio.agents[0]?.name });
+  const pick = k && label ? h("input", { type: "checkbox", id: "ws-studio-add", "aria-describedby": "ws-scope" }) : null;
+  const error = h("p", { class: "ws-error", role: "alert", hidden: true });
+  const submit = button("btn-primary", "", label || t("ws.step2.copy"), accept, { "data-ws-focus": "", "data-act": "ws-adopt" });
+  const keep = button("btn-outline", "", t("ws.step2.keep"), () => (adopt(false), dlg.close()), { "data-act": "ws-keep" });
+  if (pick) pick.onchange = () => {
+    error.hidden = true;
+    submit.textContent = pick.checked ? t("ws.step2.copy") : label;
+  };
+  async function accept() {
+    if (list !== ws.adopt || !syncOn() || ws.transfer) return;
+    if (k && (!pick || pick.checked)) {
+      submit.textContent = t("ws.step2.busy");
+      keep.textContent = t("ws.close");
+      const ctrl = ws.transfer = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 20000);
+      error.hidden = true;
+      submit.disabled = keep.disabled = true;
+      if (pick) pick.disabled = true;
+      const failed = await copyStudio(ctrl.signal).catch(() => "ws.step2.review");
+      clearTimeout(timer);
+      ws.transfer = null;
+      if (list !== ws.adopt || !dlg.open) return;
+      if (!syncOn()) return resetConsent();
+      if (failed) {
+        error.textContent = t(failed);
+        error.hidden = false;
+        submit.disabled = keep.disabled = false;
+        if (failed === "ws.step2.failed") {
+          if (pick) pick.disabled = false;
+          submit.textContent = t("turn.retry");
+        } else if (pick) {
+          pick.checked = false;
+          submit.textContent = label;
+        } else {
+          const view = button("btn-primary", "", t("ws.step2.open"), () => {
+            adopt(false);
+            dlg.close();
+            loadStudio({ force: true });
+            $("nav-studio").click();
+          });
+          submit.replaceWith(view);
+          view.focus();
+          return;
+        }
+        submit.focus();
+        return;
+      }
+      ws.st.studioMoved = true;
+      loadStudio({ force: true }).catch(() => {});
+    }
+    adopt(true);
+    dlg.close();
+  }
+  dlg.replaceChildren(h("div", { class: "ws-card" },
+    h("div", { class: "ws-grip", "aria-hidden": "true" }),
+    h("h2", { id: "ws-consent-title", class: "ws-title", text: n ? t("ws.step2.title") : extra.length ? t("ws.step2.title.other") : agents }),
+    n ? h("p", { class: "ws-body", text: t(n === 1 ? "ws.step2.body.one" : "ws.step2.body", { n }) }) : null,
+    ...extra.map(p => h("p", { class: "ws-body", "data-adopt": "extra", text: p.note(n) })),
+    pick && h("label", { class: "check" }, pick, h("span", { class: "check-title", text: agents })),
+    k && h("p", { class: "ws-body", id: "ws-scope", text: t("ws.step2.scope") }),
+    k > 1 && h("details", { class: "ws-more" }, h("summary", { text: t("ws.step2.list") }),
+      h("ul", { class: "ws-examples" }, ws.studio.agents.map(a => h("li", { text: a?.name })))),
+    error, h("div", { class: "ws-actions ws-actions-col" }, submit, keep)));
+}
+
 function paintConsent(step) {
   const dlg = $("ws-consent");
   if (!dlg) return;
-  if (step === 2 && adoptPending()) {
-    const n = ws.adopt.length;
-    const k = n ? (store.json("bird.studio.v1", null)?.agents || []).length : 0;
-    const extra = [...adoptProviders].filter((p) => p.count() > 0);
-    const addLabel = n ? t(n === 1 ? "ws.step2.add.one" : "ws.step2.add", { n }) : extra[0]?.add(n);
-    dlg.replaceChildren(
-      h(
-        "div",
-        { class: "ws-card" },
-        h("div", { class: "ws-grip", "aria-hidden": "true" }),
-        h("h2", { id: "ws-consent-title", class: "ws-title", text: t(n ? "ws.step2.title" : "ws.step2.title.other") }),
-        n ? h("p", { class: "ws-body", text: t(n === 1 ? "ws.step2.body.one" : "ws.step2.body", { n }) }) : null,
-        ...extra.map((p) => h("p", { class: "ws-body", "data-adopt": "extra", text: p.note(n) })),
-        k ? h("p", { class: "ws-body", text: t("ws.step2.agents", { k }) }) : null,
-        h(
-          "div",
-          { class: "ws-actions ws-actions-col" },
-          button("btn-primary", "", addLabel, () => (adopt(true), dlg.close()), { "data-ws-focus": "", "data-act": "ws-adopt" }),
-          button("btn-outline", "", t("ws.step2.keep"), () => (adopt(false), dlg.close()), { "data-act": "ws-keep" }),
-        ),
-      ),
-    ); // prettier-ignore
-    return;
-  }
+  if (step === 2 && adoptPending()) return adoptionCard(dlg);
   const info = ws.info || {};
-  // what each question shows under its two lines: memory, three example notes and the trust line (people see what
-  // Bird keeps before saying yes); sync, what never leaves the computer, folded so the sheet stays short at 360 px
   const extra = (kind) =>
     kind === "memory"
       ? [
@@ -682,7 +737,6 @@ function paintConsent(step) {
           ? h(
               "div",
               { class: "ws-chosen-row" },
-              // green for a yes only: « Non » and « Plus tard » are not a success
               h("p", { class: `ws-chosen ws-chosen-${chosen}`, role: "status" }, icon(chosen === "yes" ? "check" : "minus"), h("span", { text: t(`ws.chosen.${chosen}`) })),
               h("button", { class: "link ws-change", type: "button", text: t("ws.change"), "aria-label": t("ws.change.aria", { q: t(q) }), "data-act": `ws-${kind}-change`, onclick: () => ((ws.changing = kind), paintConsent(1), $("ws-consent")?.querySelector(`[data-act="ws-${kind}-yes"]`)?.focus()) }),
             )
@@ -729,19 +783,36 @@ function firstOpen() {
   return "memory";
 }
 
-/** A question of the sheet still waits for an answer (or is being changed). */
 function questionsLeft() {
-  const info = ws.info || {};
-  const answers = ws.answers || {};
-  return !!ws.changing || !!((info.sync?.available && !answers.sync && !info.sync?.on) || (info.memory?.available && !answers.memory && !info.memory?.on));
+  return ws.changing || ["sync", "memory"].some(k => ws.info?.[k]?.available && !ws.info[k].decided && !ws.answers[k]);
 }
 
 async function answer(kind, value) {
-  ws.answers[kind] = value === true ? "yes" : value === false ? "no" : "later";
+  const owner = ws.owner, dlg = $("ws-consent");
+  const card = dlg?.open && dlg.querySelector(".ws-card");
+  if (card) {
+    if (card.hasAttribute("aria-busy")) return;
+    card.setAttribute("aria-busy", "true");
+    card.querySelector(".ws-error")?.remove();
+  }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 20000);
+  const { ok, data } = await api("/api/workspace/consent", { method: "POST", body: { [kind]: value, v: 1 }, signal: ctrl.signal });
+  clearTimeout(timer);
+  if (owner !== ws.owner || (card && (!card.isConnected || !dlg.open))) return;
+  if (!ok || data?.[kind]?.on !== value || !data[kind].decided) {
+    if (card) {
+      card.removeAttribute("aria-busy");
+      card.querySelector("#ws-q-" + kind).parentNode.append(h("p", { class: "ws-error", role: "alert", text: t("ws.err") }));
+    } else toast(t("ws.err"), "error");
+    paintSync();
+    return;
+  }
+  ws.answers[kind] = value ? "yes" : "no";
   ws.changing = null;
-  const { ok, data } = await api("/api/workspace/consent", { method: "POST", body: { [kind]: value, v: 1 } });
-  if (ok && data) ws.info = { ...ws.info, ...data, sync: { ...data.sync, decided: true }, memory: { ...data.memory } };
-  const info = ws.info || {};
+  ws.info = { ...ws.info, ...data };
+  if (!syncOn()) ws.adopt = ws.studio = null;
+  const info = ws.info;
   const left = questionsLeft();
   if (value === true && kind === "sync") {
     announce(t("ws.announce.on"));
@@ -751,22 +822,17 @@ async function answer(kind, value) {
     ws.stopped = false;
     saveState();
     watch();
-    firstPull().then(() => {
-      if (adoptPending()) {
-        if ($("ws-consent")?.open) paintConsent(left ? 1 : 2);
-        else openConsent({ step: 2 });
-      }
-    });
+    firstPull();
   }
   if (value === true && kind === "memory") {
-    // a visible confirmation, as for sync, with a way to see the (empty) list right away
     const view = () => ($("ws-consent")?.open && $("ws-consent").close(), document.dispatchEvent(new CustomEvent("bird:settings", { detail: "settings-memory" })));
     toast(t("ws.announce.mem"), "ok", { ms: 8000, action: { label: t("ws.view"), run: view } });
   }
   if (!left && !adoptPending()) {
     setTimeout(() => {
+      if (owner !== ws.owner || adoptPending() || ws.changing) return;
       if ($("ws-consent")?.open) $("ws-consent").close();
-      // the first day (docs/PERSONALIZATION.md § J0): « Faisons connaissance », two taps, once
+      // First-day prompts (docs/PERSONALIZATION.md).
       import("./personal.js").then((m) => m.maybeFirstDay({ on: perso().on }));
     }, value === true && kind === "sync" ? 900 : 300);
   }
@@ -777,6 +843,7 @@ async function answer(kind, value) {
 }
 
 function laterBoth() {
+  if (ws.adopt) adopt(false);
   const body = { v: 1 };
   const info = ws.info || {};
   if (info.sync?.available && !info.sync?.decided && !ws.answers?.sync) body.sync = "later";
@@ -784,7 +851,7 @@ function laterBoth() {
   if (body.sync || body.memory) api("/api/workspace/consent", { method: "POST", body });
 }
 
-// ------------------------------------------------------------------ Réglages › Données › Synchronisation
+// Réglages › Données › Synchronisation
 
 const ago = (ms) => {
   const s = Math.max(0, Date.now() - ms) / 1000;
@@ -797,7 +864,6 @@ const ago = (ms) => {
 
 let offStep = null; // null | "ask" | "wipe"
 
-/** The panel in Réglages › Données (or a calm line: signed out, unavailable, Bird local). */
 export function syncPanel() {
   const body = h("div", { id: "ws-sync", class: "ws-panel" });
   paintSync(body);
@@ -839,6 +905,10 @@ function paintSync(el = $("ws-sync")) {
   ];
   if (ws.stopped && !on) parts.push(h("p", { class: "ws-status", role: "status", text: t("ws.sync.stopped") }));
   if (on) {
+    if (studioLocal()) parts.push(button("btn-outline btn-small", "", t("ws.step2.import"), () => {
+      const lib = studioLocal();
+      if (lib && syncOn()) offerAdoption([], lib);
+    }, { id: "ws-studio-import" }));
     const n = Object.keys(ws.st?.pending || {}).length;
     const status = ws.quotaFull
       ? t("ws.sync.full")
@@ -945,7 +1015,7 @@ async function exportAll() {
   }
   if (!r?.ok) return toast(t("ws.err"), "error");
   const blob = await r.blob();
-  // the store went away mid-stream: the file is valid JSON, flagged « incomplete » (never a broken file kept silently)
+  // Return valid JSON marked incomplete.
   let partial = false;
   try {
     partial = (await blob.slice(-400).text()).includes('"incomplete":true');
@@ -958,7 +1028,7 @@ async function exportAll() {
   announce(t("ws.export.done"));
 }
 
-// ------------------------------------------------------------------ Réglages › Personnalisation › Mémoire
+// Réglages › Personnalisation › Mémoire
 
 let memEditing = null; // id being edited, or "new"
 let memError = "";
@@ -1081,8 +1151,7 @@ function paintMemory(el = $("settings-memory")) {
   el.replaceChildren(...parts.filter(Boolean));
 }
 
-/** Off, notes erased: the screen says so at once, the server hears it 8 s later unless « Annuler » (or right away when
- * the page goes away), so a slip of the finger costs nothing. */
+// Delay erasure for undo, flushing on exit.
 let offPending = null;
 let offUndo = null;
 function turnMemoryOff() {
@@ -1133,7 +1202,6 @@ function groupBlock(g) {
 
 function noteRow(it) {
   const paused = it.status === "paused";
-  // Bird's notes carry no chip (the list's hint says where they come from); the person's own and the paused ones do
   return h(
     "li",
     { class: `ws-note${paused ? " is-paused" : ""}`, "data-note": it.id },
@@ -1222,7 +1290,6 @@ async function saveNote(it) {
 }
 
 async function deleteNote(it) {
-  // where the focus goes once the row is gone: the next note's first button, else the previous one's, else the switch
   const rows = [...document.querySelectorAll("#settings-memory [data-note]")].map((x) => x.dataset.note);
   const at = rows.indexOf(it.id);
   const next = rows[at + 1] || rows[at - 1] || null;
@@ -1268,7 +1335,7 @@ function newMessagesSince(iso) {
   return n;
 }
 
-/** The person's own recent messages go to the server once a day (when there are five new ones), in idle time. */
+// Run daily when idle, after five new user messages.
 function maybeRefreshMemory() {
   const mem = ws.info?.memory;
   if (!mem?.on || mem.paused) return;
@@ -1303,8 +1370,7 @@ async function refreshMemory(manual) {
   paintMemory();
 }
 
-/** « Tout oublier » (Réglages › Personnalisation › Vos données): the account's tone, defaults and notes go, in one
- * request; true when the server said yes, "local" without an account (this browser only), false on a failure. */
+// true on success, "local" for this browser only, false on failure.
 export async function forgetPersonal() {
   if (!ws.account || (!ws.info?.sync?.available && !ws.info?.memory?.available)) return "local";
   const { ok } = await api("/api/workspace/personal", { method: "DELETE" });
@@ -1314,15 +1380,13 @@ export async function forgetPersonal() {
   return true;
 }
 
-/** Forget one note from a chat card (memory_forget's confirmation): the same DELETE as Réglages. */
 export async function forgetNote(id) {
   const { ok } = await api(`/api/workspace/memory/items/${encodeURIComponent(id)}`, { method: "DELETE" });
   if (ok && ws.memory?.items) ws.memory = { ...ws.memory, items: ws.memory.items.filter((x) => x.id !== id) };
   return ok;
 }
 
-/** « Appris le 12 nov. dans « CR CSE » · utilisé 9 fois »: where and when a note was learned, from the server's
- * sealed provenance and this device's own titles (a conversation gone says so). */
+// Server provenance, device-local titles.
 export function provenanceText(it) {
   const when = it.created ? shortDay(it.created) : "";
   const parts = [];
@@ -1344,7 +1408,7 @@ function shortDay(iso) {
   }
 }
 
-/** Under the custom instructions: the device's own text, once, when the account's won (« Utiliser celui-ci »). */
+// Offer local instructions if account preferences won.
 export function deviceCustomNote() {
   const c = ws.deviceCustom;
   if (!c) return null;

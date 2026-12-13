@@ -345,6 +345,19 @@ def plan(agent, words, new, old, made):
     return rel, language
 
 
+def _overflow_note(slides, fr):
+    numbers = [str(n) for n in sorted(slides)]
+    if len(numbers) > 5:
+        rest = len(numbers) - 4
+        numbers = numbers[:4] + [f"{rest} autres" if fr else f"{rest} others"]
+    if len(numbers) == 1:
+        where = ("la diapositive " if fr else "slide ") + numbers[0]
+    else:
+        where = ("les diapositives " if fr else "slides ") + ", ".join(numbers[:-1])
+        where += (" et " if fr else " and ") + numbers[-1]
+    return f"Le texte risque de dépasser du cadre sur {where}." if fr else f"Text may overflow on {where}."
+
+
 def attempt(agent, ctx, lang, plan):
     from .backends import sanitize_filename
 
@@ -373,7 +386,11 @@ def attempt(agent, ctx, lang, plan):
         if not changes:
             raise Incomplete
         ctx.check()
-        translated = native.replace_text(data, changes)
+        review = set()
+        if ext == ".pptx":
+            translated = native.replace_text(data, changes, review_slides=review)
+        else:
+            translated = native.replace_text(data, changes)
         if len(translated) > ctx.max_inline_file_bytes:
             raise OverflowError
         ctx.check()
@@ -390,6 +407,8 @@ def attempt(agent, ctx, lang, plan):
             if fr
             else "I translated the editable text in a copy of the file. Images and object positions are preserved."
         )
+        if review:
+            run.answer += " " + _overflow_note(review, fr)
     except Incomplete:
         step.error = "incomplete_translation"
         run.answer = (

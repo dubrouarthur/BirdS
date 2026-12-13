@@ -8,6 +8,8 @@ import time
 
 import pytest
 from pptx import Presentation
+from pptx.enum.text import MSO_AUTO_SIZE
+from pptx.util import Pt
 
 from birds.canvas import pdf_text, pptx_text
 from birds.harness import router
@@ -17,7 +19,7 @@ from birds.web.backends import ChatRequest, RunContext
 from tests import test_office_backend
 from tests.test_office_review_target import package
 from tests.test_pdf_text import sample
-from tests.test_pptx_text import _fixed_title
+from tests.test_pptx_text import _fixed_title, _narrow_title
 
 backend_fixture = test_office_backend.backend
 
@@ -109,6 +111,64 @@ def test_native_translation_follows_the_saved_revision(backend_fixture, monkeypa
     (run, tail) = Presentation(io.BytesIO(raw)).slides[0].shapes[0].text_frame.paragraphs[0].runs
     assert str(run.font.color.rgb) == "154ACC"
     assert run.font.size.pt == tail.font.size.pt == 58.5
+
+
+@pytest.mark.parametrize(("source", "prompt", "warning"), [
+    (_narrow_title, "Traduis en français", "Le texte risque de dépasser du cadre sur la diapositive 1."),
+    (_fixed_title, "Translate this deck into French", "Text may overflow on slide 1."),
+])
+def test_unresolved_overflow_keeps_the_whole_translation_and_identifies_the_slide(
+    backend_fixture, monkeypatch, source, prompt, warning
+):
+    text = ("Six services pour les équipes chargées de la comptabilité, du contrôle de gestion "
+            "et de la planification financière à long terme")
+    result, calls = request_file(
+        backend_fixture, monkeypatch, prompt, "Plan.pptx", source(), lambda batch: dict.fromkeys(batch, text)
+    )
+    assert len(calls) == 1
+    assert warning in result["content"]
+    (file,) = result["files"]
+    assert pptx_text.map_text(base64.b64decode(file["data"])) == {"s1.p1": text}
+
+
+@pytest.mark.parametrize("text", ["Six services pour les équipes financières", "Six services pour l'équipe"])
+def test_source_overflow_resolved_in_translation_needs_no_warning(backend_fixture, monkeypatch, text):
+    result, _ = request_file(
+        backend_fixture, monkeypatch, "Traduis en français", "Plan.pptx", _narrow_title(),
+        lambda batch: dict.fromkeys(batch, text),
+    )
+    (file,) = result["files"]
+    assert pptx_text.map_text(base64.b64decode(file["data"])) == {"s1.p1": text}
+    assert "diapositive" not in result["content"]
+
+
+def test_review_only_lists_slides_with_measured_overflow_in_presentation_order(backend_fixture, monkeypatch):
+    prs = Presentation()
+    for page in range(1, 11):
+        slide = prs.slides.add_slide(prs.slide_layouts[6])
+        # In LibreOffice the translated text fits 90 pt at -1 pt spacing,
+        # but needs more than 110 pt at +1 pt. The font itself is already 12 pt.
+        expanded = page in (2, 10)
+        for top in (20, 80):
+            frame = slide.shapes.add_textbox(Pt(20), Pt(top), Pt(110 if expanded else 90), Pt(19)).text_frame
+            frame.auto_size, frame.word_wrap = MSO_AUTO_SIZE.NONE, True
+            frame.margin_left = frame.margin_right = frame.margin_top = frame.margin_bottom = 0
+            p = frame.paragraphs[0]
+            p.line_spacing = Pt(17)
+            run = p.add_run()
+            run.text = "Team"
+            run.font.name = "Unknown" if page == 5 else "Arial"
+            run.font.size, run.font.bold = Pt(12), True
+            run._r.get_or_add_rPr().set("spc", "100" if expanded or page == 5 else "-100")
+    buf = io.BytesIO()
+    prs.save(buf)
+    result, _ = request_file(
+        backend_fixture, monkeypatch, "Traduis en français", "Plan.pptx", buf.getvalue(),
+        lambda batch: dict.fromkeys(batch, "Équipe financière"),
+    )
+    assert result["content"].endswith("Le texte risque de dépasser du cadre sur les diapositives 2 et 10.")
+    (file,) = result["files"]
+    assert list(pptx_text.map_text(base64.b64decode(file["data"])).values()) == ["Équipe financière"] * 20
 
 
 @pytest.mark.parametrize("rate", ["125 %", "+12,5 %", "-1,25 %", "12,5"])

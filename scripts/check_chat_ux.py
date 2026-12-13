@@ -32,7 +32,7 @@ ACADEMY = (
 )
 
 
-def run(suites, output, *, exam=None, programme=False):
+def run(suites, output, *, exam=None, programme=False, account=False):
     with tempfile.TemporaryDirectory(prefix="bird-ux-") as tmp:
         # Do not inherit provider credentials, BIRD_URL or a production database.
         keep = ("PATH", "HOME", "NODE_PATH", "LANG", "PLAYWRIGHT_BROWSERS_PATH", "BROWSER_PATH", "SystemRoot")
@@ -44,6 +44,8 @@ def run(suites, output, *, exam=None, programme=False):
         shots = output.resolve() if output else Path(tmp)
         env.update(BIRD_URL=url, TMPDIR=tmp, BIRD_RATE_LIMIT="0", BIRD_IMG_RATE_LIMIT="0")
         script = ["tests/fixtures/academy_program_server.py"] if programme else ["scripts/serve.py", "--demo"]
+        if account:
+            script = ["tests/fixtures/account_server.py", "--workspace", "--messages", "100"]
         server_env = {**env, "BIRD_SIGNING_SECRET": secrets.token_hex(32)} if exam else env
         server = subprocess.Popen(
             [sys.executable, "-I", *script, "--port", port], cwd=ROOT, env=server_env,
@@ -95,7 +97,8 @@ def main():
         print("All Academy UX suites passed.")
     else:
         run(SUITES, args.shots)
-        print(f"All {len(SUITES)} chat UX suites passed.")
+        run(("workspace_studio",), args.shots, account=True)
+        print(f"All {len(SUITES) + 1} chat UX suites passed.")
 
 
 if __name__ == "__main__":

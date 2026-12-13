@@ -2,14 +2,19 @@
 run_python. The service is started for real on a local port; nothing here needs a network."""
 
 import errno
+import importlib.util
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest.mock import patch
 
 import httpx
 import pytest
@@ -112,6 +117,142 @@ def test_local_runner_reaps_its_child_even_if_interrupted(monkeypatch, tmp_path,
 def service():
     with local_runner(RUNNER_CONCURRENCY="2") as running:
         yield running
+
+
+@pytest.fixture
+def machine():
+    """The real runner, in-process to control launch order and inject disk errors."""
+    work = runner_workdir()
+    try:
+        spec = importlib.util.spec_from_file_location("bird_runner", ROOT / "deploy/runner/runner.py")
+        module = importlib.util.module_from_spec(spec)
+        with patch.dict(os.environ, {"PATH": os.environ.get("PATH", ""), "RUNNER_WORK": str(work)}, clear=True):
+            spec.loader.exec_module(module)
+        yield module
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+@pytest.mark.parametrize("overflow", [False, True])
+@pytest.mark.parametrize("filename", ["out.csv", "Bilan d’avril – été.csv", "資料.xlsx", ".result"])
+def test_existing_work_survives_a_single_large_export(machine, overflow, filename):
+    machine.SESSION_BYTES = 100
+    folder = machine.session_dir("report")
+    (folder / "notes.txt").write_bytes(b"abc")
+    (folder / ".state").write_bytes(b"1234")
+    amount = 94 if overflow else 93
+    code = f"open({filename!r}, 'wb').write(b'a' * {amount})"
+    result = machine.execute("report", "python", code, 10)
+    assert result.get("error") == ("session_full" if overflow else None)
+    assert (folder / "notes.txt").read_bytes() == b"abc"
+    assert (folder / ".state").read_bytes() == b"1234"
+    assert (folder / filename).exists() is not overflow
+    assert machine._size(folder) <= machine.SESSION_BYTES
+    assert machine.execute("report", "python", "print(42)", 10)["stdout"].strip() == "42"
+
+
+@pytest.mark.parametrize("initial, replacement, export", [(0, 10, 90), (8, 10, 89), (15, 10, 88)])
+def test_export_does_not_erase_a_concurrent_upload(machine, monkeypatch, initial, replacement, export):
+    machine.SESSION_BYTES = 100
+    folder = machine.session_dir("report")
+    (folder / "notes.txt").write_bytes(b"abc")
+    if initial:
+        (folder / "upload.csv").write_bytes(b"a" * initial)
+    launch = machine.subprocess.Popen
+
+    def upload(*args, **kwargs):
+        assert machine.put_file("report", "upload.csv", b"b" * replacement)["ok"]
+        return launch(*args, **kwargs)
+
+    monkeypatch.setattr(machine.subprocess, "Popen", upload)
+    code = f"open('out.csv', 'wb').write(b'a' * {export})"
+    result = machine.execute("report", "python", code, 10)
+    assert result["error"] == "session_full"
+    assert (folder / "notes.txt").read_bytes() == b"abc"
+    assert (folder / "upload.csv").read_bytes() == b"b" * replacement
+    assert not (folder / "out.csv").exists()
+
+
+@pytest.mark.parametrize("finish_first", ["report", "receipt"])
+def test_shared_quota_incident_keeps_the_receipt_in_both_orders(machine, monkeypatch, finish_first):
+    machine.SESSION_BYTES = 100
+    folder = machine.session_dir("report")
+    (folder / "notes.txt").write_bytes(b"abc")
+    ready = threading.Event()
+    done = threading.Event()
+    first = threading.Event()
+    launch = subprocess.Popen
+
+    def interleave(*args, **kwargs):
+        proc = launch(*args, **kwargs)
+        communicate = proc.communicate
+
+        def wait(**options):
+            out, err = communicate(**options)
+            who = out.decode().strip()
+            if who == "report":
+                ready.set()
+                assert done.wait(10)
+            else:
+                done.set()
+            if who != finish_first:
+                assert first.wait(10)
+            return out, err
+
+        proc.communicate = wait
+        return proc
+
+    monkeypatch.setattr(machine.subprocess, "Popen", interleave)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        report = pool.submit(machine.execute, "report", "python", "open('out.csv', 'wb').write(b'a'); print('report')", 10)
+        assert ready.wait(10)
+        receipt = pool.submit(machine.execute, "report", "python",
+                              "open('receipt.txt','w').write('ok'); open('out.csv','ab').write(b'a'*99); print('receipt')", 10)
+        earliest, latest = (report, receipt) if finish_first == "report" else (receipt, report)
+        one = earliest.result(15)
+        first.set()
+        two = latest.result(15)
+    for result in (one, two):
+        assert result["error"] == "session_full" and result["exit_code"] == 0
+        assert "session" in result["message"] and "retry" in result["message"]
+    assert (folder / "notes.txt").read_bytes() == b"abc"
+    assert (folder / "receipt.txt").read_bytes() == b"ok"
+    assert not (folder / "out.csv").exists()
+    assert machine.execute("report", "python", "print(42)", 10)["ok"]
+
+
+def test_two_python_runs_of_one_session_each_execute_their_own_source(machine, monkeypatch):
+    # Hold the first launch until the second has also prepared its program. No sleeps or race on disk speed.
+    launch = subprocess.Popen
+    prepared = threading.Event()
+    both = threading.Barrier(2, timeout=10)
+
+    def together(*args, **kwargs):
+        prepared.set()
+        both.wait()
+        return launch(*args, **kwargs)
+
+    chunks = []
+    monkeypatch.setattr(machine.subprocess, "Popen", together)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(machine.execute, "club", "python", "print(5 + 6)", 10)
+        assert prepared.wait(10)
+        second = pool.submit(machine.execute, "club", "python", "print(6 * 7)", 10, lambda _, text: chunks.append(text))
+        a, b = first.result(), second.result()
+    assert a["exit_code"] == b["exit_code"] == 0
+    assert (a["stdout"], b["stdout"], "".join(chunks)) == ("11\n", "42\n", "42\n")
+    assert not list(machine.session_dir("club").iterdir())
+
+
+def test_python_source_keeps_its_name_and_trace_without_leaving_a_file(machine):
+    # Longer than a single process argument on Linux, still below the request limit.
+    code = "#" + "x" * 140_000 + "\nimport sys\nprint(__file__, sys.argv, repr(sys.stdin.read()))\nraise ValueError('été')"
+    result = machine.execute("script", "python", code, 10)
+    assert result["stdout"].strip() == ".bird_run.py ['.bird_run.py'] ''"
+    assert 'File ".bird_run.py", line 4' in result["stderr"] and "raise ValueError('été')" in result["stderr"]
+    assert not list(machine.session_dir("script").iterdir())
+    assert machine.execute("script", "python", "import time; time.sleep(10)", 1)["timed_out"]
+    assert not list(machine.session_dir("script").iterdir())
 
 
 def cfg_for(url, tmp_path, **kw) -> Config:
@@ -309,6 +450,70 @@ def test_terminal_card_keeps_the_end_of_a_long_output_and_fits_the_history(servi
 
 def files_post(url, route, body, token=TOKEN):
     return httpx.post(url + route, json=body, headers={"Authorization": f"Bearer {token}"}, timeout=30)
+
+
+@pytest.mark.parametrize("at", ["first_write", "partial_write", "fsync", "replace"])
+def test_failed_upload_preserves_the_previous_version(machine, monkeypatch, at):
+    assert machine.put_file("edit", "note.txt", b"original")["ok"]
+    folder = machine.session_dir("edit")
+    write = os.write
+
+    def fail(*args, **kwargs):
+        if at == "partial_write" and len(args[1]) == 8:
+            return write(args[0], args[1][:4])
+        raise OSError(errno.ENOSPC, "disk full")
+
+    with monkeypatch.context() as m:
+        m.setattr(machine.os, at if at in ("fsync", "replace") else "write", fail)
+        with pytest.raises(OSError, match="disk full"):
+            machine.put_file("edit", "note.txt", b"revision")
+    assert (folder / "note.txt").read_bytes() == b"original"
+    assert list(folder.iterdir()) == [folder / "note.txt"]
+    assert list(machine.ROOT.iterdir()) == [folder]
+
+
+def test_in_flight_replacement_never_looks_like_a_quota_overrun(machine, monkeypatch):
+    # A concurrent command checks the folder size before returning and removes an oversized session.
+    machine.SESSION_BYTES = 8
+    assert machine.put_file("edit", "note.txt", b"original")["ok"]
+    d = machine.session_dir("edit")
+    replace = os.replace
+
+    def publish(*args, **kwargs):
+        assert machine._size(d) == 8
+        assert (d / "note.txt").read_bytes() == b"original"
+        replace(*args, **kwargs)
+
+    monkeypatch.setattr(machine.os, "replace", publish)
+    assert machine.put_file("edit", "note.txt", b"revision")["ok"]
+    assert (d / "note.txt").read_bytes() == b"revision"
+    assert list(machine.ROOT.iterdir()) == [d]
+
+
+def test_replacing_a_link_charges_its_nested_namesake_but_never_follows_it(machine):
+    machine.SESSION_BYTES = 9
+    d = machine.session_dir("edit")
+    (d / "folder").mkdir()
+    nested = d / "folder/note.txt"
+    nested.write_bytes(b"x")
+    (d / "note.txt").symlink_to("folder/note.txt")
+    assert machine.put_file("edit", "note.txt", b"123456789")["error"] == "session_full"
+    assert machine.put_file("edit", "note.txt", b"12345678")["ok"]
+    assert nested.read_bytes() == b"x" and not (d / "note.txt").is_symlink()
+
+
+def test_upload_charges_only_the_replacement_and_preserves_a_full_folder(machine):
+    machine.SESSION_BYTES = 10
+    assert machine.put_file("edit", "a.txt", b"12345678")["ok"]
+    assert machine.put_file("edit", "b.txt", b"99")["ok"]
+    assert machine.put_file("edit", "a.txt", b"abcd")["ok"]
+    assert machine.put_file("edit", "a.txt", b"abcdefgh")["ok"]
+    assert machine.put_file("edit", "a.txt", b"abcdefghi")["error"] == "session_full"
+    d = machine.session_dir("edit")
+    assert (d / "a.txt").read_bytes() == b"abcdefgh" and (d / "b.txt").read_bytes() == b"99"
+    (d / "notes").mkdir()
+    assert machine.put_file("edit", "notes", b"")["error"] == "bad_request"
+    assert (d / "notes").is_dir()
 
 
 def test_files_go_in_and_come_back(service):
