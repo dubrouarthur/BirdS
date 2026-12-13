@@ -115,6 +115,12 @@ def _units(story, hidden, refs):
     # Fields can span several runs and even paragraphs. Neither their instructions
     # nor their cached results are prose. Keep each link separate from its label.
     walk = ET.iterwalk(story, events=("start", "end"))
+    # Older editors could write text into a continuation that never renders.
+    # Keep the original XML without sending that text for translation.
+    continuations = set()
+    if story.find(".//" + _W + "vMerge") is not None:
+        continuations = {cell for table in story.iter(_W + "tbl")
+                         for cell, _, _, _, owner in native_word._cell_grid(table) if owner is not None}
     runs, fields = [], 0
     paragraphs, concealed = [frozenset()], [False]
     for event, node in walk:
@@ -128,7 +134,7 @@ def _units(story, hidden, refs):
                 yield runs
                 runs = []
             continue
-        skip = tag in _SKIP or native_word._deleted_table_part(node)
+        skip = tag in _SKIP or node in continuations or native_word._deleted_table_part(node)
         if tag == _W + "r":
             # A hidden field delimiter still controls whether the next runs are cached field output.
             concealed.append(concealed[-1] or bool(native_word._run_hidden(node, paragraphs[-1], hidden)))

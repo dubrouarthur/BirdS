@@ -1,5 +1,21 @@
 # Feuille de route
 
+## Suivi du 13 décembre 2026
+
+Le [bilan avec captures](measures/agent-office-academie-2026-12-13.md) détaille les contrôles de l’Atelier, des fichiers Office, des 55 leçons et de la connexion du complément. Les priorités suivantes sont des propositions. La colonne de droite décrit le test à réussir avant de clore chaque chantier.
+
+| Priorité | Chantier | Critère de réussite |
+| --- | --- | --- |
+| P0 | Couvrir chaque demande dans l’Atelier | Demander un fond orange, des photos et des légendes sur cinq pages. Contrôler chaque page dans Playwright, à 360 et 1 280 px, avec couleur calculée, image décodée et légende visible. Afficher les éléments manquants et ouvrir la version contrôlée. |
+| P0 | Reprendre après une coupure | Interrompre un tour avant et après l’enregistrement puis rouvrir le chat. Repartir du dernier état confirmé sans perdre la saisie, dupliquer un fichier ou rejouer une action externe. Demander une vérification si le résultat est inconnu. |
+| P0 | Prévisualiser les changements documentaires | Afficher les paragraphes, diapositives et cellules modifiés dans l’éditeur. Permettre d’accepter ou de refuser un groupe de changements et d’annuler. Une édition manuelle concomitante doit déclencher une comparaison avec la version la plus récente. |
+| P0 | Valider le complément dans Microsoft 365 | Sur Excel, Word et PowerPoint, tester une session ouverte et une connexion neuve, l’expiration, l’annulation, le changement de sélection et la relecture du résultat. Commencer sur le Web puis sur ordinateur avec des comptes de test. |
+| P1 | Mesurer les promesses de l’agent | Rejouer les demandes complexes en français et anglais sur le modèle réel. Compter les objectifs confirmés, les réussites annoncées à tort, les blocages, la durée et les appels d’outils. Ajouter les régressions à la suite automatique. |
+| P1 | Contrôler la fidélité des exports | Comparer les rendus et la structure de documents bilingues après traduction et deux révisions. Signaler texte tronqué, image perdue, changement de pagination, formule cassée ou élément devenu non modifiable. Inclure PDF et PowerPoint dans les deux sens. |
+| P1 | Garder les références d’images | Enchaîner collage, import, retouche puis réouverture. Afficher la source active et permettre d’en choisir une autre. Tester le changement de fil sans transfert de photo entre conversations. |
+| P1 | Rendre l’Académie plus utile en cas d’erreur | Après une erreur, proposer un indice lié au choix et une variante à résoudre. Vérifier la reprise au clavier et au tactile sans attribuer de point ni modifier le certificat. |
+| P2 | Fiabiliser les connecteurs et le Studio | Montrer avant l’exécution la portée des données et les actions prévues. Tester le refus, la perte d’autorisation et la reprise d’une étape sans répéter les écritures précédentes. |
+
 ## Suivi du 12 décembre 2026
 
 Le [tableau des chantiers](measures/feuille-de-route-bird-2026-12-12.md) suit les travaux sur le chat, les documents, les Ateliers, les connecteurs et l’Academy. Les prochaines étapes du [gestionnaire d’environnement](atelier-environnement-projet.md) portent sur les autorisations Web et le coffre de secrets. Les [contrôles d’interface](../scripts/check_chat_ux.py) réunissent les parcours critiques sur ordinateur et mobile.

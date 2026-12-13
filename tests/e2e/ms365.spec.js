@@ -72,7 +72,7 @@ async function pane(browser,origin,host,width,language="fr-FR",boot="normal",cha
     const asset=url.startsWith(root)?url.slice(root.length)||"index.html":"";
     if (loopback && req.method()==="GET" && /^(index\.html|panel\.css|mark\.svg|(panel|powerpoint|word|excel)\.js)$/.test(asset))
       return route.continue();
-    if (/^(index\.html|panel\.css|(panel|powerpoint|word|excel|office-chat|chat-reply|action-preview)\.js)$/.test(asset))
+    if (/^(index\.html|panel\.css|(panel|pair|powerpoint|word|excel|office-chat|chat-reply|action-preview)\.js)$/.test(asset))
       return route.fulfill({path:path.join(folder,asset),contentType:mime[asset.split(".")[1]]});
     if (asset==="mark.svg") return route.fulfill({path:path.join(folder,"../birds/web/static/brand/mark.svg"),contentType:"image/svg+xml"});
     errors.push(url); return route.abort();
@@ -257,6 +257,7 @@ async function edgeCases(browser){
   assert.equal(await p.getAttribute("#code","type"),"password");
   assert.equal(await p.getAttribute("#code","autocomplete"),"off");
   await view(p,"hosted-pairing");
+  await p.click("#manual");
   for (const value of ["bird_sk_synthetic","x".repeat(513),"bo1_not a valid code"]){
     await p.fill("#code",value);
     await p.click("#ask"); await p.click("#continue");
@@ -284,6 +285,7 @@ async function edgeCases(browser){
   assert.deepEqual(await p.evaluate(()=>window.writes),[]);
   await p.click("#forget");
   assert.equal(await p.inputValue("#code"),"");
+  await p.click("#manual");
   await p.fill("#code",code);
   await p.evaluate(()=>window.dispatchEvent(new Event("pagehide")));
   assert.equal(await p.inputValue("#proposal"),"");
@@ -438,6 +440,7 @@ async function planEdges(browser){
   await p.waitForSelector("#access:visible");
   assert.equal(requests.length,1);
   const code="bo1_synthetic."+"X".repeat(43);
+  await p.tap("#manual");
   await p.fill("#code",code);
   state.reply=actionReply(actions.Excel);
   await p.tap("#plan");
@@ -1077,7 +1080,8 @@ async function revisePreview(browser,host,width,language){
   console.log(host,width,"local revision, keyboard, one write and private follow-up OK");
 }
 
-(async()=>{
+module.exports={pane,view};
+if(require.main===module)(async()=>{
   const browser=await chromium.launch();
   try {
     for (const [width,lang] of [[320,"fr"],[400,"en"]]) await cancelExcelRead(browser,width,lang);

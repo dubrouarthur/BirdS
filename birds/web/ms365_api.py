@@ -103,7 +103,7 @@ def _line(text, host=None, limit=2000, *, multiline=False):
     return True
 
 
-def _access(settings, member, code, now, error):
+def _access(settings, member, code, now, error, host=None):
     """The short-lived code never substitutes for a session on any other Bird route."""
     if code is not None:
         if len(code) > 512 or not _CODE.fullmatch(code):
@@ -112,6 +112,8 @@ def _access(settings, member, code, now, error):
             claim = tokens.verify(code[4:], _key(settings), now)
         except tokens.TokenError:
             raise error(401, "access", "invalid Office code") from None
+        if "host" in claim and claim["host"] != host:
+            raise error(401, "access", "different Office application")
         if member is not None and member.id != claim["uid"]:
             raise error(401, "access", "different Office account")
         if member is None:
@@ -146,7 +148,7 @@ def _ready(state, selector, admin):
 def register(app, settings, *, accounts, guard, ip, mode, selector, streams, error):
     state = app.state
 
-    def authenticate(request, *, pairing=False):
+    def check_request(request, *, pairing=False):
         guard(request, chat_message=not pairing)
         if request.headers.get("x-bird-office") != "1":
             raise error(403, "access", "Office request required")
@@ -154,16 +156,27 @@ def register(app, settings, *, accounts, guard, ip, mode, selector, streams, err
             raise error(401, "access", "sign in to Bird")
         if mode(request) != "server" or settings.signing == "ephemeral":
             raise error(503, "unavailable", "Office service unavailable")
+
+    def authenticate(request, *, pairing=False, host=None):
+        check_request(request, pairing=pairing)
         member = state.account_of(request)
         return _access(settings, member, None if pairing else request.headers.get("x-bird-office-code"),
-                       state.quota_clock(), error)
+                       state.quota_clock(), error, host)
+
+    def issue(member, admin, host=None):
+        claim = {"uid": member.id, "tier": member.tier, "admin": admin, "nonce": secrets.token_hex(8)}
+        if host is not None:
+            claim["host"] = host
+        return "bo1_" + tokens.sign(claim, _key(settings), _LINK_SECONDS, state.quota_clock())
 
     @app.post("/api/microsoft365/link")
     def link(request: Request):
-        member, admin = authenticate(request, pairing=True)
-        claim = {"uid": member.id, "tier": member.tier, "admin": admin, "nonce": secrets.token_hex(8)}
-        code = "bo1_" + tokens.sign(claim, _key(settings), _LINK_SECONDS, state.quota_clock())
+        code = issue(*authenticate(request, pairing=True))
         return JSONResponse({"code": code, "expires_in": _LINK_SECONDS}, headers=_HEADERS)
+
+    from . import ms365_pair
+
+    ms365_pair.register(app, settings, accounts, check_request, authenticate, issue, _access, error)
 
     def invoke(body, member, admin, cancel):
         from . import ms365_turn
@@ -230,7 +243,7 @@ def register(app, settings, *, accounts, guard, ip, mode, selector, streams, err
     async def dispatch(body, request):
         if not _line(body.instruction, limit=500, multiline=isinstance(body, Chat)):
             raise error(422, "invalid", "invalid instruction")
-        member, admin = await asyncio.to_thread(authenticate, request)
+        member, admin = await asyncio.to_thread(authenticate, request, host=body.host)
         client = ip(request)
         slot = streams.acquire(client)
         if slot is None:

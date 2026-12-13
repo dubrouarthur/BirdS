@@ -159,7 +159,7 @@ def test_qwen_receives_real_screens_before_edit_and_after_then_publishes_only_sa
         tmp_path, local_machine, monkeypatch):  # noqa: F811
     machine = local_machine
     req, agent, _, plan, remote, _ = _isolated_project(machine, monkeypatch)
-    health = {**atelier_turn.runner.health(None), "browser": True}
+    health = {**atelier_turn.runner.health(None), "browser": True, "check": {"accept": {}}}
     monkeypatch.setattr(atelier_turn.runner, "health", lambda *_: health)
     monkeypatch.setattr(pagecheck, "_HEALTH", {})
     monkeypatch.setenv("BIRD_PAGECHECK_LOOK", "1")
@@ -175,8 +175,15 @@ def test_qwen_receives_real_screens_before_edit_and_after_then_publishes_only_sa
     path = {"file_path": str(machine.home / "project" / "index.html")}
     bad = "background:#d01424;min-width:720px"
     good = "background:#08844a;margin:0"
-    html = "<!doctype html><style>body{" + bad + "}</style><main><h1>Herbier</h1></main>"
-    preview = ("mcp__preview__check_page", {"entry": "index.html"})
+    # A value known to the interaction only. The project itself (including its
+    # source and edits) is expected to reach the user through the canvas.
+    html = ("<!doctype html><style>body{" + bad + "}</style><main><h1>Herbier</h1>"
+            "<input id='tree'><button>Identifier</button><output></output></main><script>"
+            "document.querySelector('button').onclick=()=>document.querySelector('output').textContent="
+            "document.querySelector('input').value</script>")
+    flow = {"steps": [{"do": "type", "target": "#tree", "text": "Chêne"},
+                      {"do": "click", "target": "Identifier"}], "appears": "Chêne"}
+    preview = ("mcp__preview__check_page", {"entry": "index.html", "flow": flow})
     machine.actions = [("write_file", {**path, "content": html}), preview,
                        ("edit", {**path, "old_string": bad, "new_string": good}), preview, None]
     emitted, published, reviewed = [], [], []
@@ -215,6 +222,12 @@ def test_qwen_receives_real_screens_before_edit_and_after_then_publishes_only_sa
     assert {w for w, (r, g, _) in after if g > r} == {360, 640}
     assert sum(s.tool == "check_page" and not s.error for s in run.steps) == 2
     assert len(published) == 1 and published[0]["shots"] == [360, 1280]
+    assert [row["expect"] for row in published[0]["accept"]] == [{"gone": "Chêne"}, {"text": "Chêne"}]
+    assert "1/1" in run.answer
+    assert "Chêne" not in str(run.report)
+    for event in emitted:
+        assert "Chêne" not in str(event), event.get("type")
+    assert "Chêne" not in str(run.steps)
     assert {w for w, _ in reviewed} == {360, 640} and all(g > r for _, (r, g, _) in reviewed)
     assert len(projects.open(run.canvas["project"]["id"]).log()) == 1
     card, = [w for w in run.widgets if w["type"] == "pagecheck"]
@@ -234,12 +247,13 @@ def test_qwen_receives_real_screens_before_edit_and_after_then_publishes_only_sa
     req.messages = [*history, {"role": "user", "content": words}]
     machine.home = tmp_path / "second"
     machine.home.mkdir()
-    machine.actions = [preview, None]
+    machine.actions = [("mcp__preview__check_page", {"entry": "index.html"}), None]
     with httpx.Client(transport=httpx.MockTransport(transport)) as client:
         monkeypatch.setattr(atelier_turn, "Workspace", lambda *a, **kw: Workspace(*a, client=client, **kw))
         again = canvas_work.run_work(agent, plan, req, ctx, user_sent=words, words=words,
                                      history=history, lang="fr", system=None)
     assert not again.report.get("engine_failure") and not machine.actions
+    assert "accept" not in published[-1]  # inputs stay local to the originating turn
     assert projects.open(token).ref() == head and len(projects.open(token).log()) == 1
     assert len(published) == 2 and published[0]["session"] != published[1]["session"]
     assert any(w.get("previews") and w["status"] == "verified" for w in again.widgets)

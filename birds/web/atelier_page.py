@@ -156,7 +156,7 @@ class Snapshot:
         except Exception:  # noqa: BLE001 - a concurrent checkout may have moved
             self.doc, self.head = None, None
 
-    def verify(self, *, head, target, client, session, health, ctx, layout, reviewer=None, visual_edit=""):
+    def verify(self, *, head, target, client, session, health, ctx, layout, reviewer=None, visual_edit="", flow=None):
         """One bounded browser check per accepted web edit, only after the save succeeds."""
         if not self.doc or head != self.head:
             return None
@@ -169,9 +169,33 @@ class Snapshot:
             else:
                 from birds.web import canvas_web
 
+                # Reuse the final, isolated browser launch. Never substitute the homepage for a missing page.
+                checks = []
+                if flow and isinstance((health.get("check") or {}).get("accept"), dict):
+                    entry, pair = flow
+                    if entry == code.files_of(self.doc)[0]["name"]:
+                        checks = pair
+                    elif (len(entry) <= 80 and ".." not in entry
+                          and any(f["name"] == entry for f in code.files_of(self.doc))):
+                        checks = [{**test, "page": entry} for test in pair]
                 check = pagecheck.check(target, self.doc, (canvas_web.FRAME_HTML, canvas_web.FRAME_CSP),
-                                        session=session, shot=0, shots=True, client=client)
+                                        session=session, shot=0, shots=True, client=client, checks=checks)
             report = _report(self.doc, check, self.lang, layout)
+            if flow and check.checked:
+                from birds.workshop.preview_stdio import flow_status
+
+                status = flow_status(check.outcomes)
+                if status in ("passed", "failed"):
+                    report["accept"] = {"status": "ran", "total": 1, "passed": int(status == "passed")}
+                if status != "passed":
+                    report["ok"] = False
+                    report["card"]["status"] = "issues"
+                    if status == "failed":
+                        report["problems"].append("Le résultat attendu après l’action n’a pas été confirmé." if
+                                                  self.lang != "en" else "The action did not produce the expected result.")
+                    else:
+                        report["problems"].append("Le test d’usage reste à confirmer sur la version enregistrée." if
+                                                  self.lang != "en" else "The saved interaction remains unverified.")
             if visual_edit:
                 from . import site_review
 

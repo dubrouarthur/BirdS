@@ -535,28 +535,50 @@ def _grid_widths(table):
     return None
 
 
-def _cells(body):
-    """Map real grid coordinates once. A merged cell advances by its full span."""
+def _cell_grid(table):
+    """Resolve vertical continuations by grid columns, not by the XML cell index."""
     def count(value, default):
         return int(value) if value and re.fullmatch(r"[0-9]{1,4}", value) else default
 
-    cells, grids = {}, {}
+    active = {}
+    for row_id, row in enumerate(table.iterchildren(_W + "tr")):
+        previous, active = active, {}
+        before = row.find(f"{_W}trPr/{_W}gridBefore")
+        col = count(before.get(_VAL), 0) if before is not None else 0
+        for cell in row.iterchildren(_W + "tc"):
+            width = cell.find(f"{_W}tcPr/{_W}gridSpan")
+            span = max(1, count(width.get(_VAL), 1)) if width is not None else 1
+            merge = cell.find(f"{_W}tcPr/{_W}vMerge")
+            owner = None
+            if merge is not None:
+                # Only a matching restart in the preceding rows can hide a cell.
+                # Leave orphan markers visible, as Word importers can ignore them.
+                mode = merge.get(_VAL, "continue")
+                if mode == "restart":
+                    active[col, span] = cell
+                elif mode == "continue" and (col, span) in previous:
+                    owner = active[col, span] = previous[col, span]
+            yield cell, row_id, col, span, owner
+            col += span
+
+
+def _cells(body):
+    """Map real grid coordinates once. A merged cell advances by its full span."""
+    cells, grids, continuations = {}, {}, set()
     for table_id, table in enumerate(body.iter(_W + "tbl")):
         if widths := _grid_widths(table):
             grids[table_id] = widths
-        for row_id, row in enumerate(table.iterchildren(_W + "tr")):
-            before = row.find(f"{_W}trPr/{_W}gridBefore")
-            col = count(before.get(_VAL), 0) if before is not None else 0
-            for cell in row.iterchildren(_W + "tc"):
-                width = cell.find(f"{_W}tcPr/{_W}gridSpan")
-                span = max(1, count(width.get(_VAL), 1)) if width is not None else 1
-                cells[cell] = {"table": table_id, "row": row_id, "col": col, "span": span}
-                shading = cell.find(f"{_W}tcPr/{_W}shd")
-                if shading is not None and shading.get(_VAL, "clear") == "clear":
-                    if fill := _rgb(shading.get(_W + "fill")):
-                        cells[cell]["fill"] = fill
-                col += span
-    return cells, grids
+        for cell, row_id, col, span, owner in _cell_grid(table):
+            if owner is not None:
+                continuations.add(cell)
+                cells[owner]["rowSpan"] = row_id - cells[owner]["row"] + 1
+                continue
+            cells[cell] = {"table": table_id, "row": row_id, "col": col, "span": span}
+            shading = cell.find(f"{_W}tcPr/{_W}shd")
+            if shading is not None and shading.get(_VAL, "clear") == "clear":
+                if fill := _rgb(shading.get(_W + "fill")):
+                    cells[cell]["fill"] = fill
+    return cells, grids, continuations
 
 
 def _movable(block):
@@ -709,7 +731,7 @@ def _map_targets(body, blocks):
 
 def _blocks(body, raw, styles):
     stamp = hashlib.sha256(raw).hexdigest()[:16]
-    cells, grids = _cells(body)
+    cells, grids, continuations = _cells(body)
     cover = _cover(body)
     hidden = styles.hidden
     # A break before section B is described by B's properties, not A's.
@@ -718,7 +740,7 @@ def _blocks(body, raw, styles):
     blocks, page, fields = {}, 1, 0
     for index, p in enumerate(body.iter(_W + "p")):
         if p.getparent().tag not in (_W + "body", _W + "tc") or any(
-            a.tag in _SKIP or _deleted_table_part(a) for a in p.iterancestors()
+            a.tag in _SKIP or a in continuations or _deleted_table_part(a) for a in p.iterancestors()
         ):
             continue
         if _on(p.find(f"{_W}pPr/{_W}pageBreakBefore")) and index:

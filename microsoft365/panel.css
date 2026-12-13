@@ -26,11 +26,22 @@ label,strong {font-size:.89rem; font-weight:600}
 label {display:block; margin:12px 0 6px}
 #reset,#forget {width:auto; min-height:34px; padding:6px; border:none; font-size:.84rem; color:var(--accent)}
 input {min-width:0}
-#access {background:var(--soft); border-radius:11px; margin:10px 0; padding:12px}
+#access {background:var(--soft); border-radius:12px; margin:8px 0; padding:7px 10px}
 #access a {font-size:.92rem; color:var(--accent); text-underline-offset:3px}
+#access #pair {display:flex; align-items:center; justify-content:center; flex:1; text-align:center;
+  min-height:40px; padding:5px 8px; background:var(--ink); color:var(--paper); text-decoration:none;
+  font-weight:550; border-radius:9px}
+#pair[aria-disabled=true] {opacity:.55; cursor:default}
+#access :is(#manual,#pair-stop) {width:auto; min-height:40px; padding:5px; background:transparent;
+  border:0; color:var(--sub); font-size:.84rem; font-weight:500}
+#pair-number {font-size:1.24rem; letter-spacing:.14em; font-variant-numeric:tabular-nums}
+#pair-status,#pair-note {font-size:.86rem; margin:5px 0 2px}
+#pair-status:empty,#access:not(.linked) #access-title {display:none}
+#manual-fields {margin:8px 0 4px; padding:9px 2px 0; border-top:1px solid var(--line)}
+#manual-fields label {margin-top:7px}
 #forget {flex:none; white-space:nowrap; background:transparent}
 #access.linked {display:flex; align-items:center; justify-content:space-between; padding:6px 12px}
-#access.linked :is(#access-hint,#signin,#code-label,#code) {display:none}
+#access.linked :is(#pair-actions,#manual-fields) {display:none}
 #custom {margin-bottom:10px}
 blockquote {margin:6px 0; padding:12px; background:var(--soft); border-radius:10px;
   max-height:min(22vh,165px); overflow:auto; white-space:pre-wrap}

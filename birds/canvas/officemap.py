@@ -683,16 +683,20 @@ def outline(data: bytes, name: str, start: int = 0, limit: int = MAX_LINES, *,
 # ------------------------------------------------------------------ writing: shared helpers
 
 
-def _set_runs(paragraphs, text: str) -> None:
+def _set_runs(paragraphs, text: str, *, segments=None) -> None:
     """Keep the original runs for unchanged PowerPoint words, including their links and font settings."""
     from birds.canvas.pptx_style import write_piece
 
     first, *others = paragraphs
-    if first.text != text:
+    if segments is None:
+        segments = [(first._p.xpath("./a:r|./a:br"), text, None)] if first.text != text else []
+    for nodes, text, field in segments:
         # python-pptx's runs omit manual breaks. They must occupy their real position in the diff.
-        parts = [(r, r.text) for r in first._p.xpath("./a:r|./a:br") if r.text]
+        parts = [(r, r.text) for r in nodes if r.text]
         if parts:
             old = "".join(t for _, t in parts)
+            if old == text:
+                continue
             if "\v" in old and old.count("\v") == text.count("\v"):
                 # When each line was rewritten, its first word still belongs to that line's style.
                 changes = []
@@ -705,8 +709,10 @@ def _set_runs(paragraphs, text: str) -> None:
             for node, value in _splice_text(parts, changes):
                 write_piece(node, value)
         elif text:
-            run = first.runs[0] if first.runs else first.add_run()
-            write_piece(run._r, text)
+            run = nodes[0] if nodes else first.add_run()._r
+            if not nodes and field is not None:
+                field.addprevious(run)
+            write_piece(run, text)
     for p in others:
         for r in p.runs:
             r.text = ""
@@ -714,25 +720,37 @@ def _set_runs(paragraphs, text: str) -> None:
             p._p.remove(br)
 
 
-def _set_frame(tf, text: str) -> None:
+def _set_frame(tf, text: str) -> bool:
     """A slide's text frame rewritten: one paragraph per line of ``text``, each with the formatting (level, bullet,
     first run) of the paragraph it replaces, the extra lines with the last one's; paragraphs left over are removed."""
+    from birds.canvas.pptx_style import clear_copied_refs, field_segments
+
     lines = str(text).split("\n") or [""]
     paras = list(tf.paragraphs)
+    # Validate the complete frame first: a field conflict on line 3 must leave lines 1 and 2 intact.
+    plans = {}
+    for i, para in enumerate(paras):
+        if not para._p.xpath("./a:fld"):
+            continue
+        if i >= len(lines):
+            return False
+        if para.text != lines[i]:
+            plans[i] = field_segments(para, lines[i])
+            if plans[i] is None:
+                return False
     for i, line in enumerate(lines):
         if i < len(paras):
             p = paras[i]
         else:
             new = copy.deepcopy(paras[-1]._p)
-            # A new paragraph inherits the look, not links and dynamic fields from the previous line.
-            for el in new.xpath("./a:fld|.//a:hlinkClick|.//a:hlinkMouseOver"):
-                el.getparent().remove(el)
+            clear_copied_refs(new)
             paras[-1]._p.addnext(new)
             p = type(paras[-1])(new, paras[-1]._parent)
             paras.append(p)
-        _set_runs([p], line)
+        _set_runs([p], line, segments=plans.get(i))
     for p in paras[len(lines):]:
         p._p.getparent().remove(p._p)
+    return True
 
 
 def _replace_runs(runs, find: str, repl: str) -> int:
@@ -1410,6 +1428,13 @@ def _apply_pptx(data: bytes, ops: list[dict], log: list[str], images=None) -> by
     from birds.canvas import pptx_style
     from birds.harness import office_deck
 
+    def set_text(frame, op):
+        if _set_frame(frame, op["text"]):
+            log.append(f"set_text {op['id']}")
+        else:
+            log.append(f"refused set_text on {op['id']}: keep automatic fields in their paragraph with their "
+                       "displayed values, or replace_text only the surrounding words")
+
     prs = Presentation(io.BytesIO(data))
     slides = list(prs.slides)
     structural = any(op["op"] in ("add_slide", "move_slide")
@@ -1502,8 +1527,7 @@ def _apply_pptx(data: bytes, ops: list[dict], log: list[str], images=None) -> by
             if name != "set_text" or ri is not None:
                 _wrong(op, "pptx", log)
                 continue
-            _set_frame(s.notes_slide.notes_text_frame, op["text"])
-            log.append(f"set_text {oid}")
+            set_text(s.notes_slide.notes_text_frame, op)
             continue
         sh = _find_shape(s, int(part)) if part else None
         if sh is None:
@@ -1524,6 +1548,7 @@ def _apply_pptx(data: bytes, ops: list[dict], log: list[str], images=None) -> by
             added = 0
             for values in op["rows"]:
                 new = edits.insert(model)
+                pptx_style.clear_copied_refs(new)
                 for ext in new.findall("{http://schemas.openxmlformats.org/drawingml/2006/main}extLst"):
                     new.remove(ext)  # the row's own id (a16:rowId) must stay unique in the table
                 added += 1
@@ -1539,11 +1564,9 @@ def _apply_pptx(data: bytes, ops: list[dict], log: list[str], images=None) -> by
             tr.getparent().remove(tr)
             log.append(f"delete {oid}")
         elif table is not None and name == "set_text" and ri and ci:
-            _set_frame(target.text_frame, op["text"])
-            log.append(f"set_text {oid}")
+            set_text(target.text_frame, op)
         elif name == "set_text" and ri is None and sh.has_text_frame:
-            _set_frame(sh.text_frame, op["text"])
-            log.append(f"set_text {oid}")
+            set_text(sh.text_frame, op)
         elif name == "format_text" and ri is None and sh.has_text_frame:
             _format_frame(sh.text_frame, op)
             log.append(f"format_text {oid}: {_look_said(op)}")

@@ -525,6 +525,51 @@ def _write_formula(ws, r: int, c: int, f: str) -> None:
     ws.cell(r, c).value = f
 
 
+def _rename_table_fields(wb, owner, table, changed):
+    """Rewrite only structured references to renamed fields, never strings or other tables."""
+    from openpyxl.formula.tokenizer import Token, Tokenizer
+
+    def escaped(label):
+        return re.sub(r"[\[\]'#@]", lambda m: "'" + m[0], label)
+
+    names = {escaped(old).casefold(): escaped(new) for old, new in changed.items()}
+    fields = re.compile(r"\[(@?)((?:'.|[^\[\]'])+)\]")
+    bounds = parse_area(table.ref)
+
+    def replace(m):
+        name = names.get(m[2].casefold())
+        return f"[{m[1]}{name}]" if name is not None else m[0]
+
+    def rewrite(text, local):
+        if not text or "[" not in text:
+            return text
+        prefix = "" if text.startswith("=") else "="
+        try:
+            tokens = Tokenizer(prefix + text).items
+        except Exception:  # noqa: BLE001 - preserve unsupported Excel expressions verbatim
+            return text
+        modified = False
+        for token in tokens:
+            if token.type != Token.OPERAND or token.subtype != Token.RANGE or "[" not in token.value:
+                continue
+            name = token.value.partition("[")[0].rpartition("!")[2]
+            if (not name and local) or name.casefold() == table.displayName.casefold():
+                updated = fields.sub(replace, token.value)
+                modified |= updated != token.value
+                token.value = updated
+        return ("=" + "".join(t.value for t in tokens))[len(prefix):] if modified else text
+
+    for sheet in wb.worksheets:
+        for cell in sheet._cells.values():
+            if cell.data_type == "f" and isinstance(cell.value, str) and "[" in cell.value:
+                cell.value = rewrite(cell.value, sheet is owner and bounds.contains(cell.row, cell.column))
+        for t in sheet.tables.values():
+            for col in t.tableColumns:
+                for expr in (col.calculatedColumnFormula, col.totalsRowFormula):
+                    if expr is not None:
+                        expr.text = rewrite(expr.text, t is table)
+
+
 def op_set_values(state, op, touched):
     a = resolve(state, op["range"])
     ws = _ws(state, a.sheet)
@@ -542,6 +587,28 @@ def op_set_values(state, op, touched):
             V.put(ws.cell(r, c), v)
             touched.add((a.sheet, r, c))
             n += 1
+    for t in ws.tables.values():
+        bounds = parse_area(t.ref)
+        i = bounds.r0 - a.r0
+        if not t.headerRowCount or not 0 <= i < len(vals):
+            continue
+        renamed = {}
+        for c in range(max(a.c0, bounds.c0), min(a.c0 + len(vals[i]), bounds.c1 + 1)):
+            if c - bounds.c0 >= len(t.tableColumns):
+                continue  # openpyxl initializes an unsaved table on first export
+            col = t.tableColumns[c - bounds.c0]
+            cell = ws.cell(bounds.r0, c)
+            label = str(cell.value) if cell.value is not None else ""
+            if label != col.name:
+                renamed[col.name] = label
+                col.name = label
+                V.put(cell, label)
+        if renamed:
+            if (any(not label.strip() for label in renamed.values())
+                    or len({c.name.casefold() for c in t.tableColumns}) != bounds.cols):
+                raise PatchError("a table needs unique, non-empty headers",
+                                 "un tableau demande des en-têtes uniques et non vides")
+            _rename_table_fields(state.wb, ws, t, renamed)
     return {"n": n, "range": a.text()}
 
 
@@ -797,7 +864,8 @@ def op_freeze(state, op, touched):
 
 
 def op_to_table(state, op, touched):
-    from openpyxl.worksheet.table import Table, TableStyleInfo
+    from openpyxl.worksheet.filters import AutoFilter
+    from openpyxl.worksheet.table import Table, TableColumn, TableStyleInfo
 
     a = resolve(state, op["range"], data=False)
     g = state.map.region(a.text())
@@ -825,6 +893,10 @@ def op_to_table(state, op, touched):
     style = {"medium2": "TableStyleMedium2", "light1": "TableStyleLight1", "none": None}.get(op.get("style") or "medium2",
                                                                                            "TableStyleMedium2")  # fmt: skip
     t = Table(displayName=name, ref=f"{cell_name(a.r0, a.c0)}:{cell_name(a.r1, a.c1)}")
+    # Openpyxl only infers headers on save, and only for a completely empty column list.
+    # A subsequent add_column or structured formula can arrive before that first save.
+    t.tableColumns = [TableColumn(id=i, name=str(h)) for i, h in enumerate(heads, 1)]
+    t.autoFilter = AutoFilter(ref=t.ref)
     if style:
         t.tableStyleInfo = TableStyleInfo(name=style, showRowStripes=True)
     ws.add_table(t)
@@ -999,6 +1071,67 @@ def _chart_refs(wb, sheet):
         yield ref, source, address
 
 
+def _shift_table(ws, table, axis: str, at: int, count: int) -> None:
+    """Keep the native table schema, filters and sort keys aligned with the worksheet cells."""
+    from openpyxl.worksheet.table import TableColumn
+
+    ref = _shift_ref(table.ref, axis, at, count)
+    if not ref:
+        del ws.tables[table.displayName]
+        return
+    old, new = parse_area(table.ref), parse_area(ref)
+    table.ref = ref
+    columns = table.tableColumns
+    delta = new.cols - old.cols
+    pos = max(0, at - old.c0)
+    if delta > 0:
+        names = {c.name.casefold() for c in columns}
+        last_id = max((c.id for c in columns), default=0)
+        added = []
+        number = 1
+        for i in range(delta):
+            while f"column{number}" in names:
+                number += 1
+            name = f"Column{number}"
+            number += 1
+            added.append(TableColumn(id=last_id + i + 1, name=name))
+            if table.headerRowCount:
+                V.put(ws.cell(new.r0, new.c0 + pos + i), name)
+        columns[pos:pos] = added
+    elif delta < 0:
+        del columns[pos:pos - delta]
+
+    # Filter indices are zero-based relative to the table. The filter range normally excludes
+    # the totals row. Sorting, by contrast, uses absolute worksheet addresses.
+    filters = table.autoFilter
+    if filters is not None:
+        filters.ref = _shift_ref(filters.ref, axis, at, count) if filters.ref else ref
+        if delta:
+            kept = []
+            for f in filters.filterColumn:
+                if delta < 0 and pos <= f.colId < pos - delta:
+                    continue
+                if f.colId >= pos:
+                    f.colId += delta
+                kept.append(f)
+            filters.filterColumn = kept
+    for owner in (table, filters):
+        order = getattr(owner, "sortState", None)
+        if order is None:
+            continue
+        area = _shift_ref(order.ref, axis, at, count)
+        kept = []
+        for rule in order.sortCondition:
+            key = _shift_ref(rule.ref, axis, at, count)
+            if key:
+                rule.ref = key
+                kept.append(rule)
+        if not area or not kept:
+            owner.sortState = None
+        else:
+            order.ref, order.sortCondition = area, kept
+
+
 def _shift_everything(state: State, sheet: str, axis: str, at: int, count: int) -> int:
     """Formulas of every sheet, defined names, tables, merged cells, conditional formats and validations of
     ``sheet``, charts' references, frozen panes: shifted for the rows / columns inserted or deleted."""
@@ -1011,6 +1144,12 @@ def _shift_everything(state: State, sheet: str, axis: str, at: int, count: int) 
                 if new != v:
                     cell.value = new
                     n += 1
+        # Native calculated columns have a second formula used when Excel inserts more records.
+        for table in ws.tables.values():
+            for column in table.tableColumns:
+                for expression in (column.calculatedColumnFormula, column.totalsRowFormula):
+                    if expression is not None and expression.text:
+                        expression.text = shift_formula("=" + expression.text, ws.title, sheet, axis, at, count)[1:]
     for _name, dn in list(state.wb.defined_names.items()):
         txt = dn.attr_text or ""
         sh, ref = split_sheet(txt)
@@ -1019,13 +1158,7 @@ def _shift_everything(state: State, sheet: str, axis: str, at: int, count: int) 
             dn.attr_text = f"{quote_sheet(sh)}!{new}" if new else "#REF!"
     ws = state.wb[sheet]
     for t in list(ws.tables.values()):
-        new = _shift_ref(t.ref, axis, at, count)
-        if new is None:
-            del ws.tables[t.displayName]
-        else:
-            t.ref = new
-            if t.autoFilter is not None:
-                t.autoFilter.ref = new
+        _shift_table(ws, t, axis, at, count)
     merged = [str(m) for m in ws.merged_cells.ranges]
     for m in merged:
         ws.merged_cells.remove(m) if hasattr(ws.merged_cells, "remove") else None
@@ -1224,9 +1357,11 @@ def op_add_column(state, op, touched):
             t.ref = f"{cell_name(a.r0, a.c0)}:{cell_name(a.r1, c)}"
             from openpyxl.worksheet.table import TableColumn
 
-            t.tableColumns.append(TableColumn(id=len(t.tableColumns) + 1, name=header))
+            next_id = max((col.id for col in t.tableColumns), default=0) + 1
+            t.tableColumns.append(TableColumn(id=next_id, name=header))
             if t.autoFilter is not None:
-                t.autoFilter.ref = t.ref
+                filtered = parse_area(t.autoFilter.ref or t.ref)
+                t.autoFilter.ref = f"{cell_name(filtered.r0, filtered.c0)}:{cell_name(filtered.r1, c)}"
     return out
 
 

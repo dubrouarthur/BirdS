@@ -57,7 +57,7 @@ def test_stdio_one_tool_handshake_notifications_and_limits(tmp_path):
     assert [r["id"] for r in replies] == [0, *range(2, 10)]
     assert replies[0]["result"]["protocolVersion"] == "2025-03-26" and replies[1]["result"] == {}
     tool, = replies[2]["result"]["tools"]
-    assert tool["name"] == "check_page" and set(tool["inputSchema"]["properties"]) == {"entry", "files"}
+    assert tool["name"] == "check_page" and set(tool["inputSchema"]["properties"]) == {"entry", "files", "flow"}
     assert [r["error"]["code"] for r in replies[3:5]] == [-32602, -32601]
     assert all(r["result"]["isError"] for r in replies[5:])
     assert "limit" in replies[-1]["result"]["content"][0]["text"].lower()
@@ -181,3 +181,46 @@ def test_real_chromium_renders_reports_click_overflow_and_bounded_jpegs(tmp_path
             assert img.format == "JPEG" and img.width == width
             img.verify()
     assert sorted(p.name for p in tmp_path.iterdir()) == ["app.js", "index.html", "style.css"]
+
+
+@pytest.mark.skipif(not PW or not NODE or not shutil.which("chromium"), reason="requires Chromium and Playwright")
+@pytest.mark.parametrize("button,appears,expected", [
+    ("Afficher", "Chêne", "passed"), ("Inerte", "Chêne", "failed"), ("Afficher", "Herbier", "inconclusive"),
+])
+def test_real_chromium_distinguishes_inert_click_from_new_and_already_present_text(tmp_path, button, appears, expected):
+    source = _replace(SOURCE, NODE, CHECKER).replace('env = {"PATH":', 'env = {"BIRD_PLAYWRIGHT": ' + repr(PW) + ', "PATH":')
+    (tmp_path / "index.html").write_text(
+        '<h1>Herbier</h1><input id="plant"><button>Afficher</button><button>Inerte</button><output></output>'
+        '<script>document.querySelector("button").onclick = () => {'
+        'document.querySelector("output").textContent = document.querySelector("input").value}</script>')
+    steps = [{"do": "type", "target": "#plant", "text": "Chêne"}, {"do": "click", "target": button}]
+    reply, = _run(tmp_path, [_call(flow={"steps": steps, "appears": appears})], source=source)
+    metrics = json.loads(reply["result"]["content"][0]["text"])
+    assert metrics["flow"] == expected
+    assert metrics["clicks"]["tried"] == 0 and not metrics["clicks"]["errors"]
+    assert not any(word in str(reply) for word in ("#plant", "Herbier", "Chêne", "Afficher"))
+
+
+@pytest.mark.parametrize("flow", [
+    {}, None, {"steps": [], "appears": "X"}, {"steps": [{"do": "click", "target": "OK"}] * 5, "appears": "X"},
+    {"steps": [{"do": "press", "key": "Ctrl+A"}], "appears": "X"},
+    {"steps": [{"do": "click", "target": "https://private.invalid"}], "appears": "X"},
+    {"steps": [{"do": "type", "target": "OK", "text": "x", "js": "void 0"}], "appears": "X"},
+    {"steps": [{"do": "click", "target": 1}], "appears": "X"},
+    {"steps": [{"do": "press", "key": "Enter"}], "appears": "x" * 81},
+    {"steps": [{"do": "navigate", "target": "X"}], "appears": "OK"},
+])
+def test_flow_is_fixed_data_not_an_open_browser_protocol(flow):
+    with pytest.raises(ValueError):
+        preview.flow_checks(flow)
+
+
+@pytest.mark.parametrize("field,value", [("ran", False), ("name", "unexpected"), ("timeout", True), ("pass", 1)])
+def test_incomplete_flow_receipts_do_not_confirm_the_action(field, value):
+    before = {"name": "before", "ran": True, "pass": True}
+    after = {**before, "name": "after", "facts": {"text_changed": True}}
+    assert preview.flow_status([before, after]) == "passed"
+    assert preview.flow_status([before, {**after, field: value}]) == "unverified"
+    assert preview.flow_status([after, before]) == "unverified"
+    assert preview.flow_status([before, {**after, "facts": {}}]) == "inconclusive"
+    assert preview.flow_status([before]) == "unverified"

@@ -12,8 +12,13 @@ export async function explore(course, lesson, lang) {
   const id = course + "/" + lesson;
   const fr = lang === "fr", l = (a,b) => fr ? a : b;
   const stage = el("stage"), controls = el("controls");
+  controls.setAttribute("role","group");
+  controls.setAttribute("aria-labelledby","ax-title");
   const status = h("div", {class:"ax-result", role:"status", "aria-atomic":"true"});
-  const note = (...parts) => fill(status, ...parts);
+  const feedback = (ok, why, result) => {
+    status.classList.toggle("ax-solved",ok);
+    fill(status,result && strong(result),txt((ok ? l("Exact. ","Correct. ") : "") + why));
+  };
   let title;
   function choices(labels, update, multiple=false) {
     const active = new Set();
@@ -61,21 +66,19 @@ export async function explore(course, lesson, lang) {
       slider(label,min,max,initial,n=>{
         paint?.(n);
         const [amount,result,explanation] = compute(n);
-        note(strong(result),txt(explanation));
+        feedback(n===simulation.target,explanation,result);
         return amount;
       },step);
     } else {
-      const pair = experiments[id]?.[fr ? 0 : 1];
+      const pair = experiments[id];
       if (!pair) return null;
-      const [question, left, a, right, b] = pair;
+      const [question, left, a, right, b] = pair[fr ? "fr" : "en"];
       title = question;
-      const hint = txt(l("Essayez les deux options et comparez.", "Try both options and compare."));
-      choices([left,right], i => note(txt(i ? b : a)));
-      stage.append(hint);
-      stage.classList.add("ax-hint");
+      choices([left,right], i => feedback(i===pair.answer,i ? b : a,
+        i!==pair.answer && l("Réessayez","Try again")));
     }
   } else if (course === "decouvrir") {
-    title = l("Quel seuil sépare les lettres des colis ?", "Where would you draw the line between letters and parcels?");
+    title = l("Quel seuil de poids sépare ces lettres de ces colis ?", "What weight limit separates these letters from these parcels?");
     const weights = [20,40,60,90,120];
     const line = s("path",{d:"M0 3V56",stroke:"currentColor","stroke-width":2,"stroke-linecap":"round"});
     const glyphs = weights.map((w,i) => s("g",{transform:"translate("+(w*2+10)+" 29)"},
@@ -92,16 +95,16 @@ export async function explore(course, lesson, lang) {
         if (ok) score++;
         g.classList.toggle("ax-miss",!ok);
       });
-      note(strong(score+" / 5"), txt(score===5 ? l("Tout est bien trié. Un petit colis de 30 g tromperait encore cette règle.",
-        "All sorted. A small 30 g parcel would still fool this rule.") : n<=60 ? l("Des lettres passent pour des colis. Montez le seuil.",
+      feedback(score===5,score===5 ? l("Un petit colis de 30 g tromperait encore cette règle.",
+        "A small 30 g parcel would still fool this rule.") : n<=60 ? l("Des lettres passent pour des colis. Montez le seuil.",
         "Some letters look like parcels. Raise the threshold.") : l("Des colis passent pour des lettres. Baissez le seuil.",
-        "Some parcels look like letters. Lower the threshold.")));
+        "Some parcels look like letters. Lower the threshold."),score+" / 5");
       return n+" g";
     },5);
   } else if (course === "langage") {
-    title = l("Combien de jetons pour « chaton chaton chat » ?", "How many tokens for “playing playing play”?");
+    title = l("Quel dictionnaire découpe « chaton chaton chat » en trois jetons ?", "Which vocabulary splits “playing playing play” into three tokens?");
     const word = l("chat","play"), end = l("on","ing");
-    stage.append(txt(l("Ce petit dictionnaire ignore les espaces.", "This toy vocabulary ignores spaces.")));
+    stage.append(txt(l("Ici, on ignore les espaces.", "This example ignores spaces.")));
     const tokens = el("tokens");
     stage.append(tokens);
     slider(l("Taille du vocabulaire","Vocabulary size"),1,3,1,n => {
@@ -109,72 +112,74 @@ export async function explore(course, lesson, lang) {
       const full = n===3 ? [word+end] : [...root,end];
       const all = [...full,...full,...root];
       fill(tokens, ...all.map(txt));
-      note(strong(all.length+l(" jetons"," tokens")),txt(n===3 ? l("Le même texte tient en moins de morceaux.","The same text fits into fewer pieces.")
-        : l("Agrandissez le dictionnaire pour réunir les morceaux.","Expand the vocabulary to join pieces.")));
+      feedback(n===3,n===3 ? l("Chaque mot tient en un seul jeton.","Each word fits in one token.")
+        : l("Essayez un dictionnaire plus grand.","Try a larger vocabulary."),all.length+l(" jetons"," tokens"));
       return l(["Petit","Moyen","Grand"][n-1],["Small","Medium","Large"][n-1]);
     });
   } else if (course === "consomme") {
-    title = l("Gardez le même calcul. Que change le refroidissement ?", "Same computation. How much does cooling cost in energy?");
+    title = l("Combien peut-on consacrer au refroidissement pour atteindre 110 kWh au total ?", "How much cooling energy brings the total to 110 kWh?");
     const band = el("band",txt(""),txt(""));
-    stage.append(txt(l("Exemple sur une heure. Les serveurs utilisent 80 kWh.","One-hour example. Servers use 80 kWh.")),band);
+    stage.append(txt(l("Les serveurs utilisent 80 kWh.","Servers use 80 kWh.")),band);
     slider(l("Refroidissement","Cooling"),5,40,20,n => {
       band.lastChild.style.width = n/120*100+"%";
-      note(strong((80+n)+" kWh"),txt(l("dont ","of which ")+Math.round(100*n/(80+n))+l(" % pour le refroidissement.","% goes to cooling.")));
+      feedback(n===30,Math.round(100*n/(80+n))+l(" % pour le refroidissement.","% goes to cooling."),(80+n)+" kWh");
       return n+" kWh";
     });
   } else if (course === "travail") {
-    title = l("Un chiffre change. Quels documents faut-il corriger ?", "One figure changes. Which documents need updating?");
+    title = l("Combien de places faut-il réserver pour que la diapositive affiche 75 % de remplissage ?", "How many bookings make the slide show 75% full?");
     const pages = el("pages");
     stage.append(pages);
     slider(l("Places réservées","Seats booked"),0,40,24,n => {
       fill(pages,el("paper",strong(l("Note","Memo")),txt(l("Il reste ","There are ")+(40-n)+l(" places sur 40."," seats left out of 40."))),
         el("paper",strong(l("Diapositive","Slide")),txt(n*2.5+l(" % de remplissage","% full")),h("progress",{max:40,value:n,"aria-label":l("Réservations","Bookings")})));
-      note(l("Le texte et le graphique utilisent la même source. Vérifiez les deux avant l’envoi.",
-        "The text and chart share a source. Check both before sending."));
+      feedback(n===30,l("La note et le graphique dépendent du même chiffre. Vérifiez les deux.",
+        "The memo and chart share a figure. Check both."));
       return n+" / 40";
     },2);
   } else if (course === "societe") {
-    title = l("Combien font trois quarts de douze ?", "What is three quarters of twelve?");
-    const blocks = Array.from({length:4},()=>el("group",txt(""),txt(""),txt("")));
-    stage.append(el("groups",blocks));
-    slider(l("Groupes de trois","Groups of three"),0,4,1,n=>{
+    title = l("L’IA propose 6 carreaux blancs pour 12 bleus. Combien en faut-il vraiment ?", "AI suggests 6 white tiles for 12 blue ones. How many white tiles do you need?");
+    const blocks = Array.from({length:4},()=>el("group",Array.from({length:5},()=>txt(""))));
+    stage.append(txt(l("Chaque motif a 3 bleus et 2 blancs.","Each pattern has 3 blue and 2 white tiles.")),el("groups",blocks));
+    slider(l("Motifs répétés","Pattern repeats"),1,4,1,n=>{
       blocks.forEach((b,i)=>b.classList.toggle("ax-on",i<n));
-      note(strong(n+" × 3 = "+(n*3)),txt(n===3 ? l("Exact. Expliquez maintenant pourquoi chaque groupe contient trois points.",
-        "Yes. Now explain why each group contains three dots.") : l("Prenez trois des quatre groupes égaux.","Take three of the four equal groups.")));
+      feedback(n===4,n===4 ? l("Il en faut 4 × 2 = 8. L’IA s’est trompée.",
+        "You need 4 × 2 = 8. The AI was wrong.") : l("Allez jusqu’à 12 bleus pour vérifier.","Try reaching 12 blue tiles."),
+        3*n+l(" bleus, "," blue, ")+2*n+l(" blancs"," white"));
       return n+" / 4";
     });
   } else if (course === "usage") {
-    title = l("Aidez Bird à écrire une invitation.", "Help Bird write an invitation.");
+    title = l("Que manque-t-il à cette consigne pour que Bird rédige une invitation au concert ?", "What details does Bird need to draft a concert invitation?");
     const prompt = strong("");
     stage.append(prompt);
     function draw(i,active) {
       const has = n=>active.has(n);
       prompt.textContent = "Invite" + (has(0)?l(" les parents"," parents"):l(" des gens"," people")) +
-        (has(1)?l(" au concert de l’école"," to the school concert"):"") + (has(2)?l(" vendredi à 18 h"," on Friday at 6 pm"):"") + ".";
-      note(active.size===3 ? l("Le public, le sujet et l’heure sont précisés. Il manque encore le lieu.",
-        "We know who, what and when. We still need a venue.") : l("Ajoutez ou retirez un détail pour modifier la consigne.",
-        "Add or remove details to change the prompt."));
+        (has(1)?l(" au concert"," to the concert"):"") + (has(2)?l(" vendredi à 18 h"," on Friday at 6 pm"):"") +
+        (has(3)?l(" à l’école"," at school"):"") + ".";
+      feedback(active.size===4,active.size===4 ? l("Bird peut rédiger l’invitation.","Bird can draft the invitation.")
+        : l("Ajoutez les détails manquants.","Add the missing details."),active.size+" / 4");
     }
     draw(null,new Set());
-    choices([l("Public","Audience"),l("Sujet","Event"),l("Horaire","Time")],draw,true);
+    choices([l("Public","Audience"),l("Sujet","Event"),l("Horaire","Time"),l("Lieu","Venue")],draw,true);
   } else if (course === "ethique") {
-    title = l("Qui peut encore réserver un livre ?", "Who can still reserve a book?");
+    title = l("Comment permettre à Lina et à Sam de réserver un livre ?", "Which service lets both Lina and Sam reserve a book?");
     stage.append(txt(l("La bibliothèque teste une appli. Lina n’a pas de smartphone. Sam ne peut pas se déplacer.",
       "The library is testing an app. Lina has no smartphone. Sam cannot travel.")));
     choices([l("Appli seule","App only"),l("Sur place","In person"),l("Les deux","Both")], i=>{
-      note(strong(i===2?"2 / 2":"1 / 2"),txt([l("Lina est exclue.","Lina is excluded."),l("Sam est exclu.","Sam is excluded."),
-        l("Les deux peuvent réserver. Garder une alternative réduit l’exclusion.","Both can book. Keeping an alternative improves access.")][i]));
+      feedback(i===2,[l("Lina est exclue.","Lina is excluded."),l("Sam est exclu.","Sam is excluded."),
+        l("Lina réserve sur place et Sam utilise l’appli.","Lina can book in person and Sam can use the app.")][i],i===2?"2 / 2":"1 / 2");
     });
   } else {
-    title = l("Quelle affirmation contredit l’annonce ?", "Which claim contradicts the notice?");
+    title = l("Quel détail l’IA a-t-elle inventé en résumant cette annonce ?", "Which detail did the AI invent when summarising this notice?");
     stage.append(txt(l("Annonce du musée · Samedi, ouverture à 10 h. Visite gratuite sur réservation.",
       "Museum notice · Saturday, opens at 10 am. Free tours with a reservation.")));
     choices([l("Samedi","Saturday"),l("À 10 h","At 10 am"),l("Sans réservation","No booking needed")],i=>{
-      note(i===2?l("Exact. La gratuité n’annule pas la réservation. Le reste de la réponse peut être correct.",
-        "Correct. Free admission still requires a booking. The rest of the answer may be accurate.")
+      feedback(i===2,i===2?l("La visite est gratuite mais il faut réserver.",
+        "The free tour still requires a booking.")
         :l("Ce détail figure dans l’annonce. Vérifiez la condition d’entrée.","That detail is in the notice. Check the entry requirement."));
     });
   }
+  if (fr) title = title.replace(/ (?=[?%€]|(?:k?Wh|Go|W|L|min|h)\b)/g,"\u00a0");
   return h("section",{id:"ac-explore",class:"ax-lab","aria-labelledby":"ax-title"},
     h("div",{class:"ax-kicker"},icon("spark"), l("À vous d’essayer","Try it")),
     h("h2",{id:"ax-title",text:title}),stage,controls,status);

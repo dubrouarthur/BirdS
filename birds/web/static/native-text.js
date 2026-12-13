@@ -1,4 +1,4 @@
-// Plain text, UTF-16 offsets. Preserve edit order.
+// UTF-16 offsets, in edit order.
 import { shadeCell } from "./native-paper.js";
 const props = ["bold","italic","underline","color","size"];
 
@@ -78,12 +78,11 @@ export function paintText(el,b,base,patch,pt) {
   el.replaceChildren(...spans);
 }
 
-// Keep paragraphs inside their original cells.
-export function cellParent(surface,tables,{table,row,col,span,fill,widths}) {
+export function cellParent(surface,tables,{table,row,col,span,rowSpan,fill,widths}) {
   if (!tables.has(table)) {
     const grid=document.createElement("div");
     grid.className="ne-grid";
-    grid.setAttribute("role","table");
+    grid.role="table";
     surface.append(grid);
     tables.set(table,{grid,cells:new Map()});
   }
@@ -91,10 +90,12 @@ export function cellParent(surface,tables,{table,row,col,span,fill,widths}) {
   const key=row+"-"+col;
   if (!cells.has(key)) {
     const td=document.createElement("div");
-    td.setAttribute("role","cell");
+    td.role="cell";
+    if(rowSpan)td.ariaRowSpan=rowSpan;
+    if(span>1)td.ariaColSpan=span;
     if(!row)td.className="ne-first-row";
     td.style.gridColumn=(col+1)+" / span "+span;
-    td.style.gridRow=String(row+1);
+    td.style.gridRow=row+1+(rowSpan?" / span "+rowSpan:"");
     shadeCell(grid,td,fill,widths);
     grid.append(td); cells.set(key,td);
   }

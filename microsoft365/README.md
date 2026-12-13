@@ -44,7 +44,15 @@ Le manifeste public porte l’identifiant `0264b839-7b44-42ac-b713-61cc3600fe69`
 
 La discussion et les suggestions hébergées nécessitent un compte Bird connecté.
 
-Si Office ne partage pas la session du navigateur, suivre **Obtenir un code dans Bird**. Dans [Bird](https://www.askbird.io/?office=1), se connecter puis choisir **Copier**. Coller ce code temporaire dans le champ masqué du volet et renvoyer la demande. Le code est réservé à cet usage pendant 15 minutes. Il est transmis dans l’en-tête `X-Bird-Office-Code` et reste en mémoire dans le volet. **Oublier** le retire du volet. Le volet le retire aussi à la fermeture ou après un refus d’authentification. Ne jamais coller de clé API.
+1. Choisir **Se connecter à Bird** dans le volet. Le navigateur ouvre une page Bird. Si nécessaire, se connecter avec le compte habituel.
+2. Vérifier le compte, l’application et le numéro affiché dans les deux fenêtres. Choisir **Confirmer la connexion** uniquement si la demande vient de votre complément.
+3. Revenir dans Office. L’association se fait automatiquement. Le brouillon reste disponible et son envoi reste manuel.
+
+La demande expire après trois minutes. Le volet conserve en mémoire un accès de 15 minutes limité à cette application. **Oublier** le retire du volet. Aucun document n’est lu pour la connexion.
+
+Si le navigateur ne s’ouvre pas ou que la connexion est indisponible, choisir **Avec un code** puis **Obtenir un code dans Bird**. Dans [Bird](https://www.askbird.io/?office=1), choisir **Copier** et coller le code temporaire dans le champ masqué du volet avant de renvoyer la demande. Ne jamais coller de clé API.
+
+Le déploiement nécessite la migration additive `20261213153000_office_pairing.sql`. La base ne reçoit que l’empreinte de la demande, l’autorisation chiffrée et l’heure de confirmation. Une seule lecture de l’autorisation est possible. Les appels suivants utilisent l’en-tête `X-Bird-Office-Code`.
 
 ## Discuter avec Bird
 

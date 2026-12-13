@@ -19,21 +19,44 @@ test("each published lesson starts with one bilingual experiment, independently 
     .flatMap(c => JSON.parse(read("courses/" + c.id + ".json")).lessons.map(l => c.id + "/" + l.id));
   assert.deepEqual([...workshops, ...Object.keys(experiments), ...Object.keys(simulations)].sort(), lessons.sort());
   for (const [id, pair] of Object.entries(experiments)) {
-    assert.equal(pair.length, 2, id);
-    for (const variant of pair) {
+    assert.ok(pair.answer === 0 || pair.answer === 1, id);
+    for (const variant of [pair.fr, pair.en]) {
       assert.equal(variant.length, 5, id);
       assert.ok(variant.every(s => typeof s === "string" && s.trim()), id);
+      assert.match(variant[0], /\?$/, id);
       assert.notEqual(variant[1], variant[3], id);
       assert.notEqual(variant[2], variant[4], id);
     }
   }
 });
 
+test("the selected answer still means the same thing after translating the choices", () => {
+  for (const [id, fr, en] of [
+    ["decouvrir/apprendre", /inédites/, /new listings/i],
+    ["langage/contexte", /trois/, /three/],
+    ["consomme/eau-chaleur", /20 L/, /20 L/],
+    ["usage/verifier", /84/, /84/],
+    ["limites/desinformation", /mésinformation/i, /misinformation/i],
+    ["ethique/creation", /40/, /40/],
+    ["travail/atelier", /10/, /10/],
+    ["societe/environnement", /14 h/, /2 pm/],
+  ]) {
+    const pair = experiments[id];
+    const index = 1 + 2 * pair.answer;
+    assert.match(pair.fr[index], fr, id);
+    assert.match(pair.en[index], en, id);
+  }
+});
+
 test("every numerical experiment responds to each step in both languages", () => {
   for (const [id, configure] of Object.entries(simulations)) {
     for (const fr of [true, false]) {
-      const {title, label, min, max, initial, step, compute} = configure(fr);
+      const {title, label, min, max, initial, step, compute, target} = configure(fr);
       assert.ok(title && label && step > 0 && min < initial && initial < max, id);
+      assert.match(title, /\?$/, id);
+      assert.equal(target, configure(!fr).target, id);
+      assert.ok(min <= target && target <= max && target !== initial, id);
+      assert.equal((target - min) % step, 0, id);
       assert.equal((max - min) % step, 0, id);
       assert.equal((initial - min) % step, 0, id);
       let last;

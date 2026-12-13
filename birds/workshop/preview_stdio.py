@@ -1,7 +1,7 @@
 """Bird Atelier's offline check_page MCP server, run as python3 -I -c SOURCE CONFIG in the project.
 
 The trusted launcher supplies Bird's own bundler and frame. No tool argument can change those,
-set a URL, execute browser instructions or supply page contents. No dependencies outside the stdlib.
+set a URL, supply executable instructions or provide page contents. No dependencies outside the stdlib.
 """
 
 import base64
@@ -20,6 +20,21 @@ NODE = "/usr/bin/node"
 WIDTHS = (360, 1280)
 MAX_CALLS, MAX_LINKS, MAX_LINE = 3, 16, 32_768
 FILE_BYTES, TOTAL_BYTES, JPEG_BYTES = 400_000, 1_000_000, 160_000
+FLOW = {
+    "type": "object", "additionalProperties": False, "required": ["steps", "appears"],
+    "description": "Check the main action. Expect new result text absent on a fresh page. Use fictional data only.",
+    "properties": {
+        "steps": {"type": "array", "minItems": 1, "maxItems": 4, "items": {
+            "type": "object", "additionalProperties": False, "required": ["do"],
+            "properties": {
+                "do": {"type": "string", "enum": ["click", "type", "press"]},
+                "target": {"type": "string", "maxLength": 80, "description": "Click/type label or selector."},
+                "text": {"type": "string", "maxLength": 80, "description": "Type only."},
+                "key": {"type": "string", "enum": ["Enter", "Space", "Tab", "Escape"]},
+            }}},
+        "appears": {"type": "string", "minLength": 1, "maxLength": 80},
+    },
+}
 TOOL = {
     "name": "check_page",
     "description": "Check the local HTML page in Bird's offline Chromium at 360 and 1280 px. "
@@ -31,6 +46,7 @@ TOOL = {
             "entry": {"type": "string", "default": "index.html", "description": "Project-relative HTML path."},
             "files": {"type": "array", "items": {"type": "string"}, "maxItems": MAX_LINKS,
                       "description": "Project-relative CSS/JS paths linked by the page. Omit to include all links."},
+            "flow": FLOW,
         },
     },
 }
@@ -135,10 +151,53 @@ def _document(args):
     return {"kind": "code", "code": {"files": files}}, missing
 
 
-def _browser(config, doc):
+def flow_checks(flow):
+    """Translate a small interaction into two isolated loads. Validate again before replay on saved files."""
+    if not isinstance(flow, dict) or set(flow) != {"steps", "appears"}:
+        raise ValueError
+    steps = flow["steps"]
+    if not isinstance(steps, list) or not 1 <= len(steps) <= 4:
+        raise ValueError
+    for step in steps:
+        if not isinstance(step, dict) or step.get("do") not in ("click", "type", "press"):
+            raise ValueError
+        if step["do"] == "press":
+            if set(step) != {"do", "key"} or step["key"] not in ("Enter", "Space", "Tab", "Escape"):
+                raise ValueError
+        elif set(step) != ({"do", "target"} if step["do"] == "click" else {"do", "target", "text"}):
+            raise ValueError
+    for text in [flow["appears"], *(v for step in steps for v in step.values())]:
+        if (not isinstance(text, str) or not text.strip() or len(text) > 80 or _SECRET.search(text)
+                or re.search(r"[\x00-\x1f\ud800-\udfff]|://", text)):
+            raise ValueError
+    return [{"name": "before", "steps": [], "expect": {"gone": flow["appears"]}},
+            {"name": "after", "steps": steps, "expect": {"text": flow["appears"]}}]
+
+
+def flow_status(rows):
+    """Never expose the page's text, names, selectors or JS errors to the tool or chat."""
+    if not isinstance(rows, (list, tuple)) or len(rows) != 2:
+        return "unverified"
+    for name, row in zip(("before", "after"), rows, strict=True):
+        if (not isinstance(row, dict) or row.get("name") != name or row.get("ran") is not True
+                or row.get("timeout", False) is not False or type(row.get("pass")) is not bool):
+            return "unverified"
+    if not rows[0]["pass"]:
+        return "inconclusive"
+    if not rows[1]["pass"]:
+        return "failed"
+    facts = rows[1].get("facts")
+    return "passed" if isinstance(facts, dict) and facts.get("text_changed") is True else "inconclusive"
+
+
+def _browser(config, doc, checks):
     spec = {"frame": config["frame"], "bundler": config["bundler"], "doc": doc, "widths": WIDTHS,
             "shots": WIDTHS if config["vision"] is True else [], "dark": config["vision"] is True,
-            "clicks": True, "budget_s": 12}
+            # Keep the runner's 14 s ceiling for two fresh loads. Generic clicks
+            # can spend most of that time on controls unrelated to this request.
+            "clicks": not checks, "budget_s": 14 if checks else 12}
+    if checks:
+        spec["accept"] = checks
     with tempfile.TemporaryDirectory(prefix="bird-preview-", dir="/tmp") as tmp:
         env = {"PATH": "/usr/bin:/bin", "HOME": tmp, "TMPDIR": tmp, "LANG": "C.UTF-8",
                "XDG_CONFIG_HOME": tmp, "XDG_CACHE_HOME": tmp, "XDG_DATA_HOME": tmp, "FONTCONFIG_PATH": "/etc/fonts"}
@@ -163,7 +222,7 @@ def _number(value):
     return value if type(value) is int and 0 <= value <= 100_000_000 else None
 
 
-def _observations(result, vision, missing, remaining):
+def _observations(result, vision, missing, remaining, *, flow=False):
     if result.get("ok") is not True:
         raise ValueError
     # Treat even a successful check as untrusted. Never forward a console line, URL, path or free text.
@@ -192,6 +251,8 @@ def _observations(result, vision, missing, remaining):
             "network_blocked": len(result.get("network_blocked", [])), "external": len(result.get("external", [])),
             "vendor_missing": len(result.get("vendor_missing", [])), "missing_files": missing,
             "screenshots": shots, "remaining": remaining}
+    if flow:
+        info["flow"] = flow_status(result.get("accept"))
     return [{"type": "text", "text": json.dumps(info, separators=(",", ":"))}, *images]
 
 
@@ -233,13 +294,15 @@ def serve(config):
         else:
             remaining -= 1
             try:
-                doc, missing = _document(params.get("arguments", {}))
+                args = params.get("arguments", {})
+                checks = flow_checks(args.pop("flow")) if isinstance(args, dict) and "flow" in args else []
+                doc, missing = _document(args)
             except (ValueError, OSError, AssertionError):
-                reply["result"] = _failure("Use a small local HTML file and its linked public CSS/JS files only.")
+                reply["result"] = _failure("Check the local HTML path, linked public CSS/JS and optional flow fields.")
             else:
                 try:
-                    checked = _browser(config, doc)
-                    content = _observations(checked, config["vision"], missing, remaining)
+                    checked = _browser(config, doc, checks)
+                    content = _observations(checked, config["vision"], missing, remaining, flow=bool(checks))
                     reply["result"] = {"content": content}
                 except Exception:  # noqa: BLE001 - no checker output, secrets or local paths on the wire
                     reply["result"] = _failure("Browser check unavailable or timed out.")

@@ -33,6 +33,7 @@ t.style="Table Grid"
 for row, values in zip(t.rows,[("Heure","Observation"),("8 h","Brume sur les collines"),("11 h","Éclaircies à l’ouest")]):
     for cell,val in zip(row.cells,values):
         cell.text=val
+t.cell(1,0).merge(t.cell(2,0)).text="8 h – 11 h"
 t.columns[0].width=Pt(80)
 t.columns[1].width=Pt(280)
 heading("Comparer deux relevés",1)
@@ -60,6 +61,15 @@ async function exercise(browser,width){
   await shot("selection");
   await panel.locator(".ne-underline").click();
   assert.equal(await page.evaluate(()=>getSelection().toString()),"ciel");
+  const cells=panel.locator('.ne-grid [role="cell"]');
+  assert.equal(await cells.count(),5,"only the visible Word cells should be editable");
+  const merged=cells.nth(2).locator(".ne-text");
+  assert.equal(await cells.nth(2).getAttribute("aria-rowspan"),"2");
+  const [whole,first,last]=await cells.evaluateAll(items=>items.slice(2).map(c=>c.getBoundingClientRect()));
+  assert.ok(Math.abs(whole.top-first.top)<1 && Math.abs(whole.bottom-last.bottom)<1);
+  if(mobile)await merged.tap();
+  else await merged.focus();
+  await merged.fill("9 h – 11 h");
   const note=panel.locator(".ne-grid .ne-text").last();
   await note.fill("Éclaircies au sud");
   await panel.locator(".nw-spacing").selectOption("1.5");
@@ -81,6 +91,7 @@ d=Document(io.BytesIO(base64.b64decode(sys.stdin.read())))
 p=d.paragraphs[0]
 assert p.text=="Lire le ciel" and "".join(r.text for r in p.runs if r.underline)=="ciel"
 assert len(d.tables)==1 and len(d.tables[0].rows)==3
+assert d.tables[0].cell(1,0).text==d.tables[0].cell(2,0).text=="9 h – 11 h"
 p=d.tables[0].cell(2,1).paragraphs[0]
 assert p.text=="Éclaircies au sud" and p.paragraph_format.line_spacing==1.5
 assert p.runs[0].font.name=="Verdana"

@@ -7,6 +7,20 @@ const base = new URL(process.env.BIRD_URL || "http://127.0.0.1:9420").origin;
 assert.equal(new URL(base).hostname, "127.0.0.1");
 const dir = path.join(__dirname, "../../birds/web/static/academy");
 const read = file => JSON.parse(fs.readFileSync(path.join(dir, file + ".json"), "utf8"));
+const targets = {
+  "decouvrir/neurones": 5 - 2,
+  "langage/taille": 0.5 * 8,
+  "langage/raisonner": 15 - 5,
+  "consomme/entrainer-utiliser": 100 / 1,
+  "consomme/une-reponse": 60 / 10,
+  "consomme/carbone": 400 / 2,
+  "consomme/geants-oiseau": 160 / (2 * 4),
+  "limites/calibration": 10 * 0.8,
+  "ethique/emploi": 12 / 4,
+  "travail/tableaux": (112 - 64) / 12,
+  "travail/bilan": 30 - 6,
+  "societe/inclusion": 20 / 2,
+};
 
 async function run(browser, lang, width) {
   const mobile = width < 600;
@@ -37,6 +51,7 @@ async function run(browser, lang, width) {
       await page.waitForURL(root+name);
       await page.getByRole("heading",{level:1, name:l.title[lang],exact:true}).waitFor();
       await lab.waitFor();
+      assert.match(await lab.getByRole("heading",{level:2}).innerText(),/\?$/,name);
       await page.evaluate(()=>document.fonts.ready);
       if (count===0) {
         if (process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS,"start-"+lang+".png")});
@@ -55,8 +70,11 @@ async function run(browser, lang, width) {
         b.childElementCount && !b.querySelector(":scope > .ac-muted:only-child")).length===n,expected);
       widgets+=expected;
       const range = lab.getByRole("slider"), out = lab.locator(".ax-result"), options = lab.getByRole("button");
+      const solved = () => out.evaluate(el=>el.classList.contains("ax-solved"));
+      const confirmation = lang==="fr" ? /Exact\./ : /Correct\./;
       const result = () => id==="travail" && !i ? lab.locator(".ax-pages").textContent() : out.textContent();
       if (await range.count()) {
+        assert.equal(await solved(),false,name);
         await range.press("Home");
         const start = await result();
         await range.press("End");
@@ -64,6 +82,18 @@ async function run(browser, lang, width) {
         if (id==="travail" && !i) assert.match(await result(),/100\s?%/);
         await range.press("Home");
         await range.press("ArrowRight");
+        if (name in targets) {
+          await range.fill(String(targets[name]));
+          assert.equal(await solved(),true,name);
+          assert.match(await result(),confirmation,name);
+          await range.press("End");
+          assert.equal(await solved(),false,name);
+        }
+        if (name==="societe/education") {
+          await range.press("End");
+          assert.match(await result(),/12 (bleus|blue), 8 (blancs|white)/);
+          assert.equal(await lab.locator(".ax-on span").count(),20);
+        }
         if (id==="decouvrir" && !i) {
           for (let j=0;j<11;j++) await range.press("ArrowRight");
           assert.match(await result(),/5 \/ 5/);
@@ -80,15 +110,28 @@ async function run(browser, lang, width) {
       } else {
         await activate(options.first());
         const a = await result();
+        const firstCorrect = await solved();
         assert.ok(a && await options.first().getAttribute("aria-pressed")==="true", name);
         await activate(options.last());
         const b = await result();
         if (i || id!=="usage") assert.notEqual(a,b,name);
         else {
+          assert.equal(await solved(),false,name);
           await activate(options.nth(1));
-          assert.match(await result(), /lieu|venue/);
+          await activate(options.nth(2));
+          assert.match(await result(), /4 \/ 4/);
+          assert.match(await result(), confirmation);
+          const prompt = lab.locator(".ax-stage");
+          assert.match(await prompt.innerText(),/à l’école|at school/);
+          await activate(options.last());
+          assert.doesNotMatch(await prompt.innerText(),/à l’école|at school/);
+          assert.equal(await solved(),false,name);
+          assert.match(await result(),/3 \/ 4/);
         }
         if (i) {
+          assert.notEqual(await solved(),firstCorrect,name);
+          assert.match(firstCorrect ? a : b,confirmation,name);
+          assert.match(firstCorrect ? b : a,/Réessayez|Try again/,name);
           await activate(options.first());
           assert.equal(await result(),a);
         }
