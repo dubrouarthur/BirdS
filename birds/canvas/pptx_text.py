@@ -185,39 +185,58 @@ def _divide(nodes, value):
     return [value[a:b] for a, b in zip(cuts, cuts[1:], strict=False)]
 
 
-def _fit(node, value):
-    """Measure simple fixed boxes only. Leave inherited, mixed or auto-fit styles to Office."""
-    run = node.getparent()
-    paragraph = run.getparent()
+def _fit(nodes, values):
+    """Fit one whole fixed paragraph. An inline edit may split a word across several runs."""
+    if nodes[0].tag != A + "t":
+        return None
+    first = nodes[0].getparent()
+    paragraph = first.getparent()
     body = paragraph.getparent()
-    if (node.tag != A + "t" or body.tag != P + "txBody"
-            or len(body.findall(A + "p")) != 1 or len(paragraph.findall(A + "r")) != 1
+    # A link boundary, field or manual break can split a paragraph into several translation units.
+    # Never treat only one of those units as if it had the entire box to itself.
+    if (body.tag != P + "txBody" or paragraph.find(A + "r") is not first
+            or body.find(A + "p") is not paragraph or len(body.findall(A + "p")) != 1
+            or len(paragraph.findall(A + "r")) != len(nodes)
             or any(e.tag not in (A + "pPr", A + "r", A + "endParaRPr") for e in paragraph)):
         return None
-    props = run.find(A + "rPr")
     box = body.find(A + "bodyPr")
     extent = body.find(f"../{P}spPr/{A}xfrm/{A}ext")
     spacing = paragraph.find(f"{A}pPr/{A}lnSpc/{A}spcPts")
-    if (props is None or extent is None or box is None or spacing is None
+    if (extent is None or box is None or spacing is None
             or box.find(A + "noAutofit") is None or box.get("wrap") != "square"
             or box.get("vert", "horz") != "horz" or box.get("rot", "0") != "0"):
         return None
-    latin = props.find(A + "latin")
-    if latin is None or latin.get("typeface") not in ("Arial", "Liberation Sans"):
-        return None
+    props, fonts = [], []
+    for node in nodes:
+        style = node.getparent().find(A + "rPr")
+        if style is None or (props and style.get("sz") != props[0].get("sz")):
+            return None
+        latin = style.find(A + "latin")
+        if latin is None or latin.get("typeface") not in ("Arial", "Liberation Sans"):
+            return None
+        props.append(style)
+        fonts.append(_ADVANCES[style.get("b") in ("1", "true")])
     width = int(extent.get("cx", 0)) - int(box.get("lIns", 91440)) - int(box.get("rIns", 91440))
     height = int(extent.get("cy", 0)) - int(box.get("tIns", 45720)) - int(box.get("bIns", 45720))
-    size = int(props.get("sz", 0))  # hundredths of points
+    size = int(props[0].get("sz", 0))  # hundredths of points
     line = int(spacing.get("val", 0)) * 127  # to EMU
     if not (1200 < size <= 40000 and 0 < width <= 51_206_400 and 0 < line <= height):
         return None
     rows = height // line
 
-    advances = _ADVANCES[props.get("b") in ("1", "true")]
-
-    def measure(text):
-        return [sum(advances.get(c, 556) for c in w if not unicodedata.combining(c))
-                for w in unicodedata.normalize("NFD", text).split()]
+    def measure(pieces):
+        words, word = [], 0
+        for text, advances in zip(pieces, fonts, strict=True):
+            for char in unicodedata.normalize("NFD", text):
+                if char.isspace():
+                    if word:
+                        words.append(word)
+                        word = 0
+                elif not unicodedata.combining(char):
+                    word += advances.get(char, 556)
+        if word:
+            words.append(word)
+        return words
 
     def fits(words, hundredths):
         remaining, used = rows, 0
@@ -230,11 +249,11 @@ def _fit(node, value):
                 if not remaining:
                     return False
                 used = 0
-            used += word + advances[" "]
+            used += word + _ADVANCES[0][" "]
         return True
 
-    lengths = measure(value)
-    if fits(lengths, size) or not fits(measure(node.text), size):
+    lengths = measure(values)
+    if fits(lengths, size) or not fits(measure(n.text for n in nodes), size):
         return None  # Never shrink because of a mismatch with the original layout.
     # Search half-point steps, keeping the line grid and at least 12 pt and two thirds of the original size.
     lo, hi = max(24, (size * 2 + 299) // 300), (size - 1) // 50
@@ -308,9 +327,11 @@ def _scan(archive, changes):
             texts[key] = text
             value = changes.get(key, text)
             if value != text:
-                edits.update((n, v) for n, v in zip(nodes, _divide(nodes, value), strict=True) if n.text != v)
-                if len(nodes) == 1 and root.tag == P + "sld" and (fit := _fit(nodes[0], value)):
-                    edits[fit[0]] = fit[1]
+                pieces = _divide(nodes, value)
+                edits.update((n, v) for n, v in zip(nodes, pieces, strict=True) if n.text != v)
+                if root.tag == P + "sld" and (fit := _fit(nodes, pieces)):
+                    styles, hundredths = fit
+                    edits.update(dict.fromkeys(styles, hundredths))
         if edits:
             parts[path] = _patch(raw, root, edits)
     return texts, parts

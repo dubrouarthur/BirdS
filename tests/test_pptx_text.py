@@ -13,6 +13,7 @@ from pptx.enum.text import MSO_AUTO_SIZE
 from pptx.util import Inches, Pt
 
 from birds.canvas import pptx_text
+from birds.web import native_slides
 
 
 def _deck():
@@ -204,6 +205,52 @@ def test_fit_adjusts_only_the_size_of_a_translated_title_that_overflows_a_fixed_
     assert pptx_text.map_text(fitted) == {"s1.p1": value}
     with pytest.raises(ValueError, match="fixed PowerPoint box"):
         pptx_text.replace_text(before, {"s1.p1": value * 5})
+
+
+@pytest.mark.parametrize("end", [7, 12, 13])
+def test_manual_emphasis_does_not_disable_translation_fit(end):
+    """Even a style boundary in the middle of a word must not create a line break."""
+    original = _fixed_title()
+    block = native_slides.process(original, [])[1][0]
+    edited, _ = native_slides.process(original, [
+        dict(id=block["id"], inline=[dict(start=0, end=end, color="#154ACC")]),
+    ])
+    part = "ppt/slides/slide1.xml"
+    parts = _parts(edited)
+    assert parts[part].count(b'sz="6000"') == 2
+    text = "Six services pour l'équipe financière"
+    result = pptx_text.replace_text(edited, {"s1.p1": text})
+    changed = _parts(result)
+    assert changed[part].count(b'sz="5850"') == 2
+    assert changed[part].count(b'val="154ACC"') == 1
+    assert set(changed) == set(parts)
+    assert [k for k in parts if parts[k] != changed[k]] == [part]
+    assert pptx_text.map_text(result) == {"s1.p1": text}
+    # Reopen in the chat's native editor, revise a word, then re-read the actual archive.
+    revised, _ = native_slides.process(result, [dict(id=block["id"], text=text.replace("Six", "Dix"))])
+    assert pptx_text.map_text(revised) == {"s1.p1": text.replace("Six", "Dix")}
+    assert b'val="154ACC"' in _parts(revised)[part]
+    assert _parts(edited) == parts
+    with pytest.raises(ValueError, match="fixed PowerPoint box"):
+        pptx_text.replace_text(edited, {"s1.p1": text * 5})
+
+
+def test_fit_preserves_unknown_metrics_and_never_measures_a_hyperlink_in_isolation():
+    original = _fixed_title()
+    block = native_slides.process(original, [])[1][0]
+    mixed, _ = native_slides.process(original, [
+        dict(id=block["id"], inline=[dict(start=0, end=12, size=24)]),
+    ])
+    part = "ppt/slides/slide1.xml"
+    value = "Six services pour l'équipe financière"
+    fitted = _parts(pptx_text.replace_text(mixed, {"s1.p1": value}))[part]
+    assert b'sz="2400"' in fitted and b'sz="6000"' in fitted
+    linked = _deck()
+    mapping = pptx_text.map_text(linked)
+    label = next(key for key, text in mapping.items() if text == "la synthèse")
+    updated = pptx_text.replace_text(linked, {label: "the summary"})
+    assert pptx_text.map_text(updated) == mapping | {label: "the summary"}
+    assert _parts(linked)["ppt/slides/_rels/slide1.xml.rels"] == _parts(updated)["ppt/slides/_rels/slide1.xml.rels"]
 
 
 @pytest.mark.parametrize(("label", "body"), [

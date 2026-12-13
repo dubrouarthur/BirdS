@@ -12,16 +12,17 @@ from pptx import Presentation
 from birds.canvas import pdf_text, pptx_text
 from birds.harness import router
 from birds.harness.llm import CompletionsClient
-from birds.web import delivery_previews, translate_turn
+from birds.web import delivery_previews, native_slides, translate_turn
 from birds.web.backends import ChatRequest, RunContext
 from tests import test_office_backend
 from tests.test_office_review_target import package
 from tests.test_pdf_text import sample
+from tests.test_pptx_text import _fixed_title
 
 backend_fixture = test_office_backend.backend
 
 
-def request_file(backend_fixture, monkeypatch, prompt, name, data, transform, *, previous=False, limit=3_000_000):
+def request_file(backend_fixture, monkeypatch, prompt, name, data, transform, *, previous=False, earlier=(), limit=3_000_000):
     calls, events = [], []
 
     def translate(self, messages, max_tokens, **kw):
@@ -44,7 +45,7 @@ def request_file(backend_fixture, monkeypatch, prompt, name, data, transform, *,
     request = ChatRequest(
         messages=[{"role": "user", "content": prompt}],
         attachments=[] if previous else [attachment],
-        made=[dict(attachment, turn=1)] if previous else [],
+        made=[dict(attachment, turn=len(earlier) + 1), *earlier] if previous else [],
         lang="fr",
         runner_ask=False,
         reflexion="auto",
@@ -82,19 +83,78 @@ def test_native_pptx_preserves_source_and_resolves_followup(backend_fixture, mon
     assert list(pptx_text.map_text(raw).values()) == ["Our 2025 outlook"]
 
 
+def test_native_translation_follows_the_saved_revision(backend_fixture, monkeypatch):
+    original = _fixed_title()
+    block = native_slides.process(original, [])[1][0]
+    edited, _ = native_slides.process(original, [
+        dict(id=block["id"], inline=[dict(start=0, end=12, color="#154ACC")]),
+    ])
+    old = package("pptx", "Older draft")
+    french = "Six services pour l'équipe financière"
+    result, calls = request_file(
+        backend_fixture,
+        monkeypatch,
+        "Fais une version en français",
+        "Plan-v3.pptx",
+        edited,
+        lambda batch: dict.fromkeys(batch, french),
+        previous=True,
+        earlier=[dict(name="Plan-v2.pptx", turn=1, encoding="base64", content=base64.b64encode(old).decode())],
+    )
+    assert calls == [{"s1.p1": "Six services for the finance team"}]
+    (file,) = result["files"]
+    assert file["name"] == "Plan-v3-FR.pptx"
+    raw = base64.b64decode(file["data"])
+    assert pptx_text.map_text(raw) == {"s1.p1": french}
+    (run, tail) = Presentation(io.BytesIO(raw)).slides[0].shapes[0].text_frame.paragraphs[0].runs
+    assert str(run.font.color.rgb) == "154ACC"
+    assert run.font.size.pt == tail.font.size.pt == 58.5
+
+
+@pytest.mark.parametrize("rate", ["125 %", "+12,5 %", "-1,25 %", "12,5"])
+def test_translation_keeps_the_actual_rate_when_the_digits_alone_match(backend_fixture, monkeypatch, rate):
+    result, calls = request_file(
+        backend_fixture, monkeypatch, "Traduis en français", "Plan.pptx",
+        package("pptx", "Change -12.5% in 2025 and 4.5% in 2026"),
+        lambda batch: dict.fromkeys(batch, f"Évolution {rate} en 2025 et 4,5 % en 2026"),
+    )
+    assert len(calls) == 1
+    (file,) = result["files"]
+    labels = pptx_text.map_text(base64.b64decode(file["data"]))
+    assert list(labels.values()) == ["Évolution -12.5% en 2025 et 4,5 % en 2026"]
+
+
+def test_rates_follow_digits_and_ignore_urls():
+    rates = translate_turn._preserve_rates
+    assert rates("Growth 4.5% in 2026", "Hausse de 4,5 pour cent en 2026") == "Hausse de 4,5 pour cent en 2026"
+    assert rates("From 4% to 4%", "De 4 à 4 %") == "De 4% à 4 %"
+    assert rates("Impact 1.234%", "Impact 1234 %") == "Impact 1.234%"
+    assert rates("Sales -12.5%", "Ventes - 125 %") == "Ventes -12.5%"
+    assert rates("Sales - 12.5%", "Ventes 12,5 %") == "Ventes - 12.5%"
+    assert rates("See https://example.test/1%20a", "Voir https://example.test/1%20a") == "Voir https://example.test/1%20a"
+    with pytest.raises(translate_turn.Incomplete):
+        rates("Rates 12% and 3%", "Taux 1 % et 23 %")
+    with pytest.raises(translate_turn.Incomplete):
+        rates("Sales 125", "Ventes 125 %")
+
+
 def test_native_pdf_to_english(backend_fixture, monkeypatch):
+    source = sample(b"BT /F1 11 Tf 25 65 Td (Impact -12,5 %) Tj ET\n")
     result, calls = request_file(
         backend_fixture,
         monkeypatch,
         "Traduis ce PDF en anglais sans changer la mise en page.",
         "Energie.pdf",
-        sample(),
-        lambda b: dict(zip(b, ["Green energy", "Local power"], strict=True)),
+        source,
+        lambda b: dict(zip(b, ["Green energy", "Local power", "Effect 125 %"], strict=True)),
     )
-    assert list(calls[0].values()) == ["Électricité verte", "Énergie locale"]
+    assert list(calls[0].values()) == ["Électricité verte", "Énergie locale", "Impact -12,5 %"]
     (file,) = result["files"]
     assert file["name"] == "Energie-EN.pdf"
-    assert list(pdf_text.map_text(base64.b64decode(file["data"])).values()) == ["Green energy", "Local power", "2025"]
+    assert list(pdf_text.map_text(base64.b64decode(file["data"])).values()) == [
+        "Green energy", "Local power", "2025", "Effect -12,5 %",
+    ]
+    assert list(pdf_text.map_text(source).values())[-1] == "Impact -12,5 %"
 
 
 @pytest.mark.parametrize("fault", ["extra_id", "missing", "digit", "too_big", "corrupt", "unchanged"])
@@ -131,6 +191,9 @@ def test_failed_translation_never_redraws_or_delivers_partial_data(backend_fixtu
         "Traduction en anglais du paragraphe 2",
         "Translate this PDF into French and give me a PowerPoint",
         "Translate only the captions into English",
+        "Do not make an English version",
+        "Never create a French version",
+        "Make a French version of only the last page",
     ],
 )
 def test_not_a_whole_file_translation(prompt):
@@ -142,6 +205,46 @@ def test_no_arbitrary_version_and_new_upload_takes_priority():
     assert not translate_turn._source([], ["another.pdf"], earlier)
     assert not translate_turn._source(["a.pdf", "b.pdf"], [], [])
     assert translate_turn._source(["a.pdf"], ["old.pdf"], earlier) == "a.pdf"
+
+
+def test_translation_resolves_one_unambiguous_presentation_family():
+    v2 = {"turn": 7, "name": "Plan-v2.pptx"}
+    v3 = {"turn": 9, "name": "Plan-v3.pptx"}
+    both = [v2, v3]
+    choose = translate_turn._source
+    assert choose([], [], both, "Fais une version en français").endswith("/0009/Plan-v3.pptx")
+    assert choose([], [], both[::-1], "Make an English version").endswith("/0009/Plan-v3.pptx")
+    assert translate_turn.target("Make an English version", ".pptx") == "English"
+    assert translate_turn.target("Traduis la dernière version en anglais", ".pptx") == "English"
+    assert translate_turn.target("Translate into French and do not change the layout", ".pptx") == "French"
+    for prompt in ("Translate into French and keep the original layout",
+                   "Traduis en anglais sans changer la mise en page originale"):
+        assert choose([], [], both, prompt).endswith("/0009/Plan-v3.pptx")
+    assert not choose([], [], both, "Translate V" + "1" * 5000 + " into English")
+    assert not choose(["Plan.pptx"], [], both, "Translate Plan-v2.pptx into English")
+    for request in ("Translate Plan-v2.pptx into French", "Traduis la version 2 en anglais", "Translate V2 into French"):
+        assert choose([], [], both, request).endswith("/0007/Plan-v2.pptx")
+    for request in ("Traduis la V1 en français", "Translate the previous version into English",
+                    "Traduis l’original en anglais", "Translate V2 and V3 into French",
+                    "Traduis un-autre-v2.pptx en anglais", "Translate Plan.pptx into English"):
+        assert not choose([], [], both, request)
+    assert not choose([], [], [v2], "Traduis la V3 en anglais")
+    assert not choose([], [], [v2, dict(v2, turn=1)])
+    assert not choose([], [], [v2, dict(v3, name="Budget-v3.pptx")])
+    assert not choose([], [], [v2, dict(v3, name="Plan-v3.pdf")])
+    assert not choose([], ["Plan.pptx"], both)
+    assert not choose([], ["Plan.pptx", "Plan-v2.pptx"], [])
+    assert choose(["new.pptx"], [], both) == "new.pptx"
+    assert choose(["Bilan-2026.pptx"], [], [], "Traduis Bilan 2026.pptx en français") == "Bilan-2026.pptx"
+    assert choose(["Ete-2026.pptx"], [], [], "Traduis Été 2026.pptx en français") == "Ete-2026.pptx"
+    assert choose([], ["Plan.pptx"], [], "Traduis le fichier joint en anglais") == "Plan.pptx"
+    assert not choose([], ["Plan.pptx"], [], "Translate the previous version into English")
+    assert not choose([], [], [v2], "Translate the attached file into French")
+    pdf = dict(v3, name="Plan-v3.pdf")
+    assert not choose([], [], [pdf], "Traduis la V2 en anglais")
+    assert not choose([], [], [pdf], "Translate another.pdf into French")
+    assert not choose([], [], [pdf, dict(v2, name="Plan-v2.pdf")], "Translate into English")
+    assert choose([], [], [pdf], "Traduis Plan-v3.pdf en anglais").endswith("/0009/Plan-v3.pdf")
 
 
 @pytest.mark.parametrize("fail_last", [False, True])

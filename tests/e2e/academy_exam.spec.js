@@ -96,7 +96,14 @@ const banks = catalog.courses.filter(c => c.quiz).flatMap(c => require("../../bi
       const png = fs.readFileSync(await file.path());
       assert.equal(png.readUInt32BE(16), 3508);
       assert.equal(png.readUInt32BE(20), 2480);
+      await page.emulateMedia({media: "print"});
+      const paper = await page.evaluate(() => {
+        const root = getComputedStyle(document.documentElement);
+        return [root.colorScheme, root.backgroundColor];
+      });
+      assert.deepEqual(paper, ["light", "rgb(255, 255, 255)"], "certificate margins must stay white in dark mode");
       const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true });
+      await page.emulateMedia({media: "screen"});
       assert.ok(pdf.toString("latin1").includes("/URI (" + page.url() + ")"), "complete verification link in PDF");
       assert.equal((pdf.toString("latin1").match(/\/Type\s*\/Page\b/g) || []).length, 1);
       if (out) {

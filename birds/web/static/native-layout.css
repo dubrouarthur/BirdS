@@ -51,7 +51,7 @@
 .ne-slide .ne-block:not(.ne-active) {min-height:0}
 .ne-slide .ne-block:not(.ne-active) .ne-text {scrollbar-width:none}
 @media(max-width:509px) {
-  .dr.nc-deck:has(.ne-text:focus) .dr-stage {contain:layout; padding-block:86px}
+  .dr.nc-deck:has(.ne-text:focus) .dr-stage {contain:layout; padding-block:110px 86px}
   .dr .ne-slide .ne-text:focus {
     position:fixed; inset:8px 10px auto; width:auto; height:68px; z-index:6;
     padding:8px 11px; background:white!important; outline:2px solid #2470f4; border-radius:9px;

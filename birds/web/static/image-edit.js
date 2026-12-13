@@ -1,11 +1,10 @@
-// Only loaded for an explicit edit. Keep a pointer to a turn, never a copy of the pixels in a draft.
 import { button, h, icon, state, toast } from "./core.js";
 
-const generated = /^bird-image-([0-9a-f]{8})-v(\d{1,3})\.jpg$/;
+import { generatedPhoto as generated, editIntent, bytes, photoURL } from "./photo-intent.js";
+const prefix = lang => lang === "en" ? "Edit this image. " : "Retouche cette image. ";
 const copy = (fr, en) => state.prefs.lang === "en" ? en : fr;
 const missing = () => copy("Joignez de nouveau l’image d’origine pour la retoucher.", "Attach the original image again to edit it.");
 
-// A version clicked in an older card must never resolve to the most recent file by accident.
 export function locate(conv, { file, turn, index }) {
   const owner = file ? conv.turns.find(t => t.role === "assistant" && t.files?.includes(file)) : turn;
   const name = file ? file.name : turn?.images?.[index]?.name;
@@ -22,13 +21,12 @@ export function pixels(conv, scope, sent) {
   if (owner.role === "user") {
     const original = sent.get(owner)?.[index];
     return owner.images?.[index]?.name === name && original?.name === name &&
-      /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(original.url) ?
+      photoURL.test(original.url) ?
       { images: [{ name, url: original.url }] } : null;
   }
   const file = owner.files?.[index];
   if (owner.role !== "assistant" || file?.name !== name || !generated.test(name) ||
-      !file.data || !/^[A-Za-z0-9+/]+={0,2}$/.test(file.data)) return null;
-  // Continue the newest image in its own card. An earlier version starts a separate series.
+      !file.data || !bytes.test(file.data)) return null;
   const newer = conv.turns.slice(at + 1).some(t =>
     !t.hidden && t.role === "assistant" && t.files?.some(f => generated.test(f.name)));
   return newer ? { images: [{ name, url: "data:image/jpeg;base64," + file.data }] } :
@@ -40,7 +38,11 @@ export function editPayload(conv, user, sent) {
   if (at >= 0 && !conv.turns.slice(0, at).some(t => t.id === user.scope?.source)) return null;
   const ref = pixels(conv, user.scope, sent);
   if (!ref) return null;
-  return { ...ref, agent: "auto", attachments: [], messages: [{ role: "user", content: user.content }] };
+  // A branch travels as an upload. Only contextual visual instructions need the edit verb.
+  let { content } = user;
+  if (ref.images && user.scope.follow && !/[?？]/.test(content) && editIntent(content,true) && !editIntent(content))
+    content = prefix(user.scope.follow) + content;
+  return { ...ref, agent: "auto", attachments: [], messages: [{ role: "user", content }] };
 }
 
 function presets() {
@@ -120,7 +122,7 @@ export function openEdit(detail, sent, submit) {
     e.preventDefault();
     if (submitBtn.disabled || !dlg.open || !field.value.trim()) return;
     if (state.conv !== conv || !pixels(conv, scope, sent)) return void (message.textContent = missing());
-    const words = copy("Retouche cette image. ", "Edit this image. ") + field.value.trim();
+    const words = prefix(state.prefs.lang) + field.value.trim();
     if (!submit(words, scope)) {
       message.textContent = state.online === false ? copy("Reconnectez-vous pour envoyer la demande.", "Reconnect to send your request.") :
         copy("Envoi indisponible. Vérifiez le chat avant de réessayer.", "Could not send. Check the chat and try again.");

@@ -1,6 +1,4 @@
-// A direct follow-up uses the same isolated source as the explicit Edit button. Only
-// consider the immediately preceding exchange. The server independently checks intent.
-const generatedPhoto = /^bird-image-[0-9a-f]{8}-v\d{1,3}\.jpg$/;
+export const generatedPhoto = /^bird-image-([0-9a-f]{8})-v(\d{1,3})\.jpg$/;
 const notPhotoEdit = /\b(?:comment|how|why|pourquoi|ne|pas|sans envoyer|don't|do not|never|sans retoucher|analyse\w*|analyz\w*|explique\w*|explain|decris|describe|ocr|texte?|reponse|answer|mail|message|prompt|legende|caption|conseils?|instructions?|code|pdf|pptx?|docx?|xlsx?|word|excel|powerpoint|diapo\w*|slides?|presentations?|documents?|tableaux?|charts?|table|site|website|classeur|spreadsheet|rapport|report|v(?:ersion)?\s*\d+|premiere|first)\b/;
 const editPhoto = [
   /^(?:retouche|regenere|regenerate|transforme|transform|turn (?:me|it|this|my)|cartoonize|passe)\b.{0,50}\b(?:image|photo|portrait|picture|poster|affiche|moi|me|le|la|ca|it|cartoon|dessin anime|manga|anglais|english|noir et blanc)\b/,
@@ -10,9 +8,7 @@ const editPhoto = [
   /^(?:floute|change|remplace|supprime|enleve|remove|blur|replace|add|ajoute)\b.{0,36}\b(?:fond|arriere.plan|background|lunettes|glasses|chapeau|hat)\b/,
 ];
 
-// Short directions only refer to the last generated result, never to an unrelated upload.
 const art=/^(?:(?:(?:dans (?:un|le) |en )?style|a la maniere|in the style)(?: *: *| +)[a-z0-9'-]+(?: [a-z0-9'-]+){0,5}|in an?(?: [a-z0-9'-]+){1,5} style|plus realiste|more realistic|au coucher du soleil|at sunset|en (?:aquarelle|noir et blanc)|in (?:watercolou?r|black and white))[.! ]*$/;
-// An explicit visual request must point to a subject in the reference, not a stranger.
 const renders = [
   /^(?:genere|dessine|represente|imagine|montre|illustre|cree) (?:cette personne|cet homme|cette femme|ce personnage|ce sujet) (?:assise?|debout|allongee?|a|dans|devant|sur|au|aux|en|avec|sous|pres de)\b/,
   /^(?:generate|draw|render|depict|illustrate) this (?:person|woman|man|character|subject) (?:sitting|seated|standing|lying|in|on|at|by|with|under|near)\b/,
@@ -44,37 +40,54 @@ export function editIntent(words, generated=false, attached=false) {
   return !/^make (?:a|an|another|new) /.test(prompt) &&
     !/\b(?:nouvelle|nouveau|autre|new|another) (?:photo|image|portrait|picture)\b/.test(prompt) &&
     (editPhoto.some(re => re.test(prompt)) || generated && original.test(prompt) || generated && art.test(prompt) &&
-      !/\b(?:redaction|ecriture|writing|css|email|version|article|letter|lettre|resume|conseil)\b/.test(prompt));
+      !/\b(?:redaction|ecriture|writing|css|email|versions?|article|letter|lettre|resume|conseil|style de vie|formal|formel\w*|prose|communication|litteraire)\b/.test(prompt));
 }
 
+export const bytes = /^[A-Za-z0-9+/]+={0,2}$/;
+export const photoURL = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 export function photoFollowUp(conv, words, sent, lang) {
   if (conv.repo || conv.project || conv.studio || conv.canvas?.active) return null;
-  const [user, answer] = conv.turns.slice(-2);
-  if (user?.role !== "user" || answer?.role !== "assistant" || user.hidden || answer.hidden ||
-      user.shared || answer.shared || answer.answer?.canvas) return null;
+  const { turns } = conv;
+  const [user, answer] = turns.slice(-2);
+  const visible = t => t && !t.hidden && !t.shared;
+  if (!visible(user) || !visible(answer) || user.role !== "user" || answer.role !== "assistant" ||
+      answer.answer?.canvas) return null;
   const files = Array.isArray(answer.files) ? answer.files : [];
-  const generated = files.some(f => generatedPhoto.test(f?.name));
-  if (files.length && !generated || !editIntent(words,generated)) return null;
-  const owner = generated ? answer : user;
-  const sources = generated ? files : user.images || [];
-  if (!owner.id || !sources.length) return null;
-  if (sources.length !== 1) return { error: lang === "en" ?
-    "Choose Edit under the picture you want to change." : "Choisissez « Retoucher » sous l’image à modifier." };
-  if (generated && original.test(normalized(words))) {
-    // Never silently fall back to the latest file or to a different series after reload.
-    const name = files[0].name.replace(/-v\d+\.jpg$/, "-v1.jpg");
-    const matches = conv.turns.filter(t => t.role === "assistant" && !t.hidden && !t.shared &&
-      t.files?.some(f => f?.name === name));
-    const first = matches[0], index = first?.files.findIndex(f => f?.name === name);
-    if (matches.length !== 1 || !first.id || !first.files[index].data ||
-        first.files.slice(index+1).some(f => f?.name === name)) return { error: lang === "en" ?
-      "The original image is unavailable. Attach it again." : "L’image d’origine est indisponible. Joignez-la de nouveau." };
-    return { scope: { kind: "photo", source: first.id, name, index } };
+  const made = files.some(f => generatedPhoto.test(f?.name));
+  // After a failed edit, only the exact selection is eligible, never another recent JPEG.
+  const prior = !files.length && user.scope?.kind === "photo" && user.scope;
+  if (files.length && !made || prior && /[?？]/.test(words) || !editIntent(words, made || prior)) return null;
+  const choose = { error: lang === "en" ? "Choose Edit under the image or attach it again." : "Choisissez « Retoucher » sous l’image ou joignez-la de nouveau." };
+  let owner = made ? answer : user, index = 0;
+  if (prior) {
+    const matches = turns.filter(t => t.id === prior.source);
+    owner = matches[0];
+    index = prior.index;
+    if (matches.length !== 1 || !visible(owner) || !owner.id || owner === user || owner === answer ||
+        !Number.isInteger(index) || index < 0) return choose;
   }
-  const name = sources[0]?.name;
-  const uploaded = sent.get(owner)?.[0];
-  const available = generated ? files[0].data : uploaded?.name === name && uploaded?.url;
-  if (!name || !available) return { error: lang === "en" ?
-    "Reattach the original picture to edit it." : "Joignez de nouveau l’image d’origine pour la retoucher." };
-  return { scope: { kind: "photo", source: owner.id, name, index: 0 } };
+  const generated = owner.role === "assistant";
+  const sources = generated ? owner.files : owner.images;
+  if (!prior && (!owner.id || !sources?.length)) return null;
+  if (!prior && sources.length !== 1) return choose;
+  let name = sources?.[index]?.name;
+  if (prior && (!name || name !== prior.name ||
+      !(generated ? generatedPhoto.test(name) : owner.role === "user" && editIntent(words)))) return choose;
+  if (generated && original.test(normalized(words))) {
+    name = name.replace(/-v\d+\.jpg$/, "-v1.jpg");
+    const hits = [];
+    for (const t of turns) if (t.role === "assistant" && visible(t))
+      t.files?.forEach((f,i) => { if (f?.name === name) hits.push([t,i]); });
+    [owner, index] = hits[0] || [];
+    if (hits.length !== 1 || !owner.id || !owner.files[index].data) return { error: lang === "en" ?
+      "Original unavailable. Attach it again." : "Original indisponible. Joignez-le de nouveau." };
+  }
+  const uploaded = sent.get(owner)?.[index];
+  if (!name || !(generated ? bytes.test(owner.files[index].data || "") :
+      uploaded?.name === name && photoURL.test(uploaded.url)))
+    return prior && generated ? choose : { error: lang === "en" ?
+      "Reattach the original picture." : "Joignez de nouveau l’image d’origine." };
+  const scope = { kind: "photo", source: owner.id, name, index };
+  if (prior && generated && !editIntent(words)) scope.follow = lang;
+  return { scope };
 }

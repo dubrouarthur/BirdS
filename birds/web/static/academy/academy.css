@@ -926,7 +926,9 @@ circle.aw-spot.is-on { fill: var(--s5); }
 
 @media print {
   @page { size: A4 landscape; margin: 10mm; }
-  :root { color-scheme: light; --bg: #fff; --surface: #fff; --ink: #000; --muted: #444; }
+  :root, :root:has(.ac-cert) {
+    color-scheme: light; background: #fff; --bg: #fff; --surface: #fff; --ink: #000; --muted: #444;
+  }
   body { background: #fff; font-size: 11pt; }
   .ac-head, .ac-foot, .ac-banner, .ac-cert-actions, .ac-skip, .ac-crumbs { display: none !important; }
   .ac-main { padding: 0; max-width: none; min-height: 0; }

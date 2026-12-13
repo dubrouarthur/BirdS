@@ -39,7 +39,8 @@ async function scenario(browser, lang, typed = false, source = "", scene = false
     const res = await route.fetch();
     const data = await res.json();
     data.tools = [...data.tools, "generate_image"];
-    if(typed) Object.assign(data,{modes:{server:true},default_mode:"server",images_modes:{server:true},
+    // Both a direct edit and the message typed after a failed edit use the chat's server mode.
+    Object.assign(data,{modes:{server:true},default_mode:"server",images_modes:{server:true},
       model_label:"Bird 35B",model_state:"ready",model_choice:false,
       models:[{id:"bird-35b",label:"Bird 35B",default:true,available:true,caps:{images:"native"}}]});
     await route.fulfill({ response: res, json: data });
@@ -162,6 +163,22 @@ async function scenario(browser, lang, typed = false, source = "", scene = false
       assert.deepEqual(sent[3].images,[{name:name(1), url:"data:image/jpeg;base64,"+first}]);
       assert.equal(sent[3].made,undefined);
       assert.deepEqual(sent[3].attachments,[]);
+      // The last request has no image output. A fresh edit must still target v1, not v3.
+      await p.reload();
+      await cards.nth(2).locator(".image-picture").waitFor();
+      assert.equal(sent.length,4);
+      const next = phone ? "En aquarelle" : "She is wearing a jacket";
+      await p.fill("#composer-input",next);
+      await p.click("#btn-send");
+      await p.waitForFunction(()=>document.querySelectorAll(".turn-user").length===5 && !document.querySelector("#conversation.is-busy"));
+      assert.equal(sent.length,5);
+      assert.deepEqual(sent[4].images,sent[3].images);
+      assert.equal(sent[4].made,undefined);
+      assert.deepEqual(sent[4].attachments,[]);
+      assert.deepEqual(sent[4].messages,[{role:"user",content:(phone ? "Retouche cette image. " : "Edit this image. ")+next}]);
+      const shown = await p.locator(".turn-user").last().innerText();
+      assert.ok(shown.includes(next));
+      assert.doesNotMatch(shown,/Retouche cette image\.|Edit this image\./);
       assert.deepEqual(errors,[]);
       assert.deepEqual(external,[]);
       console.log(lang,"typed style → reload → scene from v2 → reload → explicit original v1 only");
@@ -223,6 +240,15 @@ async function scenario(browser, lang, typed = false, source = "", scene = false
   await cards.first().locator(".image-picture").waitFor();
   await p.locator('[data-act="photo-edit"]').first().click();
   await p.locator("#toasts .toast").filter({ hasText: phone ? /image d’origine/ : /original image/ }).waitFor();
+  const draft = phone ? "Améliore cette photo" : "Improve this photo";
+  await p.fill("#composer-input",draft);
+  await p.click("#btn-send");
+  const lost = p.locator("#toasts .toast").filter({ hasText: phone ? /Joignez de nouveau l’image d’origine\.$/ :
+    /Reattach the original picture\.$/ });
+  await lost.waitFor();
+  await lost.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
+  if (process.env.SHOTS) await p.screenshot({path: path.join(process.env.SHOTS,"expired-" + lang + ".png")});
+  assert.equal(await p.inputValue("#composer-input"),draft);
   assert.equal(sent.length, 4);
   assert.deepEqual(errors, []);
   assert.deepEqual(external, []);
