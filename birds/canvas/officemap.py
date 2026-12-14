@@ -850,6 +850,33 @@ def _set_frame(tf, text: str) -> bool:
     return True
 
 
+def _replacement_edits(parts, find: str, repl: str, linked) -> tuple[list[tuple[int, int, str]], int]:
+    """Keep the original runs of unchanged words, even when the agent quotes a whole sentence."""
+    text = "".join(value for _, value in parts)
+    if find not in text:
+        return [], 0
+    edits = _text_edits(find, repl) if len(parts) > 1 else [(0, len(find), repl)]
+    link_starts = set()
+    if any(0 < a == b < len(find) for a, b, _ in edits):
+        pos = 0
+        for node, value in parts:
+            if value and linked(node):
+                link_starts.add(pos)
+            pos += len(value)
+    changes = []
+    count = 0
+    for match in re.finditer(re.escape(find), text):
+        offset = match.start()
+        for a, b, value in edits:
+            # Keep suffixes in the match and words inserted before a link outside its label.
+            if 0 < a == b and (a == len(find) or offset + a in link_starts):
+                a -= 1
+                value = find[a] + value
+            changes.append((offset + a, offset + b, value))
+        count += 1
+    return changes, count
+
+
 def _replace_runs(runs, find: str, repl: str) -> int:
     """PowerPoint runs omit fields and soft breaks. Never match text across those boundaries."""
     from birds.canvas.pptx_style import write_piece
@@ -863,11 +890,12 @@ def _replace_runs(runs, find: str, repl: str) -> int:
         previous = run._r
     count = 0
     for parts in groups:
-        text = "".join(t for _, t in parts)
-        changes = [(m.start(), m.end(), repl) for m in re.finditer(re.escape(find), text)]
+        changes, matches = _replacement_edits(
+            parts, find, repl, lambda r: r._r.xpath(".//a:hlinkClick|.//a:hlinkMouseOver")
+        )
         for run, value in _splice_text(parts, changes):
             write_piece(run._r, value)
-        count += len(changes)
+        count += matches
     return count
 
 
@@ -1061,13 +1089,14 @@ def _docx_splice(parts, changes):
 
 
 def _docx_replace(p, find: str, repl: str) -> int:
+    from docx.oxml.ns import qn
+
     count = 0
     for parts in _docx_text_groups(_docx_all_runs(p)):
-        text = "".join(s for _, s in parts)
-        changes = [(m.start(), m.end(), repl) for m in re.finditer(re.escape(find), text)]
+        changes, matches = _replacement_edits(parts, find, repl, lambda el: list(el.iterancestors(qn("w:hyperlink"))))
         if changes:
             _docx_splice(parts, changes)
-            count += len(changes)
+        count += matches
     return count
 
 
