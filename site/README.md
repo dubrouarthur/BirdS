@@ -43,7 +43,7 @@ Pour tester en local, lancer `python scripts/serve.py --demo --port 9461` à la 
 
 ## Démonstration KPI
 
-`/a-propos/#kpi` montre six mois de données fictives. Le code et le graphique partagent les mêmes valeurs. Le lien vers `/#kpi` prépare une demande dans le chat et préserve un brouillon existant. L’utilisateur peut joindre un CSV, un TSV ou un XLSX ou coller un tableau sous sa demande. À l’envoi, Bird calcule les indicateurs des demandes simples sur le serveur et affiche le tableau de bord avec une présentation modifiable. Les demandes plus complexes suivent le parcours de l’agent. L’analyse directe accepte jusqu’à 2 Mio, 10 000 lignes, 60 colonnes et 24 groupes. Les formules exigent un résultat enregistré. Le graphique exporté contient une copie des valeurs et le fichier source reste séparé.
+`/a-propos/#kpi` montre six mois de données fictives. Le code et le graphique partagent les mêmes valeurs. Le lien vers `/#kpi` prépare une demande dans le chat et préserve un brouillon existant. L’utilisateur peut joindre un CSV, un TSV ou un XLSX ou coller un tableau sous sa demande. À l’envoi, Bird calcule les indicateurs des demandes simples sur le serveur et affiche le tableau de bord avec une présentation modifiable. Les demandes plus complexes suivent le parcours de l’agent. Le moteur d’analyse accepte jusqu’à 4 Mio, 50 000 lignes, 256 colonnes et 600 000 cellules. Les limites de transfert du chat s’appliquent aussi. Au-delà de 24 groupes, le graphique détaille les 23 plus importants en valeur absolue et réunit les autres sans modifier le total. Les formules exigent un résultat enregistré. Le graphique exporté contient une copie des valeurs et le fichier source reste séparé.
 
 ## Avant la mise en ligne
 
