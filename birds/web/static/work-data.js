@@ -1,10 +1,4 @@
-// A code / document work turn as the person follows it (owner, 11/12/2026: « améliorer l'UI et l'UX de l'agent
-// quand il travaille »; audit chat-bird.md defect 6: the turn read like a log, « Outil · Outil », « Projet créé… »).
-// Pure rules, tested with node (tests/js/work-view.test.mjs); the elements are in work-view.js. Everything is read
-// from the stream's own `step` events (birds/web/codegit_tools.py: `info.work` = {kind: edit|write|run|todo|…,
-// files: [{path, plus, minus}], ok, exit}, `info.pagecheck`, `info.widget` = the console card), never from the
-// model's text. The shape follows qwen-code's and Claude Code's activity views (a to-do list with ticks, tool calls
-// grouped, per-file diff stats, check results, a clear end state); the code here is Bird's own.
+// Pure rules for work-view.js, using only structured step events (tests/js/work-view.test.mjs).
 
 const str = (v) => (typeof v === "string" ? v.trim() : "");
 const int = (v) => (Number.isFinite(Number(v)) ? Math.max(0, Math.round(Number(v))) : 0);
@@ -104,15 +98,35 @@ function runOf(step) {
   };
 }
 
+// A completed tool call does not imply a completed browser test.
+export function browserVerdict(c) {
+  if (!c || c.status === "unverified") return "unverified";
+  if (c.errors > 0 || c.click_errors > 0 || c.items?.length || c.review?.length ||
+      c.fits_360 === false || c.overflow_1280 > 1 || c.overflow_360 > 1) return "issues";
+  if (!["issues","verified"].includes(c.status)) return "unverified";
+  if (c.timed_out || !Array.isArray(c.widths) || ![360,1280].every(w => c.widths.includes(w)) ||
+      typeof c.fits_360 !== "boolean" || c.errors !== 0) return "incomplete";
+  if (c.rendered !== true) return "issues";
+  if (c.scenarios) {
+    const {total, passed, pending, rewritten = 0} = c.scenarios;
+    if (![total, passed, pending, rewritten].every(n => Number.isSafeInteger(n) && n >= 0) ||
+        passed + pending > total || rewritten > total) return "incomplete";
+    if (!total) return "display";
+    if (passed + pending < total || rewritten) return "issues";
+    if (pending) return "incomplete";
+  } else if (c.render_only === true) return "display";
+  return c.status;
+}
+
 function checkOf(step) {
   const c = step?.info?.pagecheck && typeof step.info.pagecheck === "object" ? step.info.pagecheck : null;
-  const status = c && ["verified", "issues", "unverified"].includes(c.status) ? c.status : step.status === "error" ? "unverified" : "";
+  const status = step.status === "running" ? "" : browserVerdict(c);
   const item = c && Array.isArray(c.items) && c.items[0] ? str(c.items[0].text) : "";
   return {
     status,
     reason: c ? str(c.reason) : "",
     error: status === "issues" ? item || (c.fits_360 === false ? "360" : "") : "",
-    errors: c ? int(c.errors) : 0,
+    errors: c ? Math.max(int(c.errors), int(c.click_errors), item ? 1 : 0) : 0,
   };
 }
 
@@ -311,5 +325,6 @@ export function workSummary(turn) {
   if (end.tests) parts.push({ key: end.tests.ok ? "wk.sum.tests.ok" : "wk.sum.tests.ko", vars: {} });
   if (end.check === "verified") parts.push({ key: "wk.sum.verified", vars: {} });
   else if (end.check === "issues") parts.push({ key: "wk.sum.issues", vars: {} });
+  else if (["incomplete", "display"].includes(end.check)) parts.push({ key: `wk.end.${end.check}`, vars: {} });
   return parts;
 }

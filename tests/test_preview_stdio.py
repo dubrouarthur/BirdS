@@ -52,6 +52,47 @@ def _replace(source, node, checker):
 
 @pytest.mark.skipif(not NODE or not PW or not Path("/usr/bin/chromium").is_file(),
                     reason="set BIRD_PLAYWRIGHT and install Chromium and Node for this integration check")
+def test_real_chromium_reports_undefined_colour_and_clears_it_after_the_fix(tmp_path):
+    source = _replace(SOURCE, NODE, CHECKER).replace('env = {"PATH":', 'env = {"BIRD_PLAYWRIGHT": ' + repr(PW) + ', "PATH":')
+    (tmp_path / "index.html").write_text('<body><h1>Preview</h1><script src="logic.js"></script></body>')
+    script = tmp_path / "logic.js"
+    script.write_text("// first line\ndocument.body.style.color = white;")
+    report = json.loads(_run(tmp_path, [_call()], source=source)[0]["result"]["content"][0]["text"])
+    assert report["errors_total"] and report["js_diagnostics"]
+    finding = report["js_diagnostics"][0]
+    assert finding["kind"] == "ReferenceError" and finding["possible_css_colour"] == "white"
+    assert finding["source"] == "linked script 1" and finding["line"] == 2 and finding["phase"] == "load"
+    assert "logic.js" not in str(report)
+    script.write_text("// first line\ndocument.body.style.color = 'white';")
+    fixed = json.loads(_run(tmp_path, [_call()], source=source)[0]["result"]["content"][0]["text"])
+    assert fixed["errors_total"] == 0 and "js_diagnostics" not in fixed
+
+
+def test_browser_diagnostics_use_fixed_terms_and_validated_locations_only():
+    doc = {"code": {"files": [{"name": "index.html", "text": "<script>test()</script>"}]}}
+    data = {"ok": True, "clicks": {"errors": 1}, "widths": {}, "errors_total": 7, "errors": [
+        {"text": "Uncaught ReferenceError: private_value is not defined", "file": "index.html",
+         "line": 1, "width": 360, "phase": "click"},
+        {"text": "Uncaught ReferenceError: private_value is not defined", "file": "/private/index.html",
+         "line": True, "width": "private", "phase": "private"},
+        "private", None, {"text": []}, {"text": "private: white is not defined"},
+        {"text": "TypeError: Cannot read properties of null (reading 'private')", "file": "index.html", "line": 10},
+        {"text": "SyntaxError: private"},
+    ]}
+    report = json.loads(preview._observations(data, False, 0, 1, progress=({}, doc, {}, [], set()))[0]["text"])
+    assert report["js_diagnostics"] == [
+        {"kind": "ReferenceError", "cause": "undefined identifier", "source": "entry", "line": 1,
+         "phase": "click", "width": 360},
+        {"kind": "ReferenceError", "cause": "undefined identifier"},
+        {"kind": "TypeError", "cause": "null or undefined property access"},
+    ]
+    assert "private" not in str(report) and "index.html" not in str(report)
+    data.update(errors_total=0, clicks={})
+    assert "js_diagnostics" not in preview._observations(data, False, 0, 1)[0]["text"]
+
+
+@pytest.mark.skipif(not NODE or not PW or not Path("/usr/bin/chromium").is_file(),
+                    reason="set BIRD_PLAYWRIGHT and install Chromium and Node for this integration check")
 def test_real_chromium_gives_the_agent_width_specific_advice_before_finalizing(tmp_path):
     from birds.web import atelier_visual
 

@@ -1991,6 +1991,15 @@ class Loop:
         lang = self.lang if self.lang in LANGS else "fr"
         left = [t["text"] for t in self.project.get("todos") or [] if t.get("status") != "done"]
         if mem["gates"] >= self.policy.end_gates:
+            # One read-only check after the last repair, never a repeated command or a new
+            # repair allowance. Keep the hard time, step, tool and cancellation limits above.
+            page = self.project.get("last_page") or {}
+            if (self.extra.get("page") and "check_page" in self.tools and not mem.get("final_page_checked")
+                    and page.get("checked") and page.get("problems") and not page.get("ok")
+                    and not self.project.get("web_missing") and callable(self.head)
+                    and (current := self.head()) and page.get("head") != current):
+                mem["final_page_checked"] = True
+                return "check", ""
             # the checks had their rounds; the unfinished to-do items are still said once before the end (qwen-code:
             # a model must not take one successful step for the end of the task)
             if left and not mem.get("todo_told"):
@@ -2029,7 +2038,8 @@ class Loop:
             if not page or page.get("head") != head:
                 return "check", ""
             # The model was already asked to correct this exact test or say what remains unverified.
-            if page.get("checked") and not page.get("ok") and page is not unproven_page:
+            if (page.get("checked") and not page.get("ok") and page is not unproven_page
+                    and not page.get("incomplete")):
                 return "note", GATE_PAGE[lang].format(problems="; ".join(page.get("problems") or [])[:600] or "?")
         if left and not mem.get("todo_told"):
             mem["todo_told"] = True
@@ -2143,5 +2153,7 @@ def check_line(project: dict, lang: str) -> str:
                  else "Page checked in a browser (360 and 1280 px): it renders, no JavaScript error.") if page.get("ok")
                 else (f"Page vérifiée dans un navigateur : {n} problème{'s' if n > 1 else ''} restant{'s' if n > 1 else ''}."
                       if fr else f"Page checked in a browser: {n} problem{'s' if n != 1 else ''} left."))  # fmt: skip
+        if page.get("incomplete"):
+            said = ("Vérification incomplète dans le navigateur." if fr else "Browser verification incomplete.")
         out = (out + "\n" if out else "") + said
     return out

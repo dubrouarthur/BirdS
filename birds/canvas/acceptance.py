@@ -168,14 +168,19 @@ class Outcome:
     ran: bool
     why: str = ""
     facts: dict = field(default_factory=dict)
-    timed: bool = False  # the browser's time was spent before the check ended: not a fact about the page
+    timed: bool = False  # unfinished or missing receipt: no verdict about the page
     vacuous: bool = False  # its steps act on the page, yet the text it waits for was there before the first one
+    not_started: bool = False  # only an explicit pre-action timeout may be retried
+
+
+_MISSING = "no receipt returned"
+_NOT_STARTED = "not run: the check's time was spent"  # check_page.cjs runCheck, before opening the page
 
 
 @dataclass(frozen=True)
 class Result:
     """What the browser observed for each check. ``status``: « ran », or « unavailable » with ``reason``
-    (runner_off | runner_down | no_browser | runner_old | busy | quota | failed | none)."""
+    (runner_off | runner_down | no_browser | runner_old | busy | quota | failed | none | no_results | timeout)."""
 
     status: str
     reason: str = ""
@@ -225,15 +230,23 @@ class Result:
 
     def lines(self) -> str:
         """The whole report as the tool result shows it."""
+        if self.reason in ("no_results", "timeout") or (self.ran and not self.outcomes):
+            why = "the browser request timed out" if self.reason == "timeout" else "the browser returned no results"
+            return (f"Acceptance checks unverified: {why}. Actions may have started. "
+                    "Do not replay them or infer a page defect from this.")
         if not self.ran:
             return f"Acceptance checks not run ({self.reason})."
-        rows = [f"Acceptance checks: {self.passed}/{len(self.played)} passed."]
+        rows = [f"Acceptance checks: {self.passed}/{len(self.played)} passed." if self.played
+                else "Acceptance checks unverified: no completed result."]
         rows += [f"- ok: {o.name}" for o in self.played if o.passed]
         rows += [f"- {x}" for x in self.failures()]
         if self.skipped:
-            names = ", ".join(f"« {o.name} »" for o in self.outcomes if o.timed)
-            rows.append(f"- not played, the browser's time was spent (a heavy page; NOT a defect to fix, do not "
-                        f"change the page for it): {names}")
+            rows.append("- Incomplete checks are NOT a defect to fix. Do not replay actions that may have started.")
+            for o in self.outcomes:
+                if o.timed:
+                    why = ("no result returned" if o.why == _MISSING else
+                           "timed out before starting" if o.not_started else "timed out, action state uncertain")
+                    rows.append(f"- {why}: « {o.name} »")
         start = next((o.facts["text_before"] for o in self.played if o.facts.get("text_before")), "")
         if start:
             rows.append(AT_LOAD.format(text=start))
@@ -262,6 +275,8 @@ def offered(cfg, client=None) -> tuple[bool, str]:
 def parse(got: dict, seconds: float = 0.0, checks: list[dict] | None = None) -> Result:
     """The runner's answer as outcomes. ``checks``: the checks that were sent, in order (the runner answers in
     that order): with them, a check that acts and passed on a text already on the page at load is not a pass."""
+    if isinstance(got, dict) and got.get("timed_out") is True and not got.get("accept"):
+        return unavailable("timeout")  # the runner can reach its deadline before serialising any rows
     if not isinstance(got, dict) or not got.get("ok") or not isinstance(got.get("accept"), list):
         return unavailable("failed")
     out = []
@@ -280,10 +295,19 @@ def parse(got: dict, seconds: float = 0.0, checks: list[dict] | None = None) -> 
             keep["text_after"] = pagecheck._quote(facts["text_after"], 240)
         if isinstance(facts.get("controls"), list):
             keep["controls"] = [pagecheck._quote(x, 40) for x in facts["controls"][:10] if isinstance(x, str)]
+        why = pagecheck._quote(row.get("why"), 300)
+        # A Playwright timeout while loading can precede the runner's first step and its timeout flag.
+        # A timed-out click, however, can indicate a covered or inaccessible control: keep that failure.
+        load_timeout = row.get("ran") is False and why.startswith("the check could not run:") and bool(
+            re.search(r"\b(?:timeout|timed out)\b", why, re.I))
         o = Outcome(name=pagecheck._quote(row.get("name"), 80), passed=row.get("pass") is True,
-                    ran=row.get("ran") is True, why=pagecheck._quote(row.get("why"), 300), facts=keep,
-                    timed=row.get("timeout") is True)  # fmt: skip
+                    ran=row.get("ran") is True, why=why, facts=keep,
+                    timed=row.get("timeout") is True or load_timeout,
+                    not_started=(row.get("timeout") is True and row.get("ran") is False and row.get("pass") is False
+                                 and row.get("why") == _NOT_STARTED and row.get("facts") == {}))  # fmt: skip
         out.append(_judged(o, sent))
+    if not out:
+        return unavailable("no_results")
     return Result(status="ran", outcomes=tuple(out), seconds=float(got.get("duration_ms") or 0) / 1000 or seconds)
 
 
@@ -405,7 +429,7 @@ def _untouched(check: dict) -> bool:
 
 def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: str = "", client=None) -> Result:
     """Play ``checks`` (``clean``'s) on ``doc`` in Bird Runner's browser. Never raises. The checks a call's 15 s had
-    no time for (a heavy page) are sent again alone, up to ``ROUNDS`` calls; the ones still not played are said so."""
+    no time even to start can be sent again, up to ``ROUNDS`` calls. Missing results never authorize a replay."""
     checks = clean(checks)
     if not checks:
         return unavailable("none")
@@ -433,23 +457,23 @@ def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: 
     for _ in range(ROUNDS):
         got = _post(cfg, doc, frame, [checks[i] for i in todo], session, client)
         calls += 1
-        if not got.ran:
-            if done:
-                break
+        if not got.ran and not done:
             return got
         progress = False
         for i, o in zip(todo, got.outcomes, strict=False):
-            if not o.timed or i not in done:
-                done[i] = o
+            done[i] = o
             progress = progress or not o.timed
-        todo = [i for i in todo if i not in done or done[i].timed]
+        # A missing receipt on a retry invalidates any earlier "not started" evidence.
+        for i in todo[len(got.outcomes):]:
+            done[i] = Outcome(checks[i]["name"], passed=False, ran=False, why=_MISSING, timed=True)
+        todo = [i for i in todo if done[i].not_started]
         if not todo or not progress:
             break
     load_text = ""
     probe = None
     if idle is not None and idle in done and done[idle].ran and not done[idle].timed:
         load_text = str(done[idle].facts.get("text_after") or "")
-    elif idle is None and calls < ROUNDS and not todo:
+    elif idle is None and calls < ROUNDS and not any(o.timed for o in done.values()):
         candidate = _intermediate_probe(checks, done, here)
         probes = [AT_LOAD_CHECK] + ([candidate[1]] if candidate else [])
         mine = _post(cfg, doc, frame, probes, session, client)
@@ -469,7 +493,8 @@ def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: 
             judged[index] = dataclasses.replace(outcome, passed=False, vacuous=True, why=PREMATURE)
     _verified_returns(checks, judged, probe)
     out = Result(status="ran", outcomes=tuple(judged.values()), seconds=time.monotonic() - t0)
-    _LOG.info("acceptance: %d/%d passed, %d not played, %.1fs", out.passed, len(out.played), out.skipped, out.seconds)
+    _LOG.info("acceptance: %d passed, %d completed, %d unverified, %.1fs",
+              out.passed, len(out.played), out.skipped, out.seconds)
     return out
 
 
@@ -486,6 +511,8 @@ def _post(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], session: s
         r = post(str(cfg.runner_url).rstrip("/") + "/v1/check-page", json=body,
                  headers={"Authorization": f"Bearer {cfg.runner_token}"},
                  timeout=httpx.Timeout(RUN_S + 10.0, connect=runner.CONNECT_S), **kw)  # fmt: skip
+    except httpx.TimeoutException:
+        return unavailable("timeout")
     except httpx.HTTPError as e:
         _LOG.info("acceptance: runner unreachable (%s)", type(e).__name__)
         return unavailable("runner_down")
@@ -493,6 +520,8 @@ def _post(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], session: s
         got = r.json()
     except ValueError:
         got = None
+    if r.status_code in (408, 504) or (isinstance(got, dict) and got.get("timed_out") is True and not got.get("accept")):
+        return unavailable("timeout")
     if r.status_code != 200 or not isinstance(got, dict) or not got.get("ok"):
         code = (got or {}).get("error") if isinstance(got, dict) else ""
         return unavailable({"busy": "busy", "session_quota": "quota", "no_browser": "no_browser"}.get(code or "", "failed"))

@@ -473,6 +473,51 @@ def _number(value):
     return value if type(value) is int and 0 <= value <= 100_000_000 else None
 
 
+def _js_diagnostics(errors, doc):
+    """Only fixed categories and bounded source coordinates. No messages, names or paths."""
+    if not isinstance(errors, list):
+        return []
+    files = (doc or {}).get("code", {}).get("files", [])
+    sources = [f for f in files if f["name"].lower().endswith((".html", ".htm", ".js", ".mjs"))]
+    diagnostics = []
+    for error in errors[:8]:
+        if not isinstance(error, dict) or not isinstance(error.get("text"), str):
+            continue
+        match = re.fullmatch(r"(?:Uncaught (?:\(in promise\) )?)?"
+                             r"(ReferenceError|SyntaxError|TypeError|RangeError)(?:: (.*))?", error["text"][:300])
+        if not match:
+            continue
+        kind, message = match.groups()
+        item = {"kind": kind}
+        if error.get("phase") in ("load", "click"):
+            item["phase"] = error["phase"]
+        width = _number(error.get("width"))
+        if width in WIDTHS:
+            item["width"] = width
+        line = _number(error.get("line"))
+        for index, source in enumerate(sources):
+            if source["name"] == error.get("file") and line and line <= source["text"].count("\n") + 1:
+                # The entry HTML precedes its linked scripts in document order.
+                item.update(source="entry" if not index else f"linked script {index}", line=line)
+                break
+        if kind == "ReferenceError" and message and message.endswith(" is not defined"):
+            item["cause"] = "undefined identifier"
+            colour = message.removesuffix(" is not defined")
+            if colour in ("white", "black", "red", "green", "blue", "yellow", "orange", "transparent"):
+                item["possible_css_colour"] = colour
+                item["hint"] = "Check the binding. If a colour literal was intended, quote it."
+        elif kind == "TypeError" and message:
+            if message.startswith(("Cannot read properties of null", "Cannot read properties of undefined")):
+                item["cause"] = "null or undefined property access"
+            elif message.endswith(" is not a function"):
+                item["cause"] = "value is not callable"
+        if item not in diagnostics:
+            diagnostics.append(item)
+            if len(diagnostics) == 3:
+                break
+    return diagnostics
+
+
 def _observations(result, vision, missing, remaining, *, flow=False, progress=None):
     if result.get("ok") is not True:
         raise ValueError
@@ -510,6 +555,10 @@ def _observations(result, vision, missing, remaining, *, flow=False, progress=No
             "network_blocked": len(result.get("network_blocked", [])), "external": len(result.get("external", [])),
             "vendor_missing": len(result.get("vendor_missing", [])), "missing_files": missing,
             "screenshots": shots, "remaining": remaining}
+    if info["errors_total"] or info["clicks"]["errors"]:
+        diagnostics = _js_diagnostics(result.get("errors"), progress[1] if progress else None)
+        if diagnostics:
+            info["js_diagnostics"] = diagnostics
     if flow:
         info["flow"] = flow_status(result.get("accept"), flow if isinstance(flow, list) else None)
         if info["flow"] in ("passed", "inconclusive") and all(r["pass"] for r in result["accept"]):

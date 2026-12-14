@@ -854,3 +854,41 @@ def test_checks_the_browser_had_no_time_for_are_played_again_alone_and_never_cal
     fine = acceptance.run(cfg, doc, (canvas_web.FRAME_HTML, canvas_web.FRAME_CSP), checks, session="s",
                           client=FakeRunner(dict.fromkeys(names, True)))  # fmt: skip
     assert fine.ok and fine.failures() == [] and fine.skipped == 1
+
+
+@pytest.mark.parametrize("missing", ["render", "actions", "js"])
+def test_no_measurements_do_not_invent_problems_or_mask_javascript_errors(store, tmp_path, monkeypatch, missing):
+    from types import SimpleNamespace
+
+    from birds.canvas import work
+
+    token, repo = store.new("Paris", {"kind": "bird"})
+    repo.commit({"index.html": PAGE.encode()}, "Page")
+    white = "Uncaught ReferenceError: white is not defined"
+    c = checked() if missing == "actions" else pagecheck.parse({
+        "ok": True, "timed_out": True, "widths": {}, "errors": [{"text": white}] if missing == "js" else [],
+    })
+    script_checks(monkeypatch, [c])
+    script_accept(monkeypatch, [acceptance.unavailable("no_results")])
+    project = {}
+    tool = canvas_work.check_tool(agent_for(tmp_path, []), token, "fr", None, project, "Teste")
+    tool.run({"checks": CHECKS})
+    pg = project["last_page"]
+    assert not pg["ok"] and pg["card"]["scenarios"]["pending"] == len(CHECKS)
+    assert pg["card"]["status"] == "issues"
+    last = " ".join(canvas_work.verified_lines(project, repo.ref(), "fr"))
+    assert "0/0" not in last and "problème" not in last
+    loop = SimpleNamespace(policy=work.WorkPolicy(), tools={"check_page": tool}, lang="fr",
+                           extra={"page": True}, project=project, head=repo.ref)
+    gate = work.Loop._gate(loop, {"gates": 0}, "")
+    if missing == "js":
+        assert gate[0] == "note" and white in gate[1] and "measurement" not in gate[1]
+        repo.commit({"index.html": (PAGE + " ").encode()}, "Corrige la couleur")
+        mem = {"gates": loop.policy.end_gates}
+        assert work.Loop._gate(loop, mem, "budget") is None
+        assert work.Loop._gate(loop, mem, "") == ("check", "")
+        assert work.Loop._gate(loop, mem, "") is None
+    else:
+        assert gate is None and pg["incomplete"] and not pg["problems"]
+        assert canvas_work.chips(project, "fr")[0]["label"] == "Reprendre la vérification"
+        assert "Parcours restant" in last

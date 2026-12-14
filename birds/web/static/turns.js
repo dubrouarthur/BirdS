@@ -52,7 +52,7 @@ import { birdIcon, flightTag, flyingBird, flyingText, renderFlight, thoughtLine 
 import { activityEl, answerSummary, slowText, sumDuration, summaryNodes, timeText } from "./activity.js"; // the one activity line while Bird works
 import { browserRead, groupSteps, isFailure } from "./activity-data.js";
 import { isMcpStep, mcpCard } from "./mcp-step.js"; // the card of a Studio agent's MCP tool call
-import { isWorkTurn } from "./work-data.js"; // a code / document work turn: its own activity view (work-view.js)
+import { browserVerdict, isWorkTurn } from "./work-data.js";
 import { heldHead, todoList, workEnd, workRowsEl } from "./work-view.js";
 import { isRunStep, threadCards } from "./terminal-data.js"; // the console of Bird Runner: in the details, never in the thread
 export { applyThinkEvent } from "./activity-data.js"; // the live reasoning's event, for app.js (which loads this module lazily)
@@ -410,10 +410,13 @@ function browserCard(step) {
 function stepRow(turn, raw, asking) {
   // a step paused on the approval sheet is waiting for you, not running
   const step = asking && raw.status === "running" ? { ...raw, status: "awaiting" } : raw;
+  const page = (step.tool === "check_page" || step.info?.pagecheck) && ["done","error"].includes(step.status)
+    ? browserVerdict(step.info?.pagecheck) : "";
+  const status = !page || page === "verified" ? step.status : page === "issues" ? "error" : "info";
   const injection = (step.flags || []).includes("possible_injection");
   // a failure is said calmly (a muted mark and the provider's own sentence), never as a red cross
-  const statusIcon = { done: "check", empty: "minus", error: "alert", denied: "ban", awaiting: "shield", stopped: "pause" }[
-    step.status
+  const statusIcon = { done: "check", empty: "minus", error: "alert", denied: "ban", awaiting: "shield", stopped: "pause", info:"info" }[
+    status
   ];
   const what = target(step.tool, step.arguments);
   // a run on Bird Runner opens on its console (command, output, how it ended; live while it runs): the one place it
@@ -439,7 +442,7 @@ function stepRow(turn, raw, asking) {
             text: t(`step.ladder.${step.info.ladder}`),
           }),
         // a real failure says why in the row itself, in the provider's calm sentence (never « échec » alone)
-        step.status === "error" && step.summary && step.info?.code && isFailure(step) && h("span", { class: "step-why", text: step.summary }),
+        !page && step.status === "error" && step.summary && step.info?.code && isFailure(step) && h("span", { class: "step-why", text: step.summary }),
       ),
       step.info?.label &&
         h("span", {
@@ -470,10 +473,10 @@ function stepRow(turn, raw, asking) {
         { class: "step-status" },
         step.status === "running"
           ? h("span", { class: "spinner", "aria-hidden": "true" })
-          : icon(statusIcon || "check", `status-${step.status === "error" ? "failed" : step.status}`),
+          : icon(statusIcon || "check", `status-${status === "error" ? "failed" : status}`),
         step.status === "awaiting"
           ? h("span", { class: "step-await-text", text: t("status.awaiting") })
-          : h("span", { class: "sr-only", text: t(`status.${step.status}`) }),
+          : h("span", { class: "sr-only", text: t(page ? `wk.end.${page}` : `status.${step.status}`) }),
         step.status !== "running" &&
           sumDuration(step.seconds) &&
           h("span", { class: "num", text: sumDuration(step.seconds) }),
@@ -520,11 +523,17 @@ function stepRow(turn, raw, asking) {
     fill();
     box.addEventListener("toggle", fill);
   }
-  return h("li", { class: `step step-${step.status}${injection ? " step-flagged" : ""}` }, box);
+  return h("li", { class: `step step-${status}${injection ? " step-flagged" : ""}` }, box);
 }
 
 /** What a step was sent and what came back, as the details show it. */
 function stepLines(step) {
+  if (step.info?.pagecheck || step.tool === "check_page" && step.status === "done") {
+    const card = step.info?.pagecheck;
+    const result = h("p", { class:"step-summary pc-detail", text:t(`wk.end.${browserVerdict(card)}`) });
+    if (card) import("./pagecheck.js").then(m => result.textContent = m.pageCheckText(card)).catch(() => {});
+    return [result];
+  }
   return [
     h("p", { class: "eyebrow", text: t("steps.args") }),
     h("dl", { class: "kv" }, argRows(step.arguments)),
