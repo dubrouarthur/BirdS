@@ -98,6 +98,48 @@ def test_timeout_prompts_diagnosis_without_declaring_a_defect(flow):
     assert "timed out" in advice and "diagnose" in advice and "failed" not in advice
 
 
+@pytest.mark.parametrize("mobile", [False, True])
+def test_timeout_keeps_a_measured_action_failure_at_the_correct_width(mobile):
+    steps = [{"do": "click", "target": "private-first"}, {"do": "click", "target": "private-last"}]
+    flow = {"steps": steps, "appears": "private-confirmation"}
+    call, tool = pair(timeout=True)
+    call["tool_calls"][0]["function"]["arguments"] = json.dumps({"flow": flow})
+    raw = {"ok": True, "widths": {str(w): {"rendered": True, "overflow_px": 0} for w in preview.WIDTHS},
+           "rendered": True, "timed_out": True, "clicks": {}, "accept": [
+               {"name": "before", "ran": True, "pass": True},
+               {"name": "after", "ran": True, "pass": mobile,
+                "facts": {"text_changed": True, "last_step": True, "mobile": False}},
+           ]}
+    tool["content"] = preview._observations(raw, False, 0, 2, flow=preview.flow_checks(flow))
+    notice = sent(body([call, tool]))
+    assert "Do not weaken the check" in notice and "timed out" in notice and "incomplete" in notice
+    assert ("360 px" if mobile else "1280 px") in notice
+    assert ("1280 px" if mobile else "360 px") not in notice
+    assert "private-" not in notice
+
+
+@pytest.mark.parametrize("source", ["load", "click", "overflow", "malformed"])
+def test_timeout_preserves_only_valid_observations_and_never_grants_an_extra_check(source):
+    call, tool = pair(0, timeout=True, flow=False)
+    receipt = json.loads(tool["content"][0]["text"])
+    if source == "malformed":
+        receipt["errors_total"] = True
+        receipt["clicks"]["errors"] = "private-error"
+        receipt["widths"]["360"]["overflow_px"] = -2
+    elif source == "load":
+        receipt["errors_total"] = 1
+    elif source == "click":
+        receipt["clicks"]["errors"] = 1
+    else:
+        receipt["widths"]["360"]["overflow_px"] = 35
+    tool["content"][0]["text"] = json.dumps(receipt)
+    notice = sent(body(pair(fail=False), pair(1, fail=False), [call, tool]))
+    assert "timed out" in notice and "budget is exhausted" in notice
+    assert "private-" not in notice and "Verify the affected interaction" not in notice
+    assert ("JavaScript" in notice) == (source in ("load", "click"))
+    assert ("overflow" in notice) == (source == "overflow")
+
+
 @pytest.mark.parametrize("mode", ["office", "chat", "agent"])
 def test_mode_only_from_signed_claim(mode):
     assert sent({**body(pair()), "mode": "atelier"}, mode) == "policy"
