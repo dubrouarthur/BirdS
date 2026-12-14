@@ -265,6 +265,18 @@ def _clean(text: str) -> str:
     return "".join(c for c in text if c.isprintable() or c in "\t\n" or c == "\u00a0")
 
 
+def _saved_names(text: str, renamed: dict[str, str]) -> str:
+    """Translate exact session names for display only. Never change tool paths or the model's history."""
+    from birds.harness.tools.files import OUT_DIR
+
+    if not renamed:
+        return text
+    names = "|".join(re.escape(name) for name in sorted(renamed, key=len, reverse=True))
+    # A single pass avoids renaming twice when a later session name matches an earlier export.
+    pattern = rf"(?<![\w./\\-])(?:\.[/\\])?(?:{re.escape(OUT_DIR)}[/\\])?({names})(?![\w-]|\.\w)"
+    return re.sub(pattern, lambda match: renamed[match.group(1)], text)
+
+
 def _failed_edits(steps) -> bool:
     """A later corrected version clears the edit refusal only for that same file family."""
     failed = set()
@@ -298,6 +310,7 @@ def _session(args, llm: _ChatClient, workspace: Path, files: list[_Attachment]) 
     conversation = []
     status = 0
     completed = set()
+    renamed = {}
 
     def remember_file(_index, step):
         # If the next generation raises, Agent.run cannot return run.files. Keep only the
@@ -331,8 +344,14 @@ def _session(args, llm: _ChatClient, workspace: Path, files: list[_Attachment]) 
             if note:
                 kept.insert(0, {"role": "user", "content": note})
             completed.clear()
+            # A user can refer to a collision-safe export on a later turn. Only expose basenames
+            # they mentioned, never the output directory or the names of other files on disk.
+            aliases = {saved: name for name, saved in renamed.items() if saved in question
+                       and not (workspace / saved).exists() and not (workspace / OUT_DIR / saved).exists()}
+            hint = ("\n\nSaved name to session filename for tools: " + json.dumps(aliases, ensure_ascii=False)
+                    if aliases else "")
             try:
-                run = agent.run(question + attachment, history=kept, attached=bool(attachment), request_text=question)
+                run = agent.run(question + attachment + hint, history=kept, attached=bool(attachment), request_text=question)
             except (Exception, KeyboardInterrupt):
                 if completed:
                     print("Turn interrupted. Saving completed files only.", file=sys.stderr)
@@ -340,10 +359,16 @@ def _session(args, llm: _ChatClient, workspace: Path, files: list[_Attachment]) 
                         print(_deliver(workspace, relative, args.output_dir))
                 raise
             for relative in run.files:
-                print(_deliver(workspace, relative, args.output_dir))
+                target = _deliver(workspace, relative, args.output_dir)
+                print(target)
+                name = Path(relative).name
+                if target.name != name:
+                    renamed[name] = target.name
+                else:
+                    renamed.pop(name, None)
             for draft in run.drafts:
                 print(_clean(f"Draft · {', '.join(draft['to'])}\n{draft['subject']}\n{draft['body']}"))
-            print(_clean(run.answer))
+            print(_clean(_saved_names(run.answer, renamed)))
             status = 0
             if run.stop_reason != "answer":
                 print(f"Turn interrupted ({run.stop_reason}).", file=sys.stderr)

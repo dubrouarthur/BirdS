@@ -1,5 +1,7 @@
 """From the actual Office writers and the MCP store to the chat, without a model or network."""
 
+import base64
+import hashlib
 import json
 import time
 import zipfile
@@ -615,6 +617,75 @@ def test_mcp_failed_revision_is_not_masked_by_an_earlier_success(turn, writer):
     assert collect(*turn) == 1
     assert turn[-1].files == ["bird_out/ville.pptx"]
     assert turn[-1].report["office_delivery_issues"] == {"make_deck": "incomplete"}
+
+
+@pytest.mark.parametrize("ext", ["docx", "pptx"])
+@pytest.mark.parametrize("case", ["edited", "failed_retry", "variants", "branch", "over_limit", "withheld"])
+def test_chat_cards_after_two_edits_of_one_selected_file(tmp_path, ext, case):
+    """Keep the history, but never offer an intermediate correction as a second final document."""
+    from birds.web import office_turn
+    from birds.web.backends import inline_file
+    from tests.test_engine_execute import fresh, world
+    from tests.test_office_review_target import package
+
+    original = f"Plan-v1.{ext}" if case == "branch" else f"Plan.{ext}"
+    rel = ".bird_made/0001/" + original
+    request = "Remplace 2024 par 2026 et Paris par Lyon dans le titre."
+    if case != "branch":
+        request = f"Modifie « {original} ».\n" + request
+    if case == "variants":
+        request += " Fournis les deux versions."
+    db, ex, token, session_row = world(["read_file"], request, mode="work-docs", web="off",
+                                       context={"office_revision": rel})
+    data = source = package(ext, "Paris 2024")
+    execute.attach(db, session_row, rel, data)
+    run = Run(lang="fr", answer="Voici le fichier corrigé.")
+    tool = "edit_office_file"
+    for version, (find, replace) in enumerate([("2024", "2026"), ("Paris", "Lyon")], 1):
+        state = fresh(db, token)
+        # An explicit v1 path outside an editor review can produce two distinct branches from v1.
+        revision = (1, source) if case == "branch" else (version, data)
+        args = {"path": original, "base_revision": f"v{revision[0]}-" + hashlib.sha256(revision[1]).hexdigest(),
+                "operations": [{"op": "replace_text", "find": find, "replace": replace}]}
+        result = ex.call(state, tool, args, f"edit{version}")
+        assert result.status == "done"
+        run.steps.append(Step(version, tool, {}))
+        record = db.get_call(state["owner"], state["tid"], result.call_id)
+        data = db.get_file(state["owner"], state["tid"], record["files"][0]["fkey"])
+    if case == "failed_retry":
+        # A stale edit after both writes must not turn either into a successful third correction.
+        assert ex.call(fresh(db, token), tool, args, "stale").is_error
+        run.steps.append(Step(3, tool, {}, error="engine_tool"))
+    if case == "branch":
+        assert record["widgets"][0]["from"] == 1
+    assert collect(db, state["tid"], state["owner"], tmp_path, run) == 2
+    assert run.files == [f"bird_out/Plan-v2.{ext}", f"bird_out/Plan-v3.{ext}"]
+    assert all((tmp_path / path).is_file() for path in run.files)
+    office_turn._check_delivery(run, "make_word" if ext == "docx" else "make_deck", tmp_path, None, "fr")
+    if case == "failed_retry":
+        assert run.report["atelier_incomplete"] and "dernière modification" in run.answer
+    previews, revision = delivered_previews(run)
+    outputs = [(path, inline_file(tmp_path / path, previews.get(path),
+                                  1 if path == revision and case == "over_limit" else 1_000_000))
+               for path in run.files]
+    if case == "withheld":
+        outputs.pop()  # A separate slide check can reject the latest file after collection.
+    cards = delivery_previews.delivery_cards(run, outputs)
+    if case in {"variants", "branch", "over_limit", "withheld"}:
+        assert cards == [entry for _, entry in outputs]
+        assert cards[0]["data"]
+        return
+    assert [card["name"] for card in cards] == [f"Plan-v3.{ext}"]
+    raw = base64.b64decode(cards[0]["data"])
+    assert raw == data
+    title = (Document(BytesIO(raw)).paragraphs[0].text if ext == "docx"
+             else Presentation(BytesIO(raw)).slides[0].shapes.title.text)
+    assert title == "Lyon 2026"
+    # Two files in the same turn would make an otherwise unambiguous follow-up impossible.
+    made = [{"turn": 1, "name": original}, *[dict(card, turn=2) for card in cards]]
+    made[1]["content"] = cards[0]["data"]
+    assert office_turn._revision(SimpleNamespace(made=made), "Remplace Lyon par Dijon dans le titre.") == (
+        ".bird_made/0002/" + cards[0]["name"], raw)
 
 
 def test_mcp_feedback_uses_the_turn_language_and_omits_parser_errors(turn, writer, monkeypatch):

@@ -1677,11 +1677,20 @@ def _finish(run, loop, ctx, lang: str):
             head = repo.ref()
             sources.update({f["name"]: f["text"] for f in codefiles.files_of(doc)})
     text = _no_memo((run.answer or "").strip())
+    # The conventional code loop can exhaust its repair rounds as well. A success
+    # sentence must not contradict a failed, partial or outdated browser receipt.
+    # Reuse Atelier's bilingual filter so explanations and code examples survive.
+    review = project.get("last_page") or {}
+    if (text and review and run.report.get("engine_mode") != "atelier"
+            and (review.get("head") != head or not review.get("ok")
+                 or (review.get("card") or {}).get("status") == "issues")):
+        from .atelier_turn import _without_verdict
+
+        text = _without_verdict(text, unsaved=False, unconfirmed_page=True)
     if (extra.get("visual_edit") and run.stop_reason == "answer" and not save_error
             and not run.report.get("engine_failure") and not run.report.get("atelier_incomplete")):
         from . import site_review
 
-        review = project.get("last_page") or {}
         current = bool(head and review.get("head") == head and review.get("checked"))
         if base == head:
             text = site_review.unconfirmed(lang, current)

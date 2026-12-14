@@ -1,16 +1,121 @@
 """Cross-sheet chart links in a replayed workbook, the next agent edit and the native download."""
 
 import io
+import zipfile
 from itertools import pairwise
+from xml.etree import ElementTree
 
 import pytest
 from openpyxl import load_workbook
 from openpyxl.chart import Reference, ScatterChart, Series
+from openpyxl.chart.data_source import StrData, StrRef, StrVal
+from openpyxl.chart.text import Text
+from openpyxl.chart.title import Title
+from openpyxl.utils.units import cm_to_EMU
 
 from birds.harness import officetools
 from birds.harness.config import Config, Context
 from birds.harness.workbook import agenttool, export, hooks, model, ops
 from tests.test_excel_revision import Run, native, sales
+
+
+def _dashboard(where):
+    def title(ref, cached):
+        labels = StrData(ptCount=1, pt=[StrVal(idx=0, v=cached)])
+        return Title(tx=Text(strRef=StrRef(f="'Ventes'!" + ref, strCache=labels)))
+
+    wb = sales()
+    wb["Ventes"]["E1"] = '="Budget "&B2'
+    chart = wb["Bilan"]._charts.pop()
+    chart.title = title("$E$1", "Budget 10")
+    chart.y_axis.title = title("$D$1", "Total")
+    if where == "Graphique":
+        wb.create_chartsheet(title=where).add_chart(chart)
+        chart.anchor.ext.cx = cm_to_EMU(chart.width)
+        chart.anchor.ext.cy = cm_to_EMU(chart.height)
+    else:
+        wb[where].add_chart(chart, "H1")
+        if where == "Ventes":
+            chart.series[0].val.numRef.f = "$D$2:$D$4"
+    return wb
+
+
+@pytest.mark.parametrize("where", ["Bilan", "Ventes", "Graphique"])
+def test_native_chart_and_linked_titles_follow_each_edit(tmp_path, where):
+    path = tmp_path / "budget.xlsx"
+    path.write_bytes(native(_dashboard(where)))
+    ctx = Context(config=Config(workspace=tmp_path, audit_file=None), http=None, lang="fr")
+    ctx.agent_first = True
+    for version, qty in enumerate((15, 19), 2):
+        label = f"Ventes {qty}"
+        officetools.edit(None, {"path": path.name, "operations": [
+            {"op": "set_value", "id": "Ventes!B2", "value": qty},
+            {"op": "set_value", "id": "Ventes!D1", "value": label},
+        ]}, Run(), ctx)
+        download, n, _ = officetools.resolve(tmp_path, path.name)
+        assert n == version
+        values = load_workbook(download, data_only=True)
+        assert values["Ventes"]["E1"].value == f"Budget {qty}"
+        assert values["Bilan"]["B1"].value == 3 * qty + 70
+        wb = load_workbook(download)
+        assert wb["Ventes"]["D2"].value == "=B2*C2"
+        chart, = wb[where]._charts
+        ref = chart.series[0].val.numRef
+        assert ref.f == ("$D$2:$D$4" if where == "Ventes" else "'Ventes'!$D$2:$D$4")
+        assert [p.v for p in ref.numCache.pt] == [3 * qty, 28, 42]
+        assert chart.title.tx.strRef.strCache.pt[0].v == f"Budget {qty}"
+        assert chart.y_axis.title.tx.strRef.strCache.pt[0].v == label
+
+
+def test_standalone_chart_does_not_disappear_when_saved_twice():
+    wb = _dashboard("Graphique")
+    wb["Graphique"]._charts[0].anchor.ext.cx = cm_to_EMU(12)
+    for save in range(2):
+        state = ops.State(model.book_from_openpyxl(wb, "budget.xlsx"))
+        raw = export.save(state)[0]
+        # Inspect the package itself. Loading it in openpyxl resets this anchor to zero.
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            drawing = ElementTree.fromstring(z.read("xl/drawings/drawing1.xml"))
+            ext = drawing.find("{*}absoluteAnchor/{*}ext")
+            assert int(ext.get("cx")) > 0 and int(ext.get("cy")) > 0
+            if save == 0:
+                assert int(ext.get("cx")) == cm_to_EMU(12)
+        wb = load_workbook(io.BytesIO(raw))
+
+
+def test_chartsheet_without_formulas_still_needs_a_refresh(tmp_path):
+    wb = _dashboard("Graphique")
+    del wb["Bilan"]
+    for n, value in enumerate((30, 28, 42), 2):
+        wb["Ventes"][f"D{n}"] = value
+    wb["Ventes"]["E1"] = "Budget"
+    path = tmp_path / "budget.xlsx"
+    path.write_bytes(native(wb))
+    ctx = Context(config=Config(workspace=tmp_path, audit_file=None), http=None, lang="fr")
+    ctx.agent_first = True
+    officetools.edit(None, {"path": path.name, "operations": [
+        {"op": "set_value", "id": "Ventes!D3", "value": 55},
+    ]}, Run(), ctx)
+    chart, = load_workbook(tmp_path / ctx.files[-1])["Graphique"]._charts
+    assert [p.v for p in chart.series[0].val.numRef.numCache.pt] == [30, 55, 42]
+
+
+def test_replay_moves_the_linked_title_and_discards_an_unverifiable_cache(tmp_path):
+    wb = _dashboard("Graphique")
+    wb["Ventes"]["E1"] = "=OFFSET(B2,0,0)"
+    path = tmp_path / "budget.xlsx"
+    path.write_bytes(native(wb))
+    history = {path.name: [
+        {"ops": [{"op": "insert_rows", "sheet": "Ventes", "at": 1, "count": 1}]},
+        {"ops": [{"op": "rename_sheet", "name": "Ventes", "new_name": "L'été"}]},
+    ]}
+    state = hooks.stage_xlsx(tmp_path, [path.name], history, None, "fr")
+    assert isinstance(state, ops.State) and state.version == 3
+    chart, = load_workbook(path)["Graphique"]._charts
+    assert chart.title.tx.strRef.f == "'L''été'!$E$2"
+    assert chart.title.tx.strRef.strCache is None
+    assert chart.y_axis.title.tx.strRef.f == "'L''été'!$D$2"
+    assert chart.series[0].val.numRef.f == "'L''été'!$D$3:$D$5"
 
 
 def test_chart_follows_insertions_before_the_next_agent_edit(tmp_path):

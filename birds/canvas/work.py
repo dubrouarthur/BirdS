@@ -1651,8 +1651,8 @@ class Loop:
                     if (not step.error and step.info.get("reused") is True and tool.origin == "project"
                             and head and page.get("head") == head and page.get("browser_ok") and not page.get("ok")):
                         unproven_page, repeated_call = page, (key, head)
-                        result = ("Not rerun. The expected text was already present before the action. Send only a "
-                                  "corrected test of the effect, or finish and state what remains unverified.")
+                        result = ("Not rerun. The check did not prove the expected effect. Fix the interaction and "
+                                  "replay it, send a corrected test, or state what remains unverified.")
                         looks = False
                 # ---- tool errors as data (qwen-code): what was wrong, a valid call, and a stop after three alike
                 if step.decision == "rejected":

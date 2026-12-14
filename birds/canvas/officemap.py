@@ -1880,7 +1880,7 @@ def _apply_xlsx(data: bytes, ops: list[dict], log: list[str], checks=None) -> by
     book = None
     try:
         if (wb.epoch.year != 1904 and len(wb.worksheets) <= model.MAX_SHEETS
-                and (formulas or written or any(ws._charts for ws in wb.worksheets))):
+                and (formulas or written or wb.chartsheets or any(ws._charts for ws in wb.worksheets))):
             # Start from the edited cells, with no stale values from an earlier version of this attachment.
             book = model.book_from_openpyxl(wb, "edited.xlsx")
             chartcache.refresh(book)

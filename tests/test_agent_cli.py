@@ -292,6 +292,66 @@ def test_native_edits_follow_latest_version_without_other_tools(model_server, mo
     assert not offered.intersection({"run_office_script", "run_python", "web_search"})
 
 
+@pytest.mark.parametrize("interrupt", [False, True])
+def test_chat_uses_saved_names_without_leaking_output_directory(tmp_path, monkeypatch, capsys, interrupt):
+    from types import SimpleNamespace
+
+    from docx import Document
+
+    src = tmp_path / "rapport.docx"
+    original = Document()
+    original.add_paragraph("Budget de mai")
+    original.save(src)
+    before = src.read_bytes()
+    saved = tmp_path / "private-directory"
+    saved.mkdir()
+    for version in (2, 3):
+        (saved / f"rapport-v{version}.docx").write_bytes(b"earlier session")
+    s = SimpleNamespace(replies=[], calls=[])
+    _edit_replies(s, src.name, {"op": "replace_text", "find": "Budget", "replace": "Frais"},
+                  "Ouvrez rapport-v2.docx.")
+    _edit_replies(s, "rapport-v2.docx", {"op": "replace_text", "find": "mai", "replace": "juin"},
+                  "Ouvrez bird_out/rapport-v3.docx. La version précédente est rapport-v2.docx.")
+
+    def reply(request):
+        s.calls.append(json.loads(request.content))
+        if interrupt and len(s.replies) == 2:
+            raise KeyboardInterrupt
+        code, data = s.replies.pop(0)
+        return agent_cli.httpx.Response(code, json=data)
+
+    monkeypatch.setattr(agent_cli.httpx, "HTTPTransport", lambda **_: agent_cli.httpx.MockTransport(reply))
+    monkeypatch.setattr("sys.stdin", io.StringIO(
+        "Remplace Budget par Frais dans rapport.docx.\nDans rapport-v2-1.docx, remplace mai par juin.\n\n"))
+    status = agent_cli.main(["chat", "--model", "tiny", "--file", str(src), "--output-dir", str(saved),
+                             "--context", "16384"])
+    assert status == (130 if interrupt else 0)
+    assert src.read_bytes() == before
+    for version, title in [(2, "Frais de mai"), (3, "Frais de juin")]:
+        assert (saved / f"rapport-v{version}.docx").read_bytes() == b"earlier session"
+        assert Document(saved / f"rapport-v{version}-1.docx").paragraphs[0].text == title
+    capture = capsys.readouterr()
+    out = capture.out
+    assert "Ouvrez rapport-v2.docx" not in out and "Ouvrez bird_out/rapport-v3.docx" not in out
+    assert "Ouvrez rapport-v2-1.docx" in out and str(saved / "rapport-v3-1.docx") in out
+    if interrupt:
+        assert "interrupted" in capture.err
+    else:
+        assert "Ouvrez rapport-v3-1.docx" in out and "précédente est rapport-v2-1.docx" in out
+    assert saved.name not in json.dumps(s.calls)
+    prompt = s.calls[4]["messages"][-1]["content"]
+    assert "rapport-v2-1.docx" in prompt and "rapport-v2.docx" in prompt
+
+
+def test_saved_names_only_rewrite_the_exact_session_reference_once():
+    renamed = {"Mai + juin.xlsx": "Mai + juin-1.xlsx", "Mai + juin-1.xlsx": "Mai + juin-1-1.xlsx"}
+    text = "Voir **Mai + juin.xlsx** ou bird_out/Mai + juin-1.xlsx."
+    assert agent_cli._saved_names(text, renamed) == "Voir **Mai + juin-1.xlsx** ou Mai + juin-1-1.xlsx."
+    assert agent_cli._saved_names(r".\bird_out\Mai + juin.xlsx", renamed) == "Mai + juin-1.xlsx"
+    unrelated = "autre/Mai + juin.xlsx Budget-Mai + juin.xlsx Mai + juin.xlsx.bak"
+    assert agent_cli._saved_names(unrelated, renamed) == unrelated
+
+
 def test_model_disconnect_after_second_edit_saves_only_new_file(model_server, monkeypatch, tmp_path, capsys):
     from docx import Document
 
