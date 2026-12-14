@@ -119,9 +119,8 @@ def test_the_site_serves_the_energy_pages_under_a_propos():
     ("page", "href", "anchor", "lang"),
     [("index.html", "/energie", "energie", "fr"), ("en/index.html", "/en/energy", "energy", "en")],
 )
-def test_home_leads_with_the_energy_philosophy(page, href, anchor, lang):
-    """« Rapprocher les besoins de l’énergie disponible. C'est ça Bird » (owner, 03/12/2026): the home's hero says it,
-    with the drawing of the energy page; the replayed exchange follows as its own section, nothing is lost."""
+def test_home_keeps_the_energy_philosophy_beside_models(page, href, anchor, lang):
+    """The illustrated energy explanation remains next to the models and ahead of the animated example."""
     s = text(SITE / page)
     main = re.search(r"<main\b.*?</main>", s, re.S).group(0)
     sections = re.findall(r"<section\b[^>]*>", main)
@@ -129,9 +128,10 @@ def test_home_leads_with_the_energy_philosophy(page, href, anchor, lang):
     hero = re.search(r'<section class="hero".*?</section>', main, re.S).group(0)
     title = ("Rapprocher les besoins de l’énergie disponible" if lang == "fr"
              else "Bringing needs closer to available energy")  # fmt: skip
-    assert title in words(re.search(r'<h1 class="display" id="hero-h">.*?</h1>', hero, re.S).group(0))
+    key = re.search(r'<details class="energy-key">.*?</details>', hero, re.S).group(0)
+    assert title in words(re.search(r'<p class="hero-sub">.*?</p>', key, re.S).group(0))
     assert s.count("<h1") == 1 and "energy-home" not in s and 'id="energy-h"' not in s
-    assert ("Conçu en France" if lang == "fr" else "Designed in France") in hero
+    assert ("Conçus en France" if lang == "fr" else "Designed in France") in hero
     # the same drawing as the energy page, in the hero, with its own accessible name (ids stay unique on the page)
     svg = re.search(r'<svg class="en-ill"[^>]*>', hero).group(0)
     assert 'role="img"' in svg and 'aria-labelledby="home-en-ill-t"' in svg
@@ -141,13 +141,14 @@ def test_home_leads_with_the_energy_philosophy(page, href, anchor, lang):
     assert home_svg.replace("home-en-ill-t", "en-ill-t") == page_svg
     assert "<figcaption>" in hero
     cta = re.search(r'<div class="cta-row">.*?</div>', hero, re.S).group(0)
-    assert "data-try" in cta and f'<a class="link-arrow" href="{href}">' in cta  # try it, or read the whole page
-    # nothing invented: no figure in the hero's words
-    assert not re.search(r"\d", words(hero.replace(home_svg, "")).replace("Bird S 4B", ""))
+    assert "data-try" in cta and f'<a href="{href}">' in key
+    # The only figures in the hero are the two model names and parameter counts.
+    assert re.findall(r"\d+B?", words(hero.replace(home_svg, ""))) == ["35", "4", "35", "35B", "4", "4B"]
     # the replayed exchange that the hero used to hold, right after it
     demo = re.search(r"<section class=\"section demo-home\".*?</section>", main, re.S).group(0)
     assert sections[1].startswith('<section class="section demo-home"') and "data-scene" in demo
     assert 'class="scene hero-scene"' in demo and "data-scene" not in hero
+    assert '<table class="budget">' in demo and "C2 · =B2/$B$5" in demo
     # said once: the frugality section does not repeat it
     rse = re.search(r'<section class="rse on-dark" id="rse".*?</section>', s, re.S).group(0)
     assert "rse-energy" not in rse and f'href="{href}"' not in rse

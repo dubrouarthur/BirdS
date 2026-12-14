@@ -122,21 +122,21 @@ def test_home_is_short_and_led_by_the_brand(page, install):
     fr = page == "index.html"
     hero = s[s.index('class="hero"') : s.index("</section>", s.index('class="hero"'))]
     eyebrow = re.search(r'<p class="hero-pillars">([^<]*)<', hero).group(1)
-    assert eyebrow == ("Conçu en France · Bird S 4B" if fr else "Designed in France · Bird S 4B")
+    assert eyebrow == ("Conçus en France" if fr else "Designed in France")
     h1 = re.sub(r"<[^>]+>", "", re.search(r'<h1 class="display" id="hero-h">(.*?)</h1>', hero).group(1))
-    # « Rapprocher les besoins de l'énergie disponible : c'est ça Bird » (owner, 03/12/2026): the home's headline
-    assert h1 == ("Rapprocher les besoins de l’énergie disponible." if fr else "Bringing needs closer to available energy.")
+    assert h1 == ("Bird 35 et Bird 4" if fr else "Bird 35 and Bird 4")
     assert s.count("<h1") == 1
-    assert ("Léger. Installé où vous voulez." if fr else "Light. Installed wherever you want.") in hero
+    assert hero.index('<dl class="model-guide">') < hero.index('<div class="cta-row">')
     cta = re.findall(r'<div class="cta-row">.*?</div>', hero, re.S)[0]
     assert len(cta.split("</a>")) - 1 == 2 and "data-try" in cta
-    assert ('href="/energie"' if fr else 'href="/en/energy"') in cta
+    assert ('href="#tarifs"' if fr else 'href="#pricing"') in cta
+    assert ('href="/energie"' if fr else 'href="/en/energy"') in hero
     assert "#webinaire" not in hero and 'class="hero-text"' not in hero
     sections = re.findall(r'<section class="[^"]*"(?: id="([a-z]+)")?', s)
     content = [x for x in sections if x not in ("notes", "contact")]  # the footnote and the hidden contact block
-    energy = "energie" if fr else "energy"  # the hero is the energy philosophy (its anchor stays valid)
+    energy = "energie" if fr else "energy"  # the energy drawing keeps its old anchor
     demo = "apercu" if fr else "preview"  # the replayed exchange, right after the hero
-    assert len(content) <= 10 and content[:4] == [energy, demo, install, "rse"], content  # then « où vous voulez »
+    assert len(content) <= 9 and content[:4] == [energy, demo, install, "rse"], content
     for gone in ("engagements", "vision", "objectifs", "rapide"):  # carried by Sobriété, Démarche, Recherche
         assert f'id="{gone}"' not in s
     assert ('href="/empreinte#engagements"' if fr else 'href="/en/footprint#engagements"') in s

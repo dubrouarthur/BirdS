@@ -1,6 +1,15 @@
-// Public catalogue only. Selecting a plan previews its models without starting a purchase.
+// About page. Selecting a plan previews its models without starting a purchase.
 (function () {
   "use strict";
+  // Older bookmarks still reach their section now that secondary topics are collapsed by default.
+  function showTopic() {
+    const section = document.getElementById(location.hash.slice(1));
+    const topic = section?.querySelector("details.home-fold.wrap");
+    if (topic) topic.open = true;
+  }
+  showTopic();
+  window.addEventListener("hashchange", showTopic);
+
   const root = document.querySelector("[data-cloud]");
   const panel = root.querySelector("[data-prices]");
   const fallback = root.querySelector("[data-on-request]");
@@ -73,7 +82,7 @@
       const plan = pricing.plans.find(p => p.id === card.dataset.plan);
       card.querySelector("[data-price]").textContent = amount(plan.price_cents);
       card.querySelector("[data-schedule]").textContent = schedule(plan);
-      const name = card.querySelector("h4").textContent;
+      const name = card.querySelector("h3").textContent;
       const option = document.createElement("option");
       option.value = plan.id;
       option.textContent = name + " · " + amount(plan.price_cents) + (en ? " / month" : " / mois");
