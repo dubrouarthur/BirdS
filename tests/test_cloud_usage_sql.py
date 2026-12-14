@@ -1,4 +1,4 @@
-"""BirdCloud usage simulation on a disposable BIRD_TEST_PG with cloud migrations through 20261214223000."""
+"""BirdCloud usage simulation on a disposable BIRD_TEST_PG with cloud migrations through 20261214224000."""
 
 import json
 import os
@@ -339,6 +339,25 @@ def test_cache_price_pair_validation_in_storage(published):
         assert json.loads(sql("begin;" + SERVICE + SAVE + "rollback;", prices=json.dumps(change))) == INVALID
 
 
+def test_below_cost_text_cache_and_image_prices_publish_and_use_the_configured_debits(accounts, published):
+    one, _ = accounts
+    rate = published["models"][0] | dict(input_micros=20, output_micros=40, cached_input_micros=10,
+                                        cost_cached_input_micros=1000)
+    plans = [p if p["id"] == "free" else p | {"price_cents": 1, "credit_cents": 100} for p in published["plans"]]
+    prices = published | {"plans": plans, "topup_cents": 1, "models": [rate]}
+    item = event(one, prompt_tokens=1_000_000, cached_tokens=500_000, completion_tokens=1_000_000,
+                 images=1, image_unknown=0, image_cost_micros=20_000, image_amount_micros=10)
+    charge = RECORD.replace(":'event'::jsonb", ":'event'::jsonb || jsonb_build_object('started_at', now())")
+    saved, public, recorded, replayed, usage, stale = map(json.loads, sql(
+        "begin;" + SERVICE + SAVE + "select public.bird_cloud_pricing('public','{}');"
+        + charge + charge + MONTH + SAVE + "rollback;",
+        prices=json.dumps(prices), event=json.dumps(item), uid=one).splitlines())
+    assert saved == public == {"ok": True, "pricing": prices | {"version": published["version"] + 1}}
+    assert recorded == ACCEPTED and replayed == REPLAYED and stale == CONFLICT
+    assert usage["usage"]["image_amount_micros"] == 10
+    assert usage["usage"]["amount_micros"] == 10 + 5 + 40 + 10
+
+
 @pytest.mark.parametrize("zone", ["America/Los_Angeles", "Pacific/Kiritimati"])
 def test_month_uses_utc_half_open_interval(accounts, published, zone):
     # Seed boundary instants directly, outside the RPC's two-day admission window.
@@ -415,22 +434,23 @@ def test_custom_image_price_is_frozen_per_receipt_and_never_charged_twice(accoun
     assert record(payload) == REPLAYED
     assert record(payload | {"image_amount_micros": 300000}) == CONFLICT
     assert record(payload | {"image_amount_micros": 239999}) == CONFLICT
-    assert record(payload | {"image_amount_micros": 224719}) == INVALID
+    assert record(payload | {"image_amount_micros": 224719}) == CONFLICT
     assert record(event(one, image_amount_micros=8000)) == INVALID
     assert record(payload | {"ref": str(uuid4()), "image_amount_micros": "290000"}) == INVALID
     assert month(one)["image_amount_micros"] == month(one)["amount_micros"] == 290000
 
 
-@pytest.mark.parametrize(("cost", "minimum"), [(1, 6), (89, 500), (20000, 112360), (30000, 168540), (40000, 224720)])
-def test_image_margin_uses_exact_integer_floor(accounts, cost, minimum):
+@pytest.mark.parametrize(("cost", "debit"), [(1, 1), (89, 499), (20000, 1), (30000, 90000), (40000, 224720)])
+def test_image_margin_is_advisory_but_the_receipt_remains_positive_and_immutable(accounts, cost, debit):
     one, _ = accounts
     payload = event(one, prompt_tokens=0, completion_tokens=0, images=1, image_unknown=0,
-                    image_cost_micros=cost, image_amount_micros=minimum)
-    assert record(payload | {"image_amount_micros": minimum - 1}) == INVALID
+                    image_cost_micros=cost, image_amount_micros=debit)
+    assert record(payload | {"image_amount_micros": 0}) == INVALID
+    assert record(payload | {"image_amount_micros": -1}) == INVALID
     assert record(payload) == ACCEPTED
     assert record(payload) == REPLAYED
-    assert record(payload | {"image_amount_micros": minimum + 1}) == CONFLICT
-    assert month(one)["amount_micros"] == minimum
+    assert record(payload | {"image_amount_micros": debit + 1}) == CONFLICT
+    assert month(one)["amount_micros"] == debit
 
 
 def test_unknown_image_cost_never_permits_a_charge(accounts):
@@ -475,3 +495,31 @@ def test_image_margin_migration_refuses_other_definitions(original, change):
     migration = (MIGRATIONS / "20261214223000_birdcloud_image_margin.sql").read_text()
     with pytest.raises(AssertionError, match="Unexpected bird_cloud_usage definition"):
         sql("begin;\n" + previous.replace(original, change, 1) + migration + "\nrollback;")
+
+
+def test_advisory_migration_preserves_historical_receipts_and_privileges(accounts):
+    one, _ = accounts
+    previous = (MIGRATIONS / "20261214201000_birdcloud_image_rates.sql").read_text().split("revoke all", 1)[0]
+    old_margin = (MIGRATIONS / "20261214223000_birdcloud_image_margin.sql").read_text()
+    migration = (MIGRATIONS / "20261214224000_birdcloud_advisory_margin.sql").read_text()
+    identity = ("select jsonb_build_array(oid,proowner,proacl,prosecdef,proconfig) from pg_proc "
+                "where oid='public.bird_cloud_usage(text,jsonb)'::regprocedure;")
+    snapshot = "select jsonb_agg(to_jsonb(c) order by ref) from bird.cloud_usage c where uid=:'uid'::uuid;"
+    old = event(one, prompt_tokens=0, completion_tokens=0, images=1, image_unknown=0, image_cost_micros=20000)
+    explicit = old | {"ref": str(uuid4()), "image_amount_micros": 112360}
+    under = old | {"ref": str(uuid4()), "image_amount_micros": 100}
+    rated = RECORD.replace(":'event'", ":'explicit'")
+    cheap = RECORD.replace(":'event'", ":'under'")
+    query = "\n".join(["begin;", previous, old_margin, identity, SERVICE, RECORD, rated, cheap, "reset role;", snapshot,
+                       migration, identity, snapshot, migration, identity, SERVICE, RECORD, rated, cheap, MONTH, "rollback;"])
+    lines = sql(query, uid=one, event=json.dumps(old), explicit=json.dumps(explicit), under=json.dumps(under)).splitlines()
+    before, a, b, rejected, initial, after, copied, rerun, replay_a, replay_b, accepted, usage = map(json.loads, lines)
+    assert before == after == rerun and initial == copied
+    assert a == b == accepted == ACCEPTED and rejected == INVALID and replay_a == replay_b == REPLAYED
+    assert usage["usage"]["amount_micros"] == 120000 + 112360 + 100
+
+
+def test_advisory_migration_does_not_replace_an_unrecognised_function():
+    migration = (MIGRATIONS / "20261214224000_birdcloud_advisory_margin.sql").read_text()
+    with pytest.raises(AssertionError, match="Unexpected bird_cloud_usage definition"):
+        sql("begin; alter function public.bird_cloud_usage(text,jsonb) security invoker;\n" + migration + "\nrollback;")

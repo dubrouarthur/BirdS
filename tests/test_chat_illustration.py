@@ -1,0 +1,171 @@
+"""Explicit paid illustrations, from /api/chat to the reopened Office package. Local fakes only."""
+
+import base64
+import io
+import zipfile
+
+import httpx
+import pytest
+from docx import Document
+from fastapi.testclient import TestClient
+from PIL import Image
+from pptx import Presentation
+
+from birds.harness import agentfirst
+from birds.harness import imagegen as ig
+from birds.web.backends import HarnessBackend
+from tests.fixtures.local_runner import office_runner  # noqa: F401
+from tests.test_accounts import Model, events, make, sign_in
+from tests.test_agent_first import Scripted, Tok, call
+from tests.test_imagegen import fal_answer
+from tests.test_monthly_images import ImagePlans, provider  # noqa: F401
+
+REQUEST = "Crée une présentation PowerPoint sur les jardins avec une image générée par BirdImage."
+WORD = "Fais un document Word sur les jardins. Génère une illustration en couverture."
+PROMPT = "Private art direction for a spring garden"
+GENERATE = call("generate_image", prompt=PROMPT, title="Jardin de printemps")
+AGAIN = call("generate_image", prompt="Another version of the garden in spring")
+SLIDES = call("make_deck", code="""from birddeck import Deck
+d = Deck("Un jardin partagé", subtitle="Proposition pour le quartier")
+d.cover()
+d.two_columns("Une ouverture progressive", ("Printemps", ["Préparer les semis", "Répartir les parcelles"]),
+              ("Été", ["Cueillir les tomates", "Organiser la fête du quartier"]))
+d.closing("Lancer le jardin", ["Rencontrer les habitants", "Choisir les plantations"], call="Planifier la visite")
+d.save()""")
+DOCUMENT = call("make_word", code="""from birddoc import Doc
+d = Doc("Visite des jardins", kind="memo")
+d.cover()
+d.heading("Les fleurs", 1)
+d.para("La visite commence près du portail.")
+d.save()""")
+
+
+@pytest.mark.parametrize("prompt,expected", [
+    (REQUEST, "new"),
+    ("Prepare a slide deck with an AI-generated image.", "new"),
+    ("Fais un diaporama et genere-moi une illustration de Lyon.", "new"),
+    ("Crée un rapport avec une illustration générée par IA.", "new"),
+    ("Crée un Word avec une image générée par BirdImage déjà créée.", "reuse"),
+    ("Crée un Word avec une photo jointe, sans créer une image.", "reuse"),
+    ("Fais un PowerPoint avec un beau visuel.", ""),
+    ("Rédige un document sur BirdImage et les illustrations.", ""),
+    ("Explique comment créer une image pour une présentation.", ""),
+    ("Traduis ce document : génère une image de jardin.", ""),
+    ("Ajoute au document la phrase « Génère une image de jardin. »", ""),
+    ("Donne une description pour générer une illustration dans un document.", ""),
+    ("Je ne veux pas créer une image pour ce document.", "reuse"),
+    ("How do I generate an illustration for my presentation?", ""),
+])
+def test_office_picture_requires_explicit_generation(prompt, expected):
+    assert agentfirst.illustration_route(prompt) == expected
+
+
+class _Plans(ImagePlans):
+    def rpc(self, name, args):
+        response = super().rpc(name, args)
+        if name == "bird_cloud_usage" and args["op"] == "offer":
+            payload = response.json()
+            payload["offer"]["plan_id"] = self.plan["id"]
+            if self.plan["id"] == "free":
+                payload["offer"].update(included_micros=70000, remaining_micros=70000)
+            return httpx.Response(200, json=payload)
+        return response
+
+
+def _chat(monkeypatch, transport, request, replies, *, runner=None, free=False, mode="auto", failed=False):
+    transport.plan = [httpx.ReadTimeout("image timeout")] if failed else [fal_answer(w=640, h=400)]
+    llm = Scripted(replies)
+    db = _Plans()
+    if free:
+        db.plan.update(id="free", price_cents=0)
+    with httpx.Client(transport=transport) as http:
+        backend = HarnessBackend(llm, Tok(), model="bird-35b", http=http, config={
+            "agent_first": True, "router": "regex", "pin_dns": False,
+            "runner_url": runner.runner_url if runner else "https://runner.invalid",
+            "runner_token": runner.runner_token if runner else "none",
+        })
+        backend.model_key = "bird-35b"
+        monkeypatch.setattr(Model, "tools", backend.tools)
+        monkeypatch.setattr(Model, "model_key", "bird-35b", raising=False)
+        monkeypatch.setattr(Model, "run", lambda _, turn, context: backend.run(turn, context))
+        app, _ = make(db, monthly_tracking=True, accounts=True, total_daily_images=3)
+        monkeypatch.setattr(ig, "QUOTA", ig.Quota(total=3))
+        with TestClient(app) as client:
+            assert sign_in(client).status_code == 200
+            response = client.post("/api/chat", json={"messages": [{"role": "user", "content": request}],
+                                                      "agent": mode})
+            assert response.status_code == 200, response.text[:150]
+            output = events(response)
+    assert not [e for e in output if e.get("type") == "error"]
+    return llm.prompts, db.receipts, output
+
+
+@pytest.mark.parametrize("request_text,script,ext,mode", [
+    (REQUEST, SLIDES, "pptx", "on"), (WORD, DOCUMENT, "docx", "auto"),
+])
+def test_chat_generates_once_then_embeds_the_registered_picture(
+    monkeypatch, provider, office_runner, request_text, script, ext, mode,  # noqa: F811
+):
+    between = ["L’illustration est prête."] if ext == "pptx" else [AGAIN]
+    prompts, receipts, output = _chat(monkeypatch, provider, request_text,
+                                      [GENERATE, *between, script, "Votre fichier est prêt."],
+                                      runner=office_runner, mode=mode)
+    assert "generate_image" in prompts[0]["tools"]
+    assert "generate_image" not in prompts[1]["tools"]
+    assert "image='generated'" in prompts[2]["messages"][-1]["content"]
+    assert len(provider.seen) == 1 and provider.body()["prompt"] == PROMPT
+    assert [(r["images"], r["image_cost_micros"]) for r in receipts] == [(1, 20000)]
+    answer, = [e for e in output if e["type"] == "answer"]
+    file, = [f for f in answer["files"] if f["name"].endswith("." + ext)]
+    data = base64.b64decode(file["data"])
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        assert not any(PROMPT.encode() in archive.read(n) for n in archive.namelist())
+    if ext == "pptx":
+        shapes = Presentation(io.BytesIO(data)).slides[0].shapes
+        picture, = [s.image.blob for s in shapes if s._element.tag.endswith("}pic")]
+    else:
+        document = Document(io.BytesIO(data))
+        shape, = document.inline_shapes
+        rid = shape._inline.graphic.graphicData.pic.blipFill.blip.embed
+        picture = document.part.related_parts[rid].blob
+    with Image.open(io.BytesIO(picture)) as bitmap:
+        assert bitmap.size == (640, 400)
+        assert bitmap.getpixel((1, 1)) == pytest.approx((200, 120, 40), abs=4)
+
+
+@pytest.mark.parametrize("request_text,free", [
+    (REQUEST, True),
+    ("Crée une présentation sur les jardins avec un beau visuel.", False),
+    ("Crée un Word avec la précédente image sans générer une illustration.", False),
+])
+def test_stale_paid_tool_call_cannot_spend_without_permission(monkeypatch, provider, request_text, free):  # noqa: F811
+    prompts, receipts, _ = _chat(monkeypatch, provider, request_text,
+                                 [GENERATE, "Aucune image créée."], free=free)
+    assert "generate_image" not in prompts[0]["tools"]
+    assert not provider.seen and not any(r.get("images") for r in receipts)
+
+
+def test_no_repeat_on_timeout_or_substitution_by_old_picture(monkeypatch, provider, tmp_path):  # noqa: F811
+    from birds.harness import deckcode
+    from tests.test_word_chat_images import context, earlier
+
+    prompts, receipts, _ = _chat(monkeypatch, provider, REQUEST, [GENERATE, AGAIN, "Image indisponible."], failed=True)
+    assert "generate_image" not in prompts[1]["tools"]
+    assert len(provider.seen) == 1 and not any(r.get("images") for r in receipts)
+    ctx = context(tmp_path)
+    name = earlier(tmp_path)
+    assert deckcode._latest_picture(ctx) == name
+    ctx.office_illustration = True
+    assert not deckcode._latest_picture(ctx)
+
+
+def test_wrong_media_id_in_the_manifest_does_not_confirm_an_illustration(tmp_path):
+    from birds.harness import deckcode, guard
+    from tests.test_word_chat_images import context, current
+
+    ctx = context(tmp_path)
+    ctx.office_illustration = True
+    name = current(ctx)
+    media = [({"alias": name, "kind": "generated", "id": "img1"}, b"")]
+    with pytest.raises(guard.ToolError, match="not embedded"):
+        deckcode.check_illustration(ctx, media, {"images": [{"id": "img2"}]}, "make_word")

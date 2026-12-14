@@ -68,13 +68,16 @@ const ratio = (a, b) => {
   const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
   return (x + 0.05) / (y + 0.05);
 };
-const BG = { corporate: "FFFFFF", modern: "FFFFFF", warm: "FFFCF8", forest: "FBFCF8", night: "0F1424" };
+const css = readFileSync(new URL("../../birds/web/static/canvas.css", import.meta.url), "utf8");
+const BG = Object.fromEntries([...css.matchAll(/\.cvt-([a-z]+)\s*\{[^}]*?--d-bg:\s*#([0-9a-f]{6})/gi)]
+  .map(([, theme, value]) => [theme, value.toUpperCase()]));
 
 test("every series colour of every theme reads against its slide (≥ 3:1), the five a pie may use", () => {
   const src = readFileSync(new URL("../../birds/web/static/canvas.js", import.meta.url), "utf8");
   const block = src.slice(src.indexOf("const PALETTES = {"), src.indexOf("};", src.indexOf("const PALETTES = {")));
   const themes = [...block.matchAll(/(\w+): \[([^\]]+)\]/g)].map((m) => [m[1], m[2].match(/[0-9A-F]{6}/g)]);
-  assert.equal(themes.length, 5);
+  assert.equal(themes.length, 20);
+  assert.deepEqual(Object.keys(BG).sort(), themes.map(([theme]) => theme).sort());
   for (const [theme, colors] of themes)
     for (const c of colors.slice(0, 5))
       assert.ok(ratio(c, BG[theme]) >= 3, `${theme} ${c}: ${ratio(c, BG[theme]).toFixed(2)}:1 on ${BG[theme]}`);

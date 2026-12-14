@@ -12,7 +12,7 @@ const html = `<!doctype html><meta name="viewport" content="width=device-width, 
   <div class="app"><div class="main"><header class="top"></header><div id="conversation"></div></div></div>
   <div id="toasts"></div><span id="md-slot"><button id="md-button"></button></span>`;
 
-async function scenario(browser, width, height, lang, theme, capacity = "") {
+async function scenario(browser, width, height, lang, theme, capacity = "", cloud = null) {
   const page = await browser.newPage({ viewport: { width, height }, isMobile: width < 600, hasTouch: width < 600 });
   const errors = [], sent = [], settings = new Set(), models = [];
   let reject = true, packages = true;
@@ -36,11 +36,29 @@ async function scenario(browser, width, height, lang, theme, capacity = "") {
         etag:"e2", name:"Atelier", kind:"dedicated", mode:"online", public_web:web, package_access:web ? packages : undefined, state:"unavailable", issue:"model",
       } } });
       return route.fulfill({ json: { v: 1, environment: { etag: "e1", name: "Atelier", kind: "dedicated", mode: "online",
-        place: "Atelier", state: "ready", network: { level: "none", declared: "none",
+        place: "Atelier", state: cloud?.idle ? "none" : "ready", network: { level: "none", declared: "none",
           registries: lang === "en" ? ["npm", "pypi"] : [] }, public_web: web,
           package_access:web ? packages : req.postDataJSON().project === noWeb ? false : undefined } } });
     }
+    if (url.pathname === "/api/session/environment") {
+      assert.equal(req.method(), "POST");
+      assert.equal(req.headers()["x-session-test"], "1");
+      for (const key of ["x-bird-token", "x-bird-endpoint", "x-bird-model"]) assert.ok(!(key in req.headers()));
+      const body = req.postDataJSON();
+      if (!cloud) {
+        assert.deepEqual(body, { project: body.project });
+        return route.fulfill({ status:404, json:{} });
+      }
+      if (!body.revision) {
+        assert.deepEqual(body, { project:id });
+        return route.fulfill({ json:cloud.data });
+      }
+      sent.push(body);
+      if (cloud.reject) return route.fulfill({status:cloud.reject, json:{ detail: { code:"invalid_secret", trace:cloud.key } }});
+      return route.fulfill({ json:cloud.data });
+    }
     if (url.pathname === "/api/session/public-web") {
+      assert.equal(cloud, null);
       assert.equal(req.method(), "POST");
       assert.equal(req.headers()["x-session-test"], "1");
       const body = req.postDataJSON();
@@ -58,7 +76,7 @@ async function scenario(browser, width, height, lang, theme, capacity = "") {
       path: path.join(process.env.SHOTS, width + "-" + label + ".png") });
   };
   await page.goto("http://bird.test");
-  await page.evaluate(async ({ id, theme, lang, capacity }) => {
+  await page.evaluate(async ({ id, theme, lang, capacity, idle }) => {
     const { state } = await import("/static/core.js");
     const { mountSessionPanel } = await import("/static/session-panel.js");
     document.documentElement.dataset.theme = theme;
@@ -70,16 +88,22 @@ async function scenario(browser, width, height, lang, theme, capacity = "") {
     state.view = "chat";
     const info = capacity ? { studio: { project: true, atelier_fallback: capacity, atelier_limit: 2 } }
       : lang === "en" ? { engine: true } : { studio: { project: true, atelier_fallback: "confirmation" } };
-    const turns = [{ role: "assistant", status: "done", steps: [{ info }] }];
+    const turns = idle ? [] : [{ role: "assistant", status: "done", steps: [{ info }] }];
     state.conv = { id: "c1", turns, repo: { id, name: "Châteaux de la Loire", branch: "main" } };
     mountSessionPanel({ headers: () => ({ "Content-Type":"application/json", "X-Session-Test":"1",
       "X-Bird-Token":"private", "X-Bird-Endpoint":"https://private.invalid", "X-Bird-Model":"local-test" }) });
-  }, { id, theme, lang, capacity });
+  }, { id, theme, lang, capacity, idle:cloud?.idle });
   const btn = page.locator('[data-key="env-web"]'), dialog = page.locator(".sp-web-modal");
   await page.locator("#btn-session").click();
   await btn.waitFor();
   await page.waitForFunction(() => getComputedStyle(document.querySelector(".sp-web-link")).display === "flex");
   const block = page.locator('[data-block="environment"]');
+  if (cloud) {
+    await privateSettings({ page, width, btn, dialog, sent, shot, cloud });
+    assert.deepEqual(errors, []);
+    await page.close();
+    return console.log("OK private workshop", width, lang);
+  }
   assert.match(await block.innerText(), lang === "fr" ? /Atelier · En ligne/ : /Atelier · Online/);
   const reason = { cap: /compte atteinte \(2\).*agent classique a pris le relais/, fleet: /All Workshops were busy.*classic agent took over/ };
   assert.match(await block.innerText(), reason[capacity] || (lang === "fr" ? /Agent classique avec confirmation/ : /Workshop agent/));
@@ -236,6 +260,148 @@ async function scenario(browser, width, height, lang, theme, capacity = "") {
   console.log("OK", width, lang, theme);
 }
 
+async function privateSettings({ page, width, btn, dialog, sent, shot, cloud }) {
+  const activate = el => width < 600 ? el.tap() : el.press("Enter");
+  const save = dialog.locator('[type="submit"]');
+  const alerts = dialog.locator('[role="alert"]');
+  const group = name => dialog.locator("#ec-" + name);
+  const open = async name => {
+    const section = group(name);
+    if (!await section.evaluate(el => el.open)) await activate(section.locator("summary"));
+    await section.locator(".ec-edit").waitFor();
+    return section;
+  };
+  const noLeak = async () => assert.equal(await page.evaluate(key =>
+    [document.body.innerText, document.documentElement.outerHTML, JSON.stringify(localStorage),
+      JSON.stringify(sessionStorage)].some(s => s.includes(key)), cloud.key), false);
+  const fits = async () => {
+    assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1 &&
+      [...el.querySelectorAll(".ec-body,summary,.ec-edit")].every(e => e.scrollWidth <= e.clientWidth + 1)));
+    assert.ok(await save.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
+  };
+  const project = {
+    revision:"version-1", ports:[3000], variables:["LOCALE"], secrets:[], secret_storage:true,
+    public_web:{mode:"auto", hosts:[], max_hosts:8}, package_access:true
+  };
+  cloud.data = project;
+  await activate(btn);
+  await dialog.locator("#ec-network").waitFor();
+  await fits();
+  await shot("private");
+  const net = await open("network");
+  assert.ok(await net.locator('[value="auto"]').isChecked(), "load latest policy before editing");
+  assert.match(await net.innerText(), /SSH/);
+  await fits();
+  await shot("private-network");
+  await net.locator('[value="ask"]').check();
+  await net.getByRole("checkbox").uncheck();
+  const ports = (await open("ports")).locator("input");
+  assert.equal(await ports.inputValue(), "3000");
+  for (const invalid of ["8080", "3000,3000", "65e3", "3000, 4000, 5000, 6000, 7000, 8000"]) {
+    await ports.fill(invalid);
+    await activate(save);
+    await alerts.waitFor();
+    assert.equal(sent.length, 0);
+    assert.ok(await ports.evaluate(el => el === document.activeElement));
+  }
+  await ports.fill("5173, 3000");
+  const vars = await open("variables");
+  await activate(vars.getByRole("button", {name:/Remplacer|Replace/}));
+  await vars.locator("input").fill("fr");
+  await activate(vars.locator(".ec-add"));
+  const addVar = vars.locator(".ec-row").last();
+  await addVar.locator("input").first().fill("AUTH_TOKEN");
+  await activate(save);
+  await alerts.waitFor();
+  assert.equal(sent.length, 0);
+  await addVar.locator("input").first().fill("REGION");
+  await addVar.locator("input").last().fill("Paris");
+  const secrets = await open("secrets");
+  assert.match(await secrets.innerText(), /avec le secret HTTP du projet|with the project HTTP secret/);
+  await activate(secrets.locator(".ec-add"));
+  await secrets.locator('[type="text"]').fill("METEO");
+  const url = secrets.locator('[type="url"]'), secret = secrets.locator('[type="password"]');
+  await url.fill("https://example.org/v1/data?token=invalid");
+  await secrets.locator("select").selectOption("x-api-key");
+  await activate(save);
+  await alerts.waitFor();
+  assert.equal(sent.length, 0);
+  const row = {name:"METEO", url:"https://example.org/v1/data", auth:"x-api-key"};
+  await url.fill(row.url);
+  await fits();
+  await shot("secret-entry");
+  cloud.key = "NOT-A-REAL-KEY.123";
+  await secret.fill(cloud.key);
+  cloud.reject = 400;
+  await activate(save);
+  await alerts.waitFor();
+  assert.match(await alerts.innerText(), /HTTPS/);
+  await noLeak();
+  await secret.fill(cloud.key);
+  cloud.reject = false;
+  cloud.data = { ...project, revision:"version-2", ports:[5173,3000], variables:["LOCALE","REGION"],
+    secrets:[row], package_access:false, public_web:{...project.public_web, mode:"ask"} };
+  const ref = await secret.elementHandle();
+  await activate(save);
+  await dialog.waitFor({state:"detached"});
+  assert.equal(await ref.evaluate(el => el.value), "");
+  assert.equal(sent.length, 2);
+  assert.deepEqual(sent[1], {project:id, revision:"version-1", ports:[5173,3000], variables:{LOCALE:"fr", REGION:"Paris"},
+    secrets:{METEO:{url:row.url, auth:row.auth, value:cloud.key}}, mode:"ask", hosts:[], packages:false});
+  await noLeak();
+  await activate(btn);
+  await dialog.waitFor();
+  await open("secrets");
+  assert.equal(await secret.count(), 0);
+  assert.match(await secrets.innerText(), /https:\/\/example.org\/v1\/data/);
+  await noLeak();
+  await fits();
+  await shot("saved-secret");
+  await activate(secrets.getByRole("button", {name:/Supprimer|Remove/}));
+  cloud.reject = 409;
+  await activate(save);
+  await alerts.waitFor();
+  assert.match(await alerts.innerText(), /ailleurs|elsewhere/);
+  assert.ok(await save.isDisabled());
+  await noLeak();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({state:"detached"});
+  cloud.reject = false;
+  cloud.data.secret_storage = false;
+  await activate(btn);
+  await dialog.waitFor();
+  await open("secrets");
+  assert.equal(await secrets.locator(".ec-add").count(), 0);
+  assert.equal(await secrets.getByRole("button", {name:/Remplacer|Replace/}).count(), 0);
+  await activate(secrets.getByRole("button", {name:/Supprimer|Remove/}));
+  await open("variables");
+  await activate(vars.getByRole("button", {name:/REGION/}).last());
+  cloud.data = {...cloud.data, revision:"version-3", secrets:[], variables:["LOCALE"]};
+  await activate(save);
+  await dialog.waitFor({state:"detached"});
+  assert.deepEqual(sent.at(-1), {project:id, revision:"version-2", secrets:{METEO:null}, variables:{REGION:null}});
+  // The operator may disable the public reader independently of private settings.
+  delete cloud.data.public_web;
+  cloud.data.secret_storage = true;
+  await activate(btn);
+  await dialog.waitFor();
+  await open("network");
+  assert.equal(await dialog.getByRole("switch").count(), 0);
+  await open("secrets");
+  await activate(secrets.locator(".ec-add"));
+  await secret.fill(cloud.key);
+  const pending = await secret.elementHandle();
+  await page.evaluate(async () => {
+    const { state } = await import("/static/core.js");
+    state.conv = {id:"c-next", turns:[]};
+    document.dispatchEvent(new Event("bird:turn"));
+  });
+  await dialog.waitFor({state:"detached"});
+  assert.equal(await pending.evaluate(el => el.value), "");
+  assert.equal(sent.length, 4);
+  await noLeak();
+}
+
 async function summary(browser, width, lang, theme, sourcesOnly = false) {
   const root = new URL(process.env.BIRD_URL);
   assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(root.hostname));
@@ -351,6 +517,8 @@ async function summary(browser, width, lang, theme, sourcesOnly = false) {
   const executablePath = process.env.BROWSER_PATH || (fs.existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined);
   const browser = await chromium.launch({ executablePath });
   try {
+    await scenario(browser, 1440, 900, "fr", "light", "", {});
+    await scenario(browser, 360, 720, "en", "dark", "", {idle:true});
     if (process.env.BIRD_URL) {
       await summary(browser,1440,"fr","light");
       await summary(browser,360,"en","dark");

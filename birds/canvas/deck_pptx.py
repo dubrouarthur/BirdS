@@ -26,8 +26,8 @@ CW = W - 2 * M
 
 # one palette per theme: canvas.css (.cvt-<theme>) carries the same values (tests/test_canvas_decks.py)
 PALETTES: dict[str, dict[str, str]] = {k: tokens.pptx_palette(tokens.resolve({"base": k})[0])
-                                      for k in ("corporate", "forest", "warm", "night", "modern")}  # tokens.PRESETS
-HEAD_FONT = {"warm": "Georgia"}  # the others: Calibri (Carlito in the canvas, its metric twin)
+                                      for k in tokens.BASES}
+HEAD_FONT = {k: tokens.office_font(p["head_font"]) for k, p in tokens.PRESETS.items()}
 FONT = "Calibri"
 MONO = "Consolas"
 TITLE_MAX = 200  # dsl.MAX_TITLE: a slide title is never cut where the preview shows it whole

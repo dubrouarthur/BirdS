@@ -34,7 +34,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from birds.harness import guard
 from birds.harness import imagegen as IG
-from birds.web import cloud_pricing
 
 TTL_S = 30.0
 READ_TIMEOUT_S = 4.0
@@ -162,33 +161,35 @@ class EndpointBody(BaseModel):
     edit_price_micros: Rate | None = None
 
 
-def _check_margin(store: Endpoints, ep: IG.Endpoint) -> None:
-    """Check prices in effect, including either operation restored to its automatic rate.
-
-    clean_endpoint already enforces the local floor. A shared install also checks
-    the current BirdCloud bundles and top-up fees, without contacting the provider.
-    """
-    if store.rpc is None:
-        return
-    rates = _rate_defaults(ep) | ep.public()
-    pairs = [(rates[c], rates[p]) for c, p in IG.RATE_PAIRS if c in rates]
-    if not pairs:
-        return
-    try:
-        result = store.rpc("bird_cloud_pricing", {"op": "read", "p": {}})
-        if result.get("ok") is not True:
-            raise StoreUnavailable
-        book = cloud_pricing.StoredPrice.model_validate(result["pricing"])
-    except Exception:  # noqa: BLE001 - never echo database errors or accept an unverifiable price
-        raise StoreUnavailable from None
-    for cost, price in pairs:
-        if not cloud_pricing.image_margin(book, cost, price):
-            raise ValueError("image_margin")
-
-
 class FlagBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     enabled: bool
+
+
+def active_rates(store: Endpoints) -> list[dict[str, int]] | None:
+    """One MP per supported operation on the current chat route. Never persist or probe a provider."""
+    from .image_costs import route_cost
+
+    try:
+        stored = store.get(fresh=True)
+        if not store.reachable:
+            return None
+        if stored:
+            IG.clean_list(stored, resolve=False)  # malformed settings must not quote the fallback provider
+        active = IG.active()
+        if active is None:
+            return None if any(ep.enabled for ep in IG.endpoints()[0]) else []
+        rates = []
+        for editing, ep in ((False, active), (True, IG.edit_endpoint(active))):
+            if ep is None:
+                continue
+            estimate = route_cost(IG.ImageRoute.of(ep, is_edit=editing), 1024, 1024)
+            if estimate is None:
+                return None
+            rates.append({"cost_micros": estimate.cost_usd_micros, "price_micros": estimate.amount_micros})
+        return rates
+    except Exception:  # noqa: BLE001 - optional advisory data must never block the text catalogue
+        return None
 
 
 def _rate_defaults(ep: IG.Endpoint) -> dict:
@@ -262,15 +263,10 @@ def register(app, s, adm, accounts=None, *, api_error, audit, rpc=None, http_fac
         rows, _ = IG.endpoints()
         return [e.public() for e in rows]
 
-    def save(rows: list[dict], via: str, action: str, eid: str, *, previous=None, check_price=True) -> dict:
+    def save(rows: list[dict], via: str, action: str, eid: str, *, previous=None) -> dict:
         try:
             endpoints = IG.clean_list(rows, resolve=False)
-            if check_price:
-                _check_margin(store, next(e for e in endpoints if e.id == eid))
             clean = [e.public() for e in endpoints]
-        except StoreUnavailable:
-            audit(action, via, False, public={"endpoint": eid})
-            raise api_error(503, "unavailable", "could not verify pricing") from None
         except ValueError as e:
             audit(action, via, False, public={"endpoint": eid})
             raise bad(str(e)) from None
@@ -370,7 +366,7 @@ def register(app, s, adm, accounts=None, *, api_error, audit, rpc=None, http_fac
             raise closed()
         updated = [{**r, "enabled": body.enabled} if r["id"] == eid else r for r in rows]
         return save(updated, p["via"], "image_endpoint_on" if body.enabled else "image_endpoint_off", eid,
-                    previous=rows, check_price=body.enabled)
+                    previous=rows)
 
     @app.post("/api/admin/images/{eid}/default", include_in_schema=False)
     def admin_image_default(eid: str, request: Request) -> dict:
@@ -394,7 +390,7 @@ def register(app, s, adm, accounts=None, *, api_error, audit, rpc=None, http_fac
         if not any(r["id"] == eid for r in rows):
             raise closed()
         return save([r for r in rows if r["id"] != eid], p["via"], "image_endpoint_delete", eid,
-                    previous=rows, check_price=False)
+                    previous=rows)
 
     @app.post("/api/admin/images/reset", include_in_schema=False)
     def admin_images_reset(request: Request) -> dict:
@@ -470,7 +466,6 @@ MESSAGES = {
     "bad_provider": "the provider name is not valid for this kind",
     "bad_steps": "steps is a number from 0 to 100",
     "bad_rates": "specify a positive supplier cost and credit price together, or clear both",
-    "image_margin": "supplier cost must not exceed 17.8% of the credit price and BirdCloud must retain a 60% margin",
     "bad_flag": "enabled and default are true or false",
     "bad_list": "at most 12 endpoints",
     "duplicate_id": "this id is already used",

@@ -177,7 +177,6 @@
   margin-bottom: 4px;
 }
 .sub-cloud-example,
-.sub-cloud-margins,
 .sub-cloud-review {
   padding: 10px 12px;
   border-radius: var(--radius-s);
@@ -194,22 +193,6 @@
   gap: 6px;
   scroll-margin-block-end: 65px;
 }
-.sub-cloud-stats {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-  margin: 8px 0;
-  font-size: var(--fs-xs);
-  color: var(--muted);
-}
-.sub-cloud-stats > div { display: flex; flex-direction: column }
-.sub-cloud-stats dd {
-  margin: auto 0 0;
-  color: var(--ink);
-  font-size: var(--fs-m);
-  font-weight: 650;
-}
-.sub-cloud-margins summary,
 .sub-cloud-compare summary {
   cursor: pointer;
   font-weight: 550;
@@ -264,6 +247,8 @@
   font-size: var(--fs-xs);
 }
 .sub-cloud-model .sub-fields { gap: 8px 12px }
+.sub-cloud-model .sub-rate-pair { align-items:start }
+.sub-rate-net {color:var(--muted); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; font-size:var(--fs-xs)}
 .sub-cloud-model > .field, .sub-external { margin-block: 10px }
 .sub-external { display: grid; gap: 8px; min-width: 0 }
 .sub-external .sub-note { overflow-wrap: anywhere }
@@ -296,9 +281,8 @@
 .sub-cloud-model .sub-cloud-toggle:has(input:disabled) { cursor: default; color: var(--muted) }
 .sub-cloud-model .btn-quiet { margin-bottom: 8px }
 .sub-cloud-model input { scroll-margin-block: 64px }
-.sub-cloud-margins p + p { margin-top: 6px }
-.dialog.sub-dialog:has(.sub-cloud-margins) { padding-bottom: 0; scroll-padding-bottom: 76px }
-.sub-dialog:has(.sub-cloud-margins) .dialog-actions {
+.dialog.sub-dialog:has(.sub-cloud-editor) { padding-bottom: 0; scroll-padding-bottom: 76px }
+.sub-dialog:has(.sub-cloud-editor) .dialog-actions {
   bottom: 0;
   padding-block: 10px 14px;
   border-top: 1px solid var(--line);
@@ -502,7 +486,6 @@
   .sub-cloud .btn { flex: 1 }
   .sub-cloud-heading { justify-content: space-between }
   .sub-cloud-plans input { font-size: 16px }
-  .sub-cloud-stats dd { font-size: var(--fs-s) }
   .sub-header h2 { width: 100% }
   .sub-header .btn, .sub-dialog .dialog-actions .btn { flex: 1; padding-inline: 8px; white-space: normal }
   .sub-header .btn, .sub-root .btn, .sub-root summary, .sub-dialog .btn { min-height: 44px }
@@ -513,7 +496,7 @@
   .sub-dialog p.sub-note { font-size: var(--fs-xs) }
 }
 @media (max-width: 430px) {
-  .sub-cloud-model > .sub-fields > label:nth-child(-n + 2) { grid-column: 1 / -1 }
+  .sub-cloud-model > .sub-fields:not(.sub-rate-pair) > label:nth-child(-n + 2) { grid-column: 1 / -1 }
 }
 
 @media (min-width: 990px) {

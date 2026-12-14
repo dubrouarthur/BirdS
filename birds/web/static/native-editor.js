@@ -86,6 +86,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
   const {top,review,sync}=ribbon({L,box,controls,save,mode,slides,selectPage,back,forward});
   const structureState=structure({L,slides,controls,top,total,selected:()=>selected && current(selected),
     currentPage:()=>page,save:persist});
+  if (slides && source.theme) import("./native-themes.js").then(m=>m.mountTheme({top,L,source,edits,persist})).catch(()=>{});
   const info = h("div",{class:"ne-info",role:"status"});
   box.querySelector("header").after(top);
   box.append(info);
@@ -184,7 +185,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     const surface = stage.querySelector(".ne-slide"), image = surface?.querySelector(":scope > img");
     if (!image) return;
     image.hidden = dragging || Array.from(edits).some(([id,b]) =>
-      byId.get(id)?.page===page && ["x","y","w","h"].some(k=>k in b));
+      byId.get(id)?.page===page && ["x","y","w","h","fill"].some(k=>k in b));
     surface.classList.toggle("ne-shot",!image.hidden);
   }
   function restore(snapshot) {
@@ -260,7 +261,11 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
       clearTimeout(outlineTimer);
       outlineTimer=setTimeout(updateOutline,240);
     }
-    if (slides && !typingText) geometry();
+    if (slides && !typingText) {
+      geometry();
+      if ("fill" in patch) for (const [k,node] of nodes)
+        if (current(k).kind==="text") paint(node,current(k));
+    }
     refresh();
   }
   function paint(node,b,typingText=false){

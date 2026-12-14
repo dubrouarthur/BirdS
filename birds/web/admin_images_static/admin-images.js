@@ -3,7 +3,7 @@
 // The session is the console's cookie (HttpOnly); writes carry the X-Bird-Admin header. A key is never typed here:
 // an entry names the environment variable that holds it. Every node is built with textContent (no HTML from data).
 
-import { minimumImageDebit } from "/admin/assets/cloud-margin.js";
+import { minimumImageDebit, unitEconomics } from "/admin/assets/cloud-margin.js";
 
 const TEXT = {
   fr: {
@@ -29,13 +29,13 @@ const TEXT = {
     "provider.hint": "Inference Providers seulement ; vide : choisi automatiquement", "steps.hint": "0 : réglage du service",
     "license.hint": "affichée sous l'image, ex. Apache-2.0", enabled: "Activé", save: "Enregistrer", cancel: "Annuler",
     rates: "Tarifs par mégapixel", generation: "Création", retouching: "Retouche",
-    supplier: "Coût fournisseur (€)", credits: "Prix interne (crédits)",
-    "rates.hint": "En recharge, 1 crédit vaut 1 € TTC. Le minimum vise 60 % de marge sur 5 € après TVA, frais et réserve. Laissez les deux champs vides pour utiliser le tarif connu du fournisseur, s’il existe. Aucun paiement.",
-    "rates.auto": "Automatique si connu", "rates.min": "Minimum de {n} crédits pour ce coût.",
+    supplier: "Coût fournisseur (€ HT)", credits: "Prix interne (crédits)",
+    "rates.hint": "En recharge, 1 crédit vaut 1 € TTC (TVA 20 %). Le prix suggéré correspond à 3 fois le coût HT. Vous pouvez choisir un autre tarif ou laisser les deux champs vides pour utiliser celui du fournisseur, s’il est connu.",
+    "rates.auto": "Automatique si connu", "rates.suggestion": "Suggestion pour 60 % de marge · {n} crédits",
+    "rates.margin": "Marge brute HT en recharge · {n}",
     "rates.reuse": "La configuration du fournisseur a changé. Conserver les anciens tarifs personnalisés pour cette nouvelle configuration ?",
-    "rates.summary": "{cost} € · {price} crédits / MP",
+    "rates.summary": "{cost} € HT · {price} crédits / MP",
     "e.bad_rates": "Renseignez le coût et le prix ensemble, entre 0,000001 et 100, avec 6 décimales au plus.",
-    "e.image_margin": "Vérifiez le minimum indiqué et les marges des offres BirdCloud.",
     saved: "Enregistré.", "signed_out": "Connectez-vous d'abord à la console.", "signin": "Ouvrir la console", closed: "Console fermée.",
     "e.no_key": "La variable {key_env} n'est pas définie sur cette instance : ajoutez la clé dans l'environnement du serveur.",
     "e.auth": "Le service a refusé la clé (vérifiez la variable et ses droits).", "e.busy": "Le service est saturé ou limite le débit. Réessayez dans un instant.",
@@ -76,13 +76,13 @@ const TEXT = {
     "provider.hint": "Inference Providers only; empty: chosen automatically", "steps.hint": "0: the service's setting",
     "license.hint": "shown under the picture, e.g. Apache-2.0", enabled: "Enabled", save: "Save", cancel: "Cancel",
     rates: "Rates per megapixel", generation: "Generation", retouching: "Editing",
-    supplier: "Supplier cost (€)", credits: "Internal price (credits)",
-    "rates.hint": "On top-ups, 1 credit is €1 including VAT. The minimum targets 60% on €5 after VAT, fees and reserve. Leave both fields blank to use the provider rate when known. No payment is taken.",
-    "rates.auto": "Automatic if known", "rates.min": "Minimum of {n} credits for this cost.",
+    supplier: "Supplier cost (€ excl. VAT)", credits: "Internal price (credits)",
+    "rates.hint": "On top-ups, 1 credit is €1 including 20% VAT. The suggested price is 3 times the cost before VAT. Choose any other price or leave both fields blank to use the provider rate when known.",
+    "rates.auto": "Automatic if known", "rates.suggestion": "Suggested for a 60% margin · {n} credits",
+    "rates.margin": "Gross margin on top-ups, excl. VAT · {n}",
     "rates.reuse": "The provider settings have changed. Keep the existing custom rates for this new configuration?",
-    "rates.summary": "€{cost} · {price} credits / MP",
+    "rates.summary": "€{cost} excl. VAT · {price} credits / MP",
     "e.bad_rates": "Enter both cost and price between 0.000001 and 100, with up to 6 decimal places.",
-    "e.image_margin": "Check the indicated minimum and the margins on BirdCloud plans.",
     saved: "Saved.", "signed_out": "Sign in to the console first.", "signin": "Open the console", closed: "Console closed.",
     "e.no_key": "The variable {key_env} is not set on this instance: add the key to the server's environment.",
     "e.auth": "The service refused the key (check the variable and its rights).", "e.busy": "The service is busy or rate-limited. Try again shortly.",
@@ -206,8 +206,12 @@ function endpointCard(ep) {
       ep.kind === "hf_providers" && fact(t("provider"), ep.provider || t("auto")),
       fact(t("steps"), ep.steps ? String(ep.steps) : t("steps.auto")),
       ep.license && fact(t("license"), ep.license),
-      rates.map(([key, cost, price]) => ep[cost] && fact(t(key),
-        t("rates.summary", { cost: decimal(ep[cost]), price: decimal(ep[price]) }))),
+      rates.map(([key, cost, price]) => {
+        const row = ep[cost] ? ep : ep.rate_defaults;
+        if (!row?.[cost] || !row[price]) return null;
+        return fact(t(key), t("rates.summary", { cost: decimal(row[cost]), price: decimal(row[price]) }) +
+          " · " + marginText(row[cost], row[price]));
+      }),
     ),
     resultNode(ep),
     h(
@@ -269,6 +273,13 @@ function micros(value) {
   return amount > 0n && amount <= 100000000n ? Number(amount) : false;
 }
 
+function marginText(cost, rate) {
+  const value = unitEconomics(cost, rate)?.grossMargin;
+  if (!Number.isFinite(value)) return "";
+  const n = new Intl.NumberFormat(state.lang, { style: "percent", maximumFractionDigits: 2 }).format(value);
+  return t("rates.margin", { n });
+}
+
 function ratesPanel(ep) {
   return h("section", { class: "img-prices", "aria-labelledby": "img-price-title" },
     h("h3", { id: "img-price-title", text: t("rates") }),
@@ -277,15 +288,22 @@ function ratesPanel(ep) {
       const input = (name, label) => field(name, t(label), "", decimal(ep[name]), {
         inputmode: "decimal", type: "text", placeholder: decimal(ep.rate_defaults?.[name]) || t("rates.auto"),
       });
-      const supplier = input(cost, "supplier");
-      const note = h("span", { class: "hint", role: "status" });
+      const supplier = input(cost, "supplier"), credits = input(price, "credits");
+      const note = h("div", { role: "status" });
+      const group = h("fieldset", {}, h("legend", { text: t(key) }), supplier, credits, note);
       const update = () => {
-        const n = micros(supplier.querySelector("input").value);
-        note.textContent = n ? t("rates.min", { n: decimal(minimumImageDebit(n)) }) : "";
+        const a = supplier.querySelector("input"), b = credits.querySelector("input");
+        const automatic = !a.value.trim() && !b.value.trim();
+        const n = micros(automatic ? a.placeholder : a.value);
+        const rate = micros(automatic ? b.placeholder : b.value);
+        note.replaceChildren();
+        if (n && rate) note.append(h("div", { text: marginText(n, rate) }));
+        if (n) note.append(h("div", { class: "hint",
+          text: t("rates.suggestion", { n: decimal(minimumImageDebit(n)) }) }));
       };
-      supplier.addEventListener("input", update);
+      group.addEventListener("input", update);
       update();
-      return h("fieldset", {}, h("legend", { text: t(key) }), supplier, input(price, "credits"), note);
+      return group;
     })),
   );
 }
@@ -295,9 +313,12 @@ function formNode() {
   if (!f) return null;
   const ep = f.ep || {};
   const clearExamples = ({ target }) => {
+    const error = document.getElementById("img-form-error");
+    if (target.closest(".img-prices") && error.textContent === t("e.bad_rates")) error.hidden = true;
     if (!routeFields.includes(target.name)) return;
     for (const [, cost, price] of rates) {
       for (const key of [cost, price]) target.form.elements.namedItem(key).placeholder = t("rates.auto");
+      target.form.elements.namedItem(cost).closest("fieldset").dispatchEvent(new Event("input"));
     }
   };
   const kinds = h(
@@ -404,7 +425,6 @@ async function submit(event) {
     const a = micros(fd.get(cost)), b = micros(fd.get(price));
     if (a === false || b === false || (a === null) !== (b === null))
       return fail("bad_rates", !a ? cost : price);
-    if (a && b < minimumImageDebit(a)) return fail("image_margin", price);
     if (a || state.form?.ep?.[cost]) {
       body[cost] = a;
       body[price] = b;

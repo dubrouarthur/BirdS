@@ -1881,17 +1881,22 @@ def insert_chips(what: str, kind: str, lang: str) -> list[dict]:
     return [{"label": a, "prompt": b} for a, b in steps]
 
 
-def turn_message(p: Plan, user_sent: str, lang: str) -> str:
+def turn_message(p: Plan, user_sent: str, lang: str, *, attached: bool = False) -> str:
     """The user message the model gets on a canvas turn: the user's words, then the format or the outline."""
     lg = _lang2(lang)
+    direction = ""
+    if p.mode == "create" and p.kind == "deck" and not (p.base or p.redo or attached):
+        from . import deck_directions
+
+        direction = deck_directions.suggest(user_sent, lg)
     if p.mode == "create" and p.free and p.kind in ("deck", "doc"):
         from . import free
 
-        return user_sent + "\n\n" + free.spec_text(p.kind, lg)
+        return user_sent + "\n\n" + free.spec_text(p.kind, lg) + direction
     if p.mode == "create":
         free_code = p.kind == "code" and p.kit is not None and bool(p.kit.get("free") or p.kit.get("open"))
         spec = CODE_FREE_SPEC if free_code else SPEC["diagram" if p.kind == "diagram" else p.kind]
-        out = user_sent + "\n\n" + spec[lg]
+        out = user_sent + "\n\n" + spec[lg] + direction
         if p.kind == "code" and p.kit is not None:
             from . import codekit
 

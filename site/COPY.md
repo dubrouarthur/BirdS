@@ -649,7 +649,7 @@ Conçus en France
 
 Bird35B et Bird 4B
 
-Deux modèles d’IA pour vos documents, vos e‑mails et votre code, conçus pour limiter la consommation électrique.
+Nos modèles d’IA pour vos documents et votre code sont conçus pour limiter la consommation électrique et rapprocher l’IA des énergies renouvelables.
 
 Bird35B · 35 milliards de paramètres, dont environ 3 milliards actifs par jeton.
 
@@ -683,7 +683,7 @@ Designed in France
 
 Bird35B and Bird 4B
 
-Two AI models for documents, email and code, designed to keep electricity use low.
+Our AI models for documents and code are designed to keep electricity use low and bring AI closer to renewable energy sources.
 
 Bird35B · 35 billion parameters, with about 3 billion active per token.
 

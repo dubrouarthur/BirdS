@@ -23,6 +23,8 @@ from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from birds.canvas.tokens import Theme as CanvasTheme
+
 from .. import accounts as accounts_mod
 from . import crypto
 from . import store as store_mod
@@ -148,7 +150,7 @@ class DefaultsPrefs(BaseModel):
     """Habits the person accepted as defaults (a proposal, then « Oui »): typed values only."""
 
     model_config = ConfigDict(extra="ignore")
-    theme_deck: Literal["corporate", "forest", "warm", "night"] | None = None
+    theme_deck: CanvasTheme | None = None
     reflexion: Literal["auto", "colibri", "hirondelle", "faucon", "chouette", "albatros"] | None = None
     prov: dict[Literal["theme_deck", "reflexion"], dict] = Field(default_factory=dict)
 

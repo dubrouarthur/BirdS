@@ -1,6 +1,8 @@
 // Strings of personal.js (custom instructions, temporary chat, pin and archive, read aloud), French first with
 // English parity (tests/js/personal.test.mjs). Merged into i18n.js's STRINGS at load, under the pz.* prefix.
 
+import { themeNames } from "./personal-data.js";
+
 export const PERSONAL_STRINGS = {
   fr: {
     "pz.set.title": "Personnalisation",
@@ -88,10 +90,7 @@ export const PERSONAL_STRINGS = {
     "pz.habits.remove.aria": "Retirer « {what} »",
     "pz.habits.reset": "Réinitialiser mes habitudes",
     "pz.habits.reset.done": "Habitudes réinitialisées dans ce navigateur.",
-    "pz.theme.corporate": "Entreprise",
-    "pz.theme.forest": "Forêt",
-    "pz.theme.warm": "Chaleureux",
-    "pz.theme.night": "Nuit",
+    ...themeNames("pz", "fr"),
     "pz.rf.hirondelle": "Hirondelle",
     "pz.rf.faucon": "Faucon",
     "pz.rf.chouette": "Chouette",
@@ -281,10 +280,7 @@ export const PERSONAL_STRINGS = {
     "pz.habits.remove.aria": "Remove “{what}”",
     "pz.habits.reset": "Reset my habits",
     "pz.habits.reset.done": "Habits reset in this browser.",
-    "pz.theme.corporate": "Corporate",
-    "pz.theme.forest": "Forest",
-    "pz.theme.warm": "Warm",
-    "pz.theme.night": "Night",
+    ...themeNames("pz", "en"),
     "pz.rf.hirondelle": "Swallow",
     "pz.rf.faucon": "Falcon",
     "pz.rf.chouette": "Owl",

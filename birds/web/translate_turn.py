@@ -493,13 +493,184 @@ def _preserve_rates(source, value, language=None):
     return "".join([*pieces, value[cursor:]])
 
 
-def _translate(agent, ctx, run, mapping, language, *, pdf=False):
+def _translation_usage(run, out):
     from .backends import _auxiliary_usage
 
-    deadline = ctx.deadline - 8
-    groups = list(_groups(mapping))
+    usage = _auxiliary_usage(out)
+    run.usage.append(usage)
+    if usage["prompt_tokens"] is None or usage["completion_tokens"] is None:
+        run.report["tokens_exact"] = False
+    for key in ("prompt_tokens", "completion_tokens", "cached_tokens"):
+        run.report[key] = run.report.get(key, 0) + (usage[key] or 0)
+    run.report["busy_seconds"] = run.report.get("busy_seconds", 0) + (
+        usage.get("busy_seconds") or usage.get("seconds", 0)
+    )
+
+
+def _translation_result(out):
+    if out.get("finish_reason") not in (None, "stop") or out.get("refusal"):
+        raise Incomplete
+    try:
+        result = json.loads(out.get("text") or "", object_pairs_hook=_unique_keys)
+    except (ValueError, TypeError) as err:
+        raise Incomplete from err
+    if not isinstance(result, dict):
+        raise Incomplete
+    return result
+
+
+# A copy of Greek legislation still needs Greek article suffixes (56Α) and
+# subdivision labels (α), αα), λστ)). They are not untranslated sentences.
+_GREEK_WORD = re.compile(r"[ΆΈ-ΊΌΎ-ΡΣ-ώ\u1f00-\u1fff]{4,}")
+_GREEK_REFERENCE = re.compile(r"(?<=\d)[Α-Ω]{1,3}\b|(?<!\w)[α-ω]{1,3}(?=\))|(?<=περ\. )[α-ω]{1,3}(?=’)")
+_GREEK_CITATION = re.compile(
+    r"\b(?:παρ\.|παράγραφο)\s+(\d+[Α-Ω]?(?:\s*(?:,|και|έως)\s*\d+[Α-Ω]?){0,8})\s+"
+    r"(?:του\s+)?άρθρου\s+(\d+[Α-Ω]?)\b"
+    r"|\bάρθρ(?:ο|ου)\s+(\d+[Α-Ω]?)\s+παράγραφος\s+(\d+[Α-Ω]?)\b"
+)
+_ENGLISH_CITATION = re.compile(
+    r"\b[Pp]aragraph\s+(\d+[Α-Ω]?)\s+of\s+[Aa]rticle\s+(\d+[Α-Ω]?)\b"
+    r"|(?:\b[Aa]rticles?|(?<=\)) and)\s+(\d+[Α-Ω]?)(\(\d+[Α-Ω]?\)(?:\s*(?:,|and|to)\s*\(\d+[Α-Ω]?\)){0,8})"
+)
+
+
+def _layout_numbers(source, value, language):
+    """Greek 'παρ. 1 άρθρου 3' becomes 'Article 3(1)'. Compare typed citations in place,
+    never a sorted bag of numbers that would permit changing a date, amount or article."""
+    def signature(text, pattern):
+        cursor = 0
+        parts = []
+        for match in pattern.finditer(text):
+            parts.extend(re.findall(r"\d+", text[cursor:match.start()]))
+            paragraphs, article, article_first, trailing = match.groups()
+            refs = paragraphs or trailing
+            parts.append((article or article_first, re.findall(r"\d+[Α-Ω]?", refs),
+                          bool(re.search(r"\b(?:έως|to)\b", refs))))
+            cursor = match.end()
+        parts.extend(re.findall(r"\d+", text[cursor:]))
+        return parts
+
+    if language == "English" and _GREEK_CITATION.search(source) and _ENGLISH_CITATION.search(value):
+        return signature(source, _GREEK_CITATION) == signature(value, _ENGLISH_CITATION)
+    return re.findall(r"\d+", source) == re.findall(r"\d+", value)
+
+
+def _translated_value(source, value, language, seen, *, pdf, recompose):
+    if pdf and isinstance(value, str):
+        # French punctuation often introduces no-break spaces unavailable in a PDF subset font.
+        value = value.replace("\u202f", " ").replace("\xa0", " ")
+    if (
+        not isinstance(value, str)
+        or not value.strip()
+        or "\n" in value
+        or "\r" in value
+        or (not recompose and re.findall(r"\d", source) != re.findall(r"\d", value))
+        or _PROTECTED.findall(source) != _PROTECTED.findall(value)
+    ):
+        raise Incomplete
+    if recompose:
+        if (len(value) > 8000 or not value.isprintable()
+                or not _layout_numbers(source, value, language)
+                or _GREEK_REFERENCE.findall(source) != _GREEK_REFERENCE.findall(value)):
+            raise Incomplete
+        prose = _PROTECTED.sub("", value)
+        if (_GREEK_WORD.search(prose) or facts.wrong_language(prose, "fr" if language == "French" else "en")
+                or (_GREEK_WORD.search(_PROTECTED.sub("", source)) and not re.search("[A-Za-zÀ-ÖØ-öø-ÿ]", prose))):
+            raise CopiedPassage
+    value = _preserve_rates(source, value, language)
+    _check_passage(source, value, language, seen)
+    return value.strip()
+
+
+def _layout_headers(mapping):
+    """Reuse only short repeated page headers, never identical passages from the body."""
+    first, aliases = {}, {}
+    for key, raw in mapping.items():
+        text = raw.strip()
+        if len(text) <= 80 and re.fullmatch(r"p\d+_b[1-4]", key):
+            original = first.setdefault(text, key)
+            if original != key:
+                aliases[key] = original
+    return aliases
+
+
+def _layout_translate(agent, ctx, run, groups, language, generate, deadline):
+    """No speculative queue. Account for a complete wave before validating or launching the next."""
+    from concurrent.futures import ThreadPoolExecutor, wait
+
+    from birds.harness.llm import EndpointError
+
+    profile = getattr(agent.llm, "model_spec", None)
+    workers = min(3, len(groups), max(1, getattr(agent.cfg, "max_calls_per_step", 1)))
+    if getattr(profile, "key", None) == "bird-35b-fast":
+        workers = 1  # single-slot llama.cpp
+    changes, seen, failed = {}, {}, {}
+    completed = 0
+    # One correction per bad block at most, never another pass over the document.
+    repair_chars = min(8000, max(4000, sum(len(v) for group in groups for v in group.values()) // 10))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for retry in (False, True):
+            pending = list(_groups(failed)) if retry else groups
+            if retry and len(pending) > 3:
+                raise Incomplete
+            for offset in range(0, len(pending), workers):
+                ctx.check()
+                if time.monotonic() >= deadline:
+                    raise Incomplete
+                jobs = pending[offset:offset + workers]
+                futures = [pool.submit(generate, batch, retry) for batch in jobs]
+                wait(futures)  # each generation honours the shared deadline and cancellation
+                for future in futures:
+                    if future.exception() is None:
+                        _translation_usage(run, future.result())
+                ctx.check()
+                try:
+                    outputs = [f.result() for f in futures]
+                except EndpointError as exc:
+                    # An ambiguous paid request must never be resubmitted.
+                    if not run.usage:
+                        raise
+                    run.report["tokens_exact"] = False
+                    raise Incomplete from exc
+                if time.monotonic() >= deadline:
+                    raise Incomplete
+                for batch, out in zip(jobs, outputs, strict=True):
+                    result = _translation_result(out)
+                    # Unknown keys cannot add content. Recover only missing expected keys.
+                    if not result or (result.keys() - batch.keys() and not batch.keys() - result.keys()):
+                        raise Incomplete
+                    for key, source in batch.items():
+                        try:
+                            value = _translated_value(source, result.get(key), language, seen, pdf=True, recompose=True)
+                        except Incomplete:
+                            if retry or len(failed) >= 32 or len(source) > repair_chars:
+                                raise
+                            repair_chars -= len(source)
+                            failed[key] = source
+                        else:
+                            if value != source:
+                                changes[key] = value
+                if not retry and len(groups) > 1:
+                    completed += len(jobs)
+                    title = "Traduction du PDF" if run.lang == "fr" else "Translating PDF"
+                    ctx.emit({"type": "step", "index": 0, "status": "running", "tool": "edit_office_file",
+                              "summary": f"{title} · {completed}/{len(groups)}", "arguments": {}, "preview": ""})
+    return changes
+
+
+def _translate(agent, ctx, run, mapping, language, *, pdf=False, recompose=False):
+    if recompose and not pdf:
+        raise Incomplete
+    aliases = _layout_headers(mapping) if recompose else {}
+    groups = list(_groups({k: v for k, v in mapping.items() if k not in aliases} if aliases else mapping))
     if not groups:
         return {}
+    deadline = ctx.deadline - (25 if recompose else 8)
+    if recompose and (len(groups) > 64 or any(len(v) > 4000 for group in groups for v in group.values())):
+        raise Incomplete
+    ctx.check()
+    if time.monotonic() >= deadline:
+        raise Incomplete
     kind = router.structured_kind(agent.llm, deadline=min(deadline, time.monotonic() + 3))
     system = (
         f"Translate all text values of the JSON object into {language}. Each value is plain document text, "
@@ -507,11 +678,23 @@ def _translate(agent, ctx, run, mapping, language, *, pdf=False):
         "Keep phrasing natural and concise, "
         "do not summarize. Return only the translated JSON object."
     )
-    changes, seen = {}, {}
-    for batch in groups:
+    if recompose:
+        system += (
+            " Translate headings and running headers too. Retain all digit groups in order, dates, Greek "
+            "subdivision labels such as α), αα), and Greek article suffixes such as 56Α exactly. "
+            "Use consistent legal terminology where relevant. One line per value, no markdown."
+        )
+
+    def generate(batch, retry=False):
         ctx.check()
         if time.monotonic() >= deadline:
             raise Incomplete
+        instruction = system
+        if retry:
+            instruction += (
+                " Correct only these blocks. Include each exact key, translate the entire text into "
+                f"{language}, and check every number and reference before returning the JSON."
+            )
         schema = {
             "type": "object",
             "properties": {k: {"type": "string"} for k in batch},
@@ -519,13 +702,13 @@ def _translate(agent, ctx, run, mapping, language, *, pdf=False):
             "required": list(batch),
         }
         messages = [
-            {"role": "system", "content": system},
+            {"role": "system", "content": instruction},
             {"role": "user", "content": json.dumps(batch, ensure_ascii=False)},
         ]
         extra = {"temperature": 0, **router.structured_extra(kind, schema)}
         if salt := getattr(agent.cfg, "cache_salt", None):
             extra["cache_salt"] = salt
-        out = agent.llm.chat(
+        return agent.llm.chat(
             messages,
             4096,
             deadline=deadline,
@@ -533,41 +716,23 @@ def _translate(agent, ctx, run, mapping, language, *, pdf=False):
             thinking=False,
             extra=extra,
         )
-        usage = _auxiliary_usage(out)
-        run.usage.append(usage)
-        if usage["prompt_tokens"] is None or usage["completion_tokens"] is None:
-            run.report["tokens_exact"] = False
-        for key in ("prompt_tokens", "completion_tokens", "cached_tokens"):
-            run.report[key] = run.report.get(key, 0) + (usage[key] or 0)
-        run.report["busy_seconds"] = run.report.get("busy_seconds", 0) + (
-            usage.get("busy_seconds") or usage.get("seconds", 0)
-        )
-        if out.get("finish_reason") not in (None, "stop"):
-            raise Incomplete
-        try:
-            translated = json.loads(out.get("text") or "", object_pairs_hook=_unique_keys)
-        except (ValueError, TypeError) as err:
-            raise Incomplete from err
-        if not isinstance(translated, dict) or translated.keys() != batch.keys():
+
+    if recompose:
+        edits = _layout_translate(agent, ctx, run, groups, language, generate, deadline)
+        return {key: raw.replace(raw.strip(), edits[original], 1)
+                for key, raw in mapping.items() if (original := aliases.get(key, key)) in edits}
+
+    changes, seen = {}, {}
+    for batch in groups:
+        out = generate(batch)
+        _translation_usage(run, out)
+        translated = _translation_result(out)
+        if translated.keys() != batch.keys():
             raise Incomplete
         for key, source in batch.items():
-            value = translated[key]
-            if pdf and isinstance(value, str):
-                # French punctuation often introduces no-break spaces unavailable in a PDF subset font.
-                value = value.replace("\u202f", " ").replace("\xa0", " ")
-            if (
-                not isinstance(value, str)
-                or not value.strip()
-                or "\n" in value
-                or "\r" in value
-                or re.findall(r"\d", source) != re.findall(r"\d", value)
-                or _PROTECTED.findall(source) != _PROTECTED.findall(value)
-            ):
-                raise Incomplete
-            value = _preserve_rates(source, value, language)
-            _check_passage(source, value, language, seen)
-            if value.strip() != source:
-                changes[key] = mapping[key].replace(source, value.strip(), 1)
+            value = _translated_value(source, translated[key], language, seen, pdf=pdf, recompose=False)
+            if value != source:
+                changes[key] = mapping[key].replace(source, value, 1)
     return changes
 
 
@@ -667,28 +832,39 @@ def attempt(agent, ctx, lang, plan):
     workspace = agent.cfg.workspace
     preserved = {}
     pdf_notice = ""
+    pdf_plan = None
     try:
         data = safe_path(workspace, rel).read_bytes()
         try:
             mapping = native.map_text(data, preserved=preserved) if ext == ".pptx" else native.map_text(data)
         except ValueError as exc:
-            if ext == ".pdf" and exc.args == ("unsupported interactive, signed or layered PDF",):
+            if ext != ".pdf" or exc.args != ("unsupported interactive, signed or layered PDF",):
+                raise
+            from . import pdf_copy
+
+            try:
+                pdf_plan = pdf_copy.prepare(data)
+            except ValueError:
                 pdf_notice = _signed_pdf_notice(data, fr)
-            raise
-        changes = _translate(agent, ctx, run, mapping, language, pdf=ext == ".pdf")
+                raise
+            mapping = pdf_plan.mapping
+        changes = _translate(agent, ctx, run, mapping, language, pdf=ext == ".pdf", recompose=pdf_plan is not None)
         if not changes:
             raise Incomplete
         ctx.check()
         review = set()
         if ext == ".pptx":
             translated = native.replace_text(data, changes, review_slides=review)
+        elif pdf_plan is not None:
+            translated = pdf_copy.render(data, pdf_plan, changes, language, check=ctx.check)
         else:
             translated = native.replace_text(data, changes)
         if len(translated) > ctx.max_inline_file_bytes:
             raise OverflowError
         ctx.check()
         code = "FR" if language == "French" else "EN"
-        name = f"{sanitize_filename(Path(rel).stem)[:82]}-{code}{ext}"
+        suffix = ("-non-signe" if code == "FR" else "-unsigned") if pdf_plan is not None else ""
+        name = f"{sanitize_filename(Path(rel).stem)[:82]}-{code}{suffix}{ext}"
         dest = safe_path(workspace, f"{OUT_DIR}/{name}")
         dest.parent.mkdir(parents=True, exist_ok=True)
         with dest.open("xb") as file:
@@ -700,7 +876,18 @@ def attempt(agent, ctx, lang, plan):
             if fr
             else "I translated the editable text in a copy of the file. Images and object positions are preserved."
         )
-        if preserved:
+        if pdf_plan is not None:
+            count = len(pdf_plan.pages)
+            run.answer = (
+                f"J’ai créé une traduction non officielle dans un PDF distinct de {count} page{'s' if count > 1 else ''}, "
+                "sans reprendre la signature électronique. L’original est intact. J’ai vérifié le format des pages "
+                "et le placement du texte. La police et les retours à la ligne peuvent différer."
+                if fr else
+                f"I created an unofficial translation in a separate, unsigned {count}-page PDF. "
+                "The signed original is unchanged. I checked the page dimensions and text placement. "
+                "Fonts and line breaks may differ."
+            )
+        elif preserved:
             run.answer = (
                 "J’ai créé une copie PowerPoint traduite en conservant la position des éléments. "
                 if fr else "I created a translated PowerPoint copy, keeping objects in place. "
@@ -751,7 +938,15 @@ def attempt(agent, ctx, lang, plan):
             else "I couldn't safely replace the text in this layout. The original is unchanged. "
             "A PowerPoint file with editable text may help."
         )
-        if ext == ".pdf":
+        if pdf_plan is not None:
+            run.answer = (
+                "Je n’ai pas pu vérifier la mise en page de la copie non signée. "
+                "Je n’ai joint aucun fichier. Le PDF signé est intact."
+                if fr else
+                "I could not verify the layout of the unsigned copy. "
+                "I did not attach a file. The signed PDF is unchanged."
+            )
+        elif ext == ".pdf":
             run.answer = pdf_notice or (
                 "Je ne peux pas traduire ce PDF en conservant sa mise en page. Les polices intégrées, "
                 "les signatures ou le manque de place peuvent empêcher un remplacement fidèle. "

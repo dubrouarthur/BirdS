@@ -836,6 +836,11 @@ def test_static_payload_budget():
     structure = {STATIC_DIR / name for name in ("native-structure.js","native-structure.css")}
     assert sum(p.stat().st_size for p in structure) < 7_500
     revisions |= structure
+    # Extra controls only when opening a recognised Bird PowerPoint file.
+    native_themes = {STATIC_DIR / name for name in ("native-themes.js", "native-themes.css")}
+    assert sum(p.stat().st_size for p in native_themes) < 5_000
+    assert "native-themes.js" not in assets.static_graph("app.js")
+    revisions |= native_themes
     paper = STATIC_DIR / "native-paper.js"
     assert paper.stat().st_size < 2_000
     revisions.add(paper)
@@ -875,6 +880,28 @@ def test_static_payload_budget():
     web_settings = {STATIC_DIR / name for name in ("env-settings.js", "env-settings.css")}
     assert sum(p.stat().st_size for p in web_settings) < 10_500
     revisions |= web_settings
+    # Cloud controls load after the environment request, even inside Session. The canvas and
+    # charts can load on demand or during idle time, but never block the chat or its engine.
+    cloud = {STATIC_DIR / name for name in ("env-cloud.js", "env-cloud.css")}
+    canvas = {STATIC_DIR / name for name in ("canvas.js", "canvas.css", "charts2.js")}
+    labels = STATIC_DIR / "canvas-i18n.js"
+    assert sum(p.stat().st_size for p in cloud) <= 16_000
+    assert sum(p.stat().st_size for p in canvas) <= 470_000
+    assert labels.stat().st_size <= 39_241
+    optional = cloud | canvas | {labels}
+    names = {p.name for p in optional}
+    for entry in ("app.js", *assets.ENGINE, "session-panel.js", "env-settings.js"):
+        assert names.isdisjoint(assets.static_graph(entry)), entry
+    startup = assets.index_html()
+    assert not {name for name in names if name in startup}
+    css = assets.bundle_css() + (STATIC_DIR / assets.CRITICAL).read_text()
+    assert not {name for name in names if name.endswith(".css") and name in css}
+    lazy = (STATIC_DIR / "lazy.js").read_text()
+    assert 'import("./canvas.js")' in lazy and 'sheet("canvas.css")' in lazy
+    assert {"charts2.js", labels.name} <= set(assets.static_graph("canvas.js"))
+    settings = (STATIC_DIR / "env-settings.js").read_text()
+    assert 'import("./env-cloud.js")' in settings and 'sheet("env-cloud.css"' in settings
+    revisions |= optional
     # History and plan details load on demand in the signed-in account panel only.
     consumption = {STATIC_DIR / name for name in ("consumption.js", "consumption.css")}
     assert sum(p.stat().st_size for p in consumption) < 14_000
@@ -1332,7 +1359,9 @@ def test_static_payload_budget():
     # Cache and on-demand ZIP code now have separate limits above. Lower
     # the remaining ceiling to account for the original 10.6 kB of storage.
     # Move 5 kB to Studio and 6.5 kB to the on-demand arena above.
-    assert total < 5_012_000, f"static payload is {total} bytes"
+    # Move the original 454,940 bytes of canvas and charts and 39,241 bytes of translations
+    # into the deferred budgets above. No extra headroom for the first screen.
+    assert total < 4_517_819, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

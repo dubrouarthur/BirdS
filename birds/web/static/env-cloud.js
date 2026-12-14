@@ -1,0 +1,220 @@
+// Only loaded for a private project. The server returns names and destinations, never values.
+import { h, icon } from "./core.js";
+
+const field = (label, input) => h("label", { class: "ec-field" }, label, input);
+const note = text => h("p", { text });
+const control = (type, maxlength, placeholder = "") => h("input", {
+  type, maxlength, dir: "ltr", spellcheck: "false", autocapitalize: "none", placeholder,
+  autocomplete: type === "password" ? "new-password" : "off",
+});
+const clear = root => root.querySelectorAll(".ec-field input").forEach(input => { input.value = ""; });
+const namePattern = /^[A-Z][A-Z0-9_]{0,63}$/;
+const endpoint = /^https:\/\/[a-z0-9.-]+\.[a-z]+(?:\/[a-zA-Z0-9_.~-]+)*\/?$/;
+
+export function mount({ dialog, form, error, data, T }) {
+  const t = (fr, en) => document.documentElement.lang === "en" ? en : fr;
+  const empty = t("Aucun", "None");
+  const errors = {
+    conflict: t("Réglages modifiés ailleurs. Fermez puis rouvrez ce panneau.", "Settings changed elsewhere. Close and reopen this panel."),
+    invalid_ports: t("Jusqu’à 5 ports distincts de 1024 à 65535, sauf 3128, 8080 et 47613.",
+      "Use up to 5 different ports from 1024 to 65535, except 3128, 8080 and 47613."),
+    invalid_variable: t("Utilisez un nom non réservé en majuscules et une valeur non sensible.",
+      "Use an uppercase, non-reserved name and a non-sensitive value."),
+    invalid_secret: t("Vérifiez le nom en majuscules, l’adresse HTTPS unique et la clé sans espace.",
+      "Check the uppercase name, unique HTTPS address and key without spaces."),
+    secret_storage: t("Le stockage sécurisé est indisponible.", "Secure storage is unavailable."),
+  };
+  function fail(code, input) {
+    error.hidden = false;
+    error.textContent = Object.hasOwn(errors, code) ? errors[code] : T("web.error");
+    if (input) {
+      input.closest("details").open = true;
+      input.setAttribute("aria-invalid", "true");
+      input.focus();
+    }
+    return null;
+  }
+
+  const body = h("div", { class: "ec-body" });
+  function section(id, symbol, heading, ...children) {
+    const status = h("span");
+    const box = h("details", { class: "ec-box", id, name: "workshop-group" },
+      h("summary", {}, icon(symbol), h("strong", { text: heading }), status, icon("chevron")),
+      h("div", { class: "ec-edit" }, children));
+    body.append(box);
+    box.addEventListener("toggle", () => { if (box.open) body.scrollTop += box.offsetTop - body.offsetTop; });
+    return status;
+  }
+
+  dialog.classList.add("ec-dialog");
+  dialog.addEventListener("close", () => clear(body), { once: true });
+  form.noValidate = true;
+  form.autocomplete = "off";
+  form.querySelector("h2").textContent = T("web.manage");
+  const toggle = form.querySelector('[role="switch"]');
+  if (toggle) toggle.setAttribute("aria-labelledby", "ec-reader");
+  const network = section("ec-network", "read_page", t("Accès au réseau", "Network access"),
+    toggle && h("div", { class: "modal-head" }, h("strong", { id: "ec-reader", text: T("web.title") }), toggle),
+    [...form.children].filter(el => el.matches("fieldset, p:not([role]), label")),
+    note(t("Accès SSH indisponible.", "SSH access is unavailable.")));
+  function mode() {
+    network.textContent = !toggle ? "npm + PyPI" : toggle.getAttribute("aria-checked") === "false"
+      ? T("web.off") : T(form.elements.mode.value === "hosts" ? "web.hosts.title" : "web." + form.elements.mode.value);
+  }
+  toggle?.addEventListener("click", () => queueMicrotask(mode));
+  body.addEventListener("change", mode);
+
+  const ports = control("text", 60, "3000, 5173");
+  ports.value = data.ports.join(", ");
+  const portCount = section("ec-ports", "monitor", t("Aperçus HTTP", "HTTP previews"),
+    note(t("Ports locaux de la machine privée, sans accès public. Le premier définit PORT pour les prochaines commandes.",
+      "Local ports on the private machine, without public access. The first sets PORT for future commands.")),
+    field(t("Ports séparés par des virgules", "Comma-separated ports"), ports));
+  portCount.textContent = ports.value || empty;
+  ports.addEventListener("input", () => { portCount.textContent = ports.value.trim() || empty; });
+
+  function entries(secret) {
+    const key = secret ? "secrets" : "variables";
+    const max = secret ? 8 : 20;
+    const available = !secret || data.secret_storage;
+    const list = h("div", { class: "ec-list" });
+    const add = h("button", { class: "btn ec-add", type: "button", onclick: () => row() },
+      icon("plus"), secret ? t("Ajouter un secret", "Add secret") : t("Ajouter une variable", "Add variable"));
+    const count = section("ec-" + key, secret ? "shield" : "terminal",
+      secret ? t("Secrets HTTP", "HTTP secrets") : t("Variables d’environnement", "Environment variables"),
+      note(secret ? t("Sur demande uniquement, Bird joint la clé au GET vers l’URL exacte si l’accès Web le permet. La clé reste hors du terminal et du chat.",
+        "Only on request, Bird adds the key to a GET to the exact URL if allowed by your web settings. The key stays outside the terminal and chat.")
+        : t("Visibles par les commandes du projet. N’y mettez aucune clé ni aucun mot de passe.",
+          "Visible to project commands. Do not enter keys or passwords.")),
+      secret && h("p", { class: "ec-example", text: t("« Lis https://api.example.org/v1/data avec le secret HTTP du projet »",
+        "“Fetch https://api.example.org/v1/data with the project HTTP secret”") }),
+      list, available ? add : note(errors.secret_storage));
+    const rows = new Set();
+    function sync() {
+      const n = [...rows].filter(r => !r.deleted).length;
+      add.disabled = n >= max;
+      count.textContent = n + " / " + max;
+    }
+    function row(saved) {
+      const name = saved && (secret ? saved.name : saved);
+      const box = h("div", { class: "ec-row" });
+      const entry = { name, saved };
+      rows.add(entry);
+      list.append(box);
+      function show(edit = false, deleted = false) {
+        clear(box);
+        entry.deleted = deleted;
+        entry.edit = edit;
+        const buttons = h("div", { class: "ec-actions" });
+        function button(label, fn) {
+          buttons.append(h("button", { type: "button", class: "btn btn-quiet", text: label,
+            "aria-label": name ? label + " " + name : label, onclick: fn }));
+        }
+        box.replaceChildren();
+        box.classList.toggle("ec-deleted", deleted);
+        if (saved) {
+          const info = h("div", {}, h("bdi", { text: name }));
+          if (secret && !edit) info.append(note(saved.url + " · " + (saved.auth === "bearer" ? "Bearer" : "X-API-Key")));
+          box.append(info);
+        }
+        if (edit) {
+          if (!name) {
+            entry.key = control("text", 64, secret ? "MON_API" : "LOCALE");
+            box.append(field(t("Nom", "Name"), entry.key));
+          }
+          if (secret) {
+            entry.url = control("url", 400, "https://api.example.org/v1/data");
+            entry.url.value = saved?.url || "";
+            entry.auth = h("select", {}, h("option", { value: "bearer", text: "Authorization · Bearer" }),
+              h("option", { value: "x-api-key", text: "X-API-Key" }));
+            entry.auth.value = saved?.auth || "bearer";
+            box.append(field(t("URL exacte, sans paramètres", "Exact URL without parameters"), entry.url),
+              field(t("En-tête HTTP", "HTTP header"), entry.auth));
+          }
+          entry.value = control(secret ? "password" : "text", secret ? 1500 : 500);
+          box.append(field(secret ? t("Clé", "Key") : t("Valeur", "Value"), entry.value));
+          (entry.key || entry.value).focus();
+        }
+        if (edit || deleted) {
+          button(t("Annuler", "Cancel"), () => {
+            if (saved) { show(); box.querySelector("button").focus(); }
+            else { clear(box); box.remove(); rows.delete(entry); sync(); add.focus(); }
+          });
+        } else {
+          if (available) button(t("Remplacer", "Replace"), () => show(true));
+          button(t("Supprimer", "Remove"), () => { show(false, true); box.querySelector("button").focus(); });
+        }
+        box.append(buttons);
+        sync();
+      }
+      show(!saved);
+    }
+    data[key].forEach(row);
+    sync();
+    return patch => {
+      const seen = new Set(), urls = new Set(), values = {};
+      for (const r of rows) {
+        if (r.deleted) { values[r.name] = null; continue; }
+        const name = r.name || r.key.value.trim();
+        const code = secret ? "invalid_secret" : "invalid_variable";
+        if (!namePattern.test(name) || seen.has(name) || seen.size >= max || Object.hasOwn(values, name)) return fail(code, r.key);
+        seen.add(name);
+        if (secret) {
+          const url = r.edit ? r.url.value : r.saved.url;
+          if (!endpoint.test(url) || /\/\.{1,2}(\/|$)/.test(url) || urls.has(url)) return fail(code, r.url);
+          urls.add(url);
+        }
+        if (!r.edit) continue;
+        const value = r.value.value;
+        if (secret) {
+          if (!/^[!-~]{1,1500}$/.test(value) || r.url.value.includes(value) || name === value) return fail(code, r.value);
+          values[name] = { url: r.url.value, auth: r.auth.value, value };
+        } else {
+          if (/^PORT$|KEY|TOKEN|SECRET|PASSWORD|PASS|AUTH|CREDENTIAL/.test(name)) return fail(code, r.key);
+          values[name] = value;
+        }
+      }
+      if (Object.keys(values).length) patch[key] = values;
+      return true;
+    };
+  }
+  const secrets = entries(true), variables = entries(false);
+  form.insertBefore(body, error);
+  mode();
+  let conflict = false;
+  body.addEventListener("input", e => {
+    e.target.removeAttribute("aria-invalid");
+    error.hidden = true;
+  });
+  return {
+    body,
+    get conflict() { return conflict; },
+    changes() {
+      const patch = {};
+      const raw = ports.value.trim();
+      const values = raw ? raw.split(",").map(s => /^\d+$/.test(s.trim()) ? Number(s) : 0) : [];
+      if (values.length > 5 || new Set(values).size !== values.length ||
+          values.some(v => v < 1024 || v > 65535 || [3128, 8080, 47613].includes(v))) return fail("invalid_ports", ports);
+      if (values.join() !== data.ports.join()) patch.ports = values;
+      if (!variables(patch) || !secrets(patch)) return null;
+      return { revision: data.revision, ...patch };
+    },
+    confirm(r, result, patch) {
+      if (!r.ok) {
+        conflict = r.status === 409;
+        if (conflict) clear(body);
+        return fail(conflict ? "conflict" : result?.detail?.code);
+      }
+      if (!result?.revision || result.ports?.join() !== (patch.ports || data.ports).join()) return fail();
+      for (const [name, value] of Object.entries(patch.variables || {})) {
+        if (result.variables?.includes(name) !== (value !== null)) return fail();
+      }
+      for (const [name, value] of Object.entries(patch.secrets || {})) {
+        const saved = result.secrets?.find(s => s.name === name);
+        if (value ? saved?.url !== value.url || saved.auth !== value.auth : saved) return fail();
+      }
+      clear(body);
+      return true;
+    },
+  };
+}

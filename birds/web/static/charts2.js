@@ -1,9 +1,5 @@
 // Richer charts (spec v2, birds/harness/analysis/charts.py), drawn as SVG in the browser. No library, strict CSP:
 // colours are the app's series classes (light/dark switch live), text goes through textContent only.
-// Types: bar (grouped), stacked, hbar, line (multi), area, stacked_area, scatter, bubble, pie, donut, histogram,
-// box, heatmap, waterfall, funnel, combo (bars + line on a 2nd axis), kpi. Interactions: tooltips (pointer and
-// keyboard), legend toggles, switch type, sort, click a mark -> « Détaille … » in the composer, export PNG / SVG /
-// CSV, « Ajouter au document » (a `bird:add-to-document` event the Canvas can take).
 import { button, copyText, download, h, icon, state, toast } from "./core.js";
 
 const NS = "http://www.w3.org/2000/svg";
@@ -14,6 +10,7 @@ const MAX_W = 960;
 const WORDS = {
   fr: {
     bar: "Barres", stacked: "Barres empilées", hbar: "Barres horizontales", line: "Courbe", area: "Aire",
+    stacked_hbar: "Barres horizontales empilées", radar: "Radar", radar_filled: "Radar rempli",
     stacked_area: "Aires empilées", scatter: "Nuage de points", bubble: "Bulles", pie: "Camembert",
     donut: "Anneau", histogram: "Histogramme", box: "Boîte à moustaches", heatmap: "Carte de chaleur",
     waterfall: "Cascade", funnel: "Entonnoir", combo: "Barres et courbe", kpi: "Chiffre clé",
@@ -29,6 +26,7 @@ const WORDS = {
   },
   en: {
     bar: "Bars", stacked: "Stacked bars", hbar: "Horizontal bars", line: "Line", area: "Area",
+    stacked_hbar: "Stacked horizontal bars", radar: "Radar", radar_filled: "Filled radar",
     stacked_area: "Stacked areas", scatter: "Scatter", bubble: "Bubbles", pie: "Pie", donut: "Donut",
     histogram: "Histogram", box: "Box plot", heatmap: "Heatmap", waterfall: "Waterfall", funnel: "Funnel",
     combo: "Bars and line", kpi: "Key figure", sort: "Sort", sorted: "Sorted", type: "Chart type", export: "Export",
@@ -219,6 +217,13 @@ function extent(values) {
   return [Math.min(0, ...v), Math.max(0, ...v)];
 }
 
+function stackRange(spec, series) {
+  if (spec.percentStacked) return [0, 100];
+  const totals = (part) => spec.labels.map((_, i) =>
+    series.reduce((sum, sr) => sum + part(0, sr.values[i] || 0), 0));
+  return [Math.min(0, ...totals(Math.min)), Math.max(0, ...totals(Math.max))];
+}
+
 // ------------------------------------------------------------------ the drawers
 // each returns { g, H, hits: [{x, y, w, h, i, label, lines: [[name, text, k?]], tipX, tipY}] }
 
@@ -234,17 +239,7 @@ function drawCartesian(spec, ctx) {
   const combo = type === "combo";
   const left = series.filter((sr) => !(combo && sr.axis === "y2"));
   const right = combo ? series.filter((sr) => sr.axis === "y2") : [];
-  let lo = 0;
-  let hi = 1;
-  if (stacked) {
-    const pos = labels.map((_, i) =>
-      left.reduce((a, sr) => a + Math.max(0, sr.values[i] || 0), 0),
-    );
-    const neg = labels.map((_, i) =>
-      left.reduce((a, sr) => a + Math.min(0, sr.values[i] || 0), 0),
-    );
-    [lo, hi] = [Math.min(0, ...neg), Math.max(1e-9, ...pos)];
-  } else [lo, hi] = extent(left.flatMap((sr) => sr.values));
+  let [lo, hi] = stacked ? stackRange(spec, left) : extent(left.flatMap((sr) => sr.values));
   const target = (spec.annotations || []).find(
     (a) => a.kind === "target" && num(a.value),
   );
@@ -467,52 +462,46 @@ function drawHBar(spec, ctx) {
     .filter((sr) => visible[sr.j]);
   const labels = spec.labels;
   const unit = spec.unit || series[0]?.unit || "";
-  const [lo, hi] = extent(series.flatMap((sr) => sr.values));
+  const stacked = ctx.type === "stacked_hbar";
+  const [lo, hi] = stacked ? stackRange(spec, series) : extent(series.flatMap((sr) => sr.values));
   const ticks = niceTicks(lo, hi, W < 420 ? 3 : 5);
-  const padL = Math.min(
-    W * 0.38,
-    Math.max(...labels.map((l) => textW(l))) + 14,
-  );
-  const valW =
-    Math.max(
-      ...series
-        .flatMap((sr) => sr.values)
-        .map((v) => textW(fmtValue(v, unit, lang, true))),
-    ) + 10;
+  const tickW = stacked ? Math.max(...ticks.map((v) => textW(fmtValue(v, unit, lang, true)))) : 0;
+  const padL = Math.min(W * 0.38, Math.max(tickW / 2, ...labels.map((l) => textW(l))) + 14);
+  const valW = stacked ? tickW / 2 : Math.max(...series.flatMap((sr) => sr.values)
+    .map((v) => textW(fmtValue(v, unit, lang, true)))) + 10;
   const plotW = Math.max(60, W - padL - valW - 6);
-  const row = series.length > 1 ? 14 * series.length + 10 : 26;
+  const row = !stacked && series.length > 1 ? 14 * series.length + 10 : 26;
   const top = 6;
   const x = (v) =>
     padL + ((v - ticks[0]) / (ticks[ticks.length - 1] - ticks[0] || 1)) * plotW;
   const g = s("g", null);
   const H = top + row * labels.length + 22;
-  for (const v of ticks) {
-    g.append(
-      s("line", {
-        class: v === 0 ? "chart-axis" : "chart-grid",
-        x1: x(v),
-        x2: x(v),
-        y1: top,
-        y2: H - 20,
-      }),
-    );
-    g.append(
-      s(
-        "text",
-        { class: "chart-tick", x: x(v), y: H - 6, "text-anchor": "middle" },
-        fmtValue(v, unit, lang, true),
-      ),
-    );
-  }
+  const step = Math.ceil((tickW + 6) * (ticks.length - 1) / plotW);
+  ticks.forEach((v, i) => {
+    g.append(s("line", { class: v === 0 ? "chart-axis" : "chart-grid", x1: x(v), x2: x(v), y1: top, y2: H - 20 }));
+    if (!stacked || i === ticks.length - 1 || (!(i % step) && i + step < ticks.length))
+      g.append(s("text", { class: "chart-tick", x: x(v), y: H - 6, "text-anchor": "middle" },
+        fmtValue(v, unit, lang, true)));
+  });
   const hits = [];
   labels.forEach((label, i) => {
     const y0 = top + row * i;
     g.append(s("text", { class: "chart-label", x: padL - 8, y: y0 + row / 2 + 4, "text-anchor": "end" },
       fit(label, padL - 12))); // prettier-ignore
     const bh = series.length > 1 ? 12 : 16;
+    let pos = 0, neg = 0;
     series.forEach((sr, k) => {
       const v = sr.values[i];
       if (!num(v)) return;
+      if (stacked) {
+        if (!v) return;
+        const from = v > 0 ? pos : neg;
+        if (v > 0) pos += v;
+        else neg += v;
+        g.append(s("rect", { class: `c2-mark series-${cls(sr.j)}`, "data-i": i, y: y0 + 5, height: 16,
+          x: x(Math.min(from, from + v)), width: Math.abs(x(from + v) - x(from)) }));
+        return;
+      }
       const yy =
         y0 +
         (row - bh * series.length - (series.length - 1) * 2) / 2 +
@@ -614,6 +603,47 @@ function drawPie(spec, ctx) {
   return { g, H, hits };
 }
 
+function drawRadar(spec, { W, lang, visible, type }) {
+  const { labels, unit } = spec;
+  const n = labels.length, cx = W / 2, r = Math.min(132, W * 0.28), cy = r + 34;
+  const g = s("g", null);
+  const series = spec.series.map((sr, j) => ({ ...sr, j })).filter((sr) => visible[sr.j]);
+  // Keep the scale and the order of axes stable when comparing individual profiles.
+  const ticks = niceTicks(...extent(spec.series.flatMap((sr) => sr.values)), 5);
+  const radius = (v) => r * (v - ticks[0]) / (ticks.at(-1) - ticks[0]);
+  const point = (i, d) => [cx + d * Math.sin(i * 2 * Math.PI / n), cy - d * Math.cos(i * 2 * Math.PI / n)];
+  const polygon = (points) => "M" + points.map(([x, y]) => x.toFixed(2) + "," + y.toFixed(2)).join("L") + "Z";
+  for (const v of ticks.slice(1)) {
+    g.append(s("path", { class: v ? "chart-grid" : "chart-axis", fill: "none",
+      d: polygon(labels.map((_, i) => point(i, radius(v)))) }));
+  }
+  labels.forEach((label, i) => {
+    const [x2, y2] = point(i, r);
+    g.append(s("line", { class: "chart-grid", x1: cx, y1: cy, x2, y2 }));
+    const [x, y] = point(i, r + 9), middle = Math.abs(x - cx) < 1;
+    g.append(s("text", { class: "chart-label", x, y: y + 4 + (middle ? Math.sign(y - cy) * 11 : 0),
+      "text-anchor": middle ? "middle" : x > cx ? "start" : "end" },
+      fit(label, middle ? W - 10 : Math.min(x, W - x) - 5)));
+  });
+  for (const sr of series) {
+    const k = cls(sr.j), pts = sr.values.map((v, i) => point(i, radius(v))), d = polygon(pts);
+    if (type === "radar_filled") g.append(s("path", { class: `c2-area series-${k}`, d }));
+    g.append(s("path", { class: `c2-line stroke-${k}`, d }));
+    pts.forEach(([cx, cy], i) => g.append(s("circle",
+      { class: `c2-dot c2-mark series-${k}`, "data-i": i, cx, cy, r: 3.5 })));
+  }
+  const hits = labels.map((label, i) => {
+    const [x, y] = point(i, r);
+    return { i, label, tipX: x / W, tipY: y - 5,
+      sector: polygon([[cx, cy], point(i - .5, r + 18), point(i, r + 18), point(i + .5, r + 18)]),
+      lines: series.map((sr) => [sr.name, fmtValue(sr.values[i], unit, lang), cls(sr.j)]) };
+  });
+  const scale = ticks.map((v) => fmtValue(v, unit, lang, true));
+  g.append(s("text", { class: "chart-tick", x: cx, y: cy * 2 + 11, "text-anchor": "middle" },
+    textW(scale.join(" · ")) < W - 10 ? scale.join(" · ") : [scale[0], scale.at(-1)].join(" – ")));
+  return { g, H: cy * 2 + 16, hits };
+}
+
 function drawScatter(spec, ctx) {
   const { W, lang } = ctx;
   const pts = spec.points || [];
@@ -708,6 +738,9 @@ function drawScatter(spec, ctx) {
   const hits = [];
   const many = pts.length > 300;
   pts.forEach((p, i) => {
+    const series = spec.pointSeries?.[i];
+    if (ctx.visible[series] === false) return;
+    const k = cls(series ?? 0);
     const rad =
       ctx.type === "bubble" && num(p[3])
         ? 4 + 16 * Math.sqrt(p[3] / smax)
@@ -715,7 +748,7 @@ function drawScatter(spec, ctx) {
           ? 2.2
           : 4;
     const c = s("circle", {
-      class: `c2-mark c2-pt series-1${ctx.type === "bubble" ? " is-bubble" : ""}`,
+      class: `c2-mark c2-pt series-${k}${ctx.type === "bubble" ? " is-bubble" : ""}`,
       "data-i": i,
       cx: x(p[1]),
       cy: y(p[2]),
@@ -724,8 +757,8 @@ function drawScatter(spec, ctx) {
     g.append(c);
     if (!many)
       hits.push({ path: c, i, label: p[0], tipX: x(p[1]) / W, tipY: y(p[2]) - rad - 4,
-        lines: [[axes[0] || "x", fmtValue(p[1], ux, lang), 1], [axes[1] || "y", fmtValue(p[2], uy, lang), 1],
-          ...(num(p[3]) ? [["", fmtValue(p[3], "", lang), 1]] : [])] }); // prettier-ignore
+        lines: [[axes[0] || "x", fmtValue(p[1], ux, lang), k], [axes[1] || "y", fmtValue(p[2], uy, lang), k],
+          ...(num(p[3]) ? [[spec.columns?.[3] || "", fmtValue(p[3], "", lang), k]] : [])] }); // prettier-ignore
   });
   return { g, H: top + plotH + 40, hits };
 }
@@ -1091,6 +1124,7 @@ function drawKpi(spec, ctx) {
 }
 
 const DRAW = {
+  radar: drawRadar, radar_filled: drawRadar, stacked_hbar: drawHBar,
   bar: drawCartesian, stacked: drawCartesian, line: drawCartesian, area: drawCartesian, stacked_area: drawCartesian,
   combo: drawCartesian, hbar: drawHBar, pie: drawPie, donut: drawPie, scatter: drawScatter, bubble: drawScatter,
   histogram: drawHistogram, box: drawBox, heatmap: drawHeatmap, waterfall: drawWaterfall, funnel: drawFunnel,
@@ -1098,6 +1132,18 @@ const DRAW = {
 }; // prettier-ignore
 
 // ------------------------------------------------------------------ export
+
+// Workbook cells keep their original values even when the plot shows shares or sized bubbles.
+function chartData(spec) {
+  if ((spec.percentStacked || spec.pointSeries) && spec.columns && spec.rows)
+    return [spec.columns, spec.rows, []];
+  if (spec.points)
+    return [["", ...(spec.axes || ["x", "y"])], spec.points.map((p) => p.slice(0, 3)), spec.units || []];
+  const { labels = [], series = [] } = spec;
+  return [[spec.x?.name || "", ...series.map((sr) => sr.name)],
+    labels.map((label, i) => [label, ...series.map((sr) => sr.values[i])]),
+    series.map((sr) => sr.unit || spec.unit)];
+}
 
 export function chartCsv(spec, lang) {
   const sep = lang === "en" ? "," : ";";
@@ -1107,31 +1153,17 @@ export function chartCsv(spec, lang) {
     if (/^[=+\-@\t\r]/.test(x)) x = `'${x}`;
     return /["\n\r;,]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x;
   };
-  if (spec.points)
-    return [
-      ["", ...(spec.axes || ["x", "y"])].map(cell).join(sep),
-      ...spec.points.map((p) => p.slice(0, 3).map(cell).join(sep)),
-    ].join("\n");
-  return [
-    [spec.x?.name || "", ...spec.series.map((sr) => sr.name)]
-      .map(cell)
-      .join(sep),
-    ...spec.labels.map((l, i) =>
-      [l, ...spec.series.map((sr) => sr.values[i])].map(cell).join(sep),
-    ),
-  ].join("\n");
+  const [head, rows] = chartData(spec);
+  return [head, ...rows].map((row) => row.map(cell).join(sep)).join("\n");
 }
 
 export function chartMarkdown2(spec, lang) {
+  const [head, rows, units] = chartData(spec);
   const c = (v) => String(v).replace(/\|/g, "\\|");
-  if (spec.points) {
-    const ax = spec.axes || ["x", "y"];
-    return [`| | ${c(ax[0])} | ${c(ax[1])} |`, "| --- | --- | --- |",
-      ...spec.points.slice(0, 200).map((p) => `| ${c(p[0])} | ${fmtValue(p[1], "", lang)} | ${fmtValue(p[2], "", lang)} |`)].join("\n"); // prettier-ignore
-  }
-  const head = [spec.x?.name || "", ...spec.series.map((sr) => sr.name)];
-  return [`| ${head.map(c).join(" | ")} |`, `| ${head.map(() => "---").join(" | ")} |`,
-    ...spec.labels.map((l, i) => `| ${[c(l), ...spec.series.map((sr) => c(fmtValue(sr.values[i], sr.unit || spec.unit, lang)))].join(" | ")} |`)].join("\n"); // prettier-ignore
+  const row = (cells) => "| " + cells.map(c).join(" | ") + " |";
+  const data = spec.points ? rows.slice(0, 200) : rows;
+  return [row(head), row(head.map(() => "---")), ...data.map(([label, ...values]) =>
+    row([label, ...values.map((v, j) => fmtValue(v, spec.points ? "" : units[j], lang))]))].join("\n");
 }
 
 function sanitize(name) {
@@ -1219,6 +1251,10 @@ export function renderChart2(
   { lang = state.prefs?.lang || "fr", onDrill, compact = false } = {},
 ) {
   if (!spec || !DRAW[spec.type]) return null;
+  if (DRAW[spec.type] === drawRadar) {
+    const n = spec.labels?.length || 0;
+    if (n < 3 || n > 16 || !spec.series?.every((sr) => sr.values?.length === n && sr.values.every(num))) return null;
+  }
   const w = L(lang);
   const uid = `c2-${++seq}`;
   let type = spec.type;
@@ -1238,7 +1274,7 @@ export function renderChart2(
     if (
       !sorted ||
       !base.labels.length ||
-      ["line", "area", "stacked_area"].includes(type)
+      ["line", "area", "stacked_area", "radar", "radar_filled"].includes(type)
     )
       return base;
     const order = base.labels.map((_, i) => i);
@@ -1320,7 +1356,7 @@ export function renderChart2(
     cur = view();
     const hasValue =
       type === "scatter" || type === "bubble"
-        ? (cur.points || []).length
+        ? cur.points?.some((_, i) => visible[cur.pointSeries?.[i]] !== false)
         : type === "box"
           ? !!cur.box
           : type === "histogram"
@@ -1357,14 +1393,14 @@ export function renderChart2(
     drawn.hits.forEach((hit, k) => {
       const target =
         hit.path ||
-        s("rect", {
+        (hit.sector ? s("path", { d: hit.sector, class: "c2-hit", "data-hit": "1" }) : s("rect", {
           class: "c2-hit",
           "data-hit": "1",
           x: hit.x,
           y: hit.y,
           width: Math.max(0, hit.w),
           height: Math.max(0, hit.h),
-        });
+        }));
       if (!hit.path) next.append(target);
       target.addEventListener(
         "pointerenter",
@@ -1428,15 +1464,15 @@ export function renderChart2(
     const pie = type === "pie" || type === "donut" || type === "funnel";
     const multi =
       (spec.series || []).length > 1 &&
-      ![
-        "scatter",
-        "bubble",
+      (spec.pointSeries || ![
         "histogram",
         "box",
         "kpi",
         "heatmap",
         "waterfall",
-      ].includes(type);
+        "scatter",
+        "bubble",
+      ].includes(type));
     if (!pie && !multi) return legend.replaceChildren();
     const items = pie ? cur.labels.map((l, i) => [l, Math.min(i, 7) + 1, `p${base.labels.indexOf(l)}`])
       : (spec.series || []).map((sr, j) => [sr.name, cls(j), j]); // prettier-ignore
@@ -1476,7 +1512,10 @@ export function renderChart2(
       } }, typeGlyph(t), h("span", { class: "c2-type-name", text: w[t] || t })))); // prettier-ignore
   const canSort = () =>
     base.labels.length > 2 &&
+    !spec.percentStacked &&
     ![
+      "radar",
+      "radar_filled",
       "line",
       "area",
       "stacked_area",
@@ -1594,43 +1633,17 @@ export function renderChart2(
 }
 
 function dataTable(spec, lang) {
-  if (spec.points) {
-    const ax = spec.axes || ["x", "y"];
-    return h("table", null, h("thead", null, h("tr", null, h("th", { text: "" }), h("th", { scope: "col", text: ax[0] }), h("th", { scope: "col", text: ax[1] }))),
-      h("tbody", null, spec.points.slice(0, 100).map((p) => h("tr", null, h("th", { scope: "row", text: String(p[0]) }),
-        h("td", { class: "num", text: fmtValue(p[1], (spec.units || [])[0], lang) }), h("td", { class: "num", text: fmtValue(p[2], (spec.units || [])[1], lang) }))))); // prettier-ignore
-  }
-  if (spec.type === "box" && spec.box) {
-    const w = L(lang);
-    const rows = [
-      ["min", spec.box.min],
-      [w.q1, spec.box.q1],
-      [w.median, spec.box.median],
-      [w.mean, spec.box.mean],
-      [w.q3, spec.box.q3],
-      ["max", spec.box.max],
-    ];
-    return h(
-      "table",
-      null,
-      h(
-        "tbody",
-        null,
-        rows.map(([k, v]) =>
-          h(
-            "tr",
-            null,
-            h("th", { scope: "row", text: k }),
-            h("td", { class: "num", text: fmtValue(v, spec.unit, lang) }),
-          ),
-        ),
-      ),
-    );
-  }
+  const [head, rows, units] = chartData(spec);
+  const box = spec.type === "box" && spec.box;
+  const w = L(lang);
+  const data = box
+    ? [["min", box.min], [w.q1, box.q1], [w.median, box.median], [w.mean, box.mean], [w.q3, box.q3], ["max", box.max]]
+    : spec.points ? rows.slice(0, 100) : rows;
   return h("table", null,
-    h("thead", null, h("tr", null, h("th", { scope: "col", text: spec.x?.name || "" }), spec.series.map((sr) => h("th", { scope: "col", text: sr.name })))),
-    h("tbody", null, spec.labels.map((l, i) => h("tr", null, h("th", { scope: "row", text: String(l) }),
-      spec.series.map((sr) => h("td", { class: "num", text: fmtValue(sr.values[i], sr.unit || spec.unit, lang) })))))); // prettier-ignore
+    !box && h("thead", null, h("tr", null, head.map((text) => h("th", { scope: "col", text })))),
+    h("tbody", null, data.map(([label, ...values]) =>
+      h("tr", null, h("th", { scope: "row", text: String(label) }),
+        values.map((v, j) => h("td", { class: "num", text: fmtValue(v, box ? spec.unit : units[j], lang) }))))));
 }
 
 /** A tiny glyph per chart type (SVG built here, never markup from data). */

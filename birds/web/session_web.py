@@ -16,7 +16,7 @@ import hashlib
 import hmac
 
 from fastapi import FastAPI, HTTPException, Request
-from pydantic import BaseModel, Field, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from birds.canvas.gitrepo import GitError
 from birds.envs import model, public_web, route, snapshot
@@ -42,6 +42,14 @@ class PublicWebBody(BaseModel):
     mode: str | None = None
     hosts: list = Field(default_factory=list)
     packages: StrictBool | None = None
+
+
+class EnvironmentBody(PublicWebBody):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+    revision: str | None = Field(default=None, max_length=64)
+    variables: dict | None = Field(default=None, repr=False)
+    secrets: dict | None = Field(default=None, repr=False)
+    ports: list | None = None
 
 
 def register(app: FastAPI, settings, *, guard_request, check_access, store=None, client_ip=None, admin_emails=(),
@@ -110,6 +118,69 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
             return "model"
         return ""
 
+    @app.post("/api/session/environment")
+    def environment(body: EnvironmentBody, request: Request) -> dict:
+        """Read or patch all project controls together. No credential is read back into the browser."""
+        from contextlib import nullcontext
+
+        from birds.workshop import project_env
+
+        from . import project_http
+
+        guard_request(request)
+        check_access(request)
+        ident = identity_of(request)
+        is_owner = bool(ident.email and str(ident.email).lower() in owners)
+        st = store if store is not None else getattr(app.state, "code_projects", None)
+        if not st or not (capability := private_workspace(request, ident, is_owner)):
+            raise not_found()
+        try:
+            editing = bool(body.model_fields_set - {"project", "revision"})
+            # Read the acknowledged version while a worker holds the project's write lock.
+            # Never merge a concurrent change over a revocation.
+            snapshot = not editing and hasattr(st, "published_settings")
+            with nullcontext() if snapshot else getattr(st, "recovery_lock", st.lock)(body.project):
+                if snapshot:
+                    meta = st.published_settings(body.project, who(request))
+                else:
+                    st.open(body.project)
+                    meta = st.meta(body.project)
+                env = (model.from_meta(meta.get("env"), "atelier") if route.allowed("BIRD_ENVIRONMENTS", owner=is_owner)
+                       else model.BUILTINS["atelier"])
+                if not can_manage_network(capability, st, body.project, ident, env):
+                    raise not_found()
+                before = project_http.view(meta, secret)
+                if not editing:
+                    return before
+                if body.revision != before["revision"]:
+                    raise HTTPException(409, {"code": "conflict"})
+                updated = dict(meta)
+                if body.mode is not None or body.hosts:
+                    if not public_web.enabled():
+                        raise not_found()
+                    try:
+                        policy = public_web.validate(body.mode, body.hosts)
+                    except (TypeError, ValueError):
+                        raise HTTPException(400, {"code": "invalid_web_policy"}) from None
+                    updated[public_web.KEY] = {"mode": policy.mode, "hosts": list(policy.hosts)}
+                if body.packages is not None:
+                    updated[PROJECT_PACKAGES] = body.packages
+                if body.ports is not None or body.variables is not None:
+                    updated[project_env.KEY] = project_env.updated(meta, body.variables, body.ports)
+                if body.secrets is not None:
+                    updated[project_http.KEY] = project_http.changes(meta, body.secrets, body.project, who(request))
+                result = project_http.view(updated, secret)
+                if updated != meta:
+                    st.write_meta(body.project, updated)
+                return result
+        except GitError as exc:
+            if exc.code in ("store_error", "conflict", "quota", "too_large"):
+                raise HTTPException(409 if exc.code == "conflict" else 503, {"code": exc.code}) from None
+            raise not_found() from None
+        except ValueError as exc:
+            code = str(exc) if str(exc) in ("invalid_ports", "invalid_secret", "invalid_variable", "secret_storage") else "invalid_setting"
+            raise HTTPException(400, {"code": code}) from None
+
     @app.post("/api/session/public-web")
     def set_public_web(body: PublicWebBody, request: Request) -> dict:
         # A person's explicit setting only. The project tree, model, tools and chat body cannot write it.
@@ -129,7 +200,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
         except ValueError:
             raise HTTPException(400, {"code": "invalid_web_policy"}) from None
         try:
-            with st.lock(body.project):
+            with getattr(st, "recovery_lock", st.lock)(body.project):
                 st.open(body.project)
                 meta = st.meta(body.project)
                 env = model.from_meta(meta.get("env"), "atelier") if route.allowed("BIRD_ENVIRONMENTS", owner=is_owner) \

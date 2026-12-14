@@ -21,6 +21,7 @@ import re
 import time
 from dataclasses import dataclass, field
 
+from birds.canvas import excel_charts
 from birds.harness.analysis.cells import plain
 from birds.harness.workbook import calc as C  # noqa: E402
 from birds.harness.workbook import look as LK  # noqa: E402
@@ -63,6 +64,8 @@ _HEAD = {
         "{range, rule gt|lt|ge|le|eq|between|top_n|duplicate, value, fill bad|good|neutral}, sort_range {region, by "
         "[{col, dir asc|desc}]}, add_column {region, header, formula}, dedupe {region}, clear {range}, freeze, "
         "to_table, col_width, validation_list, clean, replace_lookup xlookup|index_match, add_chart {data, type}, "
+        "data avec en-têtes et libellés puis mesures. scatter = X numérique puis Y, bubble = X, Y, taille positive, "
+        "combo = dernière série en courbe, bar vertical, hbar horizontal. "
         "move_chart {sheet, index, from, at} (index et cellule de départ indiqués dans la carte, destination en A1), "
         "write_query vers une nouvelle feuille, add_sheet, rename_sheet… "
         "Plages en A1 avec la feuille (Ventes!F4:F15) ; formules en anglais avec des virgules (=SUM, =AVERAGE, =IF, "
@@ -87,6 +90,8 @@ _HEAD = {
         "{range, rule gt|lt|ge|le|eq|between|top_n|duplicate, value, fill bad|good|neutral}, sort_range {region, by "
         "[{col, dir asc|desc}]}, add_column {region, header, formula}, dedupe {region}, clear {range}, freeze, "
         "to_table, col_width, validation_list, clean, replace_lookup xlookup|index_match, add_chart {data, type}, "
+        "data includes headers, labels then values. scatter = numeric X then Y, bubble = X, Y, positive size, "
+        "combo = last series as a line, bar vertical, hbar horizontal. "
         "move_chart {sheet, index, from, at} (use the map's index and source cell, destination in A1), "
         "write_query to a new sheet, add_sheet, rename_sheet… Ranges in A1 with the sheet (Ventes!F4:F15); formulas "
         "in English with commas (=SUM, =AVERAGE, =IF, =XLOOKUP), written for the first data row. Selection = the "
@@ -329,7 +334,7 @@ def _op_schemas(enum, s80, value, sheets, regions, headers, fids, query) -> list
         "rename_sheet": ({"name": enum(sheets), "new_name": text}, ["name", "new_name"]),
         "delete_sheet": ({"name": enum(sheets)}, ["name"]),
         "write_query": ({"query": query, "to": a1, "as": enum(["formulas", "values"])}, ["query"]),
-        "add_chart": ({"sheet": enum(sheets), "data": a1, "type": enum(["bar", "hbar", "line", "pie", "donut"]),
+        "add_chart": ({"sheet": enum(sheets), "data": a1, "type": enum(list(excel_charts.KINDS)),
                        "title": {"type": "string", "maxLength": 80}, "at": {"type": "string", "maxLength": 10}}, ["data"]),
         "move_chart": ({"sheet": enum(sheets), "index": {"type": "integer", "minimum": 0}, "from": a1, "at": a1},
                        ["sheet", "index", "from", "at"]),
@@ -595,7 +600,7 @@ _A1 = re.compile(r"^\$?[A-Za-z]{1,3}\$?\d{1,7}(?::\$?[A-Za-z]{1,3}\$?\d{1,7})?$"
 # graphique », « analyse », « trouve les erreurs ici »): hints for the rules only, the model reads the Sélection line
 _EXPLAIN_HERE = re.compile(r"\b(explique[rz]?|explain|que fait|que calcule|what does|comment (?:marche|fonctionne)|"
                            r"d'ou vient|where does|how does)\b")  # fmt: skip
-_CHART = re.compile(r"\b(graphiques?|graph|charts?|diagrammes?|courbes?|camemberts?|histogrammes?|plot)\b")
+_CHART = re.compile(r"\b(graphiques?|graph|charts?|diagrammes?|courbes?|camemberts?|histogrammes?|plot|scatter|nuage de points)\b")
 _CLEAN = re.compile(r"\b(nettoie[rz]?|nettoyer|nettoyage|clean(?:\s+up)?|tidy)\b")
 _ERRORS_HERE = re.compile(r"\b(erreurs?|errors?|problemes?|issues?|anomalies?|incoherences?)\b")
 # the words that point at the selection (« ici », « ça », « cette sélection », « here », « this ») and those that ask
@@ -744,6 +749,31 @@ def _arith_words(expr: str) -> str:
     return re.sub(r"(?<=\d),(?=\d)", ".", e)
 
 
+def _chart_kind(t):
+    """Workbook patch names. Historical bar is vertical and hbar is horizontal."""
+    if re.search(r"\b(bulles?|bubbles?)\b", t):
+        return "bubble"
+    if re.search(r"\b(scatter|nuage de points|dispersion)\b", t):
+        return "scatter"
+    if re.search(r"\b(radar|spider|toile d.araignee)\b", t):
+        return "radar_filled" if re.search(r"\b(filled|rempli\w*|plein\w*)\b", t) else "radar"
+    if re.search(r"\b(combo|combin\w*)\b", t):
+        return "combo"
+    if re.search(r"\b(donut|doughnut|anneau\w*)\b", t):
+        return "donut"
+    percent = re.search(r"100\s*%|\b(?:percent(?:age)?|pourcentage)\b", t)
+    stacked = re.search(r"\b(empile\w*|stacked)\b", t)
+    if re.search(r"\b(aires?|surfaces?|areas?)\b", t):
+        return "percent_area" if percent else "stacked_area" if stacked else "area"
+    if re.search(r"\b(horizont\w*|hbar)\b", t):
+        return "percent_bar" if percent else "stacked_bar" if stacked else "hbar"
+    if stacked:
+        return "percent_column" if percent else "stacked"
+    if re.search(r"\b(camembert|pie|secteurs?|parts?)\b", t):
+        return "pie"
+    return "line" if re.search(r"\b(courbe|line|evolution)\b", t) else "bar"
+
+
 def _scoped_rules(state, t: str, a, findings: list[dict], lang: str, more=()) -> dict | None:
     """Rules for a request scoped to the panel's selection that names no range (hints and the fallback only)."""
     from birds.harness.workbook.refs import Area
@@ -775,13 +805,18 @@ def _scoped_rules(state, t: str, a, findings: list[dict], lang: str, more=()) ->
         while k > 0 and cols[k - 1].type == "number":
             k -= 1
         first, rest = (cols[k - 1], cols[k:]) if 0 < k < len(cols) else (cols[0], cols[1:])
+        kind = _chart_kind(t)
+        if kind in excel_charts.XY:
+            if k >= len(cols) - 1 or (kind == "bubble" and len(cols) - k != 3):
+                return None
+            first, rest = cols[k], cols[k + 1:]
+        elif first.type == "number":
+            return None
         nums = [c for c in rest if c.type == "number"]
-        if first.type != "number" and nums and len(nums) == len(rest) and rest[0].c == first.c + 1:
+        if nums and len(nums) == len(rest) and rest[0].c == first.c + 1:
             r0 = g.header if a.r0 <= g.r0 else a.r0  # the header row names the series
             r1 = min(a.r1, g.r1)  # never the total row
             if r1 - r0 >= 1:
-                kind = "line" if re.search(r"\b(courbe|line|evolution)\b", t) else "pie" if re.search(
-                    r"\b(camembert|pie|secteurs?|parts?)\b", t) else "bar"  # fmt: skip
                 data = Area(g.sheet, r0, first.c, r1, rest[-1].c).text()
                 # the rows as they are, one bar per row (never a total by label): the title says which rows, not
                 # « par Produit », which would read as a grouped sum

@@ -1302,6 +1302,7 @@ class Env:
     said: str = ""  # the user's earlier messages: their dates and figures are evidence, never removed by the audit
     free: bool = False  # the model writes freely (birds/canvas/free.py): longer plans, composed slides, notes
     stream_plan: bool = False  # send the plan sentence as the first words of the answer (the web app)
+    redo: bool = False  # preserve an existing deck's direction on a requested rebuild
 
 
 @dataclass
@@ -1449,7 +1450,12 @@ class Pipeline:
         framing = self.brief()
         if framing:
             note = (note + "\n" if note else "") + framing
-        raw = self.generate(plan_message(e.words, e.kind, e.lang, depth, note, cap, free=e.free),
+        prompt = plan_message(e.words, e.kind, e.lang, depth, note, cap, free=e.free)
+        if e.kind == "deck" and not e.redo:
+            from . import deck_directions
+
+            prompt += deck_directions.suggest(e.words, e.lang)
+        raw = self.generate(prompt,
                             PLAN_TOKENS * (2 if e.free else 1), schema(e.kind, e.words, e.free), 0.3)  # fmt: skip
         self.res.raw_plan = raw
         o = parse_outline(raw, e.kind, e.words, e.lang, self.res.repairs, cap, free=e.free)

@@ -773,7 +773,7 @@ def direct_ops(words: str, doc: dict, target: str | None = None) -> tuple[list[d
         # « change l'image de la diapo 1 en noir et blanc »: a treatment of the picture shown, never the accent colour
         # (contre-revue 03/12/2026) nor a new search; the canvas has no picture filter: the model answers
         return None
-    theme = _THEME_NAME.search(text)
+    theme = dsl.named_preset(text) or _THEME_NAME.search(text)
     if theme and re.search(r"\b(?:plus|moins|trop|un peu|more|less|a bit)\s+$", text[: theme.start()], re.I):
         # « rends le style plus sobre »: a comparison with the look shown, not the name of a theme (live 11/12/2026,
         # journey MA t3: « sobre » named the deck's own theme and the answer was « déjà ainsi : rien à changer »);

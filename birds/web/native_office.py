@@ -227,6 +227,8 @@ def apply(body: NativeBody, settings, *, request=None) -> dict:
             # Blank slides have no blocks. The actual page size also matters when no render is available.
             with zipfile.ZipFile(io.BytesIO(data)) as archive:
                 (width, height), names = handler._slides(archive)
+                if theme := handler.bird_theme(archive, names):
+                    result["theme"] = theme
             result.update(total=len(names), aspect=width / height, widthPt=width / 12_700, backgrounds=backgrounds)
         response_size = _bytes(result)
         if response_size > _MAX_RESPONSE and any("thumb" in b or "thumbnail" in b for b in blocks):

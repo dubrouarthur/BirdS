@@ -20,14 +20,17 @@ LEGACY = json.loads((ROOT / "tests" / "fixtures" / "tokens_presets.json").read_t
 
 
 def test_presets_reproduce_the_four_former_copies_byte_for_byte():
-    assert office.THEMES == LEGACY["office"] and list(office.THEMES) == list(LEGACY["office"])
-    assert deck_pptx.PALETTES == LEGACY["pptx"]
-    assert {k: [list(c) for c in v] for k, v in images._PALETTES.items()} == LEGACY["image"]
+    assert list(office.THEMES)[:len(LEGACY["office"])] == list(LEGACY["office"])
+    assert {k: office.THEMES[k] for k in LEGACY["office"]} == LEGACY["office"]
+    assert {k: deck_pptx.PALETTES[k] for k in LEGACY["pptx"]} == LEGACY["pptx"]
+    assert {k: [list(c) for c in images._PALETTES[k]] for k in LEGACY["image"]} == LEGACY["image"]
+    assert tuple(office.THEMES) == tuple(deck_pptx.PALETTES) == tuple(images._PALETTES) == tokens.BASES
     for base in tokens.BASES:  # no tokens: exactly the preset, whatever renders it
         pal, repairs = tokens.resolve({"base": base})
         assert not repairs and not pal.custom
-        assert tokens.office_c(pal) == LEGACY["office"][base]
-        assert tokens.pptx_palette(pal) == LEGACY["pptx"][base]
+        assert tokens.office_c(pal) == office.THEMES[base]
+        assert tokens.pptx_palette(pal) == deck_pptx.PALETTES[base]
+        assert tokens.image_palette(pal) == images._PALETTES[base]
 
 
 def test_canvas_css_carries_the_preset_variables():

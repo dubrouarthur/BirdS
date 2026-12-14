@@ -56,7 +56,7 @@ def estimate_image_cost(
                    else (endpoint.cost_micros, endpoint.price_micros))
     if cost is not None or price is not None:
         if (type(cost) is not int or type(price) is not int or not 1 <= cost <= IG.MAX_RATE_MICROS
-                or not IG.minimum_price_micros(cost) <= price <= IG.MAX_RATE_MICROS):
+                or not 1 <= price <= IG.MAX_RATE_MICROS):
             return None
         return ImageCost("edit" if edit else "generate", units, units * cost, units * price)
     if endpoint.kind != "hf_providers" or endpoint.hf_router is not True or provider != "fal-ai":
@@ -68,3 +68,25 @@ def estimate_image_cost(
             and IG.EDIT_PROVIDER_ID == "fal-ai/qwen-image-edit-plus"):
         return ImageCost("edit", units, units * 30_000)
     return None
+
+
+def route_cost(route: IG.ImageRoute, width: int, height: int) -> ImageCost | None:
+    """Same route and operation as the final receipt, before any provider call."""
+    if route.kind == "hf_providers":
+        # Match provider_of's local choice, including the default auto → fal route.
+        # For a dynamic mapping every possible provider must have the same valid price.
+        known = IG.KNOWN_MAPPING.get(route.model)
+        providers = (route.provider,) if route.provider else (next(iter(known)),) if known else IG.PROVIDERS
+    elif route.kind == "openai_images":
+        providers = ("openai",)
+    elif route.kind == "hf_endpoint":
+        providers = ("endpoint",)
+    else:
+        return None
+    estimates = set()
+    for provider in providers:
+        cost = estimate_image_cost(route, provider=provider, width=width, height=height)
+        if cost is None or cost.operation != ("edit" if route.is_edit else "generate"):
+            return None
+        estimates.add(cost)
+    return estimates.pop() if len(estimates) == 1 else None

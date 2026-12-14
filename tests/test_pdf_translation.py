@@ -41,12 +41,13 @@ def test_translated_attachment_keeps_page_orientation_or_withholds_the_copy(back
     ("fr", 34, "signature"), ("en", 2, "signature"), ("fr", 1, "unsigned"), ("en", 1, "field"),
 ])
 def test_signature_diagnosis_is_local_and_never_translates_the_original(backend_fixture, monkeypatch, lang, pages, mode):  # noqa: F811
-    source = _pdf(*[_text(30, 200, "PRIVATE_SIGNED_TEXT")] * pages, mode=mode)
+    # A widget overlapping the source would make a faithful reconstruction ambiguous.
+    source = _pdf(*[_text(30, 460, "PRIVATE_SIGNED_TEXT")] * pages, mode=mode)
     prompt = "Traduis ce PDF en anglais" if lang == "fr" else "Translate this PDF into French"
     events = []
 
     def forbidden(*args, **kwargs):
-        pytest.fail("A protected PDF must never be translated, uploaded to the model or rewritten")
+        pytest.fail("No model call or in-place edits on an unsupported PDF")
 
     monkeypatch.setattr(CompletionsClient, "chat", forbidden)
     monkeypatch.setattr(pdf_text, "replace_text", forbidden)
@@ -68,6 +69,43 @@ def test_signature_diagnosis_is_local_and_never_translates_the_original(backend_
         assert all(term in message for term in expected)
     else:
         assert "signature électronique" not in message and "electronic signature" not in message
+
+
+@pytest.mark.parametrize("language", ["anglais", "français"])
+def test_signed_pdf_separate_copy_through_chat(backend_fixture, monkeypatch, language):  # noqa: F811
+    english = language == "anglais"
+    original, translation = "La loi sur les salaires", "The law on wages"
+    if not english:
+        original, translation = translation, original
+    source = _pdf(*[_text(30, 200, f"{original} {i}") for i in range(1, 35)], mode="signature")
+    monkeypatch.setattr(pdf_text, "replace_text", lambda *_: pytest.fail("Never rewrite the signed file"))
+    result, calls = request_file(
+        backend_fixture, monkeypatch, f"Traduis ce PDF en {language} sans changer la mise en page.",
+        "Loi.pdf", source, lambda batch: {k: v.replace(original, translation) for k, v in batch.items()},
+    )
+    assert len(calls) == 2
+    assert sum(map(len, calls)) == 34 and "non officielle" in result["content"]
+    (file,) = result["files"]
+    assert file["name"] == ("Loi-EN-unsigned.pdf" if english else "Loi-FR-non-signe.pdf")
+    translated = base64.b64decode(file["data"])
+    assert b"/ByteRange" in source and b"/ByteRange" not in translated
+    reader = PdfReader(io.BytesIO(translated))
+    assert len(reader.pages) == 34 and "/AcroForm" not in reader.root_object
+    for i, page in enumerate(reader.pages, 1):
+        assert (page.mediabox.width, page.mediabox.height) == (400, 500)
+        assert "/Annots" not in page
+        text = page.extract_text()
+        assert f"{translation} {i}" in text and original not in text
+    assert ("Unsigned translation" if english else "Traduction non signée") in " ".join(text.split())
+
+
+def test_signed_copy_with_overflow_is_withheld(backend_fixture, monkeypatch):  # noqa: F811
+    source = _pdf(_text(30, 200, "La loi sur les salaires"), mode="signature")
+    result, calls = request_file(
+        backend_fixture, monkeypatch, "Traduis le PDF en anglais", "Loi.pdf", source,
+        lambda batch: dict.fromkeys(batch, "Translation" * 50),
+    )
+    assert calls and not result.get("files") and "intact" in result["content"]
 
 
 def test_other_pdf_errors_do_not_start_a_second_extraction(backend_fixture, monkeypatch):  # noqa: F811

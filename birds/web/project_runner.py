@@ -43,6 +43,7 @@ def bind(request, settings, grant, key, stack, *, chat=None):
 
     def select(ctx, cfg, projects, token, state, extra):
         ctx.project_web = None  # never carry a previous project's Web permission to another machine
+        ctx.project_environment = None
         ctx.check()
         previous = state.get("workspace_kind")
         reason = state.get("workspace_reason") or extra.get("atelier_fallback") or ""
@@ -77,6 +78,7 @@ def bind(request, settings, grant, key, stack, *, chat=None):
                     stack.enter_context(manager.heartbeat(owner, project))
                     state["workspace_kind"] = "private"
                     state["workspace_packages"] = machine_policy.packages
+                    ctx.project_environment = (token, owner)
                     state.pop("workspace_reason", None)
                     policy = public_web.load(projects.meta(token) or None)
                     if chat is not None:

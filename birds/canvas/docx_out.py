@@ -513,7 +513,7 @@ def build(path, doc: dict, media: list[Media]) -> dict:
     """Write ``doc`` (validated, kind « doc ») to ``path``. Returns what was placed (for the tests)."""
     name = o.pick_theme("", doc.get("theme"))
     pal = tokens.of_doc({**doc, "theme": name})[0]  # the document's design tokens on its theme (none: the preset)
-    token = o._THEME.set(tokens.office_c(pal) if pal.custom else o.THEMES[name])
+    token = o._THEME.set(tokens.word_c(pal))
     try:
         return _build(path, doc, {m.id: m for m in media}, pal)
     finally:

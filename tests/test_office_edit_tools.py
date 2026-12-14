@@ -724,9 +724,11 @@ def test_make_slides_respects_the_count_asked_and_takes_a_theme_and_an_accent(tm
     assert len(Presentation(path).slides) == 8  # the title slide + 7: no agenda, no closing slide added
     assert "exactly the 8 slides asked" in text and "theme night" in text and "accent 1D4ED8" in text
     assert ctx.deck_options is None
+    from birds.canvas import tokens
     from birds.harness import office
 
-    assert set(office.THEMES) == {"corporate", "modern", "warm", "forest", "night"}  # the one-off theme is gone
+    assert {"corporate", "modern", "warm", "forest", "night"} <= set(office.THEMES)
+    assert set(office.THEMES) == set(tokens.BASES)  # the one-off theme is gone
     # more slides than asked: refused with what to do, nothing written
     ctx.deck_options = {"total": 5}
     with pytest.raises(guard.ToolError) as e:

@@ -44,7 +44,7 @@ from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import qn
 from docx.shared import Cm, Emu, Pt, RGBColor
 
-__all__ = ["Doc", "DocError", "THEMES", "KINDS"]
+__all__ = ["Doc", "DocError", "THEMES", "KINDS", "insert_chart"]
 WORD_LAYOUT = 4  # doccode pins old scripts to their original pagination and table geometry.
 
 # ---------------------------------------------------------------- design tokens
@@ -86,6 +86,30 @@ THEMES = {
     "sienna": {"ink": "35251D", "head": "592F21", "accent": "A04124", "muted": "67554D", "soft": "DBEDF6",
                "tint": "F8F1EB", "hair": "E5D5CA", "dark": "492418", "on-dark": "FFE2D0",
                "chart": "A04124,1A6895,697732,693D79,167266,99601C"},
+    "lagoon": {"ink": "102E34", "head": "073742", "accent": "006C72", "muted": "4C6264", "soft": "CEEFEA",
+               "tint": "E9F7F2", "hair": "BDDAD6", "dark": "042F39", "on-dark": "BFEFE9",
+               "chart": "006C72,B94916,4D4BAC,926421,994977,30794B"},
+    "alpine": {"ink": "162925", "head": "14352D", "accent": "146243", "muted": "485C55", "soft": "D8EDE0",
+               "tint": "EDF4EF", "hair": "C5D7D1", "dark": "0D2B26", "on-dark": "DEF1E1",
+               "chart": "146243,2368A0,B4552C,69559F,907015,9C406A"},
+    "dune": {"ink": "362411", "head": "442918", "accent": "925110", "muted": "6F5843", "soft": "F8E5C5",
+             "tint": "FAF0DE", "hair": "D9CDB6", "dark": "341D10", "on-dark": "F7E6C7",
+             "chart": "925110,1B7577,7A4177,A93627,507328,2F5593"},
+    "prism": {"ink": "17192E", "head": "211947", "accent": "4332C1", "muted": "555478", "soft": "DDDCFF",
+              "tint": "F1F0FC", "hair": "D5D0ED", "dark": "1C123D", "on-dark": "E6DBFF",
+              "chart": "4332C1,A72866,05796A,A2580D,0761A7,7D438E"},
+    "signal": {"ink": "161920", "head": "101936", "accent": "C03016", "muted": "535866", "soft": "FFE1D4",
+               "tint": "F9F0EB", "hair": "DECCC2", "dark": "101936", "on-dark": "DDE7FF",
+               "chart": "C03016,1E4685,0F766F,88387C,936218,5A6924"},
+    "linen": {"ink": "282A22", "head": "29392A", "accent": "475F3E", "muted": "545B50", "soft": "E2EAD7",
+              "tint": "F0F1E5", "hair": "D4D8C6", "dark": "242F26", "on-dark": "DDE8CD",
+              "chart": "475F3E,974C32,225D7C,895980,95670E,066F66"},
+    "orchid": {"ink": "332133", "head": "401735", "accent": "8E2868", "muted": "6E5266", "soft": "F6DEEE",
+               "tint": "F8EFF5", "hair": "E5D2E0", "dark": "321329", "on-dark": "FAE2F1",
+               "chart": "8E2868,1A7874,5848A1,A3541B,587223,226590"},
+    "copper": {"ink": "172A2C", "head": "0C343B", "accent": "974525", "muted": "4D6264", "soft": "F3DFCF",
+               "tint": "F5F0E9", "hair": "D5DCD9", "dark": "072F35", "on-dark": "CCECE7",
+               "chart": "974525,146374,5650A1,8C670B,9C4167,33733D"},
 }  # fmt: skip
 # a printed page is white whatever the deck theme: « night » keeps its dark cover and band, light pages
 FONT = "Arial"  # Liberation Sans on the runner is its metric twin: the page breaks there are Word's
@@ -104,7 +128,13 @@ REFERENCE = re.compile(r"\[([0-9]{1,5})\]")
 PLACEHOLDER = re.compile(
     r"(?i)\b(?:[àa]\s+(?:pr[ée]ciser|compl[ée]ter|chiffrer|d[ée]finir|confirmer|venir|d[ée]terminer|remplir)|tbd|tbc|"
     r"todo|lorem ipsum|xxx+|to be (?:defined|confirmed|completed))\b|\[[^\]]{0,40}\]|\?\?|_{3,}|\.{5,}|…{2,}")
-CHART_KINDS = ("column", "bar", "line", "pie", "doughnut", "stacked")
+CHART_KINDS = {
+    "column": "COLUMN_CLUSTERED", "bar": "BAR_CLUSTERED", "line": "LINE_MARKERS",
+    "pie": "PIE", "doughnut": "DOUGHNUT", "stacked": "COLUMN_STACKED",
+    "stacked_bar": "BAR_STACKED", "percent_bar": "BAR_STACKED_100", "percent_column": "COLUMN_STACKED_100",
+    "area": "AREA", "stacked_area": "AREA_STACKED", "percent_area": "AREA_STACKED_100",
+    "radar": "RADAR_MARKERS", "radar_filled": "RADAR_FILLED", "scatter": "XY_SCATTER", "bubble": "BUBBLE",
+}
 NUMERIC = re.compile(r"^[\s+−\-]?[\d\s  .,]+(?:\s?(?:%|€|k€|M€|Md€|\$|£|h|j|ans?|kg|t|km|m²|m|pts?))?\s*$")
 WORDS = {
     "fr": {"toc": "Sommaire", "sources": "Sources", "page": "Page", "of": "sur", "table": "Tableau",
@@ -463,6 +493,182 @@ def place_picture(paragraph, source, width, max_height, alt: str) -> None:
         shape._inline.docPr.set("descr", label)
 
 
+def insert_chart(doc, paragraph, kind, categories, series, title, unit, width_emu, height_emu, *,
+                 sizes=None, palette=None) -> None:  # fmt: skip
+    """Append a native, editable chart to a body paragraph. The caller validates the data
+    and places any visible caption. Keep existing chart parts, drawings and workbook links intact."""
+
+    import io
+
+    from docx.opc.packuri import PackURI
+    from docx.opc.part import Part
+    from lxml import etree
+    from pptx.chart.chart import Chart
+    from pptx.chart.data import BubbleChartData, CategoryChartData, XyChartData
+    from pptx.chart.xlsx import BubbleWorkbookWriter, CategoryWorkbookWriter, XyWorkbookWriter
+    from pptx.chart.xmlwriter import ChartXmlWriter
+    from pptx.dml.color import RGBColor as PRGB
+    from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION, XL_MARKER_STYLE, XL_TICK_LABEL_POSITION
+    from pptx.oxml import parse_xml as pptx_xml
+    from pptx.util import Pt as PPt
+    from xlsxwriter import Workbook
+
+    palette = palette or THEMES["corporate"]
+    cats, ser = categories, series
+    ct = getattr(XL_CHART_TYPE, CHART_KINDS[kind])
+    xy = kind in ("scatter", "bubble")
+    radar = kind in ("radar", "radar_filled")
+    percent = kind.startswith("percent_")
+    if xy:
+        data = BubbleChartData() if sizes else XyChartData()
+        for name, vals in ser.items():
+            points = data.add_series(name)
+            for i, (x, y) in enumerate(zip(cats, vals, strict=True)):
+                if sizes:
+                    points.add_data_point(x, y, sizes[name][i])
+                else:
+                    points.add_data_point(x, y)
+        workbook = BubbleWorkbookWriter(data) if sizes else XyWorkbookWriter(data)
+    else:
+        data = CategoryChartData()
+        data.categories = cats
+        for name, vals in ser.items():
+            data.add_series(name, [float(v) for v in vals])
+        workbook = CategoryWorkbookWriter(data)
+    cs = pptx_xml(ChartXmlWriter(ct, data).xml.encode("utf-8"))
+    # Keep axis IDs positive and small. Writer can merge XY formats for IDs above INT_MAX.
+    ids = {}
+    for axis in cs.xpath(".//c:axId|.//c:crossAx"):
+        axis.set("val", ids.setdefault(axis.get("val"), str(len(ids) + 1)))
+    # python-pptx emits line-only smooth flags on radar series.
+    for extra in cs.xpath(".//c:radarChart/c:ser/c:smooth"):
+        extra.getparent().remove(extra)
+    if kind == "scatter":
+        cs.xpath(".//c:scatterStyle")[0].set("val", "marker")
+    chart = Chart(cs, None)
+
+    def _prgb(h):
+        return PRGB.from_string(str(h).lstrip("#").upper())
+
+    colors = palette["chart"].split(",")
+    chart.has_title = False
+    chart.font.name, chart.font.size = FONT, PPt(9)
+    chart.font.color.rgb = _prgb(palette["ink"])
+    dec = 0
+    for v in ser.values():
+        for x in v:
+            if isinstance(x, float) and not x.is_integer():
+                dec = max(dec, min(2, len(repr(round(x, 2)).split(".")[1])))
+    fmt = "#,##0" + ("." + "0" * dec if dec else "") + (f' "{unit}"' if unit else "")
+    plot = chart.plots[0]
+    if kind in ("pie", "doughnut"):
+        chart.has_legend = True
+        chart.legend.position, chart.legend.include_in_layout = XL_LEGEND_POSITION.RIGHT, False
+        for i, pt in enumerate(plot.series[0].points):
+            pt.format.fill.solid()
+            pt.format.fill.fore_color.rgb = _prgb(colors[i % len(colors)])
+        plot.has_data_labels = True
+        dl = plot.data_labels
+        dl.number_format, dl.number_format_is_linked = fmt, False
+        dl.font.size, dl.font.bold = PPt(9), True
+        dl.font.color.rgb = _prgb("FFFFFF")
+    else:
+        chart.has_legend = len(ser) > 1
+        if chart.has_legend:
+            chart.legend.position, chart.legend.include_in_layout = XL_LEGEND_POSITION.BOTTOM, False
+        for i, s in enumerate(plot.series):
+            col = _prgb(colors[i % len(colors)])
+            if kind in ("line", "radar", "scatter"):
+                marker = s.marker
+                marker.style = (XL_MARKER_STYLE.CIRCLE, XL_MARKER_STYLE.DIAMOND,
+                                XL_MARKER_STYLE.TRIANGLE, XL_MARKER_STYLE.SQUARE)[i % 4]
+                marker.size = 7 if len(cats) <= 25 else 4
+                marker.format.fill.solid()
+                marker.format.fill.fore_color.rgb = col
+                marker.format.line.color.rgb = _prgb("FFFFFF")
+                marker.format.line.width = PPt(0.75)
+            if kind == "scatter":
+                s.format.line.fill.background()
+            elif kind in ("line", "radar"):
+                s.format.line.color.rgb = col
+                s.format.line.width = PPt(2.25)
+                if kind == "line":
+                    s.smooth = False
+            else:
+                s.format.fill.solid()
+                s.format.fill.fore_color.rgb = col
+                # The areas can overlap. Keep the outlines distinct and show the layers underneath.
+                if kind in ("area", "radar_filled", "bubble"):
+                    alpha = {"area": "50000", "radar_filled": "33000", "bubble": "65000"}[kind]
+                    for rgb in s._element.xpath("./c:spPr/a:solidFill/a:srgbClr"):
+                        rgb.append(rgb.makeelement(qn("a:alpha"), {"val": alpha}))
+                    s.format.line.color.rgb = col
+                    s.format.line.width = PPt(1.25)
+        if kind in ("column", "bar", "stacked", "stacked_bar", "percent_bar", "percent_column"):
+            plot.gap_width = 70
+            if kind not in ("column", "bar"):
+                plot.overlap = 100
+        if len(ser) == 1 and len(cats) <= 12 and kind in ("column", "bar", "stacked"):
+            plot.has_data_labels = True
+            dl = plot.data_labels
+            dl.number_format, dl.number_format_is_linked = fmt, False
+            dl.font.size = PPt(8.5)
+            dl.font.color.rgb = _prgb(palette["ink"])
+        va = chart.value_axis
+        va.has_major_gridlines = True
+        va.major_gridlines.format.line.color.rgb = _prgb(palette["hair"])
+        va.format.line.fill.background()
+        if percent or radar:
+            va.minimum_scale = 0
+        if percent:
+            va.maximum_scale, va.major_unit = 1, 0.2
+        va.tick_labels.number_format, va.tick_labels.number_format_is_linked = "0%" if percent else fmt, False
+        va.tick_labels.font.color.rgb = _prgb(palette["muted"])
+        ca = chart.category_axis
+        ca.format.line.color.rgb = _prgb(palette["hair"])
+        ca.tick_labels.font.color.rgb = _prgb(palette["muted"])
+        ca.has_major_gridlines = radar or xy
+        if ca.has_major_gridlines:
+            ca.major_gridlines.format.line.color.rgb = _prgb(palette["hair"])
+        if xy:
+            ca.tick_labels.number_format, ca.tick_labels.number_format_is_linked = "General", False
+            ca.tick_label_position = va.tick_label_position = XL_TICK_LABEL_POSITION.LOW
+    # Keep literal labels literal even when they start with "=" or look like a URL.
+    out = io.BytesIO()
+    with Workbook(out, {"in_memory": True, "strings_to_urls": False, "strings_to_formulas": False}) as book:
+        workbook._populate_worksheet(book, book.add_worksheet())
+    pkg = doc.part.package
+    names = {str(part.partname).casefold() for part in pkg.iter_parts()}
+    k = 1
+    while f"/word/charts/chart{k}.xml" in names or f"/word/embeddings/microsoft_excel_sheet{k}.xlsx" in names:
+        k += 1
+    xpart = Part(PackURI(f"/word/embeddings/Microsoft_Excel_Sheet{k}.xlsx"),
+                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                 out.getvalue(), pkg)  # fmt: skip
+    cpart = Part(PackURI(f"/word/charts/chart{k}.xml"),
+                 "application/vnd.openxmlformats-officedocument.drawingml.chart+xml", b"", pkg)  # fmt: skip
+    rid_x = cpart.relate_to(xpart, f"{_R}/package")
+    ext = cs.makeelement(f"{{{_C}}}externalData", {f"{{{_R}}}id": rid_x})
+    ext.append(ext.makeelement(f"{{{_C}}}autoUpdate", {"val": "0"}))
+    cs.append(ext)
+    cpart._blob = etree.tostring(cs, xml_declaration=True, encoding="UTF-8", standalone=True)
+    rid = paragraph.part.relate_to(cpart, f"{_R}/chart")
+    occupied = {
+        el.get("id") for part in pkg.iter_parts() if hasattr(part, "element")
+        for el in part.element.iter(qn("wp:docPr"))
+    }
+    shape_id = 1
+    while str(shape_id) in occupied:
+        shape_id += 1
+    alt_x = re.sub(r'[<>&"]', " ", str(title))[:200]
+    paragraph._p.append(parse_xml(
+        f'<w:r xmlns:w="{_W}"><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0" xmlns:wp="http://'
+        f'schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:extent cx="{int(width_emu)}" '
+        f'cy="{int(height_emu)}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="{shape_id}" name="'
+        f'Chart {k}" descr="{alt_x}"/><wp:cNvGraphicFramePr/><a:graphic xmlns:a="http://schemas.openxmlformats.'
+        f'org/drawingml/2006/main"><a:graphicData uri="{_C}"><c:chart xmlns:c="{_C}" xmlns:r="{_R}" r:id="'
+        f'{rid}"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>'))  # fmt: skip
+
 class Doc:
     """One Word document. ``kind``: report | memo | letter | cv | contract; ``theme``: corporate | modern | warm |
     forest | night; ``accent``: an RRGGBB colour that replaces the theme's (the person asked for one); ``lang``: fr |
@@ -514,7 +720,7 @@ class Doc:
         self._toc_at = None
         self._bid = 100
         self._shape_id = 1000
-        self._n = {"table": 0, "figure": 0, "article": 0, "chart": 0}
+        self._n = {"table": 0, "figure": 0, "article": 0}
         self._cv = {"header": None, "side": [], "main": []}
         self._has_cover = False
         self._load()
@@ -1338,14 +1544,22 @@ class Doc:
         return fmt_number(v, self.lang) if _num(v) else str(v if v is not None else "")
 
     def chart(self, kind: str, categories: list, series: dict, title: str = "", unit: str = "", source=None,
-              height: float = 7.5) -> None:  # fmt: skip
-        """A NATIVE Word chart (editable, its data in an embedded workbook): ``kind`` column | bar | line | pie |
-        doughnut | stacked; ``categories`` the labels; ``series`` {name: [numbers]} (pie / doughnut: one series);
+              height: float = 7.5, *, sizes: dict | None = None) -> None:  # fmt: skip
+        """A native Word chart with an editable workbook. Pass a kind from CHART_KINDS and
+        series as {name: [numbers]}. For scatter or bubble, categories are numeric X values.
+        For bubble, sizes maps each series name to one positive number per point.
+        Percent charts use original amounts. Office calculates each category's shares.
         ``title`` the caption that says the point (« Figure 1 — Les adhésions ont doublé en trois ans »);
         ``unit`` on the labels (« € », « % »); ``height`` in cm."""
         where = self._where("chart")
-        cats = [str(c) for c in categories or []]
+        start = len(self.problems)
+        xy = kind in ("scatter", "bubble")
+        cats = list(categories or []) if xy else [str(c) for c in categories or []]
         ser = {str(k): list(v or []) for k, v in dict(series or {}).items()}
+
+        def finite(x):
+            return _num(x) and -1e308 <= x <= 1e308
+
         if kind not in CHART_KINDS:
             self.problems.append(f"{where}: chart kind {kind!r} unknown: {', '.join(CHART_KINDS)}")
             kind = "column"
@@ -1354,18 +1568,34 @@ class Doc:
         for name, vals in ser.items():
             if len(vals) != len(cats):
                 self.problems.append(f"{where}: series « {name} » has {len(vals)} values for {len(cats)} categories")
-            if not all(_num(v) for v in vals):
-                self.problems.append(f"{where}: series « {name} » must hold numbers only (no text, no unit)")
+            if not all(finite(v) for v in vals):
+                self.problems.append(f"{where}: series « {name} » must hold numbers only (finite, no text or unit)")
+        if xy and not all(finite(c) for c in cats):
+            self.problems.append(f"{where}: {kind} needs finite numeric X values in categories, not labels")
+        if kind == "bubble":
+            if not isinstance(sizes, dict) or set(sizes) != set(ser) or any(
+                not isinstance(v, (list, tuple)) or len(v) != len(cats)
+                or not all(finite(n) and n > 0 for n in v) for v in sizes.values()
+            ):
+                self.problems.append(f"{where}: bubble needs sizes={{series name: [positive number per point]}}")
+        elif sizes is not None:
+            self.problems.append(f"{where}: sizes is only for bubble charts")
+        if len(self.problems) == start and kind.startswith("percent_"):
+            if any(min(row) < 0 or max(row) == 0 for row in zip(*ser.values(), strict=True)):
+                self.problems.append(f"{where}: {kind} needs nonnegative amounts and a positive total per category")
+        if len(self.problems) == start and kind in ("radar", "radar_filled"):
+            if len(cats) < 3 or any(min(v) < 0 for v in ser.values()):
+                self.problems.append(f"{where}: radar needs at least three categories and nonnegative values")
         if kind in ("pie", "doughnut") and len(ser) != 1:
             self.problems.append(f"{where}: a {kind} chart takes exactly one series")
-        if any(FIELD.search(x) for x in [*cats, *ser, str(unit or ""), str(title or "")]):
+        if any(FIELD.search(str(x)) for x in [*cats, *ser, unit, title]):
             self.problems.append(f"{where}: a chart with fields ({{{{…}}}}) draws figures nobody gave — a chart shows "
                                  "real figures only (given or read by a tool); without them, leave the chart out")  # fmt: skip
         if len(cats) * len(ser) > MAX["chart_values"]:
             self.problems.append(f"{where}: more than {MAX['chart_values']} chart values; split the series")
             return
         self._check(where, "title", title)
-        ok = cats and ser and all(len(v) == len(cats) and all(_num(x) for x in v) for v in ser.values())
+        ok = len(self.problems) == start
         if title:
             self._n["figure"] += 1
             cp = self._p("Caption")
@@ -1374,118 +1604,13 @@ class Doc:
             p = self._p()
             p.alignment = WD_ALIGN_PARAGRAPH.CENTER
             p.paragraph_format.keep_with_next = True
-            self._native_chart(p, kind, cats, ser, unit, Cm(self.text_w), Cm(max(4.0, min(12.0, float(height)))),
-                               title or self.title)  # fmt: skip
+            insert_chart(self.doc, p, kind, cats, ser, title or self.title, unit, Cm(self.text_w),
+                         Cm(max(4.0, min(12.0, float(height)))), sizes=sizes, palette=self.c)  # fmt: skip
         self._source_line(self._cite(where, source))
         if not self._cite(where, source):
             self._p().paragraph_format.space_after = Pt(2)
         self._block("chart", chart=kind, title=str(title), categories=cats, series={k: v for k, v in ser.items()},
-                    words=_written_words([title]))
-
-    def _native_chart(self, p, kind, cats, ser, unit, cx, cy, alt) -> None:
-        from docx.opc.packuri import PackURI
-        from docx.opc.part import Part
-        from lxml import etree
-        from pptx.chart.chart import Chart
-        from pptx.chart.data import CategoryChartData
-        from pptx.chart.xlsx import CategoryWorkbookWriter
-        from pptx.chart.xmlwriter import ChartXmlWriter
-        from pptx.dml.color import RGBColor as PRGB
-        from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION
-        from pptx.oxml import parse_xml as pptx_xml
-        from pptx.util import Pt as PPt
-
-        ct = {"column": XL_CHART_TYPE.COLUMN_CLUSTERED, "bar": XL_CHART_TYPE.BAR_CLUSTERED,
-              "line": XL_CHART_TYPE.LINE_MARKERS, "pie": XL_CHART_TYPE.PIE, "doughnut": XL_CHART_TYPE.DOUGHNUT,
-              "stacked": XL_CHART_TYPE.COLUMN_STACKED}[kind]  # fmt: skip
-        data = CategoryChartData()
-        data.categories = cats
-        for name, vals in ser.items():
-            data.add_series(name, [float(v) for v in vals])
-        cs = pptx_xml(ChartXmlWriter(ct, data).xml.encode("utf-8"))
-        chart = Chart(cs, None)
-
-        def _prgb(h):
-            return PRGB.from_string(str(h).lstrip("#").upper())
-
-        colors = self.c["chart"].split(",")
-        chart.has_title = False
-        chart.font.name, chart.font.size = FONT, PPt(9)
-        chart.font.color.rgb = _prgb(self.c["ink"])
-        dec = 0
-        for v in ser.values():
-            for x in v:
-                if isinstance(x, float) and not x.is_integer():
-                    dec = max(dec, min(2, len(repr(round(x, 2)).split(".")[1])))
-        fmt = "#,##0" + ("." + "0" * dec if dec else "") + (f' "{unit}"' if unit else "")
-        plot = chart.plots[0]
-        if kind in ("pie", "doughnut"):
-            chart.has_legend = True
-            chart.legend.position, chart.legend.include_in_layout = XL_LEGEND_POSITION.RIGHT, False
-            for i, pt in enumerate(plot.series[0].points):
-                pt.format.fill.solid()
-                pt.format.fill.fore_color.rgb = _prgb(colors[i % len(colors)])
-            plot.has_data_labels = True
-            dl = plot.data_labels
-            dl.number_format, dl.number_format_is_linked = fmt, False
-            dl.font.size, dl.font.bold = PPt(9), True
-            dl.font.color.rgb = _prgb("FFFFFF")
-        else:
-            chart.has_legend = len(ser) > 1
-            if chart.has_legend:
-                chart.legend.position, chart.legend.include_in_layout = XL_LEGEND_POSITION.BOTTOM, False
-            for i, s in enumerate(plot.series):
-                col = _prgb(colors[i % len(colors)])
-                if kind == "line":
-                    s.format.line.color.rgb = col
-                    s.format.line.width = PPt(2.25)
-                    s.smooth = False
-                else:
-                    s.format.fill.solid()
-                    s.format.fill.fore_color.rgb = col
-            if kind in ("column", "bar", "stacked"):
-                plot.gap_width = 70
-                if kind == "stacked":
-                    plot.overlap = 100
-            if len(ser) == 1 and len(cats) <= 12 and kind != "line":
-                plot.has_data_labels = True
-                dl = plot.data_labels
-                dl.number_format, dl.number_format_is_linked = fmt, False
-                dl.font.size = PPt(8.5)
-                dl.font.color.rgb = _prgb(self.c["ink"])
-            va = chart.value_axis
-            va.has_major_gridlines = True
-            va.major_gridlines.format.line.color.rgb = _prgb(self.c["hair"])
-            va.format.line.fill.background()
-            va.tick_labels.number_format, va.tick_labels.number_format_is_linked = fmt, False
-            va.tick_labels.font.color.rgb = _prgb(self.c["muted"])
-            ca = chart.category_axis
-            ca.format.line.color.rgb = _prgb(self.c["hair"])
-            ca.tick_labels.font.color.rgb = _prgb(self.c["muted"])
-            ca.has_major_gridlines = False
-        pkg = self.doc.part.package
-        self._n["chart"] += 1
-        k = self._n["chart"]
-        xpart = Part(PackURI(f"/word/embeddings/Microsoft_Excel_Sheet{k}.xlsx"),
-                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                     CategoryWorkbookWriter(data).xlsx_blob, pkg)  # fmt: skip
-        cpart = Part(PackURI(f"/word/charts/chart{k}.xml"),
-                     "application/vnd.openxmlformats-officedocument.drawingml.chart+xml", b"", pkg)  # fmt: skip
-        rid_x = cpart.relate_to(xpart, f"{_R}/package")
-        ext = cs.makeelement(f"{{{_C}}}externalData", {f"{{{_R}}}id": rid_x})
-        ext.append(ext.makeelement(f"{{{_C}}}autoUpdate", {"val": "0"}))
-        cs.append(ext)
-        cpart._blob = etree.tostring(cs, xml_declaration=True, encoding="UTF-8", standalone=True)
-        rid = self.doc.part.relate_to(cpart, f"{_R}/chart")
-        self._shape_id += 1
-        alt_x = re.sub(r'[<>&"]', " ", str(alt))[:200]
-        p._p.append(parse_xml(
-            f'<w:r xmlns:w="{_W}"><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0" xmlns:wp="http://'
-            f'schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:extent cx="{int(cx)}" '
-            f'cy="{int(cy)}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="{self._shape_id}" name="'
-            f'Chart {k}" descr="{alt_x}"/><wp:cNvGraphicFramePr/><a:graphic xmlns:a="http://schemas.openxmlformats.'
-            f'org/drawingml/2006/main"><a:graphicData uri="{_C}"><c:chart xmlns:c="{_C}" xmlns:r="{_R}" r:id="'
-            f'{rid}"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>'))  # fmt: skip
+                    words=_written_words([title]), **({"sizes": sizes} if sizes is not None else {}))
 
     def _image(self, where: str, image) -> dict | None:
         m = self.images.get(str(image))

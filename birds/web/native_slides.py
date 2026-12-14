@@ -123,10 +123,17 @@ def _dimension_strokes(draw, path, color, stroke, width, height):
 def _curves(group, tf):
     """Render supported Bird motifs and dimension drawings on a shared grid."""
     tag = group.find(f"{P}nvGrpSpPr/{P}cNvPr")
-    if tag is None or tag.get("name") not in {"Bird · arches", "Bird · waves", "Bird · orbit", "Bird · Dimensions"}:
+    if tag is None:
         return None
-    dimensions = tag.get("name") == "Bird · Dimensions"
-    if tf.attrib or not 3 <= len(group) <= 22:
+    motif = tag.get("name", "").removeprefix("Bird · ")
+    if tag.get("name") != "Bird · " + motif or motif not in {
+        "arches", "waves", "orbit", "Dimensions", "facets", "horizon", "rosette",
+        "engraving", "vessel", "routes", "track",
+    }:
+        return None
+    dimensions = motif == "Dimensions"
+    solid = motif in {"facets", "horizon", "rosette"}
+    if tf.attrib or not 3 <= len(group) <= (25 if motif in {"engraving", "vessel"} else 22):
         return None
     off, ext = tf.find(A + "chOff"), tf.find(A + "chExt")
     if off is None or ext is None:
@@ -146,27 +153,44 @@ def _curves(group, tf):
         if nv is None or nv.get("hidden") in ("1", "true", "on"):
             return None
         props = child.find(P + "spPr")
-        if dimensions and props.find(f"{A}prstGeom[@prst='ellipse']") is not None:
+        if motif in {"Dimensions", "horizon", "routes"} and props.find(f"{A}prstGeom[@prst='ellipse']") is not None:
             _dimension_mark(draw, props, tr, off, w, h, scale)
             continue
         if tr.find(A + "off").attrib != off.attrib or tr.find(A + "ext").attrib != ext.attrib:
             return None
         line = props.find(A + "ln")
         paths = props.findall(f"{A}custGeom/{A}pathLst/{A}path")
-        if len(paths) != 1 or line is None or len(line) != 1 or not (color := _solid(line, {})):
+        if len(paths) != 1 or line is None or len(line) != 1:
             return None
         path = paths[0]
-        stroke = int(line.get("w"))
-        if not 0 < stroke <= min(w, h) // 5 or path.attrib != {"w": "1000", "h": "1000", "fill": "none"}:
+        if solid:
+            if (not (color := _solid(props, {})) or line.find(A + "noFill") is None
+                    or path.attrib != {"w": "1000", "h": "1000"} or not 4 <= len(path) <= 12
+                    or path[-1].tag != A + "close"):
+                return None
+        elif not (color := _solid(line, {})):
+            return None
+        elif (not 0 < (stroke := int(line.get("w"))) <= min(w, h) // 5
+              or path.attrib != {"w": "1000", "h": "1000", "fill": "none"}):
             return None
         if dimensions:
             _dimension_strokes(draw, path, color, max(1, round(stroke * scale)), width, height)
             continue
-        if not 2 <= len(path) <= 3 or path[0].tag != A + "moveTo" or len(path[0]) != 1:
+        if not 2 <= len(path) <= 12 or path[0].tag != A + "moveTo" or len(path[0]) != 1:
             return None
-        points = []
+        def point(pt):
+            x, y = int(pt.get("x")), int(pt.get("y"))
+            if pt.tag != A + "pt" or max(abs(x), abs(y)) > 2000:
+                raise ValueError("invalid point")
+            return round(x * width / 1000), round(y * height / 1000)
+
         last = path[0][0]
-        for segment in list(path)[1:]:
+        points = [point(last)]
+        for segment in list(path)[1:-1 if solid else None]:
+            if solid and segment.tag == A + "lnTo" and len(segment) == 1:
+                last = segment[0]
+                points.append(point(last))
+                continue
             if segment.tag != A + "cubicBezTo" or len(segment) != 3:
                 return None
             control = [(int(pt.get("x")), int(pt.get("y"))) for pt in (last, *segment)]
@@ -182,7 +206,10 @@ def _curves(group, tf):
                     )
                 )
             last = segment[-1]
-        draw.line(points, fill=color, width=max(1, round(stroke * scale)), joint="curve")
+        if solid:
+            draw.polygon(points, fill=color)
+        else:
+            draw.line(points, fill=color, width=max(1, round(stroke * scale)), joint="curve")
     out = io.BytesIO()
     image.save(out, format="PNG")
     return "data:image/png;base64," + base64.b64encode(out.getvalue()).decode("ascii")
@@ -1135,6 +1162,42 @@ def _save(z, changes):
     return out.getvalue()
 
 
+def bird_theme(z, names):
+    """A colour match alone does not authorise changing an imported template."""
+    core = "docProps/core.xml"
+    if core not in z.NameToInfo or _xml(z, core).findtext("{http://purl.org/dc/elements/1.1/}creator") != "Bird":
+        return ""
+    from collections import Counter
+
+    from birds.canvas import deck_theme
+
+    counts = Counter()
+    for name in names:
+        counts.update(deck_theme.colours(_xml(z, name)))
+    return deck_theme.identify(counts)
+
+
+def _recolour(z, names, edits, operation):
+    from birds.canvas import deck_theme
+
+    if len(edits) != 1 or set(operation) != {"id", "theme"} or not isinstance(operation["theme"], str):
+        raise ValueError("the theme must be the only edit")
+    old, new = bird_theme(z, names), operation["theme"]
+    changes = {}
+    charts = [key for key in z.NameToInfo if re.fullmatch(r"ppt/charts/chart[0-9]+\.xml", key)]
+    for name in [*names, *charts]:
+        root = _xml(z, name)
+        if deck_theme.repaint(root, old, new):
+            changes[name] = _bytes(root)
+    if not changes:
+        raise ValueError("no colour changed")
+    updated = _save(z, changes)
+    with zipfile.ZipFile(io.BytesIO(updated)) as check:
+        if bird_theme(check, names) != new:
+            raise ValueError("unverified theme")
+    return updated
+
+
 def _process(z, data, edits, backgrounds):
     dims, names = _slides(z)
     pending = {}
@@ -1154,6 +1217,8 @@ def _process(z, data, edits, backgrounds):
         else:
             pending[key] = e
     operation = pending.pop("deck", None)
+    if operation and "theme" in operation:
+        return process(_recolour(z, names, edits, operation), [], backgrounds=backgrounds)
     changes = {}
     blocks = []
     layouts = {}

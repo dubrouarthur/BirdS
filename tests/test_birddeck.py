@@ -147,7 +147,7 @@ def test_every_layout_builds_and_reopens_as_a_real_editable_deck(tmp_path):
     (lambda d: d.big_number("330 m", "haut", source=7), "source 7 is unknown"),
     (lambda d: d.timeline("T", []), "at least one item"),
     (lambda d: d.chart("T", "column", ["a", "b"], {"s": [1, "2 %"]}), "numbers only"),
-    (lambda d: d.chart("T", "radar", ["a"], {"s": [1]}), "kind 'radar' unknown"),
+    (lambda d: d.chart("T", "unknown_plot", ["a"], {"s": [1]}), "kind 'unknown_plot' unknown"),
     (lambda d: d.big_number("Beaucoup", "de gens"), "holds no figure"),
     # live 11/12/2026, after 2: padding with no fact
     (lambda d: d.steps("T", [("Étape 1", "recruter"), ("Étape 2", "ouvrir un site")]), "says nothing"),
@@ -495,6 +495,7 @@ def test_bright_accent_is_preserved_in_shapes_with_readable_text(tmp_path):
 def test_dense_series_use_a_single_live_chart_data_table(tmp_path, kind):
     """The tabulated numbers must follow PowerPoint's Edit Data instead of being copied to static boxes."""
     from pptx.chart.data import CategoryChartData
+    from pptx.enum.chart import XL_TICK_LABEL_POSITION
 
     d = Deck("Librairies", theme="night", folder=str(tmp_path))
     d.cover()
@@ -505,6 +506,9 @@ def test_dense_series_use_a_single_live_chart_data_table(tmp_path, kind):
     prs = Presentation(tmp_path / "out.pptx")
     chart = next(sh.chart for sh in prs.slides[1].shapes if sh.has_chart)
     assert not chart.has_legend and not chart.plots[0].has_data_labels
+    # A left zero tick would straddle the dark slide and the white data table in Impress.
+    assert chart.value_axis.tick_label_position == XL_TICK_LABEL_POSITION.HIGH
+    assert birddeck._contrast(str(chart.value_axis.tick_labels.font.color.rgb), d.c["bg"]) >= 4.5
     assert chart._chartSpace.xpath(".//c:dTable/c:showKeys")[0].get("val") == "1"
     assert chart._chartSpace.xpath(".//c:numCache/c:formatCode")[0].text == '#,##0 "k€"'
     boxes = json.loads((tmp_path / "deck.json").read_text())["slides"][1]["boxes"]
@@ -518,6 +522,7 @@ def test_dense_series_use_a_single_live_chart_data_table(tmp_path, kind):
     prs.save(tmp_path / "revised.pptx")
     second = next(sh.chart for sh in Presentation(tmp_path / "revised.pptx").slides[1].shapes if sh.has_chart)
     assert len(second._chartSpace.xpath(".//c:dTable")) == 1
+    assert second.value_axis.tick_label_position == XL_TICK_LABEL_POSITION.HIGH
     assert second.series[1].values[0] == 200 and second.series[0].values[-1] == 111
 
 

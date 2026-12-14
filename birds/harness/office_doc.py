@@ -10,6 +10,7 @@ import datetime as dt
 import io
 import re
 
+from birds.canvas import tokens
 from birds.harness import office as o
 from birds.harness import wordbody
 from birds.harness.guard import ToolError
@@ -299,7 +300,8 @@ def build(path, title: str, sections: list[dict], subtitle: str = "", preview: d
           media: list[Media] | None = None, theme: str | None = None, sources: list | None = None, lang: str = "fr",
           request: str = "", options: dict | None = None, review_body: bool = False) -> dict:  # fmt: skip
     name = o.pick_theme(request + " " + title, theme)
-    token = o._THEME.set(o.THEMES[name])
+    palette = tokens.word_c(tokens.resolve({"base": name})[0]) if name == "night" else o.THEMES[name]
+    token = o._THEME.set(palette)
     try:
         review = request if review_body and request.strip() and not wordbody.cover_requested(request) else ""
         return _build(path, title, sections, subtitle, preview, media or [], name, sources, lang, options or {}, review)
@@ -320,8 +322,14 @@ def _build(path, title, sections, subtitle, preview, media, theme, sources, lang
         props = doc.styles[name].element.get_or_add_pPr()
         for border in props.findall(qn("w:pBdr")):
             props.remove(border)
-    doc.styles["Title"].font.color.rgb = RGBColor.from_string("000000")
-    if theme in {"warm", "forest"}:
+    canvas = options.get("canvas_theme") and theme in tokens.BASES
+    if canvas:
+        face = tokens.office_font(tokens.PRESETS[theme]["head_font"])
+        for name in ("Title", "Heading 1", "Heading 2", "Heading 3"):
+            doc.styles[name].font.name = face
+    else:
+        doc.styles["Title"].font.color.rgb = RGBColor.from_string("000000")
+    if not canvas and theme in {"warm", "forest"}:
         for name in ("Title", "Heading 1", "Heading 2"):
             doc.styles[name].font.name = "Times New Roman"
     doc.core_properties.title = title[:200]
@@ -342,7 +350,7 @@ def _build(path, title, sections, subtitle, preview, media, theme, sources, lang
         if secs or toc:
             _page_break(doc)
     else:
-        if short and not toc:
+        if short and not toc and not canvas:
             _brief_styles(doc)
         if logo is not None:
             from docx.enum.text import WD_ALIGN_PARAGRAPH

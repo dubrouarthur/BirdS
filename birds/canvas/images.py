@@ -804,7 +804,7 @@ def search_pexels(query: str, fetch, exclude: list[str] | None = None, mid: str 
 
 
 _PALETTES = {k: tokens.image_palette(tokens.resolve({"base": k})[0])
-             for k in ("corporate", "modern", "forest", "night", "warm")}  # tokens.PRESETS
+             for k in tokens.BASES}
 
 
 def generated(query: str, mid: str = "g1", theme: str | None = None, lang: str = "fr", seed: str | None = None) -> om.Media:

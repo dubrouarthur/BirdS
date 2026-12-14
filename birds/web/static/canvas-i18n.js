@@ -1,5 +1,7 @@
 // UI strings of the canvas (canvas.js), French first, English parity (tests/js/canvas.test.mjs checks both have
 // the same keys). Merged into STRINGS at load, so t("cv.…") works everywhere.
+import { themeNames } from "./personal-data.js";
+
 export const CANVAS_STRINGS = {
   fr: {
     // the editors' standard pass (docs/measures/editors-standard-2026-12-10.md): rename, outline, shortcuts,
@@ -108,11 +110,9 @@ export const CANVAS_STRINGS = {
     "cv.sheet.row": "Ligne",
     "cv.sheet.col": "Colonne",
     "cv.theme": "Thème",
+    ...themeNames("cv", "fr"),
     "cv.theme.corporate": "Bleu Bird",
-    "cv.theme.modern": "Moderne",
     "cv.theme.warm": "Terracotta",
-    "cv.theme.forest": "Forêt",
-    "cv.theme.night": "Nuit",
     "cv.layout": "Mise en page",
     "cv.layout.now": "Mise en page : {name}",
     "cv.drag": "Glisser pour déplacer",
@@ -538,11 +538,9 @@ export const CANVAS_STRINGS = {
     "cv.sheet.row": "Row",
     "cv.sheet.col": "Column",
     "cv.theme": "Theme",
+    ...themeNames("cv", "en"),
     "cv.theme.corporate": "Bird blue",
-    "cv.theme.modern": "Modern",
     "cv.theme.warm": "Terracotta",
-    "cv.theme.forest": "Forest",
-    "cv.theme.night": "Night",
     "cv.layout": "Layout",
     "cv.layout.now": "Layout: {name}",
     "cv.drag": "Drag to move",

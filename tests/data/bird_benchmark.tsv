@@ -373,3 +373,15 @@ agent.projet-long	tests/test_work_qwen.py::test_long_build_compacts_in_a_large_w
 web.webgl-gestes	tests/test_acceptance_incomplete.py::test_webgl_has_one_budget_per_gesture_without_replaying_a_timeout	Isoler le délai de chaque geste dans une application WebGL et poursuivre sans répéter une action incertaine
 atelier.capacite-forfait	tests/test_project_runner.py::test_machine_capacity_comes_from_the_paid_plan_not_the_browser	Appliquer le nombre de machines autorisé par le forfait dans la limite de la capacité du service
 service.plafond-machines	tests/test_subscription_routes.py::test_sandbox_limit_survives_partial_update_and_is_cleared_on_shared	Préserver le plafond des machines lors d’une modification partielle du forfait et le retirer au passage en environnement partagé
+pdf.copie-signee	tests/test_pdf_translation.py::test_signed_pdf_separate_copy_through_chat	Livrer la traduction dans une copie distincte et non signée en laissant le fichier signé intact
+pdf.copie-debordement	tests/test_pdf_translation.py::test_signed_copy_with_overflow_is_withheld	Retenir une copie traduite dont le texte dépasse sa zone
+bureau.excel-presentation	tests/test_excel_to_presentation.py::test_recalculated_map_to_existing_slide_and_embedded_workbook	Reporter un montant recalculé dans un PowerPoint en préservant les images, notes et classeurs précédents
+bureau.tableau-graphique	tests/test_office_chart_insert.py::test_real_chat_tool_keeps_previous_versions_media_charts_and_sheet_values	Tracer un tableau importé sans écraser ses anciennes versions
+bureau.illustration-unique	tests/test_chat_illustration.py::test_chat_generates_once_then_embeds_the_registered_picture	Insérer une illustration explicitement demandée sans régénérer son image
+tableur.retouche-graphique	tests/test_excel_chart_api.py::test_open_all_native_excel_chart_kinds_and_apply_two_revisions	Conserver les graphiques natifs du classeur au fil de deux modifications
+document.insertion-graphique	tests/test_birddoc_charts.py::test_adding_a_chart_to_an_import_keeps_previous_parts_and_unique_drawing_ids	Ajouter un graphique dans un document Word importé sans écraser ses objets existants
+diapos.processus	tests/test_birddeck_process.py::test_process_chain_and_overlapping_periods_are_native_and_editable	Conserver des étapes et des périodes superposées comme objets modifiables
+atelier.parametres-prives	tests/test_session_environment.py::test_single_save_scoped_private_settings_and_rotation	Enregistrer les réglages privés du projet et remplacer un secret
+atelier.revocation-distante	tests/test_session_environment.py::test_remote_revocation_during_running_project_fails_closed	Arrêter d’utiliser un secret révoqué depuis une autre instance pendant la tâche
+atelier.apercu-ports	tests/test_private_project_commands.py::test_live_loopback_preview_follows_only_configured_ports	Refuser la redirection de l’aperçu vers un port local non configuré
+atelier.api-privee	tests/test_atelier_api_secret.py::test_agent_first_injects_late_and_only_the_json_reaches_the_model	Interroger l’API demandée sans transmettre sa clé au modèle

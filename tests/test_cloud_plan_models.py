@@ -106,17 +106,17 @@ def test_no_plan_change_without_authority_valid_membership_and_exact_version(env
     assert "save" not in db.calls
 
 
-def test_margin_checked_on_activation_and_draft_never_published(env):
+@pytest.mark.parametrize("published", [True, False])
+def test_margin_is_advisory_on_activation_and_draft_never_published(env, published):
     c, db, _ = env
     signed(c)
     db.price["models"][3]["cost_output_micros"] = HF["output_micros"]
     url, body = PATH.format("essential"), {"version": 2, "models": [HF["id"], OVH["id"]]}
-    denied = c.post(url, json=body, headers=WRITE)
-    assert denied.status_code == 422 and denied.json()["detail"]["code"] == "margin"
-    assert "save" not in db.calls and not db.price["models"][3]["enabled"]
-    db.price["published"] = False
+    db.price["published"] = published
     price = c.post(url, json=body, headers=WRITE).json()["pricing"]
-    assert price["published"] is False and c.get(PUBLIC).json()["pricing"] is None
+    assert db.calls.count("save") == 1 and price["published"] is published
+    assert bool(c.get(PUBLIC).json()["pricing"]) is published
+    assert price["models"][3]["cost_output_micros"] == price["models"][3]["output_micros"]
     assert price["models"][2] == LEGACY
     assert price["models"][3]["plan_ids"] == ["essential"]
     assert price["models"][4] == dict(OVH, min_plan="essential", plan_ids=["essential", "pro"])

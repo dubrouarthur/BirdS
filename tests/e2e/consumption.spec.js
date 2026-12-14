@@ -80,7 +80,7 @@ async function monthly(browser, mobile, lang, colorScheme, managed, free = false
   const text = await panel.innerText();
   assert.match(text, lang === "en" ? /December 2026/ : /décembre 2026/i);
   assert.match(text, /Estima/);
-  assert.match(text, lang === "en" ? /varies with the model/ : /varie selon le modèle/);
+  assert.match(text, free ? /varies with the model|varie selon le modèle/ : /one monthly allowance|même forfait mensuel/);
   assert.equal(await panel.locator(".use-limits,.use-today,.use-details").count(), 0);
   assert.match(await panel.locator(".use-price").innerText(), free ? /0/ : /17[,.]90/);
   assert.doesNotMatch(await panel.locator(".acct-usage").innerText(), /€/);
@@ -95,7 +95,8 @@ async function monthly(browser, mobile, lang, colorScheme, managed, free = false
   }
   assert.match(await image.innerText(), /birdimage/);
   assert.match(await image.innerText(), /\b3\b/);
-  assert.match(await image.innerText(), lang === "en" ? /0\.08%/ : /0,08\s*%/);
+  assert.equal((text.match(/%/g) || []).length, 1);
+  assert.doesNotMatch(await image.innerText(), /%/);
   await shot("month");
   assert.equal(history, 0);
   await close();
@@ -126,7 +127,7 @@ async function monthly(browser, mobile, lang, colorScheme, managed, free = false
   Object.assign(images, { enabled: true, count: 0, percent: 0, incomplete: false });
   await open();
   await image.waitFor();
-  assert.match(await image.innerText(), /\b0\b/);
+  assert.doesNotMatch(await image.innerText(), /\d|%/);
   assert.match(await image.innerText(), /birdimage/);
   await shot("zero");
   await close();
@@ -151,8 +152,7 @@ async function monthly(browser, mobile, lang, colorScheme, managed, free = false
     await open();
     await retry.waitFor();
     assert.equal(await meter.count(), 0);
-    assert.match(await image.innerText(), /birdimage/);
-    assert.doesNotMatch(await image.innerText(), /\d|%/);
+    assert.equal(await image.count(), 0);
     mode = "ok";
     Object.assign(usage, { percent: 0, incomplete: false });
     await activate(retry);

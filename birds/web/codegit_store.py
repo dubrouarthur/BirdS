@@ -536,6 +536,19 @@ class RemoteStore(Store):
                 raise GitError("conflict")
             return snap.owner, snap.head, row["head"]
 
+    def published_settings(self, token: str, owner: str) -> dict:
+        """Only use settings from a confirmed revision, even inside a long-running write lock."""
+        pid = self._dir(token).name
+        with self._sync_lock(pid):
+            snap = self._sync(token)
+            if not snap.version or snap.owner != owner:
+                raise GitError("not_found")
+            if pid in self._held:
+                row = self._call("get", {"id": pid})
+                if not row.get("ok") or row["owner"] != owner or row["version"] != snap.version:
+                    raise GitError("conflict")
+            return {**snap.meta, "owner": snap.owner}
+
     def open(self, token: str) -> gitrepo.Repo:
         self._sync(token)
         return gitrepo.Repo(self._dir(token))

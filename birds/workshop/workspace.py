@@ -38,6 +38,7 @@ from dataclasses import dataclass, field
 from birds.canvas import gitrepo
 from birds.envs import sync
 from birds.harness import runner
+from birds.workshop import project_shell
 
 TASK_ID = re.compile(r"^b[0-9a-f]{8}$")
 SHOT_NAME = "bird_shot.png"
@@ -126,10 +127,11 @@ def _line(text: str, prefix: str) -> dict | None:
 
 class Workspace:
     def __init__(self, connect, *, session: str, store, token: str, state: dict, heartbeat=None, client=None,
-                 on_commit=None, lang: str = "fr", clock=time.monotonic, sleep=time.sleep):  # fmt: skip
+                 on_commit=None, lang: str = "fr", clock=time.monotonic, sleep=time.sleep, environment_owner=""):
         if not session or not token:
             raise ValueError("a workspace needs the project's session and token")
         self._connect, self.session, self.store, self.token = connect, session, store, token
+        self._environment_owner = environment_owner
         self.lang, self.on_commit, self._client = lang, on_commit, client
         self._heartbeat = heartbeat or contextlib.nullcontext
         self.clock, self.sleep = clock, sleep
@@ -146,6 +148,18 @@ class Workspace:
         return f"<workspace session={self.session[:8]}…>"
 
     # ------------------------------------------------------------------ the machine
+
+    def _environment(self):
+        try:
+            return project_shell.current(self.store, self.token, self._environment_owner)
+        except gitrepo.GitError:
+            raise WorkspaceError("unavailable", "review the project's command settings") from None
+
+    def _preview_port(self, port: int, code: str):
+        ports = self._environment().ports
+        if ports and port not in ports:
+            raise WorkspaceError(code, "choose a configured local preview port: " + ", ".join(map(str, ports)))
+        return ports
 
     def target(self) -> Target:
         if self._target is None:
@@ -225,15 +239,19 @@ class Workspace:
             except gitrepo.GitError as e:
                 raise WorkspaceError("too_large", e.detail or e.code) from None
             if push is not None:
+                self._environment()  # do not transfer a project whose ownership has changed
                 with self._calling():
                     runner.put_file(t, self.session, sync.PUSH_NAME, push.data, client=self._client)
                 self.stats["pushes"] += 1
                 self.stats["pushed_bytes"] += len(push.data)
                 self.stats["full"] += int(push.full)
-            code = sync.shell(command, push=push, mark=push.mark if push else sst["mark"], directory=directory,
-                              harvest=harvest)  # fmt: skip
+            def prepare(push=push):
+                inner = project_shell.command(self._environment(), command)
+                return sync.shell(inner, push=push, mark=push.mark if push else sst["mark"], directory=directory,
+                                  harvest=harvest)
+
             join = self.running_task()
-            got = self._exec(t, code, timeout_s, on_output, join)
+            got = self._exec(t, prepare, timeout_s, on_output, join)
             if sync.stale(got) and attempt == 0:  # a copy that is not the one expected: everything, once
                 sst.update(sync.new_state())
                 resynced = True
@@ -257,7 +275,7 @@ class Workspace:
         return {"got": got, "head": head, "saved": saved, "push": pushed, "resynced": resynced,
                 "join": got.pop("_join", ""), "harvest_error": lost}  # fmt: skip
 
-    def _exec(self, t: Target, code: str, timeout_s: float, on_output, join: str) -> dict:
+    def _exec(self, t: Target, code, timeout_s: float, on_output, join: str) -> dict:
         def relay(ev):
             text = sync.clean_output(str((ev or {}).get("text") or ""))
             if text:
@@ -268,13 +286,13 @@ class Workspace:
         self.stats["execs"] += 1
         with self._calling():
             try:
-                got = runner.execute(t, code, join=join, **kw)
+                got = runner.execute(t, code() if callable(code) else code, join=join, **kw)
             except runner.RunnerError as e:
                 if not join or "not running" not in str(e):
                     raise
                 self.st["tasks"].get(join, {})["status"] = "done"  # it ended meanwhile: this run on its own
                 join = ""
-                got = runner.execute(t, code, **kw)
+                got = runner.execute(t, code() if callable(code) else code, **kw)
         got["_join"] = join
         return got
 
@@ -355,7 +373,8 @@ class Workspace:
         brought to the head by a short foreground step (which also takes what earlier commands left). -> {id, saved}"""
         pre = self.run(":", directory=directory, timeout_s=60)
         t = self.target()
-        code = sync.shell(command, push=None, mark=self.st["sync"]["mark"], directory=directory, background=True)
+        inner = project_shell.command(self._environment(), command)
+        code = sync.shell(inner, push=None, mark=self.st["sync"]["mark"], directory=directory, background=True)
         self.stats["execs"] += 1
         with self._calling():
             got = runner.background(t, self.session, "start", client=self._client, code=code, timeout=float(timeout_s))
@@ -468,12 +487,22 @@ class Workspace:
         port = int(port)
         if not 1024 <= port <= 65535:
             raise WorkspaceError("fetch", "a dev server listens on a port from 1024 to 65535")
+        ports = self._preview_port(port, "fetch")
         path = "/" + str(path or "/").lstrip("/")
         if not re.fullmatch(r"/[A-Za-z0-9._~!$&'()*+,;=:@%/?-]*", path) or len(path) > 600:
             raise WorkspaceError("fetch", "not a page path")
         tid = tid or self.running_task()
-        prog = ("import json,os,sys,time,urllib.request as u\n"
-                f"o=u.build_opener(u.ProxyHandler({{}}));t=time.time();url={json.dumps(f'http://127.0.0.1:{port}{path}')}\n"
+        redirects = ""
+        if ports:
+            redirects = ("class LocalOnly(u.HTTPRedirectHandler):\n"
+                         " def redirect_request(self,req,fp,code,msg,headers,newurl):\n"
+                         "  d=urllib.parse.urlsplit(newurl)\n"
+                         "  if d.scheme != 'http' or d.hostname not in ('127.0.0.1','localhost') or "
+                         f"d.username is not None or d.port not in {ports!r}:raise ValueError('redirect')\n"
+                         "  return super().redirect_request(req,fp,code,msg,headers,newurl)\n")
+        prog = ("import json,os,sys,time,urllib.parse,urllib.request as u\n"
+                f"{redirects}o=u.build_opener(u.ProxyHandler({{}}){',LocalOnly()' if ports else ''})\n"
+                f"t=time.time();url={json.dumps(f'http://127.0.0.1:{port}{path}')}\n"
                 "try:\n r=o.open(url,timeout=15);s=r.status;h=r.headers.get('content-type','');b=r.read(" + str(int(max_bytes) + 1) + ")\n"
                 "except u.HTTPError as e:\n s=e.code;h=e.headers.get('content-type','');b=e.read(65536)\n"
                 "except Exception as e:\n print('BIRD-FETCH '+json.dumps({'ok':False,'error':type(e).__name__}));sys.exit(0)\n"
@@ -501,6 +530,7 @@ class Workspace:
         raw = str(target or "").strip()
         m = LOOPBACK.match(raw)
         if m:
+            self._preview_port(int(m[1]), "shot")
             url, shell_url = raw, shlex.quote(raw)
             tid = tid or self.running_task()
             if not tid:

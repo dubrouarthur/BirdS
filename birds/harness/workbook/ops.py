@@ -1608,39 +1608,49 @@ def op_named_range(state, op, touched):
 def op_add_chart(state, op, touched):
     from openpyxl.chart import BarChart, LineChart, PieChart, Reference
 
+    from birds.canvas import excel_charts
+    from birds.canvas.birdsheet import BookError
+
     a = resolve(state, op.get("data") or "")
     sheet = _sheet(state, op.get("sheet"), a.sheet)
     if a.cols < 2 or a.rows < 2 or a.rows > 2000:
         raise PatchError("chart data: labels and at least one series", "données du graphique : étiquettes et une "
                          "série au moins")  # fmt: skip
     kind = op.get("type") or "bar"
-    chart = {"bar": BarChart, "hbar": BarChart, "line": LineChart, "pie": PieChart, "donut": PieChart}.get(kind, BarChart)()
-    if kind == "hbar":
-        chart.type = "bar"
-    if kind == "donut":
+    src = state.wb[a.sheet]
+    title = str(op.get("title") or "").strip()[:80]
+    if kind in ("bar", "hbar", "line", "pie", "donut"):
+        # Replay old patches exactly, including their dimensions and chart anchors.
         from openpyxl.chart import DoughnutChart
 
-        chart = DoughnutChart()
-    src = state.wb[a.sheet]
-    chart.add_data(Reference(src, min_col=a.c0 + 1, min_row=a.r0, max_col=a.c1, max_row=a.r1), titles_from_data=True)
-    chart.set_categories(Reference(src, min_col=a.c0, min_row=a.r0 + 1, max_row=a.r1))
-    title = str(op.get("title") or "").strip()[:80]
-    if title:
-        chart.title = title
-    chart.width, chart.height = 16, 8
+        chart = {"bar": BarChart, "hbar": BarChart, "line": LineChart, "pie": PieChart, "donut": DoughnutChart}[kind]()
+        if kind == "hbar":
+            chart.type = "bar"
+        chart.add_data(Reference(src, min_col=a.c0 + 1, min_row=a.r0, max_col=a.c1, max_row=a.r1), titles_from_data=True)
+        chart.set_categories(Reference(src, min_col=a.c0, min_row=a.r0 + 1, max_row=a.r1))
+        if title:
+            chart.title = title
+        chart.width, chart.height = 16, 8
+    else:
+        try:
+            chart = excel_charts.build(src, kind, a.r0, a.r1, list(range(a.c0, a.c1 + 1)), title)
+        except BookError as exc:
+            raise PatchError(str(exc), f"Graphique Excel impossible avec cette plage ({kind}).") from exc
     at = str(op.get("at") or "").strip().upper()
     if not re.fullmatch(r"[A-Z]{1,3}\d{1,7}", at):
         ws = state.wb[sheet]
         r, c = max(1, a.r0), min(MAX_COL, max(ws.max_column, a.c1) + 2)
         # beside the data, below the charts already there (never one chart drawn over another)
-        taken = []  # (row, col) of each chart's top-left cell; a chart covers about 18 rows and 9 columns
+        taken = []  # A legacy chart covers about 18 rows. Radar and large horizontal charts need more.
         for ch in getattr(ws, "_charts", []):
             anc = ch.anchor
             if isinstance(anc, str) and re.fullmatch(r"[A-Z]{1,3}\d{1,7}", anc):
-                taken.append(parse_cell(anc))
+                taken.append((*parse_cell(anc), ch.height))
             elif getattr(anc, "_from", None) is not None:
-                taken.append((anc._from.row + 1, anc._from.col + 1))
-        while any(abs(r - tr) < 18 and abs(c - tc) < 9 for tr, tc in taken) and r < 10_000:
+                height = getattr(getattr(anc, "ext", None), "cy", 0) / 360000
+                taken.append((anc._from.row + 1, anc._from.col + 1, height))
+        while any(-(max(18, chart.height * 2)) < r - tr < max(18, h * 2) and abs(c - tc) < 9
+                  for tr, tc, h in taken) and r < 10_000:
             r += 18
         at = cell_name(r, c)
     state.wb[sheet].add_chart(chart, at)

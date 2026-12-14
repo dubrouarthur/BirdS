@@ -330,27 +330,10 @@ def limit_for(s, member, plan=None, *, require_plan=False, standalone=False) -> 
 
 
 def _image_amount(route: IG.ImageRoute, width: int, height: int) -> int | None:
-    """Same route and operation as the final receipt, before any provider call."""
-    from .image_costs import estimate_image_cost
+    from .image_costs import route_cost
 
-    if route.kind == "hf_providers":
-        # Match provider_of's local choice, including the default auto → fal route.
-        # For a dynamic mapping every possible provider must have the same valid price.
-        known = IG.KNOWN_MAPPING.get(route.model)
-        providers = (route.provider,) if route.provider else (next(iter(known)),) if known else IG.PROVIDERS
-    elif route.kind == "openai_images":
-        providers = ("openai",)
-    elif route.kind == "hf_endpoint":
-        providers = ("endpoint",)
-    else:
-        return None
-    amounts = set()
-    for provider in providers:
-        cost = estimate_image_cost(route, provider=provider, width=width, height=height)
-        if cost is None or cost.operation != ("edit" if route.is_edit else "generate"):
-            return None
-        amounts.add(cost.amount_micros)
-    return amounts.pop() if len(amounts) == 1 else None
+    estimate = route_cost(route, width, height)
+    return estimate.amount_micros if estimate else None
 
 
 def monthly_access(member, plan, offer) -> tuple[IG.Endpoint | None, int]:

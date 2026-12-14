@@ -18,6 +18,7 @@ import {
 import { STRINGS } from "./i18n.js";
 import { CANVAS_STRINGS } from "./canvas-i18n.js";
 import { GIT_STRINGS, projectMedia } from "./canvas-git-data.js";
+import { DECK_THEMES } from "./personal-data.js";
 import { noteHabit } from "./personal.js"; // a deck theme chosen by hand: a click counted, never a word
 import { renderMarkdown } from "./markdown.js";
 import { chartSvg } from "./previews.js";
@@ -61,14 +62,27 @@ Object.assign(STRINGS.en, GIT_STRINGS.en);
 
 const REF_TEXT_CHARS = 16000; // the text sent with a reference, panel closed (canvas_web.REF_TEXT_CHARS)
 const HELD_DOC_CHARS = 300000; // the deliverable a phone sends whole, sheet closed (canvas_web.MAX_DOC_CHARS: 400 000)
-const THEMES = ["corporate", "modern", "warm"]; // documents
-const DECK_THEMES = ["corporate", "forest", "warm", "night"]; // decks: the four of deck_pptx.py
 const PALETTES = {
   corporate: ["1E5BD8", "0B1B3F", "0F9E7A", "C27A2C", "7C83F2", "586078"],
   modern: ["0D9488", "6366F1", "111827", "B3611F", "A58418", "64748B"],
   warm: ["C2410C", "3B1F14", "A58418", "9A6B4F", "4E8F57", "7C6A5E"],
   forest: ["2E7D52", "12301F", "5B7BB8", "A58418", "B3611F", "5C6B61"],
   night: ["5B8DEF", "A78BFA", "5BD69B", "F2B25C", "7FA4EE", "9AA4BC"],
+  atlas: ["006962", "DE671C", "3457A4", "883859", "66873E", "455459"],
+  iris: ["5D42BD", "00766F", "BD543D", "31497E", "AD497F", "645D74"],
+  print: ["B6321E", "272724", "326477", "9E7429", "50644C", "785A8D"],
+  rosewood: ["982753", "176D6D", "B06D36", "4A5798", "684A65", "756257"],
+  tide: ["154FC0", "008272", "AD483A", "6E4BA4", "B47B1A", "465669"],
+  citron: ["4C6417", "275B98", "B74D29", "723866", "0E7573", "8C621C"],
+  sienna: ["A04124", "1A6895", "697732", "693D79", "167266", "99601C"],
+  lagoon: ["006C72", "B94916", "4D4BAC", "926421", "994977", "30794B"],
+  alpine: ["146243", "2368A0", "B4552C", "69559F", "907015", "9C406A"],
+  dune: ["925110", "1B7577", "7A4177", "A93627", "507328", "2F5593"],
+  prism: ["4332C1", "A72866", "05796A", "A2580D", "0761A7", "7D438E"],
+  signal: ["C03016", "1E4685", "0F766F", "88387C", "936218", "5A6924"],
+  linen: ["475F3E", "974C32", "225D7C", "895980", "95670E", "066F66"],
+  orchid: ["8E2868", "1A7874", "5848A1", "A3541B", "587223", "226590"],
+  copper: ["974525", "146374", "5650A1", "8C670B", "9C4167", "33733D"],
 };
 
 let handlers = {
@@ -1719,13 +1733,12 @@ function closePops(keep = null, refocus = false) {
   back?.focus({ preventScroll: true });
 }
 
-/** The phone sheet shows the themes and the download formats in place, as rows (no popover over the sheet). */
+/** Keep the downloads visible until the user expands the palette in the phone sheet. */
 function sheetRows(head) {
   const on = head.classList.contains("is-more");
-  head.querySelectorAll(".cv-theme-pop, .cv-dl-pop").forEach((p) => {
+  head.querySelectorAll(".cv-dl-pop").forEach((p) => {
     p.classList.toggle("is-inline", on);
-    if (on) p.hidden = false;
-    else if (p.classList.contains("is-inline")) p.hidden = true;
+    p.hidden = !on;
   });
 }
 
@@ -1740,8 +1753,12 @@ function rove(e) {
   const items = [...(menu || group).querySelectorAll(menu ? "[role^='menuitem']" : "[role='radio']")].filter(
     (x) => !x.disabled && x.offsetParent !== null,
   );
-  const k = roveIndex(items.length, items.indexOf(el), e.key, menu ? "vertical" : "both");
+  let k = roveIndex(items.length, items.indexOf(el), e.key, menu ? "vertical" : "both");
   if (k < 0) return;
+  if (group && group.classList.contains("cv-themes") && /^(ArrowUp|ArrowDown)$/.test(e.key)) {
+    const columns = items.filter((x) => x.offsetTop === items[0].offsetTop).length;
+    k = (items.indexOf(el) + (e.key === "ArrowUp" ? -columns : columns) + items.length) % items.length;
+  }
   e.preventDefault();
   const next = items[k];
   if (menu) return next.focus();
@@ -2208,7 +2225,7 @@ function themeMenu(a, doc, kind) {
     h(
       "div",
       { class: "cv-themes", role: "radiogroup", "aria-labelledby": "cv-theme-title" },
-      (kind === "deck" ? DECK_THEMES : THEMES).map((name) =>
+      DECK_THEMES.map((name) =>
         h(
           "button",
           {
@@ -2221,6 +2238,8 @@ function themeMenu(a, doc, kind) {
             disabled: !!a.draft,
             onclick: () => {
               const inSheet = !!panel?.querySelector(".cv-head.is-more");
+              const scroller = inSheet ? ".cv-head .cv-tools" : ".cv-theme-pop";
+              const scroll = panel?.querySelector(scroller)?.scrollTop || 0;
               if (kind === "deck" && now !== name) noteHabit(`theme.deck.${name}`); // « Vos habitudes »
               commit(
                 (d) => {
@@ -2234,11 +2253,15 @@ function themeMenu(a, doc, kind) {
                 { kind: "theme" },
               );
               if (inSheet) reopenSheet();
-              else reopenThemes();
-              panel?.querySelector(`[data-k="theme-${name}"]`)?.focus({ preventScroll: true });
+              reopenThemes();
+              const viewport = panel?.querySelector(scroller);
+              if (viewport) viewport.scrollTop = scroll;
+              const choice = panel?.querySelector(`[data-k="theme-${name}"]`);
+              choice?.focus({ preventScroll: true });
+              choice?.scrollIntoView({ block: "nearest", inline: "nearest" });
             },
           },
-          h("span", { class: `cv-swatch cvt-${name}`, "aria-hidden": "true" }),
+          h("span", { class: `cv-theme-sample cvt-${name}`, "aria-hidden": "true", text: "Aa" }),
           h("span", { class: "cv-theme-name", text: t(`cv.theme.${name}`) }),
         ),
       ),
@@ -2260,12 +2283,13 @@ function themeMenu(a, doc, kind) {
         const openNow = pop.hidden;
         closePops(e.currentTarget);
         pop.hidden = !openNow;
-        if (openNow) fitPop(pop);
+        if (openNow && !pop.closest(".cv-head.is-more")) fitPop(pop);
         e.currentTarget.setAttribute("aria-expanded", String(openNow));
         if (openNow) pop.querySelector("[aria-checked='true']")?.focus();
       },
     },
     h("span", { class: `cv-swatch cvt-${now}`, "aria-hidden": "true" }),
+    h("span", { class: "cv-sheet-label", text: label }),
     icon("chevron", "cv-ver-chev"),
   );
   return h("div", { class: "cv-menu-wrap cv-theme-wrap" }, btn, pop);
@@ -2276,6 +2300,7 @@ function reopenThemes() {
   const pop = panel?.querySelector(".cv-theme-pop");
   if (!pop) return;
   pop.hidden = false;
+  if (!pop.closest(".cv-head.is-more")) fitPop(pop);
   panel.querySelector("[data-k='themes']")?.setAttribute("aria-expanded", "true");
 }
 

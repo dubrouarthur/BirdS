@@ -1,5 +1,5 @@
 // Owner-only catalogue. Keep the numbers received from the server in memory for this view only.
-import { cacheRates, cloudMargin, includedOnPlan, modelProblem, modelRates, saleFloor, minimumImageDebit, unitEconomics } from "./cloud-margin.js";
+import { cacheRates, cloudMargin, includedOnPlan, modelProblem, modelRates, suggestedDebit, minimumImageDebit, unitEconomics } from "./cloud-margin.js";
 export { includedOnPlan };
 
 const slug = /^[a-z][a-z0-9_]{0,23}$/;
@@ -46,12 +46,11 @@ export function tokenRateMicros(input) {
   return validRate(rate) ? rate : NaN;
 }
 
-// A pair of empty fields requests the provider's automatic rates. The server
-// also checks the actual margin across all bundles before accepting a change.
+// Empty pairs restore automatic prices. Margin suggestions are optional.
 export function imagePricePair(cost, price) {
   const pair = [scaledPrice(cost, 6), scaledPrice(price, 6)];
   if (pair.every(v => v === null)) return pair;
-  return pair.every(v => positiveInt(v, 100_000_000)) && pair[1] >= minimumImageDebit(pair[0]) ? pair : null;
+  return pair.every(v => positiveInt(v, 100_000_000)) ? pair : null;
 }
 
 // Reject incomplete data before displaying, editing or confirming a price book.
@@ -184,8 +183,6 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
   const errors = {
     missing_provider_rate: msg("Ajoutez ou réactivez le tarif du fournisseur sélectionné dans Modèles → Bird35B avant de publier.",
       "Add or enable a rate for the selected provider in Models → Bird35B before publishing."),
-    image_margin: msg("Augmentez le prix en crédits pour conserver 60 % de marge sur chaque forfait.",
-      "Raise the credit price to keep a 60% margin on every plan."),
     conflict: msg("Cette offre a changé. Actualisez les données avant de réessayer.", "This plan changed. Refresh the data before retrying."),
     in_use: msg("Réaffectez les comptes concernés avant de changer de niveau ou de retirer cette offre.",
       "Reassign the accounts on this plan before changing its tier or retiring it."),
@@ -702,7 +699,6 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         reload.focus();
         return;
       }
-      if (r.code === "margin") return showError(msg("La marge serait inférieure à 60 %.", "Margin would fall below 60%."));
       if (!r.ok) return reject(r);
       if (!r.data?.ok || !confirmedSelection(book, r.data.pricing, plan.id, models))
         return showError(msg("Enregistrement non confirmé. Votre sélection est conservée.",
@@ -742,21 +738,21 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
   }
 
   // The BirdCloud price book is independent of the quotas granted to individual accounts.
-  const costLabel = msg("Coût HT (€)", "Cost excl. VAT (€)");
-  const saleLabel = msg("Crédits Bird", "Bird credits");
+  const costLabel = msg("Achat HT (€)", "Cost excl. VAT (€)");
+  const saleLabel = msg("Vente (crédits)", "Sale (credits)");
   const rateSummary = (cost, rate) => creditNumber(cost) + msg(" € HT / ", " € excl. VAT / ") + credits(rate);
   const changedRates = msg("Tarifs ou fournisseur modifiés ailleurs. Fermez puis actualisez avant de réessayer.",
     "Rates or provider changed elsewhere. Close and refresh before retrying.");
-  const imageRateHint = msg("Indiquez les deux montants entre 0,000001 et 100. Respectez le minimum indiqué pour chaque opération.",
-    "Enter both amounts from 0.000001 to 100. Use at least the minimum shown for each operation.");
+  const imageRateHint = msg("Indiquez les deux montants entre 0,000001 et 100.",
+    "Enter both amounts from 0.000001 to 100.");
   function unitSummary(cost, rate) {
     const unit = unitEconomics(cost, rate);
     if (!unit) return "—";
     return "×" + num(unit.ratio) + msg(" · ", " · ") + creditNumber(unit.net) +
       msg(" € HT · marge brute ", " € excl. VAT · gross margin ") + num(100 * unit.grossMargin) + " %";
   }
-  const referenceNote = msg("Sur une recharge, 1 crédit vaut 1 € TTC. Marge brute après TVA de 20 %, avant frais et réserve. Le forfait a son propre calcul.",
-    "On a top-up, 1 credit equals €1 including VAT. Gross margin excludes 20% VAT, before fees and reserves. Plans have their own calculation.");
+  const referenceNote = msg("En recharge, 1 crédit = 1 € TTC. Marge brute = (vente HT − coût fournisseur HT) ÷ vente HT. TVA de 20 %.",
+    "On top-ups, 1 credit = €1 incl. VAT. Gross margin = (net sales − supplier cost) ÷ net sales. VAT is 20%.");
   function unitBreakdown(rows) {
     return h("details", { class:"sub-daily sub-unit-rates" }, [
       h("summary", { text:msg("Comprendre le prix par crédit", "How the credit price works") }),
@@ -815,11 +811,11 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
           const min = minimumImageDebit(v);
           const line = v == null && d == null && defaults[c] ? automated + " · " + rateSummary(defaults[c], defaults[p]) :
             validRate(v) && validRate(d) ? unitSummary(v, d) : "";
-          hint.textContent = [Number.isFinite(min) ? msg("Minimum pour 60 % sur une recharge de 5 € · ",
-            "Minimum for 60% on a €5 top-up · ") + credits(min) : "", line].filter(Boolean).join(" · ");
+          hint.textContent = [Number.isFinite(min) ? msg("Suggestion à 60 % · ",
+            "Suggestion at 60% · ") + credits(min) : "", line].filter(Boolean).join(" · ");
           fill.hidden = !Number.isFinite(min) || min > 100000000 || d === min;
         };
-        const fill = button(msg("Utiliser le minimum", "Use the minimum"), () => {
+        const fill = button(msg("Appliquer la suggestion", "Use suggestion"), () => {
           const min = minimumImageDebit(scaledPrice(cost.value, 6));
           if (!Number.isFinite(min) || min > 100000000) return;
           price.value = String(min / 1e6).replace(".", msg(",", "."));
@@ -908,14 +904,9 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       : msg("dès ", "from ") + names[m.min_plan ?? "free"];
     const percent = rate => rate >= .59995 && rate < .60 ? msg("< 60 %", "< 60%") :
       new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 2 }).format(rate);
-    const marginWarning = msg("Marge inférieure à 60 %. Publication bloquée.", "Margin below 60%. Publishing is blocked.");
-    const marginError = m => !m.imageOk
-      ? marginWarning + msg(" Fixez la recharge minimum à 5 € ou plus pour couvrir birdimage.",
-        " Set a minimum top-up of €5 or more to cover birdimage.")
-      : Object.values(m.breakdown).some(r => r.imageWorst && r.belowTarget)
-      ? marginWarning + msg(" Avec birdimage, réduisez les crédits du forfait ou augmentez son prix.",
-        " To cover birdimage, reduce the plan allowance or raise its price.") : marginWarning;
-
+    let imageRates;
+    const excluded = new Set((data?.plans || []).filter(p => p.access?.images === 0 || p.access?.chat === false).map(p => p.id));
+    const simulate = p => cloudMargin(p, imageRates, excluded);
     const cash = new Intl.NumberFormat(locale, { style:"currency", currency:"EUR" }).format;
     const units = new Intl.NumberFormat(locale, { minimumFractionDigits:2, maximumFractionDigits:6 }).format;
     // Same exact price-book calculation for a card and both live editors. Editing an
@@ -926,14 +917,14 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       const section = h("details", { class:"sub-margin", "data-plan":id }, [head, body]);
       function update(estimate) {
         const row = estimate?.breakdown?.[id];
-        section.hidden = !row;
+        section.hidden = !row || !row.available;
         if (!row) return body.replaceChildren();
         const paid = row.margin !== null;
         const differs = account && account.price_cents !== Math.round(row.gross * 100);
-        const label = paid ? msg("Marge estimée", "Estimated margin") : msg("Coût estimé", "Estimated cost");
+        const label = paid ? msg("Marge brute simulée", "Simulated gross margin") : msg("Coût estimé", "Estimated cost");
         head.textContent = label + (differs ? msg(" au prix public", " at public price") : "") +
           " · " + (paid ? percent(row.margin) : cash(-row.result));
-        head.classList.toggle("error", row.belowTarget);
+        if (row.imageUnknown) head.textContent += msg(" · texte seul", " · text only");
         const entry = (key, title, value) => h("div", { "data-amount":key }, [
           h("dt", { text:title }), h("dd", { text:value }),
         ]);
@@ -942,27 +933,20 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
           entry("net", msg("Prix HT","Price excl. VAT"), cash(row.net)),
           entry("credits", msg("Crédits inclus","Included credits"), units(row.credits)),
           entry("inference", msg("Inférence max. HT","Max. inference excl. VAT"), cash(row.inference)),
-          entry("fee", msg("Frais de carte","Card fees"), cash(row.fee)),
-          entry("reserve", msg("Réserve d’exploitation","Operating reserve"), cash(row.reserve)),
-          entry("result", msg("Résultat estimé","Estimated result"), cash(row.result)),
-          paid && entry("margin", msg("Marge après frais","Margin after costs"), percent(row.margin)),
+          entry("result", msg("Résultat brut HT","Gross result excl. VAT"), cash(row.result)),
+          paid && entry("margin", msg("Marge brute","Gross margin"), percent(row.margin)),
         ]);
         body.replaceChildren(note(msg("Par compte et par mois, tous les crédits consommés.",
           "Per account per month, assuming all credits are used.")), table);
         if (differs) body.append(note(msg("Prix du compte hors calcul · ", "Account price excluded · ") + price(account.price_cents)));
         if (!paid) body.append(note(msg("Sans revenu, la marge en pourcentage ne s’applique pas.",
           "With no revenue, a percentage margin does not apply.")));
-        else if (row.imageWorst) {
-          body.append(note(msg("Hypothèse prudente pour les images · ", "Conservative image estimate · ") +
-            euro(row.costPerCredit) + msg(" HT par crédit. Tarifs personnalisables.", " excl. VAT per credit. Rates are editable.")));
-          if (row.textInference) body.append(note(msg("Texte seul, au tarif le plus coûteux de l’offre · ",
-            "Text only, at the plan’s highest cost · ") + cash(row.textInference) +
-            msg(" d’inférence HT, soit ", " inference excl. VAT, giving ") + percent(row.textMargin) + msg(" de marge.", " margin.")));
-        } else body.append(note(msg("Coût maximal des modèles accessibles sur cette offre.", "Highest cost among this plan’s models.")));
-        if (row.months === 12) body.append(note(msg("Les frais du paiement annuel sont répartis sur 12 mois.",
-          "Annual payment fees are spread over 12 months.")));
-        if (paid) body.append(note(msg("Marge = résultat ÷ prix HT, avant arrondi. Le seuil de publication est de 60 %.",
-          "Margin = result ÷ price excluding VAT, before rounding. The publishing threshold is 60%.")));
+        if (row.imageUnknown) body.append(note(msg("Tarifs des images indisponibles. Simulation limitée au texte.",
+          "Image rates unavailable. Simulation covers text only.")));
+        body.append(note((row.imageIncluded ? msg("Texte et images", "Text and images") : msg("Texte", "Text")) +
+          msg(" · coût fournisseur le plus élevé par crédit ", " · highest supplier cost per credit ") + euro(row.costPerCredit) + msg(" HT.", " excl. VAT.")));
+        if (row.months === 12) body.append(note(msg("Prix mensuel pour un paiement de 12 mois.",
+          "Monthly price for a payment covering 12 months.")));
       }
       return { section, update };
     }
@@ -1062,7 +1046,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       });
       const currentStatus = initial && Object.values(configuration.provider_pricing || {});
       const unavailable = currentStatus && currentStatus.includes("unavailable");
-      const warning = p.published && !cloudMargin(p).ok ? marginWarning : unavailable
+      const warning = unavailable
         ? msg("Impossible de confirmer les tarifs en service. Actualisez avant de changer de fournisseur.",
           "Could not confirm live rates. Refresh before switching providers.") : "";
       birdPrices.replaceChildren(h("div", { class:"model-top" }, [
@@ -1103,7 +1087,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
 
     function render(p, focus) {
       if (pricingLink) return renderProfiles(p, focus);
-      const estimate = cloudMargin(p);
+      const estimate = simulate(p);
       showPlanModels(p, configured, (plan, bundle, back) => editCredits(p, plan, bundle, back));
       if (monthly && p.published) for (const plan of data.plans) {
         if (!ids.includes(plan.id)) continue;
@@ -1122,7 +1106,6 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         note(msg("Chaque compte dispose d’une enveloppe mensuelle commune aux modèles et aux images. Chaque modèle a son tarif.",
           "Models and images share one monthly allowance per account. Each model has its own rate.")),
         p.published && policyLabel && note(policyLabel),
-        !estimate.ok && h("p", { class: "error", text: marginWarning }),
       ]), edit, comparison(p), ...simulation(p));
       if (focus) edit.focus();
     }
@@ -1133,6 +1116,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       if (!current()) return;
       if (r.status === 401) return failed(r);
       if (r.ok && r.data?.ok && validCloudPricing(r.data.pricing)) {
+        imageRates = r.data.image_rates;
         usage = r.data.usage;
         configured = r.data.configured_models;
         render(r.data.pricing, retry);
@@ -1154,8 +1138,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     const amount = (id, value) => h("input", { id: "cloud-" + id, inputmode: "decimal", autocomplete: "off",
       value: decimal(value), required: true });
 
-    // This calculator only fills sale fields on request. Its target is local to
-    // this draft and independent of the publishing checks for the whole catalogue.
+    // The suggestion never changes a price until explicitly applied.
     function rateCalculator(prefix, fields) {
       const target = amount(prefix + "target", 60);
       target.required = false;
@@ -1175,10 +1158,10 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       });
       const section = h("details", { class: "sub-cloud-calc" }, [
         h("summary", { text: msg("Calculer les crédits à débiter", "Calculate credits to charge") }),
-        label(msg("Marge cible à la demande (%)", "Pay-as-you-go target margin (%)"), target),
+        label(msg("Marge brute souhaitée (%)", "Target gross margin (%)"), target),
         summary, result, apply,
       ]);
-      function update(m, topup) {
+      function update(m) {
         const bps = scaledPrice(target.value, 2);
         proposal = null;
         apply.disabled = true;
@@ -1186,28 +1169,19 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
           result.className = "error";
           result.textContent = text;
         }
-        summary.textContent = (validAmount(topup) ? recharge({ topup_cents: topup }) + ". " : "") +
-          msg("TVA 20 %, réserve 10 %, frais de 2,2 % et 0,25 € par paiement.",
-            "20% VAT, 10% reserve, fees of 2.2% plus €0.25 per payment.");
-        if (!Number.isInteger(bps) || bps < 6000 || bps > 10000)
-          return warn(msg("Saisissez au moins 60 % avec deux décimales au maximum.",
-            "Enter at least 60% with up to two decimal places."));
-        if (!validAmount(topup))
-          return warn(msg("Vérifiez la recharge minimum.", "Check the minimum top-up."));
-        if (bps >= 8736)
-          return warn(msg("La réserve et les frais rendent cette marge impossible. Réduisez la cible.",
-            "The reserve and fees rule out this margin. Lower the target."));
+        summary.textContent = msg("Suggestion facultative. À 60 %, le prix en crédits vaut 3 fois le coût HT, TVA incluse.",
+          "Optional suggestion. At 60%, the price in credits is 3 times the supplier cost excluding VAT.");
+        if (!Number.isInteger(bps) || bps < 0 || bps >= 10000)
+          return warn(msg("Saisissez de 0 à 99,99 %, avec deux décimales au maximum.",
+            "Enter 0 to 99.99% with up to two decimals."));
         const prices = { input_micros: msg("Entrée", "Input"), output_micros: msg("Sortie", "Output") };
         if (cacheRates.some(k => k in m)) prices.cached_input_micros = "Cache";
         if (Object.keys(prices).some(k => !validRate(m["cost_" + k])) || m.cost_cached_input_micros > m.cost_input_micros)
           return warn(msg("Vérifiez les prix d’achat de ce modèle.", "Check this model’s purchase prices."));
-        const rates = Object.fromEntries(Object.keys(prices).map(k => [k, saleFloor(m["cost_" + k], topup, bps)]));
-        if (!Number.isFinite(rates.input_micros))
-          return warn(msg("Recharge insuffisante pour cette marge. Augmentez la recharge minimum.",
-            "This top-up cannot cover the target margin. Increase the minimum top-up."));
+        const rates = Object.fromEntries(Object.keys(prices).map(k => [k, suggestedDebit(m["cost_" + k], bps)]));
         if (!Object.values(rates).every(validRate))
-          return warn(msg("Le prix requis dépasse 100 000 € par million de jetons.",
-            "The required price exceeds €100,000 per million tokens."));
+          return warn(msg("Le prix requis dépasse 100 000 crédits par million de jetons.",
+            "The required price exceeds 100,000 credits per million tokens."));
         proposal = rates;
         apply.disabled = Object.keys(rates).every(k => m[k] === rates[k]);
         result.className = "";
@@ -1230,8 +1204,9 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       }, "btn-outline", { id: "cloud-add" });
       const section = h("section", { class: "sub-cloud-editor" }, [
         h("h3", { text: msg("Coûts et crédits par million de jetons", "Costs and credits per million tokens") }),
-        note(msg("Le fournisseur facture en euros HT. Le modèle débite des crédits Bird. À la demande, 1 € TTC recharge 1 crédit.",
-          "Supplier costs exclude VAT. Models consume Bird credits. On pay-as-you-go, €1 incl. VAT buys 1 credit.")),
+        note(msg("À gauche, ce que Bird paie au fournisseur. À droite, les crédits facturés au client.",
+          "Left, what Bird pays the provider. Right, the credits charged to the customer.")),
+        note(referenceNote),
         add, list,
       ]);
       function append(initial) {
@@ -1312,7 +1287,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
           h("summary", { text: msg("Entrée en cache", "Cached input") }),
           note(msg("Laissez les deux champs vides pour appliquer les tarifs d’entrée habituels.",
             "Leave both fields blank to use standard input prices.")),
-          h("div", { class: "sub-fields" }, [
+          h("div", { class: "sub-fields sub-rate-pair" }, [
             label(costLabel + " · cache", fields.cost_cached_input_micros),
             label(saleLabel + " · cache", fields.cached_input_micros),
           ]), cacheError,
@@ -1330,16 +1305,22 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
           route, access,
           h("div", { class:"sub-fields" }, [
             label(costLabel + msg(" · entrée", " · input"), fields.cost_input_micros),
-            label(costLabel + msg(" · sortie", " · output"), fields.cost_output_micros),
             label(saleLabel + msg(" · entrée", " · input"), fields.input_micros),
+            label(costLabel + msg(" · sortie", " · output"), fields.cost_output_micros),
             label(saleLabel + msg(" · sortie", " · output"), fields.output_micros),
           ]),
-          economics, cache, calculator.section,
-          h("div", { class: "sub-cloud-example" }, [msg("1 M en entrée hors cache et 250 000 en sortie", "1M uncached input and 250,000 output"), example]),
+          cache, calculator.section,
+          h("div", { class: "sub-cloud-example" }, [msg("1 M en entrée hors cache et 250 000 en sortie", "1M uncached input and 250,000 output"), example]), economics,
           h("label", { class: "sub-cloud-toggle" }, [fields.enabled, msg("Inclure dans la grille", "Include in the price list")]),
         ]);
         panel.addEventListener("invalid", () => { panel.open = true; }, true);
-        const row = { fields, panel, title, description, example, economics, cache, cacheError, calculator,
+        const netRates = ["input_micros","output_micros","cached_input_micros"].map(k => {
+          const field = fields[k], hint = h("small", {class:"sub-rate-net", id:field.id+"-net"});
+          field.setAttribute("aria-describedby",hint.id);
+          field.parentElement.append(hint);
+          return [k,hint];
+        });
+        const row = { fields, panel, title, description, example, economics, netRates, cache, cacheError, calculator,
           boxes, setAccess, readAccess, saved: initial?.id };
         rows.push(row);
         if (!initial) panel.append(button(msg("Retirer ce nouveau modèle", "Remove this new model"), () => {
@@ -1363,15 +1344,20 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
             .map(k => [k, tokenRateMicros(f[k].value)])),
         }));
       }
-      function update(models, estimates, topup) {
+      function update(models, estimates) {
         rows.forEach(({ title, description, example, economics, cacheError, calculator }, i) => {
           const m = models[i], margins = estimates?.[i];
-          calculator.update(m, topup);
-          const ratios = [ ["input_micros",msg("Entrée", "Input")], ["output_micros",msg("Sortie", "Output")],
-            ["cached_input_micros",msg("Cache","Cache")] ].filter(([k]) => validRate(m[k]) && validRate(m["cost_" + k]))
-            .map(([k, label]) => label + " ×" + num(m[k] / m["cost_" + k]));
-          economics.textContent = ratios.length ? ratios.join(" · ") +
-            msg(" — crédits par euro de coût HT.", " — credits per euro of cost excluding VAT.") : "";
+          calculator.update(m);
+          for (const [k,hint] of rows[i].netRates) {
+            const unit = unitEconomics(m["cost_"+k],m[k]);
+            hint.hidden = !unit;
+            if (unit) hint.textContent = creditNumber(unit.net) + msg(" € HT · ", " € excl. VAT · ") + percent(unit.grossMargin);
+          }
+          const cost = m.cost_input_micros + m.cost_output_micros / 4;
+          const debit = m.input_micros + m.output_micros / 4;
+          economics.textContent = Number.isFinite(cost) && Number.isFinite(debit) && debit > 0 ?
+            msg("Achat ", "Cost ") + euro(cost/1e6) + msg(" HT · Vente ", " excl. VAT · Sales ") +
+            euro(debit/1.2e6) + msg(" HT · Marge brute ", " excl. VAT · Gross margin ") + percent(1 - 1.2 * cost / debit) : "";
           cacheError.hidden = !cacheRates.includes(modelProblem(m));
           if (!cacheError.hidden) cacheError.textContent = msg(
             "Saisissez les deux tarifs, positifs et au plus égaux aux tarifs d’entrée correspondants, avec six décimales au maximum.",
@@ -1380,9 +1366,8 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
             (m.enabled ? " · " + accessText(m) : "");
           const total = (m.input_micros + m.output_micros / 4) / 1e6;
           example.value = !Number.isFinite(total) ? "—" : units(total) + msg(" crédits Bird", " Bird credits");
-          description.classList.toggle("error", !!margins && m.enabled && !margins.ok);
           description.textContent = (!m.enabled ? msg("Masqué · ", "Hidden · ") : "") + (margins
-            ? msg("Marge à la demande · entrée / sortie ", "Pay-as-you-go margin · input / output ") + percent(margins.input) + " / " + percent(margins.output) +
+            ? msg("Marge brute · entrée / sortie ", "Gross margin · input / output ") + percent(margins.input) + " / " + percent(margins.output) +
               (margins.cached === null ? "" : msg(" · Cache ", " · Cache ") + percent(margins.cached))
             : msg("Marges indisponibles", "Margins unavailable"));
         });
@@ -1571,54 +1556,6 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       return { section, values, invalid, summary, rebase, update: m => rows.forEach(r => r.margin.update(m)) };
     }
 
-    function marginPanel() {
-      const stats = h("dl", { class: "sub-cloud-stats" });
-      const warning = h("p", { class: "error", id: "cloud-warning" });
-      const section = h("section", { class: "sub-cloud-margins", "aria-live": "polite" }, [
-        h("strong", { text: msg("Marges estimées · objectif 60 %", "Estimated margins · 60% target") }), stats, warning,
-        h("details", {}, [
-          h("summary", { text: msg("Hypothèses de calcul", "Pricing assumptions") }),
-          note(msg("Chaque offre retient le coût maximal de ses modèles en entrée, en cache ou en sortie. Les offres payantes et les recharges couvrent aussi birdimage jusqu’à 0,178 € HT par crédit. Les tarifs des images sont personnalisables.",
-            "Each plan uses its models’ highest input, cache or output cost. Paid plans and top-ups also cover birdimage up to €0.178 excl. VAT per credit. Image rates are editable.")),
-          note(msg("TVA de 20 %. Frais de carte de 2,2 % du prix TTC et 0,25 € par paiement.",
-            "VAT is 20%. Card fees are 2.2% of the VAT-inclusive price plus €0.25 per payment.")),
-          note(msg("À la demande, le calcul retient la recharge minimum et réserve 10 % du revenu HT à l’exploitation.",
-            "Pay-as-you-go margins assume the minimum top-up and reserve 10% of revenue excluding VAT for operations.")),
-          note(msg("Le calcul suppose tous les crédits consommés pour 900 comptes Découverte, 60 Essentiel, 30 Plus, 10 Premium et 1 Max. Les coûts mensuels hors jetons par compte sont de 0,02 €, 0,10 €, 0,50 €, 2 € et 15 €.",
-            "Plans from Discovery to Max assume full credit use and 900, 60, 30, 10 and 1 active accounts respectively. Monthly non-token costs per account are €0.02, €0.10, €0.50, €2 and €15.")),
-        ]),
-      ]);
-      function update(p, m) {
-        const metrics = [[msg("À la demande · entrée et cache", "Pay as you go · input and cache"), m?.input],
-          [msg("À la demande · sortie", "Pay as you go · output"), m?.output],
-          [msg("À la demande · images", "Pay as you go · images"), m?.image],
-          [msg("Forfaits réunis", "All plans"), m?.portfolio]];
-        stats.replaceChildren(...metrics.map(([name, value]) => h("div", {}, [
-          h("dt", { text: name }), h("dd", { class: value < .60 ? "error" : "", text: m ? percent(value) : "—" }),
-        ])));
-        warning.hidden = !m || m.ok;
-        if (warning.hidden) return;
-        const reasons = [marginError(m)];
-        for (const [i, model] of p.models.entries()) {
-          const item = m.models[i];
-          if (!model.enabled || item.ok) continue;
-          if (!Number.isFinite(item.minInput)) {
-            reasons.push(msg("Augmentez la recharge minimum.", "Increase the minimum top-up."));
-            break;
-          }
-          if (model.input_micros < item.minInput) reasons.push(rateName(model) + msg(" · entrée minimum ", " · minimum input ") + credits(item.minInput) + ".");
-          if (item.minCache !== null && model.cached_input_micros < item.minCache)
-            reasons.push(rateName(model) + msg(" · entrée en cache minimum ", " · minimum cached input ") + credits(item.minCache) + ".");
-          if (model.output_micros < item.minOutput) reasons.push(rateName(model) + msg(" · sortie minimum ", " · minimum output ") + credits(item.minOutput) + ".");
-        }
-        m.bundles.forEach((value, i) => { if (value < .60) reasons.push(paid[i] + " " + percent(value) + "."); });
-        if (m.portfolio < .60) reasons.push(msg("Revoyez l’ensemble des forfaits.", "Review the combined plan margins."));
-        if (p.published) reasons.push(msg("Décochez la publication pour enregistrer en privé.", "Uncheck publishing to save privately."));
-        warning.textContent = reasons.join(" ");
-      }
-      return { section, update };
-    }
-
     function editCredits(seed, plan, bundle, back) {
       const { dlg, form, error, submit, actions, reject, showError, saving } = modal(
         msg("Crédits mensuels", "Monthly credits") + " · " + nameOf(plan), back);
@@ -1630,13 +1567,13 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         const n = priceCents(units.value);
         const plans = seed.plans.map(p => p === bundle ? { ...p, credit_cents:n } : p);
         const body = { ...seed, plans };
-        const estimate = validAmount(n) && cloudMargin(body);
+        const estimate = validAmount(n) && simulate(body);
         detail.update(estimate);
-        submit.disabled = !estimate?.ok || n === bundle.credit_cents;
-        margins.className = estimate?.ok ? "sub-note" : "error";
-        margins.textContent = !estimate ? msg("Saisissez entre 0,01 et 100 000 crédits, avec deux décimales au maximum.",
-          "Enter 0.01 to 100,000 credits with up to two decimals.") : !estimate.ok ? marginError(estimate) :
-          msg("Ensemble des offres · ", "All plans · ") + percent(estimate.portfolio);
+        submit.disabled = !estimate || n === bundle.credit_cents;
+        margins.className = "error";
+        margins.hidden = Boolean(estimate);
+        margins.textContent = msg("Saisissez entre 0,01 et 100 000 crédits, avec deux décimales au maximum.",
+          "Enter 0.01 to 100,000 credits with up to two decimals.");
         return { body, n };
       }
       form.append(note([count(plan.members), msg("Prix public", "Public price") + " " + price(bundle.price_cents)].join(" · ")),
@@ -1667,11 +1604,11 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
           reload.focus();
           return;
         }
-        if (r.code === "margin") return showError(marginWarning);
         if (!r.ok) return reject(r);
         if (!r.data?.ok || !savedPricing(body, r.data.pricing))
           return showError(msg("Enregistrement non confirmé. Votre saisie est conservée.", "Save not confirmed. Your edits are still here."));
         dlg.close();
+        imageRates = r.data.image_rates;
         render(r.data.pricing, false);
         document.getElementById(back.id)?.focus();
         toast(msg("Crédits mensuels mis à jour.", "Monthly credits updated."));
@@ -1690,7 +1627,6 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       const topup = amount("topup", seed.topup_cents / 100);
       const publish = h("input", { type: "checkbox", id: "cloud-publish", checked: seed.published });
       const plans = planFields(seed);
-      const margins = marginPanel();
       const review = h("div", { class: "sub-cloud-review", hidden: true });
       const scope = bird ? msg("Ces tarifs ne changent ni le fournisseur sélectionné ni les forfaits.",
         "These rates do not change the selected provider or plans.") : msg("Publier la grille met à jour les accès par forfait. Aucun paiement ne sera déclenché.",
@@ -1700,7 +1636,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         [publish, msg("Afficher tous ces tarifs sur la page À propos", "Show all these prices on the About page")]);
       const sharedFields = [topupField, plans.section, publishField];
       if (profile) sharedFields.forEach(field => { field.hidden = true; });
-      form.append(models.section, topupField, plans.section, margins.section, publishField,
+      form.append(models.section, topupField, plans.section, publishField,
         note(profile && !seed.published ? msg("Brouillon. Publiez depuis Tarifs et marges pour ouvrir les accès.",
           "Draft. Publish in Pricing and margins to grant access.") : scope), review, error, actions);
       function readPricing() {
@@ -1709,10 +1645,9 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       }
       function estimate() {
         const p = readPricing();
-        const m = cloudMargin(p);
-        models.update(p.models, m?.models, p.topup_cents);
+        const m = simulate(p);
+        models.update(p.models, m?.models);
         plans.update(m);
-        margins.update(p, m);
       }
       form.addEventListener("input", () => {
         if (!submit.disabled) error.hidden = true;
@@ -1763,12 +1698,6 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         if (plans.invalid(body.plans, showError)) return;
         const estimate = cloudMargin(body);
         if (!estimate) return showError(errors.invalid);
-        if (body.published && !estimate.ok) {
-          margins.update(body, estimate);
-          margins.section.scrollIntoView({ block: "center" });
-          publish.focus({ preventScroll: true });
-          return;
-        }
         const confirmTitle = bird && body.published ? msg("Publier ces tarifs ?", "Publish these rates?")
           : body.published ? msg("Publier les forfaits et tarifs sur la page À propos ?", "Publish plans and prices on the About page?")
           : baseline.published ? msg("Retirer tous ces tarifs de la page À propos ?", "Remove all these prices from the About page?")
@@ -1804,11 +1733,11 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         }
         const p = r.data?.pricing;
         if (!r.ok || !r.data?.ok || !savedPricing(body, p)) {
-          if (r.status === 422 && r.code === "margin") return showError(marginWarning);
           if (r.status === 401 || r.status === 422) return reject(r);
           return showError(msg("Enregistrement non confirmé. Votre saisie est conservée.", "Save not confirmed. Your edits are still here."));
         }
         dlg.close();
+        imageRates = r.data.image_rates;
         render(p, profile ? profile.fields.id.value.trim() : true);
         toast(profile && !bird ? msg("Modèle enregistré.", "Model saved.") : msg("Tarifs BirdCloud enregistrés.", "BirdCloud prices saved."));
       };

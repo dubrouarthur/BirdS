@@ -12,6 +12,7 @@ import re
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 
+from birds.canvas import dsl
 from birds.canvas import tokens as _tokens
 
 NAVY, BLUE, INK, MUTED, LINE, SOFT = "0B1B3F", "1E5BD8", "121A2E", "586078", "DDDBD1", "E2E9F8"
@@ -22,13 +23,7 @@ FONT = "Calibri"
 # variable: two files built at once in two threads never mix their themes). Same grid and type scale for all.
 # built from the one source of the design tokens (birds/canvas/tokens.py PRESETS, the former copy verbatim)
 THEMES: dict[str, dict[str, str]] = {k: _tokens.office_c(_tokens.resolve({"base": k})[0]) for k in _tokens.BASES}
-THEME_NAMES = {
-    "corporate": {"fr": "Sobre", "en": "Corporate"},
-    "modern": {"fr": "Moderne", "en": "Modern"},
-    "warm": {"fr": "Chaleureux", "en": "Warm"},
-    "forest": {"fr": "Forêt", "en": "Forest"},
-    "night": {"fr": "Nuit", "en": "Night"},
-}
+THEME_NAMES = _tokens.THEME_NAMES
 _THEME_ASK = (
     ("modern", re.compile(r"\b(?:th[eè]me|style|look|design)\s+(?:moderne|modern|tech)", re.I)),
     ("warm", re.compile(r"\b(?:th[eè]me|style|look|design)\s+(?:chaleureux|warm|chaud)", re.I)),
@@ -45,6 +40,8 @@ def pick_theme(request: str = "", asked: str | None = None) -> str:
     """The theme asked for by name, else the one the request's subject suggests, else 'corporate' (sober)."""
     if asked in THEMES:
         return str(asked)
+    if preset := dsl.named_preset(request or ""):
+        return dsl.theme_of(preset[1]) or "corporate"
     for name, rx in _THEME_ASK:
         if rx.search(request or ""):
             return name

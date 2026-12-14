@@ -27,6 +27,12 @@ const book = {version:19, published:true, plans, topup_cents:500, models:[
 
 async function check(browser, lang, width, colorScheme) {
   const phone = width < 600;
+  // One branch has a deliberately more expensive image edit: the worst cost per credit wins.
+  const imageHeavy = lang === "en" && phone;
+  let imageRates = [
+    {cost_micros:20000, price_micros:120000},
+    {cost_micros:imageHeavy ? 60000 : 30000, price_micros:180000},
+  ];
   const page = await browser.newPage({viewport:{width, height:phone ? 770 : 920}, locale:lang, colorScheme,
     isMobile:phone, hasTouch:phone, serviceWorkers:"block"});
   page.setDefaultTimeout(10000);
@@ -37,7 +43,7 @@ async function check(browser, lang, width, colorScheme) {
   await page.route("**/*", route => {
     const req = route.request(), url = new URL(req.url()), file = url.pathname;
     const reject = () => { errors.push(req.method() + " " + req.url()); return route.abort(); };
-    const send = json => route.fulfill({json});
+    const send = json => route.fulfill({json:json.pricing ? {...json, image_rates:imageRates} : json});
     if (url.origin !== "http://127.0.0.1") return reject();
     if (req.method() === "POST" && file === access) {
       const body = req.postDataJSON();
@@ -143,13 +149,18 @@ async function check(browser, lang, width, colorScheme) {
   await shot("cards");
   assert.equal(await el(".sub-card .sub-margin:not([open])").count(),ids.length);
   const premium = ".sub-card .sub-margin[data-plan=pro]";
-  assert.match(await el(premium+" summary").innerText(),/69[,.]39\s*%/);
+  assert.match(await el(premium+" summary").innerText(),imageHeavy ? /75[,.]87\s*%/ : /87[,.]93\s*%/);
   await hit(premium+" summary");
-  const numbers = await el(premium+" dd").allInnerTexts();
-  assert.deepEqual(numbers.map(v=>v.replace(/\D/g,"")),["1790","1492","1080","192","064","200","1035","6939"]);
-  assert.match(await el(premium).innerText(),/0[,.]178.*(?:Texte seul|Text only).*1[,.]80.*70[,.]21/s);
+  const numbers = await el(premium+" [data-amount]").evaluateAll(rows => Object.fromEntries(rows.map(row =>
+    [row.dataset.amount, row.querySelector("dd").innerText.replace(/\D/g, "")])));
+  // 17.90 incl. VAT / 1.20, less the provider's cost of all 10.80 credits. No fees or reserve.
+  assert.deepEqual(numbers, {gross:"1790", net:"1492", credits:"1080", inference:imageHeavy ? "360" : "180",
+    result:imageHeavy ? "1132" : "1312", margin:imageHeavy ? "7587" : "8793"});
   assert.equal(await el(".sub-card .sub-margin[data-plan=free] [data-amount=margin]").count(),0);
   assert.match(await el(".sub-card .sub-margin[data-plan=essential]").textContent(),/12 mois|12 months/);
+  assert.match(await el(premium).innerText(),/Texte et images|Text and images/);
+  assert.doesNotMatch(await el(".sub-card .sub-margin[data-plan=free]").textContent(),/Texte et images|Text and images/);
+  assert.doesNotMatch(await el(premium).innerText(),/publication bloquée|publishing is blocked/i);
   await el(premium).evaluate(e=>e.scrollIntoView({block:"center"}));
   await shot("margin");
   await hit(premium+" summary");
@@ -159,16 +170,21 @@ async function check(browser, lang, width, colorScheme) {
   assert.equal(await credit.inputValue(), lang === "fr" ? "10,8" : "10.8");
   assert.ok(await el("#sub-save").isDisabled());
   await hit(".sub-dialog .sub-margin summary");
-  assert.match(await form.locator(".sub-margin [data-amount=inference]").innerText(),/1[.,]92/);
+  assert.match(await form.locator(".sub-margin [data-amount=inference]").innerText(),imageHeavy ? /3[.,]60/ : /1[.,]80/);
   await credit.fill("1000");
-  assert.match(await form.locator(".sub-margin[open] [data-amount=inference]").innerText(),/178[.,]00/);
-  assert.match(await form.locator("[role=status]").innerText(),/60/);
-  assert.ok(await el("#sub-save").isDisabled(), "60% minimum margin still applies");
+  assert.match(await form.locator(".sub-margin[open] [data-amount=inference]").innerText(),
+    imageHeavy ? /333[.,]33/ : /166[.,]67/);
+  assert.match(await form.locator("[data-amount=margin] dd").innerText(),/[-−]/);
+  assert.ok(await el("#sub-save").isEnabled(), "negative margins are allowed after confirmation");
+  await hit("#sub-save");
+  await hit(confirm + " .btn-quiet");
+  assert.deepEqual(budgets, []);
   await credit.fill("8.237");
   assert.ok(await form.locator(".sub-margin").isHidden());
   assert.ok(await el("#sub-save").isDisabled());
   await credit.fill("8.23");
-  assert.match(await form.locator(".sub-margin[open] [data-amount=inference]").innerText(),/1[.,]46/);
+  assert.match(await form.locator(".sub-margin[open] [data-amount=inference]").innerText(),
+    imageHeavy ? /2[.,]74/ : /1[.,]37/);
   await hit(".sub-dialog .sub-margin summary");
   await hit(".sub-dialog .sub-daily summary");
   assert.match(await form.innerText(), /GPT-OSS 120B/);
@@ -262,6 +278,17 @@ async function check(browser, lang, width, colorScheme) {
   assert.equal(await el('#toast.show[data-kind="ok"]').count(), 0);
   await shot("conflict");
   await cancel();
+  // An unknown image rate is not the same as a plan with no image service.
+  imageRates = phone ? null : [];
+  await page.reload();
+  await el("#sub-models-pro:enabled").waitFor();
+  await hit(premium+" summary");
+  assert.match(await el(premium+" [data-amount=inference] dd").innerText(),/1[.,]37/);
+  const warning = /tarifs des images indisponibles|image rates unavailable/i;
+  assert.equal(warning.test(await el(premium).innerText()), phone);
+  assert.equal(/texte seul|text only/i.test(await el(premium+" summary").innerText()), phone);
+  assert.doesNotMatch(await el(".sub-card .sub-margin[data-plan=free]").textContent(), warning);
+  assert.doesNotMatch(await el(premium).innerText(),/Texte et images|Text and images/);
   assert.deepEqual(errors, []);
   await page.close();
   console.log("OK subscription model choices", lang, width, colorScheme);

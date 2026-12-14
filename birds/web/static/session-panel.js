@@ -210,8 +210,8 @@ const RENDER = {
     h("ul", { class: "sp-rows" }, b.rows.map((r) =>
       r.kind === "pair" ? pair(r)
         : r.kind === "web" ? h("li", {}, h("button", { class: "sp-web-link", type: "button", "data-key": "env-web", "aria-haspopup": "dialog",
-            "aria-label": [T(r.policy.mode ? "web.manage" : "web.packages"), r.value, r.pending].filter(Boolean).join(" · "), onclick: () => manageWeb(r) }, ic("net"),
-            h("span", { class: "sp-item-text" }, h("span", { text: T(r.policy.mode ? "web.title" : "env.net.packages") }), h("span", { class: "sp-meta", text: r.value }),
+            onclick: () => manageWeb(r) }, ic("gear"),
+            h("span", { class: "sp-item-text" }, h("span", { text: T(r.policy.packages != null ? "web.manage" : "web.title") }), h("span", { class: "sp-meta", text: r.value }),
               r.pending && h("span", { class: "sp-meta", text: r.pending })), ic("caret")))
         : r.icon === "key" && $("nav-connectors") && b.rows.some(x => x.kind === "web") ?
           h("li", {}, h("button", { class: "sp-web-link", type: "button", "data-key": "env-access",
@@ -372,13 +372,17 @@ function soon(ms = 120) {
 async function manageWeb({ terminal }) {
   const selected = project();
   const key = snapshotKey(state.conv, selected);
-  if (!selected || ui.snapFor !== key || ui.webDialog?.open) return;
+  if (!selected || ui.snapFor !== key || ui.webDialog?.open || ui.loadingWeb === key) return;
   const current = () => ui.snapFor === key && key === snapshotKey(state.conv, project());
+  ui.loadingWeb = key;
   const [settings] = await Promise.all([import("./env-settings.js"), sheet("env-settings.css", 1200)]).catch(() => []);
-  const policy = D.networkPolicy(ui.snap?.environment);
+  const extra = settings && current() && ui.open && ui.snap?.environment?.package_access != null
+    ? await settings.environment(selected.id, ui.headers) : null;
+  if (ui.loadingWeb === key) ui.loadingWeb = null;
+  const policy = D.networkPolicy(extra?.data || ui.snap?.environment);
   if (!current() || !ui.open || ui.webDialog?.open || !policy) return;
   if (!settings) return toast(T("offline"));
-  const dialog = settings.openEnvSettings({ panel, project: selected, policy, terminal, T, headers: ui.headers, current,
+  const dialog = settings.openEnvSettings({ panel, project: selected, policy, terminal, T, extra, headers: ui.headers, current,
     saved(next) {
       if (!current() || !ui.snap?.environment) return;
       // Discard any state request started before the save. Only the server's acknowledgement updates the panel.

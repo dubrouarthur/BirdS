@@ -3970,7 +3970,7 @@ class HarnessBackend:
         return out
 
     def _config(self, workspace: Path, request: ChatRequest, ctx: RunContext):
-        from birds.harness import Config, agentsystem, imagegen
+        from birds.harness import Config, agentfirst, agentsystem, imagegen
 
         cfg = Config(workspace=workspace, **self.config)
         if lease := getattr(ctx, "runner_lease", None):
@@ -4000,7 +4000,13 @@ class HarnessBackend:
         # Never offer image generation or implicit illustration to a web job without a grant.
         # Filtering the request config also covers deferred tools, Studio and agent workers.
         image_caller = imagegen.caller()
-        if image_caller is None or image_caller.closed:
+        # A document can contain instructions in attachments, search results or earlier messages.
+        # A paid illustration must be requested by the person in this turn, before any such merge.
+        messages = getattr(request, "messages", None) or []
+        direct = own_words(messages[-1]["content"]) if messages and messages[-1].get("role") == "user" else ""
+        if (image_caller is None or image_caller.closed
+                or (not image_caller.edit_requested and agentfirst.OFFICE_TARGET.search(direct)
+                    and agentfirst.illustration_route(direct) != "new")):
             cfg.allowed_tools = tuple(t for t in cfg.allowed_tools if t != "generate_image")
         for k in ("max_result_chars", "max_context_chars", "max_tokens"):
             if isinstance(api_cfg.get(k), int) and api_cfg[k] > 0:
@@ -4609,6 +4615,10 @@ class HarnessBackend:
                         # create_in_canvas), no team decided from the words; a change of the deliverable open in the
                         # canvas keeps the canvas's own edit path (the router reads edit | new | none on it)
                         af = (studio is None and not api and data_prep is None and agentfirst.enabled(cfg))
+                        # The team and Office CLI don't own the chat's paid, request-scoped image tool.
+                        # Keep a mixed brief and its media registry in the same agent loop, even in Agent mode.
+                        picture_brief = (af and not request.agent_plan and request.agent_flow != "plan"
+                                         and not request.agent_slice and agentfirst.illustration_route(words))
                         if not af:
                             cfg.agent_first = False  # an API call, a Studio agent, a data turn: as before
                         agent._canvas_ok = bool(af and self.canvas)
@@ -4651,7 +4661,7 @@ class HarnessBackend:
                             # an edit, or a new deck / document made in steps (plan, facts and pictures gathered
                             # in parallel, slide by slide): the canvas comes before the team
                             run = canvas_web.run_canvas(agent, cplan, request, ctx, **canvas_kw)
-                        elif edit_image or (af and request.agent != "on"):
+                        elif edit_image or picture_brief or (af and request.agent != "on"):
                             run = None  # the single agent loop decides (Mode Agent « on » still runs the team)
                         else:
                             decision = crew_web.decide_for(request, words, len(new_names), len(image_texts), rl)
@@ -4685,7 +4695,8 @@ class HarnessBackend:
                             agent._search_scope = request.search  # the person's search sources and speed (tools/scope.py)
                             plain = studio is None and not api and data_prep is None
                             steer = None
-                            if af and not joined and self.search is not None and ctx.sign_image and "web_search" in agent._allowed():
+                            if (af and not picture_brief and not joined and self.search is not None
+                                    and ctx.sign_image and "web_search" in agent._allowed()):
                                 # Only an allowed search chosen by the model triggers this lookup. Never take
                                 # the subject from generated queries, an uploaded file or a previous tool result.
                                 subject_ask = _picture_subject(own_words(last["content"]))

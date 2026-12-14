@@ -41,10 +41,14 @@ import copy
 import re
 from contextvars import ContextVar
 
+from . import tokens
+
 KINDS = ("deck", "doc", "code", "sheet")
-THEMES = ("corporate", "modern", "warm", "forest", "night")
-DECK_THEMES = ("corporate", "forest", "warm", "night")  # the four branded deck themes (Bird blue, forest, terracotta, night)
+THEMES = DECK_THEMES = tokens.BASES
 THEME_ALIASES = {
+    **{tag: tag for tag in THEMES},
+    **{label.lower(): tag for tag, labels in tokens.THEME_NAMES.items() for label in labels.values()},
+    "maree": "tide", "orchidee": "orchid", "entreprise": "corporate",
     "corporate": "corporate", "sobre": "corporate", "classique": "corporate", "classic": "corporate",
     "institutionnel": "corporate", "bleu": "corporate", "blue": "corporate", "pro": "corporate", "bird": "corporate",
     "modern": "modern", "moderne": "modern", "tech": "modern", "startup": "modern",
@@ -53,6 +57,17 @@ THEME_ALIASES = {
     "forest": "forest", "foret": "forest", "forêt": "forest", "vert": "forest", "green": "forest", "nature": "forest",
     "night": "night", "nuit": "night", "sombre": "night", "dark": "night", "noir": "night",
 }  # fmt: skip
+# Names such as "print" and "signal" can occur in the subject itself. Only
+# interpret a new preset as a styling request directly next to a theme word.
+_PRESET_LABEL = "(" + "|".join(re.escape(k) for k, v in THEME_ALIASES.items() if v in THEMES[5:]) + ")"
+_PRESET_AFTER = re.compile(r"\b(?:th[eè]me|style|look|palette|habillage)\s+" + _PRESET_LABEL + r"\b", re.I)
+_PRESET_BEFORE = re.compile(r"\b" + _PRESET_LABEL + r"\s+(?:theme|style|look|palette)\b", re.I)
+
+
+def named_preset(text: str):
+    return _PRESET_AFTER.search(text) or _PRESET_BEFORE.search(text)
+
+
 PART_TYPES = ("text", "list", "kpi", "image", "chart", "table", "timeline", "quote", "code", "callout", "heading",
               "compare", "steps", "cards", "aside", "exercise")  # fmt: skip
 # the free canvas (birds/canvas/free.py, docs/CANVAS.md § 20): a sidebar and an exercise with its answer; a part on a

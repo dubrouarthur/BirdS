@@ -27,7 +27,8 @@ import zipfile
 MIN_CONTENT = 4  # a focused explanation can fit between a cover and a conclusion without padding
 FLOOR_PT = 14  # body text; sources, credits and slide numbers (meta roles) may be smaller
 META_ROLES = {"source", "number", "credit", "kicker", "source-list"}
-VISUAL = {"chart", "image_text", "compare", "table", "timeline", "steps", "big_number", "kpis", "quote"}
+VISUAL = {"chart", "image_text", "compare", "table", "timeline", "steps", "flow", "roadmap", "big_number",
+          "kpis", "quote", "heatmap", "dumbbell"}
 PREVIEW_W = 960
 SLIDE_W, SLIDE_H = 13.333, 7.5
 RENDER_SECONDS = 90.0
@@ -503,6 +504,18 @@ def _chart_points(slide):
     if len(charts) != 1 or len(charts[0].plots) != 1:
         return []
     plot = charts[0].plots[0]
+    if charts[0]._chartSpace.xpath(".//c:scatterChart|.//c:bubbleChart"):
+        # A point has no category. Anchor each editable coordinate to the other one,
+        # so a matching value on a different observation cannot satisfy a repair.
+        points = []
+        for series in plot.series:
+            xs = [float(v.text) for v in series._element.xpath("./c:xVal/c:numRef/c:numCache/c:pt/c:v")]
+            sizes = [float(v.text) for v in series._element.xpath("./c:bubbleSize/c:numRef/c:numCache/c:pt/c:v")]
+            for i, (x, y) in enumerate(zip(xs, series.values, strict=True)):
+                points.extend([((series.name, "x", y), x), ((series.name, "y", x), y)])
+                if sizes:
+                    points.append(((series.name, "size", x, y), sizes[i]))
+        return points
     labels = [c.label for c in plot.categories]
     return [((series.name, label), value) for series in plot.series
             for label, value in zip(labels, series.values, strict=True)]

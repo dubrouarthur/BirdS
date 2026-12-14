@@ -31,7 +31,10 @@ import json
 import os
 import re
 import time
+import unicodedata
 from pathlib import Path
+
+from birds.canvas.tokens import BASES as CANVAS_THEMES
 
 LANGS = ("fr", "en")
 
@@ -461,20 +464,39 @@ DELIVERABLE_HINT = {"slides": "make_slides", "document": "make_document", "sheet
 DOCS_TOOL = {"make_document": "make_word", "make_sheet": "make_excel"}
 
 
+OFFICE_TARGET = re.compile(
+    r"\b(?:word|docx?|powerpoint|pptx?|slides?|diapos?(?:itives?)?|diaporamas?|pr[ée]sentations?|"
+    r"decks?|documents?|rapports?|reports?|brochures?|pdf)\b", re.I)
+_PICTURE = r"(?:illustration|image|photo|visuel|picture|visual)s?\b"
+
+
 def illustration_route(request: str) -> str:
-    """Hints only for a mixed Office request. Never infer a new charge from a photo or an attachment."""
-    text = " ".join((request or "").lower().split())
-    if not re.search(r"\b(?:word|docx|powerpoint|pptx|slides?|diapos?(?:itives?)?|pr[ée]sentations?|documents?)\b", text):
+    """The user's current instruction only. A visual style, an image or a brand name is not consent."""
+    if not OFFICE_TARGET.search(request or ""):
         return ""
-    if not re.search(r"\b(?:illustration|image|photo|visuel|picture|visual)s?\b", text):
+    text = unicodedata.normalize("NFKD", request.casefold().replace("’", "'"))
+    text = " ".join("".join(c for c in text if not unicodedata.combining(c)).split())
+    text = re.sub(r'`[^`]*`|"[^"]*"|«[^»]*»|“[^”]*”', " ", text)
+    if not re.search(r"\b" + _PICTURE, text):
         return ""
-    if re.search(r"\b(?:sans (?:en )?(?:générer|créer)|already (?:made|generated|created)|déjà (?:créée?|générée?)|"
-                 r"(?:image|illustration|picture) (?:précédente|existante)|reuse|réutilise[rz]?|without generating|"
-                 r"(?:do not|don['’]t) (?:generate|create)|ne (?:génère|crée)[sz]? pas)\b", text):
+    if re.search(r"\b(?:sans (?:en )?(?:generer|creer|utiliser bird ?image)|already (?:made|generated|created)|"
+                 r"deja (?:creee?s?|generee?s?)|(?:image|illustration|picture) (?:precedente|existante|jointe|fournie)|"
+                 r"reuse|reutilise[rz]?|without (?:generating|creating)|(?:do not|don't|never) (?:generate|create|use)|"
+                 r"ne (?:genere|cree|utilise)[sz]? (?:pas|jamais)|(?:pas|jamais) (?:creer|generer)|"
+                 r"(?:pas d'|pas de |sans |aucune |no |without )(?:new |nouvelle )?" + _PICTURE + r")\b", text):
         return "reuse"
-    if re.search(r"\b(?:génère[sz]?|crée[sz]?|generate|create|make) (?:(?:avec|with) bird ?image )?"
-                 r"(?:(?:une?|an?|the|l['’])\s*)?(?:(?:original|new|nouvelle) )?"
-                 r"(?:illustration|image|visuel|picture|visual)\b", text):
+    # Directions quoted in a prompt, or instructions about how to generate a picture, are not a purchase.
+    if re.search(r"\b(?:comment|explique\w*|how to|how (?:can|do|could) i|explain|tutoriel|tutorial|"
+                 r"prompt|tradui\w*|translate|recopie|quote|sans frais|gratuitement|for free|"
+                 r"(?:description|instructions?|texte?|aide|conseils?|steps?|guide|method\w*) (?:pour|to))\b", text):
+        return ""
+    if re.search(r"\b(?:genere[rz]?|cree[rz]?|generate|create|make)(?:[- ]moi| me)? (?:(?:avec|with) bird ?image )?"
+                 r"(?:(?:une?|an?|the|des|le|la|l')\s*)?(?:(?:originale?|new|nouvelle|nouveau|cover) )?" + _PICTURE, text):
+        return "new"
+    if re.search(r"\b(?:avec|with|ajoute|insere|include|add|insert) (?:(?:une?|an?|des|the) )?"
+                 r"(?:(?:nouvelle|new|originale?) )?(?:" + _PICTURE + r" (?:generee?s?|generated) "
+                 r"(?:par|avec|by|with) (?:bird ?image|l'ia|ia|ai)|(?:ai[- ]generated|bird ?image[- ]generated) "
+                 + _PICTURE + r")", text):
         return "new"
     return ""
 
@@ -520,7 +542,12 @@ def hint(req: str, attached: bool, lang: str, allowed: set[str], office: bool = 
     if not names:
         return "", []
     lg = "en" if lang == "en" else "fr"
-    return HINT[lg].format(tools=", ".join(names)), names
+    line = HINT[lg].format(tools=", ".join(names))
+    if not (attached or office) and {"make_deck", "make_slides"}.intersection(names):
+        from birds.canvas import deck_directions
+
+        line += deck_directions.suggest(req, lg, native="make_deck" in names)
+    return line, names
 
 
 # « je ne peux pas remplir le tableau », « la recherche est indisponible », "I was unable to": the answer says the work
@@ -721,6 +748,12 @@ def call(agent, name: str, raw_args, gen: int, run, ctx):
         step.decision, step.error, result = "rejected", err, f"Error: {err}. Correct the call."
     else:
         try:
+            if name in ("make_word", "make_deck") and getattr(ctx, "await_illustration", False):
+                from birds.harness import imagegen
+
+                if imagegen.caller() is not None:
+                    raise guard.ToolError("No file created. Call generate_image once for the requested illustration "
+                                          "before writing this file. Reuse it as image='generated'.")
             result = _RUN[name](agent, args, run, ctx)
         except guard.ToolError as e:
             step.error, result = str(e), f"Error: {e}"
@@ -1237,9 +1270,9 @@ SLIDES_NEW = (" For a NEW deck only: an existing .pptx is changed with edit_offi
               "person asks for a number of slides: the file then holds exactly that many, the title slide counted "
               "(so give total - 1 slides), with no agenda or closing slide added.")
 DECK_OPTIONS = {
-    "theme": {"type": "string", "enum": ["corporate", "modern", "warm", "forest", "night"],
-              "description": "The deck's look: corporate (sober, navy blue), modern (vivid), warm (earthy), forest "
-                             "(greens), night (dark)."},
+    "theme": {"type": "string", "enum": list(CANVAS_THEMES),
+              "description": "Use the requested theme. Examples include corporate (navy), night (dark), "
+                             "atlas (teal), print (editorial) and rosewood (burgundy)."},
     "accent": {"type": "string", "pattern": "^#?[0-9A-Fa-f]{6}$",
                "description": "Accent colour as RRGGBB when the person asks for a colour (blue: 1F6FEB)."},
     "total": {"type": "integer", "minimum": 2, "maximum": 60,

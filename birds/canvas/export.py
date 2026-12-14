@@ -244,8 +244,8 @@ def export(doc: dict, fmt: str, media_data: dict[str, str] | None = None) -> tup
             if not sections:
                 raise ExportError("the document has no section")
             office_doc.build(path, title, sections, doc.get("subtitle") or "", {}, media=media + charts,
-                             theme="corporate" if doc.get("theme") == "night" else doc.get("theme"), sources=[], lang=lang, request="",
-                             options={"toc": len(sections) >= 6, "cover": "none",
+                             theme=doc.get("theme") or "corporate", sources=[], lang=lang, request="",
+                             options={"toc": len(sections) >= 6, "cover": "none", "canvas_theme": True,
                                       # a chart is already a figure, its numbers a table under it: never drawn twice
                                       "table_charts": False})  # fmt: skip
         elif fmt == "xlsx" and kind == "sheet":

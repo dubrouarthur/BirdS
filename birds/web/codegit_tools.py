@@ -665,7 +665,7 @@ def background_offer(cfg) -> dict | None:
 
 
 def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None, live: dict | None = None,
-               state: dict | None = None) -> list[ExtraTool]:  # fmt: skip
+               state: dict | None = None, environment_owner: str = "") -> list[ExtraTool]:
     """The project's tools for one work-loop turn. ``live``: {"on_output": callable | None}, set by the loop around a
     call (a run's output while it prints); ``state``: what the turn carries across a pause or a continuation (base:
     the version the turn started from, made: the commits it made, head: the version the model last saw, last_run,
@@ -692,6 +692,13 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
     last: dict = {}  # what the latest call did, for its card (ExtraTool.after)
     blobs: dict = {}  # {path: blob} of the head a change is being applied to (``commit``), for ``must_read``
     bg_offer = background_offer(cfg)  # the runner's background tasks ({max_s, per_session, join}), or None
+
+    def project_command(command):
+        if environment_owner:
+            from birds.workshop import project_shell
+
+            command = project_shell.command(project_shell.current(store, token, environment_owner), command)
+        return SYNC + " && cd project && " + command
 
     def repo():
         return store.open(token)
@@ -983,6 +990,10 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
         """The project at ``head`` put on Bird Runner as project.zip (SYNC unzips it): the turn's session folder."""
         from birds.harness import runner
 
+        if environment_owner:
+            from birds.workshop import project_shell
+
+            project_shell.current(store, token, environment_owner)  # owner may have changed since tool discovery
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
             tree = r.read_tree(r.commit_of(head).tree) if head else {}
@@ -1020,13 +1031,13 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
         try:
             session = upload(r, head)
             try:
-                got = runner.execute(cfg, SYNC + " && cd project && " + command, kind="shell", timeout=wall,
+                got = runner.execute(cfg, project_command(command), kind="shell", timeout=wall,
                                      session=session, on_output=live.get("on_output"), **({"join": join} if join else {}))  # fmt: skip
             except runner.RunnerError as e:
                 if not join or "not running" not in str(e):
                     raise
                 bgs()[join]["status"] = "done"  # it ended meanwhile: told at the next step; this run on its own
-                got = runner.execute(cfg, SYNC + " && cd project && " + command, kind="shell", timeout=wall,
+                got = runner.execute(cfg, project_command(command), kind="shell", timeout=wall,
                                      session=session, on_output=live.get("on_output"))  # fmt: skip
         except runner.RunnerDown as e:
             raise gitrepo.GitError("runner_down", str(e)) from None
@@ -1163,7 +1174,7 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
             wall = min(limit, float(want))
         try:
             session = upload(r, head)
-            got = runner.background(cfg, session, "start", code=SYNC + " && cd project && " + command, timeout=wall)
+            got = runner.background(cfg, session, "start", code=project_command(command), timeout=wall)
         except runner.RunnerDown as e:
             raise gitrepo.GitError("runner_down", str(e)) from None
         except runner.RunnerError as e:
@@ -1420,9 +1431,17 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
         if bg_offer:  # a runner that runs commands in the background (v8): the model may start one
             props["timeout_s"] = {"type": "integer", "minimum": 5, "maximum": int(BG_TIMEOUT_S)}
             props["background"] = {"type": "boolean"}
+        desc = WORK_DESC["project_run_bg" if bg_offer else "project_run"]
+        if environment_owner:
+            from birds.workshop import project_shell
+
+            try:
+                hint = project_shell.hint(project_shell.current(store, token, environment_owner))
+            except gitrepo.GitError:
+                hint = ""  # upload will reject the command, but unrelated tools must remain usable
+            desc = (desc + " " + hint).rstrip()
         out.append(tool("project_run", props, ["command"], run_command, "exec", ("Lancer une commande", "Run a command"),
-                        ("Commande (Bird Runner)", "Command (Bird Runner)"),
-                        WORK_DESC["project_run_bg"] if bg_offer else None))  # fmt: skip
+                        ("Commande (Bird Runner)", "Command (Bird Runner)"), desc))
     # the whole output of a run or of a result that was cut (r…), and with a v8 runner a background task's (b…):
     # offered on every turn, with or without a runner (the loop keeps any over-long result behind an id)
     rid = {"type": "string", "pattern": "^(r[0-9]{1,5}|b[0-9a-f]{8})$" if bg_offer else "^r[0-9]{1,5}$"}
