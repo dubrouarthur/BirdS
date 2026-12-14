@@ -1,0 +1,88 @@
+"""Private, opt-in shadow metering for hosted chat. Never a source of funds or authorisation."""
+from __future__ import annotations
+
+import logging
+import threading
+from datetime import UTC, datetime
+from uuid import uuid4
+
+logger = logging.getLogger(__name__)
+
+
+def rate_id(key: str) -> str:
+    # Each serving profile of Bird 35 uses the same commercial rate. Other model
+    # ids need their own price: an unknown model never inherits another's cost.
+    return {"bird-35b": "bird35", "bird-35b-factory": "bird-factory"}.get(key, key)
+
+
+class ChatMeter:
+    def __init__(self, uid, model, previous=None):
+        self.uid = uid
+        self.model = model
+        # Only state verified AND bound by the server's signed continuation path is passed in.
+        # The reference is deliberately unrelated to the secret /api/chat/resume handle.
+        self.ref = (previous or {}).get("cloud_ref") or {
+            "ref": uuid4().hex, "started_at": datetime.now(UTC).isoformat()
+        }
+        self.counts = {}
+        self.image_lock = threading.Lock()
+        self.image_cost = self.images = self.unknown = 0
+        self.has_receipt = self.suspended = self.failed = False
+
+    def observe(self, event):
+        kind = event.get("type")
+        if kind == "error":
+            self.failed = True
+        if kind != "usage":
+            return
+        self.has_receipt = True
+        # Suggestions may replace the receipt with a cumulative one. Never sum them.
+        self.counts = {}
+        key = event.get("model_id") or self.model
+        if isinstance(key, str):
+            self.model = key
+        values = {k: event.get(k) for k in ("prompt_tokens", "completion_tokens")}
+        if (event.get("tokens_kind") == "counted" and not event.get("model_switched")
+                and all(type(n) is int and 0 <= n < 2**53 for n in values.values())):
+            cached = event.get("cached_tokens")
+            if cached is not None:
+                if type(cached) is not int or not 0 <= cached <= values["prompt_tokens"]:
+                    return
+                values["cached_tokens"] = cached
+            self.counts = values  # cached and reasoning tokens are subsets of these numbers
+
+    def observe_image(self, ep, **data):
+        # One validated provider output. A scan attached to a model request is
+        # already in prompt_tokens and never passes through this callback.
+        from .image_costs import estimate_image_cost
+        cost = estimate_image_cost(ep, **data)
+        with self.image_lock:
+            self.images += 1
+            if cost is None:
+                self.unknown += 1
+            else:
+                self.image_cost += cost.cost_usd_micros
+
+    def signed_fields(self):
+        self.suspended = True
+        return {"cloud_ref": self.ref}
+
+    def finish(self, rpc, finished):
+        payload = {"uid": self.uid, "model_id": rate_id(self.model), **self.ref}
+        if self.images:
+            payload.update(images=self.images, image_unknown=self.unknown, image_cost_micros=self.image_cost)
+        if self.suspended and not self.has_receipt and finished and not self.failed:
+            if not self.images:
+                return  # signed continuation carries the cumulative token counters
+            # A partial turn may already have produced chargeable images. Give this
+            # receipt its own reference so the final token receipt cannot replace it.
+            payload["ref"] = uuid4().hex
+        elif finished and not self.failed:
+            payload.update(self.counts)
+        try:
+            result = rpc("bird_cloud_usage", {"op": "record", "p": payload})
+            if isinstance(result, dict) and result.get("ok") is True:
+                return
+        except Exception:  # noqa: BLE001 - analytics cannot alter the answer or expose upstream response data
+            pass
+        logger.warning("bird_cloud_usage unavailable")

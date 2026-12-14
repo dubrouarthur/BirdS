@@ -354,11 +354,23 @@ def entry_of(files: dict[str, str]) -> str | None:
 
 
 def _linked(entry: str, text: str):
-    folder = entry.rsplit("/", 1)[0] + "/" if "/" in entry else ""
+    """Resolve local references as the offline preview does (canvas-code.js relativeTo)."""
     for ref in _LINKED.findall(text):
-        ref = ref.split("?")[0].split("#")[0].removeprefix("./")
-        if ref and "//" not in ref and not ref.startswith("/") and ":" not in ref.split("/")[0]:
-            yield folder + ref
+        ref = ref.split("?")[0].split("#")[0]
+        if not ref or ref.startswith("//") or ":" in ref.split("/")[0]:
+            continue
+        parts = [] if ref.startswith("/") else entry.split("/")[:-1]
+        for part in ref.split("/"):
+            if part == "..":
+                if not parts:
+                    break  # never resolve outside the project
+                parts.pop()
+            elif part and part != ".":
+                parts.append(part)
+        else:
+            path = "/".join(parts)
+            if _show_file(path):
+                yield path
 
 
 def page_doc(files: dict[str, str], title: str = "", lang: str = "fr") -> dict | None:
@@ -650,10 +662,26 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
         # answered, « the page already does that »: three gate rounds were spent asking for checks, test 11/12/2026)
         owed = [NO_CHECKS] if can and not checks and (base is None or head != base()) else []
         ok = c.ok and not defects and not failed and not owed
+        # A clean render says nothing about a button's effect. Keep the same receipt for the tool,
+        # the saved report and the final card. A timeout alone must never trigger a code rewrite.
+        card = c.card(lang, looked=tuple(x.key for x in c.shots) if last.get("looked") else ())
+        if checks:
+            finished = [o for o in acc.played if o.ran] if acc.ran else []
+            passed = sum(o.passed and not o.vacuous for o in finished)
+            card["scenarios"] = {"passed": passed, "total": len(checks), "pending": len(checks) - len(finished)}
+            if rewritten:
+                card["scenarios"]["rewritten"] = rewritten
+            if passed != len(checks) or rewritten:
+                card["status"] = "issues"
+        else:
+            card["render_only"] = True
+        if not ok:
+            card["status"] = "issues"
+        last["pagecheck"] = dict(card)
         st["last_page"] = {"checked": True, "ok": ok, "head": head, "problems": [*problems, *defects, *failed, *owed][:8],
                            "accept": {**acc.as_dict(), **({"rewritten": rewritten} if rewritten else {})},
                            "browser_ok": bool(c.ok and not defects),
-                           "card": c.card(lang, looked=tuple(x.key for x in c.shots) if last.get("looked") else ())}  # fmt: skip
+                           "card": card}  # fmt: skip
         if live is not None and c.shots:
             # Only the current request holds the pixels. Neither project nor signed resume state contains them.
             live["page_preview"] = (st["last_page"], c)
@@ -1168,7 +1196,20 @@ def page_files(repo, base: str | None, head: str | None, names: list[str]) -> tu
             path = c["path"]
             if c["status"] == "added" and path not in names and (not web or codefiles.name_lang(path) in codefiles.WEB):
                 added.append(path)
-    return _files_at(repo, base, names), _files_at(repo, head, names + added)
+    before, after = _files_at(repo, base, names), _files_at(repo, head, names + added)
+    if web:
+        # A partial canvas may only hold index.html. A CSS-only edit would then disappear from both
+        # the diff and the final event, even though the browser checked the full project. Resolve only
+        # linked assets at the exact two revisions, never copy an old file over a deletion.
+        known = set(names + added)
+        linked = list(dict.fromkeys(
+            path for f in after if f["lang"] == "html" for path in _linked(f["name"], f["text"])
+            if path not in known and codefiles.name_lang(path) in ("css", "js") and not path.startswith(_SKIP_DIRS)
+        ))
+        if linked:
+            before = _files_at(repo, base, names + linked)
+            after = _files_at(repo, head, names + linked + added)
+    return before, after
 
 
 _TESTS = re.compile(r"(?:^|/)(?:tests?|__tests__|spec)/|(?:^|/)test_[^/]+\.py$|[._-](?:test|spec)\.[cm]?[jt]sx?$", re.I)
@@ -1299,8 +1340,10 @@ def verified_lines(project: dict, head: str | None, lang: str, page: bool = True
         acc = pg.get("accept") or {}
         if pg.get("coverage"):  # Atelier reports what it measured, even when only one width completed.
             said = pg["coverage"]
-        elif pg.get("browser_ok", pg.get("ok")) and acc.get("rewritten"):
-            # a check rewritten after it failed: what the browser showed is said, the word « vérifiée » is not
+        elif pg.get("browser_ok", pg.get("ok")) and (
+                acc.get("rewritten") or acc.get("skipped") or acc.get("failed")
+                or (pg.get("card") or {}).get("status") == "issues"):
+            # A failed, incomplete or rewritten check only confirms that the page opened.
             said = ("Page ouverte dans un navigateur (360 et 1280 px) : elle s'affiche, sans erreur JavaScript." if fr
                     else "Page opened in a browser (360 and 1280 px): it renders, no JavaScript error.")  # fmt: skip
         elif pg.get("browser_ok", pg.get("ok")):
@@ -1674,9 +1717,10 @@ def _finish(run, loop, ctx, lang: str):
         card = dict(pg["card"])
         checked, report = (getattr(loop, "live", None) or {}).get("page_preview", (None, None))
         if checked is pg:  # use only the very last report on this revision
-            card = report.preview_card(lang, looked=tuple(card.get("looked", ())))
-            if pg.get("visual_warning"):
-                card["status"] = "issues"
+            # Only add pixels. Rebuilding the card from layout measurements would discard
+            # failed scenarios, visual defects and the final review status.
+            if previews := report.preview_card(lang).get("previews"):
+                card["previews"] = previews
         run.widgets = [*(getattr(run, "widgets", None) or []), card]
     if extra.get("new"):
         if not head:

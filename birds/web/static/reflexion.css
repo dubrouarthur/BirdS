@@ -646,7 +646,6 @@
   }
   .composer-row #md-button {
     padding-inline: 2px;
-    max-inline-size: 20vw;
   }
 }
 /* In landscape the anchored popovers can leave less than three rows. */

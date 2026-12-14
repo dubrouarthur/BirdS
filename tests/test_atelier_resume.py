@@ -61,6 +61,39 @@ def test_resume_is_bound_to_owner_and_expires(scenario):
     assert client.get(URL).status_code == 404
 
 
+def test_two_projects_with_the_same_name_never_exchange_files_or_revocation_on_resume(scenario):
+    client, first, repo, token, _ = scenario
+    head, _ = repo.commit({"index.html": b"<h1>MARKER-ALPHA</h1>"}, "Alpha")
+    first.end(head, "a0123456789ab", 2, False)
+    other_turn = "cD" * 11
+    second = atelier_resume.Receipt(first.store, SECRET, USER.id, other_turn)
+    other_token, other_repo = codegit_web.STORE.new("Demo", {}, owner=first.user)
+    second.begin(other_token, "fr")
+    other_head, _ = other_repo.commit({"index.html": b"<h1>MARKER-BETA</h1>"}, "Beta")
+    second.end(other_head, "a0123456789ab", 2, False)
+    # Same owner, project name, file path, canvas and base version. Distinct private Git projects.
+    other_url = "/api/chat/resume?turn=" + other_turn
+    assert token != other_token and first.id != second.id
+    for record in (first, second):
+        assert "MARKER-" not in str(record.read())
+    for url, own, other, own_mark, other_mark in (
+        (URL, token, other_token, "MARKER-ALPHA", "MARKER-BETA"),
+        (other_url, other_token, token, "MARKER-BETA", "MARKER-ALPHA"),
+    ):
+        response = client.get(url)
+        assert response.status_code == 200 and own in response.text and own_mark in response.text
+        assert other not in response.text and other_mark not in response.text
+    client.app.state.account_of = lambda _: accounts.Member("12345678-1234-1234-1234-123456789abc", "b@example.com")
+    for url in (URL, other_url):
+        denied = client.get(url)
+        assert denied.status_code == 404 and "MARKER-" not in denied.text
+    client.app.state.account_of = lambda _: USER
+    first.store.revoke(first.id)
+    assert client.get(URL).status_code == 404
+    remaining = client.get(other_url)
+    assert remaining.status_code == 200 and "MARKER-BETA" in remaining.text and "MARKER-ALPHA" not in remaining.text
+
+
 def test_stop_on_other_process_is_seen_by_the_worker(scenario):
     client, ticket, *_ = scenario
     assert not ticket.stopped()
@@ -162,7 +195,10 @@ def test_saved_project_also_announces_late_resume_suggestion(scenario):
 
 
 def test_explicit_project_check_bypasses_the_live_stream_once(scenario, monkeypatch):
+    from types import SimpleNamespace
+
     from birds.web import atelier_turn
+    from tests.test_account_plan_quota import Plans
     from tests.test_live_turns import frames
     from tests.test_web import ScriptedBackend
 
@@ -185,10 +221,16 @@ def test_explicit_project_check_bypasses_the_live_stream_once(scenario, monkeypa
     app = create_app(client.app.state.settings, server_backend=Interrupted())
     monkeypatch.setattr(codegit_web, "STORE", projects)
     app.state.accounts.enabled = True
+    # Account admission requires a verified plan even when the model is scripted.
+    plans = Plans()
+    plans.users[USER.id] = {"id": USER.id, "email": USER.email}
+    auth = SimpleNamespace(rpc=lambda name, args: plans.rpc(name, args).json())
+    monkeypatch.setattr(app.state.accounts, "auth", auth)
     app.state.account_of = lambda _: USER
     app.state.engine["store"] = ticket.store
     with TestClient(app) as browser:
         response = browser.post("/api/chat", json={"messages": [{"role": "user", "content": "Crée mon site"}]})
+        assert response.status_code == 200
         url = "/api/chat/resume?turn=" + response.headers["x-bird-turn"]
         final = next(ev for ev in frames(response.text) if ev["type"] == "final")
         assert final["atelier_pending"] and final["pending"] == []
@@ -204,6 +246,7 @@ def test_explicit_project_check_bypasses_the_live_stream_once(scenario, monkeypa
         assert "no-store" in answer.headers["cache-control"]
         assert "Temps" in answer.text and "atelier_pending" not in answer.text
         assert "Première réponse" not in answer.text and len(launches) == len(repo.log()) == 1
+        assert [m for _, m, *_ in plans.operations if m] == [1]
 
 
 def test_worker_lost_after_git_push_before_end_replays_only_the_exact_candidate(scenario):

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import * as cc from "../../birds/web/static/canvas-code.js";
+import { onAnswer, onEvent } from "../../birds/web/static/canvas.js";
 
 const page = {
   kind: "code",
@@ -22,6 +23,48 @@ const page = {
     ],
   },
 };
+
+function linkedCanvas() {
+  const project = { id: "cp_" + "1".repeat(32), head: "a".repeat(40), branch: "main" };
+  const a = { aid: "a1", kind: "code", project, versions: [{ n: 1, doc: page }], cur: 0, draft: null };
+  const c = { turns: [], canvas: { active: a.aid, list: { a1: a } } };
+  const doc = structuredClone(page);
+  doc.code.files.splice(1);
+  const stream = { type: "canvas", phase: "stream", aid: a.aid, base: 1, project, doc };
+  return { a, c, stream };
+}
+
+test("project: an incomplete draft never replaces the saved preview after an answer without a final event", () => {
+  const { a, c, stream } = linkedCanvas();
+  const turn = {};
+  assert.equal(onEvent(c, turn, stream), true);
+  assert.equal(a.draftWhole, false);
+  onAnswer(c, turn, null);
+  assert.equal(turn.canvasLive, null);
+  assert.equal(a.draft, null);
+  assert.equal(a.versions.length, 1);
+  assert.equal(a.versions[0].doc, page);
+});
+
+test("project: an obsolete stream cannot replace newer edits or attach another project's files", () => {
+  const { a, c, stream } = linkedCanvas();
+  const turn = {};
+  assert.equal(onEvent(c, turn, { ...stream, project: { id: "cp_" + "2".repeat(32) } }), false);
+  assert.equal(onEvent(c, turn, { ...stream, base: 3 }), false);
+  assert.equal(a.draft, null);
+  onEvent(c, turn, stream);
+  const next = {}, doc = structuredClone(page);
+  cc.setFile(doc, "style.css", "h1{color:orange}");
+  onEvent(c, next, { ...stream, doc });
+  assert.equal(a.draftWhole, true);
+  onAnswer(c, turn, null);
+  assert.equal(a.draft, doc);
+  onEvent(c, next, { ...stream, phase: "final", doc, label: "Orange" });
+  assert.equal(onEvent(c, next, { ...stream, base: 2 }), false);
+  assert.equal(a.draft, null);
+  assert.equal(a.versions.length, 2);
+  assert.match(cc.bundle(a.versions[a.cur].doc).html, /h1\{color:orange\}/);
+});
 
 test("files of both shapes; the entry; setFile keeps the mirror", () => {
   assert.deepEqual(

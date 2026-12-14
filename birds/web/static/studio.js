@@ -9,6 +9,9 @@ import { birdIcon } from "./reflexion.js";
 import * as D from "./studio-data.js";
 import { STRINGS } from "./i18n.js";
 import { errorText, retryAfter } from "./errors.js";
+import { accountEmail } from "./account.js";
+import { cloudOffer, factoryRoute, labelOf, modelForRequest, pickerRows } from "./model-picker-data.js";
+import { updateModelPicker } from "./model-picker.js";
 import { STUDIO_STRINGS } from "./studio-i18n.js";
 import * as TPL from "./studio-templates.js";
 import * as L from "./studio-lib.js";
@@ -924,6 +927,7 @@ function setPane(p, focusTab = false) {
   }
   if (ui.scrolls[p] !== undefined) pane(p).scrollTop = ui.scrolls[p];
   if (focusTab) $(`sd-ptab-${p}`)?.focus();
+  if (p === "test" && !view.test.busy) paintTestModel();
   if (p === "test" && ui.scrolls.test === undefined) stickBottom(true);
 }
 
@@ -2042,6 +2046,66 @@ function skillDialog(skill, { attach = false, trigger = null, example = false } 
 
 // « Tester »: one node per turn, painted per frame
 
+// Start with the chat's choice. Trying another model in Studio does not change the chat.
+function testRoute() {
+  const mode = activeMode(), chosen = view.ui.testChoice || state.prefs.hostedModel;
+  const offer = cloudOffer(chosen, state.health, mode);
+  const route = factoryRoute(chosen, state.health, mode);
+  const id = offer?.id ?? route;
+  const model = offer ? id : route && modelForRequest(chosen, state.health, mode);
+  return { mode, id, model, offer, key: offer?.key || mode + "/" + route };
+}
+
+function paintTestModel() {
+  const ui = view.ui, route = testRoute();
+  ui.testRoute = route;
+  ui.modelRow.hidden = !route.offer && !route.id;
+  ui.modelRow.classList.toggle("sd-wait", !ui.modelRow.hidden);
+  if (ui.modelRow.hidden) return;
+  const rows = pickerRows(state.health, route.mode, lang()).filter(r => !r.disabled && (route.offer || r.id === route.id));
+  ui.model.replaceChildren(...[
+    !route.id && h("option", { value: "", disabled: true, text: t("md.choose") }),
+    ...rows.map(r => h("option", { value: r.id, text: r.label })),
+  ].filter(Boolean));
+  ui.model.value = route.id;
+  ui.model.disabled = view.test.busy || !rows.length || (rows.length === 1 && !!route.id);
+}
+
+function reviewTestModel(route) {
+  const ui = view.ui, current = testRoute();
+  if (current.mode === "server" && state.health?.cloud_usage) {
+    if (state.health.cloud_usage.percent === 100) return t("md.limit");
+    if (!current.offer?.version) return t("md.unavailable");
+  }
+  if (route.key !== current.key || ui.testRoute.key !== current.key || (current.offer && !current.id) ||
+      (current.id && ui.model.selectedOptions[0]?.textContent !== labelOf(current.id, state.health)) ||
+      (current.id && (ui.model.value !== current.id || !ui.model.getClientRects().length)))
+    return t("md.check");
+  return "";
+}
+
+function canRunTest() {
+  const ui = view.ui;
+  const review = reviewTestModel(ui.testRoute);
+  if (!review) return true;
+  paintTestModel();
+  ui.testStatus.className = "sd-field-msg sd-wait";
+  setText(ui.testStatus, review);
+  return false;
+}
+
+// A 409 comes before forwarding. Refresh the catalogue, never replay the prompt.
+async function refreshTestOffer(owner) {
+  const previous = state.health;
+  const res = await fetch("/api/health", { cache: "no-store", signal: AbortSignal.timeout(10000) });
+  if (!res.ok) return;
+  const health = await res.json();
+  if (health?.modes?.server && state.health === previous && activeMode() === "server" && accountEmail() === owner) {
+    state.health = health;
+    updateModelPicker();
+  }
+}
+
 function tester() {
   const ui = view.ui;
   ui.input = h("textarea", { id: "sd-test-input", class: "sd-test-input", rows: 1, placeholder: t("studio.test.ph"), "aria-label": t("studio.test.ph"), maxlength: "24000",
@@ -2074,12 +2138,18 @@ function tester() {
   } }, icon("down"), h("span", { text: latest }));
   ui.stale = h("button", { class: "sd-stale", id: "sd-test-stale", type: "button", hidden: true, onclick: rerunLast }, icon("retry"), h("span", { text: t("studio.test.stale") }));
   ui.testStatus = h("p", { class: "sr-only", id: "sd-test-status", "aria-live": "polite" });
+  // The pane header is hidden on phones. Keep the model next to the input on every screen.
+  ui.model = h("select", { id: "sd-test-model", class: "btn btn-quiet btn-small", "aria-label": t("md.menu"),
+    onchange: () => { ui.testChoice = ui.model.value; paintTestModel(); } });
+  ui.modelRow = h("label", { class: "sd-hint" }, t("md.menu"), " ", ui.model);
+  paintTestModel();
   const reset = button("btn-quiet btn-icon btn-small", "trash", t("studio.test.reset"), clearTest, { id: "sd-test-reset", "aria-keyshortcuts": mac() ? "Meta+Shift+K" : "Control+Shift+K", title: `${t("studio.test.reset")} (${mac() ? "⌘" : "Ctrl+"}⇧K)` });
   return [
     h("div", { class: "sd-test-head" }, h("h3", { class: "sr-only", text: t("studio.test.title") }), h("span", { class: "sd-test-label", text: t("studio.test.preview") }), reset),
     h("div", { class: "sd-test-body" }, ui.log, ui.jump),
     ui.testStatus,
     ui.stale,
+    ui.modelRow,
     h("form", { class: "sd-test-form", onsubmit: (e) => (e.preventDefault(), view.test.busy ? stop() : send()) }, ui.input, ui.sendBtn),
   ];
 }
@@ -2100,6 +2170,7 @@ function clearTest() {
   const fresh = { agentKey: view.key, turns: [], busy: false, cid: null, controller: null, sig: "", unsent: view.ui?.input.value || "" };
   tests.set(view.key, fresh);
   view.test = fresh;
+  paintTestModel();
   paintTests(true);
   view.ui?.input.focus();
 }
@@ -2132,7 +2203,7 @@ function paintBusy() {
   const ui = view.ui;
   if (!ui) return;
   const on = !!view.test.busy;
-  if (!on) ui.testStatus.className = "sr-only";
+  ui.testStatus.className = "sr-only";
   if (ui.sendBtn.classList.contains("is-stop") === on) return;
   ui.sendBtn.classList.toggle("is-stop", on);
   ui.sendBtn.replaceChildren(icon(on ? "stop" : "send"));
@@ -2184,26 +2255,28 @@ function rerunLast() {
 
 function history() {
   return view.test.turns
-    .filter((x) => x.role === "user" || (x.role === "assistant" && x.done))
+    .filter((x) => (x.role === "user" && !x.notSent) || (x.role === "assistant" && x.done))
     .map((x) => ({ role: x.role, content: x.role === "user" ? x.sent || x.content : x.text }));
 }
 
 function send(text) {
   const ui = view.ui;
-  const words = String(text ?? ui?.input.value ?? "").trim();
+  const raw = String(text ?? ui?.input.value ?? "");
+  const words = raw.trim();
   if (!words) return;
   if (view.test.busy) {
     ui.testStatus.className = "sd-hint sd-wait";
     return setText(ui.testStatus, t("studio.test.wait"));
   }
+  if (narrow() && view.pane !== "test") setPane("test");
+  if (!canRunTest()) return;
   // Trying a template alone never saves it as a personal draft.
   if (ui && text === undefined) {
     ui.input.value = "";
     view.test.unsent = "";
     if (!fieldSizing) ui.input.style.blockSize = "auto";
   }
-  if (narrow() && view.pane !== "test") setPane("test");
-  const turn = { role: "user", content: words };
+  const turn = { role: "user", content: words, raw };
   view.test.turns.push(turn);
   if (ui) {
     ui.log.querySelector(".sd-test-empty")?.remove();
@@ -2412,10 +2485,11 @@ async function copyAnswer(turn) {
 
 function regenerate(turn) {
   const tt = view.test;
-  if (tt.busy) return;
+  if (tt.busy || !canRunTest()) return;
   const i = tt.turns.indexOf(turn);
   if (i < 0) return;
   for (const x of tt.turns.splice(i)) x.el?.root?.remove();
+  if (tt.turns.at(-1)?.role === "user") tt.turns.at(-1).notSent = false;
   run(history());
 }
 
@@ -2431,8 +2505,11 @@ function failTest(turn, error, status) {
 
 async function run(messages, extra = {}, resumeTurn = null) {
   const tt = view.test;
+  const owner = accountEmail();
+  const user = !resumeTurn && tt.turns.at(-1);
   tt.cid ||= crypto.randomUUID?.() || "00000000-0000-4000-8000-000000000000";
-  const turn = resumeTurn || { role: "assistant", text: "", steps: [], done: false, messages };
+  const turn = resumeTurn || { role: "assistant", text: "", steps: [], done: false, messages, route: view.ui.testRoute };
+  const route = turn.route;
   if (!resumeTurn) tt.turns.push(turn);
   turn.done = false;
   turn.answered = false;
@@ -2440,6 +2517,7 @@ async function run(messages, extra = {}, resumeTurn = null) {
   turn.retryAt = 0;
   turn.stopped = false;
   tt.busy = true;
+  view.ui.model.disabled = true;
   tt.sig = testSig();
   paintTurn(turn); // the thinking dots at once, before any byte
   paintBusy();
@@ -2448,14 +2526,21 @@ async function run(messages, extra = {}, resumeTurn = null) {
   tt.controller = controller;
   // the same body as the chat's (app.js, studio-pick.js studioPayload): the agent's reasoning level when it has one,
   // the agent mode of the person's settings, the passages of the agent's « Sources » preselected on this device
-  const users = messages.filter((m) => m.role === "user");
-  const sources = extra.approved || extra.denied ? turn.knowledge : await agentKnowledge(view.draft, users.at(-1)?.content, users.at(-2)?.content).catch(() => null);
-  turn.knowledge = sources;
-  const mode = state.agent || "auto";
-  const body = { messages, lang: lang(), conv_lang: lang(), conversation_id: tt.cid, agent: mode, ...(mode !== "off" ? { agent_flow: "run" } : {}),
-    reflexion: view.draft.reflexion || "auto", studio: D.withSearch(L.payload(view.draft), sources), ...(sources ? { knowledge: sources } : {}), ...extra };
   try {
-    const res = await fetch("/api/chat", { method: "POST", headers: { ...L.hooks.headers(), Accept: "text/event-stream" }, body: JSON.stringify(body), signal: controller.signal });
+    const users = messages.filter((m) => m.role === "user");
+    const sources = extra.approved || extra.denied ? turn.knowledge : await agentKnowledge(view.draft, users.at(-1)?.content, users.at(-2)?.content).catch(() => null);
+    controller.signal.throwIfAborted();
+    const headers = { ...L.hooks.headers(), Accept: "text/event-stream" };
+    if (!view.ui || view.test !== tt || owner !== accountEmail() || headers["X-Bird-Mode"] !== route.mode || reviewTestModel(route))
+      throw Object.assign(new Error("route changed"), { code: "cloud_price_changed" });
+    turn.knowledge = sources;
+    const mode = state.agent || "auto";
+    const body = { messages, lang: lang(), conv_lang: lang(), conversation_id: tt.cid, temporary: true,
+      ...(route.model ? { model: route.model } : {}), agent: mode, ...(mode !== "off" ? { agent_flow: "run" } : {}),
+      reflexion: view.draft.reflexion || "auto", studio: D.withSearch(L.payload(view.draft), sources), ...(sources ? { knowledge: sources } : {}), ...extra };
+    if (route.offer) headers["X-Bird-Price-Version"] = String(route.offer.version);
+    if (route.id) headers["X-Bird-Displayed-Model"] = route.id;
+    const res = await fetch("/api/chat", { method: "POST", headers, body: JSON.stringify(body), signal: controller.signal });
     if (!res.ok || !res.body) {
       let detail = null;
       try {
@@ -2472,6 +2557,24 @@ async function run(messages, extra = {}, resumeTurn = null) {
     }
   } catch (e) {
     if (controller.signal.aborted) turn.stopped = !turn.confirm;
+    else if ((!e.status || e.status === 409) && ["cloud_price_changed", "factory_notice_required"].includes(e.code)) {
+      if (e.status === 409) await refreshTestOffer(owner).catch(() => {});
+      turn.error = t(state.health?.cloud_usage?.unavailable ? "md.unavailable" :
+        state.health?.cloud_usage?.percent === 100 ? "md.limit" : "md.check");
+      if (user?.role === "user") {
+        // A newer draft wins. Keep the rejected prompt available for explicit retry only.
+        user.notSent = true;
+        if (!tt.unsent && tt.turns.at(-1) === turn) {
+          tt.unsent = user.raw ?? user.content;
+          for (const x of tt.turns.splice(-2)) x.el?.root?.remove();
+          if (view.test === tt && view.ui) {
+            view.ui.input.value = tt.unsent;
+            view.ui.input.dispatchEvent(new Event("input"));
+            if (!tt.turns.length) paintEmpty(true);
+          }
+        }
+      }
+    }
     // the chat's own sentences (errors.js), never the browser's « Failed to fetch » nor a bare « HTTP 429 »
     else failTest(turn, e, e?.status || 0);
   } finally {
@@ -2485,14 +2588,19 @@ async function run(messages, extra = {}, resumeTurn = null) {
     clearTimeout(turn.timer);
     cancelAnimationFrame(turn.raf);
     turn.timer = turn.raf = 0;
-    if (view.test === tt) {
+    if (view.test === tt && view.ui) {
       const stick = nearBottom();
+      paintTestModel();
       paintTurn(turn);
       paintBusy();
       paintStale();
-      setText(view.ui?.testStatus, turn.error ? t("studio.test.error", { message: turn.error }) : turn.confirm ? t("studio.test.confirm", { label: turn.confirm.label }) : t(turn.stopped ? "studio.test.stopped" : "studio.test.done"));
+      if (turn.error && !tt.turns.includes(turn)) {
+        view.ui.testStatus.className = "sd-field-msg sd-wait";
+        setText(view.ui.testStatus, turn.error);
+      } else setText(view.ui?.testStatus, turn.error ? t("studio.test.error", { message: turn.error }) : turn.confirm ? t("studio.test.confirm", { label: turn.confirm.label }) : t(turn.stopped ? "studio.test.stopped" : "studio.test.done"));
       // Let offscreen messages acquire their real height.
-      if (stick || turn.error) requestAnimationFrame(() => requestAnimationFrame(() => view.test === tt && stickBottom(true)));
+      if (!tt.turns.length) view.ui.log.scrollTop = 0;
+      else if (stick || turn.error) requestAnimationFrame(() => requestAnimationFrame(() => view.test === tt && stickBottom(true)));
     }
   }
 }
@@ -2608,6 +2716,10 @@ document.addEventListener("keydown", (e) => {
     publish();
   } else if (cmd && k === "enter") {
     e.preventDefault();
+    if (view.ui.testRoute.id && narrow() && view.pane !== "test") {
+      setPane("test");
+      return view.ui.input.focus();
+    }
     const typed = view.ui.input.value.trim();
     if (typed) send();
     else {

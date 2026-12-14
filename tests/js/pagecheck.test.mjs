@@ -216,3 +216,32 @@ test("page previews accept only bounded local JPEG frames in known viewports, wi
   assert.deepEqual(captures([null, { ...p, scheme: "auto" }, { ...p, width: 375 }]), []);
   assert.deepEqual(captures(p), []);
 });
+
+test("failed, pending and rewritten flows cannot masquerade as a verified page", () => {
+  for (const lang of ["fr", "en"]) {
+    state.prefs.lang = lang;
+    const receipt = scenarios => pageCheckView({ ...VERIFIED, scenarios });
+    const pass = { passed: 2, total: 2, pending: 0 };
+    assert.equal(receipt(pass).status, "verified");
+    assert.equal(receipt({ ...pass, rewritten: 1 }).status, "issues");
+    assert.equal(receipt({ ...pass, pending: 1 }).status, "issues");
+    const fail = receipt({ ...pass, passed: 1 });
+    assert.equal(fail.status, "issues");
+    assert.match(fail.rows.at(-1).text, /1\/2/);
+    const pending = receipt({ ...pass, passed: 1, pending: 1 });
+    assert.equal(pending.status, "issues");
+    assert.equal(pending.title, lang === "fr" ? "Vérification incomplète" : "Incomplete check");
+    assert.match(pageCheckText({ ...VERIFIED, render_only: true }), lang === "fr" ? /Aucun parcours/ : /No user flows/);
+  }
+  state.prefs.lang = "fr";
+});
+
+test("a missing visual element has a distinct label from a missing viewport measurement", () => {
+  for (const lang of ["fr", "en"]) {
+    state.prefs.lang = lang;
+    const card = pageCheckView({ ...VERIFIED, looked: ["360"], review: ["missing"], widths: [360] });
+    assert.equal(card.visual, lang === "fr" ? "Élément manquant" : "Missing element");
+    assert.ok(card.rows.some(row => row.text.includes("1280")));
+  }
+  state.prefs.lang = "fr";
+});

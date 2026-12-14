@@ -33,6 +33,7 @@
 <link rel="stylesheet" href="/assets/home.css">
 <script src="/config.js"></script>
 <script src="/assets/site.js"></script>
+<script src="/assets/cloud.js" defer></script>
 </head>
 <body class="p-home">
 <a class="skip" href="#main">Skip to content</a>
@@ -52,7 +53,7 @@
     <div class="hero-copy">
       <p class="hero-pillars">Designed in France · Bird S 4B</p>
       <h1 class="display" id="hero-h">Bringing needs closer to <em>available energy.</em></h1>
-      <p class="lede">Bird turns meeting notes into slides, compares quotes and helps you test a web page. Ask for changes in the same conversation.</p>
+      <p class="lede">One agent for documents and code, <a href="#install">on BirdCloud or your own servers</a>. Ask BirdAgent to add an Excel formula. It reopens the workbook to check the change.</p>
       <div class="cta-row"><a class="btn btn-lg" href="#essayer" data-try>Try Bird <span aria-hidden="true">→</span></a><a class="link-arrow" href="/en/energy">Why energy matters <span aria-hidden="true">→</span></a></div>
     </div>
     <figure class="hero-visual hero-energy">
@@ -76,7 +77,7 @@
     </figure>
     <nav class="about-links" aria-label="On this page">
     <a href="#fonctions"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 4h16v12H9l-5 4zm4 4h8m-8 4h5"/></svg>Features</a>
-    <a href="#install"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Models</a>
+    <a href="#pricing"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 4h9l9 9-8 8-10-10z"/><circle cx="8" cy="9" r="1"/></svg>Pricing</a>
     <a href="#documents"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 7l-5 5 5 5m8-10 5 5-5 5M14 4l-4 16"/></svg>API</a>
     <a href="#entreprises"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 21V4h10v17M15 10h5v11H3m6-13h2m-2 4h2m-2 4h2"/></svg>Teams</a>
     <a href="#contact" data-contact-only hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 5h18v14H3zm0 1 9 7 9-7"/></svg>Contact</a>
@@ -124,9 +125,82 @@
 
 <section class="section where" id="install" aria-labelledby="where-h">
   <div class="wrap">
-    <div class="section-head"><p class="eyebrow eyebrow-leaf">Freedom to install</p><h2 class="h2" id="where-h">You choose <em>where to install</em> Bird.</h2><p class="section-sub">You can use the chat in your browser. For a team deployment, we can help you choose where to run the model based on your data, infrastructure and local energy supply.</p></div>
-    <ul class="where-list" aria-label="Where to install Bird"><li class="where-item is-place"><span class="where-ico" aria-hidden="true"><svg viewBox="0 0 48 48" focusable="false"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="10" y="7" width="28" height="34" rx="3.5"/><path d="M10 18.5h28M10 29.5h28"/><path d="M16 12.8h.01M16 23.8h.01M16 35h.01" stroke-width="3.2"/><path d="M23 12.8h9M23 23.8h9M23 35h9"/></g></svg></span><span><b>On your premises</b><span class="where-k">On your own servers, on site.</span></span></li><li class="where-item is-place"><span class="where-ico" aria-hidden="true"><svg viewBox="0 0 48 48" focusable="false"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 37h20a8.5 8.5 0 0 0 .9-17A11.5 11.5 0 0 0 13.6 22.6 7.3 7.3 0 0 0 14.5 37z"/><path d="M24 25v8M20.5 29.5L24 33l3.5-3.5"/></g></svg></span><span><b>Your choice of cloud</b><span class="where-k">The data centre you pick.</span></span></li></ul>
-    <p class="where-foot"><span>Find a setup that fits your team.</span> <a class="link-arrow" href="#contact" data-contact-only hidden data-contact-href="?subject=Installing%20Bird">Talk about your setup <span aria-hidden="true">→</span></a></p>
+    <div class="section-head"><p class="eyebrow eyebrow-leaf">Freedom to install</p><h2 class="h2" id="where-h">You choose <em>where to install</em> Bird.</h2><p class="section-sub">The same BirdAgent engine runs on BirdCloud and on your own infrastructure. The tools available depend on your setup.</p></div>
+    <ul class="where-list" aria-label="Two ways to use BirdAgent">
+      <li class="where-item is-place"><span class="where-ico" aria-hidden="true"><svg viewBox="0 0 48 48" focusable="false"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 37h20a8.5 8.5 0 0 0 .9-17A11.5 11.5 0 0 0 13.6 22.6 7.3 7.3 0 0 0 14.5 37z"/><path d="M24 25v8M20.5 29.5L24 33l3.5-3.5"/></g></svg></span><span><b>BirdAgent on BirdCloud</b><span class="where-k">BirdCloud hosts and manages BirdAgent for you. There’s nothing to install. With the Workshop enabled, you can ask BirdAgent to test your code in a browser. <a href="#pricing">See pricing</a></span></span></li>
+      <li class="where-item is-place"><span class="where-ico" aria-hidden="true"><svg viewBox="0 0 48 48" focusable="false"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="10" y="7" width="28" height="34" rx="3.5"/><path d="M10 18.5h28M10 29.5h28"/><path d="M16 12.8h.01M16 23.8h.01M16 35h.01" stroke-width="3.2"/><path d="M23 12.8h9M23 23.8h9M23 35h9"/></g></svg></span><span><b>BirdAgent on your servers</b><span class="where-k">Install the Python command-line client. Choose a model already served by vLLM or Ollama through an OpenAI-compatible API. Create and edit local Word, Excel and PowerPoint files.</span></span></li>
+    </ul>
+    <p class="where-foot"><span>The local client connects only to the server you choose. The compact command-line client does not include the Workshop or the agent’s browser.</span> <a class="link-arrow" href="#contact" data-contact-only hidden data-contact-href="?subject=Installing%20Bird">Talk about your setup <span aria-hidden="true">→</span></a></p>
+    <div class="cloud" id="pricing" data-cloud role="region" aria-labelledby="cloud-h">
+      <p class="eyebrow">Upcoming plans</p>
+      <h3 class="h2" id="cloud-h">BirdCloud pricing</h3>
+      <p class="section-sub">You’ll be able to choose a per-account plan or pay as you go, depending on your budget.</p>
+      <p data-on-request>Pricing on request. <a class="link-arrow" href="#contact" data-contact-only hidden data-contact-href="?subject=BirdCloud">Request pricing <span aria-hidden="true">→</span></a></p>
+      <div data-prices hidden>
+        <p class="cloud-note">Indicative prices per account including French VAT. Model availability is subject to confirmation. No payments are taken on this page.</p>
+        <ul class="cloud-plans" aria-label="BirdCloud plans">
+          <li data-plan="free">
+            <h4>Discovery</h4>
+            <p>Getting started</p>
+            <p class="cloud-price"><strong data-price></strong> / month</p>
+            <p data-schedule></p>
+            <button type="button" class="cloud-access" aria-controls="cloud-models"></button>
+          </li>
+          <li data-plan="essential">
+            <h4>Essential</h4>
+            <p>Occasional work</p>
+            <p class="cloud-price"><strong data-price></strong> / month</p>
+            <p data-schedule></p>
+            <button type="button" class="cloud-access" aria-controls="cloud-models"></button>
+          </li>
+          <li data-plan="plus">
+            <h4>Plus</h4>
+            <p>Everyday work</p>
+            <p class="cloud-price"><strong data-price></strong> / month</p>
+            <p data-schedule></p>
+            <button type="button" class="cloud-access" aria-controls="cloud-models"></button>
+          </li>
+          <li data-plan="pro">
+            <h4>Premium</h4>
+            <p>Complex projects</p>
+            <p class="cloud-price"><strong data-price></strong> / month</p>
+            <p data-schedule></p>
+            <button type="button" class="cloud-access" aria-controls="cloud-models"></button>
+          </li>
+          <li data-plan="max">
+            <h4>Max</h4>
+            <p>High-volume use</p>
+            <p class="cloud-price"><strong data-price></strong> / month</p>
+            <p data-schedule></p>
+            <button type="button" class="cloud-access" aria-controls="cloud-models"></button>
+          </li>
+        </ul>
+        <div class="cloud-meter">
+          <div>
+            <h4 id="cloud-access-title">Included models</h4>
+            <select id="cloud-plan" aria-label="Compare a plan" aria-controls="cloud-models"></select>
+            <ul data-models id="cloud-models" aria-labelledby="cloud-access-title" aria-live="polite"></ul>
+            <p data-empty hidden>No models announced for this plan.</p>
+          </div>
+          <div>
+            <h4>Your monthly usage</h4>
+            <p>Your monthly price stays the same. Usage depends on your model and task, whether you’re drafting 5 short emails or summarising a 30-page report.</p>
+            <div class="cloud-usage"><span>Usage example</span><strong>35% used</strong></div>
+            <progress max="100" value="35" aria-label="Monthly usage example"></progress>
+            <p>No automatic overage charges.</p>
+          </div>
+        </div>
+        <details class="cloud-help">
+          <summary>Pay as you go, without a subscription</summary>
+          <p>Minimum top-up of <strong data-topup></strong>. Indicative prices include VAT and apply per million tokens to pay-as-you-go usage only.</p>
+          <ul data-rates aria-label="Pay-as-you-go rates"></ul>
+        </details>
+      </div>
+    </div>
+    <div class="cloud-option">
+      <h3 class="h3">Optional BirdModel for businesses</h3>
+      <p>We can retrain our flagship model on your business examples to match your documents and terminology. Dedicated instance from €8 per hour excluding VAT. Customisation is quoted separately. <a href="/en/training">Plan a retraining project</a></p>
+    </div>
   </div>
 </section>
 
@@ -282,7 +356,7 @@
       </div>
     </div>
     <div class="footer-bar">
-      <div class="weight"><p class="weight-fig"><span class="weight-lead">This page weighs</span> <strong class="weight-num">350&nbsp;KB</strong></p><p class="weight-note">On desktop, images included, 12 requests. No trackers, no external fonts, no cookies.</p></div>
+      <div class="weight"><p class="weight-fig"><span class="weight-lead">This page weighs</span> <strong class="weight-num">371&nbsp;KB</strong></p><p class="weight-note">On desktop, images included, 13 requests. No trackers, no external fonts, no cookies.</p></div>
       <div class="prefs" role="group" aria-label="Preferences"><p class="langs"><span class="visually-hidden">Language: </span><a href="/" hreflang="fr" lang="fr">FR</a><span aria-hidden="true"> / </span><a href="/en/" hreflang="en" lang="en" aria-current="true">EN</a></p><button class="theme-btn" type="button" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></g></svg><svg class="moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg><span>Dark theme</span></button></div>
     </div>
   </div>

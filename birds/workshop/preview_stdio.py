@@ -28,8 +28,8 @@ FLOW = {
     "oneOf": [{"required": ["appears"]}, {"required": ["expect"]}],
     "description": "Test the main action at 1280 px. Use fictional data only. Give appears or one expect. "
                    "For a game, click the start button and press one supported arrow key. Expect the menu label "
-                   "gone to isolate that key's effect. For a second button or other key, use appears with a "
-                   "specific result of that action, not the menu closing.",
+                   "gone to isolate that key's effect. For any other multi-step flow, use appears with a "
+                   "specific result of the last action. Opening a form or closing a menu is insufficient.",
     "properties": {
         "steps": {"type": "array", "minItems": 1, "maxItems": 4, "items": {
             "type": "object", "additionalProperties": False, "required": ["do"],
@@ -242,14 +242,22 @@ def flow_control(rows, checks):
     return flag if flag in ("effect", "handled") else "unobserved"
 
 
-def _launch_without_outcome(check):
-    """A menu transition alone cannot establish that the following action worked."""
+def _earlier_step_only(check):
+    """The runner compares the initial and final states, not every intermediate action."""
     steps, expect = check["steps"], check["expect"]
-    if len(steps) < 2 or steps[0].get("do") != "click" or _arrow_after_click(steps):
+    if len(steps) < 2 or _arrow_after_click(steps):
         return False  # The runner has a separate arrow probe, handled by flow_control.
-    if expect.get("gone"):
-        return launch_label(expect["gone"])
-    return expect == {"changed": True} and launch_label(steps[0].get("target", ""))
+    if expect == {"changed": True}:
+        return True
+    gone = expect.get("gone")
+    if not gone:
+        return False
+    # Opening an editor can hide its launch button even when Save is inert.
+    label = " ".join(gone.casefold().split())
+    return (steps[0].get("do") == "click" and launch_label(gone)) or any(
+        step["do"] == "click" and " ".join(step["target"].casefold().split()) == label
+        for step in steps[:-1]
+    )
 
 
 def flow_status(rows, checks=None):
@@ -265,7 +273,7 @@ def flow_status(rows, checks=None):
     if not rows[1]["pass"]:
         return "failed"
     facts = rows[1].get("facts")
-    if checks and _launch_without_outcome(checks[1]):
+    if checks and _earlier_step_only(checks[1]):
         return "inconclusive"
     if checks and checks[1]["expect"] == {"changed": True}:
         if _arrow_after_click(checks[1]["steps"]):
@@ -475,9 +483,9 @@ def _observations(result, vision, missing, remaining, *, flow=False, progress=No
                     info["control_note"] = ("Menu closed. No distinct effect of the arrow key was verified. "
                                             "Inspect the controls and test a specific gameplay outcome if possible. "
                                             "Do not mark gameplay as verified.")
-            elif info["flow"] == "inconclusive" and isinstance(flow, list) and _launch_without_outcome(flow[1]):
-                info["control_note"] = ("Only the launch may have changed the page. Use appears with a result "
-                                        "specific to the next control, such as a score change. Gameplay is unverified.")
+            elif info["flow"] == "inconclusive" and isinstance(flow, list) and _earlier_step_only(flow[1]):
+                info["control_note"] = ("An earlier step may explain the change. Repeat the steps with appears "
+                                        "and a result specific to the last action. That action is unverified.")
             elif (info["flow"] == "inconclusive" and isinstance(flow, list)
                   and _arrow_after_click(flow[1]["steps"])):
                 info["control_note"] = ("The click may explain the change. Test the start label disappearing with "

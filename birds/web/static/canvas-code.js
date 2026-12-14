@@ -154,6 +154,13 @@ function linkedElsewhere(files, entry) {
   }
   return linked;
 }
+
+/** Project commits can arrive one file at a time. Wait for the local dependencies before replacing a saved preview. */
+export function missingWebFiles(files) {
+  const names = new Set(files.map((f) => f.name.toLowerCase()));
+  return [...linkedElsewhere(files, null)].filter((path) => /\.(?:css|m?js)$/.test(path) && !names.has(path));
+}
+
 const lineAt = (text, i) => text.slice(0, i).split("\n").length;
 const scriptBody = (js, url) =>
   js.replace(/<\/script/gi, "<\\/script") + `\n//# sourceURL=${url}\n`;

@@ -155,16 +155,16 @@ def test_late_measurement_keeps_complete_frame_but_never_passes_a_crop_as_the_pa
         assert im.getpixel((8, 8))[1] > 100
 
 
-@pytest.mark.skipif(not CLI or not os.getenv("BIRD_PLAYWRIGHT") or not shutil.which("chromium"),
-                    reason="set BIRD_TEST_QWEN_CLI and BIRD_PLAYWRIGHT with Chromium installed")
-def test_qwen_receives_real_screens_before_edit_and_after_then_publishes_only_saved_revision(
-        tmp_path, local_machine, monkeypatch):  # noqa: F811
-    machine = local_machine
+needs_cli_browser = pytest.mark.skipif(not CLI or not os.getenv("BIRD_PLAYWRIGHT") or not shutil.which("chromium"),
+                                       reason="set BIRD_TEST_QWEN_CLI and BIRD_PLAYWRIGHT with Chromium installed")
+
+
+def _browser_project(tmp_path, machine, monkeypatch):
     req, agent, _, plan, remote, _ = _isolated_project(machine, monkeypatch)
     health = {**atelier_turn.runner.health(None), "browser": True, "check": {"accept": {}}}
     monkeypatch.setattr(atelier_turn.runner, "health", lambda *_: health)
     monkeypatch.setattr(pagecheck, "_HEALTH", {})
-    monkeypatch.setenv("BIRD_PAGECHECK_LOOK", "1")
+    monkeypatch.setenv("BIRD_ENGINE_BUDGETS", '{"atelier":{"seconds":240}}')
     # Keep the golden image layout; only replace paths unavailable on the host.
     src = atelier_visual.CHECKER.read_text().replace("/usr/bin/node", shutil.which("node"))
     src = src.replace("/opt/bird-runner/check_page.cjs", str(CHECK))
@@ -174,6 +174,93 @@ def test_qwen_receives_real_screens_before_edit_and_after_then_publishes_only_sa
     monkeypatch.setattr(atelier_visual, "CHECKER", local)
     machine.home = tmp_path / "first"
     machine.home.mkdir()
+    published = []
+
+    def transport(request):
+        if request.url.path != "/v1/check-page":
+            return local_request(machine, request)
+        body = json.loads(request.content)
+        published.append(body)
+        data = tmp_path / "input.json"
+        # Mirror runner.check_request's one-second reserve when bypassing the HTTP runner.
+        data.write_text(json.dumps({**body, "budget_s": max(3, body["timeout"] - 1)}))
+        proc = subprocess.run(["node", str(CHECK), str(data)], capture_output=True, timeout=30, check=True)
+        return httpx.Response(200, json=json.loads(proc.stdout))
+
+    projects = instance(remote, tmp_path, "cache")
+    monkeypatch.setattr(codegit_web, "STORE", projects)
+    return req, agent, plan, projects, published, transport
+
+
+@needs_cli_browser
+@pytest.mark.parametrize("case", ["same-assertion", "weaker-assertion", "stronger-assertion"])
+def test_qwen_replays_both_clicks_and_checks_the_final_action_on_the_saved_quote(
+        tmp_path, local_machine, monkeypatch, case):  # noqa: F811
+    machine = local_machine
+    req, agent, plan, projects, published, transport = _browser_project(tmp_path, machine, monkeypatch)
+    monkeypatch.setenv("BIRD_PAGECHECK_LOOK", "0")  # A text-only model still needs the actual interaction.
+    path = {"file_path": str(machine.home / "project" / "index.html")}
+    broken = """<!doctype html><html lang="fr"><h1>Devis</h1>
+    <button id="open">Ouvrir le devis</button><section hidden><strong>Devis brouillon</strong>
+    <button id="save">Valider</button><output></output></section>
+    <script>
+    document.querySelector('#open').onclick=e=>{e.target.hidden=true; document.querySelector('section').hidden=false};
+    document.querySelector('#save').onclick=()=>{};
+    </script></html>"""
+    fixed = broken.replace("()=>{}", "()=>{document.querySelector('output').textContent='Devis validé'}")
+    repair = case != "weaker-assertion"
+    updated = fixed if repair else broken.replace("<h1>Devis</h1>", "<h1>Mon devis</h1>")
+    steps = [{"do": "click", "target": "Ouvrir le devis"}, {"do": "click", "target": "Valider"}]
+    flow = {"steps": steps, "appears": "Devis validé"}
+    weak = {"steps": steps, "expect": {"gone": "Ouvrir le devis"}}
+    first = weak if case == "stronger-assertion" else flow
+    retry = flow if repair else weak
+    machine.actions = [
+        ("write_file", {**path, "content": broken}),
+        ("mcp__preview__check_page", {"flow": first}), "Terminé sans correction.",
+        ("edit", {**path, "old_string": broken, "new_string": updated}),
+        ("mcp__preview__check_page", {"flow": retry}), None,
+    ]
+    words = "Crée un devis interactif. Ouvrir puis valider doit afficher « Devis validé ». Vérifie et corrige."
+    req.messages = [{"role": "user", "content": words}]
+    ctx = Obj(seconds_left=lambda: 240, deadline=time.monotonic() + 240, cancel=threading.Event(), emit=lambda _: None)
+    with httpx.Client(transport=httpx.MockTransport(transport)) as client:
+        monkeypatch.setattr(atelier_turn, "Workspace", lambda *a, **kw: Workspace(*a, client=client, **kw))
+        run = canvas_work.run_new(agent, plan, req, ctx, user_sent=words, words=words, history=[], lang="fr", system=None)
+    assert not run.report.get("engine_failure") and not machine.actions and len(machine.requests) == 6
+    assert "sans correction" not in run.answer
+    if case == "stronger-assertion":
+        assert "inconclusive" in str(machine.requests[2]["messages"][-1])
+        assert "Bird preview check" in str(machine.requests[3]["messages"][-1])
+        assert "preview_repair" not in run.report  # An ambiguous result was never a measured failure.
+    else:
+        assert "Do not weaken the check" in machine.requests[2]["messages"][0]["content"]
+        assert "Bird repair check" in str(machine.requests[3]["messages"][-1])
+        assert run.report["preview_repair"] == ("rechecked" if repair else "pending")
+    body, = published
+    assert body["widths"] == [360, 1280]
+    assert body["accept"][1]["steps"] == steps
+    assert [row["expect"] for row in body["accept"][:2]] == [{"gone": "Devis validé"}, {"text": "Devis validé"}]
+    assert len(body["accept"]) == (2 if repair else 4)
+    repo = projects.open(run.canvas["project"]["id"])
+    assert len(repo.log()) == 1
+    assert all(repo.files_at(None)[f["name"]].decode() == f["text"] for f in body["doc"]["code"]["files"])
+    card, = [w for w in run.widgets if w["type"] == "pagecheck"]
+    if repair:
+        assert card["status"] == "verified" and "1/1" in run.answer
+        assert not run.report.get("atelier_incomplete")
+    else:
+        assert card["status"] == "issues" and run.report["atelier_incomplete"]
+        assert "Terminé." not in run.answer and "1/2" not in run.answer
+        assert "inconclusive" in str(machine.requests[-1]["messages"][-1])
+
+
+@needs_cli_browser
+def test_qwen_receives_real_screens_before_edit_and_after_then_publishes_only_saved_revision(
+        tmp_path, local_machine, monkeypatch):  # noqa: F811
+    machine = local_machine
+    req, agent, plan, projects, published, transport = _browser_project(tmp_path, machine, monkeypatch)
+    monkeypatch.setenv("BIRD_PAGECHECK_LOOK", "1")
     path = {"file_path": str(machine.home / "project" / "index.html")}
     bad = "background:#d01424;min-width:720px"
     good = "background:#08844a;margin:0"
@@ -196,7 +283,7 @@ def test_qwen_receives_real_screens_before_edit_and_after_then_publishes_only_sa
     machine.actions = [("write_file", {**path, "content": broken}), preview, "Terminé sans correction.",
                        ("run_shell_command", {"command": "printf would-have-run"}),
                        ("edit", {**path, "old_string": broken, "new_string": repaired}), retry, None]
-    emitted, published, reviewed = [], [], []
+    emitted, reviewed = [], []
 
     def review(messages, *args, **kwargs):
         reviewed.extend(_images(messages))
@@ -204,22 +291,9 @@ def test_qwen_receives_real_screens_before_edit_and_after_then_publishes_only_sa
 
     agent.llm = Obj(model_spec=models.BIRD_35B, chat=review, router_structured="")
 
-    def transport(request):
-        if request.url.path != "/v1/check-page":
-            return local_request(machine, request)
-        body = json.loads(request.content)
-        published.append(body)
-        data = tmp_path / "input.json"
-        # Mirror runner.check_request's one-second reserve when bypassing the HTTP runner.
-        data.write_text(json.dumps({**body, "budget_s": max(3, body["timeout"] - 1)}))
-        proc = subprocess.run(["node", str(CHECK), str(data)], capture_output=True, timeout=30, check=True)
-        return httpx.Response(200, json=json.loads(proc.stdout))
-
     words = "Prépare une page herbier sur fond vert et vérifie le rendu mobile."
     req.messages = [{"role": "user", "content": words}]
     ctx = Obj(seconds_left=lambda: 240, deadline=time.monotonic() + 240, cancel=threading.Event(), emit=emitted.append)
-    projects = instance(remote, tmp_path, "cache")
-    monkeypatch.setattr(codegit_web, "STORE", projects)
     with httpx.Client(transport=httpx.MockTransport(transport)) as client:
         monkeypatch.setattr(atelier_turn, "Workspace", lambda *a, **kw: Workspace(*a, client=client, **kw))
         run = canvas_work.run_new(agent, plan, req, ctx, user_sent=words, words=words, history=[], lang="fr", system=None)

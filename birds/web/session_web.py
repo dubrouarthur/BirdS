@@ -143,8 +143,8 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
         if registry is None and atelier and repo and env.kind == "dedicated" and ident.user_id:
             from birds.workshop.lifecycle import Registry
 
-            if atelier_turn.bind(request, settings):
-                manager = atelier_turn.manager_for(settings)
+            if capability := atelier_turn.bind(request, settings):
+                manager = capability.manager()
                 if manager:
                     registry = Registry(manager)  # peek only, no VM creation or renewal on a panel read
         target = route.runner_for(settings, env, owner=who(request),

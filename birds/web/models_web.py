@@ -5,7 +5,7 @@ turn, and the per-turn client that keeps every call of the turn on that model.
   endpoint, a served name or a key.
 - ``Hosted.choose(asked)``: the request's ``model`` checked against the registry. Unknown, or a model that is not
   available (not configured, its endpoint down): the default model answers and the turn says so (``notice``), never
-  an error at send time.
+  an error at send time. Explicit external profiles are the exception: reject them if unavailable.
 - ``Hosted.for_turn(key, emit)``: the backend of that model for ONE turn. For a model other than the default its
   client is a ``models.TurnClient``: router, structured calls, the answer and the tools that call the model all go
   to the chosen model; if it fails before anything was shown, the rest of the turn moves to the default model and the
@@ -30,9 +30,10 @@ from .model_switch import ModelSwitch
 
 DEFAULT = models.DEFAULT
 FACTORY = models.BIRD_35B_FACTORY.key
+EXPLICIT_KEYS = models.EXPLICIT_KEYS
 
 
-class _FactoryStatus(models.Status):
+class _ProviderStatus(models.Status):
     """The external router has no per-replica health probe. Only live turns can report an outage."""
 
     def get(self) -> str:
@@ -57,9 +58,10 @@ class Hosted:
         (BIRD_MODEL_EVAL): the model a request that names none is answered by. ``switch``: which models the owner
         switched on (birds/web/model_switch.py); none given: every model is on."""
         self.switch = switch if switch is not None else ModelSwitch()
-        self.preferred = preferred if preferred != FACTORY and preferred in models.REGISTRY and preferred in (extra or {}) else None
+        self.preferred = (preferred if models.known(preferred) and preferred not in models.EXTERNAL_KEYS
+                          and preferred in (extra or {}) else None)
         # the model the deployment's own backend runs (Bird S 4B; Bird 35B in a Bird local installed with it)
-        self.served = served if models.known(served) and served != FACTORY else models.DEFAULT
+        self.served = served if models.known(served) and served not in models.EXTERNAL_KEYS else models.DEFAULT
         self.default = default_backend
         self.extra = dict(extra or {})
         self.local = local
@@ -67,7 +69,11 @@ class Hosted:
         # system does (models.PRIORITY, owner 10/12/2026: « pour l'instant ne permet pas aux gens de changer de
         # modèle, c'est le système de priorité qui les gère »)
         self.choice = choice
-        self.status = {k: (_FactoryStatus if k == FACTORY else models.Status)(b.llm) for k, b in self.extra.items()}
+        if not choice or local or default_backend is None:
+            for key in EXPLICIT_KEYS:
+                self.extra.pop(key, None)
+        self.status = {k: (_ProviderStatus if k in models.EXTERNAL_KEYS else models.Status)(b.llm)
+                       for k, b in self.extra.items()}
         if self.extra and default_backend is not None and hasattr(default_backend, "llm"):
             # with a second model configured, the default's own endpoint is watched too: when only one of them
             # answers, the turn goes to that one (owner 10/12/2026)
@@ -76,6 +82,8 @@ class Hosted:
     # ---- switched on by the owner
     def on(self, key: str) -> bool:
         """``key`` is switched on in the console (always on Bird local: it runs the model installed on the computer)."""
+        if key in EXPLICIT_KEYS:
+            return self.backend(key) is not None and self.switch.on(key)
         if key == FACTORY:
             return not self.local and self.default is not None and self.switch.on(key)
         return self.local or self.switch.on(key)
@@ -90,7 +98,11 @@ class Hosted:
     def lead_state(self) -> str:
         """« ready » | « waking » | « down » of the model a conversation starts on, when the default model is
         switched off (the default's endpoint is then never probed): the first one switched on, in priority order."""
-        st = self.status.get(self.first_choice())
+        key = self.first_choice()
+        if not self.on(key):
+            # Only a manual choice remains. Never probe the disabled default or preselect a paid model.
+            return "ready" if any(self.why_not(k) is None for k in EXPLICIT_KEYS) else "down"
+        st = self.status.get(key)
         return st.get() if st is not None else "down"
 
     def lead_since(self) -> int | None:
@@ -124,11 +136,11 @@ class Hosted:
         if key not in self.extra or self.default is None:
             return "not_configured"
         st = self.status[key]
-        return "down" if (st.value if cached and key != FACTORY else st.get()) == "down" else None
+        return "down" if (st.value if cached and key not in models.EXTERNAL_KEYS else st.get()) == "down" else None
 
     def alternative(self, key: str) -> str | None:
         """Another configured model that can answer now (the default first), or None. Never on Bird local."""
-        if self.local:
+        if self.local or key in EXPLICIT_KEYS:
             return None
         for other in (*self.ranked(), models.DEFAULT) if not self.choice else (models.DEFAULT, *self.ranked()):
             if other != key and self.on(other) and self.backend(other) is not None and self.why_not(other) is None:
@@ -174,13 +186,14 @@ class Hosted:
     def ranked(self) -> list[str]:
         """Bird's own additional endpoints. The external router is never in the in-turn fallback chain."""
         order = {k: i for i, k in enumerate(models.PRIORITY)}
-        return sorted((k for k in self.extra if k != FACTORY and self.on(k)), key=lambda k: order.get(k, len(order)))
+        return sorted((k for k in self.extra if k not in models.EXTERNAL_KEYS and self.on(k)),
+                      key=lambda k: order.get(k, len(order)))
 
     def next_after(self, key: str) -> str | None:
         """The model that takes over when ``key`` fails in a turn: the next one in priority order already seen
         « ready » (never probed: a probe would wake it), else the default model; None when the default model is
         switched off (the turn then says the chosen model is waking, never moves to a model the owner put away)."""
-        if key == FACTORY:
+        if key in models.EXTERNAL_KEYS:
             return None
         keys = [k for k in (*self.ranked(), models.DEFAULT)]
         for other in keys[keys.index(key) + 1:] if key in keys else keys:
@@ -216,7 +229,7 @@ class Hosted:
         out = []
         start = self.preselected()
         for key, m in models.REGISTRY.items():
-            if key == FACTORY and (self.local or key not in self.extra):
+            if key in models.EXTERNAL_KEYS and self.backend(key) is None:
                 continue
             # preselected() already checked the priority chain. Listing a hidden
             # backup must not start a paused replica or delay the health response.
@@ -236,6 +249,8 @@ class Hosted:
     # ---- one turn
     def choose(self, asked: str | None) -> tuple[str, str | None]:
         """(the key that answers, the notice code or None). No ``model`` sent: the default, silently."""
+        if asked in EXPLICIT_KEYS:
+            return asked, "model_unavailable" if self.why_not(asked) else None
         if asked == FACTORY or (not self.choice and not self.local):
             asked = None  # the priority system chooses (a page that still sends a model is not followed)
         if not asked and self.preferred:
@@ -267,13 +282,17 @@ class Hosted:
         except Exception:  # noqa: BLE001 - the turn's own verification says why, with its stable code
             return current
         for key in (models.DEFAULT, *self.extra):
+            if key in EXPLICIT_KEYS and current != key:
+                continue  # a signed plan cannot opt the next request into a paid model
             b = self.backend(key)
             if b is not None and self.on(key) and binding_of(b) == bind:  # never a model switched off since
                 return key
         return current
 
     def backend(self, key: str):
-        if key == FACTORY and (self.local or self.default is None):
+        if key in models.EXTERNAL_KEYS and (self.local or self.default is None):
+            return None
+        if key in EXPLICIT_KEYS and not self.choice:
             return None
         if key == models.DEFAULT or (self.local and key == self.served):
             return self.default
@@ -294,19 +313,22 @@ class Hosted:
             return next((self.extra[k] for k in self.ranked()), None)
         return self.default
 
-    def for_turn(self, key: str, emit=None):
+    def for_turn(self, key: str, emit=None, *, allow_fallback: bool = True):
         """The backend for one turn (a shallow copy with its own TurnClient for a model other than the default)."""
-        if key == FACTORY and not self.on(key):
-            return self.current()
+        if (key == FACTORY or not allow_fallback) and not self.on(key):
+            # A paid turn must not evaluate current() or wake a different model.
+            return self.current() if allow_fallback else None
         base = self.backend(key)
+        if key in EXPLICIT_KEYS and (base is None or base is self.default or self.why_not(key)):
+            return None  # fail closed before admission, never silently change provider
         if base is None:
-            return self.default
+            return self.default if allow_fallback else None
         # a second model falls back to the default when it fails before anything was shown; the default's own turn
         # is plain (its prompts are rendered for it alone): when it is down, choose() already sent the turn to the
         # model that answers
         if key == models.DEFAULT or base is self.default:
             return self.default
-        other = self.next_after(key)
+        other = self.next_after(key) if allow_fallback else None
         status = self.status.get(key)
 
         def switched(why: str) -> None:
@@ -352,13 +374,16 @@ def build_extra(s, harness_config, fetch_client) -> dict:
         m = models.REGISTRY.get(key)
         if m is None or key == models.DEFAULT:
             continue
-        if key == FACTORY:
+        if key in EXPLICIT_KEYS and not getattr(s, "model_choice", False):
+            continue
+        if key in models.EXTERNAL_KEYS:
             if (not (epnt.api_key or "").strip() or epnt.base_url != models.FACTORY_BASE_URL
-                    or epnt.model != m.served or epnt.route != "chat"):
+                    or epnt.model != m.served or epnt.route != "chat" or epnt.context != m.context_tokens):
                 continue
-            from birds.harness.factory import FactoryClient
+            from birds.harness.factory import ExplicitClient, FactoryClient
 
-            llm = FactoryClient(epnt.api_key, timeout=s.max_seconds)
+            llm = (ExplicitClient(key, epnt.api_key, timeout=s.max_seconds) if key in EXPLICIT_KEYS
+                   else FactoryClient(epnt.api_key, timeout=s.max_seconds))
         else:
             llm = CompletionsClient(epnt.base_url, epnt.model, epnt.api_key, timeout=s.max_seconds)
         llm.model_spec = m  # its thinking kwargs on the chat route, its sampling for the answers (models.sampling_of)
@@ -368,7 +393,7 @@ def build_extra(s, harness_config, fetch_client) -> dict:
             # the context the engine serves, known from the start: no refused request to learn it (llm.py; its
             # characters per token are then read from the endpoint's own answers)
             llm.context_limit = epnt.context
-        if key != FACTORY:
+        if key not in models.EXTERNAL_KEYS:
             llm = answer_cache.wrap(llm, s)
         cfg = {**harness_config(s), **m.config()}
         if epnt.context:  # the context this endpoint is said to serve (e.g. BIRD_MODEL_35B_FAST_CONTEXT)
@@ -385,6 +410,8 @@ def build_extra(s, harness_config, fetch_client) -> dict:
         b.canvas = s.canvas
         b.history_facts = s.history_facts
         b.model_key = key
+        if key in EXPLICIT_KEYS:
+            b.images = m.vision  # no implicit OCR call to a text-only route for scanned PDFs
         b.served_context = epnt.context
         out[key] = b
     return out

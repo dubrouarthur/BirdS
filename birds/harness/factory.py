@@ -1,4 +1,4 @@
-"""Bird35 Factory. A single chat-only provider destination, never a vLLM raw or wake request."""
+"""External models. A fixed chat-only provider destination, never a vLLM raw or wake request."""
 
 from __future__ import annotations
 
@@ -25,11 +25,13 @@ class FactoryClient(CompletionsClient):
 
     RETRIES = 0  # an ambiguous paid call must not be sent a second time
     allow_model_alias = False
+    router_structured = ""  # never discover provider capabilities with billable generations
+    SPEC = models.BIRD_35B_FACTORY
 
     def __init__(self, api_key, *, timeout=300, transport=None, stream=True):
         if not api_key or not api_key.strip():
             raise ValueError("An inference provider key is required")
-        self.model_spec = models.BIRD_35B_FACTORY
+        self.model_spec = self.SPEC
         super().__init__(models.FACTORY_BASE_URL, self.model_spec.served, api_key, timeout=timeout,
                          transport=transport, stream=stream)
         self.route = "chat"
@@ -39,7 +41,7 @@ class FactoryClient(CompletionsClient):
         return "ready"
 
     def probe(self):
-        raise EndpointError("blocked", "No billable probe on the backup model")
+        raise EndpointError("blocked", "No billable probe on an external model")
 
     def generate(self, prompt, max_tokens, stop, *, _body=None, _url=None, _convert=None, _chars=None, **kw):
         if _url and _url != _CHAT:
@@ -52,13 +54,17 @@ class FactoryClient(CompletionsClient):
         return super().generate("", max_tokens, stop, _body=_body, _url=_CHAT, _chars=_chars,
                                 _convert=_ProviderDeltas, **kw)
 
-    def _post(self, body, read_timeout, on_piece, url=None, *args, **kw):
-        if url != _CHAT or not body.get("messages"):
-            raise EndpointError("blocked", "Factory only accepts chat requests")
+    def _provider_body(self, body):
         # Strip local cache identifiers and vLLM-only fields after all per-call options have been merged.
         clean = {k: v for k, v in body.items() if k in _FIELDS}
-        clean["model"] = self.model_spec.served
-        clean["max_tokens"] = min(clean["max_tokens"], self.model_spec.max_tokens)
+        clean["model"] = self.SPEC.served
+        clean["max_tokens"] = min(clean["max_tokens"], self.SPEC.max_tokens)
+        return clean
+
+    def _post(self, body, read_timeout, on_piece, url=None, *args, **kw):
+        if url != _CHAT or not body.get("messages"):
+            raise EndpointError("blocked", "External providers only accept chat requests")
+        clean = self._provider_body(body)
         try:
             return super()._post(clean, read_timeout, on_piece, _CHAT, *args, **kw)
         except EndpointError as exc:
@@ -66,4 +72,55 @@ class FactoryClient(CompletionsClient):
                 raise
             # Providers may echo the prompt in an error. Never relay that text or start a GPU wake loop.
             kind = "endpoint_down" if exc.kind == "waking" or exc.status == 402 else exc.kind
-            raise EndpointError(kind, "The backup provider could not complete this request", exc.status) from None
+            raise EndpointError(kind, "The external provider could not complete this request", exc.status) from None
+
+
+class ExplicitClient(FactoryClient):
+    """One explicitly selected route. Never substitute another model, including for OCR or tools."""
+
+    router_structured = "response_format"
+
+    def __init__(self, key, api_key, **kwargs):
+        if key not in models.EXPLICIT_KEYS:
+            raise ValueError("An explicit inference provider profile is required")
+        self.SPEC = models.REGISTRY[key]
+        super().__init__(api_key, **kwargs)
+
+    def _provider_body(self, body):
+        clean = super()._provider_body(body)
+        clean["messages"] = self._messages(clean["messages"])
+        if self.SPEC.effort_key:
+            effort = (body.get("chat_template_kwargs") or {}).get("reasoning_effort")
+            # A cut reasoning step can request "off". Use the profile's actual minimum.
+            levels = self.SPEC.effort
+            clean["reasoning_effort"] = effort if effort in levels.values() else levels["colibri"]
+        return clean
+
+    def _messages(self, messages):
+        """Validate media on the final wire path, including direct chat() OCR and tool images."""
+        from birds.harness import toolresult, vision
+
+        limits = self.SPEC.image_limits
+        remaining = limits.get("count", 0)
+        out = []
+        for msg in messages:
+            item = {k: v for k, v in msg.items() if k in {"role", "content", "tool_calls", "tool_call_id", "name"}}
+            content = item.get("content")
+            if isinstance(content, list):
+                parts = []
+                for part in content:
+                    if part.get("type") == "text":
+                        parts.append({"type": "text", "text": part["text"]})
+                        continue
+                    image = part.get("image_url")
+                    url = image.get("url") if isinstance(image, dict) else None
+                    if part.get("type") != "image_url" or not remaining or not toolresult.is_data_image(url):
+                        raise EndpointError("blocked", "Unsupported media for this model")
+                    data = vision.prepare_one(url, limits["side"], limits["bytes"], strip_metadata=True)
+                    if not data:
+                        raise EndpointError("blocked", "Invalid image")
+                    parts.append({"type": "image_url", "image_url": {"url": data}})
+                    remaining -= 1
+                item["content"] = parts
+            out.append(item)
+        return out

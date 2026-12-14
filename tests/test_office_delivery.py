@@ -39,6 +39,9 @@ def _write(ctx, tool, render, pdf, content, base=None, seconds=1):
     raw, jpeg = BytesIO(), BytesIO()
     Image.new("RGB", (18, 12), "orange").save(jpeg, "JPEG")
     images = [jpeg.getvalue()] if render else []
+    if content == "truncated":
+        # A partial scan from the renderer, before preview keys and file fingerprints are calculated.
+        images = [jpeg.getvalue()[:-8]]
     if tool == "make_deck":
         deck = Presentation()
         slide = deck.slides.add_slide(deck.slide_layouts[0])
@@ -203,6 +206,26 @@ def test_unrendered_or_damaged_preview_does_not_hide_verified_file(turn, tool, r
     chat, run = turn[-2:]
     assert collect(*turn) == 1
     assert run.report["office_preview_missing"]
+    assert delivered_previews(run) == ({}, None)
+    assert (chat / run.files[0]).read_bytes() == (work / run.files[0]).read_bytes()
+
+
+@pytest.mark.parametrize("tool,slot", [("make_deck", "deck"), ("make_word", "document")])
+@pytest.mark.parametrize("failure,language", [("missing", "fr"), ("truncated", "en")])
+def test_unavailable_render_cannot_confirm_a_clean_layout(turn, tool, slot, failure, language):
+    from birds.web import office_turn
+
+    work = _make(turn, tool, render=failure != "missing", content=failure)
+    chat, run = turn[-2:]
+    claim = "La mise en page a été vérifiée." if language == "fr" else "All checks passed."
+    run.answer = claim + " Paris."
+    assert collect(*turn) == 1
+    office_turn._check_delivery(run, tool, chat, None, language)
+    assert claim not in run.answer and "Paris." in run.answer
+    assert run.report["office_quality_warning"] and run.report["office_preview_missing"]
+    assert not run.report.get("atelier_incomplete")
+    meta = run.steps[0].info[slot]
+    assert meta["rendered"] is False and meta["checked"] is False
     assert delivered_previews(run) == ({}, None)
     assert (chat / run.files[0]).read_bytes() == (work / run.files[0]).read_bytes()
 

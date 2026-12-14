@@ -35,6 +35,7 @@ SETTINGS = {
     "BIRD_ATELIER_IDLE_MIN": "minutes without activity before a machine is put away; default 30 (1–120)",
     "BIRD_ATELIER_POOL": "machines kept started and unassigned, ready to be taken (warm pool); default 2, 0 disables",
     "BIRD_ATELIER_MEMORY_GB": "memory ceiling of a machine; default 4 (1–8: the plan's maximum is 8); billed on use",
+    "BIRD_ATELIER_MAX": "1 opts in to on-demand 8 GB / 4 foreground slots for verified Max accounts; default off",
 }
 
 # the runner's own settings inside a machine (one tenant): to be tuned with runner v11 (WP-E6).
@@ -62,7 +63,7 @@ def _int(env, name: str, default: int, lo: int, hi: int) -> int:
         return default
 
 
-def build(settings, *, env=None, driver=None, db=None, **kw) -> lifecycle.Manager | None:
+def build(settings, *, env=None, driver=None, db=None, resources=None, **kw) -> lifecycle.Manager | None:
     """The Atelier manager of this deployment, or None: switch at 0, no database, no key, or no fleet configured.
     None is not an error: the resolver then serves every turn on « Calcul »."""
     from birds.envs import route
@@ -74,11 +75,18 @@ def build(settings, *, env=None, driver=None, db=None, **kw) -> lifecycle.Manage
     db = db if db is not None else store.from_settings(settings)
     if not secret or db is None:
         return None
+    enhanced = resources is lifecycle.Resources.MAX and env.get("BIRD_ATELIER_MAX") == "1"
+    runner_env = RUNNER_ENV
+    if enhanced:
+        # Both semaphores must allow the fourth foreground run. Keep the existing per-process,
+        # session and file ceilings, isolation and CPU allocation. No extra background allowance.
+        runner_env = {**RUNNER_ENV, "RUNNER_CONCURRENCY": "4", "RUNNER_SESSION_CONCURRENCY": "4",
+                      "RUNNER_BG_MAX_S": "1800"}
     if driver is None:
         from . import railway
 
         try:
-            driver = railway.RailwayDriver.from_env(env)
+            driver = railway.RailwayDriver.from_env(env, memory_gb=8) if enhanced else railway.RailwayDriver.from_env(env)
         except (ValueError, lifecycle.DriverError):
             driver = None
     if driver is None:
@@ -87,4 +95,4 @@ def build(settings, *, env=None, driver=None, db=None, **kw) -> lifecycle.Manage
                              fleet_cap=_int(env, "BIRD_ATELIER_FLEET_CAP", 40, 1, 100),
                              idle_min=_int(env, "BIRD_ATELIER_IDLE_MIN", 30, 1, 120),
                              pool=_int(env, "BIRD_ATELIER_POOL", 2, 0, 10),
-                             runner_env=RUNNER_ENV, **kw)  # fmt: skip
+                             runner_env=runner_env, resources=resources if enhanced else None, **kw)  # fmt: skip

@@ -391,7 +391,7 @@ function endSteers(conv, turn) {
 /** The end of a turn in `conv`: the next queued message goes when the answer ended well, else the queue pauses. */
 function afterTurnQueue(conv, turn) {
   if (!CU) return;
-  const what = CU.Q.afterTurn(conv, turn.status, unfinished(turn), MP?.factory());
+  const what = CU.Q.afterTurn(conv, turn.status, unfinished(turn), MP?.offer()?.key || MP?.factory());
   if (what === "none" || what === "wait") return;
   if (what === "send" && state.conv === conv && !state.busy && !CU.editingQueued()) return sendQueued();
   // a queued message being edited: the queue waits for « Enregistrer » (then goes); Stop, an error, a question asked
@@ -912,7 +912,7 @@ function syncDeliverableCount() {
  * start of the question stays when nothing usable comes back, or when the user renamed it meanwhile. */
 async function proposeTitle(conv, turn) {
   const users = conv.turns.filter((x) => x.role === "user" && !x.hidden);
-  if (users.length !== 1 || !turn.answer?.content) return;
+  if (users.length !== 1 || !turn.answer?.content || MP?.explicitModel(turn.usage?.model_id)) return;
   conv.titled = true;
   const before = conv.title;
   try {
@@ -1826,7 +1826,7 @@ function updateTop() {
     pill.classList.toggle(c, c === cls);
     $("btn-menu").classList.toggle(c, c === cls); // on a phone the pill is hidden: the dot sits on the menu button
   }
-  const said = !known
+  const said = offerMissing() ? t("md.unavailable") : monthlyLimit() ? t("md.limit") : !known
     ? t("top.status.pending")
     : t(ms === "down" ? downKey("pill") : `model.state.${ms}`, {
         model: isDemo() ? model : modelLabel(),
@@ -2254,9 +2254,11 @@ function hostedDown(health = state.health) {
 }
 
 function paused(health = state.health) {
-  return activeMode() === "server" && !health?.bird_local &&
+  return activeMode() === "server" && !health?.bird_local && !health?.cloud_usage?.unavailable &&
     (health?.models_off === true || health?.model_state === "off" || hostedDown(health));
 }
+const monthlyLimit = () => activeMode() === "server" && MP && state.health?.cloud_usage?.percent === 100;
+const offerMissing = () => activeMode() === "server" && state.health?.cloud_usage?.unavailable === true;
 
 function planHold(files) {
   const access = planAccess(activeMode(), state);
@@ -2309,7 +2311,8 @@ function updateComposer() {
   send.setAttribute("aria-label", label);
   // the day's quota used up: Send is held (it still answers a press: the card in the conversation is shown again)
   const blocked = !state.busy && planHold(nAtt);
-  const held = activeMode() === "server" && state.online && !state.busy ? blocked || quotaHold() : "";
+  const held = activeMode() === "server" && state.online && !state.busy ?
+    (offerMissing() ? t("md.unavailable") : monthlyLimit() ? t("md.limit") : blocked || quotaHold()) : "";
   if (held) {
     send.title = held;
     send.setAttribute("aria-label", `${label} · ${held}`);
@@ -3059,7 +3062,7 @@ async function checkHosted() {
 
 // Only a confirmed catalogue outage holds the composer. Reuse the version check on tab return.
 async function recheckModel({ background = false, version } = {}) {
-  if (checkingModel || (!background && !paused())) return;
+  if (checkingModel || (!background && !paused() && !offerMissing())) return;
   const previous = state.health;
   const owner = accountEmail();
   checkingModel = true;
@@ -3071,7 +3074,8 @@ async function recheckModel({ background = false, version } = {}) {
     if (!health?.modes?.server || !["down", "waking", "ready", "off", "probing"].includes(health.model_state))
       throw new Error();
     if (background && (state.busy || state.waitTurn ||
-        (!paused() && !paused(health) && MP?.factory(previous) === MP?.factory(health)))) return;
+        (!paused() && !paused(health) && !previous?.cloud_usage && !health.cloud_usage &&
+          MP?.factory(previous) === MP?.factory(health)))) return;
     if (health.model_state === "probing") return settleProbe();
     state.health = health;
     state.modelTrouble = null;
@@ -3079,10 +3083,10 @@ async function recheckModel({ background = false, version } = {}) {
       if (state.waitTurn && waitCheck) {
         clearTimeout(waitTimer);
         waitCheck(true);
-      } else announce(t("status.back"));
+      } else if (paused(previous) || previous?.cloud_usage?.unavailable) announce(t("status.back"));
     } else if (paused() && !background) checkedDown = health;
   } catch {
-    if (!background && state.health === previous && paused()) {
+    if (!background && state.health === previous && (paused() || offerMissing())) {
       toast(t("error.network"), "error");
     }
   } finally {
@@ -3099,11 +3103,23 @@ async function recheckModel({ background = false, version } = {}) {
 function syncStatusLine(ms = modelState()) {
   const line = $("model-status");
   if (!line) return;
-  const show = state.view === "chat" && (ms === "waking" || ms === "down" || ms === "off");
+  const show = state.view === "chat" && (offerMissing() || monthlyLimit() || ms === "waking" || ms === "down" || ms === "off");
   line.hidden = !show;
   const waking = show && ms === "waking";
   watchWaking(waking && activeMode() === "server"); // the card asks the health every 5 s while it shows
   if (!show) return line.replaceChildren();
+  if (offerMissing()) {
+    line.className = "model-status";
+    line.replaceChildren(h("span", { text: t("md.unavailable") }),
+      h("button", { class: "link", type: "button", "data-check-model": "", disabled: checkingModel,
+        text: t(checkingModel ? "status.checking" : "status.check"), onclick: recheckModel }));
+    return;
+  }
+  if (monthlyLimit()) {
+    line.className = "model-status";
+    line.textContent = t("md.limit");
+    return;
+  }
   line.className = `model-status is-${ms === "down" || ms === "off" ? "asleep" : "waking"}${waking ? " is-card" : ""}`;
   if (waking) {
     // Reuse the waking card across refreshes.
@@ -3229,9 +3245,10 @@ function waitForModel(turn) {
     }
     state.modelTrouble = null;
     stopWaiting(false);
-    if (MP?.factory()) {
+    if (MP?.factory() || MP?.offer()) {
       refreshAll();
-      $("factory-held").hidden = false;
+      if (MP.factory()) $("factory-held").hidden = false;
+      else toast(t("md.check"), "info");
       return;
     }
     if (missingOriginals(conv, user)) {
@@ -4315,11 +4332,15 @@ function displayedFactory() {
     pill.dataset.mode === "server" && !pill.hidden && pill.offsetWidth ? route : "";
 }
 
+// A continuation or approval belongs to the same offer, even if a different model was selected meanwhile.
+const turnOffers = new WeakMap();
 async function runTurn(turn, extra = {}, partial = null, displayedModel = displayedFactory()) {
   if (displayedModel) $("factory-held").hidden = true;
   const conv = state.conv, owner = accountEmail(), headers = requestHeaders();
   const repo = conv.repo; // A later choice applies to the next message.
   const agent = turn.agent || state.agent, model = state.prefs.hostedModel;
+  if (!turnOffers.has(turn)) turnOffers.set(turn, MP?.offer());
+  const offer = turnOffers.get(turn);
   if (state.late) state.late.abort(); // the previous turn's late next steps: this new request comes first
   const controller = new AbortController();
   running.set(conv.id, { conv, turn, controller });
@@ -4383,6 +4404,12 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
       turn.error = { code: reattachOnly ? "dropped" : "stopped" };
       return;
     }
+    if (!reattachOnly && (monthlyLimit() || offer?.key !== MP?.offer()?.key || (offer && (!offer.id ||
+        (body.model && body.model !== offer.id) || (MP.factory() && (!displayedModel || displayedModel !== displayedFactory())))))) {
+      turn.status = "error";
+      turn.error = { code: "cloud_price_changed", message: t(monthlyLimit() ? "md.limit" : "md.check") };
+      return;
+    }
     const feature = body && applyPlan(body, planAccess(current["X-Bird-Mode"], state));
     if (feature) {
       turn.status = "error";
@@ -4400,6 +4427,7 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
       : await fetch("/api/chat", {
           method: "POST",
           headers: { ...current, Accept: "text/event-stream",
+            ...(offer?.version && current["X-Bird-Mode"] === "server" ? { "X-Bird-Price-Version": String(offer.version) } : {}),
             ...(displayedModel && displayedModel === displayedFactory() && (!body.model || body.model === displayedModel)
               ? { "X-Bird-Displayed-Model": displayedModel } : {}) },
           body: JSON.stringify(body),
@@ -4426,14 +4454,16 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
       }
       // Bird local without its key (pair_locked: too many calls without it): the link, never a countdown
       const unpaired = detail?.code === "pair_locked";
-      if (response.status === 409 && detail?.code === "factory_notice_required") {
+      if (response.status === 409 && ["factory_notice_required", "cloud_price_changed"].includes(detail?.code)) {
         turn.status = "error";
-        turn.error = { code: detail.code, message: t("error.factory_notice_required") };
+        turn.error = { code: detail.code, message: t(detail.code === "cloud_price_changed" ? "md.check" : "error.factory_notice_required") };
         // The server stopped before forwarding. Refresh the route, never replay the request.
         const health = await checkHosted().catch(() => null);
         if (owner === accountEmail() && activeMode() === "server" && health?.modes?.server) {
           state.health = health;
           state.modelTrouble = null;
+          if (detail.code === "cloud_price_changed" && health.cloud_usage?.percent === 100)
+            turn.error.message = t("md.limit");
         }
         return;
       }
@@ -4687,7 +4717,7 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
 
 /** A plan or quota refused this request. Return the message and its files to the original composer. */
 function restoreRefusedDraft(conv, turn, content, images, docs) {
-  if (!["quota_reached", "plan_restricted", "factory_notice_required"].includes(turn.error?.code)) return;
+  if (!["quota_reached", "plan_restricted", "factory_notice_required", "cloud_price_changed"].includes(turn.error?.code)) return;
   const n = conv.turns.length;
   const user = conv.turns[n - 2];
   if (conv.turns[n - 1] !== turn || user?.role !== "user") return;
@@ -4705,6 +4735,7 @@ function restoreRefusedDraft(conv, turn, content, images, docs) {
   renderChat();
   updateComposer();
   saveConv(conv);
+  if (turn.error.code === "cloud_price_changed") toast(turn.error.message, "info", { ms: 9000 });
   if (turn.error.code === "factory_notice_required") {
     if (MP?.factory()) $("factory-held").hidden = false;
     else toast(turn.error.message, "info", { ms: 9000 });
@@ -4725,7 +4756,7 @@ function openSheetSelection(conv, panel = null) {
   return Object.keys(selectionOf({ sel: sc }, sc.name)).length ? sc : null;
 }
 
-function send(text, opts = {}, displayedModel = displayedFactory()) {
+function send(text, opts = {}, displayedModel = displayedFactory(), offer = MP?.offer()) {
   if (!opts.scope && !opts.queued && document.querySelector(".dr[data-modified]")) {
     return toast(state.prefs.lang === "en" ? "Save your document first so Bird can use your changes." :
       "Enregistrez d’abord le document pour que Bird voie vos modifications.");
@@ -4733,17 +4764,29 @@ function send(text, opts = {}, displayedModel = displayedFactory()) {
   // Hold only the last send while loading. Read the draft again when ready.
   if (!T) {
     const first = !sendWaits;
-    sendWaits = { text, opts, displayedModel, typed: text === input().value, conv: state.conv, repo: state.conv?.repo?.id, owner: accountEmail(), mode: activeMode() };
+    sendWaits = { text, opts, displayedModel, offer, typed: text === input().value, conv: state.conv, repo: state.conv?.repo?.id, owner: accountEmail(), mode: activeMode() };
     if (first)
       engine().then(
         () => {
           const w = sendWaits;
           sendWaits = null;
           if (w.conv !== state.conv || w.repo !== state.conv?.repo?.id || w.owner !== accountEmail() || w.mode !== activeMode()) return;
-          send(w.typed ? input().value : w.text, w.opts, w.displayedModel);
+          send(w.typed ? input().value : w.text, w.opts, w.displayedModel, w.offer);
         },
         () => ((sendWaits = null), needEngine()),
       );
+    return;
+  }
+  if (activeMode() === "server" && state.health?.cloud_usage && !MP)
+    return toast(t("error.factory_notice_required"), "info");
+  if (offerMissing()) return recheckModel();
+  if (monthlyLimit()) {
+    toast(t("md.limit"), "info");
+    return recheckModel({ background: true });
+  }
+  if (offer?.key !== MP?.offer()?.key || (offer && !offer.id)) {
+    toast(t("md.check"), "info");
+    if (offer && !offer.id && !MP.pickerFrom()) MP.toggleModelPicker();
     return;
   }
   // a turn asked from a workbook's Bird panel (sheet-assist.js): the message box and its images stay as they are
@@ -4754,7 +4797,7 @@ function send(text, opts = {}, displayedModel = displayedFactory()) {
     if (problem) return toast(problem, "error");
   }
   // written while Bird answers: the message waits in the queue above the box (chatux.js), sent once the answer ends
-  if (state.busy && !panel && !opts.queued && String(text ?? "").trim() && enqueueMessage(text, displayedModel)) return;
+  if (state.busy && !panel && !opts.queued && String(text ?? "").trim() && enqueueMessage(text, offer?.key || displayedModel)) return;
   // Queued messages leave the current draft and its attachments alone.
   const scope = panel || (opts.queued ? { kind: "queued" } : null);
   const images = scope ? [] : readyImages();
@@ -6638,9 +6681,11 @@ async function init() {
   document.addEventListener("bird:saveconv", () => saveConv()); // a workbook's patch log changed (workbook.js)
   // « Comparer les modèles » from the model selector (arena.js, loaded on first use): the same message to two models
   document.addEventListener("bird:arena", async () => {
+    const owner = accountEmail();
     const [arena, md] = await Promise.all([import("./arena.js"), import("./model-picker-data.js")]);
     arena.openArena({
       headers: () => requestHeaders(),
+      currentAccount: () => !!owner && owner === accountEmail(),
       text: $("composer-input")?.value || "",
       current: md.effectiveModel(state.prefs.hostedModel, state.health, activeMode()),
       reflexion: normalizeChoice(state.reflexion),

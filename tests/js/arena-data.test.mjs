@@ -7,6 +7,7 @@ import {
   arenaBody,
   arenaOffered,
   arenaPair,
+  cloudPair,
   arenaVerdict,
   newSide,
   noticeText,
@@ -20,6 +21,19 @@ const HEALTH = {
     { id: "bird-35b", label: "Bird 35B", available: true, default: true, description: { fr: "Grand", en: "Large" } },
   ],
 };
+
+test("Cloud Arena never substitutes a model or runs against stale, exhausted or unknown offers", () => {
+  const cloud_usage = { month: "2026-12", percent: 42, version: 3, simulation: true };
+  const h = { ...HEALTH, model_choice: true, cloud_usage };
+  const ids = h.models.map(m => m.id);
+  assert.deepEqual(cloudPair(h, 3, ids).map(m => m.id), ids);
+  for (const pair of [[], [ids[0]], ["", ids[1]], [ids[0], ids[0]], [ids[0], "unknown"]])
+    assert.deepEqual(cloudPair(h, 3, pair), []);
+  assert.deepEqual(cloudPair(h, 2, ids), []);
+  for (const patch of [{ model_choice: false }, { cloud_usage: { unavailable: true } },
+    { cloud_usage: { ...cloud_usage, percent: 100 } }, { models: [h.models[0], { ...h.models[1], available: false }] }])
+    assert.deepEqual(cloudPair({ ...h, ...patch }, 3, ids), []);
+});
 
 test("the Arena is offered with two hosted models, never in the demo or with one model", () => {
   assert.equal(arenaOffered(HEALTH, "server"), true);

@@ -1,4 +1,6 @@
 // Owner-only catalogue. Keep the numbers received from the server in memory for this view only.
+import { cacheRates, cloudMargin, modelProblem, modelRates, saleFloor } from "./cloud-margin.js";
+
 const slug = /^[a-z][a-z0-9_]{0,23}$/;
 const states = ["active", "draft", "archived"];
 
@@ -7,13 +9,51 @@ export function planId(name) {
     .replace(/[^a-z0-9]+/g, "_").slice(0, 24).replace(/_+$/, "");
 }
 
-export function priceCents(input) {
+// Parse the decimal digits directly. A token rate can be smaller than one cent.
+function scaledPrice(input, digits) {
   const raw = input.trim();
   if (!raw) return null;
-  if (!/^\d+(?:[.,]\d{1,2})?$/.test(raw)) return NaN;
+  if (!/^\d+(?:[.,]\d+)?$/.test(raw)) return NaN;
   const [whole, fraction = ""] = raw.split(/[.,]/);
-  const cents = Number(whole + fraction.padEnd(2, "0"));
-  return Number.isSafeInteger(cents) ? cents : NaN;
+  if (fraction.length > digits) return NaN;
+  const amount = Number(whole + fraction.padEnd(digits, "0"));
+  return Number.isSafeInteger(amount) ? amount : NaN;
+}
+
+export function priceCents(input) {
+  return scaledPrice(input, 2);
+}
+
+const cloudPath = "/api/admin/birdcloud/pricing";
+const positiveInt = (n, max) => Number.isSafeInteger(n) && n > 0 && n <= max;
+const validRate = n => positiveInt(n, 100_000_000_000);
+const validAmount = n => positiveInt(n, 10_000_000);
+const samePlans = (a, b) => a.every((p, i) => p.credit_cents === b[i].credit_cents && p.price_cents === b[i].price_cents);
+const sameModels = (a, b) => a.length === b.length && a.every(m => {
+  const saved = b.find(other => other.id === m.id);
+  return saved && (m.min_plan ?? "free") === (saved.min_plan ?? "free") &&
+    ["label", "enabled", ...modelRates].every(k => m[k] === saved[k]);
+});
+
+export function tokenRateMicros(input) {
+  const rate = scaledPrice(input, 6);
+  return validRate(rate) ? rate : NaN;
+}
+
+// Reject incomplete data before displaying, editing or confirming a price book.
+export function validCloudPricing(p) {
+  return positiveInt(p?.version, 2_147_483_647) && typeof p.published === "boolean" && cloudMargin(p) !== null;
+}
+
+// Pricing is monthly even when the displayed plan is billed annually. Names, tiers and
+// credit counts are never substitutes for the account plan's ID, rights or daily limits.
+export function compareCloudPlans(pricing, accounts) {
+  return pricing.plans.map(plan => {
+    const account = accounts.find(p => p.id === plan.id);
+    const state = !account ? "missing" : account.status !== "active" ? "inactive" :
+      plan.price_cents === account.price_cents ? "same" : "different";
+    return { plan, account, state };
+  });
 }
 
 export function validatePlan(p) {
@@ -203,7 +243,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       images: !anon && images.value !== "" ? images.valueAsNumber : null }) };
   }
 
-  function edit(back, seed) {
+  function edit(back, seed, proposal) {
     const existing = seed?.version > 0;
     const live = existing && seed.status === "active";
     const anon = seed?.id === "anon";
@@ -216,12 +256,21 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     let custom = !!seed;
     id.oninput = () => { custom = true; };
     name.oninput = () => { if (!custom) id.value = planId(name.value); };
-    const tier = select("sub-tier", seed?.tier || "free", Object.entries(tiers), locked);
+    const chooseTier = proposal && !existing;
+    const tier = chooseTier
+      ? select("sub-tier", "", [["", msg("Choisir…", "Choose…")], ...Object.entries(tiers)])
+      : select("sub-tier", seed?.tier || "free", Object.entries(tiers), locked);
+    if (chooseTier) tier.required = true;
     const mode = select("sub-status", seed?.status || "draft", states.map(k => [k, status[k]]), locked);
-    const euro = input("price", seed?.price_cents == null ? "" : String(seed.price_cents / 100).replace(".", msg(",", ".")),
+    const amount = proposal?.price_cents ?? seed?.price_cents;
+    const euro = input("price", amount == null ? "" : String(amount / 100).replace(".", msg(",", ".")),
       { inputmode: "decimal", placeholder: msg("Non défini", "Not set") });
     const cap = key => input(key, seed?.[key] ?? "", { type: "number", min: 0, max: 1000000, required: true });
     const messages = cap("messages"), agent = cap("agent");
+    if (proposal) form.append(note(existing
+      ? msg("Prix BirdCloud prérempli. Prix actuel de l’offre ", "BirdCloud price prefilled. Current account plan price ") + price(seed.price_cents) + "."
+      : msg("Prix BirdCloud prérempli. Choisissez les accès et les limites de cette offre. Aucun compte ne lui sera attribué.",
+        "BirdCloud price prefilled. Choose access and limits for this plan. No account will be assigned.")));
     if (anon) form.append(note(msg("Ces limites s’appliquent aux visiteurs sans connexion. Cette offre ne peut pas être attribuée à un compte.",
       "These limits apply to visitors who are signed out. This plan cannot be assigned to an account.")));
     else form.append(
@@ -331,13 +380,583 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     });
   }
 
+  // The BirdCloud price book is independent of the quotas granted to individual accounts.
+  function cloudPricing() {
+    const title = msg("Tarifs BirdCloud", "BirdCloud prices");
+    const card = h("section", { class: "sub-cloud", id: "cloud-pricing", "aria-label": title });
+    const publishedLabel = live => live ? msg("Publié", "Published") : status.draft;
+    const euro = value => new Intl.NumberFormat(locale, { style: "currency", currency: "EUR",
+      maximumFractionDigits: 8 }).format(value);
+    const recharge = p => msg("Recharge minimum ", "Minimum top-up ") + euro(p.topup_cents / 100);
+    const rates = p => recharge(p) + msg(". Entrée / sortie par million de jetons TTC · ", ". Input / output per million tokens incl. VAT · ") +
+      p.models.map(m => m.label + " " + (m.enabled ? "(" + msg("dès ", "from ") + names[m.min_plan ?? "free"] + ") " +
+        euro(m.input_micros / 1e6) + " / " + euro(m.output_micros / 1e6) +
+        (m.cached_input_micros ? msg(" · entrée en cache ", " · cached input ") + euro(m.cached_input_micros / 1e6) : "")
+        : msg("(masqué)", "(hidden)"))).join(", ");
+    const heading = h("h3", { text: title });
+    const paid = [msg("Essentiel", "Essential"), "Plus", "Premium", "Max"];
+    const names = { free: msg("Découverte", "Discovery"), essential: paid[0], plus: paid[1], pro: paid[2], max: paid[3] };
+    const percent = rate => rate >= .59995 && rate < .60 ? msg("< 60 %", "< 60%") :
+      new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 2 }).format(rate);
+    const marginWarning = msg("Marge inférieure à 60 %. Publication bloquée.", "Margin below 60%. Publishing is blocked.");
+
+    function comparison(p) {
+      const states = {
+        missing: msg("Offre absente", "Missing plan"), inactive: msg("Offre inactive", "Inactive plan"),
+        same: msg("Même prix", "Same price"), different: msg("Écart de prix", "Price differs"),
+      };
+      const rows = compareCloudPlans(p, data.plans).map(({ plan, account, state }) => {
+        const name = names[plan.id];
+        const action = !account ? msg("Préparer l’offre", "Prepare plan") : plan.price_cents === account.price_cents
+          ? msg("Ouvrir l’offre", "Open plan") : msg("Proposer ce prix", "Suggest this price");
+        const editable = account ? account.version > 0 && account.tier !== "anon" : !["free", "pro"].includes(plan.id);
+        const prepare = e => edit(e.currentTarget, account || { id: plan.id, name }, plan);
+        return h("li", {}, [
+          h("div", { class: "sub-match-title" }, [
+            h("strong", { text: name }), h("code", { text: plan.id }),
+            h("span", { class: "sub-status", text: states[state] }),
+          ]),
+          h("dl", {}, [
+            h("div", {}, [h("dt", { text: "BirdCloud" }), h("dd", { text: price(plan.price_cents) })]),
+            h("div", {}, [
+              h("dt", { text: msg("Comptes", "Accounts") + (account ? " · " + nameOf(account) : "") }),
+              h("dd", { text: account ? price(account.price_cents) : "—" }),
+            ]),
+          ]),
+          editable ? button(action, prepare, "btn-outline", { id: "cloud-offer-" + plan.id,
+            "aria-label": action + " · " + name, "aria-haspopup": "dialog" }) : note(errors.unavailable),
+        ]);
+      });
+      return h("details", { class: "sub-cloud-compare sub-cloud-offers", open: !!card.querySelector(".sub-cloud-offers[open]") }, [
+        h("summary", { text: msg("Comparer avec les offres des comptes", "Compare with account plans") }),
+        note(msg("Prix mensuels TTC comparés par identifiant exact. Un même prix ne garantit ni les mêmes accès ni les mêmes limites.",
+          "Monthly prices including VAT, matched by exact ID. Equal prices do not imply equal access or limits.")),
+        h("ul", {}, rows),
+      ]);
+    }
+
+    let usage;
+    function simulation(p) {
+      if (usage === undefined) return [];
+      if (!usage || !/^\d{4}-(0[1-9]|1[0-2])$/.test(usage.month) || !Array.isArray(usage.models) ||
+          usage.models.some(m => !m || typeof m.id !== "string" ||
+            ["measured", "incomplete", "prompt_tokens", "completion_tokens", "amount_micros"]
+              .some(k => !Number.isSafeInteger(m[k]) || m[k] < 0))) {
+        return [note(msg("Simulation indisponible.", "Usage simulation unavailable."))];
+      }
+      const month = new Intl.DateTimeFormat(locale, { month: "long", year: "numeric", timeZone: "UTC" })
+        .format(new Date(usage.month + "-01T00:00:00Z"));
+      return [h("details", { class: "sub-cloud-compare sub-cloud-usage", open: !!card.querySelector(".sub-cloud-usage[open]") }, [
+        h("summary", { text: msg("Simulation de consommation · ", "Usage simulation · ") + month +
+          (Number.isSafeInteger(usage.amount_micros) && usage.amount_micros >= 0 ? " · " + euro(usage.amount_micros / 1e6) : "") }),
+        note(msg("Aucun débit. Les relevés incomplets sont indiqués à part.", "No charge. Incomplete records are shown separately.")),
+        ...(Number.isSafeInteger(usage.images) && usage.images > 0 && Number.isSafeInteger(usage.image_amount_micros)
+          ? [note(msg("Images et retouches", "Images and edits") + " · " + num(usage.images) + " · " +
+            msg("part estimée incluse ", "included estimate ") + euro(usage.image_amount_micros / 1e6) +
+            (usage.image_unknown ? msg(" · tarif inconnu pour ", " · unpriced ") + num(usage.image_unknown) : ""))]
+          : []),
+        usage.models.length ? h("ul", {}, usage.models.map(m => h("li", {}, [
+          h("div", {}, [
+            h("strong", { text: p.models.find(x => x.id === m.id)?.label || m.id }),
+            note(num(m.measured) + msg(m.measured === 1 ? " mesuré · " : " mesurés · ", " measured · ") +
+              num(m.incomplete) + msg(m.incomplete === 1 ? " incomplet" : " incomplets", " incomplete")),
+          ]),
+          h("dl", {}, [
+            h("div", {}, [h("dt", { text: msg("Jetons en entrée", "Input tokens") }), h("dd", { text: num(m.prompt_tokens) })]),
+            h("div", {}, [h("dt", { text: msg("Jetons en sortie", "Output tokens") }), h("dd", { text: num(m.completion_tokens) })]),
+          ]),
+          h("strong", { text: euro(m.amount_micros / 1e6) }),
+        ]))) : note(msg("Aucun relevé ce mois-ci.", "No records this month.")),
+      ])];
+    }
+
+    function render(p, focus) {
+      const listed = p.models.filter(m => m.enabled).length;
+      const edit = button(msg("Modifier les tarifs", "Edit prices"), () => openPricing(p, edit), "btn-outline",
+        { id: "cloud-edit", "aria-haspopup": "dialog" });
+      card.replaceChildren(h("div", {}, [
+        h("div", { class: "sub-cloud-heading" }, [heading, h("span", { class: "sub-status " + (p.published ? "active" : "draft"),
+          text: publishedLabel(p.published) })]),
+        note(msg("À la demande · ", "Pay as you go · ") + (listed === 1 ? msg("1 modèle", "1 model")
+          : num(listed) + msg(" modèles", " models")) + " · " + recharge(p)),
+        note(msg("Le prix du forfait reste fixe. Chaque modèle consomme les mêmes crédits mensuels à son propre tarif.",
+          "The monthly fee is fixed. Each model draws on the same monthly credits at its own rate.")),
+        !cloudMargin(p).ok && h("p", { class: "error", text: marginWarning }),
+      ]), edit, comparison(p), ...simulation(p));
+      if (focus) edit.focus();
+    }
+
+    async function load(retry) {
+      card.replaceChildren(heading, h("p", { class: "sub-note", role: "status", text: msg("Chargement…", "Loading…") }));
+      const r = await call(cloudPath);
+      if (!current()) return;
+      if (r.status === 401) return failed(r);
+      if (r.ok && r.data?.ok && validCloudPricing(r.data.pricing)) {
+        usage = r.data.usage;
+        return render(r.data.pricing, retry);
+      }
+      const again = button(msg("Réessayer", "Retry"), () => load(true));
+      card.replaceChildren(h("div", {}, [heading, note(msg("Tarifs indisponibles.", "Prices unavailable."))]), again);
+      if (retry) again.focus();
+    }
+
+    const decimal = value => String(value).replace(".", msg(",", "."));
+    const amount = (id, value) => h("input", { id: "cloud-" + id, inputmode: "decimal", autocomplete: "off",
+      value: decimal(value), required: true });
+
+    // This calculator only fills sale fields on request. Its target is local to
+    // this draft and independent of the publishing checks for the whole catalogue.
+    function rateCalculator(prefix, fields) {
+      const target = amount(prefix + "target", 60);
+      target.required = false;
+      const summary = h("p", { class: "sub-note" });
+      const result = h("p", { role: "status", tabindex: "-1" });
+      let proposal;
+      const apply = button(msg("Utiliser ces prix", "Use these prices"), () => {
+        if (!proposal) return;
+        for (const [k, rate] of Object.entries(proposal)) fields[k].value = decimal(rate / 1e6);
+        fields.input_micros.dispatchEvent(new Event("input", { bubbles: true }));
+        result.focus({ preventScroll: true });
+      }, "btn-outline", { id: "cloud-" + prefix + "apply" });
+      target.addEventListener("keydown", e => {
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        if (!apply.disabled) apply.focus();
+      });
+      const section = h("details", { class: "sub-cloud-calc" }, [
+        h("summary", { text: msg("Calculer les prix de vente", "Calculate selling prices") }),
+        label(msg("Marge cible à la demande (%)", "Pay-as-you-go target margin (%)"), target),
+        summary, result, apply,
+      ]);
+      function update(m, topup) {
+        const bps = scaledPrice(target.value, 2);
+        proposal = null;
+        apply.disabled = true;
+        function warn(text) {
+          result.className = "error";
+          result.textContent = text;
+        }
+        summary.textContent = (validAmount(topup) ? recharge({ topup_cents: topup }) + ". " : "") +
+          msg("TVA 20 %, réserve 10 %, frais de 2,2 % et 0,25 € par paiement.",
+            "20% VAT, 10% reserve, fees of 2.2% plus €0.25 per payment.");
+        if (!Number.isInteger(bps) || bps < 6000 || bps > 10000)
+          return warn(msg("Saisissez au moins 60 % avec deux décimales au maximum.",
+            "Enter at least 60% with up to two decimal places."));
+        if (!validAmount(topup))
+          return warn(msg("Vérifiez la recharge minimum.", "Check the minimum top-up."));
+        if (bps >= 8736)
+          return warn(msg("La réserve et les frais rendent cette marge impossible. Réduisez la cible.",
+            "The reserve and fees rule out this margin. Lower the target."));
+        const prices = { input_micros: msg("Entrée", "Input"), output_micros: msg("Sortie", "Output") };
+        if (cacheRates.some(k => k in m)) prices.cached_input_micros = "Cache";
+        if (Object.keys(prices).some(k => !validRate(m["cost_" + k])) || m.cost_cached_input_micros > m.cost_input_micros)
+          return warn(msg("Vérifiez les prix d’achat de ce modèle.", "Check this model’s purchase prices."));
+        const rates = Object.fromEntries(Object.keys(prices).map(k => [k, saleFloor(m["cost_" + k], topup, bps)]));
+        if (!Number.isFinite(rates.input_micros))
+          return warn(msg("Recharge insuffisante pour cette marge. Augmentez la recharge minimum.",
+            "This top-up cannot cover the target margin. Increase the minimum top-up."));
+        if (!Object.values(rates).every(validRate))
+          return warn(msg("Le prix requis dépasse 100 000 € par million de jetons.",
+            "The required price exceeds €100,000 per million tokens."));
+        proposal = rates;
+        apply.disabled = Object.keys(rates).every(k => m[k] === rates[k]);
+        result.className = "";
+        result.textContent = Object.entries(rates).map(([k, rate]) => prices[k] + " " + euro(rate / 1e6)).join(" · ") +
+          (apply.disabled ? msg(". Prix déjà saisis.", ". Prices already entered.") : "");
+      }
+      return { section, update };
+    }
+
+    function modelFields(seed) {
+      const list = h("div", { class: "sub-cloud-models" });
+      const rows = [];
+      let counter = 0;
+      const add = button(msg("Ajouter un modèle", "Add a model"), () => {
+        if (rows.length >= 32) return;
+        const row = append();
+        row.panel.open = true;
+        row.fields.id.focus();
+        row.fields.id.dispatchEvent(new Event("input", { bubbles: true }));
+      }, "btn-outline", { id: "cloud-add" });
+      const section = h("section", { class: "sub-cloud-editor" }, [
+        h("h3", { text: msg("Prix par million de jetons", "Prices per million tokens") }),
+        note(msg("Achat en euros HT, vente en euros TTC. Afficher un modèle ne l’active pas dans le chat.",
+          "Purchase prices exclude VAT. Sales include VAT. Listing a model does not enable it in chat.")),
+        list, add,
+      ]);
+      function append(initial) {
+        const prefix = "model-" + counter++ + "-";
+        const field = (k, extra) => h("input", { id: "cloud-" + prefix + k, value: initial?.[k] || "",
+          autocomplete: "off", maxlength: 48, required: true, ...extra });
+        const fields = {
+          id: field("id", { disabled: !!initial, spellcheck: "false", autocapitalize: "none" }),
+          label: field("label"),
+          min_plan: select("cloud-" + prefix + "min_plan", initial?.min_plan ?? "free", Object.entries(names)),
+          enabled: h("input", { type: "checkbox", id: "cloud-" + prefix + "enabled", checked: initial?.enabled,
+            disabled: initial?.id === "bird35" }),
+        };
+        fields.min_plan.required = true;
+        for (const k of modelRates) {
+          fields[k] = amount(prefix + k, initial?.[k] ? initial[k] / 1e6 : "");
+          if (cacheRates.includes(k)) fields[k].required = false;
+        }
+        const cacheError = h("p", { class: "error", hidden: true });
+        const cache = h("details", { class: "sub-cloud-cache", open: !!initial?.cached_input_micros }, [
+          h("summary", { text: msg("Entrée en cache", "Cached input") }),
+          note(msg("Laissez les deux champs vides pour appliquer les tarifs d’entrée habituels.",
+            "Leave both fields blank to use standard input prices.")),
+          h("div", { class: "sub-fields" }, [
+            label(msg("Achat · cache", "Buy · cache"), fields.cost_cached_input_micros),
+            label(msg("Vente · cache", "Sell · cache"), fields.cached_input_micros),
+          ]), cacheError,
+        ]);
+        const calculator = rateCalculator(prefix, fields);
+        const title = h("span");
+        const description = h("span", { class: "sub-cloud-model-state" });
+        const example = h("output", { for: fields.input_micros.id + " " + fields.output_micros.id });
+        const panel = h("details", { class: "sub-cloud-model", open: !rows.length }, [
+          h("summary", {}, [title, description]),
+          h("div", { class: "sub-fields" }, [
+            label(msg("Identifiant", "ID"), fields.id), label(msg("Nom public", "Display name"), fields.label),
+            label(msg("Forfait minimum", "Minimum plan"), fields.min_plan),
+            label(msg("Achat · entrée", "Buy · input"), fields.cost_input_micros),
+            label(msg("Achat · sortie", "Buy · output"), fields.cost_output_micros),
+            label(msg("Vente · entrée", "Sell · input"), fields.input_micros),
+            label(msg("Vente · sortie", "Sell · output"), fields.output_micros),
+          ]),
+          cache, calculator.section,
+          h("div", { class: "sub-cloud-example" }, [msg("1 M en entrée hors cache et 250 000 en sortie", "1M uncached input and 250,000 output"), example]),
+          h("label", { class: "sub-cloud-toggle" }, [fields.enabled, msg("Inclure dans la grille", "Include in the price list")]),
+        ]);
+        panel.addEventListener("invalid", () => { panel.open = true; }, true);
+        const row = { fields, panel, title, description, example, cache, cacheError, calculator, saved: initial?.id };
+        rows.push(row);
+        if (!initial) panel.append(button(msg("Retirer ce nouveau modèle", "Remove this new model"), () => {
+          rows.splice(rows.indexOf(row), 1);
+          panel.remove();
+          add.disabled = rows.length >= 32;
+          add.focus();
+          list.dispatchEvent(new Event("input", { bubbles: true }));
+        }, "btn-quiet"));
+        list.append(panel);
+        add.disabled = rows.length >= 32;
+        return row;
+      }
+      seed.models.forEach(append);
+      function values() {
+        return rows.map(({ fields: f }) => ({
+          id: f.id.value.trim(), label: f.label.value.trim(), enabled: f.enabled.checked, min_plan: f.min_plan.value,
+          ...Object.fromEntries(modelRates.filter(k => !cacheRates.includes(k) || f[k].value.trim())
+            .map(k => [k, tokenRateMicros(f[k].value)])),
+        }));
+      }
+      function update(models, estimates, topup) {
+        rows.forEach(({ title, description, example, cacheError, calculator }, i) => {
+          const m = models[i], margins = estimates?.[i];
+          calculator.update(m, topup);
+          cacheError.hidden = !cacheRates.includes(modelProblem(m));
+          if (!cacheError.hidden) cacheError.textContent = msg(
+            "Saisissez les deux tarifs, positifs et au plus égaux aux tarifs d’entrée correspondants, avec six décimales au maximum.",
+            "Enter both prices, positive and no higher than their standard input prices, with up to six decimal places.");
+          title.textContent = (m.label || m.id || msg("Nouveau modèle", "New model")) +
+            (m.enabled ? msg(" · Dès ", " · From ") + names[m.min_plan] : "");
+          const total = (m.input_micros + m.output_micros / 4) / 1e6;
+          example.value = Number.isFinite(total) ? euro(total) : "—";
+          description.classList.toggle("error", !!margins && m.enabled && !margins.ok);
+          description.textContent = (!m.enabled ? msg("Masqué · ", "Hidden · ") : "") + (margins
+            ? msg("Marges entrée / sortie ", "Input / output margins ") + percent(margins.input) + " / " + percent(margins.output) +
+              (margins.cached === null ? "" : msg(" · Cache ", " · Cache ") + percent(margins.cached))
+            : msg("Marges indisponibles", "Margins unavailable"));
+        });
+      }
+      function invalid(models, showError) {
+        const used = new Set(rows.filter(row => row.saved).map(row => row.saved));
+        const names = new Set();
+        if (rows.length > 32) {
+          showError(msg("Retirez un nouveau modèle pour revenir à 32 modèles au maximum.",
+            "Remove a new model to return to at most 32 models."));
+          return true;
+        }
+        for (const [i, m] of models.entries()) {
+          const row = rows[i], duplicate = !row.saved && used.has(m.id);
+          const taken = names.has(m.label.toLowerCase());
+          const problem = duplicate ? "id" : taken ? "label" : modelProblem(m);
+          if (!problem) { used.add(m.id); names.add(m.label.toLowerCase()); continue; }
+          row.panel.open = true;
+          if (cacheRates.includes(problem)) {
+            row.cache.open = true;
+            showError(row.cacheError.textContent);
+            row.fields[problem].focus();
+            return true;
+          }
+          showError(duplicate ? msg("Identifiant déjà utilisé.", "ID already in use.") : taken
+            ? msg("Nom public déjà utilisé.", "Display name already in use.") : problem === "id"
+            ? msg("Commencez par une lettre minuscule. Utilisez des minuscules, des chiffres ou des tirets.",
+              "Start with a lowercase letter. Use lowercase letters, digits or hyphens.")
+            : problem === "label" ? msg("Utilisez des lettres, chiffres, espaces ou les caractères - . ( ) _ +.",
+              "Use letters, numbers, spaces or the characters - . ( ) _ +.")
+            : msg("Saisissez un tarif entre 0,000001 € et 100 000 € avec six décimales au maximum.",
+              "Enter a price from €0.000001 to €100,000 with up to six decimal places."));
+          row.fields[problem].focus();
+          return true;
+        }
+        return false;
+      }
+      function rebase(before, after) {
+        const local = values();
+        // A model removed elsewhere must not silently return. Keep any local edits in
+        // a new, removable row, with the quotation switched off until reviewed.
+        for (let i = rows.length - 1; i >= 0; --i) {
+          const row = rows[i];
+          if (!row.saved || after.some(m => m.id === row.saved)) continue;
+          rows.splice(i, 1);
+          row.panel.remove();
+          const [old] = local.splice(i, 1);
+          if (sameModels([old], before.filter(m => m.id === row.saved))) continue;
+          const draft = append();
+          for (const k of ["id", "label", "min_plan", ...modelRates]) draft.fields[k].value = row.fields[k].value;
+          draft.panel.open = true;
+        }
+        for (const m of after) {
+          const i = rows.findIndex(row => row.saved === m.id);
+          if (i < 0) { append(m); continue; }
+          const prev = before.find(b => b.id === m.id);
+          const f = rows[i].fields;
+          if (local[i].label === prev.label) f.label.value = m.label;
+          if (local[i].enabled === prev.enabled) f.enabled.checked = m.enabled;
+          if (local[i].min_plan === (prev.min_plan ?? "free")) f.min_plan.value = m.min_plan ?? "free";
+          const cacheEdited = cacheRates.some(k => local[i][k] !== prev[k]);
+          for (const k of modelRates) {
+            if (cacheRates.includes(k) && cacheEdited) continue;
+            if (local[i][k] === prev[k]) f[k].value = m[k] ? decimal(m[k] / 1e6) : "";
+          }
+        }
+        add.disabled = rows.length >= 32;
+      }
+      return { section, values, update, invalid, rebase };
+    }
+
+    function planFields(seed) {
+      const section = h("details", { class: "sub-access sub-cloud-plans" }, [
+        h("summary", { text: msg("Forfaits de la page À propos", "Plans on the About page") }),
+        note(msg("Le prix mensuel est fixe. Tous les modèles partagent la même enveloppe de crédits par compte. La consommation dépend du modèle et des jetons utilisés. Un crédit vaut 1 € TTC.",
+          "The monthly fee is fixed. All models share one credit allowance per account. Usage varies by model and token count. One credit is worth €1 including VAT.")),
+      ]);
+      const rows = seed.plans.map(({ id, price_cents, credit_cents, months }) => {
+        const cost = amount(id + "-price", price_cents / 100);
+        cost.disabled = id === "free";
+        const units = amount(id + "-credits", credit_cents / 100);
+        section.append(h("fieldset", { class: "sub-fields" }, [
+          h("legend", { text: names[id] }), label(msg("Prix (€)", "Price (€)"), cost), label(msg("Crédits", "Credits"), units),
+        ]));
+        if (months === 12) {
+          const annual = h("output", { for: cost.id });
+          const update = () => {
+            const cents = priceCents(cost.value);
+            annual.value = validAmount(cents) ? euro(cents * months / 100) + msg(" en une fois par an", " billed annually") : "—";
+          };
+          cost.addEventListener("input", update);
+          update();
+          section.append(annual);
+        }
+        return { id, months, cost, units };
+      });
+      section.addEventListener("invalid", () => { section.open = true; }, true);
+      function values() {
+        return rows.map(({ id, months, cost, units }) => ({
+          id, months, price_cents: priceCents(cost.value), credit_cents: priceCents(units.value),
+        }));
+      }
+      function invalid(plans, showError) {
+        for (const [i, plan] of plans.entries()) {
+          const badPrice = plan.id !== "free" && !validAmount(plan.price_cents);
+          if (!badPrice && validAmount(plan.credit_cents)) continue;
+          section.open = true;
+          showError(badPrice ? msg("Saisissez un montant de 0,01 € à 100 000 € avec deux décimales au maximum.",
+            "Enter €0.01 to €100,000 with up to two decimal places.") : msg("Saisissez de 0,01 à 100 000 crédits avec deux décimales au maximum.",
+            "Enter 0.01 to 100,000 credits with up to two decimal places."));
+          (badPrice ? rows[i].cost : rows[i].units).focus();
+          return true;
+        }
+        return false;
+      }
+      const summary = plans => plans.map(p => names[p.id] + " " + price(p.price_cents) + " · " +
+        num(p.credit_cents / 100) + msg(" crédits", " credits")).join(", ");
+      function rebase(before, after) {
+        values().forEach((p, i) => {
+          if (p.price_cents === before[i].price_cents) {
+            rows[i].cost.value = decimal(after[i].price_cents / 100);
+            rows[i].cost.dispatchEvent(new Event("input"));
+          }
+          if (p.credit_cents === before[i].credit_cents) rows[i].units.value = decimal(after[i].credit_cents / 100);
+        });
+      }
+      return { section, values, invalid, summary, rebase };
+    }
+
+    function marginPanel() {
+      const stats = h("dl", { class: "sub-cloud-stats" });
+      const warning = h("p", { class: "error", id: "cloud-warning" });
+      const section = h("section", { class: "sub-cloud-margins", "aria-live": "polite" }, [
+        h("strong", { text: msg("Marges estimées · objectif 60 %", "Estimated margins · 60% target") }), stats, warning,
+        h("details", {}, [
+          h("summary", { text: msg("Hypothèses de calcul", "Pricing assumptions") }),
+          note(msg("Le calcul retient le rapport achat / vente le plus élevé parmi les modèles inclus, en entrée, en cache ou en sortie. TVA de 20 %, frais de 2,2 % TTC et 0,25 € par paiement.",
+            "Calculations use the highest purchase-to-sale ratio across listed models for input, cached input or output. 20% VAT, fees of 2.2% on the VAT-inclusive price plus €0.25 per payment.")),
+          note(msg("À la demande, le calcul retient la recharge minimum et réserve 10 % du revenu HT à l’exploitation.",
+            "Pay-as-you-go margins assume the minimum top-up and reserve 10% of revenue excluding VAT for operations.")),
+          note(msg("Le calcul suppose tous les crédits consommés pour 900 comptes Découverte, 60 Essentiel, 30 Plus, 10 Premium et 1 Max. Les coûts mensuels hors jetons par compte sont de 0,02 €, 0,10 €, 0,50 €, 2 € et 15 €.",
+            "Plans from Discovery to Max assume full credit use and 900, 60, 30, 10 and 1 active accounts respectively. Monthly non-token costs per account are €0.02, €0.10, €0.50, €2 and €15.")),
+        ]),
+      ]);
+      function update(p, m) {
+        const metrics = [[msg("Entrée", "Input"), m?.input], [msg("Sortie", "Output"), m?.output],
+          [msg("Forfaits réunis", "All plans"), m?.portfolio]];
+        stats.replaceChildren(...metrics.map(([name, value]) => h("div", {}, [
+          h("dt", { text: name }), h("dd", { class: value < .60 ? "error" : "", text: m ? percent(value) : "—" }),
+        ])));
+        warning.hidden = !m || m.ok;
+        if (warning.hidden) return;
+        const reasons = [marginWarning];
+        for (const [i, model] of p.models.entries()) {
+          const item = m.models[i];
+          if (!model.enabled || item.ok) continue;
+          if (!Number.isFinite(item.minInput)) {
+            reasons.push(msg("Augmentez la recharge minimum.", "Increase the minimum top-up."));
+            break;
+          }
+          if (model.input_micros < item.minInput) reasons.push(model.label + msg(" · entrée minimum ", " · minimum input ") + euro(item.minInput / 1e6) + ".");
+          if (item.minCache !== null && model.cached_input_micros < item.minCache)
+            reasons.push(model.label + msg(" · entrée en cache minimum ", " · minimum cached input ") + euro(item.minCache / 1e6) + ".");
+          if (model.output_micros < item.minOutput) reasons.push(model.label + msg(" · sortie minimum ", " · minimum output ") + euro(item.minOutput / 1e6) + ".");
+        }
+        m.bundles.forEach((value, i) => { if (value < .60) reasons.push(paid[i] + " " + percent(value) + "."); });
+        if (m.portfolio < .60) reasons.push(msg("Revoyez l’ensemble des forfaits.", "Review the combined plan margins."));
+        if (p.published) reasons.push(msg("Décochez la publication pour enregistrer en privé.", "Uncheck publishing to save privately."));
+        warning.textContent = reasons.join(" ");
+      }
+      return { section, update };
+    }
+
+    function openPricing(seed, back) {
+      const { dlg, form, error, submit, actions, reject, showError, saving } = modal(title, back);
+      const models = modelFields(seed);
+      const topup = amount("topup", seed.topup_cents / 100);
+      const publish = h("input", { type: "checkbox", id: "cloud-publish", checked: seed.published });
+      const plans = planFields(seed);
+      const margins = marginPanel();
+      const review = h("div", { class: "sub-cloud-review", hidden: true });
+      const scope = msg("Tarifs indicatifs. Aucun encaissement, changement de quota ou activation de modèle.",
+        "Estimates only. No payment, quota change or model activation.");
+      form.append(models.section, label(msg("Recharge minimum (€ TTC)", "Minimum top-up (EUR incl. VAT)"), topup),
+      plans.section, margins.section,
+      h("label", { class: "sub-cloud-toggle" }, [publish, msg("Afficher tous ces tarifs sur la page À propos", "Show all these prices on the About page")]),
+      note(scope), review, error, actions);
+      function readPricing() {
+        return { published: publish.checked, models: models.values(),
+          topup_cents: priceCents(topup.value), plans: plans.values() };
+      }
+      function estimate() {
+        const p = readPricing();
+        const m = cloudMargin(p);
+        models.update(p.models, m?.models, p.topup_cents);
+        margins.update(p, m);
+      }
+      form.addEventListener("input", () => {
+        if (!submit.disabled) error.hidden = true;
+        estimate();
+      });
+      estimate();
+      let baseline = seed;
+      async function compare() {
+        saving(true);
+        const r = await call(cloudPath);
+        saving(false);
+        if (!current() || !dlg.open) return dlg.close();
+        if (r.status === 401) return reject(r);
+        if (!r.ok || !r.data?.ok || !validCloudPricing(r.data.pricing)) {
+          submit.disabled = true;
+          showError(msg("Comparaison indisponible. Votre saisie est conservée.", "Couldn’t load current prices. Your edits are still here."));
+          return;
+        }
+        // Keep local edits, but adopt concurrent changes where this form still has the old values.
+        const next = r.data.pricing;
+        models.rebase(baseline.models, next.models);
+        if (priceCents(topup.value) === baseline.topup_cents) topup.value = decimal(next.topup_cents / 100);
+        if (publish.checked === baseline.published) publish.checked = next.published;
+        plans.rebase(baseline.plans, next.plans);
+        baseline = next;
+        estimate();
+        error.hidden = true;
+        review.replaceChildren(h("strong", { text: msg("Version enregistrée", "Saved version") + " · " + publishedLabel(baseline.published) }),
+          note(rates(baseline)), note(plans.summary(baseline.plans)),
+          note(msg("Vérifiez votre saisie avant de remplacer cette version.", "Review your edits before replacing this version.")));
+        review.scrollIntoView({ block: "nearest" });
+        submit.focus();
+      }
+      form.onsubmit = async e => {
+        e.preventDefault();
+        if (!current() || submit.disabled) return;
+        const body = { version: baseline.version, ...readPricing() };
+        if (models.invalid(body.models, showError)) return;
+        if (!validAmount(body.topup_cents)) {
+          showError(msg("Saisissez une recharge entre 0,01 € et 100 000 € avec deux décimales au maximum.",
+            "Enter a top-up from €0.01 to €100,000 with up to two decimal places."));
+          return topup.focus();
+        }
+        if (plans.invalid(body.plans, showError)) return;
+        const estimate = cloudMargin(body);
+        if (!estimate) return showError(errors.invalid);
+        if (body.published && !estimate.ok) {
+          margins.update(body, estimate);
+          margins.section.scrollIntoView({ block: "center" });
+          publish.focus({ preventScroll: true });
+          return;
+        }
+        const confirmTitle = body.published ? msg("Publier les forfaits et tarifs sur la page À propos ?", "Publish plans and prices on the About page?")
+          : baseline.published ? msg("Retirer tous ces tarifs de la page À propos ?", "Remove all these prices from the About page?")
+          : msg("Remplacer le brouillon ?", "Replace the draft?");
+        if ((body.published || baseline.published || baseline !== seed) && !await askConfirm({
+          primary: true, title: confirmTitle, body: rates(body) + ". " + plans.summary(body.plans) + ". " + scope,
+          ok: body.published ? msg("Publier", "Publish") : save,
+        })) return;
+        if (!current() || !dlg.open) return dlg.close();
+        saving(true);
+        const r = await call(cloudPath, { method: "POST", body });
+        saving(false);
+        if (!current() || !dlg.open) return dlg.close();
+        if (r.status === 409) {
+          submit.disabled = true;
+          review.hidden = false;
+          review.replaceChildren(button(msg("Comparer les versions", "Compare versions"), compare));
+          showError(msg("Les tarifs ont changé. Comparez les versions avant d’enregistrer.",
+            "Prices have changed. Compare versions before saving."));
+          return;
+        }
+        const p = r.data?.pricing;
+        if (!r.ok || !r.data?.ok || !validCloudPricing(p) || p.version !== body.version + 1 || !samePlans(body.plans, p.plans) ||
+          !sameModels(body.models, p.models) || p.published !== body.published || p.topup_cents !== body.topup_cents) {
+          if (r.status === 422 && r.code === "margin") return showError(marginWarning);
+          if (r.status === 401 || r.status === 422) return reject(r);
+          return showError(msg("Enregistrement non confirmé. Votre saisie est conservée.", "Save not confirmed. Your edits are still here."));
+        }
+        dlg.close();
+        render(p, true);
+        toast(msg("Tarifs BirdCloud enregistrés.", "BirdCloud prices saved."));
+      };
+      dlg.showModal();
+    }
+    load(false);
+    return card;
+  }
+
   function dashboard() {
     const title = msg("Abonnements", "Subscriptions");
     const dashboard = h("section", { class: "sub-root", "aria-label": title });
     const newPlan = button(msg("Créer une offre", "Create plan"), e => edit(e.currentTarget), "btn-primary", { id: "sub-create" });
     const members = button(msg("Voir les comptes", "View accounts"), () => selectTab("users", true), "btn-outline", { id: "sub-accounts" });
     dashboard.append(h("header", { class: "sub-header" }, [h("h2", { text: title }), members, newPlan]),
-      trend(data.daily, data.today), h("div", {}, [
+      trend(data.daily, data.today), cloudPricing(), h("div", {}, [
         h("h3", { text: msg("Offres et limites quotidiennes", "Plans and daily limits") }),
         note(noCharge),
       ]));

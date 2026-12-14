@@ -26,6 +26,9 @@ dependencies = [
     "segno>=1.6",  # QR codes made by Bird, locally (BSD, pure Python, no dependency): birds/harness/qrmake.py
 ]
 
+[project.scripts]
+bird-agent = "birds.agent_cli:main"
+
 [project.optional-dependencies]
 data = ["datasets>=3", "huggingface_hub", "transformers>=5.2"]
 train = ["datasets>=3", "huggingface_hub", "transformers>=5.2", "torch", "peft>=0.17", "accelerate", "flash-linear-attention"]
@@ -39,7 +42,7 @@ entrypoint = "app:app"
 
 [tool.setuptools.package-data]
 birds = ["web/static/*", "web/static/demo/*", "web/static/fonts/*", "web/static/type/*", "web/demo_data/*", "web/site_probe.cjs", "harness/chat_template.jinja", "canvas/codekit/kit.css", "canvas/brand/*",
-         "canvas/codekit/templates/*/*"]
+         "canvas/codekit/templates/*/*", "canvas/codekit/LUCIDE-LICENSE", "harness/chat_template_35b.jinja"]
 
 [tool.setuptools.packages.find]
 include = ["birds*"]

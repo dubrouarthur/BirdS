@@ -63,6 +63,8 @@ class Receipt:
                    "mark": sync["mark"], "head": sync["commit"] or "", "branch": sync["branch"]}
             if ws.st.get("page_layout") in ("auto", "split"):
                 job["page_layout"] = ws.st["page_layout"]
+            if ws.st.get("max_result") is True:
+                job["max_result"] = True
             aid, version = self.canvas
             self.store.update_session(self.id, lambda row: {**row, "job": job, "aid": aid, "base": version,
                                                              "recover_after": time.time() + LEASE})
@@ -203,7 +205,10 @@ class Receipt:
             return row
         key = atelier_turn.project_key(settings.signing_secret, token)
         manager = atelier_turn.manager_for(settings)
-        target = manager.peek(self.user, key) if manager else None
+        # A sealed receipt can collect a specific result after a downgrade, never start another Max job.
+        if not manager:
+            return None
+        target = manager.peek(self.user, key, max_result=True) if job.get("max_result") is True else manager.peek(self.user, key)
         if not target or not target.ready or relay.machine_key(target.url) != job["machine"]:
             return None
         machine = Target(target.url, target.token, machine=target.url)

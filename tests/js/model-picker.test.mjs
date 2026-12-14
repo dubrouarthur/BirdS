@@ -8,6 +8,8 @@ import {
   acceptsImages,
   autoPicked,
   capabilityHints,
+  cloudOffer,
+  cloudUsage,
   effectiveModel,
   factoryRoute,
   offersThinking,
@@ -15,10 +17,73 @@ import {
   hostedModels,
   labelOf,
   modelForRequest,
+  monthlyUse,
   pickerRows,
   pickerShown,
   receiptModel,
 } from "../../birds/web/static/model-picker-data.js";
+
+const month = { month: "2026-12", percent: 42, simulation: true, version: 2 };
+const cloud = (...models) => ({ model_choice: true, model_state: "ready", cloud_usage: month, models });
+const factory = { id: "bird-35b-factory", label: "Bird Factory", local: false, available: true };
+const full = { id: "bird-35b", label: "Bird Full", available: true, default: true };
+
+test("Cloud shows the monthly percentage, including zero and the limit, without any price data", () => {
+  for (const percent of [0, 42, 100]) {
+    const value = { ...month, percent };
+    const u = cloudUsage({ cloud_usage: { ...value, amount_micros: 999 } });
+    assert.deepEqual(u, value);
+    assert.equal(monthlyUse(u, "en").percent, percent + "%");
+    assert.equal(monthlyUse(u, "fr").percent.replace(/\s/, ""), percent + "%");
+    assert.equal(monthlyUse(u, "fr").note, "Estimation");
+  }
+  for (const percent of [null, -1, 101, Infinity, "33"]) {
+    assert.equal(cloudUsage({ cloud_usage: { ...month, percent } }), null);
+  }
+  assert.equal(cloudUsage({ cloud_usage: { ...month, month: "2026-13" } }), null);
+  assert.equal(cloudUsage({ cloud_usage: { ...month, version: "2\r\n" } }).version, null);
+  const h = cloud({ ...full, rate: { input_micros: 300000 }, intensity: "higher" }, { ...factory, intensity: "high" });
+  assert.equal(pickerRows(h, "server", "fr")[0].intensity, "Consommation plus rapide");
+  assert.equal(pickerRows(h, "server", "en")[1].intensity, "High usage");
+  assert.doesNotMatch(JSON.stringify(pickerRows(h, "server")), /micros|price|€/);
+});
+
+test("a single Cloud choice stays visible and a withdrawn model requires a fresh decision", () => {
+  const h = cloud(factory);
+  assert.equal(pickerShown(h, "server"), true);
+  assert.equal(pickerShown(h, "local"), false);
+  assert.equal(effectiveModel(full.id, h, "server"), "");
+  assert.equal(factoryRoute(full.id, h, "server"), "");
+  assert.equal(factoryRoute("", h, "server"), factory.id);
+  assert.equal(factoryRoute(factory.id, h, "server"), factory.id);
+  assert.equal(modelForRequest(factory.id, h, "server"), undefined);
+  assert.equal(modelForRequest("", cloud(full), "server"), full.id);
+  assert.equal(modelForRequest(factory.id, cloud(full, factory), "server"), factory.id);
+  const a = cloudOffer("", h, "server");
+  assert.equal(a.version, 2);
+  for (const mode of ["demo", "local", "user"]) assert.equal(cloudOffer("", h, mode), null);
+  assert.equal(cloudOffer("", { ...h, cloud_usage: { ...month, percent: 55 } }, "server").key, a.key);
+  assert.notEqual(cloudOffer("", { ...h, cloud_usage: { ...month, version: 3 } }, "server").key, a.key);
+  assert.notEqual(cloudOffer("", cloud(full), "server").key, a.key);
+  for (const { id, label } of [full, factory]) {
+    assert.equal(receiptModel({ model_id: id, model_label: label, model: "private-name" }), label);
+  }
+});
+
+test("none of the explicit models can take over, even as the only available option", () => {
+  for (const [id, label] of [["gpt-oss-120b", "GPT-OSS 120B"], ["deepseek-v41-flash", "DeepSeek V4.1 Flash"],
+    ["qwen3-coder", "Qwen3 Coder"], ["qwen3-vl", "Qwen3 VL"], ["deepseek-v4-pro", "DeepSeek V4 Pro"],
+    ["mimo-v26-pro", "MiMo V2.6 Pro"]]) {
+    const h = cloud({ id, label, local: false, available: true, default: true });
+    assert.equal(effectiveModel("", h, "server"), "");
+    assert.equal(modelForRequest("", h, "server"), undefined);
+    assert.equal(modelForRequest(id, h, "server"), id);
+    assert.equal(factoryRoute(id, h, "server"), id);
+    assert.equal(receiptModel({ model_id: id, model_label: factory.label }), label);
+    assert.equal(pickerRows({ ...h, model_choice: false }, "server").length, 0);
+    assert.equal(pickerRows(h, "local").length, 0);
+  }
+});
 
 test("receipts show only Factory's public name for that turn, including saved turns", () => {
   const old = { model_label: "Bird35 Factory", model: "Qwen/Qwen4-35B-A3B" };
@@ -212,4 +277,20 @@ test("a paused Fast endpoint keeps its label without selecting a disabled 4B or 
   assert.equal(effectiveModel("", h, "local"), DEFAULT_MODEL);
   h.models[0].available = true;
   assert.equal(effectiveModel("", h, "server"), DEFAULT_MODEL);
+});
+
+test("the higher-priced hosted model requires a deliberate visible choice", () => {
+  const id = "gpt-oss-120b";
+  const gpt = { id, label: "GPT-OSS 120B", available: true, local: false,
+    capabilities: { effort: true, effort_levels: { faucon: "medium" } } };
+  const health = { model_choice: true, model_state: "ready", models: [{ ...four, available: false }, gpt] };
+  assert.notEqual(modelForRequest("", health, "server"), id);
+  assert.equal(modelForRequest(id, health, "server"), id);
+  assert.equal(factoryRoute(id, health, "server"), id);
+  assert.equal(hostedModels(health)[1].caps.effortLevels.faucon, "medium");
+  assert.equal(receiptModel({ model_id: id, model: "private-name" }), gpt.label);
+  for (const patch of [{ model_choice: false }, { bird_local: true }, { models_off: true }, { model_state: "off" }]) {
+    assert.equal(factoryRoute(id, { ...health, ...patch }, "server"), "");
+  }
+  assert.equal(factoryRoute(id, health, "local"), "");
 });

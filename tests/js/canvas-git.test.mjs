@@ -5,8 +5,63 @@ import { test } from "node:test";
 import fs from "node:fs";
 
 import * as gd from "../../birds/web/static/canvas-git-data.js";
+import { refresh } from "../../birds/web/static/canvas-git.js";
+import { state } from "../../birds/web/static/core.js";
 
 const STATIC = new URL("../../birds/web/static/", import.meta.url);
+
+test("refresh recovers missing linked assets from the pinned project, never a sibling, removed file or stale read", async t => {
+  state.prefs.lang = "fr";
+  const project = "cp_" + "1".repeat(32), head = "b".repeat(40);
+  const html = '<link href="../site.css?v=1" rel="stylesheet"><script src="/app.js"></script>' +
+    '<link href="/.env.css"><script src="../link.js"></script><script src="/big.js"></script>';
+  const doc = { kind: "code" }, page = "pages/index.html";
+  const st = { project, head, branch: "main", log: [], files: [page, "site.css", "app.js", "unrelated.css", ".env.css", "big.js", "link.js"]
+    .map(path => ({ path, kind: path === "link.js" ? "link" : "file", size: path === "big.js" ? 60001 : 60 })) };
+  const calls = [], updates = [], options = [];
+  const a = { aid: "a1", project: { id: project, head }, versions: [{ doc, bird: true }] };
+  const ctx = { a, doc: () => doc, committing: () => false, files: () => [{ name: page, text: html, lang: "html" }],
+    headers: () => ({}), save() {}, render() {}, setFiles(files, _, opts) {
+      updates.push(files);
+      options.push(opts);
+    } };
+  let latest = html, interrupt = false;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    const body = JSON.parse(init.body);
+    if (url.endsWith("/state")) return { ok: true, json: async () => st };
+    calls.push(body);
+    if (interrupt && body.paths.length > 1) a.versions.push({ doc: { manual: true } });
+    const files = body.paths.map(path => ({ path, text: path === page ? latest : "/* style */" }));
+    return { ok: true, json: async () => ({ files: [...files, { path: "unrelated.css", text: "not requested" }], head }) };
+  });
+  await refresh(ctx);
+  assert.deepEqual(calls.map(b => b.paths), [[page], [page, "site.css", "app.js"]]);
+  assert.ok(calls.every(b => b.project === project && b.rev === head));
+  assert.deepEqual(updates[0].map(f => f.name), [page, "site.css", "app.js"]);
+  assert.equal(options[0].complete, true);
+  calls.length = updates.length = 0;
+  st.head = "c".repeat(40);
+  latest = "<h1>Une page sans styles</h1>";
+  await refresh(ctx);
+  assert.deepEqual(calls.map(b => b.paths), [[page]]);
+  assert.deepEqual(updates[0].map(f => f.name), [page]);
+  calls.length = updates.length = 0;
+  st.head = "d".repeat(40);
+  st.files = st.files.filter(f => f.path !== "site.css");
+  latest = html;
+  interrupt = true;
+  await refresh(ctx);
+  assert.deepEqual(calls.map(b => b.paths), [[page], [page, "app.js"]]);
+  assert.equal(updates.length, 0);
+  assert.equal(a.project.head, "c".repeat(40));
+  a.versions.pop();
+  interrupt = false;
+  ctx.files = () => [{ name: page, text: html, lang: "html" }, { name: "site.css", text: "old", lang: "css" }];
+  await refresh(ctx);
+  assert.deepEqual(options.at(-1).removed, ["site.css"]);
+  assert.equal(options.at(-1).complete, false);
+  assert.deepEqual(updates[0].map(f => f.name), [page, "app.js"]);
+});
 
 test("a repository read never replaces a newer turn, a local edit, a pending write or a selected version", () => {
   const project = { id:"cp_test", head:"abc" }, doc = {};

@@ -2831,7 +2831,8 @@ class Agent:
                                                  set(st.get("deferred_all") or [])],
                                                 bool(getattr(self, "_canvas_ok", False)),
                                                 ctx.office, deck=agentfirst.deck_on(ctx, cfg),
-                                                docs=agentfirst.docs_on(ctx, cfg))  # fmt: skip
+                                                docs=agentfirst.docs_on(ctx, cfg),
+                                                compact_office=cfg.compact_office)  # fmt: skip
                 ctx.office_reports = [e for e in st.get("af_office") or [] if isinstance(e, dict)]
                 af_hinted, af_rounds = [str(x) for x in st.get("af_hinted") or []], int(st.get("af_rounds") or 0)
                 # the agent's step budget comes back with it (a long turn paused on a confirmation must not end
@@ -2886,7 +2887,7 @@ class Agent:
                 messages = messages[1:]
             deck_native = agentfirst.deck_on(ctx, cfg)
             docs_native = agentfirst.docs_on(ctx, cfg)
-            method = agentfirst.method(lg, deck=deck_native, docs=docs_native)
+            method = agentfirst.method(lg, deck=deck_native, docs=docs_native, compact_office=cfg.compact_office)
             messages.insert(0, {"role": "system", "content": f"{base_system}\n\n{method}"})
             messages.append({"role": "user", "content": guard.defang(user)})
             seen, queue = set(), []
@@ -2910,6 +2911,8 @@ class Agent:
             # rest are loaded by search_tools (deferred tools, never refused: a direct call loads its tool)
             _shown, deferred = agentfirst.split([t for t in self.tools if t["function"]["name"] not in routed],
                                                 deck=deck_native, docs=docs_native)  # fmt: skip
+            if cfg.compact_office:
+                deferred = []  # This restricted catalogue has no search_tools discovery step.
             # Only the HTTP caller authorizes photo transfer. A tool argument,
             # prior conversation or OCR result cannot opt a user into editing.
             from birds.harness import imagegen as image_service
@@ -2944,7 +2947,7 @@ class Agent:
                     "\n(Bird : modifie la version sélectionnée avec generate_image, edit='change'.)"
                     if lg == "fr" else "\n(Bird: edit the selected version with generate_image, edit='change'.)")
             self._meta = agentfirst.schemas(deferred, bool(getattr(self, "_canvas_ok", False)), ctx.office,
-                                            deck=deck_native, docs=docs_native)
+                                            deck=deck_native, docs=docs_native, compact_office=cfg.compact_office)
             # Only an isolated greeting. Preserve the full contract for every follow-up, attached file,
             # configured capability and approval. A mid-turn steer also restores the catalogue below.
             brief_opening = (not attached and not history and not ctx.active_draft and not ctx.knowledge
@@ -3689,7 +3692,16 @@ class Agent:
                         opener = reflex.scaffold(lvl, run.lang, "redo" if redo else "after" if run.steps else "first") \
                             if step_thinking and getattr(cfg, "scaffold", True) else ""  # fmt: skip
                         redo = False
-                        prompt = self._fit_window(messages, offered, step_thinking, turn_at, run)
+                        step_messages = messages
+                        if awaiting_batch:
+                            # No call was executed, so a strict chat server would reject an orphan tool result.
+                            # Keep this reminder on just the retry and out of the user's saved conversation.
+                            note = ("Incomplete tool batch. These calls were not executed. Send complete, corrected "
+                                    "calls for this step only. You may send one at a time. Do not repeat earlier "
+                                    "successful steps.")
+                            last = messages[-1]
+                            step_messages = [*messages[:-1], {**last, "content": last["content"] + "\n\n" + note}]
+                        prompt = self._fit_window(step_messages, offered, step_thinking, turn_at, run)
                         out, stream = self._generate(prompt + opener, step_thinking, deadline)
                         if opener:
                             got = out.get("text") or ""
@@ -3698,7 +3710,8 @@ class Agent:
                         # « length »: max_tokens ran out inside the reasoning. Closed like a spent budget, so the
                         # step still answers (before: an empty answer, « empty_output »)
                         stuck = out.get("finish_reason") in ("think_budget", "repetition", "length")
-                        if step_thinking and stuck and "</think>" not in (out.get("text") or ""):
+                        if (step_thinking and stuck and not out.get("incomplete_tool_batch")
+                                and "</think>" not in (out.get("text") or "")):
                             # the reasoning ran on, or looped, with no answer in sight: count it, then answer this
                             # step directly instead of showing nothing
                             run.usage.append(
@@ -3811,7 +3824,10 @@ class Agent:
                     }
                 )
                 step_usage, step_out = run.usage[-1], out  # this step's generation (a continued call adds its own)
-                text = out.get("text") or ""
+                # The server's native tool parser reported a broken call. Don't salvage a second
+                # representation from the accompanying prose or try to continue it on the raw route.
+                broken_native = out.get("incomplete_tool_batch")
+                text = "" if broken_native else out.get("text") or ""
                 if step_thinking and "</think>" not in text:
                     # ran out of budget while reasoning: there is no answer. A call written before the reasoning
                     # was closed is still the model's decision: only what precedes it is reasoning
@@ -3850,7 +3866,7 @@ class Agent:
                 # a call opened and never finished (cut, or unreadable), or tool markup no parser could read: never
                 # shown as the answer. « <tool_call> » named in a sentence or shown between backticks is text
                 broken = None if calls else dangling_call(content)
-                bad_batch = salvage_note == repair.INCOMPLETE_BATCH or (
+                bad_batch = broken_native or salvage_note == repair.INCOMPLETE_BATCH or (
                     (incomplete or broken is not None) and multiple_calls(parsed["content"]))
                 if broken is None and not calls and (bad_batch or incomplete or repair.RAW_CALL.match(content)):
                     broken = 0
@@ -3866,11 +3882,6 @@ class Agent:
                 if not calls and (awaiting_batch or bad_batch):
                     if not batch_retry and gen + 2 < cfg.max_steps + spare and deadline - time.monotonic() > 20:
                         batch_retry = awaiting_batch = True
-                        messages.append({"role": "assistant", "content": ""})
-                        messages.append({"role": "tool", "content": (
-                            "Incomplete tool batch. These calls were not executed. Send complete, corrected calls "
-                            "for this step only. You may send one at a time. Do not repeat earlier successful steps."
-                        )})
                         gen += 1
                         continue
                     run.stop_reason = "malformed_output"

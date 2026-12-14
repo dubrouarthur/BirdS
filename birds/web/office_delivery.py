@@ -122,9 +122,11 @@ def draft_issue(tool, info, files, workspace, lang) -> tuple[str, str] | None:
 
 def _preview(info, meta, manifest, ext, data):
     """Rebuild from the rendering of this call only. Never replay a model argument or rerun a script."""
+    from PIL import Image
+
     from birds.harness import deckrender, docrender
 
-    if not meta.get("rendered"):
+    if meta.get("rendered") is not True:
         if ext == "xlsx":
             try:
                 grid = docrender.grid_preview(data, manifest.get("lang", "fr"))
@@ -147,8 +149,12 @@ def _preview(info, meta, manifest, ext, data):
         if manifest.get("preview_keys", keys) != keys:
             return None
         images = [base64.b64decode(prev["media"][k], validate=True) for k in keys]
-        if any(not img.startswith(b"\xff\xd8\xff") for img in images):
-            return None
+        # A renderer can return a truncated scan before the preview hashes are
+        # created. Decode at reduced resolution without rewriting the images.
+        for img in images:
+            with Image.open(BytesIO(img), formats=["JPEG"]) as page:
+                page.draft("L", (128, 128))
+                page.load()
         if slides:
             result = deckrender.preview(manifest, images)
             result["total"] = total
@@ -159,7 +165,8 @@ def _preview(info, meta, manifest, ext, data):
             rebuilt = result["pages"]
         if [p["img"] for p in rebuilt] == keys:
             return result
-    except (TypeError, ValueError, KeyError, AttributeError, IndexError):
+    except (TypeError, ValueError, KeyError, AttributeError, IndexError, OSError, SyntaxError,
+            Image.DecompressionBombError):
         pass
     return None
 
@@ -194,6 +201,10 @@ def _office_info(tool, info, path, data):
             return {"issue": issue[0]}
         preview = _preview(info, meta, embedded[1], ext, data)
         safe["rendered"] = bool(preview and preview.get("rendered"))
+        # Structure checks can pass without a usable rendering. Keep the
+        # native download, but never endorse a clean visual verdict for it.
+        if ext in ("docx", "pptx") and not safe["rendered"]:
+            safe["checked"] = False
         if preview:
             out["preview"] = preview
     elif ext in ("docx", "pptx") and info.get("preview_fkey") == execute._fkey(data):

@@ -8,6 +8,7 @@ import { announce, b64ToBytes, button, download, h, icon, state, t, toast } from
 import { dialogShell } from "./conversation.js";
 import { githubAccess, startGithub } from "./github-access.js";
 import * as gd from "./canvas-git-data.js";
+import { missingWebFiles, nameLang } from "./canvas-code.js";
 import { STRINGS } from "./i18n.js";
 import { sheet } from "./lazy.js";
 
@@ -131,7 +132,7 @@ export async function refresh(ctx) {
   try {
     const st = await api(ctx, "/api/code/project/state", { project: p.id });
     if (!current() || st.project !== p.id) return;
-    if (st.head !== p.head) await reloadOpen(ctx, st, "git.committed", current);
+    if (st.head !== p.head || needsAssets(ctx, st)) await reloadOpen(ctx, st, "git.committed", current);
     else remember(ctx, st);
     ctx.render();
   } catch (e) {
@@ -144,10 +145,36 @@ async function readFiles(ctx, st, paths) {
   const media = paths.some(p => /\.(?:html?|css|js|mjs)$/i.test(p));
   const got = await api(ctx, "/api/code/project/files", { project: st.project, paths, rev: st.head, media });
   if (got.mediaWarnings?.length) toast(t("git.images.omitted"));
-  return got;
+  return { ...got, files: got.files.filter(f => paths.includes(f.path)) };
 }
 
 const sources = got => got.files.filter(f => typeof f.text === "string").map(f => ({ name: f.path, text: f.text }));
+
+// Never fetch arbitrary siblings. Only CSS and scripts linked by the HTML, present as regular files
+// in this revision of the project and within the canvas limits (birds/canvas/code.py).
+function linkedAssets(files, st, open) {
+  const missing = missingWebFiles(files);
+  if (!missing.length || open.length >= 16) return [];
+  const known = new Map(st.files.map(f => [f.path.toLowerCase(), f]));
+  const paths = [];
+  let left = 160000 - files.reduce((total, f) => total + f.text.length, 0);
+  for (const name of missing) {
+    const f = known.get(name);
+    if (!f || f.kind !== "file" || open.includes(f.path) || f.path.length > 160 ||
+        /(^|\/)\.|^(?:node_modules|tests?|__tests__|dist|build)\//.test(name) ||
+        !Number.isInteger(f.size) || f.size < 0 || f.size > Math.min(60000, left)) continue;
+    paths.push(f.path);
+    left -= f.size;
+    if (open.length + paths.length === 16) break;
+  }
+  return paths;
+}
+
+function needsAssets(ctx, st) {
+  if (!st.head || !ctx.a.versions.at(-1)?.bird) return false;
+  const files = ctx.files();
+  return linkedAssets(files, st, files.map(f => f.name)).length > 0;
+}
 
 export async function recoverMedia(ctx, rev) {
   const doc = ctx.doc();
@@ -159,19 +186,31 @@ export async function recoverMedia(ctx, rev) {
 
 async function reloadOpen(ctx, st, label, current) {
   const doc = ctx.doc();
+  const sameCommit = current && st.head && st.head === ctx.a.project.head;
   const open = ctx.files().map((f) => f.name);
   const known = new Set(st.files.map((f) => f.path));
   const paths = open.filter((p) => known.has(p));
-  const got = paths.length && await readFiles(ctx, st, paths);
+  let got = paths.length && await readFiles(ctx, st, paths);
+  if (got && current?.()) {
+    // Resolve links from the newly read HTML, never from a previous version where a file may still exist.
+    const incoming = sources(got).map(f => ({ ...f, lang: nameLang(f.name) }));
+    const linked = linkedAssets(incoming, st, open);
+    if (linked.length) got = await readFiles(ctx, st, [...paths, ...linked]);
+  }
   if (current) {
     if (!current()) return;
     remember(ctx, st);
   } else if (ctx.doc() !== doc || ctx.a.project?.head !== st.head) return;
   if (!got) return;
   const files = sources(got);
-  const same = files.every((f) => ctx.files().find((x) => x.name === f.name)?.text === f.text);
+  // An old stylesheet left in a page would still be inlined by the preview, even after its removal in Git.
+  const removed = current && ctx.a.versions.at(-1)?.bird && files.some(f => nameLang(f.name) === "html")
+    ? open.filter(p => !known.has(p) && /\.(?:css|m?js)$/i.test(p)) : [];
+  const same = !removed.length && files.every((f) => ctx.files().find((x) => x.name === f.name)?.text === f.text);
+  const complete = !!sameCommit && ctx.a.versions.at(-1)?.bird && files.length > open.length &&
+    ctx.files().every(f => files.some(x => x.name === f.name && x.text === f.text));
   if (files.length && (!same || got.media))
-    ctx.setFiles(files, t(label, { subject: st.log?.[0]?.subject || "" }).slice(0, 80), { media: got.media, same });
+    ctx.setFiles(files, t(label, { subject: st.log?.[0]?.subject || "" }).slice(0, 80), { media: got.media, same, removed, complete });
 }
 
 // ------------------------------------------------------------------ the tab
@@ -199,7 +238,7 @@ async function load(ctx) {
     const st = await api(ctx, "/api/code/project/state", { project:p.id });
     if (!active()) return;
     if (st?.project !== p.id) slot.error = true;
-    else if (st.head === p.head) slot.st = st;
+    else if (st.head === p.head && !needsAssets(ctx, st)) slot.st = st;
     else if (valid()) await reloadOpen(ctx, st, "git.committed", () => active() && valid());
   } catch (e) {
     if (active() && e.status === 404 && valid()) slot.lost = true;

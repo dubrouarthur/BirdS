@@ -308,7 +308,15 @@ def generate_image(args: dict, ctx) -> str:
         meta = {"bird": IG.META_VERSION, "id": eid, "version": version, "prompt": prompt, "negative": negative,
                 "seed": made.seed, "aspect": aspect, "title": title, "model": ep.model_label,
                 "source": ep.kind_label("en"), "date": date, "ai_generated": True, "history": history}  # fmt: skip
-        data, w, h = IG.encode(made.raw, meta)
+        data, w, h, (source_w, source_h) = IG.encode_sized(made.raw, meta)
+        if who is not None and who.on_image is not None:
+            # One validated provider output, regardless of retries, references or later local delivery failure.
+            # This private observation never enters the widget, metadata, or the model's tool result.
+            try:
+                who.on_image(IG.ImageRoute.of(ep, made.reported_units), provider=made.provider,
+                             width=source_w, height=source_h, attempts=made.attempts)
+            except Exception:  # noqa: BLE001 - analytics cannot alter the answer or reveal the observer's exception
+                pass
         name = IG.file_name(eid, version)
         _deliver(ctx, name, data)
     except IG.ImageError as e:

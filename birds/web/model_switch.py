@@ -78,7 +78,7 @@ class ModelSwitch:
             self._revision += 1
             # A cold or failed read cannot authorise external inference on behalf of the owner.
             defaults = frozenset(models.REGISTRY) if self.env is None else self.env
-            self._value = defaults - {models.BIRD_35B_FACTORY.key} if rpc is not None else self.env
+            self._value = defaults - models.EXTERNAL_KEYS if rpc is not None else self.env
 
     @property
     def shared(self) -> bool:
@@ -124,14 +124,19 @@ class ModelSwitch:
         got = self.enabled()
         return got is None or key in got
 
-    def set(self, keys: Iterable[str], *, previous: Iterable[str] | None = None) -> frozenset[str]:
+    def set(self, keys: Iterable[str], *, previous: Iterable[str] | None = None,
+            hidden: frozenset[str] = frozenset()) -> frozenset[str]:
         """Switch on exactly ``keys``, including none. Guard stale tabs without blocking chat reads."""
         with self._writers:
-            if previous is not None:
+            value = clean(keys) - hidden
+            if previous is not None or hidden:
                 current = self.enabled(fresh=True)
-                if set(previous) != (set(models.REGISTRY) if current is None else current):
+                visible = (set(models.REGISTRY) if current is None else current) - hidden
+                if previous is not None and set(previous) != visible:
                     raise SwitchConflict
-            return self._save(clean(keys))
+                if current is not None:
+                    value |= current & hidden  # retain explicit choices of other deployments
+            return self._save(value)
 
     def _save(self, value: frozenset[str]) -> frozenset[str]:
         if self.rpc is not None:

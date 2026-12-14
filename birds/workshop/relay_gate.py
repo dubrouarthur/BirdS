@@ -23,6 +23,9 @@ revisions = {
         "5153e37bc8cfb2ba8e097bbce21733d74c1bd90558d4be909aacca68acf97bed",
     "36823be1bed4248089b39cedbc1100a4c12c1eea2aa9e7ae252acdb1ea832de7":
         "448f9c089f12ddd216b99300faa0cb418789cdfc984f8476ee37d2947c5a3793",
+    # 6ad610ae: same document runner, plus the validated after_shot flag in check_request.
+    "6d5a09d1fe54d56048c0f6db62dd144f7659fae7a591bd60d37004da7e0dd386":
+        "665bae3e0eadb1af5253123ece98249b5881a66d146d5430237c2f3a83f5f729",
 }
 data = path.read_bytes()
 digest = sha256(data).hexdigest()

@@ -735,7 +735,7 @@ def build_server_backend(s: Settings) -> Backend | None:
     # the model behind BIRD_BASE_URL (BIRD_SERVED_MODEL): Bird S 4B, as always, or Bird 35B in a Bird local installed
     # with it; then its profile (template, identity, vision, autonomy, budgets) applies, exactly as on its own endpoint
     m = models.spec(getattr(s, "served_model", None))
-    if m.key == models.BIRD_35B_FACTORY.key:
+    if m.key in models.EXTERNAL_KEYS:
         raise ValueError("The provider backup cannot be used as the primary endpoint")
     client = CompletionsClient(s.base_url, s.model, s.api_key, timeout=s.max_seconds)
     config, history = harness_config(s), (s.history_tokens, s.history_msg_tokens)
@@ -1293,6 +1293,46 @@ def create_app(
             return None
         return app.state.account_of(request)
 
+    from . import cloud_pricing, cloud_usage
+
+    def cloud_offer(request):
+        if not s.cloud_metering or not hosted_cache or not (member := member_of(request)):
+            return None
+        if not hasattr(request.state, "cloud_offer"):
+            request.state.cloud_offer = cloud_pricing.account_offer(stats_rpc(), member.id)
+        return request.state.cloud_offer
+
+    app.state.cloud_offer = cloud_offer
+    cloud_names = {models_web.FACTORY: "Bird Factory", "bird-35b": "Bird Full"}
+
+    def cloud_mode():
+        return s.cloud_metering and hosted_cache and selector.choice and quota_applies("server")
+
+    def cloud_models(offer):
+        # Build from the account's routes only. Never probe a disabled or off-plan endpoint.
+        from birds.harness import models
+        rows = []
+        for key in (*cloud_names, *sorted(models_web.EXPLICIT_KEYS)):
+            if not selector.on(key) or selector.backend(key) is None:
+                continue
+            rate = offer and offer["rates"].get(cloud_usage.rate_id(key))
+            if not rate and key != models_web.FACTORY:
+                continue
+            if offer and (not rate or not offer["remaining_micros"]):
+                continue
+            why = selector.why_not(key)
+            row = models.public(models.REGISTRY[key], available=why is None, reason=why, default=False,
+                                context=getattr(selector.backend(key), "served_context", None))
+            if key in cloud_names:
+                row["label"] = cloud_names[key]
+                if not why and not any(m["default"] for m in rows):
+                    row["default"] = True
+            if rate:
+                relative = 4 * rate["input_micros"] + rate["output_micros"]
+                row["intensity"] = "standard" if relative <= 3600000 else "higher" if relative < 18000000 else "high"
+            rows.append(row)
+        return rows
+
     # sign-in with Google / Microsoft through Supabase, PKCE held here (birds/web/sso.py, docs/SSO.md); registered
     # first: with the emailed code off, its 404 for /api/auth/start and /verify takes precedence
     sso = app.state.sso = sso_mod.from_settings(s, accounts)
@@ -1484,9 +1524,26 @@ def create_app(
         cap = getattr(local, "capacity", None)
         if cap is not None:
             cap.refresh()  # the context again after a restart of the model server (background, at most every 30 s)
-        hosted_state = model_state()
         selector.local = local is not None
-        available = selector.public(hosted_state=hosted_state)
+        offer = app.state.cloud_offer(request) if cloud_mode() or selector.extra.keys() & models_web.EXPLICIT_KEYS else None
+        progress = cloud_pricing.public_usage(offer)
+        if cloud_mode():
+            unavailable = offer is None and member_of(request) is not None
+            available = [] if unavailable else cloud_models(offer)
+            if unavailable:
+                progress = {"unavailable": True}
+            if unavailable or (offer and not offer["remaining_micros"]):
+                # An unavailable plan or an exhausted allowance is not a paused model.
+                hosted_state = "ready"
+            elif not available:
+                hosted_state = "off"
+            else:
+                hosted_state = "ready" if any(m["available"] for m in available) else "down"
+        else:
+            hosted_state = model_state()
+            available = [row for row in selector.public(hosted_state=hosted_state)
+                         if row["id"] not in models_web.EXPLICIT_KEYS or
+                         (offer and offer["remaining_micros"] and row["id"] in offer["rates"])]
         # A paused primary is still the selected model. During startup name the
         # model whose waiting indicator is shown, even if a fallback is enabled.
         starting = selector.extra_starting() if hosted_state == "waking" and not local else None
@@ -1508,6 +1565,7 @@ def create_app(
             "waking_since": waking_at() if hosted_state == "waking" else None,
             # the selector's models (birds/harness/models.py): id, label, FR/EN line, available or why not
             "models": available,
+            **({"cloud_usage": progress} if progress else {}),
             # False: the priority system picks the model (models.PRIORITY), the page shows no selector
             "model_choice": bool(selector.choice or selector.local),
             # Keep the owner switch distinct from an explicit pause reported by the host.
@@ -2222,16 +2280,47 @@ def create_app(
         # the hosted model of this turn (birds/web/models_web.py): the selector's choice, checked; a confirmation or
         # a long task goes on with the model that started it (its token's binding)
         model_key, model_notice = models_web.DEFAULT, None
+        displayed = request.headers.get("x-bird-displayed-model")
+        explicit = body.model in models_web.EXPLICIT_KEYS
+        if ((explicit or displayed in models_web.EXPLICIT_KEYS)
+                and (displayed != body.model or mode != "server")):
+            raise ApiError(409, "factory_notice_required", "Select an available hosted model.")
+        managed = mode == "server" and cloud_mode()
+        offer = None
         if mode == "server":
             selector.local = getattr(app.state, "bird_local", None) is not None
-            model_key, model_notice = selector.choose(body.model)
+            if managed or explicit:
+                offer = await asyncio.to_thread(app.state.cloud_offer, request)
+            if managed:
+                model_key = body.model or models_web.FACTORY
+                if model_key not in cloud_names and not explicit:
+                    raise ApiError(409, "cloud_price_changed", "Check the models included in your plan.")
+            else:
+                model_key, model_notice = selector.choose(body.model)
+            selected = model_key
             states = [t for t in ((body.approved or body.denied or [None])[0], body.agent_slice,
                                   body.agent_plan.token if body.agent_plan is not None else None) if t]  # fmt: skip
             if states:
                 model_key = selector.bound(states[0], s.signing_secret, model_key, lambda b: binding_of(b))
+            if managed or explicit or model_key in models_web.EXPLICIT_KEYS:
+                if (selected != model_key or selector.local or model_notice
+                        or (model_key in models_web.EXPLICIT_KEYS and not explicit)):
+                    raise ApiError(409, "factory_notice_required", "Select an available hosted model.")
+                # Anonymous visitors retain only their existing, separately capped Factory trial.
+                visitor = model_key == models_web.FACTORY and not await asyncio.to_thread(member_of, request)
+                if not visitor and (not offer or not offer["remaining_micros"]
+                                    or cloud_usage.rate_id(model_key) not in offer["rates"]
+                                    or (offer.get("version") is not None and
+                                        request.headers.get("x-bird-price-version") != str(offer["version"]))):
+                    raise ApiError(409, "cloud_price_changed", "Check your monthly usage and model selection.")
+                backend = selector.for_turn(model_key, allow_fallback=False)
+                if backend is None:
+                    raise ApiError(409, "factory_notice_required", "Select an available hosted model.")
+                if body.images and not getattr(backend, "images", False):
+                    raise ApiError(422, "invalid_request", "Select an image-capable model.")
+            if not selector.on(model_key):
+                raise ApiError(503, "models_disabled", ep.explain("models_disabled", "en"))
             if model_key == models_web.FACTORY:
-                if not selector.on(model_key):
-                    raise ApiError(503, "models_disabled", ep.explain("models_disabled", "en"))
                 # The request carries the displayed route, never an assertion of consent. Older
                 # clients used the name of the banner for this header.
                 displayed = request.headers.get("x-bird-displayed-model", request.headers.get("x-bird-factory-notice"))
@@ -2460,7 +2549,7 @@ def create_app(
             repo=repo_in,
             code_owner=_code_owner(request),
             atelier_turn=(atelier_turn.bind(request, s, model_key)
-                          if mode == "server" and model_key != models_web.FACTORY else None),
+                          if mode == "server" and model_key != models_web.FACTORY and model_key not in models_web.EXPLICIT_KEYS else None),
             reflexion_levels=reflexion_levels,
             history_cap=history_cap,
             home=body.home.plain() if body.home else None,
@@ -2479,6 +2568,12 @@ def create_app(
 
         memo_turn, observed = None, False
         hosted = mode == "server" and hosted_cache and quota_applies(mode)
+        meter = None
+        # As for daily quotas, a temporary chat counts only toward the allowance.
+        # No conversation id, attachment name or message enters this receipt.
+        if s.cloud_metering and hosted and member is not None and (managed or not (body.temp or body.temporary)):
+            previous = agent_slice or resume or (agent_plan and agent_plan["payload"])
+            meter = cloud_usage.ChatMeter(member.id, getattr(backend, "model_key", None) or model_key, previous)
         # the hosted model (never Bird local, the demo or a visitor's endpoint)
         if hosted and (repeat_stats.enabled() or isinstance(getattr(server, "llm", None), answer_cache.Memo)):
             memo_turn = await asyncio.to_thread(turn_memo, body, request, member, resume, agent_plan, agent_slice,
@@ -2507,6 +2602,10 @@ def create_app(
 
         def emit(event: Event) -> None:
             nonlocal auto_checked, auto_state
+            if managed and event.get("type") == "usage" and model_key in cloud_names:
+                event = {**event, "model_label": cloud_names[model_key], "model_id": model_key}
+            if meter is not None:
+                meter.observe(event)
             if (event.get("type") == "agent_start" and member is not None and qp is not None
                     and not q_next and not q_a and not cancel.is_set()):
                 with auto_lock:
@@ -2543,13 +2642,14 @@ def create_app(
             if not cancel.is_set():
                 hand(event)
 
-        if mode == "server" and model_key != models_web.DEFAULT:
+        if mode == "server" and not managed and model_key != models_web.DEFAULT and not explicit:
             backend = selector.for_turn(model_key, emit)
         if model_notice:
             emit(models_web.notice(model_notice, body.model or models_web.DEFAULT, model_key))
 
         def sign(payload: dict) -> str:
-            return tokens.sign({**payload, "conv": conv, "bind": binding}, s.signing_secret, s.confirm_ttl)
+            link = meter.signed_fields() if meter is not None else {}
+            return tokens.sign({**payload, **link, "conv": conv, "bind": binding}, s.signing_secret, s.confirm_ttl)
 
         ctx = RunContext(
             emit,
@@ -2582,6 +2682,11 @@ def create_app(
         image_who = app.state.image_caller(request, member, upload_present=bool(images), plan=plan)
         if (images or made_in) and isinstance(last_user, str):
             image_who = images_web.for_turn(image_who, chat_request, last_user)
+
+        if meter is not None and image_who is not None:
+            from dataclasses import replace as with_callback
+
+            image_who = with_callback(image_who, on_image=meter.observe_image)
 
         def note_answering_model(value: str) -> None:
             # A turn can switch to a fallback before its first token. Only that
@@ -2635,6 +2740,9 @@ def create_app(
                 release(finished)
                 chat_streams.release(client_ip(request), slot)
                 hand(None)
+                # Replay only reads frames. Persist one estimate here, outside the user's response path.
+                if meter is not None:
+                    meter.finish(stats_rpc(), finished)
 
         def member_quota(counters) -> Event | None:
             """Never synthesize a debit or refund, nor show yesterday's counters as today's."""
@@ -2720,7 +2828,7 @@ def create_app(
                         if back:
                             if update := await asyncio.to_thread(quota_event, -back[0], -back[1]):
                                 yield _sse(update)
-                        elif sum(1 for m in body.messages if m.role == "user") == 1:
+                        elif not managed and not explicit and sum(1 for m in body.messages if m.role == "user") == 1:
                             # an admitted first turn: one title call with the hosted model (POST /api/title)
                             event = {**event, "title_ticket": title_ticket()}
                     yield _sse(share_mod.signed_event(sig_ring, apply_carbon(event, s.grid_intensity), asked))

@@ -55,6 +55,24 @@ def test_another_journey_cannot_turn_an_inert_key_into_an_after_image():
 
 
 @pytest.mark.parametrize(("expect", "verified"), [
+    ({"changed": True}, False), ({"gone": "OUVRIR  LE DEVIS"}, False),
+    ({"text": "Devis validé"}, True), ({"gone": "Brouillon"}, True),
+])
+def test_opening_a_quote_cannot_confirm_that_validation_worked(expect, verified):
+    steps = [{"do": "click", "target": "Ouvrir le devis"}, {"do": "click", "target": "Valider"}]
+    checks = preview.flow_checks({"steps": steps, "expect": expect})
+    result = _response()
+    result["accept"][0]["facts"] = {"text_changed": False, "pixels_changed": False, "animated": False}
+    result["accept"][1]["facts"].update(handlers=2, animated=False)
+    info, *_ = preview._observations(result, True, 0, 1, flow=checks)
+    meta = json.loads(info["text"])
+    assert meta["flow"] == ("passed" if verified else "inconclusive")
+    assert preview.verified_after(result, checks) is verified
+    if not verified:
+        assert "appears" in meta["control_note"] and "devis" not in info["text"].lower()
+
+
+@pytest.mark.parametrize(("expect", "verified"), [
     ({"changed": True}, False), ({"gone": "Jouer"}, False),
     ({"text": "Score 1"}, True), ({"gone": "Score 0"}, True),
 ])

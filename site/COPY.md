@@ -653,7 +653,7 @@ Surtitre (micro-label, sans pastille) : Conçu en France · Bird S 4B
 
 Léger. L’hébergement.
 
-Bird transforme vos notes en présentation, compare deux devis ou vous aide à tester une page web. Demandez une modification dans la même conversation.
+Un seul agent pour vos documents et votre code, sur BirdCloud ou chez vous. Demandez à BirdAgent d’ajouter une formule Excel. Il rouvre le classeur pour vérifier la modification.
 
 [Essayer Bird →]  ·  Notre philosophie de l’énergie → (/energie)
 
@@ -684,16 +684,22 @@ Surtitre : Liberté d’installation
 
 ## Vous choisissez *où installer* Bird.
 
-Un modèle léger se déplace facilement. Installez Bird chez vous ou dans le centre de votre choix, au plus près d’une
-énergie propre.
+Le même moteur BirdAgent fonctionne dans BirdCloud et sur votre infrastructure. Les outils disponibles dépendent de votre installation.
 
-- **Solaire** — Au plus près d’une production solaire.
-- **Hydraulique** — Près d’une centrale hydraulique.
-- **Éolien** — Au plus près d’un parc éolien.
-- **Chez vous** — Sur vos propres serveurs, sur site.
-- **Le cloud de votre choix** — Le centre de données que vous choisissez.
+- **BirdAgent avec BirdCloud**. BirdCloud héberge et gère BirdAgent pour vous, sans installation. Si l’Atelier est activé, demandez à BirdAgent de tester votre code dans un navigateur.
+- **BirdAgent sur vos serveurs**. Installez le client Python en ligne de commande. Choisissez un modèle déjà servi par vLLM ou Ollama via une API compatible OpenAI. Créez et modifiez vos fichiers Word, Excel et PowerPoint locaux.
 
-Choisissez un hébergement adapté à votre équipe.
+### Les tarifs de BirdCloud
+
+Selon votre budget, vous pourrez choisir un forfait par compte ou payer à la demande, sans abonnement.
+
+Le prix mensuel reste fixe. La part utilisée varie selon le modèle et la tâche, par exemple rédiger 5 e-mails courts ou résumer un rapport de 30 pages.
+
+### BirdModel en option pour les entreprises
+
+Nous pouvons réentraîner notre modèle phare sur vos exemples métier pour l’adapter à vos documents et à votre vocabulaire. Instance dédiée à partir de 8 € HT par heure, hors adaptation sur devis.
+
+Le client local se connecte uniquement au serveur que vous choisissez. La version compacte en ligne de commande n’inclut ni l’Atelier ni le navigateur de l’agent.
 Parler de votre installation → (si le formulaire ou le lien e-mail est disponible)
 
 ### Home — hero (EN)
@@ -704,7 +710,7 @@ Eyebrow (micro-label, no pill): Designed in France · Bird S 4B
 
 Light. Installed wherever you want.
 
-Bird turns meeting notes into slides, compares quotes and helps you test a web page. Ask for changes in the same conversation.
+One agent for documents and code, on BirdCloud or your own servers. Ask BirdAgent to add an Excel formula. It reopens the workbook to check the change.
 
 [Try Bird →]  ·  Our energy philosophy → (/en/energy)
 
@@ -733,16 +739,22 @@ Eyebrow: Freedom to install
 
 ## You choose *where to install* Bird.
 
-A light model travels easily. Install Bird on your premises or in the data centre of your choice, as close as possible
-to clean energy.
+The same BirdAgent engine runs on BirdCloud and on your own infrastructure. The tools available depend on your setup.
 
-- **Solar** — Close to solar generation.
-- **Hydro** — Next to a hydroelectric plant.
-- **Wind** — Close to a wind farm.
-- **On your premises** — On your own servers, on site.
-- **Your choice of cloud** — The data centre you pick.
+- **BirdAgent on BirdCloud**. BirdCloud hosts and manages BirdAgent for you. There’s nothing to install. With the Workshop enabled, you can ask BirdAgent to test your code in a browser.
+- **BirdAgent on your servers**. Install the Python command-line client. Choose a model already served by vLLM or Ollama through an OpenAI-compatible API. Create and edit local Word, Excel and PowerPoint files.
 
-Find a setup that fits your team.
+### BirdCloud pricing
+
+You’ll be able to choose a per-account plan or pay as you go, depending on your budget.
+
+Your monthly price stays the same. Usage depends on your model and task, whether you’re drafting 5 short emails or summarising a 30-page report.
+
+### Optional BirdModel for businesses
+
+We can retrain our flagship model on your business examples to match your documents and terminology. Dedicated instance from €8 per hour excluding VAT. Customisation is quoted separately.
+
+The local client connects only to the server you choose. The compact command-line client does not include the Workshop or the agent’s browser.
 Talk about your setup → (when the form or email link is available)
 
 ## Mission et ton — refonte éditoriale (décembre 2026) / Mission and tone — editorial redesign (December 2026)

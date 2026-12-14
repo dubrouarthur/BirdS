@@ -553,14 +553,16 @@ class Mapper:
             summary = "Playwright · 360 / 1 280 px"
             preview = ""
             if not failed:
-                # The CLI may append image descriptions after the MCP JSON. Keep
-                # one bounded count for diagnostics, never the arguments or DOM.
+                # The CLI can append image descriptions after the MCP JSON.
+                # Carry only bounded metadata, never tool text or the DOM.
                 try:
                     first = text[:8192].partition("\n")[0]
                     data = json.loads(first)
                     count = data.get("open_checks") if isinstance(data, dict) else None
                     if type(count) is int and 0 <= count <= 32:
                         info["open_checks"] = count
+                    if isinstance(data, dict) and data.get("flow") == "inconclusive" and data.get("control_note"):
+                        info["inconclusive_control"] = True
                 except (ValueError, RecursionError):
                     pass
         elif name == "todo_write":
