@@ -1395,6 +1395,7 @@ details[open] > summary > .chev {
   font-size: 0.88rem;
   color: var(--ink-2);
 }
+.pc-detail { white-space: pre-line; overflow-wrap: anywhere }
 /* « Page lue dans un navigateur » (Bird Browser): the thumbnail Bird's server made, its source under it */
 .step-browser {
   display: grid;

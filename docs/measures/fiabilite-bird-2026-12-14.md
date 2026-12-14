@@ -16,6 +16,14 @@ Un test de disponibilité du relais ne vérifie pas qu’un modèle peut lancer 
 | Perte de contenu Office | [PowerPoint](../../tests/test_birddeck_timeline_fit.py) conserve les huit diapositives du cas dense. [Excel](../../tests/test_excel_named_charts.py) vérifie les plages nommées et données des graphiques. [Word](../../tests/test_word_design.py) évite les titres isolés. | Réouverture et rendus LibreOffice sur les cas couverts. Il reste à comparer avec les applications Microsoft. |
 | Budget ignoré ou confondu avec le nombre de messages | L’admission mensuelle exige un tarif et un solde vérifiables. Les [images](../../tests/test_monthly_images.py) partagent le solde d’un même tour. La [jauge](../../tests/e2e/monthly_badge.spec.js) possède sa propre cible à côté du menu. | Le [prototype de réservation concurrente](../../tests/test_cloud_reservations_sql.py) reste hors production. Deux requêtes indépendantes peuvent encore dépasser ensemble le solde. |
 
+## Contrôles de page et erreurs JavaScript
+
+Le résultat de l’outil et le résultat de la page sont deux événements distincts. Le [compte rendu du chat](../../tests/e2e/pagecheck_steps.spec.js) distingue l’affichage seul, les mesures manquantes, une erreur constatée et des parcours réussis. Une réponse vide ne produit plus de score. Une action commencée dont le résultat est perdu reste non vérifiée.
+
+Si les deux largeurs manquent après expiration, [une seconde mesure](../../tests/test_pagecheck_recovery.py) peut avoir lieu dans le délai restant, sans images ni clics génériques. Bird garde les erreurs déjà observées. Une mesure absente ne déclenche pas à elle seule une réécriture. Une correction après le dernier rappel peut encore donner lieu à un contrôle de page supplémentaire dans le budget du tour.
+
+Sur une autre VM temporaire, la page de test avec `white` utilisé comme variable provoque une `ReferenceError`. Après avoir corrigé manuellement la valeur en chaîne dans la fixture, Chromium confirme le rendu aux deux largeurs, zéro erreur et un parcours de deux clics réussi. Les [tests du relais](../../tests/test_preview_stdio.py) vérifient que le modèle reçoit le type et l’emplacement du défaut. La capacité du modèle à le réparer sans aide reste à évaluer.
+
 ## Ce qui a été exécuté
 
 - **VM privée réelle.** Avec le gestionnaire de Bird et le profil de démarrage de l’Atelier, une VM temporaire a répondu en 12,1 s. Deux appels ont retrouvé la même machine. Une commande Python a relu le fichier écrit par la précédente. Chromium a ouvert un écran, confirmé une action et vérifié le changement du texte. Suppression vérifiée chez l’hébergeur. Identité fictive, registre en mémoire, aucun appel de modèle. Un premier essai sans le profil de relais a été refusé.

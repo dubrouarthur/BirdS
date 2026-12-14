@@ -4,7 +4,7 @@
 
 Le [plan de référence des 40 actions BirdAgent et BirdCloud](BIRDCLOUD_AGENT.md#plan-daction) rassemble les preuves, l’état de chaque action et le protocole de comparaison avec Hermes Agent et les autres agents. Conserver ses numéros lors des mises à jour. Pour chaque changement, consigner le périmètre du test, le résultat et ce qui reste à éprouver.
 
-Sur **40 actions**, 18 ont un test ciblé réussi, 12 restent partielles et 10 sont à engager. Le lot hors ligne comprend 344 scénarios réussis avec modèles simulés. Le comparatif en aveugle avec Hermes Agent reste à faire.
+Sur **40 actions**, 18 ont un test ciblé réussi, 12 restent partielles et 10 sont à engager. Le lot hors ligne comprend 350 scénarios réussis avec modèles simulés. Le comparatif en aveugle avec Hermes Agent reste à faire.
 
 - **Corrections successives** · [Résultats et limites](measures/birdcloud-2026-12-14.md#corrections-sur-plusieurs-tours). Le chat garde les scénarios web en échec au tour suivant. Les outils de l’agent signalent les styles PowerPoint manquants avant la fin du tour. Excel respecte la portée des taux de chaque feuille. Les formulaires PDF et les éléments PowerPoint restés dans la langue source sont signalés.
 - **Documents** · Les [essais sur trois tours](../tests/test_office_bench_turns.py) rouvrent Excel, Word et PowerPoint après deux corrections et contrôlent le brouillon de courriel. La note Word de décision tient sur une page, les grands tableaux conservent leurs lignes. Les titres et tableaux PowerPoint s’ajustent au contenu. [Exemples dans LibreOffice](measures/birdcloud-2026-12-14.md#graphiques-à-petites-valeurs) avec les pourcentages PowerPoint et les totaux Excel corrigés.

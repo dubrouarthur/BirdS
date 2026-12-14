@@ -343,3 +343,9 @@ agent.flux-vide	tests/test_llm_stream_progress.py::test_empty_frames_after_outpu
 agent.appel-inacheve	tests/test_llm_stream_progress.py::test_open_tool_stall_never_flushes_or_replays_the_call	Écarter un appel d’outil tronqué même si le serveur reste connecté
 pdf.passages-recopies	tests/test_translate_turn.py::test_factory_declines_full_json_with_copied_passages_across_pdf_pages	Détecter une traduction partielle même quand toutes les pages sont renvoyées
 slides.traduction-contexte	tests/test_translate_turn.py::test_same_pptx_batch_allows_contextual_translations_but_never_fills_a_copy_from_another_slide	Respecter les traductions différentes d’un même titre selon son contexte
+atelier.vm-disparue	tests/test_project_runner.py::test_stale_private_machine_is_replaced_and_rechecked_before_any_command	Revalider l’isolation avant la première commande après la perte de la machine
+web.delai-double	tests/test_pagecheck_recovery.py::test_timeout_at_both_widths_retries_measurement_once_without_replaying_clicks	Reprendre le rendu aux deux largeurs sans reproduire les clics ni perdre une erreur JavaScript
+web.verdict-incomplet	tests/test_code_path.py::test_no_measurements_do_not_invent_problems_or_mask_javascript_errors	Conserver les erreurs JavaScript sans attribuer les mesures absentes à la page
+web.rapport-vide	tests/test_acceptance_incomplete.py::test_no_measurement_has_no_score_and_no_retry	Ne pas transformer un relevé vide en un score de réussite
+web.action-incertaine	tests/test_acceptance_incomplete.py::test_missing_or_ambiguous_receipt_is_not_replayed	Ne jamais rejouer une action dont le résultat est incertain
+web.erreur-et-delai	tests/test_acceptance_incomplete.py::test_load_timeout_does_not_hide_an_actual_click_failure	Signaler un clic en échec même en présence d’une expiration de chargement

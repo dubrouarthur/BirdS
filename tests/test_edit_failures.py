@@ -494,7 +494,8 @@ def test_no_probe_on_a_page_too_heavy_for_the_checks_and_no_fact_when_the_probe_
             r = super().post(url, json=json, **kw)
             rows = r.json()["accept"]
             for row in rows[1:]:
-                row.update(ran=False, timeout=True, **{"pass": False})
+                # check_page.cjs returns before loading this page, with no observations.
+                row.update(ran=False, timeout=True, why="not run: the check's time was spent", facts={}, **{"pass": False})
             return type("R", (), {"status_code": 200, "json": staticmethod(lambda: {"ok": True, "accept": rows})})()
 
     acting = [CHECKS[0], CHECKS[2], {**CHECKS[2], "name": "Freiner"}]

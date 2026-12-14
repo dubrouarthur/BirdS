@@ -158,3 +158,27 @@ def test_explicit_dark_mode_remains_covered_and_cold_start_uses_the_retry(monkey
     assert a["dark"] and a == b and not report.ok
     report, (a, b) = run(monkeypatch, [frame(360, timed=True), frame(1280)], html=html)
     assert a["dark"] and not b["dark"] and report.ok
+
+
+@pytest.mark.parametrize("with_error", [True, False])
+def test_timeout_at_both_widths_retries_measurement_once_without_replaying_clicks(monkeypatch, with_error):
+    message = "Uncaught ReferenceError: white is not defined"
+    first = frame(360, widths={}, timed=True, shots=[], errors=[{"text": message}] if with_error else [])
+    second = frame(360, shots=[])
+    second["widths"].update(frame(1280)["widths"])
+    report, (a, b) = run(monkeypatch, [first, second], html="<h1>Paris</h1>")
+    assert a["doc"] == b["doc"] and b["widths"] == [360, 1280]
+    assert not any(b.get(k) for k in ("shot", "shots", "clicks", "dark", "accept", "after_shot"))
+    assert report.complete and report.ok is not with_error
+    if with_error:
+        assert message in report.problems()[0]
+
+
+@pytest.mark.parametrize("stop", ["time", "cancel", "revoked", ""])
+def test_empty_measurement_never_mutates_a_page_or_replays_a_partial_flow(monkeypatch, stop):
+    first = frame(360, widths={}, timed=True, shots=[], accept=[PASS[0], SKIPPED[1]])
+    report, calls = run(monkeypatch, [first, frame(360, timed=True)], checks=CHECKS, stop=stop)
+    assert len(calls) == (1 if stop else 2)
+    if not stop:
+        assert "accept" not in calls[-1] and "after_shot" not in calls[-1]
+    assert not report.complete and not report.ok and not report.problems(include_gaps=False)

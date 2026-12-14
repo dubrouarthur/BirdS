@@ -12,7 +12,28 @@ const todo = (index, items, status = "done") => ({ index, tool: "todo_write", st
 const read = (index, path, status = "done") => ({ index, tool: "project_read", status, arguments: { path }, info: P });
 const edit = (index, path, plus, minus, status = "done") => ({ index, tool: "project_edit", status, arguments: { path, message: "m" }, info: { ...P, ...(status === "done" ? { work: { kind: "edit", files: [{ path, plus, minus }] } } : {}) } });
 const run = (index, command, ok, out = "", status = "done") => ({ index, tool: "project_run", status, arguments: { command }, info: { ...P, work: { kind: "run", ok, exit: ok ? 0 : 1 }, widget: { stdout: out, stderr: "" } } });
-const check = (index, status, items = []) => ({ index, tool: "check_page", status: "done", arguments: {}, info: { ...P, pagecheck: { status, items, errors: items.length } } });
+const check = (index, status, items = []) => ({ index, tool: "check_page", status: "done", arguments: {}, info: { ...P,
+  pagecheck: { status, items, errors:items.length, rendered:true, widths:[360,1280], fits_360:true } } });
+
+test("the browser verdict follows measurements, not the tool completion flag", () => {
+  const verdict = (detail) => {
+    const s = check(0, "issues");
+    Object.assign(s.info.pagecheck,detail);
+    const summary = W.endState({steps:[s]});
+    assert.equal(W.workRows([s])[0].check.status, summary.check);
+    return summary.check;
+  };
+  const timeout = { timed_out:true, rendered:false, widths:[], fits_360:null };
+  assert.equal(verdict(timeout),"incomplete");
+  assert.equal(verdict({...timeout,errors:1}),"issues");
+  assert.equal(verdict({...timeout,click_errors:1}),"issues");
+  assert.equal(verdict({...timeout,items:[{text:"ReferenceError: init"}]}),"issues");
+  assert.equal(verdict({render_only:true}),"display");
+  assert.equal(verdict({scenarios:{total:0,passed:0,pending:0}}),"display");
+  assert.equal(verdict({scenarios:{total:2,passed:0,pending:2}}),"incomplete");
+  assert.equal(verdict({scenarios:{total:2,passed:0,pending:1}}),"issues");
+  assert.equal(verdict({status:"verified",scenarios:{total:2,passed:2,pending:0}}),"verified");
+});
 
 test("a work turn is recognised from its steps; a search turn is not", () => {
   assert.equal(W.isWorkTurn({ steps: [read(0, "a.js")] }), true);

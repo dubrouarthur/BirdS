@@ -1,8 +1,4 @@
-// The work view of a code / document turn (owner, 11/12/2026): the to-do list with its ticks, the steps grouped in
-// one line each (N readings folded, a change with its « +12 −3 », a run passed / failed with the line that says
-// why, the page check), and the end state (verified or not, files changed). The rules are in work-data.js (pure);
-// here are the elements. Built with h() only (text nodes, no style attribute: CSP); every word comes from the
-// stream's `step` events, never from the model's text.
+// Work timeline and summary. Only render structured events from work-data.js as text.
 import { h, icon, t } from "./core.js";
 import { STRINGS } from "./i18n.js";
 import * as W from "./work-data.js";
@@ -52,7 +48,7 @@ const FR = {
   "wk.row.run.running": "Lance {what}",
   "wk.row.tests": "Tests",
   "wk.row.tests.running": "Lance les tests",
-  "wk.row.check": "Page dans le navigateur",
+  "wk.row.check": "Navigateur",
   "wk.row.check.running": "Vérifie la page dans le navigateur",
   "wk.row.bg": "Tâche en arrière-plan",
   "wk.row.other": "Étape",
@@ -63,12 +59,17 @@ const FR = {
   "wk.ko.exit": "échec (code {n})",
   "wk.check.verified": "vérifiée",
   "wk.check.issues": "à revoir",
+  "wk.check.incomplete": "contrôle incomplet",
+  "wk.check.display": "affichage seul",
+  "wk.check.js": "erreur JavaScript",
+  "wk.end.incomplete": "Vérification incomplète",
+  "wk.end.display": "Affichage vérifié · parcours non vérifiés",
   "wk.check.unverified": "non vérifiée",
   "wk.plus": "{n} lignes ajoutées",
   "wk.minus": "{n} lignes retirées",
   "wk.end.title": "Bilan du travail",
   "wk.end.verified": "Vérifié dans le navigateur",
-  "wk.end.issues": "Vérifié : des points à revoir",
+  "wk.end.issues": "Points à revoir dans le navigateur",
   "wk.end.unverified": "Non vérifié dans le navigateur",
   "wk.end.stale": "Modifié après la dernière vérification",
   "wk.end.tests.ok": "Tests réussis",
@@ -148,7 +149,7 @@ const EN = {
   "wk.row.run.running": "Running {what}",
   "wk.row.tests": "Tests",
   "wk.row.tests.running": "Running the tests",
-  "wk.row.check": "Page in the browser",
+  "wk.row.check": "Browser",
   "wk.row.check.running": "Checking the page in the browser",
   "wk.row.bg": "Background task",
   "wk.row.other": "Step",
@@ -159,12 +160,17 @@ const EN = {
   "wk.ko.exit": "failed (exit {n})",
   "wk.check.verified": "verified",
   "wk.check.issues": "to review",
+  "wk.check.incomplete": "incomplete check",
+  "wk.check.display": "display only",
+  "wk.check.js": "JavaScript error",
+  "wk.end.incomplete": "Incomplete check",
+  "wk.end.display": "Display checked · user flows not verified",
   "wk.check.unverified": "not verified",
   "wk.plus": "{n} lines added",
   "wk.minus": "{n} lines removed",
   "wk.end.title": "Work summary",
   "wk.end.verified": "Verified in the browser",
-  "wk.end.issues": "Verified: points to review",
+  "wk.end.issues": "Browser issues to review",
   "wk.end.unverified": "Not verified in the browser",
   "wk.end.stale": "Changed after the last check",
   "wk.end.tests.ok": "Tests passed",
@@ -279,7 +285,7 @@ function rowParts(row) {
     return {
       ico: "eye",
       text: t(running ? "wk.row.check.running" : "wk.row.check"),
-      verdict: running || !s ? "" : t(`wk.check.${s}`),
+      verdict: running || !s ? "" : t(row.check.errors ? "wk.check.js" : `wk.check.${s}`),
       bad: s === "issues",
       good: s === "verified",
       note: row.check.error && row.check.error !== "360" ? row.check.error : "",
@@ -358,7 +364,7 @@ export function workEnd(turn) {
     end.check === "verified" && chip("is-good", "check", t("wk.end.verified")),
     end.check === "issues" && chip("is-bad", "alert", t("wk.end.issues")),
     end.check === "stale" && chip("is-quiet", "info", t("wk.end.stale")),
-    end.check === "unverified" && chip("is-quiet", "info", t("wk.end.unverified")),
+    ["unverified", "incomplete", "display"].includes(end.check) && chip("is-quiet", "info", t(`wk.end.${end.check}`)),
     end.tests && !end.tests.stale && chip(end.tests.ok ? "is-good" : "is-bad", end.tests.ok ? "check" : "alert", t(end.tests.ok ? "wk.end.tests.ok" : "wk.end.tests.ko")),
     end.tests?.stale && chip("is-quiet", "info", t("wk.end.tests.stale")),
   ].filter(Boolean);

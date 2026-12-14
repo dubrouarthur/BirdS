@@ -136,13 +136,13 @@ class PageCheck:
         return (self.complete and self.rendered is True and not self.blank and not self.errors_total
                 and not self.errors and not self.click_errors and all(self.overflow[w] <= 1 for w in WIDTHS))
 
-    def problems(self, limit: int = MAX_PROBLEMS) -> list[str]:
+    def problems(self, limit: int = MAX_PROBLEMS, *, include_gaps: bool = True) -> list[str]:
         """The facts a fix round tells the model (English, the language of its instructions): what the browser
         measured, never a guess. The page's own messages are quoted as data, cut short."""
         if not self.checked:
             return []
         out: list[str] = []
-        if self.timed_out:
+        if include_gaps and self.timed_out:
             out.append("the browser check timed out before it finished; the cause is unknown")
         for w in self.blank:
             out.append(f"at {w} px wide the page shows nothing (no text, almost no pixel drawn)")
@@ -157,7 +157,8 @@ class PageCheck:
         for w in WIDTHS:
             px = self.overflow.get(w)
             if px is None:
-                out.append(f"no complete browser measurement at {w} px")
+                if include_gaps:
+                    out.append(f"no complete browser measurement at {w} px")
             elif px > 1:
                 out.append(f"at {w} px wide the page is {px} px wider than the screen (it scrolls sideways)")
         return out[:limit]
@@ -424,19 +425,26 @@ def _unplayed(rows, checks, raw_widths) -> bool:
 
 
 def _recover_width(first, got, body, send, ctx):
-    """Keep prior evidence. Retry one missing viewport or a wholly unstarted action batch."""
+    """Keep prior evidence. Give missing measurements a single, bounded second chance."""
     actions_only = len(first.overflow) == len(WIDTHS)
+    empty = not first.overflow
     width = max(WIDTHS) if actions_only else next(w for w in WIDTHS if w not in first.overflow)
     rows = got.get("accept")
     retry = {**body, "widths": [width], "shot": width if body["shot"] == width else 0}
-    if actions_only:
+    if empty:
+        # A cold start may exhaust the wall clock before either viewport. Measure both without
+        # full-page captures, dark mode or generic clicks. Do not lose a real JS error on retry.
+        retry.update(widths=list(WIDTHS), shot=0, shots=[], dark=False, clicks=False)
+        retry.pop("after_shot", None)
+    elif actions_only:
         # The runner needs one viewport. Leave the time for actions instead of recapturing images.
         retry.update(shot=0, shots=[], dark=False, clicks=False)
     elif "shots" in body:
         retry.update(shots=[width], dark=width == 360 and body["dark"])
     checks = body.get("accept")
-    if checks and not _unplayed(rows, checks, got["widths"]):
+    if checks and not _unplayed(rows, checks, got.get("widths") or {}):
         retry.pop("accept")
+        retry.pop("after_shot", None)
     # The runner clicks generic buttons on its widest viewport, which must stay desktop.
     if width != max(WIDTHS):
         retry["clicks"] = False
@@ -449,7 +457,7 @@ def _recover_width(first, got, body, send, ctx):
         second = parse(raw, time.monotonic() - started, checks=retry.get("accept"))
     except (httpx.HTTPError, TypeError, ValueError):
         return first, rows
-    if not second.checked or set(second.overflow) != {width}:
+    if not second.checked or (not empty and set(second.overflow) != {width}):
         return first, rows
     if "accept" in retry:
         rows = raw.get("accept")
@@ -467,7 +475,8 @@ def _recover_width(first, got, body, send, ctx):
     _LOG.info("page check: recovered width=%d after timeout, retry seconds=%.1f", width, second.seconds)
     return replace(
         first, rendered=(first.rendered if actions_only else not first.blank) and second.rendered,
-        timed_out=second.timed_out, overflow=overflow, painted=second.painted | first.painted,
+        timed_out=second.timed_out or len(overflow) < len(WIDTHS),
+        overflow=overflow, painted=second.painted | first.painted,
         blank=tuple(sorted(set(first.blank + second.blank))),
         errors=(first.errors + second.errors)[:MAX_PROBLEMS], errors_total=first.errors_total + second.errors_total,
         clicks_tried=first.clicks_tried + second.clicks_tried, clicked=first.clicked + second.clicked,
@@ -558,7 +567,9 @@ def check(cfg, doc: dict, frame: tuple[str, str], *, session: str = "", shot: in
     missing_width = got.get("timed_out") is True and len(out.overflow) == 1
     missed_actions = bool(checks and len(out.overflow) == len(WIDTHS) and rows
                           and _unplayed(rows, checks, got["widths"]))
-    recovering = (interactive and not cold and (missing_width or missed_actions)
+    timed_out_before_render = (ctx is not None and out.checked and got.get("timed_out") is True
+                               and isinstance(got.get("widths"), dict) and not out.overflow)
+    recovering = (not cold and (timed_out_before_render or (interactive and (missing_width or missed_actions)))
                   and _can_check(ctx, retry=True))
     if recovering:
         out, rows = _recover_width(out, got, body, send, ctx)

@@ -662,8 +662,9 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
         inconclusive = None
         session = rn.session_of(agent.cfg, ctx)
         visual_edit = bool(extra and extra.get("visual_edit"))
+        budget = ctx if callable(getattr(ctx, "seconds_left", None)) and hasattr(ctx, "cancel") else None
         c = pagecheck.check(agent.cfg, doc, (canvas_web.FRAME_HTML, canvas_web.FRAME_CSP), session=session,
-                            shots=sees or visual_edit)  # fmt: skip
+                            shots=sees or visual_edit, ctx=budget)  # fmt: skip
         last.clear()
         last["pagecheck"] = c.card(lang)
         if not c.checked:
@@ -758,11 +759,23 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
         if not ok or omitted:
             card["status"] = "issues"
         last["pagecheck"] = dict(card)
-        st["last_page"] = {"checked": True, "ok": ok, "head": head, "problems": [*problems, *defects, *failed, *owed][:8],
+        pending_actions = bool(checks and card["scenarios"]["pending"])
+        # Missing measurements are a coverage gap, never evidence that the author should rewrite the site.
+        gaps = not c.complete or pending_actions
+        repairs = [*c.problems(8, include_gaps=False), *defects, *failed, *owed][:8]
+        st["last_page"] = {"checked": True, "ok": ok and not gaps, "head": head, "problems": repairs,
                            "accept": {**acc.as_dict(), **({"rewritten": rewritten} if rewritten else {}),
                                       **({"omitted": omitted} if omitted else {})},
                            "browser_ok": bool(c.ok and not defects),
                            "card": card}  # fmt: skip
+        if gaps and not repairs:
+            st["last_page"]["incomplete"] = True
+        if not c.complete:
+            status = ("La vérification de l’affichage est incomplète." if fr else "The display check is incomplete.")
+            if c.errors_total:
+                status += (f" Erreurs JavaScript détectées : {c.errors_total}." if fr
+                           else f" JavaScript errors observed: {c.errors_total}.")
+            st["last_page"]["coverage"] = status
         if live is not None and c.shots:
             # Only the current request holds the pixels. Neither project nor signed resume state contains them.
             live["page_preview"] = (st["last_page"], c)
@@ -777,6 +790,8 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
             lines += "\nSeen in the screenshots:" + "".join(f"\n- {x}" for x in defects)
         if not c.complete:
             text = f"{head_line}. Incomplete check. Missing measurements do not establish a page defect.{lines}"
+            if not repairs:
+                text += " Do not change the page for a missing measurement. Report the unverified parts."
         elif c.ok and not defects:
             text = f"{head_line}: it renders and fits at 360 and 1280 px, no JavaScript error."
         else:
@@ -1373,7 +1388,11 @@ def chips(project: dict, lang: str, repo=None) -> list[dict]:
                 {"label": "Explique l'erreur" if fr else "Explain the error",
                  "prompt": "Explique-moi cette erreur simplement." if fr else "Explain this error to me simply."}]  # fmt: skip
     out = []
-    if page.get("checked") and not page.get("ok"):
+    if page.get("incomplete"):
+        out.append({"label": "Reprendre la vérification" if fr else "Resume verification",
+                    "prompt": ("Vérifie les parcours restants dans le navigateur sans modifier le projet." if fr else
+                               "Check the remaining flows in the browser without changing the project.")})
+    elif page.get("checked") and not page.get("ok"):
         out.append({"label": "Corrige les problèmes restants" if fr else "Fix what is left",
                     "prompt": ("Corrige les problèmes que la vérification de la page a trouvés, puis vérifie de "
                                "nouveau." if fr else "Fix the problems the page check found, then check again.")})  # fmt: skip
@@ -1508,6 +1527,9 @@ def verified_lines(project: dict, head: str | None, lang: str, page: bool = True
                 said += (f" ; {skipped} non joué{'s' if skipped > 1 else ''} (page lourde, temps du navigateur écoulé)"
                          if fr else f"; {skipped} not played (heavy page, the browser's time was spent)")  # fmt: skip
             out.append(said + ".")
+        elif missing := (pg.get("card") or {}).get("scenarios", {}).get("pending"):
+            out.append(f"Parcours restant à vérifier dans le navigateur : {missing}." if fr else
+                        f"Browser flows still to verify: {missing}.")
         else:
             out.append("Aucune vérification d'usage jouée dans le navigateur." if fr
                        else "No usage check played in the browser.")  # fmt: skip

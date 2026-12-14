@@ -2,6 +2,7 @@
 import { fmtNum, h, icon, t } from "./core.js";
 import { sheet } from "./lazy.js";
 import { STRINGS } from "./i18n.js";
+import { browserVerdict } from "./work-data.js";
 
 const labels = {
   viewed: ["{n} images vues", "{n} images viewed"],
@@ -33,10 +34,13 @@ const labels = {
   "renders.no": ["N'affiche rien à au moins une largeur", "Shows nothing at one width at least"],
   "errors.none": ["0 erreur JavaScript", "0 JavaScript errors"],
   "errors.none.clicks": ["0 erreur JavaScript, au chargement et après {n} clic(s)", "0 JavaScript errors, on load and after {n} click(s)"],
+  error: ["1 erreur JavaScript", "1 JavaScript error"],
   errors: ["{n} erreur(s) JavaScript", "{n} JavaScript error(s)"],
   fits: ["Tient sur un écran de 360 px", "Fits a 360 px screen"],
   "fits.no": ["Dépasse de {px} px sur un écran de {w} px", "{px} px too wide on a {w} px screen"],
   partial: ["Vérification incomplète", "Incomplete check"],
+  noResult: ["L’affichage de la page reste à confirmer.", "Page rendering still needs to be confirmed."],
+  jsPartial: ["Erreur JavaScript · vérification incomplète", "JavaScript error · incomplete check"],
   renderOnly: ["Affichage testé uniquement", "Display tested only"],
   noFlows: ["Aucun parcours utilisateur vérifié", "No user flows verified"],
   flows: ["Parcours réussis {passed}/{total}", "User flows passed {passed}/{total}"],
@@ -91,10 +95,12 @@ export function pageCheckView(w) {
   const widths = [360, 1280];
   const missing = widths.filter(n => !Array.isArray(w.widths) || !w.widths.includes(n) || (n === 360 && typeof w.fits_360 !== "boolean"));
   const partial = w.timed_out || missing.length;
-  const errors = Math.max(num(w.errors), num(w.click_errors));
+  const verdict = browserVerdict(w);
+  const errors = Math.max(num(w.errors), num(w.click_errors), Array.isArray(w.items) ? w.items.length : 0);
   if (partial || w.rendered !== true || w.errors !== 0 || errors || !w.fits_360 || w.overflow_1280 > 1) {
     view.status = "issues";
-    view.title = t(partial ? "pc.partial" : "pc.title.issues");
+    view.title = t(!partial ? "pc.title.issues" : errors ? "pc.jsPartial" : "pc.partial");
+    if (partial && verdict === "incomplete") view.notes.push(t("pc.noResult"));
   }
   const join = a => a.join(` ${t("pc.and")} `);
   const row = (ok, text) => view.rows.push({ ok, text });
@@ -103,26 +109,28 @@ export function pageCheckView(w) {
   if (!partial) row(w.rendered === true, w.rendered === true ? fmt(t("pc.renders"), { widths: join(widths) }) : t("pc.renders.no"));
   // Older receipts only counted targets. Only the runner's completed clicks are evidence.
   const n = Number.isInteger(w.clicked) && w.clicked > 0 ? w.clicked : 0;
-  if (errors) row(false, fmt(t("pc.errors"), { n: errors }));
+  if (errors) row(false, errors === 1 ? t("pc.error") : fmt(t("pc.errors"), { n: errors }));
   else if (!partial && w.errors === 0) row(true, n ? fmt(t("pc.errors.none.clicks"), { n }) : t("pc.errors.none"));
   if (!missing.includes(360)) row(w.fits_360, w.fits_360 ? t("pc.fits") : fmt(t("pc.fits.no"), { px: num(w.overflow_360), w: 360 }));
   if (!missing.includes(1280) && w.overflow_1280 > 1) row(false, fmt(t("pc.fits.no"), { px: num(w.overflow_1280), w: 1280 }));
-  if (w.scenarios) {
+  if (verdict === "display") {
+    view.title = t("pc.renderOnly");
+    view.notes.push(t("pc.noFlows"));
+  } else if (w.scenarios) {
     const { total, passed, pending, rewritten = 0 } = w.scenarios;
     const valid = [total, passed, pending, rewritten].every(n => Number.isSafeInteger(n) && n >= 0) &&
       total > 0 && passed + pending <= total && rewritten <= total;
     const confirmed = valid && passed === total && !rewritten;
     if (!confirmed) {
       view.status = "issues";
-      if (!partial) view.title = t(!valid || pending ? "pc.partial" : "pc.flowIssues");
+      if (!partial && !errors) view.title = t(verdict === "incomplete" ? "pc.partial" : "pc.flowIssues");
     }
     if (valid) {
-      row(confirmed, fmt(t("pc.flows"), { passed, total }));
+      if (pending < total) row(confirmed, fmt(t("pc.flows"), { passed, total }));
       if (pending) view.notes.push(fmt(t("pc.pendingFlows"), { pending }));
       if (rewritten) view.notes.push(fmt(t("pc.changedFlows"), { n: rewritten }));
     }
   } else if (w.render_only === true) {
-    if (view.status === "verified") view.title = t("pc.renderOnly");
     view.notes.push(t("pc.noFlows"));
   }
   for (const e of (Array.isArray(w.items) ? w.items : []).slice(0, 3)) {
@@ -150,7 +158,7 @@ export function pageCheckView(w) {
     view.visual = t(w.review_state === "unavailable" ? "pc.unavailable" : "pc.skipped");
   }
   const s = Number(w.seconds);
-  view.source = fmt(t("pc.source"), { s: Number.isFinite(s) && s > 0 ? fmtNum(s, 1) : "—" });
+  if (missing.length < 2) view.source = fmt(t("pc.source"), { s: Number.isFinite(s) && s > 0 ? fmtNum(s, 1) : "—" });
   return view;
 }
 
