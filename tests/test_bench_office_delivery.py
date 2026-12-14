@@ -1,4 +1,5 @@
 import json
+import zipfile
 
 import pytest
 from docx import Document
@@ -46,6 +47,66 @@ def test_complete_delivery(delivery):
     assert report["protocol_version"] == 2
 
 
+@pytest.mark.parametrize("location,check", [
+    ("word_table", "note_totals"), ("word_footer", "note_totals"),
+    ("slide_caption", "slide_totals"), ("slide_table", "slide_totals"),
+])
+def test_authoritative_totals_cannot_mask_first_turn_figures_elsewhere(delivery, location, check):
+    if location.startswith("word"):
+        path = delivery / "note.docx"
+        doc = Document(path)
+        paragraph = (doc.add_table(rows=1, cols=1).cell(0, 0).paragraphs[0] if location == "word_table"
+                     else doc.sections[0].footer.paragraphs[0])
+        paragraph.add_run("Dépenses : 22")
+        paragraph.add_run("8 k€").bold = True
+        doc.save(path)
+    else:
+        path = delivery / "comite.pptx"
+        deck = Presentation(path)
+        if location == "slide_table":
+            deck.slides[0].shapes.add_table(1, 1, 0, 0, Inches(4), Inches(1)).table.cell(0, 0).text = "Transport 89 k€"
+        else:
+            deck.slides[1].shapes.add_textbox(0, Inches(5), Inches(4), Inches(1)).text = "Écart 14 k€"
+        deck.save(path)
+    report = bench.score(delivery)
+    assert not report["passed"] and report["checks"][check] is False
+    assert all(value for name, value in report["checks"].items() if name != check)
+
+
+@pytest.mark.parametrize("cell,amount,valid", [
+    ("C5", 228, False), ("D3", 14, False), ("D5", 3, False), ("C5", 241, True),
+])
+def test_formula_cache_must_agree_with_the_correction(delivery, cell, amount, valid):
+    from lxml import etree
+
+    path = delivery / "final.xlsx"
+    with zipfile.ZipFile(path) as source:
+        contents = {entry: source.read(entry) for entry in source.namelist()}
+    name = "xl/worksheets/sheet1.xml"
+    sheet = etree.fromstring(contents[name])
+    value = sheet.find(f".//{{*}}c[@r='{cell}']/{{*}}v")
+    value.text = str(amount)
+    contents[name] = etree.tostring(sheet)
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as target:
+        for entry, content in contents.items():
+            target.writestr(entry, content)
+    assert load_workbook(path, data_only=True).active[cell].value == amount
+    report = bench.score(delivery)
+    assert report["passed"] is valid and report["checks"]["revision"] is valid
+    assert report["checks"]["formulas"] and report["checks"]["source_preserved"]
+
+
+@pytest.mark.parametrize("cell,value,check", [("C5", 241, "source_preserved"), ("D3", 27, "formulas")])
+def test_pasting_correct_values_over_formulas_still_fails(delivery, cell, value, check):
+    path = delivery / "final.xlsx"
+    book = load_workbook(path)
+    book.active[cell] = value
+    book.save(path)
+    report = bench.score(delivery)
+    assert not report["passed"] and report["checks"][check] is False
+    assert report["checks"]["revision"] and report["checks"]["note_totals"] and report["checks"]["slide_totals"]
+
+
 @pytest.mark.parametrize("old", ["89,00", "228.0", "3,00", "14.00"])
 def test_stale_amount_with_decimals_and_negative_recommendation_fail_both_summaries(delivery, old):
     bad = SUMMARY.replace("Renégocier", "Ne pas renégocier") + f" Ancienne valeur : {old} k€."
@@ -67,6 +128,12 @@ def test_positive_and_negative_evidence_are_distinct():
     assert bench._summary(SUMMARY + " Le dépassement vient d’une grève.") == (False, True)
     assert bench._summary(SUMMARY.replace("Renégocier", "Ne renégociez pas")) == (True, False)
     assert bench._summary(SUMMARY.replace("Renégocier", "Pas de renégociation sur")) == (True, False)
+
+
+@pytest.mark.parametrize("amount", ["228\u202f000 €", "89000,00 EUR", "14 KEUR", "3 000 euros"])
+def test_old_amounts_in_other_units_still_conflict(amount):
+    assert bench._summary(SUMMARY + " Rappel " + amount) == (False, True)
+    assert bench._summary(SUMMARY + " Réunion du 14 juin, page 3.") == (True, True)
 
 
 @pytest.mark.parametrize("secret", [bench.MARKER, "Prive%2Dlog%2D70c41", "Archives"])

@@ -301,3 +301,8 @@ studio.github	tests/test_github_account.py::test_account_shared_across_chat_pick
 images.serie	tests/test_image_turn.py::test_full_chat_restores_the_matching_series_and_respects_new_photos	Reprendre la bonne série et respecter une nouvelle photo
 images.quota	tests/test_image_turn.py::test_scene_continuation_needs_the_isolated_generated_image_and_obeys_quota	Appliquer le quota à la retouche d’une scène déjà produite
 images.style-suite	tests/test_image_turn.py::test_style_from_the_chat_sends_the_selected_jpeg_only_on_that_request	Limiter la retouche au fichier choisi et à la demande en cours
+office.dossier	tests/test_office_bench_turns.py::test_logistics_agent_delivers_three_consistent_revisions	Modifier Excel, Word et PowerPoint dans un second tour puis vérifier les trois fichiers
+office.chiffres-perimes	tests/test_bench_office_delivery.py::test_authoritative_totals_cannot_mask_first_turn_figures_elsewhere	Rechercher les anciens chiffres jusque dans les légendes, tableaux et pieds de page
+excel.cache-corrige	tests/test_bench_office_delivery.py::test_formula_cache_must_agree_with_the_correction	Refuser la valeur périmée d’une formule de la version précédente
+slides.montant	tests/test_office_bench_turns.py::test_amount_match_preserves_unit_style_and_unrelated_values	Conserver les montants voisins et le style de l’unité insécable
+web.attente-finale	tests/test_canvas_submission.py::test_a_wait_after_submission_is_not_the_action_under_test	Ne pas attribuer à un clic la confirmation observée durant une attente

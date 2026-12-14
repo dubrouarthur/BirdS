@@ -380,7 +380,7 @@ def test_console_says_when_the_database_did_not_take_the_choice(capsys):
     assert '"ok": false' in capsys.readouterr().out
 
 
-def test_console_explicit_factory_opt_in_persists_without_resetting_older_choices():
+def test_console_provider_choice_persists_without_resetting_other_models():
     key = models.BIRD_35B_FACTORY.key
     fake = FakeSupabase(fixed_code="123456")
     original = [k for k in models.PRIORITY if k != key]
@@ -389,14 +389,16 @@ def test_console_explicit_factory_opt_in_persists_without_resetting_older_choice
     c = TestClient(app)
     _signed(c)
     rows = c.get("/api/admin/models").json()["models"]
-    assert [row["id"] for row in rows if row["fallback_only"]] == [key]
+    assert not any(row["fallback_only"] for row in rows)
     assert rows[-1]["id"] == key and not rows[-1]["configured"] and not rows[-1]["enabled"]
     assert [row["id"] for row in rows if row["enabled"]] == original
 
     def update(before, after):
         return c.post("/api/admin/models", json={"previous": before, "enabled": after}, headers=WRITE)
 
-    wanted = original + [key]
+    wanted = [k for k in original if k != models.BIRD_35B.key] + [key]
+    assert update(original, original + [key]).status_code == 422
+    assert fake.models_enabled == original
     assert update(original, wanted).status_code == 200
     other, _ = _admin(fake)
     assert other.state.hosted.switch.on(key) and fake.models_enabled == sorted(wanted)
@@ -410,6 +412,41 @@ def test_console_explicit_factory_opt_in_persists_without_resetting_older_choice
     assert c.get("/api/admin/models").status_code == 503
     assert update(original, wanted).status_code == 503
     assert fake.models_enabled == sorted(original)
+
+
+def test_console_reads_legacy_pair_without_waking_or_migrating_then_saves_one_route():
+    app, fake = _admin()
+    endpoint, provider = models.BIRD_35B.key, models.BIRD_35B_FACTORY.key
+    fake.models_enabled = [endpoint, provider]
+    probes = []
+    extra = {}
+    for key in (endpoint, provider):
+        llm = FakeClient([])
+        llm.health_status = llm.status = lambda k=key: probes.append(k) or "ready"
+        extra[key] = _backend(llm, key)
+    original = app.state.hosted
+    hosted = app.state.hosted = models_web.Hosted(original.default, extra, switch=original.switch)
+    with TestClient(app) as c:
+        _signed(c)
+        view = c.get("/api/admin/models").json()
+        previous = [m["id"] for m in view["models"] if m["enabled"]]
+        assert previous == fake.models_enabled == [endpoint, provider]
+        assert probes == []
+        # Also refuse an old client trying to re-enable both routes without a revision.
+        bad = c.post("/api/admin/models", headers=WRITE, json={"enabled": [provider, endpoint.upper()]})
+        assert bad.status_code == 422 and fake.models_enabled == previous
+        for selected, disabled in ((provider, endpoint), (endpoint, provider)):
+            probes.clear()
+            result = c.post("/api/admin/models", headers=WRITE,
+                            json={"previous": previous, "enabled": [selected]})
+            assert result.status_code == 200 and not probes
+            previous = [m["id"] for m in result.json()["models"] if m["enabled"]]
+            assert previous == fake.models_enabled == [selected]
+            assert hosted.choose(None) == (selected, None)
+            assert hosted.next_after(selected) is None and hosted.alternative(selected) is None
+            hosted.status[selected].note("down")
+            assert hosted.choose(None)[0] == selected and disabled not in probes
+            hosted.status[selected].note("ready")
 
 
 def test_console_without_a_database_keeps_the_choice_in_this_process():

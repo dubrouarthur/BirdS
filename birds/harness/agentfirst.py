@@ -465,7 +465,7 @@ def illustration_route(request: str) -> str:
                  r"(?:image|illustration|picture) (?:précédente|existante)|reuse|réutilise[rz]?|without generating|"
                  r"(?:do not|don['’]t) (?:generate|create)|ne (?:génère|crée)[sz]? pas)\b", text):
         return "reuse"
-    if re.search(r"\b(?:génère[sz]?|crée[sz]?|generate|create|make) (?:avec bird image |with bird image )?"
+    if re.search(r"\b(?:génère[sz]?|crée[sz]?|generate|create|make) (?:(?:avec|with) bird ?image )?"
                  r"(?:(?:une?|an?|the|l['’])\s*)?(?:(?:original|new|nouvelle) )?"
                  r"(?:illustration|image|visuel|picture|visual)\b", text):
         return "new"

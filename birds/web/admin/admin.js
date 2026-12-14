@@ -170,30 +170,32 @@ export function freshLabel(lang, row) {
 
 // --- the hosted models switched on (docs/MODELS.md « Activer les modèles »)
 
-/** The models switched on once ``id`` is turned ``on`` / off: the ids to send, in the console's order. */
+const endpoint35 = "bird-35b";
+const providers35 = "bird-35b-factory";
+const birdRoute = id => id === endpoint35 || id === providers35;
+
+/** A single Bird35B product, including when a legacy snapshot has both routes enabled. */
 export function modelsAfter(rows, id, on) {
-  return (rows || []).filter((m) => (m.id === id ? on : m.enabled)).map((m) => m.id);
+  return (rows || []).filter(m => {
+    if (birdRoute(id) && birdRoute(m.id)) return m.id === id && on;
+    return m.id === id ? on : m.enabled;
+  }).map(m => m.id);
 }
 
-/** A saved preference for an unconfigured endpoint cannot keep the chat running. */
 export function stopsAll(rows, id, on) {
-  return !on && !rows.some(m => m.id !== id && m.configured && m.enabled);
+  return !on && !rows.some(m => m.id !== id && !(birdRoute(id) && birdRoute(m.id)) && m.configured && m.enabled);
 }
 
 export function modelPrompt(rows, row, on) {
-  if (on) return row.fallback_only ? "models.backup" : null;
-  if (!row.configured) return null;
-  if (stopsAll(rows, row.id, on)) return "models.ask";
-  const remaining = rows.filter(m => m.id !== row.id && m.configured && m.enabled);
-  return !row.fallback_only && remaining.every(m => m.fallback_only) ? "models.only" : null;
+  if (on) return row.id === providers35 ? "models.route.hf" : null;
+  return row.configured && stopsAll(rows, row.id, on) ? "models.ask" : null;
 }
 
-/** The state word of a model row: switched off, no endpoint here, not answering, or answering. */
+/** State of a model row. An enabled route may still be unconfigured or unavailable. */
 export function modelStateKey(row) {
-  if (!row?.configured) return row?.fallback_only ? "models.state.missing" : "models.state.notconf";
+  if (!row?.configured) return row?.id === providers35 ? "models.state.missing" : "models.state.notconf";
   if (!row.enabled) return "models.state.off";
   if (row.reason === "down") return "models.state.down";
-  if (row.fallback_only) return "models.state.reserve";
   return "models.state.on";
 }
 
@@ -473,7 +475,7 @@ function statsView() {
 }
 
 const SHORT_TABS = new Set(["contact", "keys", "services", "vault"]);
-export const ALL_TABS = ["users", "requests", "contact", "subscriptions", "academy", "keys", "webinar", "models", "services", "caches", "vault", "ads"];
+export const ALL_TABS = ["users", "requests", "contact", "subscriptions", "academy", "keys", "webinar", "models", "images", "services", "caches", "vault", "ads"];
 
 /** The number on a tab: what waits for the owner there (requests to accept, messages not read yet). */
 export function tabBadge(id, counts = {}) {
@@ -490,6 +492,7 @@ function tabsView() {
     const selected = state.tab === id;
     const b = h("button", {
       class: "tab",
+      title: SHORT_TABS.has(id) ? t(`tab.${id}`) : null,
       role: "tab",
       type: "button",
       id: `tab-${id}`,
@@ -506,8 +509,8 @@ function tabsView() {
         }
       },
     }, [
-      // a phone gets the short label where there is one (« Clés », « Services »): six tabs fit 360 px
-      ...(SHORT_TABS.has(id) ? [h("span", { class: "tab-long", text: t(`tab.${id}`) }), h("span", { class: "tab-short", text: t(`tab.${id}.short`) })] : [h("span", { text: t(`tab.${id}`) })]),
+      // Short labels leave room for both model tabs. Keep the full label in the tooltip.
+      h("span", { text: t(`tab.${id}${SHORT_TABS.has(id) ? ".short" : ""}`) }),
       tabBadge(id, c) ? h("span", { class: "badge", text: String(tabBadge(id, c)), "aria-label": t(id === "contact" ? "msg.unread.n" : "req.pending.n", { n: tabBadge(id, c) }) }) : null,
     ]);
     list.append(b);
@@ -528,7 +531,7 @@ function tabsView() {
 }
 
 function selectTab(id, focus = false, manageModels = false) {
-  const linked = ["academy", "subscriptions"];
+  const linked = ["academy", "subscriptions", "models", "images"];
   if (linked.includes(id) || linked.includes(location.hash.slice(1)))
     history.replaceState(null, "", location.pathname + location.search + (linked.includes(id) ? "#" + id : ""));
   state.tab = id;
@@ -1170,8 +1173,6 @@ function cachesView(data) {
 
 // --- the hosted models (GET /api/admin/models; POST /api/admin/models {enabled: [...]})
 
-const endpoint35 = "bird-35b";
-const providers35 = "bird-35b-factory";
 function modelName(row) {
   if (row.id === endpoint35) return "Bird35B · Inference Endpoint";
   if (row.id === providers35) return "Bird35B · Hugging Face Inference Providers";
@@ -1209,52 +1210,58 @@ function setModel(data, row, on) {
   });
 }
 
-// Update the two independent switches together. Other models, including explicit-only ones, stay untouched.
 function providerChoice(rows) {
   const endpoint = rows.find(m => m.id === endpoint35);
   const external = rows.find(m => m.id === providers35);
-  if (!endpoint || !external) return null;
-  const current = endpoint.enabled ? (external.enabled ? "auto" : "endpoint") : (external.enabled ? "hf" : "off");
-  const modes = [
-    ["endpoint", "Inference Endpoint", !endpoint.configured],
-    ["auto", t("models.route.auto"), !endpoint.configured || !external.configured],
-    ["hf", "Hugging Face Inference Providers", !external.configured],
-  ];
-  if (current === "off") modes.unshift(["off", t("models.route.off"), true]);
-  const select = h("select", { id: "model-provider", "aria-describedby": "provider-help" },
-    modes.map(([value, text, disabled]) => h("option", { value, text, disabled, selected: current === value })));
+  if (!endpoint && !external) return null;
+  const active = rows.filter(m => birdRoute(m.id) && m.enabled);
+  const mixed = active.length === 2;
+  const current = mixed || !active.length ? "" : active[0] === endpoint ? "endpoint" : "hf";
+  const select = h("select", { id:"model-provider", "aria-label":t("models.route.label"), "aria-describedby":"provider-help" }, [
+    mixed && h("option", { value:"", text:t("models.route.choose"), disabled:true, hidden:true }),
+    h("option", { value:"endpoint", text:"Inference Endpoint", disabled:!endpoint?.configured }),
+    h("option", { value:"hf", text:"Hugging Face", disabled:!external?.configured }),
+  ]);
   const apply = h("button", { id:"model-apply", type:"button", class:"btn btn-primary",
-    text: t("models.route.apply"), disabled: true });
-  select.onchange = () => { apply.disabled = select.value === current || select.selectedOptions[0].disabled; };
-  apply.onclick = async () => {
-    if (changingModel || apply.disabled) return;
-    const mode = select.value;
-    const enabled = rows.filter(m => {
-      if (m.id === endpoint35) return mode === "auto" || mode === "endpoint";
-      if (m.id === providers35) return mode === "auto" || mode === "hf";
-      return m.enabled;
-    }).map(m => m.id);
-    select.disabled = true;
+    text:t(active.length ? "models.route.apply" : "models.route.activate") });
+  const pause = h("button", { id:"model-pause", type:"button", class:"btn btn-outline",
+    text:t("models.route.pause"), hidden:!active.length });
+  const reset = () => {
+    // A previous double selection needs explicit resolution, never silently keep or charge either provider.
+    select.value = mixed ? "" : current || (endpoint?.configured ? "endpoint" : "hf");
+    select.disabled = !endpoint?.configured && !external?.configured;
+    pause.disabled = false;
+    select.onchange();
+  };
+  select.onchange = () => {
+    apply.disabled = !select.value || select.value === current || select.selectedOptions[0].disabled;
+  };
+  async function change(on) {
+    if (changingModel || (on && apply.disabled)) return;
+    const target = on ? (select.value === "hf" ? external : endpoint) : active.find(m => m.configured) || active[0];
+    if (!target || (on && !target.configured)) return;
+    select.disabled = pause.disabled = apply.disabled = true;
     try {
-      await saveModels(rows, enabled, {
-        prompt: mode === "hf" ? "models.route.hf" : mode === "auto" ? "models.backup" : null,
-        primary: true, focus: select.id, done: t("models.route.saved"),
+      await saveModels(rows, modelsAfter(rows, target.id, on), {
+        prompt:modelPrompt(rows, target, on), primary:on, focus:select.id,
+        done:on ? t("models.route.saved") : t("models.done.off", { name:"Bird35B" }),
       });
     } finally {
-      if (select.isConnected) {
-        select.value = current;
-        select.disabled = false;
-        apply.disabled = true;
-        select.focus();
-      }
+      if (select.isConnected) { reset(); select.focus(); }
     }
-  };
-  const others = rows.filter(m => m.enabled && m.configured && m.id !== endpoint35 && m.id !== providers35 &&
-    (external.priority == null || m.priority < external.priority)).map(m => m.label);
-  return h("div", { class:"model-provider" }, [
-    h("label", { for:select.id, text:t("models.route.label") }),
-    select, apply,
-    h("p", { class:"muted model-line", id:"provider-help", text:t("models.route.help") +
+  }
+  apply.onclick = () => change(true);
+  pause.onclick = () => change(false);
+  reset();
+  const others = rows.filter(m => m.enabled && m.configured && !birdRoute(m.id)).map(m => m.label);
+  return h("section", { class:"model-provider", "aria-labelledby":"provider-title" }, [
+    h("div", { class:"model-top" }, [
+      h("h2", { id:"provider-title", text:"Bird35B" }),
+      h("span", { class:"badge badge-soft", text:t(mixed ? "models.route.mixed" :
+        active.length ? modelStateKey(active[0]) : "models.state.off") }),
+    ]),
+    h("div", { class:"model-route-actions" }, [select, apply, pause]),
+    h("p", { class:"muted model-line", id:"provider-help", text:t(mixed ? "models.route.resolve" : "models.route.help") +
       (others.length ? " " + t("models.route.others", { names:others.join(", ") }) : "") }),
   ]);
 }
@@ -1343,12 +1350,49 @@ function agentSystemsSection(data) {
   ]);
 }
 
+function imageProfiles(result) {
+  const data = result.ok && result.data;
+  const rows = Array.isArray(data?.endpoints) ? data.endpoints : [];
+  const active = rows.find(row => row.id === data.active);
+  const known = data && Array.isArray(data.endpoints) && data.reachable !== false;
+  const ep = known && (active || rows.find(row => row.default) || rows[0]);
+  const kind = data?.kinds?.find(k => k.id === ep?.kind);
+  const supplier = ep && [kind?.[state.lang] || ep.kind, ep.provider].filter(Boolean).join(" · ");
+  const amount = new Intl.NumberFormat(state.lang === "en" ? "en-GB" : "fr-FR", { maximumFractionDigits:6 });
+  const price = (key, prefix) => {
+    const cost = prefix + "cost_micros", credits = prefix + "price_micros";
+    const auto = ep[cost] == null && ep[credits] == null;
+    const source = auto ? ep.rate_defaults : ep;
+    const valid = [cost, credits].every(k => Number.isSafeInteger(source?.[k]) && source[k] > 0);
+    return h("div", {}, [
+      h("dt", { text:t(key) }),
+      h("dd", {}, [valid ? amount.format(source[cost] / 1e6) + " € · " + amount.format(source[credits] / 1e6)
+        : t("models.imageUnset"), valid && auto && h("span", { class:"badge badge-soft", text:t("models.imageAuto") })]),
+    ]);
+  };
+  return h("section", { class:"model-box model-images", "aria-labelledby":"image-model-heading" }, [
+    h("div", { class:"model-top" }, [
+      h("h2", { id:"image-model-heading", text:"birdimage" }),
+      h("span", { class:"badge badge-soft", text:t(!known ? "models.imageUnavailable" :
+        active ? "models.state.on" : "models.imageOff") }),
+    ]),
+    ep && h("p", { class:"model-line", text:supplier }),
+    h("p", { class:"muted model-line", text:t("models.imageAccess") }),
+    ep && h("dl", { class:"model-image-prices" }, [price("models.imageGen", ""), price("models.imageEdit", "edit_")]),
+    ep && h("p", { class:"muted model-line", text:t("models.imageCost") + (ep.rate_defaults &&
+      (ep.cost_micros == null && ep.rate_defaults.cost_micros || ep.edit_cost_micros == null && ep.rate_defaults.edit_cost_micros)
+      ? " · " + t("models.imageDefault") : "") }),
+    h("a", { id:"manage-image-models", class:"btn btn-outline", href:"/admin/images", text:t("models.imageRates") }),
+  ]);
+}
+
 function modelsView(data) {
   const rows = data.models || [];
   const notes = [];
   if (data.all_off) notes.push(h("p", { class: "note", role: "status", text: t("models.alloff") }));
   if (!data.shared) notes.push(h("p", { class: "note", text: t("models.noshared") }));
-  const cards = rows.map((m, i) => {
+  const mixed = rows.filter(m => birdRoute(m.id) && m.enabled).length > 1;
+  const cards = rows.filter(m => !birdRoute(m.id)).map((m, i) => {
     const desc = `model-desc-${m.id}`;
     const sw = h("button", {
       id: `model-switch-${m.id}`,
@@ -1357,35 +1401,28 @@ function modelsView(data) {
       role: "switch",
       "aria-checked": m.enabled ? "true" : "false",
       "aria-label": t("models.switch", { name: modelName(m) }),
-      "aria-describedby": m.fallback_only ? desc + " " + desc + "-policy" : desc,
-      disabled: !m.fallback_only && !m.configured && !m.enabled,
+      "aria-describedby": desc,
+      disabled: mixed || (!m.configured && !m.enabled),
       onclick: () => setModel(data, m, !m.enabled),
     }, h("span", { class: "switch-knob", "aria-hidden": "true" }));
-    return h("li", { class: `model-card${m.enabled ? "" : " is-off"}${m.fallback_only ? " model-backup" : ""}` }, [
+    return h("li", { class: `model-card${m.enabled ? "" : " is-off"}` }, [
       h("div", { class: "model-main" }, [
         h("div", { class: "model-top" }, [
           h("strong", { class: "model-name", text: modelName(m) }),
-          h("span", { class: "badge badge-soft", text: m.fallback_only ? t("models.fallback") : t("models.priority", { n: i + 1 }) }),
+          h("span", { class: "badge badge-soft", text: t("models.priority", { n: (m.priority ?? i) + 1 }) }),
         ]),
-        !m.fallback_only && h("p", { class: "muted model-line", text: m.description?.[state.lang] || m.description?.fr || "" }),
+        h("p", { class: "muted model-line", text: m.description?.[state.lang] || m.description?.fr || "" }),
         h("p", { id: desc, class: `model-state is-${modelStateKey(m).split(".").pop()}` }, [
           h("span", { class: "model-dot", "aria-hidden": "true" }),
           h("span", { text: t(modelStateKey(m)) }),
         ]),
       ]),
       sw,
-      m.fallback_only && h("p", { id: desc + "-policy", class: "muted model-line", text: t("models.disclosure") }),
     ]);
   });
   return [
     h("p", { class: "muted svc-intro", text: t("models.intro", { s: data.check_s || 30 }) }),
     ...notes,
-    providerChoice(rows),
-    h("div", { class:"row-tools models-links" }, [
-      h("button", { id:"manage-cloud-models", type:"button", class:"btn btn-outline", "aria-haspopup":"dialog",
-        text:t("models.manage"), onclick: () => selectTab("subscriptions", true, true) }),
-      h("a", { id:"manage-image-models", class:"btn btn-quiet", href:"/admin/images", text:t("models.imageRates") }),
-    ]),
     h("ul", { class: "model-list", "aria-label": t("tab.models") }, cards),
     h("p", { class: "muted cache-foot", text: t("models.foot") }),
   ];
@@ -1751,12 +1788,13 @@ async function refreshOverview() {
 }
 
 let loadSeq = 0;
-async function loadCatalogue(panel, seq) {
-  const [module, response] = await Promise.all([import("./subscriptions.js").catch(() => null), call("/api/admin/subscriptions")]);
+async function loadCatalogue(panel, seq, profilesOnly = false) {
+  const [module, response] = await Promise.all([import("./subscriptions.js").catch(() => null),
+    profilesOnly ? null : call("/api/admin/subscriptions")]);
   const current = () => seq === loadSeq && panel.isConnected;
-  if (!module || !response.ok || !response.data?.ok || !Array.isArray(response.data.plans) || !current())
-    return { error: response.ok ? { status: 503 } : response };
-  return { catalogue: module.subscriptions(response.data, {
+  if (!module || !current() || (!profilesOnly && (!response.ok || !response.data?.ok || !Array.isArray(response.data.plans))))
+    return { error: !response || response.ok ? { status: 503 } : response };
+  return { catalogue: module.subscriptions(response?.data, {
     h, call, toast, failed, askConfirm, selectTab, shortDate, monthlyCredits, current, lang: state.lang,
     refresh(keepFocus) {
       if (!current()) return;
@@ -1815,13 +1853,20 @@ async function loadPanel({ keepFocus, manageModels } = {}) {
     if (!r.ok) return panelError(panel, r);
     parts = cachesView(r.data);
   } else if (tab === "models") {
-    const [r, g, quality] = await Promise.all([call("/api/admin/models"), call("/api/admin/agent-systems"),
-      import("./quality.js").catch(() => null)]);
+    const [r, g, quality, profiles] = await Promise.all([call("/api/admin/models"), call("/api/admin/agent-systems"),
+      import("./quality.js").catch(() => null), loadCatalogue(panel, seq, true)]);
     if (seq !== loadSeq) return;
     if (!r.ok) return panelError(panel, r);
-    parts = modelsView(r.data);
+    const pricing = h("button", { id:"manage-cloud-models", type:"button", class:"btn btn-outline", "aria-haspopup":"dialog",
+      text:t("models.manage"), onclick: () => selectTab("subscriptions", true, true) });
+    parts = [providerChoice(r.data.models || []), profiles.catalogue?.profiles(pricing) || pricing, ...modelsView(r.data)];
     if (quality) parts.push(quality.qualityView(h, state.lang));
     if (g.ok) parts.push(agentSystemsSection(g.data));
+  } else if (tab === "images") {
+    const images = await call("/api/admin/images");
+    if (seq !== loadSeq) return;
+    if (images.status === 401) return panelError(panel, images);
+    parts = [imageProfiles(images)];
   } else if (tab === "vault") {
     const r = await call("/api/admin/vault");
     if (seq !== loadSeq) return;
@@ -1893,7 +1938,7 @@ function render(manageModels = false) {
     tabsView(),
     h("div", { id: "panel", class: "panel", role: "tabpanel", "aria-labelledby": `tab-${state.tab}`, tabindex: "0" }),
   );
-  if (["academy", "subscriptions"].includes(state.tab))
+  if (["academy", "subscriptions", "models", "images"].includes(state.tab))
     document.getElementById("tab-" + state.tab)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   loadPanel({ manageModels: manageModels === true });
 }
@@ -1917,7 +1962,7 @@ async function boot() {
 }
 
 if (typeof document !== "undefined" && document.getElementById("main")) {
-  if (["#academy", "#subscriptions"].includes(location.hash)) state.tab = location.hash.slice(1);
+  if (["#academy", "#subscriptions", "#models", "#images"].includes(location.hash)) state.tab = location.hash.slice(1);
   setLang(document.documentElement.lang === "en" ? "en" : "fr");
   document.getElementById("btn-lang").addEventListener("click", () => {
     setLang(state.lang === "fr" ? "en" : "fr");

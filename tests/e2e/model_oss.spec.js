@@ -113,7 +113,12 @@ async function check(browser, lang, width, colorScheme, target) {
     const hint = item.locator(".rf-opt-hint");
     const more = lang === "fr" ? "Consommation plus rapide" : "Uses your allowance faster";
     const high = lang === "fr" ? "Consommation élevée" : "High usage";
-    const specialty = extension ? target.description[lang] : target === external[0]
+    const providers = /Hugging\s*Face|Inference Providers?|OVH(?:cloud)?/i;
+    assert.doesNotMatch(await menu.textContent(), providers); // Includes collapsed details.
+    const expected = lang === "fr" ? "Voit les images · Réflexion" : "Sees images · Reasoning";
+    const capability = target.capabilities.effort ? expected + (lang === "fr" ? " approfondie" : "") : expected;
+    const summary = lang === "en" && target.capabilities.effort ? "Sees images · Deep reasoning" : capability;
+    const specialty = extension ? (target.summary || summary) : target === external[0]
       ? (lang === "fr" ? "Raisonnement et outils" : "Reasoning and tools")
       : (lang === "fr" ? "Textes longs et images" : "Long documents and images");
     assert.equal(await hint.innerText(), specialty + " · " + (target.intensity === "higher" ? more : high));
@@ -139,14 +144,20 @@ async function check(browser, lang, width, colorScheme, target) {
     await menu.waitFor({ state: "hidden" });
     assert.equal(await picker.getAttribute("data-model"), id);
     assert.ok((await picker.getAttribute("aria-label")).includes(label));
+    assert.doesNotMatch(await picker.getAttribute("aria-label"), providers);
+    assert.doesNotMatch(await picker.textContent(), providers);
     if (!phone) assert.ok(await picker.evaluate(el => document.activeElement === el));
     assert.equal(await input.inputValue(), prompt);
     assert.equal(sent.length, 0);
     await shot("selected");
     const visible = picker.locator(phone ? ".md-pill-short" : ".md-pill-name");
     assert.equal(await visible.innerText(), phone ? short : label);
-    assert.ok(await visible.evaluate(el => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth + 1),
-      "The selected model name must not be truncated");
+    assert.ok(await visible.evaluate(async el => {
+      await document.fonts.ready;
+      const name = document.createRange();
+      name.selectNodeContents(el);
+      return el.clientWidth > 0 && name.getBoundingClientRect().width <= el.getBoundingClientRect().width;
+    }), "The selected model name must not be truncated, even by a fraction of a pixel");
     if (phone) await page.locator("#btn-send").tap();
     else await input.press("Control+Enter");
     await page.waitForSelector("#conversation:not(.is-busy) .turn-bird .md");
@@ -254,10 +265,16 @@ async function check(browser, lang, width, colorScheme, target) {
           effort: true, effort_levels: { colibri: "minimal", faucon: "medium", albatros: "max" }, tools: true },
       });
     }
-    for (const [lang, provider, label] of [["fr", "Hugging Face Inference Providers", "Atlas"], ["en", "OVHcloud AI Endpoints", "Aster"]]) {
+    for (const [lang, provider, label, short] of [
+      ["fr", "Hugging Face Inference Providers", "Qwen3-Coder-30B-A3B-Instruct", "Qwen 30B"],
+      ["en", "OVHcloud AI Endpoints", "Mistral Small 3.2 24B Instruct", "Mistral24B"],
+      ["fr", "", "GPT-OSS-20B", "OSS 20B"],
+    ]) {
       await check(browser, lang, 320, lang === "fr" ? "dark" : "light", {
-        id: "ext-" + label.toLowerCase(), label, short: label, available: true, local: false,
-        description: { fr: "Modèle externe via " + provider, en: "External model via " + provider }, intensity: "high",
+        id: "ext-" + label.toLowerCase().replace(/[^a-z0-9]/g, "-"), label, short, available: true, local: false,
+        description: provider ? { fr: "Modèle externe via " + provider, en: "External model via " + provider }
+          : { fr: "Raisonnement et outils", en: "Reasoning and tools" },
+        summary: provider ? "" : "Raisonnement et outils", intensity: "high",
         capabilities: { images: "native", context_tokens: 65536, thinking: true, tools: true },
       });
     }

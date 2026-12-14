@@ -27,6 +27,27 @@ _PROVIDERS = {
 _BASE_BY_SECRET = {name: origin for _, name, origin, _ in _PROVIDERS.values()}
 _INKLING = "thinkingmachines/Inkling-2-Small:cloudflare"
 _INKLING_ID = "ext-inkling-2-small"
+# Exact, reviewed bindings for the shared BirdCloud HF credential. A custom catalogue
+# entry (including a changed provider suffix) always needs its own provider setting.
+_SHARED_HF = {
+    _INKLING_ID: _INKLING,
+    "ext-qwen35-9b": "Qwen/Qwen3.5-9B:deepinfra",
+    "ext-oss-20b": "openai/gpt-oss-20b:deepinfra",
+    "ext-oss-120b": "openai/gpt-oss-120b:deepinfra",
+    "ext-qwen-coder-next": "Qwen/Qwen3-Coder-Next:parasail",
+    "ext-qwen38-27b": "Qwen/Qwen3.8-27B:deepinfra",
+    "ext-qwen-vl-235b": "Qwen/Qwen3-VL-235B-A22B-Instruct:deepinfra",
+    "ext-qwen-coder-480b": "Qwen/Qwen3-Coder-480B-A35B-Instruct:deepinfra",
+    "ext-qwen35-397b": "Qwen/Qwen3.5-397B-A17B:deepinfra",
+}
+_PROVIDER_ID = {v: v.partition(":")[0].lower() for v in _SHARED_HF.values()}
+_PROVIDER_ID[_SHARED_HF["ext-qwen-coder-480b"]] = "qwen/qwen3-coder"
+_EFFORTS = {
+    _INKLING: ("minimal", "low", "medium", "high", "max"),
+    _SHARED_HF["ext-oss-20b"]: ("low", "low", "medium", "high", "high"),
+    _SHARED_HF["ext-oss-120b"]: ("low", "low", "medium", "high", "high"),
+    _SHARED_HF["ext-qwen38-27b"]: ("none", "low", "medium", "medium", "xhigh"),
+}
 
 
 def valid_remote(provider, remote_model) -> bool:
@@ -51,14 +72,17 @@ def _profile(rate: dict) -> models.ModelSpec:
             or not valid_remote(provider, remote)
             or type(context) is not int or not 8192 <= context <= 1_048_576 or type(vision) is not bool):
         raise ValueError("Invalid catalogue model")
-    name, token, _, _ = _PROVIDERS[provider]
-    description = (f"Modèle externe via {name}", f"External model via {name}")
-    efforts = None
-    if provider == "hf" and remote == _INKLING:
-        # Reasoning is mandatory on this route. Never advertise an unsupported "off" mode.
-        efforts = ("minimal", "low", "medium", "high", "max")
-        if vision:
-            description = ("Documents longs et images via Hugging Face", "Long documents and images via Hugging Face")
+    _, token, _, _ = _PROVIDERS[provider]
+    efforts = _EFFORTS.get(remote)
+    if vision:
+        description = (("Documents longs et images", "Long documents and images") if context >= 131_072
+                       else ("Textes et images", "Text and images"))
+    elif remote in (_SHARED_HF["ext-qwen-coder-next"], _SHARED_HF["ext-qwen-coder-480b"]):
+        description = ("Code et outils", "Coding and tools")
+    elif efforts:
+        description = ("Raisonnement et outils", "Reasoning and tools")
+    else:
+        description = ("Textes et outils", "Text and tools")
     profile = models._explicit(key, label, "CATALOGUE", remote, context, description, vision=vision, efforts=efforts)
     return replace(profile, env_key=token, env_system=None, max_tokens=min(profile.max_tokens, context // 2))
 
@@ -67,10 +91,11 @@ def _key(rate, spec):
     if rate.get("enabled", True) is not True:
         return None
     value = vault.setting(spec.env_key)
-    # BirdCloud explicitly shares its general HF credential with this one pinned route.
     # Never borrow a key dedicated to Bird35B, switch after rejection or follow a changed route.
-    if value is None and (spec.key, spec.served, rate["provider"]) == (_INKLING_ID, _INKLING, "hf"):
-        shared = vault.setting("BIRD_INKLING_SHARED_HF")
+    if value is None and rate["provider"] == "hf" and _SHARED_HF.get(spec.key) == spec.served:
+        shared = vault.setting("BIRD_CATALOGUE_SHARED_HF")
+        if spec.key == _INKLING_ID and shared != "0":
+            shared = vault.setting("BIRD_INKLING_SHARED_HF") or shared
         cloud = vault.setting("VERCEL") == "1" and vault.setting("VERCEL_ENV") == "production"
         if shared == "1" or (shared is None and cloud):
             value = vault.setting("HF_TOKEN") or vault.setting("HF")
@@ -118,9 +143,8 @@ class _Client(PartnerClient):
         # text or decoding tools. Usage-only frames and subsequent deltas can omit the model.
         served = self.SPEC.served
         accepted = {served, served.partition(":")[0]}
-        if served == _INKLING:
-            # Cloudflare also identifies its upstream using this HF providerId.
-            accepted.add("thinkingmachines/inkling-2-small")
+        if served in _PROVIDER_ID:
+            accepted.add(_PROVIDER_ID[served])
         verified = False
 
         def checked(obj):

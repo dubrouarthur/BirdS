@@ -48,9 +48,9 @@ const html = read("admin_images.py").split('PAGE = """')[1].split('"""')[0];
         const visible = await page.locator("#main").evaluate(el => [el.innerText,
           ...Array.from(el.querySelectorAll("input:not([type=hidden])"), input => input.value)].join(" "));
         assert.doesNotMatch(visible, /qwen/i);
-        assert.match(visible, /Bird Image/);
+        assert.match(visible, /birdimage/);
         assert.match(visible, /Apache-2.0/);
-        assert.match(await page.title(), /^Bird Image/);
+        assert.match(await page.title(), /^birdimage/);
       };
       const save = async () => {
         await page.locator('#img-form button[type=submit]').click();
@@ -105,7 +105,7 @@ const html = read("admin_images.py").split('PAGE = """')[1].split('"""')[0];
         writes[3].edit_price_micros],[null,null,30000,180000]);
       assert.deepEqual(errors, []);
       await page.close();
-      console.log(lang, "Bird Image");
+      console.log(lang, "birdimage");
     }
   } finally { await browser.close(); }
 })();

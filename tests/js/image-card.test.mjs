@@ -94,12 +94,12 @@ test("the shape check: Bird's own file name, the same element and version", () =
 });
 
 test("caption, copy text, file name and next asks", () => {
-  assert.equal(sourceLine(W), "Image générée par IA · modèle Bird Image · via Hugging Face Inference Providers · licence Apache-2.0");
+  assert.equal(sourceLine(W), "Image générée par IA · modèle birdimage · via Hugging Face Inference Providers · licence Apache-2.0");
   const text = imageText(W);
   assert.match(text, /^Image générée par IA — Chat astronaute \(Version 2\)/);
   assert.match(text, /a photorealistic astronaut cat at sunset/);
   assert.match(text, /À éviter : text/);
-  assert.match(text, /Bird Image/);
+  assert.match(text, /birdimage/);
   assert.doesNotMatch(text, /qwen/i);
   assert.equal(fileName(W), "chat-astronaute-v2.jpg");
   assert.equal(fileName({ title: "Été à la plage !", version: 1 }), "ete-a-la-plage-v1.jpg");
@@ -107,10 +107,10 @@ test("caption, copy text, file name and next asks", () => {
   assert.equal(imageAsks({ ...W, aspect: "square" }).length, 4);
   assert.deepEqual(imageAsks({ ...W, state: "quota" }), []);
   state.prefs.lang = "en";
-  assert.match(sourceLine(W), /^AI-generated picture · model Bird Image/);
+  assert.match(sourceLine(W), /^AI-generated picture · model birdimage/);
   assert.equal(sourceLine({ source: { model: "Qwen Image Edit Plus", label: "Qwen-Image (Hugging Face)", license: "Apache-2.0" } }),
-    "AI-generated picture · model Bird Image · licence Apache-2.0");
-  assert.match(sourceLine({}), /Bird Image/);
+    "AI-generated picture · model birdimage · licence Apache-2.0");
+  assert.match(sourceLine({}), /birdimage/);
   state.prefs.lang = "fr";
 });
 
@@ -131,7 +131,7 @@ test("the card: the picture from the answer's own file, alt text, caption, actio
   assert.equal(fig.getAttribute("data-loading"), null);
   assert.equal(el.querySelector(".image-status"), null);
   assert.match(texts(el), /Version 2/);
-  assert.match(texts(el.querySelector(".image-caption")), /Image générée par IA · modèle Bird Image · via Hugging Face/);
+  assert.match(texts(el.querySelector(".image-caption")), /Image générée par IA · modèle birdimage · via Hugging Face/);
   assert.doesNotMatch(texts(el), /qwen/i);
   assert.deepEqual(acts(el).filter((a) => !/chip|restore|copy/.test(a)), ["image-edit", "image-download", "image-regen", "image-vary", "image-zoom", "image-versions"]);
   // Suggestions open the review dialog on exactly this file. No unbound send.
@@ -198,17 +198,17 @@ test("refusal and quota cards: plain words, no picture, no prompt echoed", () =>
   assert.match(texts(odd), /filtre de sécurité/);
   const q = renderImage({ type: "image", state: "quota", cap: "person", limit: 3, tier: "anon", resets: 1797033600 }, turnOf());
   assert.match(texts(q), /Vous avez créé vos 3 images d'aujourd'hui/);
-  assert.match(texts(q), /compte Bird gratuit.*une image par jour/);
+  assert.match(texts(q), /forfait payant/);
   const d = renderImage({ type: "image", state: "quota", cap: "deployment", limit: 3, tier: "anon", resets: 0 }, turnOf());
   assert.match(texts(d), /Bird a atteint son nombre d'images/);
   assert.doesNotMatch(texts(d), /compte gratuit/);
   // a tier closed by the owner (its daily number is 0): said as such, never « vos 0 images »
   const c = renderImage({ type: "image", state: "quota", cap: "closed", limit: 0, tier: "anon", resets: 0 }, turnOf());
-  assert.match(texts(c), /Connectez-vous pour créer des images/);
+  assert.match(texts(c), /Connectez-vous avec un forfait payant/);
   assert.doesNotMatch(texts(c), /0 images/);
   state.prefs.lang = "en";
   const ce = renderImage({ type: "image", state: "quota", cap: "closed", limit: 0, tier: "free", resets: 0 }, turnOf());
-  assert.match(texts(ce), /Making pictures is not open for this kind of account/);
+  assert.match(texts(ce), /does not allow image creation or editing/);
   state.prefs.lang = "fr";
   // markup in a title or a prompt stays text
   const x = renderImage({ type: "image", state: "refused", rule: "gore", title: "<img src=x onerror=alert(1)>" }, turnOf());

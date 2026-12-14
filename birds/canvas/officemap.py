@@ -853,9 +853,17 @@ def _set_frame(tf, text: str) -> bool:
 def _replacement_edits(parts, find: str, repl: str, linked) -> tuple[list[tuple[int, int, str]], int]:
     """Keep the original runs of unchanged words, even when the agent quotes a whole sentence."""
     text = "".join(value for _, value in parts)
-    if find not in text:
+    # Bird's French layout keeps amounts with their units. An ordinary space quoted
+    # by the model should still find "228 k€". Preserve the original spacing and
+    # run offsets. Explicit hard spaces and non-monetary prose stay literal.
+    search = text
+    unit = r"(?:%|€|[kKM]€|Mds?€)(?!\w)"
+    amount = re.search(r"\d[ \xa0\u202f]" + unit, find)
+    if amount and "\xa0" not in find and "\u202f" not in find:
+        search = re.sub(r"(?<=\d)[\xa0\u202f](?=" + unit + ")", " ", text)
+    if find not in search:
         return [], 0
-    edits = _text_edits(find, repl) if len(parts) > 1 else [(0, len(find), repl)]
+    edits = _text_edits(find, repl) if len(parts) > 1 or search != text else [(0, len(find), repl)]
     link_starts = set()
     if any(0 < a == b < len(find) for a, b, _ in edits):
         pos = 0
@@ -865,13 +873,16 @@ def _replacement_edits(parts, find: str, repl: str, linked) -> tuple[list[tuple[
             pos += len(value)
     changes = []
     count = 0
-    for match in re.finditer(re.escape(find), text):
+    for match in re.finditer(re.escape(find), search):
         offset = match.start()
+        if (amount and find[0].isdigit()
+                and re.search(r"\d[., \xa0\u202f]?$", text[max(0, offset - 2):offset])):
+            continue  # the suffix of 13 k€ or 1,3 k€ is not another instance of 3 k€
         for a, b, value in edits:
             # Keep suffixes in the match and words inserted before a link outside its label.
             if 0 < a == b and (a == len(find) or offset + a in link_starts):
                 a -= 1
-                value = find[a] + value
+                value = text[offset + a] + value
             changes.append((offset + a, offset + b, value))
         count += 1
     return changes, count

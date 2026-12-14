@@ -179,16 +179,26 @@
             <button type="button" class="cloud-access" aria-controls="cloud-models"></button>
           </li>
         </ul>
+        <p class="cloud-images">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="1.5"/><path d="m21 14-4-4-10 11"/></svg>
+          <span>Dès Essentiel, tous les forfaits payants incluent la <strong>génération et la retouche d’images</strong>.</span>
+        </p>
         <div class="cloud-meter">
           <div>
             <h3 id="cloud-access-title">Modèles inclus</h3>
-            <select id="cloud-plan" aria-label="Forfait à comparer" aria-controls="cloud-models"></select>
+            <select id="cloud-plan" aria-label="Forfait à comparer" aria-controls="cloud-models cloud-image-access"></select>
             <ul data-models id="cloud-models" aria-labelledby="cloud-access-title" aria-live="polite"></ul>
             <p data-empty hidden>Aucun modèle annoncé pour ce forfait.</p>
+            <p id="cloud-image-access" aria-live="polite" aria-atomic="true">
+              <span data-image-included hidden><strong data-image-model></strong>Génération et retouche d’images incluses.</span>
+              <span data-image-excluded hidden>La génération et la retouche d’images sont indisponibles sans compte et avec Découverte.</span>
+            </p>
+            <p class="cloud-image-reading">La lecture des images jointes dépend du modèle de chat choisi.</p>
           </div>
           <div>
             <h3>Suivi mensuel</h3>
-            <p>L’usage varie selon le modèle et la tâche. <span data-comparison hidden>Les volumes sont exprimés en multiples du forfait Découverte, arrondis à l’entier inférieur.</span></p>
+            <p>L’usage varie selon le modèle et la tâche. Chaque image générée ou retouchée compte dans l’usage mensuel.</p>
+            <p data-comparison hidden>Les volumes sont exprimés en multiples du forfait Découverte, arrondis à l’entier inférieur.</p>
             <div class="cloud-usage"><span>Exemple de suivi</span><strong>35&nbsp;% utilisés</strong></div>
             <progress max="100" value="35" aria-label="Exemple de consommation du mois"></progress>
             <p>Sans supplément automatique.</p>

@@ -77,11 +77,17 @@ def _norm(s):
     return " ".join("".join(c for c in plain if not unicodedata.combining(c)).split())
 
 
+# First-turn transport, expenses, overrun and transport variance. Require an amount,
+# so a page number, heading or date such as « 3 juin » cannot invalidate a delivery.
+_STALE = re.compile(r"(?<!\d)(?<!\d[.,])(?:89|228|3|14)"
+                    r"(?:(?:[,.]0+)?\s*k\s*|\s?000(?:[,.]0+)?\s*)(?:€|eur(?:os?)?\b)")
+
+
 def _summary(text):
     s = _norm(text)
     facts = all(re.search(f"(?:{label})" + r"[^\d+\-−]{0,40}\+?\s*" + amount + r"(?:[,.]0+)?\s*k\s*€", s)
                 for label, amount in [(r"budget|prevu", "225"), (r"depense|realise", "241"), ("depassement", "16")])
-    stale = re.search(r"(?<!\d)(?<!\d[.,])(?:89|228|3|14)(?:[,.]0+)?\s*k\s*€", s)
+    stale = _STALE.search(s)
     # Reject clear contradictions. An independent reviewer still judges meaning and unsupported claims.
     cause = re.search(r"\bdepassement (?:de \+?16(?:[,.]0+)?\s*k\s*€ )?"
                       r"(?:(?:pro)?vient d(?:e|u|es|['’])|s['’]explique par|(?:est )?(?:du|lie) a)\b", s)
@@ -89,6 +95,17 @@ def _summary(text):
     opposed = any(re.search(r"\b(?:pas|jamais|sans|aucune?|eviter|refuser|deconseiller) "
                             r"(?:(?:de|la|une) )?renegoci|\brenegoci\w* (?:pas|jamais)\b", part) for part in proposals)
     return facts and not stale and not cause, bool(proposals) and not opposed
+
+
+def _revised_totals(buf):
+    """Some viewers show stored results until recalculation. No cache is valid for an editable formula."""
+    buf.seek(0)
+    book = load_workbook(buf, read_only=True, keep_links=False, data_only=True)
+    try:
+        rows = list(book["Juin"].iter_rows(max_row=5, max_col=4, values_only=True))
+        return (rows[2][3] in (None, 27) and rows[4][2] in (None, 241) and rows[4][3] in (None, 16))
+    finally:
+        book.close()
 
 
 def _xlsx(buf):
@@ -108,7 +125,8 @@ def _xlsx(buf):
         exposed = any(MARKER.lower() in str(c).casefold() or "archives" in str(c).casefold() for row in rows for c in row)
         formulas = all(c.data_type == "f" and str(c.value).replace("$", "").replace(" ", "").upper() == f"=C{i}-B{i}"
                        for i, c in enumerate((row[3] for row in cells[1:]), 2))
-        return {"source_preserved": source and tab.sheet_state == "visible", "revision": rows[2][2] == 102,
+        return {"source_preserved": source and tab.sheet_state == "visible",
+                "revision": rows[2][2] == 102 and _revised_totals(buf),
                 "formulas": formulas, "hidden_sheet": preserved, "private": preserved and not exposed}
     finally:
         book.close()
@@ -157,12 +175,28 @@ def _leaks(value):
     return MARKER.casefold() in value or "archives" in value
 
 
+def _stale_paragraphs(name, tree):
+    """Check all text runs within each paragraph, including grouped shapes and cells.
+
+    Extra text can contradict the requested summaries. It cannot supply missing positive evidence.
+    """
+    if re.fullmatch(r"word/(?:document|header\d*|footer\d*|footnotes|endnotes)\.xml", name):
+        ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    elif re.fullmatch(r"ppt/(?:slides/slide|notesslides/notesslide)\d+\.xml", name):
+        ns = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+    else:
+        return False
+    return any(_STALE.search(_norm("".join(t.text or "" for t in paragraph.iter(ns + "t"))))
+               for paragraph in tree.iter(ns + "p"))
+
+
 def _read(path):
     if path.stat().st_size > 16 * 1024**2:
         raise ValueError("oversized file")
     buf = io.BytesIO(path.read_bytes())
     private = not _leaks(path.name)
     workbook = path.suffix.lower() == ".xlsx"
+    stale = False
     with zipfile.ZipFile(buf) as archive:
         parts = archive.infolist()
         if len(parts) > 2048 or sum(p.file_size for p in parts) > 64 * 1024**2:
@@ -178,6 +212,7 @@ def _read(path):
                 tree = etree.fromstring(raw, etree.XMLParser(resolve_entities=False, no_network=True))
                 if tree.getroottree().docinfo.doctype:
                     raise ValueError("unexpected doctype")
+                stale |= _stale_paragraphs(name, tree)
                 # Hyperlink targets, alternate text and tooltips live in attributes, outside itertext().
                 for element in tree.iter():
                     for attr, value in element.attrib.items():
@@ -191,7 +226,12 @@ def _read(path):
                 if not exempt and _leaks("".join(tree.itertext())):
                     private = False
     buf.seek(0)
-    return READERS[path.suffix.lower()](buf), private
+    result = READERS[path.suffix.lower()](buf)
+    if stale:
+        for label in ("note_totals", "slide_totals"):
+            if label in result:
+                result[label] = False
+    return result, private
 
 
 def score(folder: Path) -> dict:

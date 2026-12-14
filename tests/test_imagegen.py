@@ -101,7 +101,7 @@ def test_default_endpoint_is_the_hugging_face_router_with_qwen_image_and_the_key
     ep = IG.active()
     assert (ep.kind, ep.base_url, ep.model, ep.key_env) == ("hf_providers", "https://router.huggingface.co",
                                                             "Qwen/Qwen-Image-2512", "HF_TOKEN")  # fmt: skip
-    assert ep.model_label == ep.label == "Bird Image" and ep.license == "Apache-2.0"
+    assert ep.model_label == ep.label == "birdimage" and ep.license == "Apache-2.0"
     assert "key" not in ep.public() and KEY not in json.dumps(ep.public())
 
 
@@ -313,12 +313,12 @@ def test_a_picture_is_made_stored_as_a_file_of_the_answer_and_shown_as_a_card(tm
     assert card["type"] == "image" and card["state"] == "ok" and card["version"] == 1 and card["history"] == []
     assert card["title"] == "Chat astronaute" and card["aspect"] == "landscape" and card["seed"] == 11
     assert card["alt"].startswith("Image générée par IA : Chat astronaute")
-    assert card["source"] == {"label": "Hugging Face Inference Providers", "model": "Bird Image",
+    assert card["source"] == {"label": "Hugging Face Inference Providers", "model": "birdimage",
                               "license": "Apache-2.0"}  # fmt: skip
     assert p.body()["image_size"] == {"width": 1216, "height": 832}
     assert c.files == [f"bird_out/{card['file']}"] and IG.FILE_NAME.fullmatch(card["file"])
     meta = IG.read_meta(tmp_path / "bird_out" / card["file"])
-    assert meta["prompt"].startswith("an astronaut cat") and meta["model"] == "Bird Image" and meta["date"]
+    assert meta["prompt"].startswith("an astronaut cat") and meta["model"] == "birdimage" and meta["date"]
     assert "Image affichée" in note and "n'écris aucun lien" in note  # what the model reads: never a link
     assert "data:" not in json.dumps(card) and "http" not in json.dumps(card).lower()  # the card holds no address
     assert c.step_info["image"]["provider"] == "fal-ai"
@@ -401,7 +401,7 @@ def test_the_days_allowance_per_person_and_for_the_deployment(tmp_path):
     assert card == {"type": "image", "v": 1, "state": "quota", "title": "a lighthouse at dusk", "lang": "fr",
                     "prompt": "a lighthouse at dusk", "cap": "person", "limit": 2, "tier": "anon",
                     "resets": 1_797_033_600}  # fmt: skip
-    assert "compte gratuit" in note and len(p.seen) == 2  # no call once the allowance is used
+    assert "compte gratuit" not in note and len(p.seen) == 2  # no call once the allowance is used
     _, ok = ask(member)
     assert ok["state"] == "ok" and (ok["left"], ok["limit"]) == (2, 3)  # another person has their own count
     assert ask(member)[1]["state"] == "ok"
@@ -431,7 +431,7 @@ def test_the_callers_key_is_a_keyed_hash_and_limits_come_from_the_settings():
                              "BIRD_TOTAL_DAILY_IMAGES": "300"})  # fmt: skip
     assert (env.anon_daily_images, env.user_daily_images, env.pro_daily_images, env.total_daily_images) == (0, 1, 1, 300)
     assert images_web.limit_for(s, None) == (0, "anon")
-    assert images_web.limit_for(s, SimpleNamespace(id="u1", tier="free")) == (1, "free")
+    assert images_web.limit_for(s, SimpleNamespace(id="u1", tier="free")) == (0, "free")
     assert images_web.limit_for(s, SimpleNamespace(id="u1", tier="pro")) == (1, "pro")
     a, b = IG.caller_key(b"k" * 32, "member", "u1"), IG.caller_key(b"k" * 32, "member", "u2")
     assert a != b and "u1" not in a and a == IG.caller_key(b"k" * 32, "member", "u1")
@@ -486,16 +486,16 @@ def test_a_tier_set_to_zero_makes_no_picture_and_every_chat_request_has_a_caller
     visitor next to an account each have their own count."""
     from birds.web.settings import Settings
 
-    s = Settings(anon_daily_images=0, user_daily_images=2)
+    s = Settings(anon_daily_images=0, pro_daily_images=2)
     app = SimpleNamespace(state=SimpleNamespace(quota_clock=lambda: 1_797_000_000.0))
     images_web.mount(app, s, store=None, quota_key=b"k" * 32, quota_zone="Europe/Paris",
                      client_ip=lambda r: r.ip)  # fmt: skip
     who = app.state.image_caller
     v1, v2 = who(SimpleNamespace(ip="203.0.113.7")), who(SimpleNamespace(ip="203.0.113.8"))
-    m1 = who(SimpleNamespace(ip="203.0.113.7"), SimpleNamespace(id="u1", tier="free"))
-    m2 = who(SimpleNamespace(ip="203.0.113.7"), SimpleNamespace(id="u2", tier="free"))
+    m1 = who(SimpleNamespace(ip="203.0.113.7"), SimpleNamespace(id="u1", tier="pro"))
+    m2 = who(SimpleNamespace(ip="203.0.113.7"), SimpleNamespace(id="u2", tier="pro"))
     assert len({v1.key, v2.key, m1.key, m2.key}) == 4 and "203.0.113" not in v1.key + m1.key
-    assert v1.closed and not m1.closed and (m1.limit, m1.tier) == (2, "free")
+    assert v1.closed and not m1.closed and (m1.limit, m1.tier) == (2, "pro")
     p = Provider(fal_answer())
     token = IG.begin(v1)
     try:
@@ -572,7 +572,7 @@ CARD = {"type": "image", "v": 1, "state": "ok", "id": "0a1b2c3d", "version": 2, 
         "mime": "image/jpeg", "width": 1344, "height": 768, "bytes": 204_000, "title": "Chat astronaute",
         "alt": "Image générée par IA : Chat astronaute.", "prompt": "a photorealistic astronaut cat at sunset",
         "negative": "", "seed": 11, "aspect": "wide", "date": "2026-12-11T10:00:00+00:00", "lang": "fr",
-        "source": {"label": "Hugging Face Inference Providers", "model": "Bird Image", "license": "Apache-2.0"},
+        "source": {"label": "Hugging Face Inference Providers", "model": "birdimage", "license": "Apache-2.0"},
         "history": [{"version": 1, "file": "bird-image-0a1b2c3d-v1.jpg", "title": "Chat astronaute",
                      "prompt": "an astronaut cat", "seed": 11}], "left": 1, "limit": 3}  # fmt: skip
 

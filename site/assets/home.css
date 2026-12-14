@@ -273,6 +273,12 @@ html:has(.brand-film[open]) { overflow:hidden; }
 .cloud [data-schedule] { margin-bottom:.45rem; }
 .cloud [data-volume] { margin-bottom:.5rem; font-weight:600; color:var(--ink); overflow-wrap:anywhere; }
 .cloud [data-plan="essential"] [data-schedule] { color:var(--ink); font-weight:600; }
+.cloud-images { display:flex; align-items:flex-start; gap:.55rem; font-size:.95rem; color:var(--ink-2); }
+.cloud-images svg { flex:none; margin-top:.13em; color:var(--accent); }
+.cloud-images strong { color:var(--ink); font-weight:600; }
+.cloud-meter #cloud-image-access { margin-top:1rem; overflow-wrap:anywhere; }
+.cloud-meter [data-image-model]:not(:empty)::after { content:" · "; }
+.cloud-meter .cloud-image-reading { font-size:.88rem; }
 .cloud-help summary { display:inline-flex; align-items:center; gap:.75rem; min-height:44px; padding-right:.5rem; color:var(--accent); cursor:pointer; }
 .cloud-help summary::after { content:""; width:.45rem; height:.45rem; border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(45deg); }
 .cloud-help[open] summary::after { transform:rotate(225deg); }

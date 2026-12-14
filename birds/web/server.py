@@ -989,11 +989,13 @@ def search_chain_health() -> dict:
     return {"breakers": BREAKERS.snapshot(), "stats": STATS.snapshot(), "spend": search_spend.snapshot()}
 
 
-def tools_info(s: Settings, backend) -> dict:
+def tools_info(s: Settings, backend, *, image_enabled: bool = True) -> dict:
     """Which tools the model may use here, which are off, and why. Also which search backend answers."""
     from birds.tools import PRODUCT_TOOL_NAMES
 
     offered = set(getattr(backend, "tools", []) or [])
+    if not image_enabled:
+        offered.discard("generate_image")
     search = getattr(backend, "search_info", None) or {}
     out = []
     for name in PRODUCT_TOOL_NAMES:
@@ -1371,6 +1373,27 @@ def create_app(
     images_web.mount(app, s, store=store, quota_key=quota_key, quota_zone=quota_zone, client_ip=client_ip)
     admin_images.register(app, s, app.state.admin, accounts, api_error=ApiError, audit=admin_mod.audit)
 
+    def image_generation(request: Request) -> dict:
+        return image_capability(request, quota_public(request))
+
+    def image_capability(request: Request, quota: dict | None) -> dict:
+        """Public capabilities only. Chat admission independently verifies the atomic plan."""
+        from birds.harness import imagegen
+        from birds.web.subscriptions import Limits
+
+        member = member_of(request)
+        plan = Limits.model_validate(quota["plan"]) if member and quota and quota.get("plan") else None
+        standalone = getattr(app.state, "bird_local", None) is not None
+        limit, tier = images_web.limit_for(s, member, plan, require_plan=accounts.requires_plan, standalone=standalone)
+        eligible = tier in ("pro", "admin") or (standalone and limit > 0)
+        backend = server if server is not None else demo
+        offered = "generate_image" in getattr(backend, "tools", ())
+        active = imagegen.active() if offered and (limit > 0 or tier == "admin") else None
+        return {"eligible": eligible, "enabled": active is not None,
+                "model_label": active.model_label if active else None}
+
+    app.state.image_generation = image_generation
+
     def resolve_mode(request: Request) -> str:
         mode = (request.headers.get("x-bird-mode") or "").strip().lower() or default_mode()
         if mode not in MODES:
@@ -1581,6 +1604,8 @@ def create_app(
         starting = selector.extra_starting() if hosted_state == "waking" and not local else None
         active = starting or next((m["id"] for m in available if m.get("default")), None)
         active_label = next((m["label"] for m in available if m["id"] == active and active != models_web.DEFAULT), None)
+        quota = quota_public(request)
+        generation = image_capability(request, quota)
         return {
             **({"bird_local": local.public(paired)} if local else {}),
             # what the model server can hold: the Mode Réflexion levels it allows (birds/harness/capacity.py)
@@ -1606,8 +1631,9 @@ def create_app(
             # Keep the owner switch distinct from an explicit pause reported by the host.
             "models_off": hosted_state == "off",
             "models_paused": models_paused(hosted_state, available),
-            "tools": list(shown.tools),
-            "tools_info": tools_info(s, shown),
+            "image_generation": generation,
+            "tools": [name for name in shown.tools if name != "generate_image" or generation["enabled"]],
+            "tools_info": tools_info(s, shown, image_enabled=generation["enabled"]),
             "energy": {
                 "method": s.energy_method,
                 "tokens": {
@@ -1640,7 +1666,7 @@ def create_app(
             "api": {"enabled": bool(s.api_enabled and s.api_key_pepper)},  # the Bird API (docs/API.md), no counts
             "ads": app.state.ads.public(),  # Bird Ads (docs/ADS.md): the page's own caps, or None (never asks)
             # the day's quota of a visitor without an account (caps, what is left, the reset), or None: no quota
-            "quota": quota_public(request),
+            "quota": quota,
             # free accounts are offered (the soft sign-up wall, /api/auth/*): the page asks /api/auth/me
             "accounts": accounts.enabled,
             # « Votre ton » and « Pourquoi ? » for everyone (True); "owner": only for the accounts /api/auth/me names

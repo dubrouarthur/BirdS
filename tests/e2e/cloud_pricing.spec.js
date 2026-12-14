@@ -9,6 +9,7 @@ const base = (process.env.BIRD_URL || "http://127.0.0.1:9461").replace(/\/$/, ""
 const shots = process.env.SHOTS;
 const pricing = {
   topup_cents: 500,
+  image_model: "birdimage",
   models: [
     {id: "bird35", min_plan: "free", label: "Bird35B", input_micros: 360000, output_micros: 2160000},
     {id: "gpt-oss-120b", min_plan: "plus", label: "GPT-OSS 120B", input_micros: 540000, output_micros: 3240000},
@@ -117,6 +118,18 @@ async function check(browser, lang, width, colorScheme) {
   assert.equal(await fallback.isVisible(), false);
   const picker = panel.locator("#cloud-plan");
   const modelList = panel.locator("[data-models] li");
+  const imageLabel = panel.locator("[data-image-model]");
+  const included = panel.locator("[data-image-included]");
+  const excluded = panel.locator("[data-image-excluded]");
+  assert.match(await panel.locator(".cloud-images").innerText(), en
+    ? /All paid plans.*Essential.*image generation and editing/
+    : /Dès Essentiel.*tous les forfaits payants.*génération et la retouche d’images/);
+  assert.match(await panel.locator(".cloud-image-reading").innerText(), en
+    ? /reading attached images depends on the chat model/ : /lecture des images jointes dépend du modèle de chat/);
+  assert.match(await panel.innerText(), en
+    ? /Each image you generate or edit counts toward your monthly usage/
+    : /Chaque image générée ou retouchée compte dans l’usage mensuel/);
+  assert.equal(await imageLabel.innerText(), "birdimage");
   const checkWidth = () => page.evaluate(() => Array.from(document.querySelectorAll(".where, .where *"))
     .filter(x => x.clientWidth && x.scrollWidth > x.clientWidth + 1).map(x => x.tagName + x.className));
   const models = pricing.models.map(model => model.label);
@@ -150,6 +163,15 @@ async function check(browser, lang, width, colorScheme) {
       assert.equal(await picker.evaluate(el => document.activeElement === el), true);
     } else await picker.selectOption(plan);
     assert.equal(await picker.inputValue(), plan);
+    assert.equal(await included.isVisible(), plan !== "free");
+    assert.equal(await excluded.isVisible(), plan === "free");
+    assert.equal(await imageLabel.textContent(), plan === "free" ? "" : "birdimage");
+    if (plan === "free") {
+      assert.match(await excluded.innerText(), en ? /visitors.*Discovery/ : /sans compte.*Découverte/);
+    } else {
+      assert.match(await included.innerText(), en ? /Image generation and editing included/ :
+        /Génération et retouche d’images incluses/);
+    }
     const card = panel.locator('[data-plan="' + plan + '"]');
     assert.equal(await card.locator("button").innerText(), (en ? "View " : "Voir ") + limit +
       (en ? " model" : " modèle") + (limit > 1 ? "s" : ""));
@@ -203,12 +225,26 @@ async function check(browser, lang, width, colorScheme) {
       ...defaultTier, id: "custom-" + i, label: "Modèle métier " + i,
     }));
     const oldPlans = pricing.plans.map(({usage_multiple, ...p}) => p);
-    reply = {json: {ok: true, pricing: {...pricing, models: many, plans: oldPlans}}};
+    const {image_model, ...legacy} = pricing;
+    reply = {json: {ok: true, pricing: {...legacy, models: many, plans: oldPlans}}};
     await page.reload();
     await panel.waitFor();
     assert.equal(await modelList.count(), 32);
     assert.ok(await panel.locator("[data-comparison]").isHidden());
     assert.equal(await panel.locator("[data-volume]:visible").count(), 0);
+    assert.equal(await imageLabel.textContent(), "");
+    assert.ok(await included.isVisible());
+    assert.deepEqual(await checkWidth(), []);
+    // The image label is optional. Unexpected data must never reveal an internal route or break the grid.
+    const unexpected = "private/model:" + "t".repeat(200);
+    reply = {json: {ok: true, pricing: {...pricing, image_model: unexpected, image_provider: "private-name",
+      models: [{...defaultTier, label:"M".repeat(48)}]}}};
+    await page.reload();
+    await panel.waitFor();
+    await picker.selectOption("essential");
+    assert.equal(await imageLabel.textContent(), "");
+    assert.ok(await included.isVisible());
+    assert.doesNotMatch(await panel.innerText(), /private|unlimited|illimit[ée]|cr[ée]dit/i);
     assert.deepEqual(await checkWidth(), []);
     const malformed = [
       { models: [] }, { models: [...many, pricing.models[0]] },

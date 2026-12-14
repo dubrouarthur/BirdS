@@ -107,3 +107,13 @@ def test_catalogue_plan_allowlists_must_match_the_lowest_offer(current):
           for field in ("provider", "remote_model", "context", "vision")],
         HF | {"min_plan": "max"}, HF | {"cached_input_micros": 1}, HF | {"cost_output_micros": 0},
     ])
+
+
+def test_complete_partner_catalogue_preserves_plan_selection(current):
+    root = Path(__file__).parents[1] / "deploy/catalogue"
+    models = [BASE, FACTORY, json.loads((root / "inkling-2-small.json").read_text()),
+              *json.loads((root / "hf-apache-2026-12-14.json").read_text())]
+    prices = current | {"models": models, "published": True}
+    saved, read = map(json.loads, sql("begin;" + SERVICE + SAVE + READ + "rollback;",
+                                     prices=json.dumps(prices)).splitlines())
+    assert saved == read == {"ok": True, "pricing": prices | {"version": current["version"] + 1}}
