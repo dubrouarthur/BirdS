@@ -70,6 +70,9 @@ async function exercise(browser, phone, lang, reduced) {
   else await page.mouse.up();
   await settle();
   await check(4);
+  const selectedStop = menu.locator('.rf-stops [data-state="current"]');
+  assert.equal(await selectedStop.evaluate(el => getComputedStyle(el).visibility), "hidden");
+  if (reduced) assert.equal(await selectedStop.evaluate(el => getComputedStyle(el).transitionProperty), "none");
   await menu.locator(".rf-stops svg:visible").first().waitFor();
   assert.equal(await menu.locator(".rf-stops svg:visible").count(), 5);
   await shot("release");
