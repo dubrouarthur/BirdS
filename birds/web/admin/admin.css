@@ -700,6 +700,15 @@ main:focus {
 }
 .credit-balance, .credit-partial, .credit-missing { font-size: var(--fs-xs); }
 .credit-partial { color: var(--danger-ink); font-weight: 600; }
+.cell-credits .credit-summary { inline-size: min(100%, 12rem); }
+.cell-credits .credit-summary progress {
+  display: block;
+  inline-size: 100%;
+  min-inline-size: 0;
+  block-size: 4px;
+  margin-block: 3px;
+}
+.cell-credits .credit-missing { margin: 0; overflow-wrap: anywhere; }
 .table tr:last-child td {
   border-block-end: 0;
 }

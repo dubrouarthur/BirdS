@@ -8,6 +8,16 @@ import { test } from "node:test";
 import * as A from "../../birds/web/admin/admin.js";
 import { ADMIN_STRINGS } from "../../birds/web/admin/admin-i18n.js";
 
+test("monthly percentages use the same truncation as the chat and never round up to a full allowance", () => {
+  assert.equal(A.creditShare(825, 70000, "en"), "1.17%");
+  assert.equal(A.creditShare(825, 70000, "fr").replace(/\s/g,""), "1,17%");
+  assert.equal(A.creditShare(1, 2000000, "en"), "< 0.01%");
+  assert.equal(A.creditShare(0, 2000000, "en"), "0%");
+  assert.equal(A.creditShare(1999999, 2000000, "en"), "99.99%");
+  assert.equal(A.creditShare(2000000, 2000000, "en"), "100%");
+  assert.equal(A.creditShare(2000001, 2000000, "en"), "100%");
+});
+
 test("French and English have the same keys, and every key the code names exists", () => {
   const fr = Object.keys(ADMIN_STRINGS.fr).sort();
   const en = Object.keys(ADMIN_STRINGS.en).sort();

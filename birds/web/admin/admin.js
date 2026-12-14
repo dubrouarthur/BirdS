@@ -592,10 +592,18 @@ function td(colKey, content, cls) {
 
 // --- users
 
-// The server owns the allowance and balance. Keep all six decimal places for small requests.
-function monthlyCredits(c, detail = false) {
+// Mirror public_usage's truncation. An account with a fraction of a credit left is never at 100%.
+export function creditShare(used, included, lang) {
+  const hundredths = Number(BigInt(Math.min(used, included)) * 10000n / BigInt(included));
+  const percent = new Intl.NumberFormat(lang === "en" ? "en-GB" : "fr-FR",
+    { style: "percent", maximumFractionDigits: 2 });
+  return used && !hundredths ? "< " + percent.format(.0001) : percent.format(hundredths / 10000);
+}
+
+// Use the member's actual monthly snapshot. Do not mix it with an allowance from another plan.
+function monthlyCredits(c, detail = false, planId) {
   const valid = n => Number.isSafeInteger(n) && n >= 0;
-  if (!c || !/^\d{4}-(0[1-9]|1[0-2])$/.test(c.month) || typeof c.incomplete !== "boolean" ||
+  if (!c || !planId || c.plan_id !== planId || !/^\d{4}-(0[1-9]|1[0-2])$/.test(c.month) || typeof c.incomplete !== "boolean" ||
       ![c.amount_micros, c.included_micros, c.remaining_micros].every(valid) || !c.included_micros ||
       c.remaining_micros !== Math.max(0, c.included_micros - c.amount_micros)) {
     return h("p", { class:"muted credit-missing", text:t("credits.missing") });
@@ -607,18 +615,21 @@ function monthlyCredits(c, detail = false) {
     .format(new Date(c.month + "-01T00:00:00Z"));
   const partial = c.incomplete || c.image_unknown > 0 || (Array.isArray(c.models) && c.models.some(m => m?.incomplete > 0));
   const balance = t(partial ? "credits.provisional" : "credits.balance", { n:units(c.remaining_micros) });
+  const amount = t("credits.used", { used:units(c.amount_micros), total:units(c.included_micros) });
+  const share = t("credits.share", { n: creditShare(c.amount_micros, c.included_micros, state.lang) });
   return h("div", { class:"credit-summary" }, [
-    detail && h("h3", { text:t("col.credits") + " · " + month }),
-    h("strong", { text:t("credits.used", { used:units(c.amount_micros), total:units(c.included_micros) }), title:month }),
-    detail && c.included_micros > 0 && h("progress", { max:c.included_micros, value:Math.min(c.amount_micros, c.included_micros),
-      "aria-label":t("col.credits"), "aria-valuetext":balance }),
-    h("span", { class:"muted credit-balance", text:balance }),
+    detail && h("h3", { text:t("credits.title") + " · " + month }),
+    h("strong", { text:detail ? amount : share, title:month + " · " + amount }),
+    h("progress", { max:c.included_micros, value:Math.min(c.amount_micros, c.included_micros),
+      "aria-label":t("col.credits"), "aria-valuetext":share + " · " + amount }),
+    h("span", { class:"muted credit-balance", text:detail ? balance : t("credits.limit", { n:units(c.included_micros) }) }),
+    c.amount_micros > c.included_micros && h("span", { class:"credit-partial", text:t("credits.over") }),
     partial && h("span", { class:"credit-partial", text:t("credits.partial") }),
   ]);
 }
 
 function usersView(list, catalogue) {
-  const monthly = list.rows?.some(row => "credits" in row);
+  const monthly = catalogue?.tracked || list.rows?.some(row => "credits" in row);
   const usageCol = monthly ? "col.credits" : "col.today";
   const legacy = list.subscriptions == null && !list.rows?.some(row => row.plan_id);
   const rows = (list.rows || []).map((u) => {
@@ -643,7 +654,7 @@ function usersView(list, catalogue) {
       td("col.created", shortDate(u.created_at, state.lang), "cell-desk"),
       td("col.tier", tier),
       td("col.last", last, "cell-desk"),
-      monthly ? td(usageCol, monthlyCredits(u.credits), "cell-credits") : td(usageCol, h("span", {
+      monthly ? td(usageCol, monthlyCredits(u.credits, false, u.plan_id), "cell-credits") : td(usageCol, h("span", {
         title: t("today.of", { m: u.today_m || 0, a: u.today_a || 0 }),
         text: t("today.short", { m: u.today_m || 0, a: u.today_a || 0 }),
       }), "cell-desk"),

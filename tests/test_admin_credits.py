@@ -80,3 +80,16 @@ def test_unknown_stale_or_inconsistent_balances_never_appear_as_zero(patch):
         assert c.get(USERS).json()["rows"][0]["credits"] is None
         result = c.get(f"{USERS}/{db.uid}/usage").json()
         assert result["credits"] is None and result["daily"]
+
+
+@pytest.mark.parametrize(("metering", "choice", "mode"), [
+    (False, True, "estimate"), (True, False, "estimate"), (True, True, "check"),
+])
+def test_admin_policy_matches_runtime_chat_gate(metering, choice, mode):
+    app, _ = make(CreditDB(), accounts=True, admin_code=CODE, monthly_tracking=True,
+                  cloud_metering=metering, model_choice=choice)
+    with TestClient(app) as c:
+        signed(c)
+        assert c.get("/api/admin/subscriptions").json()["monthly_policy"] == mode
+        app.state.bird_local = object()
+        assert c.get("/api/admin/subscriptions").json()["monthly_policy"] == "unavailable"
