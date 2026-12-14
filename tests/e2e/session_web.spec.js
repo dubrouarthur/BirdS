@@ -9,11 +9,11 @@ const id = "cp_" + "a".repeat(32);
 const html = `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="stylesheet" href="/static/app.css">
   <div class="app"><div class="main"><header class="top"></header><div id="conversation"></div></div></div>
-  <div id="toasts"></div>`;
+  <div id="toasts"></div><span id="md-slot"><button id="md-button"></button></span>`;
 
 async function scenario(browser, width, height, lang, theme, capacity = "") {
   const page = await browser.newPage({ viewport: { width, height }, isMobile: width < 600, hasTouch: width < 600 });
-  const errors = [], sent = [], settings = new Set();
+  const errors = [], sent = [], settings = new Set(), models = [];
   let reject = true;
   page.setDefaultTimeout(15000);
   page.on("pageerror", (e) => errors.push(e.message));
@@ -27,7 +27,13 @@ async function scenario(browser, width, height, lang, theme, capacity = "") {
       if (file.startsWith(root + path.sep) && fs.existsSync(file)) return route.fulfill({ path: file });
     }
     if (url.pathname === "/api/session/state") {
+      for (const key of ["x-bird-token", "x-bird-endpoint", "x-bird-model"]) assert.ok(!(key in req.headers()));
       const web = req.postDataJSON().project === id ? { mode: "ask", hosts: [], max_hosts: 8 } : null;
+      const { model } = req.postDataJSON();
+      models.push(model);
+      if (model !== "bird-35b") return route.fulfill({ json: { v: 1, environment: {
+        etag:"e2", name:"Atelier", kind:"dedicated", mode:"online", public_web:web, state:"unavailable", issue:"model",
+      } } });
       return route.fulfill({ json: { v: 1, environment: { etag: "e1", name: "Atelier", kind: "dedicated", mode: "online",
         place: "Atelier", state: "ready", network: { level: "none", declared: "none",
           registries: lang === "en" ? ["npm", "pypi"] : [] }, public_web: web } } });
@@ -54,13 +60,16 @@ async function scenario(browser, width, height, lang, theme, capacity = "") {
     document.documentElement.dataset.theme = theme;
     document.documentElement.lang = lang;
     state.prefs.lang = lang;
-    state.health = { session_panel: "1" };
+    state.health = { session_panel: "1", modes: { server:true }, model_choice:true, model_state:"ready",
+      models:[{id:"bird-35b", label:"Bird35B", available:true, default:true},
+        {id:"ext-test", label:"Alternative", available:true}] };
     state.view = "chat";
     const info = capacity ? { studio: { project: true, atelier_fallback: capacity, atelier_limit: 2 } }
       : lang === "en" ? { engine: true } : { studio: { project: true, atelier_fallback: "confirmation" } };
     const turns = [{ role: "assistant", status: "done", steps: [{ info }] }];
     state.conv = { id: "c1", turns, repo: { id, name: "Châteaux de la Loire", branch: "main" } };
-    mountSessionPanel({ headers: () => ({ "Content-Type": "application/json", "X-Session-Test": "1" }) });
+    mountSessionPanel({ headers: () => ({ "Content-Type":"application/json", "X-Session-Test":"1",
+      "X-Bird-Token":"private", "X-Bird-Endpoint":"https://private.invalid", "X-Bird-Model":"local-test" }) });
   }, { id, theme, lang, capacity });
   const btn = page.locator('[data-key="env-web"]'), dialog = page.locator(".sp-web-modal");
   await page.locator("#btn-session").click();
@@ -78,6 +87,35 @@ async function scenario(browser, width, height, lang, theme, capacity = "") {
     console.log("OK", width, lang, capacity);
     return;
   }
+  // A changed model must invalidate the snapshot even if no turn was sent.
+  assert.equal(models.at(-1), "bird-35b");
+  await page.evaluate(async () => {
+    const { state, savePrefs } = await import("/static/core.js");
+    state.prefs.hostedModel = "ext-test";
+    savePrefs();
+  });
+  await block.getByText(/modèle sélectionné|selected model/).waitFor();
+  assert.equal(models.at(-1), "ext-test");
+  assert.doesNotMatch(await block.innerText(), /Atelier · (En ligne|Online)|npm|ext-test|Factory/);
+  assert.ok(await btn.isVisible());
+  const automatic = page.waitForResponse(r => r.url().endsWith("/api/session/state") &&
+    r.request().postDataJSON().model === "bird-35b-factory");
+  await page.evaluate(async () => {
+    const { state } = await import("/static/core.js");
+    state.health.models = [{id:"bird-35b-factory", label:"Bird35B", default:true, available:true}];
+    state.health.model_choice = false;
+    state.prefs.hostedModel = "bird-35b";
+    document.getElementById("md-button").dataset.model = "bird-35b-factory";
+  });
+  await automatic;
+  assert.equal(models.at(-1), "bird-35b-factory", "automatic routing ignores an older saved selection");
+  await page.evaluate(async () => {
+    const { state, savePrefs } = await import("/static/core.js");
+    state.health.models[0].id = "bird-35b";
+    savePrefs();
+  });
+  await block.getByText(/Atelier · (En ligne|Online)/).waitFor();
+  assert.equal(models.at(-1), "bird-35b");
   // The chosen repository owns the setting, even with an older canvas and a collapsed Environment section.
   await block.locator("h3 button").click();
   await page.locator(".sp-close").click();

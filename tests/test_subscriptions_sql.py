@@ -1,4 +1,4 @@
-"""Real RPCs on a disposable BIRD_TEST_PG with 0003_accounts, 0007_admin and 20261213163000 applied."""
+"""Real RPCs on a disposable BIRD_TEST_PG with the account and subscription migrations through 20261214210000."""
 
 import json
 import os
@@ -172,6 +172,43 @@ def test_invalid_access_types_cannot_enter_the_catalogue(accounts):
     for access in invalid:
         assert rpc("save", plan={**plan, "access": access}) == {"ok": False, "code": "invalid"}
     assert rpc("save", plan=plan)["plan"]["access"] == {}
+
+
+def test_sandbox_access_survives_legacy_edits_and_reaches_the_assigned_account(accounts):
+    one, _, plan = accounts
+    paid = {**plan, "price_cents": 500}
+    old = {"images": 2, "office": True, "max_reflexion": "faucon"}
+    assert rpc("save", plan={**paid, "access": old})["plan"]["access"] == old
+    assert rpc("assign", uid=one, plan_id=plan["id"])["plan"]["access"] == old
+    for version, enabled in enumerate((True, False, None), 1):
+        rights = {**old, "sandbox": enabled}
+        saved = rpc("save", plan={**paid, "version": version, "access": rights})
+        assert saved["plan"]["access"] == rights
+        assert usage(one)["plan"]["access"] == rights
+        assert rpc("history", uid=one)["plan"]["access"] == rights
+        if enabled is True:
+            # A legacy edit without access must not move a dedicated workspace to an unpaid plan.
+            invalid = rpc("save", plan={**paid, "version": version + 1, "price_cents": 0})
+            assert invalid == {"ok": False, "code": "invalid"}
+            assert usage(one)["plan"]["access"] == rights
+    assert rpc("save", plan={**paid, "version": 4})["plan"]["access"] == rights
+
+
+def test_sandbox_refuses_free_visitor_unpriced_and_non_boolean_grants(accounts):
+    _, _, plan = accounts
+    denied = {"ok": False, "code": "invalid"}
+    for base in rpc("list")["plans"][:2]:
+        assert base["id"] in ("anon", "free")
+        base.pop("members")
+        proposed = {**base, "access": {"sandbox": True}}
+        assert rpc("save", plan=proposed) == denied
+        if base["id"] == "free":
+            assert rpc("save", plan={**proposed, "price_cents": 500}) == denied
+    for price in (None, 0):
+        assert rpc("save", plan={**plan, "price_cents": price, "access": {"sandbox": True}}) == denied
+    for bad in (1, 0, "true", [], {}):
+        assert rpc("save", plan={**plan, "price_cents": 500, "access": {"sandbox": bad}}) == denied
+    assert rpc("save", plan={**plan, "price_cents": 0, "access": {"sandbox": False}})["ok"]
 
 
 def test_assignments_are_checked_and_do_not_orphan_profiles(accounts):

@@ -36,6 +36,9 @@ const FRAME_URL = "https://preview.bird.invalid/canvas/frame"; // never resolved
 const HEIGHT = { 360: 740, 768: 900, 1280: 800 };
 const MAX_ERRORS = 5;
 const MAX_CLICKS = 8;
+const WIDTH_MIN_MS = 1500;
+const ACTION_MIN_MS = 1800;
+const TOUCH_MIN_MS = 2200;
 const SHOT_BYTES = 200_000; // the screenshot's PNG, base64 excluded
 const SHOT_W = 640; // a screenshot for the model: this wide at most (a 1280 px page is shrunk by half)
 const SHOT_MAX_H = { 360: 1400, 768: 1400, 1280: 1600 }; // and this tall at most, from the top of the page
@@ -187,7 +190,7 @@ async function snap(page, analysis, width, deadline) {
   return (await measure(analysis, png, { model: true })).jpeg;
 }
 
-async function checkWidth(browser, analysis, input, html, libs, width, cc, deadline) {
+async function checkWidth(browser, analysis, input, html, libs, width, cc, deadline, reserve) {
   const ctx = await browser.newContext({ viewport: { width, height: HEIGHT[width] || 800 }, javaScriptEnabled: true,
     acceptDownloads: false });
   const page = await ctx.newPage();
@@ -226,29 +229,35 @@ async function checkWidth(browser, analysis, input, html, libs, width, cc, deadl
       text: (document.body?.innerText || "").trim().length, ctx: (window.__probe?.ctx || []).slice() };
   });
   const png = await timed("capture", () => page.screenshot({ type: "png", timeout: Math.max(1000, deadline - Date.now()) }));
-  // Encode the complete light frame during measurement, even inside the reserve for extra screenshots.
+  // Keep the measured viewport as a fallback on long pages. The second (full-height)
+  // image and dark variant must not spend the time reserved for the next width and actions.
   const asked = Array.isArray(input.shots) ? input.shots : [];
-  const reuse = asked.includes(width) && state.fits;
-  const m = await timed("capture", () => measure(analysis, png, { card: input.shot === width, model: reuse }));
+  const model = asked.includes(width) && (state.fits || reserve > 0);
+  const m = await timed("capture", () => measure(analysis, png, { card: input.shot === width, model }));
   const row = { painted: m.painted, overflow_px: state.overflow, visible: state.visible, text: state.text,
     context: state.ctx.includes("webgl2") ? "webgl2" : state.ctx.find((c) => /webgl/.test(c)) || state.ctx[0] || null };
   row.rendered = m.painted >= 0.003 || (state.visible > 0 && state.text > 0);
   out.widths[width] = row;
   if (m.small && Buffer.byteLength(m.small, "base64") <= SHOT_BYTES) out.shot = { width, png: m.small };
   // the screenshots for the model (asked by ``shots``), before the clicks change the page
-  if (asked.includes(width) && (reuse || Date.now() < deadline - 2500)) {
-    try {
-      const light = reuse ? m.jpeg : await timed("capture", () => snap(page, analysis, width, deadline));
-      if (light) out.shots.push({ width, scheme: "light", jpeg: light });
-      if (input.dark === true && width === Math.min(...asked) && Date.now() < deadline - 2200) {
+  if (asked.includes(width)) {
+    const until = deadline - reserve;
+    const extra = () => timed("capture", () => optional(until, until - Date.now(),
+      () => snap(page, analysis, width, until)));
+    const tall = !state.fits && Date.now() < until - 2500 ? await extra() : null;
+    const light = tall || m.jpeg;
+    if (light) out.shots.push({ width, scheme: "light", jpeg: light });
+    if (input.dark === true && width === Math.min(...asked) && Date.now() < until - 2200 && (state.fits || tall)) {
+      try {
         await page.emulateMedia({ colorScheme: "dark" });
         await page.waitForTimeout(250);
-        const dark = await timed("capture", () => snap(page, analysis, width, deadline));
-        await page.emulateMedia({ colorScheme: "light" });
+        const dark = await extra();
         if (dark && dark !== light) out.shots.push({ width, scheme: "dark", jpeg: dark });
+      } catch {
+        /* optional image only */
+      } finally {
+        await page.emulateMedia({ colorScheme: "light" }).catch(() => {});
       }
-    } catch {
-      /* no screenshot this time (time ran short): the measurements above stand */
     }
   }
   // one click on each button and element that listens to the pointer, at the widest size: the errors it throws
@@ -297,6 +306,27 @@ async function checkWidth(browser, analysis, input, html, libs, width, cc, deadl
 // ---------------------------------------------------------------- acceptance checks (v10)
 const ACCEPT_W = 1280;
 const norm = (s) => String(s || "").toLowerCase().replace(/\s+/g, " ").trim();
+
+// Use the very same batches, touch eligibility and start thresholds for scheduling
+// and execution. This only limits optional work; never lengthen the global deadline.
+function actionPlan(input) {
+  const accept = Array.isArray(input.accept) ? input.accept.slice(0, 6) : [];
+  const paired = accept.length === 2 && accept[0].name === "before" &&
+    accept[0].steps?.length === 0 && accept[1].name === "after";
+  const batch = paired || accept.length > 2 ? 2 : 1;
+  const touch = [];
+  for (let i = 1; i < accept.length; i += 2) {
+    const prior = accept[i - 1], test = accept[i];
+    if (!/^before(?:-[23])?$/.test(prior.name) || prior.steps?.length !== 0 ||
+        test.name !== prior.name.replace("before", "after") || test.page !== prior.page ||
+        !Array.isArray(test.steps) || test.steps.length < 2 || test.steps.at(-1)?.do !== "click" ||
+        !test.steps.every(s => s.do === "type" || s.do === "click") ||
+        !(test.expect?.text || test.expect?.gone)) continue;
+    touch.push(i);
+  }
+  const actions = Math.ceil(accept.length / batch) * ACTION_MIN_MS + touch.length * TOUCH_MIN_MS;
+  return { accept, batch, touch, reserve: widthsLeft => actions ? actions + widthsLeft * WIDTH_MIN_MS : 0 };
+}
 
 function safeAction(step) {
   if (step?.do === "press")
@@ -663,7 +693,8 @@ async function collected(page) {
   return { errors: got.msgs.filter((m) => m.level === "error"), csp: got.csp };
 }
 
-(async () => {
+module.exports = { actionPlan };
+if (require.main === module) (async () => {
   const file = process.argv[2];
   let input;
   try {
@@ -717,24 +748,24 @@ async function collected(page) {
   const actx = await browser.newContext();
   await actx.route("**/*", (r) => r.abort());
   const analysis = await actx.newPage();
-  for (const w of input.widths) {
-    if (Date.now() > deadline - 1500) {
+  const { accept, batch, touch, reserve } = actionPlan(input);
+  for (const [index, w] of input.widths.entries()) {
+    if (Date.now() > deadline - WIDTH_MIN_MS) {
       out.timed_out = true;
       break;
     }
     try {
-      await checkWidth(browser, analysis, input, html, libs, w, cc, deadline);
+      await checkWidth(browser, analysis, input, html, libs, w, cc, deadline, reserve(input.widths.length - index - 1));
     } catch (e) {
       out.widths[w] = out.widths[w] || { rendered: false, painted: null, overflow_px: null, error: String(e.message || e).split("\n")[0].slice(0, 160) };
       if (/Timeout|timed out/i.test(String(e.message))) out.timed_out = true;
     }
   }
   // the acceptance checks, each on a fresh load (the time left is shared; one not reached is said « not run »)
-  const accept = Array.isArray(input.accept) ? input.accept.slice(0, 6) : [];
   let afterPng = null;
   async function runCheck(i, until, touch = false) {
     const check = accept[i];
-    if (deadline - Date.now() < 1800)
+    if (deadline - Date.now() < ACTION_MIN_MS)
       return { name: String(check.name || "").slice(0, 80), pass: false, ran: false, why: "not run: the check's time was spent", timeout: true, facts: {} };
     // a site of several pages: a check may name the page it plays on (« commande.html »); only an HTML file the
     // document holds (the bundler's own linkedPage), built as the preview builds it when a link is followed
@@ -756,26 +787,18 @@ async function collected(page) {
   // keep receipt order deterministic, and never retry a partially played action.
   // An isolated baseline has no steps. Let it load alongside the action so
   // the longer launch + key probe does not lose its time to the idle page.
-  const paired = accept.length === 2 && accept[0].name === "before" &&
-    accept[0].steps?.length === 0 && accept[1].name === "after";
-  const batch = paired || accept.length > 2 ? 2 : 1;
   for (let i = 0; i < accept.length; i += batch) {
     const left = deadline - Date.now();
     const groups = Math.ceil((accept.length - i) / batch);
-    const until = Math.min(deadline, Date.now() + Math.max(1800, left / groups) + 400);
+    const until = Math.min(deadline, Date.now() + Math.max(ACTION_MIN_MS, left / groups) + 400);
     const pending = accept.slice(i, i + batch).map((_, offset) => runCheck(i + offset, until));
     out.accept.push(...await Promise.all(pending));
   }
   // Keep the original desktop budget and order. The mobile attempt never reuses a desktop
   // page or carries field contents, text or screenshots into its receipt. Missing means unverified.
-  for (let i = 1; i < accept.length; i += 2) {
-    const prior = accept[i - 1], test = accept[i], row = out.accept[i];
-    if (!/^before(?:-[23])?$/.test(prior.name) || prior.steps?.length !== 0 ||
-        test.name !== prior.name.replace("before", "after") || test.page !== prior.page ||
-        !Array.isArray(test.steps) || test.steps.length < 2 || test.steps.at(-1)?.do !== "click" ||
-        !test.steps.every(s => s.do === "type" || s.do === "click") ||
-        !(test.expect?.text || test.expect?.gone)) continue;
-    if (out.accept[i - 1].pass && row.pass && row.facts.last_step === true && Date.now() < deadline - 2200) {
+  for (const i of touch) {
+    const row = out.accept[i];
+    if (out.accept[i - 1].pass && row.pass && row.facts.last_step === true && Date.now() < deadline - TOUCH_MIN_MS) {
       const narrow = await runCheck(i, deadline, true);
       if (narrow.ran && !narrow.timeout && (!narrow.pass || typeof narrow.facts.last_step === "boolean"))
         row.facts.mobile = narrow.pass && narrow.facts.last_step === true;

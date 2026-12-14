@@ -651,6 +651,12 @@ class ModelTemplate:
     def with_level(self, level: str | None) -> ModelTemplate:
         return self._copy(level=level)
 
+    def without_code_env(self) -> ModelTemplate:
+        """A tool-free greeting still has the model's normal identity and reasoning configuration."""
+        view = self._copy()
+        view.model = replace(self.model, code_env=None)
+        return view
+
     def with_images(self, images) -> ModelTemplate:
         """The turn's images (data URLs, already sized by ``vision.prepare``), for a model that reads them."""
         return self._copy(images=list(images or []) if self.model.vision else [])

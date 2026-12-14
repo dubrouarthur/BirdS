@@ -24,6 +24,9 @@ _CARD_RATE = Fraction(22, 1000)
 _FIXED_CENTS = 25
 _TARGET = Fraction(60, 100)
 _OPERATIONS = Fraction(10, 100)
+# imagegen.clean_endpoint and estimate_image_cost require at least 6× cost
+# for both creation and editing. The image route may change after publication.
+_IMAGE_COST_RATIO = Fraction(1, 6)
 
 
 class StrictRecord(BaseModel):
@@ -190,20 +193,31 @@ def _with_plan_models(price: dict, plan_id: PlanID, selected: set[str]) -> Store
     return StoredPrice.model_validate(price) if changed else None
 
 
+def _topup_margin(price: StoredPrice, ratio: Fraction) -> bool:
+    fee = _CARD_RATE + Fraction(_FIXED_CENTS, price.topup_cents)
+    return _VAT_FACTOR * (fee + ratio) + _OPERATIONS <= 1 - _TARGET
+
+
+def image_margin(price: StoredPrice, cost: int, amount: int) -> bool:
+    # Image prices constrain the top-up. The bundle check already includes
+    # the maximum possible image cost and keeps Free on the actual text rates.
+    return _topup_margin(price, Fraction(cost, amount)) and meets_margin(price)
+
+
 def meets_margin(price: StoredPrice) -> bool:
-    """Full use of every plan on the least profitable model and token direction.
+    """Full use of every plan on the least profitable eligible type of usage.
 
     Use exact arithmetic even at the boundary, with no savings assumed from cache hits.
     The minimum top-up carries the largest share of the fixed transaction fee.
     """
     worst = max(m.cost_ratio for m in price.models if m.enabled)
-    fee = _CARD_RATE + Fraction(_FIXED_CENTS, price.topup_cents)
-    if _VAT_FACTOR * (fee + worst) + _OPERATIONS > 1 - _TARGET:
+    if not _topup_margin(price, worst):
         return False
+    paid = max(worst, _IMAGE_COST_RATIO)
     revenue = costs = 0
     for plan, reserve, count in zip(price.plans, (2, 10, 50, 200, 1500), (900, 60, 30, 10, 1), strict=True):
         net = plan.price_cents / _VAT_FACTOR
-        direct = reserve + plan.credit_cents * worst
+        direct = reserve + plan.credit_cents * (paid if net else worst)
         if net:
             direct += _CARD_RATE * plan.price_cents + Fraction(_FIXED_CENTS, plan.months)
             if direct > net * (1 - _TARGET):
@@ -211,6 +225,41 @@ def meets_margin(price: StoredPrice) -> bool:
         revenue += count * net
         costs += count * direct
     return costs <= revenue * (1 - _TARGET)
+
+
+def provider_pricing(rpc) -> dict[str, str]:
+    """Distinguish a missing rate from a temporary catalogue outage in admin."""
+    from birds.harness import models
+    from birds.web.cloud_usage import rate_id
+
+    keys = (models.BIRD_35B.key, models.BIRD_35B_FACTORY.key)
+    try:
+        result = rpc("bird_cloud_pricing", {"op": "read", "p": {}}, timeout=1.5)
+        if result.get("ok") is not True:
+            return dict.fromkeys(keys, "unavailable")
+        price = StoredPrice.model_validate(result["pricing"])
+    except Exception:  # noqa: BLE001 - do not expose upstream responses or prevent restoring service
+        return dict.fromkeys(keys, "unavailable")
+    if not price.published or not meets_margin(price):
+        return dict.fromkeys(keys, "unpublished")
+    rates = {m.id: "ready" if m.enabled else "disabled" for m in price.models}
+    return {key: rates.get(rate_id(key), "missing") for key in keys}
+
+
+def _drops_selected_provider(app, price: StoredPrice) -> bool:
+    # bird35 is mandatory. The second tariff is optional only while the
+    # corresponding provider is not explicitly selected for hosted traffic.
+    from birds.harness import models
+    from birds.web.model_switch import SwitchUnavailable
+
+    if app.state.monthly_policy() != "check" or any(
+            m.id == "bird-factory" and m.enabled for m in price.models):
+        return False
+    try:
+        selected = app.state.hosted.switch.enabled(fresh=True)
+    except SwitchUnavailable:
+        return False  # keep the ability to publish a recovery configuration
+    return bool(selected and models.BIRD_35B_FACTORY.key in selected and models.BIRD_35B.key not in selected)
 
 
 class UsageRow(StrictRecord):
@@ -306,7 +355,7 @@ def image_progress(rpc, uid, offer, generation):
     if not row or any(row[k] != offer[k] for k in ("month", "included_micros", "remaining_micros")):
         return out
     count, missing, amount = (row[k] for k in ("images", "image_unknown", "image_amount_micros"))
-    if missing > count or amount > row["amount_micros"] or (not count and amount):
+    if missing > count or amount > row["amount_micros"] or (count == missing) != (amount == 0):
         return out
     summary["count"] = count
     if not missing:
@@ -319,6 +368,8 @@ def register(app, *, gate, rpc, api_error, audit, configured, metering=False):
         change = edit.model_dump(exclude_none=True) if edit is not None else {}
         if edit is not None and edit.published and not meets_margin(edit):
             raise api_error(422, "margin", "pricing falls below the 60% target")
+        if edit is not None and edit.published and metering and configured and _drops_selected_provider(app, edit):
+            raise api_error(422, "missing_provider_rate", "Keep a rate for the selected Bird35B provider.")
         result = rpc("bird_cloud_pricing", {"op": op, "p": change}, **({"timeout": 1.5} if op == "public" else {}))
         if not isinstance(result, dict) or result.get("ok") is not True:
             if edit is not None and isinstance(result, dict):

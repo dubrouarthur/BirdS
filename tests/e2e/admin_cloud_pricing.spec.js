@@ -256,6 +256,7 @@ async function check(browser, lang, width, colorScheme) {
   assert.equal(await el(".sub-cloud-model").count(), 4);
   await press(".sub-cloud-margins summary");
   assert.ok(await el(".sub-cloud-margins details[open] p").first().isVisible());
+  assert.match(await el(".sub-cloud-margins details[open]").innerText(), /birdimage.*6 cr[ée]dits/);
   await press(".sub-cloud-margins summary");
   await el("#cloud-model-0-input_micros").fill("0.0000001");
   await save();

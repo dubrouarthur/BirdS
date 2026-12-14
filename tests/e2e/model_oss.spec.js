@@ -42,7 +42,7 @@ const oss = { ...external[0], id: "ext-oss-120b", short: "OSS 120B", available: 
   description: { fr: "Raisonnement et outils", en: "Reasoning and tools" } };
 const qwen = { id: "ext-qwen35-397b", label: "Qwen3.5 397B", short: "Qwen397B", available: true, local: false,
   description: { fr: "Documents longs et images", en: "Long documents and images" },
-  intensity: "high", capabilities: { images: "native", context_tokens: 262144, thinking: true, tools: true } };
+  intensity: "high", capabilities: { images: "native", context_tokens: 262144, thinking: false, tools: true } };
 
 async function check(browser, lang, width, colorScheme, target) {
   const { id, label, short } = target;
@@ -180,6 +180,19 @@ async function check(browser, lang, width, colorScheme, target) {
     assert.equal(await input.inputValue(), prompt);
     assert.equal(sent.length, 0);
     await shot("selected");
+    if (target === qwen) {
+      const agent = lang === "fr" ? "Réglage de l’agent" : "Agent setting";
+      const level = page.locator("#rf-button");
+      assert.ok((await level.getAttribute("aria-label")).includes(agent));
+      await open(level);
+      await page.locator("#rf-menu").waitFor();
+      assert.equal(await page.locator("#rf-menu-title").textContent(), agent);
+      await page.locator("#rf-range").press("End");
+      assert.equal(await page.locator("#rf-button").getAttribute("data-level"), "albatros");
+      assert.doesNotMatch(await page.locator("#rf-menu").innerText(), providers);
+      await shot("agent");
+      await page.keyboard.press("Escape");
+    }
     const visible = picker.locator(phone ? ".md-pill-short" : ".md-pill-name");
     assert.equal(await visible.innerText(), phone ? short : label);
     assert.ok(await visible.evaluate(async el => {
@@ -194,6 +207,7 @@ async function check(browser, lang, width, colorScheme, target) {
     assert.equal(sent.length, 1);
     assert.equal(sent[0].body.messages.at(-1).content, prompt);
     assert.equal(sent[0].body.model, id);
+    if (target === qwen) assert.equal(sent[0].body.reflexion, "albatros");
     assert.equal(sent[0].displayed, id);
     assert.equal(sent[0].version, price);
     const receipt = page.locator(".turn-bird .receipt-fold");

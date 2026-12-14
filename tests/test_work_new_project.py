@@ -248,6 +248,126 @@ def test_a_new_project_is_built_file_by_file_checked_and_bound_to_the_canvas(sto
 
 
 @pytest.mark.usefixtures("fake_runner")
+@pytest.mark.parametrize("runner", [False, True])
+def test_linked_files_are_finished_before_a_site_can_be_verified(store, tmp_path, monkeypatch, runner):
+    seen = script_checks(monkeypatch, [checked()])
+    monkeypatch.setattr(canvas_work, "checks_page", lambda *a, **kw: runner)
+    calls = build_texts()
+    agent = agent_for(tmp_path, [calls[1], "Le site est prêt.", *calls[2:5], "Terminé."])
+    run = canvas_work.run_new(agent, plan(), Req(), Ctx(), user_sent="Un site", words="Un site",
+                              system="Tu es Bird.", history=[], lang="fr")
+    files = store.open(run.canvas["project"]["id"]).files_at()
+    expected = {"index.html", "css/style.css", "js/store.js", "js/app.js"}
+    assert set(files) == expected
+    assert len(seen) == int(runner)
+    if runner:
+        assert {file["name"] for file in seen[0]["code"]["files"]} == expected
+    assert any("css/style.css" in m["content"] and "js/app.js" in m["content"]
+               for m in run.messages if m["role"] == "tool")
+
+
+@pytest.mark.usefixtures("fake_runner")
+@pytest.mark.parametrize("available", [True, False])
+def test_browser_instructions_and_checks_follow_the_selected_runner(store, tmp_path, monkeypatch, available):
+    seen = []
+    monkeypatch.setenv("BIRD_WORK_BG", "0")  # no capability probe against the fictitious URL
+
+    def check(cfg, *args, **kwargs):
+        seen.append(cfg.runner_url)
+        return checked()
+
+    monkeypatch.setattr(pagecheck, "check", check)
+    ctx = Ctx()
+    ctx.project_runner = lambda _, cfg, *__: dataclasses.replace(
+        cfg, runner_url="https://private.invalid" if available else None,
+        runner_token="private" if available else None,
+    )
+    agent = agent_for(tmp_path, build_texts())
+    if available:  # no shared runner, but an independent private VM
+        agent.cfg.runner_url = agent.cfg.runner_token = None
+    run = canvas_work.run_new(agent, plan(), Req(), ctx, user_sent="Un site", words="Un site",
+                              system=None, history=[], lang="fr")
+    assert (canvas_work.PAGE_RULE["fr"] in run.messages[0]["content"]) is available
+    assert (canvas_work.NO_RUNNER["fr"] in run.messages[0]["content"]) is not available
+    assert seen == (["https://private.invalid"] if available else [])
+
+
+@pytest.mark.parametrize("still_online", [True, False])
+def test_only_the_original_account_can_resume_private_commands_across_instances(
+    store, tmp_path, monkeypatch, still_online, fake_runner,  # noqa: F811
+):
+    from birds.harness import guard
+
+    monkeypatch.setattr(canvas_work, "bound", lambda *_: False)
+    monkeypatch.setenv("BIRD_WORK_BG", "0")
+    ctx, req = Ctx(), Req()
+    ctx.secret, ctx.code_owner = SECRET, req.code_owner
+    selected = []
+
+    def route(_, cfg, projects, token, state, extra):
+        assert projects.owner(token) == "user:42"
+        assert "session" not in state and "bg" not in state
+        state["workspace_kind"] = "private"
+        selected.append(token)
+        if len(selected) > 1 and not still_online:
+            return dataclasses.replace(cfg, runner_url=None, runner_token=None)
+        return cfg
+
+    ctx.project_runner = route
+    req.runner_ask = True
+    agent = agent_for(tmp_path, [call("project_write", path="test.py", content="assert 42 > 0\n", message="Test"),
+                                 call("project_run", command="python test.py"), "Terminé."])
+    agent.confirm = lambda *_: guard.PAUSE
+    run = canvas_work.run_new(agent, plan(), req, ctx, user_sent="Teste", words="Teste",
+                              system=None, history=[], lang="fr")
+    assert run.stop_reason == "confirm" and not fake_runner.calls
+    run.state["project"].update(session="old-machine", bg={"old-task": {"status": "running"}})
+    saved = json.dumps(run.state)
+    assert "user:42" not in saved and "account" in run.state["extra"]["snap"]
+    # A signed state may have the same model and conversation on a different account.
+    ctx.code_owner = lambda: "user:43"
+    assert canvas_work.resume_work(agent, json.loads(saved), True, ctx).answer == canvas_work.LOST["fr"]
+    other = codegit_web.Store(tmp_path / "other", SECRET)
+    monkeypatch.setattr(codegit_web, "STORE", other)
+    for who in ("user:43", "anon:visitor", ""):
+        ctx.code_owner = lambda who=who: who
+        assert canvas_work.resume_work(agent, json.loads(saved), True, ctx).answer == canvas_work.LOST["fr"]
+    legacy = json.loads(saved)
+    del legacy["extra"]["snap"]["account"]
+    ctx.code_owner = req.code_owner
+    assert canvas_work.resume_work(agent, legacy, True, ctx).answer == canvas_work.LOST["fr"]
+    assert not list(other.root.iterdir()) and len(selected) == 1 and not fake_runner.calls
+    done = canvas_work.resume_work(agent, json.loads(saved), True, ctx)
+    assert done.stop_reason == "answer" and fake_runner.calls == (["python test.py"] if still_online else [])
+    assert (canvas_work.PAGE_RULE["fr"] in done.messages[0]["content"]) is still_online
+    assert (canvas_work.NO_RUNNER["fr"] in done.messages[0]["content"]) is not still_online
+    assert len(set(selected)) == 2 and other.owner(selected[-1]) == "user:42"
+
+
+def test_missing_link_does_not_yield_a_false_verified_site_or_an_infinite_retry(store, tmp_path, monkeypatch):
+    seen = script_checks(monkeypatch, [checked()])
+    agent = agent_for(tmp_path, [build_texts()[1], call("check_page")] + ["</think>Tout fonctionne."] * 6)
+    run = canvas_work.run_new(agent, plan(), Req(), Ctx(), user_sent="Un site", words="Un site",
+                              system="Tu es Bird.", history=[], lang="fr")
+    assert not seen and not any(w.get("type") == "pagecheck" for w in run.widgets)
+    assert "css/style.css" in run.answer and "js/app.js" in run.answer
+    assert "Tout fonctionne" not in run.answer and "Page vérifiée" not in run.answer
+    assert len(agent.llm.prompts) == 4 and run.report["work"]["gates"] == 1
+
+
+def test_missing_links_are_static_local_styles_and_scripts_of_the_entry_page_only():
+    html = """<link rel="icon" href="icon.css"><link rel="stylesheet" href="../css/app.css?v=1">
+        <script src="logic.js?x=1"></script><script src="/other.mjs#main"></script>
+        <script src="//cdn.invalid/lib.js"></script><script src="https://example.test/lib.js"></script>
+        <!-- <script src="old.js"></script> --><script data-src="deferred.js"></script>
+        <template><script src="example.js"></script></template><script src="../../outside.js"></script>"""
+    files = {"pages/index.html": html, "pages/logic.js":" ", "css/app.css":CSS}
+    assert canvas_work._missing_web(canvas_work.page_doc(files)) == ["pages/logic.js", "other.mjs"]
+    files["pages/index.html"] = '<base href="https://example.test/">' + html
+    assert not canvas_work._missing_web(canvas_work.page_doc(files))
+
+
+@pytest.mark.usefixtures("fake_runner")
 def test_a_failing_page_check_goes_back_to_the_model_and_is_checked_again(store, tmp_path, monkeypatch):
     broken = checked([pagecheck.PageError(text="ReferenceError: board is not defined", file="js/app.js", line=1)])
     seen = script_checks(monkeypatch, [broken, checked()])

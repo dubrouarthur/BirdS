@@ -1,7 +1,7 @@
 """generate_image: a picture made by the deployment's image model, shown as a card (docs/IMAGES.md).
 
 The model decides THAT a picture is wanted and writes its description (birds/image_schemas.py); everything else is the
-harness's: the content rules checked again (``imagegen.refusal``), the person's allowance for the day, one guarded
+harness's: the content rules checked again (``imagegen.refusal``), the applicable allowance, one guarded
 call to the image endpoint in force (``imagegen.generate``), the answer decoded and written again as Bird's own file
 (``<workspace>/bird_out/bird-image-<id>-v<n>.jpg``, delivered like every file Bird makes: inside the answer, kept by
 the person's browser, never on a third party's address), with its prompt, seed, model label and date inside.
@@ -304,7 +304,10 @@ def generate_image(args: dict, ctx) -> str:
     if seed is None:
         seed = secrets.randbelow(SEED_MAX)
     width, height = IG.SIZES[aspect]
+    release_image = None
     try:
+        if who is not None and who.reserve_image is not None:
+            release_image = who.reserve_image(IG.ImageRoute.of(ep, is_edit=bool(references)), width, height)
         ask = IG.Ask(prompt=prompt, width=width, height=height, negative=negative, seed=seed)
         made = IG.generate(ep, ask, ctx.http, ctx.config, references=references or None)
         date = datetime.now(UTC).isoformat(timespec="seconds")
@@ -332,6 +335,9 @@ def generate_image(args: dict, ctx) -> str:
     except BaseException:
         IG.QUOTA.give_back(who)
         raise
+    finally:
+        if release_image is not None:
+            release_image()
 
     summary = prompt if len(prompt) <= 220 else prompt[:219].rstrip() + "…"
     alt = (f"AI-generated picture: {title}. {summary}" if lang == "en" else f"Image générée par IA : {title}. {summary}")

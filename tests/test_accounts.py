@@ -76,7 +76,7 @@ def test_clean_email_and_code():
 
 def test_settings_and_tiers():
     s = Settings.from_env({"VERCEL": "1"})
-    assert (s.anon_daily_messages, s.anon_daily_agent) == (10, 2)  # about ten messages, then the sign-up card
+    assert (s.anon_daily_messages, s.anon_daily_agent) == (2, 2)  # missions are included in the two guest messages
     assert (s.user_daily_messages, s.user_daily_agent, s.accounts) == (100, 10, True)
     s = Settings.from_env({"BIRD_USER_DAILY_MESSAGES": "250", "BIRD_USER_DAILY_AGENT": "x", "BIRD_ACCOUNTS": "0",
                            "BIRD_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_x"})  # fmt: skip

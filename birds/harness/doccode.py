@@ -605,6 +605,8 @@ def run(agent, args: dict, run_, ctx, kind: str) -> str:
                 library += b"\nWORD_LAYOUT = 1\n"
             elif layout == 2:
                 library += b"\nWORD_LAYOUT = 2\n"
+            elif layout == 3:
+                library += b"\nWORD_LAYOUT = 3\n"
         runner.put_file(ctx.config, session, f"{k['lib']}.py", library)
         runner.put_file(ctx.config, session, "sources.json", json.dumps(srcs, ensure_ascii=False).encode())
         for meta, pic in pics:

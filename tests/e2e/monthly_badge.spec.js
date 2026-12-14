@@ -24,6 +24,8 @@ async function journey(browser, width) {
   const usage = { month: "2026-12", version: 3, percent: 0, simulation: true,
     credit_cents: 50001, tokens: 90002, provider: "private-backend" };
   const errors = [], summaries = [], posts = [];
+  let release;
+  const queueGate = new Promise(resolve => { release = resolve; });
   let beforeStyles = null, delayed = false;
   let details = 0, wrongOwner = false, signedOut = false;
   page.on("pageerror", e => errors.push(e.message));
@@ -64,9 +66,12 @@ async function journey(browser, width) {
     if (url.pathname !== "/api/chat") return route.continue();
     assert.equal(request.method(), "POST");
     posts.push(request.postDataJSON().messages.at(-1).content);
-    usage.percent = [38, 100, 79][posts.length - 1];
+    if (posts.length === 5) await queueGate;
+    usage.percent = [38, 100, 100, 79, 99, 100, 15, 20][posts.length - 1];
     usage.incomplete = posts.length === 1;
-    wrongOwner = posts.length === 3;
+    if (posts.length === 3 || posts.length === 6) return route.fulfill({ status:429,
+      json:{ detail:{code:"monthly_limit_reached", cloud_usage:usage} } });
+    wrongOwner = posts.length === 4;
     // The tightest header includes Session and Deliverables next to the usage button.
     const files = width === 320 ? [{ name: "report.txt", mime: "text/plain", data: "SGVsbG8=", size: 5 }] : [];
     const events = [
@@ -100,7 +105,7 @@ async function journey(browser, width) {
     assert.match(label, percent);
     if (value === 38) assert.match(label, phone ? /Partial estimate/ : /Estimation partielle/);
     assert.match(await button.getAttribute("title"), percent);
-    assert.equal(await button.innerText(), button === badge ? "Premium" : phone ? "This month" : "Ce mois");
+    assert.equal(await button.innerText(), phone ? "This month" : "Ce mois");
     assert.doesNotMatch(await button.innerText(), /%/);
     const meter = await button.evaluate(el => ({
       fraction: getComputedStyle(el).getPropertyValue("--fraction").trim(),
@@ -118,8 +123,14 @@ async function journey(browser, width) {
       const plan = await page.locator("#monthly-plan").boundingBox();
       assert.ok(Math.abs(name.x - plan.x) < 2 && name.y + name.height <= plan.y + 1,
         "plan label and bar should align below the name");
-      assert.ok(meter.track >= 60 && !/Ce mois|This month/.test(await button.innerText()));
-      assert.match(await page.locator("#side-profile-name").innerText(), /Camille Démo/);
+      assert.ok(meter.track >= 60);
+      const profile = await page.locator("#side-profile").boundingBox();
+      const gauge = await badge.boundingBox();
+      const caret = await page.locator(".side-profile-caret").boundingBox();
+      assert.ok(profile.x + profile.width <= gauge.x && caret.x + caret.width <= gauge.x &&
+        Math.abs(profile.y + profile.height / 2 - gauge.y - gauge.height / 2) < 2,
+        "menu and meter have separate horizontal hit targets");
+      assert.ok(plan.x + plan.width <= caret.x && name.x + name.width <= caret.x);
     }
     assert.ok(await button.evaluate(el => {
       const r = el.getBoundingClientRect();
@@ -177,6 +188,25 @@ async function journey(browser, width) {
   if (phone) await activate(page.locator("#btn-menu"));
   await check(badge, 38);
   await shot("sidebar");
+  const profile = page.locator("#side-profile");
+  const menu = page.locator("#side-menu");
+  const chevron = page.locator(".side-profile-caret");
+  const box = await chevron.boundingBox();
+  const point = [box.x + box.width / 2, box.y + box.height / 2];
+  if (phone) await page.touchscreen.tap(...point);
+  else await page.mouse.click(...point);
+  await menu.waitFor();
+  assert.ok(!await panel.isVisible());
+  await shot("menu");
+  await page.keyboard.press("Escape");
+  await menu.waitFor({state:"hidden"});
+  assert.ok(await profile.evaluate(el => document.activeElement === el));
+  if (!phone) {
+    await page.keyboard.press("Tab");
+    assert.ok(await badge.evaluate(el => document.activeElement === el));
+    await open(badge, 38);
+    assert.ok(!await menu.isVisible());
+  }
   if (phone) {
     await open(badge, 38);
     if (await page.locator("body.side-open").count()) await activate(page.locator("#btn-side-close"));
@@ -190,9 +220,31 @@ async function journey(browser, width) {
   await check(top, 100);
   assert.ok(summaries.includes(100));
   await shot("full");
-  // Tracking is indicative only. A 100% reading must not disable the composer, and a response for
-  // a different account must replace neither the current identity nor its reading with someone else's.
-  await send(phone ? "Add the dates." : "Ajoute les dates.", 3);
+  const draft = phone ? "Add the dates." : "Ajoute les dates.";
+  const status = page.locator("#model-status");
+  await input.fill(draft);
+  await input.press("Control+Enter");
+  assert.equal(posts.length, 2);
+  assert.equal(await input.inputValue(), draft);
+  assert.equal(await page.locator("#btn-send").getAttribute("aria-disabled"), "true");
+  assert.match(await status.innerText(), /limite mensuelle|monthly limit/);
+  usage.percent = 75;
+  await activate(status.locator("[data-check-model]"));
+  await check(top, 75);
+  await status.waitFor({state:"hidden"});
+  assert.equal(await input.inputValue(), draft);
+  // The balance changes after the last reading. A refusal must restore the draft without a countdown.
+  await input.press("Control+Enter");
+  await status.waitFor();
+  await check(top, 100);
+  assert.equal(posts.length, 3);
+  assert.equal(await input.inputValue(), draft);
+  assert.equal(await page.locator("[data-error=rate_limited]").count(), 0);
+  usage.percent = 50;
+  await activate(status.locator("[data-check-model]"));
+  await check(top, 50);
+  await status.waitFor({state:"hidden"});
+  await send(draft, 4);
   await page.waitForFunction(() => {
     const b = document.getElementById("monthly-top");
     return b && /indisponible|unavailable/i.test(b.getAttribute("aria-label"));
@@ -208,7 +260,37 @@ async function journey(browser, width) {
   await activate(page.locator("#btn-menu"));
   await badge.waitFor();
   await shot("sidebar-unavailable");
-  assert.equal(await badge.evaluate(el => getComputedStyle(el, "::after").visibility), "hidden");
+  assert.equal(await badge.evaluate(el => getComputedStyle(el, "::after").display), "none");
+  if (!phone) {
+    // An unconfirmed reading must allow a real check by the server. Refusing
+    // the queued message must not replace the new text in the composer.
+    await input.fill("Génère le rapport");
+    await input.press("Control+Enter");
+    await page.locator("#conversation.is-busy").waitFor();
+    for (const text of ["Complète le graphique", "Retire la préface"]) {
+      await input.fill(text);
+      await input.press("Control+Enter");
+    }
+    await page.locator("#queue .qu-item").nth(1).waitFor();
+    const unsent = "Brouillon à garder";
+    await input.fill(unsent);
+    release();
+    const resume = page.locator('#queue [data-act="qu-resume"]');
+    await resume.waitFor();
+    await check(badge, 100);
+    assert.deepEqual(posts.slice(4), ["Génère le rapport", "Complète le graphique"]);
+    assert.deepEqual(await page.locator("#queue .qu-text").allInnerTexts(), ["Complète le graphique", "Retire la préface"]);
+    assert.equal(await input.inputValue(), unsent);
+    usage.percent = 12;
+    await activate(status.locator("[data-check-model]"));
+    await check(badge, 12);
+    assert.equal(posts.length, 6);
+    await activate(resume);
+    await page.locator("#conversation:not(.is-busy) .turn-bird .md").filter({hasText:"OK 8"}).waitFor();
+    assert.deepEqual(posts.slice(6), ["Complète le graphique", "Retire la préface"]);
+    assert.equal(await input.inputValue(), unsent);
+    assert.equal(await page.locator("#queue .qu-item").count(), 0);
+  }
   await activate(page.locator("#side-profile"));
   await page.locator("#nav-signout").waitFor();
   await activate(page.locator("#nav-signout"));

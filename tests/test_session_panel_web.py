@@ -40,7 +40,7 @@ def make(tmp_path, settings=Settings, health=lambda cfg, client=None: HEALTH, gu
     return TestClient(app), store
 
 
-def panel_plan(client, uid, plan_id):
+def panel_plan(client, uid, plan_id, **plan_details):
     """Provide an account and the current server-side assignment, independent of the cookie's tier."""
     state = client.app.state
     member = SimpleNamespace(id=uid, tier="free")
@@ -50,7 +50,7 @@ def panel_plan(client, uid, plan_id):
 
     def usage(account, policy, now, *, fresh=False):
         assert account is member and fresh
-        return SimpleNamespace(plan=SimpleNamespace(id=plan_id))
+        return SimpleNamespace(plan=SimpleNamespace(id=plan_id, **plan_details))
 
     state.accounts.usage = usage
 
@@ -290,3 +290,132 @@ def test_private_runner_must_also_be_usable_by_chat(tmp_path, monkeypatch, chang
     c.app.state.engine_relay = None
     assert state(changed["etag"])["issue"] == "no_relay"
     assert len(calls) == 1  # recheck configuration even when the machine facts are cached
+
+
+@pytest.fixture
+def private_panel(tmp_path, monkeypatch):
+    from birds.web import atelier_turn
+    from birds.web.studio import identity
+
+    alice = identity.Identity("11111111-1111-4111-8111-111111111111", "owner@example.com", None)
+    monkeypatch.setattr(identity, "current", lambda _: alice)
+    monkeypatch.setenv("BIRD_ATELIER", "owner")
+    monkeypatch.setenv("BIRD_ENGINE_MODES", "atelier:owner")
+    monkeypatch.setenv("BIRD_ATELIER_RAILWAY_ENVIRONMENT", atelier_turn.ENVIRONMENT)
+    monkeypatch.setenv("BIRD_ATELIER_PUBLIC_WEB", "1")
+    machine = SimpleNamespace(ready=True, url="https://machine.invalid", token="private")
+    monkeypatch.setattr(atelier_turn, "manager_for", lambda _: SimpleNamespace(peek=lambda *_: machine))
+    c, _ = make(tmp_path, health=lambda *_: {**HEALTH, "bird_relay": atelier_turn.relay_gate.VERSION, "packages": ["npm"]})
+    panel_plan(c, alice.user_id, "plus")
+    return c, alice.user_id, new_project(c)
+
+
+def test_model_change_rechecks_private_execution_but_keeps_project_and_settings(private_panel):
+    c, _, token = private_panel
+    app = c.app.state
+    app.engine = {"store": object()}
+    app.engine_profile = "bird-35b"
+    app.engine_relay = lambda: SimpleNamespace(health=lambda: {"upstream": True},
+                                              cfg=SimpleNamespace(profile=app.engine_profile))
+    app.hosted = SimpleNamespace(on=lambda _: True, backend=lambda _: object(),
+                                 choose=lambda *_: pytest.fail("opening Session must not probe a model"))
+
+    def read(selected, tag="", mode="server"):
+        res = c.post("/api/session/state", headers={"X-Bird-Mode": mode},
+                     json={"project": token, "model": selected, "have": {"environment": tag}})
+        assert res.status_code == 200 and res.json()["changes"]
+        for secret in (token, "machine.invalid", "private", "owner@example.com", "bird-35b", "ext-test"):
+            assert secret not in res.text
+        return res.json()["environment"]
+
+    first = read("bird-35b")
+    assert first["state"] == "ready" and first["public_web"]
+    for selected in ("bird-35b-factory", "ext-test", "gpt-oss-120b", "bird-35b-fast", "", None):
+        off = read(selected, first["etag"])
+        assert off["state"] == "unavailable" and off["issue"] == "model"
+        assert not off["tools"] and "registries" not in off["network"]
+        assert off["project"] == first["project"] and off["public_web"] == first["public_web"]
+    assert read("bird-35b", off["etag"]) == first
+    assert read("bird-35b", mode="user")["issue"] == "model"
+    app.hosted.on = lambda _: False
+    assert read("bird-35b")["issue"] == "model"
+    app.hosted.on = lambda _: True
+    for profile in ("bird-35b-factory", "ext-test", "gpt-oss-120b"):
+        app.engine_profile = profile
+        assert read(profile)["issue"] == "model"  # not even a misconfigured relay permits external routes
+
+
+@pytest.mark.parametrize("selected", ["bird-35b-factory", "ext-test"])
+def test_provider_uses_existing_private_runner_without_inference_relay(private_panel, monkeypatch, selected):
+    from birds.web import atelier_turn, cloud_usage, vault
+
+    c, uid, token = private_panel
+    app = c.app.state
+    plan = "business" if selected == "ext-test" else "plus"
+    panel_plan(c, uid, plan, price_cents=500, access=SimpleNamespace(chat=True, sandbox=True))
+    rate = {"id": cloud_usage.rate_id(selected), "label": "Test", "provider": "ovh",
+            "remote_model": "Test-35B", "context": 32768, "vision": False, "enabled": True}
+    offer = {"uid": uid, "plan_id": plan, "remaining_micros": 50, "rates": {rate["id"]: rate}}
+    app.monthly_offer = app.cloud_offer = lambda _: offer
+    key = "fictitious.ovh.token"
+    monkeypatch.setattr(vault, "setting", {"BIRD_CATALOGUE_OVH_TOKEN": key}.get)
+    app.hosted = SimpleNamespace(on=lambda model: model == "bird-35b-factory", backend=lambda _: object(),
+                                 choose=lambda *_: pytest.fail("viewing Session must not wake a model"))
+
+    def read(tag="", mode="server"):
+        response = c.post("/api/session/state", headers={"X-Bird-Mode": mode},
+                          json={"project": token, "model": selected, "have": {"environment": tag}})
+        assert response.status_code == 200 and response.json()["changes"]
+        assert not any(value in response.text for value in (token, uid, selected, key, "machine.invalid", "private"))
+        return response.json()["environment"]
+
+    # The fixture's manager only implements peek. There is no model relay or relay store.
+    with monkeypatch.context() as patch:
+        patch.setattr(atelier_turn, "services", lambda _: pytest.fail("this provider does not use a model relay"))
+        first = read()
+    assert first["id"] == "atelier" and first["state"] == "ready" and "issue" not in first
+    assert first["tools"] == ["python", "commands", "background", "browser"]
+    assert first["network"]["registries"] == ["npm"]
+    assert read(mode="user")["issue"] == "model"
+    # Entitlements and route availability must be refreshed even if the runner facts are cached.
+    offer["uid"] = "another-user"
+    assert read(first["etag"])["state"] == "unavailable"
+    offer["uid"] = uid
+    offer["remaining_micros"] = 0
+    assert read(first["etag"])["state"] == "unavailable"
+    offer["remaining_micros"] = 50
+    offer["rates"].clear()
+    unavailable = read(first["etag"])
+    assert unavailable["state"] == "unavailable" and unavailable["issue"] == "model" and not unavailable["tools"]
+    offer["rates"][rate["id"]] = rate
+    assert read(unavailable["etag"]) == first
+    if selected == "ext-test":
+        monkeypatch.setattr(vault, "setting", lambda _: None)
+    else:
+        app.hosted.on = lambda _: False
+        assert read()["state"] == "unavailable"
+        app.hosted.on = lambda _: True
+        app.hosted.backend = lambda _: None
+    assert read()["state"] == "unavailable"
+
+
+def test_provider_never_overrides_runner_checks_or_workspace_entitlement(private_panel, monkeypatch):
+    from birds.web import atelier_turn
+
+    c, uid, token = private_panel
+    data = {"project": token, "model": "ext-test"}
+
+    def forbidden(*_):
+        pytest.fail("Do not consult a provider before the runner and account checks succeed")
+
+    monkeypatch.setattr(atelier_turn, "project_tools_supported", forbidden)
+    monkeypatch.setattr(atelier_turn, "runner_issue", lambda _: "isolation")
+    env = c.post("/api/session/state", json=data).json()["environment"]
+    assert env["id"] == "atelier" and env["issue"] == "isolation" and not env["tools"]
+    monkeypatch.setattr(atelier_turn, "manager_for", forbidden)
+    for plan, price, sandbox in (("free", 0, True), ("plus", 500, False), ("business", 0, True)):
+        panel_plan(c, uid, plan, price_cents=price, access=SimpleNamespace(chat=True, sandbox=sandbox))
+        assert c.post("/api/session/state", json=data).json()["environment"]["id"] == "calcul"
+    panel_plan(c, uid, "plus")
+    c.app.state.bird_local = object()
+    assert c.post("/api/session/state", json=data).json()["environment"]["mode"] == "local"

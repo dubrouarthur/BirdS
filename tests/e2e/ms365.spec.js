@@ -203,6 +203,19 @@ async function restrictedPlan(browser){
     assert.equal(requests.length,1);
     assert.equal(await p.inputValue("#goal"),draft);
     assert.ok(!(await p.innerText("body")).includes("private detail"));
+    let count=1;
+    for (const [status,code,fr,en] of [
+      [503,"monthly_unavailable",/vérifier votre consommation du mois/,/check your monthly usage/],
+      [409,"cloud_price_changed",/Votre offre a changé/,/Your plan changed/],
+      [429,"monthly_limit_reached",/Limite mensuelle/,/Monthly limit/],
+    ]){
+      state.reply={status,json:{detail:{code,message:"private detail"}}};
+      await p.press("#goal","Enter");
+      await p.locator("#status").filter({hasText:language==="fr-FR"?fr:en}).waitFor();
+      assert.equal(requests.length,++count);
+      assert.equal(await p.inputValue("#goal"),draft);
+      assert.ok(!(await p.innerText("body")).includes("private detail"));
+    }
     assert.deepEqual(await p.evaluate(()=>window.writes),[]);
     assert.deepEqual(errors,[]);
     await view(p,"restricted-plan-"+width);
@@ -225,6 +238,9 @@ async function edgeCases(browser){
   const invalid=proposal=>({json:{engine:"qwen-code",proposal}});
   for (const [reply,message] of [
     [{status:429,json:{detail:{code:"quota_reached",message:"sensitive detail"}}},/daily limit/i],
+    [{status:429,json:{detail:{code:"monthly_limit_reached",message:"sensitive detail"}}},/monthly limit/i],
+    [{status:503,json:{detail:{code:"monthly_unavailable",message:"sensitive detail"}}},/check your monthly usage/i],
+    [{status:409,json:{detail:{code:"cloud_price_changed"}}},/your plan changed/i],
     [{status:429,body:""},/busy/i],
     [{status:503,json:{detail:{code:"paused",message:"sensitive detail"}}},/paused/i],
     [{status:503,json:{detail:{code:"waking"}}},/starting/i],
@@ -420,7 +436,7 @@ async function checkRequirements(browser,host,version,language){
   await p.fill("#goal","Prépare un budget.");
   assert.ok(await p.isDisabled("#plan"));
   assert.match(await p.textContent("#action-guide"),en?/version does not support/:/version d’Office/);
-  assert.match(await p.textContent("#action-privacy"),en?/Sending is disabled/:/Envoi désactivé/);
+  assert.match(await p.textContent("#action-privacy"),en?/Sending is disabled. No usage recorded/:/Envoi désactivé. Aucune consommation/);
   assert.deepEqual(await p.evaluate(()=>window.checks.at(-1)),[host+"Api",version]);
   await view(p,"unsupported-"+host);
   // The host can become writable again while the task pane remains open.

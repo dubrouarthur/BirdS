@@ -1017,6 +1017,16 @@ html[data-restoring] #empty {
 .turn-bird > * {
   min-inline-size: 0;
 }
+.badge.vm {
+  justify-self: start;
+  padding: 4px 9px;
+  border-radius: 9px;
+  white-space: normal;
+  color: var(--warn-ink);
+  background: var(--warn-bg);
+}
+.vm.ready { color: var(--eco); background: var(--eco-soft) }
+.vm.shared, .vm.preparing { color: var(--accent); background: var(--accent-soft) }
 .byline {
   display: flex;
   align-items: center;

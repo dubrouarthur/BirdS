@@ -10,6 +10,7 @@ import pytest
 from pptx import Presentation
 from pptx.enum.text import MSO_AUTO_SIZE
 from pptx.util import Pt
+from pypdf import PdfReader, PdfWriter
 
 from birds.canvas import pdf_text, pptx_text
 from birds.harness import router
@@ -227,6 +228,111 @@ def test_native_pdf_to_english(backend_fixture, monkeypatch):
         "Green energy", "Local power", "2025", "Effect -12,5 %",
     ]
     assert list(pdf_text.map_text(source).values())[-1] == "Impact -12,5 %"
+
+
+def _repeated_pdf(pages):
+    reader = PdfReader(io.BytesIO(sample()))
+    writer = PdfWriter()
+    for _ in range(pages):
+        writer.add_page(reader.pages[0])
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+@pytest.mark.parametrize("incomplete_last_batch", [False, True])
+def test_factory_translates_a_34_page_pdf_in_chat_or_returns_no_partial_copy(
+    backend_fixture, monkeypatch, incomplete_last_batch,
+):
+    backend_fixture.model_key = "bird-35b-factory"
+    source = _repeated_pdf(34)
+    texts = {"Électricité verte": "Green energy", "Énergie locale": "Local power"}
+    expected = {key: value for key, value in pdf_text.map_text(source).items() if value in texts}
+    assert len(expected) == 68
+    last = next(reversed(expected))
+
+    def translate(batch):
+        translated = {key: texts[value] for key, value in batch.items()}
+        if incomplete_last_batch:
+            translated.pop(last, None)
+        return translated
+
+    result, calls = request_file(
+        backend_fixture, monkeypatch, "traduis le doc en anglais et met le en pdf", "Bilan.pdf", source, translate,
+    )
+    assert [len(batch) for batch in calls] == [32, 32, 4]
+    assert [key for batch in calls for key in batch] == list(expected)
+    if incomplete_last_batch:
+        assert not result.get("files") and "intact" in result["content"]
+        return
+    (file,) = result["files"]
+    assert file["name"] == "Bilan-EN.pdf"
+    translated = PdfReader(io.BytesIO(base64.b64decode(file["data"])), strict=True)
+    original = PdfReader(io.BytesIO(source))
+    assert len(translated.pages) == len(original.pages) == 34
+    for before, after in zip(original.pages, translated.pages, strict=True):
+        assert after.extract_text().splitlines() == ["Green energy", "Local power", "2025"]
+        assert after.mediabox == before.mediabox
+        assert after["/Resources"]["/XObject"]["/Logo"].get_data() == before["/Resources"]["/XObject"]["/Logo"].get_data()
+
+
+@pytest.mark.parametrize("copied_batch", [1, 2, 3])
+def test_factory_declines_full_json_with_copied_passages_across_pdf_pages(
+    backend_fixture, monkeypatch, copied_batch,
+):
+    backend_fixture.model_key = "bird-35b-factory"
+    source = _repeated_pdf(34)
+    texts = {"Électricité verte": "Green energy", "Énergie locale": "Local power"}
+    index = 0
+
+    def translate(batch):
+        nonlocal index
+        index += 1
+        if index == copied_batch:
+            return {key: value.replace(" ", "  ") for key, value in batch.items()}
+        return {key: texts[value] for key, value in batch.items()}
+
+    result, calls = request_file(
+        backend_fixture, monkeypatch, "traduis le doc en anglais et met le en pdf", "Bilan.pdf", source, translate,
+    )
+    assert len(calls) == max(2, copied_batch)
+    assert not result.get("files") and "recopié" in result["content"] and "intact" in result["content"]
+    assert list(pdf_text.map_text(source).values()) == ["Électricité verte", "Énergie locale", "2025"] * 34
+
+
+@pytest.mark.parametrize(("line", "refused"), [
+    ("Les agents sont dans le bureau et les dossiers sont sur la table.", True),
+    ("The staff are in the office and the files are on the table.", False),
+    ("Conseil national de la transition écologique", False),
+    ("« Les agents sont dans le bureau et les dossiers sont sur la table. »", False),
+])
+def test_copied_pdf_prose_does_not_confuse_names_quotes_or_target_language(
+    backend_fixture, monkeypatch, line, refused,
+):
+    source = sample(f"BT /F1 8 Tf 25 65 Td ({line}) Tj ET\n".encode("cp1252"))
+    texts = {"Électricité verte": "Green energy", "Énergie locale": "Local power"}
+    result, calls = request_file(
+        backend_fixture, monkeypatch, "Traduis en anglais", "Bilan.pdf", source,
+        lambda batch: {key: texts.get(value, value) for key, value in batch.items()},
+    )
+    assert len(calls) == 1 and line in calls[0].values()
+    if refused:
+        assert not result.get("files") and "recopié" in result["content"] and "intact" in result["content"]
+    else:
+        (file,) = result["files"]
+        assert list(pdf_text.map_text(base64.b64decode(file["data"])).values()) == [
+            "Green energy", "Local power", "2025", line,
+        ]
+
+
+def test_factory_declines_an_oversized_pdf_before_any_model_call(backend_fixture, monkeypatch):
+    backend_fixture.model_key = "bird-35b-factory"
+    result, calls = request_file(
+        backend_fixture, monkeypatch, "Traduis le doc en anglais et met le en PDF", "Bilan.pdf",
+        _repeated_pdf(pdf_text._MAX_PAGES + 1), lambda batch: batch,
+    )
+    assert not calls and not result.get("files")
+    assert "PDF" in result["content"] and "intact" in result["content"] and "PowerPoint" not in result["content"]
 
 
 def test_pptx_translation_preserves_currency_scale_and_valid_localization(backend_fixture, monkeypatch):
@@ -622,6 +728,29 @@ def test_translation_resolves_one_unambiguous_presentation_family():
     assert not choose([], [], [pdf], "Translate another.pdf into French")
     assert not choose([], [], [pdf, dict(v2, name="Plan-v2.pdf")], "Translate into English")
     assert choose([], [], [pdf], "Traduis Plan-v3.pdf en anglais").endswith("/0009/Plan-v3.pdf")
+
+
+@pytest.mark.parametrize("second", ["Frais de fonctionnement", "Operating expenses"])
+def test_same_pptx_batch_allows_contextual_translations_but_never_fills_a_copy_from_another_slide(
+    backend_fixture, monkeypatch, second,
+):
+    ppt = Presentation()
+    title = "Operating expenses"
+    for _ in range(2):
+        ppt.slides.add_slide(ppt.slide_layouts[0]).shapes.title.text = title
+    data = io.BytesIO()
+    ppt.save(data)
+    translations = ["Charges courantes", second]
+    result, calls = request_file(
+        backend_fixture, monkeypatch, "Traduis en français", "Budget.pptx", data.getvalue(),
+        lambda batch: dict(zip(batch, translations, strict=True)),
+    )
+    assert len(calls) == 1 and list(calls[0].values()) == [title, title]
+    if second == title:
+        assert not result.get("files") and "recopié" in result["content"] and "intact" in result["content"]
+    else:
+        (file,) = result["files"]
+        assert list(pptx_text.map_text(base64.b64decode(file["data"])).values()) == translations
 
 
 @pytest.mark.parametrize("fail_last", [False, True])

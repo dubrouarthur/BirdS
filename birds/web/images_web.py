@@ -3,7 +3,8 @@
 - ``card``: the « image » card rebuilt from its shape before it leaves the server (birds/web/widgets.py): known keys
   only, short plain strings, a file name of Bird's own pattern. The picture itself travels as one of the answer's
   files (base64, like every file Bird makes): the page shows it from there, never from an address.
-- ``mount``: the day's allowance (birds/harness/imagegen.py ``Quota``) with the deployment's shared counter store
+- ``monthly_caller``: BirdCloud charges the verified image operation to the member's monthly allowance.
+- ``mount``: the global guard and legacy daily limits (birds/harness/imagegen.py ``Quota``) with the shared counter store
   when there is one, and ``app.state.image_caller``: the person behind a chat request as the allowance sees them
   (a keyed hash and a cap, never an address or an account id).
 """
@@ -326,6 +327,83 @@ def limit_for(s, member, plan=None, *, require_plan=False, standalone=False) -> 
     if email and email in getattr(s, "admin_emails", ()):
         return 0, "admin"
     return int(getattr(s, "pro_daily_images", 0) or 0), "pro"
+
+
+def _image_amount(route: IG.ImageRoute, width: int, height: int) -> int | None:
+    """Same route and operation as the final receipt, before any provider call."""
+    from .image_costs import estimate_image_cost
+
+    if route.kind == "hf_providers":
+        # Match provider_of's local choice, including the default auto → fal route.
+        # For a dynamic mapping every possible provider must have the same valid price.
+        known = IG.KNOWN_MAPPING.get(route.model)
+        providers = (route.provider,) if route.provider else (next(iter(known)),) if known else IG.PROVIDERS
+    elif route.kind == "openai_images":
+        providers = ("openai",)
+    elif route.kind == "hf_endpoint":
+        providers = ("endpoint",)
+    else:
+        return None
+    amounts = set()
+    for provider in providers:
+        cost = estimate_image_cost(route, provider=provider, width=width, height=height)
+        if cost is None or cost.operation != ("edit" if route.is_edit else "generate"):
+            return None
+        amounts.add(cost.amount_micros)
+    return amounts.pop() if len(amounts) == 1 else None
+
+
+def monthly_access(member, plan, offer) -> tuple[IG.Endpoint | None, int]:
+    """A positive legacy cap grants access only. Zero still explicitly disables images."""
+    if (not _paid(member, plan, require_plan=True) or not plan.access.chat or plan.access.images == 0
+            or not offer or offer.get("uid") != member.id or offer.get("plan_id") != plan.id
+            or not offer.get("rates") or type(offer.get("remaining_micros")) is not int
+            or offer["remaining_micros"] <= 0):
+        return None, 0
+    active = IG.active()
+    for edit, ep in ((False, active), (True, IG.edit_endpoint(active))):
+        if ep is not None:
+            amount = _image_amount(IG.ImageRoute.of(ep, is_edit=edit), *IG.SIZES["square"])
+            if amount is not None and amount <= offer["remaining_micros"]:
+                return active, offer["remaining_micros"]
+    return None, 0
+
+
+def monthly_caller(who, member, plan, offer, meter) -> IG.Caller:
+    """Enforce the server's monthly allowance at the exact generation/edit route.
+
+    A turn may use several tools concurrently. Keep pending estimates separate
+    from actual charges, which are always based on the validated output.
+    """
+    from .cloud_usage import monthly_rate
+
+    closed = replace(who, limit=0, closed=True, resets=0)
+    if meter is None or meter.uid != getattr(member, "id", None) or not monthly_rate(offer, meter.uid, meter.model):
+        return closed
+    _, remaining = monthly_access(member, plan, offer)
+    if not remaining:
+        return closed
+    pending = 0
+
+    def reserve(route, width, height):
+        nonlocal pending
+        amount = _image_amount(route, width, height)
+        if amount is None:
+            raise IG.ImageError("not_configured", "This image operation has no verified price. Do not retry.")
+        with meter.image_lock:
+            if meter.unknown or meter.image_amount + pending + amount > remaining:
+                raise IG.ImageError("monthly_limit_reached", "Cannot cover this image with the monthly allowance. "
+                                    "Do not retry.")
+            pending += amount
+
+        def release():
+            nonlocal pending
+            with meter.image_lock:
+                pending -= amount
+
+        return release
+
+    return replace(closed, closed=False, reserve_image=reserve, on_image=meter.observe_image)
 
 
 def mount(app, s, *, store, quota_key: bytes, quota_zone: str, client_ip) -> None:

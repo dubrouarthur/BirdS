@@ -108,6 +108,9 @@ function examples(host,tr){
 function failure(status,code){
   if (status===401) return "login";
   if (code==="plan_restricted") return "planRestricted";
+  if (code==="monthly_limit_reached") return "monthly";
+  if (code==="monthly_unavailable") return "monthlyUnavailable";
+  if (code==="cloud_price_changed") return "planChanged";
   if (code==="quota_reached") return "quota";
   if (status===429 || ["limited","rate_limited","concurrency_limit","busy"].includes(code)) return "limited";
   if (code==="waking") return "waking";
@@ -179,6 +182,11 @@ function mount(host){
     verify:tr("Vérifiez le résultat dans le document avant toute autre modification.","Check the result in your document before editing again."),
     planRestricted:tr("Votre offre n’inclut pas Bird pour Microsoft\u00a0365.","Your plan doesn’t include Bird for Microsoft\u00a0365."),
     quota:tr("Limite quotidienne atteinte. Vous pouvez encore écrire votre version ici.","Daily limit reached. You can still enter your own version here."),
+    monthly:tr("Limite mensuelle atteinte. Votre texte est conservé.","Monthly limit reached. Your text was kept."),
+    monthlyUnavailable:tr("Impossible de vérifier votre consommation du mois. Votre texte est conservé. Réessayez plus tard.",
+      "Bird can’t check your monthly usage. Your text was kept. Try again later."),
+    planChanged:tr("Votre offre a changé. Votre texte est conservé. Renvoyez votre demande.",
+      "Your plan changed. Your text was kept. Send your request again."),
     limited:tr("Bird est occupé. Réessayez dans un instant.","Bird is busy. Please try again shortly."),
     paused:tr("Le modèle est en pause. Vous pouvez écrire votre version ici.","The model is paused. You can enter your own version here."),
     waking:tr("Le modèle démarre. Réessayez dans un instant.","The model is starting. Please try again shortly."),
@@ -431,8 +439,8 @@ function mount(host){
     hostIssue=actionIssue(app);
     if (hostIssue) invalidate(true);
     $("action-guide").textContent=hostIssue?planMessages[hostIssue]:actionGuide;
-    $("action-privacy").textContent=hostIssue?tr("Envoi désactivé. Aucun message ne sera décompté.",
-      "Sending is disabled. Your message quota will not be charged."):actionPrivacy;
+    $("action-privacy").textContent=hostIssue?tr("Envoi désactivé. Aucune consommation enregistrée.",
+      "Sending is disabled. No usage recorded."):actionPrivacy;
     refresh();
   }
   window.addEventListener("focus",()=>{ if (planning && !busy) checkHost() });

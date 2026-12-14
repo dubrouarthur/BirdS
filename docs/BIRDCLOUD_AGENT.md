@@ -32,7 +32,7 @@ Pour le code, la vérification d’un rendu et la réussite d’un parcours sont
 
 | Parcours | Agent et outils | Modèle | État vérifié |
 |---|---|---|---|
-| BirdCloud | Agent hébergé. Atelier isolé quand le relais et le modèle l’autorisent. | Modèle autorisé par le compte. | Routage et solde simulés en local. La machine Max a été testée avec un fournisseur simulé. |
+| BirdCloud | Agent hébergé. Les projets de code utilisent le Runner de l’offre, indépendamment du fournisseur de modèle. | Modèle autorisé par le compte. | Routage et solde simulés. Une VM privée standard a exécuté du Python et un parcours Chromium chez Railway. Profil Max testé avec un fournisseur simulé. |
 | BirdAgent installé | Client Python, espace temporaire de travail, fichiers explicitement fournis. | vLLM, Ollama ou API compatible. | Création et correction Office testées sur Linux avec un serveur de modèle simulé. |
 | BirdAgent avec abonnement BirdCloud | Agent local, copies de travail, historique local et environnement de code isolé à installer. | Passerelle BirdCloud. | Cible. Les modèles et outils sont déjà séparés. L’appairage d’abonnement et la passerelle dédiée restent à construire. |
 
@@ -58,22 +58,30 @@ Le choix **Ce poste** doit être fait depuis BirdAgent sur l’appareil concern�
 | Sur les 40 actions d’origine | Test ciblé réussi | Partiel | À engager |
 |---|---:|---:|---:|
 | 01–10 · Agent et chat | 10 | 0 | 0 |
-| 11–20 · Accès, usage et coûts | 5 | 2 | 3 |
+| 11–20 · Accès, usage et coûts | 5 | 3 | 2 |
 | 21–30 · Poste et entreprise | 1 | 3 | 6 |
 | 31–36 · Documents et applications | 2 | 4 | 0 |
 | 37–40 · Choix et comparaison | 0 | 2 | 2 |
-| **Total** | **18** | **11** | **11** |
+| **Total** | **18** | **12** | **10** |
 
 Un **test ciblé** couvre le comportement central sur un cas reproductible. **Partiel** indique un composant ou un outil de mesure disponible, avec une étape indispensable encore ouverte. **À engager** indique que la preuve attendue manque. Ces nombres ne mesurent ni un pourcentage d’achèvement ni une performance en production.
 
+### Audits qui conditionnent la prochaine livraison
+
+Le [journal des défaillances et protocole d’audit](measures/fiabilite-bird-2026-12-14.md) complète les 40 actions. Une régression sur les droits de la VM, l’intégrité d’un document ou le double débit bloque la publication du parcours concerné. Les preuves hors ligne, les essais connectés et le comparatif de marché sont suivis séparément.
+
 ### Prochains tests, dans l’ordre
 
-1. **31 à 35 · Dossier de bureau.** Rejouer le dossier à deux corrections avec un modèle connecté et des données fictives. Comparer les montants, graphiques et formules dans Microsoft 365 et LibreOffice. Contrôler le brouillon de courriel sans l’envoyer. Sur un PDF fictif, modifier un champ autorisé puis vérifier les autres après réouverture.
+0. **01, 09 et 22 · Continuité.** Sur chaque route autorisée, démarrer à froid, exécuter un projet, couper le flux pendant une écriture et changer d’instance. Vérifier la révision, le propriétaire, l’unicité du paiement simulé et la reprise. Retirer le droit à la VM pendant le test. Aucune commande ne doit repartir sur le partagé sans accord.
+
+1. **31 à 35 · Dossier de bureau.** Traduire un PDF signé de 34 pages, comparer les zones page par page, identifier la copie traduite et exclure tout faux succès sur un texte recopié. Tester huit diapositives denses avec deux retouches. Rejouer le dossier à deux corrections avec un modèle connecté et des données fictives. Comparer les montants, graphiques et formules dans Microsoft 365 et LibreOffice. Contrôler le brouillon de courriel sans l’envoyer. Sur un PDF fictif, modifier un champ autorisé puis vérifier les autres après réouverture.
 2. **03, 04, 05 et 36 · Application.** Rejouer un formulaire et un jeu en 360 et 1 280 px. Démarrer, agir, contrôler l’effet puis recharger. Répéter sur le service partagé et dans un Atelier privé. Comparer la révision testée à l’aperçu et au ZIP.
 3. **39 et 40 · Comparaison en aveugle.** Exécuter trois répétitions des mêmes dossiers par agent, d’abord à modèle et budget comparables. Conserver les échecs. Relever qualité visuelle, corrections nécessaires, durée et coût par tâche réussie. [Protocole](#essai-comparatif-en-aveugle).
 4. **17, 18 et 23–25 · Service hybride.** Réserver le budget de deux tâches concurrentes et récupérer la part inutilisée après interruption. Lier puis révoquer un poste BirdAgent utilisant son abonnement BirdCloud. Tester la même tâche sur le poste et sur le [Runner](BIRD_RUNNER.md).
 
 ### Changements vérifiables du 14 décembre
+
+[Dernier audit](measures/fiabilite-bird-2026-12-14.md) · [Exécution et reprise d’un projet](BIRD_RUNNER.md) · [Traductions par lots](../tests/test_translate_turn.py) · [Menu et consommation](../tests/e2e/monthly_badge.spec.js)
 
 | Référence Git | Ce qui a changé | Limite de la preuve |
 |---|---|---|
@@ -125,7 +133,7 @@ Un **test ciblé** couvre le comportement central sur un cas reproductible. **Pa
 | 15 · Compter les images | **Test ciblé** | Le compte affiche le nombre d’images et la part du forfait déjà comprise dans la consommation du mois. La console distingue création et retouche au mégapixel. Un montant inconnu reste signalé. |
 | 16 · Distinguer estimations et relevés | **Partiel** | Testé sur compteurs absents ou invalides. Rapprocher les sorties inconnues des relevés des fournisseurs. La part mesurée reste visible si les suggestions ne sont pas chiffrées. |
 | 17 · Évaluer les coûts de l’Atelier | **À engager** | À mesurer. Durée, mémoire, stockage, trafic, attente, reprise et coût d’une tâche ratée par profil. |
-| 18 · Réserver avant une opération | **À engager** | À construire avant vente. Sérialiser les réservations concurrentes, plafonner la consommation et solder ou libérer les réservations abandonnées. |
+| 18 · Réserver avant une opération | **Partiel** | [Protocole testé sous PostgreSQL](../tests/test_cloud_reservations_sql.py) pour les réservations concurrentes et leur clôture. Il reste à raccorder le serveur et à vérifier le solde de deux sessions simultanées en production. |
 | 19 · Tester la clôture du mois | **Partiel** | Changement de mois UTC et aller-retour Free → Premium → Free contrôlés sous PostgreSQL. Restent le prorata, les avoirs, le renouvellement et la résiliation. |
 | 20 · Préparer la mise en service | **À engager** | À valider. Comptes pilotes, politique de conservation et suppression des reçus, change réel, taxes, rapprochement et procédure de retour arrière. |
 
@@ -134,7 +142,7 @@ Un **test ciblé** couvre le comportement central sur un cas reproductible. **Pa
 | Travail | État | Preuve ou suite |
 |---|---|---|
 | 21 · Limiter les clés au serveur choisi | **Test ciblé** | Testé sur le client. Vérifier le refus des redirections, les variables sans destination et le mode local strict. |
-| 22 · Isoler deux projets et deux comptes | **Partiel** | Testé sur des projets homonymes et la reprise. Étendre aux connecteurs et serveurs MCP. |
+| 22 · Isoler deux projets et deux comptes | **Partiel** | [Routage par offre](../tests/test_project_runner.py), restauration du propriétaire et refus après changement de compte. Tester la révocation en cours d’écriture et étendre aux connecteurs et serveurs MCP. |
 | 23 · Lier un appareil | **À engager** | À construire. Défi unique, approbation du compte, accès limité, révocation et test sur deux appareils. |
 | 24 · Relayer les modèles BirdCloud | **À engager** | À construire. Catalogue filtré et requête sortante authentifiée, quotas et journal communs au web. |
 | 25 · Installer l’Atelier local | **À engager** | À construire. Même contrat de fichiers, exécution et vérification. Mesurer les écarts sur Linux, Windows et macOS. |
@@ -161,7 +169,7 @@ Un **test ciblé** couvre le comportement central sur un cas reproductible. **Pa
 |---|---|---|
 | 37 · Choisir le modèle au moindre coût utile | **À engager** | À expérimenter sur le même corpus. Proposer le modèle admissible le moins coûteux qui passe les contrôles. L’utilisateur garde le choix. |
 | 38 · Réutiliser les procédures validées | **À engager** | À construire. Capturer les étapes d’une tâche réussie avec ses preuves, supprimer les données du client et faire approuver la procédure avant partage. |
-| 39 · Tester la régression par version | **Partiel** | 324 scénarios hors ligne réussis sur le lot du 14 décembre. Reste à automatiser le contrôle de livraison pour chaque changement de modèle, d’outil ou de client. |
+| 39 · Tester la régression par version | **Partiel** | 344 scénarios hors ligne réussis sur le lot du 14 décembre. Reste à automatiser le contrôle de livraison pour chaque changement de modèle, d’outil ou de client. |
 | 40 · Comparer en aveugle | **Partiel** | Agrégateur testé sur données synthétiques. Même modèle et mêmes limites, puis configurations optimales de chaque produit dans un second essai. Publier les cas en échec, coût complet et délai au 95e centile. |
 
 Voir les études de [huit agents de code](AGENTS_CODE.md), des [assistants de bureau](AGENTS_BUREAU.md), de [Hermes sur Office](HERMES_OFFICE.md) et de [Hermes et Qwen sur les environnements](ATELIER_CLOUD.md), ainsi que la [sélection des modèles](MODELES_OUVERTS.md). Aucune supériorité mesurée n’est revendiquée.
@@ -207,15 +215,15 @@ La publication établit la grille indicative. L’attribution d’un profil aux 
 | Combien de crédits sont inclus ? | Administration → Abonnements → Ajuster les crédits | Le budget appartient à la grille publiée. Changer les crédits conserve le prix du compte et les accès. Un crédit Bird correspond à un euro TTC dans le calcul interne. |
 | Pourquoi ce montant ? | Administration → Comptes → Détails | La part consommée dépend des entrées, des entrées en cache, des sorties et des images. Les tarifs sont propres à chaque modèle. Une retouche ou une image est incluse une seule fois. |
 | Que signifie une mesure partielle ? | Détails du compte | Seuls les montants mesurés sont connus. Un relevé absent ou incompatible avec l’offre ne vaut jamais zéro. |
-| Quelle limite peut bloquer le chat ? | Administration → Abonnements | La console précise le mode du serveur. En suivi simple, le solde de Bird35B est indicatif, les modèles externes demandent un solde positif. En mode contrôlé, le chat hébergé vérifie le solde à l’entrée. |
+| Quelle limite peut bloquer le chat ? | Administration → Abonnements | Avec le suivi mensuel actif, le chat hébergé vérifie le solde exact avant chaque nouvel appel, y compris pour Bird35B en choix automatique. À épuisement, le serveur répond `429 monthly_limit_reached`. Relire une réponse déjà produite reste possible. |
 
-Les plafonds quotidiens de messages et missions sont indépendants du calcul des crédits. Ils restent applicables et modifiables dans **Avancé**. Le visiteur garde deux messages par jour. Une installation sans suivi mensuel conserve sa vue quotidienne. En suivi simple, les conversations temporaires sur le modèle par défaut sont exclues des relevés mensuels. Le contrôle à l’entrée ne réserve pas le coût final. Deux demandes simultanées peuvent donc dépasser le solde. Prochaine étape avant facturation réelle, réserver une enveloppe par demande et rapprocher les relevés incomplets avec les fournisseurs.
+Avec le suivi mensuel BirdCloud, les comptes utilisent leur enveloppe de crédits. Les anciens champs de messages et de missions sont ignorés. Le visiteur garde deux messages par jour. Une installation sans suivi mensuel conserve sa politique quotidienne. Le chat temporaire et Office suivent le budget du compte. Sans solde vérifié ou tarif exploitable, la nouvelle demande est suspendue et le brouillon reste disponible. Les mesures incomplètes peuvent sous-estimer les coûts. Un contrôle à l’entrée ne réserve pas le coût final de deux demandes simultanées. Le protocole expérimental de réservation reste à intégrer avant facturation réelle.
 
 ## Exploitation du catalogue
 
 1. Sur une base de recette isolée disposant des migrations de comptes et de forfaits, appliquer dans l’ordre les migrations du 14 décembre 2026 à 16 h, 18 h 10, 18 h 20, 20 h et 20 h 10. Une nouvelle révision privée conserve l’historique tarifaire existant. Aucun contrat client ni solde API n’est converti.
 2. Dans **Admin → Abonnements**, ajuster les coûts, le palier minimal de chaque modèle et les prix. Vérifier la marge puis publier explicitement le catalogue. Affecter séparément les offres de compte correspondantes. Les identifiants se trouvent dans la grille. Ne pas réutiliser un identifiant personnalisé sans contrôler ses droits.
-3. Avec le suivi mensuel actif, le serveur propose les modèles externes après authentification si la clé, les droits et le budget le permettent. Le choix reste automatique pour Bird35B. Les options globales `BIRD_MODEL_CHOICE` et `BIRD_CLOUD_METERING` modifient aussi le routage et les limites de Bird35B. Les valider séparément en recette.
+3. Le suivi mensuel s’active avec `BIRD_MONTHLY_TRACKING` ou `BIRD_CLOUD_METERING`. Le serveur propose les modèles externes après authentification si la clé, les droits et le budget le permettent. Pour Bird35B, valider en recette le choix automatique et le routage avec `BIRD_MODEL_CHOICE` et `BIRD_CLOUD_METERING`. Vérifier dans les deux cas que le dernier solde positif permet encore une demande et qu’un solde nul bloque la suivante.
 4. Le [profil Atelier Max](ATELIER_MAX.md) est activé séparément. La cible de 8 Go et quatre commandes parallèles dans une machine concerne le relais de code compatible. Elle ne s’étend pas à quatre conversations ou quatre inférences simultanées. Vérifier sur une machine de recette avant de commercialiser cette capacité.
 5. Conserver le fonctionnement antérieur tant que les tests ne sont pas concluants. Pour revenir en arrière désactiver les options du profil Max et du suivi puis restaurer le choix de modèles du déploiement. Conserver l’historique versionné. Vérifier les autorisations de l’utilisateur après reconnexion.
 

@@ -9,7 +9,7 @@ import unicodedata
 from dataclasses import replace
 from pathlib import Path
 
-from birds.harness import router
+from birds.harness import facts, router
 from birds.harness.agent import Run, Step
 from birds.harness.tools.actions import MADE_DIR
 from birds.harness.tools.files import OUT_DIR, safe_path
@@ -136,6 +136,28 @@ def _groups(mapping):
 
 class Incomplete(Exception):
     """No partial delivery, including when a later batch has failed."""
+
+
+class CopiedPassage(Incomplete):
+    """All keys may be present even when the model echoed part of the source."""
+
+
+def _check_passage(source, value, language, seen):
+    """Check coverage without imposing a single translation on different contexts."""
+    words = re.findall(r"[^\W\d_]+", _PROTECTED.sub("", source))
+    if len(words) < 2 or not any(word.islower() for word in words):
+        return  # A name, acronym or standalone label can legitimately stay the same.
+    output = re.findall(r"[^\W\d_]+", _PROTECTED.sub("", value))
+    copied = " ".join(words).casefold() == " ".join(output).casefold()
+    # Keep figures, names and URLs in the identity. Formatting alone is not a translation.
+    passage = " ".join(source.split())
+    if seen.setdefault(passage, copied) != copied:
+        raise CopiedPassage
+    # In a mixed-language document most unchanged text is legitimate. Only flag
+    # unambiguous French/English prose, not headings, short fragments or quotations.
+    if copied and source.endswith((".", "!", "?")) and sum(word.islower() for word in words) >= 8:
+        if facts.wrong_language(source, "fr" if language == "French" else "en"):
+            raise CopiedPassage
 
 
 def _unique_keys(pairs):
@@ -471,7 +493,9 @@ def _preserve_rates(source, value, language=None):
     return "".join([*pieces, value[cursor:]])
 
 
-def _translate(agent, ctx, run, mapping, language):
+def _translate(agent, ctx, run, mapping, language, *, pdf=False):
+    from .backends import _auxiliary_usage
+
     deadline = ctx.deadline - 8
     groups = list(_groups(mapping))
     if not groups:
@@ -483,7 +507,7 @@ def _translate(agent, ctx, run, mapping, language):
         "Keep phrasing natural and concise, "
         "do not summarize. Return only the translated JSON object."
     )
-    changes = {}
+    changes, seen = {}, {}
     for batch in groups:
         ctx.check()
         if time.monotonic() >= deadline:
@@ -509,11 +533,15 @@ def _translate(agent, ctx, run, mapping, language):
             thinking=False,
             extra=extra,
         )
-        usage = {k: out.get(k) or 0 for k in ("prompt_tokens", "completion_tokens", "cached_tokens", "seconds")}
+        usage = _auxiliary_usage(out)
         run.usage.append(usage)
+        if usage["prompt_tokens"] is None or usage["completion_tokens"] is None:
+            run.report["tokens_exact"] = False
         for key in ("prompt_tokens", "completion_tokens", "cached_tokens"):
-            run.report[key] = run.report.get(key, 0) + usage[key]
-        run.report["busy_seconds"] = run.report.get("busy_seconds", 0) + (out.get("busy_seconds") or usage["seconds"])
+            run.report[key] = run.report.get(key, 0) + (usage[key] or 0)
+        run.report["busy_seconds"] = run.report.get("busy_seconds", 0) + (
+            usage.get("busy_seconds") or usage.get("seconds", 0)
+        )
         if out.get("finish_reason") not in (None, "stop"):
             raise Incomplete
         try:
@@ -524,7 +552,7 @@ def _translate(agent, ctx, run, mapping, language):
             raise Incomplete
         for key, source in batch.items():
             value = translated[key]
-            if isinstance(value, str):
+            if pdf and isinstance(value, str):
                 # French punctuation often introduces no-break spaces unavailable in a PDF subset font.
                 value = value.replace("\u202f", " ").replace("\xa0", " ")
             if (
@@ -537,6 +565,7 @@ def _translate(agent, ctx, run, mapping, language):
             ):
                 raise Incomplete
             value = _preserve_rates(source, value, language)
+            _check_passage(source, value, language, seen)
             if value.strip() != source:
                 changes[key] = mapping[key].replace(source, value.strip(), 1)
     return changes
@@ -612,7 +641,7 @@ def attempt(agent, ctx, lang, plan):
     try:
         data = safe_path(workspace, rel).read_bytes()
         mapping = native.map_text(data, preserved=preserved) if ext == ".pptx" else native.map_text(data)
-        changes = _translate(agent, ctx, run, mapping, language)
+        changes = _translate(agent, ctx, run, mapping, language, pdf=ext == ".pdf")
         if not changes:
             raise Incomplete
         ctx.check()
@@ -652,14 +681,22 @@ def attempt(agent, ctx, lang, plan):
             )
         if review:
             run.answer += " " + _overflow_note(review, fr)
-    except Incomplete:
+    except Incomplete as exc:
         step.error = "incomplete_translation"
         run.answer = (
             "Je n’ai pas pu vérifier la traduction complète. L’original est intact."
             if fr
             else "I couldn't verify the complete translation. The original is unchanged."
         )
-        if preserved and not any(_groups(mapping)):
+        if isinstance(exc, CopiedPassage):
+            run.answer = (
+                "Un passage semble avoir été recopié sans être traduit. Je n’ai pas livré de copie partielle. "
+                "L’original est intact."
+                if fr else
+                "A passage appears to have been copied without translation. I withheld the partial copy. "
+                "The original is unchanged."
+            )
+        elif preserved and not any(_groups(mapping)):
             run.answer = (
                 "Je n’ai trouvé aucun texte modifiable à traduire. L’original est intact. "
                 if fr else "I found no editable text to translate. The original is unchanged. "
@@ -680,7 +717,17 @@ def attempt(agent, ctx, lang, plan):
             else "I couldn't safely replace the text in this layout. The original is unchanged. "
             "A PowerPoint file with editable text may help."
         )
-        if ext == ".docx":
+        if ext == ".pdf":
+            run.answer = (
+                "Je ne peux pas traduire ce PDF en conservant sa mise en page. Les polices intégrées, "
+                "les signatures ou le manque de place peuvent empêcher un remplacement fidèle. "
+                "Le PDF original est intact. Un fichier source modifiable permettrait de reprendre la traduction."
+                if fr else
+                "I could not translate this PDF while preserving its layout. Embedded fonts, signatures or "
+                "limited space can prevent a faithful replacement. The original PDF is unchanged. "
+                "An editable source file would allow another attempt."
+            )
+        elif ext == ".docx":
             run.answer = (
                 "Je n’ai pas pu vérifier la copie Word. L’original est intact."
                 if fr else "I couldn’t verify the Word copy. The original is unchanged."

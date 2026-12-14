@@ -81,6 +81,11 @@ export function cloudMargin(pricing) {
       input: margin(m.cost_input_micros, m.input_micros), output: margin(m.cost_output_micros, m.output_micros) };
   });
   const active = estimates.filter(m => m.enabled);
+  // Image generation and edits can cost one sixth of the credits spent.
+  // Keep the text ratio for Free, and a common exact denominator for the portfolio.
+  const imageWorst = 6n * numerator < denominator;
+  const paid = imageWorst ? denominator : 6n * numerator;
+  denominator *= 6n;
   let revenues = 0n, costs = 0n, ok = active.every(m => m.ok);
   const bundles = [];
   for (const [i, plan] of plans.entries()) {
@@ -91,7 +96,8 @@ export function cloudMargin(pricing) {
     // 1 credit = €1 incl. VAT. All credits spent at the worst active purchase/sale ratio.
     const revenue = BigInt(plan.price_cents * 10000) * denominator;
     const fee = i === 0 ? 0 : 264 * plan.price_cents + 25000 * (12 / plan.months);
-    const cost = BigInt(fee + [2, 10, 50, 200, 1500][i] * 12000) * denominator + BigInt(plan.credit_cents * 12000) * numerator;
+    const cost = BigInt(fee + [2, 10, 50, 200, 1500][i] * 12000) * denominator +
+      BigInt(plan.credit_cents * 12000) * (i ? paid : 6n * numerator);
     const n = [900n, 60n, 30n, 10n, 1n][i];
     revenues += revenue * n;
     costs += cost * n;
@@ -100,7 +106,7 @@ export function cloudMargin(pricing) {
       if (cost * 5n > revenue * 2n) ok = false;
     }
   }
-  return { ok: ok && costs * 5n <= revenues * 2n, models: estimates,
+  return { ok: ok && costs * 5n <= revenues * 2n, models: estimates, imageWorst,
     input: Math.min(...active.map(m => Math.min(m.input, m.cached ?? m.input))),
     output: Math.min(...active.map(m => m.output)),
     bundles, portfolio: 1 - Number(costs) / Number(revenues) };

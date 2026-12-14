@@ -1477,9 +1477,31 @@ code {
 }
 .model-profile code { display: block; font-size: var(--fs-xs); margin-block: 4px; color: var(--muted) }
 .model-images { max-inline-size: 46rem; justify-items: start; }
-.model-image-prices { width: 100%; margin: var(--sp-2) 0 0; font-variant-numeric: tabular-nums }
-.model-image-prices > div { display:flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; border-top: 1px solid var(--line); padding-block: 10px }
-.model-image-prices dd { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 }
+#provider-prices { grid-column:1/-1; display:grid; gap:var(--sp-3); border-top:1px solid var(--line); padding-top:var(--sp-3) }
+#provider-prices:empty { display:none }
+#provider-prices h3 { margin:0; font-size:var(--fs-m) }
+.model-tariff-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr)); gap:var(--sp-3) }
+.model-tariff, .model-image-prices {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  justify-items:start;
+  gap:var(--sp-3);
+  width:100%;
+}
+.model-tariff { grid-template-rows:auto 1fr; padding:var(--sp-3); background:var(--surface-2); border-radius:var(--radius) }
+.model-tariff .btn { align-self:end }
+.model-tariffs {
+  align-self:start;
+  border-collapse:collapse;
+  table-layout:fixed;
+  width:100%;
+  font-size:var(--fs-s);
+  font-variant-numeric:tabular-nums;
+}
+.model-tariffs th, .model-tariffs td { text-align:right; padding-block:.45rem; border-bottom:1px solid var(--line) }
+.model-tariffs tr > :first-child { text-align:left }
+.model-tariffs thead th, .model-tariffs small { color:var(--muted); font-weight:normal; font-size:var(--fs-xs) }
+.model-tariffs small { display:block }
 .model-images > a { margin-top: var(--sp-2) }
 @media (min-width: 800px) {
   .model-provider, .model-profiles { grid-template-columns: minmax(0, 1fr) auto }

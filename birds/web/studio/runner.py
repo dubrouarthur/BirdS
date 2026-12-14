@@ -267,7 +267,7 @@ def pick_skills(llm, tok, words: str, skills: list[dict], lang: str, *, cache_sa
             extra["cache_salt"] = cache_salt
         kw = {"deadline": t0 + PICK_BUDGET_S, "extra": extra} if accepts(llm.generate, "extra") else {}
         out = llm.generate(prompt, PICK_TOKENS, router.STOP, **kw)
-        meta["usage"] = {k: out.get(k) for k in ("prompt_tokens", "completion_tokens", "seconds") if k in out}
+        meta["usage"] = {k: out[k] for k in ("prompt_tokens", "completion_tokens", "cached_tokens", "seconds") if k in out}
         obj = router.parse_raw(out.get("text") or "", prefix)
         got = obj.get("skills")
         if not isinstance(got, list) or not all(isinstance(n, str) for n in got):

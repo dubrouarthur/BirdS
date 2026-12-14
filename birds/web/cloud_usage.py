@@ -1,4 +1,4 @@
-"""Private, opt-in shadow metering for hosted chat. Never a source of funds or authorisation."""
+"""Monthly admission and content-free usage receipts for hosted chat."""
 from __future__ import annotations
 
 import logging
@@ -9,10 +9,32 @@ from uuid import UUID, uuid4, uuid5
 logger = logging.getLogger(__name__)
 
 
+def exhausted(offer):
+    """Only a verified, exhausted allowance can stop the default hosted model.
+
+    An unavailable/unpublished plan is not a zero balance. Paid model and VM
+    entitlements still require their own positive authorisation in all cases.
+    """
+    return offer is not None and offer["remaining_micros"] == 0
+
+
+def require_balance(offer, error):
+    if exhausted(offer):
+        from .cloud_pricing import public_usage
+
+        raise error(429, "monthly_limit_reached", "Monthly allowance used up.",
+                    headers={"Cache-Control": "private, no-store"}, cloud_usage=public_usage(offer))
+
+
 def rate_id(key: str) -> str:
-    # Each serving profile of Bird 35 uses the same commercial rate. Other model
-    # ids need their own price: an unknown model never inherits another's cost.
+    # The dedicated endpoint and the provider route have separate prices.
+    # An unknown model never inherits another's cost.
     return {"bird-35b": "bird35", "bird-35b-fast": "bird35", "bird-35b-factory": "bird-factory"}.get(key, key)
+
+
+def monthly_rate(offer, uid, model):
+    """Only a verified price for this person and this route replaces the legacy counters."""
+    return bool(offer and offer.get("uid") == uid and rate_id(model) in offer.get("rates", {}))
 
 
 class ChatMeter:

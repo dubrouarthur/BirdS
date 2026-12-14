@@ -1,6 +1,7 @@
 """No inference or billing. Real web requests with a simulated account service and provider."""
 import json
 from threading import Event
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -28,6 +29,8 @@ class DB(QuoteDB):
     remaining = 1_080_000
     reported = None
     outage = False
+    incomplete = False
+    offer_reads = 0
 
     def __init__(self):
         super().__init__()
@@ -55,9 +58,10 @@ class DB(QuoteDB):
             self.sent.set()
             return httpx.Response(200, json={"ok": True})
         assert op == "offer"
+        self.offer_reads += 1
         size = next(p["credit_cents"] * 10000 for p in self.price["plans"] if p["id"] == self.plan)
         offer = {"plan_id": self.plan, "month": "2026-12", "pricing": self.price, "included_micros": size,
-                 "remaining_micros": min(size, self.remaining)}
+                 "remaining_micros": min(size, self.remaining), "incomplete": self.incomplete}
         return httpx.Response(200, json={"ok": True, "offer": offer})
 
 
@@ -124,7 +128,11 @@ def test_only_eligible_models_are_listed_and_switching_cannot_override_the_tier(
                           headers=SELECT | {"X-Bird-Displayed-Model": BIG}).status_code == 409
     db.remaining = 0
     assert c.get(USE).json()["usage"]["percent"] == 100
-    assert c.post("/api/chat", json=MSG | {"model": GPT}, headers=SELECT).status_code == 409
+    for model in (None, FULL, GPT, BIG):
+        response = c.post("/api/chat", json=MSG | ({"model": model} if model else {}),
+                          headers=SELECT | {"X-Bird-Displayed-Model": model} if model else {})
+        assert response.status_code == 429
+        assert response.json()["detail"]["code"] == "monthly_limit_reached"
     assert not db.records
 
 
@@ -138,12 +146,15 @@ def test_cumulative_usage_once_per_signed_in_turn_and_no_rebilling_on_stream_res
     assert response.status_code == 200 and db.sent.wait(2)
     assert [e["prompt_tokens"] for e in events(response) if e["type"] == "usage"] == [40, 50]
     turn = response.headers["x-bird-turn"]
+    db.remaining = 0
+    before = db.offer_reads
     assert c.get("/api/chat/resume", params={"turn": turn}).status_code == 200
+    assert db.offer_reads == before
     receipt, = db.records
     assert set(receipt) == {"model_id", "uid", "ref", "started_at", "prompt_tokens", "completion_tokens", "cached_tokens"}
     assert receipt["model_id"] == GPT and receipt["prompt_tokens"] == 50 and receipt["completion_tokens"] == 14
     assert turn not in json.dumps(receipt) and EMAIL not in json.dumps(receipt)
-    assert db.usage[db.user_id(EMAIL), "2026-12-02"][0] == 1
+    assert db.usage[db.user_id(EMAIL), "2026-12-02"] == [0, 0]
 
 
 def test_no_explicit_choice_without_a_confirmed_plan_and_current_prices(env):
@@ -219,7 +230,7 @@ def test_temporary_chat_has_no_replay_and_only_a_content_free_estimate(env):
     assert record["prompt_tokens"] == 50 and "private-marker" not in json.dumps(record)
 
 
-def test_estimates_only_cannot_unlock_a_model_or_block_sending_or_meter_a_temporary_chat():
+def test_tracking_alone_cannot_unlock_a_model_and_checks_the_same_balance_for_private_chat():
     from birds.web.settings import Settings
 
     hosted = {"VERCEL": "1", "VERCEL_ENV": "production"}
@@ -227,7 +238,7 @@ def test_estimates_only_cannot_unlock_a_model_or_block_sending_or_meter_a_tempor
     assert not Settings.from_env(hosted | {"VERCEL_ENV": "preview"}).monthly_tracking
     assert not Settings.from_env(hosted | {"BIRD_MONTHLY_TRACKING": "0"}).monthly_tracking
     db = DB()
-    db.remaining = 0
+    db.remaining = 1
     app, _ = make(db, monthly_tracking=True, accounts=True)
     selector = app.state.hosted
     selector.switch = ModelSwitch()
@@ -239,6 +250,7 @@ def test_estimates_only_cannot_unlock_a_model_or_block_sending_or_meter_a_tempor
         ctx.emit({"type": "usage", "model_id": FACTORY, "tokens_kind": "counted",
                   "prompt_tokens": 40, "completion_tokens": 12, "cached_tokens": 10})
 
+    selector.default.model_key = FACTORY
     selector.default.run = run
     with TestClient(app) as c:
         assert c.get(USE).status_code == 401
@@ -248,12 +260,191 @@ def test_estimates_only_cannot_unlock_a_model_or_block_sending_or_meter_a_tempor
         assert health["monthly_tracking"] and "cloud_usage" not in health
         assert GPT not in {r["id"] for r in health["models"]}
         assert c.post("/api/chat", json=MSG | {"model": GPT}, headers=SELECT).status_code == 409
+        assert c.get(USE).json()["usage"]["percent"] == 99.99
+        private = {"messages": [{"role": "user", "content": "synthetic-private-marker"}],
+                   "temp": True, "temporary": True}
+        sent = c.post("/api/chat", json=private)
+        assert sent.status_code == 200 and "x-bird-turn" not in sent.headers
+        receipt, = db.records
+        assert receipt["model_id"] == "bird-factory" and receipt["prompt_tokens"] == 40
+        assert "synthetic-private-marker" not in json.dumps(receipt)
+        db.remaining = 0
         response = c.get(USE)
         assert "no-store" in response.headers["cache-control"]
         assert response.json()["account"] == {"email": EMAIL}
         assert response.json()["usage"]["percent"] == 100
-        assert c.post("/api/chat", json=MSG | {"temp": True, "temporary": True}).status_code == 200
+        for body in (private, MSG, MSG | {"agent": "on"}, MSG | {"temp": True}, MSG | {"temporary": True}):
+            refused = c.post("/api/chat", json=body)
+            assert refused.status_code == 429 and "no-store" in refused.headers["cache-control"]
+            detail = refused.json()["detail"]
+            assert detail["code"] == "monthly_limit_reached" and detail["cloud_usage"] == response.json()["usage"]
+            assert set(detail) == {"code", "message", "cloud_usage"}
+        assert len(db.records) == 1
+        assert db.usage[db.user_id(EMAIL), "2026-12-02"] == [0, 0]
+
+
+@pytest.mark.parametrize("plan", ["free", "pro"])
+@pytest.mark.parametrize("metering", [False, True])
+def test_automatic_hosted_monthly_limit_is_independent_of_picker_and_daily_quota(plan, metering):
+    db = DB()
+    db.plan, db.remaining, db.incomplete = plan, 0, True
+    app, _ = make(db, monthly_tracking=not metering, model_choice=False, cloud_metering=metering, accounts=True)
+    app.state.hosted.default.run = lambda *_: pytest.fail("model reached")
+    with TestClient(app) as c:
+        sign_in(c)
+        before = db.offer_reads
+        response = c.post("/api/chat", json=MSG)
+        assert response.status_code == 429 and response.json()["detail"]["code"] == "monthly_limit_reached"
+        assert response.json()["detail"]["cloud_usage"]["incomplete"]
+        assert db.offer_reads == before + 1 and not db.records
+        assert not any(sum(v) for v in db.usage.values())
+
+
+def test_signed_generation_blocked_without_spending_the_resume_token_or_recharging_the_day():
+    app, db = make(DB(), monthly_tracking=True, accounts=True)
+    tokens = []
+
+    def run(request, ctx):
+        if not request.agent_slice:
+            ctx.emit({"type": "agent_start"})
+            tokens.append(ctx.sign({"k": "crew_slice", "run": uuid4().hex, "slice": 2}))
+        else:
+            ctx.emit({"type": "usage", "model_id": FULL, "tokens_kind": "counted",
+                      "prompt_tokens": 40, "completion_tokens": 12})
+        ctx.emit({"type": "answer", "content": "ok"})
+
+    app.state.hosted.default.model_key = FULL
+    app.state.hosted.default.run = run
+    with TestClient(app) as c:
+        sign_in(c)
+        assert c.post("/api/chat", json=MSG | {"agent": "on"}).status_code == 200
+        resume = MSG | {"agent": "auto", "agent_slice": tokens[0]}
+        db.remaining = 0
+        assert c.post("/api/chat", json=resume).status_code == 429
         assert not db.records
-        assert c.post("/api/chat", json=MSG).status_code == 200 and db.sent.wait(2)
+        db.remaining = 1
+        assert c.post("/api/chat", json=resume).status_code == 200
+        assert c.post("/api/chat", json=resume).status_code == 409
+        assert len(db.records) == 1 and db.usage[db.user_id(EMAIL), "2026-12-02"] == [0, 0]
+
+
+def test_unavailable_balance_is_never_reported_as_exhausted_or_used_to_enable_a_paid_model():
+    app, db = make(DB(), monthly_tracking=True, accounts=True)
+    with TestClient(app) as c:
+        sign_in(c)
+        db.outage = True
+        assert c.get(USE).json()["usage"] is None
+        response = c.post("/api/chat", json=MSG)
+        assert response.status_code == 503 and response.json()["detail"]["code"] == "monthly_unavailable"
+        assert not db.records and not any(sum(v) for v in db.usage.values())
+        assert c.post("/api/chat", json=MSG | {"model": GPT}, headers=SELECT).status_code == 409
+
+
+def test_last_receipt_stops_the_next_message_title_and_studio_draft(monkeypatch):
+    from birds.harness import titles
+
+    class LastTurn(DB):
+        def rpc(self, name, args):
+            reply = super().rpc(name, args)
+            if name == "bird_cloud_usage" and args["op"] == "record":
+                self.remaining = 0
+            return reply
+
+    app, db = make(LastTurn(), monthly_tracking=True, accounts=True)
+    model = app.state.hosted.default
+    model.model_key = FULL
+    model.llm, model.tok = object(), object()
+
+    def run(request, ctx):
+        ctx.emit({"type": "answer", "content": "ok"})
+        ctx.emit({"type": "usage", "model_id": FULL, "tokens_kind": "counted",
+                  "prompt_tokens": 40, "completion_tokens": 12})
+        ctx.emit({"type": "final", "pending": []})
+
+    model.run = run
+    monkeypatch.setattr(titles, "propose", lambda *_a, **_kw: pytest.fail("title reached model"))
+    with TestClient(app) as c:
+        sign_in(c)
+        first = c.post("/api/chat", json=MSG)
+        ticket = next(e["title_ticket"] for e in events(first) if e["type"] == "final")
+        assert c.post("/api/chat", json=MSG).status_code == 429
+        assert c.post("/api/title", json={"question": "Bonjour", "ticket": ticket}).json()["source"] == "none"
+        draft = c.post("/api/studio/draft", json={"description": "Un agent de veille"})
+        assert draft.status_code == 429 and draft.json()["detail"]["code"] == "monthly_limit_reached"
+        assert len(db.records) == 1 and db.usage[db.user_id(EMAIL), "2026-12-02"] == [0, 0]
+
+
+class MonthlyPlans(DB):
+    """The persisted plan still has old counters. Both of them are already exhausted."""
+
+    def __init__(self):
+        super().__init__()
+        self.increments, self.feature_access = [], {}
+
+    def rpc(self, name, args):
+        if name != "bird_plan_usage":
+            return super().rpc(name, args)
+        self.increments.append((args["dm"], args["da"]))
+        plan = dict(id=self.plan, name=self.plan, tier="free" if self.plan == "free" else "pro",
+                    price_cents=0 if self.plan == "free" else 450, messages=1, agent=1, access=self.feature_access)
+        self.usage.setdefault((args["uid"], args["d"]), [1, 1])
+        result = super().rpc("bird_usage", dict(args, cap_m=1, cap_a=1))
+        return httpx.Response(200, json=result.json() | {"plan": plan})
+
+
+@pytest.mark.parametrize("plan", ["free", "essential", "plus", "pro", "max"])
+def test_account_admission_only_uses_credits_even_after_both_old_caps(plan):
+    app, db = make(MonthlyPlans(), monthly_tracking=True, accounts=True)
+    db.plan = plan
+    backend = app.state.hosted.default
+    backend.model_key = FACTORY
+    original = backend.run
+
+    def run(request, ctx):
+        original(request, ctx)
+        ctx.emit({"type": "usage", "model_id": FACTORY, "tokens_kind": "counted",
+                  "prompt_tokens": 40, "completion_tokens": 12})
+
+    backend.run = run
+    with TestClient(app) as c:
+        sign_in(c)
+        for endpoint in ("/api/auth/me", "/api/health"):
+            quota = c.get(endpoint).json()["quota"]
+            assert set(quota) == {"tier", "plan"} and quota["plan"]["id"] == plan
+            assert not {"messages", "agent"} & quota["plan"].keys()
+        for agent in ("auto", "on", "off"):
+            payload = {"messages": [{"role": "user", "content": "équipe"}], "agent": agent}
+            response = c.post("/api/chat", json=payload)
+            assert response.status_code == 200 and "ratelimit-limit" not in response.headers
+            feed = events(response)
+            assert any(e["type"] == "agent_start" for e in feed) == (agent != "off")
+            assert all("messages" not in e["quota"] for e in feed if e["type"] == "quota")
+        db.feature_access = {"chat": False}
+        assert c.post("/api/chat", json=MSG).status_code == 403
+        db.remaining = 0
+        assert c.post("/api/chat", json=MSG).status_code == 429
+        assert set(db.increments) == {(0, 0)} and len(db.records) == 3
+        assert all(r["model_id"] == "bird-factory" and r["prompt_tokens"] == 40 for r in db.records)
+
+
+def test_studio_debits_a_monthly_receipt_only_for_a_successful_model_draft():
+    from tests.test_auxiliary_prefix_cache import TOK, CachedModel
+
+    app, db = make(MonthlyPlans(), monthly_tracking=True, accounts=True)
+    backend = app.state.hosted.default
+    backend.model_key, backend.tok = FULL, TOK
+    backend.llm = CachedModel([json.dumps({"name": "Bilan", "instructions": "Rédige un bilan."}), "{}"])
+    with TestClient(app) as c:
+        sign_in(c)
+        def draft():
+            return c.post("/api/studio/draft", json={"description": "Un agent de bilan"})
+        reply = draft()
+        assert reply.status_code == 200 and reply.json()["source"] == "model"
+        assert "usage" not in reply.json() and "ratelimit-limit" not in reply.headers
+        assert draft().json()["source"] == "script"
+        db.feature_access = {"studio": False}
+        assert draft().status_code == 403
         receipt, = db.records
-        assert receipt["model_id"] == "bird-factory" and receipt["prompt_tokens"] == 40
+        assert receipt["model_id"] == "bird35" and receipt["cached_tokens"] == 2500
+        assert receipt["prompt_tokens"] == 3000 and receipt["completion_tokens"] == 40
+        assert set(db.increments) == {(0, 0)}

@@ -207,6 +207,22 @@ test("context: missing counters never imply zero or hide the files read", () => 
   assert.equal(context({ context: { used: 10, window: 32768 } }, "en").summary, "< 1%");
 });
 
+test("Session identifies the selected presentation, including fallback when the latest bytes are lost", () => {
+  const first = {name:"tour.pptx", preview:{title:"Tour"}, data:"first"};
+  const last = {...first, name:"tour-2.pptx", data:"last"};
+  const turn = {role:"assistant", id:"a", status:"done", files:[first,last]};
+  const row = () => D.view(null, D.pageOf({turns:[turn]})).blocks.find(b => b.id === "outputs").rows[0];
+  assert.match(row().meta, /^v2\/2\b/);
+  turn.ui = {deckPicks:new WeakMap([[last,first]])};
+  assert.equal(row().index, 0);
+  assert.equal(row().version, 2);
+  assert.match(row().meta, /^v1\/2\b/);
+  delete turn.ui;
+  last.data = null;
+  assert.equal(row().index, 0);
+  assert.match(row().meta, /^v1\/2\b/);
+});
+
 test("outputs: newest first, five rows then « earlier », a canvas file listed once", () => {
   const conv = fix(codeConv());
   const out = D.outputsOf(conv);

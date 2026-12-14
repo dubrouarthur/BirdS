@@ -17,7 +17,7 @@ from dataclasses import dataclass
 
 _LOCK = threading.Lock()  # PDFium calls from concurrent requests must not overlap.
 _MAX_BYTES = 12_000_000
-_MAX_PAGES = 30
+_MAX_PAGES = 64
 _MAX_LINES = 2500
 _MAX_CHARS = 2000
 _BASE14 = re.compile(r"/(?:Helvetica|Times|Courier)(?:-BoldItalic|-BoldOblique|-Bold|-Italic|-Oblique|-Roman)?$")
@@ -254,6 +254,7 @@ def _work(data, changes):
         raise ValueError("unsupported interactive, signed or layered PDF")
     digest = hashlib.sha256(data).hexdigest()[:16]
     pages, mapping, glyphs = [], {}, {}
+    chars = 0
     with pdfium.PdfDocument(data) as document:
         if len(document) != len(source.pages):
             raise ValueError("inconsistent PDF page count")
@@ -264,7 +265,8 @@ def _work(data, changes):
             objects, art = _objects(view)
             content, lines = _decode(page, objects, i + 1, digest, glyphs)
             mapping.update((line.name, line.original.text) for line in lines if line.original.text.strip())
-            if len(mapping) > _MAX_LINES:
+            chars += sum(len(line.original.text) for line in lines)
+            if len(mapping) > _MAX_LINES or chars > 200_000:
                 raise ValueError("too many PDF text blocks")
             pages.append((content, lines, art, view.get_bbox()))
             view.close()

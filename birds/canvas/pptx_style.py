@@ -129,12 +129,19 @@ def _layers(shapes):
         yield shape, (cx - width / 2, cy - height / 2, width, height)
 
 
+def _hidden(shape):
+    return bool(shape._element.xpath(
+        "(./*/p:cNvPr|ancestor::p:grpSp/p:nvGrpSpPr/p:cNvPr)[@hidden='1' or @hidden='true' or @hidden='on']"
+    ))
+
+
 def _panels(slide, width, height):
     """Bird decks paint a solid rectangle over p:bg, sometimes followed by an editorial paper panel."""
     from pptx.enum.dml import MSO_FILL
     from pptx.enum.shapes import MSO_SHAPE_TYPE
 
-    for i, (shape, box) in enumerate(_layers(slide.shapes)):
+    visible = ((shape, box) for shape, box in _layers(slide.shapes) if not _hidden(shape))
+    for i, (shape, box) in enumerate(visible):
         if (i > 1 or not box or shape.shape_type != MSO_SHAPE_TYPE.AUTO_SHAPE or shape.text.strip()
                 or shape._element.xpath("./p:spPr/a:prstGeom/@prst") != ["rect"]
                 or shape.fill.type != MSO_FILL.SOLID or shape.rotation or abs(box[0]) > 2 or abs(box[1]) > 2
@@ -155,20 +162,122 @@ def _covered(slide, width, height):
         return False
     for shape, box in _layers(slide.shapes):
         if (box and box[0] <= 2 and box[1] <= 2 and box[0] + box[2] >= width - 2
-                and box[1] + box[3] >= height - 2 and shape._element.xpath("self::p:pic|.//p:pic")):
+                and box[1] + box[3] >= height - 2 and shape._element.xpath("self::p:pic|.//p:pic")
+                and not _hidden(shape)):
             return True
     return False
+
+
+def _solid_rgb(element, path):
+    values = element.xpath(path + "/a:solidFill/a:srgbClr[not(*)]/@val")
+    return values[0].upper() if values and re.fullmatch(r"[a-fA-F0-9]{6}", values[0]) else ""
 
 
 def background(slide, width, height):
     """Read the visible local RGB fill without materializing an inherited slide background."""
     if _covered(slide, width, height):
         return ""
-    for panel in _panels(slide, width, height):
-        value = panel._element.xpath("./p:spPr/a:solidFill/a:srgbClr/@val")
-        return value[0].upper() if value else ""
-    value = slide._element.xpath("./p:cSld/p:bg/p:bgPr/a:solidFill/a:srgbClr/@val")
-    return value[0].upper() if value else ""
+    # A split cover's paper sits above the full-slide rectangle behind the artwork.
+    panels = list(_panels(slide, width, height))
+    if panels:
+        return _solid_rgb(panels[-1]._element, "./p:spPr")
+    return _solid_rgb(slide._element, "./p:cSld/p:bg/p:bgPr")
+
+
+def _surface(box, layers):
+    """A single repainted surface must cover the entire text box. Tolerate EMU rounding."""
+    x, y, w, h = box
+    for (left, top, width, height), color in reversed(layers):
+        if left >= x + w - 2 or top >= y + h - 2 or left + width <= x + 2 or top + height <= y + 2:
+            continue
+        if left <= x + 2 and top <= y + 2 and left + width >= x + w - 2 and top + height >= y + h - 2:
+            return color
+        break
+    return ""
+
+
+def _transparent_text(shape):
+    """A title placeholder can inherit its own painted panel from a layout or master."""
+    if not shape.has_text_frame:
+        return False
+    if shape._element.xpath("./p:spPr/a:noFill"):
+        return True
+    if not shape._element.xpath("./p:nvSpPr/p:nvPr/p:ph[@type='title' or @type='ctrTitle']"):
+        return False
+    while shape is not None:
+        if shape._element.xpath("./p:spPr/a:noFill"):
+            return True
+        if shape._element.xpath(
+            "./p:spPr[a:solidFill or a:blipFill or a:gradFill or a:pattFill or a:grpFill] | ./p:style/a:fillRef[@idx!='0']"
+        ):
+            return False
+        shape = getattr(shape, "_base_placeholder", None)
+    return True
+
+
+def _contrast_ink(ink, old, color):
+    from .birddeck import _contrast, _ink_on, _legible
+
+    if _contrast(ink, color) >= 4.5:
+        return ink
+    previous = _contrast(ink, old)
+    if previous < 3:
+        return ink  # Do not bring back an intentionally faded or concealed label.
+    if ink == color:
+        ink = old
+    elif _ink_on(old) != _ink_on(color):
+        # Reflect HSL lightness without changing hue. Apply extra contrast only as needed.
+        channels = bytes.fromhex(ink)
+        shift = 255 - max(channels) - min(channels)
+        ink = bytes(channel + shift for channel in channels).hex().upper()
+    return _legible(ink, color, max(4.5, min(previous, 7)))
+
+
+def _preserve_contrast(slide, width, height, panels, color):
+    """Adjust only previously legible, explicit text on the changed background.
+
+    Never infer a theme colour or recolour text that may sit over a picture,
+    a separate shape, a gradient or a partially overlapping panel.
+    """
+    changed = {p._element for p in panels}
+    surfaces = []
+    if not changed:
+        layout = slide.slide_layout
+        # Stop at the first background, even for an unsupported gradient or theme.
+        owner = next((s for s in (slide, layout, layout.slide_master) if s._element.xpath("./p:cSld/p:bg")), None)
+        paper = _solid_rgb(owner._element, "./p:cSld/p:bg/p:bgPr") if owner is not None else ""
+        if not paper:
+            return
+        surfaces.append(((0, 0, width, height), paper))
+        # A local p:bg sits underneath artwork inherited from the layout and master.
+        # Their placeholders are guides, not additional objects on the slide.
+        for template in (layout.slide_master, layout):
+            artwork = (s for s in template.shapes if not s.is_placeholder)
+            for shape, box in _layers(artwork):
+                if _hidden(shape):
+                    continue
+                if box is None:
+                    return
+                surfaces.append((box, ""))
+    for shape, box in _layers(slide.shapes):
+        if _hidden(shape):
+            continue
+        if box is None:
+            return  # Later text could be over an unlocated object.
+        node = shape._element
+        if node in changed:
+            surfaces.append((box, _solid_rgb(node, "./p:spPr")))
+            continue
+        if not _transparent_text(shape):
+            surfaces.append((box, ""))
+            continue
+        old = _surface(box, surfaces)
+        if not old or old == color:
+            continue
+        for rgb in node.xpath("./p:txBody/a:p/a:r/a:rPr[not(a:highlight)]/a:solidFill/a:srgbClr[not(*)]"):
+            ink = rgb.get("val", "").upper()
+            if re.fullmatch(r"[A-F0-9]{6}", ink) and (adjusted := _contrast_ink(ink, old, color)) != ink:
+                rgb.set("val", adjusted)
 
 
 def set_background(slide, width, height, color):
@@ -178,7 +287,9 @@ def set_background(slide, width, height, color):
         return "a full-slide picture covers the background"
     if slide._element.xpath("./p:cSld/p:bg/p:bgPr/a:blipFill"):
         return "a background picture would be removed"
-    for layer in (slide.background, *_panels(slide, width, height)):
+    panels = list(_panels(slide, width, height))
+    _preserve_contrast(slide, width, height, panels, color)
+    for layer in (slide.background, *panels):
         fill = layer.fill
         fill.solid()
         fill.fore_color.rgb = RGBColor.from_string(color)

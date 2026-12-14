@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import datetime as dt
 import math
+import re
 
 from . import values as V
-from .refs import RefError, parse_area, parse_cell, split_sheet
+from .refs import RefError, parse_area, parse_cell, quote_sheet, split_sheet
 
 MAX_POINTS = 60_000  # one workbook, counting labels and titles as well as series
 MAX_LABEL_CHARS = 1_000_000  # the same long labels may be referenced by many charts
+_ABSOLUTE_CELL = r"\$[A-Za-z]{1,3}\$\d{1,7}"
 
 
 def _fields(part):
@@ -36,19 +38,58 @@ def sources(wb):
                     ref = getattr(source, "numRef", None) or getattr(source, "strRef", None)
                     if not ref or not ref.f:
                         continue
-                    # A short name such as CA denotes a defined name, not the column CA:CA.
-                    # Preserve both its reference and its opaque cache.
-                    address = split_sheet(ref.f)[1]
-                    if ":" not in address:
-                        try:
-                            parse_cell(address)
-                        except RefError:
-                            continue
                     yield ws.title, source, ref, categories
 
 
+def direct_area(expression, home=None):
+    """Distinguish a single A1 cell from a short defined name such as CA (the column would be CA:CA)."""
+    _, address = split_sheet(expression)
+    if ":" not in address:
+        parse_cell(address)
+    return parse_area(expression, default_sheet=home)
+
+
+def named_definition(book, expression):
+    """Chart names use an explicit scope. A bare name (also [0]!Name in Calc) is workbook-wide."""
+    scope, name = split_sheet(expression)
+    if scope is None or scope == "[0]":
+        return book.name_ref(name)
+    if book.has_sheet(scope):
+        return book.name_ref(f"{quote_sheet(scope)}!{name}")
+    return None
+
+
+def _source_area(book, home, ref):
+    """Resolve a fixed, local range for the cache only. Keep the chart linked to the name itself."""
+    try:
+        return direct_area(ref.f, home)
+    except RefError:
+        pass
+    target = named_definition(book, ref.f)
+    if target == "#REF!":
+        clear_cache(ref)
+        return None
+    if not isinstance(target, str):
+        return None
+    sheet, address = split_sheet(target)
+    # Relative names depend on the caller's position. Never guess or execute a dynamic definition.
+    if not sheet or not re.fullmatch(rf"{_ABSOLUTE_CELL}(?::{_ABSOLUTE_CELL})?", address):
+        return None
+    try:
+        return parse_area(target)
+    except RefError:
+        return None
+
+
+def clear_cache(ref):
+    if hasattr(ref, "numCache"):
+        ref.numCache = None
+    else:
+        ref.strCache = None
+
+
 def refresh(book) -> None:
-    """Local, one-dimensional A1 refs only. Leave literals, pivot charts and external sources alone."""
+    """Refresh one-dimensional local ranges. Leave literals, pivot charts and external sources alone."""
     from openpyxl.chart.data_source import NumData, NumVal, StrData, StrRef, StrVal
     from openpyxl.drawing.spreadsheet_drawing import AbsoluteAnchor
     from openpyxl.utils.datetime import to_excel
@@ -68,18 +109,13 @@ def refresh(book) -> None:
 
     def update(home, source, ref, categories):
         nonlocal left, chars
-        try:
-            area = parse_area(ref.f, default_sheet=home)
-        except RefError:
-            return
-        if not area.sheet or not book.has_sheet(area.sheet) or min(area.cols, area.rows) != 1:
+        area = _source_area(book, home, ref)
+        if area is None or not area.sheet or not book.has_sheet(area.sheet) or min(area.cols, area.rows) != 1:
             return
         text = isinstance(ref, StrRef)
-        if text:
-            ref.strCache = None
-        else:
+        if not text:
             fmt = getattr(ref.numCache, "formatCode", None)
-            ref.numCache = None
+        clear_cache(ref)
         # If any value is uncertain, omit this cache: a stale amount is worse than a pending recalculation.
         if area.size > left:
             return

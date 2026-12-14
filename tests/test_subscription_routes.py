@@ -134,7 +134,52 @@ def test_partial_access_edit_never_opens_unmentioned_features(env, tier):
     saved = c.post(PATH, headers=WRITE, json={**plan, "access": changes})
     assert saved.status_code == 200
     expected = {**plan["access"], **changes}
-    assert db.access[tier] == saved.json()["plan"]["access"] == expected
+    assert saved.json()["plan"]["access"] == expected
+    assert db.access[tier] == {k: v for k, v in expected.items() if k != "sandbox"}
+
+
+def test_sandbox_override_roundtrip_partial_edit_and_automatic_reset(env):
+    c, db, _ = env
+    signed(c)
+    db.access["pro"] = {"files": False, "images": 0}
+    plan = next(p for p in c.get(PATH).json()["plans"] if p["id"] == "pro")
+    plan.pop("members")
+    assert plan["access"]["sandbox"] is None
+    for changed, expected in (({"sandbox": False}, False), ({"studio": False}, False),
+                              ({"sandbox": True}, True), ({"sandbox": None}, None)):
+        saved = c.post(PATH, headers=WRITE, json={**plan, "access": changed})
+        assert saved.status_code == 200 and saved.json()["plan"]["access"]["sandbox"] is expected
+        access = next(p["access"] for p in c.get(PATH).json()["plans"] if p["id"] == "pro")
+        assert access["sandbox"] is expected and access["files"] is False and access["images"] == 0
+    assert "sandbox" not in db.access["pro"] and db.access["pro"]["studio"] is False
+    # A custom paid offer can inherit the free feature tier.
+    paid = {**OFFER, "tier": "free", "access": {"sandbox": True}}
+    assert c.post(PATH, headers=WRITE, json=paid).json()["plan"]["access"]["sandbox"] is True
+
+
+def test_only_paid_accounts_can_request_dedicated_sandbox_and_stale_rpc_is_refused(env):
+    c, db, _ = env
+    signed(c)
+    base = c.get(PATH).json()["plans"]
+    db.ops.clear()
+    for p in base[:2]:
+        p.pop("members")
+        if p["id"] == "free":
+            p["price_cents"] = 1999
+        assert c.post(PATH, headers=WRITE, json={**p, "access": {"sandbox": True}}).status_code == 422
+    for price in (None, 0):
+        body = {**OFFER, "price_cents": price, "access": {"sandbox": True}}
+        assert c.post(PATH, headers=WRITE, json=body).status_code == 422
+    for value in (0, 1, "true", "shared", {}):
+        assert c.post(PATH, headers=WRITE, json={**OFFER, "access": {"sandbox": value}}).status_code == 422
+    assert not db.ops
+    db.access["pro"] = {"sandbox": True}
+    pro = {k: v for k, v in base[2].items() if k != "members"}
+    body = {**pro, "price_cents": 0, "access": {"agent": False}}
+    assert c.post(PATH, headers=WRITE, json=body).status_code == 422
+    assert [op for op, _ in db.ops] == ["list"]
+    db.failure = {"ok": True, "plan": {**OFFER, "version": 1, "members": 0, "access": {}}}
+    assert c.post(PATH, headers=WRITE, json={**OFFER, "access": {"sandbox": False}}).status_code == 503
 
 
 def test_access_edits_keep_version_lock_and_normal_saves_need_no_extra_read(env):

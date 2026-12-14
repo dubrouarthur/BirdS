@@ -12,29 +12,37 @@
 
 L’offre doit provenir du [compte vérifié côté serveur](../birds/web/cloud_pricing.py). Un libellé de modèle, un ancien lien Office ou un plan déclaré par le navigateur ne suffisent jamais pour réserver une machine. Une offre inconnue ne doit accorder aucun droit payant.
 
+Dans **Administration → Abonnements → Modifier l’offre → Atelier de code**, Automatique applique la règle du tableau. Sur les comptes payants, Atelier partagé désactive la VM et Sandbox dédiée la rend obligatoire pour exécuter le code du projet. Les utilisateurs peuvent toujours modifier le projet en cas d’indisponibilité. Une VM privée indiquée comme indisponible ne doit jamais déclencher une copie du projet vers le partagé.
+
 ## Chemin d’un projet de code dans le chat
 
 ```mermaid
 flowchart TD
-    A["Chat hébergé · création ou modification"] --> B{"Compte et modèle autorisés pour Atelier ?"}
-    B -->|Non| C["Boucle classique"]
-    B -->|Oui| D{"Projet du compte et tour compatible ?"}
-    D -->|Non| C
-    D -->|Oui| E["Manager.ensure · compte et projet"]
-    E --> F{"Machine prête et vérifiée ?"}
-    F -->|Non, avant lancement| C
-    F -->|Oui| G["Runner privé · session du tour · Qwen Code"]
-    G --> H["Collecter les fichiers et vérifier la révision Git"]
-    G -->|Interruption| I["Reprendre le résultat existant, sans relancer"]
-    I -->|Résultat récupérable| H
-    C -->|Commande ou test autorisé| J["Runner partagé · dossier de session"]
-    C -->|Sans Runner| K["Édition seule · aucun test exécuté"]
-    J --> L["Résultat de commande ou contrôle de page"]
+    A["Compte, offre, solde et modèle vérifiés"] --> B{"Projet autorisé sur VM ?"}
+    B -->|Non| C{"Dédiée obligatoire ou reprise privée ?"}
+    B -->|Oui| D{"Profil du relais natif ?"}
+    D -->|Oui| E["Atelier avec relais Qwen Code"]
+    D -->|Non| F["Agent web et outils du projet"]
+    E --> G["Manager.ensure par compte et projet"]
+    F --> G
+    G --> H{"Machine prête et isolation vérifiée ?"}
+    H -->|Oui| I["Commandes, fichiers et Chromium sur VM privée"]
+    H -->|Non, avant lancement| C
+    C -->|Oui| K["Édition seule et état indisponible"]
+    C -->|Non| J{"Runner partagé vérifié ?"}
+    J -->|Oui| L["Runner partagé dans une session séparée"]
+    J -->|Non| K
+    I --> M["Version Git conservée et preuves du contrôle"]
+    L --> M
+    I -->|Réponse perdue| N["Vérifier le résultat sans rejouer la commande"]
 ```
 
-1. [Le serveur](../birds/web/server.py) appelle [`atelier_turn.bind`](../birds/web/atelier_turn.py) pour un compte connecté si le déploiement ouvre l’Atelier. Le [relais Qwen Code](../birds/workshop/relay.py) utilise un profil fixe, `bird-35b-fast` ou `bird-35b`. Une autre route, y compris Hugging Face Inference Providers sous le même nom Bird35B, emprunte la boucle classique. Bird conserve le modèle demandé.
+1. [Le serveur](../birds/web/server.py) appelle [`atelier_turn.bind`](../birds/web/atelier_turn.py) pour un compte connecté si le déploiement ouvre l’Atelier. Le [relais Qwen Code](../birds/workshop/relay.py) utilise un profil fixe, `bird-35b-fast` ou `bird-35b`. Pour Bird35B via Hugging Face et les modèles externes éligibles, le [sélecteur de Runner](../birds/web/project_runner.py) conserve le modèle demandé et rattache les outils de la boucle classique à la VM. Les clés d’inférence restent côté serveur.
 2. [`canvas_work.run_new` et `run_work`](../birds/web/canvas_work.py) tentent l’Atelier avant la boucle classique. `attempt` conserve le parcours classique en cas de contenu signalé comme non fiable, de confirmation par commande ou de Studio. `drive` contrôle le propriétaire, le temps restant, le relais et le stockage. [`manager_connect`](../birds/workshop/workspace.py) appelle [`Manager.ensure`](../birds/workshop/lifecycle.py). Le lancement exige notamment un réseau isolé, des sessions séparées, un relais compatible et un moteur vérifié.
-3. **Le passage au partagé est possible avant le lancement** si la capacité manque ou si la préparation échoue. La boucle classique utilise les [outils du projet](../birds/web/codegit_tools.py) avec sa propre copie des fichiers. Une annulation arrête le tour. Après une tentative de lancement au résultat incertain, Bird ne rejoue aucune commande sur le partagé.
+3. **En mode automatique, le passage au partagé est possible avant le lancement** si la capacité manque ou si la préparation échoue. La boucle classique utilise les [outils du projet](../birds/web/codegit_tools.py) avec sa propre copie des fichiers. Une annulation arrête le tour. Après une tentative de lancement au résultat incertain, Bird ne rejoue aucune commande sur le partagé.
+
+4. La reprise conserve le type de machine. Quand le dépôt doit être restauré sur une autre instance, une preuve liée au propriétaire et au projet empêche de réattribuer un instantané privé. Les identifiants de processus de l’ancienne VM ne sont pas réutilisés. Un ancien instantané privé sans cette preuve ne peut pas restaurer un dépôt disparu.
+5. Les états du chat décrivent la machine vérifiée pour le tour courant. Une ligne en base ou la réponse du relais d’inférence ne prouve pas qu’une VM exécute du code. [Essais et limites](measures/fiabilite-bird-2026-12-14.md).
 
 ## Que deviennent les données ?
 

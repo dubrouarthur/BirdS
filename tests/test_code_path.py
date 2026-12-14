@@ -129,6 +129,23 @@ def test_a_single_page_asked_of_a_loop_model_goes_through_the_loop_and_falls_bac
 
 
 @pytest.mark.usefixtures("fake_runner")
+def test_early_interactions_wait_for_the_linked_stylesheet_and_run_on_the_final_revision(store, tmp_path, monkeypatch):
+    seen = script_checks(monkeypatch, [checked()])
+    played = script_accept(monkeypatch, [result(True, True)])
+    html = PAGE.replace("</head>", '<link rel="stylesheet" href="style.css"></head>')
+    agent = agent_for(tmp_path, [
+        call("project_write", path="index.html", content=html, message="Crée la liste"),
+        call("check_page", checks=CHECKS),
+        call("project_write", path="style.css", content="body{margin:0}", message="Ajoute les styles"),
+        say("La liste est prête."),
+    ])
+    run = new(agent)
+    assert len(seen) == 1 and played == [acceptance.clean(CHECKS)]
+    assert {f["name"] for f in codefiles.files_of(seen[0])} == {"index.html", "style.css"}
+    assert run.canvas["project"]["head"] == store.open(run.canvas["project"]["id"]).ref()
+
+
+@pytest.mark.usefixtures("fake_runner")
 def test_the_models_checks_are_played_their_failure_goes_back_and_the_fixed_page_is_played_again(store, tmp_path, monkeypatch):
     script_checks(monkeypatch, [checked()])
     played = script_accept(monkeypatch, [result(False, True), result(True, True)])

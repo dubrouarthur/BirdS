@@ -86,9 +86,13 @@ async function check(browser, [file, second, third, revised], lang, mobile) {
       return put.call(this, key, value);
     };
   }, {lang,mobile});
-  await page.route("**/*", route => {
+  await page.route("**/*", async route => {
     const url = new URL(route.request().url());
     if (url.origin !== root.origin) return route.abort();
+    if (url.pathname === "/api/health") {
+      const health = await (await route.fetch()).json();
+      return route.fulfill({ json:{...health,session_panel:"1"} });
+    }
     if (url.pathname !== "/api/chat") return route.continue();
     const copies = [second, third].map(f => ({...f, preview:file.preview}));
     const latest = {...revised, preview:file.preview};
@@ -174,12 +178,25 @@ async function check(browser, [file, second, third, revised], lang, mobile) {
     assert.equal(download.suggestedFilename(),expected.name);
     assert.ok((await fs.readFile(await download.path())).equals(Buffer.from(expected.data, "base64")));
   };
+  const checkSession = async (version, index) => {
+    await activate(page.locator("#btn-session"));
+    const outputs = page.locator('#sp-body-outputs .sp-item');
+    await outputs.first().waitFor();
+    assert.equal(await outputs.count(), 2);
+    const current = outputs.first();
+    assert.match(await current.locator(".sp-meta").innerText(), new RegExp("v"+version+"/2\\b"));
+    assert.ok((await current.getAttribute("data-key")).endsWith(":"+index));
+    await activate(page.locator("#session-panel .sp-close"));
+    await current.waitFor({state:"hidden"});
+  };
   await verifyDownload(revised);
+  await checkSession(2, 1);
   if (mobile) await versions.selectOption({index:0});
   else await versions.press("ArrowUp");
   assert.equal(await latest.getAttribute("data-file"), file.name);
   if (!mobile) assert.ok(await versions.evaluate(el=>el===document.activeElement));
   await verifyDownload(file);
+  await checkSession(1, 0);
   await activate(page.locator("#btn-deliverables"));
   const rows = page.locator("#deliverables[open] .deliv-item");
   await rows.first().waitFor();

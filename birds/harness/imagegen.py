@@ -945,6 +945,11 @@ class Caller:
     upload_present: bool = False  # receipt alone never grants access to the pixels
     missing_edit_source: bool = False  # a requested edit must not fall back to another picture or text-only generation
     on_image: Callable[..., None] | None = field(default=None, repr=False, compare=False)
+    # Reserve the requested output on this turn, releasing the estimate after the
+    # actual receipt (or failure). The global deployment limit remains independent.
+    reserve_image: Callable[[ImageRoute, int, int], Callable[[], None]] | None = field(
+        default=None, repr=False, compare=False
+    )
 
 
 _CALLER: ContextVar[Caller | None] = ContextVar("bird_image_caller", default=None)

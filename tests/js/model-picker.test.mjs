@@ -15,6 +15,7 @@ import {
   effectiveModel,
   factoryRoute,
   offersThinking,
+  reasoningControl,
   shortTokens,
   shortName,
   hostedModels,
@@ -32,6 +33,23 @@ const month = { month: "2026-12", percent: 42, simulation: true, version: 2 };
 const cloud = (...models) => ({ model_choice: true, model_state: "ready", cloud_usage: month, models });
 const factory = { id: "bird-35b-factory", label: "Bird Factory", local: false, available: true };
 const full = { id: "bird-35b", label: "Bird Full", available: true, default: true };
+
+test("hosted harness controls survive provider switches without advertising native reasoning", () => {
+  const capabilities = { thinking: false, tools: true };
+  const auto = { model_choice: false, models: [{ ...factory, default: true, capabilities }, full] };
+  assert.equal(offersThinking(full.id, auto, "server"), false);
+  assert.equal(reasoningControl(full.id, auto, "server"), "agent");
+  assert.equal(reasoningControl(full.id, { ...auto, bird_local: true }, "server"), null);
+  assert.notEqual(reasoningControl(factory.id, auto, "local"), "agent");
+  for (const id of ["ext-qwen35-397b", "qwen3-coder"]) {
+    const external = { id, label: "Qwen", available: true, local: false, capabilities };
+    assert.equal(reasoningControl(id, cloud(full, external), "server"), "agent");
+    const unsupported = { ...external, capabilities: { ...capabilities, tools: false } };
+    assert.equal(reasoningControl(id, cloud(full, unsupported), "server"), null);
+    const native = { ...external, capabilities: { ...capabilities, thinking: true } };
+    assert.equal(reasoningControl(id, cloud(full, native), "server"), "model");
+  }
+});
 
 test("Cloud shows the monthly percentage, including zero and the limit, without any price data", () => {
   for (const percent of [0, 42, 100]) {

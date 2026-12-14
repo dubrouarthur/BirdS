@@ -14,7 +14,7 @@ from tests.test_birdcloud_metering import DB, FULL
 from tests.test_nextsteps import Probeable, Tok
 
 
-def test_separate_generation_with_missing_usage_keeps_chat_tokens_and_one_daily_message(monkeypatch):
+def test_separate_generation_with_missing_usage_keeps_chat_tokens_without_a_daily_message(monkeypatch):
     class MissingUsage(Probeable):
         def generate(self, *args, **kwargs):
             result = super().generate(*args, **kwargs)
@@ -38,6 +38,7 @@ def test_separate_generation_with_missing_usage_keeps_chat_tokens_and_one_daily_
     app, db = make(Receipts(), monthly_tracking=True, accounts=True)
     backend = HarnessBackend(llm, Tok())
     backend.model_key = FULL
+    app.state.hosted.default.model_key = FULL
     app.state.hosted.default.run = backend.run
     with TestClient(app) as client:
         sign_in(client)
@@ -55,7 +56,7 @@ def test_separate_generation_with_missing_usage_keeps_chat_tokens_and_one_daily_
         assert partial.keys() == {"uid", "ref", "model_id", "started_at"}
         assert partial["model_id"] == main["model_id"] == "bird35"
         assert main["started_at"] == partial["started_at"] and UUID(main["ref"]) != UUID(partial["ref"])
-        assert db.usage[db.user_id(EMAIL), "2026-12-02"][0] == 1
+        assert db.usage[db.user_id(EMAIL), "2026-12-02"] == [0, 0]
         assert client.get("/api/chat/resume", params={"turn": response.headers["x-bird-turn"]}).status_code == 200
         assert len(db.records) == 2
 

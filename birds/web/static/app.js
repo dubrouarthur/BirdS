@@ -1,5 +1,4 @@
-// Bird web chat. Vanilla ES modules, no framework, no build step, no external request.
-// The frontend depends only on the API contract: /api/health, /api/chat (SSE), /api/endpoint/test.
+// Bird chat (ES modules).
 import { placePayload } from "./brief-place.js"; // the morning brief's place
 import {
   $,
@@ -37,6 +36,7 @@ import * as qa from "./quick-actions.js"; // the one catalogue: starters, « / �
 import * as am from "./answer-menu.js"; // « Mes demandes », quotes, branches (docs/UX.md § Menu des réponses)
 import { agentSeed, branchAttachments, branchTitle, branchTurns, firstZone, slashRequests, redoBody, redoOf, touched as touchedRequest, withQuotes, wordCount } from "./answer-menu-data.js";
 import { droppedTurn, errorText, interrupted, keepPartial, planFeature, retryAfter, unfinished } from "./errors.js";
+import { monthlyBlocked } from "./quota-data.js";
 import {
   clearQuotaStop,
   quotaEvent,
@@ -51,7 +51,7 @@ import {
 } from "./quota.js"; // the daily quota without an account (docs/QUOTAS.md)
 import { legalLinks, sitePage } from "./account-data.js"; // the site's pages in the page's language
 import { accountEmail, initAccount, loadAccount, openPanel as openAccountPanel, profile, signOutNow } from "./account.js";
-// the waiting sheet while the hosted model's machine starts: bar, honest words, a little game (docs/WAKING.md)
+// docs/WAKING.md
 import { closeWaking, openWaking, setWakingHooks, wakeCard, wakingReady, wakingShown, wakingWatched, watchWaking } from "./waking.js";
 import {
   addImage,
@@ -185,7 +185,6 @@ function loadAllCss() {
   return allCss;
 }
 
-/** turns.js and the others (with all.css), fetched together; resolves once they are set up. */
 function engine() {
   if (!engineAsk) {
     const base = new URL("./", import.meta.url).href;
@@ -215,7 +214,6 @@ function engine() {
   }
   return engineAsk;
 }
-/** Asked by something to draw (a stored conversation, a page): its arrival draws it; a failure says how to recover. */
 function needEngine() {
   engine().catch(() => {
     if (engineToldFail) return;
@@ -237,10 +235,8 @@ function drawPage(view) {
   if (view === "settings") V.renderSettings();
   if (view === "about") V.renderAbout();
 }
-// what turns.js draws: nothing to do before it is here when the conversation is empty; else its arrival draws it all
 const renderConversation = () => (T ? T.renderConversation() : state.conv?.turns?.length && needEngine());
 const updateTurn = (turn) => (T ? T.updateTurn(turn) : needEngine());
-// the reasoning while it is written (activity-data.js, through turns.js: the engine's modules stay out of the first screen)
 const applyThinkEvent = (turn, event) => !!T && T.applyThinkEvent(turn, event);
 const endThinking = (turn) => void (turn && delete turn.thinkingLive);
 /** The messages carry their own language when it is not the interface's (WCAG 3.1.2): a French conversation read
@@ -260,14 +256,13 @@ const forgetRendered = () => T?.forgetRendered();
 const tick = () => T?.tick();
 let planTimer = 0; // the plan card's countdown (Auto, high confidence)
 let teamDone = false; // a team finished while the tab was hidden: « ✓ » in the tab title
-// Mode Réflexion and the Settings reasoning switch say the same thing: the bird picked is the more precise choice,
-// so the switch follows it; onPrefs applies the switch only when the switch itself changed
+// Keep the reasoning switch in sync with the more precise bird selection.
 if (!!state.prefs.thinking !== state.thinking) {
   state.prefs.thinking = state.thinking;
   savePrefs();
 }
 let prefsThinking = !!state.prefs.thinking;
-// No byte (data or heartbeat) for this long: the stream is dead. Just over 3x the server's heartbeat (10 s).
+// Three missed 10 s heartbeats plus network jitter.
 const STALL_MS = 35000;
 state.agent = loadAgentMode(globalThis.localStorage, globalThis.sessionStorage);
 
@@ -282,32 +277,27 @@ function syncBusy() {
   state.busy = !!r;
   state.abort = r ? r.controller : null;
   if (unsaved.size) saveNotice();
-  // the controls that wait for the answer (edit a question) step aside without drawing the turns again
   document.getElementById("conversation")?.classList.toggle("is-busy", state.busy);
   renderQueue();
 }
 
 // — the message queue (chatux.js, queue-data.js)
 
-/** The messages written while Bird answers, above the message box (nothing until chatux.js is here). */
 function renderQueue() {
   const r = state.conv && running.get(state.conv.id);
   const steerTurn = r?.turn || null;
   CU?.renderQueue(state.conv, state.busy, {
     onChange: () => saveConv(),
     onSendNow: (id) => sendQueued(id),
-    // a code work loop runs: a queued message can go to the agent now, read between two of its steps
     steers: steerTurn ? CU.Q.steersOf(steerTurn) : [],
     onSteer: steerTurn && CU.Q.canSteer(steerTurn) ? (id) => sendSteer(steerTurn, id) : null,
     onResume: () => sendQueued(),
     onEditEnd: () => {
-      // the answer ended while a queued message was being edited: it goes now, as it would have
       if (state.conv?.queuePaused === "edit" && !state.busy) sendQueued();
     },
   });
 }
 
-/** Put `text` in the queue of the open conversation (an answer is being written). True when it was queued. */
 function enqueueMessage(text, displayedModel) {
   if (!CU) return false;
   const conv = state.conv;
@@ -326,14 +316,12 @@ function enqueueMessage(text, displayedModel) {
   return true;
 }
 
-/** Send a queued message now (`id`, else the first), the next ones following in order once its answer ends. */
 function sendQueued(id = null) {
   const conv = state.conv;
   if (!CU || !conv || state.busy) return;
   const item = id ? CU.Q.queueOf(conv).find((q) => q.id === id) : CU.Q.peek(conv);
   if (!item) return;
-  // An answer may finish in a background tab. Keep the next draft in its queue
-  // if the displayed model cannot be checked until the chat is back on screen.
+  // Pause if the tab hides the model identity.
   const displayedModel = displayedFactory();
   if (MP?.factory() && !displayedModel) {
     conv.queuePaused = true;
@@ -343,18 +331,19 @@ function sendQueued(id = null) {
   }
   delete conv.queuePaused;
   const before = conv.turns.length;
-  send(item.text, { queued: true }, displayedModel);
+  send(item.text, { queued: item }, displayedModel);
   if (conv.turns.length > before) {
     CU.Q.remove(conv, item.id); // it left: out of the queue (never before, so a refusal keeps it)
     saveConv(conv);
     announce(t("qu.sending"));
-  } else conv.queuePaused = true; // not sent (quota, offline, a file to attach again): the person decides
+  } else {
+    conv.queuePaused = true;
+    saveConv(conv);
+  }
   renderQueue();
 }
 
-/** « Envoyer maintenant à l'agent »: the queued message `id` goes to the code work loop of `turn` at once (its
- *  inbox on the server, read at its next step). No inbox here (another instance, between two segments): it rides
- *  with the next segment. It leaves the queue only once it is recorded on the turn. */
+// Carry an unacknowledged steering message into the next segment.
 async function sendSteer(turn, id) {
   const conv = state.conv;
   if (!CU || !conv || !turn.steerRun) return;
@@ -381,21 +370,18 @@ async function sendSteer(turn, id) {
   announce(t("qu.steer.sent"));
 }
 
-/** The end of a turn (not a next segment): what the agent never read goes back to the head of the queue. */
 function endSteers(conv, turn) {
   delete turn.steerRun;
   if (!CU || !CU.Q.steersOf(turn).length) return;
   if (CU.Q.requeueUnseen(conv, turn)) saveConv(conv);
 }
 
-/** The end of a turn in `conv`: the next queued message goes when the answer ended well, else the queue pauses. */
 function afterTurnQueue(conv, turn) {
   if (!CU) return;
   const what = CU.Q.afterTurn(conv, turn.status, unfinished(turn), MP?.offer()?.key || MP?.factory());
   if (what === "none" || what === "wait") return;
   if (what === "send" && state.conv === conv && !state.busy && !CU.editingQueued()) return sendQueued();
-  // a queued message being edited: the queue waits for « Enregistrer » (then goes); Stop, an error, a question asked
-  // back, or the conversation is not on screen: the person decides (« Reprendre l'envoi »)
+  // Manual resume after errors or a conversation switch.
   conv.queuePaused = what === "send" && state.conv === conv && CU.editingQueued() ? "edit" : true;
   saveConv(conv);
   if (state.conv === conv) renderQueue();
@@ -1538,7 +1524,6 @@ function syncProfile() {
   if (account) avatar.textContent = account.initials;
   else if (!avatar.querySelector("svg") && personGlyph) avatar.replaceChildren(personGlyph.cloneNode(true));
   btn.setAttribute("aria-label", t("side.profile.aria", { name }));
-  btn.title = account ? account.email : "";
   $("nav-signout-item").hidden = !account;
   // the shortcuts need a keyboard: a touch screen alone does not list them (N7)
   $("nav-shortcuts-item").hidden = window.matchMedia("(hover: none) and (pointer: coarse)").matches;
@@ -1598,6 +1583,8 @@ function bindProfileMenu() {
   document.addEventListener("bird:account", ({ detail }) => {
     syncProfile();
     if (!detail) return;
+    if (member !== undefined && member !== detail.email)
+      balance = { owner:detail.email, base:state.health?.cloud_usage };
     if (member && member !== detail.email) {
       pending.drop();
       sentImages = new WeakMap();
@@ -2258,7 +2245,18 @@ function paused(health = state.health) {
   return activeMode() === "server" && !health?.bird_local && !health?.cloud_usage?.unavailable &&
     (health?.models_off === true || health?.model_state === "off" || hostedDown(health));
 }
-const monthlyLimit = () => activeMode() === "server" && MP && state.health?.cloud_usage?.percent === 100;
+let balance;
+const monthlyLimit = () => monthlyBlocked(state.health, activeMode(), accountEmail(), balance);
+function setBalance({owner, value}) {
+  if (!owner || owner !== accountEmail()) return;
+  const before = monthlyLimit();
+  balance = {owner, value, base:state.health?.cloud_usage};
+  if (before !== monthlyLimit()) {
+    updateComposer();
+    syncStatusLine();
+  }
+}
+document.addEventListener("bird:balance", e => setBalance(e.detail));
 const offerMissing = () => activeMode() === "server" && state.health?.cloud_usage?.unavailable === true;
 
 function planHold(files) {
@@ -3110,16 +3108,11 @@ function syncStatusLine(ms = modelState()) {
   const waking = show && ms === "waking";
   watchWaking(waking && activeMode() === "server"); // the card asks the health every 5 s while it shows
   if (!show) return line.replaceChildren();
-  if (offerMissing()) {
+  if (offerMissing() || monthlyLimit()) {
     line.className = "model-status";
-    line.replaceChildren(h("span", { text: t("md.unavailable") }),
+    line.replaceChildren(h("span", { text: t(offerMissing() ? "md.unavailable" : "md.limit") }),
       h("button", { class: "link", type: "button", "data-check-model": "", disabled: checkingModel,
-        text: t(checkingModel ? "status.checking" : "status.check"), onclick: recheckModel }));
-    return;
-  }
-  if (monthlyLimit()) {
-    line.className = "model-status";
-    line.textContent = t("md.limit");
+        text: t(checkingModel ? "status.checking" : "status.check"), onclick: offerMissing() ? recheckModel : checkBalance }));
     return;
   }
   line.className = `model-status is-${ms === "down" || ms === "off" ? "asleep" : "waking"}${waking ? " is-card" : ""}`;
@@ -3719,6 +3712,16 @@ function addGenerated(conv, turn, files) {
 function handleEvent(turn, event, conv = state.conv, docs = []) {
   if (turn.wakeStart && event.type !== "status") endWake(turn);
   switch (event.type) {
+    case "workspace": {
+      const { kind, state: phase, fallback } = event;
+      const key = kind === "private" && ["preparing", "ready", "unavailable"].includes(phase) ? phase
+        : kind === "shared" && phase === "ready" ? (fallback === true ? "fallback" : "shared")
+        : kind === "shared" && phase === "unavailable" ? "offline" : null;
+      if (turn.ui?.vm === key) return;
+      (turn.ui ||= {}).vm = key;
+      if (key && state.conv === conv) announce(t(`vm.${key}`));
+      break;
+    }
     case "delta":
       if (turn.mode === "server" && wakingShown()) wakingReady(); // the model writes: its machine runs, « Prêt »
       // the answer starts to write: how long Bird worked before it, for the folded line (« A réfléchi 12 s »)
@@ -4168,6 +4171,7 @@ function streamNotice(turn, key) {
 async function reattach(turn, controller, setAttempt, said = "rs.reconnecting") {
   const r = turn.resume;
   if (!r?.id) return null;
+  if (turn.ui) delete turn.ui.vm;
   streamNotice(turn, said);
   if (!r.tries && state.conv?.turns.includes(turn)) announce(t(said));
   try {
@@ -4344,7 +4348,7 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
   const agent = turn.agent || state.agent, model = state.prefs.hostedModel;
   if (!turnOffers.has(turn)) turnOffers.set(turn, MP?.offer());
   const offer = turnOffers.get(turn);
-  if (state.late) state.late.abort(); // the previous turn's late next steps: this new request comes first
+  if (state.late) state.late.abort();
   const controller = new AbortController();
   running.set(conv.id, { conv, turn, controller });
   syncBusy();
@@ -4361,7 +4365,7 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
   followTurn = turn.id;
   scrolledDuring = false;
   let finished = false;
-  let late = false; // « final » came with events still to read (readLate)
+  let late = false;
   let events = null;
   const ticker = window.setInterval(tick, 1000);
   let stalled = false, posting = false, lastByte, lastFrame, attempt, watchdog;
@@ -4389,17 +4393,15 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
         streamNotice(turn, posting ? "rs.sending" : "rs.waiting");
     }, 5000);
   };
-  try {
-    const { resend, reattach: reattachOnly, ...rest } = extra;
-    extra = rest;
-    if (!conv.cid) conv.cid = randomId();
-    await lazy.load().catch(() => null);
-    // Reading a live stream never needs a new request body or a second file upload.
-    const prepared = reattachOnly ? { docs: MA.reviewDocs(conv.attachments) }
-      : await prepareTurn(conv, turn, extra, resend, headers, agent, model, repo);
-    if (!prepared) return;
-    const { body, docs } = prepared;
+  // One controller and one conversation own the whole chain, including background steps.
+  async function segment({ body, docs }, continuing) {
+    const reattachOnly = !body;
+    let checkpoint = false, tailTimer;
+    finished = late = stalled = false;
+    controller.signal.throwIfAborted();
     // Another chat can open while files load. A different account or endpoint cannot inherit this request.
+    const visible = continuing && displayedModel && MP?.factory() === displayedModel
+      ? displayedModel : displayedFactory();
     const current = requestHeaders();
     if (owner !== accountEmail() ||
         Object.keys({ ...headers, ...current }).some(k => k !== "X-Bird-Lang" && headers[k] !== current[k])) {
@@ -4408,7 +4410,7 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
       return;
     }
     if (!reattachOnly && (monthlyLimit() || offer?.key !== MP?.offer()?.key || (offer && (!offer.id ||
-        (body.model && body.model !== offer.id) || (MP.factory() && (!displayedModel || displayedModel !== displayedFactory())))))) {
+        (body.model && body.model !== offer.id) || (MP.factory() && (!displayedModel || displayedModel !== visible)))))) {
       turn.status = "error";
       turn.error = { code: "cloud_price_changed", message: t(monthlyLimit() ? "md.limit" : "md.check") };
       return;
@@ -4417,11 +4419,12 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
     if (feature) {
       turn.status = "error";
       turn.error = { code: "plan_restricted", feature, message: errorText("plan_restricted", t, "", feature) };
-      refreshQuota(); // A change of plan may already have lifted the restriction.
+      refreshQuota();
       return;
     }
     attempt = linkedAbort(controller);
     if (!reattachOnly) {
+      due = Date.now() + budgetMs;
       posting = true;
       watch(attempt);
     }
@@ -4431,7 +4434,7 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
           method: "POST",
           headers: { ...current, Accept: "text/event-stream",
             ...(offer?.version && current["X-Bird-Mode"] === "server" ? { "X-Bird-Price-Version": String(offer.version) } : {}),
-            ...(displayedModel && displayedModel === displayedFactory() && (!body.model || body.model === displayedModel)
+            ...(displayedModel && displayedModel === visible && (!body.model || body.model === displayedModel)
               ? { "X-Bird-Displayed-Model": displayedModel } : {}) },
           body: JSON.stringify(body),
           signal: attempt.signal,
@@ -4470,13 +4473,24 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
         }
         return;
       }
+      if (response.status === 503 && detail?.code === "monthly_unavailable") {
+        turn.status = "error";
+        turn.error = { code: detail.code, message: t("md.unavailable"), continuing };
+        return;
+      }
       if (response.status === 403 && detail?.code === "plan_restricted") {
         if (owner === accountEmail() && detail.quota && current["X-Bird-Mode"] === "server" && !state.health?.bird_local) setQuota(detail.quota);
         turn.status = "error";
         turn.error = { code: "plan_restricted", feature: planFeature(detail.feature), message: httpMessage(403, detail) };
         return;
       }
-      // The daily quota has its own code and card.
+      if (response.status === 429 && detail?.code === "monthly_limit_reached" && current["X-Bird-Mode"] === "server") {
+        turn.status = "error";
+        turn.error = { code:detail.code, message:t("md.limit"), continuing };
+        setBalance({owner, value:detail.cloud_usage});
+        if (owner === accountEmail() && !monthlyLimit()) toast(turn.error.message, "info");
+        return;
+      }
       const quotaHit = response.status === 429 && detail?.code === "quota_reached";
       if (quotaHit && owner === accountEmail()) quotaRefused(detail, response.headers);
       turn.error = response.status === 429 && !unpaired && !quotaHit ? rateLimitError(detail, response) : {
@@ -4499,7 +4513,7 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
       turn.status = "error";
       return;
     }
-    responseVersion(response); // a deployment since this page was loaded: its new cards need the new code
+    responseVersion(response);
     if (!reattachOnly) {
       const liveId = response.headers.get("x-bird-turn");
       turn.resume = liveId ? { id: liveId, n: 0, at: Date.now() } : null;
@@ -4515,6 +4529,12 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
         for (;;) {
           const { value: event, done } = await events.next();
           if (done) break;
+          if (typeof event.token === "string" && event.token &&
+              (event.type === "work_continue" || (event.type === "agent_slice" && event.auto))) {
+            checkpoint = true;
+            // Read trailing quota updates, but a stuck stream cannot hold the signed handoff.
+            tailTimer ??= window.setTimeout(() => attempt.abort(), 2500);
+          }
           if ((event.type === "answer" || event.type === "confirm") && Array.isArray(event.files) && event.files.length) {
             const check = kept.indexDecks([...turn.files, ...event.files]);
             if (check) {
@@ -4534,6 +4554,8 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
             finished = true;
             break;
           }
+          // A work checkpoint ends the segment. Only the server's closing timeout can follow it.
+          if (checkpoint && turn.workNext && event.type === "error" && event.code === "timeout") continue;
           if (event.type === "quota") {
             if (turn.mode === "server" && owner === accountEmail()) quotaEvent(event);
           } else if (event.type === "final") {
@@ -4561,8 +4583,15 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
             );
         }
       } catch (error) {
-        // Stop, or a turn the server does not keep (temporary chat, Bird local): as before, below
-        if (controller.signal.aborted || !turn.resume) throw error;
+        if (controller.signal.aborted || (!turn.resume && !checkpoint)) throw error;
+      } finally {
+        window.clearTimeout(tailTimer);
+      }
+      if (checkpoint && turn.status === "running" && !turn.answer && !turn.resume?.project &&
+          (turn.workNext || (turn.crew?.next && !turn.crew.done))) {
+        controller.signal.throwIfAborted();
+        turn.resume = null;
+        return nextSegment(turn);
       }
       if (finished || controller.signal.aborted || !turn.resume || turn.resume.project) break;
       response = await reattach(turn, controller, watch);
@@ -4573,23 +4602,55 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
     if (!finished) controller.signal.throwIfAborted();
     if (finished && !turn.resume?.project) turn.resume = null;
     if (finished && turn.status === "running" && !turn.answer) {
-      // the plan card waits for « Lancer »; a long task's slice ended: the next one starts below
-      if (
-        turn.crewPlan &&
-        ["pending", "editing"].includes(turn.crewPlan.status) &&
-        !turn.crew
-      )
+      if (turn.crewPlan && ["pending", "editing"].includes(turn.crewPlan.status) && !turn.crew)
         turn.status = "plan";
-      else if (turn.crew?.next && !turn.crew.done) turn.status = "slice";
-      else if (turn.workNext) turn.status = "slice"; // the work loop's next segment starts below
     }
     if (!finished && turn.status === "running") {
-      turn.status = "error"; // the stream closed without its final event: proxy timeout, function killed, network
+      turn.status = "error";
       turn.error = { code: "dropped", message: turn.resume?.gone ? t("rs.gone") : t("error.dropped") };
     } else if (turn.status === "running")
       turn.status = turn.answer ? "done" : "error";
     if (turn.status === "error" && !turn.error)
       turn.error = { code: "dropped", message: t("error.dropped") };
+  }
+  try {
+    const { resend, reattach: reattachOnly, ...rest } = extra;
+    extra = rest;
+    if (!conv.cid) conv.cid = randomId();
+    await lazy.load().catch(() => null);
+    // Reading a live stream never needs a new request body or a second file upload.
+    let prepared = reattachOnly ? { docs: MA.reviewDocs(conv.attachments) }
+      : await prepareTurn(conv, turn, extra, resend, headers, agent, model, repo);
+    if (!prepared) return;
+    let continuing = false;
+    for (;;) {
+      const next = await segment(prepared, continuing);
+      if (!next) break;
+      controller.signal.throwIfAborted();
+      if (!prepared.body) {
+        prepared = await prepareTurn(conv, turn, {}, false, headers, agent, model, repo);
+        if (!prepared) return;
+      }
+      const body = { ...prepared.body };
+      // Never replay the original request, a prior approval or a repeated checkpoint.
+      if ((next.agent_slice && next.agent_slice === body.agent_slice) ||
+          (next.approved && next.approved[0] === body.approved?.[0])) {
+        turn.status = "error";
+        turn.error = { code: "dropped", message: t("error.dropped") };
+        return;
+      }
+      for (const key of ["approved", "denied", "agent_plan", "agent_slice", "agent_notes", "work_steer", "fresh"])
+        delete body[key];
+      if (body.connectors) {
+        const { connectors } = await connectorsPayload().catch(() => ({}));
+        if (body.connectors.items && connectors?.items) {
+          connectors.items = connectors.items.filter(x => body.connectors.items.some(old => old.id === x.id && old.url === x.url));
+          body.connectors = connectors.items.length ? connectors : undefined;
+        } else if (!connectors?.account || !body.connectors.account) delete body.connectors;
+      }
+      prepared.body = Object.assign(body, next);
+      continuing = true;
+    }
   } catch (error) {
     if (controller.signal.aborted) turn.status = "stopped";
     else if (posting && stalled) {
@@ -4600,7 +4661,7 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
       turn.status = "error";
       turn.error = { code: "dropped", message: t("error.dropped") };
     } else if (turn.mode === "local" && !finished && state.online) {
-      turn.status = "error"; // the user's machine did not answer: the three steps to start Bird local
+      turn.status = "error";
       turn.error = {
         code: "local_unreachable",
         message: t("local.down.title"),
@@ -4620,13 +4681,16 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
     }
   } finally {
     window.clearInterval(ticker);
-    if (turn.ui) delete turn.ui.streamNotice;
+    if (turn.ui) {
+      delete turn.ui.streamNotice;
+      delete turn.ui.vm;
+    }
     const stopWatch = () => {
       window.clearInterval(watchdog);
       document.removeEventListener("visibilitychange", onVisible);
     };
     late = late && turn.status === "done";
-    FU?.chipsLive.add(turn); // its next steps fade in once, as they land (a reopened answer's stay still)
+    FU?.chipsLive.add(turn);
     if (late) readLate(turn, conv, events, controller, stopWatch);
     else {
       stopWatch();
@@ -4663,9 +4727,10 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
         }
     // Stop, a lost connection or a server failure mid-answer: the words already shown are kept (saved, sent back
     // as interrupted history, « Continuer » picks them up), never thrown away for a « Réessayer » from scratch
-    delete turn.redraft; // a draft being checked when the turn failed: a whole answer, kept as interrupted
-    endThinking(turn); // Stop, an error, a lost connection: the live reasoning goes with the wait
+    delete turn.redraft;
+    endThinking(turn);
     delete turn.workFrom;
+    lazy.mods.canvas?.finishCode(conv, turn);
     keepPartial(turn);
     if (partial) {
       if (turn.status === "error" || turn.status === "stopped") keepReplay(turn, partial);
@@ -4673,14 +4738,14 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
       replays.delete(turn);
     }
     if (turn.cont) {
-      delete turn.cont; // « Continuer » is over: the answer is one text again
+      delete turn.cont;
       delete turn.stepBase;
     }
     if (turn.status === "done" && !conv.titled) proposeTitle(conv, turn);
-    if (!late) countUsage(turn, conv); // with late events: once their receipt is in (readLate)
+    if (!late) countUsage(turn, conv);
     const shown = state.conv === conv;
     if (shown)
-      renderConversation(); // the last-turn actions (regenerate, edit) depend on the busy state
+      renderConversation();
     else if (turn.status === "done" && !unfinished(turn))
       toast(
         t("cx.live.done", { title: conv.title || t("side.untitled") }),
@@ -4702,28 +4767,39 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
       updateTop();
     }
     saveConv(conv);
-    adsAfter(turn, conv); // Bird Ads: a sponsored card under the answer, when this deployment offers them
+    adsAfter(turn, conv);
     afterTurn(turn);
-    if (shown) turnNews(turn); // the turn's end (status, receipt) reaches a workbook's Bird panel too
+    if (shown) turnNews(turn);
     if (shown) scrolledDuring ? scrollToEnd(false) : followEnd(turn.id);
-    if (turn.status === "slice")
-      window.setTimeout(() => (turn.workNext ? continueWork(turn, conv) : continueSlice(turn, conv)), 0);
-    else if (turn.status === "done" && turn.crew?.done?.ok && !unfinished(turn)) notifyDone(turn);
+    if (turn.status === "done" && turn.crew?.done?.ok && !unfinished(turn)) notifyDone(turn);
     const sheet = document.querySelector("[data-confirm-deny]");
     if (turn.status === "confirm" && sheet) sheet.focus();
     release();
     // a next segment or an approval asked: the turn goes on (its state carries what the agent has not read yet)
-    if (turn.status !== "slice" && turn.status !== "confirm") endSteers(conv, turn);
+    if (turn.status !== "confirm") endSteers(conv, turn);
     afterTurnQueue(conv, turn); // the messages written meanwhile: the next one goes, or the queue pauses
   }
 }
 
 /** A plan or quota refused this request. Return the message and its files to the original composer. */
-function restoreRefusedDraft(conv, turn, content, images, docs) {
-  if (!["quota_reached", "plan_restricted", "factory_notice_required", "cloud_price_changed"].includes(turn.error?.code)) return;
+function restoreRefusedDraft(conv, turn, content, images, docs, queued) {
+  if (turn.error?.continuing || !["quota_reached", "monthly_limit_reached", "monthly_unavailable", "plan_restricted", "factory_notice_required", "cloud_price_changed"].includes(turn.error?.code)) return;
   const n = conv.turns.length;
   const user = conv.turns[n - 2];
   if (conv.turns[n - 1] !== turn || user?.role !== "user") return;
+  if (queued) {
+    const rest = CU.Q.queueOf(conv);
+    if (rest.length >= CU.Q.MAX_QUEUE) return;
+    conv.turns.splice(n - 2, 2);
+    conv.queue = [queued, ...rest];
+    conv.queuePaused = true;
+    saveConv(conv);
+    if (state.conv === conv) {
+      renderChat();
+      renderQueue();
+    }
+    return;
+  }
   // Only remove the refused pair when the original composer can take it back in full.
   // A background chat, a workbook question or a newer draft must never be replaced.
   if (state.conv !== conv || user.scope || input().value || pending.images.length || readingFiles() || conv.quotes?.length ||
@@ -4738,7 +4814,7 @@ function restoreRefusedDraft(conv, turn, content, images, docs) {
   renderChat();
   updateComposer();
   saveConv(conv);
-  if (turn.error.code === "cloud_price_changed") toast(turn.error.message, "info", { ms: 9000 });
+  if (["monthly_unavailable", "cloud_price_changed"].includes(turn.error.code)) toast(turn.error.message, "info", { ms: 9000 });
   if (turn.error.code === "factory_notice_required") {
     if (MP?.factory()) $("factory-held").hidden = false;
     else toast(turn.error.message, "info", { ms: 9000 });
@@ -4749,6 +4825,10 @@ function restoreRefusedDraft(conv, turn, content, images, docs) {
 }
 
 let sendWaits = null; // the message waiting for the conversation's modules: the last one asked
+function checkBalance() {
+  document.dispatchEvent(new Event("bird:usage"));
+  return recheckModel({background:true});
+}
 // Return a selection only from this conversation and the requested workbook.
 function openSheetSelection(conv, panel = null) {
   const d = panel ? { any: true } : {}; // from the workbook's own panel: full screen too, for that file only
@@ -4780,13 +4860,13 @@ function send(text, opts = {}, displayedModel = displayedFactory(), offer = MP?.
       );
     return;
   }
-  if (activeMode() === "server" && (state.health?.cloud_usage || state.health?.monthly_tracking) && !MP)
-    return toast(t("error.factory_notice_required"), "info");
   if (offerMissing()) return recheckModel();
   if (monthlyLimit()) {
     toast(t("md.limit"), "info");
-    return recheckModel({ background: true });
+    return checkBalance();
   }
+  if (activeMode() === "server" && (state.health?.cloud_usage || state.health?.monthly_tracking) && !MP)
+    return toast(t("error.factory_notice_required"), "info");
   if (offer?.key !== MP?.offer()?.key || (offer && !offer.id)) {
     toast(t("md.check"), "info");
     if (offer && !offer.id && !MP.pickerFrom()) MP.toggleModelPicker();
@@ -4917,7 +4997,8 @@ function send(text, opts = {}, displayedModel = displayedFactory(), offer = MP?.
   if (turn.mode === "server" && modelState() === "waking" && wakingShown()) openWaking({ queued: true });
   const owner = accountEmail();
   runTurn(turn, payload.length ? { images: payload } : {}, null, displayedModel).then(() => {
-    if (!edited && !scope && owner === accountEmail() && restoreRefusedDraft(conv, turn, content, images, newDocs) && review)
+    if (!edited && (!scope || opts.queued) && owner === accountEmail() &&
+        restoreRefusedDraft(conv, turn, content, images, newDocs, opts.queued) && review)
       MA.bindReview(conv, review);
   });
 }
@@ -5511,34 +5592,18 @@ async function sendNote(turn, note) {
     ?.focus({ preventScroll: true });
 }
 
-/** The work loop's next segment: its signed state, sent back as an approved continuation (the same door as a
- *  confirmation; the server checks it belongs to this conversation and model). */
-function continueWork(turn, conv) {
-  if (state.busy || turn.status !== "slice" || !turn.workNext || state.conv !== conv) return;
-  const token = turn.workNext;
-  turn.workNext = "";
-  // the messages sent to the agent it has not read yet ride with the next segment (read at its first step)
-  const steers = CU ? CU.Q.carrySteers(turn) : [];
-  runTurn(turn, steers.length ? { approved: [token], work_steer: steers } : { approved: [token] });
-}
-
-/** The next slice of a long task: the signed state the server sent, the notes it has not seen yet. */
-function continueSlice(turn, conv) {
-  if (
-    state.busy ||
-    turn.status !== "slice" ||
-    !turn.crew?.next ||
-    state.conv !== conv
-  )
-    return;
+function nextSegment(turn) {
+  if (turn.workNext) {
+    const token = turn.workNext;
+    turn.workNext = "";
+    const steers = CU ? CU.Q.carrySteers(turn) : [];
+    return steers.length ? { approved: [token], work_steer: steers } : { approved: [token] };
+  }
   const token = turn.crew.next;
   turn.crew.next = "";
-  const notes = turn.crew.notes.filter((n) => n.status === "queued");
+  const notes = turn.crew.notes.filter(n => n.status === "queued");
   for (const n of notes) n.status = "sent";
-  runTurn(turn, {
-    agent_slice: token,
-    agent_notes: notes.map(({ id, kind, value }) => ({ id, kind, value })),
-  });
+  return { agent_slice: token, agent_notes: notes.map(({ id, kind, value }) => ({ id, kind, value })) };
 }
 
 /** « Reprendre la tâche » after a reload or a lost connection: from the last checkpoint (the research is kept). */

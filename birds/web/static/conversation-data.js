@@ -309,7 +309,7 @@ export function outputsOf(conv, countOnly = false) {
         : /\.docx$/i.test(f.name) ? "document" : OUTPUT_KIND.get(f.preview?.kind) || "file";
       out.push({
         id: `f:${turn.id}:${index}`, type: "file", kind, name: String(f.preview?.title || f.name),
-        ...(indexes.length > 1 && { version: indexes.length }),
+        ...(indexes.length > 1 && { version: indexes.length, selected: indexes.indexOf(index) + 1 }),
         turn: turn.id, index, at, size: Number(f.size) || null, team: !!turn.crew,
       });
     }

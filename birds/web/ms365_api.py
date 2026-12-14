@@ -16,10 +16,9 @@ from typing import Literal
 from fastapi import Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from starlette.background import BackgroundTask
 
 from . import accounts as account_types
-from . import cloud_usage, tokens, workspace_access
+from . import cloud_pricing, cloud_usage, tokens, workspace_access
 from . import quota as quota_mod
 
 _LINK_SECONDS = 900
@@ -147,7 +146,8 @@ def _ready(state, selector, admin):
     return None
 
 
-def register(app, settings, *, accounts, guard, ip, mode, selector, streams, error, usage_rpc=None):
+def register(app, settings, *, accounts, guard, ip, mode, selector, streams, error,
+             usage_rpc=None, account_admission=None):
     state = app.state
 
     def check_request(request, *, pairing=False):
@@ -183,29 +183,44 @@ def register(app, settings, *, accounts, guard, ip, mode, selector, streams, err
     def invoke(body, member, admin, cancel):
         from . import ms365_turn
 
+        # A linked pane may have no browser session. Use its verified owner.
+        offer = cloud_pricing.account_offer(usage_rpc(), member.id) if usage_rpc else None
+        cloud_usage.require_balance(offer, error)
         issue = _ready(state, selector, admin)
         if issue:
             raise error(403 if issue == "access" else 503, issue, "Office agent unavailable")
         if cancel.is_set():
             raise error(503, "unavailable", "request stopped")
-        # A bounded Office request uses one message. Use the same atomic
-        # counter as Bird chat. Do not start a paid VM when metering is unavailable.
+        # Read current Office access and VM rights even when the monthly allowance
+        # covers the deployed relay profile. Never use a tier saved in the pane.
         policy, now = accounts.policy(member), state.quota_clock()
         headers, usage = dict(_HEADERS), {}
         grant = None
+        charged = 0
+        if usage_rpc and (not policy or account_admission is None):
+            raise error(503, "monthly_unavailable", "Office usage unavailable", headers=headers)
         if policy:
-            charge = accounts.charge(member, policy, 1, 0, now)
+            if account_admission is not None:
+                charge, charged, _ = account_admission(
+                    member, policy, now, offer, getattr(state, "engine_profile", None), 1, 0
+                )
+            else:  # standalone installation without BirdCloud
+                charged = 1
+                charge = accounts.charge(member, policy, charged, 0, now)
             if charge is None:
                 raise error(503, "unavailable", "quota service unavailable")
             counters, scope = charge
             if isinstance(counters, quota_mod.State):
+                if counters.monthly and counters.plan and counters.plan.id != offer["plan_id"]:
+                    raise error(409, "cloud_price_changed", "Office plan changed", headers=headers)
                 # The linked pane may predate a plan change. Use the same snapshot as the debit.
                 # This refusal happens before the agent's try/finally. A quota refusal debited nothing.
                 if counters.plan and not counters.plan.access.office:
-                    if not scope:
-                        accounts.adjust(member, -1, 0, now)
+                    if charged and not scope:
+                        accounts.adjust(member, -charged, 0, now)
                     raise error(403, "plan_restricted", "Office is not included in this plan", headers=headers)
-                headers.update(quota_mod.headers(policy, counters, now, scope or "messages"))
+                if not counters.monthly:
+                    headers.update(quota_mod.headers(policy, counters, now, scope or "messages"))
                 if scope or counters.plan:
                     usage["quota"] = quota_mod.public(policy, counters, now)
                 if scope:
@@ -243,12 +258,12 @@ def register(app, settings, *, accounts, guard, ip, mode, selector, streams, err
             response = JSONResponse({**payload, **usage, "engine": engine}, headers=headers)
             # Only a validated proposal with a relay receipt. Local answers have no receipt.
             if meter and meter.has_receipt and meter.model:
-                response.background = BackgroundTask(meter.finish, usage_rpc(), True)
+                meter.finish(usage_rpc(), True)
             accepted = True
             return response
         finally:
-            if policy and not accepted:
-                accounts.adjust(member, -1, 0, now)
+            if charged and not accepted:
+                accounts.adjust(member, -charged, 0, now)
 
     @app.post("/api/microsoft365/agent")
     async def agent(body: Selection, request: Request):

@@ -478,10 +478,14 @@ def record_usage(run, usage):
     """Keep both the turn history and the chat meter in sync with the relay."""
     if not usage:
         return
-    counts = {"prompt_tokens": usage.get("prompt", 0), "completion_tokens": usage.get("completion", 0),
-              "cached_tokens": min(usage.get("cached", 0), usage.get("prompt", 0))}
+    from .backends import _auxiliary_usage
+
+    counts = _auxiliary_usage({"prompt_tokens": usage.get("prompt"), "completion_tokens": usage.get("completion"),
+                               "cached_tokens": usage.get("cached")})
+    if counts["prompt_tokens"] is None or counts["completion_tokens"] is None:
+        run.report["tokens_exact"] = False
     run.usage = [counts]
-    run.report.update(counts)
+    run.report.update({k: v or 0 for k, v in counts.items()})
 
 
 def _resources(request, uid):
@@ -561,6 +565,25 @@ def allowed(*, admin):
             and os.getenv("BIRD_ATELIER_RAILWAY_ENVIRONMENT") == ENVIRONMENT)
 
 
+def project_tools_supported(request, model_key, uid):
+    """A hosted provider may drive project tools without ever entering the fixed-model CLI relay."""
+    from . import catalogue_backend, cloud_usage, models_web
+
+    state = request.app.state
+    if not uid or not isinstance(model_key, str) or getattr(state, "bird_local", None) is not None:
+        return False
+    if model_key != models_web.FACTORY and not model_key.startswith("ext-"):
+        return False
+    resolve = getattr(state, "monthly_offer", None)
+    offer = resolve(request) if callable(resolve) else None
+    if not cloud_usage.monthly_rate(offer, uid, model_key) or not offer.get("remaining_micros"):
+        return False
+    if model_key == models_web.FACTORY:
+        hosted = getattr(state, "hosted", None)
+        return bool(hosted and hosted.on(model_key) and hosted.backend(model_key) is not None)
+    return catalogue_backend.ready(offer["rates"][model_key])
+
+
 def bind(request, settings, model_key=None, grant: workspace_access.Grant | None = None):
     from .studio import identity
 
@@ -569,7 +592,7 @@ def bind(request, settings, model_key=None, grant: workspace_access.Grant | None
     ident = identity.current(request)
     admin = bool(ident.email and ident.email.lower() in settings.admin_emails)
     if (not ident.user_id or not isinstance(grant, workspace_access.Grant) or grant.uid != ident.user_id
-            or not workspace_access.private_eligible(grant.plan_id) or not allowed(admin=admin)):
+            or not grant.eligible or not allowed(admin=admin)):
         return None
     owner = f"user:{ident.user_id}"
     state = request.app.state
@@ -757,6 +780,9 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         project = project_key(secret, token)
         layout = atelier_page.layout(request)
         snapshot = atelier_page.Snapshot(lang, rename=not getattr(request, "repo", None))
+        from .project_runner import report
+
+        report(ctx, "private", "preparing")
         for attempt_no in range(2):
             stage = "machine"
             wait_s = min(getattr(manager, "wait_s", 60), max(0, ctx.seconds_left() - 100))
@@ -782,6 +808,7 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
             reason = "unverified"
             return None
         stage = "budget"
+        report(ctx, "private", "ready")
         budget = modes.budget("atelier")
         ceiling = modes.BUDGETS["atelier"]
         if enhanced:

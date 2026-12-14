@@ -115,6 +115,7 @@ def test_the_default_list_and_what_the_page_is_told(monkeypatch):
     got = c.get("/api/admin/images").json()
     assert got["source"] == "default" and got["active"] == "hf-qwen-image" and got["shared"] is False
     ep = got["endpoints"][0]
+    assert ep["pricing"] == {"generate": "automatic", "edit": "automatic"}
     assert ep["label"] == ep["model_label"] == "birdimage"
     assert ep["license"] == "Apache-2.0"
     assert ep["rate_defaults"] == dict(cost_micros=20000, price_micros=120000,
@@ -325,6 +326,108 @@ def test_image_rates_round_trip_through_the_existing_rpc_with_independent_edit_p
     row = cleared.json()["endpoints"][-1]
     assert "cost_micros" not in row and "price_micros" not in row
     assert row["edit_cost_micros"] == 30000 and row["edit_price_micros"] == 180000
+
+
+def test_rate_patch_never_replaces_the_provider_or_replays_a_stale_price(monkeypatch):
+    app = make()
+    c = signed(app)
+    path = "/api/admin/images/maison"
+    start = c.put(path, headers=WRITE, json=ENTRY).json()["endpoints"][-1]
+    assert start["pricing"] == {"generate": "missing", "edit": "missing"}
+    empty = dict.fromkeys(AI.Rates.model_fields)
+    rates = {**empty, "cost_micros": 20000, "price_micros": 150000}
+    change = {**rates, "previous": empty, "rate_revision": start["rate_revision"]}
+    patch = path + "/rates"
+    assert TestClient(app).patch(patch, headers=WRITE, json=change).status_code == 401
+    assert c.patch(patch, json=change).status_code == 403
+    for invalid in ({"model": "other"}, {"previous": {}}, {"key_env": "NEW_KEY"}, {"cost_micros": True},
+                    {"price_micros": 119999}, {"edit_cost_micros": 1}, {"rate_revision": None}):
+        assert c.patch(patch, headers=WRITE, json=change | invalid).status_code == 422
+    with monkeypatch.context() as no_network:
+        no_network.setattr(guard, "resolve", lambda *_: pytest.fail("rate edits require no network lookup"))
+        row = c.patch(patch, headers=WRITE, json=change).json()["endpoints"][-1]
+    assert row["pricing"] == {"generate": "custom", "edit": "missing"}
+    assert row["price_micros"] == 150000 and row.items() >= ENTRY.items()
+    assert c.patch(patch, headers=WRITE, json=change).status_code == 409
+    # A legacy edit can retain rates on a label edit only, never on a new supplier model.
+    assert c.put(path, headers=WRITE, json=ENTRY | {"model": "pic-2"}).status_code == 422
+    next_row = c.put(path, headers=WRITE, json=ENTRY | {"model": "pic-2"} | rates).json()["endpoints"][-1]
+    reset = {**empty, "previous": rates, "rate_revision": start["rate_revision"]}
+    assert c.patch(patch, headers=WRITE, json=reset).status_code == 409
+    reset["rate_revision"] = next_row["rate_revision"]
+    restored = c.patch(patch, headers=WRITE, json=reset).json()["endpoints"][-1]
+    assert restored["model"] == "pic-2" and restored["pricing"]["generate"] == "missing"
+    assert not set(AI.Rates.model_fields).intersection(app.state.image_endpoints.get()[-1])
+
+
+def test_disabled_known_image_route_shows_its_automatic_edit_price():
+    c = signed(make())
+    row = c.post("/api/admin/images/hf-qwen-image/enabled", headers=WRITE,
+                 json={"enabled": False}).json()["endpoints"][0]
+    assert row["enabled"] is False
+    assert row["pricing"] == {"generate": "automatic", "edit": "automatic"}
+    assert row["rate_defaults"]["edit_price_micros"] == 180000
+
+
+def test_price_editor_rechecks_shared_routes_after_margin_lookup():
+    from copy import deepcopy
+
+    from tests.test_cloud_prices import INITIAL
+
+    app = make()
+    c = signed(app)
+    book = deepcopy(INITIAL)
+    # Free consumes text only. Simulating it as image traffic would incorrectly reject this book.
+    book["models"][0].update(input_micros=720000, output_micros=4320000)
+    book["plans"][0]["credit_cents"] = 35
+    stored = [IG.BUILTIN.public()]
+    writes = []
+
+    def rpc(name, args):
+        if name == "bird_cloud_pricing":
+            stored[0]["label"] = "Concurrent update"
+            return {"ok": True, "pricing": book}
+        assert name == "bird_image_endpoints"
+        if args["op"] == "set":
+            stored[:] = deepcopy(args["value"])
+            writes.append(stored[0])
+        return {"endpoints": deepcopy(stored)}
+
+    app.state.image_endpoints.attach(rpc)
+    row = c.get("/api/admin/images").json()["endpoints"][0]
+    empty = dict.fromkeys(AI.Rates.model_fields)
+    change = {**empty, "cost_micros": 20000, "price_micros": 120000,
+              "previous": empty, "rate_revision": row["rate_revision"]}
+    path = "/api/admin/images/hf-qwen-image/rates"
+    assert c.patch(path, headers=WRITE, json=change).status_code == 409
+    assert not writes
+    assert c.patch(path, headers=WRITE, json=change).status_code == 200
+    assert len(writes) == 1 and writes[0]["label"] == "Concurrent update"
+    assert writes[0]["price_micros"] == 120000
+    assert not {"pricing", "rate_defaults", "rate_revision", "previous"}.intersection(writes[0])
+
+
+def test_stored_rates_follow_output_operation_even_for_identical_model_names():
+    from birds.web.cloud_usage import ChatMeter
+
+    app = make()
+    c = signed(app)
+    path = "/api/admin/images/maison"
+    row = c.put(path, headers=WRITE, json=ENTRY | {"model": IG.EDIT_MODEL}).json()["endpoints"][-1]
+    rates = dict(cost_micros=10000, price_micros=70000, edit_cost_micros=30000, edit_price_micros=190000)
+    change = {**rates, "previous": dict.fromkeys(rates), "rate_revision": row["rate_revision"]}
+    assert c.patch(path + "/rates", headers=WRITE, json=change).status_code == 200
+    ep = IG.clean_endpoint(app.state.image_endpoints.get()[-1], resolve=False)
+    meter = ChatMeter("synthetic", "bird-35b-factory")
+    meter.observe_image(ep, provider="openai", width=2048, height=1024)
+    meter.observe_image(IG.ImageRoute.of(ep, is_edit=True), provider="openai", width=1024, height=1024)
+    meter.observe_image(ep, provider="fal-ai", width=1024, height=1024)
+    receipts = []
+    meter.finish(lambda _, p: receipts.append(p["p"]) or {"ok": True}, True)
+    receipt, = receipts
+    assert receipt["model_id"] == "bird-factory"
+    assert receipt["images"] == 3 and receipt["image_unknown"] == 1
+    assert (receipt["image_cost_micros"], receipt["image_amount_micros"]) == (50000, 330000)
 
 
 def test_the_store_is_shared_through_the_database_and_never_breaks_the_chat():

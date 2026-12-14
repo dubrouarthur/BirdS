@@ -218,8 +218,8 @@ class Settings:
     # evaluations only (docs/MODELS.md « Mesurer »): the model a request that names none is answered by (a registry
     # key, e.g. bird-35b), so the existing evals run a model with its own profile; unset = the default model
     model_eval: str = ""
-    monthly_tracking: bool = False  # account estimate only, never enables paid routes or admission limits
-    cloud_metering: bool = False  # BIRD_CLOUD_METERING: private usage estimates only
+    monthly_tracking: bool = False  # record hosted usage and check the monthly balance, without enabling paid routes
+    cloud_metering: bool = False  # also allow managed model routing when the picker is enabled
     model_choice: bool = False  # BIRD_MODEL_CHOICE: people pick their model; off: the priority system does
     # BIRD_MODELS_ENABLED: the hosted models switched on when the console's choice is not in Bird's database (a comma
     # list of registry keys, « none » for none); unset: every model on (birds/web/model_switch.py)

@@ -32,6 +32,24 @@ test("initial prices protect both token directions and account for free usage", 
   assert.ok(m.models[1].input > m.models[0].input);
 });
 
+test("paid users can spend their entire allowance on images even with very high text markups", () => {
+  const p = defaults();
+  Object.assign(p.models[0], { input_micros: 720000, output_micros: 4320000 });
+  p.plans[1].credit_cents = 170;
+  const m = cloudMargin(p);
+  assert.equal(m.bundles[0].toFixed(4), "0.4886");
+  assert.equal(m.ok, false);
+  p.plans[1].credit_cents = 115;
+  assert.equal(cloudMargin(p).ok, false);
+  p.plans[1].credit_cents = 114;
+  assert.equal(cloudMargin(p).ok, true);
+  p.plans[1].credit_cents = 43;
+  p.plans[0].credit_cents = 35;
+  assert.equal(cloudMargin(p).ok, true);
+  p.plans[0].credit_cents = 36;
+  assert.equal(cloudMargin(p).ok, false);
+});
+
 test("Max must meet the floor on its own even if the global margin remains over 60%", () => {
   const p = defaults();
   p.plans[4].credit_cents = 9530;

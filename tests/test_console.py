@@ -13,7 +13,8 @@ import pytest
 
 from birds import console_schemas
 from birds.harness import Agent, Config, FakeClient, guard, turnchecks
-from birds.harness.tools import TOOLS
+from birds.harness.config import Context
+from birds.harness.tools import TOOLS, actions
 from birds.tools import BIRD_TOOL_NAMES, EXTRA_TOOL_NAMES, PRODUCT_TOOL_NAMES
 from birds.web.widgets import build_widgets
 from tests.test_runner import TOKEN, cfg_for, service  # noqa: F401 - the real runner service, started once
@@ -103,6 +104,57 @@ def test_bird_works_in_its_console_command_after_command(service, tmp_path):  # 
     cards = [w for w in build_widgets(run.steps, "x", "fr", NOW, b"secret") if w["type"] == "terminal"]
     assert [c["lang"] for c in cards] == ["sh", "sh"] and cards[0]["code"] == "unzip -o releves.zip && ls"
     assert cards[1]["exit_code"] == 0 and "total.txt" in cards[1]["downloads"]
+
+
+def test_scratch_files_survive_python_and_shell_without_becoming_deliveries(service, tmp_path):  # noqa: F811
+    url, _ = service
+    ctx = Context(config=cfg_for(url, tmp_path, cache_salt="console-scratch"), http=None)
+    first = actions.run_command({"command": "printf source > draft.txt; printf /tmp/draft.txt"}, ctx)
+    assert "./work/" in first and "/tmp" in first
+    draft = "bird_out/runner/draft.txt"
+    assert ctx.files == [draft]
+    actions.run_command({"command": "mkdir work && mv draft.txt work/draft.txt"}, ctx)
+    assert not ctx.files and not ctx._runner_made and (tmp_path / draft).read_text() == "source"
+    actions.run_python({"code": "open('work/page.txt','w').write(open('work/draft.txt').read().upper())"}, ctx)
+    actions.run_command({"command": "cat work/page.txt > final.txt"}, ctx)
+    assert ctx.files == ["bird_out/runner/final.txt"] and (tmp_path / ctx.files[0]).read_text() == "SOURCE"
+
+
+def test_late_writer_output_reaches_console_without_overwriting_existing_files(service, tmp_path):  # noqa: F811
+    url, _ = service
+    ctx = Context(config=cfg_for(url, tmp_path, cache_salt="console-late"), http=None)
+    actions.run_command({"command": "printf remote > existing.txt"}, ctx)
+    for name in ("late.txt", "existing.txt"):
+        rel = "bird_out/" + name
+        (tmp_path / rel).write_text("local")
+        ctx.files.append(rel)
+    second = actions.run_command({"command": "cat late.txt existing.txt"}, ctx)
+    assert second.startswith("localremote") and "available in the working folder: late.txt" in second
+    actions.run_command({"command": "printf edited > late.txt"}, ctx)
+    assert actions.run_command({"command": "cat late.txt"}, ctx).startswith("edited")
+    assert (tmp_path / "bird_out/late.txt").read_text() == "local"
+
+
+def test_ambiguous_runner_listing_never_retires_a_previous_download(tmp_path):
+    ctx = Context(config=Config(workspace=tmp_path), http=None)
+    ctx.files = ["bird_out/runner/draft.txt"]
+    ctx._runner_made = ["draft.txt"]
+    moved = [{"name": "work/draft.txt", "changed": True, "bytes": 6}]
+    actions._runner_back(ctx.config, ctx, "test", [], complete=False)
+    actions._runner_back(ctx.config, ctx, "test", [])  # a session could have expired
+    actions._runner_back(ctx.config, ctx, "test", moved, failed=True)
+    actions._runner_back(ctx.config, ctx, "test", moved + [{"name": f"{i}.txt"} for i in range(50)])
+    assert ctx.files == ["bird_out/runner/draft.txt"] and ctx._runner_made == ["draft.txt"]
+
+
+def test_greek_filenames_never_mask_each_other_or_a_real_fallback_name(tmp_path):
+    ctx = Context(config=Config(workspace=tmp_path), http=None)
+    for name in ("Μέρος.pdf", "Νόμος.pdf", "fichier.pdf"):
+        (tmp_path / name).write_text(name)
+    files = actions.conversation_files(ctx)
+    assert set(files) == {"fichier.pdf", "fichier-2.pdf", "fichier-3.pdf"}
+    assert files["fichier.pdf"].name == "fichier.pdf"
+    assert {f.name for f in files.values()} == {"Μέρος.pdf", "Νόμος.pdf", "fichier.pdf"}
 
 
 def test_a_failing_command_is_a_result_bird_can_act_on(service, tmp_path):  # noqa: F811

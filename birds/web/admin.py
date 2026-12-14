@@ -717,6 +717,11 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
                 "kinds": got}  # fmt: skip
 
     # --- the hosted models switched on (docs/MODELS.md « Activer les modèles », birds/web/model_switch.py)
+    def provider_prices():
+        if db is None or app.state.monthly_policy() != "check":
+            return {}
+        return {"provider_pricing": cloud_pricing.provider_pricing(rpc)}
+
     @app.get("/api/admin/models", include_in_schema=False)
     def admin_models(request: Request) -> dict:
         from .model_switch import SwitchUnavailable
@@ -726,7 +731,7 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
             app.state.hosted.switch.enabled(fresh=True)
         except SwitchUnavailable:
             raise api_error(503, "unavailable", "model settings unavailable") from None
-        return models_view(app.state.hosted)
+        return {**models_view(app.state.hosted), **provider_prices()}
 
     @app.post("/api/admin/models", include_in_schema=False)
     def admin_models_set(body: ModelsBody, request: Request) -> dict:
@@ -744,6 +749,10 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
         # require an explicit choice on save rather than inferring a route from uptime.
         if models.BIRD_35B.key in asked and models.BIRD_35B_FACTORY.key in asked:
             raise api_error(422, "model_provider", "Choose a single Bird35B provider.")
+        price_info = provider_prices()
+        if any(price_info.get("provider_pricing", {}).get(key) in ("missing", "disabled") for key in asked):
+            audit("models", p["via"], False)
+            raise api_error(422, "missing_provider_rate", "Publish a rate for the selected Bird35B provider first.")
         try:
             got = hosted.switch.set(asked, previous=body.previous, hidden=hidden)
         except SwitchConflict:
@@ -753,7 +762,7 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
             audit("models", p["via"], False)
             raise api_error(503, "unavailable", "the database did not answer, try again shortly") from None
         audit("models", p["via"], True, on=len(got), **{k: k in got for k in models.REGISTRY})
-        return {"ok": True, **models_view(hosted)}
+        return {"ok": True, **models_view(hosted), **price_info}
 
     return adm
 

@@ -136,11 +136,22 @@ def state_of(m: models.ModelSpec, backend) -> dict:
     if route not in models.ROUTES:
         ep = models.endpoint(m, os.environ)
         route = ep.route if ep is not None else m.route
-    served = getattr(backend, "served_context", None) or getattr(llm, "context_limit", None)
-    served = served if isinstance(served, int) and served > 0 else None
+    declared = getattr(backend, "served_context", None)
+    declared = declared if type(declared) is int and declared > 0 else None
+    # Match the harness: the client can learn a smaller window after a refused request.
+    learned = getattr(llm, "context_limit", None)
+    served = learned if type(learned) is int and learned > 0 else declared
     profile = (built or {}).get("context_tokens") if isinstance(built, dict) else None
     out.update(route=route, context_tokens=int(served or profile or m.context_tokens),
                context_source="served" if served else "profile")  # fmt: skip
+    if m.key == models.BIRD_35B.key:
+        out["endpoint_context_tokens"] = declared  # None means the model profile is no guarantee.
+    elif m.key == models.BIRD_35B_FACTORY.key:
+        # The HF router is not pinned. Its /v1/models catalogue (14 Dec 2026) advertises
+        # 262,144 to 1,048,576 across providers. This is display metadata only.
+        out["context_source"] = "service"
+        if m.served == "Qwen/Qwen4-35B-A3B":
+            out["provider_context_max"] = 1_048_576
     return out
 
 

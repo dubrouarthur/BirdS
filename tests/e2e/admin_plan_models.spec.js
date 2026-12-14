@@ -136,6 +136,10 @@ async function check(browser, lang, width, colorScheme) {
   await el("#sub-models-pro").evaluate(e => e.scrollIntoView({block:"center"}));
   assert.match(await el(".sub-root").innerText(), phone ? /solde avant chaque demande|balance before each request/
     : /indicatif pour Bird35B|indicative for Bird35B/);
+  assert.equal(await el(".sub-card .sub-daily, .sub-card .sub-quotas").count(), 0);
+  assert.equal(await el(".sub-card .sub-allowance").count(), ids.length);
+  for (const text of await el(".sub-card .sub-allowance").allInnerTexts())
+    assert.match(text, lang === "fr" ? /crédits Bird\s*\/\s*mois/ : /Bird credits\s*\/\s*month/);
   await shot("cards");
   const credit = el("#cloud-monthly-credits");
   const amount = el(".sub-card").filter({has:el("#sub-credits-pro")}).locator(".sub-allowance");
@@ -173,9 +177,9 @@ async function check(browser, lang, width, colorScheme) {
   assert.equal(await el("#sub-credits-pro").evaluate(e => document.activeElement === e), true);
   await hit("#sub-edit-pro");
   assert.match(await form.innerText(), /8[,.]23/);
-  assert.ok(await el("#sub-messages").isHidden());
-  await hit(".sub-dialog .sub-daily summary");
-  assert.equal(await el("#sub-messages").inputValue(), "200");
+  assert.equal(await form.locator("#sub-messages,#sub-agent,.sub-daily").count(), 0);
+  assert.doesNotMatch(await form.textContent(), /limites de secours|fallback limits|limites quotidiennes|daily limits/i);
+  await shot("monthly-plan");
   await cancel();
   await hit("#sub-credits-pro");
   await credit.fill("8.42");

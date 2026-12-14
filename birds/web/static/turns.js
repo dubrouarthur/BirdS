@@ -2767,11 +2767,9 @@ function saysMore(turn) {
 }
 
 function fillAssistant(el, turn, isLast) {
-  // the turn is redrawn on every event (each agent_step of a team): the focused control keeps the focus, or a
-  // keyboard user is sent back to the top of the page and Escape on <body> would stop the answer
+  // Keep keyboard focus through streaming redraws. Escape on <body> stops the answer.
   const focus = focusKey(el);
-  // an open menu of the actions row (« Refaire autrement », ⋯) survives a redraw that lands while it is open (late
-  // suggestions, the receipt, just after the answer ends): the row is kept as it is until the menu closes
+  // Late suggestions and receipts must not close an open action menu.
   const keptRow =
     turn.status !== "running"
       ? [...el.children].find((c) => c.classList.contains("actions-row") && c.querySelector('[aria-haspopup="menu"][aria-expanded="true"]'))
@@ -2889,8 +2887,11 @@ function fillAssistant(el, turn, isLast) {
     stepsEl.append(...reasoningSection(turn));
     lone = null;
   }
+  const vm = turn.status === "running" && turn.ui.vm;
   const children = [
     byline(entry, turn, mode),
+    vm && h("span", { class:"badge vm " + vm },
+      icon(vm === "ready" ? "shield" : ["unavailable", "offline"].includes(vm) ? "alert" : "monitor"), t(`vm.${vm}`)),
     renderAgents(turn, handlers),
     actEl,
     imageStage,

@@ -14,22 +14,40 @@ def private_eligible(plan) -> bool:
     """
     key = plan if isinstance(plan, str) else (
         plan.get("plan_id") if isinstance(plan, dict) else getattr(plan, "id", None))
-    return isinstance(key, str) and key in _PRIVATE
+    if not isinstance(key, str) or not key or key in ("anon", "free"):
+        return False
+    # The plan is a validated server-side snapshot, never a request dictionary.
+    # Explicitly disabled always wins, including for previously dedicated projects.
+    access = getattr(plan, "access", None)
+    if access is not None and (getattr(access, "sandbox", None) is False or not getattr(access, "chat", True)):
+        return False
+    if getattr(plan, "tier", None) == "anon":
+        return False
+    if not hasattr(plan, "price_cents"):
+        return key in _PRIVATE
+    return type(plan.price_cents) is int and plan.price_cents > 0
 
 
 @dataclass(frozen=True)
 class Grant:
     uid: str
     plan_id: str
+    paid: bool = False  # custom plan confirmed by from_quota, not by a client or a cached tier
+    required: bool = False  # an explicitly dedicated plan must never execute on a shared runner
+
+    @property
+    def eligible(self):
+        return private_eligible(self.plan_id) or (self.paid and self.plan_id not in ("free", "anon", ""))
 
 
 def from_quota(member, usage) -> Grant | None:
     """Use the same assignment snapshot as the atomic charge, even on a continuation."""
     plan = getattr(usage, "plan", None)
     uid = getattr(member, "id", None)
-    if not uid or not private_eligible(getattr(plan, "id", None)):
+    if not uid or not private_eligible(plan):
         return None
-    return Grant(uid, plan.id)
+    return Grant(uid, plan.id, paid=plan.id not in _PRIVATE,
+                 required=getattr(getattr(plan, "access", None), "sandbox", None) is True)
 
 
 def for_panel(request, uid) -> Grant | None:

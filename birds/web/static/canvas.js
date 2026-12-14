@@ -717,7 +717,7 @@ export function pendingDeliver(c) {
   return d;
 }
 
-const projectDrafts = new WeakMap(); // draft document → its turn's live marker (never persisted)
+const codeDrafts = new WeakMap(); // draft document → its turn's live marker (never persisted)
 
 /** ``canvas`` and ``canvas_media`` events. Returns true when the turn's card should be redrawn. */
 export function onEvent(c, turn, ev) {
@@ -740,6 +740,7 @@ export function onEvent(c, turn, ev) {
     if (turn.canvasMade?.aid === ev.aid || (project && a?.project?.id && project.id !== a.project.id)) return false;
     if (Number.isInteger(ev.base) && a?.versions.length && ev.base !== a.versions[a.cur]?.n) return false;
   }
+  if (ev.doc && turn.canvasLive?.aid !== ev.aid) finishCode(c, turn);
   // a version from Bird while a section is open in the rich editor: the typing is saved first, the new one on top
   if (editing?.aid === ev.aid && c === conv) leaveEditor(false);
   if (!a) {
@@ -789,12 +790,15 @@ export function onEvent(c, turn, ev) {
   a.draftWhole = false;
   if (ev.phase === "abort") {
     a.draft = null;
-    if (!a.versions.length) delete s.list[ev.aid];
+    if (!a.versions.length) {
+      delete s.list[ev.aid];
+      if (s.active === ev.aid) s.active = null;
+    }
   } else if (ev.phase === "stream" && ev.doc) {
     a.draft = ev.doc;
+    if (a.draft.kind === "code") codeDrafts.set(a.draft, turn.canvasLive);
     a.draftWhole = !!projectOf(ev);
     if (a.draftWhole && a.versions.length) {
-      projectDrafts.set(a.draft, turn.canvasLive);
       if (cc.missingWebFiles(cc.filesOf(a.draft)).length) a.draftWhole = false;
     }
   } else if (ev.phase === "final" && ev.doc) {
@@ -1050,20 +1054,17 @@ export function followBranch(c, dropped = null) {
   return moved;
 }
 
-/** The answer's ``canvas`` field: a document a trained file tool made arrives here (not streamed). */
-export function onAnswer(c, turn, ref) {
-  // No visible diff can mean a project turn ends without a canvas/final. Never leave a temporary
-  // snapshot over the saved version, or let a late answer discard another turn's work.
+// No diff, Stop or a lost stream can end a turn without canvas/final. Only retire its own draft.
+export function finishCode(c, turn) {
   const live = turn.canvasLive;
-  if (live?.phase === "stream") {
-    const a = art(live.aid, c);
-    if (a?.versions.length && projectDrafts.get(a.draft) === live) {
-      a.draft = null;
-      a.draftWhole = false;
-      turn.canvasLive = null;
-      if (c === conv && view.aid === live.aid && isOpen()) render();
-    }
-  }
+  if (live?.phase !== "stream" || codeDrafts.get(art(live.aid, c)?.draft) !== live) return;
+  onEvent(c, turn, { type: "canvas", aid: live.aid, phase: "abort" });
+  turn.canvasLive = null;
+}
+
+export function onAnswer(c, turn, ref) {
+  const live = turn.canvasLive;
+  finishCode(c, turn);
   // a code project in hand: the model may have read, edited and committed it with its tools this turn
   const held = store(c).list[store(c).active];
   if (held?.project?.id && held.kind === "code" && c === conv)
@@ -1652,6 +1653,7 @@ export function open(aid, { focus = true, quiet = false } = {}) {
 export function close(refocus = true) {
   if (!panel || panel.hidden) return;
   if (sizing) sizeEnd({}); // closed mid-drag: no overlay, no pointer capture left behind
+  view.stage?.querySelector(".cv-coding")?.remove();
   panel.hidden = true;
   hideSelBar();
   if (sheetFull) leaveSheetFull();
@@ -5935,10 +5937,9 @@ function codeView(a, doc) {
   const lang = entry?.lang || "text";
   const open = a.draft ? a.draft.code?.open || null : null;
   const entryDone = !!entry && entry.name !== open && !!entry.text.trim();
-  // while the files stream: the one being written is shown as it comes, then the preview once the page is whole
   if (!view.userTab)
     view.tab =
-      PREVIEW.has(lang) && (!a.draft || entryDone) ? "preview" : "code";
+      PREVIEW.has(lang) && (!a.draft || entryDone || (a.versions.length && WEB_PREVIEW.has(lang))) ? "preview" : "code";
   if (a.draft && open && !view.userFile) {
     view.file = open; // the file being written is followed
     view.followed = true;
@@ -5946,7 +5947,6 @@ function codeView(a, doc) {
     view.file = entry?.name; // once written, the page itself
     view.followed = false;
   }
-  // the Code tab after a change opens on the lines it added (once), not at line 1
   const jump = a.changedCode;
   if (
     jump?.line &&
@@ -6030,7 +6030,6 @@ function projectRef(a) {
   return { id: a.project.id, head: a.project.head || null, ...(a.project.auto ? { auto: true } : {}) };
 }
 
-/** The project, discreetly: its branch and last commit; a click opens the « Projet » tab. */
 function gitChip(a) {
   const c = chipOf(a.project);
   if (!c) return null;
@@ -6053,7 +6052,6 @@ function gitChip(a) {
   );
 }
 
-/** The « Projet » tab: its files, its history, its branches, import and publish (canvas-git.js). */
 function projectPane(a) {
   const box = h("div", {
     class: "cv-pane cv-project",
@@ -6114,7 +6112,6 @@ function deviceBar() {
   );
 }
 
-/** « v3 · style.css +4 −1 · script.js +12 −3 »: what the shown version changed from the one before. */
 function changeStrip(a) {
   const el = h("p", { class: "cv-changes", "data-k": "changes" });
   if (a.draft) return el;
@@ -6152,7 +6149,6 @@ function docChangeStrip(a) {
   if (!v || !prev) return el;
   const changes = Array.isArray(v.changes) && v.changes.every((c) => "plus" in c) ? v.changes : diffBlocks(prev.doc, v.doc);
   const word = (n) => t(n === 1 ? "cv.changes.word" : "cv.changes.words", { n });
-  // a document renamed: « titre · Nouveau nom », a click goes back to its cover
   const renamed =
     (prev.doc.title || "") !== (v.doc.title || "") &&
     h(
@@ -6206,13 +6202,11 @@ function docChangeStrip(a) {
 
 // — « Afficher les modifications »
 
-/** A version shown that has one before it (a document, a deck or code: a sheet's cells have their own history). */
 const canCompare = (a) => !!a && !a.draft && a.cur > 0 && a.kind !== "sheet" && current(a)?.kind !== "sheet";
 
 // the comparison's word and line diffs (canvas-compare.js), loaded the first time changes are shown
 let cmp = null;
 
-/** The comparison on or off (the version menu, the status row, Ctrl+Alt+Maj+H); said aloud. */
 async function toggleDiff(on = !view.diff) {
   const a = art(view.aid);
   if (on && !canCompare(a)) return announce(t("cv.cmp.none.first"));
@@ -6688,6 +6682,10 @@ function syncStage() {
   const st = stage();
   const p = view.pending || { html: "" };
   st.dataset.device = view.device || "fit";
+  const veil = st.querySelector(".cv-coding");
+  if (!p.building) veil?.remove();
+  else if (!veil) st.append(h("div", { class:"cv-coding", "aria-hidden":"true" },
+    h("span", null, icon("code"), t("cv.build.title"))));
   const empty = st.querySelector(".cv-stage-empty");
   empty.hidden = !!p.html;
   if (!p.html) {
@@ -6695,7 +6693,6 @@ function syncStage() {
     empty.replaceChildren(
       ...(p.building
         ? [
-            // a first version being written: Bird codes, the page appears once it is whole
             h(
               "div",
               { class: "cv-build", "aria-hidden": "true" },
@@ -6748,7 +6745,6 @@ function syncStage() {
   fitStage();
 }
 
-/** What the new preview brings into view: the part the newest version added, once (null otherwise). */
 function takeFocus(a) {
   const c = a?.changedCode;
   if (!c?.anchor || c.frameShown || a.draft || a.cur !== a.versions.length - 1)
@@ -6781,6 +6777,8 @@ function fitStage() {
   const want = DEVICES.find(([id]) => id === view.device)?.[2] || W;
   const width = view.device === "desktop" ? Math.max(W, want) : want;
   const scale = Math.min(1, W / width);
+  const veil = st.querySelector(".cv-coding");
+  if (veil) veil.style.inlineSize = Math.min(W, width) + "px";
   vp.style.inlineSize = `${width}px`;
   vp.style.blockSize = `${Math.round(H / scale)}px`;
   vp.style.transform = scale < 1 ? `scale(${scale})` : "";
@@ -6919,7 +6917,6 @@ async function vendorTexts(specs, global) {
   return out;
 }
 
-/** The page sent to the preview frame: with the three.js files it imports, if any. */
 async function sendRender(frame, win, meta) {
   const libs =
     meta.vendor?.length || meta.vendorGlobal
@@ -6933,7 +6930,6 @@ async function sendRender(frame, win, meta) {
   );
 }
 
-/** The preview alone on the screen (the page's own controls keep working: same frame, same isolation). */
 function fullScreen() {
   const st = view.stage;
   if (!st) return;
@@ -6960,7 +6956,6 @@ function onFrameMessage(e) {
       shown(frame);
       return;
     }
-    // a link to another page of the site (a project of several pages): the preview opens that page
     const link = e.data.level === "info" && /^link: /.test(String(e.data.text || ""));
     const held = link && frame === [...view.frames.keys()].at(-1) ? art(view.aid) : null;
     const target = held ? cc.linkedPage(current(held), String(e.data.text).slice(6, 300),

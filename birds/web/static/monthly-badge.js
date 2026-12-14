@@ -2,8 +2,6 @@ import { $, h, state } from "./core.js";
 import { sheet } from "./lazy.js";
 import { cloudUsage, monthlyUse } from "./model-picker-data.js";
 
-// Do not insert two unstyled buttons into the header while CSS is still in flight.
-// The optional indicator can wait without blocking sign-in, the composer or the profile.
 const styles = sheet("monthly-badge.css", 0).then(() => {
   const href = new URL("./monthly-badge.css", import.meta.url).href;
   return !!document.querySelector(`link[href="${href}"]`)?.sheet;
@@ -19,9 +17,10 @@ function paint() {
   const n = reading?.percent;
   for (const id of ["monthly-badge", "monthly-top"]) {
     const b = $(id);
+    if (!b) continue;
     b.title = title;
     b.setAttribute("aria-label", (id === "monthly-badge" ? $("monthly-plan").textContent + " · " : "") + title + (en() ? ". View account" : ". Voir mon compte"));
-    if (id === "monthly-top") b.textContent = en() ? "This month" : "Ce mois";
+    b.textContent = en() ? "This month" : "Ce mois";
     b.classList.toggle("no-reading", !reading);
     b.classList.toggle("near-limit", n >= 90);
     b.style.setProperty("--fraction", (n || 0) / 100);
@@ -46,16 +45,18 @@ async function read(retry = false) {
   } catch { /* Missing usage never means zero. */ }
   finally { clearTimeout(timeout); }
   if (request !== controller) return;
-  // A receipt can commit after streaming ends. Retry an unchanged reading once.
   if (retry && !refresh && value && value.month === reading?.month && value.percent === reading.percent)
     refresh = setTimeout(read, 3000);
   checked = Date.now();
   reading = value;
+  document.dispatchEvent(new CustomEvent("bird:balance", { detail:{owner,value} }));
   paint();
 }
 
 function schedule(event) {
   clearTimeout(refresh);
+  request?.abort();
+  request = null;
   if (owner) refresh = setTimeout(() => {
     refresh = null;
     read(event?.type === "bird:usage");
@@ -73,7 +74,7 @@ document.addEventListener("close", e => {
 export async function sync(email, plan, open) {
   const update = pending = {};
   const ready = await styles;
-  if (!ready || pending !== update) return;
+  if (pending !== update) return;
   if (!state.health?.monthly_tracking && !state.health?.cloud_usage) email = null;
   const changed = email !== owner;
   if (!changed && language === state.prefs.lang && $("monthly-plan")?.textContent === plan) return;
@@ -84,14 +85,15 @@ export async function sync(email, plan, open) {
     clearTimeout(refresh);
     refresh = null;
     owner = email;
-    for (const id of ["monthly-badge", "monthly-top"]) $(id)?.remove();
+    for (const id of ["monthly-badge", "monthly-top", "monthly-plan"]) $(id)?.remove();
   }
   if (!owner) return;
+  if (!ready) return read();
   if (changed) {
     const button = id => h("button", { id, type: "button", class: "monthly-meter",
       "aria-haspopup": "dialog", onclick: () => open() });
     const badge = button("monthly-badge");
-    badge.append(h("span", { id: "monthly-plan" }));
+    $("side-profile").append(h("span", { id: "monthly-plan" }));
     $("side-profile").after(badge);
     $("btn-new-top").before(button("monthly-top"));
     read();

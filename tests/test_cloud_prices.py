@@ -151,6 +151,28 @@ def test_exact_floor_even_for_a_pure_input_or_output_workload(env, field, thresh
     assert field not in c.get(PUBLIC).text
 
 
+def test_paid_image_allowance_cannot_be_subsidised_by_higher_text_markups(env):
+    c, db = env
+    signed(c)
+    data = deepcopy(INITIAL)
+    data["published"] = True
+    data["models"][0].update(input_micros=720000, output_micros=4320000)
+    # Text costs 1/12, both generation and editing may cost 1/6 of the credit used.
+    for cents in (170, 115):
+        data["plans"][1]["credit_cents"] = cents
+        response = c.post(ADMIN, json=data, headers=WRITE)
+        assert response.status_code == 422 and response.json()["detail"]["code"] == "margin"
+    assert db.calls == []
+    data["plans"][1]["credit_cents"] = 114
+    assert c.post(ADMIN, json=data, headers=WRITE).status_code == 200
+    data["plans"][1]["credit_cents"] = 43
+    # Free accounts cannot generate images. Use the actual text ratio for them.
+    data["plans"][0]["credit_cents"] = 35
+    assert meets_margin(StoredPrice.model_validate(data))
+    data["plans"][0]["credit_cents"] = 36
+    assert not meets_margin(StoredPrice.model_validate(data))
+
+
 def test_free_cost_and_small_recharges_are_not_funded_by_another_offer(env):
     c, db = env
     signed(c)
@@ -225,3 +247,50 @@ def test_one_bird35b_product_even_when_provider_costs_and_availability_differ():
     backup["enabled"] = False
     row, = StoredPrice.model_validate(dict(INITIAL, models=[base, backup])).public_quote()["models"]
     assert row["min_plan"] == "essential" and "input_micros" not in row
+
+
+def test_local_switch_does_not_require_a_hosted_rate():
+    db = QuoteDB()
+    db.price["published"] = True
+    app, _ = make(db, admin_code=CODE, accounts=True, monthly_tracking=True)
+    app.state.bird_local = object()
+    c = TestClient(app)
+    signed(c)
+    path = "/api/admin/models"
+    assert "provider_pricing" not in c.get(path).json()
+    assert c.post(path, headers=WRITE, json={"enabled": ["bird-35b-factory"]}).status_code == 200
+    assert "read" not in db.calls
+    assert c.post(ADMIN, headers=WRITE, json=db.price).status_code == 200
+
+
+def test_provider_switch_uses_its_own_published_rate_and_allows_recovery():
+    db = QuoteDB()
+    db.price["published"] = True
+    app, _ = make(db, admin_code=CODE, accounts=True, monthly_tracking=True)
+    c = TestClient(app)
+    signed(c)
+    path = "/api/admin/models"
+    hf, dedicated = "bird-35b-factory", "bird-35b"
+    db.models_enabled = [dedicated]
+    assert c.get(path).json()["provider_pricing"] == {dedicated: "ready", hf: "missing"}
+    for state in ("missing", "disabled"):
+        if state == "disabled":
+            db.price["models"].append(dict(INITIAL["models"][0], id="bird-factory", label="HF", enabled=False))
+        assert c.get(path).json()["provider_pricing"][hf] == state
+        denied = c.post(path, headers=WRITE, json={"enabled": [hf]})
+        assert denied.status_code == 422 and denied.json()["detail"]["code"] == "missing_provider_rate"
+        assert db.models_enabled == [dedicated]
+    db.price["models"][-1]["enabled"] = True
+    assert c.post(path, headers=WRITE, json={"enabled": [hf]}).json()["provider_pricing"][hf] == "ready"
+    assert db.models_enabled == [hf]
+    invalid = c.post(ADMIN, json={**INITIAL, "published": True}, headers=WRITE)
+    assert invalid.status_code == 422 and invalid.json()["detail"]["code"] == "missing_provider_rate"
+    assert db.price["models"][-1]["id"] == "bird-factory"
+    db.failure = {"ok": False}
+    out = c.post(path, headers=WRITE, json={"enabled": [dedicated]})
+    assert out.json()["provider_pricing"][dedicated] == "unavailable"
+    assert db.models_enabled == [dedicated]
+    db.failure = None
+    db.price.update(published=False)
+    assert c.post(path, headers=WRITE, json={"enabled": []}).json()["provider_pricing"][hf] == "unpublished"
+    assert db.models_enabled == []

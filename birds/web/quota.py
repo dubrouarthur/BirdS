@@ -114,9 +114,12 @@ class State:
     a: int = 0  # agent missions used
     adj: list[str] = field(default_factory=list)  # nonces of the last tickets applied
     plan: Limits | None = None  # server only, never read from a cookie or an adjustment ticket
+    monthly: bool = False  # verified on the server for this request, not persisted in the daily store
 
     def effective(self, policy: Policy) -> Policy:
         """Only the caps change. A plan does not confer any identity, role or access right."""
+        if self.monthly:
+            return replace(policy, messages=0, agent=0)
         if self.plan is None:
             return policy
         return replace(policy, messages=self.plan.messages, agent=self.plan.agent)
@@ -192,6 +195,9 @@ def _left(limit: int, used: int, plan: Limits | None) -> dict | None:
 
 def public(policy: Policy, state: State, now: float) -> dict:
     """One view of the atomic result for health, account, stream and refusals."""
+    if state.monthly:
+        plan = state.plan.model_dump(exclude={"messages", "agent"}) if state.plan else None
+        return {"tier": policy.tier, **({"plan": plan} if plan else {})}
     policy = state.effective(policy)
     return {
         **({"plan": state.plan.model_dump()} if state.plan else {}),

@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import base64
 import dataclasses
+import hashlib
+import json
 import threading
 import time
 from collections.abc import Callable
@@ -120,6 +122,27 @@ class Endpoints:
 Rate = Annotated[int, Field(strict=True, ge=1, le=IG.MAX_RATE_MICROS)]
 
 
+class Rates(BaseModel):
+    """All four keys are required. Two nulls restore the route's automatic rate."""
+    model_config = ConfigDict(extra="forbid")
+    cost_micros: Rate | None
+    price_micros: Rate | None
+    edit_cost_micros: Rate | None
+    edit_price_micros: Rate | None
+
+
+class RateChange(Rates):
+    previous: Rates
+    rate_revision: str = Field(pattern=r"^[a-f0-9]{32}$")
+
+
+def _rate_revision(row):
+    # A provider change invalidates an open price editor even if both prices
+    # were automatic. Labels, priority and availability can change independently.
+    route = [row.get(k) for k in ("id", "kind", "model", "provider", "base_url", "key_env")]
+    return hashlib.sha256(json.dumps(route).encode()).hexdigest()[:32]
+
+
 class EndpointBody(BaseModel):
     """One entry as the page sends it. No field can carry a key (extra fields are refused)."""
 
@@ -153,10 +176,7 @@ def _check_margin(store: Endpoints, row: dict) -> None:
     except Exception:  # noqa: BLE001 - never echo database errors or accept an unverifiable price
         raise StoreUnavailable from None
     for cost, price in pairs:
-        rate = cloud_pricing.ModelRate(id="image", label="Image", enabled=True,
-                                       cost_input_micros=cost, cost_output_micros=cost,
-                                       input_micros=price, output_micros=price)
-        if not cloud_pricing.meets_margin(book.model_copy(update={"models": [rate]})):
+        if not cloud_pricing.image_margin(book, cost, price):
             raise ValueError("image_margin")
 
 
@@ -169,7 +189,7 @@ def _rate_defaults(ep: IG.Endpoint) -> dict:
     """Illustrate automatic rates only for known routes, without storing them as overrides."""
     from birds.web.image_costs import estimate_image_cost
 
-    base = dataclasses.replace(ep, **{key: None for pair in IG.RATE_PAIRS for key in pair})
+    base = dataclasses.replace(ep, enabled=True, **{key: None for pair in IG.RATE_PAIRS for key in pair})
     rates = {}
     for index, target in enumerate((base, IG.edit_endpoint(base))):
         if target is None:
@@ -183,13 +203,23 @@ def _rate_defaults(ep: IG.Endpoint) -> dict:
     return rates
 
 
+def _endpoint_view(ep: IG.Endpoint) -> dict:
+    row, defaults = ep.public(), _rate_defaults(ep)
+    state = {}
+    for operation, (key, _) in zip(("generate", "edit"), IG.RATE_PAIRS, strict=True):
+        state[operation] = "custom" if key in row else "automatic" if key in defaults else "missing"
+    if IG.edit_endpoint(dataclasses.replace(ep, enabled=True)) is None:
+        state["edit"] = "unsupported"
+    return {**row, "model_label": ep.model_label, "key_set": bool(IG.key_of(ep)),
+            "rate_defaults": defaults, "pricing": state, "rate_revision": _rate_revision(row)}
+
+
 def view(store: Endpoints, *, fresh: bool = False) -> dict:
     store.get(fresh=fresh)
     rows, source = IG.endpoints()
     act = IG.active()
     return {
-        "endpoints": [{**e.public(), "model_label": e.model_label, "key_set": bool(IG.key_of(e)),
-                       "rate_defaults": _rate_defaults(e)} for e in rows],
+        "endpoints": [_endpoint_view(e) for e in rows],
         "source": source,  # console | env | default | off
         "active": act.id if act is not None else None,
         "kinds": [{"id": k, "fr": IG.KIND_LABEL[k][0], "en": IG.KIND_LABEL[k][1]} for k in IG.KINDS],
@@ -210,6 +240,7 @@ def register(app, s, adm, accounts=None, *, api_error, audit, rpc=None, http_fac
     last_test = [-1e18]
     recent_tests: list[float] = []
     test_lock = threading.Lock()
+    write_lock = threading.Lock()
 
     def closed():
         return api_error(404, "not_found", "not found")
@@ -225,14 +256,18 @@ def register(app, s, adm, accounts=None, *, api_error, audit, rpc=None, http_fac
         rows, _ = IG.endpoints()
         return [e.public() for e in rows]
 
-    def save(rows: list[dict], via: str, action: str, eid: str) -> dict:
+    def save(rows: list[dict], via: str, action: str, eid: str, *, previous=None) -> dict:
         try:
             clean = [e.public() for e in IG.clean_list(rows, resolve=False)]
         except ValueError as e:
             audit(action, via, False, public={"endpoint": eid})
             raise bad(str(e)) from None
         try:
-            store.set(clean)
+            with write_lock:
+                if previous is not None and current() != previous:
+                    audit(action, via, False, public={"endpoint": eid})
+                    raise api_error(409, "conflict", "image settings changed, refresh before saving")
+                store.set(clean)
         except StoreUnavailable:
             audit(action, via, False, public={"endpoint": eid})
             raise api_error(503, "unavailable", "the database did not answer, try again shortly") from None
@@ -264,6 +299,31 @@ def register(app, s, adm, accounts=None, *, api_error, audit, rpc=None, http_fac
         adm.gate(request)
         return view(store, fresh=True)
 
+    @app.patch("/api/admin/images/{eid}/rates", include_in_schema=False)
+    def admin_image_rates(eid: str, body: RateChange, request: Request) -> dict:
+        """Only rate keys may change. Never round-trip an address or credential setting."""
+        p = adm.gate(request, write=True)
+        eid = check_id(eid)
+        rows = current()
+        old = next((r for r in rows if r["id"] == eid), None)
+        if old is None:
+            raise closed()
+        if _rate_revision(old) != body.rate_revision or any(
+                old.get(key) != value for key, value in body.previous.model_dump().items()):
+            audit("image_rates", p["via"], False, public={"endpoint": eid})
+            raise api_error(409, "conflict", "image provider or prices changed, refresh before saving")
+        try:
+            rates = body.model_dump(exclude={"previous", "rate_revision"})
+            updated = IG.clean_endpoint(old | rates, resolve=False).public()
+            _check_margin(store, updated)
+        except StoreUnavailable:
+            audit("image_rates", p["via"], False, public={"endpoint": eid})
+            raise api_error(503, "unavailable", "could not verify pricing") from None
+        except ValueError as exc:
+            audit("image_rates", p["via"], False, public={"endpoint": eid})
+            raise bad(str(exc)) from None
+        return save([updated if r["id"] == eid else r for r in rows], p["via"], "image_rates", eid, previous=rows)
+
     @app.put("/api/admin/images/{eid}", include_in_schema=False)
     def admin_image_put(eid: str, body: EndpointBody, request: Request) -> dict:
         """Add (a new id) or edit (a known one). The address goes through the egress rules now."""
@@ -273,6 +333,7 @@ def register(app, s, adm, accounts=None, *, api_error, audit, rpc=None, http_fac
         old = next((r for r in rows if r["id"] == eid), None)
         raw = {"id": eid, **body.model_dump(), "default": bool(old and old["default"])}
         try:
+            inherited = False
             for pair in IG.RATE_PAIRS:
                 # Older clients omit both fields. Two explicit nulls restore automatic pricing.
                 supplied = body.model_fields_set.intersection(pair)
@@ -280,7 +341,10 @@ def register(app, s, adm, accounts=None, *, api_error, audit, rpc=None, http_fac
                     raise ValueError("bad_rates")
                 if not supplied and old:
                     raw.update({name: old.get(name) for name in pair})
+                    inherited |= pair[0] in old
             entry = IG.clean_endpoint(raw, resolve=True).public()
+            if inherited and _rate_revision(old) != _rate_revision(entry):
+                raise ValueError("bad_rates")
             _check_margin(store, entry)
         except StoreUnavailable:
             audit("image_endpoint", p["via"], False, public={"endpoint": eid})

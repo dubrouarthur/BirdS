@@ -41,7 +41,8 @@ async function monthly(browser, mobile, lang, colorScheme, managed, free = false
       return r.fulfill({ status: 503, json: { ok: false } });
     }
     if (url.pathname !== "/api/birdcloud/usage") return r.continue();
-    if (url.searchParams.get("summary") === "true") return r.fulfill({ json: { ok: true, account, usage } });
+    if (url.searchParams.get("summary") === "true") return r.fulfill({ json: { ok: true,
+      account: mode === "no-owner" ? null : account, usage: mode === "missing" ? null : usage } });
     requests++;
     if (mode === "error") return r.fulfill({ status: 503, json: { ok: false } });
     const owner = mode === "switch" ? { email: "other@example.test" } : mode === "no-owner" ? null : account;
@@ -129,6 +130,12 @@ async function monthly(browser, mobile, lang, colorScheme, managed, free = false
   assert.match(await image.innerText(), /birdimage/);
   await shot("zero");
   await close();
+  const composer = page.locator("#composer-input");
+  if (!managed) {
+    await composer.fill("Bonjour");
+    await page.locator('#btn-send[aria-disabled="true"]').waitFor();
+    await page.locator("#model-status [data-check-model]").waitFor();
+  }
   mode = "no-owner";
   await open();
   await retry.waitFor();
@@ -136,10 +143,9 @@ async function monthly(browser, mobile, lang, colorScheme, managed, free = false
   assert.equal(await meter.count(), managed ? 1 : 0);
   await close();
   if (!managed) {
-    // A tracking-only 100% reading must never disable the composer.
-    const composer = page.locator("#composer-input");
-    await composer.fill("Bonjour");
-    await page.locator("#btn-send:enabled").waitFor();
+    // A summary without an account cannot keep a previous balance locked.
+    await page.locator('#btn-send:enabled:not([aria-disabled="true"])').waitFor();
+    assert.equal(await composer.inputValue(), "Bonjour");
     await composer.fill("");
     mode = "missing";
     await open();

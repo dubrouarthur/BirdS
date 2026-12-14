@@ -1267,6 +1267,8 @@ def create_app(
             # A deliberate refresh may follow a plan change on another server. Keep the short cache
             # for passive health checks only. Admission always uses the database's atomic result.
             used = accounts.usage(member, policy, now, fresh=request.url.path in ("/api/auth/me", "/api/quota"))
+            if used and tracking and hosted_cache:
+                used.monthly = True
             return quota_mod.public(policy, used, now) if used is not None else None
         return quota_mod.public(policy, quota_state(request, policy, now), now)  # the cookie only: never the store
 
@@ -1306,10 +1308,23 @@ def create_app(
             request.state.cloud_offer = cloud_pricing.account_offer(stats_rpc(), member.id)
         return request.state.cloud_offer
 
-    # Estimates are read-only. Reporting usage must not grant access to paid routes or larger VMs.
+    # Checking a balance must not in itself grant access to paid routes or larger VMs.
     app.state.monthly_offer = cloud_offer
     app.state.cloud_offer = cloud_offer if s.cloud_metering else lambda _request: None
     cloud_names = {"bird-35b": "Bird35B", models_web.FACTORY: "Bird35B"}
+
+    def account_admission(member, policy, now, monthly, model, dm, da):
+        # Never charge messages as a fallback on BirdCloud. A zero increment obtains
+        # the current access rules under the assignment lock, even at the old limit.
+        if tracking and hosted_cache and quota_applies("server"):
+            if not cloud_usage.monthly_rate(monthly, member.id, model):
+                raise ApiError(503, "monthly_unavailable", "Could not verify the monthly allowance or rate.")
+            got = accounts.charge(member, policy, 0, 0, now)
+            if got is None or got[1] is not None:
+                raise ApiError(503, "monthly_unavailable", "Could not verify the current subscription.")
+            got[0].monthly = True
+            return got, 0, 0
+        return accounts.charge(member, policy, dm, da, now), dm, da
 
     def cloud_mode():
         return s.cloud_metering and hosted_cache and selector.choice and quota_applies("server")
@@ -1319,7 +1334,7 @@ def create_app(
         # deployment has pricing data but currently runs against a local model.
         if not (tracking and hosted_cache and accounts.enabled and quota_applies("server")):
             return "unavailable"
-        return "check" if cloud_mode() else "estimate"
+        return "check"
 
     app.state.monthly_policy = monthly_policy
 
@@ -1391,13 +1406,18 @@ def create_app(
         from birds.web.subscriptions import Limits
 
         member = member_of(request)
-        plan = Limits.model_validate(quota["plan"]) if member and quota and quota.get("plan") else None
+        # A monthly snapshot exposes access rights but omits unused daily limits.
+        plan = (Limits.model_validate({"messages": 0, "agent": 0, **quota["plan"]})
+                if member and quota and quota.get("plan") else None)
         standalone = getattr(app.state, "bird_local", None) is not None
         limit, tier = images_web.limit_for(s, member, plan, require_plan=accounts.requires_plan, standalone=standalone)
         eligible = tier in ("pro", "admin") or (standalone and limit > 0)
         backend = server if server is not None else demo
         offered = "generate_image" in getattr(backend, "tools", ())
-        active = imagegen.active() if offered and (limit > 0 or tier == "admin") else None
+        if offered and eligible and monthly_policy() == "check":
+            active, _ = images_web.monthly_access(member, plan, app.state.monthly_offer(request))
+        else:
+            active = imagegen.active() if offered and (limit > 0 or tier == "admin") else None
         return {"eligible": eligible, "enabled": active is not None,
                 "model_label": active.model_label if active else None}
 
@@ -1797,6 +1817,10 @@ def create_app(
             # without one, no model call: the app keeps the start of the question (audit 4: unlimited calls after
             # the cap, 8,000 characters each)
             return {"title": "", "source": "none"}
+        if member is not None and tracking and hosted_cache:
+            allowance = app.state.monthly_offer(request)
+            if not allowance or cloud_usage.exhausted(allowance):
+                return {"title": "", "source": "none"}
         backend, _ = backend_for(mode, request)
         if mode == "server" and not getattr(app.state, "bird_local", None):
             if (first := selector.extra_ready()) is not None:
@@ -2130,29 +2154,40 @@ def create_app(
     # Bird AI Studio: agents, skills, MCP servers (birds/web/studio/api.py, docs/STUDIO.md)
     from .studio import api as studio_api
 
-    def studio_quota(request: Request) -> dict:
-        """« Décrivez votre agent » with the hosted model: counted as one message of the daily quota (an account:
-        in the database; a visitor: the signed cookie and the shared store), refused past the cap like a chat
-        message. Returns the headers to send (the counter's cookie), with ``_undo``: the refund when the draft then
-        fails on the server (like a chat turn, it costs nothing). Called in a thread (the store may be slow)."""
+    def studio_quota(request: Request, backend) -> dict:
+        """As in chat, check access before drafting. Charge only a successful model draft to a monthly plan."""
         mode = default_mode()
         member = member_of(request) if quota_applies(mode) else None
+        monthly = app.state.monthly_offer(request) if member is not None else None
+        cloud_usage.require_balance(monthly, ApiError)
         qp = quota_policy(mode, member)
         if qp is None:
             return {}
         now = app.state.quota_clock()
         if member is not None:
-            got = accounts.charge(member, qp, 1, 0, now)
+            route_key = getattr(backend, "model_key", None) or models_web.DEFAULT
+            got, charged, _ = account_admission(member, qp, now, monthly, route_key, 1, 0)
             if got is None:
-                if accounts.requires_plan:
+                if accounts.requires_plan or monthly:
                     raise ApiError(503, "plan_unavailable", "could not verify plan access")
                 return {}
             state, scope = got
             if scope is not None:
                 raise quota_refuse(qp, state, scope, now)
+            if state.monthly and state.plan and state.plan.id != monthly["plan_id"]:
+                raise ApiError(409, "cloud_price_changed", "The account plan changed. Refresh the model list.")
             if state.plan and not state.plan.access.studio:
-                accounts.adjust(member, -1, 0, now)
+                if charged:
+                    accounts.adjust(member, -charged, 0, now)
                 raise ApiError(403, "plan_restricted", "Studio is disabled for this plan", feature="studio")
+            if state.monthly:
+                meter = cloud_usage.ChatMeter(member.id, route_key)
+
+                def record(usage):
+                    meter.observe({"type": "usage", "tokens_kind": "counted", **usage})
+                    meter.finish(stats_rpc(), True)
+
+                return {"_record": record}
             return {**quota_mod.headers(qp, state, now), "_undo": lambda: accounts.adjust(member, -1, 0, now)}
         state = quota_state(request, qp, now)
         if state.plan and not state.plan.access.studio:
@@ -2303,6 +2338,13 @@ def create_app(
             raise ApiError(413, "request_too_large", "the conversation is too long: start a new one")
         if body.approved and body.denied:
             raise ApiError(422, "invalid_request", "approve or deny, not both")
+
+        # A POST (including a signed continuation) may start new work. Check
+        # the current account before opening connectors, selecting a provider,
+        # claiming a one-use token or charging the day. GET resume only replays.
+        hosted = mode == "server" and hosted_cache and quota_applies(mode)
+        monthly = await asyncio.to_thread(app.state.monthly_offer, request) if tracking and hosted else None
+        cloud_usage.require_balance(monthly, ApiError)
 
         studio_in = None
         if body.studio is not None:  # a Studio agent answers alone (its tools, no team): a message, never a mission
@@ -2483,9 +2525,11 @@ def create_app(
         member = await asyncio.to_thread(member_of, request) if quota_applies(mode) else None
         qp = await asyncio.to_thread(quota_policy, mode, member)
         q_state, q_m, q_a, q_headers, agent_capped, q_next = None, 0, 0, {}, False, False
+        route_key = (getattr(backend, "model_key", None) or model_key) if model_key == models_web.DEFAULT else model_key
 
         async def check_access(state):
-            if partner and state.plan is not None and state.plan.id != offer["plan_id"]:
+            entitlement = monthly if state.monthly else offer if partner else None
+            if entitlement and state.plan is not None and state.plan.id != entitlement["plan_id"]:
                 release(False)
                 if member is not None and (q_m or q_a):
                     await asyncio.to_thread(accounts.adjust, member, -q_m, -q_a, q_now)
@@ -2507,9 +2551,14 @@ def create_app(
             q_now = app.state.quota_clock()
             q_next = agent_slice is not None or resume is not None
             q_m, q_a = quota_mod.cost(agent=body.agent, plan=agent_plan is not None, continuation=q_next)
-            got = await asyncio.to_thread(accounts.charge, member, qp, q_m, q_a, q_now)
+            try:
+                got, q_m, q_a = await asyncio.to_thread(account_admission, member, qp, q_now, monthly,
+                                                       route_key, q_m, q_a)
+            except ApiError:
+                release(False)
+                raise
             if got is None:
-                if accounts.requires_plan:
+                if accounts.requires_plan or monthly:
                     release(False)
                     raise ApiError(503, "plan_unavailable", "could not verify plan access")
                 qp = None  # legacy installation without access rules
@@ -2519,7 +2568,8 @@ def create_app(
                     release(False)
                     raise quota_refuse(qp, q_state, scope, q_now)
                 await check_access(q_state)
-                agent_capped = not q_next and not q_a and quota_mod.refusal(qp, q_state, 0, 1) == "agent"
+                agent_capped = (not q_state.monthly and not q_next and not q_a
+                                and quota_mod.refusal(qp, q_state, 0, 1) == "agent")
                 q_headers.update(quota_mod.headers(qp, q_state, q_now))
         if qp is not None and member is None:
             q_now = app.state.quota_clock()
@@ -2665,13 +2715,12 @@ def create_app(
         )
 
         memo_turn, observed = None, False
-        hosted = mode == "server" and hosted_cache and quota_applies(mode)
         meter = None
         # As for daily quotas, a temporary chat counts only toward the allowance.
         # No conversation id, attachment name or message enters this receipt.
-        if tracking and hosted and member is not None and (managed or partner or not (body.temp or body.temporary)):
+        if tracking and hosted and member is not None:
             previous = agent_slice or resume or (agent_plan and agent_plan["payload"])
-            meter = cloud_usage.ChatMeter(member.id, getattr(backend, "model_key", None) or model_key, previous)
+            meter = cloud_usage.ChatMeter(member.id, route_key, previous)
         # the hosted model (never Bird local, the demo or a visitor's endpoint)
         if hosted and (repeat_stats.enabled() or isinstance(getattr(server, "llm", None), answer_cache.Memo)):
             memo_turn = await asyncio.to_thread(turn_memo, body, request, member, resume, agent_plan, agent_slice,
@@ -2705,7 +2754,7 @@ def create_app(
             if meter is not None:
                 meter.observe(event)
             if (event.get("type") == "agent_start" and member is not None and qp is not None
-                    and not q_next and not q_a and not cancel.is_set()):
+                    and not q_state.monthly and not q_next and not q_a and not cancel.is_set()):
                 with auto_lock:
                     if not auto_checked:
                         auto_checked = True
@@ -2778,13 +2827,10 @@ def create_app(
         from birds.harness import imagegen as imagegen_mod
 
         image_who = app.state.image_caller(request, member, upload_present=bool(images), plan=plan)
+        if tracking and hosted:
+            image_who = await asyncio.to_thread(images_web.monthly_caller, image_who, member, plan, monthly, meter)
         if (images or made_in) and isinstance(last_user, str):
             image_who = images_web.for_turn(image_who, chat_request, last_user)
-
-        if meter is not None and image_who is not None:
-            from dataclasses import replace as with_callback
-
-            image_who = with_callback(image_who, on_image=meter.observe_image)
 
         def note_answering_model(value: str) -> None:
             if partner:
@@ -2800,8 +2846,12 @@ def create_app(
                 ep.note_model_state(value)
 
         def worker() -> None:
+            from contextlib import ExitStack
+
             from birds.harness import guard
             from birds.harness.llm import EndpointError
+
+            from . import project_runner
 
             finished = False
             memo_token = answer_cache.begin(memo_turn)  # this thread's turn, for the memo of the model's calls
@@ -2810,7 +2860,11 @@ def create_app(
             try:
                 # fresh data asked (« Régénérer », or as a net words such as « aujourd'hui », « latest »): the caches
                 # serve no entry their kind deems too old for it (birds/harness/cachepolicy.py)
-                with cachepolicy.fresh(wants_fresh):
+                with cachepolicy.fresh(wants_fresh), ExitStack() as stack:
+                    ctx.code_owner = chat_request.code_owner
+                    if hosted and not chat_request.studio:
+                        grant = workspace_access.from_quota(member, q_state)
+                        ctx.project_runner = project_runner.bind(request, s, grant, route_key, stack)
                     backend.run(chat_request, ctx)
                 finished = not cancel.is_set()
                 touch = getattr(app.state, "workspace_touch", None)
@@ -2839,18 +2893,21 @@ def create_app(
                 answer_cache.end(memo_token)
                 imagegen_mod.end(image_token)
                 release(finished)
-                chat_streams.release(client_ip(request), slot)
-                hand(None)
-                # Replay only reads frames. Persist one estimate here, outside the user's response path.
-                if meter is not None:
-                    meter.finish(stats_rpc(), finished)
+                try:
+                    # Send the answer as it arrives, but only close the stream
+                    # after the receipt so the next turn sees the updated balance.
+                    if meter is not None:
+                        meter.finish(stats_rpc(), finished)
+                finally:
+                    chat_streams.release(client_ip(request), slot)
+                    hand(None)
 
         def member_quota(counters) -> Event | None:
             """Never synthesize a debit or refund, nor show yesterday's counters as today's."""
             if counters is None:
                 return None
             now = app.state.quota_clock()
-            if counters.d != quota_mod.day_of(now, qp.tz):
+            if not counters.monthly and counters.d != quota_mod.day_of(now, qp.tz):
                 counters = accounts.usage(member, qp, now, fresh=True)
             if counters is not None:
                 return {"type": "quota", "quota": quota_mod.public(qp, counters, now)}
@@ -3161,6 +3218,7 @@ def create_app(
 
     ms365_api.register(app, s, accounts=accounts, guard=guard_request, ip=client_ip,
                        mode=resolve_mode, selector=selector, streams=chat_streams, error=ApiError,
+                       account_admission=account_admission,
                        usage_rpc=stats_rpc if tracking and hosted_cache and quota_applies("server") else None)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     if SITE_DIR.is_dir():

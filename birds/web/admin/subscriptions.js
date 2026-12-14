@@ -45,6 +45,14 @@ export function tokenRateMicros(input) {
   return validRate(rate) ? rate : NaN;
 }
 
+// A pair of empty fields requests the provider's automatic rates. The server
+// also checks the actual margin across all bundles before accepting a change.
+export function imagePricePair(cost, price) {
+  const pair = [scaledPrice(cost, 6), scaledPrice(price, 6)];
+  if (pair.every(v => v === null)) return pair;
+  return pair.every(v => positiveInt(v, 100_000_000)) && pair[1] >= 6 * pair[0] ? pair : null;
+}
+
 // Reject incomplete data before displaying, editing or confirming a price book.
 export function validCloudPricing(p) {
   return positiveInt(p?.version, 2_147_483_647) && typeof p.published === "boolean" && cloudMargin(p) !== null;
@@ -88,6 +96,7 @@ export function validatePlan(p) {
   if (!p.name.trim() || p.name.length > 50 || /[\p{C}\p{Z}]/u.test(p.name.replaceAll(" ", ""))) return "name";
   if (!slug.test(p.id) || (!p.version && ["anon", "free", "pro"].includes(p.id))) return "id";
   if (p.price_cents !== null && (!Number.isSafeInteger(p.price_cents) || p.price_cents < 0 || p.price_cents > 10000000)) return "price";
+  if (p.access?.sandbox === true && !paidAccount(p)) return "sandbox";
   for (const key of ["messages", "agent"]) {
     if (!Number.isInteger(p[key]) || p[key] < 0 || p[key] > 1000000) return key;
   }
@@ -99,12 +108,31 @@ export function assignable(plans, currentId) {
   return plans.filter(p => p.status === "active" && p.id !== currentId && p.id !== "anon" && p.tier !== "anon");
 }
 
+const hasAllowance = p => p.id !== "anon" && Number.isSafeInteger(p.credit_cents) && p.credit_cents >= 0;
+
+export function monthlyPlans(data) {
+  // The server sends its policy even when the price book cannot be read.
+  // Older cloud catalogues only marked the plans with their credit amounts.
+  return !!data?.monthly_policy || !!data?.plans?.some(hasAllowance);
+}
+
+// The signed-in account plan sets the price. A paid plan can inherit the Free access tier.
+const paidAccount = plan => !!plan && !["anon","free"].includes(plan.id) && plan.tier !== "anon" &&
+  validAmount(plan.price_cents);
+
+export function cloudImageAccess(plan) {
+  if (!paidAccount(plan)) return "unpaid";
+  if (plan.access?.chat === false) return "chat-off";
+  return plan.access?.images === 0 ? "off" : "on";
+}
+
 export function planAccess(plan) {
   const access = plan?.access || {};
   const flags = ["chat", "agent", "files", "studio", "office", "connectors"];
   return {
     max_reflexion: access.max_reflexion ?? "albatros",
     ...Object.fromEntries(flags.map(k => [k, access[k] ?? true])),
+    sandbox: access.sandbox ?? null,
     images: plan?.id === "anon" ? null : access.images ?? null,
   };
 }
@@ -139,6 +167,13 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     office: msg("Agent Microsoft 365", "Microsoft 365 agent"), connectors: msg("Connecteurs du chat", "Chat connectors"),
   };
   const imageLabel = msg("Images par jour", "Daily images");
+  const dedicated = msg("Sandbox dédiée", "Dedicated sandbox");
+  const shared = msg("Atelier partagé", "Shared workspace");
+  const paidOnly = msg("La sandbox dédiée est réservée aux offres payantes.", "Dedicated sandboxes require a paid plan.");
+  const noChat = msg("Atelier indisponible tant que le chat est désactivé.", "The workspace is unavailable while chat is disabled.");
+  const workspace = p => p.access?.chat === false ? msg("Atelier désactivé", "Workspace disabled")
+    : !paidAccount(p) || p.access?.sandbox === false ? shared
+    : p.access?.sandbox === true ? dedicated : dedicated + " · auto";
   const defaultLabel = msg("Par défaut", "Default");
   const permissionKeys = anon => Object.keys(permissions).filter(k => !anon || k !== "office");
   const maxLevel = msg("Réflexion maximale", "Maximum reasoning");
@@ -147,6 +182,10 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
   const save = msg("Enregistrer", "Save");
   const noCharge = msg("Tarifs indicatifs. Aucun paiement ne sera déclenché.", "Prices are indicative. No payment will be taken.");
   const errors = {
+    missing_provider_rate: msg("Ajoutez ou réactivez le tarif du fournisseur sélectionné dans Modèles → Bird35B avant de publier.",
+      "Add or enable a rate for the selected provider in Models → Bird35B before publishing."),
+    image_margin: msg("Augmentez le prix en crédits pour conserver 60 % de marge sur chaque forfait.",
+      "Raise the credit price to keep a 60% margin on every plan."),
     conflict: msg("Cette offre a changé. Actualisez les données avant de réessayer.", "This plan changed. Refresh the data before retrying."),
     in_use: msg("Réaffectez les comptes concernés avant de changer de niveau ou de retirer cette offre.",
       "Reassign the accounts on this plan before changing its tier or retiring it."),
@@ -162,15 +201,25 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     items.map(([v, text]) => h("option", { value: v, text, selected: v === value })));
   const quotas = p => h("dl", { class: "sub-quotas" }, ["messages", "agent"].map(k =>
     h("div", {}, [h("dt", { text: labels[k] }), h("dd", { text: limit(p[k]) })])));
-  const summary = p => [nameOf(p), price(p.price_cents), msg("Messages par jour ", "Daily messages ") + limit(p.messages),
-    labels.agent + " " + limit(p.agent)].join(" · ");
+  const monthly = monthlyPlans(data);
+  const dailyPlan = p => !monthly || p?.id === "anon";
+  const summary = p => {
+    const parts = [nameOf(p), price(p.price_cents)];
+    if (dailyPlan(p)) {
+      parts.push(msg("Messages par jour ", "Daily messages ") + limit(p.messages), labels.agent + " " + limit(p.agent));
+    }
+    return parts.join(" · ");
+  };
 
-  function accessSummary(p) {
+  function accessSummary(p, tracked = monthly) {
     const anon = p.id === "anon";
     const a = planAccess(p);
     const off = permissionKeys(anon).filter(k => !a[k]).map(k => permissions[k]);
-    const parts = [maxLevel + " " + levels[a.max_reflexion]];
-    if (!anon) parts.push(imageLabel + " " + (a.images ?? defaultLabel));
+    const parts = [workspace(p), maxLevel + " " + levels[a.max_reflexion]];
+    if (!anon && tracked) {
+      if (cloudImageAccess(p) === "on") parts.push(msg("birdimage autorisé", "birdimage allowed"));
+      else off.push("birdimage");
+    } else if (!anon) parts.push(imageLabel + " " + (a.images ?? defaultLabel));
     if (off.length) parts.push(msg("Accès désactivés — ", "Disabled access — ") + off.join(", "));
     return parts.join(" · ");
   }
@@ -245,7 +294,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     return { dlg, form, error, close, submit, actions, showError, reject, saving };
   }
 
-  function accessEditor(seed) {
+  function accessEditor(seed, form, id, euro) {
     const anon = seed?.id === "anon";
     const initial = planAccess(seed);
     const section = h("details", { class: "sub-access" },
@@ -257,18 +306,71 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       toggles.append(h("label", {}, [box, permissions[key]]));
       return [key, box];
     });
+    const hosted = toggles.querySelector("#sub-allow-chat");
+    let mode = initial.sandbox == null ? "auto" : initial.sandbox ? "dedicated" : "shared";
+    const sandbox = select("sub-sandbox", mode, [
+      ["auto", msg("Automatique", "Automatic")], ["dedicated", dedicated], ["shared", shared],
+    ]);
+    const hint = note("");
+    hint.id = "sub-sandbox-help";
+    sandbox.setAttribute("aria-describedby", hint.id);
+    const eligible = () => !anon && paidAccount({ id:id.value, price_cents:priceCents(euro.value) });
+    const syncWorkspace = event => {
+      if (event?.target === sandbox) mode = sandbox.value;
+      sandbox.disabled = !eligible();
+      sandbox.value = sandbox.disabled ? "shared" : mode;
+      hint.textContent = !hosted.checked ? noChat : sandbox.disabled ? paidOnly :
+        mode === "auto" ? msg("Sandbox dédiée pour les offres payantes, atelier partagé pour les autres.",
+          "Paid plans get a dedicated sandbox. Other plans use the shared workspace.")
+        : mode === "dedicated" ? msg("Chaque projet utilise une machine virtuelle dédiée.",
+          "Each project uses a dedicated virtual machine.")
+        : msg("Les projets utilisent l’atelier partagé, sans machine dédiée.",
+          "Projects use the shared workspace without a dedicated machine.");
+    };
+    form.append(label(msg("Atelier de code (sandbox)", "Code workspace (sandbox)"), sandbox), hint);
+    form.addEventListener("input", syncWorkspace);
+    syncWorkspace();
     section.append(label(maxLevel, level), note(msg("Le chat peut utiliser ce niveau et tous les niveaux inférieurs.",
       "Chat can use this level and all lower levels.")), toggles);
-    const images = h("input", { id: "sub-images", type: "number", min: 0, max: 1000, inputmode: "numeric",
-      value: initial.images ?? "", placeholder: defaultLabel });
-    if (!anon) {
+    let imageValue = () => null;
+    if (!anon && monthly) {
+      // Positive legacy values already mean permission in credit mode. Leave them
+      // intact on unrelated edits. Explicit choices use null (allowed) or 0 (off).
+      let permission = initial.images;
+      const chat = toggles.querySelector("#sub-allow-chat");
+      const images = h("input", { id:"sub-allow-images", type:"checkbox", "aria-describedby":"sub-images-help" });
+      const help = note("");
+      help.id = "sub-images-help";
+      const sync = () => {
+        const state = cloudImageAccess({ id:id.value, price_cents:priceCents(euro.value),
+          access:{ chat:chat.checked, images:permission } });
+        images.disabled = state === "unpaid" || state === "chat-off";
+        images.checked = state === "on";
+        help.textContent = state === "unpaid" ? msg("birdimage est réservé aux offres payantes.", "birdimage requires a paid plan.")
+          : state === "chat-off" ? msg("Activez le chat hébergé pour autoriser birdimage.", "Enable hosted chat to allow birdimage.")
+          : msg("Les créations et retouches utilisent les crédits mensuels de l’offre.",
+            "Image generation and edits use the plan’s monthly credits.");
+      };
+      toggles.append(h("label", {}, [images, msg("birdimage · Création et retouche", "birdimage · Generate and edit images")]));
+      section.append(help);
+      form.addEventListener("input", event => {
+        if (event.target === images) permission = images.checked ? null : 0;
+        sync();
+      });
+      sync();
+      imageValue = () => permission;
+    } else if (!anon) {
+      const images = h("input", { id: "sub-images", type: "number", min: 0, max: 1000, inputmode: "numeric",
+        value: initial.images ?? "", placeholder: defaultLabel });
       images.addEventListener("invalid", () => { section.open = true; });
       section.append(label(imageLabel, images), note(msg("0 interdit les images. Laissez vide pour utiliser la limite de l’installation.",
         "0 blocks images. Leave blank for the installation default.")));
+      imageValue = () => images.value !== "" ? images.valueAsNumber : null;
     }
     return { section, values: () => ({ ...initial, max_reflexion: level.value,
       ...Object.fromEntries(controls.map(([key, box]) => [key, box.checked])),
-      images: !anon && images.value !== "" ? images.valueAsNumber : null }) };
+      sandbox: mode === "shared" ? false : mode === "dedicated" && eligible() ? true : null,
+      images: imageValue() }) };
   }
 
   function edit(back, seed, proposal) {
@@ -294,11 +396,12 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     const euro = input("price", amount == null ? "" : String(amount / 100).replace(".", msg(",", ".")),
       { inputmode: "decimal", placeholder: msg("Non défini", "Not set") });
     const cap = key => input(key, seed?.[key] ?? "", { type: "number", min: 0, max: 1000000, required: true });
-    const messages = cap("messages"), agent = cap("agent");
+    const daily = dailyPlan(seed);
+    const messages = daily && cap("messages"), agent = daily && cap("agent");
     if (proposal) form.append(note(existing
       ? msg("Prix BirdCloud prérempli. Prix actuel de l’offre ", "BirdCloud price prefilled. Current account plan price ") + price(seed.price_cents) + "."
-      : msg("Prix BirdCloud prérempli. Choisissez les accès et les limites de cette offre. Aucun compte ne lui sera attribué.",
-        "BirdCloud price prefilled. Choose access and limits for this plan. No account will be assigned.")));
+      : msg("Prix BirdCloud prérempli. Choisissez les accès de cette offre. Aucun compte ne lui sera attribué.",
+        "BirdCloud price prefilled. Choose access for this plan. No account will be assigned.")));
     if (anon) form.append(note(msg("Ces limites s’appliquent aux visiteurs sans connexion. Cette offre ne peut pas être attribuée à un compte.",
       "These limits apply to visitors who are signed out. This plan cannot be assigned to an account.")));
     else form.append(
@@ -308,12 +411,6 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       ]),
       label(msg("Prix du compte par mois (€)", "Monthly account price (€)"), euro), note(noCharge));
     const tracked = existing && hasAllowance(seed);
-    const daily = h("fieldset", { class: "sub-fields" }, [
-      h("legend", { text: msg("Limites quotidiennes", "Daily limits") }),
-      label(labels.messages, messages), label(labels.agent, agent),
-      h("p", { class:"sub-note", text:msg("0 signifie sans limite. Chaque mission compte aussi comme un message.",
-        "0 means unlimited. Each task also counts as a message.") }),
-    ]);
     if (tracked) {
       form.append(h("div", { class:"sub-plan-budget" }, [h("strong", { text:allowance(seed) }),
         note(msg("Ajustez les crédits depuis la carte de l’offre. Modifier le prix du compte ne change ni les crédits ni le prix public.",
@@ -321,16 +418,22 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     }
     if (locked && !anon) form.append(note(seed.members ? msg("Le niveau et l’état sont verrouillés tant que des comptes utilisent cette offre.",
       "The tier and status are locked while accounts use this plan.") : msg("Le niveau et l’état de cette offre sont fixes.", "This plan’s tier and status are fixed.")));
-    const access = accessEditor(seed);
-    const advanced = !anon && monthly;
-    const caps = advanced ? dailyDetails(msg("Avancé · plafonds par jour", "Advanced · daily limits"), daily) : daily;
-    if (advanced) caps.addEventListener("invalid", () => { caps.open = true; }, true);
-    form.append(access.section, caps, error, actions);
+    const access = accessEditor(seed, form, id, euro);
+    form.append(access.section);
+    if (daily) form.append(h("fieldset", { class: "sub-fields" }, [
+      h("legend", { text: msg("Limites quotidiennes", "Daily limits") }),
+      label(labels.messages, messages), label(labels.agent, agent),
+      note(msg("0 signifie sans limite. Chaque mission compte aussi comme un message.",
+        "0 means unlimited. Each task also counts as a message.")),
+    ]));
+    form.append(error, actions);
     form.onsubmit = async e => {
       e.preventDefault();
       if (submit.disabled || !current()) return;
       const body = { id: id.value, name: name.value.trim(), price_cents: priceCents(euro.value), tier: anon ? "anon" : tier.value,
-        messages: messages.valueAsNumber, agent: agent.valueAsNumber, status: mode.value, version: seed?.version || 0,
+        // These keys are required by the stored plan schema even in credits mode.
+        messages: daily ? messages.valueAsNumber : seed?.messages ?? 0,
+        agent: daily ? agent.valueAsNumber : seed?.agent ?? 0, status: mode.value, version: seed?.version || 0,
         access: access.values() };
       if (!existing && data.plans.some(p => p.id === body.id)) {
         showError(msg("Cet identifiant existe déjà.", "This ID is already in use."));
@@ -339,13 +442,13 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       }
       const problem = validatePlan(body);
       if (problem) {
-        if (tracked && ["agent", "messages"].includes(problem)) caps.open = true;
         showError({
           id: msg("Utilisez des minuscules, chiffres et _ en commençant par une lettre.", "Start with a lowercase letter, then use lowercase letters, digits or _."),
           price: msg("Indiquez un prix entre 0 et 100 000 € avec deux décimales au maximum.", "Enter a price from €0 to €100,000 with up to two decimal places."),
+          sandbox: paidOnly,
           agent: msg("Les missions ne peuvent pas dépasser le nombre de messages.", "The task limit can’t exceed the message limit."),
         }[problem] || errors.invalid);
-        form.querySelector("#sub-" + problem).focus();
+        form.querySelector("#sub-" + problem)?.focus();
         return;
       }
       if (live || body.status === "active") {
@@ -358,7 +461,8 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       saving(true);
       const r = await call("/api/admin/subscriptions", { method: "POST", body });
       saving(false);
-      if (!r.ok || !r.data?.ok || r.data.plan?.id !== body.id) return reject(r);
+      if (!r.ok || !r.data?.ok || r.data.plan?.id !== body.id ||
+          (r.data.plan.access?.sandbox ?? null) !== body.access.sandbox) return reject(r);
       dlg.close();
       toast(msg("Offre enregistrée.", "Plan saved."));
       refresh("sub-edit-" + body.id);
@@ -366,18 +470,15 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     dlg.showModal();
   }
 
-  const hasAllowance = p => p.id !== "anon" && Number.isSafeInteger(p.credit_cents) && p.credit_cents >= 0;
-  const monthly = !!data?.monthly_policy || !!data?.plans?.some(hasAllowance);
   const policyLabel = {
-    check:msg("Le chat vérifie le solde avant chaque demande. Les plafonds journaliers restent actifs.",
-      "Chat checks the balance before each request. Daily limits still apply."),
-    estimate:msg("Le solde est indicatif pour Bird35B. Les modèles externes exigent un solde positif. Les plafonds journaliers restent actifs.",
-      "The balance is indicative for Bird35B. Other models require a positive balance. Daily limits still apply."),
+    check:msg("Le chat vérifie le solde avant chaque demande.", "Chat checks the balance before each request."),
+    estimate:msg("Le solde est indicatif pour Bird35B. Les modèles externes exigent un solde positif.",
+      "The balance is indicative for Bird35B. Other models require a positive balance."),
     unavailable:msg("Suivi mensuel indisponible sur ce serveur.", "Monthly tracking is unavailable on this server."),
   }[data?.monthly_policy];
   const creditNumber = micros => new Intl.NumberFormat(locale, { maximumFractionDigits:6 }).format(micros / 1e6);
   const credits = micros => creditNumber(micros) + msg(" crédits Bird", " Bird credits");
-  const allowance = p => credits(p.credit_cents * 10000) + msg(" / mois", " / month");
+  const allowance = p => credits(p.credit_cents * 10000) + msg("/mois", "/month");
   const dailyDetails = (title, content) => h("details", { class:"sub-daily" }, [h("summary", { text:title }), content]);
   // Historical receipts keep their route keys. A provider switch does not rename the product.
   const birdRouteName = id => id === "bird35" ? "Bird35B · Inference Endpoint" :
@@ -457,7 +558,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       const next = selected();
       submit.disabled = !next;
       const target = next || plan;
-      recap.replaceChildren(note(tracked ? monthlyTerms(target) : summary(target)));
+      recap.replaceChildren(note(tracked ? monthlyTerms(target) : summary(target)), note(workspace(target)));
       // Keep the new terms above the sticky confirmation buttons on small screens.
       if (next && recap.getBoundingClientRect().bottom > actions.getBoundingClientRect().top)
         recap.scrollIntoView({ block:"center" });
@@ -471,12 +572,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     }
     if (Array.isArray(days) && days.length) {
       const chart = trend(days, days.at(-1), true);
-      form.insertBefore(tracked ? dailyDetails(msg("Plafonds par jour et activité", "Daily limits and activity"),
-        h("div", {}, [
-          note(msg("Ces limites s’appliquent en plus des crédits mensuels. Une mission compte aussi comme un message.",
-            "These limits apply alongside monthly credits. Each task also counts as a message.")),
-          quotas(plan), chart,
-        ])) : chart, error);
+      form.insertBefore(tracked ? dailyDetails(msg("Activité quotidienne", "Daily activity"), chart) : chart, error);
     }
     form.insertBefore(label(msg("Abonnement", "Subscription"), pick), error);
     form.insertBefore(recap, error);
@@ -486,7 +582,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       if (!next || submit.disabled || !current()) return;
       if (!await askConfirm({ primary: true, title: msg("Changer l’offre de ce compte ?", "Change this account’s plan?"),
         body: user.email + " · " + plan.name + " → " + (tracked ? next.name + " · " + monthlyTerms(next) : summary(next))
-          + ". " + accessSummary(next) + ". " + noCharge, ok: submit.textContent })) return;
+          + ". " + accessSummary(next, tracked) + ". " + noCharge, ok: submit.textContent })) return;
       if (!current() || !dlg.open) return dlg.close();
       saving(true);
       const result = await call(path + "/subscription", { method: "POST", body: { plan_id: next.id, previous: plan.id } });
@@ -511,17 +607,22 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
   function planBudget(plan, adjust) {
     const slot = budgetSlots.get(plan.id);
     if (!slot) return;
+    if (monthly && plan.id === "anon") {
+      const text = plan.messages === 0 ? msg("Messages illimités", "Unlimited messages")
+        : num(plan.messages) + (plan.messages === 1 ? msg(" message par jour", " message a day")
+          : msg(" messages par jour", " messages a day"));
+      return slot.replaceChildren(h("strong", { text }));
+    }
     if (!hasAllowance(plan)) {
-      if (!monthly || plan.id === "anon") return slot.replaceChildren(quotas(plan));
-      return slot.replaceChildren(note(msg("Crédits mensuels indisponibles pour cette offre.", "Monthly credits unavailable for this plan.")),
-        dailyDetails(msg("Plafonds par jour", "Daily limits"), quotas(plan)));
+      if (!monthly) return slot.replaceChildren(quotas(plan));
+      return slot.replaceChildren(note(msg("Crédits mensuels indisponibles pour cette offre.", "Monthly credits unavailable for this plan.")));
     }
     slot.replaceChildren(h("div", { class:"sub-plan-budget" }, [
-      h("strong", { class:"sub-allowance", text:credits(plan.credit_cents * 10000) }),
+      h("strong", { class:"sub-allowance", text:allowance(plan) }),
       adjust && button(msg("Ajuster les crédits", "Edit credits"), e => adjust(e.currentTarget), "btn-quiet",
         { id:"sub-credits-" + plan.id, "aria-haspopup":"dialog",
           "aria-label":msg("Ajuster les crédits de ", "Edit credits for ") + nameOf(plan) }),
-    ]), dailyDetails(msg("Plafonds par jour", "Daily limits"), quotas(plan)));
+    ]));
   }
 
   function creditRates(book, plan) {
@@ -616,8 +717,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
           planBudget(plan, back => adjust(plan, bundle, back));
         } else {
           delete plan.credit_cents;
-          budgetSlots.get(plan.id)?.replaceChildren(note(msg("Grille en brouillon", "Draft catalogue")),
-            dailyDetails(msg("Plafonds par jour", "Daily limits"), quotas(plan)));
+          budgetSlots.get(plan.id)?.replaceChildren(note(msg("Grille en brouillon", "Draft catalogue")));
         }
       }
       const selected = book.models.filter(m => !birdRouteName(m.id) && includedOnPlan(book, m, plan.id));
@@ -633,7 +733,123 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
   }
 
   // The BirdCloud price book is independent of the quotas granted to individual accounts.
-  function cloudPricing(manageModels, pricingLink) {
+  const costLabel = msg("Coût HT (€)", "Cost excl. VAT (€)");
+  const saleLabel = msg("Crédits Bird", "Bird credits");
+  const rateSummary = (cost, rate) => creditNumber(cost) + msg(" € HT / ", " € excl. VAT / ") + credits(rate);
+  const changedRates = msg("Tarifs ou fournisseur modifiés ailleurs. Fermez puis actualisez avant de réessayer.",
+    "Rates or provider changed elsewhere. Close and refresh before retrying.");
+  const imageRateHint = msg("Indiquez les deux montants entre 0,000001 et 100. Le prix doit couvrir au moins six fois le coût.",
+    "Enter both amounts from 0.000001 to 100. The price must be at least six times the cost.");
+  function priceTable(unit, rows) {
+    return h("table", { class:"model-tariffs" }, [
+      h("thead", {}, h("tr", {}, [unit, costLabel, saleLabel].map(text => h("th", { scope:"col", text })))),
+      h("tbody", {}, rows.map(([name, cost, rate, info]) => h("tr", {}, [
+        h("th", { scope:"row" }, [name, info && h("small", { text:info })]),
+        ...[cost, rate].map(v => h("td", { text:validRate(v) ? creditNumber(v) : "—" })),
+      ]))),
+    ]);
+  }
+
+  function imagePrices(ep) {
+    const defaults = ep.rate_defaults || {};
+    const operations = [
+      [msg("Création", "Generation"), "cost_micros", "price_micros", ep.pricing?.generate],
+      [msg("Retouche", "Editing"), "edit_cost_micros", "edit_price_micros", ep.pricing?.edit],
+    ];
+    const keys = operations.flatMap(([,c,p]) => [c,p]);
+    const previous = Object.fromEntries(keys.map(k => [k, ep[k] ?? null]));
+    const automated = msg("Automatique", "Automatic");
+    const unit = msg("Image de 1 Mpx", "1 MP image");
+    const explanation = msg("Une image de 1 024 × 1 024 px vaut 1 Mpx. Les tarifs automatiques sont indicatifs. Le décompte suit les unités facturées.",
+      "A 1,024 × 1,024 px image is 1 MP. Automatic rates are estimates. Usage follows billed units.");
+    const rows = operations.map(([name, c, p, state]) => {
+      if (state === "unsupported") return [name, null, null, msg("Non prise en charge", "Unsupported")];
+      const auto = ep[c] == null && ep[p] == null;
+      const rates = auto ? defaults : ep;
+      if (state === "missing" || !validRate(rates[c]) || !validRate(rates[p]))
+        return [name, null, null, msg("Non mesurée", "Unmetered")];
+      return [name, rates[c], rates[p], auto && automated];
+    });
+    const edit = msg("Modifier les tarifs", "Edit rates");
+    function open(back) {
+      const { dlg, form, error, submit, actions, showError, reject, saving } = modal("birdimage · " + edit, back);
+      form.append(note([ep.label || ep.id, unit].join(" · ")));
+      const inputs = {};
+      function input(key) {
+        const decimal = v => v == null ? "" : String(v / 1e6).replace(".", msg(",", "."));
+        inputs[key] = h("input", { id:"image-" + key, inputmode:"decimal", autocomplete:"off", maxlength:16,
+          value:decimal(previous[key]), placeholder:decimal(defaults[key]) || "—" });
+        return inputs[key];
+      }
+      for (const [name,c,p,state] of operations) {
+        if (state === "unsupported") continue;
+        const hint = note("");
+        const cost = input(c), price = input(p);
+        const update = () => {
+          const v = scaledPrice(cost.value, 6);
+          hint.textContent = v > 0 ? msg("Minimum de crédits avant frais de forfait · ", "Minimum credits before plan fees · ") + creditNumber(v * 6)
+            : defaults[c] ? automated + " · " + rateSummary(defaults[c], defaults[p])
+            : msg("Aucun tarif automatique.", "No automatic rate.");
+        };
+        cost.addEventListener("input", update);
+        update();
+        form.append(h("fieldset", { class:"sub-fields" }, [
+          h("legend", { text:name }), label(costLabel, cost), label(saleLabel, price), hint,
+        ]));
+      }
+      form.append(note(msg("Pour rétablir un tarif automatique disponible, effacez les deux montants de l’opération.",
+        "Clear both amounts for an operation to restore its automatic rate when available.")), error, actions);
+      form.addEventListener("input", () => { if (!submit.disabled) error.hidden = true; });
+      form.onsubmit = async e => {
+        e.preventDefault();
+        if (!current() || submit.disabled) return;
+        const next = { ...previous };
+        const summary = [];
+        for (const [name,c,p] of operations) {
+          if (!inputs[c]) continue;
+          const pair = imagePricePair(inputs[c].value, inputs[p].value);
+          if (!pair || (pair[0] === null && previous[c] !== null && !defaults[c])) {
+            showError(name + " · " + imageRateHint);
+            return inputs[c].focus();
+          }
+          [next[c], next[p]] = pair;
+          if (previous[c] === next[c] && previous[p] === next[p]) continue;
+          summary.push(name + " · " + (next[c] === null ? automated + " · " : "") +
+            rateSummary(next[c] ?? defaults[c], next[p] ?? defaults[p]));
+        }
+        if (!summary.length) return dlg.close();
+        if (!await askConfirm({ primary:true, title:msg("Appliquer ces tarifs à birdimage ?", "Apply these rates to birdimage?"),
+          body:[ep.label || ep.id, unit, ...summary].join(" · "), ok:save })) return;
+        if (!current() || !dlg.open) return dlg.close();
+        saving(true);
+        const r = await call("/api/admin/images/" + encodeURIComponent(ep.id) + "/rates", {
+          method:"PATCH", body:{...next, previous, rate_revision:ep.rate_revision},
+        });
+        saving(false);
+        if (!current() || !dlg.open) return dlg.close();
+        if (r.status === 409) {
+          submit.disabled = true;
+          return showError(changedRates);
+        }
+        if (!r.ok) return reject(r);
+        const saved = Array.isArray(r.data?.endpoints) && r.data.endpoints.find(row => row.id === ep.id);
+        if (r.data?.reachable === false || !saved || keys.some(k => (saved[k] ?? null) !== next[k]))
+          return showError(msg("Enregistrement non confirmé. Vérifiez les tarifs après actualisation.",
+            "Save not confirmed. Refresh and verify the rates."));
+        dlg.close();
+        toast(msg("Tarifs de birdimage enregistrés.", "birdimage rates saved."));
+        refresh(back.id);
+      };
+      dlg.showModal();
+    }
+    return h("div", { class:"model-image-prices" }, [
+      priceTable(unit, rows), note(explanation),
+      /^[a-f0-9]{32}$/.test(ep.rate_revision) && button(edit, e => open(e.currentTarget), "btn-primary",
+        { id:"edit-image-rates", "aria-haspopup":"dialog" }),
+    ]);
+  }
+
+  function cloudPricing(manageModels, pricingLink, birdPrices, configuration) {
     const title = pricingLink ? msg("Modèles externes", "External models") : msg("Tarifs BirdCloud", "BirdCloud prices");
     const card = h("section", { class: pricingLink ? "model-box model-profiles" : "sub-cloud",
       id: pricingLink ? "model-profiles" : "cloud-pricing", "aria-label": title });
@@ -657,6 +873,9 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     const percent = rate => rate >= .59995 && rate < .60 ? msg("< 60 %", "< 60%") :
       new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 2 }).format(rate);
     const marginWarning = msg("Marge inférieure à 60 %. Publication bloquée.", "Margin below 60%. Publishing is blocked.");
+    const marginError = m => m.imageWorst && m.bundles.some(v => v < .60)
+      ? marginWarning + msg(" Avec birdimage, réduisez les crédits du forfait ou augmentez son prix.",
+        " To cover birdimage, reduce the plan allowance or raise its price.") : marginWarning;
 
     function comparison(p) {
       const states = {
@@ -728,7 +947,42 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       ])];
     }
 
+    function renderBirdPrices(p, initial) {
+      if (!birdPrices) return;
+      const routes = [["bird35", "bird-35b", "Inference Endpoint"], ["bird-factory", "bird-35b-factory", "Hugging Face"]];
+      const profiles = routes.map(([id, model, name]) => {
+        const m = p.models.find(row => row.id === id);
+        const active = configuration.models?.some(row => row.id === model && row.enabled);
+        const edit = m ? msg("Modifier les tarifs", "Edit rates") : msg("Définir les tarifs", "Set rates");
+        const buttonNode = button(edit, e => openPricing(p, e.currentTarget, id), "btn-outline",
+          { id:"edit-" + id, "aria-haspopup":"dialog", "aria-label":edit + " · " + name,
+            disabled:!m && p.models.length >= 32 });
+        return h("section", { class:"model-tariff" }, [
+          h("div", { class:"model-top" }, [h("strong", { text:name }),
+            active && h("span", { class:"badge badge-soft", text:msg("Sélectionné", "Selected") })]),
+          m ? priceTable(msg("1 M de jetons", "1M tokens"), [
+            [msg("Entrée", "Input"), m.cost_input_micros, m.input_micros],
+            [msg("Sortie", "Output"), m.cost_output_micros, m.output_micros],
+            ...(m.cached_input_micros ? [["Cache", m.cost_cached_input_micros, m.cached_input_micros]] : []),
+          ]) : note(p.models.length >= 32 ? msg("Grille complète. Maximum 32 modèles.", "Price list full. Limit of 32 models.")
+            : msg("Aucun tarif pour ce fournisseur.", "No rates set for this provider.")),
+          m && !m.enabled && note(msg("Tarif désactivé.", "Rate disabled.")),
+          buttonNode,
+        ]);
+      });
+      const currentStatus = initial && Object.values(configuration.provider_pricing || {});
+      const unavailable = currentStatus && currentStatus.includes("unavailable");
+      const warning = p.published && !cloudMargin(p).ok ? marginWarning : unavailable
+        ? msg("Impossible de confirmer les tarifs en service. Actualisez avant de changer de fournisseur.",
+          "Could not confirm live rates. Refresh before switching providers.") : "";
+      birdPrices.replaceChildren(h("div", { class:"model-top" }, [
+        h("h3", { text:msg("Tarifs par fournisseur", "Provider rates") }),
+        h("span", { class:"sub-status " + (p.published ? "active" : "draft"), text:publishedLabel(p.published) }),
+      ]), ...(warning ? [note(warning)] : []), h("div", { class:"model-tariff-grid" }, profiles));
+    }
+
     function renderProfiles(p, focus) {
+      renderBirdPrices(p, !focus);
       const add = button(msg("Ajouter un modèle", "Add a model"), e => openPricing(p, e.currentTarget, "new"),
         "btn-primary", { id:"model-add", disabled:p.models.length >= 32, "aria-haspopup":"dialog" });
       const profiles = p.models.filter(m => m.id.startsWith("ext-"));
@@ -754,7 +1008,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       h("div", { class:"model-top" }, [add, pricingLink]),
       cards.length ? h("ul", { class:"model-profile-list" }, cards) : note(msg("Aucun modèle personnalisé.", "No custom models.")),
       add.disabled && note(msg("La grille contient déjà 32 modèles.", "The price list already contains 32 models.")) || "");
-      if (focus) (card.querySelector("#edit-" + focus) || add).focus();
+      if (focus) (birdPrices?.querySelector("#edit-" + focus) || card.querySelector("#edit-" + focus) || add).focus();
     }
 
     function render(p, focus) {
@@ -794,6 +1048,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         return;
       }
       const again = button(msg("Réessayer", "Retry"), () => load(true));
+      birdPrices?.replaceChildren(note(msg("Tarifs Bird35B indisponibles.", "Bird35B rates unavailable.")));
       card.replaceChildren(h("div", {}, [heading, note(msg("Tarifs indisponibles.", "Prices unavailable."))]), again);
       if (retry || manageModels) again.focus();
     }
@@ -865,7 +1120,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       return { section, update };
     }
 
-    function modelFields(seed) {
+    function modelFields(seed, providerOnly) {
       const list = h("div", { class: "sub-cloud-models" });
       const rows = [];
       let counter = 0;
@@ -878,8 +1133,8 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       }, "btn-outline", { id: "cloud-add" });
       const section = h("section", { class: "sub-cloud-editor" }, [
         h("h3", { text: msg("Prix par million de jetons", "Prices per million tokens") }),
-        note(msg("Achat en euros HT, vente en euros TTC. Configurez la clé du fournisseur sur le serveur ou dans Réglages sécurisés.",
-          "Purchase prices exclude VAT. Sales include VAT. Set the provider key on the server or in Secure settings.")),
+        note(msg("Coût fournisseur en euros HT. Le prix en crédits Bird est déduit du solde mensuel. 1 crédit = 1 € TTC.",
+          "Supplier costs exclude VAT. Bird credits are deducted from the monthly balance. 1 credit = €1 incl. VAT.")),
         add, list,
       ]);
       function append(initial) {
@@ -961,8 +1216,8 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
           note(msg("Laissez les deux champs vides pour appliquer les tarifs d’entrée habituels.",
             "Leave both fields blank to use standard input prices.")),
           h("div", { class: "sub-fields" }, [
-            label(msg("Achat · cache", "Buy · cache"), fields.cost_cached_input_micros),
-            label(msg("Vente · cache", "Sell · cache"), fields.cached_input_micros),
+            label(costLabel + " · cache", fields.cost_cached_input_micros),
+            label(saleLabel + " · cache", fields.cached_input_micros),
           ]), cacheError,
         ]);
         const calculator = rateCalculator(prefix, fields);
@@ -976,10 +1231,10 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
           ]),
           route, access,
           h("div", { class:"sub-fields" }, [
-            label(msg("Achat · entrée", "Buy · input"), fields.cost_input_micros),
-            label(msg("Achat · sortie", "Buy · output"), fields.cost_output_micros),
-            label(msg("Vente · entrée", "Sell · input"), fields.input_micros),
-            label(msg("Vente · sortie", "Sell · output"), fields.output_micros),
+            label(costLabel + msg(" · entrée", " · input"), fields.cost_input_micros),
+            label(costLabel + msg(" · sortie", " · output"), fields.cost_output_micros),
+            label(saleLabel + msg(" · entrée", " · input"), fields.input_micros),
+            label(saleLabel + msg(" · sortie", " · output"), fields.output_micros),
           ]),
           cache, calculator.section,
           h("div", { class: "sub-cloud-example" }, [msg("1 M en entrée hors cache et 250 000 en sortie", "1M uncached input and 250,000 output"), example]),
@@ -1021,7 +1276,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
           title.textContent = (rateName(m) || msg("Nouveau modèle", "New model")) +
             (m.enabled ? " · " + accessText(m) : "");
           const total = (m.input_micros + m.output_micros / 4) / 1e6;
-          example.value = Number.isFinite(total) ? euro(total) : "—";
+          example.value = !Number.isFinite(total) ? "—" : providerOnly ? credits(total * 1e6) : euro(total);
           description.classList.toggle("error", !!margins && m.enabled && !margins.ok);
           description.textContent = (!m.enabled ? msg("Masqué · ", "Hidden · ") : "") + (margins
             ? msg("Marges entrée / sortie ", "Input / output margins ") + percent(margins.input) + " / " + percent(margins.output) +
@@ -1127,7 +1382,14 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       // Reuse the versioned price editor and its checks. Only the chosen profile is
       // editable here. A conflict reveals the complete set for explicit review.
       function selectProfile(id) {
-        const row = id === "new" ? append() : rows.find(item => item.saved === id);
+        let row = id === "new" ? append() : rows.find(item => item.saved === id);
+        if (birdRouteName(id)) {
+          // Earlier price books may have only the dedicated route. Never infer
+          // the other provider's costs or activate a new provider on a price edit.
+          row ||= append({ id, label:"Bird35B HF", min_plan:seed.models.find(m => m.id === "bird35").min_plan, enabled:true });
+          row.fields.min_plan.parentElement.hidden = true;
+          if (row.fields.enabled.checked) row.fields.enabled.parentElement.hidden = true;
+        }
         add.hidden = true;
         for (const item of rows) item.panel.hidden = item !== row;
         row.panel.open = true;
@@ -1211,8 +1473,8 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         h("strong", { text: msg("Marges estimées · objectif 60 %", "Estimated margins · 60% target") }), stats, warning,
         h("details", {}, [
           h("summary", { text: msg("Hypothèses de calcul", "Pricing assumptions") }),
-          note(msg("Le calcul retient le rapport achat / vente le plus élevé parmi les modèles inclus, en entrée, en cache ou en sortie. TVA de 20 %, frais de 2,2 % TTC et 0,25 € par paiement.",
-            "Calculations use the highest purchase-to-sale ratio across listed models for input, cached input or output. 20% VAT, fees of 2.2% on the VAT-inclusive price plus €0.25 per payment.")),
+          note(msg("Le calcul retient le coût relatif le plus élevé en entrée, en cache ou en sortie. Pour les forfaits payants, il couvre aussi birdimage, jusqu’à 1 € de coût pour 6 crédits consommés. TVA de 20 %, frais de 2,2 % TTC et 0,25 € par paiement.",
+            "The highest cost ratio across input, cached input and output applies. Paid plans also cover birdimage at up to €1 per 6 credits used. VAT is 20%. Fees are 2.2% of the VAT-inclusive price plus €0.25 per payment.")),
           note(msg("À la demande, le calcul retient la recharge minimum et réserve 10 % du revenu HT à l’exploitation.",
             "Pay-as-you-go margins assume the minimum top-up and reserve 10% of revenue excluding VAT for operations.")),
           note(msg("Le calcul suppose tous les crédits consommés pour 900 comptes Découverte, 60 Essentiel, 30 Plus, 10 Premium et 1 Max. Les coûts mensuels hors jetons par compte sont de 0,02 €, 0,10 €, 0,50 €, 2 € et 15 €.",
@@ -1227,7 +1489,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         ])));
         warning.hidden = !m || m.ok;
         if (warning.hidden) return;
-        const reasons = [marginWarning];
+        const reasons = [marginError(m)];
         for (const [i, model] of p.models.entries()) {
           const item = m.models[i];
           if (!model.enabled || item.ok) continue;
@@ -1263,15 +1525,15 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         margins.className = estimate?.ok ? "sub-note" : "error";
         const index = plans.findIndex(p => p.id === plan.id);
         margins.textContent = !estimate ? msg("Saisissez entre 0,01 et 100 000 crédits, avec deux décimales au maximum.",
-          "Enter 0.01 to 100,000 credits with up to two decimals.") : !estimate.ok ? marginWarning :
+          "Enter 0.01 to 100,000 credits with up to two decimals.") : !estimate.ok ? marginError(estimate) :
           (index ? msg("Marge estimée de l’offre · ", "Estimated plan margin · ") + percent(estimate.bundles[index - 1]) + " · " : "") +
           msg("Ensemble des offres · ", "All plans · ") + percent(estimate.portfolio);
         return { body, n };
       }
       form.append(note([count(plan.members), msg("Prix public", "Public price") + " " + price(bundle.price_cents)].join(" · ")),
         label(msg("Crédits Bird par compte et par mois", "Bird credits per account per month"), units),
-        note(msg("Le suivi du mois utilise ce montant pour tous les comptes de l’offre. Les plafonds quotidiens restent indépendants.",
-          "Monthly usage is measured against this amount for every account on the plan. Daily limits are separate.")),
+        note(msg("Ce montant s’applique chaque mois à tous les comptes de l’offre.",
+          "This monthly allowance applies to every account on the plan.")),
         creditRates(seed, plan), margins, error, actions);
       units.addEventListener("input", () => { error.hidden = true; quote(); });
       quote();
@@ -1310,17 +1572,19 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     }
 
     function openPricing(seed, back, profileId) {
-      const caption = !profileId ? title : profileId === "new" ? msg("Ajouter un modèle", "Add a model")
-        : msg("Modifier le modèle", "Edit model");
+      const bird = birdRouteName(profileId);
+      const caption = bird || (!profileId ? title : profileId === "new" ? msg("Ajouter un modèle", "Add a model")
+        : msg("Modifier le modèle", "Edit model"));
       const { dlg, form, error, submit, actions, reject, showError, saving } = modal(caption, back);
-      const models = modelFields(seed);
+      const models = modelFields(seed, bird);
       const profile = profileId && models.selectProfile(profileId);
       const topup = amount("topup", seed.topup_cents / 100);
       const publish = h("input", { type: "checkbox", id: "cloud-publish", checked: seed.published });
       const plans = planFields(seed);
       const margins = marginPanel();
       const review = h("div", { class: "sub-cloud-review", hidden: true });
-      const scope = msg("Publier la grille met à jour les accès par forfait. Aucun paiement ne sera déclenché.",
+      const scope = bird ? msg("Ces tarifs ne changent ni le fournisseur sélectionné ni les forfaits.",
+        "These rates do not change the selected provider or plans.") : msg("Publier la grille met à jour les accès par forfait. Aucun paiement ne sera déclenché.",
         "Publishing updates model access by plan. No payment will be taken.");
       const topupField = label(msg("Recharge minimum (€ TTC)", "Minimum top-up (EUR incl. VAT)"), topup);
       const publishField = h("label", { class:"sub-cloud-toggle" },
@@ -1395,11 +1659,19 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
           publish.focus({ preventScroll: true });
           return;
         }
-        const confirmTitle = body.published ? msg("Publier les forfaits et tarifs sur la page À propos ?", "Publish plans and prices on the About page?")
+        const confirmTitle = bird && body.published ? msg("Publier ces tarifs ?", "Publish these rates?")
+          : body.published ? msg("Publier les forfaits et tarifs sur la page À propos ?", "Publish plans and prices on the About page?")
           : baseline.published ? msg("Retirer tous ces tarifs de la page À propos ?", "Remove all these prices from the About page?")
           : msg("Remplacer le brouillon ?", "Replace the draft?");
+        const selected = bird && body.models.find(m => m.id === profileId);
+        const description = selected ? [bird, msg("1 M de jetons", "1M tokens"),
+          msg("Entrée", "Input") + " · " + rateSummary(selected.cost_input_micros, selected.input_micros),
+          msg("Sortie", "Output") + " · " + rateSummary(selected.cost_output_micros, selected.output_micros),
+          selected.cached_input_micros && "Cache · " + rateSummary(selected.cost_cached_input_micros, selected.cached_input_micros),
+          !selected.enabled && msg("Tarif désactivé", "Rate disabled"),
+        ].filter(Boolean).join(" · ") : rates(body) + ". " + plans.summary(body.plans);
         if ((body.published || baseline.published || baseline !== seed) && !await askConfirm({
-          primary: true, title: confirmTitle, body: rates(body) + ". " + plans.summary(body.plans) + ". " + scope,
+          primary: true, title: confirmTitle, body: description + ". " + scope,
           ok: body.published ? msg("Publier", "Publish") : save,
         })) return;
         if (!current() || !dlg.open) return dlg.close();
@@ -1407,6 +1679,11 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         const r = await call(cloudPath, { method: "POST", body });
         saving(false);
         if (!current() || !dlg.open) return dlg.close();
+        if (r.status === 409 && bird) {
+          submit.disabled = true;
+          showError(changedRates);
+          return;
+        }
         if (r.status === 409) {
           submit.disabled = true;
           review.hidden = false;
@@ -1423,10 +1700,10 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         }
         dlg.close();
         render(p, profile ? profile.fields.id.value.trim() : true);
-        toast(profile ? msg("Modèle enregistré.", "Model saved.") : msg("Tarifs BirdCloud enregistrés.", "BirdCloud prices saved."));
+        toast(profile && !bird ? msg("Modèle enregistré.", "Model saved.") : msg("Tarifs BirdCloud enregistrés.", "BirdCloud prices saved."));
       };
       dlg.showModal();
-      if (profile) (profile.saved ? profile.fields.label : profile.fields.id).focus();
+      if (profile) (bird ? profile.fields.cost_input_micros : profile.saved ? profile.fields.label : profile.fields.id).focus();
     }
     load(false);
     return card;
@@ -1455,6 +1732,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       h("div", { class: "sub-row" }, [h("h4", { text: nameOf(p) }), h("span", { class: "sub-status " + p.status, text: status[p.status] })]),
       h("p", { class: "sub-price", text: price(p.price_cents) }),
       budgetSlots.get(p.id),
+      h("p", { class:"sub-note sub-workspace", text:workspace(p) }),
       modelSlots.get(p.id),
       h("div", { class: "sub-row" }, [note(p.id === "anon" ? msg("Sans compte", "No account needed") : count(p.members)),
         button(msg("Modifier", "Edit"), e => edit(e.currentTarget, p), "btn-outline", {
@@ -1464,5 +1742,6 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     dashboard.append(h("div", { class: "sub-cards" }, cards));
     return dashboard;
   }
-  return { dashboard, account, tracked: monthly, profiles: pricingLink => cloudPricing(false, pricingLink) };
+  return { dashboard, account, tracked: monthly, imagePrices,
+    profiles: (link, prices, configuration) => cloudPricing(false, link, prices, configuration) };
 }

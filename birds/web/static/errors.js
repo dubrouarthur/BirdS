@@ -24,6 +24,8 @@ export const planFeature = value =>
 
 // Hosted accounts cannot change the endpoint settings.
 export function errorText(code, t, mode = "", feature = "") {
+  if (code === "monthly_unavailable") return t("md.unavailable");
+  if (code === "monthly_limit_reached") return t("md.limit");
   if (code === "plan_restricted" && planFeature(feature)) return t(`error.plan_restricted.${feature}`);
   if (code === "internal") return t("error.internal");
   const hosted = mode === "server" || mode === "demo";

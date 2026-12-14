@@ -194,7 +194,7 @@ def _process(data, changes):
                         if len(texts) > 20_000 or size > _LIMIT:
                             raise OverflowError
                         if key in changes and changes[key] != value:
-                            pieces = office_text.divide(nodes, changes[key])
+                            pieces = office_text.divide_translation(nodes, value, changes[key])
                             edits.update((t, s) for t, s in zip(nodes, pieces, strict=True) if t.text != s)
                 if edits:
                     parts[path] = office_text.patch(raw, root, edits)
