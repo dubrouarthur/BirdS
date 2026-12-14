@@ -46,18 +46,23 @@ class Grant:
         return private_eligible(self.plan_id) or (self.paid and self.plan_id not in ("free", "anon", ""))
 
 
+def private_capacity(plan, *, addin=False) -> int:
+    """Concurrent private workspaces permitted by this plan, independent of fleet availability."""
+    if not private_eligible(plan, addin=addin):
+        return 0
+    limit = getattr(getattr(plan, "access", None), "sandbox_limit", None)
+    if limit is None:
+        limit = {"pro": 4, "max": 6}.get(plan.id, 2)
+    return limit if type(limit) is int and 1 <= limit <= 10 else 1
+
+
 def from_quota(member, usage, *, addin=False) -> Grant | None:
     """Use the same assignment snapshot as the atomic charge, even on a continuation."""
     plan = getattr(usage, "plan", None)
     uid = getattr(member, "id", None)
-    if not uid or not private_eligible(plan, addin=addin):
+    if not uid or not (limit := private_capacity(plan, addin=addin)):
         return None
     access = getattr(plan, "access", None)
-    limit = getattr(access, "sandbox_limit", None)
-    if limit is None:
-        limit = {"pro": 4, "max": 6}.get(plan.id, 2)
-    if type(limit) is not int or not 1 <= limit <= 10:
-        limit = 1
     return Grant(uid, plan.id, paid=plan.id not in _PRIVATE, limit=limit,
                  required=getattr(access, "sandbox", None) is True)
 

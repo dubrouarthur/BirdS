@@ -11,15 +11,15 @@ const pricing = {
   image_model: "birdimage",
   models: [
     {id: "bird35", min_plan: "free", label: "Bird35B"},
-    {id: "ext-oss-120b", min_plan: "plus", label: "GPT-OSS 120B", plan_ids: ["plus","pro","max"]},
-    {id: "ext-qwen35-397b", min_plan: "max", label: "Qwen3.5 397B", plan_ids: ["max"]},
+    {id: "ext-qwen35-397b", min_plan: "plus", label: "Qwen3.5 397B", plan_ids: ["plus","pro","max"]},
+    {id: "ext-oss-120b", min_plan: "pro", label: "GPT-OSS 120B", plan_ids: ["pro","max"]},
   ],
   plans: [
-    {id: "free", price_cents: 0, months: 1},
-    {id: "essential", price_cents: 100, months: 12},
-    {id: "plus", price_cents: 450, months: 1},
-    {id: "pro", price_cents: 1790, months: 1},
-    {id: "max", price_cents: 9500, months: 1},
+    {id: "free", price_cents: 0, months: 1, workspaces: 0, examples: {reports: 7}},
+    {id: "essential", price_cents: 100, months: 12, workspaces: 2, examples: {reports: 47, images: 8, edits: 5}},
+    {id: "plus", price_cents: 400, months: 1, workspaces: 2, examples: {reports: 240, images: 43, edits: 28}},
+    {id: "pro", price_cents: 1500, months: 1, workspaces: 4, examples: {reports: 1200, images: 216, edits: 144}},
+    {id: "max", price_cents: 8900, months: 1, workspaces: 6, examples: {reports: 8888, images: 1600, edits: 1066}},
   ],
 };
 async function check(browser, lang, width, colorScheme) {
@@ -76,7 +76,8 @@ async function check(browser, lang, width, colorScheme) {
   assert.ok(await specs.isHidden());
   assert.equal(await page.locator("#demo-h").innerText(), "BirdAgent");
   assert.match(await page.locator(".demo-home .section-sub").innerText(),
-    en ? /Excel.*reopens the workbook/ : /Excel.*rouvre le classeur/);
+    en ? /spreadsheet.*reopens the workbook/ : /tableur.*rouvre le classeur/);
+  assert.doesNotMatch(await page.locator(".demo-home").innerText(), /\b(?:Excel|Word|PowerPoint)\b/i);
   const sample = page.locator(".budget");
   assert.match(await page.locator(".sc-card-h code").innerText(), /=B2\/\$B\$5/);
   assert.deepEqual(await sample.locator("tbody tr").evaluateAll(rows => rows.map(row =>
@@ -97,7 +98,8 @@ async function check(browser, lang, width, colorScheme) {
   await open(setup);
   const installation = await page.locator(".where-foot").innerText();
   assert.match(installation, /Python[\s\S]*vLLM[\s\S]*Ollama[\s\S]*OpenAI/);
-  assert.match(installation, en ? /local Word, Excel and PowerPoint/ : /Word, Excel et PowerPoint locaux/);
+  assert.match(installation, en ? /local documents, spreadsheets and presentations/ :
+    /documents, des tableurs et des présentations en local/);
   assert.match(installation, en ? /does not include the Workshop or the agent’s browser/ : /n’inclut ni l’Atelier ni le navigateur/);
   await open(setup);
   const shortcut = page.locator(width === 360 || width === 1280 ? ".hero-copy .btn" : '.about-links a[href="' + anchor + '"]');
@@ -125,17 +127,20 @@ async function check(browser, lang, width, colorScheme) {
   const imageLabel = panel.locator("[data-image-model]");
   const included = panel.locator("[data-image-included]");
   const excluded = panel.locator("[data-image-excluded]");
-  assert.match(await panel.locator(".cloud-images").innerText(), en
-    ? /Image generation and editing.*all paid plans.*Essential/
-    : /Génération et retouche d’images.*dès Essentiel.*tous les forfaits payants/);
-  assert.match(await panel.locator(".cloud-image-reading").innerText(), en
-    ? /reading attached images depends on the chat model/ : /lecture des images jointes dépend du modèle de chat/);
   assert.match(await panel.innerText(), en
     ? /Each image you generate or edit also uses credits/
     : /Chaque image générée ou retouchée utilise aussi des crédits/);
   assert.equal(await imageLabel.innerText(), "birdimage + BirdCloud");
   const checkWidth = () => page.evaluate(() => Array.from(document.querySelectorAll(".where, .where *"))
     .filter(x => x.clientWidth && x.scrollWidth > x.clientWidth + 1).map(x => x.tagName + x.className));
+  // A stale mobile grid rule once put the estimate and the model link in
+  // the same cell. Both elements still individually fit their parent.
+  const collisions = () => panel.locator("[data-plan]").evaluateAll(cards => cards.flatMap(card => {
+    const boxes = [...card.children].map(el => el.getBoundingClientRect()).filter(r => r.width && r.height);
+    return boxes.some((a, i) => boxes.slice(i + 1).some(b =>
+      Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
+      Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1)) ? [card.dataset.plan] : [];
+  }));
   const models = pricing.models.map(model => model.label + " + BirdCloud");
   assert.equal(await panel.locator("[data-plan]").count(), 5);
   const checkPublic = async () => {
@@ -149,21 +154,60 @@ async function check(browser, lang, width, colorScheme) {
   assert.doesNotMatch(await page.locator("body").innerText(), /Bird(?:35)? (?:Factory|Full)/i);
   assert.equal(await picker.inputValue(), "plus");
   assert.deepEqual(await modelList.allInnerTexts(), models.slice(0, 2));
-  assert.match(await clean('[data-plan="essential"]'), en ? /€12/ : /12€/);
+  assert.equal(await clean('[data-plan="essential"] .cloud-price'), en ? "€12/year" : "12€/an");
+  assert.match(await clean('[data-plan="essential"] [data-schedule]'), en ? /€1\/month/ : /1€\/mois/);
   const prices = await panel.locator("[data-plan] [data-price]").allInnerTexts();
   assert.deepEqual(prices.map(price => price.replace(/\s/g, "")), en
-    ? ["€0", "€1", "€4.50", "€17.90", "€95"]
-    : ["0€", "1€", "4,50€", "17,90€", "95€"]);
-  assert.match(await picker.locator("option:checked").innerText(), en ? /€4\.50/ : /4,50\s*€/);
+    ? ["€0", "€12", "€4", "€15", "€89"]
+    : ["0€", "12€", "4€", "15€", "89€"]);
+  assert.match(await picker.locator("option:checked").innerText(), en ? /€4 \/ month/ : /4\s*€ \/ mois/);
   assert.doesNotMatch(await panel.innerText(), /0[,.]36|per million|million de jetons/i);
   assert.equal(await panel.locator("[data-rates] li").count(), 0);
+  const task = panel.locator("#cloud-task");
+  const basis = panel.locator("[data-basis]");
+  const method = panel.locator(".cloud-method");
+  assert.equal(await task.inputValue(), "reports");
+  assert.ok(await task.isVisible());
+  for (const key of ["images", "edits", "reports"]) {
+    await task.selectOption(key);
+    assert.equal(await picker.inputValue(), "plus");
+    assert.match(await basis.innerText(), en ? /full monthly allowance/ : /tout le forfait du mois/);
+    assert.equal(await panel.locator("[data-estimate]:visible").count(), 5);
+    const estimates = await panel.locator("[data-estimate]").allInnerTexts();
+    for (const [index, plan] of pricing.plans.entries()) {
+      const amount = plan.examples[key];
+      if (!amount) assert.equal(estimates[index], en ? "Not included" : "Non inclus");
+      else {
+        assert.match(estimates[index], /^≈/);
+        assert.equal(Number(estimates[index].replace(/\D/g, "")), amount);
+        const labels = en ? {reports:"summaries", images:"images", edits:"edits"} :
+          {reports:"synthèses", images:"images", edits:"retouches"};
+        assert.ok(estimates[index].endsWith(labels[key]));
+      }
+    }
+    await checkPublic();
+    assert.deepEqual(await checkWidth(), [], tag + key);
+    assert.deepEqual(await collisions(), [], tag + " overlap: " + key);
+  }
+  await open(method.locator("summary"));
+  assert.match(await method.innerText(), en ? /figures do not add up/ : /volumes ne s’additionnent pas/);
+  assert.doesNotMatch(await method.innerText(), /\d+\s*(?:crédits Bird|Bird credits)/i);
+  assert.deepEqual(await checkWidth(), [], tag + " assumptions");
+  await open(method.locator("summary"));
   assert.deepEqual(await checkWidth(), [], tag);
   if (shots) {
     const section = page.locator(".where");
-    await section.evaluate(el => window.scrollTo(0, window.scrollY + el.getBoundingClientRect().top - 100));
-    await section.screenshot({path: path.join(shots, tag + ".png")});
+    // Let the entire section fit below the sticky header, even on narrow screens.
+    const viewport = page.viewportSize();
+    try {
+      await page.setViewportSize({width, height: Math.ceil((await section.boundingBox()).height) + 200});
+      await section.evaluate(el => window.scrollTo({top: scrollY + el.getBoundingClientRect().top - 130, behavior:"instant"}));
+      await section.screenshot({path: path.join(shots, tag + ".png")});
+    } finally {
+      await page.setViewportSize(viewport);
+    }
   }
-  for (const [plan, limit] of [["free",1],["essential",1],["plus",2],["pro",2],["max",3]]) {
+  for (const [plan, limit] of [["free",1],["essential",1],["plus",2],["pro",3],["max",3]]) {
     if (plan === "free" || plan === "max") {
       const button = panel.locator('[data-plan="' + plan + '"] button');
       if (mobile) await button.tap();
@@ -181,6 +225,14 @@ async function check(browser, lang, width, colorScheme) {
         /Création et retouche incluses/);
     }
     const card = panel.locator('[data-plan="' + plan + '"]');
+    const workspace = panel.locator("#cloud-workspace");
+    const capacity = pricing.plans.find(p => p.id === plan).workspaces;
+    assert.ok(await workspace.isVisible());
+    if (capacity) {
+      assert.match(await workspace.innerText(), new RegExp(capacity + (en ? " private workspaces" : " ateliers privés")));
+      assert.equal(await card.locator("[data-workspace]").innerText(), capacity + (en ? " private workspaces" : " ateliers privés"));
+    } else assert.match(await workspace.innerText(), en ? /shared workspace/ : /atelier partagé/);
+    if (plan === "essential") assert.match(await picker.locator("option:checked").innerText(), en ? /€12 \/ year/ : /12\s*€ \/ an/);
     assert.equal(await card.locator("button").innerText(), (en ? "View " : "Voir ") + limit +
       (en ? " model" : " modèle") + (limit > 1 ? "s" : ""));
     assert.equal(await modelList.filter({hasText: "Bird35B"}).count(), 1);
@@ -192,21 +244,38 @@ async function check(browser, lang, width, colorScheme) {
   if (width === 360 || width === 1280) {
     // A model open to Plus and Max only must remain absent on Pro.
     const selective = {...pricing.models[1], plan_ids:["plus", "max"]};
-    reply = {json: {ok:true, pricing:{...pricing, models:[pricing.models[0], selective]}}};
+    const restricted = pricing.plans.map(p => {
+      if (p.id === "pro") return {...p, workspaces: 0, examples: {reports: 99}};
+      if (p.id === "plus") return {...p, workspaces: 1, examples: {reports: 1, images: 1}};
+      return p;
+    });
+    reply = {json: {ok:true, pricing:{...pricing, plans:restricted, models:[pricing.models[0], selective]}}};
     await page.reload();
     await panel.waitFor();
     for (const [plan, n] of [["plus",1],["pro",0],["max",1]]) {
       await picker.selectOption(plan);
       assert.equal(await modelList.filter({hasText:selective.label}).count(),n);
+      assert.equal(await included.isVisible(), plan !== "pro");
+      if (plan === "plus") {
+        assert.match(await included.innerText(), en ? /creation only/ : /Création uniquement/);
+        assert.equal(await panel.locator('[data-plan="plus"] [data-workspace]').innerText(),
+          en ? "1 private workspace" : "1 atelier privé");
+      }
+      if (plan === "pro") assert.match(await panel.locator("#cloud-workspace").innerText(),
+        en ? /shared workspace/ : /atelier partagé/);
     }
+    const basicPlans = pricing.plans.map(({id, price_cents, months}) => ({id, price_cents, months}));
     const {min_plan, ...defaultTier} = pricing.models[0];
     reply = { json: {ok: true, pricing: {
       ...pricing, topup_cents: 999,
       models: [{ ...defaultTier, input_micros: 780001, output_micros: 2500000 }],
-      plans: [...pricing.plans].reverse().map(p => p.id === "essential" ? {...p, price_cents: 199, usage_multiple: 17, credit_cents: 198765} : p)
+      plans: [...basicPlans].reverse().map(p => p.id === "essential" ? {...p, price_cents: 199, usage_multiple: 17, credit_cents: 198765} : p)
     }}};
     await page.reload();
     await panel.waitFor();
+    assert.ok(await task.isHidden());
+    assert.ok(await method.isHidden());
+    assert.equal(await panel.locator("[data-estimate]:visible,[data-workspace]:visible").count(), 0);
     await picker.selectOption("free");
     assert.deepEqual(await modelList.allInnerTexts(), ["Bird35B + BirdCloud"]);
     assert.match(await clean('[data-plan="essential"]'), /23[.,]88/);
@@ -218,7 +287,7 @@ async function check(browser, lang, width, colorScheme) {
       ...defaultTier, id: "custom-" + i, label: "Modèle métier " + i,
     }));
     const {image_model, ...legacy} = pricing;
-    reply = {json: {ok: true, pricing: {...legacy, models: many}}};
+    reply = {json: {ok: true, pricing: {...legacy, models: many, plans: basicPlans}}};
     await page.reload();
     await panel.waitFor();
     assert.equal(await modelList.count(), 32);
@@ -235,7 +304,7 @@ async function check(browser, lang, width, colorScheme) {
     await picker.selectOption("essential");
     assert.equal(await imageLabel.textContent(), "");
     assert.ok(await included.isVisible());
-    assert.doesNotMatch(await panel.innerText(), /private|unlimited|illimit[ée]/i);
+    assert.doesNotMatch(await panel.innerText(), /private\/model|private-name|unlimited|illimit[ée]/i);
     assert.deepEqual(await checkWidth(), []);
     const malformed = [
       { models: [] }, { models: [...many, pricing.models[0]] },
@@ -248,6 +317,12 @@ async function check(browser, lang, width, colorScheme) {
       { models: [{...pricing.models[0], plan_ids:[]}] },
       { plans: pricing.plans.map(p => ({...p, price_cents: 0})) },
       { plans: pricing.plans.map(p => ({...p, price_cents: -1})) },
+      { plans: pricing.plans.map(p => p.id === "free" ? {...p, workspaces: 1} : p) },
+      { plans: pricing.plans.map(p => p.id === "free" ? {...p, examples: {reports: 7, images: 1}} : p) },
+      { plans: pricing.plans.map(p => p.id === "plus" ? {...p, examples: {reports: -1}} : p) },
+      { plans: pricing.plans.map(p => p.id === "max" ? {...p, examples: {reports: 1, edits: 0}} : p) },
+      { plans: pricing.plans.map(p => p.id === "pro" ? {...p, workspaces: 11} : p) },
+      { plans: [...basicPlans.slice(0, 4), pricing.plans[4]] },
     ];
     for (reply of [
       { json: {ok: true, pricing: null} }, { status: 503, body: "Offline" }, { status: 404 },
@@ -270,7 +345,11 @@ async function check(browser, lang, width, colorScheme) {
       assert.ok(await topic.locator("h2").isHidden());
       await page.goto(view + "#" + id);
       await topic.locator("h2").waitFor({state: "visible"});
-      await open(topic.locator("summary"));
+      // Gallery images, the asynchronous price panel and deep-link scrolling
+      // can still shift a topic after the browser marks its heading visible.
+      const summary = topic.locator("summary");
+      await summary.evaluate(el => el.scrollIntoView({block:"center", behavior:"instant"}));
+      await open(summary);
       assert.ok(await topic.locator("h2").isHidden());
     }
     await page.reload();

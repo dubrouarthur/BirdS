@@ -26,7 +26,9 @@ L’[estimateur](../birds/web/image_costs.py) utilise en priorité l’en-tête 
 
 Les cinq dimensions demandées par Bird tiennent dans une unité. À prix public, 80 créations et 20 retouches d’une unité représentent 2,20 USD. Le tarif automatique repose sur ces montants en dollars et une parité de calcul de 1 USD pour 1 EUR. Les remises, crédits du compte, taxes ou différences de traitement du fournisseur demandent un rapprochement avec le relevé HF. Sans barème configuré, un autre modèle, hôte ou fournisseur laisse le tarif inconnu.
 
-Les tarifs automatiques historiques restent de **0,12 crédit par unité de création** et **0,18 crédit par unité de retouche**. La parité utilisée pour ces estimations reste à rapprocher du taux de change réel.
+Le tarif automatique de birdimage est de **0,05 crédit par unité de création** et **0,075 crédit par unité de retouche**. Le calcul multiplie le coût estimé par 2,5. Avec une TVA de 20 % et la parité de calcul ci-dessus, la marge brute indicative en recharge est de 52 % dans les deux cas. Le taux de change réel et les frais du fournisseur peuvent modifier cette marge.
+
+Le serveur transmet le débit de chaque tour dans `image_amount_micros`. Un prix saisi dans l’administration reste prioritaire, même s’il correspond à l’ancien tarif de 0,12 ou 0,18 crédit. Les anciens reçus qui omettent le débit conservent leur interprétation historique en base, avec un multiplicateur de 6.
 
 ## Tarifs configurables
 
@@ -44,10 +46,11 @@ Le [test du chat avec PostgreSQL](../tests/test_monthly_chat_image_sql.py) utili
 
 | Scénario testé | Coût fournisseur de l’image | Débit image | Débit total du tour |
 |---|---|---|---|
-| Création au tarif automatique | 0,02 € HT | 0,120000 crédit | 0,131520 crédit |
+| Création au tarif automatique | 0,02 € HT | 0,050000 crédit | 0,061520 crédit |
+| Création avec l’ancien tarif saisi dans l’administration | 0,02 € HT | 0,120000 crédit | 0,131520 crédit |
 | Création à perte | 0,02 € HT | 0,000001 crédit | 0,011521 crédit |
 
-Dans les deux cas, le test vérifie qu’un solde épuisé bloque la demande suivante avant tout nouvel appel. Relire le flux ou renvoyer le même reçu laisse le solde inchangé. Ces contrôles locaux ne confirment aucun déploiement.
+Pour chacun des trois tarifs, le test vérifie qu’un solde épuisé bloque la demande suivante avant tout nouvel appel. Relire le flux ou renvoyer le même reçu laisse le solde inchangé. Ces contrôles locaux ne confirment aucun déploiement.
 
 ## Mesure privée côté serveur
 

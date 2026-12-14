@@ -187,7 +187,7 @@ async function check(browser, lang, colorScheme) {
   assert.equal(await gallery.getAttribute("tabindex"), "0");
   assert.equal(await buttons.first().getAttribute("aria-disabled"), "true");
   const names = await gallery.locator(".bt-tag").allTextContents();
-  assert.equal(names[0], "PowerPoint");
+  assert.equal(names[0], english ? "Presentations" : "Présentations");
   for (const [i, title] of names.entries()) {
     if (i) await buttons.last().click();
     await page.waitForFunction(

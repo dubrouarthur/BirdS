@@ -801,6 +801,13 @@ def test_static_payload_budget():
         assert not {p.name for p in arena}.intersection(assets.static_graph(entry))
     assert "arena.css" not in (STATIC_DIR / "index.html").read_text()
     revisions |= arena
+    # Imported only when opening the KPI dashboard. CSV parsing and slide export stay server-side.
+    kpi = {STATIC_DIR / name for name in ("kpi.js", "kpi.css")}
+    assert sum(p.stat().st_size for p in kpi) < 24_000
+    for entry in ("app.js", *assets.ENGINE):
+        assert not {p.name for p in kpi}.intersection(assets.static_graph(entry))
+    assert "kpi.css" not in (STATIC_DIR / "index.html").read_text()
+    revisions |= kpi
     direct = {STATIC_DIR / name for name in ("doc-review.js", "doc-review.css", "native-editor.js", "native-order.js")}
     # The multi-selection controls are only loaded with the native editor.
     # Include the editor's undo/redo wiring in the same budget as the controls.

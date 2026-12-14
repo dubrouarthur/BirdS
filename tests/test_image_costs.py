@@ -180,6 +180,7 @@ def test_actual_meter_keeps_generation_separate_from_user_supplied_content(tmp_p
     rpc.assert_called_once()
     payload = rpc.call_args.args[1]["p"]
     assert payload["images"] == 1 and payload["image_unknown"] == 0 and payload["image_cost_micros"] == 20_000
+    assert payload["image_amount_micros"] == 50_000
     assert payload["prompt_tokens"] == 94 and payload["completion_tokens"] == 5
     assert "private-" not in repr(payload) and KEY not in repr(payload) and IG.BUILTIN.id not in repr(payload)
     assert "image_cost_micros" not in repr(c.step_info)
@@ -264,6 +265,21 @@ def test_configured_generation_and_edit_tariffs_follow_each_validated_output():
     assert "private" not in repr(row)
 
 
+@pytest.mark.parametrize(("configured", "expected"), [(False, 125_000), (True, 300_000)])
+def test_automatic_price_change_preserves_explicit_legacy_rates(configured, expected):
+    ep = IG.BUILTIN
+    if configured:
+        ep = replace(ep, cost_micros=20_000, price_micros=120_000,
+                     edit_cost_micros=30_000, edit_price_micros=180_000)
+    meter = ChatMeter("synthetic", "bird-35b")
+    for route in [IG.ImageRoute.of(ep), IG.ImageRoute.of(IG.edit_endpoint(ep), is_edit=True)]:
+        meter.observe_image(route, provider="fal-ai", width=1024, height=1024)
+    rows = []
+    meter.finish(lambda _, p: rows.append(p["p"]) or {"ok": True}, True)
+    row, = rows
+    assert (row["images"], row["image_cost_micros"], row["image_amount_micros"]) == (2, 50_000, expected)
+
+
 def test_same_image_model_does_not_inherit_the_wrong_operation_price():
     endpoint = replace(IG.BUILTIN, kind="openai_images", model="studio", cost_micros=10000, price_micros=89000)
     args = dict(provider="openai", width=1024, height=1024)
@@ -282,7 +298,9 @@ def test_admission_and_receipt_apply_the_same_explicit_price_per_megapixel(editi
     route = IG.ImageRoute.of(ep, is_edit=editing)
     args = dict(provider="fal-ai", width=2048, height=1024)
     auto = estimate_image_cost(route, **args)
-    assert auto.amount_micros == 6 * auto.cost_usd_micros == (360_000 if editing else 240_000)
+    assert auto.amount_micros == (150_000 if editing else 100_000)
+    assert 2 * auto.amount_micros == 5 * auto.cost_usd_micros
+    assert _image_amount(route, 2048, 1024) == auto.amount_micros
     # Never replace an explicit low price with a calculated margin or an automatic rate.
     priced = replace(route, **{cost_field: 20_001, price_field: price})
     assert _image_amount(priced, 2048, 1024) == 2 * price

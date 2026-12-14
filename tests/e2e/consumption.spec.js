@@ -21,6 +21,7 @@ async function monthly(browser, mobile, lang, colorScheme, managed, free = false
   const account = { email: "bird@example.test", tier: free ? "free" : "pro" };
   const quota = { plan:{ id:account.tier, tier:account.tier, name:free ? "Free" : "Premium", price_cents:free ? 0 : 1790 },
     messages: { used: 36, limit: 1000 }, agent: { used: 3, limit: 100 } };
+  if (mobile && !free) Object.assign(quota.plan, { id: "essential", name: "Essentiel", price_cents: lang === "en" ? 199 : 100 });
   const usage = { month: "2026-12", percent: 0.14, simulation: true, version: 3 };
   const images = { label: "birdimage", count: 3, enabled: true, percent: 0.08, incomplete: false,
     credit_cents: 50001, tokens: 90002 };
@@ -82,7 +83,11 @@ async function monthly(browser, mobile, lang, colorScheme, managed, free = false
   assert.match(text, /Estima/);
   assert.match(text, free ? /varies with the model|varie selon le modèle/ : /one monthly allowance|même forfait mensuel/);
   assert.equal(await panel.locator(".use-limits,.use-today,.use-details").count(), 0);
-  assert.match(await panel.locator(".use-price").innerText(), free ? /0/ : /17[,.]90/);
+  const en = lang === "en";
+  assert.equal(await panel.locator(".use-plan strong").innerText(),
+    free ? (en ? "Discovery" : "Découverte") : mobile ? (en ? "Essential" : "Essentiel") : "Premium");
+  assert.equal((await panel.locator(".use-price").innerText()).replace(/\s/g, ""),
+    free ? (en ? "€0/month" : "0€/mois") : mobile ? (en ? "€23.88/year" : "12€/an") : (en ? "€17.90/month" : "17,90€/mois"));
   assert.doesNotMatch(await panel.locator(".acct-usage").innerText(), /€/);
   assert.doesNotMatch(text, /36 (of|sur)|credits?|crédits?|tokens?|jetons?|50001|90002/i);
   assert.equal(await panel.getByRole("progressbar").count(), 1);
@@ -324,6 +329,7 @@ async function journey(browser, mobile, lang, colorScheme) {
     }
     browser = await chromium.launch({ executablePath: process.env.CHROME || process.env.BROWSER_PATH || undefined });
     await monthly(browser, true, "fr", "dark", false, true);
+    await monthly(browser, false, "en", "light", false, true);
     for (const mobile of [false, true]) {
       await monthly(browser, mobile, "fr", mobile ? "light" : "dark", false);
       await monthly(browser, mobile, "en", mobile ? "dark" : "light", mobile);

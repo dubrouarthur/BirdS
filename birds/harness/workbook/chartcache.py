@@ -21,10 +21,10 @@ _ABSOLUTE_CELL = r"\$[A-Za-z]{1,3}\$\d{1,7}"
 def _fields(part):
     # A linked chart or axis title has its own strRef, separate from the legend.
     for owner in (part, *part._axes.values()):
-        yield getattr(getattr(owner, "title", None), "tx", None), False
+        yield getattr(getattr(owner, "title", None), "tx", None), None
     for series in part.series:
         for attr in ("tx", "cat", "val", "xVal", "yVal", "bubbleSize"):
-            yield getattr(series, attr, None), attr == "cat"
+            yield getattr(series, attr, None), series if attr == "cat" else None
 
 
 def sources(wb):
@@ -34,11 +34,12 @@ def sources(wb):
             if getattr(chart, "pivotSource", None):
                 continue
             for part in chart._charts:
-                for source, categories in _fields(part):
-                    ref = getattr(source, "numRef", None) or getattr(source, "strRef", None)
+                for source, category_series in _fields(part):
+                    ref = (getattr(source, "numRef", None) or getattr(source, "strRef", None)
+                           or getattr(source, "multiLvlStrRef", None))
                     if not ref or not ref.f:
                         continue
-                    yield ws.title, source, ref, categories
+                    yield ws.title, source, ref, category_series
 
 
 def direct_area(expression, home=None):
@@ -84,13 +85,40 @@ def _source_area(book, home, ref):
 def clear_cache(ref):
     if hasattr(ref, "numCache"):
         ref.numCache = None
+    elif hasattr(ref, "multiLvlStrCache"):
+        ref.multiLvlStrCache = None
     else:
         ref.strCache = None
 
 
+def _vertical_categories(book, home, series, ref, area):
+    """Match the point count first. For a square range, follow the direction of the values."""
+    values = getattr(getattr(series, "val", None), "numRef", None)
+    if values and values.f:
+        span = _source_area(book, home, values)
+        if span and min(span.rows, span.cols) == 1:
+            if span.size not in (area.rows, area.cols):
+                return None
+            return span.size == area.rows if area.rows != area.cols else span.cols == 1
+    depth = len(ref.multiLvlStrCache.lvl) if ref.multiLvlStrCache else 0
+    if area.rows != area.cols and depth in (area.rows, area.cols):
+        return depth == area.cols
+    return None  # Keep the formula, not a guess at which labels belong to each point.
+
+
 def refresh(book) -> None:
-    """Refresh one-dimensional local ranges. Leave literals, pivot charts and external sources alone."""
-    from openpyxl.chart.data_source import NumData, NumVal, StrData, StrRef, StrVal
+    """Refresh local ranges. Leave literals, pivot charts and external sources alone."""
+    from openpyxl.chart.data_source import (
+        Level,
+        MultiLevelStrData,
+        MultiLevelStrRef,
+        NumData,
+        NumVal,
+        StrData,
+        StrRef,
+        StrVal,
+    )
+    from openpyxl.descriptors.nested import NestedInteger
     from openpyxl.drawing.spreadsheet_drawing import AbsoluteAnchor
     from openpyxl.utils.datetime import to_excel
     from openpyxl.utils.units import cm_to_EMU
@@ -119,17 +147,30 @@ def refresh(book) -> None:
     left = MAX_POINTS
     chars = MAX_LABEL_CHARS
 
-    def update(home, source, ref, categories):
+    class HierarchyCache(MultiLevelStrData):
+        # openpyxl 3.1.5 declares a scalar attribute, but OOXML requires <ptCount val="…"/>.
+        ptCount = NestedInteger(allow_none=True)
+        __elements__ = ("ptCount", "lvl")
+
+    def update(home, source, ref, category_series):
         nonlocal left, chars
+        hierarchy = isinstance(ref, MultiLevelStrRef)
+        if hierarchy:
+            # Correct openpyxl's reversed XML order only on this link, not on the shared class.
+            ref.__elements__ = ("f", "multiLvlStrCache")
         area = _source_area(book, home, ref)
-        if area is None or not area.sheet or not book.has_sheet(area.sheet) or min(area.cols, area.rows) != 1:
+        if area is None or not area.sheet or not book.has_sheet(area.sheet):
             return
         text = isinstance(ref, StrRef)
-        if not text:
+        if hierarchy:
+            vertical = _vertical_categories(book, home, category_series, ref, area)
+        elif min(area.cols, area.rows) != 1:
+            return
+        elif not text:
             fmt = getattr(ref.numCache, "formatCode", None)
         clear_cache(ref)
         # If any value is uncertain, omit this cache: a stale amount is worse than a pending recalculation.
-        if area.size > left:
+        if area.size > left or (hierarchy and vertical is None):
             return
         left -= area.size
         sheet = book.sheet_name(area.sheet)
@@ -147,8 +188,18 @@ def refresh(book) -> None:
                 if chars < 0:
                     return
             points.append((i, v))
+        if hierarchy:
+            depth, count = (area.cols, area.rows) if vertical else (area.rows, area.cols)
+            levels = [Level() for _ in range(depth)]
+            for i, v in points:
+                row, col = divmod(i, area.cols)
+                point, level = (row, col) if vertical else (col, row)
+                levels[level].pt.append(StrVal(idx=point, v=str(v)))
+            # Spreadsheet columns run from parent to child, OOXML levels start at the leaves.
+            ref.multiLvlStrCache = HierarchyCache(ptCount=count, lvl=levels[::-1])
+            return
         # Openpyxl set_categories() writes a numRef even for a column of month or place names.
-        if categories and not text and any(isinstance(v, str) for _, v in points):
+        if category_series is not None and not text and any(isinstance(v, str) for _, v in points):
             source.strRef = ref = StrRef(f=ref.f)
             source.numRef = None
             text = True
@@ -159,5 +210,5 @@ def refresh(book) -> None:
                                    pt=[NumVal(idx=i, v=v) for i, v in points
                                        if isinstance(v, int | float) and math.isfinite(v)])
 
-    for home, source, ref, categories in sources(book.wb):
-        update(home, source, ref, categories)
+    for home, source, ref, category_series in sources(book.wb):
+        update(home, source, ref, category_series)

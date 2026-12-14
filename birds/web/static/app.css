@@ -1,9 +1,7 @@
-/* Bird — self-hosted brand type (DM Sans, Plus Jakarta Sans; static/type/), no external resource.
-   Logical properties throughout (inline/block), so the layout mirrors correctly in RTL. */
+/* Bird uses inline/block properties for RTL. */
 
-/* Reserve green for environmental impact and blue for interaction. See docs/CHAT_LAYOUT.md for the chat layout and audit notes. */
-/* Brand type (design system): DM Sans for text, Plus Jakarta Sans for display; self-hosted variable woff2
-   (static/type/, SIL OFL 1.1), latin + latin-ext only, swapped in when ready. */
+/* Green for impact, blue for actions. See docs/CHAT_LAYOUT.md. */
+/* Local variable fonts in static/type/ (SIL OFL 1.1). DM Sans for text, Plus Jakarta Sans for display. */
 @font-face {
   font-family: "DM Sans";
   font-style: normal;
@@ -326,8 +324,7 @@ html {
   block-size: 100%;
   overflow: hidden; /* its own value: the body's clip below is not handed to the window */
 }
-/* the window never scrolls (a stray scrollIntoView or an off-screen sr-only heading moved the header and the dock
-   off screen): the body is the frame and clips, and only #scroll and the panels scroll */
+/* Keep window scroll locked so scrollIntoView cannot displace the header or dock. Only #scroll and panels scroll. */
 body {
   position: relative;
   margin: 0;
@@ -606,7 +603,18 @@ html[data-side="closed"] body:not(.side-open) .side {
 .side-close {
   display: none;
 }
-/* the sidebar's rows (as ChatGPT): 36 px, 8 px radius, a neutral grey on hover and for the open conversation */
+#btn-new {
+  border-radius: var(--radius);
+  font-weight: 600;
+  box-shadow: var(--shadow);
+}
+#btn-new:not(:hover,:active) {
+  border-color: var(--line);
+  background: var(--surface);
+}
+#btn-new .icon, .conv.is-current .conv-more {
+  color: var(--accent);
+}
 .btn-new,
 .btn-nav {
   justify-content: flex-start;
@@ -679,9 +687,10 @@ html[data-first] #btn-new {
   background: var(--hover);
 }
 .conv.is-current {
-  background: var(--selected);
+  background: color-mix(in srgb, var(--accent) 10%, var(--side));
 }
 .conv.is-current .conv-title {
+  font-weight: 600;
   color: var(--ink);
 }
 .conv-open {
@@ -846,8 +855,7 @@ html[data-first] #btn-new {
 }
 
 /* — empty state (hero: see « first impression ») */
-/* a stored conversation opens (theme.js marks it before the first paint): no hero shown first, then replaced by its
-   turns once they are drawn (app.js init) */
+/* theme.js hides the hero before app.js restores an existing thread. */
 html[data-restoring] #empty {
   visibility: hidden;
 }
@@ -951,6 +959,10 @@ html[data-restoring] #empty {
      its height + 16 px, measured by app.js (a ResizeObserver on the dock, --thread-pad) */
   padding-block-end: max(56px, var(--thread-pad, 56px));
 }
+@media (max-width: 480px) and (hover: none) {
+  .conversation { gap: 16px; }
+  .conversation .turn-bird { gap: 8px; }
+}
 /* a new exchange starts a little further from the answer before it than the answer from its question */
 .conversation > .turn-bird + .turn-user {
   margin-block-start: 12px;
@@ -988,7 +1000,8 @@ html[data-restoring] #empty {
   min-inline-size: 0;
   padding: 10px 16px;
   border-radius: 20px;
-  background: var(--user-bg);
+  border-end-end-radius: 7px;
+  background: color-mix(in srgb, var(--accent) 5%, var(--user-bg));
 }
 .bubble-text {
   white-space: pre-wrap;
@@ -1032,8 +1045,7 @@ html[data-restoring] #empty {
   align-items: center;
   gap: 8px;
 }
-/* no « [logo] Bird » above each answer (C9): the heading stays for screen readers and the outline, out of the
-   layout (an AI Studio agent keeps its visible byline: it names who answers) */
+/* C9. Keep answer headings accessible. Only Studio agents need a visible byline. */
 .byline.byline-quiet {
   position: absolute;
   inline-size: 1px;
@@ -1253,8 +1265,7 @@ details[open] > summary > .chev {
   font-weight: 600;
   font-size: 0.92rem;
 }
-/* a rung of the retry ladder (persist.py): « nouvel essai · orthographe corrigée », in the step's title: it wraps
-   under the name on a narrow screen and is cut only past the line (the title says it in full) */
+/* Retry steps (persist.py) wrap under the name. The title keeps the full copy. */
 .badge-ladder {
   align-self: center;
   min-inline-size: 0;
@@ -1263,11 +1274,9 @@ details[open] > summary > .chev {
   text-overflow: ellipsis;
   display: inline-block;
 }
-/* on a phone the step's name keeps its line: the « contenu suspect » badge shrinks to its icon (the warning
-   inside the step says it in full) */
+/* On phones the warning badge becomes an icon. Its full text remains in the step. */
 @media (max-width: 640px) {
-  /* a step's row keeps its name, duration and chevron on screen at 360 px: the provider badge gives way first (cut
-     with « … », whole in its title and for screen readers), « automatique » is kept for screen readers only */
+  /* At 360 px truncate the provider first. Keep its full name and automatic status accessible. */
   .step-box > summary > .step-title {
     flex: 1 1 auto;
   }
@@ -2010,8 +2019,7 @@ details[open] > summary > .chev {
   white-space: pre-wrap;
   font-size: 0.96rem;
 }
-/* the recipient line: what is known, then a quiet dashed hint for what is still to add. Plain inline text, so
-   « À » stays at the head of the first line and long addresses wrap after it instead of dropping below it */
+/* Keep « À » inline with the first recipient so long addresses wrap naturally. */
 .email-to {
   line-height: 1.7;
   overflow-wrap: anywhere;
@@ -2606,8 +2614,7 @@ details[open] > summary > .chev {
 .web-image:hover .web-image-title {
   text-decoration: underline;
 }
-/* the credit a free licence asks for, shown whole (author, licence, bank): on a 128 px phone tile one line with
-   an ellipsis kept only the author */
+/* Even on narrow cards show the complete author, licence and source. */
 .web-image-credit {
   margin: 4px 0 0;
   color: var(--muted);
@@ -2670,8 +2677,7 @@ details[open] > summary > .chev {
   max-inline-size: 62ch;
   overflow-wrap: anywhere;
 }
-/* the actions on their own row under the text, aligned with it: the sentence reads at full width (with three
-   buttons beside it, it was squeezed into a narrow column) */
+/* Give the text full width and put its actions below. */
 .notice-actions {
   display: flex;
   flex-wrap: wrap;
@@ -2687,8 +2693,7 @@ details[open] > summary > .chev {
   background: var(--danger-bg);
   color: var(--danger-ink);
 }
-/* the card's red ink stays off its buttons; a primary keeps its own ink (« Passer sur Bird local » after a 429 read
-   black on black in light, white on white in dark: e2e pass of 03/12/2026) */
+/* Keep button contrast independent of error text, including the 429 primary action. */
 .notice-error .btn:not(.btn-primary) {
   color: var(--ink);
 }
@@ -3215,14 +3220,12 @@ details[open] > summary > .chev {
   inset: -4px;
   border-radius: 50%;
 }
-/* the message box (as ChatGPT): a calm hairline, a soft shadow, 24 px radius; focus darkens the line only (the
-   keyboard ring stays on the buttons inside) */
+/* Focus darkens the composer border. Its buttons retain their keyboard rings. */
 .composer {
   border: 1px solid var(--line-strong);
   border-radius: 24px;
   background: var(--surface);
-  box-shadow: var(--shadow);
-  transition: border-color 0.15s;
+  box-shadow: var(--shadow-lg);
 }
 .composer:hover,
 .composer:focus-within {
@@ -3441,8 +3444,7 @@ details[open] > summary > .chev {
     display: none;
   }
 }
-/* a phone with its keyboard up: the line of a long message's count is taken from the message box, never from the
-   conversation above it */
+/* With the keyboard open the counter uses composer space, preserving thread height. */
 @media (max-width: 640px) and (max-height: 480px) {
   .composer:has(.composer-count:not([hidden])) > textarea {
     max-block-size: calc(var(--vvh, 100dvh) * 0.28 - 19px);
@@ -3465,11 +3467,9 @@ details[open] > summary > .chev {
     display: none;
   }
 }
-/* keyboard up on a landscape phone (about 160 px left): no header, and the message box sits beside its buttons, so
-   the running team (its chip and current lane) stays in view while typing */
+/* In landscape, hide the header and put actions beside the input to keep the team visible. */
 @media (max-height: 300px) {
-  /* only while the soft keyboard is open (app.js trackViewport: html.kb-open); a 300-400 % browser zoom keeps
-     a header, or Conversations and New chat were out of reach (WCAG 1.4.10) */
+  /* Only with html.kb-open (trackViewport). At 300–400% zoom keep navigation reachable (WCAG 1.4.10). */
   html.kb-open .top {
     display: none;
   }
@@ -3561,8 +3561,7 @@ details[open] > summary > .chev {
     align-items: center;
     min-block-size: 44px;
   }
-  /* a source footer stays a line of text (no 44 px band between its lines, no « · » left at a line's end: audit 4):
-     only the tap area of each link grows, around the words */
+  /* Enlarge source-link tap areas without changing the line height or orphaning separators. */
   .widget-source a {
     position: relative;
   }
@@ -3925,8 +3924,7 @@ details[open] > summary > .chev {
 .field select:focus-visible {
   border-color: var(--accent);
 }
-/* the app's own select: the chevron drawn in the muted ink (two gradients: no image request, no data: URL under the
-   CSP), 12 px from the edge, as the model menu */
+/* A gradient chevron avoids a network request or data URL under CSP. */
 .field select {
   appearance: none;
   padding-inline-end: 36px;
@@ -3965,8 +3963,7 @@ details[open] > summary > .chev {
     transition: none;
   }
 }
-/* Windows High Contrast: the switch keeps a track, a knob and its state in system colours (its gradients and
-   background would be dropped); a select gets the system's own arrow back */
+/* In Windows High Contrast restore native select arrows and use system colours for switch states. */
 @media (forced-colors: active) {
   .check input[type="checkbox"] {
     forced-color-adjust: none;
@@ -4306,8 +4303,7 @@ kbd {
   .stat-wide {
     grid-column: 1 / -1;
   }
-  /* phone top bar: menu, title, then two plain icons like the pencil. The model chip (a bare dot on a phone,
-     it only opened Settings, which the menu already has) is left out; the footprint is a quiet leaf. */
+  /* On phones keep the menu, title and two icons. The menu already provides Settings. */
   #btn-model {
     display: none;
   }
@@ -4327,8 +4323,7 @@ kbd {
   .composer-row {
     justify-content: flex-start;
   }
-  /* a long message's count has its own line above the buttons (beside Send it had 50 to 80 px: two lines, the
-     second one cut, 09/12/2026) */
+  /* Reserve a separate line above actions for a long message’s count. */
   .composer-row:has(> .composer-count:not([hidden])) {
     flex-wrap: wrap;
   }
@@ -4525,9 +4520,7 @@ kbd {
 .about-energy-lead {
   font-weight: 600;
 }
-/* « Bird dans mon entreprise » (company.js) : un titre fort, six atouts en grille (1 colonne au téléphone, 2 dès que
-   la carte fait 34 rem), trois étapes, trois cas à essayer (les puces de l'accueil), un seul bouton. Tailles fixes,
-   aucune animation : rien ne bouge à l'arrivée. */
+/* « Bird dans mon entreprise » (company.js). Static grid, two columns from 34 rem. */
 .biz {
   container-type: inline-size;
   gap: var(--sp-5);
@@ -4637,7 +4630,7 @@ kbd {
   }
 }
 
-/* ============================================================ attachments: composer tray, cards, drop zone */
+/* ============================================================ attachments */
 .composer {
   position: relative;
 }
@@ -4744,8 +4737,7 @@ button.att-card {
 .att-status {
   font-weight: 600;
 }
-/* « 8 octets · prêt »: the same separator as « CSV · 8 octets » (the status sat 11 px off, with a pill's padding
-   it no longer had) */
+/* Align the size and readiness separators. */
 .att-status::before {
   content: "\00a0· ";
   font-weight: 400;
@@ -5220,7 +5212,7 @@ body.is-page-drop .page-drop {
   gap: 6px;
 }
 
-/* ============================================================ steps, live line, retry, export */
+/* ==== steps, live line, retry, export */
 .step-repairs {
   display: flex;
   align-items: center;
@@ -5400,8 +5392,7 @@ body.is-page-drop .page-drop {
 .md-small table {
   font-size: 0.78rem;
 }
-/* Carlito (SIL OFL, fonts/OFL.txt): Calibri's metric twin, served from this site so a slide, a page or a sheet
-   breaks its lines where the file does on every device, with or without Office installed */
+/* Local Carlito (SIL OFL, fonts/OFL.txt) preserves Calibri line breaks on devices without Office. */
 @font-face {
   font-family: Carlito;
   font-style: normal;
@@ -5416,15 +5407,13 @@ body.is-page-drop .page-drop {
   font-display: swap;
   src: local("Carlito Bold"), local("Carlito-Bold"), url("fonts/carlito-bold.woff2") format("woff2");
 }
-/* Previews drawn from the written file. The slide, the page and the sheet keep the file's own colours (white,
-   navy, blue) in both themes: they are the document; only the frame around them follows the theme. */
+/* Only the preview frame follows the UI theme. Preserve the document’s own colours. */
 .file-card.file-slides .card-preview > :not(summary),
 .file-card.file-document .card-preview > :not(summary) {
   margin: 0 10px 12px;
 }
 /* a deck gets the room of a real slide: up to 860 px, wider than the text column when the window allows */
-/* ...and no taller than the window: header, stage, controls and filmstrip fit between the top bar and the
-   composer (about 270 px of chrome around the stage, plus the bars of the page) */
+/* Reserve 270 px and the page bars so controls and filmstrip remain visible. */
 .file-card.file-slides {
   --deck-w: min(860px, max(20rem, (100dvh - 470px) * 16 / 9));
 }
@@ -5627,8 +5616,7 @@ body.is-page-drop .page-drop {
 .deck-rotate {
   display: none;
 }
-/* phone or short window: the full-screen view takes the whole screen, edge to edge, on black; the slide is as
-   wide as the screen allows (never smaller than in the chat) */
+/* Edge-to-edge preview on phones and short windows. Keep slides at least as wide as in chat. */
 @media (max-width: 700px), (max-height: 500px) {
   .deck-dialog {
     position: fixed;
@@ -6241,8 +6229,7 @@ ol.a4-list > li::before {
   .field textarea {
     font-size: max(16px, 1rem);
   }
-  /* Réglages and the pages: fields and outlined buttons at 44 px; disclosures (« Voir les données », « Réflexion »,
-     « Avancé ») too (UX audit 03/12/2026) */
+  /* UX audit. Settings controls and disclosures need 44 px tap targets. */
   .field input,
   .field select,
   .view .btn-outline,
@@ -6265,7 +6252,7 @@ ol.a4-list > li::before {
     margin-block-end: 1.6em;
   }
 }
-/* ================================================================== rich answer text (markdown.js, richcode.js) */
+/* ==== rich answer text (markdown.js, richcode.js) */
 /* namespaced md-*, code-*, tk-*; tokens first, light then dark */
 :root {
   --code-bg: #f7f6f1;
@@ -6792,8 +6779,7 @@ ol.a4-list > li::before {
   background: var(--best-bg);
   font-weight: 600;
 }
-/* a wide table that scrolls: the scroll shadows of .table-wrap say so; no fading mask, which faded its sticky
-   toolbar (« Excel ») and its border too (UX audit 03/12/2026) */
+/* Use scroll shadows instead of a mask to keep the sticky Excel toolbar legible. */
 @media (max-width: 560px) {
   .md .md-table--wide th,
   .md .md-table--wide td {
@@ -6927,9 +6913,7 @@ ol.a4-list > li::before {
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  /* one row for every block on phones: language, check mark, file name (ellipsed) on the left, icon tools on the
-     right. The check sits right after the language it qualifies, as an icon chip (its words stay for screen
-     readers and in the tooltip). */
+  /* On phones keep language, status, filename and tools on one row. The status icon retains its accessible label. */
   .md .code-block .code-head {
     flex-wrap: nowrap;
     padding-inline-start: 12px;
@@ -6985,8 +6969,7 @@ ol.a4-list > li::before {
   font-size: inherit;
   line-height: inherit;
 }
-/* Every block has the same small gutter, numbered once it is long: the text never moves when numbers appear
-   (while streaming, or between a short and a long block stacked one under another). */
+/* Reserve the gutter so code stays put when line numbers appear during streaming. */
 .code-block {
   --ln-gut: 26px;
 }
@@ -7253,15 +7236,13 @@ ol.a4-list > li::before {
 .map-frame.is-broken .map-unavailable {
   display: flex;
 }
-/* no tiles: the pins keep their places on the plain background (their positions come from the tool), « Carte
-   indisponible » sits at the bottom with « Réessayer », and zooming an image that is not there is not offered */
+/* Keep pin positions when tiles fail. Offer retry and hide zoom. */
 .map-frame.is-broken .map-zoom-in,
 .map-frame.is-broken .map-zoom-out,
 .map-frame.is-broken .map-attr {
   display: none;
 }
-/* a route's line over the static map (route.js, drawn by mapFrame): percent space of the frame, constant stroke
-   width whatever the frame's size. The tiles stay light in both themes: 4.6:1 on OSM, a white casing over roads. */
+/* route.js mapFrame uses relative coordinates and a fixed stroke. White casing keeps contrast on OSM (4.6:1). */
 .map-line {
   --map-line: #1e5bd8;
   --map-line-case: #ffffff;
@@ -7392,8 +7373,7 @@ ol.a4-list > li::before {
   box-shadow: 0 0 0 2px #fff, 0 1px 4px rgb(0 0 0 / 0.35);
   box-sizing: border-box;
 }
-/* the credit is burnt into the image (birds/web/mapimg.py): this link, the same words, is for screen readers and
-   the keyboard only, shown when focused (it was a second « © OpenStreetMap contributors » on the map) */
+/* mapimg.py embeds attribution. Show the accessible duplicate link on keyboard focus. */
 .map-attr {
   position: absolute;
   inset-inline-start: 6px;
@@ -8500,9 +8480,7 @@ span.wx-tile {
 :root[data-theme="dark"] .map-img {
   filter: brightness(0.85) contrast(1.05);
 }
-/* ==================================================================== open data (static/opendata.js) ===
-   calendar, entity, tenders, papers, commune cards and the source line of a statistics chart. Colours come from
-   the theme tokens only, so light and dark follow the rest of the app. */
+/* ==== Open data (opendata.js). Cards and chart sources use theme tokens. */
 .od-head {
   display: grid;
   gap: 2px;
@@ -8866,7 +8844,9 @@ span.wx-tile {
   padding-block-start: clamp(4px, 5vh, 56px);
   text-align: center;
 }
-/* no halo behind the mark (design system: no glow); whitespace carries the screen */
+.brand .mark path:nth-child(2), .fi-mark .mark-wing-back {
+  fill: var(--accent);
+}
 .fi-mark {
   display: block;
   inline-size: 64px;
@@ -8913,8 +8893,7 @@ span.wx-tile {
     border-color 0.15s,
     background-color 0.15s;
 }
-/* a large screen: every card's text starts at the same height in its row (a shorter description was centred); a
-   phone centres every card's single line (below) */
+/* Align card text to the top on desktop and centre single-line cards on phones. */
 @media (min-width: 521px) {
   .starter:not(.is-featured) {
     align-items: flex-start;
@@ -8979,8 +8958,7 @@ span.wx-tile {
     --wr: -16deg;
     --ws: 0.6;
   }
-  /* the page's entrance (--dur-3): every card is in place within 0.6 s (it took a second, cards still faded at
-     700 ms on a phone) */
+  /* Complete the entrance sequence within 0.6 s (--dur-3). */
   .starters li {
     animation: fi-rise var(--dur-3) var(--ease-out) both;
     animation-delay: calc(0.1s + var(--i, 0) * 0.03s);
@@ -9062,8 +9040,7 @@ span.wx-tile {
   display: none;
 }
 /* an empty chat and the pages show no top title (HOME-06): its words stay for screen readers (a sr-only span) */
-/* a page (Réglages, Empreinte, Studio): one way out, the back arrow on a phone; on a large screen the sidebar is
-   there, so the back arrow only shows while it is closed */
+/* Show Back for full pages only while the sidebar is hidden. */
 @media (max-width: 900px) {
   .top.is-page #btn-menu {
     display: none;
@@ -9074,8 +9051,7 @@ span.wx-tile {
     display: none;
   }
 }
-/* a phone or a tablet in the Studio's workspace: its own bar is the only header (as Claude's and ChatGPT's editors);
-   this one would only hold the « new chat » pencil there, its back arrow giving way to the Studio's own */
+/* On narrow screens Studio’s own toolbar already provides navigation. */
 @media (max-width: 900px) {
   .app:has(#view-studio:not([hidden]) [data-sd-ws]) .top > :not(#top-title) {
     display: none;
@@ -9191,8 +9167,7 @@ span.wx-tile {
 .w-kicker i {
   display: none;
 }
-/* the energy drawing of the site, compact and centred above the title: three sources in a slight arc, short links
-   converging on the Bird mark in its tile (phones keep the sheet short: hidden there) */
+/* The energy illustration above the title is hidden on phones to keep the sheet short. */
 .w-energy {
   display: block;
   inline-size: 264px;
@@ -9358,9 +9333,7 @@ span.wx-tile {
     animation: none;
   }
 }
-/* ==================================================================== footprint.js (begin)
-   The answer's impact inside the receipt, the Empreinte page's totals, comparison and « why small models » story.
-   Owned by footprint.js; colours come from the tokens above (the green stays the footprint's semantic colour). */
+/* ==== footprint.js (begin). Receipt impact, totals, comparison and small models. */
 :root {
   --fp-fr-blue: #1f4fbf;
   --fp-fr-red: #d6403a;
@@ -9677,8 +9650,7 @@ span.wx-tile {
   font: inherit;
   color: inherit;
 }
-/* the page's three folds (« Tous les chiffres », « Pourquoi les petits modèles », « Méthode et sources »): one
-   disclosure style, a hairline above, the chevron on the left, the same weight */
+/* Use one disclosure style for all three sections. */
 .fp-fold {
   padding-block-start: 4px;
   border-block-start: 1px solid var(--line);
@@ -9943,7 +9915,7 @@ span.wx-tile {
   gap: 6px;
   white-space: nowrap;
 }
-/* ==================================================================== footprint.js (end) */
+/* ==== footprint.js (end) */
 /* — task plan (plan.js, w1-harness) */
 .tplan-wrap {
   display: grid;
@@ -10265,7 +10237,7 @@ span.wx-tile {
   border-color: var(--control-line);
   background: var(--hover);
 }
-/* ==================================================================== end open data ===================== */
+/* ==== end open data ==== */
 .place-copy {
   padding: 0;
   border: 0;
@@ -10345,8 +10317,7 @@ span.wx-tile {
   inset: 0;
   z-index: 60;
   grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
-  /* title, then up to four optional lines (links, route, visit order, missing addresses), the list, the source:
-     the list alone takes the free height, whatever lines are drawn (no gap: empty rows take no room) */
+  /* Only the list fills free height. Optional empty rows collapse. */
   grid-template-rows: auto auto auto auto auto minmax(0, 1fr) auto;
   align-content: start;
   gap: 0 18px;
@@ -10666,8 +10637,7 @@ span.wx-tile {
 .editor-down .icon {
   transform: rotate(90deg);
 }
-/* ==================================================================== data analysis (datakit.js, charts2.js)
-   Section owned by the data-analysis module: richer charts (spec v2) and the data card. Tokens only. */
+/* ==== Data analysis (datakit.js, charts2.js). Chart v2 and data card. */
 .c2-card {
   container-type: inline-size;
 }
@@ -11459,9 +11429,8 @@ span.wx-tile {
     outline: 2px solid Highlight;
   }
 }
-/* ==================================================================== end of data analysis section */
-/* ==================================================================== data analysis: « Modifier le graphique »
-   The 2-3 edits under the asked chart, the version badge and the compact card of a follow-up. Tokens only. */
+/* ==== end of data analysis section */
+/* ==== Data analysis. Chart edits, version badge and follow-up card. */
 .dk-next {
   display: grid;
   gap: 8px;
@@ -11510,8 +11479,7 @@ span.wx-tile {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-/* « Méthode »: the formula, the filters and the rows used, under the result; the question Bird asks instead of
-   guessing a column. Tokens only. */
+/* « Méthode » shows formula, filters and rows. Ask about ambiguous columns. */
 .dk-method {
   margin: 0;
   padding: 8px 12px;
@@ -11594,7 +11562,7 @@ span.wx-tile {
     transition: none;
   }
 }
-/* ==================================================================== end of « Modifier le graphique » */
+/* ==== end of « Modifier le graphique » */
 /* Home, model state and errors (lot 1). */
 
 /* ---- home: one title, one promise (HOME-03); the starters' heading carries what Bird makes */
@@ -11680,8 +11648,7 @@ span.wx-tile {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
   }
-  /* the two leading cards side by side (site, then presentation): one row less, so the whole grid — « Plus
-     d'outils » and Bird local included — stays above the message box at 360 × 740 */
+  /* Pair leading cards to fit the grid above the composer at 360 × 740. */
   .starters > li,
   .starters > li.is-featured {
     grid-column: auto;
@@ -11691,8 +11658,7 @@ span.wx-tile {
   .starters > li:last-child:nth-child(odd) {
     grid-column: 1 / -1;
   }
-  /* every card the same row layout, centred: the featured ones too (they kept their column, title at the top, and
-     « Brief du matin » sat 7 px above « Document » in the same row) */
+  /* Centre every card in the row, including featured ones. */
   .starter,
   .starter.is-featured {
     display: flex;
@@ -11962,9 +11928,7 @@ span.wx-tile {
     margin: auto 0 0;
     border-radius: var(--radius-l) var(--radius-l) 0 0;
   }
-  /* the sheet holds without scrolling: a shorter title, the values on one line each, the actions in a row. The three
-     values keep their descriptions (« installer où vous voulez, sur des sources d'énergie variées » is the brand's
-     lead message); the starter buttons go, since the same starters stand as tiles on the home right behind */
+  /* Fit the welcome sheet by keeping descriptions and omitting starters already on Home. */
   .welcome .w-title {
     font-size: 1.5rem;
   }
@@ -11977,8 +11941,7 @@ span.wx-tile {
   .w-value span:last-child {
     font-size: 0.8rem;
   }
-  /* « Commencer » never below the fold: the actions hold the bottom of the sheet while the rest scrolls (it was
-     28 px under the screen at 360 × 740, « En savoir plus » cut in half) */
+  /* Pin « Commencer » to the bottom of the sheet while its contents scroll. */
   .w-actions {
     position: sticky;
     inset-block-end: 0;
@@ -11992,7 +11955,7 @@ span.wx-tile {
     font-size: 0.9rem;
   }
 }
-/* ==================================================================== end of lot 1 */
+/* ==== end of lot 1 */
 
 /* ---- UX lot 3: a touch screen without a keyboard has no use for the keyboard shortcuts entry of the menu */
 @media (hover: none) and (pointer: coarse) {
@@ -12160,8 +12123,7 @@ span.wx-tile {
 .toasts {
   inset-block: auto calc(20px + var(--safe-b));
 }
-/* with the message box (the chat): under the top bar at every width (C4), never over the answer being read at the
-   bottom of the thread nor over the box itself */
+/* C4. Keep notifications below the top bar and clear of replies and composer. */
 body:has(#dock:not([hidden])) .toasts {
   inset-block: calc(64px + var(--safe-t, 0px)) auto;
 }
@@ -12350,7 +12312,7 @@ body:has(#dock:not([hidden])) .toasts {
   }
 }
 
-/* ==================================================================== chat audit 4 (2026-12-03) */
+/* ==== chat audit 4 (2026-12-03) */
 /* a common laptop (1280 × 800): the « Bird local » line ends above the message box, never half under it */
 @media (min-width: 900px) and (max-height: 860px) {
   .local-strip {
@@ -12530,8 +12492,7 @@ html.acct-walled #empty .empty-title {
   }
 }
 @media (max-width: 520px) {
-  /* Bird local on a phone's home screen: the icon stays beside its sentence (it sat alone on a line), the action
-     under them, and the block keeps clear of the message box */
+  /* On phones pair the Bird local icon with its text and place the action underneath. */
   .local-strip {
     margin-block-end: 10px;
   }
@@ -12607,8 +12568,7 @@ body:has(#model-status:not([hidden])) .local-strip {
 }
 
 /* ---- UI audit, December 2026: small alignments, phone targets, line endings */
-/* seven starters on a phone: the leading one takes the first row and the six others pair up under it (the last
-   card alone on a full row read as a leftover) */
+/* On phones show one full-width starter followed by three pairs. */
 @media (max-width: 520px) {
   .starters > li:last-child:nth-child(odd) {
     grid-column: auto;
@@ -12673,25 +12633,31 @@ body:has(#model-status:not([hidden])) .local-strip {
 
 /* Use motion only where helpful and respect reduced motion. */
 
-/* a slow cobalt wash behind the mark and the title: two soft radial lights, painted once, drifted by transform */
+/* Contours of sky and wind behind the mark. */
 .empty::before {
   content: "";
   position: absolute;
   z-index: -1;
-  inset-block-start: -8px;
-  inset-inline-start: 50%;
-  inline-size: min(720px, 130vw);
-  block-size: min(100%, 360px);
-  margin-inline-start: calc(min(720px, 130vw) / -2);
+  inset: 0;
   background:
-    radial-gradient(closest-side at 40% 48%, color-mix(in srgb, var(--accent) 12%, transparent), transparent),
-    radial-gradient(closest-side at 64% 38%, color-mix(in srgb, var(--series-6) 8%, transparent), transparent);
+    radial-gradient(closest-side at 30% 46%, color-mix(in srgb, var(--accent) 12%, transparent), transparent),
+    radial-gradient(closest-side at 70% 48%, color-mix(in srgb, var(--paint-teal) 12%, transparent), transparent);
   pointer-events: none;
 }
 @media (prefers-reduced-motion: no-preference) {
   .empty::before {
     animation: fx-drift 16s ease-in-out infinite alternate;
   }
+}
+.empty:has(.fi-mark:not([hidden]))::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 auto;
+  block-size: 64px;
+  pointer-events: none;
+  background: repeating-radial-gradient(ellipse 52% 120px at 50% -110px, transparent 0 5%, var(--accent) 6%, transparent 7%);
+  mask-image: radial-gradient(ellipse 46% 50% at center, transparent 20%, #0003 55%, transparent);
 }
 @keyframes fx-drift {
   from {
@@ -12718,8 +12684,7 @@ body:has(#model-status:not([hidden])) .local-strip {
   transform: scale(0.985);
 }
 
-/* a new turn settles in: only a turn added in this page (turns.js markNew, .turn-new): a conversation reopened or
-   reloaded shows its stored turns still (N9b) */
+/* N9b. Animate only new turns marked by turns.js, never restored history. */
 @media (prefers-reduced-motion: no-preference) {
   .conversation > .turn.turn-new {
     animation: fx-turn var(--dur-3) var(--ease-out);
@@ -12761,13 +12726,22 @@ body:has(#model-status:not([hidden])) .local-strip {
     box-shadow var(--dur-2) var(--ease);
 }
 .composer:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 38%, var(--control-line));
-  box-shadow:
-    0 0 0 3px color-mix(in srgb, var(--accent) 7%, transparent),
-    var(--shadow-lg);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--control-line));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 6%, transparent),
+    0 12px 32px -12px color-mix(in srgb, var(--accent) 18%, transparent);
 }
-/* the send arrow: it fills in when there is something to send, and gives when pressed (its size never changes: the
-   stop button takes its exact place) */
+.composer-row #btn-tools:not(:hover,[aria-expanded="true"]) {
+  background: var(--surface-2);
+}
+.composer-row #btn-tools {
+  border-radius: 24px;
+}
+.btn-send {
+  --primary: var(--accent);
+  --primary-hover: var(--accent-strong);
+  --primary-ink: var(--accent-ink);
+}
+/* Send and Stop share dimensions so the button stays in place. */
 .btn-send {
   transition:
     background-color var(--dur-1) var(--ease),
@@ -12940,34 +12914,43 @@ html:has(#welcome[open]) .empty > :is(.fi-mark, .empty-title, .empty-promise) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 10px;
   inline-size: 100%;
   block-size: auto;
   min-block-size: var(--starter-height);
-  padding: 0 14px 0 11px;
+  padding: 0 12px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-l);
   background: var(--surface);
   color: var(--ink-2);
-  font: 500 0.875rem / 1.2 var(--sans);
+  font: 550 0.875rem / 1.2 var(--sans);
   white-space: normal;
 }
+#starters .starter { --tone: var(--paint-teal); }
+#starters [data-starter="deck"] { --tone: var(--paint-orange); }
+#starters [data-starter="site"] { --tone: var(--accent); }
+#starters [data-starter="brief"] { --tone: var(--paint-purple); }
 #starters .starter:hover {
-  border-color: var(--line-strong);
-  background: var(--hover);
+  border-color: color-mix(in srgb, var(--tone) 56%, var(--line));
+  background: color-mix(in srgb, var(--tone) 5%, var(--surface));
   color: var(--ink);
 }
 #starters .starter-icon {
   inline-size: 18px;
   block-size: 18px;
-  color: var(--muted);
+  color: var(--tone);
+  border-radius: 5px;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 9%, transparent);
 }
 #starters .starter-icon .icon {
   inline-size: 17px;
   block-size: 17px;
 }
-#starters .starter:hover .starter-icon {
-  color: var(--accent);
+#starters .starters-more .starter-icon {
+  color: var(--muted);
+  background: none;
+  box-shadow: none;
 }
 #starters .starter-text {
   display: block;
@@ -12995,8 +12978,8 @@ html:has(#welcome[open]) .empty > :is(.fi-mark, .empty-title, .empty-promise) {
 }
 @container (max-width: 45rem) {
   #starters .starter {
-    gap: 5px;
-    padding-inline: 8px;
+    gap: 7px;
+    padding-inline: 7px;
   }
   #starters .starter:has(.starter-title-short) .starter-title {
     display: none;
@@ -13015,8 +12998,8 @@ html:has(#welcome[open]) .empty > :is(.fi-mark, .empty-title, .empty-promise) {
   #starters .starter {
     justify-content: start;
     border-radius: var(--radius);
-    padding-inline: 12px 10px;
-    gap: 7px;
+    padding-inline: 12px 8px;
+    gap: 9px;
   }
   #starters .starter-text {
     min-inline-size: 0;
@@ -13029,11 +13012,12 @@ html:has(#welcome[open]) .empty > :is(.fi-mark, .empty-title, .empty-promise) {
 }
 @media (max-width: 350px) {
   #starters .starter {
-    gap: 5px;
-    padding-inline: 8px;
+    gap: 7px;
+    padding-inline: 7px;
   }
 }
 @media (max-height: 640px) {
+  .main.is-home .empty::after { display: none; }
   .main.is-home .empty {
     padding-block: 4px 16px;
   }
@@ -13053,6 +13037,7 @@ html:has(#welcome[open]) .empty > :is(.fi-mark, .empty-title, .empty-promise) {
 /* The visual viewport may shrink without a change to the layout viewport, e.g.
    iOS Safari. A keyboard should leave room for the prompt and the send button. */
 html.kb-open .main.is-home #home-below:not(:has(#examples [data-example^="doc."])),
+html.kb-open .main.is-home .empty::after,
 html.kb-open .main.is-home .empty-promise,
 html.kb-open .main.is-home .fi-mark {
   display: none;
@@ -13087,7 +13072,7 @@ html.kb-open .main.is-home .fi-mark {
   margin-block-start: 12px;
 }
 
-/* ---- C15: « / » shows six actions at a time on an opaque surface (it covered the title with a see-through list) */
+/* ---- C15. Opaque slash menu showing six actions. */
 .slash {
   background: var(--surface);
   box-shadow: var(--elev);
@@ -13258,8 +13243,7 @@ html:not([data-first]) .dock:not(.is-first) .dock-legal {
   }
 }
 
-/* ---- N15: on a large screen, the sidebar folds from its own head (a tooltip names Ctrl/⌘+B); the top bar's menu
-   button only shows while it is folded */
+/* ---- N15. Desktop sidebar toggle (Ctrl/⌘+B). Show the header menu only when folded. */
 .side-close-panel {
   display: none;
 }
@@ -13336,7 +13320,7 @@ html[data-first] #btn-new {
   background: var(--selected);
 }
 @media (max-height: 510px) {
-  .side-tools { display: flex; }
+  .side-tools { display: flex; flex-wrap: wrap; }
   .side-tools .btn { padding-inline: 5px; gap: 5px; }
   .side { overflow-y: auto; }
   .side .conv-list { min-block-size: 4rem; }
@@ -13538,8 +13522,7 @@ html[data-first] #btn-new {
   }
 }
 
-/* ---- N4: the settings in sections. A large screen: a rail on the left that follows the scroll; a phone: the
-   list of sections, then one section as its own page */
+/* ---- N4. Sticky settings rail on desktop and single-section pages on phones. */
 #view-settings .column-page {
   max-inline-size: calc(60rem + 2 * var(--gutter));
 }
@@ -13807,4 +13790,11 @@ html[data-first] #btn-new {
 .about-brand {flex-direction:column;text-align:center}
 .about-brand .lockup {block-size:78px;inline-size:auto}
 
+}
+/* Keep the attached workbook action above the keyboard without clipping the welcome. */
+@media (max-height: 920px) {
+  .main.is-home:has(.att-kpi) .empty :is(.empty-title, .empty-promise, .demo-note) { display: none; }
+}
+@media (max-height: 740px) {
+  .main.is-home:has(.att-kpi) .empty { display: none; }
 }

@@ -33,13 +33,17 @@ BirdCloud héberge et gère Bird Agent. L’installation autonome utilise le mê
 
 Les tarifs restent accessibles directement sur `/a-propos/#tarifs` et `/a-propos/en/#pricing`. L’option d’instance dédiée indique un tarif horaire HT par instance, hors réentraînement. Les liens directs `#brief`, `#documents` et `#entreprises` ouvrent les rubriques correspondantes.
 
-Seul `GET /api/birdcloud/pricing` sur la même origine fournit les tarifs publics BirdCloud en préparation. Si le service est absent, masqué ou si les tarifs sont incomplets, la page propose de demander les tarifs. Les prix des forfaits sont mensuels et exprimés en centimes TTC. L’échéance est calculée selon le nombre de mois facturés. Le sélecteur affiche chaque modèle avec la mention « + BirdCloud ». La liste explicite `plan_ids` prime sur le seuil `min_plan`, qui vaut `free` par défaut. Les forfaits payants donnent aussi accès à la création et à la retouche d’images. Le nom facultatif `image_model` s’affiche uniquement s’il correspond au nom public `birdimage`.
+Seul `GET /api/birdcloud/pricing` sur la même origine fournit les tarifs publics BirdCloud. Si le service est absent, masqué ou si les tarifs sont incomplets, la page propose de demander les tarifs. Les prix des forfaits sont mensuels et exprimés en centimes TTC. L’échéance est calculée selon le nombre de mois facturés. Le sélecteur affiche chaque modèle avec la mention « + BirdCloud ». La liste explicite `plan_ids` prime sur le seuil `min_plan`, qui vaut `free` par défaut. Les droits actifs des forfaits payants et la configuration du générateur déterminent les opérations disponibles. Le nom facultatif `image_model` s’affiche uniquement s’il correspond au nom public `birdimage`.
 
 Un seul libellé public, `Bird35B`, couvre l’instance dédiée et le service de routage. La notice de confidentialité indique les destinataires, les modalités du suivi mensuel expérimental et les limites sans compte. Le choix de la route ne garantit aucune variante réentraînée en particulier.
 
-Les crédits Bird sont communs aux tâches et dépendent du modèle et du travail demandé. Le site affiche uniquement les prix des forfaits et leur période de facturation. Les coûts, conversions, tarifs techniques et soldes restent privés. Les anciennes réponses de l’API peuvent encore contenir ces champs, que le site ignore.
+Les crédits Bird sont communs aux tâches et dépendent du modèle et du travail demandé. Le site affiche les prix, la période de facturation, la capacité en ateliers et trois estimations alternatives pour la même enveloppe mensuelle. Le serveur contrôle les droits depuis la fonction privée `bird_offer_snapshot()`. Un prix différent dans les comptes et dans la grille suspend le comparatif public. Les coûts, conversions, tarifs techniques et soldes restent privés. Les anciennes réponses de l’API peuvent encore contenir ces champs, que le site ignore.
 
 Pour tester en local, lancer `python scripts/serve.py --demo --port 9461` à la racine du dépôt puis `node tests/e2e/cloud_pricing.spec.js` avec Playwright et Chromium installés. Le test simule la réponse tarifaire sur les pages du serveur local.
+
+## Démonstration KPI
+
+`/a-propos/#kpi` montre le calcul sur six mois de données fictives. Le graphique et le code partagent les mêmes entrées. Le lien vers `/#kpi` ouvre le tableau de bord à la demande, sans appel de modèle. Les fichiers CSV et XLSX sont transmis au serveur Bird lors de l’import, des modifications et de l’export. Limites de 2 Mio, 10 000 lignes, 60 colonnes et 24 groupes. Les formules exigent un résultat enregistré. Le fichier source n’est pas inclus dans la présentation.
 
 ## Avant la mise en ligne
 

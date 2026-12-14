@@ -97,17 +97,29 @@
   <div class="wrap">
     <div class="folio-heading">
       <h2 class="h2" id="demo-h">BirdAgent</h2>
-      <p>Give BirdAgent your notes to build a PowerPoint presentation, write a Word report or update an Excel budget. It can also write and test code.</p>
+      <p>BirdAgent turns your notes into a presentation or report, or updates your budget in a spreadsheet. It can also write and test code.</p>
     </div>
-    <div class="folio" role="region" aria-label="Sample PowerPoint slides created with Bird">
+    <a class="kpi-skip" href="#kpi">Explore KPI mode <span aria-hidden="true">↓</span></a>
+    <div class="folio" role="region" aria-label="Presentations and spreadsheets made with Bird">
       <div class="folio-bar">
-        <h3>Made with Bird <span>· PowerPoint</span></h3>
+        <div class="folio-formats" role="group" aria-label="File type">
+          <a data-format="slides" href="/assets/office/couvertures.webp">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4h20M4 4v11a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V4M12 16v4m-4 1 4-2 4 2M8 12l3-3 2 2 3-3"/></svg>
+            Presentations
+          </a>
+          <a data-format="sheets" href="/assets/office/tableurs.webp">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14.5h18M9 9v11"/></svg>
+            Spreadsheets
+          </a>
+        </div>
+        <p class="folio-note" hidden>6 examples with sample data</p>
         <div class="folio-kinds" role="group" aria-label="Slide type">
           <a data-kind="covers" href="/assets/office/couvertures.webp">Covers</a>
           <a data-kind="inside" href="/assets/office/interieurs.webp">Content</a>
           <a data-kind="charts" href="/assets/office/graphiques.webp">Charts</a>
         </div>
       </div>
+      <p class="folio-error" role="alert" hidden>Preview unavailable. Choose another example.</p>
       <div class="folio-view" hidden>
         <div class="folio-strip">
           <button type="button" class="folio-preview" data-side="-1" tabindex="-1"></button>
@@ -117,26 +129,61 @@
           <button type="button" class="folio-preview" data-side="1" tabindex="-1"></button>
         </div>
         <div class="folio-controls">
-          <button type="button" class="icon-btn" data-step="-1" aria-label="Previous slide">←</button>
+          <button type="button" class="icon-btn" data-step="-1" aria-label="Previous example">←</button>
           <span role="status" aria-atomic="true"></span>
-          <button type="button" class="icon-btn" data-step="1" aria-label="Next slide">→</button>
+          <button type="button" class="icon-btn" data-step="1" aria-label="Next example">→</button>
         </div>
       </div>
-      <dialog class="folio-dialog" aria-label="Enlarged slide">
+      <dialog class="folio-dialog" aria-label="Enlarged preview">
         <form method="dialog"><button class="icon-btn" aria-label="Close" autofocus>×</button></form>
       </dialog>
     </div>
   </div>
+  <article class="wrap kpi-story" id="kpi" aria-labelledby="kpi-h">
+    <div class="kpi-intro">
+      <div>
+        <p class="kpi-eyebrow">KPI mode</p>
+        <h3 class="h2" id="kpi-h">Your numbers, ready to present.</h3>
+        <p>Import a CSV or XLSX spreadsheet and select your columns. Bird calculates the metrics. Export the dashboard and its underlying figures as editable slides.</p>
+      </div>
+      <a class="btn btn-lg" href="https://www.askbird.io/#kpi" rel="noopener" data-open-kpi>Build my dashboard <span aria-hidden="true">→</span></a>
+    </div>
+    <div class="kpi-pair" hidden>
+      <div class="kpi-code">
+        <div class="kpi-file"><span aria-hidden="true">&lt;/&gt;</span> sales.js
+          <button type="button" data-replay>Replay ↻</button>
+        </div>
+        <pre aria-hidden="true"><code></code></pre>
+      </div>
+      <div class="kpi-result">
+        <div class="kpi-period">
+          <h4>Sales overview</h4>
+          <div role="group" aria-label="Period">
+            <button type="button" data-count="3" aria-pressed="false" aria-label="First quarter">Q1</button>
+            <button type="button" data-count="6" aria-pressed="true" aria-label="First half">H1</button>
+          </div>
+        </div>
+        <dl aria-live="polite" aria-atomic="true">
+          <div><dt>Sales</dt><dd></dd></div>
+          <div><dt>Margin</dt><dd></dd></div>
+          <div><dt>To target</dt><dd></dd></div>
+        </dl>
+        <svg viewBox="0 0 540 190" role="img" aria-label="Monthly sales and targets"></svg>
+        <div class="kpi-key"><span>Sales</span><span>Target</span></div>
+      </div>
+    </div>
+    <p class="kpi-caption">Interactive demo with sample data. Switch between the first quarter and the first half to compare results.</p>
+  </article>
   <div class="wrap rse-intro">
     <div class="rse-copy">
       <h3 class="h2">From chat to spreadsheet</h3>
-      <p class="section-sub">In Excel, BirdAgent adds percentages to your budget and reopens the workbook to check the formulas.</p>
+      <p class="section-sub">BirdAgent calculates each expense’s share in your spreadsheet and reopens the workbook to check the formulas.</p>
       <ul class="where-list" aria-label="Two ways to use BirdAgent">
         <li class="where-item"><b>BirdCloud</b><span class="where-k">Use BirdAgent in chat. We handle hosting and there’s nothing to install.</span></li>
         <li class="where-item"><b>Self-hosted</b><span class="where-k">Run the same engine on your own servers with Bird or another compatible model.</span></li>
       </ul>
       <details class="home-fold"><summary>Install BirdAgent on your servers</summary>
-        <p class="where-foot"><span>The Python command-line client connects to vLLM, Ollama or an OpenAI-compatible server. It creates and edits local Word, Excel and PowerPoint files. The compact client does not include the Workshop or the agent’s browser.</span> <a class="link-arrow" href="#contact" data-contact-only hidden data-contact-href="?subject=Bird%20Agent">Discuss your setup <span aria-hidden="true">→</span></a></p>
+        <p class="where-foot"><span>The Python command-line client connects to vLLM, Ollama or an OpenAI-compatible server. It creates and edits local documents, spreadsheets and presentations. The compact client does not include the Workshop or the agent’s browser.</span> <a class="link-arrow" href="#contact" data-contact-only hidden data-contact-href="?subject=Bird%20Agent">Discuss your setup <span aria-hidden="true">→</span></a></p>
       </details>
       <a class="link-arrow" href="#fonctions">More examples <span aria-hidden="true">→</span></a>
     </div>
@@ -176,64 +223,88 @@
   <div class="wrap">
     <div class="cloud" id="pricing" data-cloud>
       <h2 class="h2" id="where-h">BirdCloud pricing</h2>
-      <p class="section-sub">Use BirdAgent in chat without installing anything. Select a plan to see which models it includes.</p>
+      <p class="section-sub">One plan for chat, documents, code and images. Track your monthly usage in BirdCloud.</p>
       <p data-on-request>Pricing on request. <a class="link-arrow" href="#contact" data-contact-only hidden data-contact-href="?subject=BirdCloud">Request pricing <span aria-hidden="true">→</span></a></p>
       <div data-prices hidden>
-        <p class="cloud-note">Indicative prices per account include French VAT. Essential is billed annually. No payment is taken here.</p>
+        <div class="cloud-compare" hidden>
+          <label for="cloud-task">Compare monthly usage</label>
+          <select id="cloud-task">
+            <option value="reports">Document summaries</option>
+            <option value="images">Image generation</option>
+            <option value="edits">Image editing</option>
+          </select>
+        </div>
         <ul class="cloud-plans" aria-label="BirdCloud plans">
           <li data-plan="free">
             <h3>Discovery</h3>
-            <p class="cloud-price"><strong data-price></strong> / month</p>
+            <p class="cloud-price"><strong data-price></strong> <span data-period></span></p>
             <p data-schedule></p>
-            <button type="button" class="cloud-access" aria-controls="cloud-models cloud-image-access"></button>
+            <p data-estimate hidden></p>
+            <p data-workspace hidden></p>
+            <button type="button" class="cloud-access" aria-controls="cloud-models cloud-image-access cloud-workspace"></button>
           </li>
           <li data-plan="essential">
             <h3>Essential</h3>
-            <p class="cloud-price"><strong data-price></strong> / month</p>
+            <p class="cloud-price"><strong data-price></strong> <span data-period></span></p>
             <p data-schedule></p>
-            <button type="button" class="cloud-access" aria-controls="cloud-models cloud-image-access"></button>
+            <p data-estimate hidden></p>
+            <p data-workspace hidden></p>
+            <button type="button" class="cloud-access" aria-controls="cloud-models cloud-image-access cloud-workspace"></button>
           </li>
           <li data-plan="plus">
             <h3>Plus</h3>
-            <p class="cloud-price"><strong data-price></strong> / month</p>
+            <p class="cloud-price"><strong data-price></strong> <span data-period></span></p>
             <p data-schedule></p>
-            <button type="button" class="cloud-access" aria-controls="cloud-models cloud-image-access"></button>
+            <p data-estimate hidden></p>
+            <p data-workspace hidden></p>
+            <button type="button" class="cloud-access" aria-controls="cloud-models cloud-image-access cloud-workspace"></button>
           </li>
           <li data-plan="pro">
             <h3>Premium</h3>
-            <p class="cloud-price"><strong data-price></strong> / month</p>
+            <p class="cloud-price"><strong data-price></strong> <span data-period></span></p>
             <p data-schedule></p>
-            <button type="button" class="cloud-access" aria-controls="cloud-models cloud-image-access"></button>
+            <p data-estimate hidden></p>
+            <p data-workspace hidden></p>
+            <button type="button" class="cloud-access" aria-controls="cloud-models cloud-image-access cloud-workspace"></button>
           </li>
           <li data-plan="max">
             <h3>Max</h3>
-            <p class="cloud-price"><strong data-price></strong> / month</p>
+            <p class="cloud-price"><strong data-price></strong> <span data-period></span></p>
             <p data-schedule></p>
-            <button type="button" class="cloud-access" aria-controls="cloud-models cloud-image-access"></button>
+            <p data-estimate hidden></p>
+            <p data-workspace hidden></p>
+            <button type="button" class="cloud-access" aria-controls="cloud-models cloud-image-access cloud-workspace"></button>
           </li>
         </ul>
-        <p class="cloud-images">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="1.5"/><path d="m21 14-4-4-10 11"/></svg>
-          <span><strong>Image generation and editing</strong> are included with all paid plans, starting with Essential.</span>
-        </p>
+        <div class="cloud-foot">
+          <div>
+            <p class="cloud-note">Indicative prices per account including French VAT. No payment is taken here.</p>
+            <p class="cloud-note" data-basis hidden aria-live="polite"></p>
+          </div>
+          <details class="cloud-method" hidden>
+            <summary>How are these estimates calculated?</summary>
+            <p>Each example uses the full monthly allowance for one activity. The figures do not add up. A Bird35B summary assumes 20,000 input and 2,000 output tokens without caching at the highest active rate. A generation or edit uses one 1,024 × 1,024 image, excluding chat usage.</p>
+          </details>
+        </div>
         <div class="cloud-detail">
           <div>
-            <h3 id="cloud-access-title">Included chat models</h3>
-            <select id="cloud-plan" aria-label="Compare a plan" aria-controls="cloud-models cloud-image-access"></select>
+            <label for="cloud-plan">Plan details</label>
+            <select id="cloud-plan" aria-controls="cloud-models cloud-image-access cloud-workspace"></select>
+            <p id="cloud-workspace" aria-live="polite" hidden></p>
+          </div>
+          <div>
+            <h3 id="cloud-access-title">Chat models</h3>
             <ul data-models id="cloud-models" aria-labelledby="cloud-access-title" aria-live="polite"></ul>
             <p data-empty hidden>No models announced for this plan.</p>
             <p id="cloud-image-access" aria-live="polite" aria-atomic="true">
-              <span data-image-included hidden><strong data-image-model></strong> Image creation and editing included.</span>
-              <span data-image-excluded hidden>Image generation and editing are unavailable to visitors and on the Discovery plan.</span>
+              <span data-image-included hidden><strong data-image-model></strong> <span data-image-operations></span></span>
+              <span data-image-excluded hidden></span>
             </p>
-            <p class="cloud-image-reading">Support for reading attached images depends on the chat model you choose.</p>
           </div>
           <div>
-            <h3>Bird credits</h3>
-            <p>Your monthly Bird credits cover all tasks, from a quick email to a spreadsheet. Each image you generate or edit also uses credits.</p>
-            <p>Usage depends on the model you choose and the task. There are no automatic overage charges.</p>
-            <h3>Code workspace</h3>
-            <p>Discovery uses a shared environment. Plans with a dedicated workspace run your code on an isolated virtual machine.</p>
+            <h3>One monthly allowance</h3>
+            <p>Your Bird credits cover all tasks for the month. Usage depends on the model and the task. Each image you generate or edit also uses credits.</p>
+            <p>At 100%, new requests are paused. No automatic overage charges.</p>
           </div>
         </div>
       </div>
@@ -279,9 +350,9 @@
       <button class="icon-btn" type="button" aria-controls="features" aria-label="Next feature"><span aria-hidden="true">→</span></button>
     </div>
     <div class="bento" id="features" role="region" aria-label="What Bird can do">
-      <figure class="bt bt-text b-4 reveal"><img class="bt-ill" src="/assets/img/oiseau-cadres-480.webp" width="480" height="257" alt="" loading="lazy" decoding="async"><figcaption><span class="bt-tag">PowerPoint</span><strong>Present results</strong>“Turn this report into five slides and add an editable chart to the third slide.”</figcaption></figure>
-      <figure class="bt bt-text b-2 reveal"><img class="bt-ill" src="/assets/img/obj-histogramme-480.webp" width="480" height="451" alt="" loading="lazy" decoding="async"><figcaption><span class="bt-tag">Excel</span><strong>Build a budget</strong>“Group these expenses by category and add a monthly total.”</figcaption></figure>
-      <figure class="bt bt-text b-2 reveal"><img class="bt-ill" src="/assets/img/obj-documents-480.webp" width="480" height="419" alt="" loading="lazy" decoding="async"><figcaption><span class="bt-tag">Word</span><strong>Track decisions</strong>“Turn these notes into minutes. Include who owns each action and when it is due.”</figcaption></figure>
+      <figure class="bt bt-text b-4 reveal"><img class="bt-ill" src="/assets/img/oiseau-cadres-480.webp" width="480" height="257" alt="" loading="lazy" decoding="async"><figcaption><span class="bt-tag">Presentations</span><strong>Present results</strong>“Turn this report into five slides and add an editable chart to the third slide.”</figcaption></figure>
+      <figure class="bt bt-text b-2 reveal"><img class="bt-ill" src="/assets/img/obj-histogramme-480.webp" width="480" height="451" alt="" loading="lazy" decoding="async"><figcaption><span class="bt-tag">Spreadsheets</span><strong>Build a budget</strong>“Group these expenses by category and add a monthly total.”</figcaption></figure>
+      <figure class="bt bt-text b-2 reveal"><img class="bt-ill" src="/assets/img/obj-documents-480.webp" width="480" height="419" alt="" loading="lazy" decoding="async"><figcaption><span class="bt-tag">Documents</span><strong>Track decisions</strong>“Turn these notes into minutes. Include who owns each action and when it is due.”</figcaption></figure>
       <figure class="bt bt-text b-2 reveal"><img class="bt-ill" src="/assets/img/oiseau-code-480.webp" width="480" height="322" alt="" loading="lazy" decoding="async"><figcaption><span class="bt-tag">Code</span><strong>Test a website</strong>“Move the styles out of the HTML and check the menu on mobile.”</figcaption></figure>
     </div>
     <a class="academy-link" href="https://www.askbird.io/en/academy" rel="noopener" data-academy>
@@ -308,7 +379,7 @@
 <section class="section docs-teaser" id="documents" aria-labelledby="docs-h">
   <details class="home-fold wrap"><summary>How can I connect Bird to my tools?</summary>
   <div class="wrap docs-grid api-home">
-    <div class="section-head"><p class="eyebrow">Bird API · Bird Documents · Early access</p><h2 class="h2" id="docs-h">Bird’s API, <em>in</em> your tools.</h2><p class="section-sub">Designed in France, Bird reads invoice fields and returns JSON. Your application can trace a total back to its source page.</p><ul class="api-points" aria-label="What the API promises"><li><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.2 4.2L19 7"/></svg></span><strong>Your JSON schema, filled in.</strong> Each value comes back with the page and the quote that prove it.</li><li><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.2 4.2L19 7"/></svg></span><strong>PDFs, scans and Office files.</strong> Word, Excel and PowerPoint read as they are; scans by the vision model.</li><li><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.2 4.2L19 7"/></svg></span><strong>Reasoning levels.</strong> Match the reasoning effort to the task.</li><li><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.2 4.2L19 7"/></svg></span><strong>Prepaid credits.</strong> A hold before the call, a settlement at the real cost, a balance always in view.</li><li><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.2 4.2L19 7"/></svg></span><strong>Request logs.</strong> Your files and answers are erased; the call log keeps metadata only.</li><li><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.2 4.2L19 7"/></svg></span><strong>OpenAI compatible.</strong> Your usual SDKs, with base_url set to Bird.</li></ul><div class="cta-row"><a class="btn btn-lg" href="/en/documents#access" data-app="#api">Request access <span aria-hidden="true">→</span></a><a class="link-arrow" href="/en/documents">Read the documentation <span aria-hidden="true">→</span></a></div></div>
+    <div class="section-head"><p class="eyebrow">Bird API · Bird Documents · Early access</p><h2 class="h2" id="docs-h">Bird’s API, <em>in</em> your tools.</h2><p class="section-sub">Designed in France, Bird reads invoice fields and returns JSON. Your application can trace a total back to its source page.</p><ul class="api-points" aria-label="What the API promises"><li><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.2 4.2L19 7"/></svg></span><strong>Your JSON schema, filled in.</strong> Each value comes back with the page and the quote that prove it.</li><li><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.2 4.2L19 7"/></svg></span><strong>PDFs, scans and editable files.</strong> Bird reads documents, spreadsheets and presentations directly. The vision model handles scans.</li><li><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.2 4.2L19 7"/></svg></span><strong>Reasoning levels.</strong> Match the reasoning effort to the task.</li><li><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.2 4.2L19 7"/></svg></span><strong>Prepaid credits.</strong> A hold before the call, a settlement at the real cost, a balance always in view.</li><li><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.2 4.2L19 7"/></svg></span><strong>Request logs.</strong> Your files and answers are erased; the call log keeps metadata only.</li><li><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.2 4.2L19 7"/></svg></span><strong>OpenAI compatible.</strong> Your usual SDKs, with base_url set to Bird.</li></ul><div class="cta-row"><a class="btn btn-lg" href="/en/documents#access" data-app="#api">Request access <span aria-hidden="true">→</span></a><a class="link-arrow" href="/en/documents">Read the documentation <span aria-hidden="true">→</span></a></div></div>
     <figure class="api-fig reveal"><svg class="api-ill" viewBox="0 0 420 196" role="img" aria-label="Drawing: three pages of a document tied, value by value, to a JSON object" focusable="false"><rect class="api-sheet back" x="34" y="20" width="84" height="150" rx="7"/><rect class="api-sheet mid" x="24" y="28" width="84" height="150" rx="7"/><rect class="api-sheet" x="14" y="36" width="84" height="150" rx="7"/><path class="api-line" d="M26 56h52"/><path class="api-line" d="M26 66h40"/><path class="api-line" d="M26 100h56"/><path class="api-line" d="M26 110h34"/><path class="api-line" d="M26 144h48"/><path class="api-line" d="M26 154h28"/><rect class="api-hit" x="24" y="46" width="64" height="20" rx="4"/><rect class="api-hit" x="24" y="90" width="64" height="20" rx="4"/><rect class="api-hit" x="24" y="134" width="64" height="20" rx="4"/><rect class="api-json" x="176" y="22" width="232" height="150" rx="10"/><text class="api-brace" x="188" y="40">{</text><text class="api-brace" x="188" y="164">}</text><path class="api-thread" d="M118 56C150 56 156 54 188 54"/><circle class="api-pin" cx="118" cy="56" r="3.5"/><text class="api-key" x="202" y="58">"number"</text><rect class="api-val" x="290" y="45" width="58" height="18" rx="5"/><text class="api-page" x="362" y="58">p. 1</text><path class="api-thread" d="M118 100C150 100 156 88 188 88"/><circle class="api-pin" cx="118" cy="100" r="3.5"/><text class="api-key" x="202" y="92">"total"</text><rect class="api-val" x="290" y="79" width="50" height="18" rx="5"/><text class="api-page" x="354" y="92">p. 2</text><path class="api-thread" d="M118 144C150 144 156 122 188 122"/><circle class="api-pin" cx="118" cy="144" r="3.5"/><text class="api-key" x="202" y="126">"due_date"</text><rect class="api-val" x="290" y="113" width="42" height="18" rx="5"/><text class="api-page" x="346" y="126">p. 3</text></svg><pre class="code api-code" tabindex="0" aria-label="Example curl call"><code>curl https://www.askbird.io/api/v1/documents/extract \
   -H "Authorization: Bearer $BIRD_API_KEY" -H "Content-Type: application/json" \
   -d '{"files": [{"name": "invoice.pdf", "data": "…"}],

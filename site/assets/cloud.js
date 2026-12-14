@@ -50,6 +50,21 @@
   const imageLabel = panel.querySelector("[data-image-model]");
   const imageIncluded = panel.querySelector("[data-image-included]");
   const imageExcluded = panel.querySelector("[data-image-excluded]");
+  const task = panel.querySelector("#cloud-task");
+  const basis = panel.querySelector("[data-basis]");
+  const workspace = panel.querySelector("#cloud-workspace");
+  const period = plan => plan.months === 12 ? (en ? " / year" : " / an") : (en ? " / month" : " / mois");
+  const total = plan => amount(plan.months * plan.price_cents);
+  const integer = new Intl.NumberFormat(locale);
+  const captions = en ? {
+    reports: ["summary", "summaries", "Estimates for Bird35B summaries only, using the full monthly allowance."],
+    images: ["image", "images", "Estimates for square image generation only, using the full monthly allowance."],
+    edits: ["edit", "edits", "Estimates for square image edits only, using the full monthly allowance."],
+  } : {
+    reports: ["synthèse", "synthèses", "Estimation si tout le forfait du mois sert à résumer des documents avec Bird35B."],
+    images: ["image", "images", "Estimation si tout le forfait du mois sert à créer des images carrées."],
+    edits: ["retouche", "retouches", "Estimation si tout le forfait du mois sert à retoucher des images carrées."],
+  };
 
   // Read only public plan and access fields. Earlier API versions may also send billing data.
   function valid(pricing) {
@@ -69,23 +84,48 @@
       ids.add(model.id);
       labels.add(model.label.toLowerCase());
     }
+    const extended = pricing.plans.some(p => p && ("examples" in p || "workspaces" in p));
     return cards.every(card => {
       const plan = pricing.plans.find(p => p?.id === card.dataset.plan);
       return plan && plan.months === (plan.id === "essential" ? 12 : 1) &&
+        (!extended || (Number.isInteger(plan.workspaces) && plan.workspaces >= 0 && plan.workspaces <= 10 &&
+          Number.isSafeInteger(plan.examples?.reports) && plan.examples.reports >= 0 &&
+          ["images", "edits"].every(k => !(k in plan.examples) || within(plan.examples[k], 1e12)) &&
+          (plan.id !== "free" || !(plan.workspaces || plan.examples.images || plan.examples.edits)))) &&
         (plan.id === "free" ? plan.price_cents === 0 : within(plan.price_cents, 1e7));
     });
   }
 
   function schedule(plan) {
-    if (!plan.price_cents) return en ? "No payment" : "Sans paiement";
-    if (plan.months === 1) return en ? "Billed monthly" : "Facturation mensuelle";
-    const total = amount(plan.price_cents * plan.months);
-    return total + (en ? " billed annually" : " en une fois par an");
+    if (!plan.price_cents) return en ? "Free account" : "Compte gratuit";
+    if (plan.months === 1) return en ? "Billed monthly" : "Paiement mensuel";
+    return (en ? "Equivalent to " : "Soit ") + amount(plan.price_cents) + (en ? " / month" : " / mois");
   }
 
   function show(pricing) {
     const models = [...pricing.models].sort((a,b) => tier(a) - tier(b));
     const selected = planPicker.value || "plus";
+    const byId = new Map(pricing.plans.map(p => [p.id, p]));
+    const extended = Boolean(pricing.plans[0].examples);
+    panel.querySelector(".cloud-compare").hidden = basis.hidden = panel.querySelector(".cloud-method").hidden = !extended;
+    for (const option of task.options) {
+      option.disabled = !pricing.plans.some(p => p.examples?.[option.value] != null);
+    }
+    if (!task.selectedOptions.length || task.selectedOptions[0].disabled) task.value = "reports";
+    function compare() {
+      const [one, many, explanation] = captions[task.value];
+      basis.textContent = explanation;
+      for (const card of cards) {
+        const plan = byId.get(card.dataset.plan);
+        const node = card.querySelector("[data-estimate]");
+        const count = plan.examples?.[task.value];
+        node.hidden = !extended;
+        node.textContent = count == null ? (en ? "Not included" : "Non inclus") :
+          (count ? "≈ " + integer.format(count) : "< 1") + " " + (count > 1 ? many : one);
+      }
+    }
+    task.onchange = compare;
+    compare();
     // This is the only public name. Unknown labels and internal routes stay off the page.
     const imageName = pricing.image_model === "birdimage" ? pricing.image_model : "";
     function selectPlan() {
@@ -104,21 +144,42 @@
       });
       list.replaceChildren(...rows);
       panel.querySelector("[data-empty]").hidden = rows.length > 0;
-      const paid = pricing.plans.some(p => p.id === current && p.price_cents > 0);
-      imageLabel.textContent = paid && imageName ? imageName + " + BirdCloud" : "";
-      imageIncluded.hidden = !paid;
-      imageExcluded.hidden = paid;
+      const plan = byId.get(current);
+      const create = extended ? plan.examples.images : plan.price_cents;
+      const edit = extended ? plan.examples.edits : plan.price_cents;
+      imageLabel.textContent = (create || edit) && imageName ? imageName + " + BirdCloud" : "";
+      imageIncluded.hidden = !(create || edit);
+      imageExcluded.hidden = !imageIncluded.hidden;
+      panel.querySelector("[data-image-operations]").textContent = create && edit ?
+        (en ? "Image creation and editing included." : "Création et retouche incluses.") : create ?
+        (en ? "Image creation only." : "Création uniquement.") : (en ? "Image editing only." : "Retouche uniquement.");
+      imageExcluded.textContent = current === "free" ?
+        (en ? "No image generation or editing for visitors or Discovery accounts." :
+          "Création et retouche indisponibles sans compte et avec Découverte.") :
+        (en ? "Image tools unavailable." : "Outils d’image indisponibles.");
+      workspace.hidden = !extended;
+      workspace.textContent = plan.workspaces ? (en ?
+        "Up to " + plan.workspaces + (plan.workspaces === 1 ? " private workspace" : " private workspaces at once") + ", subject to availability." :
+        "Jusqu’à " + plan.workspaces + (plan.workspaces === 1 ? " atelier privé" : " ateliers privés simultanés") +
+        ", selon disponibilité.") : (en ? "Code runs in a shared workspace." : "Votre code s’exécute dans un atelier partagé.");
     }
 
     planPicker.replaceChildren();
     for (const card of cards) {
       const plan = pricing.plans.find(p => p.id === card.dataset.plan);
-      card.querySelector("[data-price]").textContent = amount(plan.price_cents);
+      card.querySelector("[data-price]").textContent = total(plan);
+      card.querySelector("[data-period]").textContent = period(plan);
       card.querySelector("[data-schedule]").textContent = schedule(plan);
+      const capacity = card.querySelector("[data-workspace]");
+      capacity.hidden = !extended;
+      capacity.textContent = plan.workspaces ? plan.workspaces + (en ?
+        (plan.workspaces === 1 ? " private workspace" : " private workspaces") :
+        (plan.workspaces === 1 ? " atelier privé" : " ateliers privés")) :
+        (en ? "Shared workspace" : "Atelier partagé");
       const name = card.querySelector("h3").textContent;
       const option = document.createElement("option");
       option.value = plan.id;
-      option.textContent = name + " · " + amount(plan.price_cents) + (en ? " / month" : " / mois");
+      option.textContent = name + " · " + total(plan) + period(plan);
       option.selected = plan.id === selected;
       planPicker.append(option);
       const access = card.querySelector(".cloud-access");
@@ -129,8 +190,10 @@
       access.onclick = () => {
         planPicker.value = plan.id;
         selectPlan();
+        const detail = panel.querySelector(".cloud-detail");
         planPicker.focus({preventScroll: true});
-        panel.querySelector(".cloud-detail").scrollIntoView({block: "start"});
+        if (detail.getBoundingClientRect().bottom > innerHeight || detail.getBoundingClientRect().top < 0)
+          detail.scrollIntoView({block: "nearest"});
       };
     }
     planPicker.onchange = selectPlan;

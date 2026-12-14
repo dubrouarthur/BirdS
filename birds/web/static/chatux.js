@@ -249,7 +249,7 @@ export function runAskRow() {
 // A compact visual order for the picker. Keep typed slash commands, attached files and
 // the rotating home suggestions independent of this order. A new action stays discoverable.
 const toolGroups = [
-  ["deck", "doc", "sheet", "site", "code", "chart"],
+  ["deck", "doc", "sheet", "kpi", "site", "code", "chart"],
   ["mail", "cr", "brief"],
   ["search", "map", "weather", "recipe"],
 ];

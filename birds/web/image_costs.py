@@ -23,7 +23,11 @@ class ImageCost:
 
     @property
     def amount_micros(self) -> int:
-        return self.configured_amount if self.configured_amount is not None else 6 * self.cost_usd_micros
+        if self.configured_amount is not None:
+            return self.configured_amount
+        # Automatic fal rates only. 2.5 × HT gives 52% gross margin at 20% VAT,
+        # assuming USD/EUR parity. Both unit costs are even, so division is exact.
+        return 5 * self.cost_usd_micros // 2
 
 
 def estimate_image_cost(

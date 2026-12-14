@@ -305,7 +305,7 @@ def test_abandoned_turn_without_resume_never_creates_a_token_charge(accounts):
     usage = month(one)
     assert results == [ACCEPTED, ACCEPTED]
     assert usage["images"] == 1
-    assert usage["amount_micros"] == usage["image_amount_micros"] == 120000
+    assert usage["amount_micros"] == usage["image_amount_micros"] == 50_000
 
 
 def test_no_implicit_credit_from_a_custom_plan_or_private_price_book(accounts, published):

@@ -16,12 +16,27 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 MAX_FILE_B64 = 4_200_000
 MAX_UPLOADS = 6
 MAX_UPLOAD_B64 = 2_800_000
 MAX_SLIDES, MAX_SECTIONS, MAX_TEXT = 60, 40, 200_000
+
+
+class KpiBody(BaseModel):
+    """Only source data and explicit column choices, never client-computed totals."""
+    model_config = ConfigDict(strict=True, extra="forbid")
+    filename: str = Field(min_length=5, max_length=240)
+    content: str = Field(min_length=1, max_length=2_796_204)
+    sheet: str = Field(default="", max_length=128)
+    group: str = Field(default="", max_length=256)
+    value: str = Field(default="", max_length=256)
+    cost: str = Field(default="", max_length=256)
+    target: str = Field(default="", max_length=256)
+    lang: Literal["fr", "en"] = "fr"
+    export: bool = False
 
 
 class NativeBody(BaseModel):
@@ -150,6 +165,37 @@ def rebuild_media(body: OfficeBody, workdir: Path) -> list:
 
 def make_router(settings, guard_request, check_access) -> APIRouter:
     router = APIRouter()
+
+    @router.post("/api/kpi", include_in_schema=False)
+    def dashboard(body: KpiBody, request: Request) -> Response:
+        guard_request(request)
+        check_access(request)
+        from .kpi_data import analyze
+
+        headers = {"Cache-Control": "no-store, private"}
+        en = body.lang == "en"
+
+        def invalid(message: str) -> Response:
+            return JSONResponse({"ok": False, "message": message}, status_code=422, headers=headers)
+
+        try:
+            source = base64.b64decode(body.content, validate=True)
+        except (ValueError, binascii.Error):
+            return invalid("Invalid file." if en else "Fichier invalide.")
+        if not source or len(source) > 2 * 1024 * 1024:
+            return invalid("Choose a non-empty file up to 2 MiB." if en else "Choisissez un fichier non vide de 2 Mio maximum.")
+        try:
+            data = analyze(body.filename, source, sheet=body.sheet, group=body.group, value=body.value,
+                           cost=body.cost, target=body.target, lang=body.lang)
+        except ValueError as exc:
+            return invalid(str(exc))
+        if not body.export:
+            return JSONResponse({"ok": True, "data": data}, headers=headers)
+        from .kpi_deck import deck
+
+        return Response(deck(data, lang=body.lang), headers={
+            **headers, "Content-Disposition": 'attachment; filename="Bird-KPI.pptx"'
+        }, media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation")
 
     @router.post("/api/office/native")
     def office_native(body: NativeBody, request: Request) -> dict:

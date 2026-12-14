@@ -181,25 +181,25 @@ Le client voit le prix du forfait et **un seul pourcentage consommé ce mois-ci*
 | Offre | Prix indicatif TTC par compte | Crédits inclus par mois |
 |---|---|---|
 | Découverte | 0 € | 0,07 |
-| Essentiel | 1 €/mois, soit 12 € par an | 0,43 |
-| Plus | 4,50 €/mois | 2,16 |
-| Premium | 17,90 €/mois | 10,80 |
-| Max | 95 €/mois | 80,00 |
+| Essentiel | 12 €/an, soit 1 € par mois | 0,43 |
+| Plus | 4 €/mois | 2,16 |
+| Premium | 15 €/mois | 10,80 |
+| Max | 89 €/mois | 80,00 |
 
-Les montants du tableau reprennent la grille de référence du 14 décembre 2026. La version publiée détermine les débits et les enveloppes. Les droits dépendent de l’offre attribuée au compte.
+Les montants du tableau reprennent la grille publiée en version 9. La version publiée détermine les débits et les enveloppes. Les droits dépendent de l’offre attribuée au compte.
 
 ### Recharge et marge par usage
 
 Hors abonnement, **1 crédit Bird correspond à 1 € TTC**. Avec 20 % de TVA, le revenu HT d’un usage est son débit en crédits divisé par 1,20. La marge brute vaut `(revenu HT − coût fournisseur HT) ÷ revenu HT`. Elle exclut les autres charges de l’entreprise. La console peut suggérer un débit de trois fois le coût pour viser 60 % de marge. Cette indication laisse l’administrateur libre d’enregistrer un autre prix, même à perte. Les montants doivent rester positifs et respecter le format de la grille.
 
-**Bird35B.** Le tarif de sortie retenu pour la prochaine publication, après déploiement, est identique sur les deux routes. Les tarifs d’entrée et d’entrée en cache restent inchangés.
+**Bird35B.** Depuis la version 8, les deux routes appliquent le même tarif de sortie. Les tarifs d’entrée et d’entrée en cache restent inchangés.
 
 | Fournisseur | Coût HT par million de jetons de sortie | Débit retenu | Revenu HT en recharge | Marge brute |
 |---|---|---|---|---|
 | Inference Endpoint | 0,36 € | 0,90 crédit | 0,75 € | 52 % |
 | Hugging Face | 0,36 € | 0,90 crédit | 0,75 € | 52 % |
 
-Le résultat brut atteint 0,39 € par million de jetons de sortie. Ces chiffres décrivent le tarif retenu, sans engagement de paiement ni confirmation de publication en production.
+Le résultat brut atteint 0,39 € par million de jetons de sortie. Les valeurs ont été vérifiées en base sur les deux routes. Aucun paiement n’est déclenché.
 
 ### Marge par forfait
 

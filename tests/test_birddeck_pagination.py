@@ -2,8 +2,9 @@
 
 import pytest
 from pptx import Presentation
+from pptx.enum.text import PP_ALIGN
 
-from birds.canvas.birddeck import Deck, DeckError
+from birds.canvas.birddeck import Deck, DeckError, text_width
 
 MESSAGE = "Réexaminer les prévisions en avril"
 NOTE = "À présenter au comité en mars."
@@ -80,6 +81,51 @@ def test_wrapped_rows_are_measured_before_breaking_a_table(tmp_path):
     for slide in deck.slides[1:]:
         table = next(b for b in slide["boxes"] if b["role"] == "table")
         assert table["pt"] >= 14 and table["y"] + table["h"] < 6.9
+
+
+def test_long_text_cannot_hide_wrapping_of_the_adjacent_currency_amount(tmp_path):
+    deck = Deck(TITLE, folder=str(tmp_path))
+    deck.cover()
+    header = ["Opération", "Pays", "Période", "Écart", "État"]
+    rows = [
+        ["Aménagement des équipements de la ville et des quartiers de la région",
+         "Pays-Bas", "Décembre", "−2 528 791,00 €", "En discussion"],
+        ["Remise en service des installations", "Espagne", "Juin", "+1 072 726,15 €", "Confirmé"],
+        ["Reprise des études logistiques", "Belgique", "Mai", "−252 897,99 €", "En cours"],
+    ]
+    deck.table("Dépenses du trimestre", header, rows)
+    deck.save()
+    slides = Presentation(tmp_path / "out.pptx").slides
+    assert len(slides) == 2
+    (table,) = [s.table for s in slides[1].shapes if s.has_table]
+    assert [[c.text for c in row.cells] for row in table.rows] == [header, *rows]
+    for index in range(1, len(rows) + 1):
+        cell = table.cell(index, 3)
+        paragraph = cell.text_frame.paragraphs[0]
+        assert paragraph.alignment == PP_ALIGN.RIGHT
+        pt = paragraph.runs[0].font.size.pt
+        available = table.columns[3].width.inches - cell.margin_left.inches - cell.margin_right.inches
+        assert available >= text_width(cell.text, pt) + .05
+        assert table.cell(index, 4).text_frame.paragraphs[0].alignment == PP_ALIGN.LEFT
+
+
+@pytest.mark.parametrize("linebreak", ["\n", "\r\n", "\r"])
+def test_multiline_header_and_body_survive_as_editable_paragraphs(tmp_path, linebreak):
+    deck = Deck(TITLE, folder=str(tmp_path))
+    deck.cover()
+    deck.table("Suivi des dépenses", [f"Secteur{linebreak}Unité", "Prévision", "Réalisé"],
+               [[f"Sud{linebreak}Bordeaux", "400 000 €", "425 000 €"],
+                [f"Centre{linebreak}{linebreak}Orléans", "901 125 €", "902 100 €"]])
+    deck.save()
+    slide = Presentation(tmp_path / "out.pptx").slides[1]
+    (table,) = [s.table for s in slide.shapes if s.has_table]
+    for i, expected in enumerate(["Secteur\nUnité", "Sud\nBordeaux", "Centre\n\nOrléans"]):
+        cell = table.cell(i, 0)
+        assert cell.text == expected
+        paras = cell.text_frame.paragraphs
+        assert [p.text for p in paras] == expected.split("\n")
+        assert all(p.runs[0].font.bold == (i == 0) for p in paras if p.text)
+        assert table.rows[i].height.pt > len(paras) * paras[0].runs[0].font.size.pt
 
 
 def test_safety_limit_never_publishes_a_truncated_deck(tmp_path):

@@ -77,7 +77,7 @@ def test_monthly_chat_uses_receipts_and_global_guard_instead_of_two_daily_caps(m
         assert cards[-1]["cap"] == "deployment" and len(provider.seen) == 3
         assert not any("limit" in card or "left" in card for card in cards[:3])
         assert [(x["images"], x["image_cost_micros"]) for x in db.receipts] == [(2, 40000), (1, 20000)]
-        db.remaining = 119999
+        db.remaining = 49_999
         assert not c.get("/api/health").json()["image_generation"]["enabled"]
         db.remaining = 1000000
         monkeypatch.setattr(ig, "active", lambda *_: replace(ig.BUILTIN, model="other/model"))
@@ -86,7 +86,7 @@ def test_monthly_chat_uses_receipts_and_global_guard_instead_of_two_daily_caps(m
         assert cards[-1]["cap"] == "closed" and len(provider.seen) == 3
 
 
-def caller(*, amount=120000, access=None, uid="member", plan=None):
+def caller(*, amount=50_000, access=None, uid="member", plan=None):
     member = Member("member", "member@example.invalid", "pro")
     offer = dict(uid=uid, plan_id="plus", remaining_micros=amount, rates={"bird35": {}})
     plan = Limits.model_validate(dict(PLAN, id="plus", access=access or {}) | (plan or {}))
@@ -98,7 +98,7 @@ def caller(*, amount=120000, access=None, uid="member", plan=None):
 @pytest.mark.parametrize("change", [
     {"uid": "other"}, {"access": {"images": 0}}, {"access": {"chat": False}},
     {"plan": {"id": "free"}}, {"plan": {"price_cents": 0}}, {"plan": {"id": "essential"}},
-    {"amount": 119999}, {"amount": 0},
+    {"amount": 49_999}, {"amount": 0},
 ])
 def test_closed_without_matching_paid_access_and_enough_remaining(change, provider):
     who, meter = caller(**change)
@@ -107,7 +107,7 @@ def test_closed_without_matching_paid_access_and_enough_remaining(change, provid
 
 
 def test_same_turn_budget_reserves_in_flight_requests_and_uses_actual_receipt(provider, tmp_path):
-    who, meter = caller(amount=240000)
+    who, meter = caller(amount=100_000)
     assert who.limit == 0 and not who.closed
     quoted = ig.ImageRoute.of(ig.BUILTIN)
     release_one = who.reserve_image(quoted, 1024, 1024)
@@ -125,7 +125,7 @@ def test_same_turn_budget_reserves_in_flight_requests_and_uses_actual_receipt(pr
             generate_image({"prompt": "Un autre lac"}, tool)
     finally:
         ig.end(token)
-    assert meter.image_amount == 240000 and len(provider.seen) == 1
+    assert meter.image_amount == 100_000 and len(provider.seen) == 1
     assert ig.QUOTA.take(who)[0] and ig.QUOTA.take(who)[0]  # refused request wasn't charged to global guard
 
 
@@ -147,7 +147,7 @@ def test_parallel_tools_cannot_each_reserve_the_last_image(provider):
 
 
 def test_failed_edit_releases_its_estimate_and_next_edit_uses_its_own_price(provider, tmp_path):
-    who, meter = caller(amount=180000)
+    who, meter = caller(amount=75_000)
     provider.plan = [httpx.Response(503), fal_answer()]
     token = ig.begin(replace(who, edit_requested=True, references=(fal_answer()["images"][0]["url"],)))
     tool = ctx(tmp_path, provider)
@@ -158,7 +158,7 @@ def test_failed_edit_releases_its_estimate_and_next_edit_uses_its_own_price(prov
         generate_image({"prompt": "Retouche le ciel"}, tool)
     finally:
         ig.end(token)
-    assert meter.image_amount == 180000 and meter.images == 1 and len(provider.seen) == 2
+    assert meter.image_amount == 75_000 and meter.images == 1 and len(provider.seen) == 2
 
 
 def test_final_route_is_checked_again_and_edit_cannot_borrow_the_generation_rate(monkeypatch, provider, tmp_path):
@@ -173,7 +173,7 @@ def test_final_route_is_checked_again_and_edit_cannot_borrow_the_generation_rate
             generate_image({"prompt": "Une forêt"}, tool)
     finally:
         ig.end(token)
-    generation = replace(missing, cost_micros=10000, price_micros=60000)
+    generation = replace(missing, cost_micros=10000, price_micros=50_000)
     monkeypatch.setattr(ig, "active", lambda *_: generation)
     who, meter = caller()
     assert not who.closed
