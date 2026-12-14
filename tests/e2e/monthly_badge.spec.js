@@ -23,12 +23,18 @@ async function journey(browser, width) {
   const usage = { month: "2026-12", version: 3, percent: 0, simulation: true,
     credit_cents: 50001, tokens: 90002, provider: "private-backend" };
   const errors = [], summaries = [], posts = [];
+  let beforeStyles = null;
   let details = 0, wrongOwner = false, signedOut = false;
   page.on("pageerror", e => errors.push(e.message));
-  await page.route("**/*", route => {
+  await page.route("**/*", async route => {
     const request = route.request();
     const url = new URL(request.url());
     if (url.origin !== base.origin) return route.abort();
+    if (url.pathname.endsWith("/monthly-badge.css") && width === 320) {
+      await wait(400);
+      beforeStyles = await page.locator("#monthly-badge, #monthly-top, #monthly-plan").count();
+      return route.continue();
+    }
     if (url.pathname === "/api/auth/me") return route.fulfill({ json: {
       enabled: true, account: signedOut ? null : account, quota: signedOut ? null : quota,
     } });
@@ -137,6 +143,7 @@ async function journey(browser, width) {
 
   await page.goto(base.href);
   await check(phone ? top : badge, 0);
+  if (width === 320) assert.equal(beforeStyles, 0, "no unstyled usage controls during a slow CSS download");
   assert.ok(summaries.includes(0));
   assert.equal(details, 0);
   await shot("zero");
@@ -185,6 +192,7 @@ async function journey(browser, width) {
   await shot("unavailable");
   await activate(page.locator("#btn-menu"));
   await activate(page.locator("#side-profile"));
+  await page.locator("#nav-signout").waitFor();
   await activate(page.locator("#nav-signout"));
   await page.locator("#nav-account.is-member").waitFor({ state: "detached" });
   await page.locator("#monthly-badge, #monthly-top, #monthly-plan").first().waitFor({ state: "detached" });
