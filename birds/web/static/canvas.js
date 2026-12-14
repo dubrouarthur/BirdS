@@ -1235,7 +1235,9 @@ export function canvasCard(turn) {
   if (!ref?.aid) return null;
   const a = art(ref.aid);
   if (!a || excelTwin(turn, a)) return null;
-  const v = ref.version ? a.versions.find((x) => x.n === ref.version) : null;
+  // The last code card follows saved edits, even while the user is browsing history.
+  const liveCode = a.kind === "code" && turn.answer?.canvas && (ref.version || 0) >= newestRef(a.aid);
+  const v = liveCode ? a.versions.at(-1) : ref.version ? a.versions.find((x) => x.n === ref.version) : null;
   const doc = v?.doc || current(a);
   if (!doc) return null;
   const writing =
@@ -1244,8 +1246,7 @@ export function canvasCard(turn) {
   if (kind === "doc") return docCard(turn, a, v, doc, writing);
   const thumb = kind === "deck" ? deckThumb(doc, a.aid) : null;
   const openIt = () => openCard(a, v);
-  // the cover is a picture of the deck: a tap on it opens it, as « Ouvrir » does (that button stays the one control
-  // for a keyboard and a screen reader; on a phone the picture spans the card: audit 03/12/2026 #32)
+  // A tap on the cover opens the deck. Keyboard users have one Open button.
   thumb?.addEventListener("click", openIt);
   return h(
     "div",
@@ -1300,8 +1301,7 @@ export function canvasCard(turn) {
   );
 }
 
-/** A card's « Ouvrir »: the panel on that version and, when it is the newest one, on the block it changed (on a
- * phone no toast comes when the card is in view: this is the one way in, audit 03/12/2026). */
+/** Open the card's revision and highlight the newest change. */
 function openCard(a, v) {
   if (v) a.cur = a.versions.indexOf(v);
   store().active = a.aid;
@@ -6617,8 +6617,7 @@ function previewPane(a, doc, lang, files, open) {
     pane.append(md);
     return pane;
   }
-  // while Bird writes, the preview never shows a half page (bare HTML before its CSS and script): the last finished
-  // version stays on screen, or, for a first version, an animated « Bird code… » until the code is complete
+  // Keep the last complete page visible while its replacement is streaming.
   const done = a.draft && !a.draftWhole ? a.versions[a.cur]?.doc || null : doc;
   const b = done?.kind === "code" || done?.code
     ? cc.bundle(done, {
@@ -6642,8 +6641,7 @@ function previewPane(a, doc, lang, files, open) {
   };
   pane.append(
     h("div", { class: "cv-stage-slot" }),
-    // a library the page loads from the web is not in the preview: said once, plainly, above the console
-    // (DOM append writes a bare `false` as text: the note or nothing)
+    // Show one offline warning. DOM append would print a literal false.
     b.external?.length > 0
       ? h("p", {
           class: "cv-offline",
@@ -6657,7 +6655,6 @@ function previewPane(a, doc, lang, files, open) {
       : "",
     h("p", {
       class: "cv-muted cv-sandbox",
-      // the building card already says which file Bird writes: the note keeps its one job
       text: t("cv.sandbox"),
       "data-k": "sandbox-note",
     }),
@@ -6763,9 +6760,7 @@ function takeFocus(a) {
 function shown(frame) {
   if (!frame.classList.contains("cv-loading")) return;
   frame.classList.remove("cv-loading");
-  // the page shown before stays under the new one while it fades in, then goes. Only the frames made BEFORE this
-  // one: two versions drawn in quick succession (the final version right after its pictures) each removed the
-  // other, and the preview was left empty
+  // Remove only older frames after the fade. A newer revision may already be loading.
   const all = [...view.frames.keys()];
   const old = all.slice(0, all.indexOf(frame));
   window.setTimeout(() => {

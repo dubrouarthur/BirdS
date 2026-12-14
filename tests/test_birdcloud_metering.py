@@ -83,6 +83,20 @@ def env():
         yield c, db
 
 
+def test_chat_summary_is_private_and_skips_image_history(env, monkeypatch):
+    client, _ = env
+    url = USE + "?summary=true"
+    assert client.get(url).status_code == 401
+    sign_in(client)
+    usage = client.get(USE).json()
+    monkeypatch.setattr(client.app.state, "image_generation", lambda _: pytest.fail("unnecessary image lookup"),
+                        raising=False)
+    res = client.get(url)
+    assert res.status_code == 200 and res.headers["vary"] == "Cookie"
+    assert "no-store" in res.headers["cache-control"].split(", ")
+    assert res.json() == {"ok": True, "account": {"email": EMAIL}, "usage": usage["usage"]}
+
+
 def test_only_eligible_models_are_listed_and_switching_cannot_override_the_tier(env):
     c, db = env
     assert c.get(USE).status_code == 401

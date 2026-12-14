@@ -403,7 +403,7 @@ _EXTRA = ("layout", "image", "side", "chart", "table", "timeline", "quote", "com
 _WHOLE = {"chart", "timeline", "quote", "compare", "agenda", "grid", "image", "closing"}  # never split
 
 
-def plan_slides(slides: list[dict], max_lines: int = 6, max_chars: int = 680) -> list[dict]:
+def plan_slides(slides: list[dict], max_lines: int = 6, max_chars: int = 680, *, fixed_total=False) -> list[dict]:
     """Split long slides into balanced continuation slides so nothing overflows; each part keeps the title. A
     slide with a picture beside its text holds less; a table goes on by 7 rows (header repeated), sources by 8."""
     out = []
@@ -413,12 +413,9 @@ def plan_slides(slides: list[dict], max_lines: int = 6, max_chars: int = 680) ->
         extra = {k: s[k] for k in _EXTRA if k in s}
         title = str(s.get("title") or "")
         if layout == "table":
-            rows = s["table"]
-            body = rows[1:]
-            per = 7 if len(rows[0]) <= 5 else 6
-            n_parts = max(1, -(-len(body) // per))
-            size = -(-len(body) // n_parts)
-            groups = [[rows[0]] + body[i : i + size] for i in range(0, len(body), size)] or [rows]
+            from birds.harness.office_deck import table_pages
+
+            groups = table_pages(s["table"], fixed_total)
             parts = [(bullets if k == 0 else [], {"table": grp}) for k, grp in enumerate(groups)]
         elif layout == "sources":
             lines = bullets
@@ -706,6 +703,11 @@ def _split_label(label: str) -> tuple[str, str]:
 _ZONE = _BOT - _TOP
 
 
+def slide_heading() -> str:
+    """Keep the navy cover colour separate from the text on a dark content slide."""
+    return C.NAVY if _tokens.contrast(C.NAVY, C.BG) >= 4.5 else C.INK
+
+
 def _place(block: int) -> int:
     """Top of a block in the content zone: optical centre (2/5 of the leftover), 1/3 for a tall block."""
     left = max(0, _ZONE - block)
@@ -734,7 +736,7 @@ def _draw_statement(s, bullets, ctx):
     y = _place(block)
     _accent(s, _M, y)
     tb = _tb(s, _M, y + int(0.35 * _IN), w, _BOT - y - int(0.35 * _IN))
-    _par(tb.text_frame, bullets[0], size, C.NAVY, spacing=1.1)
+    _par(tb.text_frame, bullets[0], size, slide_heading(), spacing=1.1)
 
 
 def _cards_size(bullets) -> float:
@@ -882,7 +884,7 @@ def _draw_kpi(s, bullets, ctx):
         size = _fit(120 if len(big) <= 7 else 96, big, w)
         vh = _height(1, size, 0.95)
         tb = _tb(s, _M + pad, y + (tile_h - vh) // 2 + int(0.1 * _IN), w, vh, MSO_ANCHOR.MIDDLE)
-        _par(tb.text_frame, big, size, C.NAVY, bold=True, spacing=0.9)
+        _par(tb.text_frame, big, size, slide_heading(), bold=True, spacing=0.9)
         if label or delta:
             x, lw = col_x(7) + pad // 2, span(5) - pad
             _box(s, col_x(7) - _GUT // 2, y + pad, 9525, tile_h - 2 * pad, C.HAIR)
@@ -913,7 +915,7 @@ def _draw_kpi(s, bullets, ctx):
         _accent(s, x + pad, y + pad)
         vy = y + pad + int(0.22 * _IN)
         tb = _tb(s, x + pad, vy, inner, vh, MSO_ANCHOR.BOTTOM)
-        _par(tb.text_frame, big, size, C.NAVY, bold=True, spacing=0.9)
+        _par(tb.text_frame, big, size, slide_heading(), bold=True, spacing=0.9)
         ly = vy + vh + int(0.14 * _IN)
         if label:
             lh = _height(_lines(label, _KPI_LABEL, inner), _KPI_LABEL, 1.15)
@@ -947,12 +949,13 @@ def _draw_steps(s, bullets, ctx):
     for j, raw in enumerate(bullets):
         x = _M + j * sw
         num = re.search(r"\d+", raw)
-        dot = _shape(s, MSO_SHAPE.OVAL, x, y, d, d, C.BLUE if j < k - 1 else C.NAVY)
+        fill = C.BLUE if j < k - 1 else slide_heading()
+        dot = _shape(s, MSO_SHAPE.OVAL, x, y, d, d, fill)
         _plain_frame(dot.text_frame, MSO_ANCHOR.MIDDLE)
-        _par(dot.text_frame, num.group(0) if num else str(j + 1), 18, "FFFFFF", bold=True, align=PP_ALIGN.CENTER)
+        _par(dot.text_frame, num.group(0) if num else str(j + 1), 18, _tokens.on(fill), bold=True, align=PP_ALIGN.CENTER)
         head, rest = labels[j]
         tb = _tb(s, x, y + d + gap, lw, _BOT - y - d - gap)
-        _par(tb.text_frame, head, head_size, C.NAVY, bold=True, spacing=1.05)
+        _par(tb.text_frame, head, head_size, slide_heading(), bold=True, spacing=1.05)
         if rest:
             _par(tb.text_frame, rest, rest_size, C.INK, first=False, spacing=1.15, before=6)
 
@@ -1505,12 +1508,29 @@ _WIDE_TABLE, _LANDSCAPE_TABLE = 8, 10  # columns: smaller type above the first, 
 _LANDSCAPE_TW = 14117  # 29.7 cm - 2 x 2.4 cm
 
 
+def _word_table_limit(columns: int) -> int:
+    """Narrow tables can use the space of 200 regular eight-column rows. Keep the existing wide-table limit."""
+    return max(200, 200 * _WIDE_TABLE // max(1, columns))
+
+
 def _table(doc, rows: list[list[str]]) -> None:
     from docx.enum.text import WD_ALIGN_PARAGRAPH
     from docx.oxml.ns import qn
 
-    rows = rows[:200]
+    from birds.canvas.birddoc import _table_flow
+
     width = max(len(r) for r in rows)
+    if len(rows) > _word_table_limit(width):
+        # A plain answer export has no generation loop to repair an oversized table.
+        # Preserve *all* values as editable, tab-delimited text instead of dropping the tail.
+        from docx.shared import Twips
+
+        text = "\n".join("\t".join(plain(v) for v in row) for row in rows)
+        p = doc.add_paragraph(text, style="Bird Table")
+        if width <= _WIDE_TABLE:  # Default tab stops can make two adjacent values look like one.
+            for col in range(1, width):
+                p.paragraph_format.tab_stops.add_tab_stop(Twips(col * _TEXT_TW // width))
+        return
     body = rows[1:]
     numeric = []
     for j in range(width):
@@ -1547,7 +1567,9 @@ def _table(doc, rows: list[list[str]]) -> None:
     tbl_w = _w("w:tblW")
     _set(tbl_w, type="pct", w=5000)
     _put(tbl_pr, tbl_w, order)
-    rules = {"top": None, "left": None, "right": None, "insideV": None, "bottom": (8, C.NAVY, 0), "insideH": (4, C.HAIR, 0)}
+    rules = dict.fromkeys(("top", "left", "right", "insideV", "bottom", "insideH"), (4, "D9D9D9", 0))
+    if width <= 2:  # Keep simple label/value pairs free of an interior vertical rule.
+        rules["insideV"] = None
     _put(tbl_pr, _border("w:tblBorders", rules), order)
     ind = _w("w:tblInd")  # cell edges, not cell text, on the margin (the padding goes inside)
     _set(ind, w=pad, type="dxa")
@@ -1601,6 +1623,9 @@ def _table(doc, rows: list[list[str]]) -> None:
             elif i % 2 == 0:
                 _shade(cell, C.TINT)
         first_total = first_total and not total
+    if body:
+        # Reuse the native writer's pagination. A total should travel with the last rows.
+        _table_flow(table, len(body) - int(total), total, has_note=False)
     _spacer(doc)
     if wide:
         _orient(doc, landscape=False)

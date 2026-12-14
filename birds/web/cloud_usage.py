@@ -74,7 +74,10 @@ class ChatMeter:
             payload.update(images=self.images, image_unknown=self.unknown, image_cost_micros=self.image_cost)
             if self.image_amount != 6 * self.image_cost:
                 payload["image_amount_micros"] = self.image_amount
-        if self.suspended and not self.has_receipt and finished and not self.failed:
+        # A signed continuation may already be with the client when its worker
+        # is cancelled. An incomplete receipt would consume the continuation's
+        # reference and prevent its cumulative token receipt from being recorded.
+        if self.suspended and not self.has_receipt:
             if not self.images:
                 return  # signed continuation carries the cumulative token counters
             # A partial turn may already have produced chargeable images. Give this

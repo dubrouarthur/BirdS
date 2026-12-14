@@ -37,7 +37,7 @@ for (const [lang, strings] of Object.entries(MODEL_STRINGS)) Object.assign(STRIN
 let picker = null; // {button, menu, scrim, from}
 let hooks = {}; // app.js: modes(), chooseMode(mode), more(), reasoning(), temp(), onClose()
 
-/** The id the next message goes with (the stored choice when it can answer here, else the default). */
+/** The next route, or an empty string when a new choice is required. */
 export const currentModel = () => effectiveModel(state.prefs.hostedModel, state.health, activeMode());
 export const offer = (health = state.health) => cloudOffer(state.prefs.hostedModel, health, activeMode());
 export { explicitModel };
@@ -86,8 +86,7 @@ function open(anchor, byKeyboard = true) {
   picker.menu.scrollTop = 0;
   picker.scrim.hidden = !sheet;
   if (!sheet) {
-    // fixed beside the control that opened it (the dock scrolls and would clip a popover): above the composer's pill,
-    // under the top bar's dot; its end edge on the control's, never off screen
+    // Keep the popover outside the scrolling dock and on screen.
     const box = anchor.getBoundingClientRect();
     const w = picker.menu.offsetWidth;
     const x = Math.max(12, Math.min(box.right - w, window.innerWidth - w - 12));
@@ -135,6 +134,10 @@ function render() {
   // If an explicit route disappeared, let the user accept the active route before resending.
   const reselect = mode === "server" && !now && explicitModel(state.prefs.hostedModel);
   const rows = reselect || pickerShown(state.health, mode) ? pickerRows(state.health, mode, state.prefs.lang) : [];
+  // Keep the stale-offer notice in the menu so it never covers the first option.
+  const notice = mode === "server" && !now && rows.length && t("md.check");
+  if (notice) for (const n of document.querySelectorAll("#toasts .toast-info"))
+    if (n.dataset.text === notice) n.remove();
   const usage = mode === "server" && cloudUsage(state.health);
   const monthly = usage && monthlyUse(usage, state.prefs.lang);
   const selected = rows.find((r) => r.id === now);
@@ -174,6 +177,7 @@ function render() {
   }
   menu.replaceChildren(
     h("p", { class: "sr-only", id: "md-menu-title", text: t("md.menu") }),
+    ...(notice ? [h("div", { class: "md-details", role: "status", text: notice })] : []),
     ...(monthly ? [h("div", { class: "md-details", id: "md-month" },
       monthly.label + " · ", h("b", { text: monthly.percent }), monthly.note && " · " + monthly.note)] : []),
     h("div", { class: "rf-list md-options", role: "menu", "aria-labelledby": "md-menu-title",

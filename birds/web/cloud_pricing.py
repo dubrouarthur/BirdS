@@ -17,6 +17,7 @@ Micros = Annotated[int, Field(ge=1, le=100_000_000_000)]
 Cents = Annotated[int, Field(ge=1, le=10_000_000)]
 ModelID = Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]{0,47}$")]
 _LAYOUT = [("free", 1), ("essential", 12), ("plus", 1), ("pro", 1), ("max", 1)]
+_BASE_ROUTES = frozenset({"bird35", "bird-factory"})
 PlanID = Literal["free", "essential", "plus", "pro", "max"]
 _VAT_FACTOR = Fraction(120, 100)
 _CARD_RATE = Fraction(22, 1000)
@@ -27,6 +28,18 @@ _OPERATIONS = Fraction(10, 100)
 
 class StrictRecord(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
+
+
+class PlanModels(StrictRecord):
+    version: int = Field(ge=1, le=2_147_483_647)
+    models: list[ModelID] = Field(max_length=31)  # the 32-row book always contains bird35
+
+    @field_validator("models")
+    @classmethod
+    def unique_choices(cls, models):
+        if len(set(models)) != len(models) or _BASE_ROUTES.intersection(models):
+            raise ValueError("use distinct optional model ids")
+        return models
 
 
 class ModelRate(StrictRecord):
@@ -60,7 +73,7 @@ class ModelRate(StrictRecord):
         elif routes & self.model_fields_set:
             raise ValueError("a built-in model cannot change destination")
         if "plan_ids" in self.model_fields_set:
-            if (self.id in ("bird35", "bird-factory") or not self.plan_ids or "min_plan" not in self.model_fields_set
+            if (self.id in _BASE_ROUTES or not self.plan_ids or "min_plan" not in self.model_fields_set
                     or len(set(self.plan_ids)) != len(self.plan_ids)
                     or self.min_plan != next(key for key, _ in _LAYOUT if key in self.plan_ids)):
                 raise ValueError("invalid plan assignments")
@@ -142,27 +155,39 @@ class StoredPrice(StrictRecord):
         for rate in self.models:
             if not rate.enabled:
                 continue
-            row = rate.model_dump(exclude_none=True, include={
-                "id", "label", "min_plan", "plan_ids", "input_micros", "output_micros", "cached_input_micros"})
-            if rate.id in ("bird35", "bird-factory"):
+            row = rate.model_dump(exclude_none=True, include={"id", "label", "min_plan", "plan_ids"})
+            if rate.id in _BASE_ROUTES:
                 row.update(id="bird35", label="Bird35B")
                 if other := models.get("bird35"):
                     row["min_plan"] = min(row["min_plan"], other["min_plan"], key=rank.get)
-                    # Show the upper bound, never promise a cache discount absent on another route.
-                    for field in ("input_micros", "output_micros"):
-                        row[field] = max(row[field], other[field])
-                    if row.get("cached_input_micros") != other.get("cached_input_micros"):
-                        row.pop("cached_input_micros", None)
             models[row["id"]] = row
-        plans = []
-        free = self.plans[0].credit_cents
-        for plan in self.plans:
-            public = plan.model_dump(exclude={"credit_cents"})
-            if plan.credit_cents >= free:
-                public["usage_multiple"] = plan.credit_cents // free
-            plans.append(public)
-        return {"topup_cents": self.topup_cents, "plans": plans, "models": list(models.values()),
-                "image_model": IMAGE_BRAND}
+        plans = [p.model_dump(include={"id", "price_cents", "months"}) for p in self.plans]
+        return {"plans": plans, "models": list(models.values()), "image_model": IMAGE_BRAND}
+
+
+def _with_plan_models(price: dict, plan_id: PlanID, selected: set[str]) -> StoredPrice | None:
+    """Apply one column of the access matrix to a validated, request-local admin snapshot."""
+    ids = [key for key, _ in _LAYOUT]
+    editable = {m["id"]: m for m in price["models"] if m["id"] not in _BASE_ROUTES}
+    if not selected <= editable.keys():
+        raise ValueError("unknown model")
+    changed = False
+    for key, row in editable.items():
+        # A disabled row retains its last valid settings for the catalogue editor.
+        # Its dormant assignments must never be revived by enabling just this plan.
+        active = set(row.get("plan_ids") or ids[ids.index(row["min_plan"]):]) if row["enabled"] else set()
+        if (key in selected) == (plan_id in active):
+            continue
+        changed = True
+        if key in selected:
+            active.add(plan_id)
+        else:
+            active.remove(plan_id)
+        row["enabled"] = bool(active)
+        if active:
+            row["plan_ids"] = [pid for pid in ids if pid in active]
+            row["min_plan"] = row["plan_ids"][0]
+    return StoredPrice.model_validate(price) if changed else None
 
 
 def meets_margin(price: StoredPrice) -> bool:
@@ -334,12 +359,12 @@ def register(app, *, gate, rpc, api_error, audit, configured, metering=False):
 
     if metering and configured:
         @app.get("/api/birdcloud/usage", include_in_schema=False)
-        def my_usage(request: Request):
+        def my_usage(request: Request, summary: bool = False):
             from .accounts import require_user
             member = require_user(request)
             offer = app.state.monthly_offer(request)
             generation = getattr(app.state, "image_generation", None)
-            images = image_progress(rpc, member.id, offer, generation(request)) if generation else {}
+            images = image_progress(rpc, member.id, offer, generation(request)) if generation and not summary else {}
             return JSONResponse({"ok": True, "usage": public_usage(offer), **images,
                                  "account": {"email": member.email}},
                                 headers={"Cache-Control": "private, no-store", "Vary": "Cookie"})
@@ -348,6 +373,14 @@ def register(app, *, gate, rpc, api_error, audit, configured, metering=False):
     def admin_pricing(request: Request):
         gate(request)
         result = query("read")
+        partners = [m for m in result["pricing"]["models"] if m["id"].startswith("ext-")]
+        if partners:
+            from . import catalogue_backend
+
+            # Inspect the configured route even when disabled. No network probe or stored change.
+            result["configured_models"] = [
+                m["id"] for m in partners if catalogue_backend.ready({**m, "enabled": True})
+            ]
         if metering and configured:
             try:
                 result["usage"] = usage({})
@@ -365,6 +398,27 @@ def register(app, *, gate, rpc, api_error, audit, configured, metering=False):
             return response
         finally:
             audit("cloud_pricing_save", session["via"], ok, version=body.version, published=body.published)
+
+    @app.post("/api/admin/birdcloud/plans/{plan_id}/models", include_in_schema=False)
+    def edit_plan_models(request: Request, plan_id: PlanID, body: PlanModels):
+        session = gate(request, write=True)
+        ok = False
+        try:
+            result = query("read")
+            price = result["pricing"]
+            if body.version != price["version"]:
+                raise api_error(409, "conflict", "pricing changed")
+            try:
+                edit = _with_plan_models(price, plan_id, set(body.models))
+            except ValueError:
+                raise api_error(422, "invalid", "invalid plan model selection") from None
+            # The save RPC compares the version again and query verifies the whole receipt.
+            if edit is not None:
+                result = query("save", edit)
+            ok = True
+            return result
+        finally:
+            audit("cloud_plan_models_save", session["via"], ok, version=body.version, public={"plan": plan_id})
 
 
 def account_offer(rpc, uid):

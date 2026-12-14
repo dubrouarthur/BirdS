@@ -879,6 +879,10 @@ def test_static_payload_budget():
     consumption = {STATIC_DIR / name for name in ("consumption.js", "consumption.css")}
     assert sum(p.stat().st_size for p in consumption) < 14_000
     revisions |= consumption
+    # The usage indicator loads only for signed-in accounts with monthly tracking.
+    meter = {STATIC_DIR / name for name in ("monthly-badge.js", "monthly-badge.css")}
+    assert sum(p.stat().st_size for p in meter) < 7_000
+    revisions |= meter
     # Workbook I/O is loaded only with a spreadsheet. Move the previous 182,282 bytes
     # from the overall budget. Keep a separate cap on the editor and patch replay.
     workbook_ui = {STATIC_DIR / name for name in ("workbook.js", "workbook-core.js", "workbook-address.js")}

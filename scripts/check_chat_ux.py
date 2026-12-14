@@ -26,8 +26,9 @@ SUITES = (
     "project_recovery", "studio_draft_recovery", "studio_conflicts", "chat_file_batch", "chat_storage_failure", "chat_quota",
     "chat_pptx_preview",
     "native_find", "native_arrange", "workbook_entry", "code_refresh", "atelier_game_touch",
-    "chat_plan", "chat_duplicate_files", "chat_entity_cards", "consumption", "admin_subscriptions", "admin_quality",
-    "factory_notice", "admin_factory", "admin_model_profiles", "admin_image_name", "admin_cloud_pricing",
+    "chat_plan", "chat_duplicate_files", "chat_entity_cards", "consumption", "monthly_badge",
+    "admin_subscriptions", "admin_quality",
+    "factory_notice", "admin_factory", "admin_model_profiles", "admin_image_name", "admin_cloud_pricing", "admin_plan_models",
 )
 
 

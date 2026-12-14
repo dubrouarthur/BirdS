@@ -554,6 +554,14 @@ export const profile = () => ({
 });
 export const signOutNow = () => signOut();
 
+let meter;
+const planName = () => accQuota?.plan?.name || t(tierKey(acc.account?.tier));
+document.addEventListener("bird:account", () => {
+  if (meter || (accountEmail() && (state.health.monthly_tracking || state.health.cloud_usage)))
+    (meter ||= import("./monthly-badge.js")).then(m => m.sync(accountEmail(), planName(), openPanel))
+      .catch(() => { meter = null; });
+});
+
 function paintSide() {
   document.dispatchEvent(new CustomEvent("bird:account")); // the profile row follows (app.js syncProfile)
   const list = document.querySelector(".side-nav");
@@ -668,7 +676,7 @@ function showPlan(box, plan) {
   if (!label || !["free", "pro"].includes(plan?.tier)) return;
   const cents = plan.price_cents, en = state.prefs.lang === "en";
   label.className = "use-plan";
-  label.replaceChildren(h("strong", { text: t(tierKey(plan.tier)) }));
+  label.replaceChildren(h("strong", { text: plan.name || t(tierKey(plan.tier)) }));
   if (Number.isSafeInteger(cents) && cents >= 0) {
     const price = (cents / 100).toLocaleString(en ? "en-GB" : "fr-FR", {
       style: "currency", currency: "EUR", minimumFractionDigits: cents % 100 ? 2 : 0,
@@ -783,7 +791,7 @@ function paintPanel() {
         h("div", {},
           a.name && h("p", { class: "acct-name", text: a.name }),
           h("p", { class: a.name ? "acct-email is-second" : "acct-email" }, emailNode(a.email)),
-          h("p", { class: "acct-tier" }, [t(tierKey(a.tier)), via && t("account.with", { provider: via })].filter(Boolean)
+          h("p", { class: "acct-tier" }, [planName(), via && t("account.with", { provider: via })].filter(Boolean)
             .flatMap((part, i) => [i ? " · " : "", h("span", { class: "acct-nowrap", text: part })]))),  // prettier-ignore
       ),
       usage(),

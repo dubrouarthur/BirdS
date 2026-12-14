@@ -5,11 +5,10 @@ import io
 import json
 import subprocess
 import tempfile
-from pathlib import Path
 
 import pytest
 
-from birds.workshop.preview_stdio import flow_checks
+from birds.workshop.preview_stdio import flow_checks, flow_status
 from tests.test_runner_check import CHROMIUM, NODE, PLAYWRIGHT, ROOT, body, needs_browser, page
 
 CHECKER = ROOT / "deploy/runner/check_page.cjs"
@@ -41,8 +40,7 @@ def run(tmp_path, *, flow=START, html=TITLE, width=(1280,), shots=(1280,), enabl
         task["after_shot"] = True
     src = tmp_path / "input.json"
     src.write_text(json.dumps(task))
-    env = {"HOME": str(tmp_path), "TMPDIR": str(tmp_path), "LANG": "C.UTF-8", "PATH": "/usr/bin:/bin",
-           "BIRD_CHROMIUM": CHROMIUM, "BIRD_PLAYWRIGHT": PLAYWRIGHT}
+    env = {"LANG": "C.UTF-8", "PATH": "/usr/bin:/bin", "BIRD_CHROMIUM": CHROMIUM, "BIRD_PLAYWRIGHT": PLAYWRIGHT}
     if fail_shot:
         # A real successful click but a simulated capture failure. The original measurement
         # fallback is still allowed to report the textual change, never to return the old image.
@@ -67,8 +65,11 @@ def run(tmp_path, *, flow=START, html=TITLE, width=(1280,), shots=(1280,), enabl
         }}};
         """)
         env.update(BIRD_PLAYWRIGHT=str(driver), REAL_PW=PLAYWRIGHT)
-    process = subprocess.run([NODE, str(CHECKER), str(src)], cwd=tmp_path, env=env, check=True,
-                             text=True, capture_output=True, timeout=22)
+    # A long pytest case name in TMPDIR can exceed Chromium's Unix socket path limit.
+    with tempfile.TemporaryDirectory(prefix="bc", dir="/tmp") as profile:
+        env.update(HOME=profile, TMPDIR=profile)
+        process = subprocess.run([NODE, str(CHECKER), str(src)], cwd=tmp_path, env=env, check=True,
+                                 text=True, capture_output=True, timeout=22)
     result = json.loads(process.stdout)
     assert result["ok"] and not result["timed_out"] and result["rendered"], result
     if not shots:
@@ -104,6 +105,30 @@ def test_post_action_shot_shows_the_measured_viewport_not_the_menu(tmp_path, com
 
 
 @needs_browser
+@pytest.mark.parametrize("layer", ["display:none", "opacity:0", "position:fixed;left:-6000px", "covered", "visible"])
+def test_arrow_must_change_the_visible_game_after_start(tmp_path, layer):
+    """Drawing into a backing buffer is not movement on the player's screen."""
+    cover = '<div style="position:absolute;inset:0;background:#234"></div>' if layer == "covered" else ""
+    style = "" if layer in ("covered", "visible") else layer
+    html = f"""<!doctype html><meta charset="utf-8"><h1>Course</h1>
+    <button onclick="this.hidden=true;window.started=true">Jouer</button>
+    <div style="position:relative"><canvas></canvas><canvas id="layer" style="{style}"></canvas>{cover}</div>
+    <script>
+    document.addEventListener("keydown", e => {{
+      if(window.started && e.key === "ArrowRight")
+        document.querySelector("#layer").getContext("2d").fillRect(5,5,50,50);
+    }});
+    </script>"""
+    checks = flow_checks({"steps": [*START["steps"], {"do": "press", "key": "ArrowRight"}],
+                          "expect": {"changed": True}})
+    rows, images = run(tmp_path, checks=checks, html=html)
+    visible = layer == "visible"
+    assert rows[1]["facts"]["control"] == ("effect" if visible else "handled")
+    assert flow_status(rows, checks) == ("passed" if visible else "inconclusive")
+    assert any(image.get("phase") == "after" for image in images) is visible
+
+
+@needs_browser
 @pytest.mark.parametrize("case", ["legacy", "mobile", "covered", "wrong", "before", "private", "revealed",
                                   "typing", "unpaired", "missing"])
 def test_no_extra_frame_for_unrequested_unsafe_or_unconfirmed_interactions(tmp_path, case):
@@ -136,7 +161,7 @@ def test_no_extra_frame_for_unrequested_unsafe_or_unconfirmed_interactions(tmp_p
 
 @needs_browser
 @pytest.mark.parametrize("event", ["oninput", "onclick"])
-def test_submit_confirmation_is_caused_by_the_button_even_with_a_final_wait(event):
+def test_submit_confirmation_is_caused_by_the_button_even_with_a_final_wait(tmp_path, event):
     """Use actual Runner receipts for the same form before and after the edit, with delayed observation."""
     from types import SimpleNamespace
 
@@ -161,9 +186,7 @@ def test_submit_confirmation_is_caused_by_the_button_even_with_a_final_wait(even
 
         @staticmethod
         def post(_url, *, json, **_kw):
-            # Chromium creates a Unix socket under TMPDIR. Long pytest paths exceed its length limit.
-            with tempfile.TemporaryDirectory(prefix="bc", dir="/tmp") as folder:
-                rows, _ = run(Path(folder), html=html, checks=json["accept"], enabled=False, shots=(), width=(360,))
+            rows, _ = run(tmp_path, html=html, checks=json["accept"], enabled=False, shots=(), width=(360,))
             return httpx.Response(200, json={"ok": True, "accept": rows})
 
     result = acceptance.run(cfg, doc, (FRAME_HTML, FRAME_CSP), checks, session="acc-" + event, client=Driver())

@@ -641,7 +641,7 @@ Textes en ligne (accueil FR/EN, juste après le héros ; repris sur Sobriété /
 
 ## Accueil · Décembre 2026
 
-Le site présente Bird35B et Bird 4B, puis BirdAgent et BirdCloud. La démarche énergétique reste accessible depuis le schéma de l’île et la section Recherche.
+Le site présente Bird35B et Bird 4B, puis BirdAgent et BirdCloud. La démarche énergétique reste accessible depuis l’île en laine et la section Recherche.
 
 ### Accueil · FR
 
@@ -649,7 +649,7 @@ Conçus en France
 
 Bird35B et Bird 4B
 
-Bird propose deux modèles d’IA pour vos documents, vos e‑mails et votre code. Nous cherchons à limiter leur consommation électrique et à les héberger près des sources d’énergie renouvelable.
+Deux modèles d’IA pour vos documents, vos e‑mails et votre code, conçus pour limiter la consommation électrique.
 
 Bird35B · 35 milliards de paramètres, dont environ 3 milliards actifs par jeton.
 
@@ -657,19 +657,19 @@ Bird 4B · Un modèle dense de 4 milliards de paramètres.
 
 ### BirdAgent
 
-Dans Excel, BirdAgent calcule la part de chaque dépense, puis rouvre le classeur pour vérifier les formules.
+Dans Excel, BirdAgent ajoute les pourcentages à votre budget et rouvre le classeur pour vérifier les formules.
 
-Utilisez BirdAgent dans le chat, sans installation. Nous gérons l’hébergement.
+Utilisez BirdAgent dans le chat, sans installation. Bird assure l’hébergement.
 
-Installez le même agent sur vos serveurs avec un modèle Bird ou un autre modèle compatible.
+Gardez le même moteur sur vos serveurs, avec Bird ou un autre modèle compatible.
 
 Le client Python en ligne de commande se connecte à vLLM, Ollama ou à un serveur compatible OpenAI. Il crée et modifie des fichiers Word, Excel et PowerPoint locaux. Cette version compacte n’inclut ni l’Atelier ni le navigateur de l’agent.
 
 ### Tarifs BirdCloud
 
-Offres en préparation. Prix indicatifs TTC par compte en France. Modèles à confirmer, aucun paiement ici.
+Prix indicatifs TTC par compte en France. Aucun paiement ici.
 
-Nous pouvons ajuster Bird35B ou Bird 4B sur vos exemples pour reprendre votre vocabulaire et la structure de vos documents. Ce réentraînement ciblé s’appelle le fine-tuning.
+Nous adaptons Bird35B ou Bird 4B à votre vocabulaire et à vos documents par fine-tuning sur vos exemples.
 
 Instance dédiée à partir de 8 € HT par heure. Adaptation sur devis.
 
@@ -683,7 +683,7 @@ Designed in France
 
 Bird35B and Bird 4B
 
-Bird offers two AI models for documents, email and code. We aim to limit their electricity use and host them close to renewable energy sources.
+Two AI models for documents, email and code, designed to keep electricity use low.
 
 Bird35B · 35 billion parameters, with about 3 billion active per token.
 
@@ -691,17 +691,17 @@ Bird 4B · A dense model with 4 billion parameters.
 
 ### BirdAgent
 
-In Excel, BirdAgent calculates each expense’s share of the budget, then reopens the workbook to check the formulas.
+In Excel, BirdAgent adds percentages to your budget and reopens the workbook to check the formulas.
 
 Use BirdAgent in chat. We handle hosting and there’s nothing to install.
 
-Install the same agent on your own servers and connect a Bird model or another compatible model.
+Run the same engine on your own servers with Bird or another compatible model.
 
 The Python command-line client connects to vLLM, Ollama or an OpenAI-compatible server. It creates and edits local Word, Excel and PowerPoint files. The compact client does not include the Workshop or the agent’s browser.
 
 ### BirdCloud pricing
 
-Proposed plans. Prices per account include French VAT. Models may change. No payment is taken here.
+Indicative prices per account include French VAT. No payment is taken here.
 
 We can fine-tune Bird35B or Bird 4B on examples from your team so it learns your terminology and document structure.
 

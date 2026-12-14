@@ -115,9 +115,9 @@ def test_contact_address_is_not_invented():
 @pytest.mark.parametrize(
     ("page", "words"),
     [
-        ("index.html", ["Conçus en France", "documents", "code", "Nous cherchons à limiter leur consommation électrique",
+        ("index.html", ["Conçus en France", "documents", "code", "conçus pour limiter la consommation électrique",
                         "près des sources d’énergie renouvelable", "3 milliards actifs par jeton", "modèle dense"]),
-        ("en/index.html", ["Designed in France", "documents", "code", "We aim to limit their electricity use",
+        ("en/index.html", ["Designed in France", "documents", "code", "designed to keep electricity use low",
                            "close to renewable energy sources", "3 billion active per token", "dense model"]),
     ],
 )
@@ -200,13 +200,17 @@ def test_gallery_is_a_tab_stop_only_when_it_scrolls():
 
 # Only the energy page carries the « Bird responsable » manifesto film.
 FILM = {"energie.html": "/assets/film/bird-responsable", "en/energy.html": "/assets/film/bird-responsible"}
-FELT = ("ile-energie-480.webp", "ile-energie-1024.webp", "oiseau-diplome-480.webp", "oiseau-bulle-480.webp")
+FELT = (
+    "ile-energie-480.webp", "ile-energie-1024.webp", "oiseau-diplome-480.webp", "oiseau-bulle-480.webp",
+    "obj-soleil-480.webp", "obj-nuage-480.webp", "oiseau-cadres-480.webp", "obj-histogramme-480.webp",
+    "obj-documents-480.webp", "oiseau-code-480.webp",
+)
 
 
 @pytest.mark.parametrize("page", PAGES, ids=lambda p: str(p.relative_to(SITE)))
 def test_no_screenshot_anywhere(page):
     """Owner decision, 2 December 2026: no screenshot on the site (the features are said in words, shown by the HTML
-    scenes). The illustrated home page uses the Academy's original felt artwork."""
+    scenes). The home page uses the Academy's original felt artwork."""
     html = text(page)
     film = FILM.get(str(page.relative_to(SITE)))
     allowed = {film + ".mp4", film + "-4x5.mp4"} if film else set()

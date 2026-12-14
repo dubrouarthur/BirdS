@@ -8,25 +8,18 @@ const { chromium } = require("playwright");
 const base = (process.env.BIRD_URL || "http://127.0.0.1:9461").replace(/\/$/, "");
 const shots = process.env.SHOTS;
 const pricing = {
-  topup_cents: 500,
   image_model: "birdimage",
   models: [
-    {id: "bird35", min_plan: "free", label: "Bird35B", input_micros: 360000, output_micros: 2160000},
-    {id: "gpt-oss-120b", min_plan: "plus", label: "GPT-OSS 120B", input_micros: 540000, output_micros: 3240000},
-    {id: "deepseek-v41-flash", min_plan: "plus", label: "DeepSeek V4.1 Flash", input_micros: 900000, output_micros: 3600000, cached_input_micros: 18000},
-    {id: "ext-inkling-2-small", label: "Inkling-2-Small", min_plan: "plus", plan_ids: ["plus","pro","max"],
-      input_micros: 900000, output_micros: 3000000, cached_input_micros: 180000},
-    {id: "qwen3-coder", min_plan: "pro", label: "Qwen3 Coder", input_micros: 1800000, output_micros: 6000000, cached_input_micros: 600000},
-    {id: "qwen3-vl", min_plan: "pro", label: "Qwen3 VL", input_micros: 1200000, output_micros: 5280000, cached_input_micros: 660000},
-    {id: "deepseek-v4-pro", min_plan: "max", label: "DeepSeek V4 Pro", input_micros: 7800000, output_micros: 15600000, cached_input_micros: 600000},
-    {id: "mimo-v26-pro", min_plan: "max", label: "MiMo V2.6 Pro", input_micros: 2322000, output_micros: 4698000, cached_input_micros: 19440},
+    {id: "bird35", min_plan: "free", label: "Bird35B"},
+    {id: "ext-oss-120b", min_plan: "plus", label: "GPT-OSS 120B", plan_ids: ["plus","pro","max"]},
+    {id: "ext-qwen35-397b", min_plan: "max", label: "Qwen3.5 397B", plan_ids: ["max"]},
   ],
   plans: [
-    {id: "free", price_cents: 0, months: 1, usage_multiple: 1},
-    {id: "essential", price_cents: 100, months: 12, usage_multiple: 6},
-    {id: "plus", price_cents: 450, months: 1, usage_multiple: 30},
-    {id: "pro", price_cents: 1790, months: 1, usage_multiple: 154},
-    {id: "max", price_cents: 9500, months: 1, usage_multiple: 1142},
+    {id: "free", price_cents: 0, months: 1},
+    {id: "essential", price_cents: 100, months: 12},
+    {id: "plus", price_cents: 450, months: 1},
+    {id: "pro", price_cents: 1790, months: 1},
+    {id: "max", price_cents: 9500, months: 1},
   ],
 };
 async function check(browser, lang, width, colorScheme) {
@@ -52,14 +45,16 @@ async function check(browser, lang, width, colorScheme) {
   await page.goto(view);
   assert.equal(await page.locator("h1").innerText(), en ? "Bird35B and Bird 4B" : "Bird35B et Bird 4B");
   const intro = await page.locator(".hero-copy .lede").innerText();
-  assert.match(intro, en ? /documents.*code.*aim to limit their electricity use.*renewable energy sources/ :
-    /documents.*code.*cherchons à limiter leur consommation électrique.*énergie renouvelable/);
+  assert.match(intro, en ? /documents.*code.*electricity use/ :
+    /documents.*code.*limiter la consommation électrique/);
   assert.doesNotMatch(intro, /exemples|examples|fine-tun/i);
   for (const selector of ['meta[name="description"]','meta[property="og:description"]']) {
     assert.equal(await page.locator(selector).getAttribute("content"), intro);
   }
-  assert.equal(await page.locator(".header-cta").getAttribute("href"), anchor);
-  assert.equal(await page.locator(".hero-copy [data-try]").count(), 1);
+  assert.equal(await page.locator(".header-cta").getAttribute("href"), "/");
+  assert.ok(await page.locator('.site-header .about-links a[href="' + anchor + '"]').isVisible());
+  assert.equal(await page.locator(".hero-copy .btn").getAttribute("href"), anchor);
+  assert.equal(await page.locator("header [data-try], .hero-copy [data-try]").count(), 1);
   if (shots && (width === 360 || width === 1280)) {
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({path: path.join(shots, "hero-" + tag + ".png")});
@@ -87,12 +82,16 @@ async function check(browser, lang, width, colorScheme) {
   assert.deepEqual(await sample.locator("tbody tr").evaluateAll(rows => rows.map(row =>
     [...row.cells].slice(1).map(cell => Number(cell.textContent.replace(/\D/g, ""))))),
     [[400, 50], [240, 30], [160, 20], [800, 100]]);
+  if (shots && [360,1280].includes(width)) {
+    await page.locator(".demo-home").screenshot({path: path.join(shots, "agent-" + tag + ".png")});
+    await page.locator("#fonctions").screenshot({path: path.join(shots, "examples-" + tag + ".png")});
+  }
   const paths = page.locator(".where-list");
   assert.equal(await paths.locator("li").count(), 2);
   const [cloud, local] = await paths.locator("li").allInnerTexts();
   assert.match(cloud, en ? /BirdCloud[\s\S]*BirdAgent in chat.*hosting.*nothing to install/ :
     /BirdCloud[\s\S]*BirdAgent dans le chat.*sans installation.*hébergement/);
-  assert.match(local, en ? /same agent.*own servers.*another compatible model/ : /même agent.*vos serveurs.*autre modèle compatible/);
+  assert.match(local, en ? /same engine.*own servers.*another compatible model/ : /même moteur.*vos serveurs.*autre modèle compatible/);
   const setup = page.locator(".demo-home summary");
   assert.ok(await page.locator(".where-foot").isHidden());
   await open(setup);
@@ -101,11 +100,16 @@ async function check(browser, lang, width, colorScheme) {
   assert.match(installation, en ? /local Word, Excel and PowerPoint/ : /Word, Excel et PowerPoint locaux/);
   assert.match(installation, en ? /does not include the Workshop or the agent’s browser/ : /n’inclut ni l’Atelier ni le navigateur/);
   await open(setup);
-  const shortcut = page.locator('.about-links a[href="' + anchor + '"]');
+  const shortcut = page.locator(width === 360 || width === 1280 ? ".hero-copy .btn" : '.about-links a[href="' + anchor + '"]');
   if (mobile) await shortcut.tap();
   else { await shortcut.focus(); await page.keyboard.press("Enter"); }
   await panel.waitFor();
   await page.evaluate(() => document.fonts.ready);
+  await page.waitForFunction(() => {
+    const target = document.querySelector("[data-cloud]").getBoundingClientRect();
+    return target.top >= document.querySelector(".site-header").getBoundingClientRect().bottom - 1 &&
+      target.top < innerHeight / 2 && document.querySelector(".about-links [aria-current]")?.hash === location.hash;
+  });
   assert.match(await page.locator("#where-h").innerText(), /BirdCloud/);
   const tuning = page.locator(".cloud-option summary");
   await open(tuning);
@@ -122,32 +126,36 @@ async function check(browser, lang, width, colorScheme) {
   const included = panel.locator("[data-image-included]");
   const excluded = panel.locator("[data-image-excluded]");
   assert.match(await panel.locator(".cloud-images").innerText(), en
-    ? /All paid plans.*Essential.*image generation and editing/
-    : /Dès Essentiel.*tous les forfaits payants.*génération et la retouche d’images/);
+    ? /Image generation and editing.*all paid plans.*Essential/
+    : /Génération et retouche d’images.*dès Essentiel.*tous les forfaits payants/);
   assert.match(await panel.locator(".cloud-image-reading").innerText(), en
     ? /reading attached images depends on the chat model/ : /lecture des images jointes dépend du modèle de chat/);
   assert.match(await panel.innerText(), en
-    ? /Each image you generate or edit counts toward your monthly usage/
-    : /Chaque image générée ou retouchée compte dans l’usage mensuel/);
-  assert.equal(await imageLabel.innerText(), "birdimage");
+    ? /Each image you generate or edit also uses credits/
+    : /Chaque image générée ou retouchée utilise aussi des crédits/);
+  assert.equal(await imageLabel.innerText(), "birdimage + BirdCloud");
   const checkWidth = () => page.evaluate(() => Array.from(document.querySelectorAll(".where, .where *"))
     .filter(x => x.clientWidth && x.scrollWidth > x.clientWidth + 1).map(x => x.tagName + x.className));
-  const models = pricing.models.map(model => model.label);
+  const models = pricing.models.map(model => model.label + " + BirdCloud");
   assert.equal(await panel.locator("[data-plan]").count(), 5);
-  assert.ok(await panel.locator("[data-comparison]").isVisible());
-  const volumes = await panel.locator("[data-volume]").allInnerTexts();
-  assert.deepEqual(volumes.map(text => text.replace(/\D/g, "")), ["1", "6", "30", "154", "1142"]);
+  const checkPublic = async () => {
+    assert.equal(await panel.locator("progress, [data-volume], [data-comparison], [data-rates], [data-topup]").count(), 0);
+    const copy = await panel.innerText();
+    assert.match(copy, en ? /Bird credits.*all tasks/ : /crédits Bird.*toutes vos tâches/);
+    assert.match(copy, en ? /Usage depends on the model.*task/ : /consommation dépend du modèle.*tâche/);
+    assert.doesNotMatch(copy, /×|multiple|rounded down|arrondi|top-up|recharge|token|jeton|35\s*%|\d+\s*(?:crédits Bird|Bird credits)/i);
+  };
+  await checkPublic();
   assert.doesNotMatch(await page.locator("body").innerText(), /Bird(?:35)? (?:Factory|Full)/i);
   assert.equal(await picker.inputValue(), "plus");
-  assert.deepEqual(await modelList.allInnerTexts(), models.slice(0, 4));
-  assert.equal(await panel.locator("progress").getAttribute("value"), "35");
+  assert.deepEqual(await modelList.allInnerTexts(), models.slice(0, 2));
   assert.match(await clean('[data-plan="essential"]'), en ? /€12/ : /12€/);
   const prices = await panel.locator("[data-plan] [data-price]").allInnerTexts();
   assert.deepEqual(prices.map(price => price.replace(/\s/g, "")), en
     ? ["€0", "€1", "€4.50", "€17.90", "€95"]
     : ["0€", "1€", "4,50€", "17,90€", "95€"]);
   assert.match(await picker.locator("option:checked").innerText(), en ? /€4\.50/ : /4,50\s*€/);
-  assert.doesNotMatch(await panel.innerText(), /cr[ée]dit|0[,.]36|per million|million de jetons/i);
+  assert.doesNotMatch(await panel.innerText(), /0[,.]36|per million|million de jetons/i);
   assert.equal(await panel.locator("[data-rates] li").count(), 0);
   assert.deepEqual(await checkWidth(), [], tag);
   if (shots) {
@@ -155,7 +163,7 @@ async function check(browser, lang, width, colorScheme) {
     await section.evaluate(el => window.scrollTo(0, window.scrollY + el.getBoundingClientRect().top - 100));
     await section.screenshot({path: path.join(shots, tag + ".png")});
   }
-  for (const [plan, limit] of [["free",1],["essential",1],["plus",4],["pro",6],["max",8]]) {
+  for (const [plan, limit] of [["free",1],["essential",1],["plus",2],["pro",2],["max",3]]) {
     if (plan === "free" || plan === "max") {
       const button = panel.locator('[data-plan="' + plan + '"] button');
       if (mobile) await button.tap();
@@ -165,12 +173,12 @@ async function check(browser, lang, width, colorScheme) {
     assert.equal(await picker.inputValue(), plan);
     assert.equal(await included.isVisible(), plan !== "free");
     assert.equal(await excluded.isVisible(), plan === "free");
-    assert.equal(await imageLabel.textContent(), plan === "free" ? "" : "birdimage");
+    assert.equal(await imageLabel.textContent(), plan === "free" ? "" : "birdimage + BirdCloud");
     if (plan === "free") {
       assert.match(await excluded.innerText(), en ? /visitors.*Discovery/ : /sans compte.*Découverte/);
     } else {
-      assert.match(await included.innerText(), en ? /Image generation and editing included/ :
-        /Génération et retouche d’images incluses/);
+      assert.match(await included.innerText(), en ? /Image creation and editing included/ :
+        /Création et retouche incluses/);
     }
     const card = panel.locator('[data-plan="' + plan + '"]');
     assert.equal(await card.locator("button").innerText(), (en ? "View " : "Voir ") + limit +
@@ -181,22 +189,9 @@ async function check(browser, lang, width, colorScheme) {
     assert.deepEqual(await modelList.allInnerTexts(), models.slice(0, limit));
     assert.deepEqual(await checkWidth(), [], tag + plan);
   }
-  const help = panel.locator("summary");
-  if (mobile) await help.tap();
-  else { await help.focus(); await page.keyboard.press("Space"); }
-  const rates = panel.locator("[data-rates] li");
-  await rates.first().waitFor();
-  assert.equal(await rates.count(), models.length);
-  assert.equal(await rates.filter({hasText:"Bird35B"}).count(), 1);
-  assert.match(await rates.nth(2).innerText(), /0[.,]018/);
-  assert.doesNotMatch(await rates.nth(1).innerText(), /cache/);
-  assert.match(await rates.nth(3).innerText(), /Inkling-2-Small.*0[.,]18/s);
-  assert.doesNotMatch(await panel.innerText(), /cr[ée]dit/i);
-  assert.deepEqual(await checkWidth(), [], tag + " usage");
-  await help.click();
   if (width === 360 || width === 1280) {
     // A model open to Plus and Max only must remain absent on Pro.
-    const selective = {...pricing.models[3], plan_ids:["plus", "max"]};
+    const selective = {...pricing.models[1], plan_ids:["plus", "max"]};
     reply = {json: {ok:true, pricing:{...pricing, models:[pricing.models[0], selective]}}};
     await page.reload();
     await panel.waitFor();
@@ -208,30 +203,26 @@ async function check(browser, lang, width, colorScheme) {
     reply = { json: {ok: true, pricing: {
       ...pricing, topup_cents: 999,
       models: [{ ...defaultTier, input_micros: 780001, output_micros: 2500000 }],
-      plans: [...pricing.plans].reverse().map(p => p.id === "essential" ? {...p, price_cents: 199, usage_multiple: 17} : p)
+      plans: [...pricing.plans].reverse().map(p => p.id === "essential" ? {...p, price_cents: 199, usage_multiple: 17, credit_cents: 198765} : p)
     }}};
     await page.reload();
     await panel.waitFor();
     await picker.selectOption("free");
-    assert.deepEqual(await modelList.allInnerTexts(), ["Bird35B"]);
+    assert.deepEqual(await modelList.allInnerTexts(), ["Bird35B + BirdCloud"]);
     assert.match(await clean('[data-plan="essential"]'), /23[.,]88/);
-    assert.match(await clean('[data-plan="essential"] [data-volume]'), /×17$/);
-    await help.click();
-    await rates.first().waitFor();
-    assert.match(await rates.first().innerText(), /0[.,]780001/);
-    assert.match(await clean("[data-topup]"), /9[.,]99/);
+    // Old servers also sent per-token rates, credit values, top-up and a usage multiplier.
+    assert.doesNotMatch(await panel.innerText(), /0[.,]780001|9[.,]99|198765|780001|2500000|999/);
+    await checkPublic();
     assert.deepEqual(await checkWidth(), []);
     const many = Array.from({length: 32}, (_, i) => i === 0 ? defaultTier : ({
       ...defaultTier, id: "custom-" + i, label: "Modèle métier " + i,
     }));
-    const oldPlans = pricing.plans.map(({usage_multiple, ...p}) => p);
     const {image_model, ...legacy} = pricing;
-    reply = {json: {ok: true, pricing: {...legacy, models: many, plans: oldPlans}}};
+    reply = {json: {ok: true, pricing: {...legacy, models: many}}};
     await page.reload();
     await panel.waitFor();
     assert.equal(await modelList.count(), 32);
-    assert.ok(await panel.locator("[data-comparison]").isHidden());
-    assert.equal(await panel.locator("[data-volume]:visible").count(), 0);
+    await checkPublic();
     assert.equal(await imageLabel.textContent(), "");
     assert.ok(await included.isVisible());
     assert.deepEqual(await checkWidth(), []);
@@ -244,7 +235,7 @@ async function check(browser, lang, width, colorScheme) {
     await picker.selectOption("essential");
     assert.equal(await imageLabel.textContent(), "");
     assert.ok(await included.isVisible());
-    assert.doesNotMatch(await panel.innerText(), /private|unlimited|illimit[ée]|cr[ée]dit/i);
+    assert.doesNotMatch(await panel.innerText(), /private|unlimited|illimit[ée]/i);
     assert.deepEqual(await checkWidth(), []);
     const malformed = [
       { models: [] }, { models: [...many, pricing.models[0]] },
@@ -252,14 +243,11 @@ async function check(browser, lang, width, colorScheme) {
       { models: [pricing.models[0], {...pricing.models[1], label: pricing.models[0].label}] },
       { models: [{...pricing.models[0], label: "<script>"}] },
       { models: [{...pricing.models[0], min_plan: "unknown"}] },
-      { models: [{...pricing.models[0], output_micros: -5}] },
-      { models: [{...pricing.models[0], cached_input_micros: 360001}] },
-      { models: [{...pricing.models[0], cached_input_micros: 0}] },
+      { models: [{...pricing.models[0], plan_ids:["unknown"]}] },
+      { models: [{...pricing.models[0], plan_ids:["free","free"]}] },
+      { models: [{...pricing.models[0], plan_ids:[]}] },
       { plans: pricing.plans.map(p => ({...p, price_cents: 0})) },
-      ...[0, -1, 1.1, "6"].map(usage_multiple => ({
-        plans: pricing.plans.map(p => p.id === "essential" ? {...p, usage_multiple} : p),
-      })),
-      { plans: pricing.plans.map(p => p.id === "free" ? {...p, usage_multiple: 2} : p) },
+      { plans: pricing.plans.map(p => ({...p, price_cents: -1})) },
     ];
     for (reply of [
       { json: {ok: true, pricing: null} }, { status: 503, body: "Offline" }, { status: 404 },
@@ -268,7 +256,8 @@ async function check(browser, lang, width, colorScheme) {
       { json: {ok: true, pricing: {...pricing, plans: pricing.plans.map(() => pricing.plans[0])}} },
       { json: {ok: true, pricing: {...pricing, plans: pricing.plans.map(p => ({...p, months:1}))}} },
     ]) {
-      await page.reload();
+      // Exercise the same stale-catalogue path as the browser's Back/Forward cache.
+      await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", {persisted:true})));
       await page.locator('[data-cloud][aria-busy="false"]').waitFor();
       assert.equal(await panel.isVisible(), false);
       assert.equal(await fallback.isVisible(), true);
