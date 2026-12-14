@@ -46,6 +46,9 @@ class ChatMeter:
         self.ref = (previous or {}).get("cloud_ref") or {
             "ref": uuid4().hex, "started_at": datetime.now(UTC).isoformat()
         }
+        # The segment number travels only inside the signed continuation, never
+        # in the billing payload. Old continuations start a new sequence at zero.
+        self.segment = (previous or {}).get("cloud_segment", 0)
         self.counts = {}
         self.unmeasured_suggestions = False
         self.image_lock = threading.Lock()
@@ -96,7 +99,7 @@ class ChatMeter:
 
     def signed_fields(self):
         self.suspended = True
-        return {"cloud_ref": self.ref}
+        return {"cloud_ref": self.ref, "cloud_segment": self.segment + 1}
 
     def finish(self, rpc, finished):
         payload = {"uid": self.uid, "model_id": rate_id(self.model), **self.ref}
@@ -111,9 +114,9 @@ class ChatMeter:
         if self.suspended and not self.has_receipt:
             if not self.images:
                 return  # signed continuation carries the cumulative token counters
-            # A partial turn may already have produced chargeable images. Give this
-            # receipt its own reference so the final token receipt cannot replace it.
-            payload["ref"] = uuid4().hex
+            # Preserve the main reference for cumulative tokens. A retry of this
+            # same segment must reuse the image receipt even on another worker.
+            payload["ref"] = uuid5(UUID(self.ref["ref"]), f"bird:images:{self.segment}").hex
         elif finished and not self.failed:
             payload.update(self.counts)
         try:

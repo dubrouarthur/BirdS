@@ -2,6 +2,14 @@
 
 [Plan des 40 actions](../BIRDCLOUD_AGENT.md#plan-daction) · [Architecture du Runner](../BIRD_RUNNER.md) · [Comparatif en aveugle](../BIRDCLOUD_AGENT.md#essai-comparatif-en-aveugle)
 
+## Contrôles complémentaires du 14 décembre en UTC
+
+- **Chat et classeur** · Une capture montrait un classeur modifié et aucune diapositive. Le fichier original était indisponible. Sur dix valeurs fictives de 2016 à 2025, la [reproduction](../../tests/e2e/kpi_trend.spec.js) passe de 20,3 à 24,8 par m², soit +4,5 et +22,2 %. Le test vérifie les dix valeurs dans le graphique du fichier téléchargé et un seul envoi après rechargement. Le [test serveur](../../tests/test_kpi_turn.py) vérifie séparément l’absence d’appel au modèle et aux outils.
+- **Documents** · Le [contrôle avec fichiers témoins](../../scripts/check_office_delivery.py) a trouvé en production deux cellules de tableau non éditables et un style de couverture indisponible. Il vérifie la réouverture après deux modifications et l’export de données en présentation.
+- **Service connecté** · Bird35B a produit trois diapositives sur un tramway fictif en 32 s. Relecture de la chronologie et des valeurs 2, 8 et 3 millions dans le graphique. Un seul exemple ne donne pas un taux de réussite.
+- **Machine privée** · Une machine éphémère réelle a conservé le fichier après reconnexion et l’a isolé d’une autre session. Un formulaire et une scène WebGL se sont affichés à 360 et 1 280 px. La confirmation, le score, la touche Espace et la caméra ont été testés sur ordinateur. Machine supprimée après 66,9 s. Le test utilisait un compte simulé et ne valide pas les droits de chaque abonnement réel.
+- **Comptabilité** · 82 tests SQL sur une base PostgreSQL jetable. Les essais incluent la réservation expérimentale de crédits. Cette campagne ne change aucun solde ni schéma de production.
+
 ## Pourquoi les contrôles précédents ont laissé passer des défauts
 
 Un test de disponibilité du relais ne vérifie pas qu’un modèle peut lancer une commande. Un fichier que l’on peut rouvrir peut rester partiellement traduit. Une capture de l’accueil ne dit rien du bouton suivant. Ce sont ces écarts entre le contrôle et le résultat attendu qui ont motivé les changements ci-dessous.
@@ -73,7 +81,7 @@ Sur 13 écritures et 14 générations simulées, avec le gabarit complet, les en
 
 - [PDF](../../tests/test_pdf_translation.py). Un recadrage et une rotation à 90, 180 ou 270 degrés sont préservés pour les objets pris en charge. La copie est retenue si un élément graphique masque le texte modifié. Le chat ne modifie jamais un original signé.
 - [PowerPoint](../../tests/test_pptx_translation_tables.py). Dans LibreOffice, une traduction faisait descendre six cellules de 15,05 points. L’ajustement du seul en-tête rétablit leurs positions. Il est réservé aux cellules horizontales à paragraphe simple avec métriques connues. Un risque de débordement restant est signalé, sans supprimer la fin du texte.
-- [Régression](../../tests/data/bird_benchmark.tsv). 386 scénarios et 886 variantes ont réussi hors ligne. Les tests de VM, la relecture documentaire et le calcul des prix font l’objet de vérifications distinctes. Aucun classement comparatif ne découle de ces résultats.
+- [Régression](../../tests/data/bird_benchmark.tsv). 400 scénarios et 911 variantes ont réussi hors ligne. Les tests de VM, la relecture documentaire et le calcul des prix font l’objet de vérifications distinctes. Aucun classement comparatif ne découle de ces résultats.
 
 ### Éditeur et réglages de projet
 

@@ -4,7 +4,15 @@
 
 Le [plan de référence des 40 actions BirdAgent et BirdCloud](BIRDCLOUD_AGENT.md#plan-daction) rassemble les preuves, l’état de chaque action et le protocole de comparaison avec Hermes Agent et les autres agents. Conserver ses numéros lors des mises à jour. Pour chaque changement, consigner le périmètre du test, le résultat et ce qui reste à éprouver.
 
-Sur **40 actions**, 18 ont un test ciblé réussi, 12 restent partielles et 10 sont à engager. Le lot hors ligne comprend 386 scénarios réussis, soit 886 variantes avec modèles simulés. Le comparatif en aveugle avec Hermes Agent reste à faire.
+Sur **40 actions**, 18 ont un test ciblé réussi, 13 restent partielles et 9 sont à engager. Le lot hors ligne comprend 400 scénarios réussis, soit 911 variantes avec modèles simulés. Le comparatif en aveugle avec Hermes Agent reste à faire.
+
+### Audit des livrables et des sessions
+
+- **Loyers sur dix ans** · [Reproduction dans le chat](../tests/e2e/kpi_trend.spec.js) sur un classeur fictif proche du signalement. Les demandes simples produisent un tableau de bord et des diapositives modifiables. Pour un loyer au m², Bird calcule la variation entre les deux dates extrêmes. Une année en double ou une unité ambiguë déclenche une explication. La demande ne part plus en recherche à cause des préférences web.
+- **Deux retouches successives** · [Contrôle de livraison](../scripts/check_office_delivery.py) sur des fichiers synthétiques. Les cellules vides préformatées restent modifiables. Les couvertures générées par Bird utilisent les mêmes polices de secours sur le serveur et en VM. Les modifications manuelles restent protégées.
+- **Sessions et crédits** · [Reprise de la VM](../tests/test_project_runner.py) après deux indisponibilités et [décompte des images](../tests/test_monthly_images.py) après relecture de la même étape. Prochain contrôle en charge avec changement de VM, vérification du fichier de travail et du solde après reprise.
+
+### Parcours à maintenir
 
 - **Tableau de bord KPI** · [Écrire dans le chat](https://www.askbird.io/#kpi), joindre un CSV, un TSV ou un XLSX, puis demander « Fais des KPI à partir de ça ». Un tableau collé sous la demande fonctionne aussi. Pour une demande simple, Bird calcule les indicateurs et crée une présentation modifiable sans appel au modèle. Les consignes spécifiques restent confiées à l’agent. [Parcours navigateur](../tests/e2e/kpi.spec.js) en français et anglais. Le graphique contient une copie des valeurs. Il faut générer un nouveau rapport après une modification des données.
   - En production, le parcours mobile avec un CSV fictif a restitué 50 de ventes, 42 % de marge et 104,2 % de l’objectif. Les trois diapositives et les valeurs du graphique ont été relues après téléchargement. Le rechargement n’a pas renvoyé la demande. L’export direct a aussi été vérifié avec un classeur à deux feuilles.

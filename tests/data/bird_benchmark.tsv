@@ -385,3 +385,17 @@ atelier.parametres-prives	tests/test_session_environment.py::test_single_save_sc
 atelier.revocation-distante	tests/test_session_environment.py::test_remote_revocation_during_running_project_fails_closed	Arrêter d’utiliser un secret révoqué depuis une autre instance pendant la tâche
 atelier.apercu-ports	tests/test_private_project_commands.py::test_live_loopback_preview_follows_only_configured_ports	Refuser la redirection de l’aperçu vers un port local non configuré
 atelier.api-privee	tests/test_atelier_api_secret.py::test_agent_first_injects_late_and_only_the_json_reaches_the_model	Interroger l’API demandée sans transmettre sa clé au modèle
+atelier.reprise-sans-machine	tests/test_project_runner.py::test_a_failed_shared_probe_does_not_pin_future_segments_to_shared	Retenter la machine privée après une double indisponibilité
+atelier.transition-offre	tests/test_project_runner.py::test_required_plan_never_relabels_an_existing_shared_session_as_private	Ne pas présenter une session partagée comme privée après un changement de forfait
+atelier.processus-reprise	tests/test_project_runner.py::test_a_replaced_private_vm_cannot_inherit_process_ids_on_resume	Détacher les processus de la machine précédente sans perdre le projet
+credits.image-rejouee	tests/test_monthly_images.py::test_replaying_a_signed_pause_cannot_debit_the_same_image_twice	Ne débiter qu’une fois la même image lors d’une reprise signée
+credits.dernier-credit	tests/test_monthly_images.py::test_admin_image_price_and_chat_use_the_same_last_credits	Appliquer le tarif image de l’administration au solde commun et arrêter le chat à épuisement
+document.cellules-vides	tests/test_native_word.py::test_imported_blank_table_cells_remain_addressable_and_keep_their_run_format	Remplir et corriger une cellule vide préformatée sans perdre son style
+diapos.couverture-sans-polices	tests/test_native_covers.py::test_editor_without_system_fonts_matches_the_runners_serif_cover	Changer deux fois une couverture sur un serveur sans polices système
+diapos.exemples-outil	tests/test_deck_writer_examples.py::test_every_make_deck_example_accepts_its_own_arguments_and_exports	Exécuter les exemples fournis au modèle et rouvrir leurs diapositives
+diapos.sources-integrales	tests/test_deck_writer_examples.py::test_source_pages_preserve_every_title_and_address_in_order	Garder toutes les références et leurs adresses sur plusieurs diapositives
+diapos.titre-citation	tests/test_deck_writer_examples.py::test_quoted_author_does_not_replace_an_explicit_heading_in_new_decks	Afficher le titre et l’auteur de la citation sur une même page
+tableur.loyers-paris	tests/test_kpi_turn.py::test_kpi_rent_history_never_becomes_a_workbook_edit_or_web_search	Produire une courbe des loyers dans le chat sans recherche web ni modification du classeur
+tableur.diagnostic-kpi	tests/test_kpi_turn.py::test_one_unusable_table_reports_the_issue_instead_of_spending_tokens	Expliquer la limite des données sans démarrer une boucle d’outils
+tableur.sous-totaux-nommes	tests/test_kpi_data.py::test_named_subtotals_and_corroborated_total_are_excluded_once	Exclure les sous-totaux et contrôler le total fourni sans double comptage
+tableur.marge-pertinente	tests/test_kpi_data.py::test_no_auto_margin_for_counts_profit_or_signed_debits	Éviter de calculer une marge brute sur des volumes ou des débits déjà signés

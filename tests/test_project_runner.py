@@ -219,6 +219,74 @@ def test_shared_health_required_before_any_command(tmp_path, monkeypatch, machin
         assert ctx.events[-1]["state"] == ("ready" if ready else "unavailable")
 
 
+@pytest.mark.parametrize("shared", [False, True])
+def test_a_failed_shared_probe_does_not_pin_future_segments_to_shared(tmp_path, monkeypatch, machine, shared):
+    web, _, ctx, attempts, _ = machine
+    projects = Obj(owner=lambda _: "user:" + UID, meta=lambda _: {})
+    cfg = agent_for(tmp_path, []).cfg
+    if not shared:
+        cfg.runner_url = cfg.runner_token = None
+    grant, state = workspace_access.Grant(UID, "plus"), {}
+    # No VM could be opened within the first segment's budget. No other runner answered either.
+    ctx.seconds_left = lambda: 35
+    monkeypatch.setattr(runner, "health", lambda _: None)
+    with ExitStack() as stack:
+        select = project_runner.bind(web, Settings, grant, "ext-test", stack)
+        assert not runner.configured(select(ctx, cfg, projects, "project", state, {}))
+        assert not attempts and ctx.events[-1]["state"] == "unavailable"
+    ctx.seconds_left = lambda: 160
+    monkeypatch.setattr(runner, "health", lambda _: HEALTH)
+    with ExitStack() as stack:
+        select = project_runner.bind(web, Settings, grant, "ext-test", stack)
+        resumed = select(ctx, cfg, projects, "project", state, {})
+        assert resumed.runner_url == PRIVATE and len(attempts) == 1
+        assert state["workspace_kind"] == "private" and "workspace_reason" not in state
+        assert ctx.events[-1]["kind"] == "private" and ctx.events[-1]["state"] == "ready"
+
+
+def test_required_plan_never_relabels_an_existing_shared_session_as_private(tmp_path, machine):
+    web, _, ctx, attempts, _ = machine
+    projects = Obj(owner=lambda _: "user:" + UID, meta=lambda _: {})
+    cfg = agent_for(tmp_path, []).cfg
+    grant = workspace_access.Grant(UID, "plus", required=True)
+    state = {"workspace_kind": "shared", "session": "shared-project", "bg": {"b1": {"status": "running"}}}
+    for _ in range(2):
+        with ExitStack() as stack:
+            select = project_runner.bind(web, Settings, grant, "ext-test", stack)
+            assert not runner.configured(select(ctx, cfg, projects, "project", state, {}))
+            assert ctx.events[-1]["kind"] == "private" and ctx.events[-1]["state"] == "unavailable"
+    assert not attempts and state["workspace_kind"] == "shared"
+
+
+@pytest.mark.parametrize("change", ["none", "url", "token", "legacy"])
+def test_a_replaced_private_vm_cannot_inherit_process_ids_on_resume(tmp_path, monkeypatch, machine, change):
+    web, _, ctx, _, _ = machine
+    grant = workspace_access.Grant(UID, "plus", required=True)
+    cfg = agent_for(tmp_path, []).cfg
+    projects = Obj(owner=lambda _: "user:" + UID, meta=lambda _: {})
+    state = {"head": "existing commit"}
+    with ExitStack() as stack:
+        select = project_runner.bind(web, Settings, grant, "ext-test", stack)
+        assert select(ctx, cfg, projects, "project", state, {}).runner_url == PRIVATE
+    state.update(session="prior-session", bg={"b1": {"status": "running"}})
+    # A provider can recycle a hostname. A new machine token is also a new binding.
+    vm = Obj(ready=True, url=PRIVATE, token="hidden-machine-auth", pooled=False)
+    if change == "url":
+        vm.url = "https://replacement.invalid"
+    if change == "token":
+        vm.token = "different-machine-auth"
+    if change == "legacy":
+        state.pop("workspace_binding")
+    manager = atelier_turn.manager_for(None)
+    monkeypatch.setattr(manager, "ensure", lambda *a, **kw: vm)
+    with ExitStack() as stack:
+        select = project_runner.bind(web, Settings, grant, "ext-test", stack)
+        assert select(ctx, cfg, projects, "project", state, {}).runner_url == vm.url
+        assert state["head"] == "existing commit" and state["workspace_kind"] == "private"
+        assert ("session" in state) == ("bg" in state) == (change == "none")
+        assert all(v not in str((state, ctx.events)) for v in (PRIVATE, vm.url, vm.token, UID, "hidden-machine-auth"))
+
+
 @pytest.mark.parametrize(("plan_id", "limit", "eff"), [
     ("plus", None, 2), ("essential", None, 2), ("pro", None, 4), ("max", None, 6),
     ("business", 3, 3), ("pro", 1, 1), ("max", 10, 7),

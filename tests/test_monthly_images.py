@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from threading import Barrier
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -12,6 +13,7 @@ from birds.harness import imagegen as ig
 from birds.harness.tools.image import generate_image
 from birds.web import images_web
 from birds.web.accounts import Member
+from birds.web.admin_images import active_rates
 from birds.web.cloud_usage import ChatMeter
 from birds.web.subscriptions import Limits
 from tests.test_account_plan_quota import PLAN, Plans
@@ -47,6 +49,82 @@ def provider(monkeypatch):
     monkeypatch.setattr(ig, "active", lambda *_: ig.BUILTIN)
     monkeypatch.setattr(ig, "QUOTA", ig.Quota(total=3))
     return Provider(fal_answer())
+
+
+def test_replaying_a_signed_pause_cannot_debit_the_same_image_twice():
+    """A lost acknowledgement can leave a valid signed continuation in another worker."""
+    ledger, attempts = {}, []
+
+    def record(name, body):
+        assert name == "bird_cloud_usage" and body["op"] == "record"
+        receipt = body["p"]
+        attempts.append(receipt)
+        ledger.setdefault(receipt["ref"], receipt)
+        if len(attempts) == 1:
+            raise TimeoutError("acknowledgement lost after commit")
+        return {"ok": True}
+
+    signed = ChatMeter("member", "bird-35b").signed_fields()
+    for _ in range(2):
+        resumed = ChatMeter("member", "bird-35b", signed)
+        resumed.observe_image(ig.BUILTIN, provider="fal-ai", width=1024, height=1024)
+        next_step = resumed.signed_fields()
+        resumed.finish(record, finished=False)
+    assert len(attempts) == 2 and attempts[0] == attempts[1] and len(ledger) == 1
+    # A later step can produce a different image at the same price.
+    second = ChatMeter("member", "bird-35b", next_step)
+    second.observe_image(ig.BUILTIN, provider="fal-ai", width=1024, height=1024)
+    last_step = second.signed_fields()
+    second.finish(record, finished=True)
+    final = ChatMeter("member", "bird-35b", last_step)
+    final.observe(dict(type="usage", tokens_kind="counted", prompt_tokens=2500, completion_tokens=20))
+    final.finish(record, finished=True)
+    assert len(ledger) == 3
+    assert sum(row.get("image_amount_micros", 0) for row in ledger.values()) == 100_000
+    assert ledger[signed["cloud_ref"]["ref"]]["prompt_tokens"] == 2500
+
+
+def test_admin_image_price_and_chat_use_the_same_last_credits(monkeypatch, provider, tmp_path):
+    endpoint = replace(ig.BUILTIN, cost_micros=20_000, price_micros=48_000)
+    monkeypatch.setattr(ig, "active", lambda *_: endpoint)
+    rate = active_rates(SimpleNamespace(get=lambda fresh: [], reachable=True))[0]
+    assert rate == {"cost_micros": 20_000, "price_micros": 48_000}
+
+    class LastCredits(ImagePlans):
+        def rpc(self, name, args):
+            result = super().rpc(name, args)
+            if name == "bird_cloud_usage" and args["op"] == "record":
+                receipt = args["p"]
+                price = INITIAL["models"][0]
+                tokens = (receipt["prompt_tokens"] * price["input_micros"]
+                          + receipt["completion_tokens"] * price["output_micros"])
+                self.remaining -= receipt["image_amount_micros"] + tokens // 1_000_000
+            return result
+
+    def run(self, request, run_ctx):
+        generate_image({"prompt": "Un paysage de campagne"}, ctx(tmp_path, provider))
+        run_ctx.emit({"type": "answer", "content": "OK"})
+        run_ctx.emit(dict(type="usage", tokens_kind="counted", prompt_tokens=1000, completion_tokens=100))
+
+    monkeypatch.setattr(Model, "tools", ["generate_image"])
+    monkeypatch.setattr(Model, "model_key", "bird-35b", raising=False)
+    monkeypatch.setattr(Model, "run", run)
+    db = LastCredits()
+    db.remaining = 48_000 + 360 + 216
+    app, _ = make(db, monthly_tracking=True, accounts=True, total_daily_images=3)
+    monkeypatch.setattr(ig, "QUOTA", ig.Quota(total=3))
+    posted = {"messages": [{"role": "user", "content": "Une vue de la campagne"}]}
+    with TestClient(app) as c:
+        sign_in(c)
+        assert c.get("/api/health").json()["image_generation"]["enabled"]
+        assert c.post("/api/chat", json=posted).status_code == 200
+        receipt, = db.receipts
+        assert receipt["image_amount_micros"] == rate["price_micros"] and db.remaining == 0
+        assert not c.get("/api/health").json()["image_generation"]["enabled"]
+        assert c.get("/api/birdcloud/usage?summary=true").json()["usage"]["percent"] == 100
+        refusal = c.post("/api/chat", json=posted)
+        assert refusal.status_code == 429 and refusal.json()["detail"]["code"] == "monthly_limit_reached"
+        assert len(provider.seen) == len(db.receipts) == 1
 
 
 def test_monthly_chat_uses_receipts_and_global_guard_instead_of_two_daily_caps(monkeypatch, provider, tmp_path):

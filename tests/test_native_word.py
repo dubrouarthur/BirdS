@@ -95,6 +95,50 @@ def test_new_paragraphs_line_breaks_and_second_edit(docx):
     assert Document(io.BytesIO(out)).paragraphs[1].text == "Suite"
 
 
+def test_imported_blank_table_cells_remain_addressable_and_keep_their_run_format():
+    doc = Document()
+    table = doc.add_table(rows=2, cols=3)
+    for cell, label in zip(table.rows[0].cells, ("Site", "Ventes", "Note"), strict=True):
+        cell.text = label
+    table.cell(1, 0).text = "Lyon"
+    table.cell(1, 1).text = ""  # python-docx emits an empty w:r, without a w:t
+    p = table.cell(1, 2).paragraphs[0]
+    p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    run = p.add_run()
+    run.bold = True
+    run.font.name = "Georgia"
+    run.font.color.rgb = RGBColor.from_string("176056")
+    raw = saved(doc)
+    source, blocks = process(raw, [])
+    assert source == raw and len(blocks) == 6
+    assert [b["text"] for b in blocks[-2:]] == ["", ""]
+    assert blocks[-1]["bold"] and blocks[-1]["font"] == "Georgia" and blocks[-1]["color"] == "#176056"
+    assert process(raw, [{"id": blocks[-1]["id"], "text": ""}])[0] == raw
+    for amount, note in (("1 200 €", "Validé"), ("1 500 €", "Revu")):
+        source, blocks = process(source, [{"id": blocks[-2]["id"], "text": amount},
+                                          {"id": blocks[-1]["id"], "text": note}])
+        assert process(source, []) == (source, blocks)
+        reopened = Document(io.BytesIO(source)).tables[0]
+        assert [c.text for c in reopened.rows[1].cells] == ["Lyon", amount, note]
+        para = reopened.cell(1, 2).paragraphs[0]
+        assert para.alignment == WD_ALIGN_PARAGRAPH.RIGHT
+        (only,) = para.runs
+        assert only.bold and only.font.name == "Georgia" and str(only.font.color.rgb) == "176056"
+
+
+def test_blank_run_detection_skips_hidden_content_fields_and_nontext_elements():
+    doc = Document()
+    row = doc.add_table(rows=1, cols=5).rows[0]
+    row.cells[0].text = ""
+    row.cells[1].paragraphs[0].add_run().font.hidden = True
+    row.cells[2].paragraphs[0].add_run("Invisible").font.hidden = True
+    row.cells[3].paragraphs[0]._p.append(OxmlElement("w:fldSimple"))
+    row.cells[4].paragraphs[0].add_run()._r.append(OxmlElement("w:sym"))
+    raw = saved(doc)
+    _, blocks = process(raw, [])
+    assert [(b["cell"]["col"], b["text"]) for b in blocks] == [(0, "")]
+
+
 def test_field_results_and_explicit_breaks_survive():
     doc = Document()
     run = doc.add_paragraph().add_run("Avant")

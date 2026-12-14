@@ -183,7 +183,13 @@ def _font(size: float, bold: bool, serif: bool = False):
     try:
         from PIL import ImageFont
 
-        for path in _FONT_FILES[bold]:
+        # The hosted editor must measure like the runner. Its base image has no
+        # system fonts. The standalone script on a VM uses the system paths only.
+        paths = _FONT_FILES[bold]
+        if __name__ == "birds.canvas.birddeck":
+            face = "LiberationSans-Bold.ttf" if bold else "LiberationSans-Regular.ttf"
+            paths = (*paths, os.path.join(os.path.dirname(__file__), "slide_fonts", face))
+        for path in paths:
             if serif:
                 path = path.replace("LiberationSans", "LiberationSerif")
             if os.path.exists(path):
@@ -1066,9 +1072,19 @@ class Deck:
                        role="item")  # fmt: skip
             cy += hh + step
 
-    def _source_line(self, cites):
+    def _source_line(self, cites, width=None):
         prefix = f"{self.w['source']} : " if self.lang == "fr" else f"{self.w['source']}: "
-        return (prefix + " · ".join(cites))[:170]
+        full = prefix + " · ".join(cites)
+        if width is None or ("\n" not in full and text_width(full, 10) <= width - .1):
+            return full
+        # Keep *all* page numbers when titles compete for one line. The notes retain full attributions.
+        tags = [re.sub(r"^(\[\d+\]) .*", r"\1", " ".join(cite.split())) for cite in cites]
+        short = prefix + " · ".join(tags)
+        if short != full and text_width(short, 10) <= width - .1:
+            return short
+        if len(tags) > 1:
+            return prefix + ("voir les notes" if self.lang == "fr" else "see notes")
+        return wrap(short, width - .3, 10)[0].rstrip() + "…"
 
     def _footer(self, entry) -> None:
         cites = entry.pop("_cites", None)
@@ -1079,7 +1095,11 @@ class Deck:
         color = self.c["on-dark"] if dark else self.c["muted"]
         if cites:
             fx = entry.get("_fx", M)
-            self._text(entry, fx, 6.98, W - M - fx - 0.8, 0.28, self._source_line(cites), (11, 10), color,
+            width = W - M - fx - .8
+            line = self._source_line(cites, width)
+            if line != self._source_line(cites):
+                entry["_short_refs"] = True
+            self._text(entry, fx, 6.98, width, 0.28, line, (11, 10), color,
                        role="source")  # fmt: skip
         if entry["layout"] != "cover":
             self._text(entry, W - M - 0.6, 6.98, 0.6, 0.28, str(entry["n"]), (11,), color, align="r", role="number")
@@ -3358,11 +3378,22 @@ class Deck:
         """A quotation that carries the slide (≤ 45 words, a real quote from your sources, with its author)."""
         e = self._new("quote", title or author, notes, source, bg="tint")
         self._check_text(e["_where"], "quote", text)
-        self._text(e, M + 0.2, 0.3, 1.5, 1.65, "\u201c", (96,), self.accent_ink, True, role="mark")
+        who = str(author) + (f", {role}" if role else "")
+        heading = ART_VERSION >= 10 and title and _copy_key(title) not in (_copy_key(author), _copy_key(who))
+        if heading:
+            # The title placeholder drives both the outline and the editable title in the slide.
+            self._title(e, title)
+            self._text(e, M, 2.0, .95, 1.3, "\u201c", (72,), self.accent_ink, True, role="mark")
+        else:
+            self._text(e, M + 0.2, 0.3, 1.5, 1.65, "\u201c", (96,), self.accent_ink, True, role="mark")
         self._text(e, M + 1.0, 2.0, W - 2 * M - 1.6, 2.9, str(text), (34, 32, 30, 28, 26, 24), self.c["head"],
                    italic=True, anchor="m", role="quote")  # fmt: skip
-        who = str(author) + (f", {role}" if role else "")
-        self._title(e, who, M + 1.0, 5.15, W - 2 * M - 1.6, 0.6, self.accent_ink, (22, 20, 18), anchor="t")
+        if heading:
+            self._check_text(e["_where"], "attribution", who)
+            self._text(e, M + 1.0, 5.15, W - 2 * M - 1.6, 1.1, who, (22, 20, 18), self.accent_ink,
+                       True, role="attribution")
+        else:
+            self._title(e, who, M + 1.0, 5.15, W - 2 * M - 1.6, 0.6, self.accent_ink, (22, 20, 18), anchor="t")
         self._footer(e)
 
     def closing(self, title: str, takeaways: list, call: str = "", notes: str | None = None, source=None) -> None:
@@ -3562,7 +3593,7 @@ class Deck:
             return str(given)
         texts = [b.get("text") for b in e["boxes"] if b.get("role") in ("message", "value", "label", "item", "event",
                  "date", "takeaway", "call", "quote", "text", "subtitle", "step-label", "step-text", "context",
-                 "detail", "column-title") and b.get("text")]
+                 "detail", "column-title", "attribution") and b.get("text")]
         lines = [str(given)] if given else [e["title"], *e.get("_facts", texts), *e.get("data", [])]
         if e["sources"]:
             references = []
@@ -3584,19 +3615,43 @@ class Deck:
                  and self.images[i].get("kind") != "generated"]
         if not cited and not creds:
             return
-        e = self._new("sources", self.w["sources"], None)
-        self._title(e, self.w["sources"] + (" et crédits" if creds and self.lang == "fr" else
-                                            " and credits" if creds else ""))  # fmt: skip
         lines = [f"[{n}] {self.sources[n]['title']}" + (f" — {self.sources[n]['url']}" if self.sources[n]["url"]
                                                        else "") for n in cited]  # fmt: skip
         lines += [str(m["credit"]) if re.match(r"(?i)(photo|image|graphique|chart|carte|map|illustration)\b",
                                                 str(m["credit"])) else f"{self.w['photo']} : {m['credit']}"
                   for m in creds]  # fmt: skip
-        lines = lines[:12]
-        self._text(e, M, CONTENT_TOP, W - 2 * M, 4.6, lines, (16, 15, 14, 12), self.c["ink"], gap=0.4,
-                   role="source-list")  # fmt: skip
-        e["_source"] = None
-        self._footer(e)
+        width, height = W - 2 * M, 4.6
+        # Keep compact indexes as they were. For a longer bibliography, measure each entry together
+        # with its address. Break between sources, never between a source and its address or credit.
+        pages = [lines]
+        if len(lines) > 12 or text_height(lines, width, 12, gap=.4 * 12) > height:
+            heights = [text_height([line], width - .25, 14) + .4 * 14 / 72 for line in lines]
+            pages, start = [], 0
+            remaining = sum(heights)
+            while start < len(lines):
+                if len(pages) >= MAX_CONTENT_SLIDES:
+                    self.problems.append("Too many source pages. Use d.save(sources_slide=False) for references in notes.")
+                    return
+                # Balance the remaining lines, then check that the actual group fits the page.
+                count = len(lines) - start
+                groups = max(math.ceil(count / 12), math.ceil(remaining / height))
+                used, end = 0, start
+                for i in range(start, start + math.ceil(count / groups)):
+                    if used + heights[i] > height and i > start:
+                        break
+                    used, end = used + heights[i], i + 1
+                pages.append(lines[start:end])
+                remaining -= used
+                start = end
+        title = self.w["sources"] + (" et crédits" if creds and self.lang == "fr" else " and credits" if creds else "")
+        for i, page in enumerate(pages, 1):
+            e = self._new("sources", self.w["sources"], None)
+            if i > 1:
+                e["continuation"] = True
+            self._title(e, title if len(pages) == 1 else f"{title}   {i} / {len(pages)}")
+            self._text(e, M, CONTENT_TOP, width, height, page, (16, 15, 14, 12), self.c["ink"], gap=.4,
+                       role="source-list")
+            self._footer(e)
 
     def save(self, path: str = "out.pptx", *, sources_slide: bool = True) -> str:
         """Write the deck and manifest. For an exact slide count, sources_slide=False keeps all
@@ -3613,7 +3668,7 @@ class Deck:
         if self.problems:
             raise DeckError("\n".join(dict.fromkeys(self.problems)))
         for e in self.slides:
-            e["notes"] = self._notes(e, include_references=not sources_slide)
+            e["notes"] = self._notes(e, include_references=not sources_slide or e.get("_short_refs", False))
             e["_slide"].notes_slide.notes_text_frame.text = e["notes"]
         props = self.prs.core_properties
         props.title, props.author = self.title[:200], "Bird"

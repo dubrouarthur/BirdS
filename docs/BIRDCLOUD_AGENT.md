@@ -58,11 +58,11 @@ Le choix **Ce poste** doit être fait depuis BirdAgent sur l’appareil concern�
 | Sur les 40 actions d’origine | Test ciblé réussi | Partiel | À engager |
 |---|---:|---:|---:|
 | 01–10 · Agent et chat | 10 | 0 | 0 |
-| 11–20 · Accès, usage et coûts | 5 | 3 | 2 |
+| 11–20 · Accès, usage et coûts | 5 | 4 | 1 |
 | 21–30 · Poste et entreprise | 1 | 3 | 6 |
 | 31–36 · Documents et applications | 2 | 4 | 0 |
 | 37–40 · Choix et comparaison | 0 | 2 | 2 |
-| **Total** | **18** | **12** | **10** |
+| **Total** | **18** | **13** | **9** |
 
 Un **test ciblé** couvre le comportement central sur un cas reproductible. **Partiel** indique un composant ou un outil de mesure disponible, avec une étape indispensable encore ouverte. **À engager** indique que la preuve attendue manque. Ces nombres ne mesurent ni un pourcentage d’achèvement ni une performance en production.
 
@@ -132,7 +132,7 @@ Le [journal des défaillances et protocole d’audit](measures/fiabilite-bird-20
 | 14 · Éviter les doubles décomptes | **Test ciblé** | Six écritures concurrentes, reconnexion à un flux et reçus cumulatifs. Le compteur accepte une reprise après interruption au moment de la confirmation et la compte une seule fois, même si l’accusé de réception se perd. Le [reçu des suggestions](../tests/test_usage_suggestions.py) reste distinct quand leur coût est inconnu. |
 | 15 · Compter les images | **Test ciblé** | Le compte affiche un seul pourcentage mensuel, images comprises. Le [test du chat avec PostgreSQL](../tests/test_monthly_chat_image_sql.py) vérifie un débit unique pour les jetons et l’image, même à tarif réduit et après reconnexion. |
 | 16 · Distinguer estimations et relevés | **Partiel** | Testé sur compteurs absents ou invalides. Rapprocher les sorties inconnues des relevés des fournisseurs. La part mesurée reste visible si les suggestions ne sont pas chiffrées. |
-| 17 · Évaluer les coûts de l’Atelier | **À engager** | À mesurer. Durée, mémoire, stockage, trafic, attente, reprise et coût d’une tâche ratée par profil. |
+| 17 · Évaluer les coûts de l’Atelier | **Partiel** | Un essai en VM privée a duré 66,9 s, dont 10,1 s avant disponibilité et 33,95 s pour les interactions du jeu. Reste à mesurer les ressources consommées et le coût facturé par profil, y compris en cas d’échec. |
 | 18 · Réserver avant une opération | **Partiel** | [Protocole testé sous PostgreSQL](../tests/test_cloud_reservations_sql.py) pour les réservations concurrentes et leur clôture. Il reste à raccorder le serveur et à vérifier le solde de deux sessions simultanées en production. |
 | 19 · Tester la clôture du mois | **Partiel** | Changement de mois UTC et aller-retour Free → Premium → Free contrôlés sous PostgreSQL. Restent le prorata, les avoirs, le renouvellement et la résiliation. |
 | 20 · Préparer la mise en service | **À engager** | À valider. Comptes pilotes, politique de conservation et suppression des reçus, change réel, taxes, rapprochement et procédure de retour arrière. |
@@ -159,7 +159,7 @@ Le [journal des défaillances et protocole d’audit](measures/fiabilite-bird-20
 | 31 · Propager une correction | **Test ciblé** | [Dossier sur trois tours](../tests/test_office_bench_turns.py). Le transport passe de 89 à 102 puis 96 k€. Fichiers Excel, Word et PowerPoint rouverts, total de 235 k€ et dépassement de 10 k€ repris dans le brouillon de courriel. Les six versions antérieures sont intactes. Modèle simulé, aucun envoi. [Classeur vers présentation](../tests/test_excel_to_presentation.py) après recalcul. Le graphique reçoit une copie des données. |
 | 32 · Traduire sans redessiner | **Test ciblé** | [Présentation mixte](../tests/test_translate_deck_review.py) rouverte, notes et tableau traduits, position des objets et données du graphique conservées. Les éléments non traduits sont signalés. Pour SmartArt, seule la référence XML a été testée. |
 | 33 · Rendre le classeur calculable | **Partiel** | [Taux locaux](../tests/test_excel_scoped_names.py) et série du graphique recalculés après deux modifications. LibreOffice retrouve 70 puis 110. Vérifier Excel, les tableaux croisés et les feuilles masquées. Le [rendu Calc](../tests/test_excel_native_charts.py) conserve les totaux et les 24 barres sur la page du graphique. [Dix-sept types de graphiques](../tests/test_excel_chart_api.py) rouverts après deux modifications. |
-| 34 · Livrer une présentation éditable | **Partiel** | [20 thèmes et 3 compositions de couverture](../tests/test_birddeck_cover_styles.py). [Deux changements de palette](../tests/test_native_deck_themes.py) conservent les photos, les notes et les graphiques. [Le fond reste derrière les objets](../tests/e2e/native_layers.spec.js). Reste à vérifier les masques et les objets natifs dans PowerPoint Windows. |
+| 34 · Livrer une présentation éditable | **Partiel** | [20 thèmes et 3 compositions de couverture](../tests/test_birddeck_cover_styles.py). [Deux changements de palette](../tests/test_native_deck_themes.py) conservent les photos, les notes et les graphiques. [Le fond reste derrière les objets](../tests/e2e/native_layers.spec.js). Le [contrôle de livraison](../scripts/check_office_delivery.py) rouvre le fichier après deux retouches. Reste à vérifier les masques et les objets natifs dans PowerPoint Windows. |
 | 35 · Réviser un PDF | **Partiel** | [Le chat](../tests/test_pdf_translation.py) conserve le recadrage et la rotation des PDF modifiables. Pour un original signé compatible, il crée une copie traduite non signée et vérifie les zones avant livraison. Les formulaires interactifs et la relecture linguistique restent à traiter. |
 | 36 · Valider une application | **Partiel** | Le Runner local a reproduit la panne de la touche Entrée, avec un clic fonctionnel. Les deux passent après correction. Le jeu rejette les animations masquées. En VM privée, score, Espace et caméra passent sur une scène WebGL, avec et sans accès aux registres. Confirmer en environnement partagé puis tester une interruption réseau pendant le jeu. Le [contrôle de la page secondaire](../tests/test_atelier_page_answer.py) bloque une conclusion positive si un clic échoue. |
 
@@ -169,7 +169,7 @@ Le [journal des défaillances et protocole d’audit](measures/fiabilite-bird-20
 |---|---|---|
 | 37 · Choisir le modèle au moindre coût utile | **À engager** | À expérimenter sur le même corpus. Proposer le modèle admissible le moins coûteux qui passe les contrôles. L’utilisateur garde le choix. |
 | 38 · Réutiliser les procédures validées | **À engager** | À construire. Capturer les étapes d’une tâche réussie avec ses preuves, supprimer les données du client et faire approuver la procédure avant partage. |
-| 39 · Tester la régression par version | **Partiel** | 386 scénarios hors ligne réussis, soit 886 variantes, sur le lot du 14 décembre. Reste à automatiser le contrôle de livraison pour chaque changement de modèle, d’outil ou de client. |
+| 39 · Tester la régression par version | **Partiel** | 400 scénarios hors ligne réussis, soit 911 variantes, sur le lot du 14 décembre. Reste à automatiser le contrôle de livraison pour chaque changement de modèle, d’outil ou de client. |
 | 40 · Comparer en aveugle | **Partiel** | Agrégateur testé sur données synthétiques. Même modèle et mêmes limites, puis configurations optimales de chaque produit dans un second essai. Publier les cas en échec, coût complet et délai au 95e centile. |
 
 Voir les études de [huit agents de code](AGENTS_CODE.md), des [assistants de bureau](AGENTS_BUREAU.md), de [Hermes sur Office](HERMES_OFFICE.md) et de [Hermes et Qwen sur les environnements](ATELIER_CLOUD.md), ainsi que la [sélection des modèles](MODELES_OUVERTS.md). Aucune supériorité mesurée n’est revendiquée.

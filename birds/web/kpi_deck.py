@@ -2,15 +2,18 @@
 from __future__ import annotations
 
 import re
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from io import BytesIO
+from math import ceil, floor
 
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData
 from pptx.dml.color import RGBColor
-from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION, XL_TICK_LABEL_POSITION
+from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION, XL_MARKER_STYLE, XL_TICK_LABEL_POSITION
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
+from pptx.oxml.xmlchemy import OxmlElement
 from pptx.util import Inches, Pt
 from xlsxwriter import Workbook
 
@@ -53,8 +56,12 @@ class _Data(CategoryChartData):
         with Workbook(buffer, {"in_memory": True}) as book:
             sheet = book.add_worksheet("Sheet1")
             sheet.set_column(0, len(self), 24)
+            year = book.add_format({"num_format": "yyyy"})
             for row, category in enumerate(self.categories, 1):
-                sheet.write_string(row, 0, category.label)
+                if isinstance(category.label, date):
+                    sheet.write_datetime(row, 0, category.label, year)
+                else:
+                    sheet.write_string(row, 0, category.label)
             for col, series in enumerate(self, 1):
                 sheet.write_string(0, col, series.name)
                 for row, value in enumerate(series.values, 1):
@@ -89,13 +96,20 @@ def _rect(slide, x, y, w, h, color):
     box.shadow.inherit = False
 
 
-def _plot(slide, labels, series):
+def _plot(slide, labels, series, *, trend=False):
     data = _Data()
     data.categories = labels
+    if trend and all(re.fullmatch(r"(?:19|20)\d{2}", label) for label in labels):
+        years = [int(label) for label in labels]
+        # Preserve elapsed time if the source skipped years, without inventing observations.
+        if years[-1] - years[0] != len(years) - 1:
+            data.categories = [date(y, 1, 1) for y in years]
+            data.categories.number_format = "yyyy"
     for name, values in series:
         data.add_series(name, values)
-    chart = slide.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, Inches(M - 0.1), Inches(2.96),
-                                   Inches(W - 2 * M + 0.2), Inches(4.12), data).chart
+    kind = XL_CHART_TYPE.LINE_MARKERS if trend else XL_CHART_TYPE.COLUMN_CLUSTERED
+    area = (4.24, 1.58, W - 4.24 - M, 5.18) if trend else (M - .1, 2.96, W - 2 * M + .2, 4.12)
+    chart = slide.shapes.add_chart(kind, *map(Inches, area), data).chart
     chart.has_title = False
     chart.font.name = "Arial"
     chart.font.size = Pt(12)
@@ -104,12 +118,33 @@ def _plot(slide, labels, series):
     if chart.has_legend:
         chart.legend.position = XL_LEGEND_POSITION.TOP
         chart.legend.include_in_layout = False
-    chart.plots[0].gap_width = 85 if len(labels) >= 4 else 200
-    for item, color in zip(chart.series, (TEAL, "D6993A"), strict=False):
-        item.invert_if_negative = False
-        item.format.fill.solid()
-        item.format.fill.fore_color.rgb = RGBColor.from_string(color)
-        item.format.line.fill.background()
+    if trend:
+        line = chart.series[0]
+        line.smooth = False
+        line.format.line.width = Pt(3)
+        line.format.line.color.rgb = RGBColor.from_string(TEAL)
+        for point, color, size in ((line, PAPER, 7), (line.points[len(labels) - 1], SUN, 11)):
+            marker = point.marker
+            marker.style, marker.size = XL_MARKER_STYLE.CIRCLE, size
+            marker.format.fill.solid()
+            marker.format.fill.fore_color.rgb = RGBColor.from_string(color)
+            marker.format.line.width = Pt(1.75)
+            marker.format.line.color.rgb = RGBColor.from_string(TEAL)
+        cat = chart.category_axis._element
+        if data.categories.are_dates:
+            cat.xpath("c:baseTimeUnit")[0].set("val", "years")
+            chart.category_axis.tick_labels.number_format = "yyyy"
+        elif len(labels) > 15:
+            skip = OxmlElement("c:tickLblSkip")
+            skip.set("val", "2")
+            cat.insert_element_before(skip, "c:tickMarkSkip", "c:noMultiLvlLbl", "c:extLst")
+    else:
+        chart.plots[0].gap_width = 85 if len(labels) >= 4 else 200
+        for item, color in zip(chart.series, (TEAL, "D6993A"), strict=False):
+            item.invert_if_negative = False
+            item.format.fill.solid()
+            item.format.fill.fore_color.rgb = RGBColor.from_string(color)
+            item.format.line.fill.background()
     chart.category_axis.tick_label_position = XL_TICK_LABEL_POSITION.LOW
     chart.category_axis.format.line.color.rgb = RGBColor.from_string("BFD4CB")
     axis = chart.value_axis
@@ -117,20 +152,33 @@ def _plot(slide, labels, series):
     axis.major_gridlines.format.line.color.rgb = RGBColor.from_string("DCE5DF")
     peak = max(abs(v) for _, values in series for v in values)
     fmt = "0.0E+00" if peak >= 10**9 or 0 < peak < 0.1 else "#,##0" if peak >= 100 else "0.00"
+    if trend:
+        values = series[0][1]
+        span = max(values) - min(values)
+        if span and peak < 1e9:
+            # Choose whole, legible ticks around the observed range.
+            scale = 10 ** Decimal(str(span / 7)).adjusted()
+            step = next(k * scale for k in (1, 2, 5, 10) if k * scale >= span / 7)
+            axis.minimum_scale = floor((min(values) - span * .06) / step) * step
+            axis.maximum_scale = ceil((max(values) + span * .06) / step) * step
+            axis.major_unit = step
+            digits = max(0, -Decimal(str(step)).adjusted())
+            fmt = "#,##0" + ("." + "0" * digits if digits else "")
     axis.tick_labels.number_format = fmt
     axis.tick_labels.number_format_is_linked = False
 
 
-def _table(slide, rows, *, top=1.56):
+def _table(slide, rows, *, top=1.56, widths=None):
     n = len(rows)
     width = W - 2 * M
     table = slide.shapes.add_table(n, len(rows[0]), Inches(M), Inches(top),
                                    Inches(width), Inches(min(5.38, H - M - top, 0.72 * n))).table
     table.first_row, table.horz_banding = False, False
     number_width = min(2.25, (width - 3.5) / (len(rows[0]) - 1))
-    table.columns[0].width = Inches(width - (len(rows[0]) - 1) * number_width)
-    for col in range(1, len(rows[0])):
-        table.columns[col].width = Inches(number_width)
+    if widths is None:
+        widths = [width - (len(rows[0]) - 1) * number_width] + [number_width] * (len(rows[0]) - 1)
+    for col, cell_width in enumerate(widths):
+        table.columns[col].width = Inches(cell_width)
     for r, row in enumerate(rows):
         for c, value in enumerate(row):
             cell = table.cell(r, c)
@@ -200,6 +248,48 @@ def _review(slide, data, changes, number, percent, en):
     _table(slide, rows, top=3.74)
 
 
+def _trend(new, labels, values, value, group, number, percent, en):
+    """A level is observed at a point in time. Never sum the series or annualise changes."""
+    def change(current, previous):
+        current, previous = Decimal(str(current)), Decimal(str(previous))
+        delta = current - previous
+        sign = "+" if delta > 0 else ""
+        return sign + number(delta, 8), sign + percent(delta, previous) if previous > 0 else "—"
+
+    period = f"{labels[0]} – {labels[-1]}"
+    slide = new(value)
+    _rect(slide, M, 1.45, 3.43, 5.54, PINE)
+    x, width = M + .3, 2.83
+    _text(slide, x, 1.77, width, .32, period, 15, MINT, bold=True)
+    _rect(slide, x, 2.35, width, .012, "518477")
+    delta, rate = change(values[-1], values[0])
+    entries = [
+        (("Level in " if en else "Niveau en ") + labels[-1], number(values[-1], 8)),
+        (("Change since " if en else "Écart depuis ") + labels[0], delta),
+        ("Percentage change" if en else "Variation relative", rate) if values[0] > 0 else
+        (("Level in " if en else "Niveau en ") + labels[0], number(values[0], 8)),
+    ]
+    for i, (label, amount) in enumerate(entries):
+        y = 2.64 + 1.42 * i
+        _text(slide, x, y, width, .3, label, 15, MINT)
+        _text(slide, x, y + .33, width, .75, amount, 41 if i == 0 else 34, SUN if i == 0 else PAPER, bold=True)
+    _plot(slide, labels, [(value, values)], trend=True)
+
+    for start in range(0, len(values), 8):
+        end = min(start + 8, len(values))
+        span = labels[start] + (f" – {labels[end - 1]}" if end > start + 1 else "")
+        slide = new(("Observations" if en else "Relevés") + "   ·   " + span)
+        rows = [[group, value, "Change" if en else "Écart", "Percentage change" if en else "Variation relative"]]
+        for i in range(start, end):
+            diff = change(values[i], values[i - 1]) if i else ("—", "—")
+            rows.append([labels[i], number(values[i], 8), *diff])
+        _table(slide, rows, top=1.45, widths=(1.55, W - 2 * M - 6.85, 2.5, 2.8))
+        _text(slide, M, 6.98, W - 2 * M, .3,
+              "Changes are relative to the previous observation. Percentages require a positive starting value." if en else
+              "Les écarts se lisent par rapport au relevé précédent. Le taux est calculé si la valeur de départ est positive.",
+              12, MUTED)
+
+
 def deck(data: dict, *, lang: str = "fr") -> bytes:
     """Project the same aggregates as the interactive view. Ratios are weighted, never row means."""
     en = lang == "en"
@@ -208,9 +298,6 @@ def deck(data: dict, *, lang: str = "fr") -> bytes:
         raise ValueError("Expected 1–24 groups")
     labels = [_clean(item["label"]) for item in items]
     value, group = _clean(data["value"]), _clean(data["group"])
-    total = Decimal(str(data["total"]))
-    cost, target = data["total_cost"], data["total_target"]
-    combined = data.get("combined", False)
 
     def number(v, places=6):
         v = Decimal(str(v))
@@ -227,6 +314,46 @@ def deck(data: dict, *, lang: str = "fr") -> bytes:
             return "—"
         return number(Decimal(str(v)) * 100 / Decimal(str(base)), 1) + ("%" if en else "\u00a0%")
 
+    prs = Presentation()
+    prs.slide_width, prs.slide_height = Inches(W), Inches(H)
+    prs.core_properties.author = "Bird"
+    pages = 1 + (len(items) + 7) // 8
+
+    def new(heading, overview=False):
+        slide = prs.slides.add_slide(prs.slide_layouts[6])
+        slide.background.fill.solid()
+        slide.background.fill.fore_color.rgb = RGBColor.from_string(PAPER)
+        slide.notes_slide.notes_text_frame.text = "\n".join(notes)
+        if overview:
+            _rect(slide, 0, 0, W, 2.79, PINE)
+        _text(slide, M, .24, W - 2 * M - 1.5, .65, heading, 30, PAPER if overview else PINE, bold=True)
+        _text(slide, W - M - 1.4, .37, 1.4, .35, f"{len(prs.slides):02}  /  {pages:02}",
+              12, MINT if overview else MUTED, right=True)
+        _rect(slide, M, 1.07, W - 2 * M, .013, "518477" if overview else "BBCDC5")
+        return slide
+
+    def save():
+        output = BytesIO()
+        prs.save(output)
+        return output.getvalue()
+
+    if data.get("trend") is True:
+        if len(items) < 2:
+            raise ValueError("Expected at least two observations")
+        values = [item["value"] for item in items]
+        notes = [group + "   /   " + value]
+        if data.get("sheet"):
+            notes.append(("Sheet · " if en else "Feuille · ") + _clean(data["sheet"]))
+        notes.extend(f"{label}   /   {number(v, 8)}" for label, v in zip(labels, values, strict=True))
+        notes.append("Changing the chart does not update the text or tables." if en else
+                     "Modifier le graphique ne met pas à jour le texte ni les tableaux.")
+        notes.extend(_clean(w) for w in data.get("warnings", ()))
+        _trend(new, labels, values, value, group, number, percent, en)
+        return save()
+
+    total = Decimal(str(data["total"]))
+    cost, target = data["total_cost"], data["total_target"]
+    combined = data.get("combined", False)
     unit = ("row" if en else "ligne") + ("s" if data["rows"] != 1 else "")
     metrics = [(value, number(total), f"Total   ·   {data['rows']} {unit}")]
     if cost is not None:
@@ -249,9 +376,6 @@ def deck(data: dict, *, lang: str = "fr") -> bytes:
     elif len(metrics) < 3:
         metrics.append((group, labels[0], ""))
 
-    prs = Presentation()
-    prs.slide_width, prs.slide_height = Inches(W), Inches(H)
-    prs.core_properties.author = "Bird"
     title = value + (" by " if en else " par ") + (group if group.isupper() else group[:1].lower() + group[1:])
     keys = ["value", *(["cost"] if cost is not None else []), *(["target"] if target is not None else [])]
     label_width = 10.9 / len(items)
@@ -275,20 +399,7 @@ def deck(data: dict, *, lang: str = "fr") -> bytes:
     notes.extend(_clean(w) for w in data.get("warnings", ()))
     changes = _variances(data)
     review = any(delta for delta, _ in changes)
-    pages = 1 + (len(items) + 7) // 8 + int(review)
-
-    def new(heading, overview=False):
-        slide = prs.slides.add_slide(prs.slide_layouts[6])
-        slide.background.fill.solid()
-        slide.background.fill.fore_color.rgb = RGBColor.from_string(PAPER)
-        slide.notes_slide.notes_text_frame.text = "\n".join(notes)
-        if overview:
-            _rect(slide, 0, 0, W, 2.79, PINE)
-        _text(slide, M, .24, W - 2 * M - 1.5, .65, heading, 30, PAPER if overview else PINE, bold=True)
-        _text(slide, W - M - 1.4, .37, 1.4, .35, f"{len(prs.slides):02}  /  {pages:02}",
-              12, MINT if overview else MUTED, right=True)
-        _rect(slide, M, 1.07, W - 2 * M, .013, "518477" if overview else "BBCDC5")
-        return slide
+    pages += int(review)
 
     slide = new(title, overview=True)
     _metrics(slide, metrics)
@@ -324,6 +435,4 @@ def deck(data: dict, *, lang: str = "fr") -> bytes:
     if review:
         slide = new("Variance review" if en else "Revue des écarts", overview=True)
         _review(slide, data, changes, number, percent, en)
-    output = BytesIO()
-    prs.save(output)
-    return output.getvalue()
+    return save()

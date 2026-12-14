@@ -6,6 +6,7 @@ No inference key, relay token, machine URL or VM credential goes into a signed c
 from __future__ import annotations
 
 import copy
+import hmac
 from dataclasses import replace
 
 from birds.envs import model, public_web, route
@@ -76,6 +77,14 @@ def bind(request, settings, grant, key, stack, *, chat=None):
                 ctx.check()
                 if target is not None:
                     stack.enter_context(manager.heartbeat(owner, project))
+                    # A replacement can have the same hostname. Bind live handles to the
+                    # actual VM without saving its address or credentials in the checkpoint.
+                    machine = f"project-runner-v1:{project}\0{target.runner_url}\0{target.runner_token}"
+                    binding = hmac.digest(settings.signing_secret, machine.encode(), "sha256").hex()
+                    if state.get("workspace_binding") != binding:
+                        state.pop("session", None)
+                        state.pop("bg", None)
+                    state["workspace_binding"] = binding
                     state["workspace_kind"] = "private"
                     state["workspace_packages"] = machine_policy.packages
                     ctx.project_environment = (token, owner)
@@ -96,10 +105,12 @@ def bind(request, settings, grant, key, stack, *, chat=None):
             # The Git tree can still be edited and recovered. Tests are unavailable for this segment.
             if not reported:
                 report(ctx, "private", "unavailable")
-            state["workspace_kind"] = "private"
-            state.setdefault("workspace_packages", machine_policy.packages)
+            # A newly mandatory VM cannot adopt an existing shared session, even
+            # on the *next* resume. Keep its original binding until this turn ends.
+            if previous != "shared":
+                state["workspace_kind"] = "private"
+                state.setdefault("workspace_packages", machine_policy.packages)
             return replace(cfg, runner_url=None, runner_token=None)
-        state["workspace_kind"] = "shared"
         if runner.configured(cfg):
             health = runner.health(cfg)
             ctx.check()
@@ -111,6 +122,9 @@ def bind(request, settings, grant, key, stack, *, chat=None):
             report(ctx, "shared", "ready" if ready else "unavailable", fallback=attempted and ready, reason=reason)
             if not ready:
                 return replace(cfg, runner_url=None, runner_token=None)
+            # No workspace was opened on a failed fallback. A fresh segment
+            # must be allowed to try the project's own VM again in that case.
+            state["workspace_kind"] = "shared"
         else:
             report(ctx, "shared", "unavailable")
         return cfg

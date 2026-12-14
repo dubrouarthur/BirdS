@@ -5,6 +5,7 @@ from zipfile import ZipFile
 import pytest
 from openpyxl import load_workbook
 from pptx import Presentation
+from pptx.enum.chart import XL_CHART_TYPE
 
 from birds.web.kpi_data import analyze
 from birds.web.kpi_deck import deck
@@ -157,3 +158,62 @@ def test_real_other_label_and_calendar_rollup_keep_the_review():
         prs = Presentation(BytesIO(deck(data, lang="en")))
         assert "Variance review" in _texts(prs.slides[-1])
         assert "Group average" in _texts(prs.slides[0])
+
+
+def test_rent_trend_preserves_the_unit_and_observations_in_an_editable_line_chart():
+    title = "Loyer moyen à Paris (€/m²)"
+    raw = f"Année;{title}\n2024;26,3\n2022;25,2\n2023;24,2"
+    report = analyze("loyers.csv", raw.encode())
+    blob = deck(report)
+    overview, detail = Presentation(BytesIO(blob)).slides
+    texts = _texts(overview)
+    assert {title, "2022 – 2024", "Niveau en 2024", "26,3", "+1,1", "+4,4 %"} <= set(texts)
+    assert not {"Total", "Moyenne par groupe", "75,7", "Maximum"} & set(texts)
+    chart, = [s.chart for s in overview.shapes if s.has_chart]
+    assert chart.chart_type == XL_CHART_TYPE.LINE_MARKERS
+    assert not chart.series[0].smooth
+    assert list(chart.series[0].values) == [25.2, 24.2, 26.3]
+    assert list(_xlsx(blob).values) == [(None, title), ("2022", 25.2), ("2023", 24.2), ("2024", 26.3)]
+    table, = [s.table for s in detail.shapes if s.has_table]
+    assert [[cell.text for cell in row.cells] for row in table.rows] == [
+        ["Année", title, "Écart", "Variation relative"],
+        ["2022", "25,2", "—", "—"],
+        ["2023", "24,2", "-1", "-4\u00a0%"],
+        ["2024", "26,3", "+2,1", "+8,7\u00a0%"],
+    ]
+
+
+def test_time_gaps_use_a_real_calendar_axis_without_intermediate_observations():
+    data = analyze("index.csv", b"Year;Consumer price index\n2012;100\n2024;98\n2025;91.7", lang="en")
+    blob = deck(data, lang="en")
+    slide = Presentation(BytesIO(blob)).slides[0]
+    assert {"Level in 2025", "91.7", "-8.3", "-8.3%"} <= set(_texts(slide))
+    assert "€" not in "".join(_texts(slide))
+    assert [(row[0].year, row[1]) for row in list(_xlsx(blob).values)[1:]] == [(2012, 100), (2024, 98), (2025, 91.7)]
+    with ZipFile(BytesIO(blob)) as z:
+        assert b"<c:dateAx>" in z.read("ppt/charts/chart1.xml")
+
+
+@pytest.mark.parametrize("base", [-12, 0])
+def test_trend_never_divides_by_a_nonpositive_baseline(base):
+    report = analyze("loyers.csv", f"Année;Loyer\n2024;{base}\n2025;12".encode())
+    overview, detail = Presentation(BytesIO(deck(report))).slides
+    assert "%" not in "".join(_texts(overview))
+    assert {"Niveau en 2024", "Niveau en 2025", str(base), "12", f"+{12-base}"} <= set(_texts(overview))
+    table, = [s.table for s in detail.shapes if s.has_table]
+    assert table.cell(2, 3).text == "—"
+    with pytest.raises(ValueError):
+        deck({**report, "items": report["items"][:1]})
+
+
+def test_trend_pagination_preserves_changes_across_pages_and_neutralizes_worksheet_formulas():
+    raw = "Année;Loyer\n" + "\n".join(f"{2000 + i};{100 + i}" for i in range(24))
+    data = analyze("loyers.csv", raw.encode())
+    data["value"] = "=SUM(1)"
+    blob = deck(data)
+    slides = Presentation(BytesIO(blob)).slides
+    assert len(slides) == 4 and "01  /  04" in _texts(slides[0])
+    tables = [s.table for slide in slides for s in slide.shapes if s.has_table]
+    assert [row.cells[0].text for table in tables for row in list(table.rows)[1:]] == [str(2000 + i) for i in range(24)]
+    assert tables[1].cell(1, 2).text == tables[2].cell(1, 2).text == "+1"
+    assert _xlsx(blob)["B1"].data_type == "s"
