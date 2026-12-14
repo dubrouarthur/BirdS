@@ -78,25 +78,17 @@ def head(lib: str) -> str:
 
 # ---------------------------------------------------------------- the tools as the model sees them
 
-GUIDE_WORD = """Write a NEW Word document — a report, a memo, a letter, a CV, a contract, a procedure, a course, a \
-PDF — as native Word code, the way Bird makes every new document: a short Python script using Bird's library \
-birddoc, run on Bird's computer. Bird renders the pages, checks them and shows them to the person with the .docx \
-(pdf=true: the PDF too). First gather the facts with your tools. Then write the WHOLE document now, complete and \
-ready to use, even when the person gave no details — never a question first: real wording for everything general \
-(a standard clause, a skill, a method, a section's explanation); every fact about the person you were not given \
-(their name, address, company, dates, school, their own figures) is a FIELD such as {{Nom de la société}} that they \
-fill in (shown highlighted) — never invented, never « à compléter » nor [X]. A field is a fact only they know, never \
-wording you can write: no field for a point, an action, a priority, a message — write those for real. No figures \
-given or read by a tool: no kpis, no chart, and tables hold real rows, not blanks. A letter, a CV or a contract the \
-person will send or sign is made here, never as chat text. Design for the reader. Compose the page in code. \
-Open with one precise, supported finding. Check the lead against the dates in the sources and timeline. \
-State a cause only if the evidence supports it and it preceded the effect. A later use or outcome cannot \
-explain an earlier decision. If the reason is unknown, describe events in order. \
-Give each section a distinct purpose and a specific heading. Use \
-only the blocks that help: dated events in a timeline, comparable figures in an editable chart, choices in a \
-table, actions as numbered steps. Explain what changes and why. Use an actual relevant picture if available. \
-Avoid repeating numbers in three formats, generic conclusions, labels like 'Introduction' or decorative fillers.
-API (choose, do not copy this sequence; d.save() last):
+GUIDE_WORD = """Write a NEW editable DOCX in birddoc Python (pdf=true adds PDF). Bird renders and checks \
+pages. Gather facts with tools, write the complete report, memo, letter, CV, contract, course or procedure \
+now, even with few details. Do not ask first. Use this tool for documents to send or sign. Write real \
+clauses, explanations and actions. Only missing facts the person knows (name, dates, company, figures) are \
+fields such as {{Nom de la société}}, highlighted automatically. Never invent them or use [X]. No fields for \
+actions or explanations you can write. No data means no kpis or charts. Tables need real rows.
+Open with a supported finding. Check the lead against the dates in sources and timeline. A later use or \
+outcome cannot explain an earlier decision. If cause is unproven, describe events in order. Use specific \
+headings, dated timelines, editable charts for comparisons, tables for choices, numbered actions and \
+relevant photos. Explain what changes and why. Avoid repetition and filler.
+Choose useful blocks, d.save() last.
 from birddoc import Doc
 d = Doc("Your title", subtitle="", lang="fr")  # set kind="memo" for concise work, "report" for depth, or \
 "letter", "cv", "contract". theme= warm | forest | modern | night | corporate or below. Optional serif=True for \
@@ -135,25 +127,19 @@ d.parties([("le Propriétaire", ["{{Nom}}", "{{Adresse}}"]), ("le Locataire", ["
 d.article("Objet", ["clause", "…"], items=["…"])     # numbered « Article 1 — Objet » for you
 d.signatures(["Le Propriétaire", "Le Locataire"])
 d.save()
-For lead, para, timeline, bullets, table, chart, kpis or quote, supply source= with the real source number or \
-list from your tools, or a short attribution such as "Chiffres communiqués". Omit it if unavailable. Never \
-type [n] into prose. images.json lists pictures (img1…). For a requested original illustration generate it \
-first, then d.image("generated", caption="…") or d.cover(image="generated"). To reuse a picture, pass its exact \
-conversation filename as a literal string. Never a URL or path. Credits are added automatically. Only birddoc, docx and plain standard modules; no file, no network. An error comes back with the \
-block and the fix: correct the script and call again. To CHANGE a document made this way (« ajoute une section », \
-« plus formel », « mets-le en tableau »), give its file name in `path` and either the whole new `code` or `replace` \
-(exact replacements in its script): the next version of the same file is made."""
+For lead, para, timeline, bullets, table, chart, kpis or quote add source= (tool source number, list or \
+attribution e.g. "Chiffres communiqués") when available. Never type [n] in prose. images.json lists img1… \
+For requested AI art call generate_image first then d.image("generated", caption="…") or \
+d.cover(image="generated"). Reuse by exact conversation filename. Literal strings only, no URLs or paths. \
+Automatic credits. Only birddoc, docx and plain standard modules. No file or network. Fix reported blocks \
+and rerun. Edit via `path` filename and full new `code` or `replace` (exact script replacements)."""
 
-GUIDE_EXCEL = """Write a NEW Excel workbook — a budget, a forecast, a cash-flow plan, a tracker, a schedule, a price \
-list, a dashboard — as native Excel code: a short Python script using Bird's library birdsheet, run on Bird's \
-computer. Bird recalculates every formula, checks the results, renders the sheets and shows them to the person with \
-the .xlsx. Make a workbook a person works with: an assumptions sheet (inputs) the formulas read, tables in real \
-formulas (never a total typed by hand), a format on every number column, a total row, a highlight where a value \
-matters (a negative balance), charts whose title says the point, a summary sheet with key figures first. The \
-person's own figures when given; otherwise realistic illustrative values, each input's note saying « exemple à \
-remplacer » — never presented as facts, never all zeros, never a question first. Every word the person reads \
-(sheets, tables, headers, titles, notes, key figures) in the person's language, with lang="en" for English.
-Script:
+GUIDE_EXCEL = """Write a NEW editable XLSX in birdsheet Python. Bird recalculates, checks and renders it. \
+Build the useful workbook now without asking first. For budgets, forecasts, trackers or dashboards, start \
+with summary metrics. Link formulas to assumptions, calculate totals with formulas, format numeric columns, \
+highlight exceptions and title charts with findings. Use supplied figures or realistic samples with each \
+input noted « exemple à remplacer ». Never present examples as facts or leave all inputs at zero. Use the \
+reader's language throughout, lang="en" for English.
 from birdsheet import Book
 b = Book(title, theme="corporate", lang="fr")   # corporate | modern | warm | forest | night or below, optional accent="RRGGBB"
 b.inputs("Hypothèses", [("prix_unitaire", "Prix unitaire", 12.5, "eur2", "exemple à remplacer"), ("taux_tva", \
@@ -172,17 +158,13 @@ r = b.sheet("Synthèse", title="…", first=True)
 r.kpis([("CA annuel", "=SUM(Ventes[CA HT])", "eur"), ("Meilleur mois", "=MAX(Ventes[CA HT])", "eur")])
 r.text("one line that says how to read the figures")
 b.save()
-Formulas (Excel functions in English: SUM, AVERAGE, IF, MAX, MIN, COUNTIF, SUMIF, ROUND…): [Col] this row of this \
-table, [^Col] the row above (not on the first row: give it its own formula), [A]:[B] a span of this row, \
-Table[@Col] the same row of another table, Table[Col] a whole column (in SUM, MAX…), the input names; never a cell \
-address such as B2. Formats: eur, eur2, keur, pct, int, num, date, \
-month, text. total: True (sums) or {column: sum | avg | min | max | "=formula"}. highlight: negative | positive | \
-databar | scale | top. Python loops are fine to build the rows (12 months). Only birdsheet, openpyxl and plain \
-standard modules; no file, no network. An error comes back with the cell and the fix: correct the script and call \
-again. To CHANGE a workbook made this way (« ajoute un onglet », « ajoute une colonne marge »), give its file name in \
-`path` and the whole new `code` or `replace` (exact replacements in its script): the next version of the same file \
-is made. `path` alone (no code, no replace) shows the workbook again as it is: when the person asks for what it \
-already has (a total, a chart), show it and say where it is."""
+Use English Excel functions (SUM, IF, AVERAGE…). [Col] current row, [^Col] previous (give first row its own \
+formula), [A]:[B] row span, Table[@Col] matching row, Table[Col] whole column. Use input names, never cell \
+addresses. Formats: eur, eur2, keur, pct, int, num, date, month, text. total: True (sums) or {column: sum | \
+avg | min | max | "=formula"}. highlight: negative | positive | databar | scale | top. Loops allowed. Only \
+birdsheet, openpyxl and plain standard modules. No file or network. Fix reported cells and rerun. Edit via \
+`path` filename and full new `code` or `replace` (exact script replacements). For existing features use \
+`path` alone and say where to find them."""
 
 
 STYLE = " Keep related files coherent and charts editable."

@@ -1309,12 +1309,15 @@ function renderFiles(turn) {
               : "";
       const kind =
         {
+          kpi: "dashboard",
           slides: "make_slides",
           document: "make_document",
           sheet: "make_sheet",
         }[p.kind] || "file";
       const edit = !office && p.v === 2 && p.plan ? () => lazy.load().then((m) => m.editor.openEditor(file, { onDone: () => handlers.onChange?.(turn) })) : null;
-      const preview = filePreview(p, save, edit);
+      const kpi = p.kind === "kpi" && ext === "PPTX";
+      const preview = kpi ? h("div", {class:"kd-report"}) : filePreview(p, save, edit);
+      if (kpi) import("./kpi.js").then(m => m.showReport(preview, p)).catch(() => preview.remove());
       const actions = (review || sheet) && h("div", { class: "file-actions" },
         sheet ? button("btn-primary btn-small", "make_sheet", t("att.sheet.open"),
           sheet,
@@ -1364,7 +1367,7 @@ function renderFiles(turn) {
             icon("info"),
             t(file.error === "too_large" ? "files.toolarge" : "files.lost"),
           ),
-        preview &&
+        kpi ? preview : preview &&
           details(
             "card-preview",
             turn.ui.fileOpen[i] ?? (!variant || variant === variants.length),

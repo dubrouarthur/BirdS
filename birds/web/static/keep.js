@@ -127,12 +127,13 @@ export function deliveryGroups(turn, excluded = []) {
     if (typeof file?.name !== "string" || !file.name || excluded.includes(file.name)) return;
     let key;
     if (/\.pptx$/i.test(file.name)) {
-      const title = String(file.preview?.title || "").trim();
+      // An edit can change the displayed title or drop the preview entirely.
+      // Keep explicit versions together. Only collapse numbered copies with
+      // evidence from the title, so unrelated numbered reports stay separate.
       const {stem} = officeFamily(file.name);
-      // Do not turn year-labelled reports (e.g. bilan-2025) into versions.
       const base = stem.replace(/-(?:[2-9]|[1-9]\d{1,2})$/, "");
-      // Only strip the writer's suffix. An unrelated file can have the same title.
-      key = JSON.stringify([title.normalize("NFC").toLowerCase(), base === deckSlug(title) ? base : stem]);
+      key = (base !== stem && file.preview?.title && deckSlug(file.preview.title) === base ? base : stem)
+        .normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
     }
     let group = decks.get(key);
     if (!group) {

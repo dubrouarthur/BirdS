@@ -300,7 +300,7 @@ async function test(browser, lang, scenario) {
       await p.waitForFunction(() => +localStorage.getItem("cancels") === 1);
     }
     await p.waitForSelector("#conversation:not(.is-busy) .turn-bird");
-    assert.equal(await p.evaluate(() => +localStorage.getItem("gets")), 1);
+    assert.equal(await p.evaluate(() => +localStorage.getItem("gets")), scenario === "gone" ? 2 : 1);
   }
   const turn = p.locator(".turn-bird").last();
   if (process.env.SHOTS) await p.screenshot({ path: path.join(process.env.SHOTS, `reopen-${lang}-${scenario}.png`) });

@@ -81,41 +81,30 @@ def design_options(*, atlas: str, iris: str, print_: str, rosewood: str, tide: s
             f"sienna (clay/ice blue, {sienna}). Preserve branding on edits.")
 
 
-GUIDE = """Create a native, editable PowerPoint presentation. Write a Python script with birddeck. Bird runs \
-it, renders and checks the slides, then offers the .pptx. Use the audience and the decision or question to shape \
-the story, one idea per slide. Each title should say what the evidence means (« Le centre perd 10 % »), unless the user gave \
-exact titles. A cover needs a specific title and, only if useful, a distinct promise or context. Omit filler \
-(« Présentation de… », generic objectives, invented milestones, placeholders). Give every requested fact a visible \
-place. Use the supplied material and tools, never an invented figure about the person's own business. No fabricated quotes or sources. \
-Before composing, map every requested angle to the available evidence. Research gaps on public topics when allowed. \
-Make the body slides useful without a speaker. Under each finding, show the supporting detail and explain why it \
-matters. For a detailed brief, develop the mechanism, a documented example or a comparison on the slide. Use \
-supplied figures with their units, period and baseline where available. For a short or visual brief, respect \
-that style and keep the most telling evidence. Group related facts instead of stretching labels across slides. \
-Lead with the most revealing detail. Titles must be supported by what is shown. A single share cannot establish \
-a ranking. Give the sample scope, avoid implying cause from a before/after comparison alone, and use a descriptive \
-heading when an interpretation would require missing data. Check each date \
-against its event and the order of causes and consequences. Avoid vague conclusions. Reconcile units, compare \
-like with like and give the context behind each figure. Tie factual slides to source= and \
-use notes= for references and optional speaker context. No invented next step or generic closing for a historical subject.
-Give each slide one clear focal point. Vary scale and whitespace, align elements and reserve the accent for what \
-the reader should notice. Choose visuals for their meaning. Use a line for a trend, a bar for ranks or small shares, \
-a comparison for choices, a timeline for dates and steps for a process. One standout figure uses big_number, \
-several comparable metrics use kpis. Alternate dense and quiet slides. Avoid three identical layouts in succession. Use bullets for \
-related points. Pair a concise label with an explanation and use message= for the implication. Keep essential \
-qualifications visible. Use a relevant provided photo on the cover or beside the point it \
-illustrates. A picture ID from a verified entry is available to the script. Prefer the actual subject to an abstract \
-motif. When the subject has a structure or a mechanism, explain it with an original labelled diagram using \
-d.custom, even when you have a cover photo. Use measured proportions only for verified data. Take colour cues \
-from the subject. Avoid grids of interchangeable cards.
-Respect the requested order and total including cover and closing. For exact counts use d.save(sources_slide=False) \
-to keep sources in notes. Let the evidence guide the length. Avoid padding. Pass complete lists, tables, \
-steps and timelines. They can span slides. Check the final count.
-Fit the layout to the text. Keep requested wording and complete lists visible. Keep [1] out of visible text.
+GUIDE = """Create an editable PPTX with birddeck Python. Bird renders and checks it. Map the brief to \
+evidence, research public gaps when allowed. Shape the story around the audience's decision or question. Use \
+supplied facts or tool results, never an invented figure, quote or source. One idea per slide for this \
+audience. Use a specific cover title, add context only if distinct. No filler, placeholders or invented next \
+steps.
+Make slides useful without a speaker. Title each with a supported finding unless wording is given. Prefer a \
+descriptive heading when facts do not support interpretation. Show the evidence, explain why it matters. For \
+depth add a mechanism, documented example or comparison. For a short or visual brief keep the telling \
+detail. Reconcile units. Give period, baseline, sample scope and essential caveats on the slide. Check dates \
+and comparable units. A lone share cannot prove rank, a before/after change cannot prove cause.
+Vary scale and whitespace around a clear focal point. Align elements, alternate dense and quiet slides, \
+reserve the accent for key details. Match colours to subject. Line for trends, bars for ranks, compare for \
+choices, timelines for dates, steps for processes. Use big_number for one metric, kpis for peers. Avoid \
+successive lists and generic grids. Group related points with concise labels and supporting details. Use \
+message= for implications only where shown in the signatures below. For a craft or recipe mix steps, labelled details, photos and comparisons. Use \
+relevant real photos on the cover or beside the finding. Explain structures with a labelled d.custom diagram \
+even with a cover photo. Scale only to verified data.
+Respect the requested order and total including cover and closing. Let the evidence guide the length. Keep \
+requested wording and complete lists visible. For lists, tables and steps pass the full list in order. Check \
+final count. For exact counts d.save(sources_slide=False) keeps sources in notes.
 from birddeck import Deck
-d = Deck(title, subtitle="", theme="modern", motif="auto", lang="fr") # corporate | modern | warm | forest | night \
+d = Deck(title, subtitle="", theme="linen", motif="auto", lang="fr") # corporate | modern | warm | forest | night \
 or themes below. Optional accent="RRGGBB"
-# motif: auto by theme, arches, waves, routes, orbit, track, vessel, horizon, facets, rosette, engraving or none. Keep strong photos plain.
+# Pick a theme for this subject. Keep motif auto for new illustrated covers unless specifically requested. Motifs: arches, waves, routes, orbit, track, vessel, horizon, facets, rosette, engraving or none. Keep strong photos plain.
 # Other new-file themes: panoramic lagoon (teal), alpine (pine), dune (ochre), typographic linen (ivory) \
 or signal (vermilion), illustrated prism (indigo), orchid (plum) or copper (petrol).
 d.cover(kicker="", layout="auto")  # title/subtitle in Deck(). gallery: image="img1" if available, else motif. Text only: editorial (paper), poster (brand colour)
@@ -130,7 +119,7 @@ d.compare(title, ["Solaire", "Éolien"], [("Coût", "…", "…"), ("Emprise", "
 d.table(title, ["Col 1", "Col 2", "Col 3"], [["…", "…", "…"]], message="")
 d.image_text(title, "img2", text="…", side="left")  # text OR items=[…]. Explain \
 what the photo shows and how a documented detail supports the title. Vary left/right across photos. Credits are automatic.
-d.timeline(title, [("1887", "Construction"), ("1889", "Ouverture")])  # or ["Janvier","Juin"] for a range
+d.timeline(title, [("1887", "Construction"), ("1889", "Ouverture")], message="")  # or ["Janvier","Juin"] for a range
 d.steps(title, [("Vérifier", "l'expéditeur"), ("Signaler", "…")], message="")  # clear labels
 d.flow(title, [("Entrée", "…"), ("Sortie", "…")], message="")  # 2–5 (short label, explanation) stages
 d.roadmap(title, ["Jan", "Fév", "Mars"], [("Recette", 1, 2), ("Pilote", 2, 3)])  # Gantt. 2–6 unique short \
@@ -167,20 +156,17 @@ comparison in the title or message, with its figures. Use d.table for exact amou
 d.quote("a real quotation", "Author", role="")
 d.closing("Trajet court et stationnement", ["Le vélo gagne 15 minutes", "Un abri est nécessaire"])  # optional call=
 d.save()
-Every slide accepts notes= and source=. Use source=1 only for facts from page [1] read by your tools. Use \
-source="Chiffres communiqués" for supplied figures. Never invent numbers or URLs. Pictures have IDs img1, img2… For a requested AI illustration, use generate_image \
-first, then d.cover(image="generated") or d.image_text(title, "generated", text="…") to embed it. To reuse an \
-earlier image, pass its exact conversation filename there. Use literal strings, never paths or URLs. A generated \
-illustration is not documentary evidence. The image and credit are embedded automatically. \
-By default Bird adds a sources slide when needed. For advanced drawings, s = \
-d.custom(title) returns a python-pptx slide (draw inside d.area = x, y, w, h in inches, Arial ≥ 14 pt). Only \
-birddeck, pptx and plain standard modules. No file or network access. Read the rendering checks. For clipping or \
-overlap, change the layout or split content without dropping facts. Rerun and check again. Report missing \
-previews or checks. To CHANGE a deck made this way, give its file name in `path` and either the whole \
-new `code` or `replace` (exact replacements in its script). On edits there is NO minimum slide count. Keep the \
-other slides and their order. Insert only the requested slides. Map each requested change to its slide. Apply \
-visible edits on the page itself, including native data and message where relevant. Keep notes consistent. \
-Respect notes-only requests. Keep unaffected content, charts and pictures intact.""" + design_options(
+All slides accept notes= for speaker context and source= for factual claims (page number read by tools or \
+"Chiffres communiqués" for supplied data). Never invent URLs. No [1] in prose. Sources slide added when \
+needed. Verified pictures use IDs img1… For requested AI art call generate_image first then \
+d.cover(image="generated") or d.image_text(title, "generated", text="…"). Reuse by exact conversation \
+filename. Literal strings only, no paths or URLs. Credits embedded. AI art is not evidence.
+s = d.custom(title) returns a python-pptx slide. Draw inside d.area (x,y,w,h inches), Arial ≥14 pt. Only \
+birddeck, pptx and plain standard modules. No file or network access. Fix clipping or overlap by changing \
+layout or splitting without losing facts. Rerun, recheck, report missing previews or checks.
+Edit these decks via `path` filename and full new `code` or `replace` (exact script replacements). No \
+minimum slide count. Apply only requested changes to their slides, including native data and message. Sync \
+notes, respect notes-only edits. Preserve other slides, order, charts and images.""" + design_options(
     atlas="big number then comparison", iris="question then labelled diagram", print_="timeline then turning point",
     rosewood="photo then sourced quote", tide="trend then decision",
     citron="route with split times", sienna="cutaway and details",
@@ -239,9 +225,24 @@ def error_of(stderr: str) -> str:
         return m.group(1).strip()[:2500]
     if re.search(r"TypeError: Deck\.cover\(\) got an unexpected keyword argument '(?:title|subtitle)'", text):
         return 'Set title and subtitle in Deck(title, subtitle="…"). Then call d.cover() or d.cover(kicker="…").'
-    lines = [x for x in text.strip().splitlines() if x.strip()]
-    where = next((x.strip() for x in reversed(lines) if re.match(r'\s*File "<?(?:string|main|deck)', x)), "")
-    return ((where + "\n") if where else "") + "\n".join(lines[-3:])[-1200:]
+    # Tool previews are clipped from the end. Lead with the exception, never the
+    # source excerpt or Python's line of carets (possibly thousands of characters).
+    lines = [x.strip() for x in text.splitlines() if x.strip() and not re.fullmatch(r"[\s~^]+", x)]
+    if not lines:
+        return "No diagnostic was returned. Check the runner before retrying."
+    where = next((x for x in reversed(lines) if re.match(r'File "<?(?:string|main|deck)', x)), "")
+    cause = lines[-1]
+    keyword = re.search(r"Deck\.([a-z_]+)\(\) got an unexpected keyword argument '([\w]+)'", cause)
+    if keyword:
+        from inspect import signature
+
+        from birds.canvas.birddeck import Deck
+
+        method = getattr(Deck, keyword[1], None) if not keyword[1].startswith("_") else None
+        if callable(method):
+            params = ", ".join(k for k in signature(method).parameters if k != "self")
+            cause += f" Accepted parameters for d.{keyword[1]}: {params}."
+    return "\n".join(dict.fromkeys(x for x in [cause, where, *lines[-3:-1]] if x))[:1200]
 
 
 # ---------------------------------------------------------------- what the script may use: sources and pictures
@@ -833,9 +834,9 @@ def _runnable(code: str, previous: dict | None = None) -> str:
     code = re.sub(r"(?m)^[ \t]*from[ \t]+__future__[ \t]+import[^\n]*$", "", code)
     # Keep untouched slides of an older file in their original layout. Never interpolate manifest text as code.
     head = HEAD
-    if previous is not None and previous.get("art_version") != 9:
+    if previous is not None and previous.get("art_version") != 10:
         prior = previous.get("art_version")
-        version = prior if type(prior) is int and 2 <= prior <= 8 else 1
+        version = prior if type(prior) is int and 2 <= prior <= 9 else 1
         head = _LOAD + f"_m.ART_VERSION = {version}; del _s, _t, _m; "
     try:
         ast.parse(head + code)
@@ -977,8 +978,7 @@ def run(agent, args: dict, run_, ctx) -> str:
             ctx._deck_repair = [*history, _script_key(original)]
         if not can_run(ctx):
             raise guard.ToolError(f"The deck was not made. No attempts remain. Explain the issue:\n{why}")
-        raise guard.ToolError("the deck was not made. Fix these and call make_deck again with the corrected "
-                              f"script (or `replace` without path):\n{why}")  # fmt: skip
+        raise guard.ToolError(f"{why}\nCorrect this script with make_deck (`replace` without path) or send the full code.")
     try:
         data = runner.get_file(ctx.config, session, "out.pptx")
         manifest = json.loads(runner.get_file(ctx.config, session, "deck.json").decode("utf-8"))

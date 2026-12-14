@@ -2321,7 +2321,7 @@ STEER = Steering()
 
 def todo_plan(todos: list[dict], lang: str) -> dict:
     """The model's to-do list as the page's checklist (plan.js): its own items, ticked by the model."""
-    mark = {"pending": "todo", "in_progress": "running", "done": "done"}
+    mark = {"pending": "todo", "in_progress": "running", "done": "done", "completed": "done"}
     items = [{"kind": "todo", "label": t["text"][:60], "status": mark.get(t.get("status"), "todo")} for t in todos]
     return {"items": items, "done": sum(i["status"] == "done" for i in items), "total": len(items), "final": False,
             "source": "model"}  # fmt: skip

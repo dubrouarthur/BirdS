@@ -473,3 +473,11 @@ def test_revision_checks_the_visible_figure_at_the_requested_position_only():
     # A comparison may legitimately need both numbers.
     assert not deckrender.structure_problems("Compare 600 et 720 en diapo 2", stale, old)
     assert not deckrender.structure_problems("Ne remplace pas 600 par 720 en diapo 2", old, old)
+
+
+def test_long_slide_error_keeps_the_cause_in_the_chat_preview():
+    issue = "TypeError: Deck.timeline() got an unexpected keyword argument 'caption'"
+    trace = '  File "<string>", line 27\n ], message="Très long"\n' + '^' * 1800 + '\n' + issue
+    hint = deckcode.error_of(trace)
+    assert hint.startswith(issue)
+    assert "events" in hint and "message" in hint and "line 27" in hint and "^^" not in hint

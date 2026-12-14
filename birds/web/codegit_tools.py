@@ -895,7 +895,8 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
                 data = old[1] + (b"" if not old[1] or old[1].endswith(b"\n") else b"\n") + data
                 if len(data) > WRITE_MAX * 4:
                     raise gitrepo.GitError("too_large", f"{path} would pass {WRITE_MAX * 4} characters")
-            if why := incomplete_html(path, content if append and content.strip() else data):
+            if why := incomplete_html(path, content if append and content.strip() else data,
+                                      continuation=append and old is not None and bool(old[1].strip())):
                 raise gitrepo.GitError("incomplete_html", why)
             made["lines"] = data.count(b"\n") + (0 if data.endswith(b"\n") or not data else 1)
             files[path] = (old[0] if old else gitrepo.MODE_FILE, data)
@@ -916,6 +917,16 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
             missing = [p for p in paths if p not in files]
             if missing:
                 raise gitrepo.GitError("not_found", ", ".join(missing[:5]))
+            # Replacing an entry page is atomic. Do not let a delete/recreate loop
+            # empty a new site if the next write is cut off or the turn stops.
+            if st.get("made") and not st.get("base"):
+                entries = {p for p in files if p.lower() in ("index.html", "index.htm")}
+                if entries and entries <= set(paths) and all(seen.get(p) == blobs.get(p) for p in entries):
+                    raise gitrepo.GitError(
+                        "keep_entry", "The entry page created this turn was kept. Do not delete it first. "
+                        "Replace it directly with project_write (append=false) or use project_edit. "
+                        "Keep HTML short. Put scripts and styles in separate files, then run check_page.",
+                    )
             for p in paths:
                 files.pop(p)
 
@@ -1325,9 +1336,15 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
         items = []
         for i, t in enumerate((args.get("todos") or [])[:TODO_MAX]):
             if isinstance(t, dict) and str(t.get("text") or "").strip():
-                status = t.get("status") if t.get("status") in ("pending", "in_progress", "done") else "pending"
+                status = "done" if t.get("status") == "completed" else t.get("status")
+                if status not in ("pending", "in_progress", "done"):
+                    status = "pending"
                 items.append({"id": str(t.get("id") or i + 1)[:8], "text": " ".join(str(t["text"]).split())[:120],
                               "status": status})  # fmt: skip
+        # Models sometimes send only pending rows. Start the first open item
+        # without treating a file write as proof that its requirements are met.
+        if items and all(t["status"] == "pending" for t in items):
+            items[0]["status"] = "in_progress"
         st["todos"] = items
         last.clear()
         last.update({"work": {"kind": "todo", "todos": items}})
@@ -1420,7 +1437,7 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
                  "type": "object", "additionalProperties": False, "required": ["text", "status"], "properties": {
                      "id": {"type": "string", "maxLength": 8},
                      "text": {"type": "string", "minLength": 1, "maxLength": 120},
-                     "status": {"type": "string", "enum": ["pending", "in_progress", "done"]}}}}},
+                     "status": {"type": "string", "enum": ["pending", "in_progress", "done", "completed"]}}}}},
              ["todos"], run_todo, "read", ("Liste de tâches", "To-do list"), ("Tâches", "To-do")),
     ]  # fmt: skip
     from birds.harness import runner

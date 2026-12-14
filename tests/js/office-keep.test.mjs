@@ -230,3 +230,17 @@ test("storage pressure saves original file and text first, restores previews ind
   assert.equal(K.compactPreviews({temp:true, turns:[both]}), false);
   assert.equal(K.compactPreviews({turns:[{...both,shared:true}]}), false);
 });
+
+test("one card per deck even after changing the title or dropping its preview", () => {
+  const original = {name:"les-bus-a-aix-en-provence.pptx", data:"A", preview:{title:"Les bus à Aix-en-Provence"}};
+  const latest = {name:"les-bus-a-aix-en-provence-v2.pptx", data:"B", nativeEdit:true};
+  const retry = {...original, data:"C", preview:{title:"Le réseau d’Aix"}};
+  const items = [latest, original, retry, {...original, name:"annexe.pptx"}];
+  const turn = {files:items};
+  assert.deepEqual(K.deliveryGroups(turn), [{index:0, indexes:[1,2,0]}, {index:3, indexes:[3]}]);
+  turn.ui = {deckPicks:new WeakMap([[latest, retry]])};
+  assert.equal(K.deliveryGroups(turn)[0].index, 2);
+  assert.deepEqual(items.map(f=>f.data), ["B","A","C","A"]);
+  const annual = ["Bilan-2025","Bilan-2026","Bilan-2","Bilan"].map(n=>({name:n+".pptx",data:"X"}));
+  assert.equal(K.deliveryGroups({files:annual}).length,4);
+});

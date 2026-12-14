@@ -144,3 +144,53 @@ def test_scripted_recovery_only_publishes_the_complete_rewrite(project, tmp_path
     run = loop.run(msgs)
     assert run.steps[0].error and "incomplete_html" in llm.seen[1]["prompt"]
     assert len(repo.log()) == 1 and repo.files_at(None) == {"index.html": PAGE.encode()}
+
+
+def test_loire_plan_keeps_a_page_when_the_model_replays_a_script_tail(project):
+    from birds.canvas.work import todo_plan
+
+    store, token, repo = project
+    state = {}
+    tools = {t.name: t.run for t in codegit_tools.work_tools(store, token, state=state)}
+    tasks = ["Écrire index.html", "Écrire style.css", "Écrire script.js", "Vérifier la page"]
+    tools["todo_write"]({"todos": [{"text": text, "status": "pending"} for text in tasks]})
+    assert todo_plan(state["todos"], "fr")["items"][0]["status"] == "running"
+    legacy = [{"text": tasks[0], "status": "completed"}]
+    assert todo_plan(legacy, "fr")["done"] == 1
+    tools["todo_write"]({"todos": legacy + [{"text": text, "status": "pending"} for text in tasks[1:]]})
+    assert todo_plan(state["todos"], "fr")["done"] == 1
+    path = "index.html"
+    tail = "}\n  if (flag) s += flagAt(x);\n  return s;\n}\nfunction rect(x) {\n  return 'svg';\n}\n</script></html>"
+    save = tools["project_write"]
+    with pytest.raises(guard.ToolError, match="incomplete_html"):
+        save(dict(path=path, content=tail))
+    assert not repo.ref()
+    save(dict(path=path, content=PAGE))
+    head = repo.ref()
+    for _ in range(2):
+        with pytest.raises(guard.ToolError, match="keep_entry"):
+            tools["project_delete"]({"paths": [path], "message": "Supprimer le fichier corrompu"})
+        with pytest.raises(guard.ToolError, match="incomplete_html"):
+            save(dict(path=path, content=tail))
+    assert repo.ref() == head and repo.files_at(None)[path] == PAGE.encode()
+    save(dict(path=path, content="<h1>Loire</h1><script>function name() {"))
+    save(dict(path=path, content="const chateau = 'Amboise'; return chateau; }</script>", append=True))
+    assert b"Amboise" in repo.files_at(None)[path]
+    # Deleting a pre-existing file in a later task remains supported.
+    later = {t.name: t.run for t in codegit_tools.work_tools(store, token)}
+    later["project_delete"]({"paths": [path], "message": "Retirer le prototype"})
+    assert not repo.files_at(None)
+
+
+def test_empty_final_tree_cannot_be_reported_as_a_created_or_verified_site(project):
+    from birds.web.canvas_work import summary
+
+    store, token, repo = project
+    state = {}
+    tools = {t.name: t.run for t in codegit_tools.work_tools(store, token, state=state)}
+    tools["project_write"]({"path": "test.html", "content": PAGE})
+    state["last_page"] = {"checked": True, "ok": True, "head": repo.ref()}
+    tools["project_delete"]({"paths": ["test.html"], "message": "Remove example"})
+    receipt = summary(repo, state, SimpleNamespace(stop_reason="no_progress"), "fr")
+    assert "Aucun fichier conservé" in receipt and "Aucune page à vérifier" in receipt
+    assert "Projet créé" not in receipt and "sans erreur JavaScript" not in receipt

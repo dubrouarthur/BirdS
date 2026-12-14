@@ -32,7 +32,13 @@ _ONLY_DECLARATION = re.compile(
 )
 
 
-def incomplete_html(path: str, content: str | bytes) -> str:
+# A missing first chunk can leave a script tail (including SVG templates and
+# closing tags) in place of the entry page. Plain text and HTML fragments are OK.
+_SCRIPT_START = re.compile(r"^(?:[})]|(?:async\s+)?function\s+[\w$]+\s*\(|(?:const|let|var)\s+[\w$]+\s*=)")
+_SCRIPT_LINE = re.compile(r"(?m)^[ \t]*(?:function\s+[\w$]+\s*\(|(?:const|let|var)\s+[\w$]+\s*=|return\s+[^;]+;)")
+
+
+def incomplete_html(path: str, content: str | bytes, *, continuation: bool = False) -> str:
     """Block lost file bodies before saving, without trying to reconstruct missing HTML.
 
     Fragments, compact apps and partial writes remain legal. A DOCTYPE alone
@@ -42,6 +48,11 @@ def incomplete_html(path: str, content: str | bytes) -> str:
         return ""
     text = content.decode("utf-8", "replace") if isinstance(content, bytes) else content
     text = text.lstrip("\ufeff").strip()
+    if (not continuation and path.rsplit("/", 1)[-1].lower() in ("index.html", "index.htm")
+            and _SCRIPT_START.match(text) and (_SCRIPT_LINE.search(text) or "</script>" in text.lower())):
+        return ("No change saved. This starts inside JavaScript, not at the start of the page. "
+                "Keep the existing version. Write a short index.html with visible HTML and a relative "
+                "script tag first. Write the JavaScript separately to script.js. Do not delete the page.")
     if text and not _ONLY_DECLARATION.fullmatch(text):
         return ""
     return ("No change saved. The HTML body is missing. Send the whole page in one content parameter, "

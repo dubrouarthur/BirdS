@@ -4,6 +4,7 @@ max_tokens, a connection that drops, a gateway page with HTTP 200."""
 from __future__ import annotations
 
 import json
+import threading
 import time
 
 import httpx
@@ -11,7 +12,7 @@ import pytest
 
 from birds.harness import Agent, Config, guard
 from birds.harness.agent import SHRUNK_RESULT, shrink_messages
-from birds.harness.llm import CompletionsClient, EndpointError, _cut
+from birds.harness.llm import Cancelled, CompletionsClient, EndpointError, _cut
 from birds.harness.tools import StaticBackend
 
 
@@ -89,15 +90,35 @@ def test_an_overflow_with_nothing_to_give_up_is_still_reported(make):
         agent.run("Bonjour")
 
 
-def test_a_tool_call_cut_by_max_tokens_is_continued_and_the_file_is_made(make):
+def long_document_call():
     head = "<tool_call>\n<function=make_document>\n<parameter=title>\nRapport\n</parameter>\n<parameter=sections>\n"
     sections = json.dumps([{"heading": "Taux", "content": "Un paragraphe du rapport. " * 30}], ensure_ascii=False)
     whole = head + sections + "\n</parameter>\n</function>\n</tool_call>"
     cut = len(head) + 200
-    agent, llm = make([(whole[:cut], "length"), whole[cut:], "Voici le rapport."])
+    return whole[:cut], whole[cut:]
+
+
+@pytest.mark.parametrize("stalled", [False, True])
+def test_a_tool_call_cut_by_max_tokens_is_continued_and_the_file_is_made(make, stalled):
+    prefix, tail = long_document_call()
+    gap = [EndpointError("timeout", "lost reply")] if stalled else []
+    agent, llm = make([(prefix, "length"), *gap, tail, "Voici le rapport."])
     run = agent.run("Rédige un rapport Word sur les taux directeurs")
     assert [s.tool for s in run.steps] == ["make_document"] and not run.steps[0].error and run.files
-    assert llm.prompts[1].endswith(whole[:cut])  # the model went on from the last character it wrote
+    assert llm.prompts[1].endswith(prefix)  # the model went on from the last character it wrote
+    assert run.retried == len(gap) and (not stalled or llm.prompts[2] == llm.prompts[1])
+    assert sum(u.get("kind") == "continue_call" for u in run.usage) == 1
+
+
+def test_the_retry_budget_is_shared_with_long_tool_calls(make, tmp_path):
+    (tmp_path / "source.txt").write_text("Taux directeur")
+    slow = EndpointError("timeout", "lost reply")
+    prefix, _ = long_document_call()
+    agent, llm = make([call("read_file", path="source.txt"), slow, (prefix, "length"), slow, "Rapport incomplet."])
+    run = agent.run("Lis source.txt et rédige un rapport Word sur les taux directeurs")
+    assert run.retried == 1 and run.salvaged and not run.files
+    assert [s.tool for s in run.steps] == ["read_file"]
+    assert len(llm.prompts) == 5 and llm.prompts[3].endswith(prefix) and not json.loads(llm.prompts[4])["tools"]
 
 
 def test_a_connection_dropped_mid_run_asks_the_step_once_more_and_keeps_the_tool_steps(make):
@@ -108,6 +129,54 @@ def test_a_connection_dropped_mid_run_asks_the_step_once_more_and_keeps_the_tool
     agent, _ = make([call("web_search", query="taux directeur"), gone, gone])
     with pytest.raises(EndpointError):  # twice: reported, never an endless retry
         agent.run("Cherche le taux directeur de la BCE")
+
+
+def test_a_model_timeout_between_two_writes_keeps_tools_and_the_first_file(make, tmp_path):
+    document = call("make_document", title="Ventes", sections=[{"heading": "Lyon", "content": "Total de 135 €."}])
+    sheet = call("make_sheet", title="Budget", columns=["Ville", "CA"], rows=[["Lyon", 135]])
+    slow = EndpointError("timeout", "the model stream stopped making progress")
+    agent, llm = make([document, slow, sheet, "Les deux fichiers sont prêts."], agent_first=True,
+                      allowed_tools=("make_document", "make_sheet"))
+    run = agent.run("Crée un rapport Word et un classeur Excel.")
+    assert run.stop_reason == "answer" and run.retried == 1 and not run.salvaged
+    assert [s.tool for s in run.steps] == ["make_document", "make_sheet"]
+    assert len(run.files) == 2 and all((tmp_path / f).is_file() for f in run.files)
+    assert llm.prompts[1] == llm.prompts[2] and "make_sheet" in json.loads(llm.prompts[2])["tools"]
+
+
+@pytest.mark.parametrize("seconds,retries,expected", [(180, 2, 1), (15, 2, 0), (180, 0, 0)])
+def test_a_model_timeout_respects_the_turn_budget_and_client_retry_policy(make, seconds, retries, expected):
+    slow = EndpointError("timeout", "the model stream stopped making progress")
+    outputs = [call("web_search", query="taux directeur")] + [slow] * (1 + expected) + ["Le taux est de 2,5 %."]
+    agent, llm = make(outputs, timeout_s=seconds)
+    llm.RETRIES = retries
+    run = agent.run("Cherche le taux directeur de la BCE")
+    assert run.salvaged and run.retried == expected and [s.tool for s in run.steps] == ["web_search"]
+    assert len(llm.prompts) == 3 + expected and not json.loads(llm.prompts[-1])["tools"]
+
+
+def test_a_stop_during_a_model_timeout_does_not_retry_or_salvage(make):
+    stop = threading.Event()
+
+    def interrupted(_):
+        stop.set()
+        return EndpointError("timeout", "the endpoint did not answer in time")
+
+    agent, llm = make([call("web_search", query="taux directeur"), interrupted])
+    agent.hooks.cancel = stop
+    with pytest.raises(Cancelled):
+        agent.run("Cherche le taux directeur de la BCE")
+    assert len(llm.prompts) == 2
+
+
+@pytest.mark.parametrize("kind,status,retries", [("server", 429, 2), ("unauthorized", 401, 2), ("server", 503, 0)])
+def test_an_explicit_refusal_or_a_client_with_no_replay_is_respected_after_work(make, kind, status, retries):
+    error = EndpointError(kind, "request failed", status)
+    agent, llm = make([call("web_search", query="taux directeur"), error])
+    llm.RETRIES = retries
+    with pytest.raises(EndpointError) as raised:
+        agent.run("Cherche le taux directeur de la BCE")
+    assert raised.value is error and len(llm.prompts) == 2
 
 
 def test_reading_budget_spent_is_said_and_the_reading_tools_leave(make):

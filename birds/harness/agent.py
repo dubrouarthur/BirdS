@@ -46,7 +46,7 @@ from birds.harness import plan as taskplan
 from birds.harness import reflexion as reflex
 from birds.harness.config import Config, Context, python_on
 from birds.harness.lang import guess as lang_guess
-from birds.harness.llm import STOP, EndpointError, accepts
+from birds.harness.llm import STOP, Cancelled, EndpointError, accepts
 from birds.harness.models import ModelTemplate, close_reasoning, label_of, sampling_of, spec_of
 from birds.harness.tools import TOOLS, make_search
 from birds.harness.tools import places as places_tool
@@ -2559,6 +2559,13 @@ class Agent:
             text, out, n = text + more, nxt, n + 1
         return {**parsed, "content": text}, out, n
 
+    def _claim_generation_retry(self, run: Run, deadline: float) -> bool:
+        """A single replay across normal steps and tool continuations, subject to the client's billing policy."""
+        if run.retried or not getattr(self.llm, "RETRIES", 1) or deadline - time.monotonic() <= 20:
+            return False
+        run.retried += 1
+        return True
+
     def _continue_call(self, messages, offered, text: str, out: dict, run: Run, deadline: float) -> tuple[str, dict]:
         """(text, last output) for an output ``max_tokens`` cut inside a tool call (a long document, a deck): the
         model goes on from the last character, unseen (nothing of a call is ever streamed), up to CONTINUE_MAX
@@ -2571,7 +2578,12 @@ class Agent:
             try:
                 nxt, _ = self._generate(head + close_reasoning(self.tok, think) + body, True, deadline,
                                         lead=True, cont=True, quiet=True)  # fmt: skip
-            except EndpointError:
+            except EndpointError as e:
+                if self.hooks.cancel is not None and self.hooks.cancel.is_set():
+                    raise Cancelled from None
+                # No call has run yet. Preserve the exact prefix and ask only for the missing tail.
+                if e.kind == "timeout" and e.status is None and self._claim_generation_retry(run, deadline):
+                    continue
                 break
             run.usage.append({**{k: nxt.get(k) for k in ("prompt_tokens", "completion_tokens", "cached_tokens", "seconds",
                                                          "busy_seconds", "finish_reason") if k in nxt},
@@ -3794,6 +3806,8 @@ class Agent:
                             out, stream = self._generate(head + closed, True, deadline, lead=True)
                             out = {**out, "text": closed.replace("\n</think>\n\n", "</think>") + (out.get("text") or "")}
                 except EndpointError as e:
+                    if hooks.cancel is not None and hooks.cancel.is_set():
+                        raise Cancelled from None
                     if e.kind != "timeout" and critic.draft:
                         # the generation the self-check asked for failed (a longer prompt the endpoint refuses, a
                         # server error): the finished draft is the answer, never an error card in its place
@@ -3819,11 +3833,11 @@ class Agent:
                             continue
                     live = self._live
                     cut_mid = e.kind in ("unreachable", "server") and e.status != 429
+                    # A stalled stream can time out well before the turn deadline. Once tools have
+                    # run, preserve their results and the ability to finish the remaining work.
+                    stalled = e.kind == "timeout" and e.status is None and run.steps and not critic.draft
                     reading = live is not None and live.state == "text" and bool(live.shown.strip())
-                    if cut_mid and not reading and not run.retried and deadline - time.monotonic() > 20:
-                        # the connection dropped during a generation (nothing of an answer shown yet): the step is
-                        # asked once more, the tool steps already done are kept
-                        run.retried += 1
+                    if (cut_mid or stalled) and not reading and self._claim_generation_retry(run, deadline):
                         if live is not None and live.streamed and hooks.on_reset:
                             self._reset("retry")
                         continue

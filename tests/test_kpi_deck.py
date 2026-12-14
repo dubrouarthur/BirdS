@@ -124,3 +124,36 @@ def test_single_group_without_comparators_does_not_repeat_the_same_value():
     first = Presentation(BytesIO(deck(data, lang="en"))).slides[0]
     assert _texts(first).count("42") == 1
     assert "South" in _texts(first)
+
+
+@pytest.mark.parametrize("lang", ["fr", "en"])
+def test_combined_groups_are_not_ranked_or_compared_as_a_single_group(lang):
+    # A +3 and a -3 cancel in the last bar. Even the non-zero first group must
+    # not trigger a misleading review that claims to compare all groups.
+    samples = [f"S{i};10;2;{9 if i == 0 else 10}" for i in range(23)] + ["X;4;3;1", "Y;6;4;9"]
+    src = "Region;Sales;Costs;Target\n" + "\n".join(samples)
+    data = analyze("dashboard.csv", src.encode(), lang=lang)
+    assert data["combined"] is True
+    prs = Presentation(BytesIO(deck(data, lang=lang)))
+    assert len(prs.slides) == 4
+    texts = _texts(prs.slides[0])
+    assert "240" in texts
+    assert any(data["items"][-1]["label"] in text for text in texts)
+    assert ("can offset" if lang == "en" else "se compenser") in prs.slides[0].notes_slide.notes_text_frame.text
+    table, = [s.table for s in prs.slides[-1].shapes if s.has_table]
+    assert [table.cell(8, i).text for i in range(1, 6)] == ["10", "7", "10", "—", "—"]
+    plain = analyze("data.csv", src.encode(), cost="-", target="-", lang=lang)
+    first = Presentation(BytesIO(deck(plain, lang=lang))).slides[0]
+    assert not {"Maximum", "Moyenne par groupe", "Group average"} & set(_texts(first))
+    assert "23" in _texts(first)
+
+
+def test_real_other_label_and_calendar_rollup_keep_the_review():
+    calendar = "Date;Sales;Target\n" + "\n".join(
+        f"2025-{month:02}-{day:02};2;1" for month in (1, 2) for day in range(1, 14))
+    for src in ("Region;Sales;Target\nOther (2);10;8\nNorth;1;2", calendar):
+        data = analyze("metrics.csv", src.encode(), lang="en")
+        assert "combined" not in data
+        prs = Presentation(BytesIO(deck(data, lang="en")))
+        assert "Variance review" in _texts(prs.slides[-1])
+        assert "Group average" in _texts(prs.slides[0])

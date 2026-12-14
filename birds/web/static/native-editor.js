@@ -1,4 +1,3 @@
-// Patch only changed fields to preserve native document components.
 import { h, state, activeMode, toast, button, icon, b64ToBytes } from "./core.js";
 import { runAskPayload } from "./chatux.js";
 import { nextOfficeName } from "./made-data.js";
@@ -72,7 +71,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     else {
       select(id);
       const target=field() || nodes.get(id)?.querySelector("button,[tabindex]") || stage;
-      // Keep keyboard shortcuts in the editor without opening a touch keyboard on a toolbar tap.
+      // Avoid raising the keyboard on tap.
       (e.detail ? stage : target).focus({preventScroll:true});
       target.scrollIntoView({block:"nearest"});
     }
@@ -86,7 +85,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
   const {top,review,sync}=ribbon({L,box,controls,save,mode,slides,selectPage,back,forward});
   const structureState=structure({L,slides,controls,top,total,selected:()=>selected && current(selected),
     currentPage:()=>page,save:persist});
-  if (slides && source.theme) import("./native-themes.js").then(m=>m.mountTheme({top,L,source,edits,persist})).catch(()=>{});
+  if (slides && (source.theme || source.covers?.length)) import("./native-themes.js").then(m=>m.mountTheme({top,L,source,edits,persist})).catch(()=>{});
   const info = h("div",{class:"ne-info",role:"status"});
   box.querySelector("header").after(top);
   box.append(info);
@@ -114,7 +113,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     batch:{nodes,current,apply}});
   const multi=slides ? alignmentTools({h,L,box,controls,info,stage,nodes,current,place,select,geometry,
     selected:()=>selected,apply}) : null;
-  // One snapshot for a selection of objects or a document-wide replacement.
+  // Undo bulk edits as one step.
   function apply(ids,changes){
     if (saving || !changes.length) return;
     if (new Set([...edits.keys(),...changes.map(b=>b.id)]).size>200) {
@@ -178,8 +177,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     e.returnValue = true;
   }
   window.addEventListener("beforeunload",beforeUnload);
-  // A flattened preview still contains the original object. Never leave it
-  // behind a moved copy. Undo can restore the rendered preview immediately.
+  // The preview already contains the object being moved.
   function geometry(dragging=false) {
     if (!slides) return;
     const surface = stage.querySelector(".ne-slide"), image = surface?.querySelector(":scope > img");
@@ -232,10 +230,15 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     context.update(editing && field(),b,range);
     color.value = b?.color || "#182536";
     size.value = b?.size || (!slides && b?.kind==="text" ? textLook(b).point : "");
-    info.textContent = dirty ? L("Enregistrer crée une version et conserve l’original.","Save creates a new version and keeps the original.") :
+    const amount=/^[\s€$£(−+-]*\d[\s\d.,€$£%)]*(?:[A-Z]{3})?$/;
+    const warn=!slides && [...edits].some(([id,{text}])=>text!=null && original(id).cell &&
+      (amount.test(text)||amount.test(original(id).text)));
+    const hint=warn ? L("Totaux et graphiques ne se mettent pas à jour automatiquement.","Totals and charts don't update automatically.") :
+      dirty ? L("Enregistrer crée une version et conserve l’original.","Save creates a new version and keeps the original.") :
       slides ? L("Sélectionnez un objet pour le modifier ou le déplacer.","Select an object to edit or move it.") :
         L("Vue simplifiée · Sélectionnez un paragraphe pour le modifier ou le déplacer.",
           "Simplified view · Select a paragraph to edit or move it.");
+    if(info.textContent!==hint) info.textContent=hint;
   }
   function setPatch(id,patch,typingText=false){
     const base=original(id), next={...edits.get(id),...patch};
@@ -270,7 +273,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
   }
   function paint(node,b,typingText=false){
     if (b.table) {
-      // Cells live inside their table. Scaling the parent must not edit their XML twice.
+      // Scale the parent only.
       const parent = byId.get(b.table);
       place(node,{x:(b.x-parent.x)/parent.w,y:(b.y-parent.y)/parent.h,w:b.w/parent.w,h:b.h/parent.h});
     } else if (slides) place(node,b);
@@ -402,7 +405,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
       }
       nodes.set(id,node);
       const cell = b.cell || (b.after && byId.get(b.after)?.cell);
-      // Move only at explicit Word breaks. A cell cannot split a table.
+      // Never split tables.
       if (!slides && b.page && !(cell && tables.has(cell.table))) {
         if (part && part!==b.page) {
           surface=h("div",{class:"ne-paper"});
@@ -467,7 +470,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     const valid = () => ready() && !state.busy && file.data === data && name === nextOfficeName(conv,file);
     box.setAttribute("data-modified","");
     const close = box.querySelector(".ne-close");
-    // Keep the submitted snapshot stable. Do not refresh away the error on unlock.
+    // Unlock without clearing errors.
     const lock = on=>{
       saving = close.disabled = stage.inert = top.inert = on;
       for (const el of box.querySelectorAll(".nc-dock,.ne-outline")) el.inert = on;
@@ -499,8 +502,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
       box.toggleAttribute("data-modified",edits.size>0);
     }
   }
-  // Click a native slide preview to start editing the object under the pointer.
-  // Word pagination depends on the renderer. Do not guess its paragraph from a pixel.
+  // Only slide previews have reliable hit targets.
   stage.addEventListener("click",event=>{
     if (editing || event.target.tagName !== "IMG") return;
     const r = event.target.getBoundingClientRect();
