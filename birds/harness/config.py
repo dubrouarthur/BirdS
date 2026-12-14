@@ -74,6 +74,7 @@ class Config:
     work_loop: bool = False
     # « l'agent a la main » (agentfirst.py): one agent loop per chat turn, the model decides; no rule routing before it
     agent_first: bool = False
+    compact_office: bool = False  # restrict agent-first's auxiliary tools to local native edits
     work: Any = None  # the running work loop's policy (work.WorkPolicy), set on its own agent only; None everywhere else
     runner_out_chars: int = 4000  # the runner's stdout passed back to the model (its end)
     runner_err_chars: int = 1500  # its stderr after a failure

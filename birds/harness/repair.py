@@ -102,6 +102,7 @@ def _near_tool(raw: str, offered: set[str]) -> str:
 _JSON_IN_TAG = re.compile(r"<tool_call>\s*(?:```[a-z_]*\s*)?(\{.*?\})\s*(?:```\s*)?(?:</tool_call>|$)", re.S)
 # an output that starts as tool markup no parser here reads: never an answer to show (agent: malformed_output)
 RAW_CALL = re.compile(r"\s*(?:<tool_calls?>|<tool_response>|\{\s*\"tool_calls\"\s*:)")
+_WRAPPED_CALLS = re.compile(r'\s*(?:<tool_call>\s*)?(?:```(?:json|tool_call|tool)?\s*)?\{\s*"tool_calls"\s*:')
 INCOMPLETE_BATCH = "incomplete JSON tool batch"
 _SMART_QUOTES = {0x201C: '"', 0x201D: '"', 0x2018: "'", 0x2019: "'", 0x00AB: '"', 0x00BB: '"'}
 # a fence that holds nothing but one JSON object (no language other than json / tool_call)
@@ -136,26 +137,44 @@ def _in_fence(text: str, pos: int) -> bool:
     return text[:pos].count("```") % 2 == 1
 
 
-def _json_call(blob: str) -> tuple[str, dict] | None:
+def _json_calls(blob: str, offered: set[str]) -> list[dict] | None:
+    """All calls in a JSON envelope. None denotes a broken batch, [] an unrelated object."""
     try:
         data = parse_json_like(blob)
-    except ValueError:
+    except (ValueError, RecursionError):
         try:  # « {“name”: “read_file”, … } »: typographic quotes around keys and values
             data = parse_json_like(blob.translate(_SMART_QUOTES))
-        except ValueError:
-            return None
-    if isinstance(data, dict) and isinstance(data.get("tool_calls"), list) and data["tool_calls"]:
-        data = data["tool_calls"][0]  # {"tool_calls": [{"type": "function", "function": {…}}]}
+        except (ValueError, RecursionError):
+            return []
+    wrapped = isinstance(data, dict) and "tool_calls" in data
+    # parse_json_like closes missing braces for ordinary values. It cannot
+    # know how many actions were still to come in a cut outer envelope.
+    if wrapped and _objects(blob) != [(0, len(blob))]:
+        return None
+    items = data["tool_calls"] if wrapped else [data]
+    if not isinstance(items, list) or not items:
+        return None
+    calls = []
+    for item in items:
+        got = _json_call(item, wrapped=wrapped)
+        if not got or resolve_tool(got[0], offered)[0] not in offered:
+            return None if wrapped else []
+        calls.append({"name": got[0], "arguments": got[1]})
+    return calls
+
+
+def _json_call(data, *, wrapped: bool) -> tuple[str, dict] | None:
     if not isinstance(data, dict):
         return None
     if isinstance(data.get("function"), dict):  # {"function": {"name", "arguments"}}
         data = data["function"]
     name = data.get("name") or data.get("tool") or data.get("tool_name")
-    args = data.get("arguments", data.get("parameters", data.get("args", data.get("input", {}))))
+    args = data.get("arguments", data.get("parameters", data.get("args", data.get("input", None if wrapped else {}))))
     if isinstance(args, str):
         try:
-            args = parse_json_like(args)
-        except ValueError:
+            # A stringified arguments field can end mid-value even inside an intact outer envelope.
+            args = json.loads(args) if wrapped else parse_json_like(args)
+        except (ValueError, RecursionError):
             return None
     if not isinstance(name, str) or not isinstance(args, dict):
         return None
@@ -167,8 +186,11 @@ def _objects(text: str) -> list[tuple[int, int]]:
     out, depth, start, in_str, esc = [], 0, -1, False, False
     for i, ch in enumerate(text):
         if in_str:
-            esc = (not esc) and ch == "\\"
-            if ch == '"' and not esc:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
                 in_str = False
             continue
         if ch == '"':
@@ -222,14 +244,17 @@ def salvage_calls(
     example (``code_ask``: the call written is the answer), and only the tag form after an injection was seen in
     this run (``flagged``: a page that makes the model echo a JSON call must not get it run)."""
     text = text or ""
-    calls, cut = [], None
+    calls, cut, tags = [], None, 0
     for m in _JSON_IN_TAG.finditer(text):
-        got = _json_call(m.group(1))
-        if got and resolve_tool(got[0], offered)[0] in offered:
-            calls.append({"name": got[0], "arguments": got[1]})
+        got = _json_calls(m.group(1), offered)
+        if got is None:
+            return [], text, INCOMPLETE_BATCH
+        if got:
+            calls.extend(got)
+            tags += 1
             cut = m.start() if cut is None else cut
     # Never salvage a subset from a batch containing another unfinished or unknown call.
-    if calls and len(calls) != text.count("<tool_call>"):
+    if calls and tags != text.count("<tool_call>"):
         return [], text, INCOMPLETE_BATCH
     if calls:
         return calls, text[:cut].strip(), "tool call written as JSON read"
@@ -239,11 +264,11 @@ def salvage_calls(
     tagged = bool(m and re.match(r"```[a-z_]", m.group(0)))
     lead = text[: m.start()] if m else ""
     if m and (not lead.strip() or (not tagged and _lead_ok(lead))) and _lead_ok(text[m.end() :]):
-        got = _json_call(m.group(1))
-        if got and resolve_tool(got[0], offered)[0] in offered:
-            return [{"name": got[0], "arguments": got[1]}], text[: m.start()].strip(), (
-                "tool call written in a code block read"
-            )
+        got = _json_calls(m.group(1), offered)
+        if got is None:
+            return [], text, INCOMPLETE_BATCH
+        if got:
+            return got, text[: m.start()].strip(), "tool call written in a code block read"
     objs = [(a, b) for a, b in _objects(text) if not _in_fence(text, a)]
     if objs and _lead_ok(text[: objs[0][0]]):
         prev = None
@@ -251,16 +276,21 @@ def salvage_calls(
             if prev is not None and text[prev:a].strip(" \t\n,;"):
                 break  # only calls that follow each other, not an object further down the answer
             blob = text[a:b]
-            got = _json_call(blob) if any(k in blob.translate(_SMART_QUOTES) for k in ('"name"', '"tool"', '"tool_name"')) else None
-            if not (got and resolve_tool(got[0], offered)[0] in offered
-                    and any(k in blob for k in ("arguments", "parameters", '"args"', '"input"'))):  # fmt: skip
+            if not any(k in blob.translate(_SMART_QUOTES) for k in ('"name"', '"tool"', '"tool_name"', '"tool_calls"')):
                 break
-            calls.append({"name": got[0], "arguments": got[1]})
+            got = _json_calls(blob, offered)
+            if got is None:
+                return [], text, INCOMPLETE_BATCH
+            if not got or not any(k in blob for k in ("arguments", "parameters", '"args"', '"input"')):
+                break
+            calls.extend(got)
             cut, prev = (a if cut is None else cut), b
         if calls and text[prev:].lstrip(" \t\r\n,;").startswith(("{", "<tool_call>", "<function=")):
             return [], text, INCOMPLETE_BATCH
     if calls:
         return calls, text[:cut].strip(), "tool call written as JSON in the text read"
+    if _WRAPPED_CALLS.match(text):
+        return [], text, INCOMPLETE_BATCH
     m = next((m for m in _PY_CALL.finditer(text) if not _in_fence(text, m.start())), None)
     if m and _lead_ok(text[: m.start()]):
         raw = m.group("name")

@@ -650,6 +650,7 @@ class CompletionsClient:
                 timing[key] = round((meta[at] - mark["start"]) * 1000)
         return {
             "text": text,
+            **({"incomplete_tool_batch": True} if conv is not None and conv.incomplete_calls else {}),
             "inference": timing,
             "transient_retries": again,
             "prompt_tokens": tin,

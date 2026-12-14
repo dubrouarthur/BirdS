@@ -21,19 +21,20 @@ from __future__ import annotations
 
 import itertools
 import json
+import re
 
 TEXT_CLOSE = "</think>"
 
 
 def call_text(name: str, arguments) -> str:
     """One call in the model's own format (the chat template's ``render_tool_calls``): what ``parse_output`` reads."""
+    # A name the native parser can't represent would silently disappear in a batch.
+    if not isinstance(name, str) or not name.strip() or not re.fullmatch(r"[\w. -]+", name):
+        raise ValueError("invalid tool name")
     if isinstance(arguments, str):
-        try:
-            arguments = json.loads(arguments) if arguments.strip() else {}
-        except ValueError:
-            arguments = {"_raw": arguments}  # never silently dropped: validation by schema says what is wrong
-    if not isinstance(arguments, dict):
-        arguments = {"_raw": arguments}
+        arguments = json.loads(arguments) if arguments.strip() else {}
+    if not isinstance(arguments, dict) or any(not re.fullmatch(r"[\w-]+", k) for k in arguments):
+        raise ValueError("expected a tool arguments object")
     out = [f"<tool_call>\n<function={name}>\n"]
     for k, v in arguments.items():
         out.append(f"<parameter={k}>\n{v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)}\n</parameter>\n")
@@ -56,6 +57,7 @@ class ChatDeltas:
         self.opened = False  # a reasoning nobody asked for was opened with « <think> »
         self.held = ""  # content held while it is unknown whether the server split the reasoning
         self.calls: dict[int, dict] = {}
+        self.incomplete_calls = False
         self.finish: str | None = None
 
     def _reasoning(self, text: str) -> str:
@@ -93,19 +95,33 @@ class ChatDeltas:
             return ""
         out = self._reasoning(d.get("reasoning_content") or d.get("reasoning") or "")
         out += self._content(d.get("content") if isinstance(d.get("content"), str) else "")
-        for k, tc in enumerate(d.get("tool_calls") or []):
-            if not isinstance(tc, dict):
+        calls = d.get("tool_calls") or []
+        if not isinstance(calls, list):
+            self.incomplete_calls = True
+            return out
+        indices = set()
+        for k, tc in enumerate(calls):
+            if not isinstance(tc, dict) or not isinstance(tc.get("function", {}), dict):
+                self.incomplete_calls = True
                 continue
-            slot = self.calls.setdefault(tc.get("index", k) if isinstance(tc.get("index", k), int) else k,
-                                         {"name": "", "arguments": ""})  # fmt: skip
+            index = tc.get("index") if tc.get("index") is not None else k
+            if type(index) is not int or index < 0 or index in indices:
+                self.incomplete_calls = True
+                continue
+            indices.add(index)
+            slot = self.calls.setdefault(index, {"name": "", "arguments": None})
             fn = tc.get("function") or {}
             if fn.get("name"):
+                if slot["name"] and slot["name"] != fn["name"]:
+                    self.incomplete_calls = True
                 slot["name"] = fn["name"]
             args = fn.get("arguments")
-            if isinstance(args, dict):
+            if isinstance(args, dict | str) and slot["arguments"] is None:
                 slot["arguments"] = args
             elif isinstance(args, str) and isinstance(slot["arguments"], str):
                 slot["arguments"] += args
+            elif args is not None:
+                self.incomplete_calls = True
         return out
 
     def flush(self) -> str:
@@ -116,12 +132,22 @@ class ChatDeltas:
         if self.held:
             out += (TEXT_CLOSE if ended else "") + self.held
             self.held, self.closed = "", ended
-        calls = [c for _, c in sorted(self.calls.items()) if c.get("name")]
-        if not self.closed and ended and (calls or self.reasoned):
+        if not self.closed and ended and (self.calls or self.reasoned):
             out += TEXT_CLOSE
             self.closed = True
-        for c in calls:
-            out += call_text(c["name"], c["arguments"])
+        # A native parser may return only the prefix of a parallel call at the
+        # token limit. Never turn that prefix into a complete, executable batch.
+        if self.calls and not ended:
+            self.incomplete_calls = True
+        if not self.incomplete_calls:
+            try:
+                if len(self.calls) == 1:  # some servers omit the argument object of a no-argument tool
+                    call = next(iter(self.calls.values()))
+                    if call["arguments"] is None:
+                        call["arguments"] = {}
+                out += "".join(call_text(c["name"], c["arguments"]) for _, c in sorted(self.calls.items()))
+            except (ValueError, RecursionError):
+                self.incomplete_calls = True
         self.calls = {}
         return out
 
