@@ -4,7 +4,11 @@
 
 Le [plan de référence des 40 actions BirdAgent et BirdCloud](BIRDCLOUD_AGENT.md#plan-daction) rassemble les preuves, l’état de chaque action et le protocole de comparaison avec Hermes Agent et les autres agents. Conserver ses numéros lors des mises à jour. Pour chaque changement, consigner le périmètre du test, le résultat et ce qui reste à éprouver.
 
-Les [essais sur deux tours](../tests/test_office_bench_turns.py) rouvrent Excel, Word et PowerPoint après la même correction. La deuxième retouche et le brouillon de courriel restent à tester. Le lot comprend 307 scénarios hors ligne réussis, avec des modèles simulés. Les actions 12 et 15 couvrent désormais les droits de génération et la consommation de birdimage.
+Sur **40 actions**, 17 ont un test ciblé réussi, 10 restent partielles et 13 sont à engager. Le lot hors ligne comprend 307 scénarios réussis avec modèles simulés. Le comparatif en aveugle avec Hermes Agent reste à faire.
+
+- **Documents** · Les [essais sur trois tours](../tests/test_office_bench_turns.py) rouvrent Excel, Word et PowerPoint après deux corrections et contrôlent le brouillon de courriel. La note Word de décision tient sur une page, les grands tableaux conservent leurs lignes. Les titres et tableaux PowerPoint s’ajustent au contenu.
+- **Chat et applications** · La [dernière révision](../tests/e2e/code_refresh.spec.js) s’ouvre aussi après rechargement et le ZIP téléchargé est testé dans un autre navigateur. Le contrôle de jeu doit distinguer un changement visible d’un dessin masqué.
+- **BirdCloud** · Grille v5, cinq forfaits et deux modèles externes configurés. L’administration règle les modèles de chaque offre. Le chat affiche une barre mensuelle et donne le détail à la demande. Une interruption après confirmation ne bloque plus le décompte final.
 
 Priorité aux livrables de bureau sur plusieurs tours (31, 33, 34), puis au parcours complet dans une application (03–05, 36) et à la comparaison en aveugle (39, 40). Les tests du chat, l’Académie, les connecteurs et le Studio restent suivis dans le programme transversal ci-dessous.
 

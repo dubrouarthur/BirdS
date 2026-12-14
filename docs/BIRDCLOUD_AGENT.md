@@ -57,18 +57,18 @@ Le choix **Ce poste** doit être fait depuis BirdAgent sur l’appareil concern�
 
 | Sur les 40 actions d’origine | Test ciblé réussi | Partiel | À engager |
 |---|---:|---:|---:|
-| 01–10 · Agent et chat | 9 | 1 | 0 |
+| 01–10 · Agent et chat | 10 | 0 | 0 |
 | 11–20 · Accès, usage et coûts | 5 | 2 | 3 |
 | 21–30 · Poste et entreprise | 1 | 3 | 6 |
-| 31–36 · Documents et applications | 0 | 4 | 2 |
+| 31–36 · Documents et applications | 1 | 3 | 2 |
 | 37–40 · Choix et comparaison | 0 | 2 | 2 |
-| **Total** | **15** | **12** | **13** |
+| **Total** | **17** | **10** | **13** |
 
 Un **test ciblé** couvre le comportement central sur un cas reproductible. **Partiel** indique un composant ou un outil de mesure disponible, avec une étape indispensable encore ouverte. **À engager** indique que la preuve attendue manque. Ces nombres ne mesurent ni un pourcentage d’achèvement ni une performance en production.
 
 ### Prochains tests, dans l’ordre
 
-1. **31, 33 et 34 · Dossier de bureau.** Appliquer deux retouches successives à un budget, puis vérifier dans les fichiers rouverts les formules, les graphiques et tous les montants repris dans Word et PowerPoint. Contrôler le brouillon de courriel sans l’envoyer. Comparer les rendus LibreOffice et Microsoft 365.
+1. **31, 33 et 34 · Dossier de bureau.** Rejouer le dossier à deux corrections avec un modèle connecté et des données fictives. Comparer les montants, graphiques et formules dans Microsoft 365 et LibreOffice. Contrôler le brouillon de courriel sans l’envoyer.
 2. **03, 04, 05 et 36 · Application.** Rejouer un formulaire et un jeu en 360 et 1 280 px. Démarrer, agir, contrôler l’effet puis recharger. Répéter sur le service partagé et dans un Atelier privé. Comparer la révision testée à l’aperçu et au ZIP.
 3. **39 et 40 · Comparaison en aveugle.** Exécuter trois répétitions des mêmes dossiers par agent, d’abord à modèle et budget comparables. Conserver les échecs. Relever qualité visuelle, corrections nécessaires, durée et coût par tâche réussie. [Protocole](#essai-comparatif-en-aveugle).
 4. **17, 18 et 23–25 · Service hybride.** Réserver le budget de deux tâches concurrentes et récupérer la part inutilisée après interruption. Lier puis révoquer un poste BirdAgent utilisant son abonnement BirdCloud. Tester la même tâche sur le poste et sur le [Runner](BIRD_RUNNER.md).
@@ -80,10 +80,15 @@ Un **test ciblé** couvre le comportement central sur un cas reproductible. **Pa
 | `d48af85b` et `b3d2b3fb` | Déduplication des versions Office, actualisation des graphiques Excel et conservation des liens et styles Word et PowerPoint. | Tests de fichiers et rendus LibreOffice. Microsoft 365 réel reste à vérifier. |
 | `463ce143` | Suivi mensuel par compte et modèle, droits de l’Atelier et nom public Bird35B. | L’estimation a commencé à l’activation. Les limites journalières subsistent. |
 | `68f330c6` | Vérification du dernier clic malgré une attente finale, catalogue par forfait, prix des images et accès HF en ligne de commande. | Chromium et PostgreSQL réels en local. Réponses des fournisseurs simulées. |
-| `18f052d5` | La page À propos explique Bird35B, Bird 4B, l’objectif énergétique et les deux façons d’utiliser BirdAgent. | Page publique contrôlée en français et anglais. Le catalogue publié en version 4 inclut Inkling-2-Small. |
+| `18f052d5` | La page À propos explique Bird35B, Bird 4B, l’objectif énergétique et les deux façons d’utiliser BirdAgent. | Page publique contrôlée en français et anglais. La version 5 a remplacé cette première sélection de modèles. |
 | `3b905c23` | Sept cas qui obtenaient à tort la note maximale sont désormais détectés. | 46 tests du banc Office et du comparateur. Le banc ne recalcule pas Excel et ne lit pas les pixels. |
 | `0ee9db71` | [Test sur deux tours](../tests/test_office_bench_turns.py) avec correction d’un montant en français et conservation des espaces insécables dans PowerPoint. | De 94 à 100 points sur ce dossier avec réponses simulées et fichiers Excel, Word et PowerPoint réels. |
 | `071038bb` | Fournisseur unique de Bird35B, modèles externes par forfait et onglet Générateurs d’image. | 228 tests du catalogue et du suivi avec PostgreSQL local. Comptes et réponses des fournisseurs simulés. |
+| `81eb7fb3` | [Rendus Word et PowerPoint](measures/birdcloud-2026-12-14.md) et test d’un budget sur trois tours avec brouillon de courriel. | LibreOffice local, données fictives et modèle simulé. |
+| `6e8dec45` | Navigation Modèles, BirdAgent et BirdCloud. Les offres indiquent les services inclus et expliquent les crédits Bird. | Contrôle du film, des boutons et des offres dans Chromium, en français et anglais. |
+| `3a888e9c` | Modèles sélectionnables par forfait et contrôle des droits lors d’une rétrogradation en cours de requête. | Grille v5 et définitions des offres relues en base. Réservation et mesure testées en local. |
+| `8445c3e6` | Barre mensuelle dans le chat et contrôle conjoint du dernier aperçu et de son ZIP. | Chromium, fichiers réels et comptes de test. |
+| `d7eba66d` | Le Runner contrôle que le dessin du jeu est visible après une action. | Tests positifs et négatifs sous Chromium local. |
 
 ### P0 · Fiabilité du travail livré
 
@@ -93,9 +98,9 @@ Un **test ciblé** couvre le comportement central sur un cas reproductible. **Pa
 | 02 · Distinguer une modification refusée | **Test ciblé** | Testé sur lots Office. Renvoyer l’échec résiduel et préserver les autres fichiers. |
 | 03 · Vérifier chaque action dans Chromium | **Test ciblé** | Chromium rejette une confirmation apparue dès la saisie et accepte celle du dernier clic, même après une attente finale. Rejouer les saisies et clics admissibles sur écran tactile à 360 px. Un contrôle absent reste à vérifier. |
 | 04 · Corriger puis retester | **Test ciblé** | Testé avec Qwen Code et Chromium, modèle simulé. Conserver les échecs si l’agent affaiblit l’assertion. |
-| 05 · Afficher la bonne révision du site | **Partiel** | Régression de référence sur un changement CSS seul. Vérifier la réouverture, les suppressions volontaires et la version réellement livrée. |
+| 05 · Afficher la bonne révision du site | **Test ciblé** | [Aperçu et ZIP](../tests/e2e/code_refresh.spec.js) contrôlés dans Chromium à 360 et 1 280 px. Après deux rechargements, une édition manuelle et une suppression, la carte courante livre la dernière version, les cartes historiques gardent la leur. Le compteur fonctionne aussi depuis le ZIP extrait. |
 | 06 · Éviter les sauts de page | **Test ciblé** | Testé en ralentissant le chargement du compte et des raccourcis. Contrôler les largeurs intermédiaires. |
-| 07 · Préserver la saisie | **Test ciblé** | Testé sur changement de tarif. Aucune retransmission automatique vers une autre route. |
+| 07 · Préserver la saisie | **Test ciblé** | Quand une offre ou un modèle change, le sélecteur conserve le texte et la pièce jointe. L’utilisateur choisit à nouveau avant toute transmission. |
 | 08 · Relier chaque preuve au fichier | **Test ciblé** | Testé pour les aperçus Office. Vérifier ensemble le fichier, l’action, les contrôles et les pages dans leur ordre. Retirer un aperçu périmé tout en laissant le fichier valide accessible. |
 | 09 · Refuser les faux succès | **Test ciblé** | Testé sur un rendu partiel et des pages altérées. Vérifier séparément le recalcul Excel et les graphiques dans leur application native. |
 | 10 · Réduire les boucles | **Test ciblé** | Testé. Distinguer commande, répertoire, test en échec et expiration du délai. Réinitialiser le compteur après succès et prendre en compte une nouvelle consigne. Étendre cette méthode aux outils hors terminal. |
@@ -104,15 +109,15 @@ Un **test ciblé** couvre le comportement central sur un cas reproductible. **Pa
 
 | Travail | État | Preuve ou suite |
 |---|---|---|
-| 11 · Un compte, une consommation mensuelle | **Test ciblé** | Suivi mensuel en pourcentage côté compte. La console détaille les crédits et les modèles. Pas de prélèvement. |
-| 12 · Vérifier les droits à chaque envoi | **Test ciblé** | Les essais couvrent un changement de forfait, une ancienne grille et un solde épuisé. Un compte Free ou visiteur ne peut pas obtenir une génération par un appel indirect de l’agent. |
+| 11 · Un compte, une consommation mensuelle | **Test ciblé** | [Barre mensuelle](../tests/e2e/monthly_badge.spec.js) dans le chat, détail à la demande. Contrôles sur compte fictif, actualisation après envoi, réponse pour un autre compte et déconnexion. Les estimations ne déclenchent aucun prélèvement. |
+| 12 · Vérifier les droits à chaque envoi | **Test ciblé** | [De l’offre au chat](../tests/test_catalogue_chat.py), le serveur relit le forfait, le modèle et la version de prix. Accès refusé si la sélection est périmée ou le budget épuisé. Identités et inférence simulées. |
 | 13 · Garder le tarif de départ | **Test ciblé** | Testé en PostgreSQL. Une hausse ne réévalue pas une requête en cours. |
-| 14 · Éviter les doubles décomptes | **Test ciblé** | Testé sur six écritures concurrentes, reconnexion à un flux et reçus cumulatifs. |
+| 14 · Éviter les doubles décomptes | **Test ciblé** | Six écritures concurrentes, reconnexion à un flux et reçus cumulatifs. Le compteur accepte une reprise après interruption au moment de la confirmation et la compte une seule fois, même si l’accusé de réception se perd. |
 | 15 · Compter les images | **Test ciblé** | Le compte affiche le nombre d’images et la part du forfait déjà comprise dans la consommation du mois. La console distingue création et retouche au mégapixel. Un montant inconnu reste signalé. |
 | 16 · Distinguer estimations et relevés | **Partiel** | Testé sur compteurs absents ou invalides. Rapprocher les sorties inconnues des relevés des fournisseurs. |
 | 17 · Évaluer les coûts de l’Atelier | **À engager** | À mesurer. Durée, mémoire, stockage, trafic, attente, reprise et coût d’une tâche ratée par profil. |
 | 18 · Réserver avant une opération | **À engager** | À construire avant vente. Sérialiser les réservations concurrentes, plafonner la consommation et solder ou libérer les réservations abandonnées. |
-| 19 · Tester la clôture du mois | **Partiel** | Frontière UTC testée. Valider prorata, changement de forfait, avoir, renouvellement et annulation. |
+| 19 · Tester la clôture du mois | **Partiel** | Changement de mois UTC et aller-retour Free → Premium → Free contrôlés sous PostgreSQL. Restent le prorata, les avoirs, le renouvellement et la résiliation. |
 | 20 · Préparer la mise en service | **À engager** | À valider. Comptes pilotes, politique de conservation et suppression des reçus, change réel, taxes, rapprochement et procédure de retour arrière. |
 
 ### P0 · Poste de travail et entreprise
@@ -134,12 +139,12 @@ Un **test ciblé** couvre le comportement central sur un cas reproductible. **Pa
 
 | Travail | État | Preuve ou suite |
 |---|---|---|
-| 31 · Propager une correction | **Partiel** | Une correction après livraison passe dans les trois fichiers rouverts. Le test utilise les véritables outils de l’agent et simule les réponses du modèle. Restent une deuxième retouche, le brouillon de courriel et un essai avec un modèle connecté. |
+| 31 · Propager une correction | **Test ciblé** | [Dossier sur trois tours](../tests/test_office_bench_turns.py). Le transport passe de 89 à 102 puis 96 k€. Fichiers Excel, Word et PowerPoint rouverts, total de 235 k€ et dépassement de 10 k€ repris dans le brouillon de courriel. Les six versions antérieures sont intactes. Modèle simulé, aucun envoi. |
 | 32 · Traduire sans redessiner | **À engager** | Tester tableaux, images, graphiques et notes. Comparer les rendus et signaler les éléments non modifiables. |
 | 33 · Rendre le classeur calculable | **Partiel** | La série du graphique suit deux retouches de 30 à 45 puis 57. Les résultats en cache et le rendu LibreOffice ont été contrôlés. Comparer les résultats dans Excel et LibreOffice avec plages nommées, tableaux croisés et feuilles masquées. |
-| 34 · Livrer une présentation éditable | **Partiel** | Les liens et emphases restent éditables après deux révisions. Contrôler le masque et tous les objets natifs. Relire chaque page à l’échelle réelle et contrôler les contrastes et débordements. |
+| 34 · Livrer une présentation éditable | **Partiel** | Les liens et emphases restent éditables après deux révisions. [Contrastes et longues cellules](../tests/test_office_deck_layout.py) contrôlés sur les thèmes clair et sombre. Vérifier les masques, les objets natifs et les sauts de page sous PowerPoint. |
 | 35 · Réviser un PDF | **À engager** | Distinguer pages OCR, texte, champs de formulaire et images. Rouvrir le PDF et vérifier les champs ciblés. |
-| 36 · Valider une application | **Partiel** | Dernier clic et parcours tactiles ciblés testés localement. Étendre aux contrôles de jeu après le démarrage, à la persistance et à une interruption réseau. |
+| 36 · Valider une application | **Partiel** | Après « Jouer », le test local rejette une animation masquée, transparente, hors écran ou recouverte. Confirmer les deux largeurs dans l’Atelier partagé et privé, puis tester persistance et interruption réseau. |
 
 ### P1 · Choix des modèles et comparaison des agents
 
@@ -154,36 +159,34 @@ Voir les études de [huit agents de code](AGENTS_CODE.md), des [assistants de bu
 
 ## Tarification proposée
 
-**Catalogue publié le 14 décembre, version 4.** La page publique présente Bird35B dès Découverte. Plus ajoute GPT-OSS 120B, DeepSeek V4.1 Flash et Inkling-2-Small. Premium ajoute Qwen3 Coder et Qwen3 VL. Max ajoute DeepSeek V4 Pro et MiMo V2.6 Pro. Le générateur birdimage est distinct des huit modèles de chat et réservé aux offres payantes.
-
-**Sélection candidate, non publiée.** Le tableau ci-dessous reprend les prix en ligne et propose de remplacer les six anciennes routes externes par huit profils Apache 2.0. Le contrôle automatique a refusé la publication de la nouvelle grille, qui reprenait les noms historiques des deux routes Bird35B. Les essais locaux portent sur des comptes fictifs.
+**Catalogue publié le 14 décembre, version 5.** La grille et les définitions de forfait sont alignées. Aucun utilisateur n’a été changé de forfait. Le tarif affiché de Premium est passé de 19,99 € à 17,90 € dans la définition de compte. Les prix de la grille publique sont inchangés.
 
 Document interne. L’utilisateur voit son tarif et sa consommation mensuelle en pourcentage. Les unités internes restent dans la console. L’accès effectif est l’intersection des droits du compte, de la marge validée, des routes configurées et de leur disponibilité.
 
 | Formule | Prix TTC par compte | Modèles ajoutés au palier précédent | Marge directe estimée |
 |---|---|---|---|
 | Découverte | 0 € | Bird35B | Coût simulé de 0,032 € |
-| Essentiel | 1 €/mois payé 12 € par an | Qwen3.5 9B, GPT-OSS 20B et birdimage | 74,26 % |
-| Plus | 4,50 €/mois | Inkling-2-Small, GPT-OSS 120B et Qwen3 Coder Next | 67,76 % |
-| Premium | 17,90 €/mois | Qwen3.8 27B et Qwen3 VL 235B | 70,21 % |
-| Max | 95 €/mois | Qwen3 Coder 480B et Qwen3.5 397B | 61,25 % |
+| Essentiel | 1 €/mois payé 12 € par an | birdimage | 74,26 % |
+| Plus | 4,50 €/mois | GPT-OSS 120B | 67,76 % |
+| Premium | 17,90 €/mois | Même sélection que Plus, davantage de capacité | 70,21 % |
+| Max | 95 €/mois | Qwen3.5 397B | 61,25 % |
 | À la demande | Recharge minimale de 5 € | Selon les prix publiés | 61,36 % au minimum de recharge |
 
 Hypothèses de simulation. TVA 20 %, un dollar pour un euro, frais de 2,2 % du TTC et 0,25 € par paiement. Le coût d’exploitation réservé vaut 10 % du HT à la demande et respectivement 0,02 €, 0,10 €, 0,50 €, 2 € et 15 € par compte et par mois sur les abonnements. Le coût de l’inférence à pleine consommation prend le rapport achat/vente le plus défavorable sur les entrées, sorties et entrées en cache. Pour 900, 60, 30, 10 et 1 comptes, la simulation donne 60,92 % de marge. Avec les mêmes plafonds d’usage et une hausse de 5 % du coût d’inférence, la marge simulée passe à 60,19 %. À +10 %, elle passe sous le seuil de 60 %. Ce résultat dépend du prix des fournisseurs et du coût effectif des machines. Les 60 % sont un seuil de publication sur hypothèses, sans garantie de marge réalisée.
 
-Les [images générées et retouchées](COUT_IMAGES.md) utilisent les unités signalées ou la résolution produite, à raison de 0,02 $ ou 0,03 $ par mégapixel sur les routes de référence. Une image déjà incluse dans les jetons d’entrée ne reçoit aucun surcoût de génération. Le serveur applique un coefficient interne de six aux estimations de création et de retouche. Les coûts inconnus restent signalés. Il faut encore mesurer les coûts réels de Bird Full, l’infrastructure et les effets de change.
+Les [images générées et retouchées](COUT_IMAGES.md) utilisent les unités signalées ou la résolution produite, à raison de 0,02 $ ou 0,03 $ par mégapixel sur les routes de référence. Une image déjà incluse dans les jetons d’entrée ne reçoit aucun surcoût de génération. Le serveur applique un coefficient interne de six aux estimations de création et de retouche. Les coûts inconnus restent signalés. Il faut encore mesurer les coûts réels de l’instance dédiée Bird35B, l’infrastructure et les effets de change.
 
 ### Modèles tiers et droits des comptes
 
-Le [profil Inkling-2-Small](../deploy/catalogue/inkling-2-small.json) utilise Hugging Face Inference Providers avec Cloudflare imposé. [Fiche du modèle](https://huggingface.co/thinkingmachines/Inkling-2-Small) et [catalogue HF](https://router.huggingface.co/v1/models) consultés le 14 décembre 2026. Par million de jetons, les coûts en dollars sont 0,15 en entrée, 0,03 en cache et 0,50 en sortie. Avec la convention de change ci-dessus, les tarifs internes en euros sont 0,90, 0,18 et 3,00. L’image fournie est une entrée multimodale. Ce modèle ne génère pas d’images.
+La [sélection de deux modèles Apache 2.0](../deploy/catalogue/hf-apache-2026-12-14.json) comprend [GPT-OSS 120B](https://huggingface.co/openai/gpt-oss-120b) et [Qwen3.5 397B](https://huggingface.co/Qwen/Qwen3.5-397B-A17B). Les deux routes utilisent DeepInfra via Hugging Face. Elles acceptent les outils. Qwen accepte aussi des images en entrée. Les tarifs et capacités ont été vérifiés au catalogue le 14 décembre. Les essais hors ligne ne mesurent pas la disponibilité ni la qualité en production.
 
-Dans **Admin → Modèles**, Bird35B propose deux fournisseurs, Inference Endpoint et Hugging Face. Un seul peut être enregistré à la fois. Une double sélection historique doit être résolue explicitement. Les modèles externes ont chacun un fournisseur HF ou OVHcloud, un identifiant distant, des capacités et des forfaits autorisés. Le chat présente le nom et les capacités.
+Dans **Admin → Modèles**, sélectionner un seul fournisseur pour Bird35B, Inference Endpoint ou Hugging Face. Dans **Admin → Abonnements**, choisir les modèles externes directement sur chaque offre et valider la liste. Une modification concurrente impose une relecture. Le générateur birdimage a sa propre catégorie.
 
-La [sélection proposée de huit modèles Apache 2.0](../deploy/catalogue/hf-apache-2026-12-14.json) complète Inkling. Les tarifs et les capacités viennent du catalogue HF consulté le 14 décembre. Une présence au catalogue ne garantit ni la disponibilité instantanée ni la qualité des appels d’outils. La clé dédiée est prioritaire. Seuls les neuf couples exacts identifiant et route validés par le serveur peuvent utiliser la clé HF générale sur BirdCloud en production. `BIRD_CATALOGUE_SHARED_HF=0` désactive ce partage et `BIRD_INKLING_SHARED_HF=0` permet d’exclure Inkling seul. Une route personnalisée exige une clé dédiée. Aucun changement de fournisseur après refus.
+La clé dédiée est prioritaire. Seuls les deux couples exacts identifiant et route validés par le serveur peuvent utiliser la clé HF générale sur BirdCloud en production. `BIRD_CATALOGUE_SHARED_HF=0` désactive ce partage. Une route personnalisée exige une clé dédiée. Aucun changement de fournisseur après refus.
 
 **Admin → Générateurs d’image** regroupe l’état de birdimage, les coûts de génération et de retouche et l’accès aux réglages. Le chat hébergé réserve ces deux actions aux offres payantes, dans les limites du forfait et du service. L’analyse d’une pièce jointe dépend du modèle de chat. Elle ne déclenche pas de création d’image.
 
-Le 14 décembre, le catalogue public v4 prévoit Inkling pour Plus, Premium et Max. Au contrôle initial, seuls les profils de compte visiteur, Free et Premium existaient. Le prix historique de Premium était de 19,99 € dans le profil et de 17,90 € dans la grille. Aucune affectation de compte ne découle de ce relevé.
+Le [script de rapprochement](../deploy/catalogue/align-birdcloud-plans.sql) vérifie les prix publiés et les échéances avant de créer les définitions manquantes Essentiel, Plus et Max. Les limites existantes de Free et Premium restent héritées. La limite visiteur reste fixée à deux messages.
 
 La publication établit la grille indicative. L’attribution d’un profil aux comptes est une opération séparée. Le chat exige un compte autorisé, une configuration valide, une offre avec du budget et un choix explicite. Une révision de la grille oblige à revérifier ce choix. Le suivi mensuel seul ne réserve pas les fonds et ne règle aucun paiement.
 
@@ -191,7 +194,7 @@ La publication établit la grille indicative. L’attribution d’un profil aux 
 
 1. Sur une base de recette isolée disposant des migrations de comptes et de forfaits, appliquer dans l’ordre les migrations du 14 décembre 2026 à 16 h, 18 h 10, 18 h 20, 20 h et 20 h 10. Une nouvelle révision privée conserve l’historique tarifaire existant. Aucun contrat client ni solde API n’est converti.
 2. Dans **Admin → Abonnements**, ajuster les coûts, le palier minimal de chaque modèle et les prix. Vérifier la marge puis publier explicitement le catalogue. Affecter séparément les offres de compte correspondantes. Les identifiants se trouvent dans la grille. Ne pas réutiliser un identifiant personnalisé sans contrôler ses droits.
-3. Activer les profils choisis et leurs clés dédiées sur le serveur de recette. Activer `BIRD_MODEL_CHOICE=1` et `BIRD_CLOUD_METERING=1` uniquement après validation de la grille, des comptes et des tests de bout en bout. La simulation impose les accès et limite les requêtes à solde positif. Aucun moyen de paiement n’est débité.
+3. Avec le suivi mensuel actif, le serveur propose les modèles externes après authentification si la clé, les droits et le budget le permettent. Le choix reste automatique pour Bird35B. Les options globales `BIRD_MODEL_CHOICE` et `BIRD_CLOUD_METERING` modifient aussi le routage et les limites de Bird35B. Les valider séparément en recette.
 4. Le [profil Atelier Max](ATELIER_MAX.md) est activé séparément. La cible de 8 Go et quatre commandes parallèles dans une machine concerne le relais de code compatible. Elle ne s’étend pas à quatre conversations ou quatre inférences simultanées. Vérifier sur une machine de recette avant de commercialiser cette capacité.
 5. Conserver le fonctionnement antérieur tant que les tests ne sont pas concluants. Pour revenir en arrière désactiver les options du profil Max et du suivi puis restaurer le choix de modèles du déploiement. Conserver l’historique versionné. Vérifier les autorisations de l’utilisateur après reconnexion.
 
