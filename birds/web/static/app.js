@@ -3309,6 +3309,7 @@ function rateCountdown(turn) {
 }
 
 function afterTurn(turn) {
+  if (turn.mode === "server") document.dispatchEvent(new Event("bird:usage"));
   if (turn.mode === "server" || turn.mode === "user") {
     if (turn.status === "done") {
       state.modelTrouble = null;

@@ -1,0 +1,97 @@
+#side-profile:has(#monthly-plan) {
+  display:grid;
+  grid-template-columns:auto minmax(0, 1fr);
+  gap:0 10px;
+  min-block-size:54px;
+  inline-size:calc(100% - 94px);
+  padding-block:5px;
+}
+#side-profile:has(#monthly-plan) .side-avatar {grid-row:span 2}
+#side-profile:has(#monthly-plan) .side-profile-name {align-self:end}
+#monthly-plan {
+  align-self:start;
+  font-size:var(--fs-xs);
+  line-height:1.45;
+  color:var(--muted);
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+#monthly-plan + .side-profile-caret, body.side-open #monthly-top {display:none}
+#monthly-badge {position:absolute;inset-inline-end:2px;inset-block-end:5px}
+.monthly-meter {
+  appearance:none;
+  border:0;
+  background:transparent;
+  font-weight:500;
+  font-family:inherit;
+  font-size:12px;
+  cursor:pointer;
+  position:relative;
+  flex:none;
+  display:flex;
+  flex-direction:column;
+  align-items:flex-start;
+  justify-content:center;
+  gap:6px;
+  inline-size:92px;
+  block-size:44px;
+  padding:0 8px;
+  border-radius:var(--radius-s);
+  color:var(--muted);
+  --fill:var(--accent);
+}
+.monthly-meter::after {
+  content:"";
+  inline-size:100%;
+  block-size:4px;
+  background:var(--line-strong);
+  border-radius:4px;
+}
+.monthly-meter::before {
+  content:"";
+  position:absolute;
+  inset-inline-start:8px;
+  inset-block-end:9px;
+  inline-size:calc((100% - 16px) * var(--fraction));
+  height:4px;
+  border-radius:4px;
+  background:var(--fill);
+}
+.monthly-meter {line-height:16px}
+.monthly-meter.no-reading::after {background:repeating-linear-gradient(90deg,var(--line-strong) 0 6px,transparent 6px 9px)}
+.monthly-meter.near-limit {--fill:var(--warn-ink)}
+.monthly-meter:hover {background:var(--selected);color:var(--ink)}
+#monthly-top {inline-size:max-content;min-inline-size:66px;white-space:nowrap}
+@media (prefers-reduced-motion:no-preference) {
+  .monthly-meter::before {transition:inline-size .25s ease-out}
+}
+/* Keep room for Session, files and the new-chat action in a narrow header. */
+@media (max-width:480px) {
+  body:not(.side-open) .top:has(:is(#btn-session,#btn-deliverables,#btn-notes):not([hidden])):not(.is-page):has(#monthly-top):has(#top-title:not(.is-empty)) {
+    display:grid;
+    grid-auto-flow:column;
+    grid-template-columns:auto minmax(0,1fr);
+    column-gap:1px;
+    padding-inline:calc(6px + var(--safe-l)) calc(6px + var(--safe-r));
+  }
+  .top:has(:is(#btn-session,#btn-deliverables,#btn-notes):not([hidden])):has(#monthly-top) #top-title:not(.is-empty,.is-page-name) {
+    grid-area:1 / 2;
+    padding-block-end:9px;
+    pointer-events:none;
+  }
+  .top:has(:is(#btn-session,#btn-deliverables,#btn-notes):not([hidden])):not(.is-page) #top-title:not(.is-empty) ~ #monthly-top {
+    grid-area:1 / 2;
+    font-size:0;
+    inline-size:100%;
+    min-inline-size:0;
+    padding-inline:6px;
+    justify-content:flex-end;
+    padding-block-end:7px;
+  }
+  .top:has(:is(#btn-session,#btn-deliverables,#btn-notes):not([hidden])):not(.is-page) #top-title:not(.is-empty) ~ #monthly-top::before {
+    inset-inline-start:6px;
+    inset-block-end:7px;
+    inline-size:calc((100% - 12px) * var(--fraction));
+  }
+}

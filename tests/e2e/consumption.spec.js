@@ -40,6 +40,7 @@ async function monthly(browser, mobile, lang, colorScheme, managed, free = false
       return r.fulfill({ status: 503, json: { ok: false } });
     }
     if (url.pathname !== "/api/birdcloud/usage") return r.continue();
+    if (url.searchParams.get("summary") === "true") return r.fulfill({ json: { ok: true, account, usage } });
     requests++;
     if (mode === "error") return r.fulfill({ status: 503, json: { ok: false } });
     const owner = mode === "switch" ? { email: "other@example.test" } : mode === "no-owner" ? null : account;
