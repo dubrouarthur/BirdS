@@ -128,9 +128,10 @@ def test_home_is_short_and_led_by_the_brand(page, install):
     assert s.count("<h1") == 1
     assert hero.index('<div class="cta-row">') < hero.index('<details class="model-facts">') < hero.index('<dl class="model-guide">')
     cta = re.findall(r'<div class="cta-row">.*?</div>', hero, re.S)[0]
-    assert len(cta.split("</a>")) - 1 == 2 and "data-try" in cta
+    assert len(cta.split("</a>")) - 1 == 2 and "data-try" not in cta
+    assert s[:s.index("</header>")].count("data-try") == 1
     assert 'class="brand-play"' in cta and "une-journee-avec-bird-v1.mp4" in cta
-    assert ('href="#tarifs"' if fr else 'href="#pricing"') in re.search(r'<nav class="about-links".*?</nav>', hero, re.S).group(0)
+    assert ('href="#tarifs"' if fr else 'href="#pricing"') in re.search(r'<nav class="about-links".*?</nav>', s[:s.index("</header>")], re.S).group(0)
     assert ('href="/energie"' if fr else 'href="/en/energy"') in hero
     assert "#webinaire" not in hero and 'class="hero-text"' not in hero
     sections = re.findall(r'<section class="[^"]*"(?: id="([a-z]+)")?', s)
@@ -237,7 +238,10 @@ def test_about_has_one_contact_form_and_shortcuts_with_valid_targets(page):
     assert s.count('id="contact"') == 1
     links = re.search(r'<nav class="about-links".*?</nav>', s, re.S).group(0)
     targets = re.findall(r'href="#([^"]+)"', links)
-    assert len(targets) == 5 and targets[-1] == "contact"
+    assert targets == (["energy", "preview", "pricing"] if page.parent.name == "en" else ["energie", "apercu", "tarifs"])
+    assert "BirdAgent" in links and "BirdCloud" in links
+    assert s.count('class="about-links"') == 1
+    assert '<li data-contact-only hidden><a href="#contact">Contact</a></li>' in s[:s.index("</header>")]
     assert all(s.count(f'id="{target}"') == 1 for target in targets)
     form = re.search(r'<form class="message-form".*?</form>', s, re.S).group(0)
     assert 'method="post"' in form and 'role="status"' in form and 'name="website"' in form

@@ -10,6 +10,28 @@
   showTopic();
   window.addEventListener("hashchange", showTopic);
 
+  // Follow the three product sections. Standard anchor links also work with JavaScript off.
+  const navigation = document.querySelector(".about-links");
+  const links = [...navigation.querySelectorAll("a")];
+  const sections = links.map(a => document.getElementById(a.hash.slice(1)));
+  const last = document.getElementById("rse");
+  function markSection() {
+    const top = navigation.getBoundingClientRect().bottom + innerHeight * 0.2;
+    let active = -1;
+    if (last.getBoundingClientRect().top > top) {
+      sections.forEach((section, index) => {
+        if (section.getBoundingClientRect().top <= top) active = index;
+      });
+    }
+    links.forEach((link, index) => {
+      if (index === active && !link.hasAttribute("aria-current")) link.setAttribute("aria-current", "location");
+      if (index !== active) link.removeAttribute("aria-current");
+    });
+  }
+  markSection();
+  window.addEventListener("scroll", markSection, {passive: true});
+  window.addEventListener("resize", markSection);
+
   const root = document.querySelector("[data-cloud]");
   const panel = root.querySelector("[data-prices]");
   const fallback = root.querySelector("[data-on-request]");
@@ -22,7 +44,6 @@
   const currency = { style: "currency", currency: "EUR", maximumFractionDigits: 2 };
   const whole = new Intl.NumberFormat(locale, { ...currency, minimumFractionDigits: 0 });
   const decimal = new Intl.NumberFormat(locale, currency);
-  const precise = new Intl.NumberFormat(locale, { ...currency, maximumFractionDigits: 6 });
   const amount = cents => (cents % 100 ? decimal : whole).format(cents / 100);
   const list = panel.querySelector("[data-models]");
   const planPicker = document.getElementById("cloud-plan");
@@ -30,10 +51,10 @@
   const imageIncluded = panel.querySelector("[data-image-included]");
   const imageExcluded = panel.querySelector("[data-image-excluded]");
 
-  // If any plan or rate is missing, show the on-request copy instead of a partial catalogue.
+  // Read only public plan and access fields. Earlier API versions may also send billing data.
   function valid(pricing) {
     const within = (n, max) => Number.isSafeInteger(n) && n > 0 && n <= max;
-    if (!pricing || !within(pricing.topup_cents, 1e7) || !Array.isArray(pricing.plans) ||
+    if (!pricing || !Array.isArray(pricing.plans) ||
         pricing.plans.length !== cards.length || !Array.isArray(pricing.models) ||
         !within(pricing.models.length, 32)) return false;
     const ids = new Set();
@@ -43,17 +64,14 @@
           typeof model.label !== "string" || !/^[\p{L}\d .()_+-]{1,48}$/u.test(model.label) ||
           model.label !== model.label.trim() || model.label.includes("  ") || labels.has(model.label.toLowerCase()) ||
           tier(model) < 0 || ("plan_ids" in model && (!Array.isArray(model.plan_ids) ||
-            !model.plan_ids.length || model.plan_ids.some(id => !tiers.includes(id)))) ||
-          !within(model.input_micros, 1e11) || !within(model.output_micros, 1e11) ||
-          ("cached_input_micros" in model && !within(model.cached_input_micros, model.input_micros))) return false;
+            !model.plan_ids.length || model.plan_ids.some(id => !tiers.includes(id)) ||
+            new Set(model.plan_ids).size !== model.plan_ids.length))) return false;
       ids.add(model.id);
       labels.add(model.label.toLowerCase());
     }
     return cards.every(card => {
       const plan = pricing.plans.find(p => p?.id === card.dataset.plan);
       return plan && plan.months === (plan.id === "essential" ? 12 : 1) &&
-        (!("usage_multiple" in plan) || (Number.isSafeInteger(plan.usage_multiple) &&
-          plan.usage_multiple > 0 && (plan.id !== "free" || plan.usage_multiple === 1))) &&
         (plan.id === "free" ? plan.price_cents === 0 : within(plan.price_cents, 1e7));
     });
   }
@@ -79,28 +97,24 @@
       }
       const rows = models.filter(m => included(m, current)).map(model => {
         const row = document.createElement("li");
-        row.textContent = model.label;
+        const name = document.createElement("strong");
+        name.textContent = model.label;
+        row.append(name, " + BirdCloud");
         return row;
       });
       list.replaceChildren(...rows);
       panel.querySelector("[data-empty]").hidden = rows.length > 0;
       const paid = pricing.plans.some(p => p.id === current && p.price_cents > 0);
-      imageLabel.textContent = paid ? imageName : "";
+      imageLabel.textContent = paid && imageName ? imageName + " + BirdCloud" : "";
       imageIncluded.hidden = !paid;
       imageExcluded.hidden = paid;
     }
 
-    panel.querySelector("[data-comparison]").hidden = !pricing.plans.some(plan => plan.usage_multiple);
     planPicker.replaceChildren();
     for (const card of cards) {
       const plan = pricing.plans.find(p => p.id === card.dataset.plan);
       card.querySelector("[data-price]").textContent = amount(plan.price_cents);
       card.querySelector("[data-schedule]").textContent = schedule(plan);
-      const volume = card.querySelector("[data-volume]");
-      volume.hidden = !plan.usage_multiple;
-      volume.textContent = plan.usage_multiple
-        ? (en ? "Usage ×" : "Volume ×") + plan.usage_multiple.toLocaleString(locale)
-        : "";
       const name = card.querySelector("h3").textContent;
       const option = document.createElement("option");
       option.value = plan.id;
@@ -116,37 +130,15 @@
         planPicker.value = plan.id;
         selectPlan();
         planPicker.focus({preventScroll: true});
-        panel.querySelector(".cloud-meter").scrollIntoView({block: "start"});
+        panel.querySelector(".cloud-detail").scrollIntoView({block: "start"});
       };
     }
     planPicker.onchange = selectPlan;
     selectPlan();
 
-    // Per-token prices belong only to the separate, collapsed pay-as-you-go section.
-    panel.querySelector("[data-topup]").textContent = amount(pricing.topup_cents);
-    const details = panel.querySelector(".cloud-help");
-    details.open = false;
-    const rates = details.querySelector("[data-rates]");
-    rates.replaceChildren();
-    details.ontoggle = () => {
-      if (!details.open || rates.childElementCount) return;
-      for (const model of models) {
-        const row = document.createElement("li");
-        const label = document.createElement("strong");
-        label.textContent = model.label;
-        const read = precise.format(model.input_micros / 1e6);
-        const write = precise.format(model.output_micros / 1e6);
-        let text = en ? read + " input · " + write + " output" : read + " en entrée · " + write + " en sortie";
-        if (model.cached_input_micros) {
-          const cached = precise.format(model.cached_input_micros / 1e6);
-          text += " · " + cached + (en ? " cached input" : " pour l’entrée en cache");
-        }
-        row.append(label, text);
-        rates.append(row);
-      }
-    };
     fallback.hidden = true;
     panel.hidden = false;
+    markSection();
   }
 
   async function load() {

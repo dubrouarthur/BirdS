@@ -111,9 +111,9 @@ async function check(browser, lang, colorScheme) {
   for (const width of [901, 960, 1099, 1100, 1280, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     const fits = await page.locator(".site-header").evaluate(el => {
-      const parts = [".brand", "#nav", ".header-end"].map(s => el.querySelector(s).getBoundingClientRect());
+      const parts = [".brand", ".about-links", "#nav", ".header-end"].map(s => el.querySelector(s).getBoundingClientRect());
       return parts[0].right <= parts[1].left && parts[1].right <= parts[2].left &&
-        parts[2].right <= innerWidth && parts[1].height <= 48;
+        parts[2].right <= parts[3].left && parts[3].right <= innerWidth && parts[1].height <= 48;
     });
     assert(fits, `header overlaps at ${width}px in ${lang}`);
     assert.ok(await academy.isVisible());
@@ -126,7 +126,7 @@ async function check(browser, lang, colorScheme) {
   // The hero diagram and additional guidance work without a pointer.
   for (const width of [1440, 320, 360]) {
     await page.setViewportSize({ width, height: 780 });
-    // With contact enabled, the five shortcuts must remain legible on a narrow phone.
+    // The three product links remain visible without opening the mobile menu.
     const spacing = await page.locator(".about-links a:visible").evaluateAll(links => links.map(link => {
       const area = link.getBoundingClientRect();
       const range = document.createRange();
@@ -134,7 +134,21 @@ async function check(browser, lang, colorScheme) {
       const text = range.getBoundingClientRect();
       return {width:area.width, height:area.height, left:text.left, right:text.right};
     }));
-    assert.equal(spacing.length, 5);
+    assert.equal(spacing.length, 3);
+    const topics = page.locator(".site-header .about-links a");
+    assert.deepEqual(await topics.allInnerTexts(), [english ? "Models" : "Modèles", "BirdAgent", "BirdCloud"]);
+    for (const index of [1, 2, 0]) {
+      const item = topics.nth(index);
+      if (width < 600) await item.tap();
+      else await item.press("Enter");
+      const target = await item.getAttribute("href");
+      await page.waitForFunction(hash => {
+        const nav = document.querySelector(".site-header");
+        const section = document.querySelector(hash).getBoundingClientRect();
+        return location.hash === hash && section.top >= nav.getBoundingClientRect().bottom - 1 &&
+          section.top < innerHeight / 2 && nav.querySelector(".about-links [aria-current]")?.hash === hash;
+      }, target, {timeout:3000});
+    }
     assert.ok(spacing.every((a, i) => a.width >= 44 && a.height >= 44 &&
       (!i || a.left - spacing[i-1].right >= 4)), JSON.stringify(spacing));
     const island = page.locator(".horizon img");
@@ -142,11 +156,17 @@ async function check(browser, lang, colorScheme) {
     await page.waitForFunction(url => document.querySelector(".horizon img").currentSrc === url,
       base + "/a-propos/assets/img/" + filename);
     await island.evaluate(img => img.decode());
+    const sky = page.locator(".wool-scene > img");
+    assert.equal(await sky.count(), 3);
+    assert.ok(await sky.evaluateAll(images => images.every(img => img.naturalWidth && !img.getAnimations().length)));
     const toggle = page.locator(".energy-key summary");
     await toggle.focus();
     await page.keyboard.press("Enter");
     assert.ok(await page.locator(".energy-overview").isVisible());
     assert.ok(await page.locator(".horizon").isHidden());
+    assert.match(await page.locator(".energy-overview p").last().innerText(),
+      english ? /renewable energy sources/ : /sources d’énergie renouvelable/);
+    assert.ok(await toggle.evaluate(el => document.activeElement === el));
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     await page.keyboard.press("Enter");
     assert.ok(await page.locator(".horizon").isVisible());
