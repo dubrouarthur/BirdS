@@ -108,6 +108,9 @@ VACUOUS = ("the text « {text} » was already on the page before the first step,
            "steps do. If that text is a state the steps should cause (an end, a collision, a result), the page "
            "starts in it with no input: fix the page's start. Otherwise correct the check: expect something only "
            "the steps produce")
+PREMATURE = ("the final action did not produce the expected visible result. Check whether an earlier step "
+             "already showed it. If this action should produce it, fix the interaction and replay the same "
+             "steps and assertion. Otherwise test an outcome specific to the final action")
 
 _PAGE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]{0,79}\.html?")  # the runner's own rule (runner.py ``_PAGE``)
 
@@ -268,7 +271,7 @@ def parse(got: dict, seconds: float = 0.0, checks: list[dict] | None = None) -> 
         sent = checks[at] if checks and at < len(checks) and isinstance(checks[at], dict) else {}
         facts = row.get("facts") if isinstance(row.get("facts"), dict) else {}
         keep = {k: facts[k] for k in ("text_changed", "pixels_changed", "animated", "moving_after", "self_changing",
-                                      "text_at_start") if isinstance(facts.get(k), bool)}  # fmt: skip
+                                      "text_at_start", "last_step") if isinstance(facts.get(k), bool)}  # fmt: skip
         if isinstance(facts.get("text_before"), str) and facts["text_before"].strip():
             keep["text_before"] = pagecheck._quote(facts["text_before"], 240)
         if isinstance(facts.get("handlers"), int):
@@ -295,11 +298,19 @@ def _judged(o: Outcome, sent: dict) -> Outcome:
     a pass. A check that only waits (« the score is shown ») states what the page shows: it stays as it is; so does
     one that also expects something the steps must cause (changed, gone, moving)."""
     expect = sent.get("expect") if isinstance(sent.get("expect"), dict) else {}
-    acted = any(isinstance(x, dict) and x.get("do") != "wait" for x in sent.get("steps") or [])
-    if not (o.passed and o.facts.get("text_at_start") and acted and set(expect) == {"text"}):
+    steps = sent.get("steps") or []
+    acted = [x for x in steps if isinstance(x, dict) and x.get("do") != "wait"]
+    if not (o.passed and acted and set(expect) == {"text"}):
         return o
-    return dataclasses.replace(o, passed=False, vacuous=True,
-                               why=VACUOUS.format(text=pagecheck._quote(expect.get("text"), 80)))  # fmt: skip
+    if o.facts.get("text_at_start"):
+        return dataclasses.replace(o, passed=False, vacuous=True,
+                                   why=VACUOUS.format(text=pagecheck._quote(expect.get("text"), 80)))  # fmt: skip
+    # A click after a live preview must produce its own result. Don't treat a
+    # final wait as an action, or a legitimate return to the start as broken.
+    # _verified_returns can still prove a reset with a separate intermediate state.
+    if len(acted) > 1 and steps[-1].get("do") == "click" and o.facts.get("last_step") is False:
+        return dataclasses.replace(o, passed=False, vacuous=True, why=PREMATURE)
+    return o
 
 
 def _at_load(o: Outcome, sent: dict, text: str) -> Outcome:
@@ -319,6 +330,7 @@ def _intermediate_probe(checks: list[dict], done: dict[int, Outcome], here: list
         steps = checks[i]["steps"]
         expected = checks[i]["expect"]
         if (not here[i] or current.timed or not current.ran or not (current.passed or current.vacuous)
+                or current.facts.get("last_step") is True
                 or set(expected) != {"text"} or len(steps) != 2 or steps[0]["do"] != "type"
                 or steps[0].get("enter") or steps[1]["do"] != "click"):
             continue
@@ -437,6 +449,14 @@ def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: 
             if candidate and len(mine.outcomes) == 2:
                 probe = (candidate[0], mine.outcomes[1])
     judged = {i: _at_load(done[i], checks[i], load_text if here[i] else "") for i in sorted(done)}
+    # Older runners have no last_step. The existing pre-click probe can still
+    # disprove a submission, but a truncated excerpt can never prove absence.
+    if probe:
+        index, middle = probe
+        outcome = judged[index]
+        if (outcome.passed and middle.name == "__bird_after_input" and middle.ran and not middle.timed
+                and not middle.passed and _norm(checks[index]["expect"]["text"]) in _norm(middle.facts.get("text_after"))):
+            judged[index] = dataclasses.replace(outcome, passed=False, vacuous=True, why=PREMATURE)
     _verified_returns(checks, judged, probe)
     out = Result(status="ran", outcomes=tuple(judged.values()), seconds=time.monotonic() - t0)
     _LOG.info("acceptance: %d/%d passed, %d not played, %.1fs", out.passed, len(out.played), out.skipped, out.seconds)
@@ -466,4 +486,12 @@ def _post(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], session: s
     if r.status_code != 200 or not isinstance(got, dict) or not got.get("ok"):
         code = (got or {}).get("error") if isinstance(got, dict) else ""
         return unavailable({"busy": "busy", "session_quota": "quota", "no_browser": "no_browser"}.get(code or "", "failed"))
+    # The runner can return a prefix if its budget expired. Never zip back a
+    # missing, shifted or reordered row onto the wrong action or its probe.
+    rows = got.get("accept")
+    if (not isinstance(rows, list) or len(rows) > len(checks)
+            or any(not isinstance(row, dict) or row.get("name") != check["name"]
+                   or (row.get("pass") is True and row.get("ran") is not True)
+                   for row, check in zip(rows, checks, strict=False))):
+        return unavailable("failed")
     return parse(got, time.monotonic() - t0, checks)

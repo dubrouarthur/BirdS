@@ -16,42 +16,60 @@ MAX_POINTS = 60_000  # one workbook, counting labels and titles as well as serie
 MAX_LABEL_CHARS = 1_000_000  # the same long labels may be referenced by many charts
 
 
+def _fields(part):
+    # A linked chart or axis title has its own strRef, separate from the legend.
+    for owner in (part, *part._axes.values()):
+        yield getattr(getattr(owner, "title", None), "tx", None), False
+    for series in part.series:
+        for attr in ("tx", "cat", "val", "xVal", "yVal", "bubbleSize"):
+            yield getattr(series, attr, None), attr == "cat"
+
+
 def sources(wb):
-    """Linked series in all chart parts, including combination charts and scatter axes."""
-    for ws in wb.worksheets:
+    """Linked titles and series, including standalone chart sheets, combinations and scatter axes."""
+    for ws in (*wb.worksheets, *wb.chartsheets):
         for chart in ws._charts:
             if getattr(chart, "pivotSource", None):
                 continue
             for part in chart._charts:
-                for series in part.series:
-                    for attr in ("tx", "cat", "val", "xVal", "yVal", "bubbleSize"):
-                        source = getattr(series, attr, None)
-                        ref = getattr(source, "numRef", None) or getattr(source, "strRef", None)
-                        if not ref or not ref.f:
+                for source, categories in _fields(part):
+                    ref = getattr(source, "numRef", None) or getattr(source, "strRef", None)
+                    if not ref or not ref.f:
+                        continue
+                    # A short name such as CA denotes a defined name, not the column CA:CA.
+                    # Preserve both its reference and its opaque cache.
+                    address = split_sheet(ref.f)[1]
+                    if ":" not in address:
+                        try:
+                            parse_cell(address)
+                        except RefError:
                             continue
-                        # A short name such as CA denotes a defined name, not the column CA:CA.
-                        # Preserve both its reference and its opaque cache.
-                        address = split_sheet(ref.f)[1]
-                        if ":" not in address:
-                            try:
-                                parse_cell(address)
-                            except RefError:
-                                continue
-                        yield ws.title, source, ref, attr == "cat"
+                    yield ws.title, source, ref, categories
 
 
 def refresh(book) -> None:
     """Local, one-dimensional A1 refs only. Leave literals, pivot charts and external sources alone."""
     from openpyxl.chart.data_source import NumData, NumVal, StrData, StrRef, StrVal
+    from openpyxl.drawing.spreadsheet_drawing import AbsoluteAnchor
     from openpyxl.utils.datetime import to_excel
+    from openpyxl.utils.units import cm_to_EMU
+
+    # Chartsheet.add_chart replaces the anchor on load. A zero-sized chart then
+    # exports as a blank page in Calc. Never resize an existing nonzero drawing.
+    for sheet in book.wb.chartsheets:
+        for chart in sheet._charts:
+            anchor = chart.anchor
+            if isinstance(anchor, AbsoluteAnchor) and anchor.ext.cx == anchor.ext.cy == 0:
+                anchor.ext.cx = cm_to_EMU(chart.width)
+                anchor.ext.cy = cm_to_EMU(chart.height)
 
     left = MAX_POINTS
     chars = MAX_LABEL_CHARS
 
-    def update(source, ref, categories):
+    def update(home, source, ref, categories):
         nonlocal left, chars
         try:
-            area = parse_area(ref.f)
+            area = parse_area(ref.f, default_sheet=home)
         except RefError:
             return
         if not area.sheet or not book.has_sheet(area.sheet) or min(area.cols, area.rows) != 1:
@@ -93,5 +111,5 @@ def refresh(book) -> None:
                                    pt=[NumVal(idx=i, v=v) for i, v in points
                                        if isinstance(v, int | float) and math.isfinite(v)])
 
-    for _, source, ref, categories in sources(book.wb):
-        update(source, ref, categories)
+    for home, source, ref, categories in sources(book.wb):
+        update(home, source, ref, categories)

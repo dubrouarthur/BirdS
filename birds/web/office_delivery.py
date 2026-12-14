@@ -6,6 +6,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import time
 from contextlib import ExitStack
 from io import BytesIO
@@ -263,6 +264,41 @@ def _office_info(tool, info, path, data):
     return out
 
 
+def _mark_final_edit(row, ordered, calls, steps):
+    """Mark one uninterrupted edit of a selected document, preserving every file for the final checks."""
+    from birds.harness import officetools
+
+    source = (row.get("context") or {}).get("office_revision")
+    files = row["state"]["files"]
+    if len(ordered) < 2 or not isinstance(source, str) or not files.get(source, {}).get("own"):
+        return
+    if re.search(r"\b(?:versions|variantes?|variants?|copies|fichiers|files|alternatives?|interm[ée]diaires?|"
+                 r"intermediate|each step|chaque [ée]tape)\b", row["request"], re.I):
+        return
+    original = PurePosixPath(source).name
+    stem, ext, version = officetools.family(original)
+    if ext not in (".docx", ".pptx"):
+        return
+    for rel in ordered:
+        cid = files[rel]["call"]
+        _, tool, info = steps[cid]
+        widgets = calls[cid].get("widgets")
+        if tool not in _EDITS or not isinstance(widgets, list) or len(widgets) != 1:
+            return
+        # "from" is Bird's own report after reopening the file. A numbered name alone
+        # cannot distinguish two edits of one revision from two independent branches.
+        report = widgets[0]
+        meta = info["office"]
+        if (not isinstance(report, dict) or report.get("type") != "officeedit" or report.get("name") != original
+                or report.get("file") != meta["file"] or report.get("how") not in ("operations", "script")
+                or report.get("from") != version or report.get("version") != version + 1
+                or meta.get("version") != version + 1 or report.get("refused") != [] or report.get("lost") != ""
+                or officetools.family(meta["file"]) != (stem, ext, version + 1)):
+            return
+        version += 1
+    meta["supersedes"] = list(ordered)[:-1]
+
+
 def _read(db, row):
     from birds.harness import deckcode
 
@@ -355,6 +391,7 @@ def _read(db, row):
                     del ordered[prior]
                 seen[key] = rel, rendered
         ordered[rel] = data
+    _mark_final_edit(row, ordered, calls, steps)
     return ordered, sorted(steps.values(), key=lambda s: s[0])
 
 

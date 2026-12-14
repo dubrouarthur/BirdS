@@ -11,13 +11,23 @@ _LEGACY = {"make_document": ".docx", "make_sheet": ".xlsx", "make_slides": ".ppt
 
 
 def delivery_cards(run, outputs: list[tuple[str, dict]]) -> list[dict]:
-    """Collapse only repeated native creations in one delivery, leaving the agent's files and steps intact."""
+    """Collapse repeated creations and verified edit chains, leaving the agent's files and steps intact."""
     from birds.harness import deckcode
 
     if len(outputs) < 2:
         return [entry for _, entry in outputs]
     created = set()
     for step in run.steps:
+        if not step.error and step.tool in ("edit_office_file", "run_office_script"):
+            # The last copy can still be withheld or too large after collection. Never
+            # hide the previous download in that case, or lend its preview to the final one.
+            info = step.info or {}
+            meta = info.get("office")
+            if (info.get("engine") and isinstance(meta, dict) and meta.get("supersedes")
+                    and outputs[-1][0] == "bird_out/" + meta.get("file", "")
+                    and meta["supersedes"] == [rel for rel, _ in outputs[:-1]]
+                    and all(entry.get("data") and not entry.get("error") for _, entry in outputs)):
+                return [outputs[-1][1]]
         if step.error or step.tool != "make_deck":
             continue
         deck = (step.info or {}).get("deck")
