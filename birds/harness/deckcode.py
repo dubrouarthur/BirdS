@@ -1054,13 +1054,13 @@ def _deliver(ctx, run_, code, data, manifest, jpegs, defects, base, seconds, pic
     rendered = bool(jpegs) and len(jpegs) == len(manifest["slides"])
     prev = deckrender.preview(manifest, jpegs) if rendered else None
     changes = {}
-    if prev and len(prev["slides"]) == len(manifest["slides"]):
+    if prev:
         # Reuse the preview's content hashes, so a change of styling or data counts even on a custom slide.
         keys = [s["shapes"][0]["img"] for s in prev["slides"]]
         manifest = {**manifest, "preview_keys": keys}
         prior = base[4] if base else {}
         old = prior.get("preview_keys") or []
-        if len(old) == len(keys) == len(prior.get("slides") or []):
+        if len(old) == len(keys) == len(manifest["slides"]) == len(prior.get("slides") or []):
             changes["changed_slides"] = [i + 1 for i, key in enumerate(keys) if old[i] != key]
             changes["changed_notes"] = [i + 1 for i, s in enumerate(manifest["slides"])
                                         if s.get("notes") != prior["slides"][i].get("notes")]

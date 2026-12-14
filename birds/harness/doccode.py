@@ -752,10 +752,11 @@ def _deliver(ctx, kind, code, data, manifest, rendered, defects, base, seconds, 
     preview = docrender.preview(manifest, rendered, kind) if rendered.jpegs else None
     changed = None
     complete = bool(preview and len(preview["pages"]) == rendered.pages)
-    if kind == "docx" and preview:
+    if preview:
         # Bind the available chat preview to this file, even when the preview is capped.
         keys = [page["img"] for page in preview["pages"]]
         manifest["preview_keys"] = keys
+    if kind == "docx" and preview:
         prior = base[4] if base else {}
         old = prior.get("preview_keys")
         # Compare complete renders only. First/middle/last sampling alone can miss an edit on page two.

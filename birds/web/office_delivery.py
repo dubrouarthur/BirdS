@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import base64
+import hashlib
+import json
 import os
 import time
 from contextlib import ExitStack
@@ -88,6 +90,18 @@ def _content_issue(data, ext, manifest, meta, lang="en") -> tuple[str, str] | No
     return None
 
 
+def preview_digest(tool, data, meta, preview):
+    """Bind the action, checks, ordered pages and captions to the download inside the sealed call record."""
+    digest = hashlib.sha256(hashlib.sha256(data).digest())
+    fields = ("file", "version", "pages", "slides", "checked", "defects", "rendered")
+    evidence = (tool, {k: meta[k] for k in fields if k in meta}, preview)
+    # Stream individual JSON values. Never duplicate a whole deck's base64 payload.
+    encoder = json.JSONEncoder(sort_keys=True, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    for chunk in encoder.iterencode(evidence):
+        digest.update(chunk.encode())
+    return digest.hexdigest()
+
+
 def draft_issue(tool, info, files, workspace, lang) -> tuple[str, str] | None:
     """Check only the writer's new output, before replying to the CLI. Never run its script or build a preview."""
     from birds.canvas import officemap
@@ -117,16 +131,21 @@ def draft_issue(tool, info, files, workspace, lang) -> tuple[str, str] | None:
         hint = (f'Brouillon non livré. Correction possible avec {tool}, path="{path.name}" et replace ou code.'
                 if lang == "fr" else f'Draft not delivered. To revise, use {tool} with path="{path.name}" and replace or code.')
         return "office_" + issue, guard.redact(f"{reason} {hint}")
+    if isinstance(info.get("preview"), dict) and meta.get("rendered") is True:
+        try:
+            info["preview_digest"] = preview_digest(tool, data, meta, info["preview"])
+        except (TypeError, ValueError, RecursionError):
+            info.pop("preview", None)  # A malformed optional preview must not block a verified file.
     return None
 
 
-def _preview(info, meta, manifest, ext, data):
+def _preview(tool, info, meta, manifest, ext, data):
     """Rebuild from the rendering of this call only. Never replay a model argument or rerun a script."""
     from PIL import Image
 
     from birds.harness import deckrender, docrender
 
-    if meta.get("rendered") is not True:
+    if tool in _NATIVE and meta.get("rendered") is not True:
         if ext == "xlsx":
             try:
                 grid = docrender.grid_preview(data, manifest.get("lang", "fr"))
@@ -136,17 +155,24 @@ def _preview(info, meta, manifest, ext, data):
         return None
     try:
         prev = info["preview"]
-        if prev.get("rendered") is not True:
+        if not isinstance(prev, dict) or prev.get("rendered") is not True:
             return None
         slides = ext == "pptx"
         total = len(manifest["slides"]) if slides else manifest["pages"]
-        if prev["total"] != total or total <= 0 or prev["kind"] != ("slides" if slides else "document"):
+        if (type(total) is not int or total <= 0 or type(prev["total"]) is not int or prev["total"] != total
+                or prev["kind"] != ("slides" if slides else "document")):
+            return None
+        if tool in _NATIVE:
+            reported = meta.get("slides" if slides else "pages")
+            if type(reported) is not int or reported != total:
+                return None
+        if not info.get("preview_digest") or info["preview_digest"] != preview_digest(tool, data, meta, prev):
             return None
         pages = [s["shapes"][0] for s in prev["slides"]] if slides else prev["pages"]
         keys = [p["img"] for p in pages]
         if len(keys) != min(total, 30 if slides else docrender.MAX_PAGES):
             return None
-        if manifest.get("preview_keys", keys) != keys:
+        if tool in _NATIVE and manifest.get("preview_keys") != keys:
             return None
         images = [base64.b64decode(prev["media"][k], validate=True) for k in keys]
         # A renderer can return a truncated scan before the preview hashes are
@@ -165,7 +191,7 @@ def _preview(info, meta, manifest, ext, data):
             rebuilt = result["pages"]
         if [p["img"] for p in rebuilt] == keys:
             return result
-    except (TypeError, ValueError, KeyError, AttributeError, IndexError, OSError, SyntaxError,
+    except (TypeError, ValueError, KeyError, AttributeError, IndexError, OSError, SyntaxError, RecursionError,
             Image.DecompressionBombError):
         pass
     return None
@@ -188,7 +214,7 @@ def _office_info(tool, info, path, data):
         raise ValueError
     # Keep only public rendering metadata. A sealed call may contain the original request, code and file contents.
     safe = {"file": path.name}
-    for key in ("version", "pages", "slides", "layouts", "defects", "checked", "pdf", "pdf_missing"):
+    for key in ("version", "pages", "slides", "layouts", "defects", "pdf", "pdf_missing"):
         if type(meta.get(key)) in (int, bool):
             safe[key] = meta[key]
     out = {"engine": True, slot: safe}
@@ -199,30 +225,41 @@ def _office_info(tool, info, path, data):
             raise ValueError
         if issue := _content_issue(data, ext, embedded[1], meta):
             return {"issue": issue[0]}
-        preview = _preview(info, meta, embedded[1], ext, data)
+        preview = _preview(tool, info, meta, embedded[1], ext, data)
         safe["rendered"] = bool(preview and preview.get("rendered"))
-        # Structure checks can pass without a usable rendering. Keep the
-        # native download, but never endorse a clean visual verdict for it.
-        if ext in ("docx", "pptx") and not safe["rendered"]:
-            safe["checked"] = False
+        # A capped excerpt is useful, but cannot prove a full layout check.
+        if ext in ("docx", "pptx"):
+            pages = "slides" if ext == "pptx" else "pages"
+            defects = embedded[1].get("defects")
+            if isinstance(defects, list):
+                safe["defects"] = max(safe.get("defects", 0), len(defects))
+            safe["checked"] = (meta.get("checked") is True and safe["rendered"]
+                               and type(meta.get("defects")) is int and meta["defects"] == 0 and defects == []
+                               and len(preview[pages]) == preview["total"])
         if preview:
             out["preview"] = preview
-    elif ext in ("docx", "pptx") and info.get("preview_fkey") == execute._fkey(data):
+    elif ext in ("docx", "pptx"):
         # Only the sealed result of this exact copy. Rebuild the public preview
         # rather than returning an internal call record or arbitrary media.
-        prev = info.get("preview") or {}
+        prev = info.get("preview")
+        safe.update(checked=False, rendered=False)
+        if info.get("preview_fkey") != execute._fkey(data) or not isinstance(prev, dict):
+            return out
         manifest = {"title": path.stem, "pages": prev.get("total")}
         if ext == "pptx":
             from pptx import Presentation
 
             count = len(Presentation(BytesIO(data)).slides)
-            if count != len(prev.get("slides", [])):
+            slides = prev.get("slides")
+            if (not isinstance(slides, list) or count != len(slides)
+                    or not all(isinstance(s, dict) for s in slides)):
                 return out
-            manifest["slides"] = [{"title": str(s.get("title") or "")[:160]} for s in prev["slides"]]
-        preview = _preview(info, {"rendered": True}, manifest, ext, data)
-        if preview:
+            manifest["slides"] = [{"title": str(s.get("title") or "")[:160]} for s in slides]
+        preview = _preview(tool, info, meta, manifest, ext, data)
+        if preview and (ext == "pptx" or len(preview["pages"]) == preview["total"]):
             out["preview"] = preview
             safe["rendered"] = True
+            safe.pop("checked")  # Rendering an edit does not certify its layout.
     return out
 
 
@@ -392,7 +429,8 @@ def collect(db, tid, owner_key, workspace, run) -> int:
         else:
             match.tool = tool
             # The original info is also held by an already emitted public CLI event.
-            match.info = {**match.info, **info}
+            match.info = {k: v for k, v in match.info.items() if not k.startswith("preview")}
+            match.info.update(info)
     if issues:
         run.report["office_delivery_issues"] = issues
     if any(missing_preview.values()):

@@ -1,6 +1,7 @@
 """From the actual Office writers and the MCP store to the chat, without a model or network."""
 
 import json
+import time
 import zipfile
 from dataclasses import asdict
 from io import BytesIO
@@ -13,8 +14,9 @@ from PIL import Image
 from pptx import Presentation
 
 from birds.engine import execute, session, store
-from birds.harness import agentfirst, deckcode, doccode, docrender
+from birds.harness import agentfirst, deckcode, deckrender, doccode, docrender
 from birds.harness.agent import Run, Step
+from birds.web import delivery_previews, office_delivery
 from birds.web.delivery_previews import delivered_previews
 from birds.web.office_delivery import collect
 
@@ -53,19 +55,27 @@ def _write(ctx, tool, render, pdf, content, base=None, seconds=1):
             slide.shapes.title.text = "Ville"
         if content in ("title_missing", "separator"):
             deck.slides.add_slide(deck.slide_layouts[6])
-        deck.save(raw)
         manifest = {"title": "Ville", "slides": [{"n": 1, "layout": "cover", "title": "Ville"}]}
         if content in ("incomplete", "title_missing"):
             manifest["slides"].append({"n": 2, "layout": "timeline", "title": "Lost slide"})
         if content == "separator":
             manifest["slides"].append({"n": 2, "layout": "blank", "title": ""})
-        return deckcode._deliver(ctx, Run(), "private script", raw.getvalue(), manifest, images, [], base, seconds)
+        if content == "long":
+            for n in range(2, 32):
+                deck.slides.add_slide(deck.slide_layouts[0]).shapes.title.text = str(n)
+                manifest["slides"].append({"n": n, "layout": "cover", "title": str(n)})
+            images *= 31  # identical pixels are allowed for intentionally repeated slides
+        deck.save(raw)
+        defects = ["private layout issue"] if content == "overlap" else []
+        return deckcode._deliver(ctx, Run(), "private script", raw.getvalue(), manifest, images, defects, base, seconds)
     elif tool == "make_excel":
         wb = Workbook()
         wb.active.append(["Ville", "Loyer"])
         wb.active.append(["Paris", 28])
         wb.save(raw)
         rendered = docrender.Rendered(pdf=b"%PDF-1.6\n%%EOF" if pdf else b"")
+        if content == "rendered":
+            rendered = docrender.Rendered(images, pages=1)
         return doccode._deliver(ctx, "xlsx", "private script", raw.getvalue(), {"title": "Loyers"},
                                 rendered, [], base, 1, [], pdf)
     else:
@@ -92,6 +102,7 @@ def _make(turn, tool="make_word", render=True, pdf=False, change=None, status="d
     ctx = SimpleNamespace(workspace=work, files=[], step_info={})
     _write(ctx, tool, render, pdf, content)
     files = execute._harvest(db, row, SimpleNamespace(cfg=ctx, ctx=ctx), 0)
+    office_delivery.draft_issue(tool, ctx.step_info, files, work, "fr")
     cid = f"call-{len(row['state']['files'])}"
     step = Step(len(row["state"]["files"]), tool, {"code": "private script"}, result="private", info=ctx.step_info)
     rec = {"call_id": cid, "bird": tool, "tool": tool, "step": asdict(step), "files": files, "status": status}
@@ -243,6 +254,124 @@ def test_word_preview_of_another_version_with_same_page_count_is_discarded(turn)
     assert run.report["office_preview_missing"] and delivered_previews(run) == ({}, None)
     assert run.files == ["bird_out/paris.docx", "bird_out/runner/paris.pdf"]
     assert all((chat / rel).read_bytes() == (work / rel).read_bytes() for rel in run.files)
+
+
+def test_capped_deck_keeps_only_its_own_excerpt_without_a_full_visual_verdict(turn):
+    from birds.web import office_turn
+
+    _make(turn, "make_deck", content="long")
+    chat, run = turn[-2:]
+    run.answer = "All checks passed. Paris."
+    assert collect(*turn) == 1
+    office_turn._check_delivery(run, "make_deck", chat, None, "en")
+    assert "All checks passed" not in run.answer and "Paris." in run.answer
+    assert run.report["office_quality_warning"] and not run.report.get("office_preview_missing")
+    preview = delivered_previews(run)[0][run.files[0]]
+    assert preview["total"] == 31 and len(preview["slides"]) == 30
+    manifest = deckcode.embedded((chat / run.files[0]).read_bytes())[1]
+    assert manifest["preview_keys"] == [s["shapes"][0]["img"] for s in preview["slides"]]
+
+
+@pytest.mark.parametrize("tool,content", [("make_deck", "long"), ("make_excel", "rendered")])
+def test_render_cannot_supply_its_own_evidence_of_the_correct_revision(turn, tool, content):
+    def stale(rec):
+        image = BytesIO()
+        Image.new("RGB", (18, 12), "blue").save(image, "JPEG")
+        prev = (deckrender.preview({}, [image.getvalue()] * 31) if tool == "make_deck" else
+                docrender.preview({}, docrender.Rendered([image.getvalue()], pages=1), "xlsx"))
+        info = rec["step"]["info"]
+        info["preview"] = prev
+        # Even if the images were swapped before the call was sealed, the
+        # ordered keys embedded by the writer must still match those pages.
+        original = (turn[-2].parent / "mcp" / rec["files"][0]["name"]).read_bytes()
+        info["preview_digest"] = office_delivery.preview_digest(
+            tool, original, info["deck" if tool == "make_deck" else "workbook"], prev)
+
+    _make(turn, tool, content=content, change=stale)
+    assert collect(*turn) == 1
+    run = turn[-1]
+    assert run.report["office_preview_missing"] and delivered_previews(run) == ({}, None)
+    assert not run.steps[0].info["deck" if tool == "make_deck" else "workbook"]["rendered"]
+
+
+def test_current_excel_pages_are_still_visible_without_a_recalculation_claim(turn):
+    _make(turn, "make_excel", content="rendered")
+    assert collect(*turn) == 1
+    run = turn[-1]
+    assert delivered_previews(run)[0][run.files[0]]["rendered"]
+    assert "checked" not in run.steps[0].info["workbook"]
+    assert "preview_digest" not in run.steps[0].info
+
+
+@pytest.mark.parametrize("tamper", [False, True])
+def test_a_positive_status_cannot_hide_a_recorded_layout_defect(turn, tamper):
+    def clear(rec):
+        rec["step"]["info"]["deck"]["defects"] = 0
+
+    _make(turn, "make_deck", content="overlap", change=clear if tamper else None)
+    assert collect(*turn) == 1
+    info = turn[-1].steps[0].info
+    assert info["deck"]["checked"] is False and info["deck"]["defects"] == 1
+    assert ("preview" in info) is not tamper and "private layout issue" not in repr(info)
+
+
+def test_a_failed_final_render_evicts_the_streamed_preview_for_that_step(turn):
+    from birds.web import office_turn
+
+    _make(turn, "make_word", render=False)
+    chat, run = turn[-2:]
+    existing = {"preview": {"kind": "document", "rendered": True, "title": "Previous"},
+                "preview_file": "paris.docx", "engine": True}
+    run.steps = [Step(0, "mcp__bird__make_word", {}, info=existing)]
+    assert collect(*turn) == 1
+    office_turn._check_delivery(run, "make_word", chat, None, "fr")
+    assert delivered_previews(run) == ({}, None)
+    assert "preview" in existing and "preview_file" not in run.steps[0].info
+    assert run.report["office_quality_warning"] and run.report["office_preview_missing"]
+
+
+@pytest.mark.parametrize("ext", ["pptx", "docx"])
+@pytest.mark.parametrize("case", ["intact", "swapped", "old_file", "missing", "malformed"])
+def test_only_the_render_returned_for_this_edit_can_survive_collection(tmp_path, monkeypatch, ext, case):
+    def render(color):
+        image = BytesIO()
+        Image.new("RGB", (48, 24), color).save(image, "JPEG")
+        pixels = [image.getvalue()]
+        if ext == "pptx":
+            return deckrender.preview({"slides": [{"title": color}]}, pixels)
+        return docrender.preview({}, docrender.Rendered(pixels, texts=[color], pages=1), ext)
+
+    path = tmp_path / "bird_out" / ("Paris-v2." + ext)
+    path.parent.mkdir()
+    if ext == "pptx":
+        doc = Presentation()
+        doc.slides.add_slide(doc.slide_layouts[0]).shapes.title.text = "Paris"
+    else:
+        doc = Document()
+        doc.add_paragraph("Paris")
+    doc.save(path)
+    data = path.read_bytes()
+    files = [{"name": "bird_out/" + path.name, "fkey": execute._fkey(data)}]
+    step = Step(0, "edit_office_file", {}, info={"office": {"file": path.name, "version": 2}})
+    turn = SimpleNamespace(cfg=None, lang="fr", ctx=SimpleNamespace(request="page 1"))
+    monkeypatch.setattr(delivery_previews, "render_copy", lambda *args: render("orange"))
+    assert execute._revision_images({"exp": time.time() + 300}, turn, step, files, tmp_path)
+    if case == "swapped":
+        step.info["preview"] = render("blue")
+    elif case == "old_file":
+        step.info["preview_fkey"] = execute._fkey(b"previous")
+    elif case == "missing":
+        del step.info["preview"]
+    elif case == "malformed":
+        step.info["preview"] = ["broken"]
+    output = office_delivery._office_info(step.tool, step.info, path, data)
+    if case == "intact":
+        assert output["preview"]["media"] == render("orange")["media"]
+        assert output["office"]["rendered"] is True
+    else:
+        assert "preview" not in output
+        assert output["office"]["checked"] is False
+    assert "preview_fkey" not in output and "preview_digest" not in output
 
 
 @pytest.mark.parametrize("case", ["owner", "tid", "revoked", "mode", "expired"])
