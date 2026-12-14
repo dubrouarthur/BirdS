@@ -1,8 +1,8 @@
-# Bird 35, Bird 4 et leurs usages
+# BirdAgent et BirdCloud · Cap sur la bureautique et le code
 
-Bird fournit deux modèles adaptables aux exemples d’une entreprise. **Bird 35** peut comparer plusieurs devis, justifier les écarts et préparer une synthèse. **Bird 4** est le modèle compact pour des tâches ciblées comme extraire un montant ou réécrire un courriel.
+Bird fournit **Bird35B** et **Bird 4B**. Le premier active environ 3 milliards de paramètres par jeton sur 35 milliards. Le second est un modèle dense de 4 milliards. Leur conception vise à limiter la consommation électrique et à rapprocher l’IA des sources d’énergie renouvelable. Les deux peuvent être ajustés à des usages métier.
 
-**Bird Agent** utilise un modèle pour agir sur les documents et le code. **BirdCloud** héberge cet agent et gère ses accès. L’agent installé utilise le même moteur avec un choix d’outils plus restreint. Il peut aussi utiliser d’autres modèles compatibles.
+**BirdAgent** utilise un modèle pour agir sur les documents et le code. **BirdCloud** héberge cet agent et gère ses accès. L’agent installé utilise le même moteur avec un choix d’outils plus restreint. Il peut aussi utiliser d’autres modèles compatibles.
 
 Les notes techniques décrivent l’entraînement de [Bird 35](RETRAIN_V3_HANDOFF.md) et de [Bird 4](../model_card/TECHNICAL.md). Les [mesures électriques](measures/energy-35b-2026-12-10.md) distinguent consommation mesurée et estimation à distance. La mise en veille dépend de l’hébergement. Une économie réelle se mesure sur la même tâche et le même matériel.
 
@@ -18,7 +18,7 @@ Les notes techniques décrivent l’entraînement de [Bird 35](RETRAIN_V3_HANDOF
 | Atelier | Environnement et navigateur lorsque le service et les permissions les autorisent. La commande compacte exclut le réseau des outils, les scripts et les connecteurs. | `birds/canvas/`, `birds/workshop/` |
 | Administration | Les profils, quotas et affectations de comptes ont leur propre cycle de vie. Le catalogue commercial possède son historique de publication. | `birds/web/admin/subscriptions.js`, `birds/web/cloud_pricing.py`, PostgreSQL |
 
-Une instance dédiée et un affinage des modèles Bird sont possibles sur devis. Bird Factory est une route hébergée distincte du modèle Bird 35 affiné. Le mode installé ne bascule pas automatiquement vers BirdCloud. Les extraits de documents envoyés au serveur de modèle restent soumis à sa politique de traitement.
+Une instance dédiée et un affinage des modèles Bird sont possibles sur devis. Le chat affiche Bird35B. Le modèle affiné et la route de secours via Hugging Face sont distincts et leurs coûts restent séparés. Le mode installé ne bascule pas automatiquement vers BirdCloud. Les extraits de documents envoyés au serveur de modèle restent soumis à sa politique de traitement.
 
 ### Contrat commun
 
@@ -53,80 +53,100 @@ Le choix **Ce poste** doit être fait depuis BirdAgent sur l’appareil concern�
 
 ## Plan d’action
 
-**Point du 14 décembre 2026.** Les essais couvrent un formulaire dont le dernier bouton est inactif, une présentation dont seules 30 diapositives sur 31 ont été rendues et une commande qui échoue pour une nouvelle raison. Bird doit distinguer ces trois situations pour décider de corriger, de poursuivre les contrôles ou de signaler ce qui manque.
+**14 décembre 2026 · Objectif de comparaison avec Hermes Agent, Mistral et les autres agents de bureau et de code.** Le critère principal est le nombre de tâches terminées avec un livrable correct et réutilisable après deux retouches. Un faux succès, un original perdu ou une fuite invalide le cas. La comparaison directe n’a pas encore eu lieu.
 
-**Trois validations prioritaires**
+| Sur les 40 actions d’origine | Test ciblé réussi | Partiel | À engager |
+|---|---:|---:|---:|
+| 01–10 · Agent et chat | 9 | 1 | 0 |
+| 11–20 · Accès, usage et coûts | 5 | 2 | 3 |
+| 21–30 · Poste et entreprise | 1 | 3 | 6 |
+| 31–36 · Documents et applications | 0 | 4 | 2 |
+| 37–40 · Choix et comparaison | 0 | 2 | 2 |
+| **Total** | **15** | **12** | **13** |
 
-1. Rejouer le même formulaire sur le service partagé et dans un Atelier privé, à 1 280 et 360 px. Garder la mention « à vérifier » si le navigateur ne renvoie pas la preuve du dernier geste.
-2. Modifier deux fois le montant source dans Excel. Vérifier le total recalculé, le graphique, la note Word et la diapositive après réouverture. Confirmer que le chat livre une seule copie de chaque document demandé.
-3. Vérifier le choix du serveur et des fichiers sans connexion avec `bird-agent run --dry-run`, puis tester l’appairage et la révocation dès que le relais BirdCloud sera disponible.
+Un **test ciblé** couvre le comportement central sur un cas reproductible. **Partiel** indique un composant ou un outil de mesure disponible, avec une étape indispensable encore ouverte. **À engager** indique que la preuve attendue manque. Ces nombres ne mesurent ni un pourcentage d’achèvement ni une performance en production.
 
-Les résultats ci-dessous concernent la branche de travail. « Testé » précise le périmètre des essais. « À valider » désigne un essai à mener avant de s’engager commercialement.
+### Prochains tests, dans l’ordre
+
+1. **31, 33 et 34 · Dossier de bureau.** Appliquer deux retouches successives à un budget, puis vérifier dans les fichiers rouverts les formules, les graphiques et tous les montants repris dans Word et PowerPoint. Contrôler le brouillon de courriel sans l’envoyer. Comparer les rendus LibreOffice et Microsoft 365.
+2. **03, 04, 05 et 36 · Application.** Rejouer un formulaire et un jeu en 360 et 1 280 px. Démarrer, agir, contrôler l’effet puis recharger. Répéter sur le service partagé et dans un Atelier privé. Comparer la révision testée à l’aperçu et au ZIP.
+3. **39 et 40 · Comparaison en aveugle.** Exécuter trois répétitions des mêmes dossiers par agent, d’abord à modèle et budget comparables. Conserver les échecs. Relever qualité visuelle, corrections nécessaires, durée et coût par tâche réussie. [Protocole](#essai-comparatif-en-aveugle).
+4. **17, 18 et 23–25 · Service hybride.** Réserver le budget de deux tâches concurrentes et récupérer la part inutilisée après interruption. Lier puis révoquer un poste BirdAgent utilisant son abonnement BirdCloud. Tester la même tâche sur le poste et sur le [Runner](BIRD_RUNNER.md).
+
+### Changements vérifiables du 14 décembre
+
+| Référence Git | Ce qui a changé | Limite de la preuve |
+|---|---|---|
+| `d48af85b` et `b3d2b3fb` | Déduplication des versions Office, actualisation des graphiques Excel et conservation des liens et styles Word et PowerPoint. | Tests de fichiers et rendus LibreOffice. Microsoft 365 réel reste à vérifier. |
+| `463ce143` | Suivi mensuel par compte et modèle, droits de l’Atelier et nom public Bird35B. | L’estimation a commencé à l’activation. Les limites journalières subsistent. |
+| `68f330c6` | Vérification du dernier clic malgré une attente finale, catalogue par forfait, prix des images et accès HF en ligne de commande. | Chromium et PostgreSQL réels en local. Réponses des fournisseurs simulées. |
+| `18f052d5` | La page À propos explique Bird35B, Bird 4B, l’objectif énergétique et les deux façons d’utiliser BirdAgent. | Page publique contrôlée en français et anglais. Le catalogue publié en version 4 inclut Inkling-2-Small. |
+| `3b905c23` | Sept cas qui obtenaient à tort la note maximale sont désormais détectés. | 46 tests du banc Office et du comparateur. Le banc ne recalcule pas Excel et ne lit pas les pixels. |
 
 ### P0 · Fiabilité du travail livré
 
-| Travail | Preuve ou suite |
-|---|---|
-| 01 · Reprendre après l’échec du modèle | Testé en CLI. Un fichier Office validé avant une erreur de synthèse reste disponible. |
-| 02 · Distinguer une modification refusée | Testé sur lots Office. Renvoyer l’échec résiduel et préserver les autres fichiers. |
-| 03 · Vérifier chaque action dans Chromium | Testé dans Chromium. Sur un formulaire à plusieurs étapes, comparer le résultat juste avant et après le dernier clic. Rejouer les saisies et clics admissibles sur écran tactile à 360 px. Un contrôle absent reste à vérifier. |
-| 04 · Corriger puis retester | Testé avec Qwen Code et Chromium, modèle simulé. Conserver les échecs si l’agent affaiblit l’assertion. |
-| 05 · Afficher la bonne révision du site | Régression de référence sur un changement CSS seul. Vérifier la réouverture, les suppressions volontaires et la version réellement livrée. |
-| 06 · Éviter les sauts de page | Testé en ralentissant le chargement du compte et des raccourcis. Contrôler les largeurs intermédiaires. |
-| 07 · Préserver la saisie | Testé sur changement de tarif. Aucune retransmission automatique vers une autre route. |
-| 08 · Relier chaque preuve au fichier | Testé pour les aperçus Office. Vérifier ensemble le fichier, l’action, les contrôles et les pages dans leur ordre. Retirer un aperçu périmé tout en laissant le fichier valide accessible. |
-| 09 · Refuser les faux succès | Testé sur un rendu partiel et des pages altérées. Vérifier séparément le recalcul Excel et les graphiques dans leur application native. |
-| 10 · Réduire les boucles | Testé. Distinguer commande, répertoire, test en échec et expiration du délai. Réinitialiser le compteur après succès et prendre en compte une nouvelle consigne. Étendre cette méthode aux outils hors terminal. |
+| Travail | État | Preuve ou suite |
+|---|---|---|
+| 01 · Reprendre après l’échec du modèle | **Test ciblé** | Testé en CLI. Un fichier Office validé avant une erreur de synthèse reste disponible. |
+| 02 · Distinguer une modification refusée | **Test ciblé** | Testé sur lots Office. Renvoyer l’échec résiduel et préserver les autres fichiers. |
+| 03 · Vérifier chaque action dans Chromium | **Test ciblé** | Chromium rejette une confirmation apparue dès la saisie et accepte celle du dernier clic, même après une attente finale. Rejouer les saisies et clics admissibles sur écran tactile à 360 px. Un contrôle absent reste à vérifier. |
+| 04 · Corriger puis retester | **Test ciblé** | Testé avec Qwen Code et Chromium, modèle simulé. Conserver les échecs si l’agent affaiblit l’assertion. |
+| 05 · Afficher la bonne révision du site | **Partiel** | Régression de référence sur un changement CSS seul. Vérifier la réouverture, les suppressions volontaires et la version réellement livrée. |
+| 06 · Éviter les sauts de page | **Test ciblé** | Testé en ralentissant le chargement du compte et des raccourcis. Contrôler les largeurs intermédiaires. |
+| 07 · Préserver la saisie | **Test ciblé** | Testé sur changement de tarif. Aucune retransmission automatique vers une autre route. |
+| 08 · Relier chaque preuve au fichier | **Test ciblé** | Testé pour les aperçus Office. Vérifier ensemble le fichier, l’action, les contrôles et les pages dans leur ordre. Retirer un aperçu périmé tout en laissant le fichier valide accessible. |
+| 09 · Refuser les faux succès | **Test ciblé** | Testé sur un rendu partiel et des pages altérées. Vérifier séparément le recalcul Excel et les graphiques dans leur application native. |
+| 10 · Réduire les boucles | **Test ciblé** | Testé. Distinguer commande, répertoire, test en échec et expiration du délai. Réinitialiser le compteur après succès et prendre en compte une nouvelle consigne. Étendre cette méthode aux outils hors terminal. |
 
 ### P0 · Accès, consommation et confidentialité
 
-| Travail | Preuve ou suite |
-|---|---|
-| 11 · Un compte, une consommation mensuelle | Simulation. Les modèles partagent un budget par compte. L’utilisateur voit un pourcentage. |
-| 12 · Vérifier les droits à chaque envoi | Testé sur changement de forfait, solde épuisé, modèle désactivé et ancienne grille. |
-| 13 · Garder le tarif de départ | Testé en PostgreSQL. Une hausse ne réévalue pas une requête en cours. |
-| 14 · Éviter les doubles décomptes | Testé sur six écritures concurrentes, reconnexion à un flux et reçus cumulatifs. |
-| 15 · Compter les images | Estimation sur sorties validées. Les images lues passent déjà dans l’entrée du modèle. |
-| 16 · Distinguer estimations et relevés | Testé sur compteurs absents ou invalides. Rapprocher les sorties inconnues des relevés des fournisseurs. |
-| 17 · Évaluer les coûts de l’Atelier | À mesurer. Durée, mémoire, stockage, trafic, attente, reprise et coût d’une tâche ratée par profil. |
-| 18 · Réserver avant une opération | À construire avant vente. Sérialiser les réservations concurrentes, plafonner la consommation et solder ou libérer les réservations abandonnées. |
-| 19 · Tester la clôture du mois | Frontière UTC testée. Valider prorata, changement de forfait, avoir, renouvellement et annulation. |
-| 20 · Préparer la mise en service | À valider. Comptes pilotes, politique de conservation et suppression des reçus, change réel, taxes, rapprochement et procédure de retour arrière. |
+| Travail | État | Preuve ou suite |
+|---|---|---|
+| 11 · Un compte, une consommation mensuelle | **Test ciblé** | Suivi mensuel en pourcentage côté compte. La console détaille les crédits et les modèles. Pas de prélèvement. |
+| 12 · Vérifier les droits à chaque envoi | **Test ciblé** | Testé sur changement de forfait, solde épuisé, modèle désactivé et ancienne grille. |
+| 13 · Garder le tarif de départ | **Test ciblé** | Testé en PostgreSQL. Une hausse ne réévalue pas une requête en cours. |
+| 14 · Éviter les doubles décomptes | **Test ciblé** | Testé sur six écritures concurrentes, reconnexion à un flux et reçus cumulatifs. |
+| 15 · Compter les images | **Test ciblé** | Une sortie validée compte une fois, même après reprise. Création et retouche ont chacune leur coût et leur tarif au mégapixel. |
+| 16 · Distinguer estimations et relevés | **Partiel** | Testé sur compteurs absents ou invalides. Rapprocher les sorties inconnues des relevés des fournisseurs. |
+| 17 · Évaluer les coûts de l’Atelier | **À engager** | À mesurer. Durée, mémoire, stockage, trafic, attente, reprise et coût d’une tâche ratée par profil. |
+| 18 · Réserver avant une opération | **À engager** | À construire avant vente. Sérialiser les réservations concurrentes, plafonner la consommation et solder ou libérer les réservations abandonnées. |
+| 19 · Tester la clôture du mois | **Partiel** | Frontière UTC testée. Valider prorata, changement de forfait, avoir, renouvellement et annulation. |
+| 20 · Préparer la mise en service | **À engager** | À valider. Comptes pilotes, politique de conservation et suppression des reçus, change réel, taxes, rapprochement et procédure de retour arrière. |
 
 ### P0 · Poste de travail et entreprise
 
-| Travail | Preuve ou suite |
-|---|---|
-| 21 · Limiter les clés au serveur choisi | Testé sur le client. Vérifier le refus des redirections, les variables sans destination et le mode local strict. |
-| 22 · Isoler deux projets et deux comptes | Testé sur des projets homonymes et la reprise. Étendre aux connecteurs et serveurs MCP. |
-| 23 · Lier un appareil | À construire. Défi unique, approbation du compte, accès limité, révocation et test sur deux appareils. |
-| 24 · Relayer les modèles BirdCloud | À construire. Catalogue filtré et requête sortante authentifiée, quotas et journal communs au web. |
-| 25 · Installer l’Atelier local | À construire. Même contrat de fichiers, exécution et vérification. Mesurer les écarts sur Linux, Windows et macOS. |
-| 26 · Protéger les documents | Testé sur la commande installée. Afficher hors ligne la destination, les noms et les tailles avant envoi. Détecter un fichier modifié pendant la copie. Le filtrage du contenu sensible reste à construire. |
-| 27 · Partager un projet sans secrets | À construire. Les autorisations sont propres au compte, limitées au projet et révocables. |
-| 28 · Piloter les équipes | À qualifier. Connexion unique, groupes, politiques de modèles, résidence des données, rétention et export des preuves. |
-| 29 · Planifier les missions | À construire. Budget, délai, annulation et verrous de fichier partagés entre les tâches d’un même dossier. |
-| 30 · Prévenir les actions irréversibles | Étendre les validations à la modification des fichiers originaux, aux envois et aux publications. Tester le refus et la révocation pendant une mission. |
+| Travail | État | Preuve ou suite |
+|---|---|---|
+| 21 · Limiter les clés au serveur choisi | **Test ciblé** | Testé sur le client. Vérifier le refus des redirections, les variables sans destination et le mode local strict. |
+| 22 · Isoler deux projets et deux comptes | **Partiel** | Testé sur des projets homonymes et la reprise. Étendre aux connecteurs et serveurs MCP. |
+| 23 · Lier un appareil | **À engager** | À construire. Défi unique, approbation du compte, accès limité, révocation et test sur deux appareils. |
+| 24 · Relayer les modèles BirdCloud | **À engager** | À construire. Catalogue filtré et requête sortante authentifiée, quotas et journal communs au web. |
+| 25 · Installer l’Atelier local | **À engager** | À construire. Même contrat de fichiers, exécution et vérification. Mesurer les écarts sur Linux, Windows et macOS. |
+| 26 · Protéger les documents | **Partiel** | Testé sur la commande installée. Afficher hors ligne la destination, les noms et les tailles avant envoi. Détecter un fichier modifié pendant la copie. Le filtrage du contenu sensible reste à construire. |
+| 27 · Partager un projet sans secrets | **À engager** | À construire. Les autorisations sont propres au compte, limitées au projet et révocables. |
+| 28 · Piloter les équipes | **À engager** | À qualifier. Connexion unique, groupes, politiques de modèles, résidence des données, rétention et export des preuves. |
+| 29 · Planifier les missions | **À engager** | À construire. Budget, délai, annulation et verrous de fichier partagés entre les tâches d’un même dossier. |
+| 30 · Prévenir les actions irréversibles | **Partiel** | Étendre les validations à la modification des fichiers originaux, aux envois et aux publications. Tester le refus et la révocation pendant une mission. |
 
 ### P0 · Bureau et parcours utilisateur
 
-| Travail | Preuve ou suite |
-|---|---|
-| 31 · Propager une correction | Banc logistique disponible. Corriger le même chiffre deux fois et rouvrir le classeur, la note Word, les diapositives et le courriel en brouillon. Aucun envoi. |
-| 32 · Traduire sans redessiner | Tester tableaux, images, graphiques et notes. Comparer les rendus et signaler les éléments non modifiables. |
-| 33 · Rendre le classeur calculable | Modifier une cellule source et contrôler la propagation aux formules et au graphique. Comparer les résultats dans Excel et LibreOffice avec plages nommées, tableaux croisés et feuilles masquées. |
-| 34 · Livrer une présentation éditable | Préserver le masque et les objets natifs. Relire chaque page à l’échelle réelle et contrôler les contrastes et débordements. |
-| 35 · Réviser un PDF | Distinguer pages OCR, texte, champs de formulaire et images. Rouvrir le PDF et vérifier les champs ciblés. |
-| 36 · Valider une application | Dernier clic et parcours tactiles ciblés testés localement. Étendre aux contrôles de jeu après le démarrage, à la persistance et à une interruption réseau. |
+| Travail | État | Preuve ou suite |
+|---|---|---|
+| 31 · Propager une correction | **Partiel** | Le banc détecte les anciens montants dans les tableaux, pieds de page, légendes et résultats Excel en cache. Corriger le même chiffre deux fois et rouvrir le classeur, la note Word, les diapositives et le courriel en brouillon. Aucun envoi. |
+| 32 · Traduire sans redessiner | **À engager** | Tester tableaux, images, graphiques et notes. Comparer les rendus et signaler les éléments non modifiables. |
+| 33 · Rendre le classeur calculable | **Partiel** | La série du graphique suit deux retouches de 30 à 45 puis 57. Les résultats en cache et le rendu LibreOffice ont été contrôlés. Comparer les résultats dans Excel et LibreOffice avec plages nommées, tableaux croisés et feuilles masquées. |
+| 34 · Livrer une présentation éditable | **Partiel** | Les liens et emphases restent éditables après deux révisions. Contrôler le masque et tous les objets natifs. Relire chaque page à l’échelle réelle et contrôler les contrastes et débordements. |
+| 35 · Réviser un PDF | **À engager** | Distinguer pages OCR, texte, champs de formulaire et images. Rouvrir le PDF et vérifier les champs ciblés. |
+| 36 · Valider une application | **Partiel** | Dernier clic et parcours tactiles ciblés testés localement. Étendre aux contrôles de jeu après le démarrage, à la persistance et à une interruption réseau. |
 
 ### P1 · Choix des modèles et comparaison des agents
 
-| Travail | Preuve ou suite |
-|---|---|
-| 37 · Choisir le modèle au moindre coût utile | À expérimenter sur le même corpus. Proposer le modèle admissible le moins coûteux qui passe les contrôles. L’utilisateur garde le choix. |
-| 38 · Réutiliser les procédures validées | À construire. Capturer les étapes d’une tâche réussie avec ses preuves, supprimer les données du client et faire approuver la procédure avant partage. |
-| 39 · Tester la régression par version | Rejouer après chaque changement de modèle, d’outil ou de client. Rejeter toute fuite, perte d’original ou faux succès critique. |
-| 40 · Comparer en aveugle | Agrégateur testé sur données synthétiques. Même modèle et mêmes limites, puis configurations optimales de chaque produit dans un second essai. Publier les cas en échec, coût complet et délai au 95e centile. |
+| Travail | État | Preuve ou suite |
+|---|---|---|
+| 37 · Choisir le modèle au moindre coût utile | **À engager** | À expérimenter sur le même corpus. Proposer le modèle admissible le moins coûteux qui passe les contrôles. L’utilisateur garde le choix. |
+| 38 · Réutiliser les procédures validées | **À engager** | À construire. Capturer les étapes d’une tâche réussie avec ses preuves, supprimer les données du client et faire approuver la procédure avant partage. |
+| 39 · Tester la régression par version | **Partiel** | Automatiser les scénarios hors ligne et le contrôle de livraison après chaque changement de modèle, d’outil ou de client. Rejeter toute fuite, perte d’original ou faux succès critique. |
+| 40 · Comparer en aveugle | **Partiel** | Agrégateur testé sur données synthétiques. Même modèle et mêmes limites, puis configurations optimales de chaque produit dans un second essai. Publier les cas en échec, coût complet et délai au 95e centile. |
 
 Voir les études de [huit agents de code](AGENTS_CODE.md), des [assistants de bureau](AGENTS_BUREAU.md), de [Hermes sur Office](HERMES_OFFICE.md) et de [Hermes et Qwen sur les environnements](ATELIER_CLOUD.md), ainsi que la [sélection des modèles](MODELES_OUVERTS.md). Aucune supériorité mesurée n’est revendiquée.
 
@@ -136,9 +156,9 @@ Document interne. L’utilisateur voit son tarif et sa consommation mensuelle en
 
 | Formule | Prix TTC par compte | Modèles ajoutés au palier précédent | Marge directe estimée |
 |---|---|---|---|
-| Découverte | 0 € | Bird Factory | Coût simulé de 0,032 € |
-| Essentiel | 1 €/mois payé 12 € par an | Bird Full | 74,26 % |
-| Plus | 4,50 €/mois | GPT-OSS 120B et DeepSeek V4.1 Flash | 67,76 % |
+| Découverte | 0 € | Bird35B | Coût simulé de 0,032 € |
+| Essentiel | 1 €/mois payé 12 € par an | Bird35B avec plus de volume | 74,26 % |
+| Plus | 4,50 €/mois | Inkling-2-Small, GPT-OSS 120B et DeepSeek V4.1 Flash | 67,76 % |
 | Premium | 17,90 €/mois | Qwen3 Coder et Qwen3 VL | 70,21 % |
 | Max | 95 €/mois | DeepSeek V4 Pro et MiMo V2.6 Pro | 61,25 % |
 | À la demande | Recharge minimale de 5 € | Selon les prix publiés | 61,36 % au minimum de recharge |
@@ -147,9 +167,19 @@ Hypothèses de simulation. TVA 20 %, un dollar pour un euro, frais de 2,2 % du T
 
 Les [images générées et retouchées](COUT_IMAGES.md) utilisent les unités signalées ou la résolution produite, à raison de 0,02 $ ou 0,03 $ par mégapixel sur les routes de référence. Une image déjà incluse dans les jetons d’entrée ne reçoit aucun surcoût de génération. Le serveur applique un coefficient interne de six aux estimations de création et de retouche. Les coûts inconnus restent signalés. Il faut encore mesurer les coûts réels de Bird Full, l’infrastructure et les effets de change.
 
+### Modèles tiers et droits des comptes
+
+Le [profil Inkling-2-Small](../deploy/catalogue/inkling-2-small.json) utilise Hugging Face Inference Providers avec Cloudflare imposé. [Fiche du modèle](https://huggingface.co/thinkingmachines/Inkling-2-Small) et [catalogue HF](https://router.huggingface.co/v1/models) consultés le 14 décembre 2026. Par million de jetons, les coûts en dollars sont 0,15 en entrée, 0,03 en cache et 0,50 en sortie. Avec la convention de change ci-dessus, les tarifs internes en euros sont 0,90, 0,18 et 3,00. L’image fournie est une entrée multimodale. Ce modèle ne génère pas d’images.
+
+L’administrateur choisit le fournisseur, le modèle, les prix et les forfaits exacts. La clé dédiée du catalogue est prioritaire. Seul le couple `ext-inkling-2-small` et `thinkingmachines/Inkling-2-Small:cloudflare` peut utiliser la clé HF générale sur BirdCloud en production. `BIRD_INKLING_SHARED_HF=0` désactive ce partage. Aucun changement de fournisseur après refus. Un autre modèle exige la clé du fournisseur dans les réglages sécurisés du serveur.
+
+Le 14 décembre, le catalogue public v4 prévoit Inkling pour Plus, Premium et Max. Au contrôle initial, seuls les profils de compte visiteur, Free et Premium existaient. Le prix historique de Premium était de 19,99 € dans le profil et de 17,90 € dans la grille. Aucune affectation de compte ne découle de ce relevé.
+
+La publication établit la grille indicative. L’attribution d’un profil aux comptes est une opération séparée. Le chat exige un compte autorisé, une configuration valide, une offre avec du budget et un choix explicite. Une révision de la grille oblige à revérifier ce choix. Le suivi mensuel seul ne réserve pas les fonds et ne règle aucun paiement.
+
 ## Exploitation du catalogue
 
-1. Sur une base de recette isolée disposant des migrations de comptes et de forfaits, appliquer dans l’ordre les migrations du 14 décembre 2026 à 16 h, 18 h 10 et 18 h 20. Une nouvelle révision privée conserve l’historique tarifaire existant. Aucun contrat client ni solde API n’est converti.
+1. Sur une base de recette isolée disposant des migrations de comptes et de forfaits, appliquer dans l’ordre les migrations du 14 décembre 2026 à 16 h, 18 h 10, 18 h 20, 20 h et 20 h 10. Une nouvelle révision privée conserve l’historique tarifaire existant. Aucun contrat client ni solde API n’est converti.
 2. Dans **Admin → Abonnements**, ajuster les coûts, le palier minimal de chaque modèle et les prix. Vérifier la marge puis publier explicitement le catalogue. Affecter séparément les offres de compte correspondantes. Les identifiants se trouvent dans la grille. Ne pas réutiliser un identifiant personnalisé sans contrôler ses droits.
 3. Activer les profils choisis et leurs clés dédiées sur le serveur de recette. Activer `BIRD_MODEL_CHOICE=1` et `BIRD_CLOUD_METERING=1` uniquement après validation de la grille, des comptes et des tests de bout en bout. La simulation impose les accès et limite les requêtes à solde positif. Aucun moyen de paiement n’est débité.
 4. Le [profil Atelier Max](ATELIER_MAX.md) est activé séparément. La cible de 8 Go et quatre commandes parallèles dans une machine concerne le relais de code compatible. Elle ne s’étend pas à quatre conversations ou quatre inférences simultanées. Vérifier sur une machine de recette avant de commercialiser cette capacité.

@@ -1,5 +1,13 @@
 # Feuille de route
 
+## Suivi du 14 décembre 2026
+
+Le [plan de référence des 40 actions BirdAgent et BirdCloud](BIRDCLOUD_AGENT.md#plan-daction) rassemble les preuves, l’état de chaque action et le protocole de comparaison avec Hermes Agent et les autres agents. Conserver ses numéros lors des mises à jour. Pour chaque changement, consigner le périmètre du test, le résultat et ce qui reste à éprouver.
+
+Priorité aux livrables de bureau sur plusieurs tours (31, 33, 34), puis au parcours complet dans une application (03–05, 36) et à la comparaison en aveugle (39, 40). Les tests du chat, l’Académie, les connecteurs et le Studio restent suivis dans le programme transversal ci-dessous.
+
+Le [schéma BirdRunner](BIRD_RUNNER.md) distingue calcul partagé et Atelier privé. Le [client installé](BIRD_AGENT.md) sait préparer des fichiers et utiliser un fournisseur explicite. La liaison avec un abonnement BirdCloud sur le poste reste à construire.
+
 ## Suivi du 13 décembre 2026
 
 ### Prochaines validations du chat et de l’agent

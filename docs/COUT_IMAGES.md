@@ -24,9 +24,15 @@ Hugging Face [indique appliquer les prix du fournisseur sans majoration](https:/
 
 L’[estimateur](../birds/web/image_costs.py) utilise en priorité l’en-tête `X-Fal-Billable-Units` de la réponse réussie sur la route HF/fal. Le [contrat observé en décembre](IMAGES.md) mentionne une unité par image. Une valeur ambiguë, fractionnaire ou hors plage laisse le coût inconnu. Sans cet en-tête, Bird applique la convention de l’[exemple de calcul publié par fal](https://fal.ai/docs/documentation/serverless/publishing-to-marketplace#common-patterns) et arrondit `largeur × hauteur / (1024 × 1024)` à l’entier supérieur. Cette convention reste une hypothèse, notamment pour la retouche dont la fiche ne précise pas l’arrondi.
 
-Les cinq dimensions demandées par Bird tiennent dans une unité. À prix public, 80 créations et 20 retouches d’une unité représentent 2,20 USD. L’estimateur renvoie des microdollars entiers. Les remises, crédits du compte, taxes ou différences de traitement du fournisseur demandent un rapprochement avec le relevé HF. Un modèle, un hôte ou un fournisseur différent laisse le tarif inconnu.
+Les cinq dimensions demandées par Bird tiennent dans une unité. À prix public, 80 créations et 20 retouches d’une unité représentent 2,20 USD. L’estimateur renvoie des microdollars entiers. Les remises, crédits du compte, taxes ou différences de traitement du fournisseur demandent un rapprochement avec le relevé HF. Sans barème configuré, un autre modèle, hôte ou fournisseur laisse le tarif inconnu.
 
 La [migration du suivi BirdCloud](../deploy/supabase/migrations/20261214182000_birdcloud_usage.sql) distingue ce coût de l’estimation commerciale. Elle simule une parité de 1 USD pour 1 EUR et un coefficient de 6, soit 0,12 € pour une création d’une unité et 0,18 € pour une retouche d’une unité. Ces hypothèses internes ne constituent ni un cours de change observé ni un prix facturé par fal.
+
+## Tarifs configurables
+
+Dans **Admin → Images**, sélectionner le modèle et renseigner séparément les coûts fournisseur HT et les tarifs de consommation de la création et de la retouche, par mégapixel. Un montant explicite a priorité sur le tarif de référence. Au changement de modèle, vérifier la nouvelle paire de valeurs. Même si les deux opérations partagent le même modèle, la présence de références distingue une retouche.
+
+Le serveur impose un tarif au moins égal à six fois le coût. Avec une grille BirdCloud en base, le contrôle de marge tient compte des forfaits. La [mise à jour du suivi](../deploy/supabase/migrations/20261214201000_birdcloud_image_rates.sql) enregistre le montant exact une seule fois à la reprise. Un coût absent reste inconnu. Les données de consommation ne déclenchent aucun paiement.
 
 ## Mesure privée côté serveur
 
