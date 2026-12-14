@@ -72,6 +72,11 @@ def test_repeated_deck_delivery_keeps_download_best_preview_and_real_variants(tm
         for i, path in enumerate(paths):
             data = other if i == 3 else original
             manifest = {"title": "La tour Eiffel", "seconds": i + 0.1, "fp": deckcode.fingerprint(data)}
+            # A real successful render records its page hashes in the embedded manifest.
+            if i in (1, 3):
+                manifest["preview_keys"] = ["d123456789abc"]
+            if i == 2:
+                manifest["design_suggestions"] = ["Use a picture on the cover"]
             (folder / path).write_bytes(deckcode.embed(data, "deck = Deck('La tour Eiffel')", manifest))
         return run
 

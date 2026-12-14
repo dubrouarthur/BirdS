@@ -784,6 +784,15 @@ def test_static_payload_budget():
     # Native editing must never be fetched by a plain conversation.
     revisions = {STATIC_DIR / name for name in ("made-data.js", "workbook-family.js", "photo-intent.js")}
     assert sum(p.stat().st_size for p in revisions) < 22_900
+    # The local cache indexes attachments on load. The ZIP comparison is
+    # optional, even on a PowerPoint turn. Neither gets another eager import.
+    cache = STATIC_DIR / "keep.js"
+    deck_zip = STATIC_DIR / "deck-reissue.js"
+    assert cache.stat().st_size < 14_300
+    assert deck_zip.stat().st_size < 6_000
+    for entry in ("app.js", *assets.ENGINE):
+        assert deck_zip.name not in assets.static_graph(entry)
+    revisions.update((cache, deck_zip))
     direct = {STATIC_DIR / name for name in ("doc-review.js", "doc-review.css", "native-editor.js", "native-order.js")}
     # The multi-selection controls are only loaded with the native editor.
     # Include the editor's undo/redo wiring in the same budget as the controls.
@@ -805,13 +814,13 @@ def test_static_payload_budget():
     # Interactive editor extensions. Each ships only with its editor. Keep the
     # initial chat budget and the existing editor budgets unchanged.
     for module, budget in (("native-arrange", 8500), ("native-find", 11000), ("workbook-entry", 6500)):
-        assets = {STATIC_DIR / (module + ".js")}
+        module_files = {STATIC_DIR / (module + ".js")}
         if module == "native-find":
-            assets.add(STATIC_DIR / "native-replace.js")
+            module_files.add(STATIC_DIR / "native-replace.js")
         if module.startswith("native-"):
-            assets.add(STATIC_DIR / (module + ".css"))
-        assert sum(p.stat().st_size for p in assets) < budget
-        revisions |= assets
+            module_files.add(STATIC_DIR / (module + ".css"))
+        assert sum(p.stat().st_size for p in module_files) < budget
+        revisions |= module_files
     # Text ranges, paragraph controls and object positioning load only inside the editor.
     layout = {STATIC_DIR / name for name in ("native-text.js", "native-layout.js", "native-layout.css")}
     assert sum(p.stat().st_size for p in layout) < 12_000
@@ -1308,7 +1317,9 @@ def test_static_payload_budget():
     # 282,634 bytes of Studio assets moved above. Allow 5 kB for checkout media and sidebar navigation.
     # Session controls and bilingual project network policy (+11 kB, including validation and errors).
     # Image UI split out above, with 3 kB reserved for chat routing and local recovery.
-    assert total < 5_034_000, f"static payload is {total} bytes"
+    # Cache and on-demand ZIP code now have separate limits above. Lower
+    # the remaining ceiling to account for the original 10.6 kB of storage.
+    assert total < 5_023_500, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

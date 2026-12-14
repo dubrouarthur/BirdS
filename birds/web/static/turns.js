@@ -41,6 +41,7 @@ import { enhanceAnswer } from "./modules.js";
 import { markFigures, renderFigures, wireFigures } from "./figures.js"; // « Zéro chiffre inventé »
 import { renderChips, transforms } from "./followups.js";
 import { inlineEditor, versionPager } from "./conversation.js"; // « ‹ 1/2 › », editing a question in place
+import { deliveryGroups } from "./keep.js";
 import { outputsOf, resultCards, turnCards, versionInfo } from "./conversation-data.js";
 import { redoChoices, redoNote } from "./answer-menu-data.js"; // « Refaire autrement »: the intents, the version's measure
 import { branchBanner, branchNotes, quotedBlocks } from "./answer-menu.js"; // quotes, branches (docs/UX.md)
@@ -1173,7 +1174,7 @@ export function openDeliverables(conv, tools) {
     const show = () => {
       drawAll(); // the first exchanges of long chats may not have been drawn yet
       const el = document.querySelector(`[data-turn="${CSS.escape(String(d.turn))}"]`);
-      const card = el?.querySelector(f ? `:is(.file-card,.widget-image)[data-file="${CSS.escape(f.name)}"]` : ".email-card") || el;
+      const card = el?.querySelector(f ? `.file-card[data-file-index="${d.index}"],.widget-image[data-file="${CSS.escape(f.name)}"]` : ".email-card") || el;
       card?.scrollIntoView({ block: "center", behavior: smooth() });
       card?.querySelector("button")?.focus({ preventScroll: true });
     };
@@ -1266,16 +1267,17 @@ function renderFiles(turn) {
   const inClasseur = turnCards(turn, state.conv)
     .filter((w) => w?.type === "workbook" && typeof w.made?.file === "string")
     .map((w) => w.made.file);
-  const files = (turn.files || []).filter(
-    (f) => f && typeof f.name === "string" && !inCanvas.includes(f.name) && !inClasseur.includes(f.name),
-  );
-  if (!files.length) return null;
+  const groups = deliveryGroups(turn, [...inCanvas, ...inClasseur]);
+  if (!groups.length) return null;
+  const files = groups.map(g => turn.files[g.index]);
   lazy.sheet("delivery.css");
   turn.ui.fileOpen = turn.ui.fileOpen || {};
   return h(
     "div",
     { class: "cards" },
-    files.map((file, i) => {
+    groups.map(function renderCard({index, indexes}, i) {
+      const file = turn.files[index];
+      files[i] = file;
       const { name, ext, save, review, office, sheet } = fileActions(file, state.conv);
       const p = file.preview || {};
       // Keep the readable filename in the conversation. Download names stay portable.
@@ -1284,6 +1286,22 @@ function renderFiles(turn) {
       const variants = files.filter(f => (f.preview?.title || f.name) === title);
       const variant = variants.length > 1 ? variants.indexOf(file) + 1 : 0;
       const en = state.prefs.lang === "en";
+      const picker = indexes.length > 1 && h("select", {
+        class: "deck-versions", title: file.name,
+        "aria-label": (en ? "Presentation version" : "Version de la présentation") + " · " + title,
+        onchange: e => {
+          const next = indexes[e.target.selectedIndex];
+          if (next == null || next === index) return;
+          (turn.ui.deckPicks ||= new WeakMap()).set(turn.files[indexes.at(-1)], turn.files[next]);
+          const replacement = renderCard({index: next, indexes}, i);
+          card.replaceWith(replacement);
+          replacement.querySelector(".deck-versions").focus({preventScroll:true});
+          announce(t("cx.ver.shown", {at:indexes.indexOf(next)+1, n:indexes.length}));
+        },
+      }, indexes.map((id, j) => h("option", {
+        selected: id === index, value: id, title: turn.files[id].name,
+        text: t("cx.ver.label", {at:j+1, n:indexes.length}),
+      })));
       const slideCount = p.v === 2 ? p.total || 0 : (p.slides || []).length;
       const sections = p.kind === "document" && (p.v === 2
         ? (p.blocks || []).filter(b => b?.k === "h" && b.l === 1).length : p.sections?.length || 0);
@@ -1321,7 +1339,7 @@ function renderFiles(turn) {
         review && h("span",{class:"file-status",text: en ? "Open in editor" : "Ouvert dans l’éditeur"}));
       const card = h(
         "section",
-        { class: `card file-card${p.v === 2 ? ` file-${p.kind}` : ""}`, "data-file": name, "data-file-index": turn.files.indexOf(file) },
+        { class: `card file-card${p.v === 2 ? ` file-${p.kind}` : ""}`, "data-file": name, "data-file-index": index },
         h(
           "header",
           { class: "card-head" },
@@ -1340,6 +1358,7 @@ function renderFiles(turn) {
                 .join(" · "),
             }),
           ),
+          picker,
           actions || null,
           save
             ? button((actions ? "btn-quiet btn-icon" : "btn-primary")+" btn-small card-dl", "download", t("files.download"), save, {

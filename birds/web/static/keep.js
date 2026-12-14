@@ -82,6 +82,12 @@ export function replayFiles(files, base = 0) {
   return files.filter(f => f.nativeEdit || base-- > 0 || f.wb || f.recoveredByRetry);
 }
 
+// Mirror deckcode._slug. A year can be part of the title itself.
+export function deckSlug(title) {
+  return String(title || "presentation").normalize("NFKD").replace(/[^\x00-\x7f]/g, "")
+    .toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "presentation";
+}
+
 // Only load the ZIP comparison for possible reissues within a turn. Keep keys off
 // the wire and out of saved history, and invalidate them on any edit or rename.
 const indexed = new WeakMap();
@@ -111,6 +117,42 @@ export function indexDecks(files) {
       if (key && name === f.name && data === f.data) indexed.set(f, { name, data, key });
     }
   }).catch(() => {}); // offline or unable to compare: keep both
+}
+
+// Group only the display. A retry can change speaker notes without changing
+// thumbnails. Preserve every real file and its original index for the editor.
+export function deliveryGroups(turn, excluded = []) {
+  const groups = [], decks = new Map();
+  (turn.files || []).forEach((file, index) => {
+    if (typeof file?.name !== "string" || !file.name || excluded.includes(file.name)) return;
+    let key;
+    if (/\.pptx$/i.test(file.name)) {
+      const title = String(file.preview?.title || "").trim();
+      const {stem} = officeFamily(file.name);
+      // Do not turn year-labelled reports (e.g. bilan-2025) into versions.
+      const base = stem.replace(/-(?:[2-9]|[1-9]\d{1,2})$/, "");
+      // Only strip the writer's suffix. An unrelated file can have the same title.
+      key = JSON.stringify([title.normalize("NFC").toLowerCase(), base === deckSlug(title) ? base : stem]);
+    }
+    let group = decks.get(key);
+    if (!group) {
+      group = { index, indexes: [] };
+      groups.push(group);
+      if (key) decks.set(key, group);
+    }
+    group.indexes.push(index);
+  });
+  for (const group of groups) {
+    const ids = group.indexes;
+    if (ids.length < 2) continue;
+    // Local edits are prepended, while streamed creations are appended.
+    const version = i => officeFamily(turn.files[i].name).n;
+    ids.sort((a, b) => version(a) - version(b));
+    const picked = turn.ui?.deckPicks?.get(turn.files[ids.at(-1)]);
+    group.index = ids.find(i => turn.files[i] === picked) ??
+      ids.findLast(i => turn.files[i].data) ?? ids.at(-1);
+  }
+  return groups;
 }
 
 // Only exact bytes in the same turn can reuse an edited workbook on replay.

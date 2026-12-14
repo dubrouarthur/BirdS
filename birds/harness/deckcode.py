@@ -566,7 +566,7 @@ def reissue_key(name: str, data: bytes) -> str | None:
     """Compare native creations in one response. Keep revisions and unfamiliar packages separate.
 
     The edit fingerprint excludes properties, relationships and the embedded script. Check it, then
-    hash every actual part, ignoring the run duration, ZIP container metadata and chart timestamps.
+    hash every actual part, ignoring run diagnostics, ZIP container metadata and chart timestamps.
     """
     from birds.canvas import officemap
 
@@ -594,6 +594,10 @@ def reissue_key(name: str, data: bytes) -> str | None:
             # The checked edit fingerprint includes the raw workbook timestamps. Recompute
             # identity below without changing the original bytes or their edit protection.
             del manifest["seconds"], manifest["fp"]
+            # A retry may recover an unavailable render or get fresh advice about the same slides.
+            # Keep the script, recorded defects, notes and all actual document parts in the comparison.
+            manifest.pop("preview_keys", None)
+            manifest.pop("design_suggestions", None)
             h = hashlib.sha256(_descriptor(code, manifest))
             remaining = officemap.ZIP_MAX_BYTES
             for entry in sorted(names):

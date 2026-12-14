@@ -1,23 +1,28 @@
-// Replayed make_deck deliveries only. The ZIP from deckcode.embed ends with Bird's XML.
-// Compare the actual compressed parts, including media and notes, not a title, thumbnail,
-// or a self-reported fingerprint. Unknown ZIP layouts stay separate.
-const PART = "customXml/birdDeck.xml";
-const MAX_XML = 512 * 1024;
-const text = new TextDecoder("utf-8", { fatal: true });
+import { deckSlug } from "./keep.js";
 
-async function xml(bytes, method, size) {
-  if (!size || size > MAX_XML || bytes.length > MAX_XML) return null;
-  if (method === 0) return bytes.length === size ? text.decode(bytes) : null;
-  if (method !== 8 || typeof DecompressionStream === "undefined") return null;
+// Replayed make_deck deliveries only. The ZIP from deckcode.embed ends with Bird's XML.
+// Compare actual parts, including media and notes, not a title, thumbnail or a
+// self-reported fingerprint. Unknown ZIP layouts stay separate.
+const PART = "customXml/birdDeck.xml";
+const CHART = /^ppt\/embeddings\/Microsoft_Excel_Sheet\d+\.xlsx$/;
+const MAX_XML = 512 * 1024;
+const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+async function unpack({bytes, method, size}, limit) {
+  if (!size || size > limit || bytes.length > limit) throw new Error("size");
+  if (method === 0) return bytes;
   const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
   const out = new Uint8Array(size);
   let pos = 0;
   for (;;) {
     const { done, value } = await reader.read();
-    if (done) return pos === size ? text.decode(out) : null;
+    if (done) {
+      if (pos !== size) throw new Error("size");
+      return out;
+    }
     if (pos + value.length > size) {
       await reader.cancel();
-      return null;
+      throw new Error("size");
     }
     out.set(value, pos);
     pos += value.length;
@@ -28,47 +33,81 @@ async function digest(bytes) {
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), n => n.toString(16).padStart(2,"0")).join("");
 }
 
+// Only the contiguous, single-volume ZIP layouts emitted by the writers.
+// Every regular part remains compressed and is hashed with its local header.
+function archive(bytes, limit) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+  const u16 = at => view.getUint16(at, true), u32 = at => view.getUint32(at, true);
+  const end = bytes.length - 22;
+  if (u32(end) !== 0x06054b50 || u32(end+4) || u16(end+20)) return null;
+  const count = u16(end+10), directory = u32(end+16);
+  if (count < 3 || count > limit || u16(end+8) !== count || directory + u32(end+12) !== end) return null;
+  let offset = 0, entry = directory;
+  const parts = new Map();
+  for (let i = 0; i < count; i++) {
+    if (u32(entry) !== 0x02014b50 || u32(entry+42) !== offset || u32(offset) !== 0x04034b50) return null;
+    const flags = u16(entry+8), method = u16(entry+10);
+    const packed = u32(entry+20), size = u32(entry+24), len = u16(entry+28);
+    if ((flags & ~0x800) || flags !== u16(offset+6) || method !== u16(offset+8) ||
+        (method !== 8 && (method !== 0 || packed !== size)) || u16(entry+34) ||
+        packed !== u32(offset+18) || size !== u32(offset+22) || u32(entry+16) !== u32(offset+14) ||
+        !len || len !== u16(offset+26) || u16(entry+30) || u16(entry+32) || u16(offset+28)) return null;
+    const start = offset + 30 + len, next = start + packed;
+    const name = text.decode(bytes.subarray(offset+30, start));
+    if (next > directory || parts.has(name) || name !== text.decode(bytes.subarray(entry+46, entry+46+len))) return null;
+    entry += 46 + len;
+    bytes.fill(0, offset+10, offset+14); // DOS time and date, in the private decoded buffer
+    parts.set(name, {offset, next, method, size, bytes:bytes.subarray(start, next)});
+    offset = next;
+  }
+  return offset === directory && entry === end ? {parts, directory} : null;
+}
+
+// XlsxWriter regenerates the core timestamps when rebuilding a chart. The
+// embedded workbook is compared in full on both sides of that single part.
+async function chartKey(book) {
+  const zip = archive(book, 512);
+  const core = zip?.parts.get("docProps/core.xml");
+  if (!core || !zip.parts.has("xl/workbook.xml")) throw new Error("xlsx");
+  const props = text.decode(await unpack(core, MAX_XML)).replace(
+    /(<dcterms:(created|modified) xsi:type="dcterms:W3CDTF">)\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z(<\/dcterms:\2>)/g, "$1$3");
+  return [await digest(book.subarray(0, core.offset)), await digest(new TextEncoder().encode(props)),
+    await digest(book.subarray(core.next, zip.directory))];
+}
+
 export async function deckKey(file) {
   try {
     const bytes = Uint8Array.fromBase64 ? Uint8Array.fromBase64(file.data) : Uint8Array.from(atob(file.data), c => c.charCodeAt(0));
-    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
-    const u16 = at => view.getUint16(at, true), u32 = at => view.getUint32(at, true);
-    const end = bytes.length - 22;
-    if (u32(end) !== 0x06054b50 || u32(end+4) || u16(end+20)) return null;
-    const count = u16(end+10), directory = u32(end+16);
-    if (count < 3 || count > 3000 || u16(end+8) !== count || directory + u32(end+12) !== end) return null;
-    let offset = 0, entry = directory, hasDeck = false;
-    for (let i = 0; i < count; i++) {
-      if (u32(entry) !== 0x02014b50 || u32(entry+42) !== offset || u32(offset) !== 0x04034b50) return null;
-      const flags = u16(entry+8), method = u16(entry+10);
-      const packed = u32(entry+20), size = u32(entry+24), len = u16(entry+28);
-      if ((flags & ~0x800) || flags !== u16(offset+6) || method !== u16(offset+8) ||
-          packed !== u32(offset+18) || size !== u32(offset+22) || u32(entry+16) !== u32(offset+14) ||
-          !len || len !== u16(offset+26) || u16(entry+30) || u16(entry+32) || u16(offset+28)) return null;
-      const start = offset + 30 + len, next = start + packed;
-      const name = text.decode(bytes.subarray(offset+30, start));
-      if (next > directory || name !== text.decode(bytes.subarray(entry+46, entry+46+len))) return null;
-      entry += 46 + len;
-      if (name === "ppt/presentation.xml") hasDeck = true;
-      if (name === PART) {
-        if (!hasDeck || i !== count-1 || next !== directory || entry !== end) return null;
-        const descriptor = await xml(bytes.subarray(start, next), method, size);
-        if (!descriptor?.includes('<deck xmlns="urn:bird:deck:1"><script>')) return null;
-        const split = descriptor.indexOf("</script><manifest>");
-        if (split < 0 || !descriptor.endsWith("</manifest></deck>")) return null;
-        const raw = descriptor.slice(split + "</script><manifest>".length, -"</manifest></deck>".length);
-        const manifest = JSON.parse(raw.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&"));
-        if (!/^[a-f0-9]{24}$/.test(manifest.fp) || !Number.isFinite(manifest.seconds)) return null;
-        const slug = String(manifest.title || "presentation").normalize("NFKD").replace(/[^\x00-\x7f]/g, "")
-          .toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "presentation";
-        if (!new RegExp("^" + slug + "(?:-(?:[2-9]|[1-9][0-9]+))?\\.pptx$").test(file.name)) return null;
-        delete manifest.seconds;
-        const source = descriptor.slice(0, split) + "</script>" + JSON.stringify(manifest);
-        return await digest(bytes.subarray(0, offset)) + await digest(new TextEncoder().encode(source));
-      }
-      bytes.fill(0, offset+10, offset+14); // DOS time and date, in the private decoded buffer
-      offset = next;
+    const zip = archive(bytes, 3000);
+    const part = zip?.parts.get(PART);
+    if (!part || !zip.parts.has("ppt/presentation.xml") || part.next !== zip.directory) return null;
+    const descriptor = text.decode(await unpack(part, MAX_XML));
+    if (!descriptor.includes('<deck xmlns="urn:bird:deck:1"><script>')) return null;
+    const split = descriptor.indexOf("</script><manifest>");
+    if (split < 0 || !descriptor.endsWith("</manifest></deck>")) return null;
+    const raw = descriptor.slice(split + "</script><manifest>".length, -"</manifest></deck>".length);
+    const manifest = JSON.parse(raw.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&"));
+    if (!/^[a-f0-9]{24}$/.test(manifest.fp) || !Number.isFinite(manifest.seconds) || manifest.seconds < 0) return null;
+    const slug = deckSlug(manifest.title);
+    if (!new RegExp("^" + slug + "(?:-(?:[2-9]|[1-9][0-9]+))?\\.pptx$").test(file.name)) return null;
+    delete manifest.seconds;
+    delete manifest.preview_keys;
+    delete manifest.design_suggestions;
+
+    const keys = [];
+    let start = 0, remaining = 8 * 1024 * 1024;
+    for (const [name, entry] of zip.parts) {
+      if (!CHART.test(name)) continue;
+      remaining -= entry.size;
+      if (remaining < 0 || keys.length >= 64) return null;
+      const book = await unpack(entry, 2 * 1024 * 1024);
+      keys.push([await digest(bytes.subarray(start, entry.offset)), name, await chartKey(book)]);
+      start = entry.next;
     }
+    // The edit fingerprint includes the workbook timestamps compared above.
+    if (keys.length) delete manifest.fp;
+    keys.push(await digest(bytes.subarray(start, part.offset)), descriptor.slice(0, split), manifest);
+    return await digest(new TextEncoder().encode(JSON.stringify(keys)));
   } catch { /* Corrupt, unsupported or resource-limited: keep both files. */ }
   return null;
 }

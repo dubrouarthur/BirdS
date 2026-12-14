@@ -5,7 +5,7 @@
   -webkit-line-clamp: 2;
   line-clamp: 2;
   overflow: hidden;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 .file-card .card-meta {
   overflow: hidden;
@@ -14,7 +14,6 @@
 }
 @media (max-width: 640px) {
   .file-card .card-head {
-    gap: 10px;
     padding: 10px 12px;
   }
   .file-card .card-dl {
@@ -48,7 +47,8 @@
 .file-card.file-slides .card-icon {background:#fff0e3; color:#aa431c}
 .file-card .card-dl.btn-icon {inline-size:40px; block-size:40px; flex:none}
 .file-actions {display:flex; align-items:center; min-inline-size:0}
-.file-actions .btn {padding-inline:13px; border-radius:11px}
+.file-actions .btn,.deck-versions {padding-inline:10px; border-radius:11px; min-block-size:40px}
+.deck-versions {font-size:.8rem; cursor:pointer; background:var(--bg); border:1px solid var(--line)}
 .file-status,.file-current .file-actions button,.file-current .card-preview {display:none}
 .file-current .file-status {display:inline-flex; align-items:center; gap:7px; color:var(--accent); font-size:.85rem; font-weight:550}
 .file-status::before {content:""; width:7px; height:7px; border-radius:50%; background:currentColor}
@@ -56,9 +56,9 @@
 @container delivery (max-width:475px) {
   .file-actions {order:1; flex:1 0 100%}
   .file-actions .btn {flex:1}
+  .card-head:has(.deck-versions) .card-title {flex-basis:60%}
+  .deck-versions {order:1}
+  .deck-versions + .file-actions {flex-basis:auto}
   .file-current .file-actions {margin-inline-start:44px; flex-basis:80%}
 }
-.file-card .card-title {min-inline-size:0}
-.file-card .card-name {overflow-wrap:anywhere}
-.file-actions button {min-block-size:40px}
 @media(max-width:520px){.file-actions .btn {flex:1 1 auto}}
