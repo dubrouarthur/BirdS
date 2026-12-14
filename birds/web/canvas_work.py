@@ -256,8 +256,12 @@ def _tools(token: str, lang: str, cfg, ctx, project_state: dict, live: dict, age
     if ctx is not None:
         live["emit"] = ctx.emit  # a background task's card follows its state (« bg_task »)
 
+    environment_owner = ""
+    if project_state.get("workspace_kind") == "private" and (grant := getattr(ctx, "project_environment", None)):
+        if grant[0] == token:
+            environment_owner = grant[1]
     out = codegit_tools.work_tools(codegit_web.STORE, token, lang=lang, cfg=cfg, on_commit=on_commit, live=live,
-                                   state=project_state)  # fmt: skip
+                                   state=project_state, environment_owner=environment_owner)
     if out and agent is not None and extra and extra.get("page"):
         out.append(check_tool(agent, token, lang, ctx, project_state, str(extra.get("words") or ""),
                               base=lambda: extra.get("base"), extra=extra, live=live))

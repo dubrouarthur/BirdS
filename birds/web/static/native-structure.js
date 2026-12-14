@@ -6,7 +6,7 @@ export function afterStructure(notes, op, page) {
   const next = new Map();
   for (const [n,text] of notes) {
     let target=n;
-    if (op?.id==="deck") {
+    if (op?.id==="deck" && !op.theme) {
       if (op.action!=="move") target=n>op.page ? n+1 : n;
       else if (n===op.page) target=op.to;
       else if (n>op.page && n<=op.to) target--;
@@ -14,7 +14,7 @@ export function afterStructure(notes, op, page) {
     }
     next.set(target,text);
   }
-  const n=op?.id==="deck" ? op.to ?? op.page+1 : page;
+  const n=op?.id==="deck" && !op.theme ? op.to ?? op.page+1 : page;
   return {notes:next,positions:new Map(),page:n,slide:n,editing:true,inserted:op?.kind==="table"?op.id:null};
 }
 

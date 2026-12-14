@@ -21,6 +21,8 @@ from __future__ import annotations
 import re
 import unicodedata
 
+from birds.canvas import tokens as design
+
 MAX_CHARS = 1500  # per field, as in the Settings form (textarea maxlength) and the API (ChatBody)
 
 HEAD = {
@@ -333,9 +335,9 @@ def applied(personal: dict | None, lang: str) -> dict:
 
 # « Vos habitudes » accepted as defaults (a proposal the person said yes to): typed, rendered by a fixed template,
 # used only when the request says nothing (the message in progress always wins)
-DECK_THEMES = ("corporate", "forest", "warm", "night")  # the four of deck_pptx.py (canvas.js DECK_THEMES)
-THEME_NAMES = {"fr": {"corporate": "Entreprise", "forest": "Forêt", "warm": "Chaleureux", "night": "Nuit"},
-               "en": {"corporate": "Corporate", "forest": "Forest", "warm": "Warm", "night": "Night"}}  # fmt: skip
+DECK_THEMES = design.BASES
+THEME_NAMES = {lang: {k: v[lang] for k, v in design.THEME_NAMES.items()} for lang in ("fr", "en")}
+THEME_NAMES["fr"]["corporate"] = "Entreprise"  # historic name in personal settings
 HINT_LINE = {
     "fr": "Présentations : thème « {name} » (theme: {key}) si la demande n'en fixe pas.",
     "en": "Decks: the « {name} » theme (theme: {key}) unless the request sets one.",

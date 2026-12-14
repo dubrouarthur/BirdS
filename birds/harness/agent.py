@@ -1804,6 +1804,8 @@ class Agent:
     def _needless(self, call: dict, ctx: Context, run: Run) -> str:
         """The short result given instead of running a call the turn does not need, or ''."""
         name = call.get("name")
+        if name == "generate_image" and getattr(ctx, "office_illustration", False) and ctx.generated_pictures:
+            return "The requested illustration is already available as image='generated'. Finish the file without another call."
         if getattr(ctx, "agent_first", False) and name != "read_file":
             return ""  # agent-first: the model's call runs; only « no file to read » (a fact) is answered for it
         if name == "web_search" and getattr(ctx, "web_needless", False):
@@ -2762,6 +2764,7 @@ class Agent:
         brief_opening = False
         edit_focus = False
         review_focus = ""
+        picture_task = ""
         af_rounds, af_empty = 0, False
         self._meta = []
         if resume is not None:
@@ -2823,6 +2826,7 @@ class Agent:
             self._brand = (run.lang, ctx.request, label_of(self.llm))  # the brand guard of what this run streams
             if st.get("af"):  # an agent-first turn (agentfirst.py) paused on a confirmation: its own tools come back
                 af = True
+                picture_task = st.get("picture_task", "")
                 self._deferred_all = [str(n) for n in st.get("deferred_all") or []]
                 ctx.agent_first, ctx.deferred = True, set(st.get("deferred") or [])
                 ctx.todos = [t for t in st.get("todos") or [] if isinstance(t, dict)]
@@ -2920,15 +2924,22 @@ class Agent:
             who = image_service.caller()
             editing = bool(who and who.edit_requested and "generate_image" in self._allowed() - routed)
             picture_task = agentfirst.illustration_route(req) if (docs_native or deck_native) and not editing else ""
-            if picture_task == "new" and "generate_image" not in self._allowed() - routed:
-                picture_task = ""
+            if picture_task == "new" and ("generate_image" not in self._allowed() - routed or (who and who.closed)):
+                picture_task = "unavailable"
+                routed.add("generate_image")
+            elif picture_task == "reuse":
+                routed.add("generate_image")
             if editing or picture_task == "new":
                 deferred = [t for t in deferred if t["function"]["name"] != "generate_image"]
-            if picture_task:
+            if picture_task == "unavailable":
+                messages[-1]["content"] += (
+                    "\n(BirdImage is unavailable for this request. Explain the missing illustration. "
+                    "Make the requested Office file without it. Never claim a generated picture or substitute a web photo.)")
+            elif picture_task:
                 first = ("First call generate_image ONCE. Wait for its result before writing the document. "
                          "If the service cannot deliver a picture, report this and never retry generation. "
                          if picture_task == "new" else
-                         "Reuse the requested existing picture. Do not generate or search for a replacement. ")
+                         "Reuse an existing picture only if requested. Do not generate or search for a replacement. ")
                 messages[-1]["content"] += (
                     f"\n({image_service.IMAGE_BRAND}: " + first + "For the latest Bird picture use the literal 'generated' in "
                     "d.cover(image='generated') or the picture method. For a specific image use the exact filename. "
@@ -3645,6 +3656,11 @@ class Agent:
         writer_reminders = set(st.get("writer_reminders", [])) if resume is not None else set()
         batch_retry = bool(st.get("batch_retry")) if resume is not None else False
         awaiting_batch = False
+        # One explicit document illustration uses one attempt across batches, repairs and signed resumes.
+        # A tool call still has to pass the normal validation, consent, quota and billing gates.
+        ctx.office_illustration = picture_task in ("new", "unavailable")
+        ctx.await_illustration = (picture_task == "new" and "generate_image" not in routed
+                                  and "generate_image" in self._allowed() and not ctx.generated_pictures)
         while True:
             if not queue:  # ---- ask the model
                 if steer_box is not None:
@@ -3653,6 +3669,11 @@ class Agent:
                     for said in agentfirst.steered(steer_box, getattr(self, "_steer_emit", None)):
                         edit_focus = False
                         review_focus = ""
+                        if picture_task and agentfirst.illustration_route("document " + said) == "reuse":
+                            ctx.await_illustration = ctx.office_illustration = False
+                            picture_task = "reuse"
+                            routed.add("generate_image")
+                            withdrawn.add("generate_image")
                         messages.append({"role": "user", "content": said})
                 if gen >= cfg.max_steps + spare:
                     run.stop_reason = "max_steps"
@@ -3992,7 +4013,10 @@ class Agent:
                             and "docturn:missing" not in run.notes and time.monotonic() < deadline - 25):  # fmt: skip
                         from birds.harness import docturn
 
-                        if docturn.missing(ctx.request, run.steps, bool(attached), run.lang):
+                        missing_illustrated = (picture_task == "new" and ctx.generated_pictures and not attached
+                                               and not any(s.tool in docturn.MAKERS for s in run.steps)
+                                               and any(n in af_hinted for n in ("make_word", "make_deck")))
+                        if missing_illustrated or docturn.missing(ctx.request, run.steps, bool(attached), run.lang):
                             run.notes.append("docturn:missing")
                             spare = max(spare, gen + 3 - cfg.max_steps)
                             if stream is not None and stream.streamed and hooks.on_reset:
@@ -4000,6 +4024,10 @@ class Agent:
                             messages.append({"role": "assistant", "content": parsed["content"],
                                              "reasoning_content": parsed["reasoning"]})  # fmt: skip
                             note = docturn.missing_note(run.lang)
+                            if missing_illustrated:
+                                note = ("Only the illustration exists. Now make the requested Office file with "
+                                        + " and ".join(n for n in af_hinted if n in ("make_word", "make_deck"))
+                                        + " using image='generated'. Never generate this picture again.")
                             if getattr(ctx, "docs_native", False):  # a new document is make_word (doccode.py)
                                 note = note.replace("make_document", "make_word")
                             messages.append({"role": "tool", "content": note})
@@ -4738,6 +4766,10 @@ class Agent:
                 if step.decision == "pause":
                     paused = True
                     break
+                if picture_task and step.tool == "generate_image" and step.decision != "rejected":
+                    ctx.await_illustration = False
+                    routed.add("generate_image")
+                    withdrawn.add("generate_image")
                 queue.pop(0)
                 if af and step.tool == "create_in_canvas" and not step.error:
                     queue = []  # the canvas writes the deliverable: nothing else of this generation runs
@@ -4903,6 +4935,7 @@ class Agent:
                     "drafts": ctx.drafts,
                     "files": ctx.files,
                     "generated_pictures": ctx.generated_pictures,
+                    "picture_task": picture_task,
                     "bytes_fetched": ctx.bytes_fetched,
                     "plan": taskplan.item_dicts(tplan),
                     "checked": checked,

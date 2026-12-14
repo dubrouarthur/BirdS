@@ -85,7 +85,14 @@ def register(app: FastAPI, settings, *, backend_of, store=None, client_ip=None, 
     (``store``, ``key``, ``executor``), also kept on ``app.state.engine``."""
     st = build_store(settings, store)
     key = session_mod.token_key(settings.signing_secret)
-    executor = Executor(st, backend_of, extras_of=extras_of) if st is not None else None
+
+    def project_api(record, ctx, url):
+        from . import atelier_sources
+
+        projects = getattr(app.state, "code_projects", None)
+        return atelier_sources.engine_api(settings.signing_secret, projects, record, ctx, url)
+
+    executor = Executor(st, backend_of, extras_of=extras_of, project_api=project_api) if st is not None else None
     server = Server(st, key, executor, log=log) if st is not None else None
     refusals = _Refusals()
     state = {"store": st, "key": key, "executor": executor, "server": server, "extras": extras_of}

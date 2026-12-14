@@ -306,7 +306,7 @@ def rules(words: str, doc: dict, pointed: str | None = None) -> dict:
             out.update(action="component", component=comp.name, target=_target(w, doc, pointed))
             return out
     style: dict = {}
-    m = patch._THEME_NAME.search(w)
+    m = dsl.named_preset(w) or patch._THEME_NAME.search(w)
     if m and _STYLE_WORD.search(w):
         style["base"] = dsl.theme_of(m.group(1)) or ""
         if not style["base"]:

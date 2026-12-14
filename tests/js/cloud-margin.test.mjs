@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cloudMargin, saleFloor } from "../../birds/web/admin/cloud-margin.js";
+import { cloudMargin, suggestedDebit, unitEconomics } from "../../birds/web/admin/cloud-margin.js";
 
 function defaults() {
   return {
@@ -21,173 +21,70 @@ function defaults() {
   };
 }
 
-test("initial prices protect both token directions and account for free usage", () => {
-  const m = cloudMargin(defaults());
-  assert.equal(m.ok, true);
-  assert.equal(m.input.toFixed(4), "0.6136");
-  assert.equal(m.output.toFixed(4), "0.6136");
-  assert.equal(m.portfolio.toFixed(4), "0.6455"); // Discovery can use only the second model.
-  assert.deepEqual(m.bundles.map(n => n.toFixed(4)), ["0.7368", "0.7013", "0.7231", "0.6197"]);
-  assert.equal(m.models.length, 2);
-  assert.ok(m.models[1].input > m.models[0].input);
+test("Bird35B example compares supplier cost to sales excluding VAT on both sides", () => {
+  const p = defaults(), m = p.models[0];
+  Object.assign(m, {output_micros:500000,cost_output_micros:150000,cached_input_micros:18000,cost_cached_input_micros:3000});
+  const estimate = cloudMargin(p);
+  assert.deepEqual(estimate.models[0],{input:.8,output:.64,cached:.8});
+  const cost = m.cost_input_micros + m.cost_output_micros / 4;
+  const debit = m.input_micros + m.output_micros / 4;
+  assert.equal(cost,97500);
+  assert.equal(debit,485000);
+  assert.equal(unitEconomics(cost,debit).grossMargin.toFixed(5),"0.75876");
+  assert.deepEqual([60000,150000,3000].map(c=>suggestedDebit(c)),[180000,450000,9000]);
 });
 
-test("per-account estimates use the public monthly price, not the value of credits or another 60% deduction", () => {
-  const p = defaults();
-  p.plans[3].price_cents = 1790;
-  const m = cloudMargin(p);
-  const {pro, essential, free} = m.breakdown;
-  assert.equal(pro.gross, 17.9);
-  assert.equal(pro.net.toFixed(2), "14.92");
-  assert.equal(pro.credits, 10.8);
-  assert.equal(pro.costPerCredit, .178);
-  assert.equal(pro.inference.toFixed(4), "1.9224");
-  assert.equal(pro.textInference.toFixed(2), "1.80");
-  assert.equal((pro.textMargin * 100).toFixed(2), "70.21");
-  assert.equal(pro.fee.toFixed(4), "0.6438");
-  assert.equal(pro.reserve.toFixed(2), "2.00");
-  assert.equal(pro.result.toFixed(2), "10.35");
-  assert.equal((pro.margin * 100).toFixed(2), "69.39");
-  assert.equal(pro.margin, m.bundles[2]);
-  assert.ok(Math.abs(essential.fee - (.022 + .25 / 12)) < 1e-12);
-  assert.equal(free.fee, 0);
-  assert.equal(free.margin, null);
-  assert.ok(free.result < 0);
-});
-
-test("an expensive cached rate applies only to plans entitled to the model", () => {
-  const p = defaults();
-  const baseline = cloudMargin(p);
-  p.models.push({...p.models[0],id:"special",label:"Special",min_plan:"plus",plan_ids:["plus","max"],
-    cached_input_micros:100000, cost_cached_input_micros:20000});
-  const m = cloudMargin(p);
-  assert.equal(m.ok,false,"all active rates are checked for pay-as-you-go");
-  assert.ok(m.input < .60);
-  for (const id of ["free","essential","pro"]) assert.equal(m.breakdown[id].result.toFixed(6),baseline.breakdown[id].result.toFixed(6));
-  for (const id of ["plus","max"]) assert.equal(m.breakdown[id].costPerCredit,.2);
-  delete p.models[2].plan_ids;
-  assert.equal(cloudMargin(p).breakdown.pro.costPerCredit,.2);
-  p.models[2].enabled=false;
-  assert.equal(cloudMargin(p).portfolio,baseline.portfolio);
-});
-
-test("paid users can spend their entire allowance on images even with very high text markups", () => {
-  const p = defaults();
-  p.models[0].min_plan = "free";
-  Object.assign(p.models[0], { input_micros: 720000, output_micros: 4320000 });
-  p.plans[1].credit_cents = 170;
-  const m = cloudMargin(p);
-  assert.equal(m.bundles[0].toFixed(4), "0.4655");
-  assert.equal(m.ok, false);
-  p.plans[1].credit_cents = 108;
-  assert.equal(cloudMargin(p).ok, false);
-  p.plans[1].credit_cents = 107;
-  assert.equal(cloudMargin(p).ok, true);
-  p.plans[1].credit_cents = 43;
-  p.plans[0].credit_cents = 31;
-  assert.equal(cloudMargin(p).ok, true);
-  p.plans[0].credit_cents = 32;
-  assert.equal(cloudMargin(p).ok, false);
-});
-
-test("Max must meet the floor on its own even if the global margin remains over 60%", () => {
-  const p = defaults();
-  p.plans[4].credit_cents = 8923;
-  assert.ok(cloudMargin(p).ok);
-  p.plans[4].credit_cents++;
-  const m = cloudMargin(p);
-  assert.ok(m.bundles[3] < .6 && m.portfolio > .6);
-  assert.equal(m.ok, false);
-});
-
-test("suggestions round up to the exact target including taxes, reserves and processing fees", () => {
-  assert.equal(saleFloor(60000, 500), 337079);
-  assert.equal(saleFloor(150000, 500, 6550), 1134931);
-  for (const [topup, bps] of [[110,6000],[500,6550],[1000,7000],[10_000_000,8601]]) {
-    for (const cost of [1,3000,60000,600000,1e11]) {
-      const rate = saleFloor(cost, topup, bps);
-      const margin = sale => 9000 - 12000 * (.022 + 25 / topup + cost / sale);
-      assert.ok(margin(rate) >= bps - 1e-10);
-      if (rate <= 1e11) assert.ok(margin(rate - 1) < bps);
+test("gross targets round upward at one microcredit, regardless of recharge size", () => {
+  for (const cost of [1,3,20000,60000,150000,33333333333,100000000000]) {
+    for (const bps of [0,3000,5999,6000,6550,8736,9999]) {
+      const rate = suggestedDebit(cost,bps);
+      assert.ok(BigInt(rate)*BigInt(10000-bps)>=BigInt(cost)*12000n);
+      assert.ok(BigInt(rate-1)*BigInt(10000-bps)<BigInt(cost)*12000n);
     }
   }
-  assert.equal(saleFloor(178000, 500), 1000000);
-  assert.equal(saleFloor(1000, 109), Infinity);
-  assert.equal(saleFloor(1000, 500, 8136), Infinity);
-  assert.equal(saleFloor(1000, 1e7, 8736), Infinity);
-  for (const args of [[1,500,5999],[1,500,6000.1],[1,0],[0,500],[NaN,500],[1e11+1,500]])
-    assert.ok(Number.isNaN(saleFloor(...args)));
-});
-
-test("enforce exact floors despite rounding and reject insufficient top-ups", () => {
+  for (const args of [[0],[1.2],[1,10000],[1,-1],[1,.1],[1e11 + 1]])
+    assert.ok(Number.isNaN(suggestedDebit(...args)));
   const p = defaults();
-  p.models.pop();
-  p.plans.forEach(plan => { plan.credit_cents = 1; }); // Isolate rate floors from plan margins.
-  for (const n of [110, 125, 500, 9876543]) {
-    p.topup_cents = n;
-    const { minInput, minOutput } = cloudMargin(p).models[0];
-    const exact = { ...p.models[0], input_micros: minInput, output_micros: minOutput };
-    const result = cloudMargin({ ...p, models:[exact] });
-    assert.equal(result.models[0].ok, true);
-    assert.equal(result.ok, result.imageOk);
-    for (const field of ["input_micros", "output_micros"]) {
-      assert.equal(cloudMargin({ ...p, models:[{ ...exact, [field]: exact[field] - 1 }] }).ok, false);
-    }
-  }
-  assert.equal(cloudMargin({ ...p, topup_cents: 109 }).ok, false);
+  for (const topup_cents of [1,109,499,10000000]) assert.deepEqual(cloudMargin({...p,topup_cents}),cloudMargin(p));
 });
 
-test("the top-up has to cover images even when all text rates are cheaper", () => {
+test("one allowance at the most expensive available rate, free has no margin or images", () => {
   const p = defaults();
-  p.models[0].input_micros *= 10;
-  p.models[0].output_micros *= 10;
-  const low = cloudMargin({...p,topup_cents:499});
-  assert.ok(low.models.every(m => m.ok));
-  assert.equal(low.imageOk,false);
-  assert.equal(low.ok,false);
-  const exact = cloudMargin({...p,topup_cents:500});
-  assert.equal(exact.ok,true);
-  assert.equal(exact.image.toFixed(4),"0.6000");
+  const text = cloudMargin(p,[]).breakdown;
+  const priced = cloudMargin(p,[{cost_micros:20000,price_micros:120000},{cost_micros:30000,price_micros:90000}]).breakdown;
+  assert.deepEqual(priced.free,text.free);
+  assert.equal(priced.free.margin,null);
+  assert.equal(priced.free.costPerCredit,37000/540000);
+  assert.equal(priced.pro.inference,3.6);
+  assert.equal(text.pro.inference,1.8);
+  assert.equal(priced.pro.net,19.99/1.2);
+  assert.equal(priced.pro.margin,1-3.6/priced.pro.net);
+  assert.equal(priced.essential.gross,1);
+  assert.equal(priced.essential.months,12);
+  assert.equal(text.pro.imageUnknown,false);
+  for (const missing of [undefined,null,[{}],[{price_micros:0,cost_micros:5}]])
+    assert.equal(cloudMargin(p,missing).breakdown.pro.imageUnknown,true);
+  assert.deepEqual(cloudMargin(p,[{cost_micros:1,price_micros:1}],new Set(["pro"])).breakdown.pro,text.pro);
 });
 
-test("a single unprofitable plan or too much free usage blocks publication", () => {
-  for (let i = 0; i < 5; i++) {
-    const p = defaults();
-    p.plans[i].credit_cents = 100000;
-    assert.equal(cloudMargin(p).ok, false);
+test("a negative gross result is informative, not an invalid edit", () => {
+  for (const k of ["input_micros","output_micros"]) {
+    const p = defaults(), m = p.models[1];
+    m.plan_ids = ["max"]; m.min_plan = "max";
+    m[k] = 1;
+    const r = cloudMargin(p);
+    assert.ok(r.breakdown.max.margin<0);
+    assert.ok(r.breakdown.pro.margin>.6);
+    m.enabled = false;
+    assert.ok(cloudMargin(p).breakdown.max.margin>.6);
+    m[k] = 0;
+    assert.equal(cloudMargin(p),null);
   }
   const p = defaults();
+  p.plans[4].credit_cents = 1e7;
+  assert.ok(cloudMargin(p).breakdown.max.margin<0);
   p.plans[1].months = 1;
-  assert.equal(cloudMargin(p), null);
-});
-
-test("the worst enabled input or output cost governs every plan and hidden models are excluded", () => {
-  for (const side of ["input", "output"]) {
-    const p = defaults();
-    const base = cloudMargin(p);
-    const model = p.models[1];
-    model["cost_" + side + "_micros"] = model[side + "_micros"] / 2;
-    const bad = cloudMargin(p);
-    assert.equal(bad.ok, false);
-    assert.ok(bad.portfolio < base.portfolio);
-    assert.ok(bad.bundles.every((value,i) => value < base.bundles[i]));
-    model.enabled = false;
-    const hidden = cloudMargin(p);
-    assert.equal(hidden.ok, true);
-    assert.equal(hidden.portfolio, cloudMargin({...p,models:[p.models[0]]}).portfolio);
-    assert.equal(hidden.breakdown.free.inference,0,"no enabled model is available on Discovery");
-    assert.equal(hidden.models[1].ok, false);
-  }
-});
-
-test("profitable individual token directions do not guarantee profitable bundles", () => {
-  const p = defaults();
-  p.topup_cents = 5000;
-  p.models[1].cost_output_micros = 718000;
-  const m = cloudMargin(p);
-  assert.ok(m.models.every(model => model.ok));
-  assert.ok(m.portfolio < .60);
-  assert.equal(m.ok, false);
+  assert.equal(cloudMargin(p),null);
 });
 
 test("cached rates are paired, capped and included in both on-demand and bundle margin checks", () => {
@@ -201,16 +98,13 @@ test("cached rates are paired, capped and included in both on-demand and bundle 
   assert.equal(cloudMargin(p), null);
   model.cost_cached_input_micros = 3000;
   const discounted = cloudMargin(p);
-  assert.ok(discounted.ok);
-  assert.equal(discounted.portfolio, regular.portfolio);
+  assert.deepEqual(discounted.breakdown, regular.breakdown);
   assert.equal(discounted.models[2].cached, discounted.models[2].input);
-  model.cached_input_micros = discounted.models[2].minCache;
-  assert.ok(cloudMargin(p).ok);
-  model.cached_input_micros--;
-  assert.equal(cloudMargin(p).ok, false);
-  assert.ok(cloudMargin(p).portfolio < regular.portfolio);
+  model.cached_input_micros = 1;
+  assert.ok(cloudMargin(p).models[2].cached < 0);
+  assert.ok(cloudMargin(p).breakdown.max.margin < 0);
   model.enabled = false;
-  assert.ok(cloudMargin(p).ok);
+  assert.ok(cloudMargin(p).breakdown.max.margin > .6);
   for (const bad of [{cost_cached_input_micros:0}, {cached_input_micros:null}, {cached_input_micros:900001},
     {cost_cached_input_micros:150001}, {cached_input_micros:1.5}]) {
     assert.equal(cloudMargin({...p, models:[p.models[0],{...model,...bad}]}),null);

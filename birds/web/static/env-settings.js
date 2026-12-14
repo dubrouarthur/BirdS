@@ -1,9 +1,21 @@
-// Public page access and registry downloads are independent project permissions.
-// Keep the dialog outside the panel's redrawn list so background task ticks never clear an edit.
 import { h, icon } from "./core.js";
+import { sheet } from "./lazy.js";
 import { webHosts, networkPolicy } from "./session-panel-data.js";
 
-export function openEnvSettings({ panel, project, policy, terminal, T, headers, current, saved }) {
+const url = "/api/session/environment";
+
+export async function environment(project, headers) {
+  try {
+    const r = await fetch(url, { method: "POST", headers: headers(), signal: AbortSignal.timeout(5000),
+      body: JSON.stringify({ project }) });
+    const data = r.ok && await r.json();
+    if (!data?.revision || !networkPolicy(data)) return;
+    const [{ mount }] = await Promise.all([import("./env-cloud.js"), sheet("env-cloud.css", 1200)]);
+    return { data, mount };
+  } catch { /* Older servers only expose public-web. */ }
+}
+
+export function openEnvSettings({ panel, project, policy, terminal, T, extra, headers, current, saved }) {
   const max = policy.max_hosts;
   let enabled = !!policy.mode && policy.mode !== "off";
   const packages = h("input", { type: "checkbox", checked: policy.packages === true });
@@ -40,15 +52,20 @@ export function openEnvSettings({ panel, project, policy, terminal, T, headers, 
       h("span", {}, h("strong", { text: T("web.packages") }), h("span", { text: T("web.packages.detail") }))),
     error,
     h("footer", { class: "sp-web-actions" }, cancel, submit));
+  const cloud = extra?.mount({ dialog, form, error, data: extra.data, T });
   function displayError(code) {
     error.hidden = !code;
     error.textContent = code ? T("web." + code, { n: max }) : "";
     const invalid = code && code !== "error" && !list.hidden;
     input.setAttribute("aria-invalid", String(!!invalid));
-    if (invalid) input.focus();
+    if (invalid) {
+      if (cloud) input.closest("details").open = true;
+      input.focus();
+    }
   }
   function busy(value) {
     submit.disabled = cancel.disabled = toggle.disabled = options.disabled = packages.disabled = value;
+    if (cloud) cloud.body.inert = submit.disabled = value || cloud.conflict;
     submit.textContent = T(value ? "web.saving" : "web.save");
   }
   toggle.addEventListener("click", () => {
@@ -63,7 +80,7 @@ export function openEnvSettings({ panel, project, policy, terminal, T, headers, 
     displayError();
   });
   input.addEventListener("input", () => displayError());
-  dialog.addEventListener("cancel", (e) => { if (submit.disabled) e.preventDefault(); });
+  dialog.addEventListener("cancel", (e) => { if (cancel.disabled) e.preventDefault(); });
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (submit.disabled || !current()) return;
@@ -71,20 +88,23 @@ export function openEnvSettings({ panel, project, policy, terminal, T, headers, 
     const parsed = mode === "hosts" ? webHosts(input.value, max) : { hosts: [] };
     if (parsed.error) return displayError(parsed.error);
     const change = policy.packages != null && packages.checked !== policy.packages;
-    const web = policy.mode && (!change || mode !== policy.mode || parsed.hosts.join() !== policy.hosts.join());
-    if (!web && !change) return dialog.close();
+    const web = policy.mode && ((!cloud && !change) || mode !== policy.mode || parsed.hosts.join() !== policy.hosts.join());
     displayError();
+    const patch = cloud?.changes();
+    if (cloud && !patch) return;
+    if (!web && !change && Object.keys(patch || {}).length < 2) return dialog.close();
     busy(true);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15000);
     try {
-      const r = await fetch("/api/session/public-web", {
+      const r = await fetch(cloud ? url : "/api/session/public-web", {
         method: "POST", headers: headers(), signal: controller.signal,
-        body: JSON.stringify({ project: project.id, ...(web && { mode, hosts: parsed.hosts }),
+        redirect: "error", body: JSON.stringify({ project: project.id, ...patch, ...(web && { mode, hosts: parsed.hosts }),
           ...(change && { packages: packages.checked }) }),
       });
       const result = await r.json();
-      if (!current()) return;
+      if (!current() || !dialog.open) return;
+      if (cloud && !cloud.confirm(r, result, patch)) return;
       const next = r.ok && networkPolicy(result);
       if (!next || (change && next.packages !== packages.checked) || (web && (next.mode !== mode ||
           next.hosts.length !== parsed.hosts.length || next.hosts.some(host => !parsed.hosts.includes(host))))) {

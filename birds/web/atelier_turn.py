@@ -805,7 +805,7 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                            store=projects, token=token,
                            state={"page_layout": layout, "max_result": enhanced, "packages": machine_policy.packages},
                            session=route.session_for(secret, owner, project + turn_id),
-                           on_commit=commits.append, lang=lang)
+                           on_commit=commits.append, lang=lang, environment_owner=owner)
             ws.prepare_metadata = snapshot.prepare
             target = ws.target()
             stage = "health"
@@ -844,12 +844,16 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                packages=all(item in (health.get("packages") or []) for item in ("npm", "pypi")))
         words, web_tools = atelier_sources.web_access(request, offered, policy)
         allowed = (offered & {"calculator"}) | web_tools
-        if policy.mode == "ask" and web_tools:
-            allowed |= offered & {"get_statistics", "lookup_entity"}
+        account = session.owner_key(secret, owner[5:])
         context = {"search_scope": scope.parse(getattr(request, "search", None)), public_web.KEY: policy.public()}
+        grant = atelier_sources.api_grant(secret, account, project, turn_id, token, words, policy)
+        if grant and "read_page" in web_tools:
+            context["api_grant"] = grant
+        elif policy.mode == "ask" and web_tools:
+            allowed |= offered & {"get_statistics", "lookup_entity"}
         refs = extras.refs(getattr(request, "connectors", None))
         mcp_token, record = session.open_session(
-            db, secret, owner=session.owner_key(secret, owner[5:]), cid=project, turn=turn_id, mode="atelier",
+            db, secret, owner=account, cid=project, turn=turn_id, mode="atelier",
             machine=relay.machine_key(target.machine), lang=lang, request=words if web_tools else prompt,
             tools=sorted(allowed), model=gateway.cfg.profile, web="bird" if web_tools else "off",
             context=context if web_tools else None,
@@ -876,6 +880,10 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         system = voice.compose("atelier", lang, model=gateway.cfg.profile, tools=engine.MACHINE_TOOLS,
                                web="on" if web_tools else "off-admin")
         system += atelier_sources.instructions(web_tools, policy)
+        from birds.workshop import project_shell
+
+        if hint := project_shell.hint(project_shell.current(projects, token, owner)):
+            system += "\n" + hint
         if audit:
             system += ("\nSplit the request into testable outcomes. Use todo_write for independent changes. "
                        "Check affected pages, especially secondary pages. Inspect check_page.site per width. "

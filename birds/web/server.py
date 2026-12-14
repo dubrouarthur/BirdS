@@ -36,6 +36,7 @@ from fastapi.responses import (
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from birds.canvas.tokens import Theme as CanvasTheme
 from birds.harness import cachepolicy
 from birds.harness.tools.scope import parse as scope_parse  # « + Outils » › Recherche
 
@@ -341,7 +342,7 @@ class HintsIn(BaseModel):
     proposal the model may offer among its next steps (nextsteps.candidate_line); the key is one of a fixed list."""
 
     model_config = ConfigDict(extra="ignore")
-    theme_deck: Literal["corporate", "forest", "warm", "night"] | None = None
+    theme_deck: CanvasTheme | None = None
     candidate: str | None = Field(default=None, max_length=60)
 
     @field_validator("candidate", mode="before")

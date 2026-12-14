@@ -73,6 +73,7 @@ def test_execution_uses_owned_private_vm_without_a_model_relay(tmp_path, monkeyp
         result = canvas_work.run_new(agent, plan(), request, ctx, user_sent=words, words=words,
                                      system="Bird", history=[], lang="fr")
         assert lease and result.canvas
+        assert ctx.project_environment[1] == "user:" + UID
         assert fake_runner.calls == ["python test.py"] and received == [(PRIVATE, True)]
         assert agent.cfg.runner_url == RCfg.runner_url  # the shared backend didn't change
     assert len(attempts) == 1 and not lease
@@ -104,7 +105,9 @@ def test_verified_shared_fallback_only_before_work(tmp_path, monkeypatch, machin
     projects = Obj(owner=lambda token: owner, meta=lambda _: {})
     with ExitStack() as stack:
         select = project_runner.bind(web, Settings, grant, "ext-test", stack)
+        ctx.project_environment = ("old", "user:former")
         routed = select(ctx, agent.cfg, projects, "project", {}, {})
+        assert ctx.project_environment is None
         assert routed.runner_url == RCfg.runner_url
         assert bool(attempts) == (condition == "insecure")
         assert ctx.events[-1]["kind"] == "shared" and ctx.events[-1]["state"] == "ready"

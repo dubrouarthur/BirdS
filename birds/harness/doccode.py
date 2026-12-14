@@ -115,7 +115,10 @@ d.bullets(["…", ("Label", "explanation")], numbered=False)
 d.kpis([("1 240", "clients", "+8 % sur un an"), ("36", "projets livrés")])
 d.table(["Poste", "Montant (€)"], [["Loyer", 12000], ["Énergie", 3400]], title="what it shows", total=True)
 d.chart("column", ["2024", "2025"], {"Ventes": [120, 150]}, title="the point it shows", unit="€")  # column | bar \
-| line | pie | doughnut | stacked; numbers only
+| line | pie | doughnut | stacked | stacked_bar | percent_bar | percent_column | area | stacked_area | percent_area \
+| radar | radar_filled | scatter | bubble. Numeric series only. For percent_* use nonnegative amounts, positive \
+total per category. Radar needs 3+ categories, nonnegative values. Scatter and bubble take numeric X values \
+instead of labels. Bubble also needs sizes={"Ventes": [10, 20]} (one positive size per point, per series).
 d.callout("the message to remember", kind="key", title="À retenir")   # key | note | warning
 d.quote("a real quotation", "Author"); d.image("img1", caption="…"); d.page_break()
 # letter (kind="letter", French layout)
@@ -160,7 +163,11 @@ s.table("Ventes", ["Mois", "Quantité", "CA HT", "CA TTC"], [["Janvier", 120, "=
 "=[CA HT]*(1+taux_tva)"]], formats={"Quantité": "int", "CA HT": "eur", "CA TTC": "eur"}, total=True, \
 highlight={"CA HT": "databar"})
 s.chart("column", "Ventes", x="Mois", y=["CA HT"], title="the point it shows", where="right")  # column | bar | \
-line | area | stacked | pie | doughnut; where: right | below
+line | area | stacked | pie | doughnut | stacked_area | percent_area | stacked_bar | percent_bar | percent_column \
+| radar | radar_filled | combo | scatter | bubble. where: right | below
+# Stacks and radar compare series in one unit. Percent stacks need nonnegative parts of a positive whole.
+# Radar: 3+ categories. Combo: columns, last Y is a line on the SAME scale. Scatter and bubble: numeric X and Y.
+# Bubble adds sizes={"Sales":"Volume"} mapping each Y column to a positive size column. Keep all ranges linked.
 r = b.sheet("Synthèse", title="…", first=True)
 r.kpis([("CA annuel", "=SUM(Ventes[CA HT])", "eur"), ("Meilleur mois", "=MAX(Ventes[CA HT])", "eur")])
 r.text("one line that says how to read the figures")
@@ -646,6 +653,7 @@ def run(agent, args: dict, run_, ctx, kind: str) -> str:
                               "; ".join(unread)[:500] + ". Cite only the numbers of sources.json, or say who gave the "
                               "figure as text (source=\"Chiffres communiqués\"); never an address from memory.")  # fmt: skip
     if kind == "docx":
+        deckcode.check_illustration(ctx, pics, manifest, "make_word")
         problems = docrender.word_problems(request, manifest, base[4] if base else None)
         if problems:
             raise guard.ToolError("No file was delivered. " + "; ".join(problems) +

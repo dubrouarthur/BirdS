@@ -269,11 +269,12 @@ def test_same_image_model_does_not_inherit_the_wrong_operation_price():
     args = dict(provider="openai", width=1024, height=1024)
     assert estimate_image_cost(endpoint, **args).amount_micros == 89000
     assert estimate_image_cost(IG.ImageRoute.of(endpoint, is_edit=True), **args) is None
-    assert estimate_image_cost(replace(endpoint, price_micros=56179), **args) is None
+    assert estimate_image_cost(replace(endpoint, price_micros=1), **args).amount_micros == 1
 
 
 @pytest.mark.parametrize("editing", [False, True])
-def test_admission_and_receipt_apply_the_same_explicit_floor_per_megapixel(editing):
+@pytest.mark.parametrize("price", [1, 20_001, 60_003, 112_366])
+def test_admission_and_receipt_apply_the_same_explicit_price_per_megapixel(editing, price):
     from birds.web.images_web import _image_amount
 
     cost_field, price_field = IG.RATE_PAIRS[int(editing)]
@@ -282,10 +283,10 @@ def test_admission_and_receipt_apply_the_same_explicit_floor_per_megapixel(editi
     args = dict(provider="fal-ai", width=2048, height=1024)
     auto = estimate_image_cost(route, **args)
     assert auto.amount_micros == 6 * auto.cost_usd_micros == (360_000 if editing else 240_000)
-    # Round up once per output MP. Never fall back to automatic pricing for a bad explicit rate.
-    priced = replace(route, **{cost_field: 20_001, price_field: 112_366})
-    assert _image_amount(priced, 2048, 1024) == 224_732
-    invalid = replace(priced, **{price_field: 112_365})
+    # Never replace an explicit low price with a calculated margin or an automatic rate.
+    priced = replace(route, **{cost_field: 20_001, price_field: price})
+    assert _image_amount(priced, 2048, 1024) == 2 * price
+    invalid = replace(priced, **{price_field: 0})
     assert _image_amount(invalid, 2048, 1024) is None
     assert estimate_image_cost(invalid, **args) is None
     meter = ChatMeter("synthetic", "bird-35b")
@@ -293,4 +294,4 @@ def test_admission_and_receipt_apply_the_same_explicit_floor_per_megapixel(editi
     recorded = []
     meter.finish(lambda _, p: recorded.append(p["p"]) or {"ok": True}, True)
     row, = recorded
-    assert (row["images"], row["image_cost_micros"], row["image_amount_micros"]) == (1, 40_002, 224_732)
+    assert (row["images"], row["image_cost_micros"], row["image_amount_micros"]) == (1, 40_002, 2 * price)

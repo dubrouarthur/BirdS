@@ -174,12 +174,11 @@ def inkling_rate():
 
 
 def test_inkling_price_and_capabilities_match_cloudflare():
-    from birds.web.cloud_pricing import StoredPrice, meets_margin
+    from birds.web.cloud_pricing import StoredPrice
     from tests.test_cloud_prices import INITIAL
 
     rate = inkling_rate()
     price = StoredPrice.model_validate(INITIAL | {"models": [*INITIAL["models"], rate]})
-    assert meets_margin(price)
     row = price.public_quote()["models"][-1]
     assert row["plan_ids"] == ["plus", "pro", "max"] and "remote_model" not in row
     caps = catalogue.public(rate)["capabilities"]
@@ -257,12 +256,11 @@ def test_reviewed_model_bindings_only_accept_the_exact_hf_route(monkeypatch, rat
 
 
 def test_published_catalogue_matches_the_models_each_plan_can_run():
-    from birds.web.cloud_pricing import StoredPrice, account_offer, meets_margin
+    from birds.web.cloud_pricing import StoredPrice, account_offer
     from tests.test_cloud_prices import INITIAL
 
     book = INITIAL | {"published": True, "models": [INITIAL["models"][0], *apache_models()]}
     price = StoredPrice.model_validate(book)
-    assert meets_margin(price)
     for plan, expected in zip(price.plans, (1, 1, 2, 2, 3), strict=True):
         included = plan.credit_cents * 10000
         offer = {"plan_id": plan.id, "pricing": book, "month": "2026-12",

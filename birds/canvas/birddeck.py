@@ -31,7 +31,7 @@ import os
 import re
 
 from pptx import Presentation
-from pptx.chart.data import CategoryChartData
+from pptx.chart.data import BubbleChartData, CategoryChartData, XyChartData
 from pptx.dml.color import RGBColor
 from pptx.enum.chart import (
     XL_CHART_TYPE,
@@ -47,7 +47,7 @@ from pptx.oxml.ns import nsdecls
 from pptx.util import Emu, Inches, Pt
 
 __all__ = ["Deck", "DeckError", "THEMES", "LAYOUTS"]
-ART_VERSION = 8  # replay older native scripts in their original layout (deckcode._runnable)
+ART_VERSION = 9  # replay older native scripts in their original layout (deckcode._runnable)
 
 # ---------------------------------------------------------------- design tokens
 # Bird's deck palettes, the same values as birds/canvas/tokens.PRESETS[*]["deck"] + ["office"]["CHART"]
@@ -89,13 +89,40 @@ THEMES = {
     "sienna": {"bg": "FFFBF7", "ink": "35251D", "head": "592F21", "accent": "A04124", "muted": "67554D",
                "soft": "DBEDF6", "tint": "F8F1EB", "hair": "E5D5CA", "dark": "492418", "on-dark": "FFE2D0",
                "accent2": "9CDAFF", "chart": "A04124,1A6895,697732,693D79,167266,99601C"},
+    "lagoon": {"bg": "F6FCFB", "ink": "102E34", "head": "073742", "accent": "006C72", "muted": "4C6264",
+               "soft": "CEEFEA", "tint": "E9F7F2", "hair": "BDDAD6", "dark": "042F39", "on-dark": "BFEFE9",
+               "accent2": "FF9B55", "chart": "006C72,B94916,4D4BAC,926421,994977,30794B"},
+    "alpine": {"bg": "F7FAFA", "ink": "162925", "head": "14352D", "accent": "146243", "muted": "485C55",
+               "soft": "D8EDE0", "tint": "EDF4EF", "hair": "C5D7D1", "dark": "0D2B26", "on-dark": "DEF1E1",
+               "accent2": "9FDBFE", "chart": "146243,2368A0,B4552C,69559F,907015,9C406A"},
+    "dune": {"bg": "FFFAF1", "ink": "362411", "head": "442918", "accent": "925110", "muted": "6F5843",
+             "soft": "F8E5C5", "tint": "FAF0DE", "hair": "D9CDB6", "dark": "341D10", "on-dark": "F7E6C7",
+             "accent2": "FFCF67", "chart": "925110,1B7577,7A4177,A93627,507328,2F5593"},
+    "prism": {"bg": "FAF9FF", "ink": "17192E", "head": "211947", "accent": "4332C1", "muted": "555478",
+              "soft": "DDDCFF", "tint": "F1F0FC", "hair": "D5D0ED", "dark": "1C123D", "on-dark": "E6DBFF",
+              "accent2": "FB82D3", "chart": "4332C1,A72866,05796A,A2580D,0761A7,7D438E"},
+    "signal": {"bg": "FFFDFA", "ink": "161920", "head": "101936", "accent": "C03016", "muted": "535866",
+               "soft": "FFE1D4", "tint": "F9F0EB", "hair": "DECCC2", "dark": "101936", "on-dark": "DDE7FF",
+               "accent2": "FFA06D", "chart": "C03016,1E4685,0F766F,88387C,936218,5A6924"},
+    "linen": {"bg": "F8F8EE", "ink": "282A22", "head": "29392A", "accent": "475F3E", "muted": "545B50",
+              "soft": "E2EAD7", "tint": "F0F1E5", "hair": "D4D8C6", "dark": "242F26", "on-dark": "DDE8CD",
+              "accent2": "C5DA97", "chart": "475F3E,974C32,225D7C,895980,95670E,066F66"},
+    "orchid": {"bg": "FFF9FE", "ink": "332133", "head": "401735", "accent": "8E2868", "muted": "6E5266",
+               "soft": "F6DEEE", "tint": "F8EFF5", "hair": "E5D2E0", "dark": "321329", "on-dark": "FAE2F1",
+               "accent2": "D9ACFF", "chart": "8E2868,1A7874,5848A1,A3541B,587223,226590"},
+    "copper": {"bg": "F9FBFB", "ink": "172A2C", "head": "0C343B", "accent": "974525", "muted": "4D6264",
+               "soft": "F3DFCF", "tint": "F5F0E9", "hair": "D5DCD9", "dark": "072F35", "on-dark": "CCECE7",
+               "accent2": "F6B17A", "chart": "974525,146374,5650A1,8C670B,9C4167,33733D"},
 }  # fmt: skip
 FONT = "Arial"  # Liberation Sans on the runner is its metric twin: the render there is the render in PowerPoint
 MOTIFS = {"corporate": "routes", "modern": "orbit", "forest": "waves", "night": "orbit", "warm": "arches",
           "atlas": "waves", "iris": "orbit", "print": "none", "rosewood": "arches", "tide": "waves",
-          "citron": "track", "sienna": "arches"}
+          "citron": "track", "sienna": "arches", "lagoon": "horizon", "alpine": "horizon",
+          "dune": "horizon", "prism": "facets", "signal": "none", "linen": "none",
+          "orchid": "rosette", "copper": "engraving"}
 # A literal illustration is opt-in. The colour of a deck says nothing about its subject.
 MOTIF_CHOICES = ("auto", *dict.fromkeys(MOTIFS.values()), "vessel")
+COVER_LAYOUTS = ("auto", "gallery", "editorial", "poster")
 W, H = 13.333, 7.5  # inches, 16:9
 M = 0.6  # margin
 CONTENT_TOP, CONTENT_BOTTOM = 2.0, 6.75
@@ -103,9 +130,11 @@ SCALE = {"display": 44, "title": 32, "lead": 24, "body": 18, "caption": 14}
 FLOOR = 14  # body text never below this; sources and credits (meta) at 11-12
 LINE = 1.2  # line height, in font sizes
 LAYOUTS = ("cover", "section", "bullets", "big_number", "kpis", "two_columns", "compare", "table", "image_text",
-           "timeline", "steps", "chart", "quote", "closing", "custom", "sources")  # fmt: skip
+           "timeline", "steps", "roadmap", "flow", "heatmap", "dumbbell", "chart", "quote", "closing", "custom",
+           "sources")
 # Capacity per page, never a limit on the number of records in the source.
-PAGE_CAPACITY = {"kpis": 4, "timeline": 6, "steps": 5, "compare": 6, "table": 8, "closing": 4}
+PAGE_CAPACITY = {"kpis": 4, "timeline": 6, "steps": 5, "roadmap": 6, "heatmap": 6, "dumbbell": 6,
+                 "compare": 6, "table": 8, "closing": 4}
 MAX_CONTENT_SLIDES = 30
 PLACEHOLDER = re.compile(
     r"(?i)\b(?:[àa]\s+(?:pr[ée]ciser|compl[ée]ter|chiffrer|d[ée]finir|confirmer|venir|d[ée]terminer)|tbd|tbc|todo|"
@@ -117,7 +146,14 @@ GENERIC = re.compile(r"(?i)^\s*(?:[ée]tape|step|phase|point|partie|part|objecti
 EMPTY_CELL = re.compile(r"^\s*(?:[-—–?]|n\.?\s?c\.?|nd|\.\.\.|…)?\s*$", re.I)
 CHART_KINDS = {"column": XL_CHART_TYPE.COLUMN_CLUSTERED, "bar": XL_CHART_TYPE.BAR_CLUSTERED,
                "line": XL_CHART_TYPE.LINE_MARKERS, "pie": XL_CHART_TYPE.PIE, "doughnut": XL_CHART_TYPE.DOUGHNUT,
-               "stacked": XL_CHART_TYPE.COLUMN_STACKED}  # fmt: skip
+               "stacked": XL_CHART_TYPE.COLUMN_STACKED, "stacked_bar": XL_CHART_TYPE.BAR_STACKED,
+               "percent_bar": XL_CHART_TYPE.BAR_STACKED_100, "percent_column": XL_CHART_TYPE.COLUMN_STACKED_100,
+               "area": XL_CHART_TYPE.AREA, "stacked_area": XL_CHART_TYPE.AREA_STACKED,
+               "percent_area": XL_CHART_TYPE.AREA_STACKED_100, "radar": XL_CHART_TYPE.RADAR,
+               "radar_filled": XL_CHART_TYPE.RADAR_FILLED, "scatter": XL_CHART_TYPE.XY_SCATTER,
+               "bubble": XL_CHART_TYPE.BUBBLE}  # fmt: skip
+XY_KINDS = ("scatter", "bubble")
+EXTENDED_CHARTS = set(CHART_KINDS) - {"column", "bar", "stacked", "pie", "line", "doughnut"}
 WORDS = {"fr": {"source": "Source", "sources": "Sources", "credits": "Crédits des images", "photo": "Photo",
                 "slide": "Diapositive", "message": "Message", "points": "Points", "takeaways": "À retenir"},
          "en": {"source": "Source", "sources": "Sources", "credits": "Picture credits", "photo": "Photo",
@@ -139,8 +175,8 @@ class DeckError(Exception):
 # ---------------------------------------------------------------- text measurement
 
 
-def _font(size: float, bold: bool):
-    key = (round(size * 4), bold)
+def _font(size: float, bold: bool, serif: bool = False):
+    key = (round(size * 4), bold, serif)
     if key in _fonts:
         return _fonts[key]
     font = None
@@ -148,6 +184,8 @@ def _font(size: float, bold: bool):
         from PIL import ImageFont
 
         for path in _FONT_FILES[bold]:
+            if serif:
+                path = path.replace("LiberationSans", "LiberationSerif")
             if os.path.exists(path):
                 font = ImageFont.truetype(path, max(1, round(size * 4)))  # 4 px per point: sub-point precision
                 break
@@ -665,6 +703,92 @@ class Deck:
             entry["boxes"].append({"role": role, "x": x, "y": y, "w": w, "h": h})
         return sp
 
+    def _silhouette(self, group, frame, path, color):
+        """A closed PowerPoint path: straight or cubic segments in a local 1000-unit square."""
+        sp = self._fill(group, *frame, color)
+        parts = []
+        for i, segment in enumerate(path):
+            kind = "moveTo" if i == 0 else "lnTo" if len(segment) == 2 else "cubicBezTo"
+            points = "".join(f'<a:pt x="{int(u)}" y="{int(v)}"/>' for u, v in zip(segment[::2], segment[1::2], strict=True))
+            parts.append(f'<a:{kind}>{points}</a:{kind}>')
+        geom = parse_xml(f'<a:custGeom {nsdecls("a")}><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/>'
+                         '<a:rect l="l" t="t" r="r" b="b"/><a:pathLst><a:path w="1000" h="1000">'
+                         + "".join(parts) + '<a:close/></a:path></a:pathLst></a:custGeom>')
+        sp._element.spPr.replace(sp._element.spPr.prstGeom, geom)
+
+    def _landscape(self, group, x, y, w, h):
+        """A low panoramic frieze. All the layers are independently editable, including the sun."""
+        frame = x, y, w, h
+        c = self.c
+        sky = c["bg"]
+        size = min(w * .25, h * .7)
+        self._fill(group, x + w * .76 - size / 2, y + h * .04, size, size, c["accent2"], shape=MSO_SHAPE.OVAL)
+        if self.theme == "alpine":
+            profiles = [
+                [(0, 620), (143, 305), (183, 368), (294, 170), (498, 470), (636, 120), (861, 550), (1000, 133)],
+                [(0, 360), (132, 500), (181, 470), (430, 830), (622, 501), (726, 613), (890, 344), (1000, 458)],
+                [(0, 760), (348, 440), (451, 600), (519, 566), (741, 790), (1000, 560)],
+                [(0, 587), (268, 794), (317, 770), (510, 990), (742, 844), (1000, 678)],
+            ]
+        elif self.theme == "dune":
+            profiles = [
+                [(0, 295), (214, 947, 357, 91, 556, 421), (704, 640, 827, 152, 1000, 329)],
+                [(0, 610), (281, 175, 328, 860, 670, 482), (788, 330, 886, 738, 1000, 636)],
+                [(0, 691), (283, 1000, 678, 116, 1000, 599)],
+                [(0, 477), (176, 530, 463, 1000, 675, 854), (818, 804, 896, 760, 1000, 811)],
+            ]
+        else:
+            profiles = [
+                [(0, 240), (227, 611, 392, 171, 610, 398), (841, 640, 902, 374, 1000, 311)],
+                [(0, 610), (376, 5, 644, 803, 1000, 452)],
+                [(0, 468), (291, 907, 529, 416, 740, 711), (850, 824, 901, 666, 1000, 554)],
+                [(0, 831), (316, 542, 441, 1000, 711, 824), (824, 788, 902, 774, 1000, 895)],
+            ]
+        a = _legible(c["accent"], sky, 3)
+        colors = (_blend(a, sky, .63), _blend(a, sky, .31), a, c["dark"])
+        for path, color in zip(profiles, colors, strict=True):
+            self._silhouette(group, frame, [*path, (1000, 1000), (0, 1000)], color)
+
+    def _plate(self, group, x, y, w, h):
+        """Native cut paper, folded petals or line engraving. Keep the work square in any frame."""
+        side = min(w, h) * .93
+        left, top = x + (w - side) / 2, y + (h - side) / 2
+        frame = left, top, side, side
+        a, b = self.c["accent"], self.c["accent2"]
+        if self.motif == "facets":
+            # A folded strip in a hexagonal grid. Every facet can be recoloured.
+            for u, v, k in ((500, 48, .1), (306, 385, .45), (694, 385, .8)):
+                p, q = (u, v), (u - 190, v + 109)
+                r, s = (u, v + 218), (u + 190, v + 109)
+                t, z, j = (u - 190, v + 327), (u, v + 436), (u + 190, v + 327)
+                light = _blend(b, "FFFFFF", k)
+                ink = _blend(a, b, k)
+                shade = _blend(self.c["dark"], a, k)
+                for geom, fill in (((q, p, s, r), light), ((q, r, z), ink), ((q, z, t), shade),
+                                   ((r, s, j), b), ((r, j, z), _blend(ink, b, .4))):
+                    self._silhouette(group, frame, geom, fill)
+            return
+        if self.motif == "rosette":
+            for j in range(16):
+                angle = math.tau * j / 16
+                def point(u, v, angle=angle):
+                    return 500 + u * math.cos(angle) - v * math.sin(angle), 500 + u * math.sin(angle) + v * math.cos(angle)
+                stem, tip = point(52, 0), point(455, 0)
+                color = _blend(a, b, .23 + .38 * (1 + math.cos(angle + 1)))
+                self._silhouette(group, frame, [stem, (*point(218, -21), *point(327, -141), *tip),
+                                                (*point(328, 105), *point(169, 82), *stem)], color)
+            return
+        for i in range(23):
+            angle = math.pi * i / 23
+            path = []
+            for j in range(13):
+                t = j * math.tau / 12
+                u, v = 461 * math.cos(t), 212 * math.sin(t)
+                path.append((500 + u * math.cos(angle) - v * math.sin(angle),
+                             500 + u * math.sin(angle) + v * math.cos(angle)))
+            tone = _blend(a, b, .35 + .65 * i / 22)
+            _curve(self._fill(group, *frame, tone), path, 1.4, tone)
+
     def _motif(self, entry, x, y, w, h):
         """One removable group of native paths. The title and all factual copy stay outside its bounds."""
         group = entry["_slide"].shapes.add_group_shape()
@@ -677,7 +801,11 @@ class Deck:
             shape = self._fill(group, x, y, w, h, color)
             _curve(shape, points, stroke * w / 5.5, color)
 
-        if self.motif == "track":
+        if self.motif == "horizon":
+            self._landscape(group, x, y, w, h)
+        elif self.motif in ("facets", "engraving", "rosette"):
+            self._plate(group, x, y, w, h)
+        elif self.motif == "track":
             # A bend in a running track, with one continuous lane picked out in lime.
             for i in range(9):
                 r = 430 - 39 * i
@@ -743,6 +871,15 @@ class Deck:
             chosen = floor
         if bold and align == "l" and (role == "message" or role in ("title", "label") and chosen >= 34):
             w = _balanced_width(flat[0], w, chosen)
+        face = FONT
+        if (ART_VERSION >= 9 and entry["layout"] in ("cover", "bullets") and role in ("title", "label")
+                and self.theme in ("linen", "print", "orchid", "rosewood", "dune", "sienna")):
+            # Keep each line within the measured Arial envelope. No installed metric
+            # twin or wider serif glyphs: retain the original measured face.
+            metric = _font(chosen, bold, serif=True)
+            if metric and all(metric.getlength(line) / 288 <= w - .05
+                              for text in flat for line in wrap(text, w, chosen, bold)):
+                face = "Times New Roman"
         if entry.get("_custom") and role in ("text", "credit"):
             color = self._custom_ink(entry, x, y, w, h, color or self.c["ink"], role, bold or chosen >= 18)
         tb = shape or entry["_slide"].shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
@@ -767,7 +904,7 @@ class Deck:
                 r = para.add_run()
                 r.text = str(text)
                 f = r.font
-                f.name, f.size, f.bold, f.italic = FONT, Pt(chosen), bool(b), italic
+                f.name, f.size, f.bold, f.italic = face, Pt(chosen), bool(b), italic
                 f.color.rgb = _rgb(color or self.c["ink"])
         entry["boxes"].append({"role": role, "x": round(x, 3), "y": round(y, 3), "w": round(w, 3), "h": round(h, 3),
                                "pt": chosen, "text": " / ".join(flat) if role == "text" else " / ".join(flat)[:200]})  # fmt: skip
@@ -942,6 +1079,153 @@ class Deck:
 
     # ------------------------------------------------------------ the layouts
 
+    def _catalogue_cover(self, e, m, kicker, subtitle):
+        """A plate opposite its caption and title, on paper. Keep full image bounds."""
+        if (self.theme not in ("linen", "orchid", "rosewood", "print", "dune", "sienna") or
+                m.get("kind") == "chart" or not .55 <= m["ratio"] <= 1.4):
+            return False
+        label = str(kicker or "").upper()
+        image_w = min(6.7, max(4.15, (H - 2 * M) * m["ratio"]))
+        x = image_w + 2 * M
+        tw = W - M - x
+        pt = _headline_size(self.title, tw, 3.24, range(75, 38, -2))
+        sub = _whole_words([subtitle], tw, 1.55, (26, 24, 22, 20))
+        cap = str(m.get("credit") or "")
+        if (not pt or not sub or text_width(label, 15, True) > tw - .1 or
+                cap and not _whole_words([cap], image_w - M, .75, (10,))):
+            return False
+        th = text_height([self.title], tw - .1, pt, True) + .08
+        sh = text_height([subtitle], tw - .1, sub) + .08 if subtitle else 0
+        y = (H - th - sh - (.42 if subtitle else 0) - (.55 if label else 0)) / 2
+        e["_dark"] = False
+        self._fill(e["_slide"], 0, 0, W, H, self.c["bg"], e, role="page")
+        self._picture(e, m, M, M, image_w, H - 2 * M)
+        self._fill(e["_slide"], x - .5 * M, M, .018, H - 2 * M, self.c["hair"], e, role="rule")
+        if label:
+            self._text(e, x, y, tw, .36, label, (15,), self.accent_ink, True, role="kicker")
+            y += .55
+        self._title(e, self.title, x, y, tw, th, sizes=(pt,), anchor="m")
+        if subtitle:
+            self._text(e, x, y + th + .42, tw, sh, subtitle, (sub,), self.c["ink"], role="subtitle")
+        return True
+
+    def _gallery_cover(self, e, m, kicker, subtitle):
+        """A mounted print and a suspended title. Fit the copy before framing the artwork."""
+        label = str(kicker or "").upper()
+        cap = str(m.get("credit") or "") if m else ""
+        if not m and self.motif == "none":
+            return self._frontispiece(e, kicker, subtitle, layout="editorial")
+        for art_w in (5.95, 5.2, 4.55):
+            x = art_w + M * 2
+            width = W - M - x
+            pt = _headline_size(self.title, width, 3.65, range(82, 37, -2))
+            sub = _whole_words([subtitle], width, 1.48, (25, 23, 21, 19))
+            if (pt and sub and text_width(label, 15, True) <= width - .1 and
+                    (not cap or _whole_words([cap], art_w - M, .75, (10,)))):
+                break
+        else:
+            return False
+        slide, c = e["_slide"], self.c
+        e["_dark"] = False
+        self._fill(slide, 0, 0, W, H, c["bg"], e, role="page")
+        if m:
+            self._picture(e, m, M, M, art_w, H - 2 * M)
+        else:
+            self._fill(slide, M, M, art_w, H - 2 * M, c["dark"], e, role="panel")
+            self._motif(e, M, M, art_w, H - 2 * M)
+        if label:
+            self._text(e, x, M, width, .36, label, (15,), self.accent_ink, True, role="kicker")
+        # Two fine rules on the caption side leave the artwork and its credit untouched.
+        upper = 1.16 if label else M
+        lower = H - M - (1.66 if subtitle else 0)
+        self._fill(slide, x, upper, width, .018, c["head"], e, role="rule")
+        self._title(e, self.title, x, upper + .1, width, lower - upper - .2, sizes=(pt,), anchor="m")
+        self._fill(slide, x, lower, width, .018, c["head"], e, role="rule")
+        if subtitle:
+            self._text(e, x, lower + .18, width, 1.48, subtitle, (sub,), c["ink"], role="subtitle")
+        return True
+
+    def _frontispiece(self, e, kicker, subtitle, layout="auto"):
+        """Compose to the material rather than resizing one side-by-side master.
+
+        Decide the entire fit before adding a single shape. A long word, a long
+        credit or an explicit art choice must always have a safe fallback.
+        """
+        title, label = self.title, str(kicker or "").upper()
+        width = W - 2 * M
+        c, slide = self.c, e["_slide"]
+        if layout == "auto" and self.motif == "horizon":
+            # Make room for a third headline line by lowering the horizon,
+            # without changing line spacing or typing manual breaks into the title.
+            pt = _headline_size(title, width, 2.64, range(82, 41, -2))
+            sub = _whole_words([subtitle], width, 1.05, (28, 26, 24, 22, 20))
+            if not pt or not sub or text_width(label, 15, True) > width - .1:
+                return False
+            th = text_height([title], width - .1, pt, True) + .05
+            sh = text_height([subtitle], width - .1, sub) + .05 if subtitle else 0
+            start = .95 if label else .52
+            horizon = max(3.2, start + th + sh + (.4 if subtitle else .2))
+            top = start + (horizon - start - th - sh - (.24 if subtitle else 0)) / 2
+            e["_dark"] = False
+            self._fill(slide, 0, 0, W, H, c["bg"], e, role="page")
+            if label:
+                self._text(e, M, .44, width, .32, label, (15,), self.accent_ink, True, align="c", role="kicker")
+            self._title(e, title, M, top, width, th, c["head"], (pt,), align="c", anchor="m")
+            if subtitle:
+                self._text(e, M, top + th + .24, width, sh, subtitle, (sub,), c["ink"], align="c", role="subtitle")
+            self._motif(e, 0, horizon, W, H - horizon)
+            return True
+        if layout in ("editorial", "poster") or self.motif == "none" and self.theme in ("signal", "linen", "print"):
+            # Newsprint masthead. A poster uses a solid field instead of a box
+            # around each element. The press mark carries no invented issue number.
+            poster = layout == "poster" or layout == "auto" and self.theme == "signal"
+            page = c["accent"] if poster else c["bg"]
+            ink = _ink_on(page) if poster else c["head"]
+            accent = ink if poster else self.accent_ink
+            sub_width = width * .74 if subtitle else width
+            pt = _headline_size(title, width, 3.38 if subtitle else 4.76, range(106, 39, -2))
+            sub = _whole_words([subtitle], sub_width, 1.44, (31, 28, 26, 24, 22, 20))
+            if not pt or not sub or text_width(label, 16, True) > width - 1.1:
+                return False
+            self._fill(slide, 0, 0, W, H, page, e, role="page")
+            self._fill(slide, M, .54, .33, .33, accent, e, shape=MSO_SHAPE.OVAL, role="rule")
+            if label:
+                self._text(e, M + .6, .5, width - .6, .38, label, (16,), accent, True, role="kicker")
+            self._fill(slide, M, 1.1, width, .05 if poster else .023, ink, e, role="rule")
+            baseline = 5.08 if subtitle else 6.7
+            self._title(e, title, M, 1.3, width, baseline - 1.53, ink, (pt,), anchor="m")
+            self._fill(slide, M, baseline, width, .035, ink, e, role="rule")
+            if subtitle:
+                self._fill(slide, M, baseline + .33, 1.45, .11, accent, e, role="rule")
+                self._text(e, W - M - sub_width, baseline + .23, sub_width, 1.55,
+                           subtitle, (sub,), ink, align="r", role="subtitle")
+            return True
+        if self.motif in ("rosette", "facets", "engraving") or (
+                self._automatic_art and self.theme in ("night", "iris")):
+            # Frontispiece on the left. Typeset the headline as a block anchored
+            # above a short baseline. Preserve negative space around the illustration.
+            for tw in (5.95, 6.65, 7.6):
+                pt = _headline_size(title, tw, 3.22, range(74, 37, -2))
+                sub = _whole_words([subtitle], tw, 1.68, (26, 24, 22, 20))
+                if pt and sub and text_width(label, 15, True) <= tw - .1:
+                    break
+            else:
+                return False
+            x = W - M - tw
+            th = text_height([title], tw - .1, pt, True) + .08
+            sh = text_height([subtitle], tw - .1, sub) + .08 if subtitle else 0
+            y = (H - th - sh - (.54 if subtitle else 0) - (.54 if label else 0)) / 2
+            self._motif(e, .24, .45, x - .68, H - .9)
+            if label:
+                self._text(e, x, y, tw, .36, label, (15,), _legible(c["accent2"], c["dark"]), True, role="kicker")
+                y += .54
+            self._title(e, title, x, y, tw, th, "FFFFFF", (pt,), anchor="m")
+            if subtitle:
+                self._fill(slide, x, y + th + .23, .95, .045, c["accent2"], e, role="rule")
+                self._text(e, x, y + th + .54, tw, sh, subtitle, (sub,), c["on-dark"], role="subtitle")
+            return True
+        return False
+
     def _opening(self, e, kicker, subtitle):
         """Fit type first, lending the art column's space to long titles when necessary."""
         label = str(kicker or "").upper()
@@ -973,10 +1257,15 @@ class Deck:
             self._motif(e, inset, 0, W - inset, H)
         return True
 
-    def cover(self, image: str | None = None, kicker: str = "", notes: str | None = None, source=None) -> None:
+    def cover(self, image: str | None = None, kicker: str = "", notes: str | None = None, source=None, *,
+              layout: str = "auto") -> None:
         """The title slide: the deck's title and subtitle in the selected palette; ``image`` (an id of images.json)
-        sits above or beside the title; ``kicker``: one short line above the title (an event, a date, a team)."""
+        sits above or beside the title; ``kicker``: one short line above the title (an event, a date, a team).
+        Layout: auto, gallery (image or motif), editorial (paper), poster (accent).
+        Images take precedence over typographic layouts. Dense text falls back to a safe fit."""
         e = self._new("cover", self.title, notes, kicker=kicker, bg="dark")
+        if layout not in COVER_LAYOUTS:
+            self.problems.append(f"{e['_where']}: unknown cover layout {layout!r}; use {', '.join(COVER_LAYOUTS)}")
         # A photograph can use the full width or height. Keep the factual source in
         # the notes and source index, and the picture credit beside the photograph.
         e["sources"] = self._cite(e["_where"], source)
@@ -991,6 +1280,14 @@ class Deck:
             subtitle = ""
         s = e["_slide"]
         m = self._image(e["_where"], image)
+        if layout == "gallery" and self._gallery_cover(e, m, kicker, subtitle):
+            return
+        if ART_VERSION >= 9 and m and self._catalogue_cover(e, m, kicker, subtitle):
+            return
+        if not m and layout in ("editorial", "poster") and self._frontispiece(e, kicker, subtitle, layout):
+            return
+        if ART_VERSION >= 9 and not m and self._frontispiece(e, kicker, subtitle):
+            return
         if ART_VERSION >= 6 and not m and self._opening(e, kicker, subtitle):
             return
         art = (not m and self.motif != "none" and text_height([self.title], 7.15, 36, True) <= 2.6
@@ -1324,6 +1621,126 @@ class Deck:
             page = self._new("bullets", title, None, entry["_source"], kicker)
             page["continuation"] = True
 
+    def _field_notes(self, e, copy, labels, message):
+        """An illustrated margin paired with a reading column. Reserve space
+        independently for every note before drawing the panorama or any text.
+        """
+        title, kicker = e["title"], str(e["_kicker"] or "").upper()
+        pane = 5.38
+        left = pane - 2 * M
+        right = W - pane - 2 * M
+        title_pt = _headline_size(title, left, 3.22, range(48, 33, -2))
+        msg_pt = _whole_words([message], right, 1.39, (32, 30, 28, 26, 24), bold=True) if message else 0
+        if not title_pt or text_width(kicker, 14, True) > left - .1 or (message and not msg_pt):
+            return False
+        message_h = text_height([message], right - .1, msg_pt, True) + .12 if message else 0
+        start = .47 + message_h + (.32 if message else 0)
+        pitch = (CONTENT_BOTTOM - start) / len(copy)
+        label_pt = _whole_words(labels, right, .46, (25, 23, 21), bold=True) if labels else 0
+        offset = .52 if labels else 0
+        sizes = (22, 21, 20, 19, 18) if labels else (29, 27, 25, 24, 22)
+        pt = _whole_words(copy, right, pitch - offset - .34, sizes)
+        if not pt or (labels and not label_pt):
+            return False
+        c, slide = self.c, e["_slide"]
+        self._distinct(e["_where"], copy)
+        self._fill(slide, 0, 0, pane, H, c["tint"], e, role="page")
+        if kicker:
+            self._text(e, M, .52, left, .34, kicker, (14,), self.accent_ink, True, role="kicker")
+        self._title(e, title, M, 1.05 if kicker else .73, left, 3.26, c["head"], (title_pt,), anchor="m")
+        self._motif(e, 0, 4.55, pane, H - 4.55)
+        x = e["_fx"] = pane + M
+        if message:
+            self._check_text(e["_where"], "message", message)
+            self._text(e, x, .47, right, message_h, message, (msg_pt,), c["head"], True, role="message")
+        for i, detail in enumerate(copy):
+            key = labels[i] if labels else ""
+            self._check_text(e["_where"], "item", f"{key} {detail}")
+            top = start + i * pitch
+            if message or i:
+                self._fill(slide, x, top, right, .018, c["hair"], e, role="rule")
+            height = text_height([detail], right - .1, pt) + .08
+            y = top + (pitch - offset - height) / 2
+            if key:
+                self._text(e, x, y, right, .48, key, (label_pt,), self.accent_ink, True, role="label")
+            self._text(e, x, y + offset, right, height, detail, (pt,), c["ink"], role="item")
+        return True
+
+    def _evidence_columns(self, e, items, message):
+        """Short, parallel evidence reads across the page. A separate summary
+        can sit above the columns or close the argument in a full-width band.
+        Keep compound measurements and literal lists on their dedicated paths.
+        """
+        if len(items) not in (2, 3):
+            return False
+        if all(isinstance(s, str) and s.strip() for s in items):
+            labels, copy = (), items
+        elif message and all(isinstance(row, (tuple, list)) and len(row) == 2 and
+                             all(isinstance(s, str) and s.strip() for s in row) for row in items):
+            labels, copy = zip(*items, strict=True)
+        else:
+            return False
+        if not message and any(re.search(r"\d", s) for s in copy):
+            return False
+        if self.motif == "horizon" and self._field_notes(e, copy, labels, message):
+            return True
+        news = self.theme in ("linen", "print", "rosewood", "signal", "dune")
+        if not message and not news:
+            return False
+        title, kicker = e["title"], str(e["_kicker"] or "").upper()
+        width = W - 2 * M
+        gap = .62 if news else .48
+        cw = (width - (len(items) - 1) * gap) / len(items)
+        th = 1.49 if kicker else 1.72
+        title_size = _headline_size(title, width, th, (54, 50, 46, 42, 38, 34))
+        head_size = _whole_words(labels, cw, .88, (32, 30, 28, 26, 24), bold=True) if labels else 0
+        sub = _whole_words([message], width, 1.0, (30, 28, 26, 24, 22), bold=True) if message else 0
+        if (not title_size or (labels and not head_size) or (message and not sub)
+                or text_width(kicker, 14, True) > width - .1):
+            return False
+        # Reserve the source line and page number below the band. The points remain
+        # independent text boxes in reading order, with no synthetic facts or labels.
+        line = 2.26
+        end = 5.13 if message and not news else CONTENT_BOTTOM
+        if news and message:
+            line = 3.32
+        height = end - line - .52 - (1 if labels else 0)
+        sizes = (26, 24, 22, 20, 18) if labels else (34, 32, 30, 28, 26, 24, 22)
+        pts = [s for s in sizes if s < (head_size or title_size)]
+        pt = _whole_words(copy, cw, height, pts)
+        if not pt:
+            return False
+        self._distinct(e["_where"], copy)
+        c, slide = self.c, e["_slide"]
+        if kicker:
+            self._kicker(e, kicker, y=.28)
+        self._title(e, title, M, .61 if kicker else .38, width, th, sizes=(title_size,), anchor="m")
+        if message:
+            self._check_text(e["_where"], "message", message)
+            if news:
+                self._text(e, M, 2.14, width, 1.02, message, (sub,), self.accent_ink,
+                           True, anchor="m", role="message")
+            else:
+                self._fill(slide, 0, 5.22, W, 1.48, c["dark"], e)
+                self._text(e, M, 5.38, width, 1.13, message, (sub,), "FFFFFF", True, anchor="m", role="message")
+        if news:
+            self._fill(slide, M, line, width, .035, c["head"], e, role="rule")
+        copy_h = max(text_height([text], cw - .1, pt) for text in copy)
+        top = line + .28 + max(0, height - copy_h) * .34
+        for i, text in enumerate(copy):
+            x = M + i * (cw + gap)
+            label = labels[i] if labels else ""
+            self._check_text(e["_where"], "item", f"{label} {text}")
+            if news and i:
+                self._fill(slide, x - gap / 2, line + .22, .015, end - line - .42, c["hair"], e, role="rule")
+            elif not news:
+                self._fill(slide, x, line, cw, .025, c["hair"], e, role="rule")
+                self._fill(slide, x, line, .76, .065, c["accent"], e, role="rule")
+            if labels:
+                self._text(e, x, top, cw, .91, label, (head_size,), self.accent_ink, True, role="label")
+            self._text(e, x, top + (1 if labels else 0), cw, copy_h + .08, text, (pt,), c["ink"], role="item")
+        return True
+
     def _short_list(self, e, items):
         """Short prose can sit opposite a headline. Explicit label/detail pairs align across a shared gutter."""
         if not 2 <= len(items) <= 3:
@@ -1406,6 +1823,9 @@ class Deck:
         e = self._new("bullets", title, notes, source, kicker)
         if not items:
             self.problems.append(f"{e['_where']}: give at least one item")
+            return
+        if ART_VERSION >= 9 and not literal and self._evidence_columns(e, items, message):
+            self._footer(e)
             return
         if ART_VERSION >= 6 and not literal and not message and self._short_list(e, items):
             self._footer(e)
@@ -1828,7 +2248,7 @@ class Deck:
                 break
         return pad, compare, size, row_h, cws
 
-    def _table(self, e, header, rows, x, y, w, h, first_bold=True, highlight=None, geometry=None):
+    def _table(self, e, header, rows, x, y, w, h, first_bold=True, highlight=None, geometry=None, heat=None):
         where = e["_where"]
         ncol = len(header)
         if not ncol:
@@ -1910,6 +2330,12 @@ class Deck:
                 if compare:
                     header_ink = band_ink if j else self.c["head"]
                 f.color.rgb = _rgb(header_ink if i == 0 else self.c["head"] if j == 0 else self.c["ink"])
+                if heat and j:
+                    p.alignment = PP_ALIGN.CENTER
+                    if i:
+                        fill = heat[i - 1][j - 1]
+                        cell.fill.fore_color.rgb = _rgb(fill)
+                        f.color.rgb = _rgb(_ink_on(fill))
         e["tables"] += 1
         e["data"] = [" · ".join([str(head) + " " + val if head else val
                                   for head, val in zip(header, row, strict=True)]) for row in rows]
@@ -1936,7 +2362,7 @@ class Deck:
             return
         self._tables("table", title, list(map(str, header)), rows, message, kicker, source, notes)
 
-    def _tables(self, layout, title, header, rows, message, kicker, source, notes):
+    def _tables(self, layout, title, header, rows, message, kicker, source, notes, *, heat=None):
         compare = layout == "compare"
         rows = [list(map(str, row)) for row in rows or []]
         geometry = None
@@ -1953,7 +2379,7 @@ class Deck:
             geometry = candidate  # reuse the chosen widths and heights without a second round of font measurements
             return True
 
-        for e, page, _, last in self._panels(layout, rows, title, notes, source, kicker, fits=fits):
+        for e, page, start, last in self._panels(layout, rows, title, notes, source, kicker, fits=fits):
             if compare:
                 self._comparison_title(e, title, kicker)
             else:
@@ -1961,7 +2387,7 @@ class Deck:
                 self._title(e, title)
             h = 3.6 if last and message else 4.5
             used = self._table(e, header, page, M, CONTENT_TOP + 0.15, W - 2 * M, h,
-                               first_bold=compare, geometry=geometry)
+                               first_bold=compare, geometry=geometry, heat=heat[start:start + len(page)] if heat else None)
             geometry = None
             if last and message:
                 self._check_text(e["_where"], "message", message)
@@ -2139,32 +2565,72 @@ class Deck:
                            self.c["ink"], align="c", role="event")
         self._footer(e)
 
+    @staticmethod
+    def _step_rows(steps, message):
+        """Try numbered rows before splitting a process into extra slides. Short rows lend height to long ones."""
+        if not all(len(st) > 1 and str(st[1]).strip() for st in steps):
+            return None
+        labels, texts = [str(st[0]) for st in steps], [str(st[1]) for st in steps]
+        available = (5.95 if message else CONTENT_BOTTOM) - CONTENT_TOP
+        for pt in (22, 20, 18, 17, 16):
+            for label_w in (3.4, 2.85, 4.0):
+                text_w = W - 2 * M - 1.0 - label_w
+                heights = [max(text_height([label], label_w - .1, pt + 2, True),
+                               text_height([text], text_w - .1, pt), (pt + 4) * LINE / 72)
+                           for label, text in zip(labels, texts, strict=True)]
+                gap = (available - sum(heights)) / len(steps)
+                if (gap >= .12 and _whole_words(labels, label_w, max(heights), (pt + 2,), bold=True)
+                        and _whole_words(texts, text_w, max(heights), (pt,))):
+                    return pt, label_w, text_w, heights, gap
+        return None
+
     def steps(self, title: str, steps: list, kicker: str = "", source=None, notes: str | None = None,
               *, message: str = "") -> None:
         """A process in order: steps = [(label, text)] or [label], numbered across pages."""
         steps = [tuple(s) if isinstance(s, (list, tuple)) else (str(s), "") for s in steps or []]
+        rows = None
 
         def fits(part, last):
+            nonlocal rows
             width = (W - 2 * M) / len(part) - 0.35
             h = 1.04 if last and message else 1.9
-            return all(text_height([str(st[0])], width, 20, True) <= 0.96 and
-                       (len(st) < 2 or text_height([str(st[1])], width, 15) <= h + 0.01) for st in part)
+            if all(text_height([str(st[0])], width, 20, True) <= 0.96 and
+                   (len(st) < 2 or text_height([str(st[1])], width, 15) <= h + 0.01) for st in part):
+                return True
+            if ART_VERSION >= 9:
+                rows = self._step_rows(part, last and message)
+            return rows is not None
 
         for e, page, start, last in self._panels("steps", steps, title, notes, source, kicker, fits=fits):
             self._kicker(e, kicker)
             self._title(e, title)
-            self._steps_page(e, page, start, message if last else "")
+            self._steps_page(e, page, start, message if last else "", rows)
+            rows = None
 
-    def _steps_page(self, e, steps, start, message):
+    def _steps_page(self, e, steps, start, message, rows):
         n = max(1, len(steps))
         cw = (W - 2 * M) / n
-        if n > 1:
+        if rows:
+            pt, label_w, text_w, heights, gap = rows
+            y = CONTENT_TOP
+        elif n > 1:
             self._fill(e["_slide"], M + 0.45, 3.0, cw * (n - 1), 0.05, self.c["hair"], e, role="line")
         self._distinct(e["_where"], [st[1] for st in steps if len(st) > 1 and st[1]])
         for i, st in enumerate(steps):
             label, text = str(st[0]), str(st[1]) if len(st) > 1 else ""
             self._check_text(e["_where"], "step", f"{label} {text}")
             self._check_text(e["_where"], "step label", label)
+            if rows:
+                if i:
+                    self._fill(e["_slide"], M, y, W - 2 * M, .015, self.c["hair"], e, role="rule")
+                top, h = y + gap / 2, heights[i]
+                self._text(e, M, top, .58, h, str(start + i + 1), (pt + 4,), self.accent_ink,
+                           True, anchor="m", role="step-number")
+                self._text(e, M + .72, top, label_w, h, label, (pt + 2,), self.c["head"],
+                           True, anchor="m", role="step-label")
+                self._text(e, M + 1 + label_w, top, text_w, h, text, (pt,), anchor="m", role="step-text")
+                y += h + gap
+                continue
             x = M + i * cw
             circle = self._fill(e["_slide"], x, 2.57, 0.9, 0.9, self.c["accent"], e, MSO_SHAPE.OVAL, "dot")
             self._text(e, x, 2.57, 0.9, 0.9, str(start + i + 1), (28, 24, 20), _ink_on(self.c["accent"]),
@@ -2173,6 +2639,9 @@ class Deck:
             if text:
                 self._text(e, x, 4.8, cw - 0.35, 1.04 if message else 1.9, text, (20, 18, 16, 15),
                            self.c["ink"], role="step-text")
+        self._process_end(e, message)
+
+    def _process_end(self, e, message):
         if message:
             self._check_text(e["_where"], "message", message)
             self._fill(e["_slide"], M, 5.95, 0.07, 0.75, self.c["accent"], e)
@@ -2180,9 +2649,213 @@ class Deck:
                        self.c["head"], True, anchor="m", role="message")
         self._footer(e)
 
+    def flow(self, title: str, stages: list, message: str = "", kicker: str = "", source=None,
+             notes: str | None = None) -> None:
+        """A continuous chain of 2–5 native PowerPoint arrows, each (short label, explanation)."""
+        where = self._where("flow")
+        if not (2 <= len(stages or []) <= 5 and all(isinstance(s, (tuple, list)) and len(s) == 2
+                                                    and all(str(x or "").strip() for x in s) for s in stages)):
+            self.problems.append(f"{where}: use 2–5 (label, explanation) pairs. For longer processes use d.steps().")
+            return
+        labels, texts = zip(*[(str(a), str(b)) for a, b in stages], strict=True)
+        n = len(labels)
+        width = (W - 2 * M) / n
+        available = (5.95 if message else CONTENT_BOTTOM) - CONTENT_TOP
+        head = _whole_words(labels, width - .42, 1, (28, 26, 24, 22, 20, 18, 16), bold=True)
+        body = _whole_words(texts, width - .24, available - 1.95, (22, 20, 18, 17, 16))
+        if not head or not body:
+            # Keep all words in order when the captions need more measure than the arrows can give them.
+            self.steps(title, stages, kicker=kicker, source=source, notes=notes, message=message)
+            return
+        self._distinct(where, texts)
+        e = self._new("flow", title, notes, source, kicker)
+        self._kicker(e, kicker)
+        self._title(e, title)
+        height = max(text_height([t], width - .34, body) for t in texts)
+        top = CONTENT_TOP + (available - 1.7 - height) / 2
+        for i, (label, text) in enumerate(zip(labels, texts, strict=True)):
+            self._check_text(where, "stage label", label)
+            self._check_text(where, "stage explanation", text)
+            x = M + i * width
+            fill = _blend(self.c["tint"], self.accent_ink, i / (n - 1))
+            arrow = self._fill(e["_slide"], x, top, width, 1.35, fill,
+                               shape=MSO_SHAPE.CHEVRON if i else MSO_SHAPE.PENTAGON)
+            arrow.adjustments[0] = .18
+            arrow.name = label
+            self._text(e, x, top, width, 1.35, label, (head,), _ink_on(fill), True, align="c", anchor="m",
+                       role="step-label", shape=arrow)
+            self._text(e, x + .12, top + 1.7, width - .24, height, text, (body,), align="c", role="step-text")
+        self._process_end(e, message)
+
+    def roadmap(self, title: str, phases: list, tasks: list, message: str = "", kicker: str = "", source=None,
+                notes: str | None = None) -> None:
+        """Gantt chart by period. Task = (name, first period, last period), inclusive and counting from one."""
+        where = self._where("roadmap")
+        if (not isinstance(phases, (tuple, list)) or not 2 <= len(phases) <= 6
+                or not all(str(p or "").strip() for p in phases)):
+            self.problems.append(f"{where}: use 2–6 short period names, in chronological order")
+            return
+        phases = list(map(str, phases))
+        self._distinct(where, phases)
+        for p in phases:
+            self._check_text(where, "period", p)
+        for t in tasks or []:
+            if not (isinstance(t, (tuple, list)) and len(t) == 3 and str(t[0] or "").strip()
+                    and type(t[1]) is type(t[2]) is int and 1 <= t[1] <= t[2] <= len(phases)):
+                self.problems.append(f"{where}: give each task as (label, first, last) with period numbers "
+                                     f"from 1 to {len(phases)}, first <= last")
+                return
+        label_w = 3.9
+        left = M + label_w + .22
+        width = (W - M - left) / len(phases)
+        header = _whole_words(phases, width - .08, .58, (21, 20, 18, 16, 15), bold=True)
+        if not header:
+            self.problems.append(f"{where}: shorten period names so each fits above its column")
+            return
+
+        for e, page, start, last, row, pt, top in self._labelled_rows(
+                "roadmap", tasks, title, notes, source, kicker, message, label_w):
+            height = len(page) * row
+            for col, phase in enumerate(phases):
+                x = left + col * width
+                if col % 2 == 0:
+                    self._fill(e["_slide"], x, top, width, height, self.c["tint"], e, role="period-band")
+                self._text(e, x + .04, top - .67, width - .08, .58, phase, (header,), self.accent_ink,
+                           True, align="c", anchor="m", role="period")
+            for i, (label, first, end) in enumerate(page):
+                y = top + row * i
+                self._fill(e["_slide"], M, y, W - 2 * M, .012, self.c["hair"], e, role="rule")
+                self._text(e, M, y, label_w, row, str(label), (pt,), self.c["head"], True, anchor="m", role="task")
+                bar_h = min(.38, row * .5)
+                fill = _blend(self.accent_ink, self.c["accent2"], (start + i) / max(1, len(tasks) - 1))
+                bar = self._fill(e["_slide"], left + width * (first - 1) + .05, y + (row - bar_h) / 2,
+                                 width * (end - first + 1) - .1, bar_h, _legible(fill, self.c["tint"], 3),
+                                 e, MSO_SHAPE.ROUNDED_RECTANGLE, "duration")
+                span = phases[first - 1] + (" – " + phases[end - 1] if end > first else "")
+                bar.name = f"{label} · {span}"
+                e["data"].append(bar.name)
+            self._process_end(e, message if last else "")
+
+    def _labelled_rows(self, layout, rows, title, notes, source, kicker, message, label_w):
+        """Paginate an editable horizontal plot without breaking a category or losing its shared axis."""
+        def measure(part, last):
+            room = (5.85 if last and message else CONTENT_BOTTOM) - 2.71
+            row = min(room / len(part), 1.35)
+            return row, _whole_words([str(t[0]) for t in part], label_w, row - .085, (22, 20, 18, 16), bold=True)
+
+        for e, page, start, last in self._panels(layout, rows, title, notes, source, kicker,
+                                                fits=lambda part, last: measure(part, last)[1]):
+            self._kicker(e, kicker)
+            self._title(e, title)
+            row, pt = measure(page, last)
+            if not pt:
+                self.problems.append(f"{e['_where']}: shorten the row label « {str(page[0][0])[:50]} »")
+                return
+            height = len(page) * row
+            top = 2.71 + ((5.85 if last and message else CONTENT_BOTTOM) - 2.71 - height) / 2
+            for item in page:
+                self._check_text(e["_where"], "row label", item[0])
+            e["data"] = []
+            yield e, page, start, last, row, pt, top
+
+    def _measurements(self, layout, columns, rows, unit):
+        """Use one scale and retain all supplied digits on every continuation, including constant series."""
+        where = self._where(layout)
+        limit = 2 if layout == "dumbbell" else 6
+        if (not isinstance(columns, (tuple, list)) or not 2 <= len(columns) <= limit
+                or not all(str(c).strip() and c is not None for c in columns)):
+            self.problems.append(f"{where}: give {'two' if limit == 2 else '2–6'} short column labels")
+            return
+        names = list(map(str, columns))
+        self._distinct(where, names)
+        for name in names:
+            self._check_text(where, "column", name)
+        self._check_text(where, "unit", unit)
+        if not (isinstance(rows, (tuple, list)) and rows and all(
+                isinstance(r, (tuple, list)) and len(r) == len(names) + 1 and str(r[0]).strip() and r[0] is not None
+                and all(type(v) in (float, int) and math.isfinite(v) for v in r[1:]) for r in rows)):
+            self.problems.append(f"{where}: each row needs a label and {len(names)} finite numbers, "
+                                 "in column order. Give the unit separately.")
+            return
+        values = [v for r in rows for v in r[1:]]
+        low, high = min(values), max(values)
+        if not math.isfinite(high - low):
+            self.problems.append(f"{where}: the numeric range is too large to represent")
+            return
+
+        def display(v):
+            value = str(v).replace(".", ",") if self.lang == "fr" else str(v)
+            return f"{value} {unit}".rstrip()
+
+        labels = [[str(r[0]), *map(display, r[1:])] for r in rows]
+        scaled = [[(v - low) / (high - low) if high > low else .5 for v in r[1:]] for r in rows]
+        return names, labels, scaled, (display(low), display(high))
+
+    def heatmap(self, title: str, columns: list, rows: list, unit: str = "", message: str = "", kicker: str = "",
+                source=None, notes: str | None = None) -> None:
+        """A native table of comparable measures. Colour encodes magnitude, never a good/bad judgment."""
+        data = self._measurements("heatmap", columns, rows, unit)
+        if data:
+            names, labels, scaled, _ = data
+            base = self.c["tint"]
+            peak = _legible(self.accent_ink, base, 7)
+            heat = [[_blend(base, peak, value) for value in row] for row in scaled]
+            self._tables("heatmap", title, ["", *names], labels, message, kicker, source, notes, heat=heat)
+
+    def _marker(self, e, x, y, color, filled, name, role):
+        size = .15 if filled else .25
+        point = self._fill(e["_slide"], x - size / 2, y - size / 2, size, size,
+                           color if filled else self.c["bg"], e, MSO_SHAPE.OVAL, role)
+        point.name = name
+        if not filled:
+            point.line.color.rgb = _rgb(color)
+            point.line.width = Pt(2)
+
+    def dumbbell(self, title: str, periods: list, rows: list, unit: str = "", message: str = "", kicker: str = "",
+                 source=None, notes: str | None = None) -> None:
+        """Paired measurements as editable dots and lines, with exact values in two aligned columns."""
+        data = self._measurements("dumbbell", periods, rows, unit)
+        if not data:
+            return
+        names, labels, scaled, axis = data
+        label_w, left, right = 3.05, M + 3.9, W - M - 4.12
+        header = _whole_words(names, 1.28, .55, (20, 18, 16, 15, 14), bold=True)
+        value_pt = _whole_words([v for r in labels for v in r[1:]], 1.56, .38, (21, 20, 18, 16, 14), bold=True)
+        if not header or not value_pt:
+            self.problems.append(f"{self._where('dumbbell')}: use shorter period labels or d.compare() for wide values")
+            return
+        colors = (self.c["head"], _legible(self.c["accent"], self.c["bg"]))
+        for e, page, start, last, row, pt, top in self._labelled_rows(
+                "dumbbell", labels, title, notes, source, kicker, message, label_w):
+            positions = [left, right] if axis[0] != axis[1] else [(left + right) / 2]
+            for x, label in zip(positions, axis, strict=False):
+                self._text(e, x - .78, top - .58, 1.56, .45, label, (16, 14), self.c["ink"],
+                           align="c", anchor="m", role="axis")
+            for j, name in enumerate(names):
+                x = W - M - 3.28 + j * 1.68
+                self._marker(e, x + .14, top - .355, colors[j], j, name, "key")
+                self._text(e, x + .32, top - .63, 1.28, .55, name, (header,), colors[j], True,
+                           align="c", anchor="m", role="period")
+            for i, (category, a, b) in enumerate(page):
+                y = top + i * row
+                mid = y + row / 2
+                self._text(e, M, y, label_w, row, category, (pt,), self.c["head"], True, anchor="m", role="category")
+                self._fill(e["_slide"], left, mid - .009, right - left, .018, self.c["hair"], e, role="rule")
+                xs = [left + v * (right - left) for v in scaled[start + i]]
+                if abs(xs[1] - xs[0]) > .01:
+                    self._fill(e["_slide"], min(xs), mid - .028, abs(xs[1] - xs[0]), .056, colors[1], e, role="span")
+                for j, v in enumerate((a, b)):
+                    self._marker(e, xs[j], mid, colors[j], j, f"{category} · {names[j]} {v}", "point")
+                    self._text(e, W - M - 3.26 + j * 1.68, y, 1.56, row, v, (value_pt,), colors[j], bool(j),
+                               align="c", anchor="m", role="amount")
+                e["data"].append(f"{category} · {names[0]} {a} · {names[1]} {b}")
+            self._process_end(e, message if last else "")
+
     def chart(self, title: str, kind: str, categories: list, series: dict, message: str = "", unit: str = "",
-              kicker: str = "", source=None, notes: str | None = None, focus=None) -> None:  # fmt: skip
-        """A NATIVE, editable chart: kind column | bar | line | pie | doughnut | stacked; ``categories`` the labels;
+              kicker: str = "", source=None, notes: str | None = None, focus=None, *, x_label: str = "",
+              sizes: dict | None = None) -> None:
+        """A native editable chart. For scatter and bubble, categories are numeric X coordinates and series
+        contains the Y values. Bubble requires sizes keyed by series name. Other charts take category labels.
         ``series`` {name: [numbers]} (pie and doughnut: one series); ``message``: the takeaway shown large beside it
         (« +12 % en un an »); ``unit``: shown on the labels (« M€ », « % »). On a single bar or column
         series, ``focus`` gives the exact category name(s) to emphasise, without reordering the source."""
@@ -2192,9 +2865,10 @@ class Deck:
         self._title(e, title)
         ct = CHART_KINDS.get(str(kind))
         if ct is None:
-            self.problems.append(f"{where}: chart kind {kind!r} unknown: column, bar, line, pie, doughnut or stacked")
+            self.problems.append(f"{where}: chart kind {kind!r} unknown: {', '.join(CHART_KINDS)}")
             ct = XL_CHART_TYPE.COLUMN_CLUSTERED
-        cats = [str(c) for c in categories or []]
+        xs = list(categories or [])
+        cats = [str(c) for c in xs]
         ser = dict(series or {})
         selected = set()
         if focus:
@@ -2218,8 +2892,32 @@ class Deck:
         if kind in ("pie", "doughnut") and len(ser) != 1:
             self.problems.append(f"{where}: a {kind} chart takes exactly one series")
             ok = False
-        if len(cats) > 12:
+        if kind in XY_KINDS:
+            if not all(type(v) in (float, int) and math.isfinite(v) for v in xs):
+                self.problems.append(f"{where}: {kind} requires numeric X coordinates in categories, not labels")
+                ok = False
+            self._check_text(where, "X axis", x_label)
+        elif len(cats) > 12:
             self.problems.append(f"{where}: {len(cats)} categories, at most 12")
+        if kind == "bubble":
+            if not (isinstance(sizes, dict) and sizes.keys() == ser.keys()
+                    and all(isinstance(s, (list, tuple)) and len(s) == len(xs)
+                            and all(type(v) in (float, int) and math.isfinite(v) and v > 0 for v in s)
+                            for s in sizes.values())):
+                self.problems.append(f"{where}: bubble requires sizes matching each series, one positive number per point")
+                ok = False
+        elif sizes is not None:
+            self.problems.append(f"{where}: sizes is only for a bubble chart")
+        if ok and kind in ("percent_area", "percent_bar", "percent_column"):
+            if any(min(col) < 0 or max(col) <= 0 for col in zip(*ser.values(), strict=True)):
+                self.problems.append(f"{where}: 100% stacks need nonnegative parts and a positive total in every category")
+                ok = False
+        if ok and kind in ("area", "stacked_area", "percent_area") and len(cats) < 2:
+            self.problems.append(f"{where}: area needs at least two categories to show the change")
+            ok = False
+        if ok and kind in ("radar", "radar_filled") and (len(cats) < 3 or any(min(v) < 0 for v in ser.values())):
+            self.problems.append(f"{where}: radar requires three or more axes with nonnegative, comparable measures")
+            ok = False
             ok = False
         if ok and kind in ("pie", "doughnut"):
             values = next(iter(ser.values()))
@@ -2227,7 +2925,9 @@ class Deck:
                 self.problems.append(f"{where}: {kind} needs nonnegative parts with a positive total. "
                                      "Use bar or column to show negative values")
                 ok = False
-        wide = kind in ("bar", "pie", "doughnut") and any(text_width(c, 14) > 2.8 for c in cats)
+        wide = ((kind in EXTENDED_CHARTS and kind not in ("radar", "radar_filled"))
+                or kind in ("bar", "pie", "doughnut", "radar", "radar_filled")
+                and any(text_width(c, 14) > 2.8 for c in cats))
         grid = axis_only = False
         side = None
         if ok:
@@ -2261,16 +2961,35 @@ class Deck:
             # python-pptx interpolates the number format into the chart XML verbatim.
             # Add literal units such as "R&D" through the XML text API instead.
             safe_fmt = num if any(c in fmt for c in "<>&") else fmt
-            data = CategoryChartData(number_format=safe_fmt)
-            data.categories = cats
-            for name, vals in ser.items():
-                data.add_series(str(name), [float(v) for v in vals])
+            if kind in XY_KINDS:
+                data = BubbleChartData() if kind == "bubble" else XyChartData()
+                for name, vals in ser.items():
+                    points = data.add_series(str(name), number_format=safe_fmt)
+                    for j, (x, y) in enumerate(zip(xs, vals, strict=True)):
+                        if kind == "bubble":
+                            points.add_data_point(x, y, sizes[name][j])
+                        else:
+                            points.add_data_point(x, y)
+            else:
+                data = CategoryChartData(number_format=safe_fmt)
+                data.categories = cats
+                for name, vals in ser.items():
+                    data.add_series(str(name), [float(v) for v in vals])
             gf = e["_slide"].shapes.add_chart(ct, Inches(M), Inches(CONTENT_TOP), Inches(cw), Inches(ch), data)
             if safe_fmt != fmt:
                 for code in gf.chart._chartSpace.xpath(".//c:numCache/c:formatCode"):
                     code.text = fmt
-            self._style_chart(gf.chart, str(kind), fmt, len(ser), grid=grid,
-                              negative=negative, axis_fmt=_axis_format(kind, ser, unit) if axis_only else None)
+            if kind in XY_KINDS:
+                # python-pptx also copies Y's currency or unit to the X and size caches.
+                for tag in ("xVal", "bubbleSize"):
+                    for code in gf.chart._chartSpace.xpath(f".//c:{tag}/c:numRef/c:numCache/c:formatCode"):
+                        code.text = "General"
+                if x_label:
+                    frame = gf.chart.category_axis.axis_title.text_frame
+                    frame.text = str(x_label)
+                    frame.paragraphs[0].font.size = Pt(13)
+            self._style_chart(gf.chart, str(kind), fmt, len(ser), grid=grid, negative=negative,
+                              axis_fmt=_axis_format(kind, ser, unit) if axis_only or kind in EXTENDED_CHARTS else None)
             if kind == "doughnut":
                 _ring_labels(gf.chart, cw, ch, self.c["ink"], side)
             if selected and kind in ("bar", "column") and len(ser) == 1:
@@ -2283,6 +3002,11 @@ class Deck:
             e["data"] = [f"{name} " + " · ".join(f"{cat} {v} {unit}".rstrip()
                                                   for cat, v in zip(cats, vals, strict=True))
                          for name, vals in ser.items()]
+            if kind in XY_KINDS:
+                e["data"] = [f"{name} " + " · ".join(
+                    f"{x_label or 'X'}={x}, Y={v} {unit}".rstrip()
+                    + (f", size={sizes[name][j]}" if kind == "bubble" else "")
+                    for j, (x, v) in enumerate(zip(xs, vals, strict=True))) for name, vals in ser.items()]
             e["boxes"].append({"role": "chart", "x": M, "y": CONTENT_TOP, "w": cw, "h": ch})
         if message:
             self._check_text(where, "message", message)
@@ -2302,6 +3026,9 @@ class Deck:
         chart.font.name, chart.font.size = FONT, Pt(14)
         chart.font.color.rgb = _rgb(self.c["ink"])
         plot = chart.plots[0]
+        if kind in EXTENDED_CHARTS:
+            self._style_extended(chart, kind, axis_fmt, negative)
+            return
         if kind in ("pie", "doughnut"):
             if ART_VERSION >= 8:
                 colors = _slice_colors(colors, len(plot.series[0].values), self.c["bg"])
@@ -2369,6 +3096,10 @@ class Deck:
         va, ca = chart.value_axis, chart.category_axis
         direct = kind == "bar" and not negative and nser == 1 and not axis_fmt
         va.has_major_gridlines = not direct
+        if grid and self.dark_theme:
+            # Impress extends the white table under the left axis. Put the labels
+            # on the right so the lowest tick stays entirely on the dark slide.
+            va.tick_label_position = XL_TICK_LABEL_POSITION.HIGH
         if kind == "bar":
             # PowerPoint's default plots the first item at the bottom, contradicting a ranked list.
             ca.reverse_order = True
@@ -2386,6 +3117,76 @@ class Deck:
         va.tick_labels.number_format, va.tick_labels.number_format_is_linked = axis_fmt or "General", False
         ca.tick_labels.font.size = Pt(14)
         ca.format.line.color.rgb = _rgb(self.c["hair"])
+
+    def _style_extended(self, chart, kind, axis_fmt, negative):
+        """Format native plots, leaving category order, Excel source data and automatic bounds live."""
+        plot = chart.plots[0]
+        # python-pptx emits signed IDs. OOXML requires unsignedInt, but Impress can
+        # conflate two values above INT_MAX and then label X with Y's units.
+        refs = {}
+        for node in chart._chartSpace.xpath(".//c:axId|.//c:crossAx"):
+            node.set("val", refs.setdefault(node.get("val"), str(len(refs) + 1)))
+        chart.has_legend = True
+        chart.legend.position = XL_LEGEND_POSITION.BOTTOM
+        chart.legend.include_in_layout = False
+        chart.legend.font.size = Pt(14)
+        chart.legend.font.color.rgb = _rgb(self.c["ink"])
+        colors = _slice_colors(self.c["chart"].split(","), len(plot.series), self.c["bg"])
+        bars = kind in ("stacked_bar", "percent_bar", "percent_column")
+        radar = kind in ("radar", "radar_filled")
+        if radar:
+            # The stock writer also adds a line-chart-only smoothing flag to radar series.
+            for flag in chart._chartSpace.xpath(".//c:radarChart/c:ser/c:smooth"):
+                flag.getparent().remove(flag)
+            chart.legend.position = XL_LEGEND_POSITION.RIGHT
+        if bars:
+            plot.gap_width, plot.overlap = 60, 100
+        if kind == "bubble":
+            plot.bubble_scale = 60
+        for i, series in enumerate(plot.series):
+            col = _rgb(_legible(colors[i % len(colors)], self.c["bg"], 3.0))
+            if kind == "scatter":
+                symbols = (XL_MARKER_STYLE.CIRCLE, XL_MARKER_STYLE.DIAMOND, XL_MARKER_STYLE.TRIANGLE,
+                           XL_MARKER_STYLE.SQUARE)
+                series.marker.style = symbols[i % len(symbols)]
+                series.marker.size = 9
+                series.marker.format.fill.solid()
+                series.marker.format.fill.fore_color.rgb = col
+                series.marker.format.line.color.rgb = col
+                series.format.line.fill.background()
+                continue
+            if bars:
+                series.invert_if_negative = False
+            if kind != "radar":
+                series.format.fill.solid()
+                series.format.fill.fore_color.rgb = col
+            if kind in ("area", "bubble", "radar", "radar_filled"):
+                series.format.line.color.rgb = col
+                series.format.line.width = Pt(2.5 if radar else 1.5)
+                # A second filled series must not hide a preceding one.
+                for fill in series._element.xpath("./c:spPr/a:solidFill/a:srgbClr"):
+                    alpha = 37000 if radar or kind == "area" else 60000
+                    fill.append(parse_xml(f'<a:alpha {nsdecls("a")} val="{alpha}"/>'))
+        va, ca = chart.value_axis, chart.category_axis
+        if kind.startswith("percent_"):
+            axis_fmt = "0%"
+            va.maximum_scale = 1
+        if kind not in XY_KINDS and not negative:
+            va.minimum_scale = 0
+        if kind in ("stacked_bar", "percent_bar"):
+            ca.reverse_order = True
+        if negative or kind in XY_KINDS:
+            ca.tick_label_position = XL_TICK_LABEL_POSITION.LOW
+        if kind in XY_KINDS:
+            ca.tick_labels.number_format = "General"
+            va.tick_label_position = XL_TICK_LABEL_POSITION.LOW
+        va.tick_labels.number_format, va.tick_labels.number_format_is_linked = axis_fmt, False
+        va.has_major_gridlines = True
+        va.major_gridlines.format.line.color.rgb = _rgb(self.c["hair"])
+        for axis in (ca, va):
+            axis.tick_labels.font.size = Pt(13)
+            axis.tick_labels.font.color.rgb = _rgb(self.c["ink"])
+            axis.format.line.color.rgb = _rgb(self.c["hair"])
 
     def quote(self, text: str, author: str, role: str = "", title: str = "", source=None,
               notes: str | None = None) -> None:  # fmt: skip

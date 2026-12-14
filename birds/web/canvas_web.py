@@ -27,6 +27,7 @@ from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
 
 from birds.canvas import convert, dsl, images, patch, pictures, turn
+from birds.canvas.tokens import Theme as CanvasTheme
 
 _LOG = logging.getLogger("birds.canvas")
 
@@ -1854,7 +1855,7 @@ def _run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str
     a2.cfg.reflexion_floor = reasoning_floor(p, len(pics.steps), agent.llm)
     from birds.harness.llm import EndpointError
 
-    message = turn.turn_message(p, user_sent, lang) + ("\n\n" + pics.note if pics.note else "")
+    message = turn.turn_message(p, user_sent, lang, attached=attached) + ("\n\n" + pics.note if pics.note else "")
     try:
         run = a2.run(message, history=history or None, system=system, thinking=request.thinking, lang=lang,
                      request_text=words, attached=attached, tz=request.tz,
@@ -2590,7 +2591,8 @@ def retry_rejected_patch(agent, p: turn.Plan, run, text: str, refused: list[str]
         a3.tools = [t for t in a3.tools if t["function"]["name"] != "look_at_site"]
     if hasattr(ctx, "seconds_left"):  # the second try gets what is left of the turn, never the turn's whole budget
         a3.cfg.timeout_s = max(5.0, min(a3.cfg.timeout_s, left - 5.0 - reserve))
-    ask = turn.turn_message(p, user_sent, lang) + "\n\n" + (note or RETRY_NOTE).format(why=why[:1200], words=words[:200])
+    ask = turn.turn_message(p, user_sent, lang, attached=attached) + "\n\n" + (note or RETRY_NOTE).format(
+        why=why[:1200], words=words[:200])
     try:
         run2 = a3.run(ask, history=history or None, system=system, thinking=request.thinking, lang=lang,
                       request_text=words, attached=attached, tz=request.tz,
@@ -2891,7 +2893,7 @@ def run_progressive(agent, p: turn.Plan, request, ctx, *, words: str, lang: str,
                  hint_only=choice.hint_only, own=choice.own, unavailable=_no_research(agent, mode),
                  query=getattr(choice, "query", ""), avoid=tuple(getattr(choice, "avoid", ()) or ()),
                  said="\n".join(str(m.get("content") or "") for m in history or [] if isinstance(m, dict) and
-                                m.get("role") == "user"), stream_plan=True, free=p.free)  # fmt: skip
+                                m.get("role") == "user"), stream_plan=True, free=p.free, redo=p.redo)  # fmt: skip
     pipe = None
     try:
         pipe = pg.Pipeline(env)
@@ -3298,7 +3300,7 @@ class ImportIn(BaseModel):
 class ImageIn(BaseModel):
     query: str = Field(min_length=1, max_length=120)
     exclude: list[str] = Field(default_factory=list, max_length=8)
-    theme: Literal["corporate", "modern", "warm", "forest", "night"] | None = None
+    theme: CanvasTheme | None = None
     lang: Literal["fr", "en"] = "fr"
     mid: str | None = Field(default=None, pattern=r"^[a-z]{1,2}\d{1,4}$")
 

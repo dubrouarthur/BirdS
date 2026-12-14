@@ -57,7 +57,15 @@ const html = read("admin_images.py").split('PAGE = """')[1].split('"""')[0];
         await page.locator('#img-form button[type=submit]').click();
         await page.locator("#img-form").waitFor({ state:"detached" });
       };
+      const hints = page.locator('.img-prices [role="status"]');
+      const clean = text => text.replace(/\s+/g," ");
       await open();
+      const pricing = clean(await page.locator(".img-prices").innerText());
+      assert.match(pricing, mobile ? /TVA 20 %/ : /20% VAT/);
+      assert.doesNotMatch(pricing, /minimum|fees|reserve|frais|réserve|5 €|€5/i);
+      assert.match(clean(await hints.first().innerText()), mobile ?
+        /Marge brute HT en recharge · 80 % Suggestion pour 60 % de marge · 0,06 crédits/ :
+        /Gross margin on top-ups, excl. VAT · 80% Suggested for a 60% margin · 0.06 credits/);
       await page.locator('input[name=steps]').fill("5");
       await save();
       assert.equal(writes[0].model, endpoint.model);
@@ -68,6 +76,7 @@ const html = read("admin_images.py").split('PAGE = """')[1].split('"""')[0];
       assert.equal(await page.locator("[name=cost_micros]").getAttribute("placeholder"), mobile ? "0,02" : "0.02");
       await page.locator("input[name=model]").fill("publisher/model-id");
       assert.doesNotMatch(await page.locator("[name=cost_micros]").getAttribute("placeholder"), /[0-9]/);
+      assert.equal(await hints.first().textContent(), "");
       await save();
       assert.equal(writes[1].model, "publisher/model-id");
       assert.equal(writes[1].cost_micros, undefined);
@@ -78,15 +87,20 @@ const html = read("admin_images.py").split('PAGE = """')[1].split('"""')[0];
       await cost.fill("0,020001");
       await send();
       assert.equal(await price.evaluate(el => el === document.activeElement), true);
-      await price.fill("0.112365");
-      await send();
-      assert.equal(writes.length, 2);
-      await price.fill("100.000001");
-      await send();
-      assert.equal(writes.length, 2);
-      await price.fill("0.112366");
+      for (const invalid of ["0", "-1", "100.000001", "0.1123651"]) {
+        await price.fill(invalid);
+        await send();
+        assert.equal(await price.evaluate(el => el === document.activeElement), true);
+        assert.equal(writes.length, 2);
+      }
+      await price.fill("0.060003");
+      assert.match(clean(await hints.first().innerText()), /· 60 ?%/);
+      await price.fill("0.012");
+      assert.match(clean(await hints.first().innerText()), /· -100[,.]01 ?%.*0[,.]060003/);
       await page.locator("[name=edit_cost_micros]").fill(".03");
-      await page.locator("[name=edit_price_micros]").fill("0,18");
+      await page.locator("[name=edit_price_micros]").fill("0,04");
+      assert.match(clean(await hints.last().innerText()), /· 10 ?%.*0[,.]09/);
+      assert.equal(await page.locator("#img-form-error").isVisible(), false);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       if (process.env.BIRD_IMAGE_PROOF) {
         await page.locator(".img-prices").evaluate(el => el.scrollIntoView({block:"center"}));
@@ -96,14 +110,15 @@ const html = read("admin_images.py").split('PAGE = """')[1].split('"""')[0];
       await send();
       await page.locator("#img-form").waitFor({ state:"detached" });
       assert.deepEqual([writes[2].cost_micros,writes[2].price_micros,writes[2].edit_cost_micros,
-        writes[2].edit_price_micros], [20001,112366,30000,180000]);
+        writes[2].edit_price_micros], [20001,12000,30000,40000]);
+      assert.match(clean(await page.locator(".img-facts").innerText()), /· -100[,.]01 ?%.*· 10 ?%/);
       await open();
-      assert.equal(await price.inputValue(), mobile ? "0,112366" : "0.112366");
+      assert.equal(await price.inputValue(), mobile ? "0,012" : "0.012");
       await cost.fill("");
       await price.fill("");
       await save();
       assert.deepEqual([writes[3].cost_micros,writes[3].price_micros,writes[3].edit_cost_micros,
-        writes[3].edit_price_micros],[null,null,30000,180000]);
+        writes[3].edit_price_micros],[null,null,30000,40000]);
       await open();
       await page.locator("input[name=model]").fill("publisher/another-model");
       page.once("dialog", async dialog => {

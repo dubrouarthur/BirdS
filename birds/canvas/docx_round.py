@@ -29,6 +29,7 @@ import zipfile
 from dataclasses import dataclass, field
 
 from . import marks as md
+from . import tokens
 
 LIMITS = {"blocks": 150, "parts": 120, "items": 120, "rows": 200, "cols": 20, "cell": 2000, "text": 4000}
 _GROUP_CHARS = 3500  # consecutive paragraphs read as one text part, up to this many characters
@@ -402,6 +403,52 @@ def _units_of(part: dict, keep_texts: set[str]) -> list[tuple]:
     return [("x", t, repr(sorted((k, repr(v)) for k, v in part.items())))]
 
 
+def _canvas_theme(d) -> str | None:
+    """Recover a Bird preset from the actual styles, including exports predating the theme menu."""
+    styles = d.styles
+    if "Bird Table" not in styles or "Bird Source" not in styles:
+        return None
+    try:
+        actual = tuple(str(styles[name].font.color.rgb) for name in ("Normal", "Heading 1", "Heading 2", "Subtitle"))
+    except (AttributeError, KeyError, ValueError):
+        return None
+    for base in tokens.BASES:
+        c = tokens.word_c(tokens.resolve({"base": base})[0])
+        if actual == (c["INK"], c["NAVY"], c["BLUE"], c["MUTED"]):
+            return base
+    return None
+
+
+def _change_canvas_theme(d, old, new) -> None:
+    """Only retint an identified Bird export on an explicit change. Keep pictures,
+    text, custom colours, hyperlinks and unrelated package parts in their original form."""
+    if old not in tokens.BASES or new not in tokens.BASES or old == new:
+        return
+    before, after = (tokens.word_c(tokens.resolve({"base": name})[0]) for name in (old, new))
+    swap = {}
+    for key in ("NAVY", "BLUE", "INK", "MUTED", "SOFT", "TINT", "HAIR", "POS", "POS_T", "ON_DARK", "ACCENT2"):
+        swap.setdefault(before[key], after[key])
+    for part in d.part.package.parts:
+        if not re.fullmatch(r"/word/(?:document|styles|numbering|(?:header|footer)\d+)\.xml", str(part.partname)):
+            continue
+        root = getattr(part, "element", None)
+        if root is None:
+            continue
+        for node in root.iter():
+            if not isinstance(node.tag, str) or not node.tag.startswith(_W):
+                continue
+            attrs = ("val",) if node.tag == _W + "color" else ("color", "fill")
+            for attr in attrs:
+                colour = node.get(_W + attr)
+                if colour in swap:
+                    node.set(_W + attr, swap[colour])
+    original, target = (tokens.office_font(tokens.PRESETS[name]["head_font"]) for name in (old, new))
+    if original != target:
+        for style in d.styles:
+            if style.name and style.name.startswith(("Heading", "Title")) and style.font.name == original:
+                style.font.name = target
+
+
 def _parse(data: bytes, lang: str = "fr", name: str = "") -> _Parsed:
     from docx import Document
 
@@ -420,6 +467,8 @@ def _parse(data: bytes, lang: str = "fr", name: str = "") -> _Parsed:
     present = [h for h in heads if h]
     level = min(present) if present else 0
     doc: dict = {"kind": "doc", "lang": lang, "title": "", "subtitle": "", "blocks": [], "media": {}}
+    if theme := _canvas_theme(d):
+        doc["theme"] = theme
     media: list[dict] = []
     blocks: list[_Block] = []
     title_el = subtitle_el = None
@@ -1321,6 +1370,7 @@ def patch(original: bytes, doc: dict, media: dict | None = None) -> tuple[bytes,
     ({id: base64 or Media}); the file's own pictures are already in it."""
     ps = _parse(original, doc.get("lang") or "fr", (doc.get("source") or {}).get("name") or "")
     d = ps.d
+    _change_canvas_theme(d, ps.doc.get("theme"), doc.get("theme"))
     lang = "en" if doc.get("lang") == "en" else "fr"
     rep = Report()
     keep_texts = set((doc.get("source") or {}).get("keep") or []) | set(ps.doc["source"]["keep"])

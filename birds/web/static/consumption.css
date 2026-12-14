@@ -16,12 +16,7 @@ section.use-visitor {
   gap: 12px;
 }
 .use-month { display: grid; gap: 7px }
-.use-images {
-  border-block-start: 1px solid var(--line);
-  padding-block-start: 9px;
-  overflow-wrap: anywhere;
-}
-.use-images > div { margin-block-end: 3px }
+.use-images {overflow-wrap:anywhere}
 .use-month:only-child { padding-block-end: 14px }
 .use-month .acct-meter-head {
   align-items: baseline;

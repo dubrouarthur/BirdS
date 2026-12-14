@@ -35,8 +35,22 @@ import re
 import textwrap
 
 from openpyxl import Workbook
-from openpyxl.chart import BarChart, DoughnutChart, LineChart, PieChart, Reference
+from openpyxl.chart import (
+    AreaChart,
+    BarChart,
+    BubbleChart,
+    DoughnutChart,
+    LineChart,
+    PieChart,
+    RadarChart,
+    Reference,
+    ScatterChart,
+    Series,
+)
+from openpyxl.chart.axis import ChartLines
 from openpyxl.chart.label import DataLabelList
+from openpyxl.chart.shapes import GraphicalProperties
+from openpyxl.drawing.line import LineProperties
 from openpyxl.formatting.rule import CellIsRule, ColorScaleRule, DataBarRule
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter, quote_sheetname
@@ -70,6 +84,22 @@ THEMES = {  # birddeck.THEMES' colours (tests/test_birdsheet.py checks they are 
                "tint": "F2F6E7", "hair": "D4DFBE", "chart": "4C6417,275B98,B74D29,723866,0E7573,8C621C"},
     "sienna": {"ink": "35251D", "head": "592F21", "accent": "A04124", "muted": "67554D", "soft": "DBEDF6",
                "tint": "F8F1EB", "hair": "E5D5CA", "chart": "A04124,1A6895,697732,693D79,167266,99601C"},
+    "lagoon": {"ink": "102E34", "head": "073742", "accent": "006C72", "muted": "4C6264", "soft": "CEEFEA",
+               "tint": "E9F7F2", "hair": "BDDAD6", "chart": "006C72,B94916,4D4BAC,926421,994977,30794B"},
+    "alpine": {"ink": "162925", "head": "14352D", "accent": "146243", "muted": "485C55", "soft": "D8EDE0",
+               "tint": "EDF4EF", "hair": "C5D7D1", "chart": "146243,2368A0,B4552C,69559F,907015,9C406A"},
+    "dune": {"ink": "362411", "head": "442918", "accent": "925110", "muted": "6F5843", "soft": "F8E5C5",
+             "tint": "FAF0DE", "hair": "D9CDB6", "chart": "925110,1B7577,7A4177,A93627,507328,2F5593"},
+    "prism": {"ink": "17192E", "head": "211947", "accent": "4332C1", "muted": "555478", "soft": "DDDCFF",
+              "tint": "F1F0FC", "hair": "D5D0ED", "chart": "4332C1,A72866,05796A,A2580D,0761A7,7D438E"},
+    "signal": {"ink": "161920", "head": "101936", "accent": "C03016", "muted": "535866", "soft": "FFE1D4",
+               "tint": "F9F0EB", "hair": "DECCC2", "chart": "C03016,1E4685,0F766F,88387C,936218,5A6924"},
+    "linen": {"ink": "282A22", "head": "29392A", "accent": "475F3E", "muted": "545B50", "soft": "E2EAD7",
+              "tint": "F0F1E5", "hair": "D4D8C6", "chart": "475F3E,974C32,225D7C,895980,95670E,066F66"},
+    "orchid": {"ink": "332133", "head": "401735", "accent": "8E2868", "muted": "6E5266", "soft": "F6DEEE",
+               "tint": "F8EFF5", "hair": "E5D2E0", "chart": "8E2868,1A7874,5848A1,A3541B,587223,226590"},
+    "copper": {"ink": "172A2C", "head": "0C343B", "accent": "974525", "muted": "4D6264", "soft": "F3DFCF",
+               "tint": "F5F0E9", "hair": "D5DCD9", "chart": "974525,146374,5650A1,8C670B,9C4167,33733D"},
 }  # fmt: skip
 FONT = "Arial"
 FORMATS = {  # number formats: the codes are Excel's, shown in the reader's own locale (« 1 234,50 € » in French)
@@ -79,7 +109,11 @@ FORMATS = {  # number formats: the codes are Excel's, shown in the reader's own 
 }  # fmt: skip
 NUMERIC_FORMATS = {k for k in FORMATS if k not in ("date", "month", "text")}
 HIGHLIGHTS = ("negative", "positive", "databar", "scale", "top")
-CHART_KINDS = ("column", "bar", "line", "pie", "doughnut", "stacked", "area")
+CHART_KINDS = ("column", "bar", "line", "pie", "doughnut", "stacked", "area", "stacked_area", "percent_area",
+               "stacked_bar", "percent_bar", "percent_column", "radar", "radar_filled", "scatter", "bubble", "combo")
+_HORIZONTAL = ("bar", "stacked_bar", "percent_bar")
+_XY = ("scatter", "bubble")
+_RADAR = ("radar", "radar_filled")
 # This library is copied alone into the runner. Match the chat reader's sheet capacity
 # (workbook.model.MAX_SHEETS) and keep the previous 400 × 20 data-cell budget per table.
 MAX = {"cells": 8_000, "cols": 20, "sheets": 40, "inputs": 30}
@@ -144,6 +178,181 @@ def _table_lines(text: str, width: float, header: bool = False) -> int:
     return max(1, lines)
 
 
+def _check_chart_data(ws, kind, top, last, x, ys, sizes):
+    if kind not in CHART_KINDS:
+        raise BookError(f"chart kind « {kind} » unknown: {', '.join(CHART_KINDS)}")
+    if not ys or last <= top:
+        raise BookError("a chart needs a header row and at least one series of values")
+    if kind in ("pie", "doughnut") and len(ys) != 1:
+        raise BookError(f"a {kind} chart takes one column of numbers")
+    if kind == "combo" and len(ys) < 2:
+        raise BookError("combo needs at least two comparable series: column(s), then one line")
+    if kind in _RADAR and last - top < 3:
+        raise BookError("a radar chart needs at least three categories")
+    if kind == "bubble" and len(sizes) != len(ys):
+        raise BookError("bubble needs a positive size column for each Y series")
+    if kind != "bubble" and sizes:
+        raise BookError("size columns only apply to bubble charts")
+    percent = kind.startswith("percent_")
+    if kind not in _XY + _RADAR + ("combo",) and not percent:
+        return
+    # Keep formula cells linked. The Runner resolves them when saving and recalculating the workbook.
+    columns = [x, *ys, *sizes] if kind in _XY else ys
+    for row in range(top + 1, last + 1):
+        all_zero = True
+        for col in columns:
+            cell = ws.cell(row, col)
+            if cell.data_type == "f":
+                all_zero = False
+                continue
+            v = cell.value
+            if not _num(v) or not math.isfinite(v):
+                raise BookError(f"{kind} needs numeric values at {ws.title}!{cell.coordinate}")
+            if col in sizes and v <= 0:
+                raise BookError(f"bubble size must be positive at {ws.title}!{cell.coordinate}")
+            if percent and v < 0:
+                raise BookError(f"percentage shares need non-negative values at {ws.title}!{cell.coordinate}")
+            all_zero = all_zero and v == 0
+        if percent and all_zero:
+            raise BookError(f"{kind} cannot show shares of a zero total on row {row}")
+
+
+def _axis_label(ws, row, col):
+    """Keep XY titles in step with header edits. Excel uses a cell reference and a cached label."""
+    from openpyxl.chart.data_source import StrData, StrRef, StrVal
+    from openpyxl.chart.text import Text
+    from openpyxl.chart.title import Title
+
+    ref = str(Reference(ws, min_col=col, min_row=row))
+    cache = StrData(ptCount=1, pt=[StrVal(idx=0, v=str(ws.cell(row, col).value))])
+    return Title(tx=Text(strRef=StrRef(f=ref, strCache=cache)))
+
+
+def native_chart(ws, kind, top, last, x, ys, *, title="", sizes=(), colors=None):
+    """Build a linked chart. Inputs are 1-based columns, a header row and the last data row (no totals)."""
+    _check_chart_data(ws, kind, top, last, x, ys, sizes)
+    colors = colors or THEMES["corporate"]["chart"].split(",")
+    percent = kind.startswith("percent_")
+    circular = kind in ("pie", "doughnut")
+    if circular:
+        ch = PieChart() if kind == "pie" else DoughnutChart()
+        ch.dataLabels = DataLabelList(showPercent=True, showVal=False, showCatName=False, showSerName=False,
+                                      showLeaderLines=False)
+    elif kind == "line":
+        ch = LineChart()
+    elif kind in ("area", "stacked_area", "percent_area"):
+        ch = AreaChart(grouping="percentStacked" if percent else "stacked" if kind == "stacked_area" else "standard")
+    elif kind in _RADAR:
+        ch = RadarChart(radarStyle="filled" if kind == "radar_filled" else "marker")
+    elif kind == "bubble":
+        ch = BubbleChart(bubble3D=False, bubbleScale=75, sizeRepresents="area", showNegBubbles=False)
+    elif kind == "scatter":
+        ch = ScatterChart(scatterStyle="marker")
+    else:
+        ch = BarChart(gapWidth=70)
+        ch.type = "bar" if kind in _HORIZONTAL else "col"
+        if percent or kind in ("stacked", "stacked_bar"):
+            ch.grouping, ch.overlap = ("percentStacked" if percent else "stacked"), 100
+
+    def ref(col, header=False):
+        return Reference(ws, min_col=col, min_row=top if header else top + 1, max_row=last)
+
+    def labelled(col):
+        return bool(top and ws.cell(top, col).data_type == "s" and ws.cell(top, col).value)
+
+    for i, col in enumerate(ys):
+        target = ch
+        line = kind == "combo" and i == len(ys) - 1
+        if line:
+            # One scale. A second axis would suggest a comparison that the data cannot justify.
+            target = LineChart()
+            target.x_axis, target.y_axis = ch.x_axis, ch.y_axis
+            ch += target
+        if kind in _XY:
+            size = ref(sizes[i]) if sizes else None
+            series = Series(ref(col, labelled(col)), ref(x), size, title_from_data=labelled(col))
+        else:
+            series = Series(ref(col, labelled(col)), title_from_data=labelled(col))
+        target.series.append(series)
+        if circular:
+            from openpyxl.chart.series import DataPoint
+
+            for j in range(last - top):
+                point = DataPoint(idx=j)
+                point.graphicalProperties.solidFill = colors[j % len(colors)]
+                series.dPt.append(point)
+            continue
+        colour = colors[i % len(colors)]
+        props = series.graphicalProperties
+        if kind == "scatter":
+            props.line.noFill = True
+        else:
+            props.line.solidFill = colour
+        if kind in ("line", "scatter") or line:
+            series.smooth = False
+        if kind in ("line", "radar") or line:
+            props.line.width = 28575
+        elif kind == "radar_filled" and len(ys) > 1:
+            # Preserve the outlines of overlapping polygons after round-tripping through Excel.
+            from openpyxl.drawing.colors import ColorChoice, SchemeColor
+
+            props.solidFill = ColorChoice(schemeClr=SchemeColor(val=f"accent{i % 6 + 1}", alpha=30000))
+            props.line.width = 28575
+        elif kind != "scatter":
+            props.solidFill = colour
+        if kind in ("scatter", "radar") or line:
+            series.marker.symbol = ("circle", "diamond", "square", "triangle")[i % 4]
+            series.marker.size = 6
+            series.marker.graphicalProperties.solidFill = colour
+            series.marker.graphicalProperties.line.solidFill = "FFFFFF"
+
+    if kind not in _XY:
+        for part in ch._charts:
+            part.set_categories(ref(x))
+    if not circular:
+        ch.x_axis.tickLblPos = "low"
+        ch.x_axis.axPos, ch.y_axis.axPos = ("l", "b") if kind in _HORIZONTAL else ("b", "l")
+        ch.x_axis.delete = ch.y_axis.delete = False
+        ch.y_axis.majorGridlines = ChartLines(spPr=GraphicalProperties(ln=LineProperties(solidFill="D3DCE6", w=9600)))
+        if kind in _XY:
+            ch.x_axis.majorGridlines = None
+        fmt = ws.cell(top + 1, ys[0]).number_format
+        if percent:
+            ch.y_axis.numFmt = "0%"
+            ch.y_axis.scaling.min, ch.y_axis.scaling.max = 0, 1
+        elif fmt and fmt not in ("General", "@"):
+            ch.y_axis.numFmt = fmt.split(";")[0]
+        if kind in _XY:
+            if labelled(x):
+                ch.x_axis.title = _axis_label(ws, top, x)
+            if len(ys) == 1 and labelled(ys[0]):
+                ch.y_axis.title = _axis_label(ws, top, ys[0])
+            xfmt = ws.cell(top + 1, x).number_format
+            if xfmt and xfmt not in ("General", "@"):
+                ch.x_axis.numFmt = xfmt.split(";")[0]
+        ch.legend.position = "b"
+        if len(ys) == 1:
+            ch.legend = None
+    ch.title = str(title) if title else None
+    ch.width, ch.height = 17.0, 12.0 if kind in _RADAR else 10.5 if kind in _XY else 8.5
+    if kind in _HORIZONTAL:
+        from openpyxl.chart.text import RichText
+        from openpyxl.drawing.text import CharacterProperties, Paragraph, ParagraphProperties
+        from openpyxl.drawing.text import Font as ChartFont
+
+        # Horizontal bars need one line per category. Keep common dashboards legible
+        # without forcing hundreds of labels into an A4-sized chart.
+        count = last - top
+        ch.height = max(ch.height, min(16, 3.8 + count * 0.58))
+        if count <= 24:
+            ch.x_axis.tickLblSkip = 1
+            # Calc drops every other label at its default font metrics on a 24-category plot.
+            style = CharacterProperties(sz=850 if count > 16 else 1000, latin=ChartFont(typeface=FONT))
+            ch.x_axis.txPr = RichText(p=[Paragraph(pPr=ParagraphProperties(defRPr=style))])
+    ch.style = 2
+    return ch
+
+
 class _Sheet:
     """One worksheet: a title, a note, then blocks stacked from row 4 (tables, key figures, charts, text)."""
 
@@ -153,6 +362,9 @@ class _Sheet:
         self.title, self.note = title, note
         self.row = 4  # next free row
         self.widths: dict[int, float] = {1: 2.5}
+        # Text-only rows can safely use the sheet's final width. A table source must
+        # stop at its own last column, before a possible chart on its right.
+        self._text_rows = {1: None, **({2: None} if note else {})}
         self.blocks: list[dict] = []
         self._chart_breaks: list[int] = []
         self.freeze: str | None = None
@@ -176,6 +388,7 @@ class _Sheet:
         self.book._check(f"{self.name}!B{self.row}", "text", text)
         c = self.ws.cell(self.row, 2, str(text))
         c.font = Font(name=FONT, size=10, bold=bold, color=self.book.c["ink"])
+        self._text_rows[self.row] = None
         self.row += 2
         self.blocks.append({"kind": "text", "text": str(text)})
 
@@ -411,6 +624,7 @@ class _Sheet:
         if source:
             sc = ws.cell(self.row, left, f"{WORDS[b.lang]['source']} : {source}")
             sc.font = Font(name=FONT, size=8.5, italic=True, color=c["muted"])
+            self._text_rows[self.row] = left + len(cols) - 1
             self.row += 1
         self.row += 2
         t["end"] = last
@@ -418,101 +632,35 @@ class _Sheet:
                             "total": bool(total), "formats": formats})  # fmt: skip
 
     def chart(self, kind: str, table: str, x: str, y: list | str, title: str = "", where: str = "right",
-              unit: str = "") -> None:  # fmt: skip
-        """A NATIVE chart that reads a table's cells: ``kind`` column | bar | line | area | stacked | pie |
-        doughnut; ``x`` the column of labels, ``y`` the column(s) of numbers; ``title`` says the point;
-        ``where`` right (beside the table) | below."""
+              unit: str = "", *, sizes: dict | str | None = None) -> None:  # fmt: skip
+        """Linked chart beside or below the table. Scatter and bubble take numeric X and Y.
+        Bubble sizes maps each Y header to a size header, or takes one header for one series."""
         b, c = self.book, self.book.c
         at = f"{self.name} (chart)"
         ys = [y] if isinstance(y, str) else [str(v) for v in y or []]
         t = b.tables.get(str(table))
-        if kind not in CHART_KINDS:
-            b.problems.append(f"{at}: chart kind « {kind} » unknown: {', '.join(CHART_KINDS)}")
-            return
         if t is None:
             b.problems.append(f"{at}: no table « {table} » (tables: {', '.join(b.tables) or 'none yet'}); define the "
                               "table before its chart")  # fmt: skip
             return
-        bad = [v for v in [x, *ys] if v not in t["columns"]]
+        if isinstance(sizes, str) and len(ys) == 1:
+            sizes = {ys[0]: sizes}
+        if sizes is not None and (not isinstance(sizes, dict) or set(sizes) != set(ys)):
+            b.problems.append(f"{at}: sizes must map each Y series to a size column")
+            return
+        size_cols = [sizes[v] for v in ys] if sizes else []
+        bad = [v for v in [x, *ys, *size_cols] if v not in t["columns"]]
         if bad:
             b.problems.append(f"{at}: « {bad[0]} » is not a column of {table} ({', '.join(t['columns'])})")
             return
-        if kind in ("pie", "doughnut") and len(ys) != 1:
-            b.problems.append(f"{at}: a {kind} chart takes one column of numbers")
-            return
         b._check(at, "title", title)
-        ws = b.wb[t["sheet"]]
-        cats = Reference(ws, min_col=t["left"] + t["columns"].index(x), min_row=t["first"], max_row=t["last"])
-        if kind in ("pie", "doughnut"):
-            ch = PieChart() if kind == "pie" else DoughnutChart()
-            ch.dataLabels = DataLabelList()
-            ch.dataLabels.showPercent = True
-            ch.dataLabels.showVal = False
-            ch.dataLabels.showCatName = False
-            ch.dataLabels.showSerName = False
-            ch.dataLabels.showLeaderLines = False
-        elif kind == "line":
-            ch = LineChart()
-        elif kind == "area":
-            from openpyxl.chart import AreaChart
-
-            ch = AreaChart()
-        else:
-            ch = BarChart()
-            ch.type = "bar" if kind == "bar" else "col"
-            ch.gapWidth = 70
-            if kind == "stacked":
-                ch.grouping, ch.overlap = "stacked", 100
-        for v in ys:
-            col = t["left"] + t["columns"].index(v)
-            ref = Reference(ws, min_col=col, min_row=t["top"], max_row=t["last"])
-            ch.add_data(ref, titles_from_data=True)
-        ch.set_categories(cats)
-        colors = c["chart"].split(",")
-        if kind in ("pie", "doughnut"):
-            from openpyxl.chart.series import DataPoint
-
-            s = ch.series[0]
-            for i in range(t["last"] - t["first"] + 1):
-                pt = DataPoint(idx=i)
-                pt.graphicalProperties.solidFill = colors[i % len(colors)]
-                s.dPt.append(pt)
-        else:
-            for i, s in enumerate(ch.series):
-                col = colors[i % len(colors)]
-                if kind == "line":
-                    s.graphicalProperties.line.solidFill = col
-                    s.graphicalProperties.line.width = 28575
-                    s.smooth = False
-                else:
-                    s.graphicalProperties.solidFill = col
-                    s.graphicalProperties.line.solidFill = col
-            ch.x_axis.tickLblPos = "low"  # under the plot, even when values go below zero
-            fmt = t["formats"].get(ys[0])
-            if fmt in FORMATS:
-                ch.y_axis.numFmt = FORMATS[fmt].split(";")[0]
-            ch.x_axis.delete = False  # openpyxl 3.1 hides the axes unless told
-            ch.y_axis.delete = False
-            ch.legend.position = "b"
-            if len(ys) == 1:
-                ch.legend = None
-        ch.title = str(title) if title else None
-        ch.width, ch.height = 17.0, 8.5
-        if kind == "bar":
-            from openpyxl.chart.text import RichText
-            from openpyxl.drawing.text import CharacterProperties, Paragraph, ParagraphProperties
-            from openpyxl.drawing.text import Font as ChartFont
-
-            # Horizontal bars need one line per category. Keep common dashboards legible
-            # without forcing hundreds of labels into an A4-sized chart.
-            count = t["last"] - t["first"] + 1
-            ch.height = max(ch.height, min(16, 3.8 + count * 0.58))
-            if count <= 24:
-                ch.x_axis.tickLblSkip = 1
-                # Calc drops every other label at its default font metrics on a 24-category plot.
-                style = CharacterProperties(sz=850 if count > 16 else 1000, latin=ChartFont(typeface=FONT))
-                ch.x_axis.txPr = RichText(p=[Paragraph(pPr=ParagraphProperties(defRPr=style))])
-        ch.style = 2
+        cols = {name: t["left"] + i for i, name in enumerate(t["columns"])}
+        try:
+            ch = native_chart(b.wb[t["sheet"]], kind, t["top"], t["last"], cols[x], [cols[v] for v in ys],
+                              title=title, sizes=[cols[v] for v in size_cols], colors=c["chart"].split(","))
+        except BookError as exc:
+            b.problems.append(f"{at}: {exc}")
+            return
         if where == "below" or t["sheet"] != self.name:
             anchor_row, anchor_col = self.row, 2
         else:
@@ -532,13 +680,42 @@ class _Sheet:
         self.max_col = max(self.max_col, anchor_col + 8)
         b.charts += 1
         self.blocks.append({"kind": "chart", "chart": kind, "table": str(table), "x": x, "y": ys,
-                            "title": str(title)})  # fmt: skip
+                            "title": str(title), **({"sizes": sizes} if sizes else {})})  # fmt: skip
 
     def _width(self, col: int, n: float) -> None:
         self.widths[col] = max(10, self.widths.get(col, 0), min(48.0, float(n)))
 
+    def _fit_text_rows(self) -> None:
+        """A long note spilling out of column B shrinks the entire printed worksheet.
+        Wrap it inside the used columns and reserve its height before pagination."""
+        ws = self.ws
+        used = max(self.widths)
+        if used <= 2:
+            self._width(2, 48)
+            used = 2
+        for row, limit in self._text_rows.items():
+            end = limit or used
+            cell = ws.cell(row, 2)
+            if not isinstance(cell.value, str) or cell.data_type == "f":
+                continue
+            size = cell.font.sz or 10
+            width = sum(self.widths.get(i, 8) for i in range(2, end + 1))
+            chars = width * (8.5 if cell.font.bold else 9.5) / size
+            lines = _table_lines(cell.value, chars)
+            if lines == 1:
+                continue
+            if end > 2:
+                # A caller may also use the underlying worksheet directly.
+                if any(ws.cell(row, col).value is not None for col in range(3, end + 1)):
+                    continue
+                ws.merge_cells(start_row=row, start_column=2, end_row=row, end_column=end)
+            cell.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+            dim = ws.row_dimensions[row]
+            dim.height = min(408, max(dim.height or 0, math.ceil(size * 1.45 * lines + 5)))
+
     def _finish(self) -> None:
         ws = self.ws
+        self._fit_text_rows()
         for col, w in self.widths.items():
             ws.column_dimensions[get_column_letter(col)].width = w
         if self.freeze:

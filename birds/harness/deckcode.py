@@ -115,8 +115,10 @@ Fit the layout to the text. Keep requested wording and complete lists visible. K
 from birddeck import Deck
 d = Deck(title, subtitle="", theme="modern", motif="auto", lang="fr") # corporate | modern | warm | forest | night \
 or themes below. Optional accent="RRGGBB"
-# motif: auto by theme, arches, waves, routes, orbit, track, vessel or none. Keep strong photos plain.
-d.cover(kicker="")  # set title and subtitle in Deck(). Add image="img1" only if available
+# motif: auto by theme, arches, waves, routes, orbit, track, vessel, horizon, facets, rosette, engraving or none. Keep strong photos plain.
+# Other new-file themes: panoramic lagoon (teal), alpine (pine), dune (ochre), typographic linen (ivory) \
+or signal (vermilion), illustrated prism (indigo), orchid (plum) or copper (petrol).
+d.cover(kicker="", layout="auto")  # title/subtitle in Deck(). gallery: image="img1" if available, else motif. Text only: editorial (paper), poster (brand colour)
 d.section(title, number=1, subtitle="")                # a divider (long decks only)
 d.bullets(title, [("Finding", "Supporting fact or example"), ("Impact", "Consequence for the audience")], message="")  # strings also work. \
 Long lists may span slides. Count rendered slides. Use literal=True for a plain list of figures.
@@ -130,6 +132,12 @@ d.image_text(title, "img2", text="…", side="left")  # text OR items=[…]. Exp
 what the photo shows and how a documented detail supports the title. Vary left/right across photos. Credits are automatic.
 d.timeline(title, [("1887", "Construction"), ("1889", "Ouverture")])  # or ["Janvier","Juin"] for a range
 d.steps(title, [("Vérifier", "l'expéditeur"), ("Signaler", "…")], message="")  # clear labels
+d.flow(title, [("Entrée", "…"), ("Sortie", "…")], message="")  # 2–5 (short label, explanation) stages
+d.roadmap(title, ["Jan", "Fév", "Mars"], [("Recette", 1, 2), ("Pilote", 2, 3)])  # Gantt. 2–6 unique short \
+periods, up to 6 tasks per slide. (label, first, last) inclusive from 1. Only use documented dates and durations.
+d.heatmap(title, ["T1", "T2"], [("Nord", 41, 52), ("Sud", 49, 47)], unit="%")  # 2–6 labels and matching values
+d.dumbbell(title, ["Avant", "Après"], [("A", 4, 8), ("B", 3, 5)], unit="h")  # two periods
+# Both use a shared scale, 6 rows per slide. Use documented comparable numeric values in a single unit.
 # Free drawing in PowerPoint. Compose one slide at a time with the following calls. Left, top, width, height \
 are percentages of the content area. Coordinates start at top left. Keep each box within 0..100. Draw first, \
 label last. Use tight, non-overlapping label boxes. Use ink on soft, white (FFFFFF) on dark or a contrasting \
@@ -145,7 +153,12 @@ d.photo("img1", 0, 0, 48, 100, caption="Avant")
 d.photo("img2", 52, 0, 48, 100, caption="Après")
 # Photos: caption optional. Full image by default. For a requested crop only, fit="cover", focus=(50,50) in %.
 d.chart(title, "column", ["T1", "T2", "T3"], {"CA": [2.0, 2.1, 2.4], "Budget": [2.1, 2.2, 2.3]}, message="", unit="M€")  \
-# kind: column | bar | line | pie | doughnut | stacked; numbers only. Single-series bar or column: optional \
+# kind: column | bar | line | pie | doughnut | stacked | stacked_bar | area | stacked_area | percent_area | \
+percent_bar | percent_column | radar | radar_filled | scatter | bubble. Numbers only. Use percent_* for parts \
+of a positive total per category (supply the raw components), radar for 3+ nonnegative comparable dimensions.
+# scatter and bubble: numeric X list instead of category labels, x_label="…", named series of Y values. \
+Only bubble additionally requires sizes={"same series name": [positive sizes in point order]} from evidence.
+# Single-series bar or column: optional \
 focus=["T2", "T3"] highlights the exact categories behind the title. Keep units consistent. Use circular charts \
 for a few parts of one total, no subtotal. Preserve a requested chart type and source order.
 # Workbook: verify headers, dates, totals and units. Cite file and sheet in source=. For 3.5% shown in Excel, \
@@ -293,6 +306,8 @@ def _latest_picture(ctx) -> str:
     current = getattr(ctx, "generated_pictures", None) or []
     if current:
         return current[-1]
+    if getattr(ctx, "office_illustration", False):
+        return ""  # A failed or unavailable new generation never authorises a past image as a substitute.
     previous = image.previous(ctx)
     if previous:
         meta = previous[0]
@@ -697,17 +712,29 @@ def finish_draft(ctx, code: str, *, word=False) -> str:
         calls.setdefault(stmt.value.func.attr, stmt.value)
     if "save" not in calls and (word or ("cover" in calls and len(calls) >= 2)):
         code = code.rstrip() + "\nd.save()"
-    # One verified subject photo, no other picture requested, no explicit choice of image or absence.
+    # A single requested generation takes precedence over a researched subject photo. Never
+    # use a previous turn's picture, invent its placement on a numbered page or add a second copy.
     # Bind the ID in the source, not a temporary path. A revision must replay it without the network.
     photos = getattr(ctx, "office_photos", None)
-    target = calls.get("lead" if word else "cover")
-    if (not photos or len(photos) != 1 or not target or "image" in calls or "image_text" in calls
-            or "custom" in calls or (word and "cover" in calls) or len(target.args) > (2 if word else 0)
+    request = str(getattr(ctx, "request", ""))
+    generated = getattr(ctx, "office_illustration", False) and len(ctx.generated_pictures) == 1
+    if not generated and (not photos or len(photos) != 1):
+        return code
+    if generated and re.search(r"\b(?:(?:slide|diapo(?:sitive)?|page) (?:n° ?)?\d+|conclusion|"
+                               r"derni[èe]re (?:slide|diapo|page)|last (?:slide|page))\b", request, re.I):
+        return code
+    target = calls.get("cover" if not word or generated and "cover" in calls else "lead")
+    if (not target or "image" in calls or "image_text" in calls or "photo" in calls
+            or "custom" in calls or (word and not generated and "cover" in calls) or len(target.args) > (2 if word else 0)
             or any(k.arg in ("image", None) for k in target.keywords)
+            or (word and any(k.arg == "image" for call in calls.values() for k in call.keywords))
             or any(isinstance(a, ast.Starred) for a in target.args)):
         return code
-    if not word and re.search(r"\b(?:couverture|cover|titre seul|title only|plain|minimaliste|sobre)\b",
-                              str(getattr(ctx, "request", "")), re.I):
+    if not word and not generated and (
+        re.search(r"\b(?:couverture|cover|titre seul|title only|plain|minimaliste|sobre)\b", request, re.I)
+        or any(k.arg == "layout" and isinstance(k.value, ast.Constant) and k.value.value in ("editorial", "poster")
+               for k in target.keywords)
+    ):
         return code
     # Use AST byte positions, including any accents and nested strings. Never reformat model-written code.
     raw = code.encode()
@@ -715,12 +742,25 @@ def finish_draft(ctx, code: str, *, word=False) -> str:
     if raw[offset:offset + 1] != b")":
         return code
     prefix = b"" if raw[:offset].rstrip().endswith((b"(", b",")) else b", "
-    updated = (raw[:offset] + prefix + b'image="img1"' + raw[offset:]).decode()
+    image = b'image="generated"' if generated else b'image="img1"'
+    updated = (raw[:offset] + prefix + image + raw[offset:]).decode()
     try:
         ast.parse(updated)
     except SyntaxError:
         return code
     return updated
+
+
+def check_illustration(ctx, pics, manifest, tool):
+    """A generated JPEG beside the output is not an illustration inside the Office file."""
+    if not getattr(ctx, "office_illustration", False) or not ctx.generated_pictures:
+        return
+    expected = ctx.generated_pictures[-1]
+    used = {row.get("id") for row in manifest.get("images") or [] if isinstance(row, dict)}
+    if not any(meta.get("alias") == expected and meta.get("kind") == "generated" and meta["id"] in used
+               for meta, _ in pics):
+        raise guard.ToolError(f"No file delivered. The requested illustration was not embedded. Fix {tool} "
+                              "with image='generated' at the requested location. Do not call generate_image again.")
 
 
 def _replace(code: str, edits: list[dict]) -> str:
@@ -793,9 +833,9 @@ def _runnable(code: str, previous: dict | None = None) -> str:
     code = re.sub(r"(?m)^[ \t]*from[ \t]+__future__[ \t]+import[^\n]*$", "", code)
     # Keep untouched slides of an older file in their original layout. Never interpolate manifest text as code.
     head = HEAD
-    if previous is not None and previous.get("art_version") != 8:
+    if previous is not None and previous.get("art_version") != 9:
         prior = previous.get("art_version")
-        version = prior if type(prior) is int and prior in (2, 3, 4, 5, 6, 7) else 1
+        version = prior if type(prior) is int and 2 <= prior <= 8 else 1
         head = _LOAD + f"_m.ART_VERSION = {version}; del _s, _t, _m; "
     try:
         ast.parse(head + code)
@@ -952,6 +992,7 @@ def run(agent, args: dict, run_, ctx) -> str:
     if risky:
         raise guard.ToolError("the deck may not be delivered: " + "; ".join(risky)[:600] + ". Use only birddeck's "
                               "methods and the pictures of images.json, then call make_deck again.")  # fmt: skip
+    check_illustration(ctx, pics, manifest, "make_deck")
     unread = unread_sources(manifest, srcs, str(getattr(ctx, "request", "") or ""))
     if unread:
         raise guard.ToolError("the deck cites pages no tool read in this conversation: " + "; ".join(unread)[:500]

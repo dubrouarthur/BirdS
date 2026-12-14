@@ -104,6 +104,18 @@ def refresh(book) -> None:
                 anchor.ext.cx = cm_to_EMU(chart.width)
                 anchor.ext.cy = cm_to_EMU(chart.height)
 
+    # openpyxl 3.1.5 drops the axis IDs when reading areaChart and substitutes default axes.
+    # On a second edit that would turn 60% into an unlabelled fraction or a currency amount.
+    for sheet in (*book.wb.worksheets, *book.wb.chartsheets):
+        for chart in sheet._charts:
+            for part in chart._charts:
+                if part.tagname == "areaChart" and part.grouping == "percentStacked" and not part.axId:
+                    if part.y_axis.numFmt is None:
+                        part.y_axis.numFmt = "0%"
+                        part.y_axis.scaling.min, part.y_axis.scaling.max = 0, 1
+                        part.x_axis.axPos, part.y_axis.axPos = "b", "l"
+                        part.x_axis.delete = part.y_axis.delete = False
+
     left = MAX_POINTS
     chars = MAX_LABEL_CHARS
 

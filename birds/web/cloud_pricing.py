@@ -2,18 +2,16 @@
 
 Both rates and supplier costs use micro-euros per million tokens. A token priced
 at one such unit costs one pico-euro. No rounding per request, no payment here.
+Margin estimates are advisory. Validate the rates without repricing or hiding a published book.
 """
 from __future__ import annotations
 
 import re
-from fractions import Fraction
 from typing import Annotated, Literal
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
-
-from birds.harness.imagegen import IMAGE_COST_RATIO
 
 Micros = Annotated[int, Field(ge=1, le=100_000_000_000)]
 Cents = Annotated[int, Field(ge=1, le=10_000_000)]
@@ -21,13 +19,6 @@ ModelID = Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]{0,47}$")]
 _LAYOUT = [("free", 1), ("essential", 12), ("plus", 1), ("pro", 1), ("max", 1)]
 _BASE_ROUTES = frozenset({"bird35", "bird-factory"})
 PlanID = Literal["free", "essential", "plus", "pro", "max"]
-_VAT_FACTOR = Fraction(120, 100)
-_CARD_RATE = Fraction(22, 1000)
-_FIXED_CENTS = 25
-_TARGET = Fraction(60, 100)
-_OPERATIONS = Fraction(10, 100)
-# Worst image cost that an owner may configure independently of this book.
-_IMAGE_COST_RATIO = Fraction(*IMAGE_COST_RATIO)
 _RANK = {key: i for i, (key, _) in enumerate(_LAYOUT)}
 
 
@@ -102,12 +93,6 @@ class ModelRate(StrictRecord):
 
     def available_to(self, plan_id: PlanID) -> bool:
         return self.enabled and (plan_id in self.plan_ids if self.plan_ids else _RANK[self.min_plan] <= _RANK[plan_id])
-
-    @property
-    def cost_ratio(self) -> Fraction:
-        return max(Fraction(self.cost_input_micros, self.input_micros),
-                   Fraction(self.cost_output_micros, self.output_micros),
-                   Fraction(self.cost_cached_input_micros or 0, self.cached_input_micros or 1))
 
 
 class Bundle(StrictRecord):
@@ -198,52 +183,6 @@ def _with_plan_models(price: dict, plan_id: PlanID, selected: set[str]) -> Store
     return StoredPrice.model_validate(price) if changed else None
 
 
-def _topup_margin(price: StoredPrice, ratio: Fraction) -> bool:
-    fee = _CARD_RATE + Fraction(_FIXED_CENTS, price.topup_cents)
-    return _VAT_FACTOR * (fee + ratio) + _OPERATIONS <= 1 - _TARGET
-
-
-def image_margin(price: StoredPrice, cost: int, amount: int) -> bool:
-    # Image prices constrain the top-up. The bundle check already includes
-    # the maximum possible image cost and keeps Free on the actual text rates.
-    return 0 < cost <= amount * _IMAGE_COST_RATIO and meets_margin(price)
-
-
-def meets_margin(price: StoredPrice) -> bool:
-    """Full use of every plan on the least profitable eligible type of usage.
-
-    Use exact arithmetic even at the boundary, with no savings assumed from cache hits.
-    The minimum top-up carries the largest share of the fixed transaction fee.
-    """
-    return _covers(price, _IMAGE_COST_RATIO)
-
-
-def _published(price: StoredPrice) -> bool:
-    # Old publications were allowed to assume a 1/6 ceiling on configurable images.
-    # An upgrade never suspends those accounts. All writes, including route edits,
-    # use today's stricter ceiling. Restrict the compatibility path to old valid books.
-    return price.published and (meets_margin(price) or _covers(price, Fraction(1, 6), legacy=True))
-
-
-def _covers(price: StoredPrice, image_ratio: Fraction, *, legacy: bool = False) -> bool:
-    rates = [(m, m.cost_ratio) for m in price.models if m.enabled]
-    worst = max(ratio for _, ratio in rates)
-    if not _topup_margin(price, worst if legacy else max(worst, image_ratio)):
-        return False
-    revenue = costs = 0
-    for plan, reserve, count in zip(price.plans, (2, 10, 50, 200, 1500), (900, 60, 30, 10, 1), strict=True):
-        net = plan.price_cents / _VAT_FACTOR
-        text = worst if legacy else max((r for m, r in rates if m.available_to(plan.id)), default=Fraction(0))
-        direct = reserve + plan.credit_cents * (max(text, image_ratio) if net else text)
-        if net:
-            direct += _CARD_RATE * plan.price_cents + Fraction(_FIXED_CENTS, plan.months)
-            if direct > net * (1 - _TARGET):
-                return False
-        revenue += count * net
-        costs += count * direct
-    return costs <= revenue * (1 - _TARGET)
-
-
 def provider_pricing(rpc) -> dict[str, str]:
     """Distinguish a missing rate from a temporary catalogue outage in admin."""
     from birds.harness import models
@@ -257,7 +196,7 @@ def provider_pricing(rpc) -> dict[str, str]:
         price = StoredPrice.model_validate(result["pricing"])
     except Exception:  # noqa: BLE001 - do not expose upstream responses or prevent restoring service
         return dict.fromkeys(keys, "unavailable")
-    if not _published(price):
+    if not price.published:
         return dict.fromkeys(keys, "unpublished")
     rates = {m.id: "ready" if m.enabled else "disabled" for m in price.models}
     return {key: rates.get(rate_id(key), "missing") for key in keys}
@@ -383,8 +322,6 @@ def image_progress(rpc, uid, offer, generation):
 def register(app, *, gate, rpc, api_error, audit, configured, metering=False):
     def query(op, edit: StoredPrice | None = None):
         change = edit.model_dump(exclude_none=True) if edit is not None else {}
-        if edit is not None and edit.published and not meets_margin(edit):
-            raise api_error(422, "margin", "pricing falls below the 60% target")
         if edit is not None and edit.published and metering and configured and _drops_selected_provider(app, edit):
             raise api_error(422, "missing_provider_rate", "Keep a rate for the selected Bird35B provider.")
         result = rpc("bird_cloud_pricing", {"op": op, "p": change}, **({"timeout": 1.5} if op == "public" else {}))
@@ -402,7 +339,7 @@ def register(app, *, gate, rpc, api_error, audit, configured, metering=False):
         except ValidationError:
             raise api_error(503, "unavailable", "could not verify pricing") from None
         if op == "public":
-            if not _published(price):
+            if not price.published:
                 return {"ok": True, "pricing": None}
             return {"ok": True, "pricing": price.public_quote()}
         saved = price.model_dump(exclude_none=True)
@@ -439,8 +376,11 @@ def register(app, *, gate, rpc, api_error, audit, configured, metering=False):
 
     @app.get("/api/admin/birdcloud/pricing", include_in_schema=False)
     def admin_pricing(request: Request):
+        from .admin_images import active_rates
+
         gate(request)
         result = query("read")
+        result["image_rates"] = active_rates(app.state.image_endpoints)
         partners = [m for m in result["pricing"]["models"] if m["id"].startswith("ext-")]
         if partners:
             from . import catalogue_backend
@@ -458,10 +398,13 @@ def register(app, *, gate, rpc, api_error, audit, configured, metering=False):
 
     @app.post("/api/admin/birdcloud/pricing", include_in_schema=False)
     def edit_pricing(request: Request, body: StoredPrice):
+        from .admin_images import active_rates
+
         session = gate(request, write=True)
         ok = False
         try:
             response = query("save", body)
+            response["image_rates"] = active_rates(app.state.image_endpoints)
             ok = True
             return response
         finally:
@@ -497,7 +440,7 @@ def account_offer(rpc, uid):
         if not isinstance(raw, dict):
             return None
         price = StoredPrice.model_validate(raw["pricing"])
-        if not _published(price):
+        if not price.published:
             return None
         rank = {plan.id: i for i, plan in enumerate(price.plans)}
         plan_id = raw["plan_id"]

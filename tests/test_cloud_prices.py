@@ -1,4 +1,4 @@
-"""Price publication, cost floors and the boundary with private account plans."""
+"""Price publication, advisory margins and the boundary with private account plans."""
 import json
 import os
 from copy import deepcopy
@@ -7,7 +7,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from birds.web.cloud_pricing import StoredPrice, meets_margin
+from birds.web.cloud_pricing import StoredPrice, account_offer, provider_pricing
 from birds.web.server import create_app
 from birds.web.settings import Settings
 from tests.test_accounts import FakeSupabase, make
@@ -106,6 +106,7 @@ def test_no_database_no_made_up_prices():
 
 @pytest.mark.parametrize("changes", [
     with_rate(input_micros=0), with_rate(output_micros=-1), with_rate(output_micros=100_000_000_001),
+    with_rate(cached_input_micros=0, cost_cached_input_micros=1), {"topup_cents": 0},
     with_rate(cached_input_micros=None), with_rate(cost_cached_input_micros=3),
     with_rate(cost_cached_input_micros=3, cached_input_micros=360001), with_rate(min_plan="owner"),
     with_rate(enabled=False), with_rate(label=""), with_rate(label="GPT-OSS 120B"), with_rate(label="<img>"),
@@ -136,58 +137,49 @@ def test_incomplete_or_stale_response_is_never_success(env):
         assert resp.status_code == 503 and "not for sale" not in resp.text
 
 
-@pytest.mark.parametrize("field,threshold", [("input_micros", 337079), ("output_micros", 2022472)])
-def test_exact_floor_even_for_a_pure_input_or_output_workload(env, field, threshold):
-    c, db = env
-    signed(c)
-    change = {**INITIAL, **with_rate(**{field: threshold-1}), "published": True}
-    rejected = c.post(ADMIN, json=change, headers=WRITE)
-    assert rejected.status_code == 422 and rejected.json()["detail"]["code"] == "margin"
-    assert db.calls == []
-    assert c.post(ADMIN, json={**change, "published": False}, headers=WRITE).status_code == 200
-    assert c.get(PUBLIC).json()["pricing"] is None
-    assert c.post(ADMIN, json={**change, "version": 3, **with_rate(**{field: threshold})}, headers=WRITE).status_code == 200
-    assert c.get(ADMIN).json()["pricing"]["models"][0][field] == threshold
-    assert field not in c.get(PUBLIC).text
-
-
-def test_paid_image_allowance_cannot_be_subsidised_by_higher_text_markups(env):
+def test_below_cost_rates_publish_and_apply_without_mutating_the_book(env):
     c, db = env
     signed(c)
     data = deepcopy(INITIAL)
-    data["published"] = True
-    data["models"][0].update(input_micros=720000, output_micros=4320000)
-    # Text costs 1/12, both generation and editing may cost 0.178 euro per credit.
-    for cents in (170, 108):
-        data["plans"][1]["credit_cents"] = cents
-        response = c.post(ADMIN, json=data, headers=WRITE)
-        assert response.status_code == 422 and response.json()["detail"]["code"] == "margin"
-    assert db.calls == []
-    data["plans"][1]["credit_cents"] = 107
-    assert c.post(ADMIN, json=data, headers=WRITE).status_code == 200
-    data["plans"][1]["credit_cents"] = 43
-    # Free accounts cannot generate images. Use the actual text ratio for them.
-    data["plans"][0]["credit_cents"] = 31
-    assert meets_margin(StoredPrice.model_validate(data))
-    data["plans"][0]["credit_cents"] = 32
-    assert not meets_margin(StoredPrice.model_validate(data))
+    data.update(published=True, topup_cents=1)
+    data["models"][0].update(input_micros=2, output_micros=1, cached_input_micros=1,
+                              cost_cached_input_micros=3_000)
+    data["plans"][0]["credit_cents"] = 1_000
+    data["plans"][1].update(price_cents=1, credit_cents=10_000)
+    saved = c.post(ADMIN, json=data, headers=WRITE)
+    assert saved.status_code == 200 and db.calls.count("save") == 1
+    expected = data | {"version": data["version"] + 1}
+    assert saved.json()["pricing"] == db.price == expected
+    assert c.get(ADMIN).json()["pricing"] == expected
+    public = c.get(PUBLIC)
+    assert public.json()["pricing"]["plans"][1]["price_cents"] == 1
+    assert "micros" not in public.text and "credit_cents" not in public.text
+
+    def rpc(name, args, **_):
+        if name == "bird_cloud_pricing":
+            return {"ok": True, "pricing": db.price}
+        assert name == "bird_cloud_usage" and args["op"] == "offer"
+        return {"ok": True, "offer": {"pricing": db.price, "plan_id": "essential", "month": "2026-12",
+                                        "included_micros": 100_000_000, "remaining_micros": 1}}
+
+    assert provider_pricing(rpc)["bird-35b"] == "ready"
+    offer = account_offer(rpc, "test")
+    assert offer["remaining_micros"] == 1 and offer["rates"]["bird35"] == data["models"][0]
+    assert db.price == expected
 
 
-def test_free_cost_and_small_recharges_are_not_funded_by_another_offer(env):
+@pytest.mark.parametrize("index", range(5))
+def test_no_account_mix_or_bundle_margin_blocks_an_individual_plan(env, index):
     c, db = env
     signed(c)
-    for index in range(5):
-        data = deepcopy(INITIAL)
-        data["plans"][index]["credit_cents"] = [30, 116, 504, 2412, 9531][index]
-        data["published"] = True
-        assert not meets_margin(StoredPrice.model_validate(data))
-        assert c.post(ADMIN, json=data, headers=WRITE).status_code == 422
-    assert c.post(ADMIN, json={**INITIAL, "topup_cents": 100, "published": True}, headers=WRITE).status_code == 422
-    db.price.update(data)
-    assert c.get(PUBLIC).json()["pricing"] is None
-    data.pop("plans")
-    assert c.post(ADMIN, json=data, headers=WRITE).status_code == 422
-    assert "save" not in db.calls
+    data = deepcopy(INITIAL)
+    data["plans"][index]["credit_cents"] = 10_000_000
+    data["published"] = True
+    assert c.post(ADMIN, json=data, headers=WRITE).status_code == 200
+    assert db.price["plans"] == data["plans"] and c.get(PUBLIC).json()["pricing"]
+    data["plans"][index]["credit_cents"] = 0
+    assert c.post(ADMIN, json=data | {"version": 3}, headers=WRITE).status_code == 422
+    assert db.calls.count("save") == 1
 
 
 @pytest.mark.skipif(not os.getenv("BIRD_TEST_PG"), reason="requires disposable PostgreSQL")
@@ -219,21 +211,22 @@ def test_real_storage_contract_in_rollback():
             "ok": False, "code": "invalid"}
 
 
-def test_any_model_can_block_publication_but_disabled_rates_are_private(env):
+def test_selling_below_margin_does_not_hide_enabled_models_or_expose_disabled_rates(env):
     c, db = env
     signed(c)
     data = deepcopy(INITIAL)
     data.update(published=True)
     data["models"].append({**data["models"][0], "id": "custom", "label": "Externe",
                            "cost_output_micros": 1_000_000})
-    assert c.post(ADMIN, json=data, headers=WRITE).status_code == 422
-    assert "save" not in db.calls
-    data["models"][-1]["enabled"] = False
     assert c.post(ADMIN, json=data, headers=WRITE).status_code == 200
+    assert c.get(PUBLIC).json()["pricing"]["models"][-1]["label"] == "Externe"
+    data["models"][-1]["enabled"] = False
+    assert c.post(ADMIN, json={**data, "version": 3}, headers=WRITE).status_code == 200
     public = c.get(PUBLIC)
     assert "custom" not in public.text and "cost_" not in public.text and "enabled" not in public.text
     data["models"][-1].update(enabled=True, output_micros=6_000_000)
-    assert c.post(ADMIN, json={**data, "version": 3}, headers=WRITE).status_code == 200
+    assert c.post(ADMIN, json={**data, "version": 4}, headers=WRITE).status_code == 200
+    assert db.calls.count("save") == 3
     assert c.get(PUBLIC).json()["pricing"]["models"][-1]["label"] == "Externe"
 
 
@@ -296,33 +289,55 @@ def test_provider_switch_uses_its_own_published_rate_and_allows_recovery():
     assert db.models_enabled == []
 
 
-def test_per_plan_exposure_and_exact_image_ceiling():
-    from birds.web.cloud_pricing import image_margin
-
-    data = deepcopy(INITIAL)
-    data["models"][0].update(input_micros=720000, output_micros=4320000)
-    # A model limited to Max must not inflate the cost of the other 1,000 accounts.
-    data["models"][1].update(min_plan="max", plan_ids=["max"], input_micros=210000)
-    data["plans"][0]["credit_cents"] = 31
-    book = StoredPrice.model_validate(data)
-    assert meets_margin(book)
-    assert image_margin(book, 20_000, 112_360)
-    assert not image_margin(book, 20_000, 112_359)
-    assert image_margin(book, 89, 500)
-    assert not image_margin(book, 89, 499)
-    data["models"][1].update(min_plan="free", plan_ids=["free", "max"])
-    assert not meets_margin(StoredPrice.model_validate(data))
-
-
-def test_topup_includes_image_risk_and_old_books_remain_readable(env):
+@pytest.mark.parametrize("topup", [1, 499, 500])
+def test_existing_published_prices_are_read_and_saved_verbatim(env, topup):
     c, db = env
     signed(c)
-    data = deepcopy(INITIAL)
-    data.update(topup_cents=499, published=True)
-    # The previously valid price book stays readable but can't be re-published
-    # until both the text and the independently configurable image rates are covered.
-    db.price.update(data)
+    data = dict(INITIAL, topup_cents=topup, published=True)
+    db.price.update(deepcopy(data))
     assert c.get(PUBLIC).json()["pricing"]
-    assert c.post(ADMIN, json=data, headers=WRITE).status_code == 422
-    data["topup_cents"] = 500
+    assert c.get(ADMIN).json()["pricing"] == db.price == data
+    assert "save" not in db.calls
     assert c.post(ADMIN, json=data, headers=WRITE).status_code == 200
+    assert db.price == data | {"version": 3}
+
+
+def test_advisory_image_rates_are_admin_only_read_only_and_operation_specific(env, monkeypatch):
+    from birds.harness import imagegen as ig
+
+    c, db = env
+    signed(c)
+    monkeypatch.delenv("BIRD_IMAGE", raising=False)
+    monkeypatch.setattr(ig, "key_of", lambda *_: "secret-image-test-key")
+    rows = [ig.BUILTIN.public()]
+    calls = []
+
+    def store(name, args):
+        calls.append((name, args))
+        if not rows:
+            raise TimeoutError("do not expose backend details")
+        return {"endpoints": deepcopy(rows)}
+
+    c.app.state.image_endpoints.attach(store)
+    default = [dict(cost_micros=20_000, price_micros=120_000), dict(cost_micros=30_000, price_micros=180_000)]
+    assert c.get(ADMIN).json()["image_rates"] == default
+    assert rows == [ig.BUILTIN.public()]
+    rows[0].update(cost_micros=40_000, price_micros=1)
+    saved = c.post(ADMIN, json=dict(INITIAL, published=True), headers=WRITE)
+    assert saved.json()["image_rates"] == [dict(cost_micros=40_000, price_micros=1), default[1]]
+    assert "image_rates" not in db.price and "image_rates" not in c.get(PUBLIC).text
+    assert "secret-image-test-key" not in saved.text and ig.HF_ROUTER not in saved.text
+    rows[0].update(model="other/model")
+    assert c.get(ADMIN).json()["image_rates"] == [dict(cost_micros=40_000, price_micros=1)]
+    rows[0].update(kind="openai_images", key_env="BIRD_IMAGE_ALT", base_url="https://example.org/v1", provider="")
+    assert c.get(ADMIN).json()["image_rates"] is None  # edit is available but unpriced
+    rows[0].update(edit_cost_micros=45_000, edit_price_micros=13)
+    assert c.get(ADMIN).json()["image_rates"] == [
+        dict(cost_micros=40_000, price_micros=1), dict(cost_micros=45_000, price_micros=13)]
+    rows[0]["enabled"] = False
+    assert c.get(ADMIN).json()["image_rates"] == []
+    rows.clear()
+    response = c.get(ADMIN)
+    assert response.status_code == 200 and response.json()["image_rates"] is None
+    assert response.json()["pricing"] == db.price and "backend details" not in response.text
+    assert all(call == ("bird_image_endpoints", {"op": "get", "value": None}) for call in calls)

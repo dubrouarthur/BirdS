@@ -30,7 +30,7 @@ Ids, stable for a given file (they always name the file AS READ, whatever is ins
 
 Operations (``OP_SCHEMA``): set_text, set_value (a cell, or a range filled down from a formula), insert_after,
 delete, replace_text (everywhere or under an id, run by run: the formatting stays), add_slide, move_slide, add_rows,
-set_theme, add_chart, add_sheet, set_format, format_text (bold / italic / alignment of a paragraph or a shape). An unknown id or a wrong operation is refused by name, never guessed; the result must open
+set_theme, add_chart, insert_chart, add_sheet, set_format, format_text (bold / italic / alignment of a paragraph or a shape). An unknown id or a wrong operation is refused by name, never guessed; the result must open
 again or nothing is returned. Pure, no network: the reading side of a file the person attached, and the writing
 side of the model's operations, in the harness (never code the model wrote: that is officecode.py)."""
 
@@ -43,6 +43,8 @@ import io
 import re
 import sys
 import zipfile
+
+from birds.canvas import excel_charts, office_chart_insert, tokens
 
 MAX_ITEMS = 6000  # items of one file kept in memory (a 5 000-row sheet is read by pages, never whole in a prompt)
 MAX_LINES = 400  # lines of one page of the map
@@ -59,9 +61,9 @@ HEX_RE = re.compile(r"^#?([0-9A-Fa-f]{6})$")
 THEME_SLOTS = ("dk1", "lt1", "dk2", "lt2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6",
                "hlink", "folHlink")  # fmt: skip
 OPS = ("set_text", "set_value", "insert_after", "insert_image", "delete", "replace_text", "add_slide", "add_rows", "set_theme",
-       "add_chart", "add_sheet", "set_format", "move_slide", "format_text")  # fmt: skip
+       "add_chart", "insert_chart", "add_sheet", "set_format", "move_slide", "format_text")  # fmt: skip
 ALIGNS = ("left", "center", "right", "justify")
-LOOKS = ("corporate", "modern", "warm", "forest", "night")  # the looks of the decks Bird makes (tokens.PRESETS)
+LOOKS = tokens.BASES
 MAX_FORMAT = 60
 # an Excel number format as the file stores it: « 0.0% », « #,##0 € », « 0.00 », « dd/mm/yyyy »
 FORMAT_RE = re.compile(r"""^(?=.*[0#?@dmyhsDMYHS])[0-9#?.,% €$£¥"'+()/:;\[\]A-Za-z_*@\\ -]{1,60}$""")
@@ -89,7 +91,13 @@ OP_SCHEMA = {
                            "items": {"type": "array", "maxItems": 60, "items": _CELL_VALUE}},
                   "colors": {"type": "object", "additionalProperties": {"type": "string", "maxLength": 7}},
                   "background": {"type": "string", "maxLength": 7},
-                  "chart": {"enum": ["bar", "line", "pie"]},
+                  "chart": {"enum": list(excel_charts.KINDS)},
+                  "kind": {"enum": list(office_chart_insert.KINDS)},
+                  "table": {"type": "string", "maxLength": 80},
+                  "columns": {"type": "array", "minItems": 2, "maxItems": 5,
+                              "items": {"type": "integer", "minimum": 1, "maximum": 60}},
+                  "first_row": {"type": "integer", "minimum": 2, "maximum": 9999},
+                  "last_row": {"type": "integer", "minimum": 2, "maximum": 9999},
                   "categories": {"type": "string", "maxLength": 80},
                   "values": {"type": "string", "maxLength": 240},
                   "format": {"type": "string", "minLength": 1, "maxLength": MAX_FORMAT},
@@ -103,6 +111,7 @@ OP_SCHEMA = {
 _NEEDS = {"set_text": ("id", "text"), "set_value": ("id", "value"), "insert_after": ("id", "text"), "delete": ("id",),
           "insert_image": ("id", "image"), "replace_text": ("find", "replace"), "add_slide": ("title",), "add_rows": ("id", "rows"),
           "set_theme": (), "add_chart": ("id", "values"), "add_sheet": ("id",),
+          "insert_chart": ("id", "table", "kind", "title"),
           "set_format": ("id", "format"), "move_slide": ("id", "position"), "format_text": ("id",)}  # fmt: skip
 
 
@@ -159,10 +168,15 @@ def _docx_marker(p, style: str) -> str:
     return "- " if ppr is not None and ppr.numPr is not None else ""
 
 
-def _docx_pictures(p) -> list[str]:
+def _docx_pictures(p, *, charts=None) -> list[str]:
+    """By default guard every drawing against plain-text overwrite. Distinguish charts for the readable map."""
     out = []
     for el in p._p.iter():
         if el.tag.endswith("}docPr") and any(x.tag.endswith("}drawing") for x in el.iterancestors()):
+            if charts is not None:
+                is_chart = any(x.tag.endswith("}chart") for x in el.getparent().iter())
+                if is_chart != charts:
+                    continue
             out.append(el.get("descr") or el.get("name") or "")
     return out
 
@@ -236,9 +250,10 @@ def _docx_items(data: bytes) -> list[dict]:
                 style = obj.style
                 styles[key] = (style.name, style.paragraph_format.alignment) if style is not None else ("", None)
             name, alignment = styles[key]
-            pics = _docx_pictures(obj)
+            pics = _docx_pictures(obj, charts=False)
             items.append({"id": f"p{n}", "type": "paragraph", "style": name,
                           "text": obj.text, "marker": _docx_marker(obj, name), "pictures": pics,
+                          "charts": _docx_pictures(obj, charts=True),
                           "page_break": _has_page_break(obj), "look": _docx_look(obj, alignment)})  # fmt: skip
         else:
             rows = list(obj.rows)
@@ -706,6 +721,7 @@ def _line(it: dict) -> str | None:
         return f"[{i}] sheet {it['range']}, {it.get('formulas', 0)} formula(s){extra}" + it.get("axis", "")
     if t == "paragraph":
         pics = "".join(f" [picture: {_short(a, 60) or 'no alt text'}]" for a in it.get("pictures") or [])
+        pics += "".join(f" [chart: {_short(a, 60) or 'untitled'}]" for a in it.get("charts") or [])
         if not it["text"].strip() and not pics:
             return f"[{i}] page break" if it.get("page_break") else None
         style = ", ".join(x for x in (it.get("style"), it.get("look")) if x)
@@ -951,6 +967,11 @@ def check_ops(ops) -> list[str]:
             bad.append(f"operation {i + 1}: only op / id / text / value and the fields of {op['op']}")
         elif missing:
             bad.append(f"operation {i + 1}: {op['op']} needs {' and '.join(missing)}")
+        elif op["op"] == "add_chart" and op.get("chart", "bar") not in excel_charts.KINDS:
+            bad.append(f"operation {i + 1}: add_chart chart is one of {' | '.join(excel_charts.KINDS)}")
+        elif op["op"] == "insert_chart":
+            if reason := office_chart_insert.issue(op):
+                bad.append(f"operation {i + 1}: insert_chart {reason}")
         elif op["op"] in ("set_text", "insert_after") and not isinstance(op.get("text"), str):
             bad.append(f"operation {i + 1}: {op['op']} needs a text")
         elif op["op"] == "insert_image" and (
@@ -993,8 +1014,8 @@ def _wrong(op: dict, kind: str, log: list[str]) -> None:
                if op["op"] in _FOR[kind] else f"refused {op['op']}: not an operation for a .{kind} file")  # fmt: skip
 
 
-_FOR = {"docx": {"set_text", "insert_after", "insert_image", "delete", "replace_text", "add_rows", "set_theme", "format_text"},
-        "pptx": {"set_text", "delete", "replace_text", "add_slide", "add_rows", "set_theme", "move_slide", "insert_image",
+_FOR = {"docx": {"set_text", "insert_after", "insert_image", "insert_chart", "delete", "replace_text", "add_rows", "set_theme", "format_text"},
+        "pptx": {"set_text", "delete", "replace_text", "add_slide", "insert_chart", "add_rows", "set_theme", "move_slide", "insert_image",
                  "format_text"},
         "xlsx": {"set_value", "set_text", "replace_text", "add_rows", "set_theme", "add_chart", "add_sheet",
                  "set_format"}}  # fmt: skip
@@ -1268,6 +1289,7 @@ def _apply_docx(data: bytes, ops: list[dict], log: list[str], images=None) -> by
     from docx.text.paragraph import Paragraph
 
     d = Document(io.BytesIO(data))
+    inserted = []
     paras, tables = {}, {}
     heads = dict(_docx_head_paragraphs(d))
     for what, n, obj in _docx_body(d):  # ids refer to the file as read, whatever is inserted or deleted meanwhile
@@ -1286,7 +1308,25 @@ def _apply_docx(data: bytes, ops: list[dict], log: list[str], images=None) -> by
             if target is None:
                 _wrong(op, "docx", log)
                 continue
-        if name == "insert_image":
+        if name == "insert_chart":
+            anchor = paras.get(int(m.group(1))) if m else table if c and c.group(2) is None else None
+            if anchor is None or anchor._element.getparent() is None:
+                _wrong(op, "docx", log)
+                continue
+            src = re.fullmatch(r"t(\d+)", op["table"])
+            original = tables.get(int(src[1])) if src else None
+            if original is None or original._element.getparent() is None:
+                log.append(f"refused insert_chart on {oid}: read_file gives source table ids such as t1")
+                continue
+            try:
+                plot = office_chart_insert.read(original, op)
+            except ValueError as exc:
+                log.append(f"refused insert_chart on {oid}: {exc}")
+                continue
+            tails[oid] = office_chart_insert.word(d, tails.get(oid, anchor._element), plot)
+            inserted.append(plot)
+            log.append(f"insert_chart {plot.kind} after {oid} from {op['table']}: {len(plot.categories)} categories")
+        elif name == "insert_image":
             anchor = paras.get(int(m.group(1))) if m else table if c and c.group(2) is None else None
             if anchor is None or anchor._element.getparent() is None:
                 _wrong(op, "docx", log)
@@ -1395,6 +1435,8 @@ def _apply_docx(data: bytes, ops: list[dict], log: list[str], images=None) -> by
             _wrong(op, "docx", log)
     out = io.BytesIO()
     d.save(out)
+    if inserted:
+        office_chart_insert.verify(data, out.getvalue(), inserted)
     return out.getvalue()
 
 
@@ -1576,6 +1618,7 @@ def _apply_pptx(data: bytes, ops: list[dict], log: list[str], images=None) -> by
 
     prs = Presentation(io.BytesIO(data))
     slides = list(prs.slides)
+    inserted = []
     structural = any(op["op"] in ("add_slide", "move_slide")
                      or (op["op"] == "delete" and re.fullmatch(r"s\d+", op["id"])) for op in ops)
     themed = structural and (prs.slide_width, prs.slide_height) == (office_deck._W, office_deck._H)
@@ -1629,6 +1672,28 @@ def _apply_pptx(data: bytes, ops: list[dict], log: list[str], images=None) -> by
             media = (images or {}).get(op["image"])
             reason = pptx_style.insert_picture(s, prs.slide_width, prs.slide_height, media, op.get("text", ""))
             log.append(f"refused insert_image on {oid}: {reason}" if reason else f"insert_image {oid}")
+            continue
+        if name == "insert_chart" and part is None:
+            src = re.fullmatch(r"s(\d+)\.(\d+)", op["table"])
+            source = slides[int(src[1]) - 1] if src and 1 <= int(src[1]) <= len(slides) else None
+            shape = _find_shape(source, int(src[2])) if source is not None and id(source) not in gone else None
+            if shape is None or not shape.has_table:
+                log.append(f"refused insert_chart on {oid}: read_file gives source table ids such as s2.3")
+                continue
+            try:
+                plot = office_chart_insert.read(shape.table, op)
+            except ValueError as exc:
+                log.append(f"refused insert_chart on {oid}: {exc}")
+                continue
+            office_chart_insert.powerpoint(prs, s, plot)
+            ordered = prs.slides._sldIdLst
+            element, key = ordered[-1], by_id[id(s)]
+            ordered.remove(element)
+            tails.get(key, key).addnext(element)
+            tails[key] = element
+            inserted.append(plot)
+            log.append(f"insert_chart {plot.kind} on new slide after {oid} from {op['table']}: "
+                       f"{len(plot.categories)} categories")
             continue
         if name == "move_slide" and part is None:
             lst = prs.slides._sldIdLst
@@ -1734,12 +1799,12 @@ def _apply_pptx(data: bytes, ops: list[dict], log: list[str], images=None) -> by
         office_deck.renumber(prs)
     out = io.BytesIO()
     prs.save(out)
+    if inserted:
+        office_chart_insert.verify(data, out.getvalue(), inserted)
     return out.getvalue()
 
 
 def _palettes() -> dict[str, dict[str, str]]:
-    from birds.canvas import tokens
-
     return {k: tokens.office_c(tokens.resolve({"base": k})[0]) for k in LOOKS}
 
 
@@ -1754,13 +1819,24 @@ def _slide_colours(prs) -> dict[str, int]:
 def bird_look(prs) -> str:
     """The look of a deck Bird made (make_slides paints its slides with one palette of ``LOOKS``), read from the
     colours its slides use: '' for any other deck (the person's own template is never taken for one of Bird's)."""
+    if prs.core_properties.author == "Bird":
+        from collections import Counter
+
+        from birds.canvas import deck_theme
+
+        counts = Counter()
+        for slide in prs.slides:
+            counts.update(deck_theme.colours(slide._element))
+        return deck_theme.identify(counts)
     used = _slide_colours(prs)
     if not used:
         return ""
     plain = {"FFFFFF", "000000"}
     scores = []
     for name, pal in _palettes().items():
-        mine = {v.upper() for k, v in pal.items() if k != "CHART"} - plain
+        # A canvas deck uses the slide palette, a make_slides deck the Office palette.
+        mine = ({v.upper() for k, v in pal.items() if k != "CHART"}
+                | set(tokens.PRESETS[name]["deck"].values())) - plain
         scores.append((sum(n for c, n in used.items() if c in mine), name))
     scores.sort(reverse=True)
     total = sum(n for c, n in used.items() if c not in plain)
@@ -1783,6 +1859,16 @@ def _recolour(prs, new: str, log: list[str]) -> None:
     if old == new:
         log.append(f"refused set_theme theme={new}: the deck already has this look")
         return
+    if prs.core_properties.author == "Bird":
+        from birds.canvas import deck_theme
+
+        n = sum(deck_theme.repaint(part._element, old, new) for part in prs.part.package.iter_parts()
+                if str(part.partname).startswith(("/ppt/slides/slide", "/ppt/charts/chart"))
+                and hasattr(part, "_element"))
+        if not n or bird_look(prs) != new:
+            raise ValueError("unverified theme")
+        log.append(f"set_theme theme {old} -> {new}: {n} colour(s) of the slides and charts painted again")
+        return
     pals = _palettes()
     a, b = pals[old], pals[new]
     swap: dict[str, str] = {}
@@ -1803,7 +1889,7 @@ def _recolour(prs, new: str, log: list[str]) -> None:
             if v in swap and swap[v] != v:
                 el.set("val", swap[v])
                 n += 1
-        if old == "warm":  # its titles are in Georgia, the other looks' in Calibri (deck_pptx.HEAD_FONT)
+        if tokens.PRESETS[old]["head_font"] == "Georgia" and tokens.PRESETS[new]["head_font"] != "Georgia":
             for latin in part._element.iter("{http://schemas.openxmlformats.org/drawingml/2006/main}latin"):
                 if latin.get("typeface") == "Georgia":
                     latin.set("typeface", "Calibri")
@@ -2186,6 +2272,23 @@ def _xlsx_chart(wb, ws, anchor: str, op: dict, log: list[str]) -> None:
                    "is one range (« Ventes!B1:E13 », one series per column) or several separated by commas, "
                    f"`categories` one range (« Ventes!A2:A13 »); sheets: {', '.join(wb.sheetnames)}")  # fmt: skip
         return
+    if kind not in ("bar", "line", "pie"):
+        from birds.canvas.birdsheet import BookError
+
+        try:
+            if ignored:
+                raise BookError("include only valid ranges")
+            chart = excel_charts.from_ranges(kind, spans, cats, str(op.get("title") or ""))
+        except BookError as exc:
+            log.append(f"refused add_chart at {op['id']}: {exc}")
+            return
+        fmt = number_format(op["format"]) if op.get("format") is not None else None
+        if fmt and kind not in ("donut", "doughnut") and not kind.startswith("percent_"):
+            chart.y_axis.numFmt = fmt
+        ws.add_chart(chart, anchor)
+        log.append(f"add_chart {kind} at {op['id']}: {', '.join(parts)}"
+                   + (f"; categories {a1(*cats)}" if cats else ""))
+        return
     series, auto = [], None  # [(sheet, column, first data row, last data row, header cell or None)]
     for sh, c1, r1, c2, r2 in spans:
         r2 = min(r2, max(sh.max_row, r1))
@@ -2265,6 +2368,11 @@ def apply(data: bytes, name: str, ops, *, images=None, formula_checks=None) -> t
         return None, ["not a .docx, .pptx or .xlsx file"]
     if not isinstance(ops, list) or len(ops) > OP_SCHEMA["maxItems"]:
         return None, check_ops(ops)
+    if any(isinstance(op, dict) and op.get("op") == "insert_chart" for op in ops):
+        # A chart is a snapshot. A combined edit could silently change its source
+        # table in the same version, or remove the anchor while it is being used.
+        if len(ops) > 8 or any(not isinstance(op, dict) or op.get("op") != "insert_chart" for op in ops):
+            return None, ["insert_chart: use a separate call with up to 8 charts, after editing the table"]
     # a malformed operation is refused by its number and its reason, the well-formed ones are applied (nothing is
     # given back only when none is well formed)
     bad = {i: check_ops([op])[0].replace("operation 1:", f"operation {i + 1}:", 1) for i, op in enumerate(ops)
@@ -2326,7 +2434,8 @@ def facts(data: bytes, name: str) -> dict:
         from docx import Document
 
         d = Document(io.BytesIO(data))
-        return {"paragraphs": sum(1 for it in items if it["type"] == "paragraph" and it["text"].strip()),
+        charts = len(d.element.body.xpath(".//c:chart"))
+        return {"charts": charts, "paragraphs": sum(1 for it in items if it["type"] == "paragraph" and it["text"].strip()),
                 "tables": types.count("table"), "pictures": sum(len(it.get("pictures") or []) for it in items),
                 "headers": types.count("header"), "footers": types.count("footer"), "media": media,
                 "sections": len(d.sections), "styles": len(d.styles),
@@ -2373,6 +2482,8 @@ def report(before: bytes, after: bytes, name: str, log: list[str] | None = None,
         for item in a + b:
             if item.get("pictures") and not item.get("text"):
                 item.update(type="picture", text=", ".join(item["pictures"]))
+            elif item.get("charts") and not item.get("text"):
+                item.update(type="chart", text=", ".join(item["charts"]))
     sa, sb = [_sig(x) for x in a], [_sig(x) for x in b]
     changes: list[dict] = []
     counts = {"changed": 0, "added": 0, "removed": 0}

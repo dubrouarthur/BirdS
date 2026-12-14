@@ -1,14 +1,9 @@
-// Preview of the publishing rule in birds/web/cloud_pricing.py. Decide against
-// exact integer ratios even when a value below the target displays as 60.00%.
+// Gross margin is a guide. Only the data format determines validity.
 const valid = (n, max) => Number.isSafeInteger(n) && n > 0 && n <= max;
 const baseRates = ["input_micros", "output_micros", "cost_input_micros", "cost_output_micros"];
 export const cacheRates = ["cached_input_micros", "cost_cached_input_micros"];
 export const modelRates = [...baseRates, ...cacheRates];
 const plansByTier = ["free", "essential", "plus", "pro", "max"];
-// Bound shared by image generation and retouching. The provider may change
-// independently of this price book, so reserve the full permitted cost.
-export const IMAGE_COST = 89n, IMAGE_DEBIT = 500n;
-
 export function includedOnPlan(book, model, plan) {
   const index = id => book.plans.findIndex(p => p.id === id);
   const start = index(model.min_plan ?? "free");
@@ -16,15 +11,15 @@ export function includedOnPlan(book, model, plan) {
     (model.plan_ids ? model.plan_ids.includes(plan) : start >= 0 && index(plan) >= start);
 }
 
-// Target in basis points. The supplier can use (90% - target) / 1.20 of
-// gross revenue, minus the 2.2% fee and 25 cents per minimum top-up.
-export function saleFloor(cost, topup, target = 6000) {
-  if (!valid(cost, 1e11) || !valid(topup, 1e7) || !valid(target, 10000) || target < 6000) return NaN;
-  const available = (9000 - target - 264) * topup - 300000;
-  if (available <= 0) return Infinity;
-  const d = BigInt(available);
-  return Number((BigInt(cost) * 12000n * BigInt(topup) + d - 1n) / d);
+// Basis points of revenue excluding VAT. Round the suggestion up once,
+// to the next microcredit. One credit buys €1 incl. 20% VAT on top-ups.
+export function suggestedDebit(cost, target = 6000) {
+  if (!valid(cost, 1e11) || !Number.isInteger(target) || target < 0 || target >= 10000) return NaN;
+  const d = BigInt(10000 - target);
+  return Number((BigInt(cost) * 12000n + d - 1n) / d);
 }
+
+export const minimumImageDebit = cost => valid(cost, 1e8) ? suggestedDebit(cost) : NaN;
 
 export function modelProblem(model) {
   if (!model || typeof model.id !== "string" || !/^[a-z][a-z0-9-]{0,47}$/.test(model.id)) return "id";
@@ -62,95 +57,44 @@ export function modelProblem(model) {
   return null;
 }
 
-export function cloudMargin(pricing) {
+export function cloudMargin(pricing, imageRates, excluded = new Set()) {
   const { models, topup_cents: topup, plans } = pricing || {};
   if (!Array.isArray(plans) || plans.length !== plansByTier.length || !valid(topup, 1e7) || !Array.isArray(models) ||
       !models.length || models.length > 32 || models.some(modelProblem)) return null;
   const ids = new Set(models.map(m => m.id));
   const labels = new Set(models.map(m => m.label.toLowerCase()));
   if (!ids.has("bird35") || ids.size !== models.length || labels.size !== models.length) return null;
-  const floor = cost => saleFloor(cost, topup);
-  const margin = (cost, rate) => .90 - 1.20 * (.022 + 25 / topup + cost / rate);
   for (const [i, plan] of plans.entries()) {
     if (!plan || plan.id !== plansByTier[i] ||
         plan.months !== (i === 1 ? 12 : 1) || !valid(plan.credit_cents, 1e7) ||
         (i === 0 ? plan.price_cents !== 0 : !valid(plan.price_cents, 1e7))) return null;
   }
-  const worst = plans.map(p => ({ id:p.id, cost:0n, price:1n, image:false }));
   const estimates = models.map(m => {
-    const minInput = floor(m.cost_input_micros), minOutput = floor(m.cost_output_micros);
-    const minCache = m.cached_input_micros ? floor(m.cost_cached_input_micros) : null;
-    if (m.enabled) {
-      for (const key of ["input_micros", "output_micros", "cached_input_micros"]) {
-        if (m[key] === undefined) continue;
-        const cost = BigInt(m["cost_" + key]), price = BigInt(m[key]);
-        for (const r of worst) {
-          if (cost * r.price > r.cost * price && includedOnPlan(pricing, m, r.id)) {
-            r.cost = cost;
-            r.price = price;
-          }
-        }
-      }
-    }
-    return { id: m.id, enabled: m.enabled, minInput, minOutput, minCache,
-      ok: m.input_micros >= minInput && m.output_micros >= minOutput && (minCache === null || m.cached_input_micros >= minCache),
-      cached: minCache === null ? null : margin(m.cost_cached_input_micros, m.cached_input_micros),
-      input: margin(m.cost_input_micros, m.input_micros), output: margin(m.cost_output_micros, m.output_micros) };
+    const gross = key => m[key] ? unitEconomics(m["cost_" + key], m[key]).grossMargin : null;
+    return { input:gross("input_micros"), output:gross("output_micros"), cached:gross("cached_input_micros") };
   });
-  const active = estimates.filter(m => m.enabled);
-  const imageOk = Number(IMAGE_DEBIT) >= floor(Number(IMAGE_COST));
-  for (const r of worst) {
-    r.textCost = Number(r.cost) / Number(r.price);
-    if (r.id !== "free" && IMAGE_COST * r.price > IMAGE_DEBIT * r.cost)
-      Object.assign(r, {cost:IMAGE_COST, price:IMAGE_DEBIT, image:true});
-  }
-  // Only five denominators; keep the portfolio comparison exact as well.
-  const denominator = worst.reduce((d, r) => d * r.price, 1n);
-  let revenues = 0n, costs = 0n, ok = imageOk && active.every(m => m.ok);
-  const bundles = [], breakdown = {};
-  // The exact amounts below are scaled annual costs. Convert to euros per
-  // account per month for display only, after computing the publication rule.
-  const monthly = value => Number(value) / Number(1_200_000n * denominator);
-  for (const [i, plan] of plans.entries()) {
-    // Annual amounts in thousandths of a cent, scaled by the same denominator.
-    // 1 credit = €1 incl. VAT. All credits spent at the worst active purchase/sale ratio.
-    const revenue = BigInt(plan.price_cents * 10000) * denominator;
-    const fee = i === 0 ? 0n : BigInt(264 * plan.price_cents + 25000 * (12 / plan.months)) * denominator;
-    const reserve = BigInt([2, 10, 50, 200, 1500][i] * 12000) * denominator;
-    const r = worst[i];
-    const ratio = r.cost * (denominator / r.price);
-    const inference = BigInt(plan.credit_cents * 12000) * ratio;
-    const cost = fee + reserve + inference;
-    const n = [900n, 60n, 30n, 10n, 1n][i];
-    revenues += revenue * n;
-    costs += cost * n;
-    const margin = revenue ? 1 - Number(cost) / Number(revenue) : null;
-    const belowTarget = i > 0 && cost * 5n > revenue * 2n;
-    if (i > 0) {
-      bundles.push(margin);
-      if (belowTarget) ok = false;
-    }
-    const net = monthly(revenue), credits = plan.credit_cents / 100;
-    const textInference = credits * r.textCost;
+  const imageKnown = Array.isArray(imageRates) && imageRates.every(r =>
+    valid(r?.cost_micros, 1e8) && valid(r?.price_micros, 1e8));
+  const images = imageKnown ? imageRates.map(r => r.cost_micros / r.price_micros) : [];
+  const breakdown = {};
+  for (const plan of plans) {
+    const available = models.filter(m => includedOnPlan(pricing, m, plan.id));
+    const text = available.flatMap(m => ["input_micros","output_micros","cached_input_micros"]
+      .filter(k => m[k]).map(k => m["cost_" + k] / m[k]));
+    const withImages = plan.id !== "free" && !excluded.has(plan.id);
+    // One shared allowance. Full use at the highest cost per credit, never
+    // a full text budget PLUS a full image budget. No assumed subscriber mix.
+    const costPerCredit = Math.max(0, ...text, ...(withImages ? images : []));
+    const credits = plan.credit_cents / 100, gross = plan.price_cents / 100;
+    const net = gross / 1.2, inference = credits * costPerCredit;
     breakdown[plan.id] = {
-      gross: plan.price_cents / 100, net, credits,
-      fee: monthly(fee), reserve: monthly(reserve), inference: monthly(inference),
-      costPerCredit: Number(r.cost) / Number(r.price), result: monthly(revenue - cost),
-      textInference, textMargin: net ? (monthly(revenue - fee - reserve) - textInference) / net : null,
-      margin, belowTarget, months: plan.months, imageWorst:r.image,
+      gross, net, credits, inference, costPerCredit, result:net - inference,
+      margin:net ? 1 - inference / net : null, months:plan.months,
+      imageIncluded:withImages && images.length > 0, imageUnknown:withImages && !imageKnown,
+      available:costPerCredit > 0,
     };
   }
-  return { ok: ok && costs * 5n <= revenues * 2n, models: estimates, imageOk,
-    image: margin(Number(IMAGE_COST), Number(IMAGE_DEBIT)),
-    input: Math.min(...active.map(m => Math.min(m.input, m.cached ?? m.input))),
-    output: Math.min(...active.map(m => m.output)),
-    bundles, breakdown, portfolio: 1 - Number(costs) / Number(revenues) };
-}
-
-// Prices are millionths of a credit. Round up once, never per token or per payment.
-export function minimumImageDebit(cost) {
-  return valid(cost, 100000000)
-    ? Number((BigInt(cost) * IMAGE_DEBIT + IMAGE_COST - 1n) / IMAGE_COST) : NaN;
+  return { models:estimates, breakdown };
 }
 
 // A multiple in credits per euro of cost is not a profit percentage.

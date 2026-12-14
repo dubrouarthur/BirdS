@@ -71,15 +71,16 @@ function chart(days) {
 }
 
 function imageUsage(i) {
-  const known = count(i.count);
-  const share = known && Number.isFinite(i.percent) && i.percent >= 0 && i.percent <= 100
-    ? monthlyUse(i, state.prefs.lang).percent : "";
-  const active = i.enabled === true && i.label === "birdimage";
-  return h("div", { class: "use-images acct-fine" },
-    h("div", { class: "acct-meter-head" }, "Images", known && span("", number(i.count))),
-    active && h("div", { text: (en() ? "Current model" : "Modèle actuel") + " · " + i.label }),
-    share ? share + (en() ? " of your plan, included above" : " du forfait, inclus dans le total")
-      : en() ? "Usage unavailable" : "Consommation indisponible");
+  const name = i.enabled === true && i.label === "birdimage" ? "birdimage" : (en() ? "images" : "les images");
+  const shared = en()
+    ? `Text models and ${name} share one monthly allowance.`
+    : `Les modèles de texte et ${name} utilisent le même forfait mensuel.`;
+  const detail = !count(i.count)
+    ? en() ? "Image count unavailable." : "Nombre d’images indisponible."
+    : !i.count ? "" : en()
+      ? `${number(i.count)} image${i.count === 1 ? "" : "s"} included in this total.`
+      : `${number(i.count)} image${i.count === 1 ? "" : "s"} comprise${i.count === 1 ? "" : "s"} dans ce total.`;
+  return span("use-images acct-fine", [shared, detail].filter(Boolean).join(" "));
 }
 
 function monthly(box, section, read, live, reload) {
@@ -95,10 +96,10 @@ function monthly(box, section, read, live, reload) {
     const estimate = incomplete || images?.incomplete ? (en() ? "Partial estimate" : "Estimation partielle") : note;
     section.replaceChildren(meter({ label, text: percent, used: usage.percent, limit: 100, ratio: usage.percent / 100 }),
       span("acct-fine", [month, estimate].filter(Boolean).join(" · ")));
-    section.append(span("acct-fine", en()
+    if (images) section.append(imageUsage(images));
+    else section.append(span("acct-fine", en()
       ? "Usage varies with the model and the size of each task."
       : "La consommation varie selon le modèle et la taille de chaque tâche."));
-    if (images) section.append(imageUsage(images));
   }
   async function load() {
     const fromRetry = section.contains(document.activeElement);
@@ -128,7 +129,7 @@ function monthly(box, section, read, live, reload) {
       if (!initial) section.replaceChildren(h("strong", { text: title }));
       section.append(h("div", { class: "use-result" },
         span("acct-fine", en() ? "Couldn’t refresh usage." : "Actualisation indisponible."), retry(load)));
-      if (data?.images) section.append(imageUsage({ ...data.images, count: null }));
+
     } finally {
       section.removeAttribute("aria-busy");
       if (live() && fromRetry && document.body === document.activeElement)

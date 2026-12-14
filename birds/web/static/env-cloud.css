@@ -1,0 +1,87 @@
+.modal.ec-dialog {
+  inline-size: min(35rem, calc(100vw - 24px));
+  overflow: hidden;
+}
+.ec-dialog > form {
+  max-block-size: calc(100dvh - 28px);
+  --pad: clamp(14px, 4vw, 24px);
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+}
+.ec-dialog > form:has(.sp-web-error[hidden]) { grid-template-rows: auto minmax(0, 1fr) auto }
+.ec-dialog #sp-web-scope {
+  margin-block-start: 5px;
+  font-size: var(--fs-xs);
+}
+.ec-body {
+  display: grid;
+  position: relative;
+  min-inline-size: 0;
+  align-content: start;
+  gap: 10px;
+  margin-inline: calc(-1 * var(--pad));
+  padding: 3px var(--pad);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.ec-box {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.ec-box[open] { border-color: var(--line-strong) }
+.ec-box summary {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  cursor: pointer;
+  padding: 14px;
+  border-radius: inherit;
+  list-style: none;
+  min-block-size: 60px;
+}
+.ec-box summary::-webkit-details-marker { display: none }
+.ec-box summary:hover { background: var(--hover) }
+.ec-box summary:focus-visible { outline-offset: -2px }
+.ec-box summary strong { flex: 1; font-weight: 600 }
+.ec-box summary span { color: var(--ink-2); max-inline-size: 33%; text-align: end; font-variant-numeric: tabular-nums }
+.ec-box summary .icon:first-child { color: var(--link); inline-size: 20px; block-size: 20px }
+.ec-box summary .icon:last-child { color: var(--muted) }
+.ec-box[open] summary .icon:last-child { transform: rotate(90deg) }
+.ec-edit,.ec-field,.ec-row,.ec-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.ec-edit { padding: 0 14px 14px }
+.ec-edit p { font-size: var(--fs-xs) }
+.ec-example { padding: 8px 10px; background: var(--hover); border-radius: var(--radius-s) }
+.ec-list:empty { display: none }
+.ec-row {
+  border-block-start: 1px solid var(--line);
+  padding-block-start: 12px;
+}
+.ec-row bdi { font: 600 0.9rem var(--mono) }
+.ec-deleted bdi,.ec-deleted p { color: var(--muted); text-decoration: line-through }
+.ec-actions { display: flex; margin-inline-start: -8px; flex-wrap: wrap }
+.ec-edit .btn { min-block-size: 44px; padding-inline: 8px }
+.ec-add { color: var(--link); border: 1px solid var(--line) }
+.ec-add:hover { background: var(--hover) }
+.ec-field { gap: 4px; font-weight: 500 }
+.ec-field :is(input,select) {
+  font: 400 1rem var(--mono);
+  padding-inline: 10px;
+  min-block-size: 44px;
+  background: var(--surface);
+  color: inherit;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+}
+.ec-field [aria-invalid=true] { border-color: var(--warn-ink) }
+@media (max-width: 430px) {
+  .ec-box summary { padding: 10px; gap: 7px }
+  .ec-edit { padding: 0 10px 10px }
+  .ec-box summary span { font-size: var(--fs-xs) }
+}
+@media (max-height: 500px) {
+  .ec-dialog > form { gap: 8px; padding-block: 10px }
+  .ec-dialog .sp-web-project, .ec-dialog #sp-web-scope { display: none }
+}

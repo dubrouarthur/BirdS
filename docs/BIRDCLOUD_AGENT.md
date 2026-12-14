@@ -18,7 +18,7 @@ Les notes techniques décrivent l’entraînement de [Bird 35](RETRAIN_V3_HANDOF
 | Atelier | Environnement et navigateur lorsque le service et les permissions les autorisent. La commande compacte exclut le réseau des outils, les scripts et les connecteurs. | `birds/canvas/`, `birds/workshop/` |
 | Administration | Les profils, quotas et affectations de comptes ont leur propre cycle de vie. Le catalogue commercial possède son historique de publication. | `birds/web/admin/subscriptions.js`, `birds/web/cloud_pricing.py`, PostgreSQL |
 
-Une instance dédiée et un affinage des modèles Bird sont possibles sur devis. Le chat affiche Bird35B. Le modèle affiné et la route de secours via Hugging Face sont distincts et leurs coûts restent séparés. Le mode installé ne bascule pas automatiquement vers BirdCloud. Les extraits de documents envoyés au serveur de modèle restent soumis à sa politique de traitement.
+Une instance dédiée et un affinage des modèles Bird sont possibles sur devis. Le chat affiche Bird35B. L’administration sélectionne le fournisseur de Bird35B et conserve un coût distinct pour chaque route. Le mode installé ne bascule pas automatiquement vers BirdCloud. Les extraits de documents envoyés au serveur de modèle restent soumis à sa politique de traitement.
 
 ### Contrat commun
 
@@ -74,7 +74,7 @@ Le [journal des défaillances et protocole d’audit](measures/fiabilite-bird-20
 
 0. **01, 09 et 22 · Continuité.** Sur chaque route autorisée, démarrer à froid, exécuter un projet, couper le flux pendant une écriture et changer d’instance. Vérifier la révision, le propriétaire, l’unicité du paiement simulé et la reprise. Retirer le droit à la VM pendant le test. Aucune commande ne doit repartir sur le partagé sans accord.
 
-1. **31 à 35 · Dossier de bureau.** Traduire un PDF signé de 34 pages, comparer les zones page par page, identifier la copie traduite et exclure tout faux succès sur un texte recopié. Tester huit diapositives denses avec deux retouches. Rejouer le dossier à deux corrections avec un modèle connecté et des données fictives. Comparer les montants, graphiques et formules dans Microsoft 365 et LibreOffice. Contrôler le brouillon de courriel sans l’envoyer. Sur un PDF fictif, modifier un champ autorisé puis vérifier les autres après réouverture.
+1. **31 à 35 · Dossier de bureau.** Comparer les présentations et les graphiques après deux retouches dans PowerPoint Windows, Excel et Word, puis dans LibreOffice. Tester avec un modèle connecté et des données fictives. Pour les PDF, faire relire une traduction longue et vérifier la fidélité des colonnes et des schémas.
 2. **03, 04, 05 et 36 · Application.** Rejouer un formulaire et un jeu en 360 et 1 280 px. Démarrer, agir, contrôler l’effet puis recharger. Répéter sur le service partagé et dans un Atelier privé. Comparer la révision testée à l’aperçu et au ZIP.
 3. **39 et 40 · Comparaison en aveugle.** Exécuter trois répétitions des mêmes dossiers par agent, d’abord à modèle et budget comparables. Conserver les échecs. Relever qualité visuelle, corrections nécessaires, durée et coût par tâche réussie. [Protocole](#essai-comparatif-en-aveugle).
 4. **17, 18 et 23–25 · Service hybride.** Réserver le budget de deux tâches concurrentes et récupérer la part inutilisée après interruption. Lier puis révoquer un poste BirdAgent utilisant son abonnement BirdCloud. Tester la même tâche sur le poste et sur le [Runner](BIRD_RUNNER.md).
@@ -130,7 +130,7 @@ Le [journal des défaillances et protocole d’audit](measures/fiabilite-bird-20
 | 12 · Vérifier les droits à chaque envoi | **Test ciblé** | [De l’offre au chat](../tests/test_catalogue_chat.py), le serveur relit le forfait, le modèle et la version de prix. Accès refusé si la sélection est périmée ou le budget épuisé. Identités et inférence simulées. |
 | 13 · Garder le tarif de départ | **Test ciblé** | Testé en PostgreSQL. Une hausse ne réévalue pas une requête en cours. |
 | 14 · Éviter les doubles décomptes | **Test ciblé** | Six écritures concurrentes, reconnexion à un flux et reçus cumulatifs. Le compteur accepte une reprise après interruption au moment de la confirmation et la compte une seule fois, même si l’accusé de réception se perd. Le [reçu des suggestions](../tests/test_usage_suggestions.py) reste distinct quand leur coût est inconnu. |
-| 15 · Compter les images | **Test ciblé** | Le compte affiche le nombre d’images et la part du forfait déjà comprise dans la consommation du mois. La console distingue création et retouche au mégapixel. Un montant inconnu reste signalé. |
+| 15 · Compter les images | **Test ciblé** | Le compte affiche un seul pourcentage mensuel, images comprises. Le [test du chat avec PostgreSQL](../tests/test_monthly_chat_image_sql.py) vérifie un débit unique pour les jetons et l’image, même à tarif réduit et après reconnexion. |
 | 16 · Distinguer estimations et relevés | **Partiel** | Testé sur compteurs absents ou invalides. Rapprocher les sorties inconnues des relevés des fournisseurs. La part mesurée reste visible si les suggestions ne sont pas chiffrées. |
 | 17 · Évaluer les coûts de l’Atelier | **À engager** | À mesurer. Durée, mémoire, stockage, trafic, attente, reprise et coût d’une tâche ratée par profil. |
 | 18 · Réserver avant une opération | **Partiel** | [Protocole testé sous PostgreSQL](../tests/test_cloud_reservations_sql.py) pour les réservations concurrentes et leur clôture. Il reste à raccorder le serveur et à vérifier le solde de deux sessions simultanées en production. |
@@ -141,7 +141,7 @@ Le [journal des défaillances et protocole d’audit](measures/fiabilite-bird-20
 
 | Travail | État | Preuve ou suite |
 |---|---|---|
-| 21 · Limiter les clés au serveur choisi | **Test ciblé** | Testé sur le client. Vérifier le refus des redirections, les variables sans destination et le mode local strict. |
+| 21 · Limiter les clés au serveur choisi | **Test ciblé** | [Secret HTTP](../tests/test_atelier_api_secret.py) injecté côté serveur pour une demande explicite sur une URL HTTPS exacte. Refus des redirections, révocation contrôlée. Tester le mode local strict. |
 | 22 · Isoler deux projets et deux comptes | **Partiel** | [Routage par offre](../tests/test_project_runner.py), restauration du propriétaire et refus après changement de compte. Le relais fonctionne sans npm ni PyPI sur une VM privée réelle. Tester la révocation en cours d’écriture et étendre aux connecteurs et serveurs MCP. |
 | 23 · Lier un appareil | **À engager** | À construire. Défi unique, approbation du compte, accès limité, révocation et test sur deux appareils. |
 | 24 · Relayer les modèles BirdCloud | **À engager** | À construire. Catalogue filtré et requête sortante authentifiée, quotas et journal communs au web. |
@@ -156,11 +156,11 @@ Le [journal des défaillances et protocole d’audit](measures/fiabilite-bird-20
 
 | Travail | État | Preuve ou suite |
 |---|---|---|
-| 31 · Propager une correction | **Test ciblé** | [Dossier sur trois tours](../tests/test_office_bench_turns.py). Le transport passe de 89 à 102 puis 96 k€. Fichiers Excel, Word et PowerPoint rouverts, total de 235 k€ et dépassement de 10 k€ repris dans le brouillon de courriel. Les six versions antérieures sont intactes. Modèle simulé, aucun envoi. |
+| 31 · Propager une correction | **Test ciblé** | [Dossier sur trois tours](../tests/test_office_bench_turns.py). Le transport passe de 89 à 102 puis 96 k€. Fichiers Excel, Word et PowerPoint rouverts, total de 235 k€ et dépassement de 10 k€ repris dans le brouillon de courriel. Les six versions antérieures sont intactes. Modèle simulé, aucun envoi. [Classeur vers présentation](../tests/test_excel_to_presentation.py) après recalcul. Le graphique reçoit une copie des données. |
 | 32 · Traduire sans redessiner | **Test ciblé** | [Présentation mixte](../tests/test_translate_deck_review.py) rouverte, notes et tableau traduits, position des objets et données du graphique conservées. Les éléments non traduits sont signalés. Pour SmartArt, seule la référence XML a été testée. |
-| 33 · Rendre le classeur calculable | **Partiel** | [Taux locaux](../tests/test_excel_scoped_names.py) et série du graphique recalculés après deux modifications. LibreOffice retrouve 70 puis 110. Vérifier Excel, les tableaux croisés et les feuilles masquées. Le [rendu Calc](../tests/test_excel_native_charts.py) conserve les totaux et les 24 barres sur la page du graphique. |
-| 34 · Livrer une présentation éditable | **Partiel** | [Retouches successives](../tests/test_office_turn_cli.py) du fond et de la police, [photo masquée ou hors cadre](../tests/test_office_visual_revision.py), [contrastes et longues cellules](../tests/test_office_deck_layout.py). Un [tableau traduit](../tests/test_pptx_translation_tables.py) retrouve la position de ses six valeurs dans LibreOffice. Contrôler les masques et les objets natifs dans PowerPoint. Les [graphiques en anneau](../tests/test_birddeck_chart_layout.py) gardent jusqu’à douze catégories distinctes. |
-| 35 · Réviser un PDF | **Partiel** | [Le lecteur PDF](../tests/test_pdf_form_read.py) distingue le texte d’une page de la présence de champs, y compris avec OCR. Le [chat](../tests/test_pdf_translation.py) conserve le recadrage et la rotation des PDF modifiables. Modifier un champ dans une copie et vérifier les valeurs après réouverture reste à faire. |
+| 33 · Rendre le classeur calculable | **Partiel** | [Taux locaux](../tests/test_excel_scoped_names.py) et série du graphique recalculés après deux modifications. LibreOffice retrouve 70 puis 110. Vérifier Excel, les tableaux croisés et les feuilles masquées. Le [rendu Calc](../tests/test_excel_native_charts.py) conserve les totaux et les 24 barres sur la page du graphique. [Dix-sept types de graphiques](../tests/test_excel_chart_api.py) rouverts après deux modifications. |
+| 34 · Livrer une présentation éditable | **Partiel** | [20 thèmes et 3 compositions de couverture](../tests/test_birddeck_cover_styles.py). [Deux changements de palette](../tests/test_native_deck_themes.py) conservent les photos, les notes et les graphiques. [Le fond reste derrière les objets](../tests/e2e/native_layers.spec.js). Reste à vérifier les masques et les objets natifs dans PowerPoint Windows. |
+| 35 · Réviser un PDF | **Partiel** | [Le chat](../tests/test_pdf_translation.py) conserve le recadrage et la rotation des PDF modifiables. Pour un original signé compatible, il crée une copie traduite non signée et vérifie les zones avant livraison. Les formulaires interactifs et la relecture linguistique restent à traiter. |
 | 36 · Valider une application | **Partiel** | Le Runner local a reproduit la panne de la touche Entrée, avec un clic fonctionnel. Les deux passent après correction. Le jeu rejette les animations masquées. En VM privée, score, Espace et caméra passent sur une scène WebGL, avec et sans accès aux registres. Confirmer en environnement partagé puis tester une interruption réseau pendant le jeu. Le [contrôle de la page secondaire](../tests/test_atelier_page_answer.py) bloque une conclusion positive si un clic échoue. |
 
 ### P1 · Choix des modèles et comparaison des agents
@@ -169,31 +169,43 @@ Le [journal des défaillances et protocole d’audit](measures/fiabilite-bird-20
 |---|---|---|
 | 37 · Choisir le modèle au moindre coût utile | **À engager** | À expérimenter sur le même corpus. Proposer le modèle admissible le moins coûteux qui passe les contrôles. L’utilisateur garde le choix. |
 | 38 · Réutiliser les procédures validées | **À engager** | À construire. Capturer les étapes d’une tâche réussie avec ses preuves, supprimer les données du client et faire approuver la procédure avant partage. |
-| 39 · Tester la régression par version | **Partiel** | 374 scénarios hors ligne réussis, soit 869 variantes, sur le lot du 14 décembre. Reste à automatiser le contrôle de livraison pour chaque changement de modèle, d’outil ou de client. |
+| 39 · Tester la régression par version | **Partiel** | 386 scénarios hors ligne réussis, soit 886 variantes, sur le lot du 14 décembre. Reste à automatiser le contrôle de livraison pour chaque changement de modèle, d’outil ou de client. |
 | 40 · Comparer en aveugle | **Partiel** | Agrégateur testé sur données synthétiques. Même modèle et mêmes limites, puis configurations optimales de chaque produit dans un second essai. Publier les cas en échec, coût complet et délai au 95e centile. |
 
 Voir les études de [huit agents de code](AGENTS_CODE.md), des [assistants de bureau](AGENTS_BUREAU.md), de [Hermes sur Office](HERMES_OFFICE.md) et de [Hermes et Qwen sur les environnements](ATELIER_CLOUD.md), ainsi que la [sélection des modèles](MODELES_OUVERTS.md). Aucune supériorité mesurée n’est revendiquée.
 
 ## Tarification proposée
 
-**Grille v7 relue le 14 décembre.** Le client voit le prix et la part consommée ce mois-ci. La console distingue les crédits, le coût HT du fournisseur et le résultat prévisionnel de chaque forfait. Aucun changement de prix ou d’abonnement dans cette mise à jour.
+Le client voit le prix du forfait et **un seul pourcentage consommé ce mois-ci**. Le texte, les créations et les retouches BirdImage utilisent la même enveloppe. Les crédits et les coûts fournisseurs servent au calcul dans l’administration. Ce suivi ne déclenche aucun paiement.
 
-| Offre | TTC par compte | Crédits par mois | Accès supplémentaire | Marge aux tarifs ×6 | Marge prudente |
-|---|---|---|---|---|---|
-| Découverte | 0 € | 0,07 | Bird35B | Coût 0,032 € | Coût 0,032 € |
-| Essentiel | 1 €/mois payé 12 € par an | 0,43 | birdimage | 74,26 % | 73,68 % |
-| Plus | 4,50 €/mois | 2,16 | Qwen3.5 397B | 67,76 % | 67,11 % |
-| Premium | 17,90 €/mois | 10,80 | GPT-OSS 120B | 70,21 % | 69,39 % |
-| Max | 95 €/mois | 80,00 | Capacité accrue | 61,25 % | 60,11 % |
-| À la demande | Recharge simulée de 5 € | 5 par recharge | Selon le catalogue | 61,36 % | 60,00 % |
+| Offre | Prix indicatif TTC par compte | Crédits inclus par mois |
+|---|---|---|
+| Découverte | 0 € | 0,07 |
+| Essentiel | 1 €/mois, soit 12 € par an | 0,43 |
+| Plus | 4,50 €/mois | 2,16 |
+| Premium | 17,90 €/mois | 10,80 |
+| Max | 95 €/mois | 80,00 |
 
-**Recharge.** Un crédit représente 1 € TTC. Pour un coût de 0,12 € HT, 0,24 crédit donne 0,20 € de revenu HT et 40 % de marge brute. À 0,36 crédit, la marge brute atteint 60 % avant frais. Sur la plus petite recharge, le scénario inclut 20 % de TVA, 2,2 % du TTC et 0,25 € par paiement ainsi que 10 % du HT d’exploitation. Le coût maximal pour atteindre 60 % après ces postes vaut (0,90 − 0,60) ÷ 1,20 − 0,022 − 0,25 ÷ 5 = 0,178 € par crédit. Le [plancher image](COUT_IMAGES.md#tarifs-configurables) et le [calcul des jetons](../birds/web/admin/cloud-margin.js) arrondissent au microcrédit supérieur.
+Les montants du tableau reprennent la grille de référence du 14 décembre 2026. La version publiée détermine les débits et les enveloppes. Les droits dépendent de l’offre attribuée au compte.
 
-**Abonnements.** À pleine consommation, le coût du modèle est le nombre de crédits inclus multiplié par le plus grand rapport coût HT / crédits parmi les usages accessibles, y compris le cache. Une opération est décomptée une seule fois. La marge utilise le prix HT de l’abonnement, sans ajouter les crédits au revenu. Les frais fixes sont répartis sur douze mois pour Essentiel. Les réserves d’exploitation mensuelles par compte sont de 0,02 €, 0,10 €, 0,50 €, 2 € et 15 €. Le calcul prudent permet de consacrer la totalité des crédits payants aux images au plafond de 0,178 € HT par crédit. Découverte ne permet aucune génération d’image.
+### Recharge et marge par usage
 
-Premium à 17,90 € pour 10,80 crédits donne 0,603 crédit par euro TTC. Un débit de 0,12 crédit représente donc environ 0,199 € TTC à pleine consommation de ce forfait. À ×6, le coût d’inférence de toute l’enveloppe est de 1,80 € HT. La TVA, les frais et les 2 € réservés laissent 10,47 € pour 14,92 € de revenu HT. Les chiffres affichés sont arrondis après calcul.
+Hors abonnement, **1 crédit Bird correspond à 1 € TTC**. Avec 20 % de TVA, le revenu HT d’un usage est son débit en crédits divisé par 1,20. La marge brute vaut `(revenu HT − coût fournisseur HT) ÷ revenu HT`. Elle exclut les autres charges de l’entreprise. La console peut suggérer un débit de trois fois le coût pour viser 60 % de marge. Cette indication laisse l’administrateur libre d’enregistrer un autre prix, même à perte. Les montants doivent rester positifs et respecter le format de la grille.
 
-Pour 900, 60, 30, 10 et 1 comptes dans l’ordre du tableau, la marge simulée vaut 60,92 % aux tarifs ×6 et 60,11 % avec le plafond image prudent. Uniformiser tous les tarifs, y compris le texte en Découverte, à 0,178 € de coût par crédit la ramènerait à 59,93 %. Le seuil de 60 % protège les forfaits, la recharge et cette répartition hypothétique. Les coûts des VM, le change et la répartition des clients doivent encore être mesurés.
+**Bird35B.** Le tarif de sortie retenu pour la prochaine publication, après déploiement, est identique sur les deux routes. Les tarifs d’entrée et d’entrée en cache restent inchangés.
+
+| Fournisseur | Coût HT par million de jetons de sortie | Débit retenu | Revenu HT en recharge | Marge brute |
+|---|---|---|---|---|
+| Inference Endpoint | 0,36 € | 0,90 crédit | 0,75 € | 52 % |
+| Hugging Face | 0,36 € | 0,90 crédit | 0,75 € | 52 % |
+
+Le résultat brut atteint 0,39 € par million de jetons de sortie. Ces chiffres décrivent le tarif retenu, sans engagement de paiement ni confirmation de publication en production.
+
+### Marge par forfait
+
+Le [calcul de la console](../birds/web/admin/cloud-margin.js) part du prix mensuel TTC du forfait et du nombre de crédits inclus. Pour chaque usage accessible, il divise le coût fournisseur HT par le débit en crédits dans la même unité. Il compare séparément l’entrée, l’entrée en cache, la sortie et, lorsque l’offre le permet, la création et la retouche au [tarif BirdImage actif](COUT_IMAGES.md#tarifs-configurables).
+
+À pleine consommation, le coût maximal estimé est le nombre de crédits inclus multiplié par le plus élevé de ces rapports. Le calcul utilise une seule fois l’enveloppe mensuelle. Le revenu HT vaut le prix mensuel TTC divisé par 1,20. La marge brute estimée vaut `1 − coût maximal estimé ÷ revenu HT`. La consommation réelle dépend de la répartition des usages du compte. Si un tarif manque, l’estimation reste partielle. Pour Découverte, seul le coût peut être estimé puisque le revenu est nul.
 
 ### Modèles tiers et droits des comptes
 
@@ -205,16 +217,16 @@ La clé dédiée est prioritaire. Seuls les deux couples exacts identifiant et r
 
 **Admin → Générateurs d’image** regroupe l’état de birdimage, les coûts de génération et de retouche et l’accès aux réglages. Le chat hébergé réserve ces deux actions aux offres payantes, dans les limites du forfait et du service. L’analyse d’une pièce jointe dépend du modèle de chat. Elle ne déclenche pas de création d’image.
 
-Le [script de rapprochement](../deploy/catalogue/align-birdcloud-plans.sql) vérifie les prix publiés et les échéances avant de créer les définitions manquantes Essentiel, Plus et Max. Les limites existantes de Free et Premium restent héritées. La limite visiteur reste fixée à deux messages.
+Le [script de rapprochement](../deploy/catalogue/align-birdcloud-plans.sql) vérifie les prix publiés et les échéances avant de créer les définitions manquantes Essentiel, Plus et Max. Les comptes suivis au mois utilisent leurs crédits. La limite visiteur reste fixée à deux messages par jour.
 
-La publication établit la grille indicative. L’attribution d’un profil aux comptes est une opération séparée. Le chat exige un compte autorisé, une configuration valide, une offre avec du budget et un choix explicite. Une révision de la grille oblige à revérifier ce choix. Le suivi mensuel seul ne réserve pas les fonds et ne règle aucun paiement.
+La publication établit la grille indicative. L’attribution d’un profil aux comptes est une opération séparée. Pour choisir un modèle externe dans le chat, il faut un compte autorisé, une configuration valide et une offre avec du budget. Une révision de la grille oblige à revérifier ce choix. Le suivi mensuel seul ne réserve pas les fonds et ne règle aucun paiement.
 
 ### Lire le suivi mensuel
 
 | Question | Où regarder | Règle |
 |---|---|---|
 | Quelle part ai-je utilisée ? | Chat → forfait → Compte | Un seul pourcentage mensuel. Les images font partie du total. Le nom et le prix du forfait restent visibles. |
-| Combien de crédits sont inclus ? | Administration → Abonnements → Ajuster les crédits | Le budget appartient à la grille publiée. Changer les crédits conserve le prix du compte et les accès. Un crédit Bird correspond à un euro TTC dans le calcul interne. |
+| Combien de crédits sont inclus ? | Administration → Abonnements → Ajuster les crédits | Le budget appartient à la grille publiée. Changer les crédits conserve le prix du compte et les accès. La valeur TTC par crédit inclus dépend du prix du forfait et de son enveloppe. |
 | Pourquoi ce montant ? | Administration → Comptes → Détails | La part consommée dépend des entrées, des entrées en cache, des sorties et des images. Les tarifs sont propres à chaque modèle. Une retouche ou une image est incluse une seule fois. |
 | Que signifie une mesure partielle ? | Détails du compte | Seuls les montants mesurés sont connus. Un relevé absent ou incompatible avec l’offre ne vaut jamais zéro. |
 | Quelle limite peut bloquer le chat ? | Administration → Abonnements | Avec le suivi mensuel actif, le chat hébergé vérifie le solde exact avant chaque nouvel appel, y compris pour Bird35B en choix automatique. À épuisement, le serveur répond `429 monthly_limit_reached`. Relire une réponse déjà produite reste possible. |
@@ -223,8 +235,8 @@ Avec le suivi mensuel BirdCloud, les comptes utilisent leur enveloppe de crédit
 
 ## Exploitation du catalogue
 
-1. Sur une base de recette isolée disposant des migrations de comptes et de forfaits, appliquer dans l’ordre les migrations du 14 décembre 2026 à 16 h, 18 h 10, 18 h 20, 20 h et 20 h 10. Une nouvelle révision privée conserve l’historique tarifaire existant. Aucun contrat client ni solde API n’est converti.
-2. Dans **Admin → Abonnements**, ajuster les coûts, le palier minimal de chaque modèle et les prix. Vérifier la marge puis publier explicitement le catalogue. Affecter séparément les offres de compte correspondantes. Les identifiants se trouvent dans la grille. Ne pas réutiliser un identifiant personnalisé sans contrôler ses droits.
+1. Sur une base de recette isolée disposant des migrations de comptes et de forfaits, appliquer dans l’ordre les migrations du 14 décembre 2026 à 16 h, 18 h 10, 18 h 20, 20 h, 20 h 10, 22 h 30 et [22 h 40](../deploy/supabase/migrations/20261214224000_birdcloud_advisory_margin.sql). La dernière permet d’enregistrer le montant exact d’une image vendue à perte. Une nouvelle révision privée conserve l’historique tarifaire existant. Aucun contrat client ni solde API n’est converti.
+2. Dans **Admin → Abonnements**, ajuster les coûts, le palier minimal de chaque modèle et les prix. Consulter la marge indicative puis publier explicitement le catalogue. Affecter séparément les offres de compte correspondantes. Les identifiants se trouvent dans la grille. Ne pas réutiliser un identifiant personnalisé sans contrôler ses droits.
 3. Le suivi mensuel s’active avec `BIRD_MONTHLY_TRACKING` ou `BIRD_CLOUD_METERING`. Le serveur propose les modèles externes après authentification si la clé, les droits et le budget le permettent. Pour Bird35B, valider en recette le choix automatique et le routage avec `BIRD_MODEL_CHOICE` et `BIRD_CLOUD_METERING`. Vérifier dans les deux cas que le dernier solde positif permet encore une demande et qu’un solde nul bloque la suivante.
 4. Le [profil Atelier Max](ATELIER_MAX.md) est activé séparément. La cible de 8 Go et quatre commandes parallèles dans une machine concerne le relais de code compatible. Elle ne s’étend pas à quatre conversations ou quatre inférences simultanées. Vérifier sur une machine de recette avant de commercialiser cette capacité.
 5. Conserver le fonctionnement antérieur tant que les tests ne sont pas concluants. Pour revenir en arrière désactiver les options du profil Max et du suivi puis restaurer le choix de modèles du déploiement. Conserver l’historique versionné. Vérifier les autorisations de l’utilisateur après reconnexion.

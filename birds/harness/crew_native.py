@@ -227,6 +227,10 @@ class Writer:
                "Finish with d.save(sources_slide=False)." if self.deck else
                "Use a native Word table for structured data. Keep actions, owners and deadlines in the same row. "
                "Start short notes with the finding. Reserve the cover and contents for reports that need them."))
+        if self.deck and not crew.attached and not (crew.plan and crew.plan.edited):
+            from birds.canvas import deck_directions
+
+            self.instruction += deck_directions.suggest(request, crew.lang, native=not crew.standing)
 
     def verify(self):
         """Check the script's output against the material selected by the team, not the model's answer."""

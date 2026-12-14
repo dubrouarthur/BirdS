@@ -1333,6 +1333,16 @@ def read_page(args: dict, ctx) -> str:
         raise guard.Blocked("page outside the project's public web policy")
     if safety.is_adult_url(target):
         raise PageError("adult", _ADULT)
+    if policy is not None:
+        from . import public_json
+
+        if public_json.requested(ctx.request, target):
+            if tainted(ctx):
+                check_untrusted_url(target, ctx)
+            check_private_in_url(target, ctx)
+            if raw.strip() != target or set(args) - {"url", "render"}:
+                raise guard.Blocked("API requests only accept the exact URL")
+            return _finish(ctx, target, public_json.read(target, ctx, _own_urls(ctx)))
     on = browser.configured(ctx.config)
     if on and args.get("render") is True:
         try:

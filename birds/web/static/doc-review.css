@@ -143,10 +143,12 @@
 .ne-grid > div[style*="grid-row: 1;"] {background:#f1f5fb}
 .ne-grid .ne-block {min-width:0}
 .ne-grid .ne-block:has(> .ne-move) {margin-inline-start:25px}
-.ne-shot .ne-block:not(.ne-active,.ne-changed) > :is(.ne-object,.ne-text) {opacity:0}
-.ne-slide .ne-block.ne-active,.ne-slide .ne-block.ne-changed {background:white}
+.ne-shot .ne-block:not(.ne-active,.ne-changed) > .ne-text,
+.ne-shot .ne-block > :is(.ne-object,.ne-thumbnail) {opacity:0}
+.ne-slide .ne-block:is(.ne-active,.ne-changed):has(> .ne-text) {background:white}
 .ne-block:hover {outline:1px dashed #6076c3}
-.ne-block.ne-active {outline:2px solid #335ef5; z-index:2}
+.ne-block.ne-active {outline:2px solid #335ef5}
+.ne-paper .ne-block.ne-active {z-index:2}
 .ne-block .ne-text:focus {outline:none}
 .ne-move,.ne-resize {
   position:absolute; width:29px; height:29px; border:1px solid white; border-radius:50%;
@@ -160,7 +162,6 @@
 .ne-paper .ne-after {box-shadow:0 3px #315aff}
 .ne-paper img.ne-thumbnail {margin:4px 0; max-width:100%; max-height:190px; width:auto}
 .ne-slide img.ne-thumbnail {object-fit:contain; pointer-events:auto; box-shadow:none; background:transparent}
-.ne-shot .ne-block:not(.ne-active,.ne-changed) .ne-thumbnail {opacity:0}
 .ne-paper .ne-block {scroll-margin-block:25px}
 .ne-paper {padding-inline-start:max(7%,32px)}
 .dr-side .ne-status:not(:empty) {font-size:.74rem; margin-top:1px}

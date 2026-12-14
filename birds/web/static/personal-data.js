@@ -119,7 +119,20 @@ export function previewText(voice, lang = "fr") {
 
 // ------------------------------------------------------------------ accepted defaults (« Vos habitudes »)
 
-export const DECK_THEMES = ["corporate", "forest", "warm", "night"];
+const themes = {
+  corporate: ["Entreprise", "Corporate"], forest: ["Forêt", "Forest"], warm: ["Chaleureux", "Warm"],
+  night: ["Nuit", "Night"], modern: ["Moderne", "Modern"], atlas: ["Atlas", "Atlas"],
+  iris: ["Iris", "Iris"], print: ["Presse", "Press"], rosewood: ["Palissandre", "Rosewood"],
+  tide: ["Marée", "Tide"], citron: ["Citron", "Citron"], sienna: ["Sienne", "Sienna"],
+  lagoon: ["Lagon", "Lagoon"], alpine: ["Alpin", "Alpine"], dune: ["Dune", "Dune"],
+  prism: ["Prisme", "Prism"], signal: ["Signal", "Signal"], linen: ["Lin", "Linen"],
+  orchid: ["Orchidée", "Orchid"], copper: ["Cuivre", "Copper"],
+};
+export const DECK_THEMES = Object.keys(themes);
+export function themeNames(prefix, lang) {
+  return Object.fromEntries(DECK_THEMES.map(id => [prefix + ".theme." + id, themes[id][lang === "fr" ? 0 : 1]]));
+}
+
 export const REFLEXION_DEFAULTS = ["hirondelle", "faucon", "chouette"];
 
 export function readDefaults(prefs) {
@@ -303,7 +316,7 @@ export const MAX_EVENTS = 400;
 export const WINDOW_DAYS = 60;
 const DAY = 86_400_000;
 
-export const EVENT = /^(?:transform\.(?:shorter|longer|formal|translate|table|list)|theme\.deck\.(?:corporate|forest|warm|night)|reflexion\.(?:colibri|hirondelle|faucon|chouette|albatros)|chip\.[a-z_]{1,24}|recall\.used)$/;
+export const EVENT = new RegExp(String.raw`^(?:transform\.(?:shorter|longer|formal|translate|table|list)|theme\.deck\.(?:${DECK_THEMES.join("|")})|reflexion\.(?:colibri|hirondelle|faucon|chouette|albatros)|chip\.[a-z_]{1,24}|recall\.used)$`);
 
 /** The counters as stored, always well formed (and pruned: 60 days, 400 events). */
 export function readHabits(raw, now = Date.now()) {

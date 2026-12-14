@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import math
 import os
 import shutil
 import tempfile
@@ -195,10 +196,14 @@ MAX_CHARTS = 8
 MAX_CHART_POINTS = 200
 
 
-def _chart_title(ch) -> str:
+def _chart_title(ch, st=None, lang="fr") -> str:
     t = getattr(ch, "title", None)
     if isinstance(t, str):
         return t[:120]
+    if st is not None:
+        ref = _chart_ref(st, getattr(getattr(getattr(t, "tx", None), "strRef", None), "f", None))
+        if ref and ref.size == 1:
+            return str(st.book.display(ref.sheet, ref.r0, ref.c0, lang) or "")[:120]
     try:
         return "".join(r.t or "" for p in t.tx.rich.p for r in (p.r or []))[:120]
     except AttributeError:
@@ -212,7 +217,8 @@ def _chart_ref(st, f: str | None):
     if not f:
         return None
     try:
-        a = parse_area(f.replace("$", ""))
+        # parse_area accepts absolute A1 references. Removing every '$' would change a sheet name.
+        a = parse_area(f)
     except (RefError, ValueError):
         return None
     if not a.sheet or not st.book.has_sheet(a.sheet) or a.size > MAX_CHART_POINTS * 2:
@@ -220,62 +226,153 @@ def _chart_ref(st, f: str | None):
     return a
 
 
+def _chart_array(st, data, refs):
+    ref = _chart_ref(st, getattr(getattr(data, "numRef", None), "f", None))
+    if ref is None or min(ref.rows, ref.cols) != 1 or ref.size > MAX_CHART_POINTS:
+        raise ValueError("unresolved or oversized chart range")
+    refs.append(ref.text())
+    values = [st.book.value(ref.sheet, r, c) for r, c in ref.cells()]
+    return [float(v) if type(v) in (float, int) and math.isfinite(v) else None for v in values]
+
+
+def _chart_name(st, sr, lang, n):
+    tx = sr.tx
+    ref = _chart_ref(st, getattr(getattr(tx, "strRef", None), "f", None))
+    name = st.book.display(ref.sheet, ref.r0, ref.c0, lang) if ref else getattr(tx, "v", None)
+    return str(name or f"{'Série' if lang != 'en' else 'Series'} {n}")[:60]
+
+
+def _points_spec(st, ch, lang, kind, refs):
+    """XY coordinates are cell values, never a sequence of category numbers."""
+    from birds.harness.analysis.charts import normalize_spec
+
+    points, groups, names = [], [], []
+    for group, sr in enumerate(ch.series):
+        name = _chart_name(st, sr, lang, group + 1)
+        names.append({"name": name, "values": []})
+        xs = _chart_array(st, sr.xVal, refs)
+        ys = _chart_array(st, sr.yVal, refs)
+        sizes = _chart_array(st, sr.bubbleSize, refs) if kind == "bubble" else [None] * len(xs)
+        for i, (x, y, size) in enumerate(zip(xs, ys, sizes, strict=True), 1):
+            if x is None or y is None or (kind == "bubble" and (size is None or size <= 0)):
+                continue
+            points.append([f"{name} · {i}", x, y, size])
+            groups.append(group)
+    if not points:
+        raise ValueError("no numeric coordinates")
+    axes = [_chart_title(axis, st, lang) for axis in (ch.x_axis, ch.y_axis)]
+    spec = normalize_spec({"title": _chart_title(ch, st, lang), "type": kind, "points": points,
+                           "axes": axes if any(axes) else []}, lang)
+    spec.update(pointSeries=groups, series=names, alts=[kind])
+    spec["columns"][1:3] = [axes[0] or "x", axes[1] or "y"]
+    if kind == "bubble":
+        spec["columns"].append("Taille" if lang == "fr" else "Size")
+    spec["rows"] = [p if kind == "bubble" else p[:3] for p in spec["points"]]
+    return spec
+
+
+def _workbook_chart(st, ch, lang, refs):
+    """Resolve the actual chart, including the second plot of a mixed chart.
+
+    Reject data we cannot represent faithfully instead of showing the first
+    plot only, or an arbitrary column chart in place of a different type.
+    """
+    from birds.harness.analysis.charts import normalize_spec
+
+    plots = ch._charts
+    tags = [p.tagname for p in plots]
+    if not 1 <= sum(len(p.series) for p in plots) <= 6:
+        raise ValueError("unsupported series count")
+    grouping = getattr(ch, "grouping", "")
+    stacked = grouping in ("stacked", "percentStacked")
+    if len(plots) > 1:
+        if tags != ["barChart", "lineChart"] or ch.type != "col" or stacked:
+            raise ValueError("unsupported chart combination")
+        kind = "combo"
+    elif ch.tagname in ("scatterChart", "bubbleChart"):
+        return _points_spec(st, ch, lang, "bubble" if ch.tagname == "bubbleChart" else "scatter", refs)
+    elif ch.tagname == "barChart":
+        kind = ("stacked_hbar" if stacked else "hbar") if ch.type == "bar" else ("stacked" if stacked else "bar")
+    elif ch.tagname == "areaChart":
+        kind = "stacked_area" if stacked else "area"
+    elif ch.tagname == "radarChart":
+        kind = "radar_filled" if ch.radarStyle == "filled" else "radar"
+    else:
+        kind = {"lineChart": "line", "pieChart": "pie", "doughnutChart": "donut"}[ch.tagname]
+    labels, series = [], []
+    for plot in plots:
+        for sr in plot.series:
+            vals = _chart_array(st, sr.val, refs)
+            cat = None
+            if sr.cat is not None:
+                cat = _chart_ref(st, getattr(sr.cat.numRef or sr.cat.strRef, "f", None))
+                if cat is None or min(cat.cols, cat.rows) != 1:
+                    raise ValueError("missing category source")
+            if kind.startswith("radar") and (cat is None or not 3 <= len(vals) <= 16 or None in vals):
+                raise ValueError("incomplete radar")
+            if cat:
+                row_labels = [st.book.display(cat.sheet, r, c, lang) for r, c in cat.cells()]
+                if len(row_labels) != len(vals) or (labels and row_labels != labels):
+                    raise ValueError("inconsistent chart categories")
+                labels = row_labels
+            if not labels:
+                labels = [str(i + 1) for i in range(len(vals))]
+            name = _chart_name(st, sr, lang, len(series) + 1)
+            series.append({"name": name, "values": vals, "mark": "line" if plot.tagname == "lineChart" else "bar"})
+    # The normalized table and exported CSV retain the cell values. Only
+    # the plot is scaled to show shares for a 100% stacked chart.
+    base = {"stacked_hbar": "stacked", "radar": "line", "radar_filled": "line"}.get(kind, kind)
+    if kind in ("pie", "donut"):
+        # The general-purpose normalizer groups small slices and drops zeroes. Here the workbook
+        # is the source of truth: the table must still contain each original label and amount.
+        if len(series) != 1 or any(v < 0 for v in series[0]["values"] if v is not None):
+            raise ValueError("unsupported rings or negative slices")
+        base = "bar"
+    spec = normalize_spec({"title": _chart_title(ch, st, lang), "type": base, "labels": labels, "series": series}, lang)
+    if spec["type"] != base:
+        raise ValueError("chart normalization would change the type")
+    if kind != base:
+        spec.update(type=kind, alts=[kind])
+    if kind == "combo":
+        second = plots[0].y_axis.axId != plots[1].y_axis.axId
+        for sr in spec["series"]:
+            sr["axis"] = "y2" if second and sr["mark"] == "line" else "y"
+    if grouping == "percentStacked" and kind in ("stacked_hbar", "stacked", "stacked_area"):
+        if any(v < 0 for s in series for v in s["values"] if v is not None):
+            raise ValueError("unsupported mixed sign proportions")
+        totals = [sum(v or 0 for v in row) for row in zip(*(s["values"] for s in series), strict=True)]
+        for sr in spec["series"]:
+            sr["values"] = [100 * value / t if t and value is not None else None
+                            for value, t in zip(sr["values"], totals, strict=True)]
+        spec.update(unit="%", alts=[kind], percentStacked=True)
+    return spec
+
+
 def _charts(st, sheet: str, lang: str) -> list[dict]:
     """The charts of a sheet, drawn by the grid as overlays: their type, title, anchor and DATA, read by the engine
     from the cells their series point at (the values Excel will show; nothing is computed in the browser)."""
-    from birds.harness.analysis.charts import normalize_spec
     from birds.harness.workbook.refs import cell_name, parse_cell
 
     out = []
     ws = st.wb[sheet] if sheet in st.wb.sheetnames else None
-    book = st.book
     # Keep the native index even when an unsupported chart is omitted from the preview.
     for index, ch in enumerate((getattr(ws, "_charts", None) or [])[:MAX_CHARTS]):
         try:
-            tag = getattr(ch, "tagname", "")
-            kind = {"lineChart": "line", "pieChart": "pie", "doughnutChart": "donut", "areaChart": "area"}.get(tag)
-            if tag == "barChart":
-                kind = "hbar" if getattr(ch, "type", "col") == "bar" else "stacked" if getattr(
-                    ch, "grouping", "") in ("stacked", "percentStacked") else "bar"  # fmt: skip
-            if not kind or not ch.series:
-                continue
-            labels: list[str] = []
-            series = []
             refs = []
-            for sr in list(ch.series)[:6]:
-                val = _chart_ref(st, sr.val.numRef.f if sr.val is not None and sr.val.numRef is not None else None)
-                if val is None or (val.rows > 1 and val.cols > 1):
-                    continue
-                cells = list(val.cells())[:MAX_CHART_POINTS]
-                vals = []
-                for r, c in cells:
-                    v = book.value(val.sheet, r, c)
-                    vals.append(float(v) if isinstance(v, int | float) and not isinstance(v, bool) else None)
-                cat = None
-                if sr.cat is not None:
-                    cat = _chart_ref(st, (sr.cat.numRef or sr.cat.strRef).f if (sr.cat.numRef or sr.cat.strRef) else None)
-                if not labels:
-                    if cat is not None:
-                        labels = [book.display(cat.sheet, r, c, lang) for r, c in list(cat.cells())[:len(vals)]]
-                    labels += [str(i + 1) for i in range(len(labels), len(vals))]
-                name_ref = _chart_ref(st, sr.tx.strRef.f if sr.tx is not None and sr.tx.strRef is not None else None)
-                name = book.display(name_ref.sheet, name_ref.r0, name_ref.c0, lang) if name_ref else ""
-                series.append({"name": name or f"{'Série' if lang != 'en' else 'Series'} {len(series) + 1}",
-                               "values": vals[:len(labels)]})  # fmt: skip
-                refs.append(val.text())
-            if not series or not labels:
-                continue
+            spec = _workbook_chart(st, ch, lang, refs)
             a = ch.anchor
             if isinstance(a, str):
                 r, c = parse_cell(a)
             else:
                 r, c = a._from.row + 1, a._from.col + 1
-            spec = normalize_spec({"title": _chart_title(ch), "type": kind, "labels": labels[:MAX_CHART_POINTS],
-                                   "series": [{**s, "values": s["values"][:MAX_CHART_POINTS]} for s in series]}, lang)
+            # On load openpyxl defaults every chart to 15 × 7.5 cm, keeping its saved size only in the anchor.
+            ext = getattr(a, "ext", None)
+            width = (getattr(ext, "cx", 0) or 0) / 360000 or float(ch.width or 15)
+            height = (getattr(ext, "cy", 0) or 0) / 360000 or float(ch.height or 7.5)
             spec["source"] = "file"
             spec["source_label"] = st.name[:80]
-            out.append({"index": index, "at": cell_name(r, c), "r": r, "c": c, "w": round(float(ch.width or 15), 1),
-                        "h": round(float(ch.height or 7.5), 1), "data": ", ".join(refs[:3]), "spec": spec})  # fmt: skip
+            out.append({"index": index, "at": cell_name(r, c), "r": r, "c": c, "w": round(width, 1),
+                        "h": round(height, 1), "data": ", ".join(dict.fromkeys(refs)), "spec": spec})  # fmt: skip
         except Exception:  # noqa: BLE001 - a chart the reader cannot follow (external ref, pivot chart): not drawn
             continue
     return out

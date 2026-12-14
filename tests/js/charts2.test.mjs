@@ -59,6 +59,9 @@ test("every type draws marks and a stable structure (snapshot)", () => {
     bar: bars,
     stacked: { ...bars, type: "stacked", series: [{ name: "A", values: [1, 2, 3] }, { name: "B", values: [3, 2, 1] }] },
     hbar: { ...bars, type: "hbar" },
+    stacked_hbar: { ...bars, type: "stacked_hbar", series: [{ name: "A", values: [1, 2, 3] }, { name: "B", values: [3, 2, 1] }] },
+    radar: { ...bars, type: "radar" },
+    radar_filled: { ...bars, type: "radar_filled" },
     line: { ...bars, type: "line", labels: ["janv.", "févr.", "mars", "avr."], series: [{ name: "CA", values: [1, 3, 2, 4] }], annotations: [{ kind: "max" }] },
     area: { ...bars, type: "area", labels: ["a", "b", "c"] },
     stacked_area: { ...bars, type: "stacked_area", series: [{ name: "A", values: [1, 2, 3] }, { name: "B", values: [3, 2, 1] }] },
@@ -84,9 +87,70 @@ test("every type draws marks and a stable structure (snapshot)", () => {
     snapshot[type] = all(card, "c2-mark").length;
   }
   assert.deepEqual(snapshot, {
-    bar: 3, stacked: 6, hbar: 3, line: 4, area: 3, stacked_area: 6, scatter: 3, bubble: 2, pie: 3, donut: 3,
+    bar: 3, stacked: 6, hbar: 3, stacked_hbar: 6, radar: 3, radar_filled: 3,
+    line: 4, area: 3, stacked_area: 6, scatter: 3, bubble: 2, pie: 3, donut: 3,
     histogram: 3, box: 1, heatmap: 6, waterfall: 4, funnel: 3, combo: 6, kpi: 0,
   }); // prettier-ignore
+});
+
+test("Excel radar preserves axis order, scale and series on legend toggles", () => {
+  const series = [{ name: "Paris", values: [10, 20, 50] }, { name: "Lyon", values: [20, 100, 25] }];
+  const card = renderChart2({ ...bars, type: "radar_filled", series });
+  assert.equal(all(card, "c2-area").length, 2);
+  assert.equal(all(card, "c2-line").length, 2);
+  assert.equal(all(card, "c2-hit").length, 3);
+  assert.equal(all(card, "c2-sort").length, 0);
+  assert.deepEqual(all(card, "chart-label").map((el) => el.textContent), bars.labels);
+  const path = all(card, "c2-line")[0].getAttribute("d");
+  assert.ok(path.endsWith("Z") && !path.includes("NaN"));
+  all(card, "c2-leg")[1].click();
+  assert.equal(all(card, "c2-line").length, 1);
+  assert.equal(all(card, "c2-line")[0].getAttribute("d"), path);
+  for (const values of [[1, 2], [1, null, 3], Array(17).fill(1)]) {
+    assert.equal(renderChart2({ ...bars, type: "radar", labels: values.map(String), series: [{ values }] }), null);
+  }
+});
+
+test("Excel horizontal stacks join at the correct signed subtotal with a common zero", () => {
+  const card = renderChart2({ ...bars, type: "stacked_hbar", labels: ["Nord"],
+    series: [20, 30, -10, -5].map((value) => ({ name: String(value), values: [value] })) });
+  const [a, b, c, d] = all(card, "c2-mark");
+  const x = (el) => Number(el.getAttribute("x"));
+  const end = (el) => x(el) + Number(el.getAttribute("width"));
+  assert.ok(Math.abs(end(a) - x(b)) < .01 && Math.abs(end(c) - x(a)) < .01 && Math.abs(end(d) - x(c)) < .01);
+  assert.equal(a.getAttribute("y"), d.getAttribute("y"));
+});
+
+test("Excel percentage plots stay on 0–100 when filtering and export original cells", () => {
+  for (const type of ["stacked_hbar", "stacked_area", "stacked"]) {
+    const spec = { ...base, type, labels: ["Est", "Sud"], unit: "%", percentStacked: true,
+      columns: ["Région", "A", "B"], rows: [["Est", 3, 9], ["Sud", 2, 2]],
+      series: [{ name: "A", values: [25, 50] }, { name: "B", values: [75, 50] }] };
+    const card = renderChart2(spec, { lang: "en" });
+    all(card, "c2-leg")[1].click();
+    assert.ok(texts(card).includes("100%"));
+    assert.equal(chartCsv(spec, "fr"), "Région;A;B\nEst;3;9\nSud;2;2");
+    assert.match(chartMarkdown2(spec, "en"), /\| Est \| 3 \| 9 \|/);
+  }
+});
+
+test("Excel XY keeps colours, bubble sizes and names across group filters", () => {
+  const points = [["First", 1, 2, 3], ["Second", 2, 4, 15], ["Third", 3, 6, 9]];
+  const spec = { ...base, type: "bubble", labels: [], points, rows: points,
+    columns: ["", "x", "y", "Size"], pointSeries: [0, 0, 1],
+    series: [{ name: "Paris", values: [] }, { name: "Lyon", values: [] }] };
+  const card = renderChart2(spec, { lang: "en" });
+  assert.equal(all(card, "c2-leg").length, 2);
+  const before = all(card, "c2-pt");
+  assert.ok(Number(before[0].getAttribute("r")) < Number(before[1].getAttribute("r")));
+  const radius = before[2].getAttribute("r");
+  all(card, "c2-leg")[0].click();
+  const after = all(card, "c2-pt");
+  assert.equal(after.length, 1);
+  assert.match(after[0].getAttribute("class"), /series-2/);
+  assert.equal(after[0].getAttribute("r"), radius);
+  assert.match(chartCsv(spec, "en"), /,x,y,Size\nFirst,1,2,3/);
+  assert.match(chartMarkdown2(spec, "en"), /\| Third \| 3 \| 6 \| 9 \|/);
 });
 
 test("annotations, the type switch and the legend", () => {

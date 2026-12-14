@@ -625,8 +625,9 @@ class Executor:
     """Runs the engine's calls of Bird's tools. ``backend_of(model_key)``: the HarnessBackend of a turn's model;
     ``extras_of(session)``: the turn's Studio or connector tools (``ExtraTool``), or None."""
 
-    def __init__(self, store: EngineStore, backend_of, *, extras_of=None, timeout_s: float = 170.0):
+    def __init__(self, store: EngineStore, backend_of, *, extras_of=None, timeout_s: float = 170.0, project_api=None):
         self.store, self.backend_of, self.extras_of, self.timeout_s = store, backend_of, extras_of, timeout_s
+        self.project_api = project_api
 
     def _turn(self, session: dict, workspace: Path) -> Turn:
         extras = self.extras_of(session) if self.extras_of is not None else None
@@ -698,6 +699,8 @@ class Executor:
         extra = tool.bird in turn.agent.extras
         if turn.project_web and tool.bird == "read_page":
             turn.ctx.page_source_number = lambda url: self._page_number(session["tid"], url)
+            if self.project_api and (session.get("context") or {}).get("api_grant"):
+                turn.ctx.project_api = lambda url: self.project_api(session, turn.ctx, url)
         if turn.project_web and tool.bird == "web_search":
             terms = turn.ctx.request
             if turn.ctx.public_web.mode == "auto":
