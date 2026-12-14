@@ -76,5 +76,6 @@ def test_run_new_passes_only_one_explicit_example_to_a_new_project(monkeypatch, 
     )
     assert result == "observed"
     assert ("Along the river" in inspected[0]) is expected
+    assert ("article h2" in inspected[0]) is (not expected and not attached)
     assert 'class="routes"' not in inspected[0]
     assert len(inspected[0]) < 1200

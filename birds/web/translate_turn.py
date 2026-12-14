@@ -614,6 +614,34 @@ def _preserved_notes(preserved, fr):
     )
 
 
+def _signed_pdf_notice(data, fr):
+    """Local diagnosis only. A located signature is not proof of cryptographic validity."""
+    from . import pdf_layout
+
+    try:
+        pages = pdf_layout.extract(data)
+    except ValueError:
+        return ""
+    count = sum(len(page.signatures) for page in pages)
+    if not count:
+        return ""
+    n = len(pages)
+    if fr:
+        signatures = "une signature électronique" if count == 1 else f"{count} signatures électroniques"
+        article = "la signature" if count == 1 else "les signatures"
+        return (
+            f"Ce PDF de {n} page{'s' if n > 1 else ''} contient {signatures}. "
+            f"Pour préserver {article}, je n’ai pas modifié l’original. Aucune traduction n’a été créée. "
+            "La traduction nécessite une copie non signée ou une version reconstituée séparément."
+        )
+    signature = "signature" if count == 1 else "signatures"
+    return (
+        f"This {n}-page PDF contains {count} electronic {signature}. "
+        f"I left the original unchanged to preserve its {signature}. I did not create a translation. "
+        "Translation requires an unsigned copy or a separately reconstructed version."
+    )
+
+
 def attempt(agent, ctx, lang, plan):
     from .backends import sanitize_filename
 
@@ -638,9 +666,15 @@ def attempt(agent, ctx, lang, plan):
     run.steps.append(step)
     workspace = agent.cfg.workspace
     preserved = {}
+    pdf_notice = ""
     try:
         data = safe_path(workspace, rel).read_bytes()
-        mapping = native.map_text(data, preserved=preserved) if ext == ".pptx" else native.map_text(data)
+        try:
+            mapping = native.map_text(data, preserved=preserved) if ext == ".pptx" else native.map_text(data)
+        except ValueError as exc:
+            if ext == ".pdf" and exc.args == ("unsupported interactive, signed or layered PDF",):
+                pdf_notice = _signed_pdf_notice(data, fr)
+            raise
         changes = _translate(agent, ctx, run, mapping, language, pdf=ext == ".pdf")
         if not changes:
             raise Incomplete
@@ -718,7 +752,7 @@ def attempt(agent, ctx, lang, plan):
             "A PowerPoint file with editable text may help."
         )
         if ext == ".pdf":
-            run.answer = (
+            run.answer = pdf_notice or (
                 "Je ne peux pas traduire ce PDF en conservant sa mise en page. Les polices intégrées, "
                 "les signatures ou le manque de place peuvent empêcher un remplacement fidèle. "
                 "Le PDF original est intact. Un fichier source modifiable permettrait de reprendre la traduction."

@@ -184,34 +184,87 @@ def _metrics(style):
     return _ADVANCES[style.get("b") in ("1", "true")], size, tracking
 
 
+def _cell_area(body, paragraph):
+    """Usable EMUs of a native table cell, including all columns and rows it spans."""
+    cell = body.getparent()
+    if cell.tag != A + "tc" or cell.getparent().tag != A + "tr":
+        return None
+    row = cell.getparent()
+    table = row.getparent()
+    grid = table.find(A + "tblGrid")
+    props = cell.find(A + "tcPr")
+    margins = props.attrib if props is not None else {}
+    if table.tag != A + "tbl" or grid is None or margins.get("vert", "horz") != "horz":
+        return None
+    # An indented, bulleted or specially spaced paragraph needs a full layout engine.
+    style = paragraph.find(A + "pPr")
+    if style is not None and (
+        any(style.get(attr, "0") != "0" for attr in ("marL", "marR", "indent", "lvl"))
+        or any(e.tag in (A + "buChar", A + "buAutoNum", A + "buBlip") for e in style)
+        or any(value.get("val") not in ("0", "0%")
+               for e in style if e.tag in (A + "spcBef", A + "spcAft") for value in e)
+    ):
+        return None
+    try:
+        col = row.index(cell)
+        cols, rows = int(cell.get("gridSpan", 1)), int(cell.get("rowSpan", 1))
+        if not (0 < cols <= len(grid) - col and rows > 0):
+            return None
+        width = sum(int(e.get("w", 0)) for e in grid[col:col + cols])
+        height = int(row.get("h", 0))
+        if rows > 1:
+            start = table.index(row)
+            if rows > len(table) - start:
+                return None
+            height += sum(int(e.get("h", 0)) for e in table[start + 1:start + rows])
+        width -= int(margins.get("marL", 91440)) + int(margins.get("marR", 91440))
+        height -= int(margins.get("marT", 45720)) + int(margins.get("marB", 45720))
+    except ValueError:
+        return None
+    return width, height
+
+
 def _fit(paragraph, edits, *, slide, review):
     """Measure all runs together after translation, including unchanged link labels."""
     body = paragraph.getparent()
-    if (body.tag != P + "txBody"
+    cell = body.tag == A + "txBody"
+    if (body.tag not in (P + "txBody", A + "txBody")
             or body.find(A + "p") is not paragraph or len(body.findall(A + "p")) != 1
             or any(e.tag not in (A + "pPr", A + "r", A + "br", A + "fld", A + "endParaRPr") for e in paragraph)):
         return None
     box = body.find(A + "bodyPr")
-    extent = body.find(f"../{P}spPr/{A}xfrm/{A}ext")
-    spacing = paragraph.find(f"{A}pPr/{A}lnSpc/{A}spcPts")
-    if (extent is None or box is None or spacing is None
-            or box.find(A + "noAutofit") is None or box.get("wrap") != "square"
-            or box.get("vert", "horz") != "horz" or box.get("rot", "0") != "0"):
+    linespace = paragraph.find(f"{A}pPr/{A}lnSpc")
+    spacing = linespace.find(A + "spcPts") if linespace is not None else None
+    if box is None or box.get("vert", "horz") != "horz" or box.get("rot", "0") != "0":
         return None
+    if cell:
+        area = _cell_area(body, paragraph)
+        if (not area or box.get("wrap", "square") != "square" or box.find(A + "normAutofit") is not None
+                or box.find(A + "spAutoFit") is not None):
+            return None
+        if linespace is not None and spacing is None:
+            relative = linespace.find(A + "spcPct")
+            if relative is None or relative.get("val") not in ("100000", "100%"):
+                return None
+        width, height = area
     try:
-        width = int(extent.get("cx", 0)) - int(box.get("lIns", 91440)) - int(box.get("rIns", 91440))
-        height = int(extent.get("cy", 0)) - int(box.get("tIns", 45720)) - int(box.get("bIns", 45720))
-        line = int(spacing.get("val", 0)) * 127  # to EMU
+        if not cell:
+            extent = body.find(f"../{P}spPr/{A}xfrm/{A}ext")
+            if (extent is None or spacing is None or box.find(A + "noAutofit") is None
+                    or box.get("wrap") != "square"):
+                return None
+            width = int(extent.get("cx", 0)) - int(box.get("lIns", 91440)) - int(box.get("rIns", 91440))
+            height = int(extent.get("cy", 0)) - int(box.get("tIns", 45720)) - int(box.get("bIns", 45720))
+        line = int(spacing.get("val", 0)) * 127 if spacing is not None else None  # to EMU
     except ValueError:
         return None
-    if not (0 < width <= 51_206_400 and 0 < line <= height):
+    if not (0 < width <= 51_206_400 and height > 0 and (line is None or 0 < line <= height)):
         return None
-    rows = height // line
     lines, sizes = [[]], {}
     has_field = paragraph.find(A + "fld") is not None
     for run in paragraph:
         if run.tag == A + "br":
-            if len(lines) >= rows:
+            if line and len(lines) >= height // line:
                 if review is not None:
                     review.add(slide)
                 return None
@@ -277,7 +330,12 @@ def _fit(paragraph, edits, *, slide, review):
     def fits(lengths, hundredths, *, reserve=False):
         # Each manual break starts a new row, even when the row is blank.
         # Only the remaining rows can be used for automatic word wrapping.
+        # Native tables normally omit lnSpc. Single spacing for these two
+        # typefaces is about 1.15 em. Fixed spacing never scales with the font.
+        rows = height // line if line else max(1, height * 100 // (115 * 127 * hundredths))
         spare = rows - len(lengths)
+        if spare < 0:
+            return False
         # Reserve 0.1% or half a point when resizing. LibreOffice still wrapped
         # a 147 pt label with 0.45 pt left after accounting for letter spacing.
         available = width - max(width // 1000, 6350) if reserve else width
@@ -304,7 +362,9 @@ def _fit(paragraph, edits, *, slide, review):
         return None  # The source may overflow even though the translation fits.
     # The cached text of an automatic field can change on open. Its current
     # width can flag a collision, but never change its formatting to fix one.
-    if has_field:
+    # Some tables already grow beyond their declared row heights on opening.
+    # Only reduce a cell whose original text fitted the saved row geometry.
+    if has_field or (cell and not fits([measure(runs, {}) for runs in lines], size)):
         if review is not None:
             review.add(slide)
         return None

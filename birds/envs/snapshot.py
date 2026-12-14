@@ -84,6 +84,8 @@ def runner_facts(target: route.Target, *, client=None, now: float | None = None,
         # The isolated terminal may have a separate, restricted package gate. Only keep known
         # registry IDs from this runner's own statement, never a URL, a token or a configured wish.
         packages = response.get("packages")
+        if packages == []:
+            facts["packages_closed"] = True
         if isinstance(packages, list):
             facts["registries"] = [key for key in ("npm", "pypi") if key in packages]
     with _LOCK:

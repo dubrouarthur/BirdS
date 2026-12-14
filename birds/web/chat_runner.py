@@ -1,0 +1,76 @@
+"""Private computation for a hosted chat that requires isolation, including Studio.
+
+The account's Office machine can serve several conversations. Each conversation has a
+different server-keyed directory. The project workspace keeps its own route and policy.
+"""
+
+import secrets
+import threading
+from dataclasses import replace
+
+from birds.envs import route
+from birds.harness.config import RunnerLease
+from birds.workshop import store
+from birds.workshop.workspace import WorkspaceError
+
+from . import atelier_turn, project_runner
+
+
+def attach(ctx, request, settings, grant, chat, stack):
+    """Attach an inert capability. Only an actual tool request can open the lease."""
+    owner = "user:" + grant.uid
+    secret = settings.signing_secret
+    account = store.account_id(owner)
+    project = atelier_turn.project_key(secret, "office-" + account) if account else ""
+    cid = chat.conversation_id or secrets.token_hex(16)
+    session = route.session_for(secret, owner, "chat:" + cid)
+    lock = threading.Lock()
+    closed = threading.Event()
+    stack.callback(closed.set)
+    tried = False
+    target = None
+
+    def acquire():
+        nonlocal tried, target
+        with lock:
+            ctx.check()
+            if closed.is_set():
+                return None
+            if tried:
+                return target
+            tried = True
+            project_runner.report(ctx, "private", "preparing")
+            facts = {}
+            try:
+                # Authorisation, quotas and machine health are never inferred from a client preference.
+                capability = atelier_turn.bind(request, settings, grant=grant) if account else None
+                if ctx.seconds_left() < 45:
+                    facts["reason"] = "budget"
+                elif capability and (manager := capability.manager()):
+                    machine = project_runner._target(manager, owner, project, ctx, facts=facts)
+                    ctx.check()
+                    if ctx.seconds_left() < 30:
+                        facts["reason"] = "budget"
+                    elif machine and not closed.is_set():
+                        stack.enter_context(manager.heartbeat(owner, project))
+                        target = machine
+                        project_runner.report(ctx, "private", "ready",
+                                              packages=facts["packages"], web_mode="off")
+                        return target
+            except WorkspaceError as exc:
+                facts["reason"] = exc.message if exc.message in ("cap", "fleet") else (
+                    "starting" if exc.message == "timeout" else "unavailable")
+            except (OSError, TimeoutError, ValueError):
+                pass
+            ctx.check()
+            project_runner.report(ctx, "private", "unavailable", reason=facts.get("reason", "unavailable"))
+            return None
+
+    ctx.runner_lease = RunnerLease(session, acquire)
+    select = getattr(ctx, "project_runner", None)
+    if select:
+        # A project may have its own VM or no VM. Neither can fall back to the chat's lease.
+        def for_project(context, cfg, *args):
+            return select(context, replace(cfg, runner_lease=None), *args)
+
+        ctx.project_runner = for_project

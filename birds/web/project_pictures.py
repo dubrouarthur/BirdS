@@ -164,7 +164,8 @@ def prepare(agent, p, ctx, repo, extra, words, history, lang, mode, searches):
 
     have = codemedia.used(before, p.base)
     outline = codemedia.outline(before)
-    can_search = not atelier_sources._NO_WEB.search(words) and all(
+    web_allowed = atelier_sources.unscoped_lookup(token, words)
+    can_search = web_allowed and all(
         _safe(t) for t in [words, *outline["heads"], outline["title"], canvas_web.page_subject(p.base)])
     if have and direct and hint in ("remove", "replace") and (hint == "remove" or (
             can_search and all(_safe(m.get("query") or m.get("alt") or "") for m in have))):
@@ -199,6 +200,11 @@ def prepare(agent, p, ctx, repo, extra, words, history, lang, mode, searches):
                   "I could not include any freely licensed photos. The page is unchanged. Attach photos or specify "
                   "what to look for.")
     if not pics.found:
+        if not web_allowed:
+            run.answer = ("La recherche de photos est désactivée ou limitée pour cette demande. La page est "
+                          "inchangée. Vous pouvez joindre vos images." if fr else
+                          "Photo search is disabled or restricted for this request. The page is unchanged. "
+                          "You can attach your own images.")
         return run, ""
     doc = canvas_work._patch_doc(extra, before)
     repairs = []

@@ -11,6 +11,10 @@ async function check(browser, lang, width) {
     isMobile:phone, hasTouch:phone, colorScheme:en ? "dark" : "light", serviceWorkers:"block" });
   page.setDefaultTimeout(7500);
   const errors = [];
+  let release;
+  const delayed = new Promise(resolve => { release = resolve; });
+  const project = "cp_"+"c".repeat(32);
+  let policy = {mode:"auto",hosts:[],max_hosts:8};
   page.on("pageerror", e => errors.push(e.message));
   await page.addInitScript(lang => {
     localStorage.setItem("bird.prefs", JSON.stringify({ lang, welcomed:true }));
@@ -29,7 +33,7 @@ async function check(browser, lang, width) {
       }), { headers:{ "Content-Type":"text/event-stream" } });
     };
   }, lang);
-  await page.route("**/*", route => {
+  await page.route("**/*", async route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
     if (url.pathname === "/") return route.fulfill({ path:path.join(root, "index.html") });
@@ -38,11 +42,38 @@ async function check(browser, lang, width) {
       return file.startsWith(root + path.sep) && fs.existsSync(file) ? route.fulfill({path:file}) : route.abort();
     }
     if (url.pathname === "/api/health") return route.fulfill({ json:{
-      default_mode:"server", modes:{server:true}, model_state:"ready", limits:{},
+      default_mode:"server", modes:{server:true}, model_state:"ready", limits:{}, session_panel:"1",
     } });
+    if (url.pathname === "/api/session/state") {
+      await delayed;
+      const offered = route.request().postDataJSON().project === project;
+      return route.fulfill({ json:{v:1,environment:{etag:"e1",kind:"shared",mode:"online",state:"ready",
+        public_web:offered ? policy : null,
+        name:"Calcul",place:"Ordinateur partagé sans réseau",network:{level:"none"},tools:["python"]}} });
+    }
+    if (url.pathname === "/api/session/public-web") {
+      assert.deepEqual(route.request().postDataJSON(), {project,mode:"off",hosts:[]});
+      policy = {...policy,mode:"off"};
+      return route.fulfill({json:{public_web:policy}});
+    }
     return route.fulfill({ json:{} });
   });
   const input = page.locator("#composer-input"), badge = page.locator("#conversation .badge.vm");
+  const panel = page.locator("#session-panel"), chip = page.locator("#btn-session");
+  const env = panel.locator('[data-block="environment"]');
+  const showSession = async () => {
+    if (!await panel.isVisible()) await chip.click();
+    await env.waitFor();
+    if (await env.locator(".sp-body").isHidden()) await env.locator(".sp-head-btn").click();
+  };
+  const checkSession = async () => {
+    const text = await badge.innerText();
+    await env.locator(".sp-head-sum").filter({hasText:text}).waitFor();
+    assert.equal(await env.locator(".sp-head-sum").innerText(),text);
+    assert.ok((await chip.getAttribute("aria-label")).includes(text));
+    assert.doesNotMatch(await env.innerText(),/Calcul|Ordinateur partagé|[Ss]ans réseau|[Nn]o network|Python/);
+    assert.ok(await env.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  };
   const send = async (prompt, n) => {
     await input.fill(prompt);
     await input.press("Control+Enter");
@@ -57,6 +88,7 @@ async function check(browser, lang, width) {
     assert.equal(await badge.count(), 1);
     assert.equal(await badge.innerText(), text);
     assert.ok(await badge.evaluate(e => e.scrollWidth <= e.clientWidth+1 && e.getBoundingClientRect().right <= innerWidth));
+    if (await panel.isVisible()) await checkSession();
     if (label && process.env.SHOTS) await page.screenshot({ animations:"disabled", caret:"hide",
       path:path.join(process.env.SHOTS, "workspace-" + label + "-" + lang + "-" + width + ".png") });
   };
@@ -64,29 +96,73 @@ async function check(browser, lang, width) {
     await page.goto(origin, {waitUntil:"networkidle"});
     await send(en ? "Alpilles · Build a website." : "Alpilles · Crée un site.", 1);
     await expect(workspace("private","preparing"), en ? "Preparing private sandbox…" : "Préparation de la sandbox privée…");
-    await expect(workspace("private","ready"), en ? "Private sandbox active" : "Sandbox privée active", "private");
-    await emit(workspace("private","ready"), {type:"delta", content:"Alpilles"});
+    await showSession();
+    await checkSession();
+    const ready = {...workspace("private","ready"),web_mode:"ask",packages:true};
+    await expect(ready, en ? "Private sandbox active" : "Sandbox privée active", "private");
+    release();
+    await page.waitForFunction(async () => (await import("/static/session-panel.js")).sessionPanelState().snapshot === "ok");
+    await checkSession();
+    assert.match(await env.innerText(), /npm.*PyPI/);
+    assert.match(await env.innerText(), en ? /No direct web access/ : /Sans accès direct au Web/);
+    assert.doesNotMatch(await env.innerText(), /non confirmé|unconfirmed/);
+    assert.match(await env.innerText(), en ? /On request/ : /Sur demande/);
+    assert.equal(await env.locator("[data-key=env-web]").count(),0);
+    await page.evaluate(async id=>{
+      const {state} = await import("/static/core.js");
+      state.conv.repo = {id,name:"Alpilles",branch:"main"};
+      document.dispatchEvent(new Event("bird:project-environment"));
+    },project);
+    const settings = env.locator("[data-key=env-web]");
+    await settings.waitFor();
+    assert.match(await settings.innerText(),en ? /Automatic.*Next time/s : /Automatique.*prochain/s);
+    assert.match(await env.innerText(),en ? /On request/ : /Sur demande/);
+    await settings.click();
+    const dialog = panel.locator("dialog[open]");
+    await dialog.getByRole("switch").click();
+    await dialog.locator('[type="submit"]').click();
+    await dialog.waitFor({state:"detached"});
+    assert.equal(policy.mode,"off");
+    assert.match(await settings.innerText(),en ? /Off.*Next time/s : /Désactivé.*prochain/s);
+    assert.match(await env.innerText(),en ? /On request/ : /Sur demande/);
+    if (process.env.SHOTS) await page.screenshot({ animations:"disabled", caret:"hide",
+      path:path.join(process.env.SHOTS, "session-live-" + lang + "-" + width + ".png") });
+    await panel.locator(".sp-close").click();
+    await emit(ready, {type:"delta", content:"Alpilles"});
     await page.locator(".turn-bird .md", {hasText:"Alpilles"}).waitFor();
     assert.equal(await badge.count(),1);
     await page.click(phone ? "#btn-new-top" : "#btn-new");
     await badge.waitFor({state:"detached"});
     await send(en ? "Bretagne · Create an app." : "Bretagne · Crée une application.", 2);
+    assert.ok(await chip.isHidden());
     await page.evaluate(() => window.feeds[0]([{type:"workspace", kind:"private", state:"unavailable"}]));
     await expect(workspace("shared","ready"), en ? "Shared environment active" : "Environnement partagé actif", "shared");
+    await showSession();
+    await checkSession();
     await emit(workspace("other","ready"));
     await badge.waitFor({state:"detached"});
     await expect(workspace("shared","unavailable"), en ? "Shared environment unavailable" : "Environnement partagé indisponible");
-    await expect(workspace("private","unavailable"), en ? "Private sandbox unavailable" : "Sandbox privée indisponible");
-    await expect(workspace("shared","ready",true), en ? "Sandbox unavailable · shared environment active"
+    await expect({...workspace("private","unavailable"),reason:"cap"}, en ? "Private sandbox unavailable" : "Sandbox privée indisponible");
+    await showSession();
+    assert.match(await env.innerText(), en ? /Private environment limit reached for this account/ : /Limite d’environnements privés du compte atteinte/);
+    await expect({...workspace("shared","ready",true),reason:"fleet"}, en ? "Sandbox unavailable · shared environment active"
       : "Sandbox indisponible · environnement partagé actif", "fallback");
+    assert.match(await env.innerText(), en ? /All private environments are busy/ : /Tous les environnements privés/);
     await emit({type:"answer", content:"OK", files:[], stop_reason:"answer"}, {type:"final"}, {type:"done"});
     await page.locator("#conversation:not(.is-busy) .turn-bird", {hasText:"OK"}).waitFor();
     assert.equal(await badge.count(),0);
+    await panel.waitFor({state:"hidden"});
     if (phone) await page.click("#btn-menu");
     await page.locator("#conv-list [data-conv]", {hasText:"Alpilles"}).locator(".conv-open").click();
     await badge.filter({hasText:en ? "Private sandbox unavailable" : "Sandbox privée indisponible"}).waitFor();
+    await showSession();
+    await checkSession();
+    await settings.waitFor();
+    assert.doesNotMatch(await env.innerText(),/npm|PyPI|Sur demande|On request/);
+    await panel.locator(".sp-close").click();
     await page.click("#btn-stop");
     await badge.waitFor({state:"detached"});
+    assert.doesNotMatch(await chip.getAttribute("aria-label"),/sandbox/i);
     await page.reload({waitUntil:"networkidle"});
     assert.equal(await badge.count(),0);
     assert.deepEqual(errors,[]);
@@ -94,7 +170,7 @@ async function check(browser, lang, width) {
   } catch (e) {
     console.error(lang, width, errors, (await page.locator("#conversation").innerText()).slice(0,350));
     throw e;
-  } finally { await page.close(); }
+  } finally { release(); await page.close(); }
 }
 
 (async () => {

@@ -357,3 +357,19 @@ def test_assignment_archive_and_limit_changes_serialize_with_live_transactions(a
         finally:
             if writer.poll() is None:
                 writer.communicate("rollback;\n", timeout=10)
+
+
+def test_sandbox_limit_is_a_server_side_subscription_setting(accounts):
+    one, _, plan = accounts
+    paid = {**plan, "price_cents": 500}
+    for bad in (0, -1, 11, 1.5, True, "4"):
+        assert rpc("save", plan={**paid, "access": {"sandbox_limit": bad}})["code"] == "invalid"
+    assert rpc("save", plan={**paid, "access": {"sandbox": False, "sandbox_limit": 3}})["code"] == "invalid"
+    assert rpc("save", plan={**plan, "price_cents": 0, "access": {"sandbox_limit": 3}})["code"] == "invalid"
+    rights = {"sandbox": True, "sandbox_limit": 4}
+    assert rpc("save", plan={**paid, "access": rights})["plan"]["access"] == rights
+    assert rpc("assign", uid=one, plan_id=plan["id"])["ok"]
+    assert usage(one)["plan"]["access"] == rights
+    assert rpc("save", plan={**paid, "version": 1})["plan"]["access"] == rights
+    assert rpc("save", plan={**paid, "version": 2, "access": {"sandbox_limit": 1}})["ok"]
+    assert usage(one)["plan"]["access"] == {"sandbox_limit": 1}

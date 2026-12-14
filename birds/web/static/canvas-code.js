@@ -4,7 +4,7 @@
 //
 // Same rules as birds/canvas/code.py (names, languages, the entry file, the per-file change).
 
-import { vendoredScript, vendorize } from "./canvas-vendor.js";
+import { classicThree, GLOBAL_SPEC, vendoredScript, vendorize } from "./canvas-vendor.js";
 
 export const DEFAULT_NAME = {
   html: "index.html",
@@ -149,6 +149,7 @@ function linkedElsewhere(files, entry) {
       const style = kind.toLowerCase() === "link";
       if (style && !/stylesheet/i.test(attr(tag, "rel") || "stylesheet")) continue;
       const ref = attr(tag, style ? "href" : "src");
+      if (!entry && !style && vendoredScript(ref) && !/^module$/i.test(attr(tag, "type"))) continue;
       if (ref) linked.add(relativeTo(page.name, ref));
     }
   }
@@ -344,7 +345,7 @@ export function bundle(
     (tag, a1, s1, s2, s3, a2) => {
       const src = s1 ?? s2 ?? s3;
       const f = byName.get(relativeTo(entry.name, src));
-      if (!f && vendoredScript(src)) return tag; // three.min.js: Bird's own copy (vendorize, below)
+      if (!f && vendoredScript(src) && !/\btype\s*=\s*["']?module/i.test(a1 + a2)) return tag;
       if (!f && libraryOf(src)) return online(src, "script");
       if (!f && isLocal(src) && /\.m?js$/i.test(base(src))) return absent(src);
       if (!f || f.lang !== "js") return tag;
@@ -610,6 +611,27 @@ export function crc32(bytes) {
   for (let i = 0; i < bytes.length; i++)
     c = CRC[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
+}
+
+/** Keep original pages alongside offline copies. Never replace a project file or ship unlicensed code. */
+export async function classicZipFiles(files, load) {
+  const names = new Set(files.map((f) => f.name.toLowerCase()));
+  let dir = "bird-three";
+  for (let i = 2; [...names].some((n) => n === dir || n.startsWith(dir + "/")); i++) dir = "bird-three-" + i;
+  const originals = [];
+  const out = files.map((f) => {
+    if (f.lang !== "html" || !/three/i.test(f.text)) return f;
+    const path = "../".repeat(f.name.split("/").length - 1) + dir + "/three.min.js";
+    const result = classicThree(f.text, `<script src="${path}"></script>`, (src) => names.has(relativeTo(f.name, src)));
+    if (!result.global) return f;
+    originals.push({ name: dir + "/source/" + f.name, text: f.text });
+    return { ...f, text: result.text };
+  });
+  if (!originals.length) return files;
+  const libs = await load(["LICENSE"], true);
+  if (!libs[GLOBAL_SPEC]?.includes("window.THREE=") || !libs.LICENSE?.includes("The MIT License")) return null;
+  return [...out, ...originals, { name: dir + "/three.min.js", text: libs[GLOBAL_SPEC] },
+    { name: dir + "/LICENSE", text: libs.LICENSE }];
 }
 
 /** A .zip of the files ({name, text} or {name, bytes}: a picture), names in UTF-8, stored. Returns a Uint8Array. */

@@ -1357,6 +1357,10 @@ def plan(words: str, canvas: dict | None, lang: str, enabled: bool = True, attac
         if kind == "code" and shown:
             from . import intent
 
+            if not attached and not target and intents.interactive_edit(words, doc):
+                # Keep the existing project, its camera code and its tests. A gameplay adjustment
+                # does not need a new site, a restyle or a second classifier call to infer the subject.
+                return Plan("patch", kind, canvas.get("aid") or new_aid(), doc, int(canvas.get("version") or 1))
             if intent.NEW_SITE.search(words):
                 design = False  # a colour in a new site's brief must not restyle the open one
             elif not design and intent.site_request(words):
@@ -1891,7 +1895,7 @@ def turn_message(p: Plan, user_sent: str, lang: str) -> str:
         if p.kind == "code" and p.kit is not None:
             from . import codekit
 
-            more = codekit.context(p.kit, lg)
+            more = codekit.context(p.kit, lg, words=user_sent)
             if more:
                 out += "\n\n" + more
         return out

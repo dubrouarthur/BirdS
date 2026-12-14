@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -11,8 +12,16 @@ from birds.tools import PRODUCT_TOOL_NAMES
 
 def python_on(cfg) -> bool:
     """run_python can run: on the remote runner (Bird Runner), or locally when the operator allowed it."""
-    return bool(getattr(cfg, "allow_python", False)
+    return bool(getattr(cfg, "allow_python", False) or getattr(cfg, "runner_lease", None)
                 or (getattr(cfg, "runner_url", None) and getattr(cfg, "runner_token", None)))  # fmt: skip
+
+
+@dataclass(frozen=True)
+class RunnerLease:
+    """Request-scoped capability. Merely offering tools must not wake a machine."""
+
+    session: str = field(repr=False)
+    acquire: Callable[[], Any] = field(repr=False)
 
 
 @dataclass
@@ -156,6 +165,7 @@ class Config:
     # markets (birds/harness/tools/opendata/finance.py): shares and indices need a licensed feed with display rights
     twelvedata_api_key: str | None = field(default=None, repr=False)  # BIRD_TWELVEDATA_API_KEY
     coingecko_api_key: str | None = field(default=None, repr=False)  # BIRD_COINGECKO_API_KEY (optional Demo key)
+    runner_lease: RunnerLease | None = field(default=None, repr=False, compare=False)
 
 
 # The Bird Documents API's profile (birds/web/api_docs.py): read_file only (plus the vision reading and the data hook

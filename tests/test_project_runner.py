@@ -197,7 +197,8 @@ def test_required_vm_never_sends_a_project_to_the_shared_runner(tmp_path, monkey
         routed = select(ctx, agent.cfg, projects, "project", state, {})
         assert not runner.configured(routed)
         assert state["workspace_kind"] == "private"
-        assert ctx.events[-1] == dict(type="workspace", kind="private", state="unavailable")
+        expected = {"capacity": {"reason": "unavailable"}, "isolation": {"reason": "health"}}
+        assert ctx.events[-1] == dict(type="workspace", kind="private", state="unavailable", **expected.get(reason, {}))
         assert not any(event.get("kind") == "shared" for event in ctx.events)
 
 
@@ -213,3 +214,35 @@ def test_shared_health_required_before_any_command(tmp_path, monkeypatch, machin
         assert runner.configured(routed) is ready
         assert not replies
         assert ctx.events[-1]["state"] == ("ready" if ready else "unavailable")
+
+
+@pytest.mark.parametrize(("plan_id", "limit", "eff"), [
+    ("plus", None, 2), ("essential", None, 2), ("pro", None, 4), ("max", None, 6),
+    ("business", 3, 3), ("pro", 1, 1), ("max", 10, 7),
+])
+def test_machine_capacity_comes_from_the_paid_plan_not_the_browser(machine, monkeypatch, plan_id, limit, eff):
+    web, _, _, _, _ = machine
+    manager = Obj(cap=2, fleet_cap=7)
+    monkeypatch.setattr(atelier_turn, "manager_for", lambda *_a, **_kw: manager)
+    plan = Obj(id=plan_id, price_cents=500, tier="pro", access=Obj(chat=True, sandbox=True, sandbox_limit=limit))
+    grant = workspace_access.from_quota(Obj(id=UID), Obj(plan=plan))
+    capability = atelier_turn.bind(web, Settings, grant=grant)
+    assert capability.required and capability.manager().cap == eff and manager.fleet_cap == 7
+
+
+@pytest.mark.parametrize(("reason", "public"), [
+    ("cap", "cap"), ("fleet", "fleet"), ("timeout", "starting"), ("unexpected private details", "unavailable"),
+])
+def test_no_hidden_fallback_reason_or_provider_details(tmp_path, monkeypatch, machine, reason, public):
+    web, _, ctx, _, _ = machine
+    manager = Obj(ensure=lambda *a, **kw: Obj(ready=False, reason=reason))
+    monkeypatch.setattr(atelier_turn, "manager_for", lambda _: manager)
+    projects = Obj(owner=lambda token: "user:" + UID, meta=lambda _: {})
+    with ExitStack() as stack:
+        select = project_runner.bind(web, Settings, workspace_access.Grant(UID, "plus"), "ext-test", stack)
+        state = {}
+        cfg = agent_for(tmp_path, []).cfg
+        assert select(ctx, cfg, projects, "project", state, {}).runner_url == RCfg.runner_url
+        assert ctx.events[-1] == dict(type="workspace", kind="shared", state="ready", reason=public, fallback=True)
+        select(ctx, cfg, projects, "project", state, {})
+        assert ctx.events[-1]["reason"] == public and "unexpected private" not in str(ctx.events)

@@ -101,8 +101,10 @@ test("canvas.js binds a page to its project only with a project id of the store'
 test("a project's draft is a saved version, shown in the preview at once", () => {
   // live 10/12/2026: while Bird built the project the preview said « Bird code… » until the end; each commit is whole
   const src = readFileSync(new URL("../../birds/web/static/canvas.js", import.meta.url), "utf8");
-  assert.ok(src.includes("a.draftWhole = !!projectOf(ev);"));
+  const bound = src.indexOf("const ref = projectOf(ev);");
+  assert.ok(bound > 0 && src.slice(bound, bound + 100).includes("a.draftWhole = !!ref;"));
+  assert.match(src.slice(bound, bound + 370), /a\.draftWhole && a\.versions\.length[\s\S]*cc\.missingWebFiles[\s\S]*a\.draftWhole = false;/);
   assert.ok(src.includes("const done = a.draft && !a.draftWhole ? a.versions[a.cur]?.doc || null : doc;"));
   const reset = src.indexOf("a.draftWhole = false;");
-  assert.ok(reset > 0 && reset < src.indexOf("a.draftWhole = !!projectOf(ev);"));
+  assert.ok(reset > 0 && reset < bound);
 });

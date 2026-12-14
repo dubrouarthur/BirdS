@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  assignable, cloudImageAccess, monthlyPlans, planAccess, planId, priceCents, validatePlan,
+  assignable, cloudImageAccess, defaultSandboxLimit, monthlyPlans, planAccess, planId, priceCents, validatePlan,
 } from "../../birds/web/admin/subscriptions.js";
 
 const draft = Object.freeze({ id: "plus", name: "Bird Plus", tier: "pro", price_cents: null, messages: 300, agent: 30,
@@ -61,7 +61,7 @@ test("only other active account plans are assignable, never signed-out access", 
 
 test("legacy plans retain defaults, while false, zero and signed-out image policy are preserved", () => {
   const defaults = { max_reflexion: "albatros", chat: true, agent: true, files: true, studio: true, office: true,
-    connectors: true, images: null, sandbox: null };
+    connectors: true, images: null, sandbox: null, sandbox_limit: null };
   assert.deepEqual(planAccess(draft), defaults);
   const access = { files: false, images: 0, max_reflexion: "hirondelle" };
   assert.deepEqual(planAccess({ ...draft, access }), { ...defaults, ...access });
@@ -76,4 +76,22 @@ test("sandbox defaults to automatic and cannot be dedicated on a free or visitor
   for (const sandbox of [false,true,null]) {
     assert.equal(planAccess({...paid, access:{sandbox}}).sandbox, sandbox);
   }
+});
+
+test("sandbox concurrency inherits the plan default unless a private paid plan overrides it", () => {
+  const paid = {...draft, price_cents:100, tier:"free"};
+  assert.deepEqual(["essential","plus","pro","max","custom"].map(defaultSandboxLimit), [2,2,4,6,2]);
+  for (const sandbox of [true, null]) {
+    for (const sandbox_limit of [null, 1, 4, 10]) {
+      const plan = {...paid, access:{sandbox,sandbox_limit}};
+      assert.equal(validatePlan(plan), null);
+      assert.equal(planAccess(plan).sandbox_limit, sandbox_limit);
+    }
+    for (const sandbox_limit of [-1,0,1.5,11,"4",true])
+      assert.equal(validatePlan({...paid, access:{sandbox,sandbox_limit}}), "sandbox-limit");
+  }
+  for (const plan of [{id:"free"}, {id:"anon"}, {price_cents:0}, {price_cents:null}])
+    assert.equal(validatePlan({...paid, ...plan, version:1, access:{sandbox_limit:4}}), "sandbox-limit");
+  assert.equal(validatePlan({...paid, access:{sandbox:false,sandbox_limit:4}}), "sandbox-limit");
+  assert.equal(validatePlan({...paid, access:{sandbox:false,sandbox_limit:null}}), null);
 });

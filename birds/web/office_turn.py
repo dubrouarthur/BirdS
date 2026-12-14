@@ -517,7 +517,7 @@ def _check_delivery(run, subject, workspace, limit, lang):
         run.answer = (" ".join(notices + warnings) + "\n\n" + run.answer).strip()
 
 
-def drive(*, settings, owner, state, agent, request, ctx, prompt, lang, subject, revision=None):
+def drive(*, settings, owner, state, agent, request, ctx, prompt, lang, subject, revision=None, get_manager=None):
     """None means no CLI could have acted. Every other outcome belongs to that invocation."""
     from . import office_delivery
 
@@ -537,7 +537,7 @@ def drive(*, settings, owner, state, agent, request, ctx, prompt, lang, subject,
         gateway, db, fallback = atelier_turn.services(state)
         if fallback:
             return None
-        manager = atelier_turn.manager_for(settings)
+        manager = get_manager() if get_manager is not None else atelier_turn.manager_for(settings)
         if manager is None:
             fallback = "no_manager"
             return None
@@ -550,14 +550,17 @@ def drive(*, settings, owner, state, agent, request, ctx, prompt, lang, subject,
         ws = OfficeWorkspace(manager_connect(manager, owner, project, wait_s=wait_s),
                              session=route.session_for(secret, owner, project + turn))
         target = ws.target()
-        fallback = atelier_turn.runner_issue(runner.health(target))
+        health = runner.health(target)
+        fallback = atelier_turn.runner_issue(health)
         if fallback:
             return None
         if not (engine.available(ws) or {}).get("verified"):
             fallback = "unverified"
             return None
         fallback = "time_left"
-        report(ctx, "private", "ready")
+        registries = health.get("packages")
+        report(ctx, "private", "ready", packages=isinstance(registries, list) and all(
+            name in registries for name in ("npm", "pypi")))
         budget = modes.budget(MODE)
         seconds = min(int(ctx.seconds_left()) - 35, budget.seconds)
         if seconds < 60 or ctx.cancel.is_set():

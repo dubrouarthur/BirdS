@@ -268,6 +268,21 @@ export function autoCanvas(c, choice) {
   return a?.kind === "sheet" && choice !== a.aid && c.turns?.some(t => excelTwin(t, a)) ? null : a;
 }
 
+// Only the failure immediately before this new question can supply a missing project.
+export function interruptedCode(c) {
+  const s = c.canvas, turns = c.turns || [];
+  const i = turns.findLastIndex(t => t.role === "user");
+  const turn = turns[i - 1];
+  if (turn?.role !== "assistant" || turn.hidden || turn.shared || !["error", "stopped"].includes(turn.status) ||
+      turns[i - 2]?.role !== "user" || turns[i - 2].shared || turns[i - 2].hidden) return;
+  const m = turn.canvasMade, saved = s?.interrupted;
+  const a = m ? s?.list?.[m.aid] : turn.id && saved?.turn === turn.id && saved;
+  const v = a?.versions?.[a.cur];
+  if (a?.kind !== "code" || v?.doc?.kind !== "code" || (m && (a.aid !== m.aid || m.n !== v.n)) ||
+      (s.active && s.active !== a.aid) || (c.repo && c.repo.id !== a.project?.id)) return;
+  return { turn, a };
+}
+
 // Keep file bytes and mail recipients out of the shared inventory.
 const OUTPUT_KIND = new Map([
   ["doc", "document"], ["document", "document"], ["slides", "deck"], ["deck", "deck"],

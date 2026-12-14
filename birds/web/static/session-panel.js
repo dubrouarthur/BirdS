@@ -1,6 +1,6 @@
 // Session (docs/ENVIRONMENTS.md).
 
-import { $, activeMode, h, icon, prefsListeners, state, store, toast } from "./core.js";
+import { $, activeMode, h, icon, prefsListeners, state, store, t, toast } from "./core.js";
 import { effectiveModel } from "./model-picker-data.js";
 import * as D from "./session-panel-data.js";
 import { tr } from "./session-panel-i18n.js";
@@ -70,6 +70,12 @@ function project() {
 function page() {
   const p = D.pageOf(state.conv, { health: state.health, connectors: ui.connectors, now: Date.now(), lang: lang() });
   p.project = project();
+  const turn = ui.activeTurn?.();
+  if (turn?.status === "running" && !turn.copied && !turn.shared && state.conv?.turns.includes(turn) && turn.ui?.vm) {
+    p.vm = turn.ui.vm;
+    p.vmLabel = t(`vm.${p.vm}`);
+    p.signal = turn.ui;
+  }
   return p;
 }
 
@@ -135,7 +141,7 @@ async function loadSnapshot(force = false) {
       const next = await r.json();
       if (mine !== ui.asked) return;
       ui.snap = D.mergeSnapshot(ui.snap, next);
-      if (!D.webPolicy(ui.snap?.environment?.public_web)) ui.webDialog?.close();
+      if (!D.networkPolicy(ui.snap?.environment)) ui.webDialog?.close();
       ui.snapState = "ok";
     }
   } catch {
@@ -204,8 +210,8 @@ const RENDER = {
     h("ul", { class: "sp-rows" }, b.rows.map((r) =>
       r.kind === "pair" ? pair(r)
         : r.kind === "web" ? h("li", {}, h("button", { class: "sp-web-link", type: "button", "data-key": "env-web", "aria-haspopup": "dialog",
-            "aria-label": [T("web.manage"), r.value, r.pending].filter(Boolean).join(" · "), onclick: () => manageWeb(r) }, ic("net"),
-            h("span", { class: "sp-item-text" }, h("span", { text: T("web.title") }), h("span", { class: "sp-meta", text: r.value }),
+            "aria-label": [T(r.policy.mode ? "web.manage" : "web.packages"), r.value, r.pending].filter(Boolean).join(" · "), onclick: () => manageWeb(r) }, ic("net"),
+            h("span", { class: "sp-item-text" }, h("span", { text: T(r.policy.mode ? "web.title" : "env.net.packages") }), h("span", { class: "sp-meta", text: r.value }),
               r.pending && h("span", { class: "sp-meta", text: r.pending })), ic("caret")))
         : r.icon === "key" && $("nav-connectors") && b.rows.some(x => x.kind === "web") ?
           h("li", {}, h("button", { class: "sp-web-link", type: "button", "data-key": "env-access",
@@ -297,7 +303,12 @@ function draw() {
   if (!ui.mounted) return;
   const p = page();
   const key = snapshotKey(state.conv, p.project);
-  if (ui.snapFor !== key) resetSnapshot(key); // never display a previous project's domains during a switch
+  if (ui.snapFor !== key) resetSnapshot(key);
+  else if (ui.liveVM && !p.vm) {
+    ++ui.asked;
+    ui.snapState = "idle";
+  }
+  ui.liveVM = p.vm;
   const v = D.view(ui.snap, p);
   const show = offered() && v.show && state.view === "chat";
   chip.hidden = !show;
@@ -364,7 +375,7 @@ async function manageWeb({ terminal }) {
   if (!selected || ui.snapFor !== key || ui.webDialog?.open) return;
   const current = () => ui.snapFor === key && key === snapshotKey(state.conv, project());
   const [settings] = await Promise.all([import("./env-settings.js"), sheet("env-settings.css", 1200)]).catch(() => []);
-  const policy = D.webPolicy(ui.snap?.environment?.public_web);
+  const policy = D.networkPolicy(ui.snap?.environment);
   if (!current() || !ui.open || ui.webDialog?.open || !policy) return;
   if (!settings) return toast(T("offline"));
   const dialog = settings.openEnvSettings({ panel, project: selected, policy, terminal, T, headers: ui.headers, current,
@@ -372,7 +383,8 @@ async function manageWeb({ terminal }) {
       if (!current() || !ui.snap?.environment) return;
       // Discard any state request started before the save. Only the server's acknowledgement updates the panel.
       ++ui.asked;
-      ui.snap.environment = { ...ui.snap.environment, public_web: next, etag: null };
+      ui.snap.environment = { ...ui.snap.environment, public_web: next.mode ? next : null,
+        package_access: next.packages, etag: null };
       ui.snapState = "ok";
       draw();
       toast(T("web.saved"), "ok");
@@ -484,7 +496,7 @@ function onKey(e) {
 }
 
 
-export function mountSessionPanel({ headers } = {}) {
+export function mountSessionPanel({ headers, activeTurn } = {}) {
   if (ui.mounted || !document.querySelector("header.top") || !document.querySelector(".app")) return false;
   if (typeof headers === "function") ui.headers = () => {
     const h = new Headers(headers());
@@ -507,6 +519,8 @@ export function mountSessionPanel({ headers } = {}) {
   backdrop = h("div", { class: "sp-backdrop", hidden: true, onclick: () => close({ byPerson: true }) });
   document.querySelector(".app").append(backdrop, panel);
   ui.mounted = true;
+  ui.activeTurn = activeTurn;
+  document.addEventListener("bird:workspace", draw);
 
   document.addEventListener("bird:project-environment", () => {
     if (!offered() || state.view !== "chat" || !D.projectOf({ repo: state.conv?.repo })) return;
@@ -534,12 +548,14 @@ export function mountSessionPanel({ headers } = {}) {
   const conv = $("conversation");
   let seen = { id: state.conv?.id, cv: cvOpen() };
   const changed = () => {
-    if (seen.id !== state.conv?.id) Object.assign(ui, { earlier:false, finished:false, sheetOpen:{}, allSources:false, lastFact:"" });
+    const switched = seen.id !== state.conv?.id;
+    if (switched) Object.assign(ui, { earlier:false, finished:false, sheetOpen:{}, allSources:false, lastFact:"" });
     const cvNow = cvOpen();
     if (D.closesForCanvas({ open: ui.open, byAuto: ui.byAuto, canvasWas: seen.cv, canvasNow: cvNow })) close({ quiet: true });
     seen = { id: state.conv?.id, cv: cvNow };
     applyMode();
-    soon();
+    if (switched || ui.liveVM && !state.busy) draw();
+    else soon();
   };
   if (conv) new MutationObserver(changed).observe(conv, { childList: true });
   conv?.addEventListener("change", e => {

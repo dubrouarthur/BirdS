@@ -8,7 +8,7 @@ const access = "/api/admin/birdcloud/plans/pro/models";
 const ids = ["free", "essential", "plus", "pro", "max"];
 const oss = "ext-oss-120b", qwen = "ext-qwen35-397b";
 const plans = ids.map((id, i) => ({
-  id, price_cents:[0, 100, 500, 1999, 10000][i], credit_cents:[7, 43, 216, 1080, 8000][i], months:i === 1 ? 12 : 1,
+  id, price_cents:[0, 100, 500, 1790, 10000][i], credit_cents:[7, 43, 216, 1080, 8000][i], months:i === 1 ? 12 : 1,
 }));
 const accounts = plans.map((p, i) => ({
   ...p, tier:i < 3 ? "free" : "pro", name:["Free", "Essential", "Plus", "Premium", "Max"][i],
@@ -141,17 +141,35 @@ async function check(browser, lang, width, colorScheme) {
   for (const text of await el(".sub-card .sub-allowance").allInnerTexts())
     assert.match(text, lang === "fr" ? /crédits Bird\s*\/\s*mois/ : /Bird credits\s*\/\s*month/);
   await shot("cards");
+  assert.equal(await el(".sub-card .sub-margin:not([open])").count(),ids.length);
+  const premium = ".sub-card .sub-margin[data-plan=pro]";
+  assert.match(await el(premium+" summary").innerText(),/69[,.]39\s*%/);
+  await hit(premium+" summary");
+  const numbers = await el(premium+" dd").allInnerTexts();
+  assert.deepEqual(numbers.map(v=>v.replace(/\D/g,"")),["1790","1492","1080","192","064","200","1035","6939"]);
+  assert.match(await el(premium).innerText(),/0[,.]178.*(?:Texte seul|Text only).*1[,.]80.*70[,.]21/s);
+  assert.equal(await el(".sub-card .sub-margin[data-plan=free] [data-amount=margin]").count(),0);
+  assert.match(await el(".sub-card .sub-margin[data-plan=essential]").textContent(),/12 mois|12 months/);
+  await el(premium).evaluate(e=>e.scrollIntoView({block:"center"}));
+  await shot("margin");
+  await hit(premium+" summary");
   const credit = el("#cloud-monthly-credits");
   const amount = el(".sub-card").filter({has:el("#sub-credits-pro")}).locator(".sub-allowance");
   await hit("#sub-credits-pro");
   assert.equal(await credit.inputValue(), lang === "fr" ? "10,8" : "10.8");
   assert.ok(await el("#sub-save").isDisabled());
+  await hit(".sub-dialog .sub-margin summary");
+  assert.match(await form.locator(".sub-margin [data-amount=inference]").innerText(),/1[.,]92/);
   await credit.fill("1000");
+  assert.match(await form.locator(".sub-margin[open] [data-amount=inference]").innerText(),/178[.,]00/);
   assert.match(await form.locator("[role=status]").innerText(),/60/);
   assert.ok(await el("#sub-save").isDisabled(), "60% minimum margin still applies");
   await credit.fill("8.237");
+  assert.ok(await form.locator(".sub-margin").isHidden());
   assert.ok(await el("#sub-save").isDisabled());
   await credit.fill("8.23");
+  assert.match(await form.locator(".sub-margin[open] [data-amount=inference]").innerText(),/1[.,]46/);
+  await hit(".sub-dialog .sub-margin summary");
   await hit(".sub-dialog .sub-daily summary");
   assert.match(await form.innerText(), /GPT-OSS 120B/);
   assert.match(await form.innerText(), /0[,.]120006/);

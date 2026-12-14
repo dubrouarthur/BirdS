@@ -19,6 +19,7 @@ from birds.harness import guard, runner
 from birds.harness.tools import scope
 from birds.web import atelier_plan, atelier_sources, workspace_access
 from birds.workshop import engine, relay, relay_gate, store
+from birds.workshop.policy import packages_match, project_policy
 from birds.workshop.workspace import Workspace, WorkspaceError, manager_connect
 
 ORIGIN = "https://www.askbird.io"
@@ -514,8 +515,20 @@ def manager_for(settings, *, resources=None):
     return manager
 
 
-def project_key(secret, token):
-    return hmac.new(secret, ("code-project:" + token).encode(), hashlib.sha256).hexdigest()[:24]
+def manager_for_grant(settings, grant, *, resources=None):
+    """Apply the same account cap to projects, Office and the Microsoft 365 add-in."""
+    manager = manager_for(settings, resources=resources) if resources is not None else manager_for(settings)
+    if manager is not None and grant.limit is not None:
+        # Per-request manager, shared database. The atomic fleet cap remains independent.
+        manager.cap = min(grant.limit, getattr(manager, "fleet_cap", grant.limit))
+    return manager
+
+
+def project_key(secret, token, *, packages=True):
+    # A VM's package gate is immutable. A distinct signing domain lets a previous
+    # task finish under its original lease, rather than force-destroying it.
+    domain = "code-project:" if packages else "code-project-no-packages:"
+    return hmac.new(secret, (domain + token).encode(), hashlib.sha256).hexdigest()[:24]
 
 
 def runner_issue(health):
@@ -609,12 +622,13 @@ def bind(request, settings, model_key=None, grant: workspace_access.Grant | None
     def get_manager():
         # Consult the original HTTP request only when the project owner and ordinary gates have passed.
         resources = _resources(request, ident.user_id) if grant.plan_id == "max" else None
-        return manager_for(settings, resources=resources) if resources is not None else manager_for(settings)
+        return manager_for_grant(settings, grant, resources=resources)
 
     def execute(**kw):
         return drive(settings=settings, owner=owner, state=state, get_manager=get_manager, **kw)
 
     execute.manager = get_manager  # the session panel uses the same class for a read-only peek
+    execute.required = grant.required
 
     # This capability cannot be supplied by a chat client. Respect a narrower
     # Office rollout as well as both existing server-side Atelier gates.
@@ -622,7 +636,7 @@ def bind(request, settings, model_key=None, grant: workspace_access.Grant | None
         def documents(**kw):
             from . import office_turn
 
-            return office_turn.drive(settings=settings, owner=owner, state=state, **kw)
+            return office_turn.drive(settings=settings, owner=owner, state=state, get_manager=get_manager, **kw)
 
         execute.office = documents
 
@@ -777,7 +791,8 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         if manager is None:
             return None
         enhanced = getattr(manager, "resources", None) is workshop.lifecycle.Resources.MAX
-        project = project_key(secret, token)
+        machine_policy = project_policy(projects.meta(token))
+        project = project_key(secret, token, packages=machine_policy.packages)
         layout = atelier_page.layout(request)
         snapshot = atelier_page.Snapshot(lang, rename=not getattr(request, "repo", None))
         from .project_runner import report
@@ -786,8 +801,9 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         for attempt_no in range(2):
             stage = "machine"
             wait_s = min(getattr(manager, "wait_s", 60), max(0, ctx.seconds_left() - 100))
-            ws = Workspace(manager_connect(manager, owner, project, wait_s=wait_s), store=projects, token=token,
-                           state={"page_layout": layout, "max_result": enhanced},
+            ws = Workspace(manager_connect(manager, owner, project, machine_policy, wait_s=wait_s),
+                           store=projects, token=token,
+                           state={"page_layout": layout, "max_result": enhanced, "packages": machine_policy.packages},
                            session=route.session_for(secret, owner, project + turn_id),
                            on_commit=commits.append, lang=lang)
             ws.prepare_metadata = snapshot.prepare
@@ -800,6 +816,8 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
             # recheck the cached machine (twice) and replace it only if necessary, before any work starts.
             manager.doubt(owner, project)
         reason = runner_issue(health)
+        if not reason and not packages_match(machine_policy, health):
+            reason = "isolation"
         if reason:
             stage = {"not_ready": "health", "isolation": "isolation"}.get(reason, "runner")
             return None
@@ -808,7 +826,6 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
             reason = "unverified"
             return None
         stage = "budget"
-        report(ctx, "private", "ready")
         budget = modes.budget("atelier")
         ceiling = modes.BUDGETS["atelier"]
         if enhanced:
@@ -823,6 +840,8 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         # Snapshot only the owner's server-side setting. A project file, prompt or MCP tool cannot
         # widen the permission. Deployment, last-message consent and project policy all apply.
         policy = public_web.load(projects.meta(token) or None)
+        report(ctx, "private", "ready", web_mode=policy.mode,
+               packages=all(item in (health.get("packages") or []) for item in ("npm", "pypi")))
         words, web_tools = atelier_sources.web_access(request, offered, policy)
         allowed = (offered & {"calculator"}) | web_tools
         if policy.mode == "ask" and web_tools:

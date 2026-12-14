@@ -87,6 +87,65 @@ test("a page without three is left exactly as it was", () => {
   assert.doesNotMatch(b.html, /importmap/);
 });
 
+test("the classic offline ZIP preserves sources, nested paths and the exact MIT licence", async () => {
+  const cdn = '<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>';
+  const addon = '<script src="https://unpkg.com/three@0.128.0/examples/js/controls/OrbitControls.js"></script>';
+  const files = [
+    { name: "index.html", lang: "html", text: cdn + addon + cdn + "<script>new THREE.Scene()</script>" },
+    { name: "a/b/page.html", lang: "html", text: '<script src="../../lib/three.min.js?v=128"></script>' },
+    { name: "Bird-Three/logo.svg", lang: "svg", text: "<svg/>" },
+  ];
+  const before = structuredClone(files);
+  const libs = {
+    [V.GLOBAL_SPEC]: fs.readFileSync(new URL(THREE_FILES[V.GLOBAL_SPEC][0], ROOT), "utf8"),
+    LICENSE: fs.readFileSync(new URL("LICENSE", ROOT), "utf8"),
+  };
+  let calls = 0;
+  const result = await C.classicZipFiles(files, async (names, global) => {
+    assert.deepEqual(names, ["LICENSE"]);
+    assert.equal(global, true);
+    calls++;
+    return libs;
+  });
+  assert.equal(calls, 1);
+  assert.deepEqual(files, before);
+  const zip = Object.fromEntries(result.map(f => [f.name, f.text]));
+  assert.equal(zip["index.html"], '<script src="bird-three-2/three.min.js"></script><script>new THREE.Scene()</script>');
+  assert.equal(zip["a/b/page.html"], '<script src="../../bird-three-2/three.min.js"></script>');
+  assert.equal(zip["bird-three-2/source/index.html"], before[0].text);
+  assert.equal(zip["bird-three-2/source/a/b/page.html"], before[1].text);
+  assert.equal(zip["bird-three-2/LICENSE"], libs.LICENSE);
+  assert.equal(zip["bird-three-2/three.min.js"], libs[V.GLOBAL_SPEC]);
+  assert.equal(zip["Bird-Three/logo.svg"], "<svg/>");
+  assert.equal(await C.classicZipFiles(files, async () => ({ LICENSE: libs.LICENSE })), null);
+  assert.equal(await C.classicZipFiles(files, async () => ({ [V.GLOBAL_SPEC]: libs[V.GLOBAL_SPEC] })), null);
+  assert.deepEqual(files, before);
+});
+
+test("local three.min.js uses Bird only when missing, never for modules or lookalikes", async () => {
+  const html = text => ({ name: "index.html", lang: "html", text });
+  const files = [html('<script src="./lib/three.min.js?v=128"></script>')];
+  assert.deepEqual(C.missingWebFiles(files), []);
+  assert.equal(C.bundle({ code: { files } }).vendorGlobal, true);
+  files.push({ name: "lib/three.min.js", lang: "js", text: "window.ownBuild = true;" });
+  const custom = C.bundle({ code: { files } });
+  assert.equal(custom.vendorGlobal, false);
+  assert.match(custom.html, /window.ownBuild/);
+  const noLoad = () => assert.fail("unnecessary library read");
+  assert.equal(await C.classicZipFiles(files, noLoad), files);
+  for (const text of [
+    MODULE_PAGE,
+    '<script type="module" src="three.min.js"></script>',
+    '<script src="my-three.min.js"></script>',
+    '<script data-src="three.min.js"></script>',
+    '<!-- <script src="three.min.js"></script> -->',
+  ]) {
+    const f = [html(text)];
+    assert.equal(await C.classicZipFiles(f, noLoad), f);
+  }
+  assert.deepEqual(C.missingWebFiles([html('<script type="module" src="three.min.js"></script>')]), ["three.min.js"]);
+});
+
 test("an addon Bird does not carry is named in the console, after the import map", () => {
   const doc = {
     code: {

@@ -118,27 +118,32 @@ def has_kit(files: list[dict]) -> bool:
     return any(f.get("name") == KIT_NAME for f in files)
 
 
-_KIT_VARS = re.compile(r"var\(\s*--(?:bg|surface|card|ink|muted|line|accent|accent-ink|accent-soft|ok|bad)\s*[,)]")
-_KIT_USED = re.compile(r"""class\s*=\s*["'][^"']*\b(?:wrap|card|btn|hero|hero-grid|kpis?|site-head|site-foot|eyebrow|lead|"""
-                       r"""facts|band|split|stack|icon-btn|badge|timeline|toast)\b""", re.I)  # fmt: skip
+_KIT_VARS = re.compile(r"var\(\s*(--(?:bg|surface|card|ink|muted|line|accent|accent-ink|accent-soft|ok|bad))\s*\)")
+_KIT_USED = re.compile(r"wrap|card|btn|hero|hero-grid|kpis?|site-head|site-foot|eyebrow|lead|"
+                       r"facts|band|split|stack|icon-btn|badge|timeline|toast")  # fmt: skip
 _OWN_STYLE = re.compile(r"<style\b[^>]*>([\s\S]*?)</style\s*>", re.I)
 
 
 def own_design(files: list[dict]) -> bool:
-    """A page that brings its own design and does not lean on the kit: its own styles (a <style> block or a CSS file
-    of some length) and neither the kit's variables nor its classes nor a link to kit.css. Such a page is run and
-    shown as the model wrote it (no kit.css added), even when a template was offered: the kit is a help, never a cage.
-    A page that uses the kit (or has no styles of its own) keeps it."""
+    """Keep authored CSS when generic names like .card and --accent are defined by the site itself."""
     html = [f for f in files if f.get("lang") == "html" or str(f.get("name", "")).lower().endswith(".html")]
     if not html:
         return False
-    css = [f for f in files if f.get("lang") == "css" and f.get("name") != KIT_NAME]
-    text = "\n".join(str(f.get("text") or "") for f in html + css)
-    if "kit.css" in text or _KIT_VARS.search(text) or len(_KIT_USED.findall(text)) >= 2:
+    markup = "\n".join(str(f.get("text") or "") for f in html)
+    sheets = [str(f.get("text") or "") for f in files if f.get("lang") == "css" and f.get("name") != KIT_NAME]
+    styles = "\n".join(_OWN_STYLE.findall(markup) + sheets)
+    styles = drop_self_references(re.sub(r"/\*.*?\*/", "", styles, flags=re.S))
+    if "kit.css" in markup or "kit.css" in styles or len(styles.strip()) < 150:
         return False
-    styles = sum(len(m) for f in html for m in _OWN_STYLE.findall(str(f.get("text") or "")))
-    styles += sum(len(str(f.get("text") or "")) for f in css)
-    return styles >= 150
+    css = styles + "\n" + "\n".join(re.findall(r"""\bstyle\s*=\s*["']([^"']*)["']""", markup, re.I))
+    defined = set(re.findall(r"(?<![\w-])(--[\w-]+)\s*:\s*[^;}\s]", css))
+    if set(_KIT_VARS.findall(css)) - defined:
+        return False
+    used = {name for attr in re.findall(r"""\bclass\s*=\s*["']([^"']*)["']""", markup, re.I)
+            for name in attr.split() if _KIT_USED.fullmatch(name)}
+    selectors = (part.rsplit("}", 1)[-1] for part in styles.split("{")[:-1])
+    local = {name for selector in selectors for name in re.findall(r"\.([\w-]+)", selector)}
+    return len(used - local) < 2
 
 
 _SELF_REF = re.compile(r"(?<![\w-])(--[\w-]+)\s*:\s*var\(\s*\1\s*\)\s*;?[ \t]*\n?")
@@ -706,7 +711,7 @@ _FREE_DESIGN = {
           "produit fini : un système de design déclaré une fois en variables CSS dans :root (fond, surface, texte, "
           "texte secondaire, accent, bordure) et redéfini dans @media (prefers-color-scheme: dark), pour un thème "
           "clair et un thème sombre ; contraste AA (4,5:1) pour tout texte et tout bouton, dans les deux thèmes ; "
-          "police système (system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif) et une échelle de tailles "
+          "typographie locale adaptée au sujet (Georgia ou serif, system-ui, ui-monospace) et une échelle de tailles "
           "fluide (clamp) ; espacements réguliers ; varie la composition selon le sujet (ouverture de magazine, "
           "index, récit illustré…) avec une action claire. Sur plusieurs pages, relie le CSS partagé par chemin "
           "relatif, conserve la navigation au clavier et marque le lien actif avec aria-current=\"page\". "
@@ -717,8 +722,8 @@ _FREE_DESIGN = {
     "en": "[Expected quality] A page or an app (not a full-screen game or a 3D scene) is at the level of a finished "
           "product: a design system declared once as CSS variables in :root (background, surface, text, secondary "
           "text, accent, border) and redefined in @media (prefers-color-scheme: dark), for a light and a dark theme; "
-          "AA contrast (4.5:1) for every text and every button, in both themes; the system font (system-ui, "
-          "-apple-system, \"Segoe UI\", Roboto, sans-serif) and a fluid type scale (clamp); regular spacing "
+          "AA contrast (4.5:1) for every text and every button, in both themes; local type chosen for the subject "
+          "(Georgia or serif, system-ui, ui-monospace) and a fluid type scale (clamp); regular spacing "
           "and a layout suited to the subject (magazine opening, index, visual story…) with one clear action. "
           "On multi-page sites, link shared CSS with relative paths, keep navigation keyboard-accessible "
           "and mark the active link with aria-current=\"page\". An app opens on a "
@@ -795,7 +800,7 @@ _FREE_RULES = {
 }  # fmt: skip
 
 
-def context(picked: Picked | dict | None, lang: str = "fr") -> str:
+def context(picked: Picked | dict | None, lang: str = "fr", *, words: str = "") -> str:
     """The kit's part of the creation turn's message: the kit, the template's files to adapt, the chosen patterns'
     snippets, the APIs' entries, the reference, the rules. Empty for a choice with nothing web in it (a script).
     A page by a model that codes freely (``is_free``, or ``open``: a template it chose itself) gets the free brief in
@@ -813,7 +818,14 @@ def context(picked: Picked | dict | None, lang: str = "fr") -> str:
     # preview's facts stay
     lean = free and bool(c.get("lean"))
     parts = [_FREE_LEAN[lg] if lean else _FREE_KIT[lg], _FREE_DESIGN[lg], _FRAME_FACTS[lg]] if free else [_KIT[lg]]
-    t = c.get("template")
+    from . import directions
+
+    reference = free and directions.preserve(words)
+    examples = [n for n in c.get("patterns") or [] if n in WEB_PATTERNS]
+    if words and not reference and "editorial" not in examples:
+        if idea := directions.suggest(words, lg, short=bool(examples)):
+            parts.append(idea)
+    t = None if reference else c.get("template")
     if t in BY_NAME:
         if free:
             head = (f"[Modèle « {t} »] Exemple proposé, jamais imposé : reprends-en ce qui sert à la demande "
@@ -825,7 +837,7 @@ def context(picked: Picked | dict | None, lang: str = "fr") -> str:
                     else f"[Template \"{t}\"] Starting point to adapt (structure, classes, script):")  # fmt: skip
         files = "\n".join(f"```{f['lang']} {f['name']}\n{f['text'].rstrip()}\n```" for f in template_files(t))
         parts.append(head + "\n" + files)
-    for n in (c.get("patterns") or [])[:MAX_PATTERNS]:
+    for n in ([] if reference else c.get("patterns") or [])[:MAX_PATTERNS]:
         p = PATTERNS.get(n)
         if p:
             label = "Composant"

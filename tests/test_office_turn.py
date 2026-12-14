@@ -47,15 +47,18 @@ def test_server_binds_the_same_user_and_switches(monkeypatch):
     monkeypatch.setattr(identity, "current", lambda _: user)
     settings = Obj(admin_emails=set())
     req = Obj(app=Obj(state=object()))
-    grant = Grant(user.user_id, "plus")
+    grant = Grant(user.user_id, "plus", limit=3)
     assert atelier_turn.bind(req, settings, grant=grant) is None
     settings.admin_emails.add(user.email)
     assert not hasattr(atelier_turn.bind(req, settings, grant=grant), "office")
     monkeypatch.setenv("BIRD_ENGINE_MODES", "atelier:owner,work-docs:owner")
     monkeypatch.setattr(office_turn, "drive", lambda **kw: kw)
     assert atelier_turn.bind(req, settings, grant=Grant(user.user_id, "free")) is None
-    run = atelier_turn.bind(req, settings, grant=grant).office()
-    assert run == {"owner": OWNER, "state": req.app.state, "settings": settings}
+    capability = atelier_turn.bind(req, settings, grant=grant)
+    run = capability.office()
+    assert run == {"owner": OWNER, "state": req.app.state, "settings": settings, "get_manager": capability.manager}
+    monkeypatch.setattr(atelier_turn, "manager_for", lambda _: Obj(cap=9, fleet_cap=8))
+    assert run["get_manager"]().cap == 3
     settings.admin_emails.clear()
     monkeypatch.setenv("BIRD_ATELIER", "1")
     monkeypatch.setenv("BIRD_ENGINE_MODES", "atelier,work-docs:owner")
@@ -151,6 +154,16 @@ def test_office_capacity_fallback_trace(scenario, tmp_path, monkeypatch, detail,
     monkeypatch.setattr(atelier_turn, "_trace", lambda *args, **kw: traces.append(args))
     assert office_turn.drive(**args) is None and not spec
     assert traces == [("office_machine", "fallback", reason)]
+
+
+def test_missing_account_manager_does_not_retry_with_deployment_defaults(scenario, tmp_path, monkeypatch):  # noqa: F811
+    args, spec, _, _ = scenario
+    args = {k: v for k, v in args.items() if k not in ("projects", "token", "history")}
+    args.update(request=_request(), agent=_agent(tmp_path), prompt=PROMPT, subject="make_deck")
+    seen = []
+    monkeypatch.setattr(atelier_turn, "manager_for", lambda _: pytest.fail("unscoped manager"))
+    assert office_turn.drive(**args, get_manager=lambda: seen.append(True)) is None
+    assert seen == [True] and not spec
 
 
 def test_stopped_before_office_start_is_not_a_fallback(scenario, tmp_path, monkeypatch):  # noqa: F811

@@ -1759,13 +1759,19 @@ def _run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str
             return run
     captured: list[dict] = []
     unmade: list[str] = []
+    unscoped_web = True
+    if p.kind == "code" or (p.base or {}).get("kind") == "code":
+        from . import atelier_sources
+
+        ref = getattr(request, "repo", None) if p.mode == "create" else canvas_work.project_of(request)
+        unscoped_web = atelier_sources.unscoped_lookup(ref.get("id") if isinstance(ref, dict) else None, words)
     if p.mode == "create" and p.kind == "code":
         p.kit = pick_kit(agent, words, lang, ctx)  # Bird chooses the template, components and APIs it is shown
         if canvas_work.new_wanted(agent, p, request):
             # a model that works in a loop builds every new code request in the loop (canvas_work « Every new code
             # request »): written file by file, opened in a browser with the model's own acceptance checks, fixed,
             # gated. Pictures and a real subject are prepared first by the harness and handed to it (loop_brief)
-            brief = loop_brief(agent, p, ctx, words, lang, mode, history)
+            brief = loop_brief(agent, p, ctx, words, lang, mode, history) if unscoped_web else None
             built = canvas_work.run_new(agent, p, request, ctx, user_sent=user_sent, words=words, system=system,
                                         history=history, lang=lang, brief=brief)  # fmt: skip
             if built is not None:  # None: no project could be made (quota, store down), the page is written at once
@@ -1774,7 +1780,8 @@ def _run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str
     # model then places the files it was given; never an address it writes itself (codemedia)
     pics = CodePictures()
     research = None
-    if p.mode == "create" and p.kind == "code" and p.kit is not None and (p.kit.get("template") != "none" or p.kit.get("free")):
+    if (unscoped_web and p.mode == "create" and p.kind == "code" and p.kit is not None
+            and (p.kit.get("template") != "none" or p.kit.get("free"))):
         # a new page that wants pictures (asked, or Bird chose them for a real place or animal: codekit.decide):
         # searched and made files of the page before the model writes it, like an edit's « ajoute des images »
         if p.kit.get("images"):
@@ -1789,7 +1796,7 @@ def _run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str
     if p.mode == "patch" and (p.base or {}).get("kind") == "code" and not p.target and not p.variants:
         from birds.canvas import codemedia
 
-        if hinted := codemedia.edit_hint(words):
+        if (hinted := codemedia.edit_hint(words)) and (unscoped_web or hinted == "remove"):
             # the rules only say the words speak of the pictures; what is asked is Bird's reading (one short
             # structured call: add, replace, remove or none), the rules standing in when it cannot answer. On a page
             # with no picture yet, more pictures go straight to the plan call, itself Bird's decision (``[]``: none
@@ -1838,9 +1845,10 @@ def _run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str
     # a page's edit writes its files: only the lookups a page may need are offered (live 10/12/2026: « ajoute au
     # site un formulaire de contact » answered by a run_python counting quotes and « c'est ajouté », no new version)
     code_edit = p.mode == "patch" and kind == "code"
+    code_tools = set(turn.CODE_TOOLS) if unscoped_web else {"read_file"}
     a2 = turn.derive_agent(agent, hooks, turn.sink_for(captured), hide=hide, kind=kind,
                            max_tokens=turn.answer_tokens(p, agent.cfg),
-                           keep_only=set(turn.CODE_TOOLS) if p.kit is not None or code_edit else None,
+                           keep_only=code_tools if p.kit is not None or code_edit else None,
                            mode=p.mode, base=p.base, redo=p.research if p.redo else None,
                            research=research)  # fmt: skip
     a2.cfg.reflexion_floor = reasoning_floor(p, len(pics.steps), agent.llm)

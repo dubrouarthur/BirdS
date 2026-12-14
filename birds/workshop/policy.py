@@ -121,6 +121,24 @@ BUILTIN = {
     "atelier": Policy("atelier", "atelier", "atelier", "packages"),
 }
 
+PROJECT_PACKAGES = "atelier_packages"
+
+
+def project_policy(meta) -> Policy:
+    """Only private, owner-written project metadata may select the terminal's registry gate.
+
+    Existing projects retain the Atelier default. Invalid records cannot open the gate.
+    """
+    default = BUILTIN["atelier"]
+    if isinstance(meta, dict) and meta.get(PROJECT_PACKAGES, True) is True:
+        return default
+    return replace(default, network="none")
+
+
+def packages_match(policy: Policy | None, health) -> bool:
+    """An explicit refusal requires positive evidence that no registry is reachable."""
+    return policy is None or policy.packages or (isinstance(health, dict) and health.get("packages") == [])
+
 
 def new_id() -> str:
     return "env_" + secrets.token_hex(8)

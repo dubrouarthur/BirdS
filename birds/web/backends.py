@@ -614,6 +614,40 @@ def _auxiliary_usage(usage: dict) -> dict:
     return counts
 
 
+def _generation_time(*calls) -> float | None:
+    """Do not show throughput for all output tokens over only some of their generation times."""
+    duration = 0.0
+    for output, seconds in calls:
+        if type(seconds) in (float, int) and 0 < seconds <= 86_400:
+            duration += seconds
+        elif output:
+            return None
+    return duration
+
+
+def _auxiliary_totals(previous, images, other) -> dict:
+    """Carry only counters for calls *outside* the main run's cumulative usage.
+
+    Neither transcripts nor one record per generation belong in the signed continuation.
+    A missing count or timing remains unknown through any number of segments.
+    """
+    prior = previous or {}
+    if not images and not other:
+        return prior
+    calls = [_auxiliary_usage(u) for u in (*images, *other)]
+    return {
+        **{key: prior.get(key, 0) + sum(u.get(key) or 0 for u in calls)
+           for key in ("prompt_tokens", "completion_tokens", "cached_tokens", "busy_seconds")},
+        "exact": prior.get("exact", True) and all(
+            u["prompt_tokens"] is not None and u["completion_tokens"] is not None for u in calls),
+        "seconds": _generation_time((prior.get("completion_tokens"), prior.get("seconds")),
+                                    *((u["completion_tokens"], u.get("seconds")) for u in calls)),
+        "image_calls": prior.get("image_calls", 0) + len(images),
+        "first_token_seconds": prior.get("first_token_seconds") if prior.get("image_calls") or not images
+                               else calls[0].get("first_token_seconds"),
+    }
+
+
 def usage_event(
     *,
     model: str,
@@ -3939,6 +3973,10 @@ class HarnessBackend:
         from birds.harness import Config, agentsystem, imagegen
 
         cfg = Config(workspace=workspace, **self.config)
+        if lease := getattr(ctx, "runner_lease", None):
+            cfg.runner_lease = lease
+            cfg.allow_python = False
+            cfg.runner_url = cfg.runner_token = None
         # the agent system chosen for this model in the console or by its environment variable (birds/harness/
         # agentsystem.py); nothing chosen: the config stays exactly as this backend was built
         agentsystem.apply(cfg, self.model_key)
@@ -4714,12 +4752,17 @@ class HarnessBackend:
             ctx.check()
             if run.stop_reason in ("plan", "slice"):  # the plan card, or a long task's slice: its events are sent
                 return
+            side_usage = [{"seconds": source.pick.get("seconds"), **source.pick["usage"]} for source in (studio, conn)
+                          if source is not None and isinstance(getattr(source, "pick", None), dict)
+                          and isinstance(source.pick.get("usage"), dict)]
+            auxiliary = _auxiliary_totals(carry.get("auxiliary"), image_usage, side_usage + compact_usage)
+            saved_aux = {"auxiliary": auxiliary} if auxiliary else {}
             if run.stop_reason == "continue":
                 # the work loop's segment used its time (birds/canvas/work.py): its signed state, which the page
                 # sends back at once to carry on (no click); the versions already saved are in the project
                 token = ctx.sign({"k": "work", "tool": "", "arguments": {}, "state": run.state,
                                   "state_ui": request.resume.get("state_ui") if request.resume is not None else None,
-                                  "carry": {"seconds": round(float(carry.get("seconds") or 0.0)
+                                  "carry": {**saved_aux, "seconds": round(float(carry.get("seconds") or 0.0)
                                                              + (time.monotonic() - t0), 2), "energy_wh": None}})  # fmt: skip
                 pol = (run.state or {}).get("policy") or {}
                 ctx.emit({"type": "work_continue", "token": token, "step": int((run.state or {}).get("gen") or 0),
@@ -4769,18 +4812,16 @@ class HarnessBackend:
             tin, tout = report.get("prompt_tokens") or 0, report.get("completion_tokens") or 0
             cached = int(report.get("cached_tokens") or 0)
             exact = report.get("tokens_exact", True)
-            side_usage = [source.pick["usage"] for source in (studio, conn)
-                          if source is not None and isinstance(getattr(source, "pick", None), dict)
-                          and isinstance(source.pick.get("usage"), dict)]
-            side_usage += compact_usage  # the facts of the dropped turns (birds/harness/compaction.py)
-            readings = [_auxiliary_usage(u) for u in image_usage]
-            for u in readings + [_auxiliary_usage(u) for u in side_usage]:
-                # The cost of seeing images is already in this model call's input.
-                exact = exact and u["prompt_tokens"] is not None and u["completion_tokens"] is not None
-                tin += u["prompt_tokens"] or 0
-                tout += u["completion_tokens"] or 0
-                cached += u["cached_tokens"]
-                busy += u.get("busy_seconds", 0.0)
+            generation_seconds = report.get("generation_seconds")
+            if auxiliary:
+                # The cost of seeing images is already in the reading calls' input.
+                generation_seconds = _generation_time((tout, generation_seconds),
+                                                      (auxiliary["completion_tokens"], auxiliary["seconds"]))
+                exact = exact and auxiliary["exact"]
+                tin += auxiliary["prompt_tokens"]
+                tout += auxiliary["completion_tokens"]
+                cached += auxiliary["cached_tokens"]
+                busy += auxiliary["busy_seconds"]
 
             def estimate(tin: int, tout: int, cached: int, busy: float) -> dict | None:
                 """The energy of the turn's calls when it is estimated (tokens, or power x time); None: measured."""
@@ -4797,7 +4838,7 @@ class HarnessBackend:
                 return None
 
             # the reading calls' tokens count like the others
-            est = estimate(tin, tout, cached, busy) if image_usage or side_usage else None
+            est = estimate(tin, tout, cached, busy) if auxiliary else None
             if est is not None:
                 energy, energy_source, energy_basis = est["energy_wh"], est["energy_source"], est["energy_basis"]
             if energy_kind == "measured" and carry.get("energy_wh") is not None:
@@ -4811,6 +4852,7 @@ class HarnessBackend:
                         "state": run.state,
                         "state_ui": request.resume.get("state_ui") if request.resume is not None else state_ui,
                         "carry": {
+                            **saved_aux,
                             "seconds": round(seconds, 2),
                             "energy_wh": energy if energy_kind == "measured" else None,
                         },
@@ -4999,7 +5041,8 @@ class HarnessBackend:
             )
             rlv = (getattr(run, "reflexion", None) or {}).get("level")
 
-            def receipt(tin: int, tout: int, cached: int, busy: float, energy, energy_source, energy_basis, **more):
+            def receipt(tin: int, tout: int, cached: int, busy: float, energy, energy_source, energy_basis,
+                        generation_seconds, **more):
                 return (
                     crew_web.usage_extra(report)
                     | self.model_fields()
@@ -5010,7 +5053,7 @@ class HarnessBackend:
                         completion_tokens=tout,
                         cached_tokens=cached,
                         seconds=seconds,
-                        tool_calls=(report.get("tool_calls") or len(run.steps)) + len(image_usage),
+                        tool_calls=(report.get("tool_calls") or len(run.steps)) + auxiliary.get("image_calls", 0),
                         bytes_fetched=report.get("bytes_fetched") or 0,
                         energy_wh=energy,
                         energy_kind=energy_kind,
@@ -5019,10 +5062,9 @@ class HarnessBackend:
                         energy_method=energy_method,
                         energy_basis=energy_basis,
                         busy_seconds=busy or None,
-                        first_token_seconds=(readings[0].get("first_token_seconds") if readings else None)
-                        or report.get("first_token_seconds"),
+                        first_token_seconds=auxiliary.get("first_token_seconds") or report.get("first_token_seconds"),
                         history=hist_stats,
-                        generation_seconds=report.get("generation_seconds"),
+                        generation_seconds=generation_seconds,
                         reasoning_tokens=report.get("reasoning_tokens"),
                     )
                     | more
@@ -5042,7 +5084,7 @@ class HarnessBackend:
                 reuse = {"memo_reuse": {"calls": mturn.hits, "saved_wh": answer_cache.saved_wh(mturn, cfg)}}
                 if energy is None and not (tin or tout) and energy_kind != "measured":  # every call replayed
                     energy, energy_kind, energy_source, energy_basis = 0.0, "estimated", "memo", None
-            ctx.emit(receipt(tin, tout, cached, busy, energy, energy_source, energy_basis, **reuse))
+            ctx.emit(receipt(tin, tout, cached, busy, energy, energy_source, energy_basis, generation_seconds, **reuse))
             # after the answer and its receipt, never before: the turn is over for the user (``final``: Send is
             # back, the actions and the receipt show, a Stop is no longer an interruption); then Bird writes the
             # next steps the user may want (birds/harness/nextsteps.py), from the request and the answer only, as
@@ -5100,19 +5142,20 @@ class HarnessBackend:
                 if isinstance((got or {}).get("usage"), dict):
                     # the receipt again, with the next-steps call in it: the Consommation panel and the ledger
                     # count every generation of the turn (the client keeps the last usage event of the stream)
-                    used = _auxiliary_usage(got["usage"])
+                    used = _auxiliary_usage({"seconds": got.get("seconds"), **got["usage"]})
                     exact = exact and used["prompt_tokens"] is not None and used["completion_tokens"] is not None
                     n_in, n_out = used["prompt_tokens"] or 0, used["completion_tokens"] or 0
                     n_cached = used["cached_tokens"]
                     t_in, t_out, t_cached = tin + n_in, tout + n_out, cached + n_cached
-                    t_busy = busy + float(got.get("seconds") or 0.0)
+                    t_busy = busy + used.get("busy_seconds", used.get("seconds", 0.0))
+                    t_generation = _generation_time((tout, generation_seconds), (n_out, used.get("seconds")))
                     e, e_source, e_basis = energy, energy_source, energy_basis
                     est2 = estimate(t_in, t_out, t_cached, t_busy)
                     if est2 is not None:
                         e, e_source, e_basis = est2["energy_wh"], est2["energy_source"], est2["energy_basis"]
-                    nxt = {"prompt_tokens": n_in, "completion_tokens": n_out, "seconds": got.get("seconds")}
+                    nxt = {"prompt_tokens": n_in, "completion_tokens": n_out, "seconds": used.get("seconds")}
                     if not ctx.cancel.is_set():
-                        ctx.emit(receipt(t_in, t_out, t_cached, t_busy, e, e_source, e_basis, nextsteps=nxt))
+                        ctx.emit(receipt(t_in, t_out, t_cached, t_busy, e, e_source, e_basis, t_generation, nextsteps=nxt))
         finally:
             if locals().get("studio") is not None:
                 studio.close()  # the MCP sessions of this turn end with it

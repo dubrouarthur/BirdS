@@ -244,7 +244,7 @@ _ABOUT = {
 _NEW_SUBJECT = re.compile(r"\b(?:sur|about|concernant|à propos de)\b\s+(?!(?:la|le|les|cette|ce|this|the)\b)\w", re.I)
 _LANGS = r"(?:anglais|fran[çc]ais|english|french|espagnol|spanish|allemand|german|italien|italian)"
 # « Change rien, c'est bien », « Ne mets pas… », « Non attends, laisse »: not a change of a short, unnamed thing
-_HOLD = re.compile(r"\b(?:ne|n['’]|rien|pas|aucun|non|attends?|laisse|nothing|don['’]?t|no need|never mind|"
+_HOLD = re.compile(r"\b(?:ne|n['’]|rien|pas|aucun|non|attends?|laisse|nothing|don['’]?t|do\s+not|no need|never mind|"
                    r"c['’]est (?:bien|bon|parfait)|it['’]s (?:fine|good))\b|\?", re.I)  # fmt: skip
 
 
@@ -272,6 +272,43 @@ def _foreign_object(w: str, kind: str) -> bool:
         if not (about.fullmatch(noun) or _NAMED_PART.search("la " + noun) or _OF_ARTIFACT.match(noun)):
             return True
     return False
+
+
+_VIEW_CHANGE = re.compile(
+    r"\b(?:cam[ée]ra|vue (?:arri[èe]re|de (?:dos|dessus)|[àa] la (?:premi[èe]re|troisi[èe]me) personne)|"
+    r"over[- ]the[- ]shoulder|(?:first|third)[- ]person|chase cam|jouabilit[ée]|commandes du jeu|touches du clavier|"
+    r"(?:game|player|keyboard|touch) controls|gameplay)\b", re.I)
+_GAME_SUBJECT = re.compile(r"\b(?:jeu|joueur|personnage|avatar|v[ée]hicule|game|player|character|vehicle)\b", re.I)
+_HANDLING = re.compile(
+    r"\b(?:de dos|derri[èe]re|point de vue|piloter|diriger|manier|contr[oô]ler|behind|steer|handle)\b", re.I)
+_REQUEST_CHANGE = re.compile(
+    r"\b(?:il (?:me )?fau(?:t|drait)|j['’]aimerais|je (?:veux|voudrais)|on (?:doit|devrait)|"
+    r"mets?|place|d[ée]place|recule|change|inverse|am[ée]liore|passe|corrige|rends?|affiche|montre|"
+    r"trop (?:dur|difficile|rapide|lent|sensible|proche|loin)|(?:i|we) (?:need|want)|i['’]d like|"
+    r"move|show|make|put|fix|switch|adjust|zoom|too (?:hard|fast|slow|sensitive|close|far))\b", re.I)
+
+
+def interactive_edit(words: str, doc: dict) -> bool:
+    """A view or handling request can refer to an active game without naming the project or a file."""
+    if not words or len(words) > 480:
+        return False
+    w = own_words_of(words).strip()
+    # « contrôler les factures » and « piloter une équipe » can follow a game too.
+    if not (_VIEW_CHANGE.search(w) or _HANDLING.search(w) and _GAME_SUBJECT.search(w)):
+        return False
+    if not _REQUEST_CHANGE.search(w):
+        return False
+    # « my character » belongs to the game. Keep vetoes for « my meeting » etc.
+    subject = _THIS.sub(lambda m: m[1] if _GAME_SUBJECT.fullmatch(m[1]) else m[0], w)
+    if (_HOLD.search(w.rstrip(" ?")) or _QUESTION.search(w) or edit_veto(subject, "code") or ask(w)
+            or re.search(r"\b(?:nouveau|nouvelle|autre|another|new|photo|vid[ée]o|image|webcam|microphone|"
+                         r"mail|rendez-vous|agenda|acheter|buy|t[ée]l[ée]phone|laptop|phone)\b", w, re.I)):
+        return False
+    from . import code, codeinside
+
+    scene = codeinside.facts(code.files_of(doc))
+    return bool(scene["three"] or scene["surface"] in ("webgl", "webgl2")
+                or scene["loop"] and (scene["controls"] or scene["surface"] == "canvas"))
 
 
 def edit_ask(words: str, kind: str, targeted: bool = False, shown: bool = True) -> bool:

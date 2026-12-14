@@ -61,7 +61,9 @@ def _int(v) -> int | None:
     return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else None
 
 SUPERSEDED = "[superseded: {path} was read again or changed later in this turn]"
-COMPACT_CHARS = 160_000  # the compaction trigger in characters, only when nobody told the window (``Loop.run`` fit)
+# Soft cost trigger, separate from the hard context window. Count the growing transcript, not the
+# person's original request or tool schemas. No model call and no forced summary at this threshold.
+EARLY_COMPACT_TOKENS = 12_000
 
 # The loop's prompts, restructured on 11/12/2026 after qwen-code's system prompt (QwenLM/qwen-code, Apache-2.0,
 # ``packages/core/src/core/prompts.ts``: « Core Mandates », « Primary Workflows » understand → plan → implement →
@@ -568,6 +570,25 @@ def _call_key(name: str, args: dict) -> str:
     return name + ":" + _digest(json.dumps(args, sort_keys=True, ensure_ascii=False, default=str))
 
 
+# A literal scratch-file probe cannot test the page. Match only a plain overwrite and,
+# optionally, a read of exactly that file. No appends, substitutions, pipes or other commands.
+_TMP_PRINTF = re.compile(
+    r"""printf[ \t]+(['"])%s(?:\\n|\n)?\1(?:[ \t]+(?:'[^']*'|"[^"$\x60\\]*"|[\w.%+-]+))+"""
+    r"[ \t]*>[ \t]*(?P<file>/tmp/[\w.-]+)(?:[ \t]*&&[ \t]*cat[ \t]+(?P=file))?"
+)
+
+
+def _successful_probe(last: dict) -> bool:
+    return bool(last.get("complete") and last.get("ok") and last.get("exit") == 0
+                and not last.get("timed_out") and not last.get("unverified")
+                and _TMP_PRINTF.fullmatch(str(last.get("command") or "")))
+
+
+_REWRITE = ("This exact change was not applied again. The project is unchanged. Use project_edit with a "
+            "different, unique excerpt from the current file. If the page needs rebuilding, use project_write "
+            "with the complete corrected file, preserve existing features and linked files, then check the result.")
+
+
 def _target(name: str, args: dict) -> str:
     """What a call looks at, for the progress count: a path, a command, a search."""
     for k in ("path", "command", "text", "from", "since"):
@@ -611,8 +632,10 @@ CLEARED = "[old result cleared to save room: call the tool again if you still ne
 STUB_OPEN = "[cleared by Bird: "
 WRITE_STUB = STUB_OPEN + "{path}, {n} lines were written here. Read the file again if you need its text]"
 EDIT_STUB = STUB_OPEN + "{n} characters of this edit. Read the file again if you need its text]"
-STUB_REFUSED = ("Error: this is the marker Bird leaves in place of an old call's text, not a file's content: nothing "
-                "was written. Give the real content.")  # fmt: skip
+STUB_REFUSED = ("Error: a shortened history entry is not a file's content. No write occurred. The tool works. "
+                "For a new page, write a small, working HTML document now, with real markup in content. "
+                "Put long scripts and styles in separate files. For an existing file use project_read first. "
+                "A README or a shell probe will not create the requested application.")
 REQUEST_CUT = ("\n[the project's overview given here was cleared to save room: list the files with project_files, "
                "read them with project_read]")  # fmt: skip
 
@@ -751,7 +774,44 @@ def _first_line(text: str) -> str:
     return pick + "\n" if pick else ""
 
 
-def microcompact(messages: list[dict], turn_at: int, keep: int = MICRO_KEEP[0], steps: int = STEP_KEEP) -> bool:
+def _abbreviated(name, args):
+    if not isinstance(args, dict):
+        return False
+    if name == "project_write":
+        return str(args.get("content") or "").lstrip().startswith(STUB_OPEN)
+    if name != "project_edit":
+        return False
+    edits = args.get("edits")
+    return any(str(edit.get(k) or "").lstrip().startswith(STUB_OPEN)
+               for edit in (edits if isinstance(edits, list) else [args]) if isinstance(edit, dict)
+               for k in ("old", "new", "search", "replace"))
+
+
+def _model_view(messages):
+    """Keep the internal ledger intact. Never demonstrate a synthetic argument as a valid tool call.
+
+    Only elide the body from the prompt. Keep paths, messages and the corresponding real tool results
+    in order, even for mixed batches and signed checkpoints created before this change.
+    """
+    view = []
+    for msg in messages:
+        calls = msg.get("tool_calls") if msg.get("role") == "assistant" else None
+        clean = None
+        for i, call in enumerate(calls or []):
+            fn = call.get("function") or {}
+            args = fn.get("arguments")
+            if not _abbreviated(fn.get("name"), args):
+                continue
+            if clean is None:
+                clean = list(calls)
+            metadata = {k: args[k] for k in ("path", "message", "append") if k in args}
+            clean[i] = {**call, "function": {**fn, "arguments": metadata}}
+        view.append({**msg, "tool_calls": clean} if clean is not None else msg)
+    return view
+
+
+def microcompact(messages: list[dict], turn_at: int, keep: int = MICRO_KEEP[0], steps: int = STEP_KEEP,
+                 *, early: bool = False) -> bool:
     """The cheap compaction (no model call; qwen-code microcompact), in place, True when something was freed. Past
     the request (``turn_at``): every tool result but the last ``keep`` becomes its first line and a marker that
     says to call again; in the calls older than the last ``steps`` steps, the text a project_write wrote becomes a
@@ -759,9 +819,23 @@ def microcompact(messages: list[dict], turn_at: int, keep: int = MICRO_KEEP[0], 
     dropped. No message is added or removed: every call keeps its one result, and indexes stay valid."""
     changed = False
     results = [i for i, m in enumerate(messages) if i > turn_at and m.get("role") == "tool"]
+    protected = set()
+    if early:
+        # Preserve the last failing checks until the normal hard-window pass. Bound this exception
+        # so repeated long failures cannot suppress compaction of an entire project.
+        for i in reversed(results):
+            c = str(messages[i].get("content") or "")
+            if c.endswith(CLEARED):
+                continue
+            diagnostic = c[:500] + "\n" + c[-500:]
+            if re.search(r"(?i)\b(?:error:|failed\b|failure:|exception:|traceback\b|erreur\b|échec\b|incomplete\b)",
+                         diagnostic):
+                protected.add(i)
+                if len(protected) == 2:
+                    break
     for i in results[: max(0, len(results) - keep)]:
         c = str(messages[i].get("content") or "")
-        if len(c) > MICRO_MIN and not c.endswith(CLEARED):
+        if i not in protected and len(c) > MICRO_MIN and not c.endswith(CLEARED):
             messages[i]["content"] = _first_line(c) + CLEARED
             changed = True
     acts = [i for i, m in enumerate(messages) if i > turn_at and m.get("role") == "assistant"]
@@ -777,7 +851,8 @@ def microcompact(messages: list[dict], turn_at: int, keep: int = MICRO_KEEP[0], 
                 continue
             path = str(args.get("path") or "?")
             content = args.get("content")
-            if fn.get("name") == "project_write" and isinstance(content, str) and len(content) > ARG_MIN:
+            if (fn.get("name") == "project_write" and isinstance(content, str) and len(content) > ARG_MIN
+                    and not content.lstrip().startswith(STUB_OPEN)):
                 n = content.count("\n") + (0 if content.endswith("\n") else 1)
                 args["content"] = WRITE_STUB.format(path=path, n=n)
                 changed = True
@@ -1030,7 +1105,10 @@ class Loop:
         from birds.harness.config import Context
         from birds.harness.llm import EndpointError
         from birds.parse import dangling_call, parse_output, parse_step
-        from birds.render import prompt as render_prompt
+        from birds.render import prompt as render
+
+        def render_prompt(tok, rows, tools, think):
+            return render(tok, _model_view(rows), tools, think)
 
         agent, policy, hooks = self.agent, self.policy, self.agent.hooks
         cfg = agent.cfg
@@ -1059,7 +1137,7 @@ class Loop:
         else:
             gen, queue, pre_notes = 0, [], []
             mem = {}
-        mem.setdefault("hist", [])  # [key, head, result digest]
+        mem.setdefault("hist", [])  # [key, head, result digest, optional outcome and index of a failed edit]
         mem.setdefault("errors", {})  # command, directory and unresolved failure signature -> count
         mem.setdefault("targets", [])
         mem.setdefault("idle", 0)
@@ -1122,6 +1200,56 @@ class Loop:
                 return f"{policy.tool_calls} tool calls"
             return ""
 
+        def reserve_page(*, final_batch=False, context_full=False) -> bool:
+            """Use a real tool slot before the next generation can spend the turn.
+
+            An agent can keep writing right up to its last generation without ever sending
+            prose. The normal end gate only runs on prose. Inspect a runnable revision early
+            enough to repair it, and keep a final check for a later revision if needed.
+            """
+            tool = self.tools.get("check_page")
+            if (not self.extra.get("page") or not tool or tool.origin != "project" or tool.kind != "read"
+                    or policy.end_gates <= 0 or policy.capped(tool) or policy.confirm(tool, {})
+                    or not self.project.get("made") or self.project.get("web_missing") or not callable(self.head)
+                    or mem["steer_pending"] or (box and box.waiting()) or (hooks.cancel and hooks.cancel.is_set())):
+                return False
+            if (self.extra.get("new") and not self.extra.get("attached")
+                    and not any(p.lower().endswith((".html", ".htm")) for p in mem["files"])):
+                return False
+            remaining = min(hard_end, t0 + policy.session_s - policy.spent_s) - self.clock()
+            duration = self._call_time(tool, {})
+            output_left = policy.out_tokens - tokens_out()
+            if remaining < duration or output_left <= 0:
+                return False
+            page = self.project.get("last_page") or {}
+            # The first inspection has room for a correction and a replay. After that,
+            # normal voluntary checks take priority until the last usable slot.
+            urgent = (context_full or final_batch or policy.calls + 1 >= policy.tool_calls
+                      or policy.wrote >= policy.writes or output_left <= max_out
+                      or remaining < duration + MIN_GENERATION_S)
+            # A first draft often adds a README after the last script. Wait for revisions,
+            # rather than interrupting the initial sequence of distinct file creations.
+            commits = len(self.project["made"])
+            revising = commits >= 4 and commits > len(mem["files"])
+            ready = (revising or policy.max_steps - gen <= STEPS_LAST or policy.calls + 3 >= policy.tool_calls
+                     or policy.wrote + 1 >= policy.writes or output_left <= 2 * max_out
+                     or remaining < 2 * duration + MIN_GENERATION_S)
+            replay = bool(page.get("checked") or mem.get("reserved_page"))
+            if mem.get("reserve_replayed") or (not urgent and (replay or not ready)):
+                return False
+            head = self.head()
+            if (not head or head != self.project.get("head") or head == page.get("head")
+                    or head == mem.get("reserved_page")):
+                return False
+            mem["reserved_page"] = head
+            mem["reserve_replayed"] = replay
+            call = {"name": "check_page", "arguments": {}}
+            queue.append({**call, "gate": True, "reserve": True})
+            pre_notes.append([])
+            messages.append({"role": "assistant", "content": "", "tool_calls": [
+                {"type": "function", "function": call}]})
+            return True
+
         # ---- the context, counted in tokens before every generation (module comment « the context, in tokens »)
 
         def cpt() -> float:
@@ -1143,7 +1271,8 @@ class Loop:
         def generate(prompt, think: bool, deadline: float, cap: int, quiet: bool = False):
             """One generation whose output budget is ``cap`` (prompt + max_tokens never pass the window); its usage is
             kept for the receipt, and its real prompt size corrects the estimate of the next ones."""
-            cfg.max_tokens = max(1, int(cap))
+            cfg.max_tokens = max(1, min(int(cap), policy.out_tokens - tokens_out()))
+            deadline = min(deadline, t0 + policy.session_s - policy.spent_s)
             try:
                 out, stream = agent._generate(prompt, think, deadline, quiet=quiet)
             finally:
@@ -1160,12 +1289,16 @@ class Loop:
             return max_out if not window else max(0, min(max_out, window - tokens_of(prompt) - MARGIN))
 
         def wrap_up(kind: str, **fmt) -> str:
-            if self.clock() + MIN_GENERATION_S > hard_end:
+            if (self.clock() + MIN_GENERATION_S > min(hard_end, t0 + policy.session_s - policy.spent_s)
+                    or tokens_out() >= policy.out_tokens or (hooks.cancel and hooks.cancel.is_set())):
                 return ""
             note = {"role": "user", "content": harness_note(WRAP_UP[kind][lang].format(**fmt))}
             prompt = render_prompt(agent.tok, [*messages, note], [], False)
+            room = room_for(prompt)
+            if not room:
+                return ""
             try:
-                out, stream = generate(prompt, False, hard_end, max(OUT_MIN, room_for(prompt)))
+                out, stream = generate(prompt, False, hard_end, room)
             except EndpointError:
                 return ""
             text = guard.redact(parse_output(out.get("text") or "")["content"]).strip()
@@ -1192,9 +1325,10 @@ class Loop:
                     if tokens_of(prompt) + HANDOFF_TOKENS + MARGIN <= window or not shrink_messages(view, turn_at):
                         break
                     prompt = render_prompt(agent.tok, [*view, ask], [], False)
-                if tokens_of(prompt) + OUT_MIN + MARGIN <= window:
+                summary_room = min(HANDOFF_TOKENS, room_for(prompt), policy.out_tokens - tokens_out() - OUT_MIN)
+                if tokens_of(prompt) + OUT_MIN + MARGIN <= window and summary_room > 0:
                     try:
-                        out, _ = generate(prompt, False, hard_end, min(HANDOFF_TOKENS, room_for(prompt)), quiet=True)
+                        out, _ = generate(prompt, False, hard_end, summary_room, quiet=True)
                         summary = unforge(guard.redact(parse_output(out.get("text") or "")["content"])).strip()
                     except EndpointError:
                         summary = ""
@@ -1239,13 +1373,13 @@ class Loop:
         def fit(think: bool):
             """(the step's prompt, its output budget in tokens), compacted BEFORE it is sent whenever it would pass
             the window: first the microcompaction (old results, old writes' text, old reasoning), harder once, then
-            the handoff summary, then what ``shrink_messages`` still gives. A window nobody told (0) keeps the
-            former trigger in characters."""
+            the handoff summary, then what ``shrink_messages`` still gives."""
+            if (len(messages) > turn_at + 6
+                    and _chars(messages[turn_at + 1:]) >= EARLY_COMPACT_TOKENS * cpt()
+                    and microcompact(messages, turn_at, early=True)):
+                mem["compact"]["micro"] += 1
             prompt = render_prompt(agent.tok, messages, offered, think)
             if not window:
-                if _chars(messages) > COMPACT_CHARS and microcompact(messages, turn_at, 6):
-                    mem["compact"]["micro"] += 1
-                    prompt = render_prompt(agent.tok, messages, offered, think)
                 return prompt, max_out
             for keep in MICRO_KEEP:
                 if not over(prompt):
@@ -1412,6 +1546,8 @@ class Loop:
                 spent = budget_left()
                 if spent:
                     return finish("budget", wrap_up("budget", why=spent))
+                if reserve_page():
+                    continue
                 left_n = policy.max_steps - gen
                 if gen and mem.get("steps_told") != left_n and (
                         left_n == STEPS_LAST < policy.max_steps // 2
@@ -1435,6 +1571,8 @@ class Loop:
                 else:
                     prompt, room = fit(think)
                 if window and room < OUT_MIN:
+                    if reserve_page(context_full=True):
+                        continue
                     # nothing left to give up and no room to write: said plainly, never an overflow sent to the engine
                     return finish("budget", wrap_up("budget", why=CONTEXT_FULL[lang]))
                 t_gen = self.clock()
@@ -1578,7 +1716,7 @@ class Loop:
                                  "reasoning_content": parsed["reasoning"],
                                  "tool_calls": [{"type": "function", "function": {
                                      "name": c["name"], "arguments": c.get("arguments")}} for c in calls]})  # fmt: skip
-                queue = [dict(c) for c in calls]
+                queue = copy.deepcopy(calls)  # compacting model history must never modify queued writes
                 pre_notes = list(pre_notes) + [[] for _ in range(len(queue) - len(pre_notes))]
                 progress = False
                 for c in queue:
@@ -1591,6 +1729,8 @@ class Loop:
             wrote_now = False
             batch_size, refused_checks = len(queue), 0
             while queue:
+                if hooks.cancel is not None and hooks.cancel.is_set():
+                    return finish("stopped", content)
                 c = queue[0]
                 name, args = c["name"], c.get("arguments") if isinstance(c.get("arguments"), dict) else {}
                 tool = self.tools.get(name)
@@ -1619,9 +1759,10 @@ class Loop:
                         f"Error: there is no tool {name!r} here; tools must be called by their exact name. Nearest "
                         f"tools: {near}. Use one of them, or go on without it.")})  # fmt: skip
                     continue
-                if name == "project_write" and str(args.get("content") or "").startswith(STUB_OPEN):
+                if _abbreviated(name, args):
                     queue.pop(0)
                     messages.append({"role": "tool", "content": STUB_REFUSED})
+                    mem["plain"] = True
                     continue
                 head = self.head() if callable(self.head) else None
                 key = _call_key(name, args)
@@ -1634,6 +1775,20 @@ class Loop:
                         "Not rerun. Send a corrected check only, or conclude with what is not verified.")})
                     continue
                 same = [h for h in mem["hist"] if h[0] == key and h[1] == head]
+                previous = same[-1][3:] if same and head and not c.get("gate") and forced is None else []
+                if previous == ["unchanged"]:
+                    queue.pop(0)
+                    messages.append({"role": "tool", "content": _REWRITE})
+                    continue
+                if (previous == ["probe"] and same[-1] is mem["hist"][-1]
+                        and _successful_probe(self.project.get("last_run") or {})):
+                    queue.pop(0)
+                    mem["runs_refused"] += 1
+                    messages.append({"role": "tool", "content": (
+                        "Command not run again. The identical /tmp probe already succeeded. It did not change "
+                        "or test the project. Apply the requested change with project_edit or project_write, "
+                        "then test the saved project.")})
+                    continue
                 grade = None
                 if tool.kind != "write" and len(same) >= policy.same_result and len({h[2] for h in same}) == 1 \
                         and not c.get("gate"):  # fmt: skip
@@ -1680,6 +1835,16 @@ class Loop:
                 if not pre and len(queue) > 1 and forced is None:
                     pre = prefetch()
                 run_tool = tool
+                # An exact-match refusal depends solely on the file at this revision.
+                # Keep the error, validation and retry accounting, without doing another mutation.
+                cached_edit = previous[:1] == ["edit_failed"]
+                if cached_edit:
+                    prior_error = run.steps[previous[1]].error
+
+                    def refused_edit(_args, error=prior_error):
+                        raise guard.ToolError(error)
+
+                    run_tool = dataclasses.replace(tool, run=refused_edit)
                 if id(c) in pre:
                     how, val = pre.pop(id(c))
 
@@ -1703,13 +1868,26 @@ class Loop:
                 forced = None
                 queue.pop(0)
                 same_error = 0
+                unchanged = (name in ("project_edit", "project_write") and tool.origin == "project"
+                             and not step.error and "made" in self.project and len(self.project["made"]) == made_n)
+                if cached_edit and step.error == prior_error:
+                    step.info["reused"] = True
+                    result += "\n" + _REWRITE
+                if unchanged:
+                    result += "\nNo change was saved. Check the existing behavior or correct the proposed replacement."
                 if c.get("gate"):
                     step.info["auto"] = True
                     step.info["gate"] = True
+                    if c.get("reserve"):
+                        step.info["reserve"] = True
                 if name == "check_page":
                     unproven_page = repeated_call = None
                     page = self.project.get("last_page") or {}
-                    if (not step.error and step.info.get("reused") is True and tool.origin == "project"
+                    if (not step.error and step.info.get("replay_blocked") and tool.origin == "project"
+                            and head and page.get("head") == head and not page.get("problems")):
+                        unproven_page, repeated_call = page, (key, head)
+                        looks = False
+                    elif (not step.error and step.info.get("reused") is True and tool.origin == "project"
                             and head and page.get("head") == head and page.get("browser_ok") and not page.get("ok")):
                         unproven_page, repeated_call = page, (key, head)
                         result = ("Not rerun. The check did not prove the expected effect. Fix the interaction and "
@@ -1744,7 +1922,7 @@ class Loop:
                                    "test intact. Re-run the check after the change.]")
                 if grade is not None:
                     result += REPEAT_NOTES[grade].format(n=len(same) + 1)
-                if redo >= REDO_AT[0] and not step.error:
+                if redo >= REDO_AT[0] and not step.error and not unchanged:
                     result += REDO_NOTE.format(n=redo, where=str(args.get("path") or "the project"))
                 flip = 0
                 if tool.kind == "write" and not step.error and len(self.project.get("made") or []) > made_n:
@@ -1790,18 +1968,24 @@ class Loop:
                 if hooks.on_step_end:
                     hooks.on_step_end(len(run.steps) - 1, step)
                 messages.append({"role": "tool", "content": result})
-                mem["hist"] = [*mem["hist"][-60:], [key, head, digest, *(["ok"] if redo and not step.error else [])]]
+                outcome = ["ok"] if redo and not step.error else []
+                if unchanged:
+                    outcome = ["unchanged"]
+                elif name == "project_edit" and tool.origin == "project" and str(step.error).startswith("edit_failed:"):
+                    outcome = ["edit_failed", len(run.steps) - 1]
+                elif (name == "project_run" and tool.origin == "project" and not step.error
+                      and not args.get("background") and _successful_probe(self.project.get("last_run") or {})):
+                    outcome = ["probe"]
+                mem["hist"] = [*mem["hist"][-60:], [key, head, digest, *outcome]]
                 path = str(args.get("path") or "")
                 if name == "project_read" and path and not step.error:
                     first, last = _int(args.get("from_line")) or 1, _int(args.get("to_line"))
                     supersede(path, (first, last))
                     mem["reads"].append([len(messages) - 1, path, first, last])
-                elif name in ("project_edit", "project_write") and path and not step.error:
-                    supersede(path)
+                elif tool.kind == "write" and not step.error and name != "todo_write" and not unchanged:
+                    if name in ("project_edit", "project_write") and path:
+                        supersede(path)
                     wrote_now = True
-                elif tool.kind == "write" and not step.error and name != "todo_write":
-                    wrote_now = True
-                if tool.kind == "write" and not step.error and name != "todo_write":
                     mem["runs_idle"], mem["wrote_at"] = 0, gen
                     for p in ([path] if path else [str(x) for x in (args.get("paths") or [])] or [str(args.get("to") or "")]):
                         if p:
@@ -1828,6 +2012,11 @@ class Loop:
                     offered = [t.schema for t in self.tools.values()]
                     offered_names = set(self.tools)
             pre = {}
+            # The last allowed generation may itself have repaired the game. A read-only
+            # check belongs to that batch, consumes a tool call and grants no model step.
+            if (wrote_now and gen == policy.max_steps and (policy.extended or policy.extend_steps <= 0)
+                    and reserve_page(final_batch=True)):
+                continue
             # Count generations, not calls in a batch. Let a corrected test or an edit in the same batch run.
             repeated_batches = repeated_batches + 1 if batch_size and refused_checks == batch_size else 0
             if repeated_batches >= 2 and not mem["steer_pending"] and not (box and box.waiting()):
@@ -1969,6 +2158,12 @@ class Loop:
         other tools work on the repository in this process."""
         if getattr(tool, "name", "") == "check_page":
             return 60.0  # the browser (15 s at most on the runner) and the model's look at the screenshots
+        if getattr(tool, "name", "") == "web_search":
+            from birds.harness.tools.search_budget import search_budget
+
+            return search_budget() + 5.0
+        if getattr(tool, "name", "") == "read_page":
+            return 2 * self.agent.cfg.http_timeout + 5.0  # guard.fetch deadline and text extraction
         if getattr(tool, "name", "") == "project_output":
             wait = args.get("wait_s")
             return 10.0 + (float(wait) if isinstance(wait, int) and not isinstance(wait, bool) else 0.0)
@@ -2024,7 +2219,7 @@ class Loop:
                 return "note", GATE_FAILED[lang].format(cmd=last.get("command", "")[:120], state=state)
             if "project_run" in self.tools:  # changed since it failed: the harness checks again
                 return "rerun", str(last.get("command") or "")
-        if last and last.get("ok") and last.get("head") != head and "project_run" in self.tools:
+        if last and last.get("ok") and last.get("head") != head and "project_run" in self.tools and not _successful_probe(last):
             return "rerun", str(last.get("command") or "")
         if self.project.get("web_missing") and self.project.get("head") == head:
             missing = self.project["web_missing"]

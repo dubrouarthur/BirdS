@@ -112,6 +112,14 @@ class ImageError(guard.ToolError):
 
 RATE_PAIRS = (("cost_micros", "price_micros"), ("edit_cost_micros", "edit_price_micros"))
 MAX_RATE_MICROS = 100_000_000
+# Maximum supplier cost per credit at the €5 top-up, after VAT, operations and card fees.
+IMAGE_COST_RATIO = (89, 500)
+
+
+def minimum_price_micros(cost_micros: int) -> int:
+    """Round the explicit rate up to the next whole microcredit, never the default rate."""
+    numerator, denominator = IMAGE_COST_RATIO
+    return (cost_micros * denominator + numerator - 1) // numerator
 
 
 @dataclass(frozen=True)
@@ -245,7 +253,7 @@ def clean_endpoint(raw, *, cfg=None, resolve: bool = True) -> Endpoint:
             continue
         if any(type(rates[k]) is not int or not 1 <= rates[k] <= MAX_RATE_MICROS for k in (cost, price)):
             raise ValueError("bad_rates")
-        if rates[price] < 6 * rates[cost]:
+        if rates[price] < minimum_price_micros(rates[cost]):
             raise ValueError("image_margin")
     return Endpoint(id=eid, label=label, kind=kind, base_url=base, model=model, key_env=key_env,
                     enabled=bool(raw.get("enabled", True)), default=bool(raw.get("default", False)),

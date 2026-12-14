@@ -157,19 +157,19 @@ def test_paid_image_allowance_cannot_be_subsidised_by_higher_text_markups(env):
     data = deepcopy(INITIAL)
     data["published"] = True
     data["models"][0].update(input_micros=720000, output_micros=4320000)
-    # Text costs 1/12, both generation and editing may cost 1/6 of the credit used.
-    for cents in (170, 115):
+    # Text costs 1/12, both generation and editing may cost 0.178 euro per credit.
+    for cents in (170, 108):
         data["plans"][1]["credit_cents"] = cents
         response = c.post(ADMIN, json=data, headers=WRITE)
         assert response.status_code == 422 and response.json()["detail"]["code"] == "margin"
     assert db.calls == []
-    data["plans"][1]["credit_cents"] = 114
+    data["plans"][1]["credit_cents"] = 107
     assert c.post(ADMIN, json=data, headers=WRITE).status_code == 200
     data["plans"][1]["credit_cents"] = 43
     # Free accounts cannot generate images. Use the actual text ratio for them.
-    data["plans"][0]["credit_cents"] = 35
+    data["plans"][0]["credit_cents"] = 31
     assert meets_margin(StoredPrice.model_validate(data))
-    data["plans"][0]["credit_cents"] = 36
+    data["plans"][0]["credit_cents"] = 32
     assert not meets_margin(StoredPrice.model_validate(data))
 
 
@@ -294,3 +294,35 @@ def test_provider_switch_uses_its_own_published_rate_and_allows_recovery():
     db.price.update(published=False)
     assert c.post(path, headers=WRITE, json={"enabled": []}).json()["provider_pricing"][hf] == "unpublished"
     assert db.models_enabled == []
+
+
+def test_per_plan_exposure_and_exact_image_ceiling():
+    from birds.web.cloud_pricing import image_margin
+
+    data = deepcopy(INITIAL)
+    data["models"][0].update(input_micros=720000, output_micros=4320000)
+    # A model limited to Max must not inflate the cost of the other 1,000 accounts.
+    data["models"][1].update(min_plan="max", plan_ids=["max"], input_micros=210000)
+    data["plans"][0]["credit_cents"] = 31
+    book = StoredPrice.model_validate(data)
+    assert meets_margin(book)
+    assert image_margin(book, 20_000, 112_360)
+    assert not image_margin(book, 20_000, 112_359)
+    assert image_margin(book, 89, 500)
+    assert not image_margin(book, 89, 499)
+    data["models"][1].update(min_plan="free", plan_ids=["free", "max"])
+    assert not meets_margin(StoredPrice.model_validate(data))
+
+
+def test_topup_includes_image_risk_and_old_books_remain_readable(env):
+    c, db = env
+    signed(c)
+    data = deepcopy(INITIAL)
+    data.update(topup_cents=499, published=True)
+    # The previously valid price book stays readable but can't be re-published
+    # until both the text and the independently configurable image rates are covered.
+    db.price.update(data)
+    assert c.get(PUBLIC).json()["pricing"]
+    assert c.post(ADMIN, json=data, headers=WRITE).status_code == 422
+    data["topup_cents"] = 500
+    assert c.post(ADMIN, json=data, headers=WRITE).status_code == 200

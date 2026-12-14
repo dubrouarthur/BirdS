@@ -165,3 +165,62 @@ def test_translation_can_use_real_whitespace_beyond_the_old_line():
     # A longer first line crosses into the logo even though the page is wide enough.
     with pytest.raises(ValueError, match="artwork"):
         replace_text(data, {title: "Electricity for local homes"})
+
+
+def rotated(data, angle):
+    writer = PdfWriter()
+    page = writer.add_page(PdfReader(io.BytesIO(data)).pages[0])
+    page.cropbox.lower_left = (4, 9)
+    page.cropbox.upper_right = (375, 239)
+    page[NameObject("/Rotate")] = NumberObject(angle)
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+@pytest.mark.parametrize("angle", [90, 180, 270, -90])
+def test_page_rotation_and_offset_crop_survive_two_edits(angle):
+    source = rotated(sample(), angle)
+    title, _, _ = map_text(source)
+    edited = replace_text(source, {title: "Green energy"})
+    _, body, _ = map_text(edited)
+    revised = replace_text(edited, {body: "Local power"})
+    before, after = (PdfReader(io.BytesIO(data)).pages[0] for data in (source, revised))
+    assert before.rotation == after.rotation == angle
+    assert before.cropbox == after.cropbox and before.mediabox == after.mediabox
+    assert list(map_text(revised).values()) == ["Green energy", "Local power", "2025"]
+    # Rotating an independently edited upright page must produce the exact same pixels.
+    title, body, _ = map_text(sample())
+    reference = replace_text(sample(), {title: "Green energy", body: "Local power"})
+    assert not ImageChops.difference(render(rotated(reference, angle)), render(revised)).getbbox()
+
+
+def test_invalid_page_rotation_and_slanted_glyphs_remain_unsupported():
+    with pytest.raises(ValueError, match="rotation"):
+        map_text(rotated(sample(), 45))
+    with pytest.raises(ValueError, match="rotated"):
+        map_text(rotated(sample(b"BT /F1 10 Tf 1 0.1 0 1 32 51 Tm (Tilt) Tj ET"), 90))
+
+
+@pytest.mark.parametrize("angle", [0, 90])
+def test_rejects_partly_hidden_number_even_when_other_digits_remain_visible(angle):
+    # One compound path spans the whole line but its second rectangle hides
+    # just the final digit. Previously this edit returned an identical image.
+    data = rotated(sample(b"1 1 1 rg 0 0 5 64 re 41 0 320 64 re f"), angle)
+    last = list(map_text(data))[-1]
+    with pytest.raises(ValueError, match="visible|artwork"):
+        replace_text(data, {last: "2026"})
+    assert map_text(data)[last] == "2025"
+
+
+def test_foreground_frame_does_not_hide_text():
+    import pypdfium2.raw as api
+
+    data = sample(b"1 1 1 rg 0 0 5 64 re 52 0 310 64 re f")
+    last = list(map_text(data))[-1]
+    if not hasattr(api, "FPDFPageObj_SetIsActive"):
+        with pytest.raises(ValueError, match="artwork"):
+            replace_text(data, {last: "2026"})
+        return
+    edited = replace_text(data, {last: "2026"})
+    assert ImageChops.difference(render(data), render(edited)).getbbox()

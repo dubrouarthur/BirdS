@@ -5,15 +5,15 @@ const int = (v) => (Number.isFinite(Number(v)) ? Math.max(0, Math.round(Number(v
 
 const READS = new Set(["project_files", "project_read", "project_search", "project_diff", "project_output"]);
 const WRITES = new Set(["project_edit", "project_write", "project_delete", "project_move", "project_undo"]);
-const WORK_TOOL = /^(project_[a-z_]{2,24}|todo_write|check_page)$/;
+const WORK_TOOL = /^(project_[a-z_]{2,24}|todo_write)$/;
+const pageStep = s => s?.tool === "check_page" || s?.info?.pagecheck ||
+  s?.info?.studio?.project && s.info.studio.tool === "check_page";
 
 /** A step of the work loop (a project tool, the to-do list, the page check). */
 export const isWorkStep = (step) =>
-  !!step && !step.agent && (WORK_TOOL.test(step.tool || "") || !!step.info?.work || !!step.info?.pagecheck);
+  !!step && !step.agent && (WORK_TOOL.test(step.tool || "") || !!step.info?.work || !!pageStep(step));
 
 /** A turn Bird spent working on files: its activity is drawn as a work view, not as a plain list of tools. */
-// (A to-do list alone does not make one: the chat's own agent keeps a `todo_write` plan too, shown as the plan
-// card: live 11/12/2026, a deck turn was drawn as a work view beside its checklist.)
 export const isWorkTurn = (turn) => (turn?.steps || []).some((s) => isWorkStep(s) && workKind(s) !== "todo");
 
 /** read | edit | run | check | todo | bg | other. */
@@ -21,7 +21,7 @@ export function workKind(step) {
   const tool = step?.tool || "";
   const k = step?.info?.work?.kind;
   if (tool === "todo_write" || k === "todo") return "todo";
-  if (tool === "check_page" || step?.info?.pagecheck) return "check";
+  if (pageStep(step)) return "check";
   if (tool === "project_run" || k === "run") return k === "bg" ? "bg" : "run";
   if (k === "bg" || k === "bg_read" || k === "bg_stop" || tool === "project_stop") return "bg";
   if (WRITES.has(tool) || ["edit", "write", "delete", "move", "undo"].includes(k)) return "edit";
@@ -63,7 +63,7 @@ const filesOf = (step) => {
     .map((f) => ({ path: str(f.path).slice(0, 200), plus: int(f.plus), minus: int(f.minus) }));
   if (out.length) return out;
   const a = step?.arguments && typeof step.arguments === "object" ? step.arguments : {};
-  const paths = [str(a.path), str(a.to), ...(Array.isArray(a.paths) ? a.paths.map(str) : [])].filter(Boolean);
+  const paths = [str(a.path) || str(a.file_path) || str(step?.info?.work?.path), str(a.to), ...(Array.isArray(a.paths) ? a.paths.map(str) : [])].filter(Boolean);
   return paths.slice(0, 12).map((path) => ({ path: path.slice(0, 200), plus: 0, minus: 0 }));
 };
 
@@ -83,18 +83,29 @@ export function firstErrorLine(text) {
   return hit.length > 160 ? `${hit.slice(0, 159)}…` : hit;
 }
 
+// A test runner must be the command, not text in a file, an argument or a shell fallback.
+const SUITE = /^(?:cd\s+[\w./-]+\s*&&\s*)?(?:[\w./-]+\/)?(?:node\s+--test|(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?test(?::unit)?|(?:python[\d.]*\s+(?:-[BIq]+\s+)*-m\s+)?(?:pytest|unittest)|(?:(?:npx|pnpm\s+exec|yarn)\s+)?(?:jest|vitest|mocha)|(?:go|cargo|dotnet|deno)\s+test)(?=\s|$)/;
+const MASKED = /[;&|\n<>`$…]|\s(?:--(?:help|version|list\w*|collect-?only|dry-run|no-run|if-present|co|fixtures|markers|setup-plan|showConfig)|-[hV]|list)(?=\s|$)/;
+const EMPTY = /(?:\b(?:ran 0 tests|no test(?:s| files) (?:found|ran|to run)|collected 0 items|0 passing|tests: 0 total)|[#ℹ] tests 0)\b/i;
+const WRITE = />|(?:^|[;&|\n])\s*(?:tee|cp|mv|rm|touch|install|sed\s+(?:-i\S*|--in-place\S*)|git\s+(?:restore|checkout|reset)|(?:npm|yarn|pnpm)\s+(?:add|install|ci|i))(?=\s|$)/;
+
 function runOf(step) {
   const w = step?.info?.work || {};
   const card = step?.info?.widget && typeof step.info.widget === "object" ? step.info.widget : {};
-  const failed = step.status === "error" || w.ok === false;
+  const raw = str(step.arguments?.command), done = step.status === "done";
+  const suite = raw.match(SUITE), tests = !!suite;
+  const exit = Number.isSafeInteger(w.exit) ? w.exit : null;
+  // grep and diff may return 1 for a valid result. It never proves a test passed.
+  const failed = step.status === "error" || (done && (w.ok === false || (exit !== null && exit !== 0 &&
+    !(exit === 1 && w.ok === true && /^(?:grep|rg|diff|test)\s/.test(raw)))));
   const out = [card.stderr, card.stdout, card.output, step.status === "error" ? step.summary : ""].map((v) => (typeof v === "string" ? v : "")).join("\n");
+  const uncertain = tests && (MASKED.test(raw.slice(suite[0].length)) || w.empty_suite || EMPTY.test(out) || EMPTY.test(str(step.preview)));
   return {
-    command: str(step.arguments?.command).replace(/\s+/g, " ").slice(0, 120),
-    ok: step.status === "done" && w.ok !== false,
-    failed,
-    exit: Number.isFinite(Number(w.exit)) ? Number(w.exit) : null,
+    command: raw.replace(/\s+/g, " ").slice(0, 120),
+    ok: done && w.ok === true && exit === 0 && !uncertain,
+    failed, exit, tests,
+    writes: WRITE.test(raw.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g,"arg")) || /^(?:printf|echo|cat)\s[\s\S]*…/.test(raw),
     error: failed ? firstErrorLine(out) : "",
-    tests: /\b(test|pytest|jest|vitest|mocha|unittest|node --test)\b/i.test(str(step.arguments?.command)),
   };
 }
 
@@ -108,19 +119,26 @@ export function browserVerdict(c) {
       typeof c.fits_360 !== "boolean" || c.errors !== 0) return "incomplete";
   if (c.rendered !== true) return "issues";
   if (c.scenarios) {
-    const {total, passed, pending, rewritten = 0} = c.scenarios;
-    if (![total, passed, pending, rewritten].every(n => Number.isSafeInteger(n) && n >= 0) ||
+    const {total, passed, pending, rewritten = 0, omitted = 0, reason} = c.scenarios;
+    if (![total, passed, pending, rewritten, omitted].every(n => Number.isSafeInteger(n) && n >= 0) ||
         passed + pending > total || rewritten > total) return "incomplete";
-    if (!total) return "display";
     if (passed + pending < total || rewritten) return "issues";
-    if (pending) return "incomplete";
+    if (pending || omitted || reason === "timeout" || reason === "no_results") return "incomplete";
+    if (!total) return "display";
   } else if (c.render_only === true) return "display";
   return c.status;
 }
 
+export function pageStatus(step) {
+  if (!pageStep(step)) return null;
+  if (step.status === "running" || step.status === "awaiting") return "";
+  const status = browserVerdict(step.info?.pagecheck);
+  return step.status === "done" || status === "issues" ? status : "unverified";
+}
+
 function checkOf(step) {
   const c = step?.info?.pagecheck && typeof step.info.pagecheck === "object" ? step.info.pagecheck : null;
-  const status = step.status === "running" ? "" : browserVerdict(c);
+  const status = pageStatus(step);
   const item = c && Array.isArray(c.items) && c.items[0] ? str(c.items[0].text) : "";
   return {
     status,
@@ -149,12 +167,7 @@ function failSign(step, files) {
 
 const VERB = { project_write: "write", project_delete: "delete", project_move: "move", project_undo: "undo" };
 
-/**
- * The work steps as rows, in order: consecutive readings fold into ONE row (`{kind: "read", n, files}`), each
- * change keeps its row with its files' `+n −m`, a run says passed / failed with the line that says why, the page
- * check says verified / to review. The to-do steps give no row (the list above the rows is their view).
- * A step the harness turned down internally is skipped. Row: `{kind, status, steps, …}`.
- */
+// Fold matching operations without losing the underlying events.
 export function workRows(steps) {
   const rows = [];
   for (const step of steps || []) {
@@ -177,9 +190,6 @@ export function workRows(steps) {
       const files = filesOf(step);
       const sign = step.status === "error" ? failSign(step, files) : "";
       if (sign) {
-        // the same change refused again on the same file (owner, 11/12/2026: four « Modification non appliquée :
-        // index.html » in a row, a re-reading of the file between each): ONE row with its count, the tries and
-        // the re-readings inside it when opened
         const reread = last && last.kind === "read" && last.status !== "running" && last.steps.every((s) => s.tool === "project_read" && str(s.arguments?.path) === files[0].path);
         const prev = reread ? rows[rows.length - 2] : last;
         if (prev && prev.kind === "edit" && prev.sign === sign) {
@@ -206,7 +216,11 @@ export function workRows(steps) {
       continue;
     }
     if (kind === "run") {
-      rows.push({ kind, status: step.status, steps: [step], ...runOf(step) });
+      const run = runOf(step);
+      if (run.ok && !run.tests && run.command && last?.kind === kind && last.ok &&
+          last.steps[0].tool === step.tool && !step.arguments.command.includes("…") &&
+          JSON.stringify(last.steps[0].arguments) === JSON.stringify(step.arguments)) last.steps.push(step);
+      else rows.push({ kind, status: step.status, steps: [step], ...run });
       continue;
     }
     if (kind === "check") {
@@ -233,12 +247,7 @@ export function changedFiles(turn) {
   return [...by.values()];
 }
 
-/**
- * How the work ended, from its steps alone: `{files, plus, minus, check, tests}`.
- * `check`: "verified" | "issues" | "unverified" | "" (no page check ran) — the LAST check after the last change
- * counts; a change made after the last check means the page as it stands was not checked ("stale").
- * `tests`: null, or the last test run `{ok, command, error}`; `stale: true` when a file changed after it.
- */
+// Summarise evidence from the latest revision only.
 export function endState(turn) {
   const steps = (turn?.steps || []).filter((s) => s && !s.agent);
   const files = changedFiles(turn);
@@ -261,8 +270,9 @@ export function endState(turn) {
     }
     if (kind === "run" && s.status !== "running") {
       const r = runOf(s);
+      if (r.writes) lastEdit = i;
       if (r.tests) {
-        tests = { ok: r.ok, command: r.command, error: r.error };
+        tests = { ok: r.failed ? false : r.ok || null, command: r.command, error: r.error };
         testAt = i;
       }
     }
@@ -294,7 +304,8 @@ export function workNow(turn) {
   if (kind === "check") return { key: "wk.now.check", vars: {} };
   if (kind === "run") {
     const r = runOf(step);
-    return r.tests ? { key: "wk.now.tests", vars: {} } : { key: "wk.now.run", vars: { what: r.command.slice(0, 60) } };
+    return r.tests ? { key: "wk.now.tests", vars: {} } : r.writes ? { key: "wk.shell", vars: {} }
+      : { key: "wk.now.run", vars: { what: r.command.slice(0, 60) } };
   }
   if (kind === "bg") return { key: "wk.now.bg", vars: {} };
   if (kind === "edit") {
@@ -322,9 +333,11 @@ export function workSummary(turn) {
   if (end.plus && end.minus) parts.push({ key: "wk.sum.lines", vars: { plus: end.plus, minus: end.minus } });
   else if (end.plus) parts.push({ key: "wk.sum.plus", vars: { plus: end.plus } });
   else if (end.minus) parts.push({ key: "wk.sum.minus", vars: { minus: end.minus } });
-  if (end.tests) parts.push({ key: end.tests.ok ? "wk.sum.tests.ok" : "wk.sum.tests.ko", vars: {} });
+  if (end.tests) parts.push({ key: end.tests.stale ? "wk.end.tests.stale" : end.tests.ok === null ?
+    "wk.tests.unknown" : end.tests.ok ? "wk.sum.tests.ok" : "wk.sum.tests.ko", vars: {} });
   if (end.check === "verified") parts.push({ key: "wk.sum.verified", vars: {} });
   else if (end.check === "issues") parts.push({ key: "wk.sum.issues", vars: {} });
-  else if (["incomplete", "display"].includes(end.check)) parts.push({ key: `wk.end.${end.check}`, vars: {} });
+  else if (["incomplete", "display"].includes(end.check) || (end.check === "stale" && !end.tests?.stale))
+    parts.push({ key: `wk.end.${end.check}`, vars: {} });
   return parts;
 }

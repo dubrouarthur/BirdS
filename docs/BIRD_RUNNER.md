@@ -14,6 +14,10 @@ L’offre doit provenir du [compte vérifié côté serveur](../birds/web/cloud_
 
 Dans **Administration → Abonnements → Modifier l’offre → Atelier de code**, Automatique applique la règle du tableau. Sur les comptes payants, Atelier partagé désactive la VM et Sandbox dédiée la rend obligatoire pour exécuter le code du projet. Les utilisateurs peuvent toujours modifier le projet en cas d’indisponibilité. Une VM privée indiquée comme indisponible ne doit jamais déclencher une copie du projet vers le partagé.
 
+Pour chaque offre payante, le plafond de machines privées par compte peut être réglé de 1 à 10. Les valeurs par défaut sont de 2 pour Essentiel et Plus, 4 pour Premium et 6 pour Max. La capacité de la flotte reste distincte. Un mode privé obligatoire refuse le passage au service partagé. En mode automatique, un repli est possible avant le début des travaux. La session affiche l’état de l’exécution du tour et le motif connu, par exemple la limite du compte ou le manque de capacité.
+
+Trois accès sont distincts. Le [relais du modèle](../birds/workshop/relay_gate.py) reste joignable sans les registres. Le réglage du projet autorise ou coupe les téléchargements npm et PyPI pour la tâche suivante, avec une clé de machine distincte. Les lectures web suivent les [autorisations de Bird](../tests/test_project_web.py). Elles ne donnent pas au terminal un accès général à Internet. Les vérifications Chromium restent isolées. Les [tests du relais](../tests/test_atelier_relay_gate.py) vérifient les trois versions de Runner autorisées et refusent les versions inconnues.
+
 ## Chemin d’un projet de code dans le chat
 
 ```mermaid

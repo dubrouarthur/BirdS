@@ -111,7 +111,7 @@ Le [journal des défaillances et protocole d’audit](measures/fiabilite-bird-20
 
 | Travail | État | Preuve ou suite |
 |---|---|---|
-| 01 · Reprendre après l’échec du modèle | **Test ciblé** | Testé en CLI. Un fichier Office validé avant une erreur de synthèse reste disponible. |
+| 01 · Reprendre après l’échec du modèle | **Test ciblé** | Après interruption, le [chat rouvre le projet enregistré](../tests/e2e/resume_saved.spec.js) et conserve les étapes. En CLI, un fichier Office validé avant une erreur de synthèse reste disponible. |
 | 02 · Distinguer une modification refusée | **Test ciblé** | Testé sur lots Office. Renvoyer l’échec résiduel et préserver les autres fichiers. |
 | 03 · Vérifier chaque action dans Chromium | **Test ciblé** | Chromium rejette une confirmation apparue dès la saisie et accepte celle du dernier clic, même après une attente finale. Rejouer les saisies et clics admissibles sur écran tactile à 360 px. Un contrôle absent reste à vérifier. |
 | 04 · Corriger puis retester | **Test ciblé** | Dans le [chat web](../tests/test_code_path.py), changer le scénario après un échec ne valide plus la correction. Qwen Code reçoit aussi le détail des styles manquants dans la copie PowerPoint. Tests avec réponses simulées. L’Atelier distingue l’accueil et la page du panier sur la version enregistrée. |
@@ -142,7 +142,7 @@ Le [journal des défaillances et protocole d’audit](measures/fiabilite-bird-20
 | Travail | État | Preuve ou suite |
 |---|---|---|
 | 21 · Limiter les clés au serveur choisi | **Test ciblé** | Testé sur le client. Vérifier le refus des redirections, les variables sans destination et le mode local strict. |
-| 22 · Isoler deux projets et deux comptes | **Partiel** | [Routage par offre](../tests/test_project_runner.py), restauration du propriétaire et refus après changement de compte. Tester la révocation en cours d’écriture et étendre aux connecteurs et serveurs MCP. |
+| 22 · Isoler deux projets et deux comptes | **Partiel** | [Routage par offre](../tests/test_project_runner.py), restauration du propriétaire et refus après changement de compte. Le relais fonctionne sans npm ni PyPI sur une VM privée réelle. Tester la révocation en cours d’écriture et étendre aux connecteurs et serveurs MCP. |
 | 23 · Lier un appareil | **À engager** | À construire. Défi unique, approbation du compte, accès limité, révocation et test sur deux appareils. |
 | 24 · Relayer les modèles BirdCloud | **À engager** | À construire. Catalogue filtré et requête sortante authentifiée, quotas et journal communs au web. |
 | 25 · Installer l’Atelier local | **À engager** | À construire. Même contrat de fichiers, exécution et vérification. Mesurer les écarts sur Linux, Windows et macOS. |
@@ -159,9 +159,9 @@ Le [journal des défaillances et protocole d’audit](measures/fiabilite-bird-20
 | 31 · Propager une correction | **Test ciblé** | [Dossier sur trois tours](../tests/test_office_bench_turns.py). Le transport passe de 89 à 102 puis 96 k€. Fichiers Excel, Word et PowerPoint rouverts, total de 235 k€ et dépassement de 10 k€ repris dans le brouillon de courriel. Les six versions antérieures sont intactes. Modèle simulé, aucun envoi. |
 | 32 · Traduire sans redessiner | **Test ciblé** | [Présentation mixte](../tests/test_translate_deck_review.py) rouverte, notes et tableau traduits, position des objets et données du graphique conservées. Les éléments non traduits sont signalés. Pour SmartArt, seule la référence XML a été testée. |
 | 33 · Rendre le classeur calculable | **Partiel** | [Taux locaux](../tests/test_excel_scoped_names.py) et série du graphique recalculés après deux modifications. LibreOffice retrouve 70 puis 110. Vérifier Excel, les tableaux croisés et les feuilles masquées. Le [rendu Calc](../tests/test_excel_native_charts.py) conserve les totaux et les 24 barres sur la page du graphique. |
-| 34 · Livrer une présentation éditable | **Partiel** | [Retouches successives](../tests/test_office_turn_cli.py) du fond et de la police, [photo masquée ou hors cadre](../tests/test_office_visual_revision.py), [contrastes et longues cellules](../tests/test_office_deck_layout.py). Contrôler les masques et les objets natifs dans PowerPoint. Les [graphiques en anneau](../tests/test_birddeck_chart_layout.py) gardent jusqu’à douze catégories distinctes. |
-| 35 · Réviser un PDF | **Partiel** | [Le lecteur PDF](../tests/test_pdf_form_read.py) distingue le texte d’une page de la présence de champs, y compris avec OCR. Modifier un champ dans une copie et vérifier les valeurs après réouverture reste à faire. |
-| 36 · Valider une application | **Partiel** | Le Runner local a reproduit la panne de la touche Entrée, avec un clic fonctionnel. Les deux passent après correction. Le jeu rejette les animations masquées. Confirmer dans l’Atelier partagé et privé, puis tester persistance et interruption réseau. Le [contrôle de la page secondaire](../tests/test_atelier_page_answer.py) bloque une conclusion positive si un clic échoue. |
+| 34 · Livrer une présentation éditable | **Partiel** | [Retouches successives](../tests/test_office_turn_cli.py) du fond et de la police, [photo masquée ou hors cadre](../tests/test_office_visual_revision.py), [contrastes et longues cellules](../tests/test_office_deck_layout.py). Un [tableau traduit](../tests/test_pptx_translation_tables.py) retrouve la position de ses six valeurs dans LibreOffice. Contrôler les masques et les objets natifs dans PowerPoint. Les [graphiques en anneau](../tests/test_birddeck_chart_layout.py) gardent jusqu’à douze catégories distinctes. |
+| 35 · Réviser un PDF | **Partiel** | [Le lecteur PDF](../tests/test_pdf_form_read.py) distingue le texte d’une page de la présence de champs, y compris avec OCR. Le [chat](../tests/test_pdf_translation.py) conserve le recadrage et la rotation des PDF modifiables. Modifier un champ dans une copie et vérifier les valeurs après réouverture reste à faire. |
+| 36 · Valider une application | **Partiel** | Le Runner local a reproduit la panne de la touche Entrée, avec un clic fonctionnel. Les deux passent après correction. Le jeu rejette les animations masquées. En VM privée, score, Espace et caméra passent sur une scène WebGL, avec et sans accès aux registres. Confirmer en environnement partagé puis tester une interruption réseau pendant le jeu. Le [contrôle de la page secondaire](../tests/test_atelier_page_answer.py) bloque une conclusion positive si un clic échoue. |
 
 ### P1 · Choix des modèles et comparaison des agents
 
@@ -169,29 +169,31 @@ Le [journal des défaillances et protocole d’audit](measures/fiabilite-bird-20
 |---|---|---|
 | 37 · Choisir le modèle au moindre coût utile | **À engager** | À expérimenter sur le même corpus. Proposer le modèle admissible le moins coûteux qui passe les contrôles. L’utilisateur garde le choix. |
 | 38 · Réutiliser les procédures validées | **À engager** | À construire. Capturer les étapes d’une tâche réussie avec ses preuves, supprimer les données du client et faire approuver la procédure avant partage. |
-| 39 · Tester la régression par version | **Partiel** | 350 scénarios hors ligne réussis sur le lot du 14 décembre. Reste à automatiser le contrôle de livraison pour chaque changement de modèle, d’outil ou de client. |
+| 39 · Tester la régression par version | **Partiel** | 374 scénarios hors ligne réussis, soit 869 variantes, sur le lot du 14 décembre. Reste à automatiser le contrôle de livraison pour chaque changement de modèle, d’outil ou de client. |
 | 40 · Comparer en aveugle | **Partiel** | Agrégateur testé sur données synthétiques. Même modèle et mêmes limites, puis configurations optimales de chaque produit dans un second essai. Publier les cas en échec, coût complet et délai au 95e centile. |
 
 Voir les études de [huit agents de code](AGENTS_CODE.md), des [assistants de bureau](AGENTS_BUREAU.md), de [Hermes sur Office](HERMES_OFFICE.md) et de [Hermes et Qwen sur les environnements](ATELIER_CLOUD.md), ainsi que la [sélection des modèles](MODELES_OUVERTS.md). Aucune supériorité mesurée n’est revendiquée.
 
 ## Tarification proposée
 
-**Catalogue publié le 14 décembre, version 5.** La grille et les définitions de forfait sont alignées. Aucun utilisateur n’a été changé de forfait. Le tarif affiché de Premium est passé de 19,99 € à 17,90 € dans la définition de compte. Les prix de la grille publique sont inchangés.
+**Grille v7 relue le 14 décembre.** Le client voit le prix et la part consommée ce mois-ci. La console distingue les crédits, le coût HT du fournisseur et le résultat prévisionnel de chaque forfait. Aucun changement de prix ou d’abonnement dans cette mise à jour.
 
-Document interne. L’utilisateur voit son tarif et sa consommation mensuelle en pourcentage. Les unités internes restent dans la console. L’accès effectif est l’intersection des droits du compte, de la marge validée, des routes configurées et de leur disponibilité.
+| Offre | TTC par compte | Crédits par mois | Accès supplémentaire | Marge aux tarifs ×6 | Marge prudente |
+|---|---|---|---|---|---|
+| Découverte | 0 € | 0,07 | Bird35B | Coût 0,032 € | Coût 0,032 € |
+| Essentiel | 1 €/mois payé 12 € par an | 0,43 | birdimage | 74,26 % | 73,68 % |
+| Plus | 4,50 €/mois | 2,16 | Qwen3.5 397B | 67,76 % | 67,11 % |
+| Premium | 17,90 €/mois | 10,80 | GPT-OSS 120B | 70,21 % | 69,39 % |
+| Max | 95 €/mois | 80,00 | Capacité accrue | 61,25 % | 60,11 % |
+| À la demande | Recharge simulée de 5 € | 5 par recharge | Selon le catalogue | 61,36 % | 60,00 % |
 
-| Formule | Prix TTC par compte | Modèles ajoutés au palier précédent | Marge directe estimée |
-|---|---|---|---|
-| Découverte | 0 € | Bird35B | Coût simulé de 0,032 € |
-| Essentiel | 1 €/mois payé 12 € par an | birdimage | 74,26 % |
-| Plus | 4,50 €/mois | GPT-OSS 120B | 67,76 % |
-| Premium | 17,90 €/mois | Même sélection que Plus, davantage de capacité | 70,21 % |
-| Max | 95 €/mois | Qwen3.5 397B | 61,25 % |
-| À la demande | Recharge minimale de 5 € | Selon les prix publiés | 61,36 % au minimum de recharge |
+**Recharge.** Un crédit représente 1 € TTC. Pour un coût de 0,12 € HT, 0,24 crédit donne 0,20 € de revenu HT et 40 % de marge brute. À 0,36 crédit, la marge brute atteint 60 % avant frais. Sur la plus petite recharge, le scénario inclut 20 % de TVA, 2,2 % du TTC et 0,25 € par paiement ainsi que 10 % du HT d’exploitation. Le coût maximal pour atteindre 60 % après ces postes vaut (0,90 − 0,60) ÷ 1,20 − 0,022 − 0,25 ÷ 5 = 0,178 € par crédit. Le [plancher image](COUT_IMAGES.md#tarifs-configurables) et le [calcul des jetons](../birds/web/admin/cloud-margin.js) arrondissent au microcrédit supérieur.
 
-Hypothèses de simulation. TVA 20 %, un dollar pour un euro, frais de 2,2 % du TTC et 0,25 € par paiement. Le coût d’exploitation réservé vaut 10 % du HT à la demande et respectivement 0,02 €, 0,10 €, 0,50 €, 2 € et 15 € par compte et par mois sur les abonnements. Le coût de l’inférence à pleine consommation prend le rapport achat/vente le plus défavorable sur les entrées, sorties et entrées en cache. Pour 900, 60, 30, 10 et 1 comptes, la simulation donne 60,92 % de marge. Avec les mêmes plafonds d’usage et une hausse de 5 % du coût d’inférence, la marge simulée passe à 60,19 %. À +10 %, elle passe sous le seuil de 60 %. Ce résultat dépend du prix des fournisseurs et du coût effectif des machines. Les 60 % sont un seuil de publication sur hypothèses, sans garantie de marge réalisée.
+**Abonnements.** À pleine consommation, le coût du modèle est le nombre de crédits inclus multiplié par le plus grand rapport coût HT / crédits parmi les usages accessibles, y compris le cache. Une opération est décomptée une seule fois. La marge utilise le prix HT de l’abonnement, sans ajouter les crédits au revenu. Les frais fixes sont répartis sur douze mois pour Essentiel. Les réserves d’exploitation mensuelles par compte sont de 0,02 €, 0,10 €, 0,50 €, 2 € et 15 €. Le calcul prudent permet de consacrer la totalité des crédits payants aux images au plafond de 0,178 € HT par crédit. Découverte ne permet aucune génération d’image.
 
-Les [images générées et retouchées](COUT_IMAGES.md) utilisent les unités signalées ou la résolution produite, à raison de 0,02 $ ou 0,03 $ par mégapixel sur les routes de référence. Une image déjà incluse dans les jetons d’entrée ne reçoit aucun surcoût de génération. Le serveur applique un coefficient interne de six aux estimations de création et de retouche. Les coûts inconnus restent signalés. Il faut encore mesurer les coûts réels de l’instance dédiée Bird35B, l’infrastructure et les effets de change.
+Premium à 17,90 € pour 10,80 crédits donne 0,603 crédit par euro TTC. Un débit de 0,12 crédit représente donc environ 0,199 € TTC à pleine consommation de ce forfait. À ×6, le coût d’inférence de toute l’enveloppe est de 1,80 € HT. La TVA, les frais et les 2 € réservés laissent 10,47 € pour 14,92 € de revenu HT. Les chiffres affichés sont arrondis après calcul.
+
+Pour 900, 60, 30, 10 et 1 comptes dans l’ordre du tableau, la marge simulée vaut 60,92 % aux tarifs ×6 et 60,11 % avec le plafond image prudent. Uniformiser tous les tarifs, y compris le texte en Découverte, à 0,178 € de coût par crédit la ramènerait à 59,93 %. Le seuil de 60 % protège les forfaits, la recharge et cette répartition hypothétique. Les coûts des VM, le change et la répartition des clients doivent encore être mesurés.
 
 ### Modèles tiers et droits des comptes
 

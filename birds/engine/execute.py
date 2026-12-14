@@ -35,6 +35,7 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 
+from birds.envs.public_web import search_query as _public_terms
 from birds.harness import guard
 
 from . import catalog
@@ -118,21 +119,6 @@ def _dedupe(items: list, limit: int) -> list:
 
 def _plain(obj):
     return json.loads(json.dumps(obj, ensure_ascii=False, default=str))
-
-
-def _public_terms(request: str, args) -> dict | None:
-    """Search with the person's words only. No project-only terms, extra queries or arbitrary punctuation."""
-    if not isinstance(args, dict) or not isinstance(args.get("query"), str):
-        return None
-    words = set(re.findall(r"\w+", request.casefold()))
-    terms = re.findall(r"\w+", args["query"].casefold())
-    if not terms or not set(terms) <= words:
-        return None
-    query = " ".join(terms)
-    # Keep personal identifiers intact for the regular web guard, or refuse to send them.
-    if "@" in args["query"] or re.search(r"\d{8,}", query):
-        return None
-    return {"query": query}
 
 
 class Turn:

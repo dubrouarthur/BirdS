@@ -27,6 +27,26 @@ _HEAD_OPEN = re.compile(r"<head\b[^>]*>", re.I)
 _CHARSET = re.compile(r"<meta\b[^>]*\bcharset\s*=", re.I)
 _VIEWPORT = re.compile(r"<meta\b[^>]*\bname\s*=\s*[\"']?viewport\b", re.I)
 _RAW = ("script", "style", "textarea")
+_ONLY_DECLARATION = re.compile(
+    r"(?:<|&lt;)?!?\s*doctype(?:\s+html(?:\s+(?:public|system)\b[^<>\n]*)?)?\s*(?:>|&gt;)?", re.I
+)
+
+
+def incomplete_html(path: str, content: str | bytes) -> str:
+    """Block lost file bodies before saving, without trying to reconstruct missing HTML.
+
+    Fragments, compact apps and partial writes remain legal. A DOCTYPE alone
+    (even when its leading '<!' disappeared) cannot stand in for the page.
+    """
+    if not path.lower().endswith((".html", ".htm")):
+        return ""
+    text = content.decode("utf-8", "replace") if isinstance(content, bytes) else content
+    text = text.lstrip("\ufeff").strip()
+    if text and not _ONLY_DECLARATION.fullmatch(text):
+        return ""
+    return ("No change saved. The HTML body is missing. Send the whole page in one content parameter, "
+            "including visible content. For a long page write a short working version first, then extend "
+            "it. Do not retry the same patch.")
 
 
 def _lang_attr(tag: str) -> bool:

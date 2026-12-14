@@ -35,6 +35,7 @@ class Access(BaseModel):
     office: bool = True
     connectors: bool = True
     sandbox: bool | None = None  # Automatic for paid accounts, False forces the shared workspace.
+    sandbox_limit: int | None = Field(default=None, ge=1, le=10)
     images: int | None = Field(default=None, ge=0, le=1000)
 
     def levels(self) -> tuple[str, ...] | None:
@@ -90,6 +91,8 @@ class PlanBody(Limits):
             raise ValueError("missions are included in messages")
         if self.access.sandbox is True and not self.can_dedicate():
             raise ValueError("a dedicated workspace requires a paid account plan")
+        if self.access.sandbox_limit is not None and (not self.can_dedicate() or self.access.sandbox is False):
+            raise ValueError("a sandbox limit requires private workspace access")
         if self.id == "anon" or self.tier == "anon":
             if (self.id != "anon" or self.tier != "anon" or self.name != "Non connecté"
                     or self.price_cents != 0 or self.access.images is not None):
@@ -178,8 +181,8 @@ class Catalogue:
             # The RPC replaces this whole object. Omit auto to clear an override and keep
             # default saves compatible with databases predating the sandbox option.
             rights = args["plan"]["access"]
-            if rights.get("sandbox") is None:
-                query["p"]["plan"] = {**args["plan"], "access": {k: v for k, v in rights.items() if k != "sandbox"}}
+            query["p"]["plan"] = {**args["plan"], "access": {
+                k: v for k, v in rights.items() if v is not None or k not in ("sandbox", "sandbox_limit")}}
         result = self.rpc("bird_subscriptions", query, **({"timeout": 0.8} if operation == "anon" else {}))
         if not isinstance(result, dict) or result.get("ok") is not True:
             code = result.get("code") if isinstance(result, dict) else None
@@ -252,6 +255,10 @@ class Catalogue:
                 access = current["access"] | changes
                 if access["sandbox"] is True and not body.can_dedicate():
                     raise self.error(422, "invalid", "a dedicated workspace requires a paid account plan")
+                if access["sandbox"] is False or not body.can_dedicate():
+                    if changes.get("sandbox_limit") is not None:
+                        raise self.error(422, "invalid", "a sandbox limit requires private workspace access")
+                    access["sandbox_limit"] = None
             plan["access"] = access
         return self.call("save", plan=plan)
 

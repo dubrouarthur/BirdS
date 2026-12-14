@@ -3,7 +3,7 @@ const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const root = path.resolve(__dirname, "../../birds/web");
-const defaults = {max_reflexion:"albatros",chat:true,agent:true,files:true,studio:true,office:true,connectors:true,images:null,sandbox:null};
+const defaults = {max_reflexion:"albatros",chat:true,agent:true,files:true,studio:true,office:true,connectors:true,images:null,sandbox:null,sandbox_limit:null};
 
 async function check(browser, lang, width) {
   const phone = width < 600;
@@ -183,11 +183,15 @@ async function check(browser, lang, width) {
   assert.match(await el(".sub-card").first().innerText(), lang === "fr" ? /2 messages par jour/ : /2 messages a day/);
   await shot("credits-plans");
   const sandbox = el("#sub-sandbox");
+  const capacity = el("#sub-sandbox-limit");
+  const perAccount = n => " · " + n + (lang === "fr" ? " par compte" : " per account");
+  const inherited = n => (lang === "fr" ? "Par défaut" : "Default") + " · " + n;
   const shared = lang === "fr" ? "Atelier partagé" : "Shared workspace";
   const dedicated = lang === "fr" ? "Sandbox dédiée" : "Dedicated sandbox";
-  assert.deepEqual(await el(".sub-workspace").allTextContents(), [shared,shared,dedicated+" · auto"]);
+  assert.deepEqual(await el(".sub-workspace").allTextContents(), [shared,shared,dedicated+" · auto"+perAccount(4)]);
   await press("#sub-edit-anon");
   assert.ok(await sandbox.isDisabled());
+  assert.ok(await capacity.isHidden());
   assert.equal(await sandbox.inputValue(),"shared");
   assert.equal(await el("#sub-messages").inputValue(), "2");
   assert.equal(await el("#sub-images,#sub-allow-images").count(), 0);
@@ -195,7 +199,15 @@ async function check(browser, lang, width) {
   await el(".sub-dialog").waitFor({state:"detached"});
   await press("#sub-edit-pro");
   assert.equal(await sandbox.inputValue(),"auto");
+  assert.ok(await capacity.isVisible());
+  assert.equal(await capacity.inputValue(), "");
+  assert.deepEqual(await capacity.locator("option").allTextContents(), [inherited(4),..."123456789","10"]);
+  await capacity.selectOption("1");
+  await capacity.evaluate(e => e.scrollIntoView({block:"center"}));
+  await shot("sandbox-limit");
   await sandbox.selectOption("shared");
+  assert.ok(await capacity.isHidden());
+  assert.ok(await capacity.isDisabled());
   await shot("sandbox");
   assert.equal(await el("#sub-messages,#sub-agent,#sub-images,.sub-dialog .sub-daily").count(), 0);
   assert.doesNotMatch(await el(".sub-dialog").textContent(), dailyCaps);
@@ -223,6 +235,7 @@ async function check(browser, lang, width) {
   assert.equal(edited.agent, 100);
   assert.equal(edited.access.images, 0);
   assert.equal(edited.access.sandbox, false);
+  assert.equal(edited.access.sandbox_limit, null);
   plans[2].access.images = 0;
   await page.keyboard.press("Escape");
   await el(".sub-dialog").waitFor({state:"detached"});
@@ -255,6 +268,7 @@ async function check(browser, lang, width) {
   await el("#sub-price").fill("1");
   assert.ok(await images.isDisabled());
   assert.ok(await sandbox.isDisabled());
+  assert.ok(await capacity.isHidden());
   await page.keyboard.press("Escape");
   await el(".sub-dialog").waitFor({state:"detached"});
   await press("#sub-create");
@@ -263,16 +277,24 @@ async function check(browser, lang, width) {
   await el("#sub-name").fill("Monthly");
   assert.ok(await images.isDisabled());
   assert.ok(await sandbox.isDisabled());
+  assert.ok(await capacity.isHidden());
   await el("#sub-price").fill("1");
   assert.ok(await images.isEnabled());
   assert.ok(await images.isChecked());
   assert.equal(await sandbox.inputValue(),"auto");
+  assert.equal(await capacity.locator("option:checked").textContent(), inherited(2));
+  await el("#sub-name").fill("Max");
+  assert.equal(await capacity.locator("option:checked").textContent(), inherited(6));
+  await el("#sub-name").fill("Monthly");
   await sandbox.selectOption("dedicated");
+  await capacity.selectOption("10");
   await el("#sub-price").fill("0");
   assert.ok(await sandbox.isDisabled());
+  assert.ok(await capacity.isHidden());
   assert.equal(await sandbox.inputValue(),"shared");
   await el("#sub-price").fill("1");
   assert.equal(await sandbox.inputValue(),"dedicated");
+  assert.equal(await capacity.inputValue(), "10");
   conflict = false;
   await press("#sub-save");
   await ready("#sub-edit-monthly");
@@ -282,17 +304,21 @@ async function check(browser, lang, width) {
   assert.equal(created.agent, 0);
   assert.equal(created.access.images, null);
   assert.equal(created.access.sandbox, true);
+  assert.equal(created.access.sandbox_limit, 10);
   const draft = el(".sub-card").filter({has:el("#sub-edit-monthly")});
-  assert.equal(await draft.locator(".sub-workspace").textContent(), dedicated);
+  assert.equal(await draft.locator(".sub-workspace").textContent(), dedicated+perAccount(10));
   for (const [before, after, value] of [["dedicated","shared",false],["shared","auto",null]]) {
     await press("#sub-edit-monthly");
     assert.equal(await sandbox.inputValue(), before);
+    assert.equal(await capacity.inputValue(), before === "dedicated" ? "10" : "");
     await sandbox.selectOption(after);
     await press("#sub-save");
     await el(".sub-dialog").waitFor({state:"detached"});
     await ready("#sub-edit-monthly");
-    assert.equal(writes.pop().body.access.sandbox, value);
-    assert.equal(await draft.locator(".sub-workspace").textContent(), value === false ? shared : dedicated+" · auto");
+    const updated = writes.pop().body.access;
+    assert.equal(updated.sandbox, value);
+    assert.equal(updated.sandbox_limit, null);
+    assert.equal(await draft.locator(".sub-workspace").textContent(), value === false ? shared : dedicated+" · auto"+perAccount(2));
   }
   assert.equal(await draft.locator(".sub-quotas").count(), 0);
   assert.doesNotMatch(await draft.textContent(), dailyCaps);

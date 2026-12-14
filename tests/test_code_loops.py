@@ -145,6 +145,76 @@ def test_an_undo_or_a_change_made_once_is_never_an_alternation(project, tmp_path
 # ------------------------------------------------------------------ runs with no change in between
 
 
+PROBE = r"printf '%s\n' 'a' > /tmp/x && cat /tmp/x"
+
+
+def test_a_failed_game_edit_and_a_temporary_probe_lead_to_a_real_rewrite(
+    project, tmp_path, monkeypatch,
+):
+    from birds.canvas import exactedit
+
+    store, token, repo = project
+    ran = fake_runs(monkeypatch, lambda _: {"exit_code": 0, "stdout": "a\n"})
+    attempted = []
+    apply = exactedit.apply
+
+    def observe(text, edits):
+        attempted.append(edits)
+        return apply(text, edits)
+
+    monkeypatch.setattr(exactedit, "apply", observe)
+    miss = call("project_edit", path="index.html", edits=[{"old": "camera.z = 5", "new": "camera.z = 7"}],
+                message="Recule la caméra")
+    probe = call("project_run", command=PROBE)
+    page = '<!doctype html><title>Poursuite</title><canvas></canvas><script src="js/app.js"></script>\n'
+    rewrite = call("project_write", path="index.html", content=page, message="Restaure la page du jeu")
+    loop, msgs, _ = loop_for(store, token, [miss, miss, probe, probe + "\n" + rewrite, "Fait."], tmp_path,
+                             cfg_kw=RUNNER, policy=workmod.WorkPolicy())
+    run = loop.run(msgs)
+    got = results(run)
+    assert len(attempted) == 1 and "edit_failed" in got[0] and "edit_failed" in got[1]
+    assert "project_write" in got[1] and "not applied again" in got[1]
+    assert len(ran) == 1 and loop.policy.ran == 1 and run.report["work"]["runs_refused"] == 1
+    assert "exit code 0" in got[2] and "not run again" in got[3] and "project_write" in got[3]
+    assert "Saved as version" in got[4] and run.stop_reason == "answer"
+    assert repo.files_at()["index.html"] == page.encode() and len(repo.log()) == 2
+
+
+def test_an_identical_write_is_not_progress_and_is_valid_after_a_real_change(project, tmp_path):
+    store, token, repo = project
+    same = call("project_write", path="index.html", content=PAGE, message="Rétablit la page")
+    edit = call("project_edit", path="index.html", edits=[{"old": "Portfolio", "new": "Jeu"}], message="Titre")
+    loop, msgs, _ = loop_for(store, token, [same, same, edit, same, "Fait."], tmp_path)
+    run = loop.run(msgs)
+    got = results(run)
+    assert "already has exactly this content" in got[0] and "not applied again" in got[1]
+    assert "Saved as version" in got[2] and "Saved as version" in got[3]
+    assert loop.policy.wrote == 3 and len(repo.log()) == 3 and repo.files_at()["index.html"] == PAGE.encode()
+
+
+@pytest.mark.parametrize("command", [
+    "node --test", "printf '%s' ok >> /tmp/x", "printf '%s' ok > /tmp/x && cat /tmp/y",
+    "printf '%s' ok > /tmp/x && node --test", 'printf "%s" "$RANDOM" > /tmp/x',
+])
+def test_repeated_commands_that_may_give_new_results_still_run(project, tmp_path, monkeypatch, command):
+    store, token, _ = project
+    ran = fake_runs(monkeypatch)
+    action = call("project_run", command=command)
+    loop, msgs, _ = loop_for(store, token, [action, action, "Fait."], tmp_path, cfg_kw=RUNNER)
+    run = loop.run(msgs)
+    assert len(ran) == 2 and run.report["work"]["runs_refused"] == 0
+
+
+def test_a_failed_probe_can_be_retried_without_hiding_its_failure(project, tmp_path, monkeypatch):
+    store, token, _ = project
+    responses = iter([{"exit_code": 2, "stderr": "write failed"}, {"exit_code": 0, "stdout": "a\n"}])
+    ran = fake_runs(monkeypatch, lambda _: next(responses))
+    probe = call("project_run", command=PROBE)
+    loop, msgs, _ = loop_for(store, token, [probe, probe, "Fait."], tmp_path, cfg_kw=RUNNER)
+    got = results(loop.run(msgs))
+    assert len(ran) == 2 and "write failed" in got[0] and "exit code 0" in got[1]
+
+
 def test_runs_with_no_change_in_between_get_a_directive_then_are_refused(project, tmp_path, monkeypatch):
     """Live 11/12/2026 (portfolio, pass 2): 25 different ``node -e`` scripts in a row, no edit between them."""
     store, token, _ = project

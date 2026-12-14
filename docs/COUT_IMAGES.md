@@ -26,13 +26,15 @@ L’[estimateur](../birds/web/image_costs.py) utilise en priorité l’en-tête 
 
 Les cinq dimensions demandées par Bird tiennent dans une unité. À prix public, 80 créations et 20 retouches d’une unité représentent 2,20 USD. L’estimateur renvoie des microdollars entiers. Les remises, crédits du compte, taxes ou différences de traitement du fournisseur demandent un rapprochement avec le relevé HF. Sans barème configuré, un autre modèle, hôte ou fournisseur laisse le tarif inconnu.
 
-La [migration du suivi BirdCloud](../deploy/supabase/migrations/20261214182000_birdcloud_usage.sql) distingue ce coût de l’estimation commerciale. Elle simule une parité de 1 USD pour 1 EUR et un coefficient de 6, soit 0,12 € pour une création d’une unité et 0,18 € pour une retouche d’une unité. Ces hypothèses internes ne constituent ni un cours de change observé ni un prix facturé par fal.
+La [migration du suivi BirdCloud](../deploy/supabase/migrations/20261214182000_birdcloud_usage.sql) distingue ce coût de l’estimation commerciale. Elle simule une parité de 1 USD pour 1 EUR et un coefficient de 6, soit 0,12 crédit à la création et 0,18 crédit à la retouche par unité au tarif automatique. Ces hypothèses internes ne constituent ni un cours de change observé ni un prix facturé par fal.
 
 ## Tarifs configurables
 
 Dans **Admin → Images**, sélectionner le modèle et renseigner séparément les coûts fournisseur HT et les tarifs de consommation de la création et de la retouche, par mégapixel. Un montant explicite a priorité sur le tarif de référence. Au changement de modèle, vérifier la nouvelle paire de valeurs. Même si les deux opérations partagent le même modèle, la présence de références distingue une retouche.
 
-Le serveur impose un tarif au moins égal à six fois le coût. Avec une grille BirdCloud en base, le contrôle de marge tient compte des forfaits. La [mise à jour du suivi](../deploy/supabase/migrations/20261214201000_birdcloud_image_rates.sql) enregistre le montant exact une seule fois à la reprise. Un coût absent reste inconnu. Les données de consommation ne déclenchent aucun paiement.
+La [nouvelle borne du suivi](../deploy/supabase/migrations/20261214223000_birdcloud_image_margin.sql) accepte un prix explicite si le coût ne dépasse pas 0,178 € par crédit. Ce seuil découle du [calcul de la recharge minimale](BIRDCLOUD_AGENT.md#tarification-proposée). Pour des coûts HT de 0,02 € et 0,03 €, les minimums sont 0,112360 et 0,168540 crédit. Une saisie inférieure d’un microcrédit est refusée. Le contrôle de publication tient aussi compte de chaque offre et de la contribution des comptes gratuits.
+
+Le mode automatique conserve le coefficient historique ×6. Le serveur lit le montant personnalisé quand il est présent. Les anciens reçus sans montant explicite conservent leur décompte d’origine, y compris après reconnexion. Aucun solde passé n’est recalculé. Un coût absent reste inconnu. Le suivi ne déclenche aucun paiement.
 
 ## Mesure privée côté serveur
 

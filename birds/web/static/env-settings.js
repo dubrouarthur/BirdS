@@ -1,11 +1,12 @@
-// Only the person can change the next Workshop task's public page access. The terminal has a separate policy.
+// Public page access and registry downloads are independent project permissions.
 // Keep the dialog outside the panel's redrawn list so background task ticks never clear an edit.
 import { h, icon } from "./core.js";
-import { webHosts, webPolicy } from "./session-panel-data.js";
+import { webHosts, networkPolicy } from "./session-panel-data.js";
 
 export function openEnvSettings({ panel, project, policy, terminal, T, headers, current, saved }) {
   const max = policy.max_hosts;
-  let enabled = policy.mode !== "off";
+  let enabled = !!policy.mode && policy.mode !== "off";
+  const packages = h("input", { type: "checkbox", checked: policy.packages === true });
   const dialog = h("dialog", { class: "modal sp-web-modal", "aria-labelledby": "sp-web-title", "aria-describedby": "sp-web-scope" });
   const toggle = h("button", { class: "switch", type: "button", role: "switch", "aria-checked": String(enabled),
     "aria-labelledby": "sp-web-title", "aria-controls": "sp-web-options" },
@@ -31,10 +32,13 @@ export function openEnvSettings({ panel, project, policy, terminal, T, headers, 
   const form = h("form", { class: "modal-body" },
     h("header", {}, h("p", { class: "sp-web-project" }, icon("folder"),
       [project.github || project.name, project.branch].filter(Boolean).join(" · ")),
-      h("div", { class: "modal-head" }, h("h2", { id: "sp-web-title", text: T("web.title") }), toggle),
+      h("div", { class: "modal-head" }, h("h2", { id: "sp-web-title", text: T(policy.mode ? "web.title" : "env.net.packages") }), policy.mode && toggle),
       h("p", { id: "sp-web-scope", text: T("web.scope") })),
-    options, off, error,
+    options, policy.mode && off,
     h("p", { class: "sp-web-terminal" }, icon("terminal"), T("web.terminal"), h("span", { text: terminal })),
+    policy.packages != null && h("label", { class: "sp-web-option" }, packages,
+      h("span", {}, h("strong", { text: T("web.packages") }), h("span", { text: T("web.packages.detail") }))),
+    error,
     h("footer", { class: "sp-web-actions" }, cancel, submit));
   function displayError(code) {
     error.hidden = !code;
@@ -44,7 +48,7 @@ export function openEnvSettings({ panel, project, policy, terminal, T, headers, 
     if (invalid) input.focus();
   }
   function busy(value) {
-    submit.disabled = cancel.disabled = toggle.disabled = options.disabled = value;
+    submit.disabled = cancel.disabled = toggle.disabled = options.disabled = packages.disabled = value;
     submit.textContent = T(value ? "web.saving" : "web.save");
   }
   toggle.addEventListener("click", () => {
@@ -66,6 +70,9 @@ export function openEnvSettings({ panel, project, policy, terminal, T, headers, 
     const mode = enabled ? form.elements.mode.value : "off";
     const parsed = mode === "hosts" ? webHosts(input.value, max) : { hosts: [] };
     if (parsed.error) return displayError(parsed.error);
+    const change = policy.packages != null && packages.checked !== policy.packages;
+    const web = policy.mode && (!change || mode !== policy.mode || parsed.hosts.join() !== policy.hosts.join());
+    if (!web && !change) return dialog.close();
     displayError();
     busy(true);
     const controller = new AbortController();
@@ -73,13 +80,14 @@ export function openEnvSettings({ panel, project, policy, terminal, T, headers, 
     try {
       const r = await fetch("/api/session/public-web", {
         method: "POST", headers: headers(), signal: controller.signal,
-        body: JSON.stringify({ project: project.id, mode, hosts: parsed.hosts }),
+        body: JSON.stringify({ project: project.id, ...(web && { mode, hosts: parsed.hosts }),
+          ...(change && { packages: packages.checked }) }),
       });
       const result = await r.json();
       if (!current()) return;
-      const next = r.ok && webPolicy(result.public_web);
-      if (!next || next.mode !== mode || next.hosts.length !== parsed.hosts.length ||
-          next.hosts.some(host => !parsed.hosts.includes(host))) {
+      const next = r.ok && networkPolicy(result);
+      if (!next || (change && next.packages !== packages.checked) || (web && (next.mode !== mode ||
+          next.hosts.length !== parsed.hosts.length || next.hosts.some(host => !parsed.hosts.includes(host))))) {
         return displayError(mode === "hosts" && result.detail?.code === "invalid_web_policy" ? "invalid" : "error");
       }
       dialog.close();

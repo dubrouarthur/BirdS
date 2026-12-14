@@ -11,6 +11,11 @@ from html.parser import HTMLParser
 
 from . import code
 
+# Match only the classic fallback served by canvas-vendor.js. A module or an authored
+# file with the same name must keep its own dependency and its original script tag.
+_THREE = re.compile(r"/?(?:[\w.-]+/)*three\.min\.js(?:[?#].*)?", re.I | re.ASCII)
+_SCRIPT_END = re.compile(r"\s*</script\s*>", re.I)
+
 _ONE = re.compile(
     r"\b(?:mono[- ]?fichier|(?:un|1) (?:fichier (?:html )?(?:unique|autonome)|(?:seul|unique) fichier|"
     r"seul (?:index\.)?html)|fichier unique|(?:tout )?(?:dans|en) (?:un |1 )(?:fichier|index\.html)|"
@@ -45,6 +50,7 @@ class _Page(HTMLParser):
         self.inline = []
         self.links = {}
         self.refs = []
+        self.bundled = set()
         self.ends = {}
         self.head = 0
         self.unsafe = False
@@ -71,6 +77,9 @@ class _Page(HTMLParser):
                 path = re.split("[?#]", ref, maxsplit=1)[0].removeprefix("./")
                 self.links[path] = self.get_starttag_text() + ("</script>" if tag == "script" else "")
                 self.refs.append((path, self.pos(), self.get_starttag_text()))
+                if (tag == "script" and _THREE.fullmatch(ref)
+                        and (attrs.get("type") or "").strip().lower() in {"", "text/javascript", "application/javascript"}):
+                    self.bundled.add(self.pos())
         if tag in {"script", "style"} and not attrs.keys() - {"type"}:
             mime = (attrs.get("type") or "").lower().strip()
             if not mime or mime in ({"text/css"} if tag == "style" else {"text/javascript", "application/javascript"}):
@@ -97,8 +106,12 @@ def local_assets(src: str) -> list[str]:
         return []
     if page.unsafe:
         return []
-    return [path for path in page.links if not path.startswith("//") and
-            re.fullmatch(r"[a-z0-9_./-]{1,160}\.(?:css|m?js)", path, re.I | re.ASCII)]
+    # Check each tag before deduplicating. A module may reference the same path as a classic script.
+    return list(dict.fromkeys(
+        path for path, pos, tag in page.refs
+        if not (pos in page.bundled and _SCRIPT_END.match(src, pos + len(tag)))
+        and not path.startswith("//") and re.fullmatch(r"[a-z0-9_./-]{1,160}\.(?:css|m?js)", path, re.I | re.ASCII)
+    ))
 
 
 def organize(files: list[dict], words: str, *, before: list[dict] | None = None,

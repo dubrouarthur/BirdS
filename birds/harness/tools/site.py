@@ -171,6 +171,12 @@ def available(cfg, client=None) -> tuple[bool, str]:
 
 def on_runner(cfg, html_text: str, session: str, client=None, timeout: float = LOOK_S) -> tuple[dict | None, str]:
     """(the runner's answer, "") or (None, the reason). Never raises."""
+    from birds.harness import runner
+
+    try:
+        cfg = runner.endpoint(cfg)
+    except runner.RunnerError:
+        return None, "runner_down"
     ok, why = available(cfg, client)
     if not ok:
         return None, why

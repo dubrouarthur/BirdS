@@ -1,7 +1,4 @@
-// The canvas: the deck, document, code or sheet Bird builds, beside the chat (desktop) or as a full-screen sheet
-// (phone). The model never draws a layout: the server sends a document model (birds/canvas/dsl.py) and this file
-// draws it into pre-designed themes. Every change (a turn, an inline edit, a reorder, a theme) is a new version.
-//
+// Versioned canvas for decks, documents, code and sheets (birds/canvas/dsl.py).
 // Security: model and user text only ever reaches the page as text nodes (textContent), or through the chat's
 // Markdown renderer (markdown.js, escaped). Code runs only in the sandboxed /canvas/frame (no network, opaque
 // origin). Pictures are blob: URLs made from bytes the server re-encoded.
@@ -38,7 +35,7 @@ import { highlight } from "./richcode.js";
 import { hasInline, inlineSpans } from "./canvas-inline.js";
 import { hasRichMarks, markRuns } from "./canvas-marks.js"; // a document's italic, underline, links
 import { branchMoves } from "./canvas-branch.js";
-import { autoCanvas, excelTwin } from "./conversation-data.js";
+import { autoCanvas, excelTwin, interruptedCode } from "./conversation-data.js";
 import { popShift, roveIndex } from "./canvas-keys.js";
 import { addVersion, canUndo } from "./canvas-history.js";
 import { autoGit, chipOf } from "./canvas-autogit.js"; // every page Bird writes becomes a project by itself
@@ -167,11 +164,7 @@ export function setup(h_) {
 
 // — words selected → « Demander à Bird »
 
-// Words selected in a document or a deck show a small bar over them (ChatGPT Canvas, Google Docs): « Demander à
-// Bird » opens a field there, and the next message carries the section and those words (payload: target + quote,
-// the server checks the section has them); « Copier » copies them. The bar lives in <body> (the panel is a size
-// container: a fixed child of it would be placed against the panel). The rich editor of a section has its own
-// « Demander à Bird » in its toolbar; the block's ✦ menu is the keyboard's way.
+// Keep the fixed selection bar outside the panel's size container. The server verifies target + quote.
 let selBar = null;
 let selAt = null; // {aid, block, quote}
 let selTimer = 0;
@@ -479,8 +472,7 @@ function gitFlush(a) {
   return send ? send() : null;
 }
 
-/** What canvas-git.js may do with an artifact: read its files, make a version from the repository's, open a project.
- *  ``files``: the files to commit, fixed when the commit was decided (else the page's files when it is sent). */
+/** Commit the captured files when provided, otherwise the page's files at send time. */
 function gitCtx(a, c = conv, files = null) {
   const shown = () => !!panel && !panel.hidden && c === conv && view.aid === a.aid;
   const pictures = (aid, doc, entries, repair) => {
@@ -676,11 +668,7 @@ export function projectOf(ev) {
   return { id: p.id, head: str(p.head, 64), branch: str(p.branch, 100), name: str(p.name, 80) || "Projet" };
 }
 
-/** « Exporte-le en .docx » (the router's « deliver »): the version shown, opened, and its file made here, with its
- *  pictures; a Word file opened from the person's own .docx comes back patched (exportAs). The event can land while
- *  another conversation is shown, or for a deliverable this browser no longer holds (the server sends the version
- *  it handed over): the file waits on its conversation and is made when that conversation is shown again, never
- *  lost and never downloaded from the wrong page (review finding 11, 10/12/2026). */
+/** Restore missing versions from the event. Defer export until its own conversation is visible. */
 function deliver(c, ev) {
   const fmt = /^(docx|pptx|xlsx|pdf|md|html|csv)$/.test(ev.format || "") ? ev.format : "";
   if (!fmt) return false;
@@ -718,6 +706,7 @@ export function pendingDeliver(c) {
 }
 
 const codeDrafts = new WeakMap(); // draft document → its turn's live marker (never persisted)
+const commits = new WeakMap();
 
 /** ``canvas`` and ``canvas_media`` events. Returns true when the turn's card should be redrawn. */
 export function onEvent(c, turn, ev) {
@@ -797,7 +786,9 @@ export function onEvent(c, turn, ev) {
   } else if (ev.phase === "stream" && ev.doc) {
     a.draft = ev.doc;
     if (a.draft.kind === "code") codeDrafts.set(a.draft, turn.canvasLive);
-    a.draftWhole = !!projectOf(ev);
+    const ref = projectOf(ev);
+    a.draftWhole = !!ref;
+    if (a.draft.kind === "code" && /^[0-9a-f]{40}$/.test(ref?.head)) commits.set(a.draft, ref);
     if (a.draftWhole && a.versions.length) {
       if (cc.missingWebFiles(cc.filesOf(a.draft)).length) a.draftWhole = false;
     }
@@ -1058,6 +1049,12 @@ export function followBranch(c, dropped = null) {
 export function finishCode(c, turn) {
   const live = turn.canvasLive;
   if (live?.phase !== "stream" || codeDrafts.get(art(live.aid, c)?.draft) !== live) return;
+  const a = art(live.aid, c), doc = a.draft, project = commits.get(doc);
+  // A commit can reach the preview before the final answer. Preserve its context, never publish a draft.
+  if (turn.id && turn.status === "error" && !a.versions.length && project &&
+      !cc.missingWebFiles(cc.filesOf(doc)).length) {
+    store(c).interrupted = { turn: turn.id, aid: live.aid, kind: "code", project, cur: 0, versions: [{ n: 1, doc }] };
+  }
   onEvent(c, turn, { type: "canvas", aid: live.aid, phase: "abort" });
   turn.canvasLive = null;
 }
@@ -1109,23 +1106,18 @@ export function onAnswer(c, turn, ref) {
   }
 }
 
-/**
- * What the next message carries. The artifact shown in the panel, whole (and a target block); after the panel is
- * closed, the whole document only for the one turn after it was made or changed, then just a reference
- * ({aid, version, kind}, with the text of a deck or document, capped): an ordinary message never carries a 400 kB
- * deck, and never becomes an edit of it, but a question about its content is answered from it.
- */
+// Send the open or freshly changed document. Otherwise prefer a compact reference.
 export function payload(c) {
   const s = store(c);
   const shown = !!panel && !panel.hidden && c === conv && view.aid;
   const aid = shown || s.active;
   const tgt = target;
-  const a = shown ? s.list[aid] : autoCanvas(c, tgt?.aid);
+  const saved = interruptedCode(c)?.a;
+  const a = shown ? s.list[aid] : autoCanvas(c, tgt?.aid) || saved;
   target = null;
   if (!a || !a.versions.length) return {};
   const v = a.versions[a.cur];
-  // a chart or a table waiting for the user's figures: the next message may be them, even with the panel closed
-  // (a phone closes its sheet to type), so the server gets the deck to fill (figures.fill_ops)
+  // Keep the deck while Bird waits for the user's figures.
   const waiting = (v.doc.blocks || []).some((b) =>
     (b.parts || []).some(
       (p) =>
@@ -1133,30 +1125,23 @@ export function payload(c) {
         (p.t === "table" && (p.rows || []).some((r) => r.some((x) => /^(à compléter|to be completed)$/.test(x)))),
     ),
   );
-  const fresh = !!a.fresh || waiting;
+  const fresh = !!a.fresh || waiting || a === saved;
   a.fresh = false;
-  // a phone or a tablet: the full-screen sheet is closed to read the chat and type, the deliverable stays the one in
-  // hand. « Remplace l'image de la diapo 1 » after an answer with no card applies to it and shows the new version,
-  // never « J'ai rouvert la présentation… redemandez » (revue 03/12/2026). Capped: a huge one goes as a reference.
+  // On mobile the sheet has to close for the user to type.
   const held =
     !shown && !fresh && isModal() && s.active === a.aid && JSON.stringify(v.doc).length <= HELD_DOC_CHARS;
   if (!shown && !fresh && !held) {
     const ref = { aid: a.aid, version: v.n, kind: a.kind, open: false };
-    // its text (never the whole document, never an edit): « qu'as-tu mis sur la diapo 4 ? » is answered from it
     if (a.kind === "deck" || a.kind === "doc") ref.text = docText(v.doc).slice(0, REF_TEXT_CHARS);
     // a code project: its tools stay offered with the panel closed (codegit_tools)
     if (a.kind === "code" && a.project?.id) ref.project = projectRef(a);
     return { canvas: ref };
   }
-  // words selected in the editor, then the sheet closed to type (a phone): the question is about the document in
-  // hand, sent as shown so the section and the words go with it
   const asked = !!tgt?.quote && tgt.aid === a.aid;
   const out = { aid: a.aid, version: v.n, doc: clone(v.doc), open: !!shown || asked };
   if (fresh) out.fresh = true;
   if (a.kind === "code" && a.project?.id) out.project = projectRef(a);
-  // the versions held here (number and label): « annule », « reviens à la v2 » name one, the server never had them
   out.versions = a.versions.slice(-30).map((x) => ({ n: x.n, label: x.label }));
-  // the charts the conversation showed: « insère cette courbe dans le document » places the last one as it is
   if (a.kind === "doc" || a.kind === "deck") {
     const charts = shownCharts(c);
     if (charts.length) out.charts = charts;
@@ -2684,8 +2669,7 @@ function codeAssets(doc, aid) {
   return out;
 }
 
-/** The .zip of a code page: its files, its picture files and CREDITS.md (author, licence, source of each). */
-function codeZip(doc) {
+async function codeZip(doc) {
   const files = cc.filesOf(doc);
   const aid = aidOf(doc);
   for (const [name, id] of cc.assetNames(doc)) {
@@ -2694,7 +2678,11 @@ function codeZip(doc) {
   }
   const credits = cc.creditsFile(doc, (doc.lang || state.prefs.lang) === "en");
   if (credits && !files.some((f) => f.name === credits.name)) files.push(credits);
-  return cc.zip(files);
+  const offline = await cc.classicZipFiles(files, vendorTexts);
+  if (!offline) toast(state.prefs.lang === "en"
+    ? "Source ZIP saved without Three.js. Retry to include it."
+    : "Archive source sans Three.js. Réessayez pour inclure la bibliothèque.", "error");
+  return cc.zip(offline || files);
 }
 
 async function exportAs(doc, fmt) {
@@ -2715,7 +2703,7 @@ async function exportAs(doc, fmt) {
     return download(
       `${slug(doc.title)}.zip`,
       "application/zip",
-      new Blob([codeZip(doc)], { type: "application/zip" }),
+      new Blob([await codeZip(doc)], { type: "application/zip" }),
     );
   if (fmt === "csv") {
     const values = sheet.compute(doc.sheet.rows);
@@ -6900,7 +6888,7 @@ async function vendorTexts(specs, global) {
   const out = {};
   await Promise.all(
     want.map(async (spec) => {
-      const file = THREE_FILES[spec]?.[0];
+      const file = spec === "LICENSE" ? spec : THREE_FILES[spec]?.[0];
       if (!file) return;
       if (!vendorCache.has(spec))
         vendorCache.set(

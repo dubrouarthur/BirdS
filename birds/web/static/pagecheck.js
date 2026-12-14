@@ -44,7 +44,12 @@ const labels = {
   renderOnly: ["Affichage testé uniquement", "Display tested only"],
   noFlows: ["Aucun parcours utilisateur vérifié", "No user flows verified"],
   flows: ["Parcours réussis {passed}/{total}", "User flows passed {passed}/{total}"],
-  pendingFlows: ["Parcours non terminés {pending}", "Unfinished flows {pending}"],
+  pendingFlows: ["{pending} parcours sans résultat", "{pending} flows without results"],
+  pendingOne: ["1 parcours sans résultat", "1 flow without a result"],
+  flowTimeout: ["Délai dépassé pendant le test des parcours.", "The user flow check timed out."],
+  flowUnknown: ["Des actions ont pu démarrer sans résultat confirmé.", "Some actions may have started without a confirmed result."],
+  omitted: ["{n} parcours en échec n’ont pas été retestés.", "{n} previously failed flows were not retested."],
+  omittedOne: ["Un parcours en échec n’a pas été retesté.", "One previously failed flow was not retested."],
   changedFlows: ["Scénarios modifiés après un échec {n}", "Scenarios changed after a failure {n}"],
   flowIssues: ["Parcours à revoir", "User flows need review"],
   measure: ["Mesure manquante à {widths} px", "Missing measurement at {widths} px"],
@@ -114,22 +119,27 @@ export function pageCheckView(w) {
   if (!missing.includes(360)) row(w.fits_360, w.fits_360 ? t("pc.fits") : fmt(t("pc.fits.no"), { px: num(w.overflow_360), w: 360 }));
   if (!missing.includes(1280) && w.overflow_1280 > 1) row(false, fmt(t("pc.fits.no"), { px: num(w.overflow_1280), w: 1280 }));
   if (verdict === "display") {
+    view.status = "issues";
     view.title = t("pc.renderOnly");
     view.notes.push(t("pc.noFlows"));
   } else if (w.scenarios) {
-    const { total, passed, pending, rewritten = 0 } = w.scenarios;
+    const { total, passed, pending, rewritten = 0, reason, omitted } = w.scenarios;
     const valid = [total, passed, pending, rewritten].every(n => Number.isSafeInteger(n) && n >= 0) &&
       total > 0 && passed + pending <= total && rewritten <= total;
     const confirmed = valid && passed === total && !rewritten;
-    if (!confirmed) {
+    if (!confirmed || verdict === "incomplete") {
       view.status = "issues";
       if (!partial && !errors) view.title = t(verdict === "incomplete" ? "pc.partial" : "pc.flowIssues");
     }
     if (valid) {
       if (pending < total) row(confirmed, fmt(t("pc.flows"), { passed, total }));
-      if (pending) view.notes.push(fmt(t("pc.pendingFlows"), { pending }));
+      if (pending) view.notes.push(pending === 1 ? t("pc.pendingOne") : fmt(t("pc.pendingFlows"), { pending }));
       if (rewritten) view.notes.push(fmt(t("pc.changedFlows"), { n: rewritten }));
     }
+    if (reason === "timeout") view.notes.push(t("pc.flowTimeout"));
+    if (reason === "timeout" || reason === "no_results") view.notes.push(t("pc.flowUnknown"));
+    if (Number.isSafeInteger(omitted) && omitted > 0)
+      view.notes.push(omitted === 1 ? t("pc.omittedOne") : fmt(t("pc.omitted"), { n: omitted }));
   } else if (w.render_only === true) {
     view.notes.push(t("pc.noFlows"));
   }

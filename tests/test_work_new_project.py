@@ -367,6 +367,51 @@ def test_missing_links_are_static_local_styles_and_scripts_of_the_entry_page_onl
     assert not canvas_work._missing_web(canvas_work.page_doc(files))
 
 
+def test_missing_links_allow_only_classic_three_covered_by_the_preview_and_zip():
+    html = """<script src="three.min.js"></script><script defer src="./lib/three.min.js?v=128"></script>
+        <script type="text/javascript" src="../vendor/THREE.MIN.JS#build"> </script>
+        <script src="/three.min.js" type="application/javascript"></script>
+        <link rel="stylesheet" href="style.css"><script src="app.js"></script>
+        <script src="three.js"></script><script src="my-three.min.js"></script>
+        <script src="three.module.min.js"></script><script src="OrbitControls.js"></script>"""
+    files = {"pages/index.html": html}
+    assert canvas_work._missing_web(canvas_work.page_doc(files)) == [
+        "pages/style.css", "pages/app.js", "pages/three.js", "pages/my-three.min.js",
+        "pages/three.module.min.js", "pages/OrbitControls.js",
+    ]
+
+
+@pytest.mark.usefixtures("fake_runner")
+def test_missing_classic_three_reaches_the_browser_check_without_a_dummy_file(store, tmp_path, monkeypatch):
+    seen = script_checks(monkeypatch, [checked()])
+    html = ('<!doctype html><h1>Mesure</h1><script src="lib/three.min.js"></script>'
+            '<script>document.querySelector("h1").textContent=new THREE.Vector3(3,4,0).length()</script>')
+    agent = agent_for(tmp_path, [call("project_write", path="index.html", content=html, message="Mesure"),
+                                 call("check_page"), "La mesure est affichée."])
+    run = canvas_work.run_new(agent, plan(), Req(), Ctx(), user_sent="Un site", words="Un site",
+                              system="Tu es Bird.", history=[], lang="fr")
+    assert len(seen) == 1 and any(w.get("type") == "pagecheck" for w in run.widgets)
+    assert [f["name"] for f in codefiles.files_of(seen[0])] == ["index.html"]
+
+
+@pytest.mark.parametrize("required", [
+    '<script type=module src="lib/three.min.js"></script>',
+    '<script src="lib/three.min.js" TYPE="MODULE"></script>',
+    '<script type="application/json" src="lib/three.min.js"></script>',
+    '<script src="lib/three.min.js">fallback()</script>',
+    '<link rel="stylesheet" href="lib/three.min.js">',
+])
+def test_classic_alias_does_not_hide_another_required_reference(required):
+    classic = '<script src="./lib/three.min.js?v=1"></script>'
+    for html in (classic + required, required + classic):
+        files = {"index.html": html}
+        assert canvas_work._missing_web(canvas_work.page_doc(files)) == ["lib/three.min.js"]
+        files["lib/three.min.js"] = "window.ownBuild = true;"
+        doc = canvas_work.page_doc(files)
+        assert not canvas_work._missing_web(doc)
+        assert codefiles.files_of(doc)[1]["text"] == files["lib/three.min.js"]
+
+
 @pytest.mark.usefixtures("fake_runner")
 def test_a_failing_page_check_goes_back_to_the_model_and_is_checked_again(store, tmp_path, monkeypatch):
     broken = checked([pagecheck.PageError(text="ReferenceError: board is not defined", file="js/app.js", line=1)])

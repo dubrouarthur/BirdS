@@ -1,13 +1,14 @@
 """Office uses the current plan in the atomic charge, even with an older linked pane."""
 
 import json
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from birds.web import ms365_api, ms365_turn
+from birds.web import ms365_api, ms365_turn, workspace_access
 from birds.workshop import relay
 from tests.test_account_plan_quota import DAY, PLAN, Plans
 from tests.test_accounts import EMAIL, make, sign_in
@@ -148,6 +149,21 @@ def test_linked_office_uses_its_owner_balance_before_waking_a_model_or_debiting_
         ready.assert_not_called()
 
 
+@pytest.mark.parametrize(("office", "chat"), [(False, True), (True, False), (False, False), (True, True)])
+def test_office_and_chat_cannot_grant_each_others_private_access(office, chat):
+    member = SimpleNamespace(id="member")
+    access = SimpleNamespace(office=office, chat=chat, sandbox=True, sandbox_limit=3)
+    usage = SimpleNamespace(plan=SimpleNamespace(id="custom", price_cents=500, access=access))
+    pane = workspace_access.from_quota(member, usage, addin=True)
+    assert bool(pane) == office
+    assert bool(workspace_access.from_quota(member, usage)) == chat
+    if office:
+        assert pane.required and pane.limit == 3
+    access.sandbox = False
+    assert workspace_access.from_quota(member, usage, addin=True) is None
+    assert workspace_access.from_quota(member, usage) is None
+
+
 @pytest.mark.parametrize("plan_id", ["free", "other"])
 def test_office_shared_execution_uses_only_the_relay_and_the_current_plan(monkeypatch, plan_id):
     reached, receipts = [], []
@@ -196,6 +212,8 @@ def test_office_shared_execution_uses_only_the_relay_and_the_current_plan(monkey
         client.headers[CODE] = code
         # A previous link, even for an account whose tier is pro, does not authorize a private machine.
         db.plan.update(id=plan_id, tier="free" if plan_id == "free" else "pro")
+        if plan_id == "other":
+            db.plan["access"] = {**db.plan["access"], "sandbox": False}
         for path, body in (
             (PATH, DATA),
             ("/api/microsoft365/plan", {"host": "powerpoint", "lang": "fr", "instruction": "Ajoute une slide."}),
@@ -273,13 +291,14 @@ def test_office_access_precedes_qwen_and_refunds_only_an_actual_debit(monkeypatc
         assert len(db.operations) == 1 and db.usage[key][0] == db.plan["messages"]
         runner.assert_not_called()
         # The pane has its own entitlement. Chat and file restrictions cannot disable it.
-        db.plan["access"] = {"office": True, "chat": False, "agent": False, "files": False}
+        db.plan["access"] = {"office": True, "chat": False, "agent": False, "files": False, "sandbox": False}
         assert client.post(PATH, json=DATA).status_code == 429
         db.usage[key][0] = 0
         assert client.post(PATH, json=DATA).status_code == 200 and db.usage[key] == [1, 0]
         runner.assert_called_once()
         assert runner.call_args.kwargs["grant"] is None
         db.plan.update(id="plus")
+        db.plan["access"]["sandbox"] = True
         allowed = client.post(PATH, json=DATA)
         assert allowed.status_code == 200 and allowed.json()["engine"] == "qwen-code"
         grant = runner.call_args.kwargs["grant"]

@@ -323,6 +323,8 @@ class Manager:
     def _make_spec(self, label: str, token: str, pol: policy_mod.Policy) -> MachineSpec:
         env = {"PORT": str(RUNNER_PORT), "RUNNER_PACKAGES": "pypi,npm" if pol.packages else "", **self.runner_env,
                TOKEN_VAR: token}  # fmt: skip
+        if not pol.packages:
+            env["RUNNER_PACKAGES"] = ""  # deployment defaults must never override a project's denial
         return MachineSpec(label=label, env=env, idle_min=self.idle_min, packages=pol.packages)
 
     def _token(self, row: dict) -> str:

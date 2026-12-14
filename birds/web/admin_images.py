@@ -162,11 +162,17 @@ class EndpointBody(BaseModel):
     edit_price_micros: Rate | None = None
 
 
-def _check_margin(store: Endpoints, row: dict) -> None:
-    """Local-only installs enforce the sixfold floor in clean_endpoint. A shared install
-    also checks both operations against the current BirdCloud bundles and transaction fees."""
-    pairs = [(row[c], row[p]) for c, p in IG.RATE_PAIRS if c in row]
-    if not pairs or store.rpc is None:
+def _check_margin(store: Endpoints, ep: IG.Endpoint) -> None:
+    """Check prices in effect, including either operation restored to its automatic rate.
+
+    clean_endpoint already enforces the local floor. A shared install also checks
+    the current BirdCloud bundles and top-up fees, without contacting the provider.
+    """
+    if store.rpc is None:
+        return
+    rates = _rate_defaults(ep) | ep.public()
+    pairs = [(rates[c], rates[p]) for c, p in IG.RATE_PAIRS if c in rates]
+    if not pairs:
         return
     try:
         result = store.rpc("bird_cloud_pricing", {"op": "read", "p": {}})
@@ -256,9 +262,15 @@ def register(app, s, adm, accounts=None, *, api_error, audit, rpc=None, http_fac
         rows, _ = IG.endpoints()
         return [e.public() for e in rows]
 
-    def save(rows: list[dict], via: str, action: str, eid: str, *, previous=None) -> dict:
+    def save(rows: list[dict], via: str, action: str, eid: str, *, previous=None, check_price=True) -> dict:
         try:
-            clean = [e.public() for e in IG.clean_list(rows, resolve=False)]
+            endpoints = IG.clean_list(rows, resolve=False)
+            if check_price:
+                _check_margin(store, next(e for e in endpoints if e.id == eid))
+            clean = [e.public() for e in endpoints]
+        except StoreUnavailable:
+            audit(action, via, False, public={"endpoint": eid})
+            raise api_error(503, "unavailable", "could not verify pricing") from None
         except ValueError as e:
             audit(action, via, False, public={"endpoint": eid})
             raise bad(str(e)) from None
@@ -315,10 +327,6 @@ def register(app, s, adm, accounts=None, *, api_error, audit, rpc=None, http_fac
         try:
             rates = body.model_dump(exclude={"previous", "rate_revision"})
             updated = IG.clean_endpoint(old | rates, resolve=False).public()
-            _check_margin(store, updated)
-        except StoreUnavailable:
-            audit("image_rates", p["via"], False, public={"endpoint": eid})
-            raise api_error(503, "unavailable", "could not verify pricing") from None
         except ValueError as exc:
             audit("image_rates", p["via"], False, public={"endpoint": eid})
             raise bad(str(exc)) from None
@@ -345,17 +353,13 @@ def register(app, s, adm, accounts=None, *, api_error, audit, rpc=None, http_fac
             entry = IG.clean_endpoint(raw, resolve=True).public()
             if inherited and _rate_revision(old) != _rate_revision(entry):
                 raise ValueError("bad_rates")
-            _check_margin(store, entry)
-        except StoreUnavailable:
-            audit("image_endpoint", p["via"], False, public={"endpoint": eid})
-            raise api_error(503, "unavailable", "could not verify pricing") from None
         except ValueError as e:
             audit("image_endpoint", p["via"], False, public={"endpoint": eid})
             raise bad(str(e)) from None
-        rows = [entry if r["id"] == eid else r for r in rows] if old else [*rows, entry]
-        if len(rows) > IG.MAX_ENDPOINTS:
+        updated = [entry if r["id"] == eid else r for r in rows] if old else [*rows, entry]
+        if len(updated) > IG.MAX_ENDPOINTS:
             raise bad("bad_list")
-        return save(rows, p["via"], "image_endpoint", eid)
+        return save(updated, p["via"], "image_endpoint", eid, previous=rows)
 
     @app.post("/api/admin/images/{eid}/enabled", include_in_schema=False)
     def admin_image_enabled(eid: str, body: FlagBody, request: Request) -> dict:
@@ -364,8 +368,9 @@ def register(app, s, adm, accounts=None, *, api_error, audit, rpc=None, http_fac
         rows = current()
         if not any(r["id"] == eid for r in rows):
             raise closed()
-        rows = [{**r, "enabled": body.enabled} if r["id"] == eid else r for r in rows]
-        return save(rows, p["via"], "image_endpoint_on" if body.enabled else "image_endpoint_off", eid)
+        updated = [{**r, "enabled": body.enabled} if r["id"] == eid else r for r in rows]
+        return save(updated, p["via"], "image_endpoint_on" if body.enabled else "image_endpoint_off", eid,
+                    previous=rows, check_price=body.enabled)
 
     @app.post("/api/admin/images/{eid}/default", include_in_schema=False)
     def admin_image_default(eid: str, request: Request) -> dict:
@@ -378,7 +383,8 @@ def register(app, s, adm, accounts=None, *, api_error, audit, rpc=None, http_fac
         if not one["enabled"]:
             audit("image_endpoint_default", p["via"], False, public={"endpoint": eid})
             raise bad("default_disabled")
-        return save([{**r, "default": r["id"] == eid} for r in rows], p["via"], "image_endpoint_default", eid)
+        return save([{**r, "default": r["id"] == eid} for r in rows], p["via"], "image_endpoint_default", eid,
+                    previous=rows)
 
     @app.delete("/api/admin/images/{eid}", include_in_schema=False)
     def admin_image_delete(eid: str, request: Request) -> dict:
@@ -387,7 +393,8 @@ def register(app, s, adm, accounts=None, *, api_error, audit, rpc=None, http_fac
         rows = current()
         if not any(r["id"] == eid for r in rows):
             raise closed()
-        return save([r for r in rows if r["id"] != eid], p["via"], "image_endpoint_delete", eid)
+        return save([r for r in rows if r["id"] != eid], p["via"], "image_endpoint_delete", eid,
+                    previous=rows, check_price=False)
 
     @app.post("/api/admin/images/reset", include_in_schema=False)
     def admin_images_reset(request: Request) -> dict:
@@ -463,7 +470,7 @@ MESSAGES = {
     "bad_provider": "the provider name is not valid for this kind",
     "bad_steps": "steps is a number from 0 to 100",
     "bad_rates": "specify a positive supplier cost and credit price together, or clear both",
-    "image_margin": "use at least six times supplier cost and meet the 60% BirdCloud margin",
+    "image_margin": "supplier cost must not exceed 17.8% of the credit price and BirdCloud must retain a 60% margin",
     "bad_flag": "enabled and default are true or false",
     "bad_list": "at most 12 endpoints",
     "duplicate_id": "this id is already used",

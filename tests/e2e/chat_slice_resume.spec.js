@@ -16,14 +16,17 @@ async function check(browser, scenario) {
   const crew = scenario === "agent_slice", stop = scenario === "stop";
   const stalled = scenario === "stalled-tail", timeout = scenario === "timeout-tail";
   const noToken = scenario === "timeout-alone", denied = scenario === "denied";
-  const external = stalled || timeout || noToken || denied;
+  const switched = scenario.startsWith("switch-"), refused = scenario === "refused";
+  const expired = scenario === "expired", removed = scenario === "removed";
+  const auto = scenario === "factory", factory = "bird-35b-factory";
+  const external = stalled || timeout || noToken || denied || switched || refused || expired || removed;
   const model = "ext-qwen35-397b";
   const cut = scenario === "cut" || scenario === "read-error" || external;
   const phone = crew || stop;
   const page = await browser.newPage({ locale: "fr-FR", serviceWorkers: "block", isMobile: phone, hasTouch: phone,
     viewport: phone ? { width: 360, height: 780 } : { width: 1300, height: 860 } });
   page.setDefaultTimeout(12000);
-  const posts = [], errors = [], cancels = [];
+  const posts = [], headers = [], errors = [], cancels = [];
   const resumedId = "r".repeat(22);
   const token = crew ? "synthetic-crew-token" : "synthetic-work-token";
   const slice = crew ? [start, { type: "agent_slice", auto: true, token }]
@@ -31,6 +34,8 @@ async function check(browser, scenario) {
   if (noToken) slice.length = 0;
   if (external) slice.unshift(...["index.html", "style.css", "script.js"].map((path, index) =>
     ({ type: "step", tool: "project_write", status: "done", index, arguments: { path } })));
+  if (refused || expired || removed) slice.splice(3, 0, ...Array.from({ length: 20 }, (_, i) =>
+    ({ type: "step", index: i + 3, status: "done", tool: "project_read", arguments: { path: "index.html" } })));
   if (timeout || noToken || denied) slice.push({ type: "error", code: denied ? "confirm_invalid" : "timeout" }, { type: "done" });
   const reply = content => ({ type: "answer", content, files: [], stop_reason: "answer" });
   let finishFirst, finishLast;
@@ -65,6 +70,11 @@ async function check(browser, scenario) {
     }
     if (url.pathname === "/api/health") return route.fulfill({
       json: { default_mode: "server", modes: { server: true }, model_state: "ready", limits: {},
+        ...((expired || refused || scenario === "switch-usage") &&
+          { cloud_usage: { month: "2026-12", percent: 5, version: 7, simulation: true } }),
+        ...(auto && { model_choice: false, models: [
+          { id: factory, label: "Bird35B", available: true, default: true },
+        ] }),
         ...(external ? { model_choice: true, models: [
           { id: "bird-35b", label: "Bird35B", available: true, default: true },
           { id: model, label: "Qwen3.5 397B", available: true, capabilities: { tools: true } },
@@ -72,7 +82,9 @@ async function check(browser, scenario) {
     });
     if (url.pathname === "/api/chat") {
       const n = posts.push(req.postDataJSON());
+      headers.push(req.headers());
       if (n === 1) await firstGate;
+      if (n === 2 && refused) return route.fulfill({ status: 409, json: { detail: { code: "factory_notice_required" } } });
       if (n === 3 && stop) return route.fulfill({
         headers: { "Content-Type":"text/event-stream", "X-Bird-Turn":resumedId },
         body: 'data: {"type":"delta","content":"Suite en cours."}\n\n',
@@ -108,6 +120,24 @@ async function check(browser, scenario) {
     await page.goto(origin, { waitUntil: "networkidle" });
     await send(first, "Alpilles");
     await row("Alpilles").locator(".cx-live").waitFor({ state: "attached" });
+    if (refused || expired || removed) {
+      if (!refused) await page.evaluate(async expired => {
+        const { state } = await import("/static/core.js");
+        if (expired) state.health.cloud_usage.version++;
+        else state.health.models = state.health.models.slice(0, 1);
+      }, expired);
+      finishFirst();
+      await page.locator("#conversation:not(.is-busy)").waitFor();
+      assert.equal(posts.length, refused ? 2 : 1);
+      assert.deepEqual(await page.evaluate(async () => {
+        const { turns } = (await import("/static/core.js")).state.conv;
+        return [turns.length, turns.at(-1)?.status, turns.at(-1)?.steps?.length];
+      }), [2, "error", 23]);
+      assert.equal(await input.inputValue(), "");
+      assert.deepEqual(errors, []);
+      console.log("OK", scenario, "preserved 23 steps");
+      return;
+    }
     if (noToken || denied) {
       finishFirst();
       await page.locator("#conversation:not(.is-busy) .turn-bird").waitFor();
@@ -121,11 +151,16 @@ async function check(browser, scenario) {
       return;
     }
     await page.click(phone ? "#btn-new-top" : "#btn-new");
+    if (switched) {
+      await page.click("#md-button");
+      await page.click('#model-menu .md-opt[data-model="bird-35b"]');
+    }
     await page.evaluate(async () => { (await import("/static/core.js")).state.agent = "off"; });
     await send(second, "Bretagne");
     await page.locator("#conversation:not(.is-busy) .turn-bird", { hasText: "Note relue." }).waitFor();
     await input.fill(draft);
     // The automatic continuation arrives while a different conversation owns the composer.
+    if (auto) await page.locator("#md-button").evaluate(el => { el.hidden = true; });
     const resumed = page.waitForRequest(r => r.url() === origin + "/api/chat");
     finishFirst();
     await resumed;
@@ -171,6 +206,18 @@ async function check(browser, scenario) {
     assert.equal(continuation.agent, a.agent);
     assert.equal(continuation.model, a.model);
     if (external) assert.equal(a.model, model);
+    if (auto) {
+      assert.equal(a.model, undefined);
+      assert.equal(headers[0]["x-bird-displayed-model"], factory);
+      assert.equal(headers[2]["x-bird-displayed-model"], factory);
+    }
+    if (switched) {
+      assert.notEqual(a.model, b.model);
+      assert.equal(headers[0]["x-bird-displayed-model"], model);
+      assert.equal(headers[2]["x-bird-displayed-model"], model);
+      assert.equal(headers[2]["x-bird-price-version"], scenario === "switch-usage" ? "7" : undefined);
+      assert.equal(headers[1]["x-bird-displayed-model"], undefined);
+    }
     if (crew) assert.equal(continuation.agent_slice, token);
     else assert.deepEqual(continuation.approved, [token]);
     assert.ok(!JSON.stringify(posts).includes(draft));
@@ -190,7 +237,8 @@ async function check(browser, scenario) {
 (async () => {
   const browser = await chromium.launch();
   try {
-    for (const scenario of ["timeout-alone", "denied", "timeout-tail", "stalled-tail",
+    for (const scenario of ["factory", "switch-model", "switch-usage", "refused", "removed", "expired",
+      "timeout-alone", "denied", "timeout-tail", "stalled-tail",
       "work_continue", "agent_slice", "cut", "read-error", "stop"])
       await check(browser, scenario);
   } finally { await browser.close(); }

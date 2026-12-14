@@ -49,3 +49,28 @@ Ces contrôles sont des critères de livraison. Leur automatisation complète et
 - [Hermes Agent, périmètre d’une session](https://github.com/NousResearch/hermes-agent/blob/2e63d5f963722790b3531d1160a843eeac4901a0/tools/terminal_tool.py#L472-L520). Séparer le contexte d’exécution, l’identité et les règles de persistance. Vérifier la réutilisation et la destruction d’une VM indépendamment du modèle.
 - [Qwen Code, progression du flux](https://github.com/QwenLM/qwen-code/blob/24aab3c1e4a10128cc2c969cbc6b65b74762a63f/packages/core/src/core/stream-guards.ts#L346-L367) et [reprise du texte](https://github.com/QwenLM/qwen-code/blob/24aab3c1e4a10128cc2c969cbc6b65b74762a63f/packages/core/src/core/llm-chat.ts#L5056-L5083). Mesurer l’attente du fournisseur en excluant le travail local. Reste à tester le raccord d’une réponse après 200 mots sans répéter un préfixe ou un appel d’outil.
 - [Codex, permissions à la reprise](https://github.com/openai/codex/blob/92892fd465cc99adbcd66cc041e9d801e4af9fad/codex-rs/app-server/tests/suite/v2/thread_resume.rs#L2188-L2246) et [commande longue](https://github.com/openai/codex/blob/92892fd465cc99adbcd66cc041e9d801e4af9fad/codex-rs/core/tests/suite/unified_exec.rs#L1830-L1944). Vérifier que la reprise ne rétablit aucun droit supérieur et qu’un sondage vide ne crée pas une deuxième activité.
+
+## Machines privées et reprise
+
+Le test de disponibilité était insuffisant. Avec les registres désactivés, la VM pouvait se déclarer prête sans fournir le relais de Bird. Le chemin des outils refusait alors la machine. Le [correctif au démarrage](../../birds/workshop/relay_gate.py) sépare le relais du droit de télécharger des dépendances sur les trois versions de Runner reconnues. Les [tests du relais](../../tests/test_atelier_relay_gate.py) vérifient le refus des autres destinations et l’isolation du navigateur. Les VM déjà en activité conservent leur état jusqu’au prochain démarrage.
+
+Deux séries ont utilisé des machines de test temporaires du fournisseur, sans requête d’inférence. Le Runner a écrit un fichier puis retrouvé son contenu après reconnexion. La VM sans registres, auparavant refusée, a été prête en 11,7 s avec une liste vide, un navigateur et le relais. Les machines de test ont été supprimées à la fin de chaque essai.
+
+| Registres annoncés par la VM | Rendu du jeu | Actions effectivement vérifiées | Temps des actions |
+|---|---|---|---|
+| npm et PyPI | 360 et 1 280 px, aucune erreur JavaScript | Score initial, message de morsure à distance, passage en vue haute | 3 sur 3 en 37,73 s |
+| Aucun | 360 et 1 280 px, aucune erreur JavaScript | Les mêmes trois effets observables | 3 sur 3 en 35,67 s |
+
+La [scène de contrôle](../../tests/fixtures/game3d/index.html) est un exemple écrit pour ce test. Sa dépendance Three.js provient du moteur embarqué. Dans la VM, la référence classique du script était résolue par cet alias local. Le [test Chromium hors ligne](../../tests/e2e/game3d_offline.spec.js) rejoue séparément une vraie capture, la hausse du score, la caméra et la pause. Le [test ZIP](../../tests/e2e/canvas_three_zip.spec.js) fait passer un autre projet par le chat simulé et ouvre les octets exportés sans accès extérieur. Ces contrôles ne prouvent pas qu’un modèle générera du premier coup un jeu correct.
+
+Les [actions WebGL](../../birds/canvas/acceptance.py) sont réparties sur trois requêtes au maximum dans le temps restant. Après un délai dépassé sans accusé clair, le résultat reste indéterminé. Un tour suivant peut retrouver le projet et les fichiers enregistrés même si la synthèse a échoué. Les résultats d’un contrôle antérieur restent associés à la version testée.
+
+### Coût du contexte
+
+Sur 13 écritures et 14 générations simulées, avec le gabarit complet, les entrées cumulées estimées passent de 352 384 à 144 807 jetons, soit −58,9 %. Le maximum sur une génération passe de 47 902 à 13 818. Les fichiers finaux sont identiques. La [compression anticipée](../../tests/test_work_qwen.py) garde les chemins et diagnostics utiles, sans réinjecter un marqueur comme contenu. L’essai utilise un modèle simulé. Il reste à comparer les relevés des fournisseurs sur une même mission avant et après correction.
+
+### Corrections de documents importés
+
+- [PDF](../../tests/test_pdf_translation.py). Un recadrage et une rotation à 90, 180 ou 270 degrés sont préservés pour les objets pris en charge. La copie est retenue si un élément graphique masque le texte modifié. Sur le document signé de référence, l’extraction locale retrouve 34 pages, 777 blocs et un emplacement de signature. Le chat signale cette limite sans traduire le document signé ni valider la signature. Il reste à relier la recomposition d’une copie non officielle au chat, puis à vérifier les polices et les figures.
+- [PowerPoint](../../tests/test_pptx_translation_tables.py). Dans LibreOffice, une traduction faisait descendre six cellules de 15,05 points. L’ajustement du seul en-tête rétablit leurs positions. Il est réservé aux cellules horizontales à paragraphe simple avec métriques connues. Un risque de débordement restant est signalé, sans supprimer la fin du texte.
+- [Régression](../../tests/data/bird_benchmark.tsv). 374 scénarios et 869 variantes ont réussi hors ligne. Les tests de VM, la relecture documentaire et le calcul des prix font l’objet de vérifications distinctes. Aucun classement comparatif ne découle de ces résultats.

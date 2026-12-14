@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import * as cc from "../../birds/web/static/canvas-code.js";
-import { finishCode, onAnswer, onEvent } from "../../birds/web/static/canvas.js";
+import { finishCode, onAnswer, onEvent, payload } from "../../birds/web/static/canvas.js";
 
 const page = {
   kind: "code",
@@ -33,6 +33,57 @@ function linkedCanvas() {
   const stream = { type: "canvas", phase: "stream", aid: a.aid, base: 1, project, doc };
   return { a, c, stream };
 }
+
+test("a failed continuation cannot substitute another version or an unrelated project", () => {
+  const { c, a } = linkedCanvas();
+  const t = { role: "assistant", status: "error", canvasMade: { aid: a.aid, n: 1 } };
+  c.turns = [{ role: "user" }, t, { role: "user" }];
+  c.canvas.active = null;
+  assert.deepEqual(payload(c).canvas.doc, page);
+  t.canvasMade.n = 2;
+  assert.deepEqual(payload(c), {});
+  t.canvasMade.n = 1;
+  c.canvas.active = "chosen";
+  c.canvas.list.chosen = { ...a, aid: "chosen", project: { id: "cp_" + "b".repeat(32) } };
+  assert.equal(payload(c).canvas.aid, "chosen");
+});
+
+test("a failed continuation keeps a committed game's context but never publishes a draft", () => {
+  for (const failed of ["verified", "stopped", "unbound", "incomplete", "invalid"]) {
+    const { c, stream } = linkedCanvas();
+    c.canvas.active = null;
+    c.canvas.list = {};
+    const turn = { id: "t1", role: "assistant", status: failed === "stopped" ? "stopped" : "error",
+      error: { code: "factory_notice_required" } };
+    c.turns = [{ role: "user", content: "Fais le jeu" }, turn];
+    if (failed === "unbound") delete stream.project;
+    if (failed === "invalid") stream.project.head = "not-a-commit";
+    if (failed !== "incomplete") stream.doc = structuredClone(page);
+    onEvent(c, turn, { ...stream, base: null });
+    finishCode(c, turn);
+    assert.deepEqual(c.canvas.list, {});
+    c.turns.push({ role: "user", content: "Montre le chat de derrière" }, { role: "assistant", status: "running" });
+    const { canvas } = payload(structuredClone(c));
+    if (failed !== "verified") {
+      assert.equal(canvas, undefined);
+      continue;
+    }
+    assert.deepEqual(canvas.doc, page);
+    assert.equal(canvas.project.head, stream.project.head);
+    assert.equal(canvas.open, false);
+    assert.equal(canvas.fresh, true);
+    for (const key of ["hidden", "shared"]) {
+      turn[key] = true;
+      assert.deepEqual(payload(c), {});
+      delete turn[key];
+    }
+    c.repo = { id: "cp_" + "b".repeat(32) };
+    assert.deepEqual(payload(c), {});
+    delete c.repo;
+    c.turns.push({ role: "user", content: "Autre sujet" });
+    assert.deepEqual(payload(c), {});
+  }
+});
 
 test("project: an incomplete draft never replaces the saved preview after an answer without a final event", () => {
   const { a, c, stream } = linkedCanvas();
