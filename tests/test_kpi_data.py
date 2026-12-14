@@ -2,7 +2,8 @@
 
 import io
 import zipfile
-from datetime import date
+from datetime import date, timedelta
+from pathlib import Path
 
 import openpyxl
 import pytest
@@ -108,8 +109,6 @@ def test_xlsx_saved_formulas_not_executed_and_dimensions_not_trusted():
     "rows",
     [
         "A;B\n",
-        "A;A\nX;1",
-        "A;;B\nX;1;2",
         "Mois;Ventes\nX;1;2",
         "Mois;Ventes\nX;=1+2",
         "Mois;Ventes\nX;NaN",
@@ -131,13 +130,15 @@ def test_ambiguous_or_incomplete_data_never_become_zeros(rows):
 
 
 def test_supported_limits_and_default_short_group():
-    assert _csv("Mois;Ventes\n" + "J;1\n" * 10_000)["total"] == 10_000
-    with pytest.raises(ValueError, match="10,000"):
-        _csv("Mois;Ventes\n" + "J;1\n" * 10_001, lang="en")
+    assert _csv("Mois;Ventes\n" + "J;1\n" * 50_000)["total"] == 50_000
+    with pytest.raises(ValueError, match="50,000"):
+        _csv("Mois;Ventes\n" + "J;1\n" * 50_001, lang="en")
     many = "Date;Équipe;Ventes\n" + "".join(f"J{i};Nord;1\n" for i in range(25))
     assert _csv(many)["group"] == "Équipe"
-    with pytest.raises(ValueError, match="24"):
-        _csv(many, group="Date")
+    data = _csv(many, group="Date")
+    assert len(data["items"]) == 24 and data["items"][-1]["label"] == "Autres (2)"
+    assert sum(row["value"] for row in data["items"]) == data["total"] == 25
+    assert data["warnings"]
 
 
 def test_reject_bad_archives_invalid_column_and_binary_csv_in_public_language():
@@ -180,3 +181,107 @@ def test_wrong_declared_type_or_active_file_is_not_treated_as_plain_data():
     active = _replace(raw, "[Content_Types].xml", b"spreadsheetml.sheet.main", b"ms-excel.sheet.macroEnabled.main")
     with pytest.raises(ValueError, match="sans macros"):
         analyze("ventes.xlsx", active)
+
+
+def test_titles_spacers_duplicate_and_long_headers_round_trip():
+    long = "Montant des ventes pour la région " + "nord" * 20
+    raw = (
+        "Rapport annuel;;;;;\n\nMois;Ventes;;Ventes;;" + long + "\nMai;45;;8;1;50\nJuin;20;;10;2;53\nTotal;65;;18;3;103"
+    ).encode()
+    result = analyze("ventes.csv", raw)
+    assert result["columns"][:4] == ["Mois", "Ventes", "Ventes (2)", "Colonne 5"]
+    assert max(map(len, result["columns"])) == 80
+    assert result["total"] == 65 and result["rows"] == 2
+    assert any("ligne 3" in msg for msg in result["warnings"])
+    for name, total in zip(result["columns"][2:], [18, 3, 103], strict=True):
+        assert analyze("ventes.csv", raw, value=name)["total"] == total
+    assert _csv("A;A\nX;1")["columns"] == ["A", "A (2)"]
+    assert _csv("A;;B\nX;1;2", lang="en")["columns"] == ["A", "Column 2", "B"]
+
+
+def test_pick_data_over_a_nonnumeric_cover_and_exclude_hidden_tabs():
+    b = openpyxl.Workbook()
+    b.active.title = "Summary"
+    b.active.append(["Company", "Reports"])
+    b.active.append(["North", "Distribution"])
+    s = b.create_sheet("Orders")
+    s.append(["2026", "", ""])
+    s.append([])
+    s.append(["Month", "Region", "Sales", "Target"])
+    s.append(["Jan", "A", 120, 100])
+    s.append(["Feb", "A", 10, 20])
+    b.copy_worksheet(s).sheet_state = "hidden"
+    out = io.BytesIO()
+    b.save(out)
+    result = analyze("orders.xlsx", out.getvalue(), lang="en")
+    assert result["sheet"] == "Orders" and result["sheets"] == ["Summary", "Orders"]
+    assert result["total"] == 130 and result["total_target"] == 120
+    assert "row 3" in result["warnings"][0]
+
+
+def test_actual_exports_with_merged_headers_or_repeated_rows_and_accounting_refunds():
+    def fixture(name, **opts):
+        return analyze(name, (Path(__file__).parent / "fixtures" / "data" / name).read_bytes(), **opts)
+
+    merged = fixture("budget_fusion.xlsx")
+    assert merged["group"] == "Service" and merged["value"] == "Réel 2025" and merged["target"] == "Prévu 2025"
+    assert merged["total"] == 1395.19 and merged["total_target"] == 1377
+    assert fixture("budget_fusion.xlsx", value="Réel 2024")["target"] == "Prévu 2024"
+    sales = fixture("export_magasins.csv", value="CA TTC")
+    assert sales["total"] == 1533189.39 and sales["rows"] == 144 and "Taux de marge" not in sales["numeric"]
+    assert fixture("budget_suivi.xlsx")["total"] == 261464.02
+
+
+def test_collapsed_groups_never_drop_revenue_cost_or_target():
+    data = _csv("Region;Sales;Costs;Target\n" + "".join(f"S{i};{i};1;2\n" for i in range(35)), lang="en")
+    assert len(data["items"]) == 24
+    assert data["items"][-1] == dict(label="Other (12)", value=66, cost=12, target=24)
+    for key in ("value", "cost", "target"):
+        assert sum(r[key] for r in data["items"]) == data["total" if key == "value" else "total_" + key]
+    assert any("combined" in msg for msg in data["warnings"])
+
+
+def test_monthly_rollup_of_large_time_series_and_wide_tsv():
+    raw = "Date\tRevenue\n" + "".join(f"{date(2026, 1, 1) + timedelta(i)}\t1\n" for i in range(90))
+    result = analyze("month.tsv", raw.encode(), lang="en")
+    assert [item["value"] for item in result["items"]] == [31, 28, 31]
+    assert "month" in result["warnings"][0]
+    wide = _csv("Région;" + ";" * 130 + "CA\nSud;" + ";" * 130 + "500")
+    assert wide["columns"] == ["Région", "CA"] and wide["total"] == 500
+
+
+def test_records_are_counted_only_with_explicit_record_ids():
+    text = "Order ID;Status\n477;Delivered\n812;Sent\n812;Sent"
+    result = _csv(text, lang="en")
+    assert result["value"] == "Row count" and result["group"] == "Status" and result["total"] == 3
+    assert result["numeric"] == ["Row count"] and result["warnings"]
+    assert _csv(text, value=result["value"], group=result["group"], lang="en") == result
+    with pytest.raises(ValueError):
+        _csv(text, value="Order ID")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Product;Note\nA;hello\nB;world",
+        "Order ID;Region;Rate\n8204;A;0.9",
+        "Région;Taux de marge;Code postal\nNord;0,12;72000",
+        "Ville;Prix moyen\nParis;1000",
+        "Department;Average age\nSales;41",
+    ],
+)
+def test_never_sum_an_identifier_or_average_or_turn_prose_into_a_measure(text):
+    with pytest.raises(ValueError, match="chat"):
+        _csv(text)
+
+
+def test_mismatched_source_total_triggers_warning_without_inflating_the_report():
+    data = _csv("Mois;CA\nJan;0,1\nFév;0,2\nSous-total;0,3\nTotal;0,4")
+    assert data["total"] == 0.3 and data["rows"] == 2
+    assert any("diffère" in w for w in data["warnings"])
+
+
+def test_xlsx_without_trailing_header_uses_true_column_position():
+    raw = _book([["Titre"], ["Mois"], ["Avril", None, 81], ["Mai", None, 12]])
+    result = analyze("test.xlsx", raw)
+    assert result["value"] == "Colonne 3" and result["total"] == 93

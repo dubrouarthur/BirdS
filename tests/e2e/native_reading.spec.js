@@ -72,6 +72,17 @@ async function exercise(browser,width){
   await merged.fill("9 h – 11 h");
   const note=panel.locator(".ne-grid .ne-text").last();
   await note.fill("Éclaircies au sud");
+  const status=panel.locator(".ne-info");
+  const warning=mobile ? /Totaux et graphiques/ : /Totals and charts/;
+  assert.doesNotMatch(await status.textContent(),warning,"changing a label or time range isn't a total edit");
+  await note.fill("1 200,50 €");
+  assert.match(await status.textContent(),warning);
+  assert.ok(await status.isVisible() && await panel.locator(".ne-save").isEnabled());
+  const notice=await status.evaluateHandle(n=>n.firstChild);
+  await note.fill("1 500 €");
+  assert.ok(await status.evaluate((n,old)=>n.firstChild===old,notice),"do not repeat live announcements per keystroke");
+  await note.fill("Éclaircies au sud");
+  assert.doesNotMatch(await status.textContent(),warning);
   await panel.locator(".nw-spacing").selectOption("1.5");
   await panel.locator(".nw-font").selectOption("Verdana");
   assert.ok(await panel.locator(".nw-table").isDisabled());

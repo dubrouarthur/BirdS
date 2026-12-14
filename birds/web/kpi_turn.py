@@ -1,0 +1,198 @@
+"""Serve simple KPI requests from a single user table without a model round trip."""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import re
+import time
+from decimal import ROUND_HALF_UP, Decimal
+
+from .backends import MIME, ChatRequest, RunContext, conv_lang, final_event, usage_event
+
+_INTENT = re.compile(r"\b(?:kpis?|tableau de bord|dashboard|indicateurs cl[ée]s)\b", re.I)
+# A spreadsheet can be the requested output too. Only accept these format
+# names in the words that designate the source.
+_TABLE_INPUT = re.compile(
+    r"\b(?:depuis|avec|partir de|from|using|based on)"
+    r"(?: (?:ce|le|mon|fichier|classeur|the|this|my|attached)){0,3} (?:csv|tsv|excel|xlsx)\b"
+)
+# Recognise only the simple request. Any particular metric, filter, source name,
+# chart, date, extra task or other constraint belongs to the general agent.
+_WORDS = frozenset(
+    """
+    fais fait faites faire cree creez creer genere generer generez prepare preparer preparez
+    construis transforme produis calcule donne moi nous stp svp s il te vous plait peux tu
+    voudrais veux je j aimerais avoir pouvez pourrais bonjour merci sur pour
+    des mes un une les le la de du d a partir avec depuis ce cette cet ces mon ma ca ceci
+    donnees joint jointe jointes joints fichier document classeur tableur ci dessous en et
+    kpi kpis tableau bord indicateurs cles presentation diapositive diapositives diapos
+    make create build generate prepare produce calculate give me please could you can
+    would i like want hi thanks
+    turn this these into from using based on with my an the data attached file spreadsheet table
+    workbook dataset below and as for dashboard slide slides deck presentation export of
+    pptx powerpoint
+""".split()
+)
+
+
+def _source(request: ChatRequest) -> tuple[str, bytes] | None:
+    if (
+        request.resume is not None
+        or request.agent_slice is not None
+        or request.agent_plan is not None
+        or request.studio
+        or request.repo
+        or request.images
+        or request.redo
+        or request.search
+        or request.agent_notes
+        or request.work_steer
+    ):
+        return None
+    prompt = request.messages[-1]["content"].strip()
+    instruction, _, pasted = prompt.partition("\n")
+    if not instruction or len(instruction) > 220 or not _INTENT.search(instruction):
+        return None
+    from birds.harness.analysis.cells import plain
+
+    words = plain(re.sub(r"[-’'.,!?\s:]+", " ", instruction))
+    if not set(_TABLE_INPUT.sub("", words).split()) <= _WORDS:
+        return None
+    if "?" in instruction and words in {"kpi", "kpis", "tableau de bord", "dashboard"}:
+        return None
+    fresh = [a for a in request.attachments if a.get("fresh")]
+    if pasted.strip():
+        # The header is the first line after the request. Never merge two sources.
+        pasted = pasted.strip()
+        if fresh or "\n" not in pasted or not re.search("[,;\t]", pasted.split("\n", 1)[0]):
+            return None
+        return "", pasted.encode("utf-8")
+    if not fresh and (request.canvas or request.made):
+        return None
+    candidates = fresh or request.attachments
+    if len(candidates) != 1:
+        return None
+    source = candidates[0]
+    name = source["name"]
+    if source.get("selection") or source.get("patches") or not name.lower().endswith((".csv", ".tsv", ".xlsx")):
+        return None
+    if source.get("encoding") == "base64":
+        try:
+            raw = base64.b64decode(source["content"], validate=True)
+        except (ValueError, binascii.Error):
+            return None
+    else:
+        raw = source["content"].encode("utf-8")
+    return name, raw
+
+
+def _summary(data: dict, name: str, en: bool) -> str:
+    # Keep all untrusted labels in code spans, never as Markdown links or HTML.
+    def label(text):
+        return "`" + " ".join(text.replace("`", "ʼ").split()) + "`"
+
+    def fmt(amount):
+        text = f"{Decimal(str(amount)):,f}"
+        return text if en else text.replace(",", "\u202f").replace(".", ",")
+
+    def percent(amount, base):
+        pct = (amount * 100 / base).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+        return fmt(pct.normalize()) + ("%" if en else "\u00a0%")
+
+    value, group = label(data["value"]), label(data["group"])
+    total = Decimal(str(data["total"]))
+    source = label(name) if name else ("the pasted table" if en else "le tableau collé")
+    if data["sheet"]:
+        source += " · " + label(data["sheet"])
+    rows = data["rows"]
+    noun = ("row" if en else "ligne") + ("s" if rows > 1 else "")
+    if data["value"] in data["columns"]:
+        method = f"I summed {value} by {group}" if en else f"J’ai additionné {value} par {group}"
+    else:
+        method = f"I counted rows by {group}" if en else f"J’ai compté les lignes par {group}"
+    lines = [method + (" from " if en else " dans ") + f"{source} ({rows} {noun}).", "", f"- Total **{fmt(total)}**"]
+    if data["total_cost"] is not None:
+        margin = total - Decimal(str(data["total_cost"]))
+        ratio = f" ({percent(margin, total)})" if total > 0 else ""
+        lines.append(
+            ("- Gross profit" if en else "- Marge brute")
+            + f" **{fmt(margin)}{ratio}** · {value} − {label(data['cost'])}"
+        )
+    if data["total_target"] is not None:
+        target = Decimal(str(data["total_target"]))
+        attainment = "target attainment" if en else "taux d’atteinte"
+        ratio = f" · {attainment} **{percent(total, target)}**" if target > 0 else ""
+        lines.append(f"- {label(data['target'])} **{fmt(target)}**{ratio}")
+    if data["warnings"]:
+        lines.extend(["", *data["warnings"]])
+    lines.extend(
+        ["", "The editable presentation is attached." if en else "La présentation modifiable est jointe à ma réponse."]
+    )
+    return "\n".join(lines)
+
+
+def try_run(request: ChatRequest, ctx: RunContext) -> bool:
+    source = _source(request)
+    if not source:
+        return False
+    name, raw = source
+    from birds.harness.lang import guess
+
+    from .kpi_data import analyze
+    from .kpi_deck import deck
+
+    start = time.monotonic()
+    ctx.check()
+    # The table may be in a different language from the actual request.
+    lang = guess(request.messages[-1]["content"].strip().partition("\n")[0]) or conv_lang(request)
+    try:
+        data = analyze(name or "table.csv", raw, lang=lang)
+        ctx.check()
+        content = deck(data, lang=lang)
+    except ValueError:
+        # No partial output. Let the regular agent handle an atypical workbook.
+        return False
+    if len(content) > ctx.max_inline_file_bytes:
+        return False
+    ctx.check()
+    # Only the selected aggregates, never a copy of the source table, unrelated
+    # column names or the names of other worksheets.
+    fields = (
+        "sheet",
+        "group",
+        "value",
+        "cost",
+        "target",
+        "rows",
+        "items",
+        "total",
+        "total_cost",
+        "total_target",
+        "warnings",
+    )
+    preview = {key: data[key] for key in fields}
+    if data.get("combined"):
+        preview["combined"] = True
+    file = {
+        "name": "Bird-KPI.pptx",
+        "mime": MIME[".pptx"],
+        "size": len(content),
+        "data": base64.b64encode(content).decode("ascii"),
+        "preview": {"kind": "kpi", **preview},
+    }
+    ctx.emit(
+        {
+            "type": "answer",
+            "content": _summary(data, name, lang == "en"),
+            "stop_reason": "answer",
+            "files": [file],
+            "sources": [],
+            "widgets": [],
+            "charts": [],
+        }
+    )
+    # An exact zero-token receipt keeps the shared monthly ledger complete.
+    ctx.emit(usage_event(model="Bird", thinking=False, seconds=time.monotonic() - start))
+    ctx.emit(final_event())
+    return True

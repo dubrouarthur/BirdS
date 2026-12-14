@@ -1,0 +1,25 @@
+.nt-cover-dialog [role="radiogroup"] {grid-template-columns:1fr 1fr}
+.nt-cover-dialog label {grid-template-rows:auto auto;container-type:inline-size}
+.nt-art {
+  display:flex;align-items:center;width:100%;aspect-ratio:16/9;
+  border-radius:6px;padding:8%;font:700 13cqw/1 var(--display);letter-spacing:-.05em
+}
+.nt-auto .nt-art {
+  color:#104641;padding-bottom:19%;
+  background:radial-gradient(ellipse 70% 55% at 77% 113%,#155751 99%,transparent),
+    radial-gradient(ellipse 80% 50% at 22% 123%,#7dbfac 99%,transparent),
+    radial-gradient(circle at 76% 36%,#ffa24f 14%,#fff4dc 14.5%)
+}
+.nt-editorial .nt-art {
+  color:#5f3427;font:italic 15cqw Georgia,serif;justify-content:center;
+  background:linear-gradient(#faf4eb 15%,#a66840 15% 16%,#faf4eb 16% 84%,#a66840 84% 85%,#faf4eb 85%)
+}
+.nt-poster .nt-art {
+  background:linear-gradient(#ae3329 80%,#ffd268 80% 84%,#ae3329 84%);
+  color:#fff4de;text-transform:uppercase;font-weight:850;font-size:21cqw;padding:4%
+}
+.nt-gallery .nt-art {
+  color:white;font-size:11cqw;
+  background:radial-gradient(circle at 76% 48%,#523388 10%,#fff2bd 10.5% 21%,transparent 21.5%),
+    linear-gradient(90deg,#282440 52%,#a29bdf 52%)
+}

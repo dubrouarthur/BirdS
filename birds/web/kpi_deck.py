@@ -155,7 +155,8 @@ def _metrics(slide, metrics):
 def _variances(data):
     """Only compare positive targets. Work per group, not per source row or summed ratios."""
     items = data["items"]
-    if data["total_target"] is None or any(item["target"] <= 0 for item in items):
+    # The last aggregate can conceal offsetting shortfalls and surpluses.
+    if data.get("combined") or data["total_target"] is None or any(item["target"] <= 0 for item in items):
         return []
     return [(Decimal(str(item["value"])) - Decimal(str(item["target"])), item) for item in items]
 
@@ -209,6 +210,7 @@ def deck(data: dict, *, lang: str = "fr") -> bytes:
     value, group = _clean(data["value"]), _clean(data["group"])
     total = Decimal(str(data["total"]))
     cost, target = data["total_cost"], data["total_target"]
+    combined = data.get("combined", False)
 
     def number(v, places=6):
         v = Decimal(str(v))
@@ -232,17 +234,19 @@ def deck(data: dict, *, lang: str = "fr") -> bytes:
         label = ("Gross margin" if en else "Taux de marge brute") if total > 0 else ("Gross profit" if en else "Marge brute")
         metrics.append((label, percent(profit, total) if total > 0 else number(profit),
                         _clean(data["cost"]) + "   ·   " + number(cost)))
-    elif len(items) > 1:
+    elif not combined and len(items) > 1:
         metrics.append(("Group average" if en else "Moyenne par groupe", number(total / len(items)), ""))
     if target is not None:
         label = "Target attainment" if en else "Atteinte de l’objectif"
         goal = _clean(data["target"])
         metrics.append((label, percent(total, target), goal + "   ·   " + number(target)) if target > 0 else
                        (goal, number(target), "Total"))
-    elif len(items) > 1:
+    elif not combined and len(items) > 1:
         peak = max(items, key=lambda item: item["value"])
         metrics.append(("Maximum", number(peak["value"]), _clean(peak["label"])))
-    if len(metrics) < 3:
+    if combined and len(metrics) < 3:
+        metrics.append(("Groups shown individually" if en else "Groupes détaillés", str(len(items) - 1), labels[-1]))
+    elif len(metrics) < 3:
         metrics.append((group, labels[0], ""))
 
     prs = Presentation()
@@ -261,6 +265,11 @@ def deck(data: dict, *, lang: str = "fr") -> bytes:
         notes.append("Gross margin = (value − costs) / value." if en else "Marge brute en % = (valeur − coûts) / valeur.")
     if target is not None:
         notes.append("Attainment = value / target." if en else "Atteinte = valeur / objectif.")
+    if combined:
+        notes.append("The final category combines groups. Shortfalls and surpluses can offset each other, "
+                     "so individual rankings and variance analysis are omitted." if en else
+                     "La dernière catégorie regroupe plusieurs valeurs. Les écarts peuvent se compenser, "
+                     "le classement individuel et la revue des écarts seraient donc trompeurs.")
     notes.append("Totals use the imported data. Changing the chart does not update the text or tables." if en else
                  "Les totaux reprennent les données importées. Modifier le graphique ne met pas à jour le texte ni les tableaux.")
     notes.extend(_clean(w) for w in data.get("warnings", ()))
@@ -287,7 +296,12 @@ def deck(data: dict, *, lang: str = "fr") -> bytes:
     if target is not None:
         series.append((_fit(names[-1], 4.6, 12)[0], [item["target"] for item in items]))
     _plot(slide, ids if indexed else labels, series)
-    if indexed:
+    if combined:
+        _text(slide, M, 7.04, W - 2 * M, .28,
+              f"The last bar combines groups under “{labels[-1]}”. See the following slides for the breakdown." if en else
+              f"La dernière colonne réunit plusieurs groupes dans « {labels[-1]} ». Voir le détail aux pages suivantes.",
+              11, MUTED)
+    elif indexed:
         _text(slide, M, 7.04, W - 2 * M, .28,
               "See the next slides for group names." if en else "Les numéros renvoient au détail par groupe.", 11, MUTED)
 
@@ -300,10 +314,11 @@ def deck(data: dict, *, lang: str = "fr") -> bytes:
             rows[0].append("Margin rate" if en else "Taux de marge")
         for i, item in enumerate(items[start:start + 8], start):
             row = [f"{ids[i]}   {labels[i]}" if indexed else labels[i], *(number(item[k]) for k in keys)]
+            aggregate = combined and i == len(items) - 1
             if target is not None:
-                row.append(percent(item["value"], item["target"]))
+                row.append("—" if aggregate else percent(item["value"], item["target"]))
             if cost is not None:
-                row.append(percent(Decimal(str(item["value"])) - Decimal(str(item["cost"])), item["value"]))
+                row.append("—" if aggregate else percent(Decimal(str(item["value"])) - Decimal(str(item["cost"])), item["value"]))
             rows.append(row)
         _table(slide, rows)
     if review:

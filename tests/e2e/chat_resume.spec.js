@@ -40,6 +40,10 @@ function intercept(lang) {
     }
     if (url.pathname !== "/api/chat/resume") return original(input,init);
     calls.reads.push([init.method || "GET", url.searchParams.get("after")]);
+    if (window.missOnce) {
+      window.missOnce = false;
+      return new Response("{}", {status:404});
+    }
     return new Promise((resolve,reject) => {
       const timeout = () => {
         calls.timedOut++;
@@ -142,7 +146,8 @@ async function exercise(browser,lang) {
   await shot("expired");
 
   await send(3);
-  await page.evaluate(()=>window.end());
+  // Stop during the retry delay on mobile, during the pending GET on desktop.
+  await page.evaluate(miss=>{window.missOnce=miss;window.end()},mobile);
   await read(4);
   await activate(page.locator("#btn-stop"));
   await page.clock.fastForward(60000);
@@ -165,7 +170,7 @@ async function exercise(browser,lang) {
   await shot("unconfirmed");
 
   // Proxy heartbeats alone cannot indefinitely extend the server budget.
-  await page.evaluate(()=>window.noHeaders=false);
+  await page.evaluate(()=>{window.noHeaders=false;window.missOnce=true});
   await send(5);
   await page.evaluate(()=>window.emit({type:"delta",content:"Saved part"}));
   await turn.getByText("Saved part").waitFor();
@@ -174,8 +179,9 @@ async function exercise(browser,lang) {
     await page.clock.fastForward(10000);
     if (await page.evaluate(()=>window.streamSignal.aborted)) break;
   }
-  await read(5);
-  assert.equal(await page.evaluate(()=>window.calls.reads[4][1]),"1");
+  // A worker without the live turn may answer 404. Read the same cursor again, never replay the POST.
+  await read(6);
+  assert.deepEqual(await page.evaluate(()=>window.calls.reads.slice(4)),[["GET","1"],["GET","1"]]);
   await page.evaluate(()=>window.respond([{type:"answer",content:"Saved part and end"},{type:"done"}]));
   await turn.getByText("Saved part and end").waitFor();
   assert.equal(await page.evaluate(()=>window.calls.sends),5);

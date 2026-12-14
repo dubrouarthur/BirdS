@@ -1,7 +1,7 @@
 """Inspect and patch individual editable objects inside the original PowerPoint package.
 
 The API validates the archive limits and the digest of the inspected file. No
-presentation generator, renderer or embedded script runs on this path. Only
+embedded script runs here. For a cover change Bird builds just one new page. Only
 affected slide parts are reserialized, leaving charts, media and notes intact.
 """
 
@@ -128,11 +128,11 @@ def _curves(group, tf):
     motif = tag.get("name", "").removeprefix("Bird · ")
     if tag.get("name") != "Bird · " + motif or motif not in {
         "arches", "waves", "orbit", "Dimensions", "facets", "horizon", "rosette",
-        "engraving", "vessel", "routes", "track",
+        "engraving", "vessel", "routes", "track", "still-life",
     }:
         return None
     dimensions = motif == "Dimensions"
-    solid = motif in {"facets", "horizon", "rosette"}
+    solid = motif in {"facets", "horizon", "rosette", "still-life"}
     if tf.attrib or not 3 <= len(group) <= (25 if motif in {"engraving", "vessel"} else 22):
         return None
     off, ext = tf.find(A + "chOff"), tf.find(A + "chExt")
@@ -1217,6 +1217,16 @@ def _process(z, data, edits, backgrounds):
         else:
             pending[key] = e
     operation = pending.pop("deck", None)
+    if operation and "cover" in operation:
+        from . import native_cover
+
+        if len(edits) != 1 or set(operation) != {"id", "cover"} or not isinstance(operation["cover"], str):
+            raise ValueError("the cover must be the only edit")
+        options = native_cover.options(z, data, dims, names, bird_theme(z, names))
+        if operation["cover"] not in options:
+            raise ValueError("unsupported cover")
+        updated = _save(z, {names[0]: options[operation["cover"]]})
+        return process(updated, [], backgrounds=backgrounds)
     if operation and "theme" in operation:
         return process(_recolour(z, names, edits, operation), [], backgrounds=backgrounds)
     changes = {}

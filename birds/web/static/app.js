@@ -1686,20 +1686,24 @@ function showSettingsAt(hash) {
   else engine().then(go, needEngine);
 }
 let studioRoute = ""; // Bird AI Studio: the workspace of one agent (#studio/agent/<id>), or a new one (#studio/new)
-async function openKpi(doc) {
-  try {
-    const kpi = await import("./kpi.js");
-    const file = doc && new File([doc.encoding === "base64" ? b64ToBytes(doc.content) : doc.content], doc.name);
-    kpi.openKpi(file);
-  } catch {
-    toast(t("lazy.failed"), "error");
+function kpiPrompt() {
+  if (state.view !== "chat") showView("chat");
+  const el = input();
+  if (!el.value.trim() || /^\/[^\s]*$/.test(el.value)) {
+    el.value = t("qa.kpi.tpl");
+    autosize();
+    updateComposer();
   }
+  slashBrowse = false;
+  updateSlash();
+  el.focus();
+  el.setSelectionRange(el.value.length, el.value.length);
 }
 function openFromHash() {
   let hash = location.hash;
   if (hash === "#kpi") {
     setHash("", null);
-    openKpi();
+    kpiPrompt();
     return true;
   }
   if (/^#studio\/(new|agent\/[A-Za-z0-9_-]{6,64})$/.test(hash)) {
@@ -2486,8 +2490,8 @@ function drawAttachments(box) {
             },
           ),
           doc.content && /\.(csv|xlsx)$/i.test(doc.name) && h("button", {
-            type: "button", class: "btn btn-quiet att-kpi", "aria-haspopup": "dialog",
-            "aria-label": t("qa.kpi") + " · " + doc.name, onclick: () => openKpi(doc),
+            type: "button", class: "btn btn-quiet att-kpi",
+            "aria-label": t("qa.kpi") + " · " + doc.name, onclick: kpiPrompt,
           }, icon("dashboard"), t("qa.kpi")),
         ),
       ),
@@ -2874,15 +2878,7 @@ function pickSlash(key) {
     return input().focus();
   }
   slashBrowse = false;
-  if (key === "kpi") {
-    if (/^\/[^\s]*$/.test(input().value)) {
-      input().value = "";
-      autosize();
-    }
-    updateSlash();
-    const files = kpiFiles();
-    return openKpi(files.length === 1 ? files[0] : null);
-  }
+  if (key === "kpi") return kpiPrompt();
   if (String(key).startsWith("req-")) return useRequest(am.loadRequests().find((r) => `req-${r.id}` === key));
   const el = input();
   const tpl = qa.template(key, t, {
@@ -4213,6 +4209,8 @@ async function reattach(turn, controller, setAttempt, said = "rs.reconnecting") 
           cache: "no-store",
         });
         if (res.status === 404) {
+          // A different worker may not have this live turn. Retry the same cursor once.
+          if (!r.project && r.tries === 1 && !controller.signal.aborted) continue;
           r.gone = true;
           return null;
         }
@@ -5836,7 +5834,7 @@ function bind() {
   $("nav-kpi").onclick = () => {
     closeDrawer();
     if (isNarrow()) $("btn-menu").focus();
-    openKpi();
+    kpiPrompt();
   };
   $("nav-office").onclick = () => { closeDrawer(); showOffice(); };
   $("nav-connectors").addEventListener("click", () => {

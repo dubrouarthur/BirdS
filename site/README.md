@@ -43,7 +43,7 @@ Pour tester en local, lancer `python scripts/serve.py --demo --port 9461` à la 
 
 ## Démonstration KPI
 
-`/a-propos/#kpi` montre le calcul sur six mois de données fictives. Le graphique et le code partagent les mêmes entrées. Le lien vers `/#kpi` ouvre le tableau de bord à la demande, sans appel de modèle. Les fichiers CSV et XLSX sont transmis au serveur Bird lors de l’import, des modifications et de l’export. Limites de 2 Mio, 10 000 lignes, 60 colonnes et 24 groupes. Les formules exigent un résultat enregistré. Le fichier source n’est pas inclus dans la présentation.
+`/a-propos/#kpi` montre six mois de données fictives. Le code et le graphique partagent les mêmes valeurs. Le lien vers `/#kpi` prépare une demande dans le chat et préserve un brouillon existant. L’utilisateur peut joindre un CSV, un TSV ou un XLSX ou coller un tableau sous sa demande. À l’envoi, Bird calcule les indicateurs des demandes simples sur le serveur et affiche le tableau de bord avec une présentation modifiable. Les demandes plus complexes suivent le parcours de l’agent. L’analyse directe accepte jusqu’à 2 Mio, 10 000 lignes, 60 colonnes et 24 groupes. Les formules exigent un résultat enregistré. Le graphique exporté contient une copie des valeurs et le fichier source reste séparé.
 
 ## Avant la mise en ligne
 

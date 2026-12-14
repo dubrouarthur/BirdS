@@ -248,9 +248,9 @@ async function home(browser, opts) {
   );
   check(
     fr
-      ? /Léger, installable où vous voulez, conçu en France/.test(m.promise)
-      : /Light, install it anywhere, designed in France/.test(m.promise),
-    `${tag}: one brand promise`,
+      ? /Posez une question ou joignez un fichier/.test(m.promise)
+      : /Ask a question or attach a file/.test(m.promise),
+    `${tag}: one prompt for a question or file`,
   );
   check(
     m.gone && m.overflow <= 0,

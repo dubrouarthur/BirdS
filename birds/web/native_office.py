@@ -228,7 +228,11 @@ def apply(body: NativeBody, settings, *, request=None) -> dict:
             with zipfile.ZipFile(io.BytesIO(data)) as archive:
                 (width, height), names = handler._slides(archive)
                 if theme := handler.bird_theme(archive, names):
+                    from . import native_cover
+
                     result["theme"] = theme
+                    if covers := native_cover.options(archive, data, (width, height), names, theme):
+                        result["covers"] = list(covers)
             result.update(total=len(names), aspect=width / height, widthPt=width / 12_700, backgrounds=backgrounds)
         response_size = _bytes(result)
         if response_size > _MAX_RESPONSE and any("thumb" in b or "thumbnail" in b for b in blocks):

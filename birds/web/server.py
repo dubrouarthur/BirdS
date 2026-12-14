@@ -2862,6 +2862,13 @@ def create_app(
                 # fresh data asked (« Régénérer », or as a net words such as « aujourd'hui », « latest »): the caches
                 # serve no entry their kind deems too old for it (birds/harness/cachepolicy.py)
                 with cachepolicy.fresh(wants_fresh), ExitStack() as stack:
+                    # The simple KPI request needs only the local import and presentation tools.
+                    # Keep normal chat admission, the cancellation signal and the final usage receipt.
+                    from . import kpi_turn
+
+                    if kpi_turn.try_run(chat_request, ctx):
+                        finished = not cancel.is_set()
+                        return
                     ctx.code_owner = chat_request.code_owner
                     grant = workspace_access.from_quota(member, q_state) if mode == "server" else None
                     if hosted and not chat_request.studio:

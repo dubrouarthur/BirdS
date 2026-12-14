@@ -57,11 +57,28 @@ deck.slides[0].notes_slide.notes_text_frame.text = "Présenter la hauteur et le 
 out = io.BytesIO()
 deck.save(out)
 manifest["fp"] = deckcode.fingerprint(out.getvalue())
-print(json.dumps([*original, issued(4)]))
+
+# A regenerated cover can change the title twice without renaming the base file.
+def bus(title, suffix=""):
+    doc = Presentation()
+    doc.slide_height = Inches(5.625)
+    slide = doc.slides.add_slide(doc.slide_layouts[6])
+    slide.shapes.add_textbox(Inches(0.5), Inches(2), Inches(9), Inches(1)).text = title
+    page = Image.new("RGB", (640, 360), "white")
+    ImageDraw.Draw(page).text((32,136), title, fill="#173627", font_size=26)
+    buf = io.BytesIO()
+    doc.save(buf)
+    preview = deckrender.preview({"title":title,"slides":[{"title":title}]}, [jpeg(page)])
+    return dict(name="les-bus-a-aix-en-provence" + suffix + ".pptx", size=len(buf.getvalue()),
+        mime=original[0]["mime"], data=base64.b64encode(buf.getvalue()).decode(), preview=preview)
+
+buses = [bus("Les bus à Aix-en-Provence"), bus("Le réseau de bus à Aix-en-Provence"),
+         bus("Aix-en-Provence en bus", "-v2")]
+print(json.dumps([*original, issued(4), buses]))
 `, dir], { encoding:"utf8", maxBuffer:2_000_000 }));
 }
 
-async function check(browser, [file, second, third, revised], lang, mobile) {
+async function check(browser, [file, second, third, revised, buses], lang, mobile) {
   assert.notEqual(file.data, second.data, "timer in the embedded script changes the ZIP");
   assert.notEqual(second.data, third.data);
   const page = await browser.newPage({serviceWorkers:"block", hasTouch:mobile, isMobile:mobile,
@@ -98,7 +115,7 @@ async function check(browser, [file, second, third, revised], lang, mobile) {
     const latest = {...revised, preview:file.preview};
     const files = [[file, file, ...copies], [file, ...copies, latest],
       [file, {...latest, name:"la-tour-eiffel-v2.pptx"}],
-      [file, {...latest, name:"annexe.pptx"}]][posts++];
+      [file, {...latest, name:"annexe.pptx"}], buses][posts++];
     const answer = {type:"answer", content, files, stop_reason:"answer"};
     const events = [answer, {type:"final"}, {type:"done"}];
     if (lang === "en" && posts <= 2) events.unshift({...answer, files:[file]});
@@ -173,8 +190,8 @@ async function check(browser, [file, second, third, revised], lang, mobile) {
   assert.equal(await page.locator("#deliverables-n").innerText(), "2");
   assert.ok(await latest.evaluate(el=>el.scrollWidth <= el.clientWidth+1));
   assert.equal(await latest.locator(".deck-stage img").first().getAttribute("alt"), "La tour Eiffel 01");
-  const verifyDownload = async expected => {
-    const [download] = await Promise.all([page.waitForEvent("download"), activate(latest.locator(".card-dl"))]);
+  const verifyDownload = async (expected, card=latest) => {
+    const [download] = await Promise.all([page.waitForEvent("download"), activate(card.locator(".card-dl"))]);
     assert.equal(download.suggestedFilename(),expected.name);
     assert.ok((await fs.readFile(await download.path())).equals(Buffer.from(expected.data, "base64")));
   };
@@ -215,8 +232,20 @@ async function check(browser, [file, second, third, revised], lang, mobile) {
   await send(lang === "fr" ? "Ajoute une annexe indépendante" : "Add a separate appendix");
   assert.deepEqual(await cards.evaluateAll(els => els.map(el=>el.dataset.file)),
     [file.name, revised.name, "la-tour-eiffel-v2.pptx", file.name, "annexe.pptx"]);
+  await send(lang === "fr" ? "Présente les bus à Aix-en-Provence" : "Present the buses in Aix-en-Provence");
+  const bus = page.locator("#conversation .turn-bird").last().locator(".file-card");
+  assert.equal(await bus.count(), 1, "one card for two same-name revisions and an explicit v2 with a new title");
+  const picker = bus.locator("select.deck-versions");
+  assert.equal(await picker.locator("option").count(), 3);
+  assert.equal(await picker.evaluate(el => el.selectedIndex), 2);
+  assert.equal(await bus.getAttribute("data-file"), "les-bus-a-aix-en-provence-v2.pptx");
+  for (const index of [2, 0, 1]) {
+    if (index !== 2) await picker.selectOption({index});
+    assert.equal(await bus.locator(".card-name").innerText(), buses[index].preview.title);
+    await verifyDownload(buses[index], bus);
+  }
   assert.ok(!await page.locator("#chat-unsaved").isVisible());
-  assert.equal(posts, 4);
+  assert.equal(posts, 5);
   assert.deepEqual(errors, []);
   await page.context().close();
   console.log(lang, mobile ? "mobile quota" : "desktop", "PPTX deduplication, reload and download passed");

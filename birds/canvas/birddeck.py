@@ -47,7 +47,7 @@ from pptx.oxml.ns import nsdecls
 from pptx.util import Emu, Inches, Pt
 
 __all__ = ["Deck", "DeckError", "THEMES", "LAYOUTS"]
-ART_VERSION = 9  # replay older native scripts in their original layout (deckcode._runnable)
+ART_VERSION = 10  # replay older native scripts in their original layout (deckcode._runnable)
 
 # ---------------------------------------------------------------- design tokens
 # Bird's deck palettes, the same values as birds/canvas/tokens.PRESETS[*]["deck"] + ["office"]["CHART"]
@@ -879,7 +879,8 @@ class Deck:
             w = _balanced_width(flat[0], w, chosen)
         face = FONT
         if (ART_VERSION >= 9 and entry["layout"] in ("cover", "bullets") and role in ("title", "label")
-                and self.theme in ("linen", "print", "orchid", "rosewood", "dune", "sienna")):
+                and (self.theme in ("linen", "print", "orchid", "rosewood", "dune", "sienna")
+                     or entry.get("illustration") == "still-life")):
             # Keep each line within the measured Arial envelope. No installed metric
             # twin or wider serif glyphs: retain the original measured face.
             metric = _font(chosen, bold, serif=True)
@@ -1115,22 +1116,82 @@ class Deck:
             self._text(e, x, y + th + .42, tw, sh, subtitle, (sub,), self.c["ink"], role="subtitle")
         return True
 
-    def _gallery_cover(self, e, m, kicker, subtitle):
+    def _place_setting(self, e, x, y, w, h, pasta):
+        """An editable table setting, drawn entirely in the slide's own palette."""
+        side = min(w, h) * .96
+        frame = x + (w - side) / 2, y + (h - side) / 2, side, side
+        group = e["_slide"].shapes.add_group_shape()
+        group.name = "Bird · still-life"
+        e["illustration"] = "still-life"
+        e["boxes"].append(dict(zip(("x", "y", "w", "h"), frame, strict=True), role="motif"))
+        c = self.c
+        paper, edge, clay, glaze = c["bg"], c["accent"], c["accent2"], c["tint"]
+
+        def paint(path, fill):
+            self._silhouette(group, frame, path, fill)
+
+        def disc(u, v, r, fill):
+            k = .5523 * r
+            paint([(u, v-r), (u+k, v-r, u+r, v-k, u+r, v), (u+r, v+k, u+k, v+r, u, v+r),
+                   (u-k, v+r, u-r, v+k, u-r, v), (u-r, v-k, u-k, v-r, u, v-r)], fill)
+
+        for radius, color in ((393, paper), (377, edge), (370, paper), (310, clay), (305, glaze)):
+            disc(500, 500, radius, color)
+        # Cutlery and the inner rim share the same coordinate system as the plate.
+        paint([(15, 225), (31, 370), (44, 370), (52, 225), (61, 370), (74, 370),
+               (90, 225), (104, 498, 67, 353, 65, 497), (76, 787, 28, 787, 39, 497),
+               (37, 353, 0, 498, 15, 225)], clay)
+        paint([(954, 228), (915, 238, 901, 442, 916, 498), (945, 500),
+               (930, 820, 987, 820, 972, 500), (971, 228)], clay)
+        if pasta:
+            # Folded sheets. Turn each square independently, keeping its central filling round.
+            for u, v, angle in ((388, 398, -.28), (635, 440, .4), (475, 637, .19)):
+                def at(dx, dy, u=u, v=v, a=angle):
+                    return u + dx * math.cos(a) - dy * math.sin(a), v + dx * math.sin(a) + dy * math.cos(a)
+                path = [at(-105, -105)]
+                for dx, dy in ((1, 0), (0, 1), (-1, 0), (0, -1)):
+                    for step in (0, 105):
+                        def point(k, height, dx=dx, dy=dy, s=step, at=at):
+                            return at((s+k-105)*dx + height*dy, (s+k-105)*dy - height*dx)
+                        path.append((*point(18, 82), *point(87, 128), *point(105, 105)))
+                paint(path, clay)
+                disc(u, v, 74, _blend(edge, clay, .5))
+                disc(u-4, v-5, 71, _blend(clay, "FFFFFF", .45))
+        # Leaves on a single stem. Never infer an ingredient list from the decoration.
+        def leaf(u, v, a, b):
+            paint([(u, v), (u-.4*b, v+.4*a, u+.6*a-.2*b, v+.6*b+.2*a, u+a, v+b),
+                   (u+.6*a+.3*b, v+.6*b-.3*a, u+.4*b, v-.4*a, u, v)], c["chart"].split(",")[-2])
+        if pasta:
+            leaf(504, 515, -135, -22)
+            leaf(506, 509, 57, -133)
+            leaf(510, 519, 94, 61)
+        else:
+            for i in range(4):
+                u, v = 379 + 65*i, 635 - 80*i
+                leaf(u, v, -35, -186)
+                leaf(u, v, 177, -10)
+            paint([(337, 697), (656, 310), (355, 698)], edge)
+
+    def _gallery_cover(self, e, m, kicker, subtitle, *, food=None):
         """A mounted print and a suspended title. Fit the copy before framing the artwork."""
         label = str(kicker or "").upper()
         cap = str(m.get("credit") or "") if m else ""
-        if not m and self.motif == "none":
+        if not m and not food and self.motif == "none":
             return self._frontispiece(e, kicker, subtitle, layout="editorial")
         for art_w in (5.95, 5.2, 4.55):
             x = art_w + M * 2
             width = W - M - x
-            pt = _headline_size(self.title, width, 3.65, range(82, 37, -2))
+            pt = _headline_size(self.title, width, 3.65, range(110 if food else 82, 37, -2))
             sub = _whole_words([subtitle], width, 1.48, (25, 23, 21, 19))
             if (pt and sub and text_width(label, 15, True) <= width - .1 and
                     (not cap or _whole_words([cap], art_w - M, .75, (10,)))):
                 break
         else:
             return False
+        # Keep an article with its noun when a small reduction avoids a headline
+        # split such as “Les” on the first line and “cèdres” on the second.
+        if ART_VERSION >= 10 and re.match(r"^(?:le|la|les|une?|des|the|an?) +\S+$", self.title, re.I):
+            pt = next((s for s in range(pt, 43, -2) if text_width(self.title, s, True) < width - .1), pt)
         slide, c = e["_slide"], self.c
         e["_dark"] = False
         self._fill(slide, 0, 0, W, H, c["bg"], e, role="page")
@@ -1138,7 +1199,10 @@ class Deck:
             self._picture(e, m, M, M, art_w, H - 2 * M)
         else:
             self._fill(slide, M, M, art_w, H - 2 * M, c["dark"], e, role="panel")
-            self._motif(e, M, M, art_w, H - 2 * M)
+            if not food or not self._automatic_art:
+                self._motif(e, M, M, art_w, H - 2 * M)
+            if food:
+                self._place_setting(e, M, M, art_w, H - 2 * M, food == "pasta")
         if label:
             self._text(e, x, M, width, .36, label, (15,), self.accent_ink, True, role="kicker")
         # Two fine rules on the caption side leave the artwork and its credit untouched.
@@ -1232,6 +1296,29 @@ class Deck:
             return True
         return False
 
+    def _automatic_cover(self, e, kicker, subtitle):
+        """New files only. Choose an opening by subject and headline scale, without changing the theme."""
+        brief = _copy_key(f"{self.title} {subtitle} {kicker}")
+        if self._automatic_art or self.motif == "arches":
+            pasta = re.search(r"\b(?:raviol[io]s?|tortellini|pâtes? farcies?|stuffed pasta)\b", brief)
+            if pasta or re.search(r"\b(?:cuisines?|culinaires?|gastronom\w*|culinary|recipes?|cooking)\b", brief):
+                return self._gallery_cover(e, None, kicker, subtitle, food="pasta" if pasta else "menu")
+        if not self._automatic_art:
+            # Preserve a requested drawing even if the model supplied the default layout.
+            return self.motif == "arches" and bool(subtitle) and self._gallery_cover(e, None, kicker, subtitle)
+        if self.theme not in ("corporate", "modern", "forest", "warm", "atlas", "rosewood", "tide", "sienna", "citron"):
+            return False  # panoramas, frontispieces and type specimens have their own compositions
+        short = text_width(self.title, 56, True) < 6.3
+        if re.search(r"\b(?:festival|concert|exposition d.art|exhibition|vernissage|lancement|launch)\b", brief):
+            return self._frontispiece(e, kicker, subtitle, "poster")
+        # A short subtitle with no eyebrow belongs directly beneath its title.
+        if (_words(self.title) >= 7 and (kicker or not subtitle)) or _words(subtitle) >= 18:
+            return self._frontispiece(e, kicker, subtitle, "editorial")
+        if short and (self.theme in ("warm", "rosewood", "sienna", "tide", "forest") or (subtitle and kicker) or
+                      re.search(r"\b(?:rapport|bilan|report|budget|stratégie|strategy|résultats|results)\b", brief)):
+            return self._gallery_cover(e, None, kicker, subtitle)
+        return False
+
     def _opening(self, e, kicker, subtitle):
         """Fit type first, lending the art column's space to long titles when necessary."""
         label = str(kicker or "").upper()
@@ -1286,6 +1373,8 @@ class Deck:
             subtitle = ""
         s = e["_slide"]
         m = self._image(e["_where"], image)
+        if ART_VERSION >= 10 and not m and layout == "auto" and self._automatic_cover(e, kicker, subtitle):
+            return
         if layout == "gallery" and self._gallery_cover(e, m, kicker, subtitle):
             return
         if ART_VERSION >= 9 and m and self._catalogue_cover(e, m, kicker, subtitle):
@@ -2505,16 +2594,17 @@ class Deck:
             self._items(e, items, tx, y, tw, bh, sizes=(21, 20, 18))
         self._footer(e)
 
-    def _dated_rows(self, e, events):
-        """Long dates or dense event descriptions read down the page, with the copy aligned across rows."""
+    @staticmethod
+    def _dated_rows(events, message=False):
+        """Measure the row layout before creating a slide so dense timelines can paginate."""
         if len(events) < 2 or not all(len(ev) > 1 and str(ev[1]).strip() for ev in events):
-            return False
+            return None
         dates, copy = [str(ev[0]) for ev in events], [str(ev[1]) for ev in events]
         width = W - 2 * M
         if (len(events) <= 4 and all(text_width(d, 40, True) <= width / len(events) - 0.25 for d in dates)
                 and all(text_height([t], width / len(events) - 0.25, 26) <= 1.4 for t in copy)):
-            return False
-        step = (CONTENT_BOTTOM - CONTENT_TOP) / len(events)
+            return None
+        step = ((5.95 if message else CONTENT_BOTTOM) - CONTENT_TOP) / len(events)
         h = step - 0.12
         scale = ((46, 34), (40, 30), (34, 26), (30, 24), (26, 22), (22, 20), (20, 18), (18, 16))
 
@@ -2532,8 +2622,8 @@ class Deck:
             # Keep every previously valid horizontal timeline. If even its
             # smallest captions overflow, let short rows give space to long
             # ones instead of rejecting an otherwise usable presentation.
-            if all(text_height([t], width / len(events) - .24, 16) <= 2.11 for t in copy):
-                return False
+            if all(text_height([t], width / len(events) - .24, 16) <= (1.76 if message else 2.11) for t in copy):
+                return None
             for dt, pt in scale:
                 dw, tw = widths(dt)
                 required = [max(text_height([d], dw - .1, dt, True), text_height([t], tw - .1, pt))
@@ -2550,37 +2640,59 @@ class Deck:
                     y += height + spare + .12
                 break
             else:
-                return False
+                return None
+        return dates, copy, rows, dw, tw, dt, pt
+
+    def _draw_dated_rows(self, e, geometry):
+        dates, copy, rows, dw, tw, dt, pt = geometry
         for i, (date, text) in enumerate(zip(dates, copy, strict=True)):
             y, h = rows[i]
             self._check_text(e["_where"], "date", date)
             self._check_text(e["_where"], "event", text)
             if i:
-                self._fill(e["_slide"], M, y, width, 0.015, self.c["hair"], e, role="rule")
+                self._fill(e["_slide"], M, y, W - 2 * M, 0.015, self.c["hair"], e, role="rule")
             self._text(e, M, y + 0.06, dw, h, date, (dt,), self.accent_ink, True, anchor="m", role="date")
             self._text(e, M + dw + 0.55, y + 0.06, tw, h, text, (pt,), self.c["ink"], anchor="m", role="event")
-        return True
 
-    def timeline(self, title: str, events: list, kicker: str = "", source=None, notes: str | None = None) -> None:
-        """Consecutive dates on a timeline, up to six dates per page."""
+    def timeline(self, title: str, events: list, kicker: str = "", source=None, notes: str | None = None,
+                 *, message: str = "") -> None:
+        """Consecutive dates, up to six per page. An optional takeaway closes the last page."""
         events = [(x, "") if isinstance(x, str) else tuple(x) for x in events or []]
-        for e, page, _, _ in self._panels("timeline", events, title, notes, source, kicker):
+        rows = None
+
+        def fits(part, last):
+            nonlocal rows
+            rows = self._dated_rows(part, last)
+            if rows:
+                return True
+            width = (W - 2 * M) / len(part)
+            return all(text_height([str(ev[0])], width - .2, 20, True) <= .86 and
+                       (len(ev) < 2 or text_height([str(ev[1])], width - .24, 16) <= (1.76 if last else 2.11))
+                       for ev in part)
+
+        for e, page, _, last in self._panels("timeline", events, title, notes, source, kicker,
+                                             fits=fits if message else None):
             self._kicker(e, kicker)
             self._title(e, title)
-            self._timeline_page(e, page)
+            if not message and ART_VERSION >= 2:
+                rows = self._dated_rows(page)
+            self._distinct(e["_where"], [ev[1] for ev in page if len(ev) > 1])
+            if rows:
+                self._draw_dated_rows(e, rows)
+            else:
+                self._timeline_page(e, page, last and message)
+            self._process_end(e, message if last else "")
+            rows = None
 
-    def _timeline_page(self, e, events):
+    def _timeline_page(self, e, events, message):
         n = max(1, len(events))
         cw = (W - 2 * M) / n
         # Place the line between the first and last dates. With two bare endpoints,
         # give the interval the full width without inventing steps or intermediate events.
         interval = n == 2 and all(len(ev) == 1 or not str(ev[1]).strip() for ev in events)
-        line_y = 4.05
+        shift = .45 if message else 0
+        line_y = 4.05 - shift
         inset = 0.28 if interval else cw / 2
-        self._distinct(e["_where"], [ev[1] for ev in events if len(ev) > 1])
-        if ART_VERSION >= 2 and self._dated_rows(e, events):
-            self._footer(e)
-            return
         date_sizes = (32, 28, 26, 24, 22, 20)
         if ART_VERSION >= 2 and not interval:
             common = next((pt for pt in (72, 62, 52, 44, 38)
@@ -2609,15 +2721,14 @@ class Deck:
                                e, MSO_SHAPE.OVAL, "dot")
             else:
                 date_h = 1.25 if date_sizes[0] > 32 else 0.85
-                self._text(e, x + 0.1, 3.8 - date_h, cw - 0.2, date_h, date, date_sizes,
+                self._text(e, x + 0.1, 3.8 - shift - date_h, cw - 0.2, date_h, date, date_sizes,
                            self.accent_ink, True, align="c", anchor="b", role="date")
                 dot = x + cw / 2
                 self._fill(e["_slide"], dot - 0.14, line_y - 0.115, 0.28, 0.28, self.c["accent"],
                            e, MSO_SHAPE.OVAL, "dot")
             if text.strip():
-                self._text(e, x + 0.12, 4.55, cw - 0.24, 2.1, text, (24, 22, 20, 18, 16),
+                self._text(e, x + 0.12, 4.55 - shift, cw - 0.24, 1.75 if message else 2.1, text, (24, 22, 20, 18, 16),
                            self.c["ink"], align="c", role="event")
-        self._footer(e)
 
     @staticmethod
     def _step_rows(steps, message):

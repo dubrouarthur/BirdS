@@ -1483,6 +1483,8 @@ def created_line(changes: list[dict], made: int, fr: bool) -> str:
     """« Projet créé : 12 fichiers, 769 lignes (index.html, css/theme.css, …) » for a new project's first turn."""
     files = [c for c in changes if c.get("status") != "removed"]
     n, total = len(files), sum(int(c.get("plus") or 0) for c in files)
+    if not n:
+        return ("Aucun fichier conservé dans le projet." if fr else "No files remain in the project.") + _saved(made, fr)
     names = ", ".join(c["path"] for c in files[:CREATED_NAMES])
     more = n - CREATED_NAMES
     if more > 0:
@@ -1649,7 +1651,9 @@ def summary(repo, project: dict, run, lang: str, page: bool = True, checker: boo
         else:
             lines.append("Aucun fichier modifié." if fr else "No file changed.")
     commands = [s for s in getattr(run, "steps", None) or [] if s.tool == "run_shell_command"]
-    if changed or project.get("last_run") or project.get("last_page") or commands:
+    if changed and base is None and head == saved and not interleaved and not ch:
+        lines.append("Aucune page à vérifier dans la version finale." if fr else "No page to verify in the final version.")
+    elif changed or project.get("last_run") or project.get("last_page") or commands:
         lines.extend(verified_lines(project, head, lang, page, checker, commands=commands))
     left = [t["text"] for t in project.get("todos") or [] if t.get("status") != "done"]
     if left:
