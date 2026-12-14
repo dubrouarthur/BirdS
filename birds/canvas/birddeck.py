@@ -47,7 +47,7 @@ from pptx.oxml.ns import nsdecls
 from pptx.util import Emu, Inches, Pt
 
 __all__ = ["Deck", "DeckError", "THEMES", "LAYOUTS"]
-ART_VERSION = 7  # replay older native scripts in their original layout (deckcode._runnable)
+ART_VERSION = 8  # replay older native scripts in their original layout (deckcode._runnable)
 
 # ---------------------------------------------------------------- design tokens
 # Bird's deck palettes, the same values as birds/canvas/tokens.PRESETS[*]["deck"] + ["office"]["CHART"]
@@ -380,7 +380,35 @@ def _chart_table(chart, categories: int) -> None:
     chart._chartSpace.xpath(".//c:plotArea")[0].insert_element_before(node, "c:spPr", "c:extLst")
 
 
-def _ring_labels(chart, width: float, height: float, ink: str) -> None:
+def _slice_colors(colors, count, background):
+    """Keep the original palette, then pick the most distinct remaining Bird colours."""
+    result = list(dict.fromkeys(colors))
+    if count <= len(result):
+        return result
+    pool = sorted({c for theme in THEMES.values() for c in theme["chart"].split(",")
+                   if _contrast(c, background) >= 3})
+
+    def distance(c):
+        rgb = bytes.fromhex(c)
+        return min(sum((a - b) ** 2 for a, b in zip(rgb, bytes.fromhex(old), strict=True)) for old in result)
+
+    while len(result) < count:
+        result.append(max(pool, key=distance))
+    return result
+
+
+def _ring_column(categories, values, decimals, unit):
+    """Reserve a separate column when the hole cannot contain all the small values."""
+    total = sum(values)
+    widths = [text_width(f"{v:,.{decimals}f} {unit}".rstrip(), 14, True) for v in values]
+    if sum(v < 0.06 * total for v in values) <= 4 and max(widths) <= 0.95:
+        return None
+    legend = max(text_width(c, 14) for c in categories)
+    start = W - 2 * M - legend - max(widths) - 0.9  # include the keys and gutter
+    return start, [start + w / 2 for w in widths]
+
+
+def _ring_labels(chart, width: float, height: float, ink: str, side=None) -> None:
     """Keep small amounts live in the centre of a doughnut, keyed to their slices.
 
     Impress ignores OUTSIDE_END for doughnuts. Move only the crowded labels by an
@@ -390,14 +418,30 @@ def _ring_labels(chart, width: float, height: float, ink: str) -> None:
     series = chart.plots[0].series[0]
     values = series.values
     total = sum(values)
-    small = [i for i, value in enumerate(values) if value < 0.06 * total]
-    if not small or len(values) > 6:
+    indices = range(len(values)) if side else [i for i, v in enumerate(values) if v < 0.06 * total]
+    if (ART_VERSION < 8 and len(values) > 6) or not indices:
         return
     radius = 0.34 * height
-    for row, i in enumerate(small):
+    pitch = 0.32
+    if side:
+        # A long stack would run back over the ring. Put live values beside the
+        # plot in legend order, leaving the underlying categories untouched.
+        start, positions = side
+        left = min(0.12, max(0.02, (start - 0.94 * height - 0.4) / width))
+        pitch = 0.256  # 14 pt legend line spacing, in inches
+        radius = 0.94 * height * 0.375
+        area = chart._chartSpace.xpath(".//c:plotArea/c:layout")[0]
+        area.append(parse_xml(
+            f'<c:manualLayout {nsdecls("c")}><c:layoutTarget val="inner"/><c:xMode val="edge"/>'
+            f'<c:yMode val="edge"/><c:x val="{left:.6f}"/><c:y val="0.03"/><c:w val="{.94*height/width:.6f}"/>'
+            '<c:h val="0.94"/></c:manualLayout>'
+        ))
+        centre = left * width + 0.47 * height
+    for row, i in enumerate(indices):
         angle = math.tau * (sum(values[:i]) + values[i] / 2) / total
-        x = -radius * math.sin(angle) / width
-        y = (radius * math.cos(angle) + (row - (len(small) - 1) / 2) * 0.32) / height
+        offset = positions[i] - centre if side else 0
+        x = (offset - radius * math.sin(angle)) / width
+        y = (radius * math.cos(angle) + (row - (len(indices) - 1) / 2) * pitch) / height
         label = series.points[i].data_label
         label.font.color.rgb = _rgb(ink)
         node = label._dLbl
@@ -2158,9 +2202,13 @@ class Deck:
                 ok = False
         wide = kind in ("bar", "pie", "doughnut") and any(text_width(c, 14) > 2.8 for c in cats)
         grid = axis_only = False
+        side = None
         if ok:
             dec = _decimals(ser.values())
             negative = any(v < 0 for vals in ser.values() for v in vals)
+            if ART_VERSION >= 8 and kind == "doughnut" and len(cats) > 6:
+                side = _ring_column(cats, next(iter(ser.values())), dec, unit)
+                wide = wide or side is not None
             if kind in ("column", "line", "stacked", "bar"):
                 table_fits, label_width = _chart_spacing(cats, ser, dec, unit)
                 if kind == "bar":
@@ -2176,6 +2224,10 @@ class Deck:
                     axis_only = not grid
         cw = 7.9 if message and not wide else W - 2 * M
         ch = 3.8 if message and wide else 4.6
+        if side and side[0] < 0.02 * cw + 0.94 * ch + 0.4:
+            self.problems.append(f"{where}: not enough space for the doughnut and its values. "
+                                 "Shorten category names or the unit, or use a bar chart.")
+            ok = False
         if ok:
             num = "#,##0" + ("." + "0" * dec if dec else "")
             fmt = num + (f' "{unit}"' if unit else "")
@@ -2193,7 +2245,7 @@ class Deck:
             self._style_chart(gf.chart, str(kind), fmt, len(ser), grid=grid,
                               negative=negative, axis_fmt=_axis_format(kind, ser, unit) if axis_only else None)
             if kind == "doughnut":
-                _ring_labels(gf.chart, cw, ch, self.c["ink"])
+                _ring_labels(gf.chart, cw, ch, self.c["ink"], side)
             if selected and kind in ("bar", "column") and len(ser) == 1:
                 muted = _legible(self.c["hair"], self.c["bg"], 2.4)
                 for i, point in enumerate(gf.chart.series[0].points):
@@ -2224,6 +2276,8 @@ class Deck:
         chart.font.color.rgb = _rgb(self.c["ink"])
         plot = chart.plots[0]
         if kind in ("pie", "doughnut"):
+            if ART_VERSION >= 8:
+                colors = _slice_colors(colors, len(plot.series[0].values), self.c["bg"])
             chart.has_legend = True
             chart.legend.position = XL_LEGEND_POSITION.RIGHT
             chart.legend.include_in_layout = False
