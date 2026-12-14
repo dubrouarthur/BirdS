@@ -245,6 +245,33 @@ def test_suspended_external_turn_records_one_cumulative_receipt_after_lost_ack(a
     assert month(two)["models"] == []
 
 
+def test_suggestions_without_counts_preserve_the_same_monthly_total_in_chat_and_admin(accounts):
+    uid, _ = accounts
+    previous = ChatMeter(uid, "bird-35b").signed_fields()
+    answer = dict(type="usage", tokens_kind="counted", model_id="bird-35b", prompt_tokens=90000,
+                  completion_tokens=3000, cached_tokens=2300)
+    receipts = []
+
+    def send(name, args):
+        assert name == "bird_cloud_usage" and args["op"] == "record"
+        receipts.append(record(args["p"]))
+        return receipts[-1]
+
+    for _ in range(2):
+        meter = ChatMeter(uid, "bird-35b", previous)
+        meter.observe(answer)
+        meter.observe(dict(answer, tokens_kind="estimated", prompt_tokens=90900, nextsteps={"prompt_tokens": 900}))
+        meter.finish(send, True)
+    assert receipts == [ACCEPTED, ACCEPTED, REPLAYED, REPLAYED]
+    query = "select public.bird_cloud_usage('members', :'page'::jsonb);"
+    admin = json.loads(sql(SERVICE + query, page=json.dumps({"uids": [uid]})))["members"][uid]
+    summary, chat = month(uid), offer(uid)
+    assert chat["incomplete"] is admin["incomplete"] is True
+    assert chat["included_micros"] - chat["remaining_micros"] == admin["amount_micros"] == summary["amount_micros"] == 38880
+    assert summary["models"] == admin["models"] == [dict(id="bird35", measured=1, incomplete=1,
+        prompt_tokens=90000, completion_tokens=3000, amount_micros=38880)]
+
+
 def test_abandoned_turn_without_resume_never_creates_a_token_charge(accounts):
     from birds.harness.imagegen import BUILTIN
 
