@@ -179,8 +179,8 @@ function render() {
   }
   menu.replaceChildren(
     h("p", { class: "sr-only", id: "md-menu-title", text: t("md.menu") }),
-    monthly && h("div", { class: "md-details", id: "md-month" },
-      monthly.label + " · ", h("b", { text: monthly.percent }), monthly.note && " · " + monthly.note),
+    ...(monthly ? [h("div", { class: "md-details", id: "md-month" },
+      monthly.label + " · ", h("b", { text: monthly.percent }), monthly.note && " · " + monthly.note)] : []),
     h("div", { class: "rf-list md-options", role: "menu", "aria-labelledby": "md-menu-title",
       "aria-describedby": monthly ? "md-month" : null },
       !auto && rows.filter(r => !r.disabled).map(r =>
