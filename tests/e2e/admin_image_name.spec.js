@@ -20,7 +20,7 @@ const html = read("admin_images.py").split('PAGE = """')[1].split('"""')[0];
         id: "hf-qwen-image", label: "Qwen-Image (Hugging Face)", model: "Qwen/Qwen-Image-2512",
         model_label: "Qwen-Image-2512", provider: "", key_env: "HF_TOKEN", enabled:true,
         default:true, kind:"hf_providers", license:"Apache-2.0", steps:0, base_url:"https://router.huggingface.co",
-        rate_defaults:{cost_micros:20000, price_micros:120000, edit_cost_micros:30000, edit_price_micros:180000},
+        rate_defaults:{cost_micros:20000, price_micros:50000, edit_cost_micros:30000, edit_price_micros:75000},
       };
       const data = { source:"console", max:12, endpoints:[endpoint], active:endpoint.id,
         kinds:[{ id:endpoint.kind, fr:"Hugging Face", en:"Hugging Face" }] };
@@ -62,10 +62,15 @@ const html = read("admin_images.py").split('PAGE = """')[1].split('"""')[0];
       await open();
       const pricing = clean(await page.locator(".img-prices").innerText());
       assert.match(pricing, mobile ? /TVA 20 %/ : /20% VAT/);
+      assert.match(pricing, mobile ? /tarif automatique de Bird.*2,5 fois/ : /Bird’s automatic rate.*2\.5 times/);
       assert.doesNotMatch(pricing, /minimum|fees|reserve|frais|réserve|5 €|€5/i);
       assert.match(clean(await hints.first().innerText()), mobile ?
-        /Marge brute HT en recharge · 80 % Suggestion pour 60 % de marge · 0,06 crédits/ :
-        /Gross margin on top-ups, excl. VAT · 80% Suggested for a 60% margin · 0.06 credits/);
+        /Marge brute HT en recharge · 52 % Suggestion pour 60 % de marge · 0,06 crédits/ :
+        /Gross margin on top-ups, excl. VAT · 52% Suggested for a 60% margin · 0.06 credits/);
+      assert.match(clean(await hints.last().innerText()), /· 52 ?%.*0[,.]09/);
+      assert.equal(await page.locator("[name=price_micros]").getAttribute("placeholder"), mobile ? "0,05" : "0.05");
+      assert.equal(await page.locator("[name=edit_price_micros]").getAttribute("placeholder"), mobile ? "0,075" : "0.075");
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await page.locator('input[name=steps]').fill("5");
       await save();
       assert.equal(writes[0].model, endpoint.model);

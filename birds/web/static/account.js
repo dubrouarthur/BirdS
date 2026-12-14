@@ -547,7 +547,7 @@ function nudge() {
 
 // Sidebar and panel
 
-/** The sidebar's profile row (app.js, N3): who is here, or whether one can sign in on this deployment. */
+/** Sidebar profile and sign-in state. */
 export const profile = () => ({
   online: online(),
   account: signedIn() ? { name: acc.account.name || "", email: acc.account.email, initials: initials(acc.account) } : null,
@@ -555,9 +555,15 @@ export const profile = () => ({
 export const signOutNow = () => signOut();
 
 let meter;
-const planName = () => accQuota?.plan?.name || t(tierKey(acc.account?.tier));
+const monthly = () => state.health?.monthly_tracking || state.health?.cloud_usage;
+const planName = (p = accQuota?.plan) => {
+  const en = state.prefs.lang === "en";
+  if (monthly() && p?.id === "free" && p.name === "Free") return en ? "Discovery" : "Découverte";
+  if (monthly() && p?.id === "essential" && p.name === "Essentiel" && en) return "Essential";
+  return p?.name || t(tierKey(p?.tier || acc.account?.tier));
+};
 document.addEventListener("bird:account", () => {
-  if (meter || (accountEmail() && (state.health.monthly_tracking || state.health.cloud_usage)))
+  if (meter || (accountEmail() && monthly()))
     (meter ||= import("./monthly-badge.js")).then(m => m.sync(accountEmail(), planName(), openPanel))
       .catch(() => { meter = null; });
 });
@@ -674,14 +680,17 @@ function head(titleKey) {
 function showPlan(box, plan) {
   const label = box.closest("dialog").querySelector(".acct-tier > span");
   if (!label || !["free", "pro"].includes(plan?.tier)) return;
-  const cents = plan.price_cents, en = state.prefs.lang === "en";
+  const annual = monthly() && plan.id === "essential", en = state.prefs.lang === "en";
+  const cents = plan.price_cents;
   label.className = "use-plan";
-  label.replaceChildren(h("strong", { text: plan.name || t(tierKey(plan.tier)) }));
+  label.replaceChildren(h("strong", { text: planName(plan) }));
   if (Number.isSafeInteger(cents) && cents >= 0) {
-    const price = (cents / 100).toLocaleString(en ? "en-GB" : "fr-FR", {
-      style: "currency", currency: "EUR", minimumFractionDigits: cents % 100 ? 2 : 0,
+    const total = annual ? cents * 12 : cents;
+    const price = (total / 100).toLocaleString(en ? "en-GB" : "fr-FR", {
+      style: "currency", currency: "EUR", minimumFractionDigits: total % 100 ? 2 : 0,
     });
-    label.append(h("span", { class: "use-price", text: price + (en ? " / month" : " / mois") }));
+    const period = annual ? (en ? "year" : "an") : (en ? "month" : "mois");
+    label.append(h("span", { class: "use-price", text: price + " / " + period }));
   }
 }
 

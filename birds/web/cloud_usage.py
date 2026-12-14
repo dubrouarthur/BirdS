@@ -101,9 +101,10 @@ class ChatMeter:
     def finish(self, rpc, finished):
         payload = {"uid": self.uid, "model_id": rate_id(self.model), **self.ref}
         if self.images:
-            payload.update(images=self.images, image_unknown=self.unknown, image_cost_micros=self.image_cost)
-            if self.image_amount != 6 * self.image_cost:
-                payload["image_amount_micros"] = self.image_amount
+            # Send the actual debit even for a custom rate matching the historical
+            # 6× default. Only legacy receipts use the database fallback.
+            payload.update(images=self.images, image_unknown=self.unknown, image_cost_micros=self.image_cost,
+                           image_amount_micros=self.image_amount)
         # A signed continuation may already be with the client when its worker
         # is cancelled. An incomplete receipt would consume the continuation's
         # reference and prevent its cumulative token receipt from being recorded.

@@ -158,6 +158,60 @@ class StoredPrice(StrictRecord):
         return {"plans": plans, "models": list(models.values()), "image_model": IMAGE_BRAND}
 
 
+def _image_examples() -> dict[str, int]:
+    """Same 1024 px square and same route as the image meter. No generation or provider request."""
+    from birds.harness import imagegen
+    from birds.web.image_costs import route_cost
+
+    active = imagegen.active()
+    amounts = {}
+    for action, ep in (("images", active), ("edits", imagegen.edit_endpoint(active))):
+        if ep:
+            route = imagegen.ImageRoute.of(ep, is_edit=action == "edits")
+            cost = route_cost(route, 1024, 1024)
+            if cost and cost.amount_micros > 0:
+                amounts[action] = cost.amount_micros
+    return amounts
+
+
+def _offer_quote(price: StoredPrice, offers: list) -> dict | None:
+    """Public examples are alternative uses of one monthly balance, never daily limits."""
+    from . import catalogue_backend
+    from .subscriptions import Limits
+    from .workspace_access import private_capacity
+
+    if not isinstance(offers, list) or len(offers) != len(price.plans):
+        return None
+    accounts = {}
+    for item in offers:
+        if not isinstance(item, dict) or item.get("status") != "active" or not isinstance(item.get("access"), dict):
+            return None
+        account = Limits.model_validate({**item, "messages": 0, "agent": 0})
+        accounts[account.id] = account
+    quote = price.public_quote()
+    inactive = {m.id for m in price.models if m.enabled and m.id.startswith("ext-")
+                and not catalogue_backend.ready(m.model_dump(exclude_none=True))}
+    quote["models"] = [row for row in quote["models"] if row["id"] not in inactive]
+    images = _image_examples()
+    for plan, row in zip(price.plans, quote["plans"], strict=True):
+        account = accounts.get(plan.id)
+        if (not account or not account.access.chat or account.tier == "anon"
+                or account.price_cents != plan.price_cents):
+            return None  # Never advertise a different price from the account.
+        allowance = plan.credit_cents * 10_000
+        # A fixed reference workload on Bird35B, without cache. Use the more expensive
+        # eligible route when an admin has configured different provider prices.
+        costs = [20_000 * rate.input_micros + 2_000 * rate.output_micros for rate in price.models
+                 if rate.id in _BASE_ROUTES and rate.available_to(plan.id)]
+        if not costs:
+            return None
+        examples = {"reports": allowance * 1_000_000 // max(costs)}
+        if plan.price_cents and account.access.images != 0:
+            examples.update({key: allowance // amount for key, amount in images.items() if amount <= allowance})
+        row.update(workspaces=private_capacity(account), examples=examples)
+    return quote
+
+
 def _with_plan_models(price: dict, plan_id: PlanID, selected: set[str]) -> StoredPrice | None:
     """Apply one column of the access matrix to a validated, request-local admin snapshot."""
     ids = [key for key, _ in _LAYOUT]
@@ -324,7 +378,12 @@ def register(app, *, gate, rpc, api_error, audit, configured, metering=False):
         change = edit.model_dump(exclude_none=True) if edit is not None else {}
         if edit is not None and edit.published and metering and configured and _drops_selected_provider(app, edit):
             raise api_error(422, "missing_provider_rate", "Keep a rate for the selected Bird35B provider.")
-        result = rpc("bird_cloud_pricing", {"op": op, "p": change}, **({"timeout": 1.5} if op == "public" else {}))
+        if op == "public" and metering:
+            result = rpc("bird_offer_snapshot", {}, timeout=1.5)
+            if result == {"ok": False, "code": "conflict"}:
+                result = rpc("bird_offer_snapshot", {}, timeout=1.5)
+        else:
+            result = rpc("bird_cloud_pricing", {"op": op, "p": change}, **({"timeout": 1.5} if op == "public" else {}))
         if not isinstance(result, dict) or result.get("ok") is not True:
             if edit is not None and isinstance(result, dict):
                 if result.get("code") == "conflict":
@@ -341,7 +400,11 @@ def register(app, *, gate, rpc, api_error, audit, configured, metering=False):
         if op == "public":
             if not price.published:
                 return {"ok": True, "pricing": None}
-            return {"ok": True, "pricing": price.public_quote()}
+            try:
+                quote = _offer_quote(price, result.get("offers")) if metering else price.public_quote()
+            except ValidationError:
+                raise api_error(503, "unavailable", "could not verify subscription terms") from None
+            return {"ok": True, "pricing": quote}
         saved = price.model_dump(exclude_none=True)
         if edit is not None and saved != {**change, "version": edit.version + 1}:
             raise api_error(503, "unavailable", "could not verify pricing update")

@@ -319,7 +319,7 @@ def test_advisory_image_rates_are_admin_only_read_only_and_operation_specific(en
         return {"endpoints": deepcopy(rows)}
 
     c.app.state.image_endpoints.attach(store)
-    default = [dict(cost_micros=20_000, price_micros=120_000), dict(cost_micros=30_000, price_micros=180_000)]
+    default = [dict(cost_micros=20_000, price_micros=50_000), dict(cost_micros=30_000, price_micros=75_000)]
     assert c.get(ADMIN).json()["image_rates"] == default
     assert rows == [ig.BUILTIN.public()]
     rows[0].update(cost_micros=40_000, price_micros=1)
@@ -341,3 +341,42 @@ def test_advisory_image_rates_are_admin_only_read_only_and_operation_specific(en
     assert response.status_code == 200 and response.json()["image_rates"] is None
     assert response.json()["pricing"] == db.price and "backend details" not in response.text
     assert all(call == ("bird_image_endpoints", {"op": "get", "value": None}) for call in calls)
+
+
+def test_public_examples_follow_account_rights_and_share_one_monthly_allowance(monkeypatch):
+    from birds.web import cloud_pricing
+
+    offers = [dict(id=p["id"], status="active", name=p["id"], tier="pro" if p["price_cents"] else "free",
+                   price_cents=p["price_cents"], access={}) for p in INITIAL["plans"]]
+    offers[1]["access"] = dict(images=0, sandbox=False)
+    offers[2]["access"] = dict(sandbox_limit=3)
+    db = QuoteDB()
+    db.price.update(published=True)
+    db.price["models"][0]["output_micros"] = 900000
+    original = db.rpc
+    snapshots = []
+
+    def read(name, args):
+        if name == "bird_offer_snapshot":
+            snapshots.append(args)
+            if len(snapshots) == 1:
+                return httpx.Response(200, json={"ok": False, "code": "conflict"})
+            return httpx.Response(200, json={"ok": True, "pricing": db.price, "offers": offers})
+        return original(name, args)
+
+    db.rpc = read
+    monkeypatch.setattr(cloud_pricing, "_image_examples", lambda: {"images": 50000, "edits": 75000})
+    app, _ = make(db, admin_code=CODE, accounts=True, monthly_tracking=True)
+    with TestClient(app) as client:
+        result = client.get(PUBLIC)
+        assert result.status_code == 200 and len(snapshots) == 2
+        plans = result.json()["pricing"]["plans"]
+        assert [p["workspaces"] for p in plans] == [0, 0, 3, 4, 6]
+        assert plans[0]["examples"] == {"reports": 7}
+        assert plans[1]["examples"] == {"reports": 47}
+        assert plans[2]["examples"] == {"reports": 240, "images": 43, "edits": 28}
+        assert all(word not in result.text for word in ("micros", "credit_cents", "tier", "access", "offers"))
+        offers[2]["price_cents"] += 1
+        assert client.get(PUBLIC).json()["pricing"] is None
+        offers.pop()
+        assert client.get(PUBLIC).json()["pricing"] is None

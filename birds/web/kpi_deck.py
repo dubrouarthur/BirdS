@@ -1,0 +1,314 @@
+"""Render a validated KPI snapshot as native, editable 16:9 slides. No original file is attached."""
+from __future__ import annotations
+
+import re
+from decimal import ROUND_HALF_UP, Decimal
+from io import BytesIO
+
+from pptx import Presentation
+from pptx.chart.data import CategoryChartData
+from pptx.dml.color import RGBColor
+from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION, XL_TICK_LABEL_POSITION
+from pptx.enum.shapes import MSO_SHAPE
+from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
+from pptx.util import Inches, Pt
+from xlsxwriter import Workbook
+
+from birds.canvas.birddeck import text_width
+
+W, H, M = 40 / 3, 7.5, 0.55
+PAPER, PINE, TEAL, SUN, MINT, MUTED = "FBFAF4", "12483E", "17806D", "F8CE71", "C6E8DC", "435F59"
+_INVALID = re.compile(r"[\x00-\x08\x0b-\x1f\ud800-\udfff\ufffe\uffff]")
+
+
+def _clean(value):
+    return " ".join(_INVALID.sub(" ", str(value)).split())
+
+
+def _fit(text, width, pt, bold=False, floor=11):
+    """Prefer shrinking over shortening. Full source labels also go in the notes."""
+    width *= 0.95
+    measured = text_width(text, pt, bold)
+    if measured <= width:
+        return text, pt
+    pt = max(floor, int(pt * width / measured))
+    if text_width(text, pt, bold) <= width:
+        return text, pt
+    lo, hi = 0, len(text)
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        if text_width(text[:mid] + "…", pt, bold) < width:
+            lo = mid
+        else:
+            hi = mid
+    return text[:lo].rstrip() + "…", pt
+
+
+class _Data(CategoryChartData):
+    @property
+    def xlsx_blob(self):
+        # Preserve Sheet1 references. Never allow user text to become an XLSX formula,
+        # array formula or external hyperlink through automatic type detection.
+        buffer = BytesIO()
+        with Workbook(buffer, {"in_memory": True}) as book:
+            sheet = book.add_worksheet("Sheet1")
+            sheet.set_column(0, len(self), 24)
+            for row, category in enumerate(self.categories, 1):
+                sheet.write_string(row, 0, category.label)
+            for col, series in enumerate(self, 1):
+                sheet.write_string(0, col, series.name)
+                for row, value in enumerate(series.values, 1):
+                    sheet.write_number(row, col, value)
+        return buffer.getvalue()
+
+
+def _line(frame, text, width, size, color, *, bold=False, right=False):
+    frame.word_wrap = False
+    frame.vertical_anchor = MSO_ANCHOR.MIDDLE
+    text, pt = _fit(text, width, size, bold)
+    frame.text = text
+    p = frame.paragraphs[0]
+    p.alignment = PP_ALIGN.RIGHT if right else PP_ALIGN.LEFT
+    p.space_before = p.space_after = Pt(0)
+    p.font.name, p.font.size, p.font.bold = "Arial", Pt(pt), bold
+    p.font.color.rgb = RGBColor.from_string(color)
+
+
+def _text(slide, x, y, width, height, text, *args, **kwargs):
+    frame = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(width), Inches(height)).text_frame
+    frame.auto_size = MSO_AUTO_SIZE.NONE
+    frame.margin_top = frame.margin_bottom = frame.margin_left = frame.margin_right = 0
+    _line(frame, text, width, *args, **kwargs)
+
+
+def _rect(slide, x, y, w, h, color):
+    box = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(x), Inches(y), Inches(w), Inches(h))
+    box.fill.solid()
+    box.fill.fore_color.rgb = RGBColor.from_string(color)
+    box.line.fill.background()
+    box.shadow.inherit = False
+
+
+def _plot(slide, labels, series):
+    data = _Data()
+    data.categories = labels
+    for name, values in series:
+        data.add_series(name, values)
+    chart = slide.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, Inches(M - 0.1), Inches(2.96),
+                                   Inches(W - 2 * M + 0.2), Inches(4.12), data).chart
+    chart.has_title = False
+    chart.font.name = "Arial"
+    chart.font.size = Pt(12)
+    chart.font.color.rgb = RGBColor.from_string(MUTED)
+    chart.has_legend = len(series) > 1
+    if chart.has_legend:
+        chart.legend.position = XL_LEGEND_POSITION.TOP
+        chart.legend.include_in_layout = False
+    chart.plots[0].gap_width = 85 if len(labels) >= 4 else 200
+    for item, color in zip(chart.series, (TEAL, "D6993A"), strict=False):
+        item.invert_if_negative = False
+        item.format.fill.solid()
+        item.format.fill.fore_color.rgb = RGBColor.from_string(color)
+        item.format.line.fill.background()
+    chart.category_axis.tick_label_position = XL_TICK_LABEL_POSITION.LOW
+    chart.category_axis.format.line.color.rgb = RGBColor.from_string("BFD4CB")
+    axis = chart.value_axis
+    axis.has_major_gridlines = True
+    axis.major_gridlines.format.line.color.rgb = RGBColor.from_string("DCE5DF")
+    peak = max(abs(v) for _, values in series for v in values)
+    fmt = "0.0E+00" if peak >= 10**9 or 0 < peak < 0.1 else "#,##0" if peak >= 100 else "0.00"
+    axis.tick_labels.number_format = fmt
+    axis.tick_labels.number_format_is_linked = False
+
+
+def _table(slide, rows, *, top=1.56):
+    n = len(rows)
+    width = W - 2 * M
+    table = slide.shapes.add_table(n, len(rows[0]), Inches(M), Inches(top),
+                                   Inches(width), Inches(min(5.38, H - M - top, 0.72 * n))).table
+    table.first_row, table.horz_banding = False, False
+    number_width = min(2.25, (width - 3.5) / (len(rows[0]) - 1))
+    table.columns[0].width = Inches(width - (len(rows[0]) - 1) * number_width)
+    for col in range(1, len(rows[0])):
+        table.columns[col].width = Inches(number_width)
+    for r, row in enumerate(rows):
+        for c, value in enumerate(row):
+            cell = table.cell(r, c)
+            cell.fill.solid()
+            cell.fill.fore_color.rgb = RGBColor.from_string(PINE if not r else "E7F1EB" if r % 2 else "F5F5EF")
+            cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+            cell.margin_left = cell.margin_right = Inches(.11)
+            cell.margin_top = cell.margin_bottom = 0
+            _line(cell.text_frame, value, table.columns[c].width.inches - .22, 13 if not r else 14,
+                  PAPER if not r else PINE, bold=not r or c == 1, right=bool(c))
+
+
+def _metrics(slide, metrics):
+    for i, (name, amount, sub) in enumerate(metrics):
+        x = M + i * (4.18 if len(metrics) == 3 else 6.27)
+        _text(slide, x, 1.23, 3.8, .32, name, 15, MINT)
+        _text(slide, x, 1.55, 3.87, .70, amount, 37, SUN if i == 2 else "FFFFFF", bold=True)
+        if sub:
+            _text(slide, x, 2.30, 3.8, .29, sub, 12, MINT)
+
+
+def _variances(data):
+    """Only compare positive targets. Work per group, not per source row or summed ratios."""
+    items = data["items"]
+    if data["total_target"] is None or any(item["target"] <= 0 for item in items):
+        return []
+    return [(Decimal(str(item["value"])) - Decimal(str(item["target"])), item) for item in items]
+
+
+def _review(slide, data, changes, number, percent, en):
+    def signed(v):
+        return ("+" if v > 0 else "") + number(v)
+
+    def count(n):
+        month = data["group"].casefold() in ("mois", "month")
+        if en:
+            noun = ("month" if month else "group") + ("s" if len(changes) != 1 else "")
+            return f"{n} of {len(changes)} {noun}"
+        noun = "mois" if month else "groupe" + ("s" if n != 1 else "")
+        return f"{n} {noun} sur {len(changes)}"
+
+    below = [(delta, row) for delta, row in changes if delta < 0]
+    above = [(delta, row) for delta, row in changes if delta > 0]
+    missing = -sum(d for d, _ in below)
+    excess = sum(d for d, _ in above)
+    net = Decimal(str(data["total"])) - Decimal(str(data["total_target"]))
+    _metrics(slide, [
+        ("Total shortfall" if en else "Manque cumulé", number(missing), count(len(below))),
+        ("Total excess" if en else "Dépassements cumulés", number(excess), count(len(above))),
+        ("Net variance" if en else "Écart net", signed(net),
+         number(data["total"]) + " − " + number(data["total_target"])),
+    ])
+    if below:
+        heading = "Largest shortfalls" if en else "Principaux écarts négatifs"
+        share = "Share of shortfall" if en else "Part du manque"
+    else:
+        heading = "Largest amounts above target" if en else "Principaux écarts positifs"
+        share = "Share of excess" if en else "Part de l’excédent"
+    _text(slide, M, 3.04, W - 2 * M, .44, heading, 20, PINE, bold=True)
+    rows = [[_clean(data[k]) for k in ("group", "value", "target")] + ["Variance" if en else "Écart", share]]
+    # Ranking is stable on ties. The headline figures and denominators include *all* groups.
+    ranked = sorted(below or above, key=lambda pair: abs(pair[0]), reverse=True)
+    for delta, item in ranked[:5]:
+        rows.append([_clean(item["label"]), number(item["value"]), number(item["target"]),
+                     signed(delta), percent(abs(delta), missing if below else excess)])
+    _table(slide, rows, top=3.74)
+
+
+def deck(data: dict, *, lang: str = "fr") -> bytes:
+    """Project the same aggregates as the interactive view. Ratios are weighted, never row means."""
+    en = lang == "en"
+    items = data["items"]
+    if not 1 <= len(items) <= 24:
+        raise ValueError("Expected 1–24 groups")
+    labels = [_clean(item["label"]) for item in items]
+    value, group = _clean(data["value"]), _clean(data["group"])
+    total = Decimal(str(data["total"]))
+    cost, target = data["total_cost"], data["total_target"]
+
+    def number(v, places=6):
+        v = Decimal(str(v))
+        if v and v.adjusted() < -places:
+            out = f"{v:.3E}"
+        else:
+            out = f"{v.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP):,.{places}f}".rstrip("0").rstrip(".")
+            if len(out) > 14:
+                out = f"{v:.5E}"
+        return out if en else out.replace(",", "\u00a0").replace(".", ",")
+
+    def percent(v, base):
+        if base <= 0:
+            return "—"
+        return number(Decimal(str(v)) * 100 / Decimal(str(base)), 1) + ("%" if en else "\u00a0%")
+
+    unit = ("row" if en else "ligne") + ("s" if data["rows"] != 1 else "")
+    metrics = [(value, number(total), f"Total   ·   {data['rows']} {unit}")]
+    if cost is not None:
+        profit = total - Decimal(str(cost))
+        label = ("Gross margin" if en else "Taux de marge brute") if total > 0 else ("Gross profit" if en else "Marge brute")
+        metrics.append((label, percent(profit, total) if total > 0 else number(profit),
+                        _clean(data["cost"]) + "   ·   " + number(cost)))
+    elif len(items) > 1:
+        metrics.append(("Group average" if en else "Moyenne par groupe", number(total / len(items)), ""))
+    if target is not None:
+        label = "Target attainment" if en else "Atteinte de l’objectif"
+        goal = _clean(data["target"])
+        metrics.append((label, percent(total, target), goal + "   ·   " + number(target)) if target > 0 else
+                       (goal, number(target), "Total"))
+    elif len(items) > 1:
+        peak = max(items, key=lambda item: item["value"])
+        metrics.append(("Maximum", number(peak["value"]), _clean(peak["label"])))
+    if len(metrics) < 3:
+        metrics.append((group, labels[0], ""))
+
+    prs = Presentation()
+    prs.slide_width, prs.slide_height = Inches(W), Inches(H)
+    prs.core_properties.author = "Bird"
+    title = value + (" by " if en else " par ") + (group if group.isupper() else group[:1].lower() + group[1:])
+    keys = ["value", *(["cost"] if cost is not None else []), *(["target"] if target is not None else [])]
+    label_width = 10.9 / len(items)
+    indexed = any(text_width(label, 12) > label_width * .87 for label in labels)
+    ids = [f"{i:02}" for i in range(1, len(items) + 1)]
+    names = [_clean(data[k]) for k in keys]
+    notes = [title, "   /   ".join([group, *names])]
+    notes.extend("   /   ".join([idx, label, *(str(item[k]) for k in keys)])
+                 for idx, label, item in zip(ids, labels, items, strict=True))
+    if cost is not None:
+        notes.append("Gross margin = (value − costs) / value." if en else "Marge brute en % = (valeur − coûts) / valeur.")
+    if target is not None:
+        notes.append("Attainment = value / target." if en else "Atteinte = valeur / objectif.")
+    notes.append("Totals use the imported data. Changing the chart does not update the text or tables." if en else
+                 "Les totaux reprennent les données importées. Modifier le graphique ne met pas à jour le texte ni les tableaux.")
+    notes.extend(_clean(w) for w in data.get("warnings", ()))
+    changes = _variances(data)
+    review = any(delta for delta, _ in changes)
+    pages = 1 + (len(items) + 7) // 8 + int(review)
+
+    def new(heading, overview=False):
+        slide = prs.slides.add_slide(prs.slide_layouts[6])
+        slide.background.fill.solid()
+        slide.background.fill.fore_color.rgb = RGBColor.from_string(PAPER)
+        slide.notes_slide.notes_text_frame.text = "\n".join(notes)
+        if overview:
+            _rect(slide, 0, 0, W, 2.79, PINE)
+        _text(slide, M, .24, W - 2 * M - 1.5, .65, heading, 30, PAPER if overview else PINE, bold=True)
+        _text(slide, W - M - 1.4, .37, 1.4, .35, f"{len(prs.slides):02}  /  {pages:02}",
+              12, MINT if overview else MUTED, right=True)
+        _rect(slide, M, 1.07, W - 2 * M, .013, "518477" if overview else "BBCDC5")
+        return slide
+
+    slide = new(title, overview=True)
+    _metrics(slide, metrics)
+    series = [(_fit(value, 4.6, 12)[0], [item["value"] for item in items])]
+    if target is not None:
+        series.append((_fit(names[-1], 4.6, 12)[0], [item["target"] for item in items]))
+    _plot(slide, ids if indexed else labels, series)
+    if indexed:
+        _text(slide, M, 7.04, W - 2 * M, .28,
+              "See the next slides for group names." if en else "Les numéros renvoient au détail par groupe.", 11, MUTED)
+
+    for start in range(0, len(items), 8):
+        slide = new("Breakdown by group" if en else "Détail par groupe")
+        rows = [[group, *names]]
+        if target is not None:
+            rows[0].append("Attainment" if en else "Atteinte")
+        if cost is not None:
+            rows[0].append("Margin rate" if en else "Taux de marge")
+        for i, item in enumerate(items[start:start + 8], start):
+            row = [f"{ids[i]}   {labels[i]}" if indexed else labels[i], *(number(item[k]) for k in keys)]
+            if target is not None:
+                row.append(percent(item["value"], item["target"]))
+            if cost is not None:
+                row.append(percent(Decimal(str(item["value"])) - Decimal(str(item["cost"])), item["value"]))
+            rows.append(row)
+        _table(slide, rows)
+    if review:
+        slide = new("Variance review" if en else "Revue des écarts", overview=True)
+        _review(slide, data, changes, number, percent, en)
+    output = BytesIO()
+    prs.save(output)
+    return output.getvalue()

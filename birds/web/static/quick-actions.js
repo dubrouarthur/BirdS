@@ -84,6 +84,7 @@ export const ACTIONS = [
     aliases: ["graph", "graphique"],
     starter: true,
   },
+  { key: "kpi", icon: "dashboard", cmd: "kpi", aliases: ["dashboard", "indicateurs"] },
   { key: "code", icon: "terminal", cmd: "code", aliases: ["python", "script"] },
   {
     key: "cr",

@@ -1686,8 +1686,22 @@ function showSettingsAt(hash) {
   else engine().then(go, needEngine);
 }
 let studioRoute = ""; // Bird AI Studio: the workspace of one agent (#studio/agent/<id>), or a new one (#studio/new)
+async function openKpi(doc) {
+  try {
+    const kpi = await import("./kpi.js");
+    const file = doc && new File([doc.encoding === "base64" ? b64ToBytes(doc.content) : doc.content], doc.name);
+    kpi.openKpi(file);
+  } catch {
+    toast(t("lazy.failed"), "error");
+  }
+}
 function openFromHash() {
   let hash = location.hash;
+  if (hash === "#kpi") {
+    setHash("", null);
+    openKpi();
+    return true;
+  }
   if (/^#studio\/(new|agent\/[A-Za-z0-9_-]{6,64})$/.test(hash)) {
     studioRoute = hash.slice(8);
     hash = "#studio";
@@ -2471,6 +2485,10 @@ function drawAttachments(box) {
               status: { kind: "ok", text: t("att.ready") },
             },
           ),
+          doc.content && /\.(csv|xlsx)$/i.test(doc.name) && h("button", {
+            type: "button", class: "btn btn-quiet att-kpi", "aria-haspopup": "dialog",
+            "aria-label": t("qa.kpi") + " · " + doc.name, onclick: () => openKpi(doc),
+          }, icon("dashboard"), t("qa.kpi")),
         ),
       ),
     ),
@@ -2680,6 +2698,8 @@ async function attachBatch(files, here) {
 // quick actions: the one catalogue (quick-actions.js) behind « / », « + Outils » and the starter cards
 let slashIndex = 0;
 let slashBrowse = false; // « + Outils » (or « Plus d'outils »): the whole list, whatever is typed
+const kpiFiles = () => (state.conv?.attachments || []).filter(doc =>
+  !doc.lost && doc.content && /\.(csv|xlsx)$/i.test(doc.name));
 const withDoc = () => (state.conv?.attachments || []).length > 0;
 const docNames = () => (state.conv?.attachments || []).map((a) => a.name);
 // the files at hand before the first message: the documents and the pictures waiting in the composer. What Bird
@@ -2705,6 +2725,8 @@ function slashMatches() {
   // with no word typed (« + Outils », « / » alone) the list opens on five kept requests, « Tout voir » for the rest
   const shown = !q && !slashAllMine && top.length > SLASH_MINE ? [...top.slice(0, SLASH_MINE).map(row), { key: "req-all", more: top.length - SLASH_MINE }] : top.map(row);
   const actions = qa.slashList(q, t, docOpts());
+  if (withDoc() && qa.slashList(q, t).some(a => a.key === "kpi") && kpiFiles().length)
+    actions.push(qa.byKey("kpi"));
   return [...shown, ...(slashBrowse && CU && !withDoc() ? CU.browseTools(actions) : actions), ...after.map(row)];
 }
 const SLASH_MINE = 5;
@@ -2852,6 +2874,15 @@ function pickSlash(key) {
     return input().focus();
   }
   slashBrowse = false;
+  if (key === "kpi") {
+    if (/^\/[^\s]*$/.test(input().value)) {
+      input().value = "";
+      autosize();
+    }
+    updateSlash();
+    const files = kpiFiles();
+    return openKpi(files.length === 1 ? files[0] : null);
+  }
   if (String(key).startsWith("req-")) return useRequest(am.loadRequests().find((r) => `req-${r.id}` === key));
   const el = input();
   const tpl = qa.template(key, t, {
@@ -5801,6 +5832,12 @@ function bind() {
   });
   for (const id of ["nav-connectors", "plus-connectors"]) $(id).prepend(icon("connect_mcp"));
   $("nav-office").prepend(icon("make_document"));
+  $("nav-kpi").prepend(icon("dashboard"));
+  $("nav-kpi").onclick = () => {
+    closeDrawer();
+    if (isNarrow()) $("btn-menu").focus();
+    openKpi();
+  };
   $("nav-office").onclick = () => { closeDrawer(); showOffice(); };
   $("nav-connectors").addEventListener("click", () => {
     closeDrawer();

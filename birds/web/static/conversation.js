@@ -99,12 +99,13 @@ export function inlineEditor(text, { onSend, onCancel, note }) {
       sendBtn,
     ),
   );
-  window.setTimeout(() => {
+  area.setSelectionRange(text.length, text.length);
+  queueMicrotask(() => {
+    if (!area.isConnected) return;
     fit();
     sync();
-    area.focus();
-    area.setSelectionRange(area.value.length, area.value.length);
-  }, 0);
+    if (!box.contains(document.activeElement)) area.focus();
+  });
   return box;
 }
 

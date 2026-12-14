@@ -663,7 +663,7 @@ Utilisez BirdAgent dans le chat, sans installation. Bird assure l’hébergement
 
 Gardez le même moteur sur vos serveurs, avec Bird ou un autre modèle compatible.
 
-Le client Python en ligne de commande se connecte à vLLM, Ollama ou à un serveur compatible OpenAI. Il crée et modifie des fichiers Word, Excel et PowerPoint locaux. Cette version compacte n’inclut ni l’Atelier ni le navigateur de l’agent.
+Le client Python en ligne de commande se connecte à vLLM, Ollama ou à un serveur compatible OpenAI. Il crée et modifie des documents, des tableurs et des présentations en local. Cette version compacte n’inclut ni l’Atelier ni le navigateur de l’agent.
 
 ### Tarifs BirdCloud
 
@@ -697,7 +697,7 @@ Use BirdAgent in chat. We handle hosting and there’s nothing to install.
 
 Run the same engine on your own servers with Bird or another compatible model.
 
-The Python command-line client connects to vLLM, Ollama or an OpenAI-compatible server. It creates and edits local Word, Excel and PowerPoint files. The compact client does not include the Workshop or the agent’s browser.
+The Python command-line client connects to vLLM, Ollama or an OpenAI-compatible server. It creates and edits local documents, spreadsheets and presentations. The compact client does not include the Workshop or the agent’s browser.
 
 ### BirdCloud pricing
 

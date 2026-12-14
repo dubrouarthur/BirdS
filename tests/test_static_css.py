@@ -90,6 +90,10 @@ def _component_classes(a: str, b: str) -> set[str]:
     if pair <= native | {"delivery", "app"}:
         shared.update(("btn-icon", "btn-small", "btn-primary"))
     for left, right, classes in [
+        # The meter reflows its host sidebar/header when present. Cloud options
+        # are mounted inside the existing web-access form on small screens.
+        ("app", "monthly-badge", "side-foot side-avatar side-profile-caret side-open top is-page is-empty is-page-name"),
+        ("env-cloud", "env-settings", "sp-web-project sp-web-error"),
         ("app", "delivery", "file-card file-slides card-head card-preview card-title card-meta card-icon card-name"),
         ("app", "canvas", "cv-open"),
         ("app", "workbook", "c2-head"),

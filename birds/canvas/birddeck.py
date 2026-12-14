@@ -492,6 +492,12 @@ def _ring_labels(chart, width: float, height: float, ink: str, side=None) -> Non
         flag.set("val", "0")
 
 
+def _amount_columns(rows, ncol):
+    """Align monetary and numeric values only when the whole column is quantitative."""
+    amount = re.compile(r"[+−–-]?\s*(?:[$£€]\s*)?\d[ \u00a0\u202f\d.,]*(?:[%€$£]|[kKMGT]?(?:€|Wh?|g)|EUR|USD|GBP)?")
+    return {j for j in range(1, ncol) if rows and all(amount.fullmatch(r[j].strip()) for r in rows)}
+
+
 def _cell_rules(cell, row, palette):
     """Override the Office table style's heavy white grid, especially visible on dark slides."""
     props = cell._tc.get_or_add_tcPr()
@@ -2225,7 +2231,8 @@ class Deck:
         # columns. Measure the actual bold header as well as each body row.
         weights = [1.25 if j == 0 and first_bold else 1.0 for j in range(ncol)]
         regular = [w * k / sum(weights) for k in weights]
-        demand = [max(text_width(row[j], 16, i == 0 or (j == 0 and first_bold)) for i, row in enumerate(grid))
+        demand = [max(text_width(line, 16, i == 0 or (j == 0 and first_bold))
+                      for i, row in enumerate(grid) for line in row[j].split("\n"))
                   for j in range(ncol)]
         adaptive = [1.0 + (w - ncol) * k / sum(demand) for k in demand] if any(demand) and ncol < w else regular
 
@@ -2241,11 +2248,50 @@ class Deck:
                                  for j, (cell, cw) in enumerate(zip(row, widths, strict=True))) + 2 * pad)
                     for i, row in enumerate(grid)]
 
+        numeric = _amount_columns(rows, ncol) if ART_VERSION >= 9 and not first_bold else set()
+        fallback = None
         for size in ((24, 22) if compare else ()) + (20, 18, 16, 15, 14):
             row_h, cws = min(((heights(widths, size), widths) for widths in choices),
                              key=lambda pair: sum(pair[0]))
-            if sum(row_h) <= h:
+            if not numeric:
+                if sum(row_h) <= h:
+                    break
+                continue
+            # A tall neighbouring cell can mask a currency symbol or a minus sign
+            # wrapping onto a line of its own. Reserve the entire amount, allowing
+            # a few points for differences between Office and Pillow font metrics.
+            required = {j: max(text_width(line, size) for r in rows for line in r[j].split("\n")) + 2 * pad + .06
+                        for j in numeric}
+            if all(cws[j] >= width for j, width in required.items()):
+                if sum(row_h) <= h:
+                    break
+                continue
+            if fallback is None and sum(row_h) <= h:
+                fallback = pad, compare, size, row_h, cws
+            # Protect the longest word in each heading and text column as well.
+            # Give the leftover width to columns in proportion to their unmet needs.
+            widths = []
+            for j in range(ncol):
+                word = max((text_width(token, size, i == 0) for i, row in enumerate(grid)
+                            for token in row[j].split()), default=0)
+                widths.append(max(1.0, required.get(j, 0), word + 2 * pad + .06))
+            free = w - sum(widths)
+            if free < 0:
+                continue
+            weights = [max(0, length * size / 16 + 2 * pad - width)
+                       for length, width in zip(demand, widths, strict=True)]
+            total = sum(weights)
+            widths = [width + free * (weight / total if total else 1 / ncol)
+                      for width, weight in zip(widths, weights, strict=True)]
+            measured = heights(widths, size)
+            if sum(measured) <= h:
+                row_h, cws = measured, widths
                 break
+        else:
+            # If no size keeps every number together, preserve the original
+            # fitting layout. Pagination still handles a grid that's too tall.
+            if fallback:
+                return fallback
         return pad, compare, size, row_h, cws
 
     def _table(self, e, header, rows, x, y, w, h, first_bold=True, highlight=None, geometry=None, heat=None):
@@ -2293,10 +2339,7 @@ class Deck:
             tbl.columns[j].width = Inches(cw)
         for i, rh in enumerate(row_h):
             tbl.rows[i].height = Inches(rh)
-        # Compare amounts by their least significant digits. Keep a mixed text column left aligned.
-        amount = re.compile(r"[+−–-]?\s*(?:[$£€]\s*)?\d[ \u00a0\u202f\d.,]*(?:[%€$£]|[kKMGT]?(?:€|Wh?|g)|EUR|USD|GBP)?")
-        numeric = {j for j in range(1, ncol)
-                   if rows and all(amount.fullmatch(r[j].strip()) for r in rows)}
+        numeric = _amount_columns(rows, ncol)
         if compare:
             # One continuous header. Colour the criteria, never imply a winning option.
             band = _blend(self.c["dark"], self.c["accent"], 0.28)
@@ -2318,24 +2361,29 @@ class Deck:
                     cell.fill.fore_color.rgb = _rgb(self.c["tint"] if i % 2 == 0 else self.c["bg"])
                 tf = cell.text_frame
                 tf.word_wrap = True
-                p = tf.paragraphs[0]
-                p.text = ""
-                p.alignment = PP_ALIGN.RIGHT if j in numeric else PP_ALIGN.LEFT
-                run = p.add_run()
-                run.text = str(val)
-                f = run.font
-                f.name, f.size = FONT, Pt(header_pt if not i else size)
-                f.bold = i == 0 or (j == 0 and first_bold)
+                align = PP_ALIGN.RIGHT if j in numeric else PP_ALIGN.LEFT
                 header_ink = self.accent_ink if j != highlight else _ink_on(self.c["accent"])
                 if compare:
                     header_ink = band_ink if j else self.c["head"]
-                f.color.rgb = _rgb(header_ink if i == 0 else self.c["head"] if j == 0 else self.c["ink"])
+                ink = header_ink if i == 0 else self.c["head"] if j == 0 else self.c["ink"]
                 if heat and j:
-                    p.alignment = PP_ALIGN.CENTER
+                    align = PP_ALIGN.CENTER
                     if i:
                         fill = heat[i - 1][j - 1]
                         cell.fill.fore_color.rgb = _rgb(fill)
-                        f.color.rgb = _rgb(_ink_on(fill))
+                        ink = _ink_on(fill)
+                for k, line in enumerate(val.split("\n")):
+                    p = tf.add_paragraph() if k else tf.paragraphs[0]
+                    p.alignment = align
+                    if "\n" in val:
+                        p.space_before = p.space_after = Pt(0)
+                        p.font.size = Pt(header_pt if not i else size)
+                    run = p.add_run()
+                    run.text = line
+                    f = run.font
+                    f.name, f.size = FONT, Pt(header_pt if not i else size)
+                    f.bold = i == 0 or (j == 0 and first_bold)
+                    f.color.rgb = _rgb(ink)
         e["tables"] += 1
         e["data"] = [" · ".join([str(head) + " " + val if head else val
                                   for head, val in zip(header, row, strict=True)]) for row in rows]
@@ -2364,7 +2412,13 @@ class Deck:
 
     def _tables(self, layout, title, header, rows, message, kicker, source, notes, *, heat=None):
         compare = layout == "compare"
-        rows = [list(map(str, row)) for row in rows or []]
+        # Text pasted from a spreadsheet can use CRLF. Measure and export the
+        # same logical lines, including any deliberately empty paragraph.
+        def cell_text(value):
+            return str(value).replace("\r\n", "\n").replace("\r", "\n")
+
+        header = [cell_text(value) for value in header]
+        rows = [[cell_text(value) for value in row] for row in rows or []]
         geometry = None
 
         def fits(part, last):
