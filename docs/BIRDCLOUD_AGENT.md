@@ -82,6 +82,8 @@ Un **test ciblé** couvre le comportement central sur un cas reproductible. **Pa
 | `68f330c6` | Vérification du dernier clic malgré une attente finale, catalogue par forfait, prix des images et accès HF en ligne de commande. | Chromium et PostgreSQL réels en local. Réponses des fournisseurs simulées. |
 | `18f052d5` | La page À propos explique Bird35B, Bird 4B, l’objectif énergétique et les deux façons d’utiliser BirdAgent. | Page publique contrôlée en français et anglais. Le catalogue publié en version 4 inclut Inkling-2-Small. |
 | `3b905c23` | Sept cas qui obtenaient à tort la note maximale sont désormais détectés. | 46 tests du banc Office et du comparateur. Le banc ne recalcule pas Excel et ne lit pas les pixels. |
+| `0ee9db71` | [Test sur deux tours](../tests/test_office_bench_turns.py) avec correction d’un montant en français et conservation des espaces insécables dans PowerPoint. | De 94 à 100 points sur ce dossier avec réponses simulées et fichiers Excel, Word et PowerPoint réels. |
+| `071038bb` | Fournisseur unique de Bird35B, modèles externes par forfait et onglet Générateurs d’image. | 228 tests du catalogue et du suivi avec PostgreSQL local. Comptes et réponses des fournisseurs simulés. |
 
 ### P0 · Fiabilité du travail livré
 
@@ -103,10 +105,10 @@ Un **test ciblé** couvre le comportement central sur un cas reproductible. **Pa
 | Travail | État | Preuve ou suite |
 |---|---|---|
 | 11 · Un compte, une consommation mensuelle | **Test ciblé** | Suivi mensuel en pourcentage côté compte. La console détaille les crédits et les modèles. Pas de prélèvement. |
-| 12 · Vérifier les droits à chaque envoi | **Test ciblé** | Testé sur changement de forfait, solde épuisé, modèle désactivé et ancienne grille. |
+| 12 · Vérifier les droits à chaque envoi | **Test ciblé** | Les essais couvrent un changement de forfait, une ancienne grille et un solde épuisé. Un compte Free ou visiteur ne peut pas obtenir une génération par un appel indirect de l’agent. |
 | 13 · Garder le tarif de départ | **Test ciblé** | Testé en PostgreSQL. Une hausse ne réévalue pas une requête en cours. |
 | 14 · Éviter les doubles décomptes | **Test ciblé** | Testé sur six écritures concurrentes, reconnexion à un flux et reçus cumulatifs. |
-| 15 · Compter les images | **Test ciblé** | Une sortie validée compte une fois, même après reprise. Création et retouche ont chacune leur coût et leur tarif au mégapixel. |
+| 15 · Compter les images | **Test ciblé** | Le compte affiche le nombre d’images et la part du forfait déjà comprise dans la consommation du mois. La console distingue création et retouche au mégapixel. Un montant inconnu reste signalé. |
 | 16 · Distinguer estimations et relevés | **Partiel** | Testé sur compteurs absents ou invalides. Rapprocher les sorties inconnues des relevés des fournisseurs. |
 | 17 · Évaluer les coûts de l’Atelier | **À engager** | À mesurer. Durée, mémoire, stockage, trafic, attente, reprise et coût d’une tâche ratée par profil. |
 | 18 · Réserver avant une opération | **À engager** | À construire avant vente. Sérialiser les réservations concurrentes, plafonner la consommation et solder ou libérer les réservations abandonnées. |
@@ -132,7 +134,7 @@ Un **test ciblé** couvre le comportement central sur un cas reproductible. **Pa
 
 | Travail | État | Preuve ou suite |
 |---|---|---|
-| 31 · Propager une correction | **Partiel** | Le banc détecte les anciens montants dans les tableaux, pieds de page, légendes et résultats Excel en cache. Corriger le même chiffre deux fois et rouvrir le classeur, la note Word, les diapositives et le courriel en brouillon. Aucun envoi. |
+| 31 · Propager une correction | **Partiel** | Une correction après livraison passe dans les trois fichiers rouverts. Le test utilise les véritables outils de l’agent et simule les réponses du modèle. Restent une deuxième retouche, le brouillon de courriel et un essai avec un modèle connecté. |
 | 32 · Traduire sans redessiner | **À engager** | Tester tableaux, images, graphiques et notes. Comparer les rendus et signaler les éléments non modifiables. |
 | 33 · Rendre le classeur calculable | **Partiel** | La série du graphique suit deux retouches de 30 à 45 puis 57. Les résultats en cache et le rendu LibreOffice ont été contrôlés. Comparer les résultats dans Excel et LibreOffice avec plages nommées, tableaux croisés et feuilles masquées. |
 | 34 · Livrer une présentation éditable | **Partiel** | Les liens et emphases restent éditables après deux révisions. Contrôler le masque et tous les objets natifs. Relire chaque page à l’échelle réelle et contrôler les contrastes et débordements. |
@@ -145,22 +147,26 @@ Un **test ciblé** couvre le comportement central sur un cas reproductible. **Pa
 |---|---|---|
 | 37 · Choisir le modèle au moindre coût utile | **À engager** | À expérimenter sur le même corpus. Proposer le modèle admissible le moins coûteux qui passe les contrôles. L’utilisateur garde le choix. |
 | 38 · Réutiliser les procédures validées | **À engager** | À construire. Capturer les étapes d’une tâche réussie avec ses preuves, supprimer les données du client et faire approuver la procédure avant partage. |
-| 39 · Tester la régression par version | **Partiel** | Automatiser les scénarios hors ligne et le contrôle de livraison après chaque changement de modèle, d’outil ou de client. Rejeter toute fuite, perte d’original ou faux succès critique. |
+| 39 · Tester la régression par version | **Partiel** | 307 scénarios hors ligne réussis sur le lot du 14 décembre. Reste à automatiser le contrôle de livraison pour chaque changement de modèle, d’outil ou de client. |
 | 40 · Comparer en aveugle | **Partiel** | Agrégateur testé sur données synthétiques. Même modèle et mêmes limites, puis configurations optimales de chaque produit dans un second essai. Publier les cas en échec, coût complet et délai au 95e centile. |
 
 Voir les études de [huit agents de code](AGENTS_CODE.md), des [assistants de bureau](AGENTS_BUREAU.md), de [Hermes sur Office](HERMES_OFFICE.md) et de [Hermes et Qwen sur les environnements](ATELIER_CLOUD.md), ainsi que la [sélection des modèles](MODELES_OUVERTS.md). Aucune supériorité mesurée n’est revendiquée.
 
 ## Tarification proposée
 
+**Catalogue publié le 14 décembre, version 4.** La page publique présente Bird35B dès Découverte. Plus ajoute GPT-OSS 120B, DeepSeek V4.1 Flash et Inkling-2-Small. Premium ajoute Qwen3 Coder et Qwen3 VL. Max ajoute DeepSeek V4 Pro et MiMo V2.6 Pro. Le générateur birdimage est distinct des huit modèles de chat et réservé aux offres payantes.
+
+**Sélection candidate, non publiée.** Le tableau ci-dessous reprend les prix en ligne et propose de remplacer les six anciennes routes externes par huit profils Apache 2.0. Le contrôle automatique a refusé la publication de la nouvelle grille, qui reprenait les noms historiques des deux routes Bird35B. Les essais locaux portent sur des comptes fictifs.
+
 Document interne. L’utilisateur voit son tarif et sa consommation mensuelle en pourcentage. Les unités internes restent dans la console. L’accès effectif est l’intersection des droits du compte, de la marge validée, des routes configurées et de leur disponibilité.
 
 | Formule | Prix TTC par compte | Modèles ajoutés au palier précédent | Marge directe estimée |
 |---|---|---|---|
 | Découverte | 0 € | Bird35B | Coût simulé de 0,032 € |
-| Essentiel | 1 €/mois payé 12 € par an | Bird35B avec plus de volume | 74,26 % |
-| Plus | 4,50 €/mois | Inkling-2-Small, GPT-OSS 120B et DeepSeek V4.1 Flash | 67,76 % |
-| Premium | 17,90 €/mois | Qwen3 Coder et Qwen3 VL | 70,21 % |
-| Max | 95 €/mois | DeepSeek V4 Pro et MiMo V2.6 Pro | 61,25 % |
+| Essentiel | 1 €/mois payé 12 € par an | Qwen3.5 9B, GPT-OSS 20B et birdimage | 74,26 % |
+| Plus | 4,50 €/mois | Inkling-2-Small, GPT-OSS 120B et Qwen3 Coder Next | 67,76 % |
+| Premium | 17,90 €/mois | Qwen3.8 27B et Qwen3 VL 235B | 70,21 % |
+| Max | 95 €/mois | Qwen3 Coder 480B et Qwen3.5 397B | 61,25 % |
 | À la demande | Recharge minimale de 5 € | Selon les prix publiés | 61,36 % au minimum de recharge |
 
 Hypothèses de simulation. TVA 20 %, un dollar pour un euro, frais de 2,2 % du TTC et 0,25 € par paiement. Le coût d’exploitation réservé vaut 10 % du HT à la demande et respectivement 0,02 €, 0,10 €, 0,50 €, 2 € et 15 € par compte et par mois sur les abonnements. Le coût de l’inférence à pleine consommation prend le rapport achat/vente le plus défavorable sur les entrées, sorties et entrées en cache. Pour 900, 60, 30, 10 et 1 comptes, la simulation donne 60,92 % de marge. Avec les mêmes plafonds d’usage et une hausse de 5 % du coût d’inférence, la marge simulée passe à 60,19 %. À +10 %, elle passe sous le seuil de 60 %. Ce résultat dépend du prix des fournisseurs et du coût effectif des machines. Les 60 % sont un seuil de publication sur hypothèses, sans garantie de marge réalisée.
@@ -171,7 +177,11 @@ Les [images générées et retouchées](COUT_IMAGES.md) utilisent les unités si
 
 Le [profil Inkling-2-Small](../deploy/catalogue/inkling-2-small.json) utilise Hugging Face Inference Providers avec Cloudflare imposé. [Fiche du modèle](https://huggingface.co/thinkingmachines/Inkling-2-Small) et [catalogue HF](https://router.huggingface.co/v1/models) consultés le 14 décembre 2026. Par million de jetons, les coûts en dollars sont 0,15 en entrée, 0,03 en cache et 0,50 en sortie. Avec la convention de change ci-dessus, les tarifs internes en euros sont 0,90, 0,18 et 3,00. L’image fournie est une entrée multimodale. Ce modèle ne génère pas d’images.
 
-L’administrateur choisit le fournisseur, le modèle, les prix et les forfaits exacts. La clé dédiée du catalogue est prioritaire. Seul le couple `ext-inkling-2-small` et `thinkingmachines/Inkling-2-Small:cloudflare` peut utiliser la clé HF générale sur BirdCloud en production. `BIRD_INKLING_SHARED_HF=0` désactive ce partage. Aucun changement de fournisseur après refus. Un autre modèle exige la clé du fournisseur dans les réglages sécurisés du serveur.
+Dans **Admin → Modèles**, Bird35B propose deux fournisseurs, Inference Endpoint et Hugging Face. Un seul peut être enregistré à la fois. Une double sélection historique doit être résolue explicitement. Les modèles externes ont chacun un fournisseur HF ou OVHcloud, un identifiant distant, des capacités et des forfaits autorisés. Le chat présente le nom et les capacités.
+
+La [sélection proposée de huit modèles Apache 2.0](../deploy/catalogue/hf-apache-2026-12-14.json) complète Inkling. Les tarifs et les capacités viennent du catalogue HF consulté le 14 décembre. Une présence au catalogue ne garantit ni la disponibilité instantanée ni la qualité des appels d’outils. La clé dédiée est prioritaire. Seuls les neuf couples exacts identifiant et route validés par le serveur peuvent utiliser la clé HF générale sur BirdCloud en production. `BIRD_CATALOGUE_SHARED_HF=0` désactive ce partage et `BIRD_INKLING_SHARED_HF=0` permet d’exclure Inkling seul. Une route personnalisée exige une clé dédiée. Aucun changement de fournisseur après refus.
+
+**Admin → Générateurs d’image** regroupe l’état de birdimage, les coûts de génération et de retouche et l’accès aux réglages. Le chat hébergé réserve ces deux actions aux offres payantes, dans les limites du forfait et du service. L’analyse d’une pièce jointe dépend du modèle de chat. Elle ne déclenche pas de création d’image.
 
 Le 14 décembre, le catalogue public v4 prévoit Inkling pour Plus, Premium et Max. Au contrôle initial, seuls les profils de compte visiteur, Free et Premium existaient. Le prix historique de Premium était de 19,99 € dans le profil et de 17,90 € dans la grille. Aucune affectation de compte ne découle de ce relevé.
 

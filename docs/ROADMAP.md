@@ -4,6 +4,8 @@
 
 Le [plan de référence des 40 actions BirdAgent et BirdCloud](BIRDCLOUD_AGENT.md#plan-daction) rassemble les preuves, l’état de chaque action et le protocole de comparaison avec Hermes Agent et les autres agents. Conserver ses numéros lors des mises à jour. Pour chaque changement, consigner le périmètre du test, le résultat et ce qui reste à éprouver.
 
+Les [essais sur deux tours](../tests/test_office_bench_turns.py) rouvrent Excel, Word et PowerPoint après la même correction. La deuxième retouche et le brouillon de courriel restent à tester. Le lot comprend 307 scénarios hors ligne réussis, avec des modèles simulés. Les actions 12 et 15 couvrent désormais les droits de génération et la consommation de birdimage.
+
 Priorité aux livrables de bureau sur plusieurs tours (31, 33, 34), puis au parcours complet dans une application (03–05, 36) et à la comparaison en aveugle (39, 40). Les tests du chat, l’Académie, les connecteurs et le Studio restent suivis dans le programme transversal ci-dessous.
 
 Le [schéma BirdRunner](BIRD_RUNNER.md) distingue calcul partagé et Atelier privé. Le [client installé](BIRD_AGENT.md) sait préparer des fichiers et utiliser un fournisseur explicite. La liaison avec un abonnement BirdCloud sur le poste reste à construire.

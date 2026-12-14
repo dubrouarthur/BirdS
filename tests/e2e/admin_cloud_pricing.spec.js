@@ -98,7 +98,7 @@ async function check(browser, lang, width, colorScheme) {
   await shot("pricing");
   await press(".sub-cloud-usage summary");
   assert.match(await el(".sub-cloud-usage summary").innerText(),/0[,.]301234/);
-  assert.match(await el(".sub-cloud-usage li").innerText(),/Bird Full[\s\S]*123[\s\S]*456[\s\S]*0[,.]301234/);
+  assert.match(await el(".sub-cloud-usage li").innerText(),/Bird35B · Inference Endpoint[\s\S]*123[\s\S]*456[\s\S]*0[,.]301234/);
   await el(".sub-cloud-usage").evaluate(e => e.scrollIntoView({block:"center"}));
   assert.match(await el(".sub-cloud-usage").innerText(),/Images and edits|Images et retouches/);
   assert.match(await el(".sub-cloud-usage").innerText(),/unpriced 1|tarif inconnu pour 1/);
@@ -159,6 +159,11 @@ async function check(browser, lang, width, colorScheme) {
   assert.equal(await el("#cloud-model-0-input_micros").inputValue(), lang === "fr" ? "0,36" : "0.36");
   assert.ok(await el("#cloud-model-0-enabled").isDisabled());
   assert.ok(await el("#cloud-model-0-id").isDisabled());
+  assert.ok(await el("#cloud-model-0-label").isHidden());
+  const summaryText = (await el(".sub-cloud-model > summary").allInnerTexts()).join(" ");
+  assert.match(summaryText, /Bird35B · Inference Endpoint/);
+  assert.match(summaryText, /Bird35B · Hugging Face/);
+  assert.doesNotMatch(summaryText, /Bird Full|Bird Factory/);
   assert.ok(await el("#cloud-model-1-id").isDisabled());
   assert.match(await el(".sub-cloud-model:first-child output").innerText(), /0[.,]90/);
   assert.deepEqual((await el(".sub-cloud-stats dd").allTextContents()).map(s=>s.replace(/[^\d]/g,"")),["6136","6136","6384"]);

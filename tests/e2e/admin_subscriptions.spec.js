@@ -105,7 +105,7 @@ async function check(browser, lang, width) {
   assert.match(await numbers(".sub-dialog .credit-summary strong"),/0\.000825(sur|of)0\.07/);
   assert.match(await numbers(".sub-dialog .credit-balance"),/0\.069175/);
   assert.match(await el(".credit-summary h3").innerText(),/2026/);
-  assert.match(await el(".credit-detail li").first().innerText(), /Bird35B.*Providers/);
+  assert.match(await el(".credit-detail li").first().innerText(), /Bird35B · Hugging Face/);
   assert.match(await numbers(".credit-detail li:last-child"),/0\.000001/);
   assert.match(await numbers(".credit-images"),/0\.000125/);
   assert.equal(await el(".sub-dialog .credit-partial").count(),0);
