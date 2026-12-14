@@ -4,6 +4,10 @@
 
 export const DEFAULT_MODEL = "bird-s-4b";
 const FACTORY = "bird-35b-factory";
+const bird35 = id => id === FACTORY || id === "bird-35b";
+const BRAND = "Bird35B";
+const legacyName = label => /^Bird(?:\s?35B|(?:\s?35B?)?\s(?:Factory|Full))$/i.test(label || "");
+export const publicLabel = label => legacyName(label) ? BRAND : label;
 const EXPLICIT = new Map([
   ["gpt-oss-120b", "GPT-OSS 120B"], ["deepseek-v41-flash", "DeepSeek V4.1 Flash"],
   ["qwen3-coder", "Qwen3 Coder"], ["qwen3-vl", "Qwen3 VL"],
@@ -34,7 +38,7 @@ const INTENSITY = {
   en: { higher: "Uses your allowance faster", high: "High usage" },
 };
 const SPECIALTY = new Map([
-  [FACTORY, ["Demandes courantes", "Everyday questions"]],
+  [FACTORY, ["Documents et outils", "Documents and tools"]],
   ["bird-35b", ["Documents et outils", "Documents and tools"]],
   ["gpt-oss-120b", ["Raisonnement et outils", "Reasoning and tools"]],
   ["deepseek-v41-flash", ["Textes longs et images", "Long documents and images"]],
@@ -50,12 +54,26 @@ const line = (v) =>
     ? { fr: String(v.fr || "").slice(0, 160), en: String(v.en || v.fr || "").slice(0, 160) }
     : { fr: "", en: "" };
 
+function routes(health) {
+  const list = Array.isArray(health?.models) ? health.models : [];
+  return list.filter((m) => m && typeof m.id === "string" && ID.test(m.id) && typeof m.label === "string");
+}
+
+/** Older registries can list both routes. Display only the server's preferred available route,
+ * keeping its actual id, capability, intensity and energy data together. */
+export function publicModels(health) {
+  const list = routes(health);
+  const birds = list.filter(m => bird35(m.id));
+  const active = birds.find(m => m.default === true && m.available === true)
+    || birds.find(m => m.available === true) || birds.find(m => m.default === true) || birds[0];
+  const index = list.indexOf(active);
+  return list.filter((m, i) => !bird35(m.id) || i === index)
+    .map(m => m === active ? { ...m, label: BRAND } : m);
+}
+
 /** The models /api/health lists, cleaned (an unknown shape is left out); [] when there is no choice to make. */
 export function hostedModels(health) {
-  const list = Array.isArray(health?.models) ? health.models : [];
-  return list
-    .filter((m) => m && typeof m.id === "string" && ID.test(m.id) && typeof m.label === "string")
-    .map((m) => ({
+  return publicModels(health).map((m) => ({
       id: m.id,
       label: m.label.slice(0, 40),
       description: line(m.description),
@@ -201,7 +219,7 @@ export function effectiveModel(chosen, health, mode) {
 export function modelForRequest(chosen, health, mode) {
   if (mode !== "server" || autoPicked(health, mode)) return undefined;
   const id = effectiveModel(chosen, health, mode);
-  return id && (hostedModels(health).length > 1 || explicitModel(id) || (cloudUsage(health) && id !== FACTORY))
+  return id && (routes(health).length > 1 || explicitModel(id) || (cloudUsage(health) && id !== FACTORY))
     ? id : undefined;
 }
 
@@ -225,16 +243,13 @@ export function factoryRoute(chosen, health, mode) {
 
 /** The product name of ``id`` from /api/health, or ``fallback``. */
 export function labelOf(id, health, fallback = "") {
+  if (bird35(id)) return BRAND;
   return hostedModels(health).find((m) => m.id === id)?.label || fallback;
 }
 
 /** Public receipt name for this answer. Never echo provider metadata or infer it from today's picker. */
 export function receiptModel(usage) {
   if (explicitModel(usage?.model_id)) return EXPLICIT.get(usage.model_id);
-  if (usage?.model_id === FACTORY && usage.model_label === "Bird Factory") return "Bird Factory";
-  if (usage?.model_id === "bird-35b" && usage.model_label === "Bird Full") return "Bird Full";
-  const factory = usage?.model_id
-    ? usage.model_id === FACTORY
-    : /^Bird\s?35 Factory$/i.test(usage?.model_label || "");
-  return factory ? "Bird 35 factory" : "";
+  const known = usage?.model_id ? bird35(usage.model_id) : legacyName(usage?.model_label);
+  return known ? BRAND : "";
 }

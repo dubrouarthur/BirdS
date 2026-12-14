@@ -6,6 +6,7 @@
 //   turns.js  fullReceipt()     -> footprintAnswer(usage, conv, { onOpenPage })
 //   views.js  renderFootprint() -> mountFootprintPage(body, { scope, usages }) ; ledgerAdd() -> recordFootprint(usage)
 import { h, icon, state, store, t } from "./core.js";
+import { publicModels } from "./model-picker-data.js";
 import { sitePage } from "./account-data.js"; // the site's footprint page, in the page's language
 import { confirmDialog } from "./conversation.js"; // the app's own confirmation (SET-05)
 import * as F from "./footprint-data.js";
@@ -927,7 +928,7 @@ function methodTable() {
       h("td", { text: licence ? t(`footprint.licence.${licence}`) : "" }),
     );
   // each hosted model with its own figures (a Bird 35B turn is never priced with Bird S 4B's): one pair of rows each
-  const models = (Array.isArray(state.health?.models) ? state.health.models : []).filter(
+  const models = publicModels(state.health).filter(
     (m) => m.energy?.status === "estimated" && Number(m.energy.wh_per_1k_out) > 0,
   );
   const page = sitePage(state.health?.site_url, state.prefs.lang, "footprint");

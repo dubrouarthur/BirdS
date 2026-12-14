@@ -275,11 +275,40 @@ def test_the_policy_names_the_providers_and_the_google_limited_use():
     ("fr", "destinataires", "fichiers joints", "résultats d’outils"),
     ("en", "recipients", "attached files", "tool results"),
 ])
-def test_factory_context_is_explained_in_privacy_policy(lang, anchor, files, tools):
+def test_bird35b_context_and_routing_are_explained_in_privacy_policy(lang, anchor, files, tools):
     section = text(LEGAL[lang]["privacy"]).split(f'id="{anchor}"', 1)[1].split("</section>", 1)[0]
-    item = next(li for li in re.findall(r"<li>(.*?)</li>", section, re.S) if "Bird35 Factory" in li)
+    item = next(li for li in re.findall(r"<li>(.*?)</li>", section, re.S) if "<strong>Bird35B</strong>" in li)
+    assert "Bird35 Factory" not in section and "Bird Full" not in section
+    assert ("service de routage externe" if lang == "fr" else "external routing service") in item
+    assert ("instance dédiée" if lang == "fr" else "dedicated endpoint") in item
+    assert ("Les deux traitent" if lang == "fr" else "Both process") in item
     assert files in item and tools in item
     assert 'href="https://huggingface.co/docs/inference-providers/security"' in item
+
+
+@pytest.mark.parametrize("lang", ["fr", "en"])
+def test_monthly_usage_estimates_are_distinct_from_daily_guest_limits(lang):
+    page = text(LEGAL[lang]["privacy"])
+    guests = page.split('id="d-chat">', 1)[1].split("<h3", 1)[0]
+    assert ("deux messages par jour" if lang == "fr" else "two messages per day") in guests
+    notice = page.split('id="d-cloud">', 1)[1].split("<h3", 1)[0]
+    if lang == "fr":
+        terms = [
+            "sans facturation", "compte connecté", "conversations temporaires", "identifiant du compte",
+            "référence technique", "date et l’heure", "modèle", "version du tarif", "entrée et en sortie",
+            "en cache", "frais estimés", "coût est inconnu", "ni le texte de vos messages ni le contenu de vos fichiers",
+            "Supprimer votre compte efface aussi ces relevés",
+        ]
+    else:
+        terms = [
+            "without charging", "signed in", "Temporary chats are excluded", "account ID", "technical request reference",
+            "date and time", "model", "pricing version", "input and output", "cached", "estimated charges", "unknown cost",
+            "no message or file content", "Deleting your account also deletes these records",
+        ]
+    for term in terms:
+        assert term in notice
+    # The daily counter retention period does not apply to the monthly estimates.
+    assert "35" not in notice
 
 
 @pytest.mark.parametrize("lang,anchor,files,tools,photos", [

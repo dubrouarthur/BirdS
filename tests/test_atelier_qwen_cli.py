@@ -432,7 +432,7 @@ def test_real_cli_passes_web_design_guide_to_model_for_creation_and_revision(tmp
     """Check the actual system message after the launcher, CLI and relay, not only the turn file."""
     from starlette.requests import Request
 
-    from birds.web import accounts
+    from birds.web import accounts, workspace_access
 
     machine = local_machine
     req, agent, settings, plan, remote, _ = _isolated_project(machine, monkeypatch)
@@ -443,7 +443,7 @@ def test_real_cli_passes_web_design_guide_to_model_for_creation_and_revision(tmp
     member = accounts.Member(id=ALICE, email="member@example.org", tier="free")
     state = Obj(account_of=lambda _: member, engine_relay=lambda: machine.gateway, engine={"store": machine.db})
     web = Request({"type": "http", "method": "POST", "path": "/api/chat", "app": Obj(state=state)})
-    req.atelier_turn = turn.bind(web, settings)
+    req.atelier_turn = turn.bind(web, settings, grant=workspace_access.Grant(ALICE, "pro"))
     assert callable(req.atelier_turn) and callable(req.atelier_turn.office)
     site = ('<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
             '<title>Herbier</title><main><h1>Herbier</h1><p>Feuilles</p></main></html>')

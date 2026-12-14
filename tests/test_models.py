@@ -66,7 +66,7 @@ def test_4b_budgets_and_endpoint_are_the_settings_defaults():
 def test_35b_profile():
     m = models.spec("bird-35b")
     # config.json of the model: max_position_embeddings 1 048 576; Bird local offers it (GGUF, enough memory)
-    assert m.label == "Bird 35B" and m.context_tokens == 1_048_576 and m.local and m.params_b == 35.0
+    assert m.label == "Bird35B" and m.context_tokens == 1_048_576 and m.local and m.params_b == 35.0
     assert m.vision and m.route == "chat" and m.template == "chat_template_35b.jinja"
     assert m.template_kwargs(False) == {"enable_thinking": False, "reasoning_effort": "off"}
     assert m.template_kwargs(True, "hirondelle")["reasoning_effort"] == "low"
@@ -169,7 +169,7 @@ def test_no_model_sent_goes_to_the_35b_when_it_is_ready():
     # owner 10/12/2026: both up, people start on the 35B, silently
     app, four, big = _app(True)
     with TestClient(app) as c:
-        assert c.get("/api/health").json()["model_label"] == "Bird 35B"
+        assert c.get("/api/health").json()["model_label"] == "Bird35B"
         ev = _chat(c)
     assert not _of(ev, "notice") and big.prompts and four.prompts == []
     assert _of(ev, "usage")[0]["model_id"] == "bird-35b"
@@ -218,7 +218,7 @@ def test_every_call_of_the_turn_goes_to_the_chosen_model():
         ev = _chat(c, model="bird-35b")
     assert four.prompts == [] and big.prompts, "the 4B must not be called in a 35B turn"
     usage = _of(ev, "usage")[0]
-    assert usage["model_id"] == "bird-35b" and usage["model_label"] == "Bird 35B"
+    assert usage["model_id"] == "bird-35b" and usage["model_label"] == "Bird35B"
     assert "Réponse du 35B" in _of(ev, "answer")[0]["content"]
     # the 35B's template kwargs went into its prompts (thinking switch of its own)
     assert all("reasoning_effort" in json.loads(p)["kw"] for p in big.prompts if p.startswith("{"))
@@ -428,11 +428,11 @@ def test_brand_identity_line_names_the_model_that_answers():
     four, _ = brandguard.check(leak, "fr", "")
     assert four == brandguard.IDENTITY_LINE["fr"]  # Bird S 4B: the line, word for word, as before
     assert brandguard.check(leak, "fr", "", "Bird S 4B")[0] == four
-    big, hits = brandguard.check(leak, "fr", "", "Bird 35B")
-    assert hits == ["identity"] and "Bird 35B" in big and "4B" not in big and "léger" not in big
-    en, _ = brandguard.check("I'm built on Qwen3.5-4B.", "en", "", "Bird 35B")
-    assert "Bird 35B" in en and "4B" not in en
-    assert brandguard.check(big, "fr", "", "Bird 35B") == (big, [])  # the line itself passes the guard
+    big, hits = brandguard.check(leak, "fr", "", "Bird35B")
+    assert hits == ["identity"] and "Bird35B" in big and "4B" not in big and "léger" not in big
+    en, _ = brandguard.check("I'm built on Qwen3.5-4B.", "en", "", "Bird35B")
+    assert "Bird35B" in en and "4B" not in en
+    assert brandguard.check(big, "fr", "", "Bird35B") == (big, [])  # the line itself passes the guard
 
 
 def test_label_of_follows_the_client():
@@ -440,8 +440,8 @@ def test_label_of_follows_the_client():
 
     assert models.label_of(FakeClient([])) == "Bird S 4B"
     big = SimpleNamespace(model_spec=models.BIRD_35B)
-    assert models.label_of(big) == "Bird 35B"
-    assert models.label_of(SimpleNamespace(current=big)) == "Bird 35B"  # a TurnClient on the 35B
+    assert models.label_of(big) == "Bird35B"
+    assert models.label_of(SimpleNamespace(current=big)) == "Bird35B"  # a TurnClient on the 35B
 
 
 def test_eval_preference_only_for_a_configured_model():

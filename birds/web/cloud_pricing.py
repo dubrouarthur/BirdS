@@ -9,6 +9,7 @@ from fractions import Fraction
 from typing import Annotated, Literal
 
 from fastapi import Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 Micros = Annotated[int, Field(ge=1, le=100_000_000_000)]
@@ -106,10 +107,33 @@ class StoredPrice(StrictRecord):
         return models
 
     def public_quote(self):
-        return {"topup_cents": self.topup_cents, "plans": [p.model_dump(exclude={"credit_cents"}) for p in self.plans],
-                "models": [m.model_dump(exclude_none=True, include={
-                    "id", "label", "min_plan", "input_micros", "output_micros", "cached_input_micros"})
-                           for m in self.models if m.enabled]}
+        # A product may have several internal routes. Expose one public row and keep the
+        # exact per-provider price keys, cost and allowance amounts inside the ledger.
+        rank = {plan.id: i for i, plan in enumerate(self.plans)}
+        models = {}
+        for rate in self.models:
+            if not rate.enabled:
+                continue
+            row = rate.model_dump(exclude_none=True, include={
+                "id", "label", "min_plan", "input_micros", "output_micros", "cached_input_micros"})
+            if rate.id in ("bird35", "bird-factory"):
+                row.update(id="bird35", label="Bird35B")
+                if other := models.get("bird35"):
+                    row["min_plan"] = min(row["min_plan"], other["min_plan"], key=rank.get)
+                    # Show the upper bound, never promise a cache discount absent on another route.
+                    for field in ("input_micros", "output_micros"):
+                        row[field] = max(row[field], other[field])
+                    if row.get("cached_input_micros") != other.get("cached_input_micros"):
+                        row.pop("cached_input_micros", None)
+            models[row["id"]] = row
+        plans = []
+        free = self.plans[0].credit_cents
+        for plan in self.plans:
+            public = plan.model_dump(exclude={"credit_cents"})
+            if plan.credit_cents >= free:
+                public["usage_multiple"] = plan.credit_cents // free
+            plans.append(public)
+        return {"topup_cents": self.topup_cents, "plans": plans, "models": list(models.values())}
 
 
 def meets_margin(price: StoredPrice) -> bool:
@@ -151,6 +175,62 @@ class Month(StrictRecord):
     image_unknown: int = Field(default=0, ge=0)
     image_amount_micros: int = Field(default=0, ge=0)
     amount_micros: int = Field(ge=0)
+
+
+class Balance(StrictRecord):
+    month: str = Field(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")
+    plan_id: PlanID
+    included_micros: int = Field(gt=0)
+    remaining_micros: int = Field(ge=0)
+    amount_micros: int = Field(ge=0)
+    incomplete: bool
+
+    @model_validator(mode="after")
+    def consistent(self):
+        if self.remaining_micros != max(0, self.included_micros - self.amount_micros):
+            raise ValueError("inconsistent monthly balance")
+        return self
+
+
+class DetailedBalance(Balance, Month):
+    pass
+
+
+def admin_balances(rpc, members: dict[str, str], *, detail=False) -> dict:
+    """Fetch only the authenticated admin page, never a request per user or an invented zero."""
+    if not members or len(members) > 50:
+        return {}
+    try:
+        result = rpc("bird_cloud_usage", {"op": "members", "p": {"uids": list(members)}}, timeout=2)
+        if not isinstance(result, dict) or result.get("ok") is not True:
+            return {}
+        rows = result["members"]
+        if not isinstance(rows, dict) or rows.keys() - members.keys():
+            return {}
+    except Exception:  # noqa: BLE001 - keep account management available during a reporting outage
+        return {}
+    balances = {}
+    for uid, data in rows.items():
+        try:
+            # One-member pages can carry the breakdown. Only the detail route returns it.
+            record = (DetailedBalance if len(members) == 1 else Balance).model_validate(data)
+            if record.plan_id == members[uid]:
+                balances[uid] = record.model_dump(include=None if detail else set(Balance.model_fields))
+        except ValidationError:
+            continue
+    return balances
+
+
+def admin_allowances(rpc):
+    try:
+        result = rpc("bird_cloud_pricing", {"op": "public", "p": {}}, timeout=1.5)
+        if result.get("ok") is True and result.get("pricing"):
+            price = StoredPrice.model_validate(result["pricing"])
+            if price.published:
+                return {plan.id: plan.credit_cents for plan in price.plans}
+    except Exception:  # noqa: BLE001 - the old quotas remain manageable without a published book
+        pass
+    return {}
 
 
 def register(app, *, gate, rpc, api_error, audit, configured, metering=False):
@@ -200,8 +280,10 @@ def register(app, *, gate, rpc, api_error, audit, configured, metering=False):
         @app.get("/api/birdcloud/usage", include_in_schema=False)
         def my_usage(request: Request):
             from .accounts import require_user
-            require_user(request)
-            return {"ok": True, "usage": public_usage(app.state.cloud_offer(request))}
+            member = require_user(request)
+            return JSONResponse({"ok": True, "usage": public_usage(app.state.monthly_offer(request)),
+                                 "account": {"email": member.email}},
+                                headers={"Cache-Control": "private, no-store", "Vary": "Cookie"})
 
     @app.get("/api/admin/birdcloud/pricing", include_in_schema=False)
     def admin_pricing(request: Request):
@@ -242,12 +324,14 @@ def account_offer(rpc, uid):
         included = price.plans[index].credit_cents * 10000
         left = raw["remaining_micros"]
         if (type(left) is not int or not 0 <= left <= included or raw["included_micros"] != included
-                or not isinstance(raw["month"], str) or len(raw["month"]) != 7):
+                or not isinstance(raw["month"], str) or len(raw["month"]) != 7
+                or type(raw.get("incomplete", False)) is not bool):
             return None
         rates = {m.id: m.model_dump(exclude_none=True) for m in price.models
                  if m.enabled and rank[m.min_plan] <= index}
         return {"uid": uid, "plan_id": plan_id, "version": price.version, "month": raw["month"],
-                "remaining_micros": left, "included_micros": included, "rates": rates}
+                "remaining_micros": left, "included_micros": included, "rates": rates,
+                "incomplete": raw.get("incomplete", False)}
     except Exception:  # noqa: BLE001 - malformed or unavailable entitlement never enables a paid route
         return None
 
@@ -257,4 +341,6 @@ def public_usage(offer):
     if not offer or not (total := offer.get("included_micros")):
         return None
     return {"month": offer["month"], "version": offer["version"], "simulation": True,
-            "percent": (total - offer["remaining_micros"]) * 100 // total}
+            **({"incomplete": True} if offer.get("incomplete") else {}),
+            # Truncate rather than round. A partial allowance must never disable the last turn.
+            "percent": ((total - offer["remaining_micros"]) * 10000 // total) / 100}

@@ -7,6 +7,7 @@ import pytest
 from birds import workshop
 from birds.web import atelier_turn as turn
 from birds.web.studio import identity
+from birds.web.workspace_access import Grant
 from birds.workshop import lifecycle, policy, store
 from tests.test_atelier_resume import SECRET as RESUME_SECRET
 from tests.test_atelier_resume import scenario as recovery  # noqa: F401
@@ -26,7 +27,7 @@ def _bind(monkeypatch, resolve):
     monkeypatch.setenv("BIRD_ENGINE_MODES", "atelier")
     monkeypatch.setattr(identity, "current", lambda _: identity.Identity(UID, tier="max"))
     request = Obj(app=Obj(state=Obj(cloud_offer=resolve)), plan_id="max", headers={"x-plan": "max"})
-    return request, turn.bind(request, SETTINGS)
+    return request, turn.bind(request, SETTINGS, grant=Grant(UID, "max"))
 
 
 @pytest.mark.parametrize("offer", [
@@ -63,7 +64,7 @@ def test_binding_checks_original_http_request_at_execution_and_fails_closed(monk
     del request.app.state.cloud_offer
     assert execute() is None
     monkeypatch.setattr(identity, "current", lambda _: identity.ANONYMOUS)
-    assert turn.bind(request, SETTINGS) is None
+    assert turn.bind(request, SETTINGS, grant=Grant(UID, "max")) is None
 
 
 def test_provider_payload_has_fixed_ceiling_and_preserves_standard_isolation_and_limits():
@@ -163,7 +164,7 @@ def test_sealed_receipt_can_only_collect_its_own_machine_after_downgrade(recover
 
 def test_session_uses_current_offer_without_losing_work_or_starting_machines(tmp_path, monkeypatch):
     from birds.web import session_web
-    from tests.test_session_panel_web import HEALTH, make, new_project
+    from tests.test_session_panel_web import HEALTH, Settings, make, new_project, panel_plan
     from tests.test_session_panel_web import SECRET as PANEL_SECRET
 
     _bind(monkeypatch, None)
@@ -183,6 +184,7 @@ def test_session_uses_current_offer_without_losing_work_or_starting_machines(tmp
     driver.calls.clear()
     monkeypatch.setattr(turn, "manager_for", lambda settings, resources=None: premium if resources is MAX else standard)
     client.app.state.cloud_offer = lambda _: OFFER
+    panel_plan(client, UID, "max")
     response = client.post("/api/session/state", json={"project": token})
     assert response.status_code == 200 and seen == [max_vm.url]
     assert max_vm.url not in response.text and max_vm.token not in response.text
@@ -190,9 +192,15 @@ def test_session_uses_current_offer_without_losing_work_or_starting_machines(tmp
     repo = projects.open(token)
     updates = {**repo.files_at(), "changed.txt": b"next version"}
     head, _ = repo.commit(updates, "Before change of plan")
-    client.app.state.cloud_offer = lambda _: {**OFFER, "plan_id": "free"}
+    panel_plan(client, UID, "pro")
     response = client.post("/api/session/state", json={"project": token})
     assert response.status_code == 200 and seen == [max_vm.url, ordinary.url]
     assert ordinary.url not in response.text and ordinary.token not in response.text
+    # Even if the price/credit view still reports Max, a downgrade disables private access.
+    panel_plan(client, UID, "free")
+    response = client.post("/api/session/state", json={"project": token})
+    assert response.status_code == 200 and seen == [max_vm.url, ordinary.url, Settings.runner_url]
+    assert response.json()["environment"]["id"] == "calcul"
+    assert "public_web" not in response.json()["environment"]
     assert not driver.calls and projects.open(token).ref() == head
     assert projects.open(token).files_at() == updates

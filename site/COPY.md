@@ -641,19 +641,19 @@ Textes en ligne (accueil FR/EN, juste après le héros ; repris sur Sobriété /
 
 ## Accueil · Décembre 2026
 
-Le site présente Bird 35 et Bird 4, puis Bird Agent et BirdCloud. La démarche énergétique reste accessible depuis le schéma de l’île et la section Recherche.
+Le site présente Bird35B et Bird 4B, puis Bird Agent et BirdCloud. La démarche énergétique reste accessible depuis le schéma de l’île et la section Recherche.
 
 ### Accueil · FR
 
 Conçus en France
 
-Bird 35 et Bird 4
+Bird35B et Bird 4B
 
-Deux modèles d’IA pour vos documents et votre code. Nous les adaptons à votre métier à partir de vos exemples.
+Deux modèles d’IA pour vos documents, vos e-mails et votre code. Tous deux peuvent être adaptés à partir de vos exemples.
 
-Bird 35 · 35B · Comparer des devis et calculer les écarts.
+Bird35B · 35 milliards de paramètres, dont environ 3 milliards actifs par jeton.
 
-Bird 4 · 4B · Extraire un montant ou reformuler un e-mail.
+Bird 4B · Un modèle dense de 4 milliards de paramètres.
 
 ### Bird Agent
 
@@ -669,7 +669,7 @@ Le client Python en ligne de commande se connecte à vLLM, Ollama ou à un serve
 
 Tarifs indicatifs TTC par compte en France. Offres en préparation, modèles à confirmer. Aucun paiement sur cette page.
 
-Nous pouvons ajuster Bird 35 ou Bird 4 sur vos exemples pour reprendre votre vocabulaire et la structure de vos documents. Ce réentraînement ciblé s’appelle le fine-tuning.
+Nous pouvons ajuster Bird35B ou Bird 4B sur vos exemples pour reprendre votre vocabulaire et la structure de vos documents. Ce réentraînement ciblé s’appelle le fine-tuning.
 
 Instance dédiée à partir de 8 € HT par heure. Adaptation sur devis.
 
@@ -681,13 +681,13 @@ Nous étudions la consommation électrique de nos modèles pour une même tâche
 
 Designed in France
 
-Bird 35 and Bird 4
+Bird35B and Bird 4B
 
-Two AI models for documents, email and code. We can fine-tune them on examples from your team.
+Two AI models for documents, email and code. Both can be fine-tuned on your examples.
 
-Bird 35 · 35B · Compare quotes and calculate differences.
+Bird35B · 35 billion parameters, with about 3 billion active per token.
 
-Bird 4 · 4B · Extract an amount or rewrite an email.
+Bird 4B · A dense model with 4 billion parameters.
 
 ### Bird Agent
 
@@ -703,7 +703,7 @@ The Python command-line client connects to vLLM, Ollama or an OpenAI-compatible 
 
 Plans in development. Indicative prices per account include French VAT. Models subject to confirmation. No payment on this page.
 
-We can fine-tune Bird 35 or Bird 4 on examples from your team so it learns your terminology and document structure.
+We can fine-tune Bird35B or Bird 4B on examples from your team so it learns your terminology and document structure.
 
 Dedicated instance from €8 per hour excluding VAT. Fine-tuning is quoted separately.
 

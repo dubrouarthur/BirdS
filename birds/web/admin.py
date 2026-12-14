@@ -348,7 +348,7 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
     catalogue = subscriptions.register(app, accounts, settings=s, gate=gate, rpc=rpc, uid_of=uid_of,
                                        api_error=api_error, audit=audit)
     cloud_pricing.register(app, gate=gate, rpc=rpc, api_error=api_error, audit=audit, configured=db is not None,
-                           metering=s.cloud_metering)
+                           metering=s.cloud_metering or s.monthly_tracking)
 
     # --- the page and its files
     @app.get("/admin", include_in_schema=False)
@@ -463,6 +463,11 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
         got = rpc("bird_admin_users", {"q": query_of(request), "lim": PAGE, "off": off, "today": today()})
         people = listing(got, page)
         people["subscriptions"] = catalogue.attach(people["rows"])
+        if s.monthly_tracking or s.cloud_metering:
+            members = {row["id"]: row["plan_id"] for row in people["rows"] if row.get("plan_id")}
+            balances = cloud_pricing.admin_balances(rpc, members)
+            for row in people["rows"]:
+                row["credits"] = balances.get(row.get("id"))
         return people
 
     @app.get("/api/admin/requests", include_in_schema=False)

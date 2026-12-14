@@ -1295,15 +1295,19 @@ def create_app(
 
     from . import cloud_pricing, cloud_usage
 
+    tracking = s.cloud_metering or s.monthly_tracking
+
     def cloud_offer(request):
-        if not s.cloud_metering or not hosted_cache or not (member := member_of(request)):
+        if not tracking or not hosted_cache or not (member := member_of(request)):
             return None
         if not hasattr(request.state, "cloud_offer"):
             request.state.cloud_offer = cloud_pricing.account_offer(stats_rpc(), member.id)
         return request.state.cloud_offer
 
-    app.state.cloud_offer = cloud_offer
-    cloud_names = {models_web.FACTORY: "Bird Factory", "bird-35b": "Bird Full"}
+    # Estimates are read-only. Reporting usage must not grant access to paid routes or larger VMs.
+    app.state.monthly_offer = cloud_offer
+    app.state.cloud_offer = cloud_offer if s.cloud_metering else lambda _request: None
+    cloud_names = {"bird-35b": "Bird35B", models_web.FACTORY: "Bird35B"}
 
     def cloud_mode():
         return s.cloud_metering and hosted_cache and selector.choice and quota_applies("server")
@@ -1331,7 +1335,7 @@ def create_app(
                 relative = 4 * rate["input_micros"] + rate["output_micros"]
                 row["intensity"] = "standard" if relative <= 3600000 else "higher" if relative < 18000000 else "high"
             rows.append(row)
-        return rows
+        return models_web.public_routes(rows)
 
     # sign-in with Google / Microsoft through Supabase, PKCE held here (birds/web/sso.py, docs/SSO.md); registered
     # first: with the emailed code off, its 404 for /api/auth/start and /verify takes precedence
@@ -1525,7 +1529,8 @@ def create_app(
         if cap is not None:
             cap.refresh()  # the context again after a restart of the model server (background, at most every 30 s)
         selector.local = local is not None
-        offer = app.state.cloud_offer(request) if cloud_mode() or selector.extra.keys() & models_web.EXPLICIT_KEYS else None
+        offer = app.state.cloud_offer(request) if (cloud_mode() or (
+            selector.extra.keys() & models_web.EXPLICIT_KEYS)) else None
         progress = cloud_pricing.public_usage(offer)
         if cloud_mode():
             unavailable = offer is None and member_of(request) is not None
@@ -1541,9 +1546,11 @@ def create_app(
                 hosted_state = "ready" if any(m["available"] for m in available) else "down"
         else:
             hosted_state = model_state()
-            available = [row for row in selector.public(hosted_state=hosted_state)
-                         if row["id"] not in models_web.EXPLICIT_KEYS or
-                         (offer and offer["remaining_micros"] and row["id"] in offer["rates"])]
+            available = models_web.public_routes([
+                row for row in selector.public(hosted_state=hosted_state)
+                if row["id"] not in models_web.EXPLICIT_KEYS
+                or (offer and offer["remaining_micros"] and row["id"] in offer["rates"])
+            ])
         # A paused primary is still the selected model. During startup name the
         # model whose waiting indicator is shown, even if a fallback is enabled.
         starting = selector.extra_starting() if hosted_state == "waking" and not local else None
@@ -1566,6 +1573,8 @@ def create_app(
             # the selector's models (birds/harness/models.py): id, label, FR/EN line, available or why not
             "models": available,
             **({"cloud_usage": progress} if progress else {}),
+            **({"monthly_tracking": True} if tracking and hosted_cache and not local and not cloud_mode()
+               and accounts.enabled else {}),
             # False: the priority system picks the model (models.PRIORITY), the page shows no selector
             "model_choice": bool(selector.choice or selector.local),
             # Keep the owner switch distinct from an explicit pause reported by the host.
@@ -1662,8 +1671,8 @@ def create_app(
             if not getattr(app.state, "bird_local", None) and selector.factory_ready():
                 # The public connectivity check may not consume provider credits or wake another endpoint.
                 return {"ok": True, "status": "configured", "message": (
-                    "Backup configured. No message was sent." if body.lang == "en" else
-                    "Secours configuré. Aucun message envoyé.")}
+                    "Bird35B configured. No message was sent." if body.lang == "en" else
+                    "Bird35B configuré. Aucun message envoyé.")}
             if not getattr(app.state, "bird_local", None) and not selector.on(models_web.DEFAULT):
                 if selector.all_off():
                     return {"ok": False, "status": "models_disabled", "message": ep.explain("models_disabled", body.lang)}
@@ -2292,9 +2301,17 @@ def create_app(
             if managed or explicit:
                 offer = await asyncio.to_thread(app.state.cloud_offer, request)
             if managed:
-                model_key = body.model or models_web.FACTORY
-                if model_key not in cloud_names and not explicit:
-                    raise ApiError(409, "cloud_price_changed", "Check the models included in your plan.")
+                model_key = body.model
+                if not explicit:
+                    if model_key and model_key not in cloud_names:
+                        raise ApiError(409, "cloud_price_changed", "Check the models included in your plan.")
+                    # Enforce the same provider as the picker. Never let a stale tab choose the
+                    # reserve route, or silently send its attachments to a newly enabled provider.
+                    routed = next((r["id"] for r in cloud_models(offer)
+                                   if r["id"] in cloud_names and r["available"]), None)
+                    if routed is None or (model_key and model_key != routed):
+                        raise ApiError(409, "factory_notice_required", "Refresh the selected model.")
+                    model_key = routed
             else:
                 model_key, model_notice = selector.choose(body.model)
             selected = model_key
@@ -2522,7 +2539,7 @@ def create_app(
         recaller = recall_of(someone) if recall_of is not None and g["recall"] else None
         personal_norm = personal_mod.normalize(personal_in) if personal_in else None
         used_notes = [n["id"] for n in (personal_norm or {}).get("notes") or [] if n.get("id")]
-        from . import atelier_turn
+        from . import atelier_turn, workspace_access
 
         chat_request = ChatRequest(
             messages,
@@ -2548,7 +2565,7 @@ def create_app(
             canvas=canvas_in,
             repo=repo_in,
             code_owner=_code_owner(request),
-            atelier_turn=(atelier_turn.bind(request, s, model_key)
+            atelier_turn=(atelier_turn.bind(request, s, model_key, workspace_access.from_quota(member, q_state))
                           if mode == "server" and model_key != models_web.FACTORY and model_key not in models_web.EXPLICIT_KEYS else None),
             reflexion_levels=reflexion_levels,
             history_cap=history_cap,
@@ -2571,7 +2588,7 @@ def create_app(
         meter = None
         # As for daily quotas, a temporary chat counts only toward the allowance.
         # No conversation id, attachment name or message enters this receipt.
-        if s.cloud_metering and hosted and member is not None and (managed or not (body.temp or body.temporary)):
+        if tracking and hosted and member is not None and (managed or not (body.temp or body.temporary)):
             previous = agent_slice or resume or (agent_plan and agent_plan["payload"])
             meter = cloud_usage.ChatMeter(member.id, getattr(backend, "model_key", None) or model_key, previous)
         # the hosted model (never Bird local, the demo or a visitor's endpoint)
@@ -3059,7 +3076,8 @@ def create_app(
     from . import ms365_api
 
     ms365_api.register(app, s, accounts=accounts, guard=guard_request, ip=client_ip,
-                       mode=resolve_mode, selector=selector, streams=chat_streams, error=ApiError)
+                       mode=resolve_mode, selector=selector, streams=chat_streams, error=ApiError,
+                       usage_rpc=stats_rpc if tracking and hosted_cache and quota_applies("server") else None)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     if SITE_DIR.is_dir():
         import mimetypes

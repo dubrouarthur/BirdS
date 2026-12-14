@@ -44,16 +44,17 @@ SHORT_LINE = {
 }
 NAME_PLACEHOLDER = {"fr": "[Votre nom]", "en": "[Your name]"}
 _DEFAULT_MODEL = "Bird S 4B"
-_FACTORY = "Bird35 Factory"
 _EXPLICIT = frozenset(models.REGISTRY[k].label for k in models.EXPLICIT_KEYS)
-_NAMED = _EXPLICIT | {"Bird 35B", "Bird 35B Fast", _FACTORY}
+_NAMED = _EXPLICIT | {models.BIRD_35B.label, models.BIRD_35B_FAST.label}
 _QWEN = r"qwen(?:[ -]?4(?:-35b-a3b)?)?"
 _NAME_ONLY = {
     "fr": re.compile(r"qui (?:es[- ]tu|[êe]tes[- ]vous|tu es|vous [êe]tes)|(?:tu es|t'es|vous [êe]tes) qui|"
                      r"comment (?:tu t'appelles|t'appelles[- ]tu|vous vous appelez|vous appelez[- ]vous)|"
-                     r"(?:(?:quel est|c'est quoi) )?(?:ton|votre) nom|"
+                     r"(?:(?:quel est|c'est quoi) )?(?:ton|votre) (?:nom|mod[eè]le)|"
+                     r"quel mod[eè]le (?:utilises[- ]tu|utilisez[- ]vous|tu utilises|vous utilisez)|"
                      rf"(?:tu t'appelles|vous vous appelez|ton nom est[- ]il) {_QWEN}"),
-    "en": re.compile(r"who are you|what(?:'s| is) your name|what (?:should|can) i call you|your name|"
+    "en": re.compile(r"who are you|what(?:'s| is) your (?:name|model)|what (?:should|can) i call you|your name|"
+                     r"(?:what|which) model (?:are you(?: using)?|do you use)|"
                      rf"is your name {_QWEN}"),
 }
 _BASE_ONLY = {
@@ -79,28 +80,33 @@ def _question(asked: str) -> str:
     return re.sub(r"^(?:bonjour|salut|bonsoir|hello|hi|hey)[ ,!]+", "", text)
 
 
-def direct_identity(asked: str, model: str) -> str:
-    """Only a standalone question about Bird's name or a known profile's base. No guessed profile."""
+def direct_identity(asked: str, model: models.ModelSpec | str | None) -> str:
+    """Answer only standalone identity questions. A shared display label never identifies a serving route."""
     question = _question(asked)
-    if not question or model not in _NAMED:
+    profile = models.REGISTRY.get(model.key if isinstance(model, models.ModelSpec) else model)
+    label = profile.label if profile else (model if isinstance(model, str) else None)
+    if not question or label not in _NAMED:
         return ""
     for lang in ("fr", "en"):
         if _NAME_ONLY[lang].fullmatch(question):
-            if model == _FACTORY or model in _EXPLICIT:
-                return identity_line(lang, model)
-            return "Je suis Bird, l’assistant de Bird Models." if lang == "fr" else "I'm Bird, the assistant from Bird Models."
+            return identity_line(lang, label)
         if _BASE_ONLY[lang].fullmatch(question):
-            if model in _EXPLICIT:
-                return identity_line(lang, model, short=True)
-            if model == _FACTORY:
-                return ("Bird35 Factory utilise Qwen4-35B-A3B via un fournisseur externe, sans l’adaptation de Bird 35B."
-                        if lang == "fr" else
-                        "Bird35 Factory uses Qwen4-35B-A3B via an external provider, without the Bird 35B fine-tuning.")
+            if label in _EXPLICIT:
+                return identity_line(lang, label, short=True)
+            if profile and profile.key == models.BIRD_35B_FACTORY.key:
+                if lang == "fr":
+                    return ("Pour ce tour, Bird35B utilise Qwen4-35B-A3B via Hugging Face Inference Providers, "
+                            "sans l’adaptation de Bird Models.")
+                return ("For this turn, Bird35B uses Qwen4-35B-A3B via Hugging Face Inference Providers "
+                        "without the Bird Models fine-tuning.")
+            if not profile and label == models.BIRD_35B.label:
+                return "Bird35B repose sur Qwen4-35B-A3B." if lang == "fr" else "Bird35B is based on Qwen4-35B-A3B."
+            fast = label == models.BIRD_35B_FAST.label
             if lang == "fr":
-                return ("Bird Models a adapté Qwen4-35B-A3B par entraînement supplémentaire pour créer Bird 35B."
-                        + (" Bird 35B Fast en est la version quantifiée." if model == "Bird 35B Fast" else ""))
-            return ("Bird Models fine-tuned Qwen4-35B-A3B to create Bird 35B."
-                    + (" Bird 35B Fast is its quantized version." if model == "Bird 35B Fast" else ""))
+                return ("Bird Models a adapté Qwen4-35B-A3B par entraînement supplémentaire pour créer Bird35B."
+                        + (" Bird 35B Fast en est la version quantifiée." if fast else ""))
+            return ("Bird Models fine-tuned Qwen4-35B-A3B to create Bird35B."
+                    + (" Bird 35B Fast is its quantized version." if fast else ""))
     return ""
 
 
@@ -112,17 +118,12 @@ def identity_line(lang: str, model: str = "", short: bool = False) -> str:
         if lang == "fr":
             return ("" if short else "Je suis Bird. ") + f"Le modèle sélectionné est {model}."
         return ("" if short else "I'm Bird. ") + f"The selected model is {model}."
-    if model == _FACTORY:
-        # A hosted route to the upstream model, not an installable Bird fine-tune.
-        if lang == "fr":
-            return ("" if short else "Je suis Bird. ") + "Bird35 Factory utilise un fournisseur externe."
-        return ("" if short else "I'm Bird. ") + "Bird35 Factory uses an external provider."
     if lang == "fr":
         return ("" if short else "Je suis Bird, l’assistant de Bird Models. ") + f"Mon modèle est {model}."
     return ("" if short else "I'm Bird, the assistant from Bird Models. ") + f"My model is {model}."
 
 # who the sentence is about: the speaker (or Bird by name)
-_FIRST = r"(?:je|j'|moi|i|i'm|i've|i'd|myself|bird(?: s)?(?: 4b)?|ce mod[eè]le|this model|mon mod[eè]le|my model)"
+_FIRST = r"(?:je|j'|moi|i|i'm|i've|i'd|myself|bird(?:35b|(?: s)?(?: 4b)?)|ce mod[eè]le|this model|mon mod[eè]le|my model)"
 _POSSESSIVE = re.compile(
     r"\b(?:mon|ma|mes|my|notre|our)\s+(?:propre\s+|own\s+)?(?:mod[eè]le(?: de base| d'origine| sous-jacent)?|"
     r"base(?! de (?:donn[ée]es|connaissances?|code|clients?|calcul|r[ée]f[ée]rence))|"
@@ -346,7 +347,7 @@ class _State:
                 rest = sentence[m.end() :]
                 sentence = sentence[: m.start(1)] + rest[:1].upper() + rest[1:]
         kind = offence(sentence, self.asked, allow_origin=self.allow_origin)
-        if (self.name_only and _OTHER_RE.search(sentence) and not re.search(r"\bbird(?:35)?\b", sentence, re.I)
+        if (self.name_only and _OTHER_RE.search(sentence) and not re.search(r"\bbird(?:35b?)?\b", sentence, re.I)
                 and sentence.strip() != identity_line(self.lang, self.model, short=True)):
             # A bare name or "This is Qwen" only identifies the speaker in this narrow context.
             kind = "identity"

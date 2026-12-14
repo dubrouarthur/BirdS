@@ -85,9 +85,10 @@ def test_access_and_public_contract(env, capsys):
         result = visitor.get(PUBLIC)
         assert result.headers["cache-control"] == "no-store"
         assert result.json() == {"ok": True, "pricing": {
-            "models": [{"id": "bird35", "label": "Bird 35", "min_plan": "free", "input_micros": 360000, "output_micros": 2350123},
+            "models": [{"id": "bird35", "label": "Bird35B", "min_plan": "free", "input_micros": 360000, "output_micros": 2350123},
                        {"id": "gpt-oss-120b", "label": "GPT-OSS 120B", "min_plan": "plus", "input_micros": 540000, "output_micros": 3240000}],
-            "topup_cents": 500, "plans": [{k:v for k,v in p.items() if k != "credit_cents"} for p in INITIAL["plans"]]}}
+            "topup_cents": 500, "plans": [{k:v for k,v in p.items() if k != "credit_cents"} | {"usage_multiple": mult}
+                                          for p, mult in zip(INITIAL["plans"], [1, 6, 30, 154, 1142], strict=True)]}}
     assert c.post(ADMIN, json={**INITIAL, "version": 4}, headers=WRITE).status_code == 200
     assert c.get(PUBLIC).json()["pricing"] is None
     assert db.calls.count("save") == 4
@@ -210,3 +211,16 @@ def test_any_model_can_block_publication_but_disabled_rates_are_private(env):
     data["models"][-1].update(enabled=True, output_micros=6_000_000)
     assert c.post(ADMIN, json={**data, "version": 3}, headers=WRITE).status_code == 200
     assert c.get(PUBLIC).json()["pricing"]["models"][-1]["label"] == "Externe"
+
+
+def test_one_bird35b_product_even_when_provider_costs_and_availability_differ():
+    base = dict(INITIAL["models"][0], min_plan="essential", label="Bird Full")
+    backup = dict(base, id="bird-factory", min_plan="free", input_micros=420000, output_micros=1900000,
+                  label="Bird Factory", cached_input_micros=18000, cost_cached_input_micros=3000)
+    for routes in ([base, backup], [backup, base]):
+        book = StoredPrice.model_validate(dict(INITIAL, models=routes))
+        assert book.public_quote()["models"] == [dict(id="bird35", label="Bird35B", min_plan="free",
+                                                      input_micros=420000, output_micros=2160000)]
+    backup["enabled"] = False
+    row, = StoredPrice.model_validate(dict(INITIAL, models=[base, backup])).public_quote()["models"]
+    assert row["min_plan"] == "essential" and row["input_micros"] == 360000

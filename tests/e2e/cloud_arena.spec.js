@@ -34,7 +34,9 @@ async function check(browser, lang, width, colorScheme) {
     } });
     if (url.pathname === "/api/health") return r.fulfill({ json: {
       modes: { server: true }, default_mode: "server", model_choice: true, bird_local: false, accounts: true,
-      models_off: false, model_state: "ready", models: ready ? models : [],
+      models_off: false, model_state: "ready", models: ready ? [
+        ...models, { id: "bird-35b", label: "Bird Full", available: true },
+      ] : [],
       cloud_usage: ready ? { month: "2026-12", percent: 42, version: 2, simulation: true } : { unavailable: true },
     } });
     if (url.pathname !== "/api/chat") return url.pathname.startsWith("/api/") ? r.fulfill({ json: {} }) : r.continue();
@@ -68,6 +70,9 @@ async function check(browser, lang, width, colorScheme) {
     const arena = page.locator(".arena"), choices = arena.locator("select");
     await arena.waitFor();
     assert.deepEqual(await choices.evaluateAll(els => els.map(el => el.value)), ["", ""]);
+    for (const select of await choices.all()) {
+      assert.deepEqual(await select.locator('option:not([value=""])').allTextContents(), ["Bird35B", "GPT-OSS 120B"]);
+    }
     await arena.locator("textarea").fill(question);
     await activate(arena.locator(".arena-go"));
     await arena.locator("#arena-hint").waitFor();

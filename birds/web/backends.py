@@ -4536,7 +4536,7 @@ class HarnessBackend:
                 if not (studio or api or data_prep or names or request.attachments or request.images or request.made
                         or request.canvas or request.repo or request.agent_plan or request.agent_slice or request.redo
                         or request.agent_notes or request.work_steer or request.search or edit_image or request.resume):
-                    identity = brandguard.direct_identity(last["content"], models.label_of(self.llm))
+                    identity = brandguard.direct_identity(last["content"], models.spec_of(self.llm))
                 if workbook_final or identity:
                     from birds.harness.agent import Run
 

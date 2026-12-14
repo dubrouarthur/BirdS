@@ -104,7 +104,8 @@ def test_live_switch_between_health_and_chat_never_silently_exports_a_conversati
     body = {"messages": [{"role": "user", "content": "Bonjour"}]}
     with TestClient(app) as c:
         health = c.get("/api/health").json()
-        assert health["model_label"] == "Bird35 Factory" and health["model_state"] == "ready"
+        assert [m["id"] for m in health["models"] if m["label"] == "Bird35B"] == [FACTORY]
+        assert health["model_label"] == "Bird35B" and health["model_state"] == "ready"
         assert not health["models_paused"] and not health["models_off"]
         assert c.post("/api/endpoint/test", json={}).json()["status"] == "configured"
         assert c.post("/api/title", json={"question": "Bonjour"}).json()["source"] == "none"
@@ -126,6 +127,8 @@ def test_live_switch_between_health_and_chat_never_silently_exports_a_conversati
         assert c.post("/api/chat", json=body, headers=NOTICE).status_code == 503
         hosted.switch.set(["bird-35b", FACTORY])
         hosted.status["bird-35b"].note("ready")
-        assert c.get("/api/health").json()["model_label"] == "Bird 35B"
+        health = c.get("/api/health").json()
+        assert health["model_label"] == "Bird35B"
+        assert [m["id"] for m in health["models"] if m["label"] == "Bird35B"] == ["bird-35b"]
         assert c.post("/api/chat", json=body, headers=NOTICE).status_code == 200
         assert big.prompts and len(calls) == n and not four.prompts

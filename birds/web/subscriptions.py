@@ -255,12 +255,21 @@ class Catalogue:
 
 
 def register(app, accounts, *, settings, gate, rpc, uid_of, api_error, audit):
+    from . import cloud_pricing
+
     catalogue = app.state.subscriptions = Catalogue(app, accounts, rpc, api_error, settings)
+    tracking = settings.monthly_tracking or settings.cloud_metering
 
     @app.get("/api/admin/subscriptions", include_in_schema=False)
     def list_plans(request: Request):
         gate(request)
-        return catalogue.call("list")
+        data = catalogue.call("list")
+        if tracking:
+            allowances = cloud_pricing.admin_allowances(rpc)
+            for plan in data["plans"]:
+                if plan["id"] in allowances:
+                    plan["credit_cents"] = allowances[plan["id"]]
+        return data
 
     @app.post("/api/admin/subscriptions", include_in_schema=False)
     def save_plan(request: Request, body: PlanBody):
@@ -288,7 +297,12 @@ def register(app, accounts, *, settings, gate, rpc, uid_of, api_error, audit):
     @app.get("/api/admin/users/{uid}/usage", include_in_schema=False)
     def view_member(request: Request, uid: str):
         gate(request)
-        return catalogue.call("history", uid=uid_of(uid))
+        uid = uid_of(uid)
+        data = catalogue.call("history", uid=uid)
+        if tracking:
+            members = {uid: data["plan"]["id"]}
+            data["credits"] = cloud_pricing.admin_balances(rpc, members, detail=True).get(uid)
+        return data
 
     @app.get("/api/account/usage", include_in_schema=False)
     def my_usage(request: Request):

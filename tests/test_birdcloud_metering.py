@@ -89,15 +89,17 @@ def test_only_eligible_models_are_listed_and_switching_cannot_override_the_tier(
     assert [m["id"] for m in c.get("/api/health").json()["models"]] == [FACTORY]
     assert c.post("/api/chat", json=MSG | {"model": GPT}, headers=SELECT).status_code == 409
     sign_in(c)
-    for plan, keys in [("free", [FACTORY]), ("essential", [FACTORY, FULL]),
-                       ("plus", [FACTORY, FULL, GPT]), ("pro", [FACTORY, FULL, GPT]), ("max", [FACTORY, FULL, GPT, BIG])]:
+    for plan, keys in [("free", [FACTORY]), ("essential", [FULL]),
+                       ("plus", [FULL, GPT]), ("pro", [FULL, GPT]), ("max", [FULL, GPT, BIG])]:
         db.plan = plan
         health = c.get("/api/health").json()
         assert {m["id"] for m in health["models"]} == set(keys)
         assert not any("rate" in m for m in health["models"])
-        assert health["models"][0]["label"] == "Bird Factory"
+        assert [r["label"] for r in health["models"]].count("Bird35B") == 1
+        assert health["models"][0]["default"]
         if FULL in keys:
-            assert health["models"][1]["label"] == "Bird Full"
+            headers = SELECT | {"X-Bird-Displayed-Model": FACTORY}
+            assert c.post("/api/chat", json=MSG | {"model": FACTORY}, headers=headers).status_code == 409
         public = c.get(USE).json()["usage"]
         assert set(public) == {"percent", "month", "simulation", "version"}
         assert public == health["cloud_usage"]
@@ -201,3 +203,43 @@ def test_temporary_chat_has_no_replay_and_only_a_content_free_estimate(env):
     assert "x-bird-turn" not in response.headers
     record, = db.records
     assert record["prompt_tokens"] == 50 and "private-marker" not in json.dumps(record)
+
+
+def test_estimates_only_cannot_unlock_a_model_or_block_sending_or_meter_a_temporary_chat():
+    from birds.web.settings import Settings
+
+    hosted = {"VERCEL": "1", "VERCEL_ENV": "production"}
+    assert Settings.from_env(hosted).monthly_tracking
+    assert not Settings.from_env(hosted | {"VERCEL_ENV": "preview"}).monthly_tracking
+    assert not Settings.from_env(hosted | {"BIRD_MONTHLY_TRACKING": "0"}).monthly_tracking
+    db = DB()
+    db.remaining = 0
+    app, _ = make(db, monthly_tracking=True, accounts=True)
+    selector = app.state.hosted
+    selector.switch = ModelSwitch()
+    selector.extra[GPT] = _backend(FakeClient([]), GPT)
+    selector.status[GPT] = _Up()
+
+    def run(request, ctx):
+        ctx.emit({"type": "answer", "content": "Bien reçu", "sources": [], "files": []})
+        ctx.emit({"type": "usage", "model_id": FACTORY, "tokens_kind": "counted",
+                  "prompt_tokens": 40, "completion_tokens": 12, "cached_tokens": 10})
+
+    selector.default.run = run
+    with TestClient(app) as c:
+        assert c.get(USE).status_code == 401
+        assert c.post("/api/chat", json=MSG).status_code == 200
+        sign_in(c)
+        health = c.get("/api/health").json()
+        assert health["monthly_tracking"] and "cloud_usage" not in health
+        assert GPT not in {r["id"] for r in health["models"]}
+        assert c.post("/api/chat", json=MSG | {"model": GPT}, headers=SELECT).status_code == 409
+        response = c.get(USE)
+        assert "no-store" in response.headers["cache-control"]
+        assert response.json()["account"] == {"email": EMAIL}
+        assert response.json()["usage"]["percent"] == 100
+        assert c.post("/api/chat", json=MSG | {"temp": True, "temporary": True}).status_code == 200
+        assert not db.records
+        assert c.post("/api/chat", json=MSG).status_code == 200 and db.sent.wait(2)
+        receipt, = db.records
+        assert receipt["model_id"] == "bird-factory" and receipt["prompt_tokens"] == 40

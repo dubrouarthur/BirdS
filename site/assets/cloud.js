@@ -47,6 +47,8 @@
     return cards.every(card => {
       const plan = pricing.plans.find(p => p?.id === card.dataset.plan);
       return plan && plan.months === (plan.id === "essential" ? 12 : 1) &&
+        (!("usage_multiple" in plan) || (Number.isSafeInteger(plan.usage_multiple) &&
+          plan.usage_multiple > 0 && (plan.id !== "free" || plan.usage_multiple === 1))) &&
         (plan.id === "free" ? plan.price_cents === 0 : within(plan.price_cents, 1e7));
     });
   }
@@ -77,11 +79,17 @@
       panel.querySelector("[data-empty]").hidden = rows.length > 0;
     }
 
+    panel.querySelector("[data-comparison]").hidden = !pricing.plans.some(plan => plan.usage_multiple);
     planPicker.replaceChildren();
     for (const card of cards) {
       const plan = pricing.plans.find(p => p.id === card.dataset.plan);
       card.querySelector("[data-price]").textContent = amount(plan.price_cents);
       card.querySelector("[data-schedule]").textContent = schedule(plan);
+      const volume = card.querySelector("[data-volume]");
+      volume.hidden = !plan.usage_multiple;
+      volume.textContent = plan.usage_multiple
+        ? (en ? "Usage ×" : "Volume ×") + plan.usage_multiple.toLocaleString(locale)
+        : "";
       const name = card.querySelector("h3").textContent;
       const option = document.createElement("option");
       option.value = plan.id;

@@ -124,7 +124,7 @@ def test_home_is_short_and_led_by_the_brand(page, install):
     eyebrow = re.search(r'<p class="hero-pillars">([^<]*)<', hero).group(1)
     assert eyebrow == ("Conçus en France" if fr else "Designed in France")
     h1 = re.sub(r"<[^>]+>", "", re.search(r'<h1 class="display" id="hero-h">(.*?)</h1>', hero).group(1))
-    assert h1 == ("Bird 35 et Bird 4" if fr else "Bird 35 and Bird 4")
+    assert h1 == ("Bird35B et Bird 4B" if fr else "Bird35B and Bird 4B")
     assert s.count("<h1") == 1
     assert hero.index('<dl class="model-guide">') < hero.index('<div class="cta-row">')
     cta = re.findall(r'<div class="cta-row">.*?</div>', hero, re.S)[0]

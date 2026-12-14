@@ -694,6 +694,15 @@ main:focus {
   vertical-align: middle;
   font-variant-numeric: tabular-nums;
 }
+.credit-summary {
+  display: grid;
+  min-inline-size: 0;
+  gap: 2px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.credit-balance, .credit-partial, .credit-missing { font-size: var(--fs-xs); }
+.credit-partial { color: var(--danger-ink); font-weight: 600; }
 .table tr:last-child td {
   border-block-end: 0;
 }
@@ -1427,6 +1436,17 @@ code {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+.model-provider {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--sp-2);
+  margin-block: var(--sp-4);
+}
+.model-provider label, .model-provider p { grid-column: 1 / -1; }
+.model-provider select { min-block-size: 44px; }
+@media (max-width: 520px) {
+  .model-provider { grid-template-columns: minmax(0, 1fr); }
 }
 .model-card {
   display: flex;

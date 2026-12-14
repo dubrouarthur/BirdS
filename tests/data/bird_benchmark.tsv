@@ -207,8 +207,10 @@ word.fusion	tests/test_office_revision.py::test_word_rows_with_merged_or_excess_
 word.entete-suite	tests/test_office_revision.py::test_word_header_replacement_honours_scope_and_rejects_an_inherited_id	Respecter la portée de l’en-tête du document
 word.page	tests/test_word_revision.py::test_replacing_a_word_never_joins_text_across_a_page_break	Respecter les sauts de page lors d’un remplacement
 word.series	tests/test_word_revision.py::test_real_turns_preserve_run_styles_and_hyperlinks_in_a_table	Préserver liens et styles lors de révisions successives de tableau
+word.retouche-phrase	tests/test_office_phrase_edits.py::test_word_phrase_edits	Conserver les liens et la mise en forme après deux corrections d’une phrase Word depuis le chat
 word.apercu	tests/test_office_delivery.py::test_word_preview_of_another_version_with_same_page_count_is_discarded	Rejeter l’aperçu d’une autre version de même longueur
 slides.suppression	tests/test_office_revision.py::test_delete_then_append_preserves_every_surviving_slide_and_notes	Conserver les notes après suppression et ajout
+slides.retouche-phrase	tests/test_office_phrase_edits.py::test_pptx_phrase_edits	Conserver les liens, les notes et les styles après deux révisions d’une phrase PowerPoint depuis le chat
 slides.structure	tests/test_office_revision.py::test_bird_deck_keeps_its_layout_and_renumbers_after_structural_revisions	Renuméroter en préservant la mise en page
 slides.modification	tests/test_native_slides.py::test_read_only_then_edit_real_part	Modifier uniquement la partie native ciblée après lecture
 slides.deplacement-suite	tests/test_native_slides.py::test_add_style_and_move_placeholder	Déplacer un espace réservé sans perdre son style

@@ -9,7 +9,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from birds.web import accounts, atelier_turn, ms365_api, office_turn
+from birds.web import accounts, atelier_turn, cloud_usage, ms365_api, office_turn, workspace_access
 from birds.web import ms365_turn as ms
 from birds.web.server import StreamSlots
 from birds.workshop import engine
@@ -26,6 +26,7 @@ def arguments(machine, settings):
         settings=settings,
         state=state,
         owner="user:" + cli.ALICE,
+        grant=workspace_access.Grant(cli.ALICE, "plus"),
         host="word",
         lang="fr",
         selection="Budget de 2 400 000 €, marge de 18 %.",
@@ -74,7 +75,7 @@ def test_real_cli_selection_only_with_local_calculator(tmp_path, local_machine, 
         meter = Obj(
             enabled=True,
             policy=lambda _: True,
-            charge=lambda *a: charges.append(a[2]) or (1, False),
+            charge=lambda *a: charges.append(a[2]) or (Obj(plan=Obj(id="plus")), False),
             adjust=lambda *a: charges.append(a[1]),
         )
         ms365_api.register(
@@ -151,6 +152,28 @@ def test_scoped_rewrite_and_prompt_boundary(selection_turn, host):
     _closed(turn)
 
 
+@pytest.mark.parametrize("source", ["relay", "engine", "unavailable"])
+def test_private_office_reports_only_one_cumulative_relay_receipt(selection_turn, monkeypatch, source):
+    from unittest.mock import Mock
+
+    turn = selection_turn
+    gateway = turn.args["state"].engine_relay()
+    _stream(turn.ws, [], "Bilan corrigé.")
+    counts = {"requests": 3, "prompt": 500, "completion": 95, "cached": 65}
+    if source == "engine":
+        counts["source"] = "engine"
+    usage = Mock(return_value=counts if source != "unavailable" else {})
+    monkeypatch.setattr(gateway.counters, "usage", usage)
+    meter = cloud_usage.ChatMeter(cli.ALICE, "wrong-id")
+    assert ms.propose(**turn.args, meter=meter) == "Bilan corrigé."
+    usage.assert_called_once()
+    assert meter.has_receipt and meter.model == gateway.cfg.profile
+    if source == "relay":
+        assert meter.counts == {"prompt_tokens": 500, "completion_tokens": 95, "cached_tokens": 65}
+    else:
+        assert not meter.counts
+
+
 @pytest.mark.parametrize(
     "extra,reason",
     [
@@ -169,6 +192,30 @@ def test_no_machine_for_invalid_selection(selection_turn, extra, reason):
     with pytest.raises(ms.Unavailable) as exc:
         ms.propose(**(turn.args | extra))
     assert exc.value.code == reason and not turn.spec and not turn.db.raw.sessions
+
+
+@pytest.mark.parametrize("uid, plan", [("another-account", "plus"), (cli.ALICE, "free"), (cli.ALICE, "unknown")])
+def test_untrusted_private_grant_never_opens_a_machine(selection_turn, monkeypatch, uid, plan):
+    monkeypatch.setattr(atelier_turn, "manager_for", lambda *_: pytest.fail("unexpected machine"))
+    with pytest.raises(ms.Unavailable):
+        ms.propose(**(selection_turn.args | {"grant": workspace_access.Grant(uid, plan)}))
+    assert not selection_turn.db.raw.sessions
+
+
+@pytest.mark.parametrize("reason, fields", [
+    ("length", {}), ("stop", {"tool_calls": [{"name": "calculate"}]}),
+    ("stop", {"function_call": {"name": "calculate"}}), ("stop", {"role": "user"}),
+])
+def test_shared_relay_never_executes_tools_or_delivers_partial_data(selection_turn, monkeypatch, reason, fields):
+    args = selection_turn.args
+    gateway = args["state"].engine_relay()
+    message = {"role": "assistant", "content": "Texte non validé", **fields}
+    reply = Obj(status=200, body={"choices": [{"message": message, "finish_reason": reason}]})
+    monkeypatch.setattr(gateway, "complete", lambda *_: reply)
+    monkeypatch.setattr(atelier_turn, "manager_for", lambda *_: pytest.fail("unexpected machine"))
+    with pytest.raises(ms.Unavailable) as error:
+        ms.propose(**(args | {"grant": None}))
+    assert error.value.code == "invalid" and not selection_turn.db.raw.sessions
 
 
 @pytest.mark.parametrize(

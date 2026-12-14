@@ -20,14 +20,19 @@ async function check(browser, lang, width, target, colorScheme) {
   await page.addInitScript(({ lang, hostedModel }) => {
     localStorage.setItem("bird.prefs", JSON.stringify({ lang, mode: "server", welcomed: true, hostedModel }));
   }, { lang, hostedModel: target.id });
+  // Legacy catalogues may contain both ids. Only the server's preferred route is shown.
+  const preferred = target === full ? full : factory;
+  const legacy = [
+    { ...factory, default: preferred === factory }, { ...full, default: preferred === full }, other,
+  ];
   let version = 2, resolve;
   const wait = new Promise(done => { resolve = done; });
   await page.route("**/*", async r => {
     const req = r.request(), url = new URL(req.url());
     if (url.origin !== base.origin) return r.abort();
     if (url.pathname === "/api/health") return r.fulfill({ json: {
-      modes: { server: true }, default_mode: "server", model_state: "ready", model_label: factory.label,
-      model_choice: true, models: version > 4 ? [] : version === 4 ? [factory] : [factory, full, other],
+      modes: { server: true }, default_mode: "server", model_state: "ready", model_label: version >= 4 ? "Bird35B" : preferred.label,
+      model_choice: true, models: version > 4 ? [] : version === 4 ? [{ ...factory, label: "Bird35B" }] : legacy,
       cloud_usage: { month: "2026-12", percent: version > 4 ? 100 : 42, version, simulation: true },
     } });
     if (url.pathname !== "/api/chat") {
@@ -69,7 +74,11 @@ async function check(browser, lang, width, target, colorScheme) {
       assert.equal(body.temporary, true);
     };
     assert.ok(await model.isVisible());
-    assert.equal(await model.locator(":checked").textContent(), target.label);
+    const options = () => model.locator('option:not([value=""])').evaluateAll(nodes =>
+      nodes.map(node => [node.value, node.textContent]));
+    assert.deepEqual(await options(), [[preferred.id, "Bird35B"], [other.id, other.label]]);
+    assert.equal(await model.inputValue(), target.id);
+    assert.equal(await model.locator(":checked").textContent(), target === other ? target.label : "Bird35B");
     await input.fill(prompt);
     await send();
     await idle();
@@ -91,6 +100,9 @@ async function check(browser, lang, width, target, colorScheme) {
       await idle();
       assert.equal(sent.length, 2, "A confirmation must not cross models");
       assert.match(await page.locator(".sd-msg-fail").innerText(), /Review your plan/);
+      // The next 409 changes the technical route while preserving the visible name.
+      await model.selectOption(full.id);
+      assert.equal(await model.locator(":checked").textContent(), "Bird35B");
     }
     await input.fill("XYZ");
     const posting = page.waitForRequest("**/api/chat");
@@ -99,9 +111,10 @@ async function check(browser, lang, width, target, colorScheme) {
     await input.fill(next);
     resolve();
     await idle();
-    checkPost(2, other, 3);
+    checkPost(2, target === full ? full : other, 3);
     assert.equal(await input.inputValue(), next, "A new draft wins");
     assert.equal(await model.inputValue(), "", "No silent fallback");
+    assert.deepEqual(await options(), [[factory.id, "Bird35B"]]);
     await send();
     await idle();
     assert.equal(sent.length, 3);
@@ -122,7 +135,7 @@ async function check(browser, lang, width, target, colorScheme) {
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("bird.prefs")).hostedModel), target.id);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     assert.deepEqual(errors, []);
-    console.log("OK Studio", lang, width, target.label, colorScheme);
+    console.log("OK Studio", lang, width, target.id, colorScheme);
   } finally {
     resolve();
     await page.close();

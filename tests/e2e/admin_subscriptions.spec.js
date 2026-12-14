@@ -21,7 +21,12 @@ async function check(browser, lang, width) {
   }));
   const user = { id:"ada", email:"ada@example.org", tier:"free", plan_id:"free", created_at:"2026-10-12", today_m:11, today_a:2 };
   const writes = [], errors = [];
-  let conflict = true, available = true;
+  let conflict = true, available = true, breakdown;
+  const monthly = {month:"2026-12",plan_id:"free",included_micros:70000,amount_micros:825,remaining_micros:69175,incomplete:false};
+  const items = {images:2, image_unknown:0, image_amount_micros:125, models:[
+    {id:"bird-factory",measured:2,incomplete:0,prompt_tokens:123,completion_tokens:56,amount_micros:824},
+    {id:"gpt-oss-120b",measured:1,incomplete:0,prompt_tokens:1,completion_tokens:1,amount_micros:1},
+  ]};
   page.on("pageerror", e => errors.push(e.message));
   await page.addInitScript(lang => localStorage.setItem("bird.prefs", JSON.stringify({ lang })), lang);
   await page.route("**/*", route => {
@@ -35,7 +40,7 @@ async function check(browser, lang, width) {
     if (file === "/api/admin/overview") return send({counts:{users:218,active_7d:73,active_today:41,beta:22}});
     if (file === "/api/admin/users") return send({subscriptions:available,rows:[user],total:1,page:1});
     if (file === "/api/admin/users/ada/usage") return send({ok:true,plan:plans.find(p=>p.id === user.plan_id),
-      daily:daily.map(d=>({...d,messages:11,agent:2}))});
+      credits:breakdown, daily:daily.map(d=>({...d,messages:11,agent:2}))});
     if (file === "/api/admin/subscriptions" && req.method() === "GET") return send({
       ok:true,plans,today:daily.at(-1),daily,suggestions:[],
     });
@@ -65,12 +70,83 @@ async function check(browser, lang, width) {
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+1 &&
       [...document.querySelectorAll(".sub-root, .sub-dialog[open], .sub-dialog form, .sub-header, .sub-card, .sub-fields")]
         .every(e=>e.scrollWidth<=e.clientWidth+1)), name);
+    if (name === "credits-plans") await el(".sub-allowance").first().evaluate(e => e.scrollIntoView({block:"center"}));
     if (process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS,name+"-"+lang+"-"+width+".png"),
       animations:"disabled",fullPage:name==="catalogue",caret:"hide"});
   };
   await page.goto("http://127.0.0.1/admin");
   await ready("#sub-user-ada");
   await shot("accounts");
+
+  // Signed-in usage is shown independently of daily quotas. No edits while inspecting usage.
+  const numbers = selector => el(selector).innerText().then(s => s.replace(/,/g, ".").replace(/\s/g,""));
+  async function showCredits(c, detail) {
+    user.credits = c;
+    breakdown = detail;
+    await page.reload();
+    await ready("#sub-user-ada");
+    assert.doesNotMatch(await el("#panel tbody").innerText(),/11 msg/);
+  }
+  async function closeUsage() {
+    await page.keyboard.press("Escape");
+    await el(".sub-dialog").waitFor({state:"detached"});
+    assert.ok(await el("#sub-user-ada").evaluate(el=>el===document.activeElement));
+    assert.equal(writes.length,0);
+  }
+  plans[1].credit_cents = 7;
+  plans[2].credit_cents = 1080;
+  await showCredits(monthly, {...monthly,...items});
+  assert.match(await numbers(".cell-credits strong"),/0\.000825(sur|of)0\.07/);
+  assert.match(await numbers(".cell-credits .credit-balance"),/0\.069175/);
+  assert.ok(await el(".cell-credits").isVisible());
+  await shot("credits-accounts");
+  await press("#sub-user-ada");
+  await el(".credit-detail").waitFor();
+  assert.match(await numbers(".sub-dialog .credit-summary strong"),/0\.000825(sur|of)0\.07/);
+  assert.match(await numbers(".sub-dialog .credit-balance"),/0\.069175/);
+  assert.match(await el(".credit-summary h3").innerText(),/2026/);
+  assert.match(await el(".credit-detail li").first().innerText(), /Bird35B.*Providers/);
+  assert.match(await numbers(".credit-detail li:last-child"),/0\.000001/);
+  assert.match(await numbers(".credit-images"),/0\.000125/);
+  assert.equal(await el(".sub-dialog .credit-partial").count(),0);
+  assert.ok(await el(".sub-dialog .sub-trend").isHidden());
+  assert.doesNotMatch(await el(".sub-dialog .sub-selected").innerText(), /Messages par jour|Daily messages/);
+  await shot("credits-usage");
+  await press(".sub-dialog .sub-daily > summary");
+  assert.ok(await el(".sub-dialog .sub-trend").isVisible());
+  await closeUsage();
+  const partial = {...monthly,incomplete:true};
+  await showCredits(partial,{...partial,...items,image_unknown:1,models:[{...items.models[0],amount_micros:825,incomplete:1}]});
+  assert.ok(await el(".cell-credits .credit-partial").isVisible());
+  await press("#sub-user-ada");
+  await el(".sub-dialog .credit-partial").waitFor();
+  assert.match(await el(".credit-images").innerText(),lang==="fr" ? /inconnu/ : /Unknown/);
+  await shot("credits-partial");
+  await closeUsage();
+  await showCredits({...monthly, remaining_micros:0}, null);
+  assert.ok(await el(".cell-credits .credit-missing").isVisible());
+  await showCredits(null, null);
+  assert.ok(await el(".cell-credits .credit-missing").isVisible());
+  await press("#sub-user-ada");
+  await el(".sub-dialog .credit-missing").waitFor();
+  assert.equal(await el(".sub-dialog .credit-summary,.credit-detail").count(),0);
+  assert.ok(await el(".sub-dialog .sub-trend").isHidden());
+  await closeUsage();
+  await press("#manage-plans");
+  await ready("#sub-create");
+  assert.deepEqual((await el(".sub-allowance").allInnerTexts()).map(s=>s.replace(/[^0-9.,]/g,"").replace(",",".")),["0.07","10.8"]);
+  assert.ok(await el(".sub-trend").isHidden());
+  assert.ok(await el(".sub-card").last().locator(".sub-quotas").isHidden());
+  await shot("credits-plans");
+  delete plans[1].credit_cents;
+  delete plans[2].credit_cents;
+  delete user.credits;
+  breakdown = undefined;
+  await press("#sub-accounts");
+  await ready("#sub-user-ada");
+  assert.equal(await el(".cell-credits").count(),0);
+  // Existing plan edits and account assignment keep exactly the same payload.
+
   await press("#manage-plans");
   await ready("#sub-create");
   assert.equal(new URL(page.url()).hash,"#subscriptions");

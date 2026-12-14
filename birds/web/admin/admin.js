@@ -589,7 +589,34 @@ function td(colKey, content, cls) {
 
 // --- users
 
+// The server owns the allowance and balance. Keep all six decimal places for small requests.
+function monthlyCredits(c, detail = false) {
+  const valid = n => Number.isSafeInteger(n) && n >= 0;
+  if (!c || !/^\d{4}-(0[1-9]|1[0-2])$/.test(c.month) || typeof c.incomplete !== "boolean" ||
+      ![c.amount_micros, c.included_micros, c.remaining_micros].every(valid) || !c.included_micros ||
+      c.remaining_micros !== Math.max(0, c.included_micros - c.amount_micros)) {
+    return h("p", { class:"muted credit-missing", text:t("credits.missing") });
+  }
+  const locale = state.lang === "en" ? "en-GB" : "fr-FR";
+  const nf = new Intl.NumberFormat(locale, { maximumFractionDigits:6 });
+  const units = n => nf.format(n / 1e6);
+  const month = new Intl.DateTimeFormat(locale, { month:"long", year:"numeric", timeZone:"UTC" })
+    .format(new Date(c.month + "-01T00:00:00Z"));
+  const partial = c.incomplete || c.image_unknown > 0 || (Array.isArray(c.models) && c.models.some(m => m?.incomplete > 0));
+  const balance = t(partial ? "credits.provisional" : "credits.balance", { n:units(c.remaining_micros) });
+  return h("div", { class:"credit-summary" }, [
+    detail && h("h3", { text:t("col.credits") + " · " + month }),
+    h("strong", { text:t("credits.used", { used:units(c.amount_micros), total:units(c.included_micros) }), title:month }),
+    detail && c.included_micros > 0 && h("progress", { max:c.included_micros, value:Math.min(c.amount_micros, c.included_micros),
+      "aria-label":t("col.credits"), "aria-valuetext":balance }),
+    h("span", { class:"muted credit-balance", text:balance }),
+    partial && h("span", { class:"credit-partial", text:t("credits.partial") }),
+  ]);
+}
+
 function usersView(list, catalogue) {
+  const monthly = list.rows?.some(row => "credits" in row);
+  const usageCol = monthly ? "col.credits" : "col.today";
   const legacy = list.subscriptions == null && !list.rows?.some(row => row.plan_id);
   const rows = (list.rows || []).map((u) => {
     const tier = legacy ? h("select", {
@@ -607,19 +634,22 @@ function usersView(list, catalogue) {
     const last = u.last_day ? shortDate(u.last_day, state.lang) : t("never");
     // on a phone, the low-value columns are one muted line under the address
     const meta = [t("meta.created", { date: shortDate(u.created_at, state.lang) }), t("meta.last", { date: last }),
-      t("today.short", { m: u.today_m || 0, a: u.today_a || 0 }), list.api ? t("meta.api", { api }) : null].filter(Boolean).join(" · ");
+      !monthly && t("today.short", { m: u.today_m || 0, a: u.today_a || 0 }), list.api ? t("meta.api", { api }) : null].filter(Boolean).join(" · ");
     return h("tr", {}, [
       td("col.email", [h("span", { class: "email", text: u.email }), h("span", { class: "row-meta", text: meta })], "cell-email"),
       td("col.created", shortDate(u.created_at, state.lang), "cell-desk"),
       td("col.tier", tier),
       td("col.last", last, "cell-desk"),
-      td("col.today", h("span", { title: t("today.of", { m: u.today_m || 0, a: u.today_a || 0 }), text: t("today.short", { m: u.today_m || 0, a: u.today_a || 0 }) }), "cell-desk"),
+      monthly ? td(usageCol, monthlyCredits(u.credits), "cell-credits") : td(usageCol, h("span", {
+        title: t("today.of", { m: u.today_m || 0, a: u.today_a || 0 }),
+        text: t("today.short", { m: u.today_m || 0, a: u.today_a || 0 }),
+      }), "cell-desk"),
       td("col.beta", beta),
       ...(list.api ? [td("col.api", api, "cell-desk")] : []),
       td("col.actions", h("button", { class: "btn btn-danger-quiet", type: "button", text: t("delete"), "aria-label": t("delete.aria", { email: u.email }), onclick: () => askDelete(u) })),
     ]);
   });
-  const cols = ["col.email", "col.created", "col.tier", "col.last", "col.today", "col.beta", ...(list.api ? ["col.api"] : []), "col.actions"];
+  const cols = ["col.email", "col.created", "col.tier", "col.last", usageCol, "col.beta", ...(list.api ? ["col.api"] : []), "col.actions"];
   const q = state.lists.users.q;
   return [
     h("div", { class: "row-tools" }, [searchBox("users", "search.users"),
@@ -1140,28 +1170,93 @@ function cachesView(data) {
 
 // --- the hosted models (GET /api/admin/models; POST /api/admin/models {enabled: [...]})
 
+const endpoint35 = "bird-35b";
+const providers35 = "bird-35b-factory";
+function modelName(row) {
+  if (row.id === endpoint35) return "Bird35B · Inference Endpoint";
+  if (row.id === providers35) return "Bird35B · Hugging Face Inference Providers";
+  return row.label;
+}
+
 let changingModel = false;
-async function setModel(data, row, on) {
+async function saveModels(rows, enabled, { prompt, primary, focus, done }) {
   if (changingModel) return;
-  const rows = data.models || [];
-  const prompt = modelPrompt(rows, row, on);
   changingModel = true;
   try {
     if (prompt && !await askConfirm({
       title: t(prompt + ".title"), body: t(prompt === "models.ask" ? "models.ask.body" : "models.disclosure"),
-      ok: t(prompt + ".go"), primary: on,
+      ok: t(prompt + ".go"), primary,
     })) return;
-    const body = { enabled: modelsAfter(rows, row.id, on), previous: rows.filter(m => m.enabled).map(m => m.id) };
+    const body = { enabled, previous: rows.filter(m => m.enabled).map(m => m.id) };
     const r = await call("/api/admin/models", { method:"POST", body });
     if (r.status === 409) toast(t("models.conflict"), "error");
     else if (!r.ok) return failed(r);
-    else if (r.data?.models?.find(m => m.id === row.id)?.enabled === on) {
-      toast(t(on ? "models.done.on" : "models.done.off", { name: row.label }));
+    else if (r.data?.ok && Array.isArray(r.data.models) && rows.every(row =>
+      r.data.models.find(m => m.id === row.id)?.enabled === enabled.includes(row.id))) {
+      toast(done);
     } else toast(t("models.unconfirmed"), "error");
-    if (state.tab === "models") await loadPanel({ keepFocus: `model-switch-${row.id}` });
+    if (state.tab === "models") await loadPanel({ keepFocus: focus });
   } finally {
     changingModel = false;
   }
+}
+
+function setModel(data, row, on) {
+  const rows = data.models || [];
+  return saveModels(rows, modelsAfter(rows, row.id, on), {
+    prompt: modelPrompt(rows, row, on), primary: on, focus: `model-switch-${row.id}`,
+    done: t(on ? "models.done.on" : "models.done.off", { name: modelName(row) }),
+  });
+}
+
+// Update the two independent switches together. Other models, including explicit-only ones, stay untouched.
+function providerChoice(rows) {
+  const endpoint = rows.find(m => m.id === endpoint35);
+  const external = rows.find(m => m.id === providers35);
+  if (!endpoint || !external) return null;
+  const current = endpoint.enabled ? (external.enabled ? "auto" : "endpoint") : (external.enabled ? "hf" : "off");
+  const modes = [
+    ["endpoint", "Inference Endpoint", !endpoint.configured],
+    ["auto", t("models.route.auto"), !endpoint.configured || !external.configured],
+    ["hf", "Hugging Face Inference Providers", !external.configured],
+  ];
+  if (current === "off") modes.unshift(["off", t("models.route.off"), true]);
+  const select = h("select", { id: "model-provider", "aria-describedby": "provider-help" },
+    modes.map(([value, text, disabled]) => h("option", { value, text, disabled, selected: current === value })));
+  const apply = h("button", { id:"model-apply", type:"button", class:"btn btn-primary",
+    text: t("models.route.apply"), disabled: true });
+  select.onchange = () => { apply.disabled = select.value === current || select.selectedOptions[0].disabled; };
+  apply.onclick = async () => {
+    if (changingModel || apply.disabled) return;
+    const mode = select.value;
+    const enabled = rows.filter(m => {
+      if (m.id === endpoint35) return mode === "auto" || mode === "endpoint";
+      if (m.id === providers35) return mode === "auto" || mode === "hf";
+      return m.enabled;
+    }).map(m => m.id);
+    select.disabled = true;
+    try {
+      await saveModels(rows, enabled, {
+        prompt: mode === "hf" ? "models.route.hf" : mode === "auto" ? "models.backup" : null,
+        primary: true, focus: select.id, done: t("models.route.saved"),
+      });
+    } finally {
+      if (select.isConnected) {
+        select.value = current;
+        select.disabled = false;
+        apply.disabled = true;
+        select.focus();
+      }
+    }
+  };
+  const others = rows.filter(m => m.enabled && m.configured && m.id !== endpoint35 && m.id !== providers35 &&
+    (external.priority == null || m.priority < external.priority)).map(m => m.label);
+  return h("div", { class:"model-provider" }, [
+    h("label", { for:select.id, text:t("models.route.label") }),
+    select, apply,
+    h("p", { class:"muted model-line", id:"provider-help", text:t("models.route.help") +
+      (others.length ? " " + t("models.route.others", { names:others.join(", ") }) : "") }),
+  ]);
 }
 
 // --- the agent system of each model (POST /api/admin/agent-systems {model, system | null})
@@ -1174,7 +1269,7 @@ async function setAgentSystem(row, system) {
     return loadPanel({ keepFocus: `agent-${row.id}-${row.state?.system}` });
   }
   const name = pick((row.systems || []).find((x) => x.id === system)?.label, state.lang);
-  toast(system ? t("agents.done", { name: row.label, system: name }) : t("agents.done.reset", { name: row.label }));
+  toast(system ? t("agents.done", { name: modelName(row), system: name }) : t("agents.done.reset", { name: modelName(row) }));
   loadPanel({ keepFocus: system ? `agent-${row.id}-${system}` : `agent-reset-${row.id}` });
 }
 
@@ -1216,10 +1311,10 @@ function agentCard(row) {
   const skipped = (row.state?.skipped || []).filter((x) => x.source === "env");
   return h("li", { class: "agent-card" }, [
     h("div", { class: "model-top" }, [
-      h("strong", { class: "model-name", text: row.label }),
+      h("strong", { class: "model-name", text: modelName(row) }),
       row.configured ? null : h("span", { class: "badge agent-badge-off", text: t("agents.notconf") }),
     ]),
-    h("fieldset", { class: "agent-opts" }, [h("legend", { class: "sr-only", text: t("agents.legend", { name: row.label }) }), ...options]),
+    h("fieldset", { class: "agent-opts" }, [h("legend", { class: "sr-only", text: t("agents.legend", { name: modelName(row) }) }), ...options]),
     h("p", { class: "agent-src" }, [
       h("span", { class: "muted", text: t(src.key, src.vars) }),
       row.chosen
@@ -1229,7 +1324,7 @@ function agentCard(row) {
     skipped.length ? h("p", { class: "note", text: t("agents.env.skipped", { name: row.env?.name || "" }) }) : null,
     h("div", { class: "agent-state" }, [
       h("span", { class: "agent-state-title", text: t("agents.state") }),
-      h("ul", { class: "agent-chips", "aria-label": t("agents.state.aria", { name: row.label }) },
+      h("ul", { class: "agent-chips", "aria-label": t("agents.state.aria", { name: modelName(row) }) },
         agentStateItems(row, state.lang).map((it) => h("li", { class: `agent-chip${it.info ? " is-info" : it.off ? " is-off" : ""}`, text: t(it.key, it.vars) }))),
     ]),
     forced.length ? h("p", { class: "note", text: t("agents.forced", { names: forced.join(", ") }) }) : null,
@@ -1261,7 +1356,7 @@ function modelsView(data) {
       type: "button",
       role: "switch",
       "aria-checked": m.enabled ? "true" : "false",
-      "aria-label": t("models.switch", { name: m.label }),
+      "aria-label": t("models.switch", { name: modelName(m) }),
       "aria-describedby": m.fallback_only ? desc + " " + desc + "-policy" : desc,
       disabled: !m.fallback_only && !m.configured && !m.enabled,
       onclick: () => setModel(data, m, !m.enabled),
@@ -1269,7 +1364,7 @@ function modelsView(data) {
     return h("li", { class: `model-card${m.enabled ? "" : " is-off"}${m.fallback_only ? " model-backup" : ""}` }, [
       h("div", { class: "model-main" }, [
         h("div", { class: "model-top" }, [
-          h("strong", { class: "model-name", text: m.label }),
+          h("strong", { class: "model-name", text: modelName(m) }),
           h("span", { class: "badge badge-soft", text: m.fallback_only ? t("models.fallback") : t("models.priority", { n: i + 1 }) }),
         ]),
         !m.fallback_only && h("p", { class: "muted model-line", text: m.description?.[state.lang] || m.description?.fr || "" }),
@@ -1285,6 +1380,7 @@ function modelsView(data) {
   return [
     h("p", { class: "muted svc-intro", text: t("models.intro", { s: data.check_s || 30 }) }),
     ...notes,
+    providerChoice(rows),
     h("ul", { class: "model-list", "aria-label": t("tab.models") }, cards),
     h("p", { class: "muted cache-foot", text: t("models.foot") }),
   ];
@@ -1656,7 +1752,7 @@ async function loadCatalogue(panel, seq) {
   if (!module || !response.ok || !response.data?.ok || !Array.isArray(response.data.plans) || !current())
     return { error: response.ok ? { status: 503 } : response };
   return { catalogue: module.subscriptions(response.data, {
-    h, call, toast, failed, askConfirm, selectTab, shortDate, current, lang: state.lang,
+    h, call, toast, failed, askConfirm, selectTab, shortDate, monthlyCredits, current, lang: state.lang,
     refresh(keepFocus) {
       if (!current()) return;
       refreshOverview();

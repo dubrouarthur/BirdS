@@ -1,6 +1,7 @@
 // Shared pieces: state, storage, i18n, DOM helpers, icons, formatting, toasts.
 import { normalizeChoice, thinks } from "./reflexion-data.js";
 import { STRINGS, makeT } from "./i18n.js";
+import { publicLabel } from "./model-picker-data.js";
 import {
   DEFAULT_PORT,
   isLoopback,
@@ -205,7 +206,7 @@ export const modelLabel = () =>
     ? "Bird local"
     : modelState() === "off"
       ? "Bird"
-      : state.hostedLabel || state.health?.model_label || "Bird S 4B"; // hostedLabel: the selector's choice (model-picker.js)
+      : state.hostedLabel || publicLabel(state.health?.model_label) || "Bird S 4B";
 export function activeModel() {
   const mode = activeMode();
   if (mode === "local") return state.localHealth?.model || "Bird local";

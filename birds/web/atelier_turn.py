@@ -17,7 +17,7 @@ from birds.engine import extras, modes, session, skills, voice
 from birds.envs import public_web, route
 from birds.harness import guard, runner
 from birds.harness.tools import scope
-from birds.web import atelier_plan, atelier_sources
+from birds.web import atelier_plan, atelier_sources, workspace_access
 from birds.workshop import engine, relay, relay_gate, store
 from birds.workshop.workspace import Workspace, WorkspaceError, manager_connect
 
@@ -548,14 +548,15 @@ def allowed(*, admin):
             and os.getenv("BIRD_ATELIER_RAILWAY_ENVIRONMENT") == ENVIRONMENT)
 
 
-def bind(request, settings, model_key=None):
+def bind(request, settings, model_key=None, grant: workspace_access.Grant | None = None):
     from .studio import identity
 
     if not engine.enabled(owner=True) or not route.allowed("BIRD_ATELIER", owner=True):
         return None
     ident = identity.current(request)
     admin = bool(ident.email and ident.email.lower() in settings.admin_emails)
-    if not ident.user_id or not allowed(admin=admin):
+    if (not ident.user_id or not isinstance(grant, workspace_access.Grant) or grant.uid != ident.user_id
+            or not workspace_access.private_eligible(grant.plan_id) or not allowed(admin=admin)):
         return None
     owner = f"user:{ident.user_id}"
     state = request.app.state
@@ -571,7 +572,7 @@ def bind(request, settings, model_key=None):
 
     def get_manager():
         # Consult the original HTTP request only when the project owner and ordinary gates have passed.
-        resources = _resources(request, ident.user_id)
+        resources = _resources(request, ident.user_id) if grant.plan_id == "max" else None
         return manager_for(settings, resources=resources) if resources is not None else manager_for(settings)
 
     def execute(**kw):

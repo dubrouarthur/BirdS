@@ -1,4 +1,3 @@
-// Account dialog only. Visitors see today's local quota and never request an account history.
 import { h, icon, state, t } from "./core.js";
 import { tierKey, usageRows } from "./account-data.js";
 import { resetWhen } from "./quota-data.js";
@@ -12,6 +11,7 @@ const locale = () => en() ? "en-GB" : "fr-FR";
 const number = n => n.toLocaleString(locale());
 const count = n => Number.isSafeInteger(n) && n >= 0;
 const span = (cls, text) => h("span", { class: cls, text });
+const retry = onclick => h("button", { class: "link", type: "button", text: en() ? "Retry" : "Réessayer", onclick });
 
 function showPlan(box, plan) {
   const label = box.closest("dialog").querySelector(".acct-tier > span");
@@ -85,65 +85,89 @@ function chart(days) {
     readout);
 }
 
-// The signed-in Cloud view uses one percentage only. Keep the last reading if the refresh fails.
-async function monthly(box, initial, email, current, refresh, reload) {
+function monthly(box, section, read, live, reload) {
   const health = state.health;
-  const live = () => box.closest("dialog[open]") && email === current() && state.health === health;
-  const render = usage => {
+  const tracking = !health.cloud_usage;
+  let initial = cloudUsage(health);
+  const title = en() ? "Monthly usage" : "Consommation du mois";
+  box.setAttribute("aria-label", title);
+  if (!tracking && !initial) return section.append(span("acct-fine", t("md.unavailable")));
+  function render(usage, incomplete) {
     const { label, percent, note } = monthlyUse(usage, state.prefs.lang);
-    box.setAttribute("aria-label", label);
-    box.replaceChildren(meter({ label, text: percent, used: usage.percent, limit: 100, ratio: usage.percent / 100 }));
-    if (note) box.append(span("acct-fine", note));
-  };
-  render(initial);
-  try {
-    const res = await fetch("/api/birdcloud/usage", {
-      cache: "no-store", credentials: "same-origin", signal: AbortSignal.timeout(6000),
-    });
-    const data = res.ok ? await res.json() : null;
-    if (!live()) return;
-    if (res.status === 401) {
-      box.closest("dialog").close();
-      refresh();
-      reload?.();
-      return;
-    }
-    if (!data?.ok) throw Error();
-    const fresh = cloudUsage({ cloud_usage: data.usage });
-    if (!fresh && data.usage !== null) throw Error();
-    if (fresh) render(fresh);
-    else box.remove();
-    // Never combine a new offer version with the previous catalogue.
-    if (fresh && fresh.version === initial.version) state.health = { ...health, cloud_usage: fresh };
-    else reload?.();
-  } catch {
-    if (live()) box.append(span("acct-fine", en() ? "Couldn’t refresh usage." : "Actualisation indisponible."));
-  } finally {
-    box.removeAttribute("aria-busy");
+    const month = new Date(usage.month + "-01").toLocaleDateString(locale(), {
+      year: "numeric", month: "long", timeZone: "UTC" });
+    const estimate = incomplete ? (en() ? "Partial estimate" : "Estimation partielle") : note;
+    section.replaceChildren(meter({ label, text: percent, used: usage.percent, limit: 100, ratio: usage.percent / 100 }),
+      span("acct-fine", [month, estimate].filter(Boolean).join(" · ")));
   }
+  async function load() {
+    const fromRetry = section.contains(document.activeElement);
+    section.setAttribute("aria-busy", "true");
+    if (initial) render(initial, health.cloud_usage.incomplete);
+    else section.replaceChildren(span("acct-fine", title + "…"));
+    try {
+      const data = await read("birdcloud", AbortSignal.timeout(6000), tracking);
+      if (!data) return;
+      const fresh = cloudUsage({ cloud_usage: data.usage });
+      if (!fresh) {
+        if (!tracking && data.usage === null) {
+          initial = null;
+          reload?.();
+        }
+        throw Error();
+      }
+      render(fresh, data.usage.incomplete);
+      // Indicative usage must never change routing or block a turn.
+      if (!tracking && state.health === health) {
+        if (fresh.version === initial?.version)
+          state.health = { ...health, cloud_usage: { ...fresh, incomplete: data.usage.incomplete === true } };
+        else reload?.();
+      }
+    } catch {
+      if (!live()) return;
+      if (!initial) section.replaceChildren(h("strong", { text: title }));
+      section.append(h("div", { class: "use-result" },
+        span("acct-fine", en() ? "Couldn’t refresh usage." : "Actualisation indisponible."), retry(load)));
+    } finally {
+      section.removeAttribute("aria-busy");
+      if (live() && fromRetry && document.body === document.activeElement)
+        (section.querySelector("button") || section).focus({ preventScroll: true });
+    }
+  }
+  return load();
 }
 
 export function show(box, quota, email, current, refresh, reload) {
+  box.removeAttribute("aria-busy");
   if (!email) {
     const rows = state.quota?.visitor ? usageRows(state.quota) : [];
     box.classList.add("use-visitor");
-    box.removeAttribute("aria-busy");
     box.replaceChildren(h("strong", { text: t(tierKey("anon")) + (rows.length ? " · " + t("account.today") : "") }),
       ...rows.map(({ key, used, limit }) => span("", (key === "account.use.agent" ? "Missions" : t(key))
         + " " + number(used) + "/" + number(limit))));
     return;
   }
-  const cloud = cloudUsage(state.health);
-  if (cloud) return monthly(box, cloud, email, current, refresh, reload);
-  if (state.health?.cloud_usage?.unavailable) {
-    box.removeAttribute("aria-busy");
-    box.replaceChildren(span("acct-fine", t("md.unavailable")));
-    return;
+  const live = () => box.closest("dialog[open]") && email === current();
+  async function read(scope, signal, requireOwner = true) {
+    const res = await fetch("/api/" + scope + "/usage", { cache: "no-store", credentials: "same-origin", signal });
+    const data = res.ok ? await res.json() : null;
+    const owner = data?.account?.email;
+    if (!live() || signal.aborted) return;
+    if (res.status === 401 || (owner && owner !== email)) {
+      box.closest("dialog").close();
+      refresh();
+      reload?.();
+      return;
+    }
+    if (!data?.ok || (requireOwner && !owner)) throw Error();
+    return data;
   }
+  const showMonth = state.health?.monthly_tracking === true || state.health?.cloud_usage;
+  const rows = usageRows(quota);
   const today = h("div", { class: "use-today" });
   const reset = Number(quota?.reset_at) * 1000;
   function daily(plan, rows) {
-    showPlan(box, plan);
+    if (!showMonth) showPlan(box, plan);
     const when = reset > 0 && reset < 8.64e15 && resetWhen(reset, state.prefs.lang);
     today.replaceChildren(h("div", { class: "use-head" },
       h("h3", { id: "acct-today", text: t("account.today") }),
@@ -152,7 +176,7 @@ export function show(box, quota, email, current, refresh, reload) {
     span("acct-fine", !rows.length ? (en() ? "Daily counts unavailable." : "Compteurs du jour indisponibles.")
       : (en() ? "Messages include Agent Mode missions." : "Les missions sont incluses dans les messages.")));
   }
-  daily(quota?.plan, usageRows(quota));
+  daily(quota?.plan, rows);
   const summary = h("summary", {}, icon("calendar"), en() ? "Last 30 days" : "30 derniers jours", icon("chevron"));
   const result = h("div", { class: "use-result" });
   const details = h("details", { class: "use-details" }, summary, result);
@@ -160,20 +184,11 @@ export function show(box, quota, email, current, refresh, reload) {
   async function load() {
     request?.abort();
     const controller = request = new AbortController();
-    const live = () => !controller.signal.aborted && details.open
-      && box.closest("dialog[open]") && email === current();
     result.replaceChildren(h("p", { role: "status", class: "acct-fine", text: en() ? "Loading…" : "Chargement…" }));
     try {
-      const res = await fetch("/api/account/usage", {
-        cache: "no-store", credentials: "same-origin", signal: controller.signal,
-      });
-      const data = res.ok ? await res.json() : null;
-      if (!live()) return;
-      if (res.status === 401 || (data?.account?.email && data.account.email !== email)) {
-        box.closest("dialog").close();
-        return refresh();
-      }
-      if (!data?.ok || !email || data.account?.email !== email || !valid(data.daily)) throw Error();
+      const data = await read("account", controller.signal);
+      if (!data || !details.open) return;
+      if (!valid(data.daily)) throw Error();
       const last = data.daily.at(-1), plan = data.plan;
       if (count(plan?.messages) && count(plan.agent)) {
         daily(plan, usageRows({ messages: { limit: plan.messages, used: last.messages },
@@ -181,10 +196,9 @@ export function show(box, quota, email, current, refresh, reload) {
       }
       result.replaceChildren(chart(data.daily));
     } catch {
-      if (!live()) return;
+      if (!live() || controller.signal.aborted || !details.open) return;
       result.replaceChildren(h("p", { role: "status", class: "acct-fine",
-        text: en() ? "History is unavailable." : "Historique indisponible." }),
-      h("button", { class: "link", type: "button", text: en() ? "Retry" : "Réessayer", onclick: load }));
+        text: en() ? "History is unavailable." : "Historique indisponible." }), retry(load));
     }
   }
   details.addEventListener("toggle", () => {
@@ -194,6 +208,16 @@ export function show(box, quota, email, current, refresh, reload) {
       result.replaceChildren();
     }
   });
-  box.replaceChildren(today, details);
-  box.removeAttribute("aria-busy");
+  if (!showMonth) {
+    box.replaceChildren(today, details);
+    return;
+  }
+  const section = h("div", { class: "use-month", role: "status", tabindex: -1, "aria-atomic": "true" });
+  box.replaceChildren(section);
+  if (rows.length) {
+    const label = en() ? "Daily limits" : "Limites quotidiennes";
+    box.append(h("details", { class: "use-details use-limits" },
+      h("summary", {}, label, icon("chevron")), today, details));
+  }
+  return monthly(box, section, read, live, reload);
 }

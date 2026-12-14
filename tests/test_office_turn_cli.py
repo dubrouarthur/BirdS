@@ -21,7 +21,7 @@ from starlette.requests import Request
 
 from birds.harness import deckcode, doccode
 from birds.harness.agent import Agent
-from birds.web import accounts, atelier_turn, backends, canvas_web, delivery_previews
+from birds.web import accounts, atelier_turn, backends, canvas_web, delivery_previews, workspace_access
 from birds.web.studio import identity
 from tests import test_atelier_qwen_cli as cli
 from tests.test_atelier_plan import _tasks
@@ -86,7 +86,8 @@ def office_driver(tmp_path, local_machine, cfg, monkeypatch):  # noqa: F811
     monkeypatch.setenv("BIRD_ATELIER", "1")
     monkeypatch.setenv("BIRD_ATELIER_RAILWAY_ENVIRONMENT", atelier_turn.ENVIRONMENT)
     monkeypatch.setenv("BIRD_ENGINE_MODES", "atelier,work-docs:owner")
-    restricted = atelier_turn.bind(web_request, settings)
+    grant = workspace_access.Grant(cli.ALICE, "plus")
+    restricted = atelier_turn.bind(web_request, settings, grant=grant)
     assert callable(restricted) and not hasattr(restricted, "office")
     monkeypatch.setenv("BIRD_ENGINE_MODES", "atelier,work-docs")
     original = office_turn.OfficeWorkspace
@@ -109,7 +110,7 @@ def office_driver(tmp_path, local_machine, cfg, monkeypatch):  # noqa: F811
                 messages[:0] = [{"role": "user", "content": "Crée un document."},
                                 {"role": "assistant", "content": "Voici la première version."}]
             request = backends.ChatRequest(messages=messages, runner_ask=False, made=made)
-            request.atelier_turn = atelier_turn.bind(web_request, settings)
+            request.atelier_turn = atelier_turn.bind(web_request, settings, grant=grant)
             assert callable(request.atelier_turn.office)
             events = []
             ctx = SimpleNamespace(

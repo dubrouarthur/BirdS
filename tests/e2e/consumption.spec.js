@@ -12,6 +12,121 @@ const base = "http://127.0.0.1:" + port + "/";
 const shots = process.env.SHOTS;
 if (shots) fs.mkdirSync(shots, { recursive: true });
 
+async function monthly(browser, mobile, lang, colorScheme, managed) {
+  const name = [managed ? "managed" : "tracking", mobile ? "phone" : "desk", lang, colorScheme].join("-");
+  console.log(name);
+  const page = await browser.newPage({ viewport: mobile ? { width: 320, height: 740 } : { width: 1280, height: 880 },
+    isMobile: mobile, hasTouch: mobile, colorScheme, timezoneId: "America/New_York" });
+  page.setDefaultTimeout(7500);
+  const account = { email: "bird@example.test", tier: "free" };
+  const quota = { messages: { used: 36, limit: 1000 }, agent: { used: 3, limit: 100 } };
+  const usage = { month: "2026-12", percent: 0.14, simulation: true, version: 3 };
+  const errors = [];
+  let mode = "ok", requests = 0, history = 0;
+  page.on("pageerror", e => errors.push(e.message));
+  await page.route("**/*", async r => {
+    const url = new URL(r.request().url());
+    if (url.origin !== new URL(base).origin) return r.abort();
+    if (url.pathname === "/api/auth/me") return r.fulfill({ json: { enabled: true, account, quota } });
+    if (url.pathname === "/api/health") {
+      const fields = managed ? { cloud_usage: { ...usage, percent: 23 } } : { monthly_tracking: true };
+      return r.fulfill({ json: { modes: { server: true }, default_mode: "server", model_state: "ready",
+        model_choice: false, models_off: false, accounts: true, bird_local: false, ...fields } });
+    }
+    if (url.pathname === "/api/account/usage") {
+      history++;
+      return r.fulfill({ status: 503, json: { ok: false } });
+    }
+    if (url.pathname !== "/api/birdcloud/usage") return r.continue();
+    requests++;
+    if (mode === "error") return r.fulfill({ status: 503, json: { ok: false } });
+    const owner = mode === "switch" ? { email: "other@example.test" } : mode === "no-owner" ? null : account;
+    return r.fulfill({ json: { ok: true, account: owner,
+      usage: mode === "missing" ? null : usage } });
+  });
+  await page.addInitScript(({ lang, theme }) =>
+    localStorage.setItem("bird.prefs", JSON.stringify({ lang, theme, welcomed: true })), { lang, theme: colorScheme });
+  await page.goto(base);
+  const panel = page.locator("#account-panel");
+  const meter = panel.locator(".use-month [role=progressbar]");
+  const toggle = panel.locator(".use-limits > summary");
+  const retry = panel.locator(".use-month button");
+  const activate = el => mobile ? el.tap() : el.press("Enter");
+  const open = async () => {
+    if (mobile) await page.locator("#btn-menu").tap();
+    await navTo(page, "#nav-account");
+  };
+  const close = async () => {
+    await page.keyboard.press("Escape");
+    await panel.waitFor({ state: "hidden" });
+  };
+  const shot = async label => {
+    assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    if (shots) await page.screenshot({ animations: "disabled",
+      path: path.join(shots, "consumption-" + name + "-" + label + ".png") });
+  };
+  await page.locator("#nav-account.is-member").waitFor({ state: "attached" });
+  assert.equal(requests, 0);
+  await open();
+  await panel.locator('.use-month [aria-valuenow="0.14"]').waitFor();
+  assert.equal(requests, 1);
+  assert.match(await meter.getAttribute("aria-valuetext"), lang === "en" ? /0\.14%/ : /0,14\s*%/);
+  assert.match(await meter.getAttribute("aria-label"), lang === "en" ? /Monthly usage/ : /Consommation du mois/);
+  const text = await panel.innerText();
+  assert.match(text, lang === "en" ? /December 2026/ : /décembre 2026/i);
+  assert.match(text, /Estima/);
+  assert.match(text, lang === "en" ? /monthly usage/i : /mensuels/);
+  assert.doesNotMatch(text, /36 (of|sur)|credits?|crédits?|€|tokens?|jetons?/i);
+  assert.equal(await panel.getByRole("progressbar").count(), 1);
+  await shot("month");
+  await activate(toggle);
+  await panel.locator(".use-today").waitFor();
+  assert.match(await panel.innerText(), /36 (of|sur) 1[\s,]000/);
+  assert.equal(history, 0);
+  await shot("limits");
+  await activate(toggle);
+  await close();
+  mode = "error";
+  await open();
+  await retry.waitFor();
+  assert.equal(await meter.count(), managed ? 1 : 0);
+  assert.doesNotMatch(await panel.innerText(), /\b0\s*%/);
+  mode = "ok";
+  Object.assign(usage, { percent: 100, incomplete: true });
+  await activate(retry);
+  await panel.locator('.use-month [aria-valuenow="100"]').waitFor();
+  assert.match(await panel.innerText(), /parti/i);
+  await close();
+  if (!managed) {
+    // A tracking-only 100% reading must never disable the composer.
+    const composer = page.locator("#composer-input");
+    await composer.fill("Bonjour");
+    await page.locator("#btn-send:enabled").waitFor();
+    await composer.fill("");
+    mode = "no-owner";
+    await open();
+    await retry.waitFor();
+    assert.equal(await meter.count(), 0);
+    await close();
+    mode = "missing";
+    await open();
+    await retry.waitFor();
+    assert.equal(await meter.count(), 0);
+    mode = "ok";
+    Object.assign(usage, { percent: 0, incomplete: false });
+    await activate(retry);
+    await panel.locator('.use-month [aria-valuenow="0"]').waitFor();
+    await close();
+  }
+  mode = "switch";
+  const reads = requests;
+  await open();
+  await panel.waitFor({ state: "hidden" });
+  assert.equal(requests, reads + 1);
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
 async function journey(browser, mobile, lang, colorScheme) {
   const name = [mobile ? "phone" : "desk", lang, colorScheme].join("-");
   console.log(name);
@@ -165,8 +280,10 @@ async function journey(browser, mobile, lang, colorScheme) {
       if (await fetch(base + "api/health").then(r => r.ok).catch(() => false)) break;
       await wait(160);
     }
-    browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
+    browser = await chromium.launch({ executablePath: process.env.CHROME || process.env.BROWSER_PATH || undefined });
     for (const mobile of [false, true]) {
+      await monthly(browser, mobile, "fr", mobile ? "light" : "dark", false);
+      await monthly(browser, mobile, "en", mobile ? "dark" : "light", mobile);
       await journey(browser, mobile, "fr", "light");
       await journey(browser, mobile, "en", "dark");
     }
