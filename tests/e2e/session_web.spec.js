@@ -230,6 +230,8 @@ async function summary(browser, width, lang, theme, sourcesOnly = false) {
     await delayedStyle.continue();
   }
   if (!sourcesOnly) assert.equal(await page.locator(".file-card .card-name").innerText(),lang==="fr"?"Itinéraire.txt":"Itinerary.txt");
+  // Session refresh follows the answer. Enter on a hidden button stays in the composer.
+  await chip.waitFor({state:"visible"});
   await input.fill("Draft");
   if (phone) await chip.tap(); else await chip.press("Enter");
   const links = panel.locator("#sp-sources a");

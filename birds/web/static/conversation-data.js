@@ -1,3 +1,5 @@
+import { deliveryGroups } from "./keep.js";
+
 // Conversation state without DOM. Each turn.alts.list stores alternate tails,
 // except list[at] (null), the branch currently shown in turns.
 
@@ -299,17 +301,18 @@ export function outputsOf(conv, countOnly = false) {
     if (!turn.files?.length) continue;
     const ref = turn.answer?.canvas;
     const inCanvas = twins.has(ref?.aid) ? [] : ref?.files || [];
-    turn.files.forEach((f, index) => {
-      if (typeof f?.name !== "string" || !f.name || inCanvas.includes(f.name)) return;
+    for (const {index, indexes} of deliveryGroups(turn, inCanvas)) {
       count++;
-      if (countOnly) return;
+      if (countOnly) continue;
+      const f = turn.files[index];
       const kind = /\.(xlsx|xlsm|xls|csv|tsv)$/i.test(f.name) ? "sheet" : /\.pptx$/i.test(f.name) ? "deck"
         : /\.docx$/i.test(f.name) ? "document" : OUTPUT_KIND.get(f.preview?.kind) || "file";
       out.push({
         id: `f:${turn.id}:${index}`, type: "file", kind, name: String(f.preview?.title || f.name),
+        ...(indexes.length > 1 && { version: indexes.length }),
         turn: turn.id, index, at, size: Number(f.size) || null, team: !!turn.crew,
       });
-    });
+    }
   }
   return countOnly ? count : out.sort((a, b) => b.at - a.at);
 }

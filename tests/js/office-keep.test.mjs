@@ -176,6 +176,37 @@ test("saved PowerPoints compare actual parts and source, never just the title or
   assert.equal(K.uniqueFiles([first, retry]).length, 2);
 });
 
+test("reissues ignore preview diagnostics and chart workbook clocks, never data, notes or sources", async () => {
+  const date = new Date(2026, 8, 1);
+  const clock = n => '<dcterms:created xsi:type="dcterms:W3CDTF">2026-09-01T10:00:0' + n +
+    'Z</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">2026-09-01T10:00:0' + n + 'Z</dcterms:modified>';
+  function deck(n, { value="457", author="E", notes="Paris", source="Report", book=true, broken=false } = {}) {
+    const meta = { title:"Budget", fp:String(book ? n : 1).repeat(24), seconds:n,
+      sources:{1:{title:source}}, preview_keys:["d" + n], design_suggestions:["Tip " + n] };
+    const chart = zip([
+      {name:"xl/workbook.xml", text:"workbook"},
+      {name:"docProps/core.xml", text:"<dc:creator>" + author + "</dc:creator>" + clock(n)},
+      {name:"xl/worksheets/sheet1.xml", text:value},
+    ], date);
+    const bytes = zip([
+      {name:"ppt/presentation.xml", text:"Budget"},
+      ...(book ? [{name:"ppt/embeddings/Microsoft_Excel_Sheet1.xlsx", bytes:broken ? chart.slice(0, -1) : chart}] : []),
+      {name:"ppt/notesSlides/notesSlide1.xml", text:notes},
+      {name:"customXml/birdDeck.xml", text:'<deck xmlns="urn:bird:deck:1"><script>Deck()</script><manifest>' +
+        JSON.stringify(meta) + '</manifest></deck>'},
+    ], date);
+    return {name:"budget" + (n === 1 ? "" : "-" + n) + ".pptx", data:Buffer.from(bytes).toString("base64")};
+  }
+  for (const book of [false, true]) {
+    const first = deck(1, {book}), retry = deck(2, {book});
+    const distinct = [deck(3, {book, notes:"Nantes"}), deck(4, {book, source:"Other"})];
+    if (book) distinct.push(deck(5, {value:"458"}), deck(6, {author:"A"}), deck(7, {broken:true}), deck(8, {broken:true}));
+    const files = [first, retry, ...distinct];
+    await K.indexDecks(files);
+    assert.deepEqual(K.uniqueFiles(files).map(f => f.name), [first, ...distinct].map(f => f.name));
+  }
+});
+
 test("storage pressure saves original file and text first, restores previews independently", () => {
   const preview = {title:"Présentation", rendered:true, total:10, media:{p:"photo"}};
   const file = {name:"Slides.pptx", data:"YWJj", preview};

@@ -43,16 +43,25 @@ deck.save(out)
 assert len(Presentation(out).slides) == 8
 manifest = {"title":"La tour Eiffel", "slides":titles, "fp":deckcode.fingerprint(out.getvalue())}
 def issued(n):
-    data = deckcode.embed(out.getvalue(), "deck = Deck('La tour Eiffel')", {**manifest, "seconds":n/10})
+    info = {**manifest, "seconds":n/10}
+    if n > 1:
+        info["preview_keys"] = [s["shapes"][0]["img"] for s in deckrender.preview(manifest, pages)["slides"]]
+    data = deckcode.embed(out.getvalue(), "deck = Deck('La tour Eiffel')", info)
     return dict(name="la-tour-eiffel" + (f"-{n}" if n > 1 else "") + ".pptx", size=len(data),
         mime="application/vnd.openxmlformats-officedocument.presentationml.presentation",
         data=base64.b64encode(data).decode())
 
-print(json.dumps([{**issued(1), "preview":deckrender.preview(manifest, pages)}, issued(2), issued(3)]))
+original = [{**issued(1), "preview":deckrender.preview(manifest, pages)}, issued(2), issued(3)]
+# An agent retry really changed the editable notes. Both downloads must survive.
+deck.slides[0].notes_slide.notes_text_frame.text = "Présenter la hauteur et le contexte historique."
+out = io.BytesIO()
+deck.save(out)
+manifest["fp"] = deckcode.fingerprint(out.getvalue())
+print(json.dumps([*original, issued(4)]))
 `, dir], { encoding:"utf8", maxBuffer:2_000_000 }));
 }
 
-async function check(browser, [file, second, third], lang, mobile) {
+async function check(browser, [file, second, third, revised], lang, mobile) {
   assert.notEqual(file.data, second.data, "timer in the embedded script changes the ZIP");
   assert.notEqual(second.data, third.data);
   const page = await browser.newPage({serviceWorkers:"block", hasTouch:mobile, isMobile:mobile,
@@ -82,10 +91,13 @@ async function check(browser, [file, second, third], lang, mobile) {
     if (url.origin !== root.origin) return route.abort();
     if (url.pathname !== "/api/chat") return route.continue();
     const copies = [second, third].map(f => ({...f, preview:file.preview}));
-    const files = posts++ ? [file, {...file, name:"la-tour-eiffel-v2.pptx"}] : [file, file, ...copies];
+    const latest = {...revised, preview:file.preview};
+    const files = [[file, file, ...copies], [file, ...copies, latest],
+      [file, {...latest, name:"la-tour-eiffel-v2.pptx"}],
+      [file, {...latest, name:"annexe.pptx"}]][posts++];
     const answer = {type:"answer", content, files, stop_reason:"answer"};
     const events = [answer, {type:"final"}, {type:"done"}];
-    if (lang === "en") events.unshift({...answer, files:[file]});
+    if (lang === "en" && posts <= 2) events.unshift({...answer, files:[file]});
     return route.fulfill({contentType:"text/event-stream",
       body:events.map(e => "data: " + JSON.stringify(e) + "\n\n").join("")});
   });
@@ -144,16 +156,50 @@ async function check(browser, [file, second, third], lang, mobile) {
   const download = await pending;
   assert.equal(download.suggestedFilename(), file.name);
   assert.ok((await fs.readFile(await download.path())).equals(Buffer.from(file.data, "base64")));
-  // Reload reinstalls the quota shim. Lift it before intentionally storing three real files.
+  // Reload reinstalls the quota shim. Lift it before storing the next real versions.
+  // One grouped card, even when the retry changed something the thumbnails cannot show.
   if (mobile) await page.evaluate(() => window.restoreQuota());
-  // Distinct names and a new turn remain independent, even with the same bytes and title.
+  await send(lang === "fr" ? "Ajoute les notes de présentation" : "Add speaker notes");
+  if (process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS,lang+(mobile?"-mobile":"")+"-versions.png")});
+  assert.equal(await cards.count(), 2, "one card per turn, even with revised notes");
+  const latest = cards.nth(1);
+  const versions = latest.locator("select");
+  assert.equal(await versions.locator("option").count(), 2);
+  assert.equal(await latest.getAttribute("data-file"), revised.name);
+  assert.equal(await page.locator("#deliverables-n").innerText(), "2");
+  assert.ok(await latest.evaluate(el=>el.scrollWidth <= el.clientWidth+1));
+  assert.equal(await latest.locator(".deck-stage img").first().getAttribute("alt"), "La tour Eiffel 01");
+  const verifyDownload = async expected => {
+    const [download] = await Promise.all([page.waitForEvent("download"), activate(latest.locator(".card-dl"))]);
+    assert.equal(download.suggestedFilename(),expected.name);
+    assert.ok((await fs.readFile(await download.path())).equals(Buffer.from(expected.data, "base64")));
+  };
+  await verifyDownload(revised);
+  if (mobile) await versions.selectOption({index:0});
+  else await versions.press("ArrowUp");
+  assert.equal(await latest.getAttribute("data-file"), file.name);
+  if (!mobile) assert.ok(await versions.evaluate(el=>el===document.activeElement));
+  await verifyDownload(file);
+  await activate(page.locator("#btn-deliverables"));
+  const rows = page.locator("#deliverables[open] .deliv-item");
+  await rows.first().waitFor();
+  assert.equal(await rows.count(), 2);
+  const [picked] = await Promise.all([page.waitForEvent("download"), activate(rows.first().locator('[data-deliv="download"]'))]);
+  assert.ok((await fs.readFile(await picked.path())).equals(Buffer.from(file.data,"base64")));
+  await page.reload({waitUntil:"domcontentloaded"});
+  await latest.locator(".deck-stage img").first().waitFor();
+  assert.equal(await cards.count(),2);
+  assert.equal(await latest.getAttribute("data-file"),revised.name);
+  if (mobile) await page.evaluate(() => window.restoreQuota());
+  // Explicit versions are selectable, unrelated documents sharing the title stay independent.
   await send(lang === "fr" ? "Donne les deux versions" : "Give me both versions");
+  assert.equal(await cards.nth(2).locator("select option").count(),2);
+  assert.equal(await cards.nth(2).getAttribute("data-file"), "la-tour-eiffel-v2.pptx");
+  await send(lang === "fr" ? "Ajoute une annexe indépendante" : "Add a separate appendix");
   assert.deepEqual(await cards.evaluateAll(els => els.map(el=>el.dataset.file)),
-    [file.name, file.name, "la-tour-eiffel-v2.pptx"]);
-  for (const i of [1,2])
-    assert.ok((await cards.nth(i).locator(".card-meta").innerText()).includes((lang === "fr" ? "Fichier " : "File ")+i+"/2"));
+    [file.name, revised.name, "la-tour-eiffel-v2.pptx", file.name, "annexe.pptx"]);
   assert.ok(!await page.locator("#chat-unsaved").isVisible());
-  assert.equal(posts, 2);
+  assert.equal(posts, 4);
   assert.deepEqual(errors, []);
   await page.context().close();
   console.log(lang, mobile ? "mobile quota" : "desktop", "PPTX deduplication, reload and download passed");

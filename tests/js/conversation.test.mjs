@@ -190,6 +190,29 @@ test("« Livrables »: every file of the conversation, newest first", () => {
   );
 });
 
+test("PPTX reissues share a card, keeping the exact index of the selected file", () => {
+  const deck = (name, title = "Coût 2026") => ({name, preview:{title}, data:"bytes"});
+  const original = deck("cout-2026.pptx"), last = deck("cout-2026-2.pptx");
+  const files = [original, deck("annexe.pptx"), last, deck("cout-2027.pptx"),
+    deck("cout-2026-3.pptx", "Projet distinct"), deck("cout-2026.pdf")];
+  const turn = a("new", {files});
+  const conv = {turns:[a("old", {files:[original]}), turn]};
+  assert.deepEqual(C.outputsOf(conv).map(d=>d.index), [2,1,3,4,5,0]);
+  assert.equal(C.outputsOf(conv,true), 6);
+  assert.equal(C.outputsOf(conv)[0].version, 2);
+  turn.ui = {deckPicks:new WeakMap([[last, original]])};
+  assert.equal(C.outputsOf(conv)[0].index, 0);
+  const newer = {...deck("cout-2026-v3.pptx"), nativeEdit:true};
+  files.unshift(newer);
+  assert.equal(C.outputsOf(conv)[0].index, 0, "new saved edits take priority");
+  newer.data = null;
+  assert.equal(C.outputsOf(conv)[0].index, 3, "missing bytes do not hide an available file");
+  assert.equal(C.outputsOf(conv)[0].version, 3);
+  assert.doesNotMatch(JSON.stringify(C.outputsOf(conv)), /bytes/);
+  const years = ["2025", "2026"].map(y=>deck("bilan-" + y + ".pptx", "Bilan"));
+  assert.equal(C.outputsOf({turns:[a("annual", {files:years})]}, true), 2);
+});
+
 test("Livrables hides duplicates in their own turn only and shares a chronological count with Session", () => {
   const conv = {
     canvas: { list: { d: { aid: "d", kind: "doc", versions: [{ at: 20, doc: { title: "Résumé" } }] } } },

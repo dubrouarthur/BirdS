@@ -34,8 +34,8 @@ def test_chart_reissues_compare_embedded_values_and_notes():
     original = out.getvalue()
     workbook = "ppt/embeddings/Microsoft_Excel_Sheet1.xlsx"
 
-    def key(data, name="budget-2.pptx", code="deck = Deck('Budget')"):
-        manifest = {"title": "Budget", "fp": deckcode.fingerprint(data), "seconds": 1.2}
+    def key(data, name="budget-2.pptx", code="deck = Deck('Budget')", **metadata):
+        manifest = {"title": "Budget", "fp": deckcode.fingerprint(data), "seconds": 1.2, **metadata}
         return deckcode.reissue_key(name, deckcode.embed(data, code, manifest))
 
     def redated(xlsx):
@@ -46,6 +46,11 @@ def test_chart_reissues_compare_embedded_values_and_notes():
     first = key(original, "budget.pptx")
     assert first and deckcode.fingerprint(original) != deckcode.fingerprint(reissued)
     assert key(reissued) == first
+    # A retry may recover a missing render, get different JPEG bytes, or receive new design advice.
+    assert key(reissued, preview_keys=["d123456789abc"]) == first
+    assert key(reissued, preview_keys=["d987654321abc"], design_suggestions=["Use a photo"]) == first
+    assert key(original, design_suggestions=["Use a photo"]) == first
+    assert key(original, defects=["overlap"]) != first
     changed = _replace(reissued, workbook, lambda xlsx: _replace(
         xlsx, "xl/worksheets/sheet1.xml", lambda raw: raw.replace(b">457<", b">458<")))
     notes = _replace(reissued, "ppt/notesSlides/notesSlide1.xml", lambda raw: raw.replace(b"Notes", b"Infos"))
