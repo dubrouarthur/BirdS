@@ -322,6 +322,7 @@ function wantsAfterShot(input, checks) {
 // already animated page is not evidence that the game started.
 function visibleAction(expect, before, facts) {
   if (!facts.pixels_changed) return false;
+  if (facts.control && facts.control !== "effect") return false;
   const initial = norm(before.text + " " + before.values + " " + before.title);
   if (expect.gone) return facts.text_changed && initial.includes(norm(expect.gone));
   if (expect.text) return facts.text_changed && !initial.includes(norm(expect.text));
@@ -417,7 +418,18 @@ const INPUT_EVENTS = ["keydown", "keyup", "keypress", "click", "pointerdown", "p
 function signature() {
   const lines = String(document.body ? document.body.innerText : "").split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 400);
   const canv = [...document.querySelectorAll("canvas")].slice(0, 6).map((c) => {
-    try { const d = c.toDataURL(); let h = 0; for (let i = 0; i < d.length; i += 5) h = (h * 31 + d.charCodeAt(i)) | 0; return d.length + ":" + h; }
+    try {
+      // A game may redraw an invisible backing buffer while its actual screen stays frozen.
+      // Keep the index, but never count a hidden or off-viewport buffer as a visible layer.
+      const box = c.getBoundingClientRect();
+      if (box.width <= 0 || box.height <= 0 || box.right <= 0 || box.bottom <= 0 ||
+          box.left >= innerWidth || box.top >= innerHeight ||
+          !c.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return "x";
+      const d = c.toDataURL();
+      let h = 0;
+      for (let i = 0; i < d.length; i += 5) h = (h * 31 + d.charCodeAt(i)) | 0;
+      return d.length + ":" + h;
+    }
     catch { return "x"; }
   });
   return { lines, canv };
@@ -498,13 +510,20 @@ async function acceptOne(browser, input, html, libs, cc, check, deadline, keepFr
         // scene *after* launching, then isolate the effect of this arrow key.
         const probe = check.steps.length === 2 && check.steps[0].do === "click" &&
           /^Arrow(Left|Right|Up|Down)$/.test(st.key) && ex.gone && ex.changed === true;
+        if (probe) row.facts.control = "unobserved";
         if (probe && Date.now() < deadline - 1700) {
           const a = await page.evaluate(signature).catch(() => null);
-          await page.waitForTimeout(300);
+          // A visible canvas can still sit under an opaque overlay. Compare the rendered
+          // viewport after launch to the final frame, not the title screen. This baseline
+          // never leaves the runner. Overlap the capture with the idle sample.
+          const [screen] = await Promise.all([
+            optional(deadline, 500, () => page.screenshot({ type: "png", timeout: 500 })),
+            page.waitForTimeout(300),
+          ]);
           const b = await page.evaluate(signature).catch(() => null);
           const state = await page.evaluate(readState).catch(() => null);
           if (a && b && state && !norm(state.text + " " + state.values + " " + state.title).includes(norm(ex.gone)))
-            control = { idle: sigDiff(a, b), baseline: b, state };
+            control = { idle: sigDiff(a, b), baseline: b, state, screen };
         }
         try {
           for (let i = 0; i < times; i++) { await page.keyboard.press(String(st.key), { delay: control ? 120 : 20 }); await page.waitForTimeout(40); }
@@ -571,7 +590,8 @@ async function acceptOne(browser, input, html, libs, cc, check, deadline, keepFr
           const i = Number(k.slice(1));
           return [control.baseline.canv[i], current.canv[i]].every(v => v && v !== "x");
         });
-        f.control = !keyed ? "unobserved" : distinct ? "effect" : "handled";
+        const visible = control.screen && captured && !control.screen.equals(captured);
+        f.control = !keyed ? "unobserved" : distinct && visible ? "effect" : "handled";
       }
     }
     f.text_changed = norm(before.text + before.values) !== norm(after.text + after.values);

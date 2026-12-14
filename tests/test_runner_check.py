@@ -11,6 +11,7 @@ import json
 import os
 import random
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -49,13 +50,16 @@ def _port() -> int:
 
 
 def start(**env_extra) -> tuple[subprocess.Popen, str, Path]:
-    work = runner_workdir("bird-runner-check-")
+    # Without a private /tmp mount, the runner puts Chromium under <work>/<32-hex>/.bird_check_tmp.
+    # Keep the random name but omit the prefix. Even /tmp/xxxxxxxx uses all 107 bytes once
+    # Chromium appends /org.chromium.Chromium.XXXXXX/SingletonSocket on Linux.
+    work = runner_workdir("")
     port = _port()
     env = {"PATH": os.environ.get("PATH", ""), "RUNNER_TOKEN": TOKEN, "RUNNER_WORK": str(work), "PORT": str(port),
            "RUNNER_CONCURRENCY": "3", "RUNNER_UID_BASE": str(UID_BASE), "RUNNER_UID_POOL": "1000",
            "RUNNER_CHROMIUM": CHROMIUM or "/nonexistent", "RUNNER_PLAYWRIGHT": PLAYWRIGHT or "/nonexistent",
            **env_extra}  # fmt: skip
-    p = subprocess.Popen([sys.executable, "-I", str(ROOT / "deploy/runner/runner.py")], env=env,
+    p = subprocess.Popen([sys.executable, "-I", str(ROOT / "deploy/runner/runner.py")], env=env, start_new_session=True,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # fmt: skip
     url = f"http://127.0.0.1:{port}"
     for _ in range(100):
@@ -64,13 +68,17 @@ def start(**env_extra) -> tuple[subprocess.Popen, str, Path]:
                 return p, url, work
         except httpx.HTTPError:
             time.sleep(0.1)
-    p.kill()
-    shutil.rmtree(work, ignore_errors=True)
+    stop(p, work)
     pytest.skip("the runner did not start here")
 
 
 def stop(p, work):
-    p.kill()
+    # The runner starts a warm-up Chromium in the background. Stop only this fixture's
+    # own process group so a short test does not leave that browser running.
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
     p.wait()
     shutil.rmtree(work, ignore_errors=True)
 
