@@ -485,7 +485,8 @@ def _flow_facts(raw) -> dict:
     """Keep strictly typed evidence only. Never copy page text, control labels or error details."""
     if not isinstance(raw, dict):
         return {}
-    facts = {k: raw[k] for k in ("text_changed", "pixels_changed", "animated") if type(raw.get(k)) is bool}
+    facts = {k: raw[k] for k in ("text_changed", "pixels_changed", "animated", "last_step", "mobile")
+             if type(raw.get(k)) is bool}
     if raw.get("control") in ("effect", "handled", "unobserved"):
         facts["control"] = raw["control"]
     if type(raw.get("handlers")) is int and 0 <= raw["handlers"] <= 100_000_000:

@@ -22,6 +22,8 @@
 // load of the page at 1280 px; what comes back is what the browser observed (the step that found no element, the
 // handlers that ran, whether the text or the pixels changed, the text looked for), never a judgement. The steps are
 // data, checked by the service (runner.py ``accept_request``): fixed verbs, key names, short strings.
+// Paired multi-step text checks also observe the state before the final action. Replay a successful
+// click/form journey in a fresh touch context at 360 px when time permits. Only booleans leave this replay.
 // Shares its probe and console watch with the evaluation checkers (page_probe.cjs, scripts/*_check.cjs).
 "use strict";
 const fs = require("fs");
@@ -429,10 +431,11 @@ function sigDiff(a, b) {
 }
 const handled = (a, b) => INPUT_EVENTS.reduce((n, k) => n + Math.max(0, (b.calls[k] || 0) - (a.calls[k] || 0)), 0);
 
-async function acceptOne(browser, input, html, libs, cc, check, deadline, keepFrame) {
+async function acceptOne(browser, input, html, libs, cc, check, deadline, keepFrame, touch = false) {
   const row = { name: String(check.name || "").slice(0, 80), pass: false, ran: false, why: "", facts: {} };
-  const ctx = await browser.newContext({ viewport: { width: ACCEPT_W, height: HEIGHT[ACCEPT_W] }, javaScriptEnabled: true,
-    acceptDownloads: false });
+  const width = touch ? 360 : ACCEPT_W;
+  const ctx = await browser.newContext({ viewport: { width, height: HEIGHT[width] }, javaScriptEnabled: true,
+    hasTouch: touch, isMobile: touch, acceptDownloads: false });
   try {
     const page = await ctx.newPage();
     await page.route("**/*", (route) => {
@@ -481,11 +484,13 @@ async function acceptOne(browser, input, html, libs, cc, check, deadline, keepFr
       }
     }
     const before = await page.evaluate(readState);
-    let control = null;
+    let control = null, beforeLast = null;
     row.ran = true;
     for (const st of check.steps || []) {
       if (keepFrame && !(await noFields(page, deadline))) keepFrame = null;
       if (Date.now() > deadline - 600) { row.why = "the check ran out of time before its last steps"; row.timeout = true; break; }
+      if (check.steps.length > 1 && st === check.steps.at(-1) && (ex.text || ex.gone))
+        beforeLast = await page.evaluate(readState).catch(() => null);
       if (st.do === "wait") { await page.waitForTimeout(Math.min(1500, Math.max(0, Number(st.ms) || 300))); continue; }
       if (st.do === "press") {
         const times = Math.min(20, Math.max(1, Number(st.times) || 1));
@@ -514,7 +519,8 @@ async function acceptOne(browser, input, html, libs, cc, check, deadline, keepFr
         break;
       }
       try {
-        if (st.do === "click") await page.click("[data-bird-step]", { timeout: 800, noWaitAfter: true });
+        if (st.do === "click" && touch) await page.tap("[data-bird-step]", { timeout: 800 });
+        else if (st.do === "click") await page.click("[data-bird-step]", { timeout: 800, noWaitAfter: true });
         else if (got.tag === "select") await page.selectOption("[data-bird-step]", { label: String(st.text || "") }, { timeout: 800 })
           .catch(() => page.selectOption("[data-bird-step]", String(st.text || ""), { timeout: 800 }));
         else {
@@ -545,6 +551,13 @@ async function acceptOne(browser, input, html, libs, cc, check, deadline, keepFr
     const jsErr = errors[0] || "";
     const all = norm(after.text + " " + after.values + " " + after.title);
     const f = row.facts;
+    if (beforeLast && !row.why && !jsErr && !row.timeout && after !== before) {
+      // Only a visible text transition counts here. A field value, a document title or an echo
+      // of the typed input which was already on screen before Submit cannot prove submission.
+      const visible = state => norm(state.text).includes(norm(ex.text || ex.gone));
+      const start = Boolean(ex.gone);
+      f.last_step = visible(before) === start && visible(beforeLast) === start && visible(after) !== start;
+    }
     if (control && !row.why && !jsErr && !row.timeout) {
       const current = await page.evaluate(signature).catch(() => null);
       if (current) {
@@ -699,7 +712,7 @@ async function collected(page) {
   // the acceptance checks, each on a fresh load (the time left is shared; one not reached is said « not run »)
   const accept = Array.isArray(input.accept) ? input.accept.slice(0, 6) : [];
   let afterPng = null;
-  async function runCheck(i, until) {
+  async function runCheck(i, until, touch = false) {
     const check = accept[i];
     if (deadline - Date.now() < 1800)
       return { name: String(check.name || "").slice(0, 80), pass: false, ran: false, why: "not run: the check's time was spent", timeout: true, facts: {} };
@@ -716,8 +729,8 @@ async function collected(page) {
       }
       pageHtml = withProbe(other.html, COLLECT + PROBE);
     }
-    const keep = i === 1 && wantsAfterShot(input, accept) ? png => { afterPng = png; } : null;
-    return acceptOne(browser, input, pageHtml, libs, cc, check, until, keep);
+    const keep = !touch && i === 1 && wantsAfterShot(input, accept) ? png => { afterPng = png; } : null;
+    return acceptOne(browser, input, pageHtml, libs, cc, check, until, keep, touch);
   }
   // Two independent contexts at most. Keep each journey's actions sequential,
   // keep receipt order deterministic, and never retry a partially played action.
@@ -732,6 +745,22 @@ async function collected(page) {
     const until = Math.min(deadline, Date.now() + Math.max(1800, left / groups) + 400);
     const pending = accept.slice(i, i + batch).map((_, offset) => runCheck(i + offset, until));
     out.accept.push(...await Promise.all(pending));
+  }
+  // Keep the original desktop budget and order. The mobile attempt never reuses a desktop
+  // page or carries field contents, text or screenshots into its receipt. Missing means unverified.
+  for (let i = 1; i < accept.length; i += 2) {
+    const prior = accept[i - 1], test = accept[i], row = out.accept[i];
+    if (!/^before(?:-[23])?$/.test(prior.name) || prior.steps?.length !== 0 ||
+        test.name !== prior.name.replace("before", "after") || test.page !== prior.page ||
+        !Array.isArray(test.steps) || test.steps.length < 2 || test.steps.at(-1)?.do !== "click" ||
+        !test.steps.every(s => s.do === "type" || s.do === "click") ||
+        !(test.expect?.text || test.expect?.gone)) continue;
+    if (out.accept[i - 1].pass && row.pass && row.facts.last_step === true && Date.now() < deadline - 2200) {
+      const narrow = await runCheck(i, deadline, true);
+      if (narrow.ran && !narrow.timeout && (!narrow.pass || typeof narrow.facts.last_step === "boolean"))
+        row.facts.mobile = narrow.pass && narrow.facts.last_step === true;
+    }
+    if (i === 1 && row.facts.mobile !== true) afterPng = null;
   }
   if (afterPng) {
     const baseline = out.accept[0];
