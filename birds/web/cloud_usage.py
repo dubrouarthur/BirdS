@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 import threading
 from datetime import UTC, datetime
-from uuid import uuid4
+from uuid import UUID, uuid4, uuid5
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +25,7 @@ class ChatMeter:
             "ref": uuid4().hex, "started_at": datetime.now(UTC).isoformat()
         }
         self.counts = {}
+        self.unmeasured_suggestions = False
         self.image_lock = threading.Lock()
         self.image_cost = self.image_amount = self.images = self.unknown = 0
         self.has_receipt = self.suspended = self.failed = False
@@ -36,9 +37,16 @@ class ChatMeter:
         if kind != "usage":
             return
         self.has_receipt = True
-        # Suggestions may replace the receipt with a cumulative one. Never sum them.
-        self.counts = {}
+        # A second generation for suggestions can replace the answer's receipt with
+        # a cumulative *estimate*. Keep only the already measured part on that route.
         key = event.get("model_id") or self.model
+        self.unmeasured_suggestions = bool(
+            self.counts and key == self.model and not event.get("model_switched")
+            and event.get("tokens_kind") == "estimated" and isinstance(event.get("nextsteps"), dict)
+        )
+        if self.unmeasured_suggestions:
+            return
+        self.counts = {}  # Cumulative exact receipts replace the previous counts, never sum them.
         if isinstance(key, str):
             self.model = key
         values = {k: event.get(k) for k in ("prompt_tokens", "completion_tokens")}
@@ -87,6 +95,14 @@ class ChatMeter:
             payload.update(self.counts)
         try:
             result = rpc("bird_cloud_usage", {"op": "record", "p": payload})
+            if (self.unmeasured_suggestions and "prompt_tokens" in payload and isinstance(result, dict)
+                    and result.get("ok") is True and (result.get("recorded") is True or result.get("reason") == "duplicate")):
+                # The SQL ledger marks an unmeasured generation by absent counts.
+                # It contributes neither tokens nor images. A signed retry always
+                # reuses this reference, even if the second write alone was lost.
+                partial = {"uid": self.uid, "model_id": payload["model_id"], "started_at": self.ref["started_at"],
+                           "ref": uuid5(UUID(self.ref["ref"]), "bird:suggestions").hex}
+                result = rpc("bird_cloud_usage", {"op": "record", "p": partial})
             if isinstance(result, dict) and result.get("ok") is True:
                 return
         except Exception:  # noqa: BLE001 - analytics cannot alter the answer or expose upstream response data
