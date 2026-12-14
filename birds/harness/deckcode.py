@@ -100,7 +100,8 @@ relevant real photos on the cover or beside the finding. Explain structures with
 even with a cover photo. Scale only to verified data.
 Respect the requested order and total including cover and closing. Let the evidence guide the length. Keep \
 requested wording and complete lists visible. For lists, tables and steps pass the full list in order. Check \
-final count. For exact counts d.save(sources_slide=False) keeps sources in notes.
+final count. For exact counts d.save(sources_slide=False) keeps sources in notes. Otherwise long references \
+can span pages. Choose relevant calls below. Replace example content with the actual evidence.
 from birddeck import Deck
 d = Deck(title, subtitle="", theme="linen", motif="auto", lang="fr") # corporate | modern | warm | forest | night \
 or themes below. Optional accent="RRGGBB"
@@ -113,15 +114,15 @@ d.bullets(title, [("Finding", "Supporting fact or example"), ("Impact", "Consequ
 Long lists may span slides. Count rendered slides. Use literal=True for a plain list of figures.
 d.big_number("15 min", "de trajet à vélo", context="30 min à pied", title="Le vélo divise le trajet par deux")
 d.kpis(title, [("2,4 M€", "chiffre d'affaires", "+12 % sur un an"), ("18 %", "marge")], message="")
-d.two_columns(title, ("Avant", ["…", "…"]), ("Après", ["…", "…"]), message="")
+d.two_columns(title, ("Avant", ["Deux saisies", "Envoi par courrier"]), ("Après", ["Une saisie", "Envoi en ligne"]), message="")
 # Write all labels in the deck language. Keep proper names. Compare on matching criteria without copying earlier bullets.
-d.compare(title, ["Solaire", "Éolien"], [("Coût", "…", "…"), ("Emprise", "…", "…")], message="")
-d.table(title, ["Col 1", "Col 2", "Col 3"], [["…", "…", "…"]], message="")
-d.image_text(title, "img2", text="…", side="left")  # text OR items=[…]. Explain \
+d.compare(title, ["Bus", "Vélo"], [("Durée", "25 min", "15 min"), ("Arrivée", "Gare", "Bureau")], message="")
+d.table(title, ["Site", "Budget", "Dépenses"], [["Nord", "800 €", "760 €"], ["Sud", "900 €", "920 €"]], message="")
+d.image_text(title, "img2", text="La piste passe derrière l’arrêt de bus.", side="left")  # text OR items=[…]. Explain \
 what the photo shows and how a documented detail supports the title. Vary left/right across photos. Credits are automatic.
 d.timeline(title, [("1887", "Construction"), ("1889", "Ouverture")], message="")  # or ["Janvier","Juin"] for a range
-d.steps(title, [("Vérifier", "l'expéditeur"), ("Signaler", "…")], message="")  # clear labels
-d.flow(title, [("Entrée", "…"), ("Sortie", "…")], message="")  # 2–5 (short label, explanation) stages
+d.steps(title, [("Vérifier", "l’expéditeur"), ("Signaler", "le message suspect")], message="")  # clear labels
+d.flow(title, [("Dépôt", "Le client signe."), ("Accusé", "Le service confirme la réception.")], message="")  # 2–5 (short label, explanation) stages
 d.roadmap(title, ["Jan", "Fév", "Mars"], [("Recette", 1, 2), ("Pilote", 2, 3)])  # Gantt. 2–6 unique short \
 periods, up to 6 tasks per slide. (label, first, last) inclusive from 1. Only use documented dates and durations.
 d.heatmap(title, ["T1", "T2"], [("Nord", 41, 52), ("Sud", 49, 47)], unit="%")  # 2–6 labels and matching values
@@ -137,7 +138,7 @@ d.draw("arrow", 36, 40, 28, 16, color="accent")  # rect, circle, oval, triangle,
 d.label("Cause", 0, 34, 34, 28, size=22, bold=True)
 d.label("Effet", 66, 34, 34, 28)  # size=20, color="ink", align="center" or left/right
 # Alternative photo spread. Keep the two captions editable below the images, without overlay labels.
-d.custom(title, notes="…")
+d.custom(title, notes="Comparer les deux accès.")
 d.photo("img1", 0, 0, 48, 100, caption="Avant")
 d.photo("img2", 52, 0, 48, 100, caption="Après")
 # Photos: caption optional. Full image by default. For a requested crop only, fit="cover", focus=(50,50) in %.
@@ -153,7 +154,7 @@ for a few parts of one total, no subtotal. Preserve a requested chart type and s
 # Workbook: verify headers, dates, totals and units. Cite file and sheet in source=. For 3.5% shown in Excel, \
 pass 3.5 with unit="%" (convert the raw ratio 0.035 once). Keep each compared column as a named series. Summarise the decisive \
 comparison in the title or message, with its figures. Use d.table for exact amounts the audience must read.
-d.quote("a real quotation", "Author", role="")
+d.quote("Tout flatteur vit aux dépens de celui qui l’écoute.", "Jean de La Fontaine", role="Le Corbeau et le Renard", title="La flatterie a un prix")
 d.closing("Trajet court et stationnement", ["Le vélo gagne 15 minutes", "Un abri est nécessaire"])  # optional call=
 d.save()
 All slides accept notes= for speaker context and source= for factual claims (page number read by tools or \

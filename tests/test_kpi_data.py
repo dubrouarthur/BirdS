@@ -285,3 +285,172 @@ def test_xlsx_without_trailing_header_uses_true_column_position():
     raw = _book([["Titre"], ["Mois"], ["Avril", None, 81], ["Mai", None, 12]])
     result = analyze("test.xlsx", raw)
     assert result["value"] == "Colonne 3" and result["total"] == 93
+
+
+def test_sales_with_typographic_apostrophe_take_priority_over_order_counts():
+    report = _csv("Mois;Commandes;Chiffre d’affaires (€);Coûts (€)\nJan;15;2000;1200")
+    assert report["value"] == "Chiffre d’affaires (€)"
+    assert (report["total"], report["total_cost"]) == (2000, 1200)
+
+
+@pytest.mark.parametrize(
+    "headers,body",
+    [
+        ("Site;Visites;Coûts", "A;230;50\nB;150;90"),
+        ("Service;Montant;Dépenses", "A;120;-45\nB;45;-20"),
+        ("Site;Gross margin;Expenses", "East;0.25;200"),
+    ],
+)
+def test_no_auto_margin_for_counts_profit_or_signed_debits(headers, body):
+    report = _csv(headers + "\n" + body, lang="en")
+    assert report["cost"] == "" and report["total_cost"] is None
+    assert all(item["cost"] is None for item in report["items"])
+    assert any("Margin not calculated" in w for w in report["warnings"])
+
+
+def test_avoid_sign_inversions_and_goals_in_different_units():
+    with pytest.raises(ValueError, match="négatifs"):
+        _csv("Site;Ventes;Dépenses\nLyon;250;-85", cost="Dépenses")
+    report = _csv("Agence;Visites;Budget (€)\nLyon;125;4500")
+    assert report["total"] == 125 and report["total_target"] is None
+    assert any("monétaire" in w for w in report["warnings"])
+
+
+def test_percentages_in_optional_columns_never_become_additive_metrics():
+    report = _csv("Site;CA;Coût (%);Objectif;Coût par clic\nFrance;251;14;55%;0,90")
+    assert report["numeric"] == ["CA"] and report["total"] == 251
+    assert report["total_cost"] is report["total_target"] is None
+    raw = _book([["Site", "Revenue", "Costs"], ["West", 120, 0.15]])
+    book = openpyxl.load_workbook(io.BytesIO(raw))
+    book.active["C2"].number_format = "0.00%"
+    out = io.BytesIO()
+    book.save(out)
+    report = analyze("forecast.xlsx", out.getvalue(), lang="en")
+    assert report["numeric"] == ["Revenue"] and report["total_cost"] is None
+
+
+def test_decimal_with_leading_zero_cannot_be_a_thousands_group():
+    assert _csv("Site;Ventes\nA;0.123\nB;-0.015")["total"] == 0.108
+    assert _csv("Site;Sales\nA;0,123\nB;(0,015)", lang="en")["total"] == 0.108
+    assert _csv("Site;Ventes\nA;0.123\nB;1.234")["total"] == 1.357
+    assert _csv("Site;Sales\nA;0,123\nB;1,234", lang="en")["total"] == 1.357
+
+
+def test_month_labels_across_years_stay_distinct_also_on_export():
+    src = "Mois;Année;CA\nJan;2025;8\nJan;2026;12\nJan;2025;2"
+    report = _csv(src)
+    assert [(i["label"], i["value"]) for i in report["items"]] == [("Jan 2025", 10), ("Jan 2026", 12)]
+    assert report == _csv(src, group="Mois", value="CA")
+    orders = _csv("Order Date;Product;Units\n20250101;Red;8\n20250102;Blue;4", lang="en")
+    assert orders["numeric"] == ["Units"] and orders["total"] == 12
+
+
+def test_named_subtotals_and_corroborated_total_are_excluded_once():
+    report = _csv(
+        "Ville;CA;Coûts\nLyon;21;5\nSous-total Lyon;21;5\nParis;18;7\nParis Subtotal;18;7\nTotal France;39;12"
+    )
+    assert (report["rows"], report["total"], report["total_cost"]) == (2, 39, 12)
+    assert len(report["warnings"]) == 1
+    assert _csv("Société;Montant\nA;100\nTotal Energies;200")["total"] == 300
+    assert _csv("Entreprise;Année;CA\nAcme;2026;100\nTotal Énergies;2026;40")["total"] == 140
+
+
+def test_currency_columns_and_scale_must_agree():
+    assert _csv("Ville;CA (k€);Coûts (kEUR)\nBrest;10;6")["total_cost"] == 6
+    assert _csv("Site;CA (€);Devise\nA;100;EUR\nB;200;€")["total"] == 300
+    with pytest.raises(ValueError, match="numériques"):
+        _csv("Ville;CA (k€);Coûts (€)\nBrest;10;6000")
+    with pytest.raises(ValueError, match="devise"):
+        _csv("Société;CA;Devise\nA;100;EUR\nB;200;USD")
+    with pytest.raises(ValueError, match="currency"):
+        _csv("Region;Revenue ($);Currency\nA;100;EUR", lang="en")
+
+
+def test_currency_in_excel_cell_format_is_respected_without_converting_the_number():
+    book = openpyxl.Workbook()
+    book.active.append(["Region", "Revenue", "Costs"])
+    book.active.append(["East", 1.234, 0.5])
+    book.active["B2"].number_format = "[$€-40C] #,##0.000"
+    book.active["C2"].number_format = '"€"0.00'
+    out = io.BytesIO()
+    book.save(out)
+    assert analyze("data.xlsx", out.getvalue())["total"] == 1.234
+    book.active["C2"].number_format = "[$$-409] #,##0.00"
+    out = io.BytesIO()
+    book.save(out)
+    with pytest.raises(ValueError, match="numériques"):
+        analyze("data.xlsx", out.getvalue())
+
+
+def test_headerless_rent_history_uses_the_sheet_title_and_never_sums_levels():
+    book = openpyxl.Workbook()
+    book.active.title = "Accueil"
+    book.active.append(["Données", "Notes"])
+    book.active.append(["Logement", "Documentation"])
+    sheet = book.create_sheet("Évolution des loyers à Paris")
+    for i in reversed(range(10)):
+        sheet.append([2016 + i, (203 + i) / 10])
+    raw = io.BytesIO()
+    book.save(raw)
+    report = analyze("paris.xlsx", raw.getvalue())
+    assert report["trend"] is True and report["rows"] == 10
+    assert report["value"] == report["sheet"] == "Évolution des loyers à Paris"
+    assert report["group"] == "Année" and report["numeric"] == [report["value"]]
+    assert report["columns"] == ["Année", report["value"]]
+    assert report["items"][0] == {"label": "2016", "value": 20.3, "target": None, "cost": None}
+    assert report["items"][-1]["label"] == "2025" and report["items"][-1]["value"] == 21.2
+    assert report["cost"] == report["target"] == ""
+    assert report["total"] is report["total_cost"] is report["total_target"] is None
+    assert report == analyze(
+        "paris.xlsx", raw.getvalue(), sheet=report["sheet"], group="Année", value=report["value"], cost="-", target="-"
+    )
+
+
+def test_rent_history_preserves_explicit_headers_and_skips_a_trailing_source():
+    raw = _book(
+        [
+            ["Évolution des loyers à Paris"],
+            [],
+            [None, "Année", None, "Loyer moyen (€/m²)", "Variation (%)"],
+            [None, 2020, None, "20,30 €/m²", None],
+            [None, 2021, None, "20,50 €/m²", 0.98],
+            [],
+            [None, "Source : observatoire local, relevé 2021"],
+        ]
+    )
+    report = analyze("loyers.xlsx", raw)
+    assert report["trend"] and report["numeric"] == ["Loyer moyen (€/m²)"]
+    assert report["rows"] == 2 and [r["value"] for r in report["items"]] == [20.3, 20.5]
+    assert any("source" in msg for msg in report["warnings"])
+    assert any("ligne 3" in msg for msg in report["warnings"])
+
+
+def test_annual_index_and_unit_price_are_sorted_but_sales_remain_additive():
+    report = _csv("Year;Consumer price index\n2024;100.4\n2023;99.5\nSource: local survey", lang="en")
+    assert report["trend"] and [r["label"] for r in report["items"]] == ["2023", "2024"]
+    assert report["total"] is None
+    mixed = "Année;Prix unitaire;Ventes;Coûts\n2024;1,20;320;155\n2025;1,80;340;182"
+    sales = _csv(mixed)
+    assert "trend" not in sales and sales["total"] == 660 and sales["total_cost"] == 337
+    price = _csv(mixed, value="Prix unitaire")
+    assert price["trend"] and price["total"] is price["total_cost"] is None
+    assert [r["value"] for r in price["items"]] == [1.2, 1.8]
+    with pytest.raises(ValueError, match="devise"):
+        _csv("Année;Prix unitaire;Devise\n2024;1,20;EUR\n2025;1,80;USD")
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        "2024;20",
+        "2024;20\n2024;24",
+        "2024;20\n;24",
+        "2024;20\n2025;",
+        "2024;20 €\n2025;22 $",
+        "2024;20\nSource: note\n2025;22",
+        "\n".join(f"{1990 + i};20" for i in range(25)),
+    ],
+)
+def test_never_sum_or_drop_incompatible_observations(rows):
+    with pytest.raises(ValueError):
+        _csv("Année;Loyer moyen\n" + rows)

@@ -28,7 +28,82 @@ function bar(row, low, high) {
   return chart;
 }
 
+function trend(data, t, number, percent) {
+  const {group, value, items} = data;
+  if (items.length < 2 || !items.every(r => /^\d{4}$/.test(r.label) && Number.isFinite(r.value))) return [];
+  const first = items[0], last = items.at(-1), years = last.label - first.label;
+  if (years <= 0 || !items.every((r,i) => !i || Number(r.label) > Number(items[i-1].label))) return [];
+  const delta = Number((last.value - first.value).toPrecision(14));
+  const span = first.label + " – " + last.label;
+  const signed = s => delta > 0 ? "+" + s : s;
+  const metric = (label, v, note) => box("card", h("span", {}, label),
+    h("strong", {class:v.length > 10 ? "kd-wide" : null}, v), h("small", {}, note));
+  const stats = box("stats", metric(value, number(last.value), last.label),
+    metric(t("Écart", "Change"), signed(number(delta)), span),
+    first.value > 0 ? metric(t("Variation", "Growth"), signed(percent(delta / first.value)), span)
+      : metric(t("Valeur initiale", "Initial value"), number(first.value), first.label));
+  const values = items.map(r => r.value);
+  const lo = Math.min(...values), hi = Math.max(...values);
+  const points = items.map(r => [(r.label - first.label) * 100 / years, hi === lo ? 50 : 92 - 84 * ((r.value-lo)/(hi-lo))]);
+  const plot = box("line");
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 100 100");
+  svg.setAttribute("preserveAspectRatio", "none");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(svg.namespaceURI, "path");
+  path.setAttribute("d", "M" + points.map(p => p.join(" ")).join(" L"));
+  path.setAttribute("vector-effect", "non-scaling-stroke");
+  svg.append(path);
+  const guide = box("guide"), marker = box("point"), readout = h("strong", {});
+  plot.append(svg);
+  for (const [x,y] of points) {
+    const dot = box("observation");
+    dot.style.left = x + "%";
+    dot.style.top = y + "%";
+    plot.append(dot);
+  }
+  plot.append(guide, marker);
+  const describe = row => row.label + " · " + number(row.value);
+  const pick = i => {
+    const [x,y] = points[i];
+    guide.style.left = marker.style.left = x + "%";
+    marker.style.top = y + "%";
+    readout.textContent = describe(items[i]);
+    plot.setAttribute("aria-valuenow", i+1);
+    plot.setAttribute("aria-valuetext", readout.textContent);
+  };
+  plot.setAttribute("role","slider");
+  plot.tabIndex = 0;
+  plot.setAttribute("aria-label", value + " · " + group);
+  plot.setAttribute("aria-valuemin",1);
+  plot.setAttribute("aria-valuemax",items.length);
+  const pointer = event => {
+    const rect = plot.getBoundingClientRect();
+    const x = 100 * (event.clientX - rect.left) / rect.width;
+    pick(points.reduce((best,p,i) => Math.abs(p[0]-x) < Math.abs(points[best][0]-x) ? i : best, 0));
+  };
+  plot.addEventListener("pointermove",pointer);
+  plot.addEventListener("pointerdown",pointer);
+  plot.addEventListener("keydown",event => {
+    const i = Number(plot.getAttribute("aria-valuenow")) - 1;
+    const next = {Home:0,End:items.length-1,ArrowLeft:i-1,ArrowDown:i-1,ArrowRight:i+1,ArrowUp:i+1}[event.key];
+    if (!Number.isInteger(next)) return;
+    event.preventDefault();
+    pick(Math.max(0, Math.min(next, items.length-1)));
+  });
+  pick(items.length-1);
+  const axis = box("scale", h("span", {}, number(hi)), hi !== lo && h("span", {}, number(lo)));
+  const chart = box("chart", box("legend", h("h3", {}, t("Évolution annuelle","Annual trend")), readout),
+    box("curve", axis, plot, box("years", h("span", {}, first.label), h("span", {}, last.label))));
+  const table = box("table", h("table", {},
+    h("thead", {}, h("tr", {}, h("th", {scope:"col"}, group), h("th", {scope:"col"}, value))),
+    h("tbody", {}, items.map(row => h("tr", {}, h("th", {scope:"row"}, row.label), h("td", {}, number(row.value)))))));
+  table.tabIndex = 0;
+  return [stats, chart, h("details", {}, h("summary", {}, t("Afficher les données", "View data")), table)];
+}
+
 function draw(data, t, number, percent) {
+  if (data.trend === true) return trend(data, t, number, percent);
   const {group, value, cost, target, total, total_cost: spent, total_target: goal, items} = data;
   const metric = (name, n, sub) => box("card", h("span", {}, name),
     h("strong", {class:n.length > 10 ? "kd-wide" : null}, n), h("small", {}, sub));

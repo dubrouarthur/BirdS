@@ -45,7 +45,8 @@ def _source(request: ChatRequest) -> tuple[str, bytes] | None:
         or request.repo
         or request.images
         or request.redo
-        or request.search
+        # A stored search preference does not request research. Only the
+        # user's actual instructions can take this simple file task online.
         or request.agent_notes
         or request.work_steer
     ):
@@ -101,12 +102,22 @@ def _summary(data: dict, name: str, en: bool) -> str:
         return fmt(pct.normalize()) + ("%" if en else "\u00a0%")
 
     value, group = label(data["value"]), label(data["group"])
-    total = Decimal(str(data["total"]))
     source = label(name) if name else ("the pasted table" if en else "le tableau collé")
     if data["sheet"]:
         source += " · " + label(data["sheet"])
     rows = data["rows"]
     noun = ("row" if en else "ligne") + ("s" if rows > 1 else "")
+    if data.get("trend"):
+        start, end = data["items"][0], data["items"][-1]
+        first, last = Decimal(str(start["value"])), Decimal(str(end["value"]))
+        change = last - first
+        rate = f" ({percent(change, first)})" if first > 0 else ""
+        period = f"{label(start['label'])} → {label(end['label'])}"
+        overview = (f"{value} went from **{fmt(first)}** to **{fmt(last)}**{rate}."
+                    if en else f"{value} passe de **{fmt(first)}** à **{fmt(last)}**{rate}.")
+        delivery = ("The editable presentation is attached." if en else "La présentation modifiable est jointe.")
+        return "\n".join([overview, "", f"{period} · {source}", *data["warnings"], "", delivery])
+    total = Decimal(str(data["total"]))
     if data["value"] in data["columns"]:
         method = f"I summed {value} by {group}" if en else f"J’ai additionné {value} par {group}"
     else:
@@ -139,22 +150,38 @@ def try_run(request: ChatRequest, ctx: RunContext) -> bool:
     name, raw = source
     from birds.harness.lang import guess
 
-    from .kpi_data import analyze
+    from .kpi_data import _Error, analyze
     from .kpi_deck import deck
 
     start = time.monotonic()
     ctx.check()
     # The table may be in a different language from the actual request.
     lang = guess(request.messages[-1]["content"].strip().partition("\n")[0]) or conv_lang(request)
+    def done(text, files):
+        ctx.check()
+        ctx.emit({"type": "answer", "content": text, "stop_reason": "answer", "files": files,
+                  "sources": [], "widgets": [], "charts": []})
+        ctx.emit(usage_event(model="Bird", thinking=False, seconds=time.monotonic() - start))
+        ctx.emit(final_event())
+        return True
+
+    # Once a single table was explicitly requested, a validation error must
+    # never silently trigger research or editing the workbook instead.
     try:
         data = analyze(name or "table.csv", raw, lang=lang)
         ctx.check()
         content = deck(data, lang=lang)
+    except _Error as exc:
+        # Only the importer's own translated diagnostics are safe to display.
+        message = ("I couldn’t create the KPI presentation. " if lang == "en"
+                   else "Je n’ai pas pu créer la présentation KPI. ")
+        return done(message + str(exc), [])
     except ValueError:
-        # No partial output. Let the regular agent handle an atypical workbook.
-        return False
+        return done("I couldn’t export these indicators. Check the labels and numeric values." if lang == "en"
+                    else "L’export a échoué. Vérifiez les libellés et les valeurs numériques du tableau.", [])
     if len(content) > ctx.max_inline_file_bytes:
-        return False
+        return done("The presentation is too large to attach. Try a shorter period." if lang == "en"
+                    else "La présentation dépasse la taille autorisée. Essayez une période plus courte.", [])
     ctx.check()
     # Only the selected aggregates, never a copy of the source table, unrelated
     # column names or the names of other worksheets.
@@ -172,8 +199,9 @@ def try_run(request: ChatRequest, ctx: RunContext) -> bool:
         "warnings",
     )
     preview = {key: data[key] for key in fields}
-    if data.get("combined"):
-        preview["combined"] = True
+    for flag in ("combined", "trend"):
+        if data.get(flag):
+            preview[flag] = True
     file = {
         "name": "Bird-KPI.pptx",
         "mime": MIME[".pptx"],
@@ -181,18 +209,4 @@ def try_run(request: ChatRequest, ctx: RunContext) -> bool:
         "data": base64.b64encode(content).decode("ascii"),
         "preview": {"kind": "kpi", **preview},
     }
-    ctx.emit(
-        {
-            "type": "answer",
-            "content": _summary(data, name, lang == "en"),
-            "stop_reason": "answer",
-            "files": [file],
-            "sources": [],
-            "widgets": [],
-            "charts": [],
-        }
-    )
-    # An exact zero-token receipt keeps the shared monthly ledger complete.
-    ctx.emit(usage_event(model="Bird", thinking=False, seconds=time.monotonic() - start))
-    ctx.emit(final_event())
-    return True
+    return done(_summary(data, name, lang == "en"), [file])

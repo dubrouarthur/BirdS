@@ -110,9 +110,7 @@ def test_tsv_identifier_column_is_counted_not_added(client):
         _body(REQUEST),
         _body(REQUEST, FILE, dict(FILE, name="other.csv")),
         _body(REQUEST + "\n" + CSV, FILE),
-        _body(REQUEST, dict(FILE, content="not a table")),
         _body(REQUEST, dict(FILE, patches=[{}])),
-        _body(REQUEST, dict(FILE, name="unsafe.xlsx", content="YmFk", encoding="base64")),
     ],
 )
 def test_other_tasks_or_uncertain_source_reach_the_agent(client, body):
@@ -121,7 +119,7 @@ def test_other_tasks_or_uncertain_source_reach_the_agent(client, body):
 
 
 def test_continuations_and_custom_agents_never_short_circuit():
-    for key in ("resume", "agent_slice", "agent_plan", "studio", "repo", "search"):
+    for key in ("resume", "agent_slice", "agent_plan", "studio", "repo"):
         request = ChatRequest(**_body(REQUEST, FILE), **{key: {"data": True}})
         assert kpi_turn._source(request) is None
 
@@ -147,3 +145,50 @@ def test_chat_preserves_the_flag_for_combined_groups(client):
     raw = "Service;Ventes\n" + "\n".join(f"Agence {n};{n}" for n in range(1, 31))
     result = _post(client, _body(REQUEST, {**FILE, "content": raw}))
     assert result["files"][0]["preview"]["combined"] is True
+
+
+def _rent_file(years):
+    from openpyxl import Workbook
+
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Évolution des loyers à Paris"
+    sheet.append(["Évolution des loyers à Paris sur dix ans"])
+    sheet.append(["Année", "Loyer moyen (€/m²)"])
+    for year, amount in years:
+        sheet.append([year, amount])
+    buf = BytesIO()
+    book.save(buf)
+    return dict(name="evolution-des-loyers-a-paris.xlsx", content=base64.b64encode(buf.getvalue()).decode(),
+                encoding="base64", fresh=True)
+
+
+def test_kpi_rent_history_never_becomes_a_workbook_edit_or_web_search(client):
+    prompt = "Crée un tableau de bord KPI à partir de ce fichier et prépare les diapositives."
+    years = [(2016 + i, (203 + 5 * i) / 10) for i in range(10)]
+    body = _body(prompt, _rent_file(years[::-1]))
+    body.update(search={"sources": "public", "depth": "deep"}, agent="on")
+    response = client.post("/api/chat", json=body)
+    assert response.status_code == 200
+    feed = events(response)
+    answer, = [e for e in feed if e["type"] == "answer"]
+    usage, = [e for e in feed if e["type"] == "usage"]
+    assert usage["prompt_tokens"] == usage["completion_tokens"] == usage["tool_calls"] == 0
+    file, = answer["files"]
+    assert not answer["sources"] and file["name"].endswith(".pptx")
+    assert file["preview"]["trend"] is True and file["preview"]["total"] is None
+    assert "20,3" in answer["content"] and "24,8" in answer["content"] and "22,2" in answer["content"]
+    slides = Presentation(BytesIO(base64.b64decode(file["data"], validate=True))).slides
+    chart, = [shape.chart for shape in slides[0].shapes if shape.has_chart]
+    assert tuple(chart.series[0].values) == tuple(n for _, n in years)
+    assert [c.label for c in chart.plots[0].categories] == [str(y) for y, _ in years]
+
+
+@pytest.mark.parametrize("upload", [
+    dict(FILE, content="not a table"),
+    dict(FILE, name="broken.xlsx", content="YmFk", encoding="base64"),
+    _rent_file([(2018, 24), (2018, 25), (2019, 26)]),
+])
+def test_one_unusable_table_reports_the_issue_instead_of_spending_tokens(client, upload):
+    answer = _post(client, _body(REQUEST, upload))
+    assert "présentation KPI" in answer["content"] and not answer["files"] and not answer["sources"]

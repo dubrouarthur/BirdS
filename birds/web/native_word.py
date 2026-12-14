@@ -459,6 +459,14 @@ def _read_styles(block):
     """Direct formatting, in the UTF-16 offsets used by JS selectionStart/End."""
     offset, common, previous = 0, None, None
     inherited = block.info.get("font")
+    if not block.info["text"] and block.info["kind"] == "text" and "cell" in block.info:
+        # No character range yet. Show the format of the run that will receive input.
+        run = block.nodes[0].getparent() if block.nodes else block.paragraph.find(_W + "r")
+        if run is not None:
+            block.info.update(_format(run))
+            if family := _latin_font(run.find(_W + "rPr")):
+                block.info["font"] = family
+        return
     families = set()
     spans = []
     for run, nodes in groupby(block.nodes, key=lambda n: n.getparent()):
@@ -729,6 +737,19 @@ def _map_targets(body, blocks):
                         mark(paras[0], f"t{table}.r{i}.c{j}")
 
 
+def _blank_cell(p, paragraph, hidden):
+    """A template can have empty, preformatted runs. Never infer a blank from skipped content."""
+    if p.getparent().tag != _W + "tc" or paragraph:
+        return False
+    for child in p:
+        if child.tag == _W + "pPr":
+            continue
+        if (child.tag != _W + "r" or _run_hidden(child, paragraph, hidden)
+                or any(node.tag != _W + "rPr" for node in child)):
+            return False
+    return True
+
+
 def _blocks(body, raw, styles):
     stamp = hashlib.sha256(raw).hexdigest()[:16]
     cells, grids, continuations = _cells(body)
@@ -779,8 +800,7 @@ def _blocks(body, raw, styles):
                     pieces[-1].append(node)
         for part, nodes in enumerate(pieces):
             page += int(part > 0)
-            empty_cell = p.getparent().tag == _W + "tc" and all(c.tag == _W + "pPr" for c in p)
-            if protected or (not nodes and not pictures[part] and not empty_cell):
+            if protected or (not nodes and not pictures[part] and not _blank_cell(p, paragraph, hidden)):
                 continue
             if len(blocks) >= _MAX_BLOCKS:
                 raise ValueError("too many Word paragraphs")
@@ -1262,7 +1282,11 @@ def _apply(body, blocks, edits, styles):
         if text == block.info["text"] and not changes and not patches:
             continue
         if not block.nodes:
-            block.nodes.append(ET.SubElement(ET.SubElement(block.paragraph, _W + "r"), _W + "t"))
+            # Reuse the template's blank run, but only materialize text on a real edit.
+            run = block.paragraph.find(_W + "r")
+            if run is None:
+                run = ET.SubElement(block.paragraph, _W + "r")
+            block.nodes.append(ET.SubElement(run, _W + "t"))
         if text != block.info["text"]:
             _rewrite(block, text)
         if changes or patches:

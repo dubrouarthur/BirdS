@@ -123,3 +123,20 @@ def test_fontless_server_accepts_only_original_text_bounds(client, tmp_path, mon
     raw = _embed(*_source(tmp_path, monkeypatch))
     monkeypatch.setattr(birddeck, "_font", lambda *a, **k: None)
     assert _request(client, raw, POSTER).status_code == 200
+
+
+def test_editor_without_system_fonts_matches_the_runners_serif_cover(client, tmp_path, monkeypatch):
+    # A real v10 food cover with a 110-pt serif title. Estimating widths
+    # instead changes it to 100-pt Arial and makes its cover menu disappear.
+    d = birddeck.Deck("Ravioli", "Le bilan du semestre", theme="warm", folder=tmp_path)
+    d.cover(kicker="ATELIER")
+    d.bullets("Menu", ["Sauge et courge.", "Ricotta et épinards."])
+    d.save(sources_slide=False)
+    raw = _embed((tmp_path / "out.pptx").read_bytes(), json.loads((tmp_path / "deck.json").read_text()))
+    monkeypatch.setattr(birddeck, "_FONT_FILES", {True: (), False: ()})
+    monkeypatch.setattr(birddeck, "_fonts", {})
+    assert "poster" in _request(client, raw).json()["covers"]
+    saved = _request(client, raw, POSTER).json()
+    assert "gallery" in saved["covers"]
+    raw = base64.b64decode(saved["data"])
+    assert _request(client, raw, {"id": "deck", "cover": "gallery"}).status_code == 200

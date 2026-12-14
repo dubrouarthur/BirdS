@@ -13,6 +13,7 @@ import re
 import zipfile
 from decimal import Decimal, InvalidOperation
 from itertools import chain, islice
+from typing import NamedTuple
 
 from birds.harness.analysis.cells import date_order, number_style, plain
 from birds.harness.analysis.table import sniff_separator
@@ -51,7 +52,10 @@ _VALUE = {
     "net revenue",
     "total sales",
     "total revenue",
+    "total amount",
     "chiffre d affaires ht",
+    "chiffre d affaires ttc",
+    "chiffre d affaires net",
     "montant ht",
     "montant ttc",
     "montant total",
@@ -96,26 +100,44 @@ _ID = re.compile(
     r"\b(?:id|ids|identifiant|identifier|uuid|ref|reference|code|numero|matricule|sku|siren|siret|iban|zip|postal|tel|telephone|phone|barcode|index)\b"
 )
 _RATE = re.compile(
-    r"\b(?:taux|ratio|pct|percent(?:age)?|pourcentage|rate|part|moyen(?:ne)?s?|avg|mean|average|score|mediane?|unitaire|unit price|prix|price|temperature|age|latitude|longitude)\b"
+    r"\b(?:taux|ratio|pct|percent(?:age)?|pourcentage|rate|part|moyen(?:ne)?s?|avg|mean|average|score|mediane?|unitaire|unit (?:price|cost)|prix|price|temperature|age|latitude|longitude|cost per|cout par|tarif)\b"
 )
 _TIME = {"periode", "mois", "annee", "date", "trimestre", "semaine", "period", "year", "month", "quarter", "week"}
 _NUMBER = re.compile(r"^[€$£( +−-]*\d[\d., '  ]*(?:€|£|\$|EUR|USD|GBP|%|‰|\))?$", re.I)
-_CURRENCY = re.compile(r"€|\$|£|\b(?:EUR|USD|GBP)\b", re.I)
-_SYMBOL = {"EUR": "€", "GBP": "£", "USD": "$"}
+_CODES = r"(?:EUR|EUROS?|USD|GBP|CHF|CAD|JPY)\b"
+_CURRENCY = re.compile(r"[€$£]|\b" + _CODES, re.I)
+_HEADER_UNIT = re.compile(r"(?<!\w)[km]\s*(?:[€$£]|" + _CODES + ")|" + _CURRENCY.pattern, re.I)
+_SYMBOL = {"EUR": "€", "EURO": "€", "EUROS": "€", "GBP": "£", "USD": "$"}
+_CURRENCY_COLUMNS = {"devise", "monnaie", "currency", "currency code", "code devise"}
+_LEVEL = re.compile(r"\b(?:loyers?|rents?|rental|prix|prices?|indices?|index|m2|cout unitaire|unit cost)\b")
+_SOURCE = re.compile(r"^sources?(?:\s*[:：–—-]|\s*$)", re.I)
+
+
+def _currency(symbol):
+    if symbol[:1].lower() in ("k", "m") and _HEADER_UNIT.fullmatch(symbol):
+        return symbol[0].lower() + _currency(symbol[1:].strip())
+    return _SYMBOL.get(symbol.upper(), symbol.upper())
 
 
 class _Error(ValueError):
     """Only our own translated messages may cross the API boundary."""
 
 
+class _Money(NamedTuple):
+    value: int | float
+    unit: str
+
+
 def _key(label: str) -> str:
-    label = re.sub(r" \(\d+\)$", "", label)
-    return " ".join(re.findall("[a-z0-9]+", plain(_CURRENCY.sub("", label))))
+    label = re.sub(r" \(\d{1,3}\)$", "", label).replace("’", " ")
+    return " ".join(re.findall("[a-z0-9]+", plain(_HEADER_UNIT.sub(" ", label))))
 
 
 def _label(v) -> str:
     if v is None:
         return ""
+    if isinstance(v, _Money):
+        return str(v.value)
     if isinstance(v, dt.datetime) and v.time() == dt.time():
         return v.date().isoformat()
     return " ".join(str(v).split())
@@ -154,7 +176,10 @@ def _header(sample):
             numerical.update(
                 j
                 for j, v in enumerate(r)
-                if type(v) in (int, float) or isinstance(v, str) and len(v) < 80 and _NUMBER.fullmatch(v.strip())
+                if type(v) in (int, float, _Money)
+                or isinstance(v, str)
+                and len(v) < 80
+                and _NUMBER.fullmatch(v.strip())
             )
         score = min(len(present), 8) + min(len(body), 5) + min(len(numerical), 4) * 3
         score += 6 * bool(names & _VALUE) + 4 * bool(names & _GROUP) + 2 * bool(names & (_COST | _TARGET))
@@ -171,6 +196,37 @@ def _header(sample):
     return best
 
 
+def _year_label(value):
+    if isinstance(value, dt.date):
+        return str(value.year)
+    label = _label(value)
+    return label if re.fullmatch(r"(?:19|20)\d{2}", label) else ""
+
+
+def _level_cell(value):
+    if isinstance(value, str):
+        return re.sub(r"\s*/\s*m(?:²|2)\s*$", "", value, flags=re.I)
+    return value
+
+
+def _annual_heading(sample, sheet):
+    """Only infer a missing header for an explicitly titled, two-column series."""
+    title = sheet if _LEVEL.search(_key(sheet)) else ""
+    for i, row in enumerate(sample[:HEADER_SCAN]):
+        filled = [(j, _label(v)) for j, v in enumerate(row) if _label(v)]
+        if len(filled) == 1 and _LEVEL.search(_key(filled[0][1])):
+            title = filled[0][1]
+        if title and len(filled) == 1 and _year_label(row[filled[0][0]]):
+            # Never silently discard a leading year with a missing value.
+            return None
+        if len(filled) != 2 or not title:
+            continue
+        (year, _), (measure, _) = filled
+        if _year_label(row[year]) and _NUMBER.fullmatch(_label(_level_cell(row[measure]))):
+            return i, year, measure, title
+    return None
+
+
 def _select_sheet(book, names):
     if len(names) == 1:
         return names[0]
@@ -181,9 +237,23 @@ def _select_sheet(book, names):
         sample = list(islice(sheet.values, HEADER_SCAN + 8))
         if any(len(r) > MAX_COLS for r in sample):
             return -1
-        return _header(sample)[0]
+        base = _header(sample)[0]
+        return max(base, 15) if _annual_heading(sample, name) else base
 
     return max(names, key=score)
+
+
+def _styled_number(value, fmt):
+    if not fmt or fmt == "General" or type(value) not in (int, float):
+        return value
+    if "%" in fmt or "‰" in fmt:
+        return str(Decimal(str(value)) * 100) + "%"
+    # Excel formats use [$€-40C] for euros and [$-409] for a locale, not dollars.
+    fmt = re.sub(r"\[\$([^\]-]*)(?:-[^\]]*)?\]", r" \1 ", fmt)
+    symbols = {_currency(s) for s in _CURRENCY.findall(fmt)}
+    if len(symbols) > 1:
+        raise ValueError
+    return _Money(value, symbols.pop()) if symbols else value
 
 
 def _xlsx(raw, requested, tr, warnings):
@@ -246,11 +316,7 @@ def _xlsx(raw, requested, tr, warnings):
                         raise _Error(
                             tr("Corrigez les cellules en erreur dans la feuille.", "Fix worksheet cell errors.")
                         )
-                    if isinstance(cell.value, (int, float)) and "%" in (cell.number_format or ""):
-                        # A rate must never become an additive KPI by accident.
-                        values.append(str(cell.value * 100) + "%")
-                    else:
-                        values.append(cell.value)
+                    values.append(_styled_number(cell.value, cell.number_format))
                 while values and values[-1] is None:
                     values.pop()
                 cells += len(values)
@@ -289,12 +355,25 @@ def _unique(name, used):
         suffix = f" ({n})"
 
 
-def _table(source, tr, warnings, *, xlsx=False):
+def _table(source, tr, warnings, *, sheet=""):
     source = iter(source)
     sample = list(islice(source, HEADER_SCAN + 8))
     if any(len(r) > MAX_COLS for r in sample):
         raise _Error(_size_error(tr))
     score, offset = _header(sample)
+    annual = _annual_heading(sample, sheet)
+    if annual and (score < 0 or offset >= annual[0] or sum(bool(_label(v)) for v in sample[offset]) < 2):
+        start, year, measure, title = annual
+        header = [""] * (measure + 1)
+        header[year], header[measure] = tr("Année", "Year"), title
+        sample = [header, *sample[start:]]
+        score, offset = 1, 0
+        warnings.append(
+            tr(
+                "En-têtes déduits du titre et de la colonne des années.",
+                "Headers inferred from the title and the year column.",
+            )
+        )
     if score < 0:
         raise _Error(
             tr(
@@ -325,14 +404,26 @@ def _table(source, tr, warnings, *, xlsx=False):
                     header[i] = f"{col} {year}"
     rows, used = [], set()
     duplicates = 0
+    footer = False
     for row in chain(sample[offset + 1 :], source):
         if len(row) > MAX_COLS:
             raise _Error(_size_error(tr))
         labels = [_label(cell) for cell in row]
         if not any(labels):
             continue
+        first = next(label for label in labels if label)
+        if rows and _SOURCE.match(first) and not any(_NUMBER.fullmatch(v) for v in labels):
+            footer = True
+            continue
+        if footer:
+            raise _Error(
+                tr(
+                    "Séparez les tableaux placés de part et d’autre de la source.",
+                    "Separate the tables above and below the source note.",
+                )
+            )
         if len(row) > len(header) and any(labels[len(header) :]):
-            if not xlsx:
+            if not sheet:
                 raise _Error(
                     tr(
                         "Des cellules sont en dehors du tableau. Vérifiez les séparateurs.",
@@ -351,6 +442,10 @@ def _table(source, tr, warnings, *, xlsx=False):
         raise _Error(tr("Ajoutez au moins deux colonnes de données.", "Provide at least two columns of data."))
     if duplicates:
         warnings.append(tr("En-têtes répétés ignorés.", "Repeated headers excluded."))
+    if footer:
+        warnings.append(
+            tr("La mention de source est exclue des données.", "The source note was excluded from the data.")
+        )
     indices = sorted(used)
     seen = set()
     columns = [
@@ -371,6 +466,9 @@ def _table(source, tr, warnings, *, xlsx=False):
 
 def _amount(v, decimal, units):
     """No float conversion for CSV. Require valid grouping and reject rates, errors and non-finite values."""
+    if isinstance(v, _Money):
+        units.add(v.unit)
+        v = v.value
     if isinstance(v, str):
         s = v.strip().replace("−", "-")
         if len(s) > 80:
@@ -380,17 +478,16 @@ def _amount(v, decimal, units):
         for marker in _CURRENCY.finditer(s):
             if s[: marker.start()].strip() not in ("", "+", "-") and s[marker.end() :].strip():
                 raise ValueError
-            unit = marker.group().upper()
-            units.add(_SYMBOL.get(unit, unit))
+            units.add(_currency(marker.group()))
         s = re.sub(r"[\s\u202f\xa0]", " ", _CURRENCY.sub("", s).strip())
         if s.startswith("(") and s.endswith(")"):
             s = "-" + s[1:-1].strip()
         # Both separators together disambiguate the decimal mark regardless of locale.
         if "," in s and "." in s:
             decimal = "," if s.rfind(",") > s.rfind(".") else "."
-        elif "," in s and len(s.rsplit(",", 1)[1]) != 3:
+        elif "," in s and (len(s.rsplit(",", 1)[1]) != 3 or s.lstrip("+-").startswith("0,")):
             decimal = ","
-        elif "." in s and len(s.rsplit(".", 1)[1]) != 3:
+        elif "." in s and (len(s.rsplit(".", 1)[1]) != 3 or s.lstrip("+-").startswith("0.")):
             decimal = "."
         sep = "," if decimal == "." else "."
         whole, _, fraction = s.partition(decimal)
@@ -411,14 +508,23 @@ def _amounts(column, data, lang):
     if "%" in column or "‰" in column:
         return None
     style = number_style(v for v in data if isinstance(v, str) and len(v) <= 80)
+    # A leading zero disambiguates three fractional digits for the rest of
+    # the column too. Otherwise 0.123 + 1.234 could be read as 1234.123.
+    decimal_marks = {
+        m[1]
+        for v in data
+        if isinstance(v, str) and len(v) <= 80 and (m := re.fullmatch(r"[^\d]*0([.,])\d{3}[^\d]*", v))
+    }
     # English 1,234 and French 1,234 convey different amounts with no other clues.
-    if (
+    if len(decimal_marks) == 1:
+        style = decimal_marks.pop()
+    elif (
         lang == "en"
         and style == ","
         and not any(isinstance(v, str) and re.search(r",\d{1,2}(?:\D|$)", v) for v in data)
     ):
         style = "."
-    units = {_SYMBOL.get(unit.upper(), unit) for unit in _CURRENCY.findall(column)}
+    units = {_currency(unit) for unit in _HEADER_UNIT.findall(column)}
     try:
         values = [_amount(v, style, units) for v in data]
     except (ValueError, InvalidOperation):
@@ -444,8 +550,124 @@ def _identifier(key):
     )
 
 
+def _temporal(key):
+    return key in _TIME or key.startswith(("date ", "year ", "annee ")) or key.endswith((" date", " year"))
+
+
 def _non_additive(key):
-    return key in _TIME or _identifier(key) or _RATE.search(key) or key.startswith(("date ", "year "))
+    return _temporal(key) or _identifier(key) or _RATE.search(key) or _LEVEL.search(key)
+
+
+def _check_currency(keys, detail, units, tr):
+    for i, key in enumerate(keys.values()):
+        if key not in _CURRENCY_COLUMNS:
+            continue
+        currencies = {_currency(_label(row[i])) for row in detail}
+        declared = {unit.lstrip("km") for unit in units}
+        if len(currencies | declared) != 1 or "" in currencies:
+            raise _Error(
+                tr(
+                    "Utilisez une seule devise pour tous les montants. Bird ne convertit pas les devises.",
+                    "Use a single currency for all amounts. Bird does not convert currencies.",
+                )
+            )
+
+
+def _annual_series(detail, keys, sheet, group, value, cost, target, lang, tr):
+    """A level is observed once per period. No synthetic totals, profits or targets."""
+    columns = list(keys)
+    levels = [c for c, key in keys.items() if _LEVEL.search(key) and "%" not in c and "‰" not in c]
+    if not levels and len(columns) == 2 and _LEVEL.search(_key(sheet)):
+        levels = [c for c, key in keys.items() if key in {"value", "valeur", "montant", "amount"}]
+    if not levels or value and value not in levels:
+        return None
+    if not value and any(key in _VALUE for c, key in keys.items() if c not in levels):
+        return None
+    year = group or next((c for c, key in keys.items() if _temporal(key)), "")
+    if not year and len(columns) == 2:
+        year = next((c for c in columns if c not in levels), "")
+    if not year or year in levels:
+        return None
+    index = columns.index(year)
+    years = [_year_label(row[index]) for row in detail]
+    if not any(years):
+        return None
+    if not all(years) or not 2 <= len(years) <= MAX_GROUPS or len(set(years)) != len(years):
+        raise _Error(
+            tr(
+                "Pour cette évolution, utilisez 2 à 24 années avec une seule valeur par année. Bird ne les additionne pas.",
+                "For this trend, use 2 to 24 years with one observation per year. Bird does not sum these values.",
+            )
+        )
+    if cost not in ("", "-") or target not in ("", "-"):
+        raise _Error(
+            tr(
+                "Retirez les coûts et objectifs pour afficher cette évolution.",
+                "Remove costs and targets to show this trend.",
+            )
+        )
+    series = {}
+    for col in levels:
+        pos = columns.index(col)
+        parsed = _amounts(col, [_level_cell(row[pos]) for row in detail], lang)
+        if parsed:
+            series[col] = parsed
+    value = value or next(iter(series), "")
+    if value not in series:
+        raise _Error(
+            tr(
+                "Vérifiez les valeurs et les unités de la série annuelle.",
+                "Check the annual series for missing values or inconsistent units.",
+            )
+        )
+    observations, units = series[value]
+    _check_currency(keys, detail, units, tr)
+    return dict(
+        trend=True,
+        group=year,
+        value=value,
+        numeric=list(series),
+        cost="",
+        target="",
+        rows=len(detail),
+        items=[
+            {"label": y, "value": _json_number(v, tr), "cost": None, "target": None}
+            for y, v in sorted(zip(years, observations, strict=True))
+        ],
+        total=None,
+        total_cost=None,
+        total_target=None,
+    )
+
+
+def _total_marker(label):
+    key = _key(label)
+    if (
+        key in {"subtotal", "sous total"}
+        or key.startswith(("sous total ", "subtotal "))
+        or key.endswith((" sous total", " subtotal"))
+    ):
+        return "subtotal"
+    if key in _TOTAL or key in {"total ttc", "total ht"} or key.startswith(("total general ", "grand total ")):
+        return "total"
+    return ""
+
+
+def _named_total(row, detail, dimensions, keys, lang):
+    # A business name can also start with 'Total'. For unknown trailing labels
+    # such as 'Total France', require an independently matching sum.
+    if not detail or not any(isinstance(row[i], str) and _key(row[i]).startswith("total ") for i in dimensions):
+        return False
+    matches = False
+    for i, (cell, key) in enumerate(zip(row, keys.values(), strict=True)):
+        if _non_additive(key) or cell in (None, "") or not _amounts("", [cell], lang):
+            continue
+        parsed = _amounts("", [r[i] for r in detail] + [cell], lang)
+        if parsed:
+            if sum(parsed[0][:-1]) != parsed[0][-1]:
+                return False
+            matches |= parsed[0][-1] != 0
+    return matches
 
 
 def _countable(keys):
@@ -494,6 +716,19 @@ def _time_keys(labels, warnings, tr):
     return [v[:4] for v in months]
 
 
+def _include_year(labels, keys, group, detail, warnings, tr):
+    if keys[group] not in {"mois", "month", "trimestre", "quarter", "week", "semaine"}:
+        return labels
+    index = next((i for i, key in enumerate(keys.values()) if key in {"year", "annee"}), None)
+    if index is None or any(re.search(r"\b(?:19|20)\d{2}\b", label) for label in labels):
+        return labels
+    years = [_label(row[index]) for row in detail]
+    if len(set(years)) < 2 or not all(re.fullmatch(r"(?:19|20)\d{2}", y) for y in years):
+        return labels
+    warnings.append(tr("Les périodes sont distinguées par année.", "Periods are separated by year."))
+    return [f"{label} {year}" for label, year in zip(labels, years, strict=True)]
+
+
 def _visible(buckets, measures, value, warnings, tr):
     if len(buckets) <= MAX_GROUPS:
         return buckets
@@ -539,7 +774,7 @@ def analyze(
             sheets, source = [], _csv_rows(raw, tr)
         else:
             raise _Error(tr("Choisissez un fichier CSV ou XLSX.", "Choose a CSV or XLSX file."))
-        columns, rows = _table(source, tr, warnings, xlsx=bool(sheets))
+        columns, rows = _table(source, tr, warnings, sheet=sheet)
     except _Error:
         raise
     except Exception:
@@ -557,10 +792,12 @@ def analyze(
     dimensions = [i for i, col in enumerate(columns) if i < 2 or keys[col] in _GROUP or col == group]
     detail, totals_rows = [], []
     for row in rows:
-        marker = next((key for i in dimensions if isinstance(row[i], str) and (key := _key(row[i])) in _TOTAL), "")
+        marker = next((kind for i in dimensions if isinstance(row[i], str) and (kind := _total_marker(row[i]))), "")
+        if not marker and row is rows[-1] and _named_total(row, detail, dimensions, keys, lang):
+            marker = "total"
         if not marker:
             detail.append(row)
-        elif marker not in {"subtotal", "sous total"}:
+        elif marker == "total":
             totals_rows.append(row)
     if not detail:
         raise _Error(tr("Ajoutez les lignes de détail.", "Add the underlying data rows."))
@@ -572,10 +809,16 @@ def analyze(
             else tr(f"Bird a exclu {excluded} lignes de total.", f"Bird excluded {excluded} total rows.")
         )
 
-    amounts = {}
+    annual = _annual_series(detail, keys, sheet, group, value, cost, target, lang, tr)
+    if annual:
+        return dict(sheets=sheets, sheet=sheet, columns=columns, warnings=warnings, **annual)
+
+    amounts, rates = {}, set()
     for column, data in zip(columns, zip(*detail, strict=True), strict=True):
         if not _non_additive(keys[column]) and (parsed := _amounts(column, data, lang)):
             amounts[column] = parsed
+        elif "%" in column or "‰" in column or any(isinstance(v, str) and ("%" in v or "‰" in v) for v in data):
+            rates.add(column)
     missing = tr(
         "Choisissez des colonnes numériques complètes, sans pourcentage et de même unité. Pour des taux, des moyennes ou du texte, demandez une analyse à Bird dans le chat.",
         "Choose complete numeric columns in one unit, without percentages. For rates, averages or text, ask Bird to analyse the file in chat.",
@@ -584,7 +827,7 @@ def analyze(
     def detect(current, aliases, year=""):
         if current:
             return "" if current == "-" else current
-        available = [c for c in columns if c != group and c != value]
+        available = [c for c in columns if c != group and c != value and c not in rates]
         if year:
             return next((c for c in available if keys[c].endswith(year) and keys[c][:-5] in aliases), "")
         candidates = [c for c in available if keys[c] in aliases]
@@ -594,8 +837,8 @@ def analyze(
         not amounts
         and _countable(keys.values())
         and not set(keys.values()) & (_VALUE | _COST | _TARGET)
-        and not any(_RATE.search(key) or "%" in col or "‰" in col for col, key in keys.items())
-        and not any(isinstance(v, str) and ("%" in v or "‰" in v) for row in detail for v in row)
+        and not rates
+        and not any(_RATE.search(key) for key in keys.values())
     ):
         count = _unique(tr("Nombre de lignes", "Row count"), {c.casefold() for c in columns})
         amounts[count] = ([Decimal(1)] * len(detail), set())
@@ -619,8 +862,43 @@ def analyze(
         or next((name for name in amounts if name != group), "")
     )
     year = keys[value][-4:] if keys.get(value, "")[-4:] in periods else ""
+    auto_cost, auto_target = not cost, not target
     cost = detect(cost, _COST, year)
     target = detect(target, _TARGET, year)
+    value_key = keys.get(value, "").removesuffix(f" {year}")
+    negative_cost = cost in amounts and sum(amounts[cost][0]) < 0
+    if negative_cost and not auto_cost:
+        raise _Error(
+            tr(
+                "Les coûts sont négatifs. Vérifiez la convention de signe avant de calculer la marge.",
+                "Costs are negative. Check their sign convention before calculating margin.",
+            )
+        )
+    if auto_cost and cost and (value_key not in _VALUE or negative_cost):
+        # All clients compute (value - cost) / value. Never infer this from
+        # visits vs expenses, or interpret signed accounting debits as profit.
+        warnings.append(
+            tr(
+                "Marge non calculée. Vérifiez que la valeur est un revenu et les coûts des dépenses positives.",
+                "Margin not calculated. Check that the value is revenue and costs are positive expenses.",
+            )
+        )
+        cost = ""
+    if (
+        auto_target
+        and target in amounts
+        and amounts[target][1]
+        and value_key not in _VALUE
+        and value in amounts
+        and not amounts[value][1]
+    ):
+        warnings.append(
+            tr(
+                "Objectif monétaire ignoré. Vérifiez l’unité de la valeur sélectionnée.",
+                "Monetary target omitted. Check the unit of the selected value.",
+            )
+        )
+        target = ""
     measures = [col for col in (value, cost, target) if col]
     if (
         not value
@@ -631,12 +909,15 @@ def analyze(
     ):
         raise _Error(missing)
 
+    if value_key in _VALUE | _COST | _TARGET or any(amounts[name][1] for name in measures):
+        _check_currency(keys, detail, set().union(*(amounts[name][1] for name in measures)), tr)
+
     groups = (
         [group]
         if group
         else sorted(
             (c for c in columns if c not in measures),
-            key=lambda c: (_identifier(keys[c]), c in amounts, keys[c] not in _GROUP),
+            key=lambda c: (_identifier(keys[c]), c in amounts, keys[c] not in _GROUP and not _temporal(keys[c])),
         )
     )
     fallback = None
@@ -664,9 +945,10 @@ def analyze(
                 )
             )
         group, labels = fallback
-        if keys[group] in _TIME:
+        if _temporal(keys[group]):
             labels = _time_keys(labels, warnings, tr)
 
+    labels = _include_year(labels, keys, group, detail, warnings, tr)
     totals = {name: sum(amounts[name][0]) for name in measures}
     if len(totals_rows) == 1:
         for name in measures:
