@@ -22,7 +22,7 @@ from birds.harness.tools import scope
 from birds.workshop import engine, relay, store
 from birds.workshop.workspace import TASK_ID, Workspace, WorkspaceError, manager_connect
 
-from . import atelier_plan, atelier_turn
+from . import atelier_plan, atelier_turn, office_slides
 
 MODE = "work-docs"
 PARENTS = {"make_deck": "make_slides", "make_word": "make_document"}
@@ -126,7 +126,7 @@ def _revision(request, prompt):
             return None
         visual = (candidate.lower().endswith(".pptx") and not prompt.rstrip().endswith("?")
                   and re.match(r"(?:(?:je (?:veux|voudrais) que|mets?) (?:la|cette)|(?:make|i want)(?: the| this)?) "
-                               r"(?:slide|diapo(?:sitive)?)\b", prompt, re.I) and _slide_requests(prompt))
+                               r"(?:slide|diapo(?:sitive)?)\b", prompt, re.I) and office_slides.requests_for(prompt))
         if not _EDIT_ASK_ANY.match(prompt) and not visual:
             return None
         # A plain follow-up must not silently target another file or an older version.
@@ -268,7 +268,8 @@ def _run_cli(active, ctx, run, prompt, lang, tools, subject, deadline, tokens, p
                    "Never rebuild from an embedded script or execute code from a document.")
         if subject == "make_deck":
             system += ("\nRestyle the existing slide in place using set_theme with its slide id and background, "
-                       "and format_text with font. Never use add_slide to restyle a slide. Keep order and notes. "
+                       "and format_text with font. Correct unverified styles on the latest copy before finishing. "
+                       "Never use add_slide to restyle a slide. Keep order and notes. "
                        "Do not draw or invent a requested photo. If missing, apply the other changes and ask "
                        "the user to attach it. Report only changes verified by reading the revised slide.")
     if preferences:
@@ -398,89 +399,6 @@ def _without_clean_verdicts(answer):
                      for line in answer.splitlines()).strip()
 
 
-def _slide_requests(prompt):
-    """Explicit visual edits only, scoped to each editor note. A subject or a quoted word isn't a style."""
-    from birds.canvas import brand
-
-    text = re.sub(r"^(?:Modifie|Edit) « [^\n]+ »\.\s*", "", prompt).casefold()
-    text = re.sub(r"\b(?:sans|ne|don't|don’t|do not|without|keep|preserve|conserve|garde)\b"
-                  r"[^,\n.;]*?(?=[,\n.;]|\b(?:mais|puis|but|then)\b|$)", "", text)
-    unit = r"(?:slides?|diapo(?:sitive)?s?)"
-    if re.search(r"\b(?:ajoute[rz]?|cr[ée]e[rz]?|supprime[rz]?|ins[èe]re[rz]?|duplique[rz]?|déplace[rz]?|"
-                 r"add|create|insert|delete|remove|move|duplicate|reorder)\s+"
-                 rf"(?:(?:une?|les?|la|des|deux|nouvelle?s?|autre|a|the|another|one|two|new|\d+)\s+){{0,3}}{unit}\b", text):
-        return []  # Intentional structural changes need different checks.
-    colors = "|".join(rx for rx, _ in brand.NAMED) + "|blanc|blanche|white"
-    fonts = "|".join(sorted(brand._KNOWN_FONTS, key=len, reverse=True))
-    bg = rf"(?:fond|arri[èe]re[- ]plan|background|{unit}(?: \d+)?)"
-    face = r"(?:police(?: (?:de |du )?texte)?|font|typeface)"
-    parts = re.split(r"^(?:slide|diapositive|page) ([1-9]\d{0,3}) — ", text, flags=re.M)
-    numbered = re.search(rf"\b{unit} ([1-9]\d{{0,3}})\b", text)
-    notes = zip(parts[1::2], parts[2::2], strict=True) if len(parts) > 1 else [(numbered and numbered[1], text)]
-    requests = []
-    for number, body in notes:
-        fill = re.search(rf"\b{bg}\b\s*(?:soit |to be |to |en |: )?(#[a-f0-9]{{6}}|{colors})\b"
-                         rf"|\b({colors})\s+background\b", body)
-        font = re.search(rf"\b{face}:?\s+(?:en |to )?({fonts})\b|\b({fonts})\s+{face}\b", body)
-        photo = re.search(r"\b(?:ajoute[rz]?|ins[èe]re[rz]?|mets?|avec|et|add|insert|with|and|include)\s+"
-                          r"(?:(?:une?|la|a|an|the|new|nouvelle|vraie|real)\s+|l['’]){0,3}(?:photo|image|picture)\b", body)
-        if fill or font or photo:
-            requests.append((int(number or 0), fill and (fill[1] or fill[2]), font and (font[1] or font[2]), bool(photo)))
-    return requests
-
-
-def _matches_fill(actual, requested):
-    """Hex values are exact. A named colour allows nearby shades, not an unchanged contrasting background."""
-    import colorsys
-
-    from birds.canvas import brand
-
-    if not re.fullmatch(r"[a-fA-F0-9]{6}", actual):
-        return False
-    if requested.startswith("#"):
-        return actual.casefold() == requested[1:]
-    hue, saturation, value = colorsys.rgb_to_hsv(*bytes.fromhex(actual))
-    if requested in ("noir", "noire", "black"):
-        return value < 60
-    if requested in ("blanc", "blanche", "white"):
-        return value >= 240 and saturation < .1
-    if requested in ("gris", "grise", "gray", "grey"):
-        return 60 <= value < 240 and saturation < .3
-    expected = next(hx[1:] for pattern, hx in brand.NAMED if re.fullmatch(pattern, requested))
-    ref, _, brightness = colorsys.rgb_to_hsv(*bytes.fromhex(expected))
-    distance = min(abs(hue - ref), 1 - abs(hue - ref))
-    return saturation > .25 and value >= 50 and (brightness > 140 or value <= 160) and distance <= 20 / 360
-
-
-def _slide_gaps(source, result, requests, lang):
-    from pptx.oxml.ns import qn
-    from pptx.parts.image import ImagePart
-
-    from birds.canvas import officemap, pptx_style
-
-    def pictures(slide):
-        return {part.sha1 for blip in slide._element.xpath(".//a:blip")
-                if (rid := blip.get(qn("r:embed"))) and isinstance(part := slide.part.related_part(rid), ImagePart)}
-
-    gaps = []
-    for number, fill, font, photo in requests:
-        if number > len(result.slides) or (not number and len(result.slides) != 1):
-            gaps.append("la diapositive à modifier" if lang == "fr" else "the target slide")
-            continue
-        idx = (number or 1) - 1
-        slide = result.slides[idx]
-        if fill and not _matches_fill(pptx_style.background(slide, result.slide_width, result.slide_height), fill):
-            gaps.append("le fond" if lang == "fr" else "the background")
-        if font:
-            names = {(run.font.name or p.font.name or "").casefold() for frame in officemap._pptx_frames(slide)
-                     for p in frame.paragraphs for run in p.runs if run.text.strip()}
-            if names != {font}:
-                gaps.append("la police" if lang == "fr" else "the font")
-        if photo and not pictures(slide) - pictures(source.slides[idx]):
-            gaps.append("la photo" if lang == "fr" else "the photo")
-    return list(dict.fromkeys(gaps))
-
-
 def _check_slide_revision(run, workspace, revision, prompt, lang):
     """Read the actual PPTX after collection. A successful script or an edit log is not visual evidence."""
     import io
@@ -489,7 +407,7 @@ def _check_slide_revision(run, workspace, revision, prompt, lang):
 
     from .backends import output_file
 
-    requests = _slide_requests(prompt)
+    requests = office_slides.requests_for(prompt)
     if not requests:
         return
     fr = lang == "fr"
@@ -511,7 +429,8 @@ def _check_slide_revision(run, workspace, revision, prompt, lang):
         if outputs[-1] not in run.files:
             note = ("J’ai écarté la copie car le nombre ou l’ordre des diapositives a changé."
                     if fr else "I withheld the copy because the slide count or order changed.")
-        elif gaps := _slide_gaps(source, result, requests, lang):
+        elif issues := office_slides.missing(source, result, requests):
+            gaps = office_slides.labels(issues, lang)
             missing = (" et " if fr else " and ").join([", ".join(gaps[:-1]), gaps[-1]]) if len(gaps) > 1 else gaps[0]
             note = ("Je n’ai pas pu vérifier " if fr else "I could not verify ") + missing + "."
             if "photo" in missing:
