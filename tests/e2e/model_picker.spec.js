@@ -73,6 +73,9 @@ async function check(browser, width, lang, paused, choice) {
   await pill.press("ArrowDown");
   await menu.waitFor();
   await settleMenu();
+  assert.equal(await menu.locator("#md-month").count(), 0);
+  assert.deepEqual(await menu.evaluate(el => [...el.childNodes]
+    .filter(node => node.nodeType === Node.TEXT_NODE).map(node => node.textContent.trim()).filter(Boolean)), []);
   const dims = await menu.evaluate(el => {
     const b = el.getBoundingClientRect();
     return [b.x, b.y, b.width, b.height, el.scrollHeight - el.clientHeight, el.scrollWidth - el.clientWidth];

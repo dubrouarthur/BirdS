@@ -79,6 +79,9 @@ async function check(browser, lang, width, changed) {
     else await picker.press("Enter");
     const menu = page.locator("#model-menu");
     await menu.waitFor();
+    assert.equal(await menu.locator("#md-month").count(), 0);
+    assert.deepEqual(await menu.evaluate(el => [...el.childNodes]
+      .filter(node => node.nodeType === Node.TEXT_NODE).map(node => node.textContent.trim()).filter(Boolean)), []);
     assert.equal(await menu.locator("#factory-info").count(), 0);
     assert.doesNotMatch(await menu.textContent(), /Hugging Face Inference Providers|factory\.data/i);
     assert.equal(await menu.evaluate(el => el.getBoundingClientRect().right <= innerWidth), true);
