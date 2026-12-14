@@ -433,17 +433,23 @@ def test_rotation_flags_and_reseals_the_values_on_the_old_key():
     new = "k2:" + base64.urlsafe_b64encode(b"\x33" * 32).decode().rstrip("=")
     vault.Vault(rpc, _ring(old)).put("BIRD_GITHUB_CLIENT_SECRET", SEC)
     vault.Vault(rpc, _ring(old)).put("BIRD_GITHUB_CLIENT_ID", CID)
+    partners = {"BIRD_CATALOGUE_HF_TOKEN": "hf_synthetic_catalogue", "BIRD_CATALOGUE_OVH_TOKEN": "fictitious.ovh.key"}
+    for name, value in partners.items():
+        vault.Vault(rpc, _ring(old)).put(name, value)
     both = vault.Vault(rpc, _ring(new + "," + old))
     assert both.entries()["BIRD_GITHUB_CLIENT_SECRET"]["reseal"] is True
     vault.install(both)
-    assert {r["name"]: r["reseal"] for r in vault.public_view(both)["settings"]} == {
-        "BIRD_GITHUB_CLIENT_ID": True, "BIRD_GITHUB_CLIENT_SECRET": True}
+    view = vault.public_view(both)
+    assert {r["name"] for r in view["settings"] if r["reseal"]} == {
+        "BIRD_GITHUB_CLIENT_ID", "BIRD_GITHUB_CLIENT_SECRET", *partners}
+    assert all(v not in json.dumps(view) for v in partners.values())
     got = both.reseal_all()
-    assert got == {"resealed": 2, "changed": 0, "left": 0}
+    assert got == {"resealed": 4, "changed": 0, "left": 0}
     assert {r["key_id"] for r in fake.vault.values()} == {"k2"}
     assert both.reseal_all() == {"resealed": 0, "changed": 0, "left": 0}
     only_new = vault.Vault(rpc, _ring(new))  # the old key dropped: everything still opens
     assert only_new.get("BIRD_GITHUB_CLIENT_SECRET") == SEC and only_new.get("BIRD_GITHUB_CLIENT_ID") == CID
+    assert all(only_new.get(k) == v for k, v in partners.items())
 
 
 def test_the_rekey_script_reseals_the_vault_and_refuses_to_finish_with_rows_left(capsys):

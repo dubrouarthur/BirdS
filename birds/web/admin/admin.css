@@ -533,6 +533,12 @@ main:focus {
   justify-content: space-between;
   flex-wrap: wrap;
 }
+.models-links .btn {
+  max-inline-size: 100%;
+  min-block-size: 44px;
+  white-space: normal;
+  text-align: center;
+}
 .row-tools .search {
   flex: 1 1 240px;
 }

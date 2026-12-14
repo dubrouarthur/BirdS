@@ -117,6 +117,8 @@ def test_the_default_list_and_what_the_page_is_told(monkeypatch):
     ep = got["endpoints"][0]
     assert ep["label"] == ep["model_label"] == "Bird Image"
     assert ep["license"] == "Apache-2.0"
+    assert ep["rate_defaults"] == dict(cost_micros=20000, price_micros=120000,
+                                       edit_cost_micros=30000, edit_price_micros=180000)
     assert (ep["kind"], ep["base_url"], ep["model"], ep["key_env"], ep["enabled"], ep["default"], ep["key_set"]) == (
         "hf_providers", "https://router.huggingface.co", "Qwen/Qwen-Image-2512", "HF_TOKEN", True, True, True)  # fmt: skip
     assert [k["id"] for k in got["kinds"]] == ["hf_providers", "openai_images", "hf_endpoint"]
@@ -281,6 +283,48 @@ def test_tester_is_capped_per_hour_and_the_hugging_face_key_cannot_be_pointed_el
 
 
 # ---------------------------------------------------------------- the store
+
+
+def test_image_rates_round_trip_through_the_existing_rpc_with_independent_edit_prices():
+    from tests.test_cloud_prices import INITIAL
+
+    book, db = dict(INITIAL), {}
+
+    def rpc(name, args):
+        if name == "bird_cloud_pricing":
+            assert args == {"op": "read", "p": {}}
+            return {"ok": True, "pricing": book}
+        assert name == "bird_image_endpoints"
+        if args["op"] == "set":
+            db["endpoints"] = json.loads(json.dumps(args["value"]))
+        return {"endpoints": db.get("endpoints")}
+
+    app = make()
+    app.state.image_endpoints.attach(rpc)
+    c = signed(app)
+    path = "/api/admin/images/maison"
+    rates = dict(cost_micros=20001, price_micros=120006, edit_cost_micros=30000, edit_price_micros=180000)
+    for fields in ({"cost_micros": 1}, {"price_micros": 6}, {"edit_price_micros": 1},
+                   {**rates, "cost_micros": True}, {**rates, "cost_micros": 1.0}, {**rates, "cost_micros": "1"},
+                   {**rates, "price_micros": 0}, {**rates, "price_micros": 120005},
+                   {**rates, "price_micros": 100000001},
+                   {**rates, "edit_price_micros": 179999}, {**rates, "edit_price_micros": None}):
+        assert c.put(path, headers=WRITE, json={**ENTRY, **fields}).status_code == 422
+    assert not db
+    body = {**ENTRY, **rates}
+    book["topup_cents"] = 100
+    assert c.put(path, headers=WRITE, json=body).json()["detail"]["code"] == "image_margin"
+    book["topup_cents"] = 500
+    assert c.put(path, headers=WRITE, json=body).status_code == 200
+    assert c.put(path, headers=WRITE, json={**ENTRY, "steps": 7}).status_code == 200
+    assert db["endpoints"][-1].items() >= rates.items()
+    row = c.get("/api/admin/images").json()["endpoints"][-1]
+    assert row.items() >= rates.items()
+    assert row["rate_defaults"] == {}
+    cleared = c.put(path, headers=WRITE, json={**ENTRY, "cost_micros": None, "price_micros": None})
+    row = cleared.json()["endpoints"][-1]
+    assert "cost_micros" not in row and "price_micros" not in row
+    assert row["edit_cost_micros"] == 30000 and row["edit_price_micros"] == 180000
 
 
 def test_the_store_is_shared_through_the_database_and_never_breaks_the_chat():

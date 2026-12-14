@@ -13,6 +13,8 @@ const pricing = {
     {id: "bird35", min_plan: "free", label: "Bird35B", input_micros: 360000, output_micros: 2160000},
     {id: "gpt-oss-120b", min_plan: "plus", label: "GPT-OSS 120B", input_micros: 540000, output_micros: 3240000},
     {id: "deepseek-v41-flash", min_plan: "plus", label: "DeepSeek V4.1 Flash", input_micros: 900000, output_micros: 3600000, cached_input_micros: 18000},
+    {id: "ext-inkling-2-small", label: "Inkling-2-Small", min_plan: "plus", plan_ids: ["plus","pro","max"],
+      input_micros: 900000, output_micros: 3000000, cached_input_micros: 180000},
     {id: "qwen3-coder", min_plan: "pro", label: "Qwen3 Coder", input_micros: 1800000, output_micros: 6000000, cached_input_micros: 600000},
     {id: "qwen3-vl", min_plan: "pro", label: "Qwen3 VL", input_micros: 1200000, output_micros: 5280000, cached_input_micros: 660000},
     {id: "deepseek-v4-pro", min_plan: "max", label: "DeepSeek V4 Pro", input_micros: 7800000, output_micros: 15600000, cached_input_micros: 600000},
@@ -48,19 +50,15 @@ async function check(browser, lang, width, colorScheme) {
   page.setDefaultTimeout(5000);
   await page.goto(view);
   assert.equal(await page.locator("h1").innerText(), en ? "Bird35B and Bird 4B" : "Bird35B et Bird 4B");
-  assert.match(await page.locator(".lede").first().innerText(), en ? /documents.*code.*fine-tune/ : /documents.*code.*exemples/);
-  assert.deepEqual(await page.locator(".model-guide dt").allTextContents(), ["Bird35B", "Bird 4B"]);
-  const guide = await page.locator(".model-guide dd").allInnerTexts();
-  assert.match(guide[0], en ? /35 billion.*about 3 billion active per token/ : /35 milliards.*environ 3 milliards actifs par jeton/);
-  assert.match(guide[1], en ? /dense model.*4 billion/ : /modèle dense.*4 milliards/);
-  assert.equal(await page.locator("#demo-h").innerText(), "Bird Agent");
-  assert.match(await page.locator(".demo-home .section-sub").innerText(),
-    en ? /Excel.*reopens the workbook/ : /Excel.*rouvre le classeur/);
-  const sample = page.locator(".budget");
-  assert.match(await page.locator(".sc-card-h code").innerText(), /=B2\/\$B\$5/);
-  assert.deepEqual(await sample.locator("tbody tr").evaluateAll(rows => rows.map(row =>
-    [...row.cells].slice(1).map(cell => Number(cell.textContent.replace(/\D/g, ""))))),
-    [[400, 50], [240, 30], [160, 20], [800, 100]]);
+  const intro = await page.locator(".hero-copy .lede").innerText();
+  assert.match(intro, en ? /documents.*code.*aim to limit their electricity use.*renewable energy sources/ :
+    /documents.*code.*cherchons à limiter leur consommation électrique.*énergie renouvelable/);
+  assert.doesNotMatch(intro, /exemples|examples|fine-tun/i);
+  for (const selector of ['meta[name="description"]','meta[property="og:description"]']) {
+    assert.equal(await page.locator(selector).getAttribute("content"), intro);
+  }
+  assert.equal(await page.locator(".header-cta").getAttribute("href"), anchor);
+  assert.equal(await page.locator(".hero-copy [data-try]").count(), 1);
   if (shots && (width === 360 || width === 1280)) {
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({path: path.join(shots, "hero-" + tag + ".png")});
@@ -69,11 +67,31 @@ async function check(browser, lang, width, colorScheme) {
     if (mobile) await item.tap();
     else { await item.focus(); await page.keyboard.press("Enter"); }
   };
+  const facts = page.locator(".model-facts summary");
+  const specs = page.locator(".model-guide");
+  assert.ok(await specs.isHidden());
+  await open(facts);
+  assert.ok(await specs.isVisible());
+  assert.deepEqual(await page.locator(".model-guide dt").allTextContents(), ["Bird35B", "Bird 4B"]);
+  const guide = await page.locator(".model-guide dd").allInnerTexts();
+  assert.match(guide[0], en ? /35 billion.*about 3 billion active per token/ : /35 milliards.*environ 3 milliards actifs par jeton/);
+  assert.match(guide[1], en ? /dense model.*4 billion/ : /modèle dense.*4 milliards/);
+  await open(facts);
+  assert.ok(await specs.isHidden());
+  assert.equal(await page.locator("#demo-h").innerText(), "BirdAgent");
+  assert.match(await page.locator(".demo-home .section-sub").innerText(),
+    en ? /Excel.*reopens the workbook/ : /Excel.*rouvre le classeur/);
+  const sample = page.locator(".budget");
+  assert.match(await page.locator(".sc-card-h code").innerText(), /=B2\/\$B\$5/);
+  assert.deepEqual(await sample.locator("tbody tr").evaluateAll(rows => rows.map(row =>
+    [...row.cells].slice(1).map(cell => Number(cell.textContent.replace(/\D/g, ""))))),
+    [[400, 50], [240, 30], [160, 20], [800, 100]]);
   const paths = page.locator(".where-list");
   assert.equal(await paths.locator("li").count(), 2);
   const [cloud, local] = await paths.locator("li").allInnerTexts();
-  assert.match(cloud, en ? /BirdCloud hosts and manages Bird Agent.*nothing to install/ : /BirdCloud héberge et gère Bird Agent.*sans installation/);
-  assert.match(local, en ? /same engine.*another compatible model/ : /même moteur.*autre modèle compatible/);
+  assert.match(cloud, en ? /BirdCloud[\s\S]*BirdAgent in chat.*hosting.*nothing to install/ :
+    /BirdCloud[\s\S]*BirdAgent dans le chat.*sans installation.*hébergement/);
+  assert.match(local, en ? /same agent.*own servers.*another compatible model/ : /même agent.*vos serveurs.*autre modèle compatible/);
   const setup = page.locator(".demo-home summary");
   assert.ok(await page.locator(".where-foot").isHidden());
   await open(setup);
@@ -108,7 +126,7 @@ async function check(browser, lang, width, colorScheme) {
   assert.deepEqual(volumes.map(text => text.replace(/\D/g, "")), ["1", "6", "30", "154", "1142"]);
   assert.doesNotMatch(await page.locator("body").innerText(), /Bird(?:35)? (?:Factory|Full)/i);
   assert.equal(await picker.inputValue(), "plus");
-  assert.deepEqual(await modelList.allInnerTexts(), models.slice(0, 3));
+  assert.deepEqual(await modelList.allInnerTexts(), models.slice(0, 4));
   assert.equal(await panel.locator("progress").getAttribute("value"), "35");
   assert.match(await clean('[data-plan="essential"]'), en ? /€12/ : /12€/);
   const prices = await panel.locator("[data-plan] [data-price]").allInnerTexts();
@@ -124,7 +142,7 @@ async function check(browser, lang, width, colorScheme) {
     await section.evaluate(el => window.scrollTo(0, window.scrollY + el.getBoundingClientRect().top - 100));
     await section.screenshot({path: path.join(shots, tag + ".png")});
   }
-  for (const [plan, limit] of [["free",1],["essential",1],["plus",3],["pro",5],["max",7]]) {
+  for (const [plan, limit] of [["free",1],["essential",1],["plus",4],["pro",6],["max",8]]) {
     if (plan === "free" || plan === "max") {
       const button = panel.locator('[data-plan="' + plan + '"] button');
       if (mobile) await button.tap();
@@ -150,10 +168,20 @@ async function check(browser, lang, width, colorScheme) {
   assert.equal(await rates.filter({hasText:"Bird35B"}).count(), 1);
   assert.match(await rates.nth(2).innerText(), /0[.,]018/);
   assert.doesNotMatch(await rates.nth(1).innerText(), /cache/);
+  assert.match(await rates.nth(3).innerText(), /Inkling-2-Small.*0[.,]18/s);
   assert.doesNotMatch(await panel.innerText(), /cr[ée]dit/i);
   assert.deepEqual(await checkWidth(), [], tag + " usage");
   await help.click();
   if (width === 360 || width === 1280) {
+    // A model open to Plus and Max only must remain absent on Pro.
+    const selective = {...pricing.models[3], plan_ids:["plus", "max"]};
+    reply = {json: {ok:true, pricing:{...pricing, models:[pricing.models[0], selective]}}};
+    await page.reload();
+    await panel.waitFor();
+    for (const [plan, n] of [["plus",1],["pro",0],["max",1]]) {
+      await picker.selectOption(plan);
+      assert.equal(await modelList.filter({hasText:selective.label}).count(),n);
+    }
     const {min_plan, ...defaultTier} = pricing.models[0];
     reply = { json: {ok: true, pricing: {
       ...pricing, topup_cents: 999,

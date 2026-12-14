@@ -18,8 +18,10 @@ from birds.harness import Config, chatroute, models
 from birds.harness.llm import CompletionsClient, EndpointError, normalize_base_url
 
 LOCAL = {"127.0.0.1", "::1", "localhost"}
-SERVERS = {"vllm": "http://127.0.0.1:8000/v1", "ollama": "http://127.0.0.1:11434/v1", "openai": None}
+SERVERS = {"vllm": "http://127.0.0.1:8000/v1", "ollama": "http://127.0.0.1:11434/v1", "openai": None,
+           "hf": models.FACTORY_BASE_URL}
 OFFICE = ("read_file", "draft_email", "make_slides", "make_document", "make_sheet", "edit_office_file")
+TOOLS = {"none": (), "read": ("read_file",), "office": OFFICE}
 
 
 class CliError(Exception):
@@ -42,6 +44,8 @@ def _credential(base: str, selected: str | None) -> str | None:
     name = "BIRD_AGENT_KEY" if selected is None else selected
     if not re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*", name):
         raise CliError("--key-env expects an environment variable name, never a secret.")
+    if name.upper() == "HF_TOKEN" and base != models.FACTORY_BASE_URL:
+        raise CliError("HF_TOKEN is restricted to Hugging Face Inference Providers.")
     binding = os.getenv(name + "_URL")
     if binding is not None and _endpoint(binding) != base:
         if selected is not None:
@@ -54,8 +58,45 @@ def _credential(base: str, selected: str | None) -> str | None:
                   file=sys.stderr)
         return None
     if not key or not re.fullmatch(r"[!-~]+", key):
+        if name == "HF_TOKEN":
+            raise CliError("Set HF_TOKEN in the environment with Inference Providers permission.")
         raise CliError("The selected API key is missing or invalid.")
     return key
+
+
+def _hf_route(model: str | None) -> bool:
+    """Only explicit Hub repositories and providers. Never request an automatic routing policy."""
+    return bool(model and re.fullmatch(r"[\w-]+/[\w.-]+:[a-z0-9][a-z0-9-]*", model, re.ASCII)
+                and model.rsplit(":", 1)[1] not in {"auto", "fastest", "cheapest", "preferred"})
+
+
+def _hf_catalogue() -> dict[str, dict]:
+    """The public catalogue needs no token. Its metadata can restrict, never redirect, the selected route."""
+    try:
+        # Only this constant public GET may traverse a system proxy. No key, model name or user data.
+        with httpx.Client(trust_env=True, follow_redirects=False) as client:
+            response = client.get(models.FACTORY_BASE_URL + "/models", timeout=10)
+            response.raise_for_status()
+            payload = response.json()
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError, ImportError):
+        raise CliError("Cannot read the public Hugging Face model catalogue. Check the network or proxy.") from None
+    rows = payload.get("data") if isinstance(payload, dict) else None
+    available = {}
+    for row in rows if isinstance(rows, list) else ():
+        if not isinstance(row, dict) or not isinstance(row.get("providers"), list):
+            continue
+        name = row.get("id")
+        if not isinstance(name, str):
+            continue
+        for info in row["providers"]:
+            if not isinstance(info, dict) or info.get("status") != "live" or not isinstance(info.get("provider"), str):
+                continue
+            route = name + ":" + info["provider"]
+            if _hf_route(route):
+                available[route] = info
+    if not available:
+        raise CliError("No live Hugging Face provider routes listed.")
+    return available
 
 
 def _models(client: httpx.Client, base: str) -> dict[str, int]:
@@ -75,12 +116,17 @@ def _models(client: httpx.Client, base: str) -> dict[str, int]:
     return available
 
 
-def _check_reply(payload: dict, model: str) -> None:
+def _check_reply(payload: dict, model: str, *, hf=False) -> None:
     # Some local servers omit the id. A server explicitly reporting a different model must
     # never have its tool calls executed on the user's behalf.
     if not isinstance(payload, dict) or payload.get("error"):
         raise CliError("The server did not return a valid chat completion.")
-    if payload.get("model", model) != model:
+    if hf:
+        # A router may return the exact Hub ID without the routing suffix.
+        repo, provider = model.rsplit(":", 1)
+        if payload.get("model") not in (model, repo) or payload.get("provider", provider) != provider:
+            raise CliError("The provider did not confirm the requested model. Check bird-agent models --provider hf.")
+    elif payload.get("model", model) != model:
         raise CliError("The server answered with a different model. Check bird-agent models.")
 
 
@@ -123,12 +169,13 @@ def _check_tools(client: httpx.Client, base: str, model: str) -> None:
 
 
 class _Reply(chatroute.ChatDeltas):
-    def __init__(self, model: str):
+    def __init__(self, model: str, *, hf=False):
         super().__init__(False)
         self.model = model
+        self.hf = hf
 
     def feed(self, obj: dict) -> str:
-        _check_reply(obj, self.model)
+        _check_reply(obj, self.model, hf=self.hf)
         try:
             return super().feed(obj)
         except (AttributeError, IndexError, TypeError, KeyError):
@@ -143,10 +190,11 @@ class _ChatClient(CompletionsClient):
     RETRIES = 0
     WAKE_SHARE = 0.0
 
-    def __init__(self, base: str, model: str, key: str | None, context: int):
+    def __init__(self, base: str, model: str, key: str | None, context: int, *, hf=False):
         # An explicit transport disables HTTP(S)_PROXY routing, even for an authenticated local endpoint.
         super().__init__(base, model, key, stream=False, transport=httpx.HTTPTransport(trust_env=False))
         self.chat_url = base + "/chat/completions"
+        self.hf = hf
         self.model_spec = replace(models.BIRD_S_4B, label="BirdAgent", served=model, route="chat")
         self.context_limit = context
         self.route = "chat"
@@ -162,7 +210,7 @@ class _ChatClient(CompletionsClient):
         body.update(model=self.model, stream=False, max_tokens=max_tokens)
         kw.pop("extra", None)
         return super().generate("", max_tokens, stop, _body=body, _url=self.chat_url,
-                                _chars=chatroute.chars(body), _convert=lambda: _Reply(self.model), **kw)
+                                _chars=chatroute.chars(body), _convert=lambda: _Reply(self.model, hf=self.hf), **kw)
 
 
 @dataclass(frozen=True)
@@ -301,8 +349,8 @@ def _session(args, llm: _ChatClient, workspace: Path, files: list[_Attachment]) 
     from birds.harness.template import TemplateTokenizer
     from birds.harness.tools.files import OUT_DIR
 
-    cfg = Config(workspace=workspace, allowed_tools=() if args.text_only else OFFICE,
-                 agent_first=not args.text_only, compact_office=not args.text_only,
+    cfg = Config(workspace=workspace, allowed_tools=TOOLS[args.tools],
+                 agent_first=args.tools == "office", compact_office=args.tools == "office",
                  search_default="none", widgets=False, router="regex", prefill_chart=False,
                  audit_file=None, context_tokens=llm.context_limit, max_tokens=args.max_tokens)
     attachment = _attachments(files, workspace)
@@ -385,6 +433,9 @@ def _session(args, llm: _ChatClient, workspace: Path, files: list[_Attachment]) 
 
 
 def _run(args) -> int:
+    hf = args.provider == "hf"
+    if hf and (args.base_url is not None or args.key_env not in (None, "HF_TOKEN")):
+        raise CliError("The hf provider uses the fixed Hugging Face router and HF_TOKEN only.")
     address = args.base_url if args.base_url is not None else SERVERS[args.provider]
     if not address:
         raise CliError("Provide --base-url for your OpenAI-compatible chat server.")
@@ -398,6 +449,8 @@ def _run(args) -> int:
     model, context = getattr(args, "model", None), 0
     if model is not None and (not model.isprintable() or not model.strip()):
         raise CliError("Provide a model identifier.")
+    if hf and (model or args.command in ("run", "chat")) and not _hf_route(model):
+        raise CliError("Select an explicit --model owner/repository:provider from bird-agent models --provider hf.")
     dry_run = getattr(args, "dry_run", False)
     files = _manifest(args.file) if getattr(args, "file", None) else []
     if args.command == "doctor" or dry_run:
@@ -407,12 +460,41 @@ def _run(args) -> int:
     if dry_run:
         if model:
             _check_local_model(base, model)
+        print("Tools ·", args.tools)
+        if hf:
+            print("A live run sends requests to Hugging Face and the selected provider. Charges may apply.")
         _preview(files, model, args.output_dir)
         return 0
-    key = _credential(base, args.key_env)
-    if args.command == "doctor":
-        print("Authentication · bearer key" if key else "Authentication · none")
-    if not model or args.command == "doctor":
+    if hf:
+        key = _credential(base, "HF_TOKEN") if args.command in ("run", "chat") else None
+        routes = _hf_catalogue()
+        if model and model not in routes:
+            raise CliError("This route is unavailable. Check bird-agent models --provider hf.")
+        if not model:
+            print("\n".join(sorted(routes)))
+            return 0
+        info = routes[model]
+        supports_tools = info.get("supports_tools") is True
+        size = info.get("context_length")
+        context = size if type(size) is int and size > 0 else 0
+        if args.command == "doctor":
+            print("Public catalogue only · no authentication or inference")
+            print("Route ·", model)
+            print("Tools ·", "advertised" if supports_tools else "not confirmed")
+            print("Context ·", context or "unknown")
+            return 0
+        if args.tools != "none" and not supports_tools:
+            raise CliError("The selected provider does not advertise tools. Choose another route or use --text-only.")
+        limit = info.get("max_completion_tokens")
+        if type(limit) is int and limit > 0 and args.max_tokens > limit:
+            raise CliError("Reduce --max-tokens to the selected provider's advertised completion limit.")
+        if context and (args.context or 0) > context:
+            raise CliError("Reduce --context to the selected provider's advertised context length.")
+    else:
+        key = _credential(base, args.key_env)
+        if args.command == "doctor":
+            print("Authentication · bearer key" if key else "Authentication · none")
+    if not hf and (not model or args.command == "doctor"):
         with httpx.Client(trust_env=False, follow_redirects=False,
                           headers={"Authorization": f"Bearer {key}"} if key else {}) as client:
             available = _models(client, base)
@@ -435,7 +517,7 @@ def _run(args) -> int:
                     _check_tools(client, base, model)
                 return 0
     _check_local_model(base, model)
-    llm = _ChatClient(base, model, key, args.context or context)
+    llm = _ChatClient(base, model, key, args.context or context, hf=hf)
     with llm.http, tempfile.TemporaryDirectory(prefix="bird-agent-") as directory:
         return _session(args, llm, Path(directory).resolve(), files)
 
@@ -451,13 +533,13 @@ def main(argv: list[str] | None = None) -> int:
     ):
         p = sub.add_parser(name, help=description)
         p.add_argument("--provider", choices=SERVERS, default="vllm",
-                       help="Local vllm (8000), ollama (11434) or openai (requires --base-url)")
+                       help="vllm (8000), ollama (11434), openai (--base-url) or hf (HF_TOKEN for inference)")
         p.add_argument("--base-url", help="Override the local default with a local server or trusted HTTPS endpoint")
         p.add_argument("--local-only", action="store_true", help="Refuse non-loopback model servers before connecting")
         p.add_argument("--key-env", metavar="NAME", help="Use a key from this environment variable for this request")
         if name == "models":
             continue
-        p.add_argument("--model", help="Exact served model identifier (auto if just one)")
+        p.add_argument("--model", help="Exact model identifier. For hf, specify owner/repository:provider")
         if name == "doctor":
             p.add_argument("--check-tools", action="store_true", help="Request a single synthetic tool call on localhost")
         else:
@@ -465,7 +547,9 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--dry-run", action="store_true",
                            help="Preview the server and file metadata offline without sending anything")
             p.add_argument("--output-dir", type=Path, default=Path("bird_out"))
-            p.add_argument("--text-only", action="store_true", help="Do not offer tools")
+            tools = p.add_mutually_exclusive_group()
+            tools.add_argument("--text-only", dest="tools", action="store_const", const="none", help="Do not offer tools")
+            tools.add_argument("--tools", choices=TOOLS, help="Local tool set (default: none for hf, office otherwise)")
             p.add_argument("--context", type=int, help="Model context window in tokens")
             p.add_argument("--max-tokens", type=int, default=1024, help="Output budget per generation")
             if name == "run":
@@ -476,8 +560,9 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("Provide a question or - to read standard input.")
         if args.max_tokens <= 0 or (args.context is not None and args.context <= 0):
             parser.error("Token budgets must be positive.")
-        if args.file and args.text_only:
-            parser.error("Attachments require read_file. Remove --text-only.")
+        args.tools = args.tools or ("none" if args.provider == "hf" else "office")
+        if args.file and args.tools == "none":
+            parser.error("Attachments require --tools read or --tools office.")
     try:
         return _run(args)
     except KeyboardInterrupt:
@@ -485,7 +570,11 @@ def main(argv: list[str] | None = None) -> int:
     except CliError as exc:
         print(exc, file=sys.stderr)
     except EndpointError as exc:
-        print(f"Model request failed ({exc.kind}). Check bird-agent doctor or try --text-only.", file=sys.stderr)
+        if args.provider == "hf":
+            print(f"Hugging Face request failed ({exc.kind}). Check HF_TOKEN, credits and direct HTTPS access.",
+                  file=sys.stderr)
+        else:
+            print(f"Model request failed ({exc.kind}). Check bird-agent doctor or try --text-only.", file=sys.stderr)
     except httpx.HTTPStatusError as exc:
         print(f"Model server returned HTTP {exc.response.status_code}. Check the model, key and API.", file=sys.stderr)
     except (httpx.HTTPError, ValueError):

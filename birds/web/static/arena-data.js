@@ -3,12 +3,13 @@
 // SSE frames, one side's state from its events and the figures shown under each answer (time, tokens, speed,
 // energy). Every figure comes from the server's own « usage » event; nothing here is estimated by the page.
 import { CUT_REASONS } from "./errors.js";
-import { cloudUsage, hostedModels } from "./model-picker-data.js";
+import { catalogVersion, cloudUsage, explicitModel, hostedModels } from "./model-picker-data.js";
 
 /** A Cloud comparison requires two deliberate, distinct choices in the same live offer. */
 export function cloudPair(health, version, selected) {
   const usage = cloudUsage(health);
-  if (!usage?.version || usage.version !== version || usage.percent >= 100 || health.model_choice !== true ||
+  if (!version || (usage?.version ?? catalogVersion(health)) !== version ||
+      usage?.percent >= 100 || health.model_choice !== true ||
       selected.length !== 2 || !selected[0] || !selected[1] || selected[0] === selected[1]) return [];
   const models = hostedModels(health);
   const pair = selected.map(id => models.find(m => m.id === id && m.available));
@@ -28,7 +29,7 @@ export function arenaOffered(health, mode) {
  */
 export function arenaPair(health, current, lang = "fr") {
   const lg = lang === "en" ? "en" : "fr";
-  const list = hostedModels(health);
+  const list = hostedModels(health).filter(m => !explicitModel(m.id));
   if (list.length < 2) return [];
   const first = list.find((m) => m.id === current && m.available) || list.find((m) => m.available) || list[0];
   const second = list.find((m) => m.id !== first.id && m.available) || list.find((m) => m.id !== first.id);

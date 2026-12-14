@@ -126,8 +126,39 @@
 }
 .img-form-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
   gap: var(--sp-3) var(--sp-4);
+}
+.img-prices {
+  border-block-start: 1px solid var(--line);
+  padding-block-start: var(--sp-3);
+  display: grid;
+  gap: var(--sp-2);
+}
+.img-prices h3 {
+  margin: 0;
+  font-size: var(--fs-m);
+}
+.img-prices fieldset {
+  display: grid;
+  min-inline-size: 0;
+  gap: var(--sp-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  padding: var(--sp-3);
+  margin: 0;
+}
+.img-prices legend {
+  padding-inline: var(--sp-1);
+  font-weight: 600;
+  font-size: var(--fs-s);
+}
+.img-prices input {
+  font-variant-numeric: tabular-nums;
+  min-block-size: 44px;
+}
+.img-prices [role="status"]:empty {
+  display: none;
 }
 .img-form .field select {
   inline-size: 100%;

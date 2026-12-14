@@ -14,6 +14,7 @@ export const REFLEXION_STRINGS = {
     "rf.level.colibri.hint": "Réponse immédiate, sans réflexion",
     // the effort the chosen model gives this bird (Bird 35B's own levels)
     "rf.effort.none": "Sans réflexion",
+    "rf.effort.minimal": "Effort minimal",
     "rf.effort.low": "Effort faible",
     "rf.effort.medium": "Effort modéré",
     "rf.effort.max": "Effort maximal",
@@ -81,6 +82,7 @@ export const REFLEXION_STRINGS = {
     "rf.level.colibri.label": "Instant",
     "rf.level.colibri.hint": "Immediate answer, no reasoning",
     "rf.effort.none": "No reasoning",
+    "rf.effort.minimal": "Minimal effort",
     "rf.effort.low": "Low effort",
     "rf.effort.medium": "Medium effort",
     "rf.effort.max": "Max effort",

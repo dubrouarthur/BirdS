@@ -6,7 +6,7 @@ import { button, fmtEnergy, fmtInt, fmtNum, fmtSeconds, h, icon, state, t } from
 import { STRINGS } from "./i18n.js";
 import { renderMarkdown, stabilize } from "./markdown.js";
 import { typeset } from "./answers.js"; // formulas: the self-hosted KaTeX, as in the chat
-import { cloudUsage, pickerRows } from "./model-picker-data.js";
+import { catalogVersion, cloudUsage, explicitModel, pickerRows } from "./model-picker-data.js";
 import { ARENA_MAX_CHARS, applyArena, arenaBody, arenaPair, arenaVerdict, cloudPair, newSide, noticeText, sideFigures, sseEvents } from "./arena-data.js";
 
 export const ARENA_STRINGS = {
@@ -196,7 +196,8 @@ async function runSide(side, body, signal, session) {
       return "error";
     }
     headers["X-Bird-Displayed-Model"] = side.model;
-    headers["X-Bird-Price-Version"] = String(session.version);
+    if (state.health.cloud_usage || explicitModel(side.model))
+      headers["X-Bird-Price-Version"] = String(session.version);
   }
   const response = await fetch("/api/chat", {
     method: "POST",
@@ -366,8 +367,8 @@ export async function openArena({ headers, text = "", current = "", reflexion = 
   if (open) closeArena();
   await styleSheet(); // never drawn without its style sheet
   if (typeof headers !== "function") return null;
-  const cloud = state.health?.cloud_usage;
-  const version = cloudUsage(state.health)?.version;
+  const cloud = state.health?.cloud_usage || catalogVersion(state.health);
+  const version = cloudUsage(state.health)?.version ?? catalogVersion(state.health);
   const options = cloud ? pickerRows(state.health, "server", lang()).filter(m => !m.disabled) : [];
   const pair = cloud ? [] : arenaPair(state.health, current, lang());
   if (cloud ? !version || !currentAccount() || cloud.percent >= 100 || options.length < 2 ||

@@ -324,13 +324,23 @@ def _at_load(o: Outcome, sent: dict, text: str) -> Outcome:
     return _judged(dataclasses.replace(o, facts=facts), sent)
 
 
+def _before_observation(steps: list[dict]) -> list[dict]:
+    """Keep the original action sequence, excluding only waits after its final action for prefix matching."""
+    end = len(steps)
+    while end and steps[end - 1]["do"] == "wait":
+        end -= 1
+    return steps[:end]
+
+
 def _intermediate_probe(checks: list[dict], done: dict[int, Outcome], here: list[bool]) -> tuple[int, dict] | None:
     """Include one missing intermediate state in the existing fresh-page probe, never a new HTTP call."""
     for i, current in done.items():
-        steps = checks[i]["steps"]
+        sent = checks[i]["steps"]
+        steps = _before_observation(sent)
         expected = checks[i]["expect"]
+        # last_step measures the literal final step, which can be a wait rather than Submit.
         if (not here[i] or current.timed or not current.ran or not (current.passed or current.vacuous)
-                or current.facts.get("last_step") is True
+                or (len(steps) == len(sent) and current.facts.get("last_step") is True)
                 or set(expected) != {"text"} or len(steps) != 2 or steps[0]["do"] != "type"
                 or steps[0].get("enter") or steps[1]["do"] != "click"):
             continue
@@ -348,7 +358,7 @@ def _verified_returns(checks: list[dict], results: dict[int, Outcome], probe: tu
     Never infer absence from the runner's 240-character excerpts or a timed-out check.
     """
     for i, current in results.items():
-        steps = checks[i]["steps"]
+        steps = _before_observation(checks[i]["steps"])
         if (not current.vacuous or current.timed or not current.ran or len(steps) != 2
                 or steps[0]["do"] != "type" or steps[1]["do"] != "click"):
             continue

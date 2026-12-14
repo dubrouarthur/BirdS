@@ -313,7 +313,7 @@ def generate_image(args: dict, ctx) -> str:
             # One validated provider output, regardless of retries, references or later local delivery failure.
             # This private observation never enters the widget, metadata, or the model's tool result.
             try:
-                who.on_image(IG.ImageRoute.of(ep, made.reported_units), provider=made.provider,
+                who.on_image(IG.ImageRoute.of(ep, made.reported_units, is_edit=bool(references)), provider=made.provider,
                              width=source_w, height=source_h, attempts=made.attempts)
             except Exception:  # noqa: BLE001 - analytics cannot alter the answer or reveal the observer's exception
                 pass

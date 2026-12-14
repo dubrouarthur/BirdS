@@ -126,10 +126,11 @@ def test_home_is_short_and_led_by_the_brand(page, install):
     h1 = re.sub(r"<[^>]+>", "", re.search(r'<h1 class="display" id="hero-h">(.*?)</h1>', hero).group(1))
     assert h1 == ("Bird35B et Bird 4B" if fr else "Bird35B and Bird 4B")
     assert s.count("<h1") == 1
-    assert hero.index('<dl class="model-guide">') < hero.index('<div class="cta-row">')
+    assert hero.index('<div class="cta-row">') < hero.index('<details class="model-facts">') < hero.index('<dl class="model-guide">')
     cta = re.findall(r'<div class="cta-row">.*?</div>', hero, re.S)[0]
     assert len(cta.split("</a>")) - 1 == 2 and "data-try" in cta
-    assert ('href="#tarifs"' if fr else 'href="#pricing"') in cta
+    assert 'class="brand-play"' in cta and "une-journee-avec-bird-v1.mp4" in cta
+    assert ('href="#tarifs"' if fr else 'href="#pricing"') in re.search(r'<nav class="about-links".*?</nav>', hero, re.S).group(0)
     assert ('href="/energie"' if fr else 'href="/en/energy"') in hero
     assert "#webinaire" not in hero and 'class="hero-text"' not in hero
     sections = re.findall(r'<section class="[^"]*"(?: id="([a-z]+)")?', s)

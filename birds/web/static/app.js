@@ -912,7 +912,8 @@ function syncDeliverableCount() {
  * start of the question stays when nothing usable comes back, or when the user renamed it meanwhile. */
 async function proposeTitle(conv, turn) {
   const users = conv.turns.filter((x) => x.role === "user" && !x.hidden);
-  if (users.length !== 1 || !turn.answer?.content || MP?.explicitModel(turn.usage?.model_id)) return;
+  if (users.length !== 1 || !turn.answer?.content || MP?.explicitModel(turn.usage?.model_id) ||
+      MP?.explicitModel(turnOffers.get(turn)?.id)) return;
   conv.titled = true;
   const before = conv.title;
   try {
@@ -3075,6 +3076,7 @@ async function recheckModel({ background = false, version } = {}) {
       throw new Error();
     if (background && (state.busy || state.waitTurn ||
         (!paused() && !paused(health) && !previous?.cloud_usage && !health.cloud_usage &&
+          !previous?.monthly_tracking && !health.monthly_tracking &&
           MP?.factory(previous) === MP?.factory(health)))) return;
     if (health.model_state === "probing") return settleProbe();
     state.health = health;
@@ -4777,7 +4779,7 @@ function send(text, opts = {}, displayedModel = displayedFactory(), offer = MP?.
       );
     return;
   }
-  if (activeMode() === "server" && state.health?.cloud_usage && !MP)
+  if (activeMode() === "server" && (state.health?.cloud_usage || state.health?.monthly_tracking) && !MP)
     return toast(t("error.factory_notice_required"), "info");
   if (offerMissing()) return recheckModel();
   if (monthlyLimit()) {

@@ -8,16 +8,19 @@ const read = file => fs.readFileSync(path.join(web, file), "utf8");
 const html = read("admin_images.py").split('PAGE = """')[1].split('"""')[0];
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({executablePath: process.env.CHROMIUM || undefined});
   try {
     for (const lang of ["fr", "en"]) {
-      const page = await browser.newPage({ viewport: { width: lang === "fr" ? 360 : 1280, height:800 } });
+      const mobile = lang === "fr";
+      const page = await browser.newPage({ viewport: { width: mobile ? 360 : 1280, height:800 },
+        hasTouch:mobile, colorScheme:mobile ? "dark" : "light" });
       page.setDefaultTimeout(5000);
       await page.addInitScript(lang => localStorage.setItem("bird.prefs", JSON.stringify({ lang })), lang);
       const endpoint = {
         id: "hf-qwen-image", label: "Qwen-Image (Hugging Face)", model: "Qwen/Qwen-Image-2512",
         model_label: "Qwen-Image-2512", provider: "", key_env: "HF_TOKEN", enabled:true,
         default:true, kind:"hf_providers", license:"Apache-2.0", steps:0, base_url:"https://router.huggingface.co",
+        rate_defaults:{cost_micros:20000, price_micros:120000, edit_cost_micros:30000, edit_price_micros:180000},
       };
       const data = { source:"console", max:12, endpoints:[endpoint], active:endpoint.id,
         kinds:[{ id:endpoint.kind, fr:"Hugging Face", en:"Hugging Face" }] };
@@ -30,6 +33,7 @@ const html = read("admin_images.py").split('PAGE = """')[1].split('"""')[0];
         if (file === "/api/admin/images") return route.fulfill({ json:data });
         if (file === "/api/admin/images/" + endpoint.id && request.method() === "PUT") {
           writes.push(request.postDataJSON());
+          Object.assign(endpoint, writes.at(-1));
           return route.fulfill({ json:data });
         }
         if (file.startsWith("/admin/images/assets/"))
@@ -60,9 +64,45 @@ const html = read("admin_images.py").split('PAGE = """')[1].split('"""')[0];
       assert.equal(writes[0].license, endpoint.license);
       await open();
       await page.locator("#img-form .field button").click();
+      assert.equal(await page.locator("[name=cost_micros]").getAttribute("placeholder"), mobile ? "0,02" : "0.02");
       await page.locator("input[name=model]").fill("publisher/model-id");
+      assert.doesNotMatch(await page.locator("[name=cost_micros]").getAttribute("placeholder"), /[0-9]/);
       await save();
       assert.equal(writes[1].model, "publisher/model-id");
+      assert.equal(writes[1].cost_micros, undefined);
+      await open();
+      const cost = page.locator("[name=cost_micros]"), price = page.locator("[name=price_micros]");
+      const submit = page.locator("#img-form [type=submit]");
+      const send = () => mobile ? submit.tap() : submit.press("Enter");
+      await cost.fill("0,020001");
+      await send();
+      assert.equal(await price.evaluate(el => el === document.activeElement), true);
+      await price.fill("0.120005");
+      await send();
+      assert.equal(writes.length, 2);
+      await price.fill("100.000001");
+      await send();
+      assert.equal(writes.length, 2);
+      await price.fill("0.120006");
+      await page.locator("[name=edit_cost_micros]").fill(".03");
+      await page.locator("[name=edit_price_micros]").fill("0,18");
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      if (process.env.BIRD_IMAGE_PROOF) {
+        await page.locator(".img-prices").evaluate(el => el.scrollIntoView({block:"center"}));
+        await page.locator(".img-prices").screenshot({
+          path:path.join(process.env.BIRD_IMAGE_PROOF, "image-" + lang + ".png") });
+      }
+      await send();
+      await page.locator("#img-form").waitFor({ state:"detached" });
+      assert.deepEqual([writes[2].cost_micros,writes[2].price_micros,writes[2].edit_cost_micros,
+        writes[2].edit_price_micros], [20001,120006,30000,180000]);
+      await open();
+      assert.equal(await price.inputValue(), mobile ? "0,120006" : "0.120006");
+      await cost.fill("");
+      await price.fill("");
+      await save();
+      assert.deepEqual([writes[3].cost_micros,writes[3].price_micros,writes[3].edit_cost_micros,
+        writes[3].edit_price_micros],[null,null,30000,180000]);
       assert.deepEqual(errors, []);
       await page.close();
       console.log(lang, "Bird Image");

@@ -110,6 +110,9 @@ class ImageError(guard.ToolError):
 
 # ---------------------------------------------------------------- endpoints
 
+RATE_PAIRS = (("cost_micros", "price_micros"), ("edit_cost_micros", "edit_price_micros"))
+MAX_RATE_MICROS = 100_000_000
+
 
 @dataclass(frozen=True)
 class Endpoint:
@@ -124,9 +127,13 @@ class Endpoint:
     provider: str = ""  # hf_providers only: '' = the first provider of the model that is implemented here
     steps: int = 0  # denoising steps; 0 = the provider's own default
     license: str = ""  # the image model's licence, shown under the card
+    cost_micros: int | None = None  # supplier micro-euros and internal micro-credits per output MP
+    price_micros: int | None = None
+    edit_cost_micros: int | None = None
+    edit_price_micros: int | None = None
 
     def public(self) -> dict:
-        return asdict(self)
+        return {k: v for k, v in asdict(self).items() if v is not None}
 
     @property
     def model_label(self) -> str:
@@ -189,7 +196,8 @@ def clean_endpoint(raw, *, cfg=None, resolve: bool = True) -> Endpoint:
     stored list must never wait on DNS; the call itself goes through the egress guard again)."""
     if not isinstance(raw, Mapping):
         raise ValueError("bad_entry")
-    unknown = set(raw) - {"id", "label", "kind", "base_url", "model", "key_env", "enabled", "default", "provider",
+    rates = {name: raw.get(name) for pair in RATE_PAIRS for name in pair}
+    unknown = set(raw) - rates.keys() - {"id", "label", "kind", "base_url", "model", "key_env", "enabled", "default", "provider",
                           "steps", "license"}  # fmt: skip
     if unknown or any(k in raw for k in ("key", "token", "secret", "api_key")):
         raise ValueError("unknown_field")  # never a key in an entry
@@ -232,9 +240,16 @@ def clean_endpoint(raw, *, cfg=None, resolve: bool = True) -> Endpoint:
     for flag in ("enabled", "default"):
         if flag in raw and not isinstance(raw[flag], bool):
             raise ValueError("bad_flag")
+    for cost, price in RATE_PAIRS:
+        if rates[cost] is None and rates[price] is None:
+            continue
+        if any(type(rates[k]) is not int or not 1 <= rates[k] <= MAX_RATE_MICROS for k in (cost, price)):
+            raise ValueError("bad_rates")
+        if rates[price] < 6 * rates[cost]:
+            raise ValueError("image_margin")
     return Endpoint(id=eid, label=label, kind=kind, base_url=base, model=model, key_env=key_env,
                     enabled=bool(raw.get("enabled", True)), default=bool(raw.get("default", False)),
-                    provider=provider, steps=steps, license=_text(raw.get("license"), 40))  # fmt: skip
+                    provider=provider, steps=steps, license=_text(raw.get("license"), 40), **rates)  # fmt: skip
 
 
 def clean_list(rows, *, cfg=None, resolve: bool = True) -> list[Endpoint]:
@@ -897,11 +912,18 @@ class ImageRoute:
     provider: str
     hf_router: bool
     reported_units: int | None = None
+    cost_micros: int | None = None
+    price_micros: int | None = None
+    edit_cost_micros: int | None = None
+    edit_price_micros: int | None = None
+    is_edit: bool = False
 
     @classmethod
-    def of(cls, endpoint: Endpoint, reported_units: int | None = None) -> ImageRoute:
+    def of(cls, endpoint: Endpoint, reported_units: int | None = None, *, is_edit: bool = False) -> ImageRoute:
         return cls(endpoint.id, endpoint.kind, endpoint.model, endpoint.provider,
-                   endpoint.base_url.rstrip("/") == HF_ROUTER, reported_units)
+                   endpoint.base_url.rstrip("/") == HF_ROUTER, reported_units,
+                   endpoint.cost_micros, endpoint.price_micros, endpoint.edit_cost_micros, endpoint.edit_price_micros,
+                   is_edit)
 
 
 @dataclass(frozen=True)

@@ -527,12 +527,12 @@ function tabsView() {
   return list;
 }
 
-function selectTab(id, focus = false) {
+function selectTab(id, focus = false, manageModels = false) {
   const linked = ["academy", "subscriptions"];
   if (linked.includes(id) || linked.includes(location.hash.slice(1)))
     history.replaceState(null, "", location.pathname + location.search + (linked.includes(id) ? "#" + id : ""));
   state.tab = id;
-  render();
+  render(manageModels);
   const tab = document.getElementById(`tab-${id}`);
   // at 360 px the tab row scrolls sideways: keep the chosen tab whole on screen
   tab?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
@@ -1381,6 +1381,11 @@ function modelsView(data) {
     h("p", { class: "muted svc-intro", text: t("models.intro", { s: data.check_s || 30 }) }),
     ...notes,
     providerChoice(rows),
+    h("div", { class:"row-tools models-links" }, [
+      h("button", { id:"manage-cloud-models", type:"button", class:"btn btn-outline", "aria-haspopup":"dialog",
+        text:t("models.manage"), onclick: () => selectTab("subscriptions", true, true) }),
+      h("a", { id:"manage-image-models", class:"btn btn-quiet", href:"/admin/images", text:t("models.imageRates") }),
+    ]),
     h("ul", { class: "model-list", "aria-label": t("tab.models") }, cards),
     h("p", { class: "muted cache-foot", text: t("models.foot") }),
   ];
@@ -1761,7 +1766,7 @@ async function loadCatalogue(panel, seq) {
   }) };
 }
 
-async function loadPanel({ keepFocus } = {}) {
+async function loadPanel({ keepFocus, manageModels } = {}) {
   const panel = document.getElementById("panel");
   if (!panel) return;
   const seq = ++loadSeq;
@@ -1772,7 +1777,7 @@ async function loadPanel({ keepFocus } = {}) {
     const { catalogue, error } = await loadCatalogue(panel, seq);
     if (seq !== loadSeq) return;
     if (!catalogue) return panelError(panel, error);
-    parts = [catalogue.dashboard()];
+    parts = [catalogue.dashboard(manageModels)];
   } else if (tab === "requests") {
     const [b, a] = await Promise.all([call("/api/admin/requests?kind=beta"), call("/api/admin/requests?kind=api")]);
     if (seq !== loadSeq) return;
@@ -1870,7 +1875,7 @@ function panelError(panel, r) {
   );
 }
 
-function render() {
+function render(manageModels = false) {
   const main = document.getElementById("main");
   const signed = !!state.session?.signed_in;
   document.getElementById("btn-logout").hidden = !signed;
@@ -1890,7 +1895,7 @@ function render() {
   );
   if (["academy", "subscriptions"].includes(state.tab))
     document.getElementById("tab-" + state.tab)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  loadPanel();
+  loadPanel({ manageModels: manageModels === true });
 }
 
 async function boot() {

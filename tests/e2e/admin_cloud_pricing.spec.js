@@ -44,6 +44,8 @@ async function check(browser, lang, width, colorScheme) {
     if (file.startsWith("/admin/assets/")) return route.fulfill({ path: path.join(root, "admin", path.basename(file)) });
     if (file === "/static/theme.js" || file.startsWith("/static/type/")) return route.fulfill({ path: path.join(root, file) });
     if (file === "/api/admin/session") return send({ signed_in: true });
+    if (req.method() === "GET" && (file === "/api/admin/models" || file === "/api/admin/agent-systems"))
+      return send({ models:[], shared:true });
     if (file === "/api/admin/overview") return send({ counts: { users: 1, active_7d: 1, active_today: 1, beta: 0 } });
     if (file !== api && req.method() !== "GET") {
       accountWrites.push(file);
@@ -80,7 +82,7 @@ async function check(browser, lang, width, colorScheme) {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1 &&
       [...document.querySelectorAll(".sub-root, .sub-cloud, dialog[open], dialog[open] form, .sub-fields")]
         .every(e => e.scrollWidth <= e.clientWidth + 1)), name);
-    if (process.env.SHOTS) {
+    if (process.env.SHOTS && (!process.env.SHOTS_ONLY || name.startsWith(process.env.SHOTS_ONLY))) {
       if (phone) await page.waitForTimeout(250); // Allow Chromium's transient tap highlight to fade.
       await page.screenshot({path:path.join(process.env.SHOTS,name+"-"+lang+"-"+width+".png"),
         animations:"disabled", caret:"hide", fullPage:name === "compare" && phone});
@@ -368,8 +370,18 @@ async function check(browser, lang, width, colorScheme) {
   await closed();
   assert.deepEqual(writes.at(-1).plans, stored.plans);
   assert.ok(await el("#cloud-pricing .draft").isVisible());
-  // Manage the price list without activating chat routing, changing plans or assigning accounts.
-  await press("#cloud-edit");
+  // The models tab opens this same editor. No account or provider changes on navigation.
+  await press("#tab-models");
+  await el("#manage-cloud-models").waitFor();
+  assert.equal(await el("#manage-image-models").getAttribute("href"),"/admin/images");
+  await el("#manage-cloud-models").evaluate(e=>e.scrollIntoView({block:"center"}));
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+  await shot("new-model-entry");
+  await press("#manage-cloud-models");
+  await el("#cloud-add").waitFor();
+  assert.equal(new URL(page.url()).hash,"#subscriptions");
+  assert.equal(await el(".sub-dialog[open]").count(), 1);
+  await shot("new-model-editor");
   await press(".sub-cloud-model:nth-child(2) > summary");
   await el("#cloud-model-1-enabled").uncheck();
   await press("#cloud-add");
@@ -380,19 +392,50 @@ async function check(browser, lang, width, colorScheme) {
   assert.ok(await alert.isVisible());
   assert.equal(writes.length,before);
   await el("#cloud-model-4-id").fill("bird-lab");
+  await save();
+  assert.match(await alert.innerText(),/ext-/);
+  await el("#cloud-model-4-id").fill("ext-bird-lab");
   await el("#cloud-model-4-label").fill("bird full");
   await save();
   assert.equal(writes.length,before);
   assert.ok(await alert.isVisible());
+  await el("#cloud-model-4-label").fill("Bird35B preview");
+  await save();
+  assert.match(await alert.innerText(), /réservé|reserved/i);
   await el("#cloud-model-4-label").fill("Bird Test");
-  assert.equal(await el("#cloud-model-4-min_plan").inputValue(), "free");
-  await el("#cloud-model-4-min_plan").selectOption("max");
+  const ext = k => el("#cloud-model-4-" + k);
+  assert.equal(await ext("provider").inputValue(), "");
+  assert.equal(await ext("enabled").isChecked(), false);
+  assert.equal(await ext("vision").isChecked(), false);
+  assert.equal(await el(".sub-cloud-model:last-child .sub-cloud-access input:checked").count(),0);
+  await save();
+  assert.match(await alert.innerText(),/fournisseur|provider/i);
+  await ext("provider").selectOption("hf");
+  assert.match(await el(".sub-cloud-model:last-child .sub-external").innerText(),/BIRD_CATALOGUE_HF_TOKEN/);
+  await ext("remote_model").fill("https://example.invalid");
+  await save();
+  assert.match(await alert.innerText(),/org\//);
+  await ext("remote_model").fill("example/Model-10:fastest");
+  await save();
+  assert.match(await alert.innerText(),/org\//);
+  await ext("remote_model").fill("example/Model-10:provider");
+  await ext("context").fill("8191");
+  await save();
+  assert.match(await alert.innerText(),/8[ ,]192/);
+  await ext("context").fill("32768");
+  await save();
+  assert.match(await alert.innerText(),/forfait|plan/i);
+  assert.equal(writes.length,before);
+  await ext("vision").check();
+  await ext("plan-plus").check();
+  await ext("plan-max").check();
   await el("#cloud-model-4-enabled").check();
   await el(".sub-cloud-model:last-child").evaluate(e=>e.scrollIntoView({block:"start"}));
   await shot("new-model");
   // Another admin adds a rate with the same ID. Preserve both changes and
   // require explicit resolution, instead of replacing their saved model.
-  const concurrent = {...models[1], id:"bird-lab", label:"Lab", enabled:false};
+  const concurrent = {...models[1], id:"ext-bird-lab", label:"Lab", enabled:false, provider:"ovh",
+    remote_model:"Modele-123", plan_ids:["plus","max"], context:8192, vision:false};
   stored.models.push(concurrent);
   stored.version++;
   await save();
@@ -404,13 +447,38 @@ async function check(browser, lang, width, colorScheme) {
   await save();
   assert.ok(await alert.isVisible());
   assert.equal(writes.length,before + 1);
-  await el("#cloud-model-4-id").fill("bird-lab-2");
+  await el("#cloud-model-4-id").fill("ext-bird-lab-2");
   await save();
   await confirm();
   await closed();
   assert.deepEqual(writes.at(-1).models.slice(1), [{...models[1],enabled:false},models[2],models[3],
-    {id:"bird-lab-2",label:"Bird Test",enabled:true,min_plan:"max",input_micros:1200000,output_micros:4800000,
-      cost_input_micros:100000,cost_output_micros:300000},concurrent]);
+    {id:"ext-bird-lab-2",label:"Bird Test",enabled:true,min_plan:"plus",input_micros:1200000,output_micros:4800000,
+      cost_input_micros:100000,cost_output_micros:300000,provider:"hf",remote_model:"example/Model-10:provider",
+      context:32768,vision:true,plan_ids:["plus","max"]},concurrent]);
+  const saved = structuredClone(stored.models[4]);
+  await press("#cloud-edit");
+  await press(".sub-cloud-model:nth-child(5) > summary");
+  assert.ok(await ext("id").isDisabled());
+  assert.equal(await ext("remote_model").inputValue(), saved.remote_model);
+  assert.ok(await ext("vision").isChecked());
+  assert.equal(await ext("plan-pro").isChecked(),false);
+  await ext("provider").selectOption("ovh");
+  assert.match(await el(".sub-cloud-model:nth-child(5) .sub-external").innerText(),/BIRD_CATALOGUE_OVH_TOKEN/);
+  await save();
+  assert.match(await alert.innerText(),/OVHcloud/);
+  await ext("remote_model").fill("Modele-1234");
+  await ext("vision").uncheck();
+  await ext("plan-plus").uncheck();
+  await ext("plan-essential").check();
+  await el(".sub-cloud-model:nth-child(5) .sub-external").evaluate(e=>e.scrollIntoView({block:"start"}));
+  await shot("new-model-ovh");
+  await press(".sub-cloud-model:nth-child(2) > summary");
+  await el("#cloud-model-1-plan-pro").uncheck();
+  await save();
+  await closed();
+  assert.deepEqual(stored.models[1].plan_ids, ["plus","max"]);
+  assert.deepEqual(stored.models[4], {...saved, provider:"ovh", remote_model:"Modele-1234", vision:false,
+    min_plan:"essential", plan_ids:["essential","max"]});
   // Clearing both overrides returns to the ordinary input rate, without nulls or zero prices.
   await press("#cloud-edit");
   await press(".sub-cloud-model:nth-child(3) > summary");

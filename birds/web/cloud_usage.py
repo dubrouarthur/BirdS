@@ -26,7 +26,7 @@ class ChatMeter:
         }
         self.counts = {}
         self.image_lock = threading.Lock()
-        self.image_cost = self.images = self.unknown = 0
+        self.image_cost = self.image_amount = self.images = self.unknown = 0
         self.has_receipt = self.suspended = self.failed = False
 
     def observe(self, event):
@@ -62,6 +62,7 @@ class ChatMeter:
                 self.unknown += 1
             else:
                 self.image_cost += cost.cost_usd_micros
+                self.image_amount += cost.amount_micros
 
     def signed_fields(self):
         self.suspended = True
@@ -71,6 +72,8 @@ class ChatMeter:
         payload = {"uid": self.uid, "model_id": rate_id(self.model), **self.ref}
         if self.images:
             payload.update(images=self.images, image_unknown=self.unknown, image_cost_micros=self.image_cost)
+            if self.image_amount != 6 * self.image_cost:
+                payload["image_amount_micros"] = self.image_amount
         if self.suspended and not self.has_receipt and finished and not self.failed:
             if not self.images:
                 return  # signed continuation carries the cumulative token counters

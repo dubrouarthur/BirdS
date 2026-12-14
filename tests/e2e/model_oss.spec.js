@@ -40,8 +40,14 @@ const health = {
 
 async function check(browser, lang, width, colorScheme, target) {
   const { id, label, short } = target;
-  const changed = lang === "fr" && colorScheme === "dark" && target === external[0];
-  let latest = health, usageChecks = 0;
+  const extension = id.startsWith("ext-");
+  const changed = extension || (lang === "fr" && colorScheme === "dark" && target === external[0]);
+  const tracking = extension && lang === "fr";
+  const price = tracking ? "4" : "2";
+  let latest = extension ? {
+    ...health, ...(tracking && { cloud_usage: undefined, monthly_tracking: true, catalog_version: 4 }),
+    models: [health.models[0], target, target, factory],
+  } : health, usageChecks = 0, titles = 0;
   const phone = width === 320, height = phone ? 720 : 840;
   const page = await browser.newPage({ viewport: { width, height }, hasTouch: phone, isMobile: phone,
     locale: lang, colorScheme, serviceWorkers: "block" });
@@ -68,14 +74,15 @@ async function check(browser, lang, width, colorScheme, target) {
       latest = { ...latest, cloud_usage: { ...latest.cloud_usage, percent: 100 }, models: [], model_state: "down" };
       return r.fulfill({ json: { ok: true, usage: latest.cloud_usage } });
     }
+    if (url.pathname === "/api/title") titles++;
     if (url.pathname !== "/api/chat") {
       if (url.pathname.startsWith("/api/")) return r.fulfill({ json: {} });
       return r.continue();
     }
     sent.push({ displayed: req.headers()["x-bird-displayed-model"], version: req.headers()["x-bird-price-version"], body: req.postDataJSON() });
     if (changed && sent.length === 2) {
-      latest = { ...health, model_label: factory.label, models: [{ ...factory, default: true }],
-        cloud_usage: { ...usage, version: 3 } };
+      latest = { ...latest, model_label: factory.label, models: [{ ...factory, default: true }],
+        ...(tracking ? { catalog_version: 5, model_choice: false } : { cloud_usage: { ...usage, version: 3 } }) };
       return r.fulfill({ status: 409, json: { detail: { code: "cloud_price_changed" } } });
     }
     const active = sent.length >= 3 ? factory : target;
@@ -106,16 +113,18 @@ async function check(browser, lang, width, colorScheme, target) {
     const hint = item.locator(".rf-opt-hint");
     const more = lang === "fr" ? "Consommation plus rapide" : "Uses your allowance faster";
     const high = lang === "fr" ? "Consommation élevée" : "High usage";
-    const specialty = target === external[0]
+    const specialty = extension ? target.description[lang] : target === external[0]
       ? (lang === "fr" ? "Raisonnement et outils" : "Reasoning and tools")
       : (lang === "fr" ? "Textes longs et images" : "Long documents and images");
     assert.equal(await hint.innerText(), specialty + " · " + (target.intensity === "higher" ? more : high));
-    assert.match(await menu.locator("#md-month").innerText(), /42\s*% · Estima/);
+    if (tracking) assert.equal(await menu.locator("#md-month").count(), 0);
+    else assert.match(await menu.locator("#md-month").innerText(), /42\s*% · Estima/);
     assert.doesNotMatch(await menu.innerText(), /€|crédits?|credits?|jetons?|tokens?/i);
     assert.ok(await hint.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1),
       "The model hint must not be truncated");
     if (!phone) {
-      for (let i = 0; i <= external.indexOf(target); i++) await page.keyboard.press("ArrowDown");
+      const position = extension ? 1 : external.indexOf(target) + 1;
+      for (let i = 0; i < position; i++) await page.keyboard.press("ArrowDown");
       assert.ok(await item.evaluate(el => document.activeElement === el));
     }
     await menu.evaluate(el => Promise.all(el.getAnimations().map(anim => anim.finished)));
@@ -145,7 +154,7 @@ async function check(browser, lang, width, colorScheme, target) {
     assert.equal(sent[0].body.messages.at(-1).content, prompt);
     assert.equal(sent[0].body.model, id);
     assert.equal(sent[0].displayed, id);
-    assert.equal(sent[0].version, "2");
+    assert.equal(sent[0].version, price);
     const receipt = page.locator(".turn-bird .receipt-fold");
     await open(receipt.locator(".receipt-chip"));
     await open(receipt.locator(".receipt-detail > summary"));
@@ -174,7 +183,13 @@ async function check(browser, lang, width, colorScheme, target) {
     await menu.waitFor({ state: "hidden" });
     assert.equal(await picker.getAttribute("data-model"), bird);
     assert.equal(await model.innerText(), label);
+    assert.equal(titles, 0, "No extra title request for an explicit model");
     assert.equal(sent.length, 1);
+    if (extension) {
+      await open(picker);
+      await open(item);
+      await menu.waitFor({ state: "hidden" });
+    }
     if (changed) {
       await input.fill("Garde le brouillon");
       await page.setInputFiles("#file-input", { name: "note.txt", mimeType: "text/plain", buffer: Buffer.from("Note") });
@@ -184,8 +199,9 @@ async function check(browser, lang, width, colorScheme, target) {
       await page.waitForFunction(() => document.querySelector("#composer-input").value === "Garde le brouillon" &&
         document.querySelector("#md-button").dataset.model === "");
       assert.equal(sent.length, 2);
-      assert.equal(sent[1].version, "2");
-      assert.equal(sent[1].body.model, bird);
+      assert.equal(sent[1].version, price);
+      assert.equal(sent[1].body.model, extension ? id : bird);
+      if (extension) assert.equal(sent[1].displayed, id);
       await page.locator("#attachments").getByText("note.txt").first().waitFor();
       await open(page.locator("#btn-send"));
       await menu.waitFor();
@@ -200,7 +216,7 @@ async function check(browser, lang, width, colorScheme, target) {
       await page.locator("#conversation:not(.is-busy) .turn-bird .md").nth(1).waitFor();
       assert.equal(sent.length, 3);
       assert.equal(sent[2].displayed, factory.id);
-      assert.equal(sent[2].version, "3");
+      assert.equal(sent[2].version, tracking ? undefined : "3");
       assert.equal(sent[2].body.model, undefined);
       assert.equal(sent[2].body.attachments[0].content, "Note");
     }
@@ -230,6 +246,21 @@ async function check(browser, lang, width, colorScheme, target) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.BROWSER_PATH || undefined });
   try {
+    for (const [lang, width, theme] of [["fr", 320, "dark"], ["en", 1280, "light"]]) {
+      await check(browser, lang, width, theme, {
+        id: "ext-inkling-2-small", label: "Inkling-2-Small", short: "Inkling", available: true, local: false,
+        description: { fr: "Documents longs et images via Hugging Face", en: "Long documents and images via Hugging Face" },
+        intensity: "higher", capabilities: { images: "native", context_tokens: 1048576, thinking: true,
+          effort: true, effort_levels: { colibri: "minimal", faucon: "medium", albatros: "max" }, tools: true },
+      });
+    }
+    for (const [lang, provider, label] of [["fr", "Hugging Face Inference Providers", "Atlas"], ["en", "OVHcloud AI Endpoints", "Aster"]]) {
+      await check(browser, lang, 320, lang === "fr" ? "dark" : "light", {
+        id: "ext-" + label.toLowerCase(), label, short: label, available: true, local: false,
+        description: { fr: "Modèle externe via " + provider, en: "External model via " + provider }, intensity: "high",
+        capabilities: { images: "native", context_tokens: 65536, thinking: true, tools: true },
+      });
+    }
     for (const width of [320, 1280]) for (const lang of ["fr", "en"]) {
       for (const theme of ["light", "dark"]) for (const target of external) {
         await check(browser, lang, width, theme, target);

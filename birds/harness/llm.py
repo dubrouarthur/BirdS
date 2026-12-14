@@ -324,6 +324,7 @@ class CompletionsClient:
         stream: bool = True,
         egress=None,
         sleep=time.sleep,
+        http=None,
     ):
         import httpx
 
@@ -334,7 +335,10 @@ class CompletionsClient:
         # route of the agent's generations (birds/harness/models.py ``route``): "raw" (default), "chat", "auto"
         self.route, self.chat_ok = "raw", True
         # trust_env=False with an egress policy: a proxy variable must not reroute a pinned connection
-        self.http = httpx.Client(timeout=timeout, transport=transport, follow_redirects=False, trust_env=egress is None)
+        if http is not None and (egress is not None or transport is not None):
+            raise ValueError("A custom HTTP client cannot replace a pinned transport")
+        self.http = http if http is not None else httpx.Client(
+            timeout=timeout, transport=transport, follow_redirects=False, trust_env=egress is None)
 
     # -- one HTTP attempt
     def _target(self, url: str | None = None):

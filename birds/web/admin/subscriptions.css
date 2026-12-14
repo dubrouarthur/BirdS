@@ -264,6 +264,25 @@
   font-size: var(--fs-xs);
 }
 .sub-cloud-model .sub-fields { gap: 8px 12px }
+.sub-cloud-model > .field, .sub-external { margin-block: 10px }
+.sub-external { display: grid; gap: 8px; min-width: 0 }
+.sub-external .sub-note { overflow-wrap: anywhere }
+.sub-external .sub-fields { align-items: end }
+.sub-cloud-access {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  min-width: 0;
+  border: 0;
+  margin: 14px 0 8px;
+  padding: 0;
+}
+.sub-cloud-access legend { font-weight: 600; font-size: var(--fs-s); padding: 0 }
+.sub-cloud-access .sub-cloud-toggle { gap: 6px }
+@media (max-width: 480px) {
+  .sub-cloud-access { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 8px }
+  .sub-external .sub-fields { grid-template-columns: minmax(0, 1fr) }
+}
 .sub-cloud-model .field:has(select) { grid-column: 1 / -1 }
 .sub-cloud-cache summary,
 .sub-cloud-calc summary { color: var(--accent); font-weight: 550; padding: 10px 0 4px }

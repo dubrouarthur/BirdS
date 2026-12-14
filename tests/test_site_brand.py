@@ -115,8 +115,10 @@ def test_contact_address_is_not_invented():
 @pytest.mark.parametrize(
     ("page", "words"),
     [
-        ("index.html", ["Conçus en France", "documents", "code", "vos exemples", "3 milliards actifs par jeton", "modèle dense"]),
-        ("en/index.html", ["Designed in France", "documents", "code", "examples", "3 billion active per token", "dense model"]),
+        ("index.html", ["Conçus en France", "documents", "code", "Nous cherchons à limiter leur consommation électrique",
+                        "près des sources d’énergie renouvelable", "3 milliards actifs par jeton", "modèle dense"]),
+        ("en/index.html", ["Designed in France", "documents", "code", "We aim to limit their electricity use",
+                           "close to renewable energy sources", "3 billion active per token", "dense model"]),
     ],
 )
 def test_home_introduces_the_models_then_agent_and_hosting(page, words):
@@ -127,7 +129,11 @@ def test_home_introduces_the_models_then_agent_and_hosting(page, words):
     assert re.findall(r"<dt>([^<]+)</dt>", hero) == ["Bird35B", "Bird 4B"]
     assert re.findall(r"<dd>[^<]*?(\d+) (?:milliards|billion)", hero) == ["35", "4"]
     assert not re.search(r"Comparer des devis|Extraire un montant|Compare quotes|Extract an amount", hero)
-    assert html.index('id="hero-h"') < html.index('id="demo-h">Bird Agent</h2>') < html.index('id="where-h"')
+    # The design goal is explicit. Fine-tuning belongs to the dedicated business offer.
+    assert not re.search(r"vos exemples|your examples|fine-tun", hero, re.I)
+    tuning = re.search(r'<details class="cloud-option home-fold">.*?</details>', html, re.S).group(0)
+    assert "fine-tun" in tuning and ("vos exemples" if page == "index.html" else "examples from your team") in tuning
+    assert html.index('id="hero-h"') < html.index('id="demo-h">BirdAgent</h2>') < html.index('id="where-h"')
     assert "BirdCloud" in re.search(r'<h2 class="h2" id="where-h">(.*?)</h2>', html).group(1)
     assert html.index('id="installer"' if page == "index.html" else 'id="install"') < html.index('id="rse"')
 
