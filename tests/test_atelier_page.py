@@ -35,8 +35,10 @@ CHECK = Path(__file__).resolve().parents[1] / "deploy/runner/check_page.cjs"
 
 @pytest.mark.skipif(not CLI or not os.getenv("BIRD_PLAYWRIGHT") or not shutil.which("chromium"),
                     reason="set BIRD_TEST_QWEN_CLI and BIRD_PLAYWRIGHT with Chromium installed")
+@pytest.mark.parametrize("seconds", [60, 240])
 def test_cli_splits_first_tree_and_browser_catches_real_click_before_css_js_revision(
-        tmp_path, local_machine, monkeypatch):  # noqa: F811
+        tmp_path, local_machine, monkeypatch, seconds):  # noqa: F811
+    monkeypatch.setenv("BIRD_ENGINE_BUDGETS", json.dumps({"atelier": {"seconds": seconds}}))
     machine = local_machine
     req, agent, _, plan, remote, _ = _isolated_project(machine, monkeypatch)
     health = {**atelier_turn.runner.health(None), "browser": True}
@@ -74,6 +76,11 @@ def test_cli_splits_first_tree_and_browser_catches_real_click_before_css_js_revi
                     ("read_file", path("script.js")),
                     ("edit", {**path("script.js"), "old_string": "throw new Error('private-diagnostic')",
                               "new_string": "document.querySelector('output').textContent='Chêne'"}), None]
+            # With time left, Qwen's Stop hook asks once for a missing preview. The scripted
+            # model stops again, so the final browser check must still catch the real defect.
+            if seconds > 60:
+                machine.actions.append(None)
+            before = len(machine.requests)
             req.messages = [*history, {"role": "user", "content": words}]
             ctx = Obj(seconds_left=lambda: 240, deadline=time.monotonic() + 240, cancel=threading.Event(),
                       emit=lambda _: None)
@@ -82,6 +89,9 @@ def test_cli_splits_first_tree_and_browser_catches_real_click_before_css_js_revi
             invoke = canvas_work.run_new if i == 0 else canvas_work.run_work
             run = invoke(agent, plan, req, ctx, user_sent=words, words=words, history=history, lang="fr", system=None)
             assert not run.report.get("engine_failure") and not machine.actions
+            reminders = [m for r in machine.requests[before:] for m in r["messages"]
+                         if "Bird preview check." in str(m.get("content"))]
+            assert len(reminders) == int(seconds > 60)
             assert len(checks) == i + 1 and checks[i]["widths"] == [360, 1280]
             assert "private-diagnostic" not in str([run.answer, run.report, run.widgets])
             card = next(w for w in run.widgets if w["type"] == "pagecheck")

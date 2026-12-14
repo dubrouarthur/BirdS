@@ -52,9 +52,9 @@ async function check(browser, previews, lang, width) {
   let n = 0;
   await page.route("**/api/chat", route => {
     const widget = [
-      w,
+      { ...w, scenarios: { passed: 2, total: 2, pending: 0 } },
       { ...w, widths:[360], timed_out:true, looked: [], previews:previews.slice(0, 3), review_state: "unavailable" },
-      { ...w, looked: ["360", "360", "1280"], previews: previews.slice(0, 1), review: ["contrast"] },
+      { ...w, looked: ["360", "360", "1280"], previews: previews.slice(0, 1), review: ["contrast"], scenarios: { passed: 1, total: 2, pending: 0 } },
     ][n++];
     const widgets = [widget], content = fr ? "La page du jardin est prête." : "The garden page is ready.";
     const events = [
@@ -155,6 +155,7 @@ async function check(browser, previews, lang, width) {
   assert.match(await card.innerText(), /Playwright/);
   assert.ok(spaces(await card.locator(".pc-info").innerText()).includes(label));
   assert.match(await card.innerText(), fr ? /Aucun défaut visuel/ : /No visual issues/);
+  assert.ok(spaces(await card.innerText()).includes(fr ? "Parcours réussis 2/2" : "User flows passed 2/2"));
   await send(fr ? "Vérifie une deuxième fois" : "Check again");
   const last = page.locator(".pc-activity").last();
   assert.equal(await last.locator(":scope > summary").innerText(), fr ? "3 captures" : "3 screenshots");
@@ -173,6 +174,11 @@ async function check(browser, previews, lang, width) {
   assert.equal(await last.locator(":scope > summary").innerText(), fr ? "2 images vues" : "2 images viewed");
   await press(last.locator(".pc-info summary"));
   assert.match(await last.innerText(), fr ? /Contraste insuffisant/ : /Low contrast/);
+  assert.equal(await last.locator(".pc-info summary").innerText(), fr ? "Parcours à revoir" : "User flows need review");
+  assert.ok(spaces(await last.innerText()).includes(fr ? "Parcours réussis 1/2" : "User flows passed 1/2"));
+  await last.locator(".pc-info").evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  await last.locator(".pc-row").last().waitFor({ state: "visible" });
+  await shot("scenarios");
   assert.equal(await page.locator(".turn-bird .pc-activity").count(), 3);
   assert.deepEqual(errors, []);
   assert.deepEqual(external, []);

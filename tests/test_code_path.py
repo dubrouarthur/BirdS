@@ -146,6 +146,8 @@ def test_the_models_checks_are_played_their_failure_goes_back_and_the_fixed_page
     assert any("Acceptance checks: 2/2 passed." in t for t in tool)
     assert "2 vérifications écrites par Bird, jouées dans le navigateur : 2/2 passent." in run.answer
     assert "Page vérifiée dans un navigateur (360 et 1280 px)" in run.answer
+    card = next(w for w in run.widgets if w["type"] == "pagecheck")
+    assert card["status"] == "verified" and card["scenarios"] == {"passed": 2, "total": 2, "pending": 0}
     # the project keeps them: the next turn's edit plays the same checks without stating them again
     token = run.canvas["project"]["id"]
     assert store.meta(token)["page_checks"] == acceptance.clean(CHECKS)
@@ -186,6 +188,11 @@ def test_a_page_whose_checks_still_fail_is_said_with_the_failing_scenario_never_
     texts = [WRITE, call("check_page", checks=CHECKS)] + ["C'est prêt."] * 8
     run = new(agent_for(tmp_path, texts))
     assert "2 vérifications écrites par Bird, jouées dans le navigateur : 1/2 passe ; en échec : « Entrée ajoute la tâche »." in run.answer
+    card = next(w for w in run.widgets if w["type"] == "pagecheck")
+    assert card["status"] == "issues"
+    assert card["scenarios"] == {"passed": 1, "total": 2, "pending": 0}
+    assert "Page vérifiée" not in run.answer
+    assert "C'est prêt" not in run.answer
     assert run.chips[0]["label"] == "Corrige les problèmes restants"
     # the end gate sent the failure back (bounded: the turn ended all the same)
     notes = [m["content"] for m in run.messages if m["role"] == "user"]
@@ -260,9 +267,32 @@ def test_acceptance_overlaps_only_the_visual_review_and_both_failures_reach_the_
     st = {}
     tool = canvas_work.check_tool(agent_for(tmp_path, []), token, "fr", Ctx(), st, "Crée une liste")
     report = tool.run({"checks": CHECKS})
-    assert sorted(calls) == ["look", "play"] and tool.after()["looked"]
+    info = tool.after()
+    assert sorted(calls) == ["look", "play"] and info["looked"]
+    assert info["pagecheck"]["status"] == st["last_page"]["card"]["status"] == "issues"
     assert "overlapping labels" in report and "1/2 passed" in report
     assert not st["last_page"]["ok"] and not st["last_page"]["browser_ok"]
+
+
+@pytest.mark.usefixtures("fake_runner")
+@pytest.mark.parametrize("pending", [False, True])
+def test_previews_do_not_upgrade_a_failed_or_incomplete_flow(store, tmp_path, monkeypatch, pending):
+    script_checks(monkeypatch, [dataclasses.replace(checked(), shots=(pagecheck.Shot(360, "light", "x"),))])
+    monkeypatch.setattr(canvas_web, "page_sees", lambda agent: True)
+    monkeypatch.setattr(pagecheck, "look", lambda *a, **k: pagecheck.Look(looked=True))
+    monkeypatch.setattr(pagecheck, "_preview_jpeg", lambda *a: "preview")
+    outcome = result(True, False)
+    if pending:
+        first, second = outcome.outcomes
+        outcome = dataclasses.replace(outcome, outcomes=(first, dataclasses.replace(second, ran=False, timed=True)))
+    script_accept(monkeypatch, [outcome])
+    run = new(agent_for(tmp_path, [WRITE, call("check_page", checks=CHECKS)] + ["C’est prêt."] * 8))
+    card = next(w for w in run.widgets if w["type"] == "pagecheck")
+    assert card["previews"][0]["jpeg"] == "preview"
+    assert card["status"] == "issues"
+    assert card["scenarios"] == {"passed": 1, "total": 2, "pending": int(pending)}
+    assert "Page vérifiée" not in run.answer
+    assert "C’est prêt" not in run.answer
 
 
 @pytest.mark.usefixtures("fake_runner")
@@ -513,7 +543,7 @@ def test_the_answer_says_what_was_verified_and_what_was_not():
     pg = {"checked": True, "ok": False, "browser_ok": True, "head": "h0", "problems": ["x"],
           "accept": {"status": "ran", "passed": 2, "total": 3, "failed": ["Rejouer relance"]}}  # fmt: skip
     got = v({"last_page": pg}, "h1", "en")
-    assert got[0].startswith("Page checked in a browser (360 and 1280 px)") and "the final one was not checked again" in got[0]
+    assert got[0].startswith("Page opened in a browser (360 and 1280 px)") and "the final one was not checked again" in got[0]
     assert got[1] == "3 checks written by Bird, played in the browser: 2/3 pass; failing: « Rejouer relance »."
     none = v({"last_page": {**pg, "head": "h1", "browser_ok": False, "accept": {"status": "unavailable"}}}, "h1", "fr")
     assert none == ["Page vérifiée dans un navigateur : 1 problème restant.", "Aucune vérification d'usage jouée dans le navigateur."]

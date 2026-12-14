@@ -3,124 +3,74 @@ import { fmtNum, h, icon, t } from "./core.js";
 import { sheet } from "./lazy.js";
 import { STRINGS } from "./i18n.js";
 
-const FR = {
-  "pc.viewed": "{n} images vues",
-  "pc.one": "1 image vue",
-  "pc.shots": "{n} captures",
-  "pc.capture": "1 capture",
-  "pc.open": "Agrandir la capture « {shot} »",
-  "pc.in": "Zoom avant",
-  "pc.out": "Zoom arrière",
-  "pc.close": "Fermer",
-  "pc.details": "Détails de la vérification",
-  "pc.measures": "Mesures Playwright",
-  "pc.visual": "Analyse visuelle de Bird",
-  "pc.unavailable": "Analyse visuelle indisponible",
-  "pc.skipped": "Captures non analysées",
-  "pc.noissue": "Aucun défaut visuel signalé",
-  "pc.overflow": "Débordement",
-  "pc.overlap": "Chevauchement",
-  "pc.contrast": "Contraste insuffisant",
-  "pc.clipped": "Contenu coupé",
-  "pc.spacing": "Espacement",
-  "pc.readability": "Lisibilité",
-  "pc.hierarchy": "Hiérarchie visuelle",
-  "pc.missing": "Élément manquant",
-  "pc.title.verified": "Page vérifiée",
-  "pc.title.issues": "Page vérifiée : points à revoir",
-  "pc.title.unverified": "Page non vérifiée",
-  "pc.renders": "S'affiche à {widths} px",
-  "pc.renders.no": "N'affiche rien à au moins une largeur",
-  "pc.errors.none": "0 erreur JavaScript",
-  "pc.errors.none.clicks": "0 erreur JavaScript, au chargement et après {n} clic(s)",
-  "pc.errors": "{n} erreur(s) JavaScript",
-  "pc.fits": "Tient sur un écran de 360 px",
-  "pc.fits.no": "Dépasse de {px} px sur un écran de {w} px",
-  "pc.partial": "Vérification incomplète",
-  "pc.missing": "Mesure manquante à {widths} px",
-  "pc.timeout": "Le délai de vérification a été atteint",
-  "pc.csp": "{n} ressource(s) en ligne non chargée(s) : l'aperçu n'a pas de réseau",
-  "pc.fixed": "Corrigée automatiquement : {n} problème(s) réglé(s) en {r} passage(s)",
-  "pc.tried": "{r} correction(s) automatique(s) tentée(s)",
-  "pc.looked": "Relue en image par Bird : {shots}",
-  "pc.seen": "Retouchée après relecture en image : {r} passage(s)",
-  "pc.shot.dark": "{w} px en mode sombre",
-  "pc.after": "Après action · 1 280 px",
-  "pc.at": "{file}, ligne {line}",
-  "pc.ok": "Réussi :",
-  "pc.and": "et",
-  "pc.ko": "À revoir :",
-  "pc.source": "Mesuré dans un vrai navigateur (Chromium) sur l'ordinateur distant de Bird, sans réseau · {s} s",
-  "pc.why.runner_off": "L'ordinateur distant de Bird n'est pas configuré sur ce service : la page n'a pas été lancée dans un navigateur.",
-  "pc.why.runner_down": "L'ordinateur distant de Bird n'a pas répondu : la page n'a pas été lancée dans un navigateur.",
-  "pc.why.no_browser": "L'ordinateur distant de Bird n'a pas encore de navigateur : la page n'a pas été lancée.",
-  "pc.why.busy": "L'ordinateur distant de Bird était occupé : la page n'a pas été lancée.",
-  "pc.why.quota": "Le temps de calcul de cette conversation est épuisé pour l'heure : la page n'a pas été lancée.",
-  "pc.why.time": "Plus assez de temps dans ce tour pour lancer la page dans un navigateur.",
-  "pc.why.failed": "La vérification n'a pas abouti : la page n'a pas été lancée jusqu'au bout.",
-  "pc.why.not_page": "Ce code n'a pas de page à afficher.",
-  "pc.why.hint": "Regardez l'aperçu : sa console signale les erreurs.",
+const labels = {
+  viewed: ["{n} images vues", "{n} images viewed"],
+  one: ["1 image vue", "1 image viewed"],
+  shots: ["{n} captures", "{n} screenshots"],
+  capture: ["1 capture", "1 screenshot"],
+  open: ["Agrandir la capture « {shot} »", "Enlarge screenshot “{shot}”"],
+  in: ["Zoom avant", "Zoom in"],
+  out: ["Zoom arrière", "Zoom out"],
+  close: ["Fermer", "Close"],
+  details: ["Détails de la vérification", "Check details"],
+  measures: ["Mesures Playwright", "Playwright measurements"],
+  visual: ["Analyse visuelle de Bird", "Bird’s visual review"],
+  unavailable: ["Analyse visuelle indisponible", "Visual review unavailable"],
+  skipped: ["Captures non analysées", "Screenshots not reviewed"],
+  noissue: ["Aucun défaut visuel signalé", "No visual issues reported"],
+  overflow: ["Débordement", "Overflow"],
+  overlap: ["Chevauchement", "Overlap"],
+  contrast: ["Contraste insuffisant", "Low contrast"],
+  clipped: ["Contenu coupé", "Clipped content"],
+  spacing: ["Espacement", "Spacing"],
+  readability: ["Lisibilité", "Readability"],
+  hierarchy: ["Hiérarchie visuelle", "Visual hierarchy"],
+  missing: ["Élément manquant", "Missing element"],
+  "title.verified": ["Page vérifiée", "Page verified"],
+  "title.issues": ["Page vérifiée : points à revoir", "Page verified: points to review"],
+  "title.unverified": ["Page non vérifiée", "Page not verified"],
+  renders: ["S'affiche à {widths} px", "Shows at {widths} px"],
+  "renders.no": ["N'affiche rien à au moins une largeur", "Shows nothing at one width at least"],
+  "errors.none": ["0 erreur JavaScript", "0 JavaScript errors"],
+  "errors.none.clicks": ["0 erreur JavaScript, au chargement et après {n} clic(s)", "0 JavaScript errors, on load and after {n} click(s)"],
+  errors: ["{n} erreur(s) JavaScript", "{n} JavaScript error(s)"],
+  fits: ["Tient sur un écran de 360 px", "Fits a 360 px screen"],
+  "fits.no": ["Dépasse de {px} px sur un écran de {w} px", "{px} px too wide on a {w} px screen"],
+  partial: ["Vérification incomplète", "Incomplete check"],
+  renderOnly: ["Affichage testé uniquement", "Display tested only"],
+  noFlows: ["Aucun parcours utilisateur vérifié", "No user flows verified"],
+  flows: ["Parcours réussis {passed}/{total}", "User flows passed {passed}/{total}"],
+  pendingFlows: ["Parcours non terminés {pending}", "Unfinished flows {pending}"],
+  changedFlows: ["Scénarios modifiés après un échec {n}", "Scenarios changed after a failure {n}"],
+  flowIssues: ["Parcours à revoir", "User flows need review"],
+  measure: ["Mesure manquante à {widths} px", "Missing measurement at {widths} px"],
+  timeout: ["Le délai de vérification a été atteint", "The browser check timed out"],
+  csp: ["{n} ressource(s) en ligne non chargée(s) : l'aperçu n'a pas de réseau", "{n} online resource(s) not loaded: the preview has no network"],
+  fixed: ["Corrigée automatiquement : {n} problème(s) réglé(s) en {r} passage(s)", "Fixed automatically: {n} problem(s) solved in {r} round(s)"],
+  tried: ["{r} correction(s) automatique(s) tentée(s)", "{r} automatic fix round(s) tried"],
+  looked: ["Relue en image par Bird : {shots}", "Looked over in screenshots by Bird: {shots}"],
+  seen: ["Retouchée après relecture en image : {r} passage(s)", "Touched up after looking at the screenshots: {r} round(s)"],
+  "shot.dark": ["{w} px en mode sombre", "{w} px in dark mode"],
+  after: ["Après action · 1 280 px", "After action · 1,280 px"],
+  at: ["{file}, ligne {line}", "{file}, line {line}"],
+  ok: ["Réussi :", "Passed:"],
+  and: ["et", "and"],
+  ko: ["À revoir :", "To review:"],
+  source: ["Mesuré dans un vrai navigateur (Chromium) sur l'ordinateur distant de Bird, sans réseau · {s} s", "Measured in a real browser (Chromium) on Bird's remote computer, without network · {s} s"],
+  "why.runner_off": ["L’ordinateur distant de Bird n’est pas configuré.", "Bird’s remote computer is not configured."],
+  "why.runner_down": ["L’ordinateur distant de Bird n'a pas répondu.", "Bird’s remote computer did not respond."],
+  "why.no_browser": ["Le navigateur est indisponible sur cet ordinateur.", "This computer has no browser yet."],
+  "why.busy": ["L’ordinateur distant de Bird est occupé.", "Bird’s remote computer is busy."],
+  "why.quota": ["Le temps de calcul disponible pour cette heure est épuisé.", "The hourly computing budget is exhausted."],
+  "why.time": ["Temps insuffisant pour tester la page.", "Too little time to test the page."],
+  "why.failed": ["La vérification s’est interrompue.", "The check was interrupted."],
+  "why.not_page": ["Ce code n'a pas de page à afficher.", "This code has no page to show."],
+  "why.hint": ["Regardez l'aperçu : sa console signale les erreurs.", "Look at the preview: its console reports errors."],
 };
-const EN = {
-  "pc.viewed": "{n} images viewed",
-  "pc.one": "1 image viewed",
-  "pc.shots": "{n} screenshots",
-  "pc.capture": "1 screenshot",
-  "pc.open": "Enlarge screenshot “{shot}”",
-  "pc.in": "Zoom in",
-  "pc.out": "Zoom out",
-  "pc.close": "Close",
-  "pc.details": "Check details",
-  "pc.measures": "Playwright measurements",
-  "pc.visual": "Bird’s visual review",
-  "pc.unavailable": "Visual review unavailable",
-  "pc.skipped": "Screenshots not reviewed",
-  "pc.noissue": "No visual issues reported",
-  "pc.overflow": "Overflow",
-  "pc.overlap": "Overlap",
-  "pc.contrast": "Low contrast",
-  "pc.clipped": "Clipped content",
-  "pc.spacing": "Spacing",
-  "pc.readability": "Readability",
-  "pc.hierarchy": "Visual hierarchy",
-  "pc.missing": "Missing element",
-  "pc.title.verified": "Page verified",
-  "pc.title.issues": "Page verified: points to review",
-  "pc.title.unverified": "Page not verified",
-  "pc.renders": "Shows at {widths} px",
-  "pc.renders.no": "Shows nothing at one width at least",
-  "pc.errors.none": "0 JavaScript errors",
-  "pc.errors.none.clicks": "0 JavaScript errors, on load and after {n} click(s)",
-  "pc.errors": "{n} JavaScript error(s)",
-  "pc.fits": "Fits a 360 px screen",
-  "pc.fits.no": "{px} px too wide on a {w} px screen",
-  "pc.partial": "Incomplete check",
-  "pc.missing": "Missing measurement at {widths} px",
-  "pc.timeout": "The browser check timed out",
-  "pc.csp": "{n} online resource(s) not loaded: the preview has no network",
-  "pc.fixed": "Fixed automatically: {n} problem(s) solved in {r} round(s)",
-  "pc.tried": "{r} automatic fix round(s) tried",
-  "pc.looked": "Looked over in screenshots by Bird: {shots}",
-  "pc.seen": "Touched up after looking at the screenshots: {r} round(s)",
-  "pc.shot.dark": "{w} px in dark mode",
-  "pc.after": "After action · 1,280 px",
-  "pc.at": "{file}, line {line}",
-  "pc.ok": "Passed:",
-  "pc.and": "and",
-  "pc.ko": "To review:",
-  "pc.source": "Measured in a real browser (Chromium) on Bird's remote computer, without network · {s} s",
-  "pc.why.runner_off": "Bird's remote computer is not set up on this service: the page was not run in a browser.",
-  "pc.why.runner_down": "Bird's remote computer did not answer: the page was not run in a browser.",
-  "pc.why.no_browser": "Bird's remote computer has no browser yet: the page was not run.",
-  "pc.why.busy": "Bird's remote computer was busy: the page was not run.",
-  "pc.why.quota": "This conversation's computing time is used up for the hour: the page was not run.",
-  "pc.why.time": "Not enough time left in this turn to run the page in a browser.",
-  "pc.why.failed": "The check did not finish: the page was not run to the end.",
-  "pc.why.not_page": "This code has no page to show.",
-  "pc.why.hint": "Look at the preview: its console reports errors.",
-};
-for (const [k, v] of Object.entries(FR)) STRINGS.fr[k] ??= v;
-for (const [k, v] of Object.entries(EN)) STRINGS.en[k] ??= v;
+for (const [k, [fr, en]] of Object.entries(labels)) {
+  STRINGS.fr["pc." + k] ??= fr;
+  STRINGS.en["pc." + k] ??= en;
+}
 
 const REASONS = new Set(["runner_off", "runner_down", "no_browser", "busy", "quota", "time", "failed", "not_page"]);
 const fmt = (s, vars) => String(s).replace(/\{(\w+)\}/g, (_, k) => (k in vars ? String(vars[k]) : ""));
@@ -149,7 +99,7 @@ export function pageCheckView(w) {
   const join = a => a.join(` ${t("pc.and")} `);
   const row = (ok, text) => view.rows.push({ ok, text });
   if (w.timed_out) row(false, t("pc.timeout"));
-  if (missing.length) row(false, fmt(t("pc.missing"), { widths: join(missing) }));
+  if (missing.length) row(false, fmt(t("pc.measure"), { widths: join(missing) }));
   if (!partial) row(w.rendered === true, w.rendered === true ? fmt(t("pc.renders"), { widths: join(widths) }) : t("pc.renders.no"));
   // Older receipts only counted targets. Only the runner's completed clicks are evidence.
   const n = Number.isInteger(w.clicked) && w.clicked > 0 ? w.clicked : 0;
@@ -157,6 +107,24 @@ export function pageCheckView(w) {
   else if (!partial && w.errors === 0) row(true, n ? fmt(t("pc.errors.none.clicks"), { n }) : t("pc.errors.none"));
   if (!missing.includes(360)) row(w.fits_360, w.fits_360 ? t("pc.fits") : fmt(t("pc.fits.no"), { px: num(w.overflow_360), w: 360 }));
   if (!missing.includes(1280) && w.overflow_1280 > 1) row(false, fmt(t("pc.fits.no"), { px: num(w.overflow_1280), w: 1280 }));
+  if (w.scenarios) {
+    const { total, passed, pending, rewritten = 0 } = w.scenarios;
+    const valid = [total, passed, pending, rewritten].every(n => Number.isSafeInteger(n) && n >= 0) &&
+      total > 0 && passed + pending <= total && rewritten <= total;
+    const confirmed = valid && passed === total && !rewritten;
+    if (!confirmed) {
+      view.status = "issues";
+      if (!partial) view.title = t(!valid || pending ? "pc.partial" : "pc.flowIssues");
+    }
+    if (valid) {
+      row(confirmed, fmt(t("pc.flows"), { passed, total }));
+      if (pending) view.notes.push(fmt(t("pc.pendingFlows"), { pending }));
+      if (rewritten) view.notes.push(fmt(t("pc.changedFlows"), { n: rewritten }));
+    }
+  } else if (w.render_only === true) {
+    if (view.status === "verified") view.title = t("pc.renderOnly");
+    view.notes.push(t("pc.noFlows"));
+  }
   for (const e of (Array.isArray(w.items) ? w.items : []).slice(0, 3)) {
     const text = String(e?.text || "").slice(0, 160);
     if (!text) continue;

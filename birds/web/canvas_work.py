@@ -650,10 +650,26 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
         # answered, « the page already does that »: three gate rounds were spent asking for checks, test 11/12/2026)
         owed = [NO_CHECKS] if can and not checks and (base is None or head != base()) else []
         ok = c.ok and not defects and not failed and not owed
+        # A clean render says nothing about a button's effect. Keep the same receipt for the tool,
+        # the saved report and the final card. A timeout alone must never trigger a code rewrite.
+        card = c.card(lang, looked=tuple(x.key for x in c.shots) if last.get("looked") else ())
+        if checks:
+            finished = [o for o in acc.played if o.ran] if acc.ran else []
+            passed = sum(o.passed and not o.vacuous for o in finished)
+            card["scenarios"] = {"passed": passed, "total": len(checks), "pending": len(checks) - len(finished)}
+            if rewritten:
+                card["scenarios"]["rewritten"] = rewritten
+            if passed != len(checks) or rewritten:
+                card["status"] = "issues"
+        else:
+            card["render_only"] = True
+        if not ok:
+            card["status"] = "issues"
+        last["pagecheck"] = dict(card)
         st["last_page"] = {"checked": True, "ok": ok, "head": head, "problems": [*problems, *defects, *failed, *owed][:8],
                            "accept": {**acc.as_dict(), **({"rewritten": rewritten} if rewritten else {})},
                            "browser_ok": bool(c.ok and not defects),
-                           "card": c.card(lang, looked=tuple(x.key for x in c.shots) if last.get("looked") else ())}  # fmt: skip
+                           "card": card}  # fmt: skip
         if live is not None and c.shots:
             # Only the current request holds the pixels. Neither project nor signed resume state contains them.
             live["page_preview"] = (st["last_page"], c)
@@ -1299,8 +1315,10 @@ def verified_lines(project: dict, head: str | None, lang: str, page: bool = True
         acc = pg.get("accept") or {}
         if pg.get("coverage"):  # Atelier reports what it measured, even when only one width completed.
             said = pg["coverage"]
-        elif pg.get("browser_ok", pg.get("ok")) and acc.get("rewritten"):
-            # a check rewritten after it failed: what the browser showed is said, the word « vérifiée » is not
+        elif pg.get("browser_ok", pg.get("ok")) and (
+                acc.get("rewritten") or acc.get("skipped") or acc.get("failed")
+                or (pg.get("card") or {}).get("status") == "issues"):
+            # A failed, incomplete or rewritten check only confirms that the page opened.
             said = ("Page ouverte dans un navigateur (360 et 1280 px) : elle s'affiche, sans erreur JavaScript." if fr
                     else "Page opened in a browser (360 and 1280 px): it renders, no JavaScript error.")  # fmt: skip
         elif pg.get("browser_ok", pg.get("ok")):
@@ -1674,9 +1692,10 @@ def _finish(run, loop, ctx, lang: str):
         card = dict(pg["card"])
         checked, report = (getattr(loop, "live", None) or {}).get("page_preview", (None, None))
         if checked is pg:  # use only the very last report on this revision
-            card = report.preview_card(lang, looked=tuple(card.get("looked", ())))
-            if pg.get("visual_warning"):
-                card["status"] = "issues"
+            # Only add pixels. Rebuilding the card from layout measurements would discard
+            # failed scenarios, visual defects and the final review status.
+            if previews := report.preview_card(lang).get("previews"):
+                card["previews"] = previews
         run.widgets = [*(getattr(run, "widgets", None) or []), card]
     if extra.get("new"):
         if not head:
