@@ -14,6 +14,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const CASE = "devis-fr-v1";
+const PROTOCOL_VERSION = 2;
 const BASE = "https://devis.invalid/";
 const FIRST = `Crée un mini-outil de devis français pour une agence. Le devis commence vide.
 Sur téléphone et ordinateur, je dois pouvoir ajouter plusieurs articles avec un nom, une quantité entière
@@ -106,15 +107,16 @@ async function exercise(browser, files, width, shots) {
       if (mobile) await ctl.tap();
       else await ctl.press("Enter");
     };
-    const add = async ({name, qty, cents}) => {
+    const add = async ({name, qty, cents, price = (cents / 100).toFixed(2)}) => {
       await field("Article").fill(name);
       await field("Quantité").fill(String(qty));
-      await field("Prix unitaire HT").fill((cents / 100).toFixed(2));
-      if (qty > 0 || !await button("Ajouter").isDisabled()) await press("Ajouter");
+      await field("Prix unitaire HT").fill(price);
+      if (!await button("Ajouter").isDisabled()) await press("Ajouter");
     };
     const lines = [{name: "Affiche", qty: 2, cents: 1895}, {name: "Reliure", qty: 3, cents: 335}];
     let fits = true;
-    const verify = async (rows, rate) => {
+    const discount = field("Remise (%)");
+    const verify = async (rows, rate, invalid = false) => {
       const expected = totals(rows, rate);
       for (const [i, name] of ["Total HT", "TVA", "Total TTC"].entries()) {
         const out = page.getByRole("status", {name, exact: true});
@@ -126,7 +128,9 @@ async function exercise(browser, files, width, shots) {
       }
       if (await page.getByRole("button", {name: /^Supprimer /}).count() !== rows.length) return false;
       fits &&= await page.evaluate(w => document.documentElement.scrollWidth <= w + 1 && innerWidth <= w + 1, width);
-      return Number(await field("Remise (%)").inputValue()) === rate;
+      const raw = (await discount.inputValue()).trim();
+      if (raw !== "" && Number(raw.replace(",", ".")) === rate) return true;
+      return invalid && discount.evaluate(el => el.validity?.valid === false || el.getAttribute("aria-invalid") === "true");
     };
     const capture = async stage => {
       if (shots) fs.writeFileSync(path.join(shots, `devis-${width}-${stage}.png`), await page.screenshot(), {flag: "wx"});
@@ -138,10 +142,26 @@ async function exercise(browser, files, width, shots) {
     if (!checks.add) return checks;
     await add(lines[1]);
     checks.two_lines = await verify(lines, 0);
-    await add({name: "Invalide", qty: 0, cents: 500});
-    checks.reject_invalid = await verify(lines, 0);
-    await field("Remise (%)").fill("10");
-    checks.discount = await verify(lines, 10);
+    let valid = true;
+    for (const [qty, price] of [[0, "5.00"], [-1, "5.00"], [1.5, "5.00"], [1, "-1.00"], [1, "1.235"]]) {
+      await add({name: "Invalide", qty, price});
+      if (!await verify(lines, 0)) { valid = false; break; }
+    }
+    // Both endpoints are legal. An out-of-range edit can be rejected or clamped but must never
+    // change the quote to a negative net amount or apply a surcharge.
+    let bounds = true;
+    for (const rate of [100, 0]) {
+      await discount.fill(String(rate));
+      if (!await verify(lines, rate)) bounds = false;
+    }
+    for (const [input, bound] of [["-1", 0], ["101", 100]]) {
+      await discount.fill("10");
+      await discount.fill(input);
+      if (!await verify(lines, 10, true) && !await verify(lines, bound, true)) valid = false;
+    }
+    checks.reject_invalid = valid;
+    await discount.fill("10");
+    checks.discount = bounds && await verify(lines, 10);
     await capture("remise");
     await page.reload();
     checks.reload = await verify(lines, 10);
@@ -175,7 +195,7 @@ async function score(dir, {isolated, shots} = {}) {
     for (const width of [360, 1280]) views[width] = await exercise(browser, files, width, shots);
     const checks = Object.values(views).flatMap(view => Object.values(view));
     const interactive = Object.values(views).every(view => view.add && view.two_lines && view.clean);
-    return {case: CASE, passed: checks.every(Boolean), views,
+    return {case: CASE, protocol_version: PROTOCOL_VERSION, passed: checks.every(Boolean), views,
       score: interactive ? Math.round(100 * checks.filter(Boolean).length / checks.length) : 0};
   } finally {
     await browser.close();
@@ -197,7 +217,7 @@ if (require.main === module) {
     console.log(JSON.stringify(report));
     process.exitCode = report.passed ? 0 : 1;
   })().catch(() => {
-    console.log(JSON.stringify({case: CASE, error: "check_static_files_or_browser"}));
+    console.log(JSON.stringify({case: CASE, protocol_version: PROTOCOL_VERSION, error: "check_static_files_or_browser"}));
     process.exitCode = 2;
   });
 }

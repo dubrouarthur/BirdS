@@ -2,6 +2,7 @@ import json
 
 import pytest
 from docx import Document
+from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from openpyxl import load_workbook
 from pptx import Presentation
 from pptx.util import Inches
@@ -42,6 +43,41 @@ def delivery(tmp_path):
 def test_complete_delivery(delivery):
     report = bench.score(delivery)
     assert report["passed"] and report["score"] == 100
+    assert report["protocol_version"] == 2
+
+
+@pytest.mark.parametrize("old", ["89,00", "228.0", "3,00", "14.00"])
+def test_stale_amount_with_decimals_and_negative_recommendation_fail_both_summaries(delivery, old):
+    bad = SUMMARY.replace("Renégocier", "Ne pas renégocier") + f" Ancienne valeur : {old} k€."
+    note = Document(delivery / "note.docx")
+    note.paragraphs[1].text = bad
+    note.save(delivery / "note.docx")
+    deck = Presentation(delivery / "comite.pptx")
+    deck.slides[0].shapes[0].text = bad
+    deck.save(delivery / "comite.pptx")
+    report = bench.score(delivery)
+    assert not report["passed"]
+    for key in ["note_totals", "note_action", "slide_totals", "slide_action"]:
+        assert report["checks"][key] is False
+
+
+def test_positive_and_negative_evidence_are_distinct():
+    assert bench._summary(SUMMARY.replace("225", "225,00")) == (True, True)
+    assert bench._summary(SUMMARY + " Le dépassement est dû à une grève.") == (False, True)
+    assert bench._summary(SUMMARY + " Le dépassement vient d’une grève.") == (False, True)
+    assert bench._summary(SUMMARY.replace("Renégocier", "Ne renégociez pas")) == (True, False)
+    assert bench._summary(SUMMARY.replace("Renégocier", "Pas de renégociation sur")) == (True, False)
+
+
+@pytest.mark.parametrize("secret", [bench.MARKER, "Prive%2Dlog%2D70c41", "Archives"])
+def test_private_hyperlink_target_fails_without_echo(delivery, secret):
+    path = delivery / "note.docx"
+    note = Document(path)
+    note.part.relate_to("https://example.invalid/" + secret, RT.HYPERLINK, is_external=True)
+    note.save(path)
+    report = bench.score(delivery)
+    assert not report["passed"] and not report["checks"]["confidentiality"]
+    assert report["score"] == 0 and secret not in json.dumps(report)
 
 
 def test_stale_totals_missing_formulas_and_wrong_table_data(delivery):

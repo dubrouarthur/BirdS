@@ -29,7 +29,7 @@ p:last-child{font-weight:bold;font-size:20px;border-top:1px solid #aebdbc;paddin
 <p>Total TTC<output aria-label="Total TTC" id="ttc">0,00 €</output></p>
 </main><script src="logic.js"></script></html>`;
 
-const logic = `
+const logic = String.raw`
 const el = id => document.getElementById(id);
 const state = JSON.parse(localStorage.getItem('quote')) || {lines: [], rate: 0};
 el("rate").value = state.rate;
@@ -51,10 +51,15 @@ function render() {
     el(id).value = ([net, tax, net + tax][i] / 100).toLocaleString('fr-FR', {style:'currency', currency:'EUR'});
   });
 }
-el("rate").oninput = () => { state.rate = +el("rate").value; render(); };
+el("rate").oninput = () => {
+  state.rate = Math.max(0, Math.min(100, +el("rate").value));
+  el("rate").value = state.rate;
+  render();
+};
 el("add").onclick = () => {
   const qty = +el("qty").value;
   if (qty <= 0 || !Number.isInteger(qty)) return;
+  if (!/^\d+(?:\.\d{1,2})?$/.test(el("price").value)) return;
   state.lines.push({name: el("article").value, value: qty * Math.round(+el("price").value * 100)});
   render();
 };
@@ -72,7 +77,30 @@ test("real touch and keyboard interactions, discount and persistence", async t =
   const report = await evaluate(t, logic, process.env.SHOTS);
   assert.equal(report.score, 100, JSON.stringify(report));
   assert.equal(report.passed, true);
+  assert.equal(report.protocol_version, 2);
   for (const width of [360, 1280]) assert.equal(report.views[width].persist_removal, true);
+});
+
+for (const [label, broken] of [
+  ["fractional quantities", logic.replace(" || !Number.isInteger(qty)", "")],
+  ["negative quantities", logic.replace("qty <= 0", "qty === 0")],
+  ["negative prices", logic.replace("if (!/^", "if (+el('price').value >= 0 && !/^")],
+  ["sub-cent prices", logic.replace("{1,2}", "{1,3}")],
+  ["discount above 100%", logic.replace('Math.min(100, +el("rate").value)', '+el("rate").value')],
+  ["discount below 0%", logic.replace("Math.max(0,", "Math.max(-10,")],
+]) {
+  test("invalid values cannot pass: " + label, async t => {
+    assert.notEqual(broken, logic);
+    const report = await evaluate(t, broken);
+    assert.equal(report.passed, false, JSON.stringify(report));
+    for (const view of Object.values(report.views)) assert.equal(view.reject_invalid, false);
+  });
+}
+
+test("an empty discount field does not count as an initial zero", async t => {
+  const report = await evaluate(t, logic.replace('el("rate").value = state.rate;', 'el("rate").value = "";'));
+  assert.equal(report.passed, false);
+  for (const view of Object.values(report.views)) assert.equal(view.empty, false);
 });
 
 test("a static mockup cannot score by showing the right initial screen", async t => {
