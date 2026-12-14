@@ -79,6 +79,20 @@ bird-agent models --provider openai --base-url "$BIRD_AGENT_KEY_URL"
 
 Dans PowerShell, utilisez `$env:BIRD_AGENT_KEY_URL = "https://ia.example.org/v1"` puis `--base-url $env:BIRD_AGENT_KEY_URL`. Une variable choisie explicitement accepte aussi sa propre liaison, par exemple `EQUIPE_KEY_URL` pour `--key-env EQUIPE_KEY`. Si cette liaison désigne un autre serveur, la commande s’arrête avant tout échange.
 
+## Vérifier les fichiers avant l’envoi
+
+Ajoutez `--dry-run` à `run` ou `chat`. Vous pouvez omettre la question. Vérifiez le serveur, le modèle, le nom de chaque pièce jointe, son chemin réel, sa taille en octets et le dossier de sortie. Si un lien symbolique pointe vers un autre fichier, son nom et sa cible sont tous les deux visibles dans le terminal.
+
+```sh
+bird-agent run --dry-run --provider ollama --local-only --model mon-modele --file ventes.csv --file objectifs.xlsx
+```
+
+Cette commande consulte les métadonnées des fichiers. Elle ne lit ni le contenu, ni l’entrée standard, ni la clé d’API. Elle ne contacte aucun serveur de modèle et ne crée aucun fichier. L’adresse affichée se limite au protocole, à l’hôte et au port. Sans `--model`, la découverte du modèle attend l’exécution réelle.
+
+Pour lancer la demande, retirez `--dry-run` et ajoutez votre question. Le serveur pourra recevoir les noms des pièces jointes et leur contenu extrait. BirdAgent ne recherche ni ne masque les informations sensibles dans vos documents. Évitez de partager le relevé du terminal si les chemins sont confidentiels.
+
+Chaque exécution vérifie les fichiers à nouveau. L’aperçu ne fige aucune version. Pendant une exécution réelle, BirdAgent interrompt la préparation s’il détecte un changement d’identité, de taille ou de date de modification entre le contrôle initial et la copie. Si cela arrive, vérifiez la version du fichier avant de relancer.
+
 ## Travailler avec un petit modèle
 
 ```sh
