@@ -741,7 +741,7 @@ def make_slides(args: dict, ctx) -> str:
             raise ToolError(f"total is {total} but {len(slides)} slides were given: with the title slide the deck "
                             f"would have {len(slides) + 1}. Give {total - 1} slides (the title slide is made from "
                             "`title`), merging or dropping the least useful ones.")  # fmt: skip
-        options.update(agenda=False, closing=False)  # nothing added beyond the number asked
+        options.update(agenda=False, closing=False, fixed_total=total)  # nothing added beyond the number asked
     p = _new_path(ctx, args["title"], ".pptx")
     preview: dict = {}
     theme, custom = _deck_theme(deck, args.get("theme"), getattr(ctx, "request", "") or "", args["title"])

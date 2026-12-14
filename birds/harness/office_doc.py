@@ -164,6 +164,17 @@ def _styles(doc) -> None:
     style("Bird Cover Date", 10.5, C.MUTED, before=6, after=0)
 
 
+def _brief_styles(doc) -> None:
+    """Make room for the decision on the title page without shrinking the body type."""
+    from docx.shared import Pt, RGBColor
+
+    for name in ("Subtitle", "Heading 1", "Heading 2", "Heading 3"):
+        doc.styles[name].font.color.rgb = RGBColor.from_string("000000")
+    doc.styles["Subtitle"].paragraph_format.space_after = Pt(14)
+    heading = doc.styles["Heading 1"].paragraph_format
+    heading.space_before, heading.space_after = Pt(14), Pt(6)
+
+
 def _page_break(doc) -> None:
     from docx.enum.text import WD_BREAK
 
@@ -316,14 +327,14 @@ def _build(path, title, sections, subtitle, preview, media, theme, sources, lang
     doc.core_properties.title = title[:200]
     o._furniture(doc, title)
     cover, logo = meta["cover"], meta["logo"]
-    # A bibliography can be the fifth heading of a one-page brief. Keep explicit choices, but give
-    # short text the page immediately. Illustrations and tables can make a short text span many pages.
-    body = [s for s in secs if not SOURCES_TITLE.match(s["heading"])]
-    # A catalogue of short entries can span many pages despite a low word count.
-    # Two pages at roughly 40 single-line paragraphs per page, excluding headings.
-    paragraphs = sum(len(re.split(r"\n[ \t]*\n+", s["content"].strip())) for s in body if s["content"].strip())
-    short = paragraphs < 80 and sum(len(s["content"].split()) for s in body) < 900
-    figures = any(s.get("figures") or "|" in s["content"] for s in body)
+    # Estimate the body from the same blocks we render. A short budget table (or a literal
+    # pipe) should not push the entire brief onto page two. Many short rows can span pages
+    # even with few words, regardless of whether the table uses pipes, tabs or semicolons.
+    parsed = [None if SOURCES_TITLE.match(o.plain(s["heading"])) else o.parse_markdown(s["content"]) for s in secs]
+    lines = sum(len(b.rows) or 1 for blocks in parsed if blocks for b in blocks)
+    body = [s for s, blocks in zip(secs, parsed, strict=True) if blocks is not None]
+    short = lines < 80 and sum(len(s["content"].split()) for s in body) < 900
+    figures = any(s.get("figures") for s in body)
     toc = meta["toc"] and ("toc" in options or not short or figures)
     full = cover is not None or (toc and not short)
     if full:
@@ -331,6 +342,8 @@ def _build(path, title, sections, subtitle, preview, media, theme, sources, lang
         if secs or toc:
             _page_break(doc)
     else:
+        if short and not toc:
+            _brief_styles(doc)
         if logo is not None:
             from docx.enum.text import WD_ALIGN_PARAGRAPH
 
@@ -349,17 +362,16 @@ def _build(path, title, sections, subtitle, preview, media, theme, sources, lang
     # the date and a table of contents are not evidence of the requested report.
     has_body = not review
     outline = wordbody.outline_requested(review)
-    for i, s in enumerate(secs):
+    for i, (s, blocks) in enumerate(zip(secs, parsed, strict=True)):
         heading = o.plain(str(s.get("heading") or ""))
         h = doc.add_heading(heading, level=1)
         _bookmark(h, f"_bird_s{i}", 100 + i)
         content = str(s.get("content") or "")
-        if SOURCES_TITLE.match(heading):
+        if blocks is None:
             if i < len(sections) and wordbody.visible(str(sections[i].get("content") or "")):
                 has_body = True
             _sources(doc, content, lang)
         else:
-            blocks = o.parse_markdown(content)
             if not has_body:
                 has_body = (outline and wordbody.visible(heading)) or any(_body_block(b, outline) for b in blocks)
             stats["tables"] += sum(b.kind == "table" for b in blocks)
@@ -367,6 +379,15 @@ def _build(path, title, sections, subtitle, preview, media, theme, sources, lang
             # a table of figures is followed by its chart
             chunk: list = []
             for b in blocks:
+                if b.kind == "table":
+                    columns = max(len(row) for row in b.rows)
+                    limit = o._word_table_limit(columns)
+                    if len(b.rows) > limit:
+                        raise ToolError(
+                            f"Word table in section {i+1} has {len(b.rows)} rows including its header, "
+                            f"at most {limit} for {columns} columns. Split the table into sections with "
+                            "repeated headings and keep every row. No file was written."
+                        )
                 chunk.append(b)
                 if (b.kind == "table" and charts < MAX_TABLE_CHARTS and options.get("table_charts", True)
                         and (spec := _grounded(table_series(b.rows, heading), options, lang))):  # fmt: skip

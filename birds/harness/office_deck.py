@@ -7,8 +7,11 @@ that would overflow is split (office.plan_slides) or set smaller (list_fit), nev
 from __future__ import annotations
 
 import io
+import math
 import re
+from typing import NamedTuple
 
+from birds.canvas import tokens
 from birds.harness import office as o
 from birds.harness.office import _BOT, _CW, _GUT, _H, _IN, _M, _TOP, _W, _ZONE, C, col_x, span
 from birds.harness.office_media import Media, cropped, fmt_num
@@ -388,7 +391,7 @@ def draw_chart(s, bullets, ctx):
     if value:
         size = o._fit(54, value, iw)
         tb = o._tb(s, x + pad, y, iw, o._height(1, size, 0.95))
-        o._par(tb.text_frame, value, size, C.NAVY, bold=True, spacing=0.9)
+        o._par(tb.text_frame, value, size, o.slide_heading(), bold=True, spacing=0.9)
         y += o._height(1, size, 0.95) + int(0.08 * _IN)
         if label:
             tb = o._tb(s, x + pad, y, iw, int(0.35 * _IN))
@@ -414,27 +417,111 @@ def _numeric_cell(v: str) -> bool:
                              o.plain(v).strip())) and bool(re.search(r"\d", v))  # fmt: skip
 
 
+_TABLE_MARGIN = int(0.1 * _IN)
+
+
+class _TableGrid(NamedTuple):
+    rows: list[list[str]]
+    totals: list[bool]
+    size: int
+    widths: list[int]
+    heights: list[int]
+    margin: int
+
+
+def _table_geometry(data, floor=10) -> _TableGrid:
+    """Reserve intact words and amounts before giving spare space to longer prose.
+
+    Measure in ems once per table. Leave room for Office font substitution (e.g. Noto Sans in
+    LibreOffice) and include cell margins *before* estimating line breaks and row heights.
+    """
+    from birds.canvas.birddeck import text_width
+
+    rows = [[o.plain(c) for c in r] for r in data]
+    width = max(len(r) for r in rows)
+    rows = [r + [""] * (width - len(r)) for r in rows]
+    totals = [bool(o._TOTAL_CELL.match(r[0].strip())) for r in rows]
+    measured = {}
+
+    def em(word, bold):
+        key = word, bold
+        if key not in measured:
+            measured[key] = text_width(word, 16, bold) * 72 / 16 * 1.14
+        return measured[key]
+
+    words = [[[em(t, i == 0 or j == 0 or totals[i]) for t in o.nbsp(v).split(" ") if t]
+              for j, v in enumerate(row)] for i, row in enumerate(rows)]
+    gap = 0.34
+    minimum, ideal = [], []
+    for column in zip(*words, strict=True):
+        full = [sum(cell) + gap * max(0, len(cell) - 1) for cell in column]
+        longest = max((w for cell in column for w in cell), default=0)
+        minimum.append(max(3, longest, min(10, full[0])))
+        ideal.append(max(minimum[-1], max(full)))
+
+    def lines(cell, limit):
+        n, used = 1, 0
+        for word in cell:
+            if used and used + gap + word > limit:
+                used = 0
+                n += 1
+            n += max(0, math.ceil(word / limit) - 1)
+            used = used + (gap if used else 0) + word
+        return n
+
+    start = 18 if len(rows) <= 5 and width <= 4 else 16
+    margin = min(_TABLE_MARGIN, _CW // (4 * width))
+    for size in range(start, floor - 1, -1):
+        room = (_CW - 2 * margin * width) / (_PT * size)
+        if room < sum(minimum) and size > floor:
+            continue
+        if sum(minimum) < room < sum(ideal):
+            ratio = (room - sum(minimum)) / (sum(ideal) - sum(minimum))
+            spans = [a + (b - a) * ratio for a, b in zip(minimum, ideal, strict=True)]
+        else:
+            weights = minimum if room <= sum(minimum) else ideal
+            scale = room / sum(weights)
+            spans = [w * scale for w in weights]
+        widths = [round(w * size * _PT) + 2 * margin for w in spans]
+        widths[-1] += _CW - sum(widths)
+        heights = [max(lines(cell, w + 1e-6) for cell, w in zip(row, spans, strict=True)) for row in words]
+        rh = [round(n * size * _PT * 1.3 + 0.18 * _IN) for n in heights]
+        if sum(rh) <= _ZONE:
+            break
+    return _TableGrid(rows, totals, size, widths, rh, margin)
+
+
+def table_pages(rows, fixed_total):
+    """Prefer one native table. Repeat the header on continuations, without dropping any cell."""
+    header, body = rows[0], rows[1:]
+    per = 7 if len(header) <= 5 else 6
+    if fixed_total and len(body) > per and sum(_table_geometry(rows).heights) <= _ZONE:
+        return [rows]
+    count = max(1, math.ceil(len(body) / per))
+    step = max(1, math.ceil(len(body) / count))
+    pages = []
+    for i in range(0, len(body), step):
+        chunk = [header, *body[i:i + step]]
+        if len(chunk) > 2 and sum(_table_geometry(chunk, 10 if fixed_total else 12).heights) > _ZONE:
+            mid = len(chunk) // 2 + 1
+            pages.extend(table_pages(chunk[:mid], fixed_total))
+            pages.extend(table_pages([header, *chunk[mid:]], fixed_total))
+        else:
+            pages.append(chunk)
+    return pages or [rows]
+
+
 def draw_table(s, bullets, ctx):
     from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
     from pptx.util import Pt
 
-    rows = [[o.plain(c) for c in r] for r in ctx["table"]]
-    width = max(len(r) for r in rows)
-    rows = [r + [""] * (width - len(r)) for r in rows]
-    n = len(rows)
-    top = _TOP
-    longest = [max(len(r[j]) for r in rows) for j in range(width)]
-    size = 18 if n <= 5 and width <= 4 and max(longest) <= 30 else 16 if n <= 7 else 14
-    if width >= 6:
-        size = min(size, 13)
-    shares = [max(6, min(36, x)) for x in longest]
-    widths = [int(_CW * x / sum(shares)) for x in shares]
+    from birds.canvas.birddeck import _cell_rules
+
+    rows, totals, size, widths, rh, margin = _table_geometry(ctx["table"])
+    width = len(widths)
     numeric = [all(_numeric_cell(r[j]) for r in rows[1:] if r[j].strip()) and any(r[j].strip() for r in rows[1:])
                for j in range(width)]  # fmt: skip
-    rh = [o._height(max(o._lines(r[j], size, widths[j] - int(0.2 * _IN), 0.52) for j in range(width)), size, 1.0)
-          + int(0.22 * _IN) for r in rows]  # fmt: skip
-    total_h = min(sum(rh), _BOT - top)
-    gf = s.shapes.add_table(n, width, _M, top, _CW, total_h)
+    gf = s.shapes.add_table(len(rows), width, _M, _TOP, _CW, sum(rh))
     gf.name = f"bird-table-{ctx['n']}"
     tbl = gf.table
     tbl.first_row, tbl.horz_banding = True, False
@@ -447,26 +534,29 @@ def draw_table(s, bullets, ctx):
         mrow = []
         for j, v in enumerate(r):
             cell = tbl.cell(i, j)
-            cell.margin_left = cell.margin_right = int(0.1 * _IN)
+            cell.margin_left = cell.margin_right = margin
             cell.margin_top = cell.margin_bottom = int(0.06 * _IN)
             cell.vertical_anchor = MSO_ANCHOR.MIDDLE
-            fill = C.NAVY if i == 0 else (C.TINT if i % 2 == 0 else C.BG)
+            fill = C.NAVY if i == 0 else C.SOFT if totals[i] else C.TINT if i % 2 == 0 else C.BG
             cell.fill.solid()
             cell.fill.fore_color.rgb = o._rgb(fill)
+            _cell_rules(cell, i, {"accent": C.BLUE, "hair": C.HAIR})
             tf = cell.text_frame
             tf.word_wrap = True
             p = tf.paragraphs[0]
             p.text = ""
+            p.line_spacing = Pt(size * 1.3)
+            p.space_before = p.space_after = Pt(0)
             right = numeric[j]
             p.alignment = PP_ALIGN.RIGHT if right else PP_ALIGN.LEFT
-            color = "FFFFFF" if i == 0 else (C.NAVY if j == 0 else C.INK)
-            bold = i == 0 or j == 0
+            bold = i == 0 or j == 0 or totals[i]
+            color = tokens.on(fill) if i == 0 else o.slide_heading() if bold else C.INK
             run = p.add_run()
             run.text = o.nbsp(v)
             run.font.size, run.font.bold, run.font.name = Pt(size), bold, o.FONT
             run.font.color.rgb = o._rgb(color)
             mrow.append(
-                {"t": v[:120], "f": fill, "c": color, **({"b": 1} if bold else {}), **({"al": "r"} if right else {})}
+                {"t": v, "f": fill, "c": color, **({"b": 1} if bold else {}), **({"al": "r"} if right else {})}
             )
         meta_rows.append(mrow)
     ctx["meta"][gf.name] = {"rows": meta_rows, "s": size, "cw": [round(w / 9525, 1) for w in widths],
@@ -495,7 +585,7 @@ def draw_timeline(s, bullets, ctx):
         x = _M + j * sw
         tb = o._tb(s, x, line_y - date_h - int(0.15 * _IN), tw, date_h, _anchor("b"))
         o._par(tb.text_frame, date, date_size, C.BLUE, bold=True)
-        dot = o._shape(s, MSO_SHAPE.OVAL, x, line_y - d // 2, d, d, C.BLUE if j < k - 1 else C.NAVY)
+        dot = o._shape(s, MSO_SHAPE.OVAL, x, line_y - d // 2, d, d, C.BLUE if j < k - 1 else o.slide_heading())
         del dot
         tb = o._tb(s, x, line_y + int(0.35 * _IN), tw, _BOT - line_y - int(0.35 * _IN))
         o._par(tb.text_frame, text, text_size, C.INK, spacing=1.15, align=PP_ALIGN.LEFT)
@@ -511,7 +601,7 @@ def draw_quote(s, bullets, ctx):
     tb = o._tb(s, _M, y - int(0.2 * _IN), int(1.2 * _IN), int(1.2 * _IN))
     o._par(tb.text_frame, "“", 110, C.BLUE, bold=True, spacing=0.8)
     tb = o._tb(s, _M + int(0.6 * _IN), y + int(0.9 * _IN), w - int(0.6 * _IN), th + int(0.2 * _IN))
-    o._par(tb.text_frame, text, size, C.NAVY, spacing=1.15)
+    o._par(tb.text_frame, text, size, o.slide_heading(), spacing=1.15)
     if author:
         y2 = y + int(0.9 * _IN) + th + int(0.25 * _IN)
         o._accent(s, _M + int(0.6 * _IN), y2 + int(0.14 * _IN))
@@ -533,9 +623,10 @@ def draw_compare(s, bullets, ctx):
     for j, (head, points) in enumerate(((a, pa), (b, pb))):
         x = col_x(6 * j)
         o._box(s, x, y, w, panel, C.TINT)
-        o._box(s, x, y, w, head_h, C.NAVY if j else C.BLUE)
+        fill = C.NAVY if j else C.BLUE
+        o._box(s, x, y, w, head_h, fill)
         tb = o._tb(s, x + pad, y, w - 2 * pad, head_h, _anchor("m"))
-        o._par(tb.text_frame, o._cut(_cap(head), 40), 20, "FFFFFF", bold=True)
+        o._par(tb.text_frame, o._cut(_cap(head), 40), 20, tokens.on(fill), bold=True)
         o._draw_list(s, points, {"box": (x + pad, y + head_h + pad, w - 2 * pad, panel - head_h - 2 * pad),
                                  "size": size})  # fmt: skip
 
@@ -572,7 +663,7 @@ def draw_agenda(s, bullets, ctx):
         tb = o._tb(s, x, y, int(0.8 * _IN), rh, _anchor("m"))
         o._par(tb.text_frame, f"{i + 1:02d}", size, C.BLUE, bold=True)
         tb = o._tb(s, x + int(0.85 * _IN), y, w - int(0.85 * _IN), rh, _anchor("m"))
-        o._par(tb.text_frame, text, _fit_size(text, w - int(0.85 * _IN), rh, size, 14), C.NAVY)
+        o._par(tb.text_frame, text, _fit_size(text, w - int(0.85 * _IN), rh, size, 14), o.slide_heading())
         o._box(s, x, y + rh - 4762, w, 9525, C.HAIR)
 
 
@@ -671,7 +762,7 @@ def draw_inserted(slide, heading, bullets, theme, title):
         slide.background.fill.fore_color.rgb = o._rgb(C.BG)
         height = int(0.96 * _IN)
         size = _fit_size(heading, _CW, height, 30, 14, 0.95, 0.55)
-        _title_box(slide, _M, int(0.74 * _IN), _CW, height, heading, size, C.NAVY, MSO_ANCHOR.BOTTOM)
+        _title_box(slide, _M, int(0.74 * _IN), _CW, height, heading, size, o.slide_heading(), MSO_ANCHOR.BOTTOM)
         o._rule(slide, _M, int(1.84 * _IN), _CW)
         if bullets:
             o._draw_list(slide, bullets, {"box": (_M, _TOP, _CW, _BOT - _TOP)})
@@ -753,7 +844,7 @@ def _build(path, title, slides, subtitle, lang, preview, media, theme, sources, 
     prs.core_properties.author = prs.core_properties.last_modified_by = ""
     blank = prs.slide_layouts[5]  # "Title Only": real slide titles (outline view, screen readers, read_file)
 
-    plan = o.plan_slides(expanded)
+    plan = o.plan_slides(expanded, fixed_total=bool(options.get("fixed_total")))
     kinds = o._deck_kinds(plan)
     contexts = o._group_context(plan, kinds)
     total = len(plan) + 1
@@ -853,7 +944,7 @@ def _build(path, title, slides, subtitle, lang, preview, media, theme, sources, 
             o._par(tb.text_frame, f"{sections:02d}", 72, C.POS, bold=True, spacing=0.9)
             o._accent(s, int(5.0 * _IN), int(2.85 * _IN))
             _title_box(s, int(5.0 * _IN), int(3.15 * _IN), _W - int(5.0 * _IN) - _M, int(2.9 * _IN), heading,
-                      40 if len(heading) <= 40 else 32 if len(heading) <= 80 else 26, C.NAVY, MSO_ANCHOR.TOP)  # fmt: skip
+                      40 if len(heading) <= 40 else 32 if len(heading) <= 80 else 26, o.slide_heading(), MSO_ANCHOR.TOP)  # fmt: skip
             _number(s, n, total)
         else:
             background(s)
@@ -867,7 +958,7 @@ def _build(path, title, slides, subtitle, lang, preview, media, theme, sources, 
                     tb = o._tb(s, tx, int(0.42 * _IN), tw, int(0.28 * _IN))
                     o._par(tb.text_frame, o._cut(eyebrow, 40).upper(), 11, C.BLUE, bold=True, track=100)
                 size = _fit_size(heading, tw, int(0.96 * _IN), 30 if len(heading) <= 45 else 26, 18, 0.95, 0.55)
-                _title_box(s, tx, int(0.74 * _IN), tw, int(0.96 * _IN), heading, size, C.NAVY, MSO_ANCHOR.BOTTOM)
+                _title_box(s, tx, int(0.74 * _IN), tw, int(0.96 * _IN), heading, size, o.slide_heading(), MSO_ANCHOR.BOTTOM)
                 o._rule(s, tx, int(1.84 * _IN), tw)
                 LAYOUTS[kind](s, item["bullets"], ctx)
                 footer(s, tx, tx + tw)
@@ -877,7 +968,7 @@ def _build(path, title, slides, subtitle, lang, preview, media, theme, sources, 
                     tb = o._tb(s, _M, int(0.42 * _IN), _CW, int(0.28 * _IN))
                     o._par(tb.text_frame, o._cut(eyebrow, 60).upper(), 11, C.BLUE, bold=True, track=100)
                 size = 30 if len(heading) <= 45 else 26 if len(heading) <= 70 else 22 if len(heading) <= 110 else 18
-                _title_box(s, _M, int(0.74 * _IN), _CW, int(0.96 * _IN), heading, size, C.NAVY, MSO_ANCHOR.BOTTOM)
+                _title_box(s, _M, int(0.74 * _IN), _CW, int(0.96 * _IN), heading, size, o.slide_heading(), MSO_ANCHOR.BOTTOM)
                 o._rule(s, _M, int(1.84 * _IN), _CW)
                 (LAYOUTS.get(kind) or o._DRAW[kind])(s, item["bullets"], ctx)
                 footer(s)
