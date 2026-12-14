@@ -1,6 +1,10 @@
-# BirdCloud et BirdAgent
+# Bird 35, Bird 4 et leurs usages
 
-BirdAgent prépare des documents et développe des applications. BirdCloud héberge et gère ce même agent. Vous pouvez aussi l’installer sur vos serveurs, choisir le modèle et limiter ses accès.
+Bird fournit deux modèles adaptables aux exemples d’une entreprise. **Bird 35** peut comparer plusieurs devis, justifier les écarts et préparer une synthèse. **Bird 4** est le modèle compact pour des tâches ciblées comme extraire un montant ou réécrire un courriel.
+
+**Bird Agent** utilise un modèle pour agir sur les documents et le code. **BirdCloud** héberge cet agent et gère ses accès. L’agent installé utilise le même moteur avec un choix d’outils plus restreint. Il peut aussi utiliser d’autres modèles compatibles.
+
+Les notes techniques décrivent l’entraînement de [Bird 35](RETRAIN_V3_HANDOFF.md) et de [Bird 4](../model_card/TECHNICAL.md). Les [mesures électriques](measures/energy-35b-2026-12-10.md) distinguent consommation mesurée et estimation à distance. La mise en veille dépend de l’hébergement. Une économie réelle se mesure sur la même tâche et le même matériel.
 
 ## Architecture actuelle
 
@@ -14,7 +18,7 @@ BirdAgent prépare des documents et développe des applications. BirdCloud hébe
 | Atelier | Environnement et navigateur lorsque le service et les permissions les autorisent. La commande compacte exclut le réseau des outils, les scripts et les connecteurs. | `birds/canvas/`, `birds/workshop/` |
 | Administration | Les profils, quotas et affectations de comptes ont leur propre cycle de vie. Le catalogue commercial possède son historique de publication. | `birds/web/admin/subscriptions.js`, `birds/web/cloud_pricing.py`, PostgreSQL |
 
-BirdModel est une option de modèle dédié adaptable sur devis. Le mode installé ne bascule pas automatiquement vers BirdCloud. Les extraits de documents envoyés au serveur de modèle restent soumis à sa politique de traitement.
+Une instance dédiée et un affinage des modèles Bird sont possibles sur devis. Bird Factory est une route hébergée distincte du modèle Bird 35 affiné. Le mode installé ne bascule pas automatiquement vers BirdCloud. Les extraits de documents envoyés au serveur de modèle restent soumis à sa politique de traitement.
 
 ### Contrat commun
 
@@ -49,6 +53,14 @@ Le choix **Ce poste** doit être fait depuis BirdAgent sur l’appareil concern�
 
 ## Plan d’action
 
+**Point du 14 décembre 2026.** Les essais couvrent un formulaire dont le dernier bouton est inactif, une présentation dont seules 30 diapositives sur 31 ont été rendues et une commande qui échoue pour une nouvelle raison. Bird doit distinguer ces trois situations pour décider de corriger, de poursuivre les contrôles ou de signaler ce qui manque.
+
+**Trois validations prioritaires**
+
+1. Rejouer le même formulaire sur le service partagé et dans un Atelier privé, à 1 280 et 360 px. Garder la mention « à vérifier » si le navigateur ne renvoie pas la preuve du dernier geste.
+2. Modifier deux fois le montant source dans Excel. Vérifier le total recalculé, le graphique, la note Word et la diapositive après réouverture. Confirmer que le chat livre une seule copie de chaque document demandé.
+3. Vérifier le choix du serveur et des fichiers sans connexion avec `bird-agent run --dry-run`, puis tester l’appairage et la révocation dès que le relais BirdCloud sera disponible.
+
 Les résultats ci-dessous concernent la branche de travail. « Testé » précise le périmètre des essais. « À valider » désigne un essai à mener avant de s’engager commercialement.
 
 ### P0 · Fiabilité du travail livré
@@ -57,14 +69,14 @@ Les résultats ci-dessous concernent la branche de travail. « Testé » précis
 |---|---|
 | 01 · Reprendre après l’échec du modèle | Testé en CLI. Un fichier Office validé avant une erreur de synthèse reste disponible. |
 | 02 · Distinguer une modification refusée | Testé sur lots Office. Renvoyer l’échec résiduel et préserver les autres fichiers. |
-| 03 · Vérifier chaque action dans Chromium | Testé sur un devis à deux étapes. Le premier clic ne doit jamais valider le second. |
+| 03 · Vérifier chaque action dans Chromium | Testé dans Chromium. Sur un formulaire à plusieurs étapes, comparer le résultat juste avant et après le dernier clic. Rejouer les saisies et clics admissibles sur écran tactile à 360 px. Un contrôle absent reste à vérifier. |
 | 04 · Corriger puis retester | Testé avec Qwen Code et Chromium, modèle simulé. Conserver les échecs si l’agent affaiblit l’assertion. |
 | 05 · Afficher la bonne révision du site | Régression de référence sur un changement CSS seul. Vérifier la réouverture, les suppressions volontaires et la version réellement livrée. |
 | 06 · Éviter les sauts de page | Testé en ralentissant le chargement du compte et des raccourcis. Contrôler les largeurs intermédiaires. |
 | 07 · Préserver la saisie | Testé sur changement de tarif. Aucune retransmission automatique vers une autre route. |
-| 08 · Relier chaque preuve au fichier | À généraliser. Associer empreinte du livrable, action, contrôle, résultat et limites sur la version remise. |
-| 09 · Refuser les faux succès | À généraliser. Un code retour de processus ne suffit pas pour garantir le recalcul d’un classeur ou le rendu d’une diapositive. |
-| 10 · Réduire les boucles | À construire. Suivre les essais par objectif et révision, détecter deux résultats identiques, changer de méthode et expliquer le blocage restant. |
+| 08 · Relier chaque preuve au fichier | Testé pour les aperçus Office. Vérifier ensemble le fichier, l’action, les contrôles et les pages dans leur ordre. Retirer un aperçu périmé tout en laissant le fichier valide accessible. |
+| 09 · Refuser les faux succès | Testé sur un rendu partiel et des pages altérées. Vérifier séparément le recalcul Excel et les graphiques dans leur application native. |
+| 10 · Réduire les boucles | Testé. Distinguer commande, répertoire, test en échec et expiration du délai. Réinitialiser le compteur après succès et prendre en compte une nouvelle consigne. Étendre cette méthode aux outils hors terminal. |
 
 ### P0 · Accès, consommation et confidentialité
 
@@ -90,28 +102,33 @@ Les résultats ci-dessous concernent la branche de travail. « Testé » précis
 | 23 · Lier un appareil | À construire. Défi unique, approbation du compte, accès limité, révocation et test sur deux appareils. |
 | 24 · Relayer les modèles BirdCloud | À construire. Catalogue filtré et requête sortante authentifiée, quotas et journal communs au web. |
 | 25 · Installer l’Atelier local | À construire. Même contrat de fichiers, exécution et vérification. Mesurer les écarts sur Linux, Windows et macOS. |
-| 26 · Protéger les documents | À construire. Restreindre les sources par projet, filtrer les champs sensibles et montrer les données transmises avant l’envoi. |
+| 26 · Protéger les documents | Testé sur la commande installée. Afficher hors ligne la destination, les noms et les tailles avant envoi. Détecter un fichier modifié pendant la copie. Le filtrage du contenu sensible reste à construire. |
 | 27 · Partager un projet sans secrets | À construire. Les autorisations sont propres au compte, limitées au projet et révocables. |
 | 28 · Piloter les équipes | À qualifier. Connexion unique, groupes, politiques de modèles, résidence des données, rétention et export des preuves. |
 | 29 · Planifier les missions | À construire. Budget, délai, annulation et verrous de fichier partagés entre les tâches d’un même dossier. |
 | 30 · Prévenir les actions irréversibles | Étendre les validations à la modification des fichiers originaux, aux envois et aux publications. Tester le refus et la révocation pendant une mission. |
 
-### P1 · Bureau, code et comparaison avec Hermes Agent
+### P0 · Bureau et parcours utilisateur
 
 | Travail | Preuve ou suite |
 |---|---|
-| 31 · Propager une correction | Banc logistique disponible. Relier une cellule source à la note Word, aux slides et au brouillon d’e-mail. |
+| 31 · Propager une correction | Banc logistique disponible. Corriger le même chiffre deux fois et rouvrir le classeur, la note Word, les diapositives et le courriel en brouillon. Aucun envoi. |
 | 32 · Traduire sans redessiner | Tester tableaux, images, graphiques et notes. Comparer les rendus et signaler les éléments non modifiables. |
-| 33 · Rendre le classeur calculable | Recalculer dans un moteur Office, vérifier les résultats, plages nommées, tableaux croisés et feuilles masquées. |
+| 33 · Rendre le classeur calculable | Modifier une cellule source et contrôler la propagation aux formules et au graphique. Comparer les résultats dans Excel et LibreOffice avec plages nommées, tableaux croisés et feuilles masquées. |
 | 34 · Livrer une présentation éditable | Préserver le masque et les objets natifs. Relire chaque page à l’échelle réelle et contrôler les contrastes et débordements. |
 | 35 · Réviser un PDF | Distinguer pages OCR, texte, champs de formulaire et images. Rouvrir le PDF et vérifier les champs ciblés. |
-| 36 · Valider une application | Tester état initial, parcours métier, persistance, erreur réseau, clavier, tactile et récupération sur mobile et ordinateur. |
+| 36 · Valider une application | Dernier clic et parcours tactiles ciblés testés localement. Étendre aux contrôles de jeu après le démarrage, à la persistance et à une interruption réseau. |
+
+### P1 · Choix des modèles et comparaison des agents
+
+| Travail | Preuve ou suite |
+|---|---|
 | 37 · Choisir le modèle au moindre coût utile | À expérimenter sur le même corpus. Proposer le modèle admissible le moins coûteux qui passe les contrôles. L’utilisateur garde le choix. |
 | 38 · Réutiliser les procédures validées | À construire. Capturer les étapes d’une tâche réussie avec ses preuves, supprimer les données du client et faire approuver la procédure avant partage. |
 | 39 · Tester la régression par version | Rejouer après chaque changement de modèle, d’outil ou de client. Rejeter toute fuite, perte d’original ou faux succès critique. |
 | 40 · Comparer en aveugle | Agrégateur testé sur données synthétiques. Même modèle et mêmes limites, puis configurations optimales de chaque produit dans un second essai. Publier les cas en échec, coût complet et délai au 95e centile. |
 
-Voir les lectures du code de [Hermes sur Office](HERMES_OFFICE.md) et de [Hermes et Qwen sur les environnements](ATELIER_CLOUD.md), ainsi que la [sélection des modèles](MODELES_OUVERTS.md). Aucune supériorité mesurée n’est revendiquée.
+Voir les études de [huit agents de code](AGENTS_CODE.md), des [assistants de bureau](AGENTS_BUREAU.md), de [Hermes sur Office](HERMES_OFFICE.md) et de [Hermes et Qwen sur les environnements](ATELIER_CLOUD.md), ainsi que la [sélection des modèles](MODELES_OUVERTS.md). Aucune supériorité mesurée n’est revendiquée.
 
 ## Tarification proposée
 
