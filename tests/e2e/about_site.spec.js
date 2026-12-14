@@ -124,8 +124,19 @@ async function check(browser, lang, colorScheme) {
   assert.ok(await page.locator(".feature-controls").isHidden());
 
   // The hero diagram and additional guidance work without a pointer.
-  for (const width of [1440, 360]) {
+  for (const width of [1440, 320, 360]) {
     await page.setViewportSize({ width, height: 780 });
+    // With contact enabled, the five shortcuts must remain legible on a narrow phone.
+    const spacing = await page.locator(".about-links a:visible").evaluateAll(links => links.map(link => {
+      const area = link.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(link.lastChild);
+      const text = range.getBoundingClientRect();
+      return {width:area.width, height:area.height, left:text.left, right:text.right};
+    }));
+    assert.equal(spacing.length, 5);
+    assert.ok(spacing.every((a, i) => a.width >= 44 && a.height >= 44 &&
+      (!i || a.left - spacing[i-1].right >= 4)), JSON.stringify(spacing));
     const island = page.locator(".horizon img");
     const filename = width < 600 ? "ile-energie-480.webp" : "ile-energie-1024.webp";
     await page.waitForFunction(url => document.querySelector(".horizon img").currentSrc === url,

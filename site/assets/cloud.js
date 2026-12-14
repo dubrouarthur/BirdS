@@ -16,7 +16,7 @@
   const cards = [...panel.querySelectorAll("[data-plan]")];
   const tiers = cards.map(card => card.dataset.plan);
   const tier = model => "min_plan" in model ? tiers.indexOf(model.min_plan) : 0;
-  const included = (model, id) => tier(model) <= tiers.indexOf(id);
+  const included = (model, id) => model.plan_ids ? model.plan_ids.includes(id) : tier(model) <= tiers.indexOf(id);
   const en = document.documentElement.lang === "en";
   const locale = en ? "en-GB" : "fr-FR";
   const currency = { style: "currency", currency: "EUR", maximumFractionDigits: 2 };
@@ -39,7 +39,9 @@
       if (typeof model?.id !== "string" || !/^[a-z][a-z0-9-]{0,47}$/.test(model.id) || ids.has(model.id) ||
           typeof model.label !== "string" || !/^[\p{L}\d .()_+-]{1,48}$/u.test(model.label) ||
           model.label !== model.label.trim() || model.label.includes("  ") || labels.has(model.label.toLowerCase()) ||
-          tier(model) < 0 || !within(model.input_micros, 1e11) || !within(model.output_micros, 1e11) ||
+          tier(model) < 0 || ("plan_ids" in model && (!Array.isArray(model.plan_ids) ||
+            !model.plan_ids.length || model.plan_ids.some(id => !tiers.includes(id)))) ||
+          !within(model.input_micros, 1e11) || !within(model.output_micros, 1e11) ||
           ("cached_input_micros" in model && !within(model.cached_input_micros, model.input_micros))) return false;
       ids.add(model.id);
       labels.add(model.label.toLowerCase());
