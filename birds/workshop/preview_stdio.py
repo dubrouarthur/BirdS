@@ -29,7 +29,8 @@ FLOW = {
     "description": "Test the main action at 1280 px. Use fictional data only. Give appears or one expect. "
                    "For a game, click the start button and press one supported arrow key. Expect the menu label "
                    "gone to isolate that key's effect. For any other multi-step flow, use appears with a "
-                   "specific result of the last action. Opening a form or closing a menu is insufficient.",
+                   "specific result of the last action. Multi-step click and form submissions also need a "
+                   "360 px touch replay. Opening a form or closing a menu is insufficient.",
     "properties": {
         "steps": {"type": "array", "minItems": 1, "maxItems": 4, "items": {
             "type": "object", "additionalProperties": False, "required": ["do"],
@@ -243,7 +244,7 @@ def flow_control(rows, checks):
 
 
 def _earlier_step_only(check):
-    """The runner compares the initial and final states, not every intermediate action."""
+    """Some assertions are ambiguous even when the runner observed a change."""
     steps, expect = check["steps"], check["expect"]
     if len(steps) < 2 or _arrow_after_click(steps):
         return False  # The runner has a separate arrow probe, handled by flow_control.
@@ -258,6 +259,14 @@ def _earlier_step_only(check):
         step["do"] == "click" and " ".join(step["target"].casefold().split()) == label
         for step in steps[:-1]
     )
+
+
+def _touch_replay(check):
+    """Only explicit multi-action text outcomes ending with submit/click have a touch equivalent."""
+    steps = check["steps"]
+    return (len(steps) > 1 and steps[-1]["do"] == "click"
+            and all(s["do"] in ("type", "click") for s in steps)
+            and any(key in check.get("expect", {}) for key in ("text", "gone")))
 
 
 def flow_status(rows, checks=None):
@@ -291,9 +300,34 @@ def flow_status(rows, checks=None):
         if facts.get("pixels_changed") is True or facts.get("text_changed") is True:
             return "passed"
         return "inconclusive"
-    if flow_control(rows, checks) in ("handled", "unobserved"):
+    control = flow_control(rows, checks)
+    if control in ("handled", "unobserved"):
         return "inconclusive"
+    if checks and len(checks[1]["steps"]) > 1 and control != "effect":
+        # Older runners only compared page load to the end of the sequence. That cannot
+        # distinguish an inert Save button from a result already present before clicking.
+        if isinstance(facts, dict) and facts.get("last_step") is False:
+            return "failed"
+        if not isinstance(facts, dict) or facts.get("last_step") is not True:
+            return "inconclusive"
+        if _touch_replay(checks[1]):
+            if facts.get("mobile") is False:
+                return "failed"
+            if facts.get("mobile") is not True:
+                return "unverified"
     return "passed" if isinstance(facts, dict) and facts.get("text_changed") is True else "inconclusive"
+
+
+def flow_failure(rows, checks, status):
+    """Only refine a validated, measured failure. Missing evidence is not a failed interaction."""
+    if status != "failed" or not rows[1]["pass"]:
+        return None
+    facts = rows[1]["facts"]
+    if facts.get("last_step") is False:
+        return "last_step"
+    if _touch_replay(checks[1]) and facts.get("mobile") is False:
+        return "mobile"
+    return None
 
 
 def can_capture(checks):
@@ -316,6 +350,9 @@ def verified_after(result, checks):
     rows = result.get("accept")
     widths = result.get("widths")
     desktop = widths.get("1280") if isinstance(widths, dict) else None
+    narrow = widths.get("360") if isinstance(widths, dict) else None
+    if _touch_replay(checks[1]) and (not isinstance(narrow, dict) or narrow.get("rendered") is not True):
+        return False
     return (isinstance(desktop, dict) and desktop.get("rendered") is True
             and isinstance(rows, list) and flow_status(rows[:2], checks[:2]) == "passed"
             and rows[1]["facts"].get("pixels_changed") is True)
@@ -492,6 +529,22 @@ def _observations(result, vision, missing, remaining, *, flow=False, progress=No
                                         "one arrow, or a specific new result caused by the key. Gameplay is unverified.")
         if info["flow"] == "passed" and (info["timed_out"] or not widths["1280"]["rendered"]):
             info["flow"] = "unverified"
+        if isinstance(flow, list) and len(flow[1]["steps"]) > 1 and not info.get("control"):
+            if _touch_replay(flow[1]):
+                if info["flow"] == "passed" and not widths["360"]["rendered"]:
+                    info["flow"] = "unverified"
+                info["touch_360"] = "passed" if info["flow"] == "passed" else "unverified"
+            cause = flow_failure(result.get("accept"), flow, info["flow"])
+            if cause == "last_step":
+                info["control_note"] = ("The expected visible change was not produced by the last action. "
+                                        "Check whether it appears too early, fix and repeat the same test.")
+            elif cause == "mobile":
+                info["touch_360"] = "failed"
+                info["control_note"] = ("The 360 px touch replay failed. Check mobile controls and repeat "
+                                        "the same actions and assertion.")
+            if info["flow"] == "inconclusive" and not info.get("control_note"):
+                info["control_note"] = ("No verified change from the last action. A runner with last-step "
+                                        "measurement is required to confirm the interaction.")
         info["flow_width"] = 1280
     if progress is not None:
         config, doc, args, checks, seen = progress

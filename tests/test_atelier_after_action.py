@@ -63,13 +63,42 @@ def test_opening_a_quote_cannot_confirm_that_validation_worked(expect, verified)
     checks = preview.flow_checks({"steps": steps, "expect": expect})
     result = _response()
     result["accept"][0]["facts"] = {"text_changed": False, "pixels_changed": False, "animated": False}
-    result["accept"][1]["facts"].update(handlers=2, animated=False)
+    result["accept"][1]["facts"].update(handlers=2, animated=False, last_step=True, mobile=True)
     info, *_ = preview._observations(result, True, 0, 1, flow=checks)
     meta = json.loads(info["text"])
     assert meta["flow"] == ("passed" if verified else "inconclusive")
     assert preview.verified_after(result, checks) is verified
     if not verified:
         assert "appears" in meta["control_note"] and "devis" not in info["text"].lower()
+
+
+@pytest.mark.parametrize(("lang", "last", "mobile"), [
+    ("fr", "dernière action", "tactile à 360 px"), ("en", "last action", "touch at 360 px"),
+])
+@pytest.mark.parametrize("case", ["premature", "mobile", "old_runner", "timeout", "blank"])
+def test_saved_form_identifies_measured_failure_without_disclosing_fields(lang, last, mobile, case):
+    snapshot = atelier_page.Snapshot(lang, rename=False)
+    snapshot.head = "saved"
+    snapshot.doc = canvas_work.page_doc({"index.html": "<h1>Test</h1><input><button>OK</button>"})
+    steps = [{"do": "type", "target": "Name", "text": "Private marker"}, {"do": "click", "target": "OK"}]
+    checks = preview.flow_checks({"steps": steps, "appears": "Saved marker"})
+    result = _response()
+    if case != "old_runner":
+        result["accept"][1]["facts"].update(last_step=case != "premature", mobile=case != "mobile")
+    if case == "timeout":
+        result["timed_out"] = True
+    if case == "blank":
+        result["widths"] = {**result["widths"], "360": {"rendered": False, "overflow_px": 0}}
+    with fake_runner(result) as client:
+        report = snapshot.verify(head="saved", target=cfg(), client=client, session="test-form",
+                                 health={"browser": True, "check": {"accept": {}}}, layout="",
+                                 ctx=Obj(seconds_left=lambda: 120, cancel=threading.Event()),
+                                 flow=[("index.html", checks)])
+    assert report["checked"] and not report["ok"]
+    assert "marker" not in str(report)
+    assert ("accept" in report) is (case in ("premature", "mobile"))
+    assert (last in " ".join(report["problems"])) is (case == "premature")
+    assert (mobile in " ".join(report["problems"])) is (case == "mobile")
 
 
 @pytest.mark.parametrize(("expect", "verified"), [
@@ -84,7 +113,7 @@ def test_saved_replay_distinguishes_a_missing_menu_from_a_specific_game_result(e
     steps = [*START["steps"], {"do": "click", "target": "Droite"}]
     checks = preview.flow_checks({"steps": steps, "expect": expect})
     result = _response()
-    result["accept"][1]["facts"]["handlers"] = 2
+    result["accept"][1]["facts"].update(handlers=2, last_step=True, mobile=True)
     with fake_runner(result) as client:
         report = snapshot.verify(head="saved", target=cfg(), client=client, session="flight-replay",
                                  health={"browser": True, "check": {"accept": {}}}, layout="",

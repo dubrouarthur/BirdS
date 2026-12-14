@@ -220,18 +220,23 @@ class Snapshot:
                     if self.lang != "en" else
                     "Bird could not identify a control to test. Gameplay is still unverified.")
             if flows:
-                from birds.workshop.preview_stdio import flow_control, flow_status
+                from birds.workshop.preview_stdio import flow_control, flow_failure, flow_status
 
                 # Bind each result to its own request before restoring the names expected by flow_status.
                 rows = check.outcomes
-                statuses = []
+                statuses, causes = [], set()
                 if check.checked and len(rows) == len(checks) and all(
                     isinstance(row, dict) and row.get("name") == test["name"]
                     for row, test in zip(rows, checks, strict=True)
                 ):
                     for i in range(0, len(rows), 2):
                         pair = ({**rows[i], "name": "before"}, {**rows[i + 1], "name": "after"})
-                        statuses.append(flow_status(pair, checks[i:i+2]))
+                        status = flow_status(pair, checks[i:i+2])
+                        if cause := flow_failure(pair, checks[i:i+2], status):
+                            causes.add(cause)
+                        if status == "passed" and (not check.complete or not check.rendered):
+                            status = "unverified"
+                        statuses.append(status)
                         if statuses[-1] in ("passed", "inconclusive") and all(r["pass"] for r in pair):
                             if control := flow_control(pair, checks[i:i+2]):
                                 report["control"] = control
@@ -245,9 +250,18 @@ class Snapshot:
                     if check.checked:
                         report["card"]["status"] = "issues"
                 if failed:
-                    report["problems"].append(
-                        f"Le résultat attendu manque pour {failed} parcours sur {total}." if self.lang != "en" else
-                        f"The expected result was missing in {failed} of {total} interactions.")
+                    if total > 1 or not causes:
+                        report["problems"].append(
+                            f"Le résultat attendu manque pour {failed} parcours sur {total}." if self.lang != "en" else
+                            f"The expected result was missing in {failed} of {total} interactions.")
+                    if "last_step" in causes:
+                        report["problems"].append(
+                            "La dernière action n’a pas produit le changement visible attendu." if self.lang != "en" else
+                            "The last action did not produce the expected visible change.")
+                    if "mobile" in causes:
+                        report["problems"].append(
+                            "Le parcours fonctionne à 1 280 px mais échoue en mode tactile à 360 px." if self.lang != "en" else
+                            "The interaction worked at 1280 px but failed with touch at 360 px.")
                 if pending:
                     report["problems"].append(
                         f"Sur la version enregistrée, il reste à vérifier {pending} parcours sur {total}."

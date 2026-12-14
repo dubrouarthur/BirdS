@@ -639,123 +639,77 @@ Textes en ligne (accueil FR/EN, juste après le héros ; repris sur Sobriété /
 - Nos engagements — « Ce à quoi nous nous engageons. » (EN « What we commit to. »), uniquement des engagements déjà vrais et déjà formulés sur le site : Rester petit · Afficher l’empreinte · Publier nos chiffres · Garder vos données sous contrôle (conversations dans le navigateur) · Vous laisser décider (Bird n’envoie jamais vos mails à votre place) · Montrer ses sources. Le 100&#8239;% renouvelable reste un objectif 2030, dans « Nos objectifs » seulement. Typo : FR « 100&#8239;% », EN « 100% ».
 - Navigation : « RSE & sobriété » / « CSR & frugality ».
 
-## Marque — blocs publiés (novembre 2026) / Brand — published blocks (November 2026)
+## Accueil · Décembre 2026
 
-Le message de Bird : « Rapprocher les besoins de l’énergie disponible. » Il ouvre l’accueil (et l’accueil du chat),
-porté par la légèreté, la liberté d’installer nos modèles où l’on veut (sources d’énergie variées), conçu en France.
-L’échange rejoué (« Bird au travail ») suit le héros, puis la section « Vous choisissez où installer Bird » (titre varié le 3 décembre 2026 pour ne pas répéter le sous-titre du héros).
+Le site présente Bird 35 et Bird 4, puis Bird Agent et BirdCloud. La démarche énergétique reste accessible depuis le schéma de l’île et la section Recherche.
 
-### Accueil — héros (FR)
+### Accueil · FR
 
-Surtitre (micro-label, sans pastille) : Conçu en France · Bird S 4B
+Conçus en France
 
-# Rapprocher les besoins *de l’énergie disponible.*
+Bird 35 et Bird 4
 
-Léger. L’hébergement.
+Deux modèles d’IA pour vos documents et votre code. Nous les adaptons à votre métier à partir de vos exemples.
 
-Un seul agent pour vos documents et votre code, sur BirdCloud ou chez vous. Demandez à BirdAgent d’ajouter une formule Excel. Il rouvre le classeur pour vérifier la modification.
+Bird 35 · 35B · Comparer des devis et calculer les écarts.
 
-[Essayer Bird →]  ·  Notre philosophie de l’énergie → (/energie)
+Bird 4 · 4B · Extraire un montant ou reformuler un e-mail.
 
-Dessin : le soleil, le vent et l’eau reliés à Bird, le point bleu (celui de la page Énergie). Légende : « Léger, Bird va
-vers l’énergie, plutôt que l’inverse. »
+### Bird Agent
 
-(3 décembre 2026, demande du fondateur : « Rapprocher les besoins de l’énergie disponible, c’est ça Bird » devient le
-titre de l’accueil, avec son dessin ; « Léger. L’hébergement. » passe en sous-titre. L’échange rejoué quitte le
-héros pour la section suivante.)
+Demandez à Bird Agent d’ajouter une formule Excel. Il rouvre le classeur pour vérifier la modification.
 
-### Accueil — « Bird au travail » (FR)
+BirdCloud héberge et gère Bird Agent pour vous, sans installation.
 
-## Petit modèle, *vrais* usages.
+Utilisez le même moteur avec un modèle Bird ou un autre modèle compatible.
 
-Un mail à écrire, une réunion à décaler : Bird prépare le brouillon, vous relisez, vous envoyez. Et chaque réponse
-affiche ce qu’elle a coûté.  ·  Où installer Bird → · Apprendre avec Bird Academy →
-
-(Décembre 2026, passe UX : le message de marque devient le héros lui-même ; le paragraphe « Chez vous ou dans le centre
-de votre choix… » et le lien vers le webinaire ont quitté le héros, la section « Installez Bird où vous voulez » suit
-juste dessous.)
-
-(Les trois « preuves » sous les boutons ont quitté le héros en décembre 2026 : leurs chiffres restent dans la section
-Sobriété juste après.)
-
-### Accueil — « Installez Bird où vous voulez » (FR)
-
-Surtitre : Liberté d’installation
-
-## Vous choisissez *où installer* Bird.
-
-Le même moteur BirdAgent fonctionne dans BirdCloud et sur votre infrastructure. Les outils disponibles dépendent de votre installation.
-
-- **BirdAgent avec BirdCloud**. BirdCloud héberge et gère BirdAgent pour vous, sans installation. Si l’Atelier est activé, demandez à BirdAgent de tester votre code dans un navigateur.
-- **BirdAgent sur vos serveurs**. Installez le client Python en ligne de commande. Choisissez un modèle déjà servi par vLLM ou Ollama via une API compatible OpenAI. Créez et modifiez vos fichiers Word, Excel et PowerPoint locaux.
+Le client Python en ligne de commande se connecte à vLLM, Ollama ou à un serveur compatible OpenAI. Il crée et modifie des fichiers Word, Excel et PowerPoint locaux. Cette version compacte n’inclut ni l’Atelier ni le navigateur de l’agent.
 
 ### Les tarifs de BirdCloud
 
-Selon votre budget, vous pourrez choisir un forfait par compte ou payer à la demande, sans abonnement.
+Tarifs indicatifs TTC par compte en France. Offres en préparation, modèles à confirmer. Aucun paiement sur cette page.
 
-Le prix mensuel reste fixe. La part utilisée varie selon le modèle et la tâche, par exemple rédiger 5 e-mails courts ou résumer un rapport de 30 pages.
+Nous pouvons ajuster Bird 35 ou Bird 4 sur vos exemples pour reprendre votre vocabulaire et la structure de vos documents. Ce réentraînement ciblé s’appelle le fine-tuning.
 
-### BirdModel en option pour les entreprises
+Instance dédiée à partir de 8 € HT par heure. Adaptation sur devis.
 
-Nous pouvons réentraîner notre modèle phare sur vos exemples métier pour l’adapter à vos documents et à votre vocabulaire. Instance dédiée à partir de 8 € HT par heure, hors adaptation sur devis.
+### L’énergie d’une réponse
 
-Le client local se connecte uniquement au serveur que vous choisissez. La version compacte en ligne de commande n’inclut ni l’Atelier ni le navigateur de l’agent.
-Parler de votre installation → (si le formulaire ou le lien e-mail est disponible)
+Nous étudions la consommation électrique de nos modèles pour une même tâche. Bird estime l’énergie utilisée par réponse. Le matériel et la charge du serveur influencent ce calcul.
 
-### Home — hero (EN)
+### Home · EN
 
-Eyebrow (micro-label, no pill): Designed in France · Bird S 4B
+Designed in France
 
-# Bringing needs closer to *available energy.*
+Bird 35 and Bird 4
 
-Light. Installed wherever you want.
+Two AI models for documents, email and code. We can fine-tune them on examples from your team.
 
-One agent for documents and code, on BirdCloud or your own servers. Ask BirdAgent to add an Excel formula. It reopens the workbook to check the change.
+Bird 35 · 35B · Compare quotes and calculate differences.
 
-[Try Bird →]  ·  Our energy philosophy → (/en/energy)
+Bird 4 · 4B · Extract an amount or rewrite an email.
 
-Drawing: the sun, the wind and water linked to Bird, the blue dot (the one of the Energy page). Caption: “Light, Bird
-goes to the energy, rather than the other way round.”
+### Bird Agent
 
-(3 December 2026, the founder’s request: “Bringing needs closer to available energy, that is Bird” becomes the home
-headline, with its drawing; “Light. Installed wherever you want.” becomes the subtitle. The replayed exchange leaves the
-hero for the next section.)
+Ask Bird Agent to add an Excel formula. It reopens the workbook to verify the change.
 
-### Home — “Bird at work” (EN)
+BirdCloud hosts and manages Bird Agent for you. There’s nothing to install.
 
-## Small model, *real* work.
+Run the same engine with a Bird model or another compatible model.
 
-An email to write, a meeting to move: Bird drafts it, you read it over, you send it. And every answer shows what it
-cost.  ·  Where to install Bird → · Learn with Bird Academy →
-
-(December 2026 UX pass: the brand message is the hero itself; the “On your premises…” paragraph and the webinar link
-left the hero, the “Install Bird wherever you want” section follows right below.)
-
-(The three proof points left the hero in December 2026: their figures stay in the Frugality section right after.)
-
-### Home — “Install Bird wherever you want” (EN)
-
-Eyebrow: Freedom to install
-
-## You choose *where to install* Bird.
-
-The same BirdAgent engine runs on BirdCloud and on your own infrastructure. The tools available depend on your setup.
-
-- **BirdAgent on BirdCloud**. BirdCloud hosts and manages BirdAgent for you. There’s nothing to install. With the Workshop enabled, you can ask BirdAgent to test your code in a browser.
-- **BirdAgent on your servers**. Install the Python command-line client. Choose a model already served by vLLM or Ollama through an OpenAI-compatible API. Create and edit local Word, Excel and PowerPoint files.
+The Python command-line client connects to vLLM, Ollama or an OpenAI-compatible server. It creates and edits local Word, Excel and PowerPoint files. The compact client does not include the Workshop or the agent’s browser.
 
 ### BirdCloud pricing
 
-You’ll be able to choose a per-account plan or pay as you go, depending on your budget.
+Plans in development. Indicative prices per account include French VAT. Models subject to confirmation. No payment on this page.
 
-Your monthly price stays the same. Usage depends on your model and task, whether you’re drafting 5 short emails or summarising a 30-page report.
+We can fine-tune Bird 35 or Bird 4 on examples from your team so it learns your terminology and document structure.
 
-### Optional BirdModel for businesses
+Dedicated instance from €8 per hour excluding VAT. Fine-tuning is quoted separately.
 
-We can retrain our flagship model on your business examples to match your documents and terminology. Dedicated instance from €8 per hour excluding VAT. Customisation is quoted separately.
+### Energy per response
 
-The local client connects only to the server you choose. The compact command-line client does not include the Workshop or the agent’s browser.
-Talk about your setup → (when the form or email link is available)
+We study how much electricity our models use for the same task. Bird estimates energy per response. Hardware and server load affect the estimate.
 
 ## Mission et ton — refonte éditoriale (décembre 2026) / Mission and tone — editorial redesign (December 2026)
 

@@ -48,28 +48,51 @@ async function check(browser, lang, width, colorScheme) {
   await page.route(url, route => route.fulfill(reply));
   page.setDefaultTimeout(5000);
   await page.goto(view);
-  assert.match(await page.locator(".lede").first().innerText(),
-    en ? /documents and code.*reopens the workbook/ : /documents et votre code.*rouvre le classeur/);
+  assert.equal(await page.locator("h1").innerText(), en ? "Bird 35 and Bird 4" : "Bird 35 et Bird 4");
+  assert.match(await page.locator(".lede").first().innerText(), en ? /documents.*code.*fine-tune/ : /documents.*code.*exemples/);
+  assert.deepEqual(await page.locator(".model-guide dt").allTextContents(), ["Bird 35 35B", "Bird 4 4B"]);
+  assert.equal(await page.locator("#demo-h").innerText(), "Bird Agent");
+  assert.match(await page.locator(".demo-home .section-sub").innerText(),
+    en ? /Excel.*reopens the workbook/ : /Excel.*rouvre le classeur/);
+  const sample = page.locator(".budget");
+  assert.match(await page.locator(".sc-card-h code").innerText(), /=B2\/\$B\$5/);
+  assert.deepEqual(await sample.locator("tbody tr").evaluateAll(rows => rows.map(row =>
+    [...row.cells].slice(1).map(cell => Number(cell.textContent.replace(/\D/g, ""))))),
+    [[400, 50], [240, 30], [160, 20], [800, 100]]);
   if (shots && (width === 360 || width === 1280)) {
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({path: path.join(shots, "hero-" + tag + ".png")});
   }
+  const open = async item => {
+    if (mobile) await item.tap();
+    else { await item.focus(); await page.keyboard.press("Enter"); }
+  };
+  const paths = page.locator(".where-list");
+  assert.equal(await paths.locator("li").count(), 2);
+  const [cloud, local] = await paths.locator("li").allInnerTexts();
+  assert.match(cloud, en ? /BirdCloud hosts and manages Bird Agent.*nothing to install/ : /BirdCloud héberge et gère Bird Agent.*sans installation/);
+  assert.match(local, en ? /same engine.*another compatible model/ : /même moteur.*autre modèle compatible/);
+  const setup = page.locator(".demo-home summary");
+  assert.ok(await page.locator(".where-foot").isHidden());
+  await open(setup);
+  const installation = await page.locator(".where-foot").innerText();
+  assert.match(installation, /Python[\s\S]*vLLM[\s\S]*Ollama[\s\S]*OpenAI/);
+  assert.match(installation, en ? /local Word, Excel and PowerPoint/ : /Word, Excel et PowerPoint locaux/);
+  assert.match(installation, en ? /does not include the Workshop or the agent’s browser/ : /n’inclut ni l’Atelier ni le navigateur/);
+  await open(setup);
   const shortcut = page.locator('.about-links a[href="' + anchor + '"]');
   if (mobile) await shortcut.tap();
   else { await shortcut.focus(); await page.keyboard.press("Enter"); }
   await panel.waitFor();
   await page.evaluate(() => document.fonts.ready);
-  const paths = page.locator(".where-list");
-  assert.equal(await paths.locator("li").count(), 2);
-  assert.match(await page.locator(".where .section-head").innerText(),
-    en ? /same BirdAgent engine runs on BirdCloud/ : /même moteur BirdAgent fonctionne dans BirdCloud/);
-  const [cloud, local] = await paths.locator("li").allInnerTexts();
-  assert.match(cloud, en ? /BirdCloud hosts and manages BirdAgent/ : /BirdCloud héberge et gère BirdAgent/);
-  assert.match(local, /BirdAgent[\s\S]*Python[\s\S]*vLLM[\s\S]*Ollama[\s\S]*OpenAI/);
-  assert.match(local, en ? /local Word, Excel and PowerPoint/ : /Word, Excel et PowerPoint locaux/);
-  assert.match(await page.locator(".where-foot").innerText(),
-    en ? /does not include the Workshop or the agent’s browser/ : /n’inclut ni l’Atelier ni le navigateur/);
-  assert.match(await page.locator(".cloud-option").innerText(), /BirdModel/);
+  assert.match(await page.locator("#where-h").innerText(), /BirdCloud/);
+  const tuning = page.locator(".cloud-option summary");
+  await open(tuning);
+  const business = await page.locator(".cloud-option").innerText();
+  assert.match(business, /Bird 35.*Bird 4/);
+  assert.match(business, /fine-tun/i);
+  assert.match(business, en ? /€8 per hour excluding VAT/ : /8\s*€ HT par heure/);
+  await open(tuning);
   assert.equal(new URL(page.url()).hash, anchor);
   assert.equal(await fallback.isVisible(), false);
   const picker = panel.locator("#cloud-plan");
@@ -165,6 +188,18 @@ async function check(browser, lang, width, colorScheme) {
       assert.equal(await fallback.isVisible(), true);
       assert.doesNotMatch(await root.innerText(), /€/);
     }
+  }
+  if (width === 360 || width === 1280) {
+    for (const id of ["brief", "documents", "entreprises"]) {
+      const topic = page.locator("#" + id + " details.home-fold");
+      assert.ok(await topic.locator("h2").isHidden());
+      await page.goto(view + "#" + id);
+      await topic.locator("h2").waitFor({state: "visible"});
+      await open(topic.locator("summary"));
+      assert.ok(await topic.locator("h2").isHidden());
+    }
+    await page.reload();
+    await page.locator("#entreprises details[open] h2").waitFor({state: "visible"});
   }
   assert.deepEqual(errors, [], tag);
   await page.close();

@@ -493,6 +493,105 @@ def test_attachment_exposes_only_named_copy(model_server, tmp_path, capsys):
     assert "public-data-84" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("command", ["chat", "run"])
+def test_dry_run_shows_only_file_metadata_before_discovery(model_server, tmp_path, monkeypatch, capsys, command):
+    s = model_server
+    src = tmp_path / "ventes.csv"
+    src.write_bytes(b"private-data")
+    (tmp_path / "budget.xlsx").write_bytes(b"123")
+    (tmp_path / "other.txt").write_bytes(b"not attached")
+    monkeypatch.setattr(agent_cli, "_credential", lambda *_: pytest.fail("looked up a credential"))
+    monkeypatch.setattr(agent_cli.shutil, "copyfileobj", lambda *_: pytest.fail("read an attachment"))
+    monkeypatch.setattr(agent_cli.tempfile, "TemporaryDirectory", lambda **_: pytest.fail("created workspace"))
+    args = [command, *s.flags, "--dry-run", "--file", src.name, "--file", "budget.xlsx", "--output-dir", "result"]
+    assert agent_cli.main(args) == 0
+    out = capsys.readouterr().out
+    assert s.flags[1] in out and "(local)" in out and "discovery" in out
+    assert src.name in out and "12 bytes" in out and "budget.xlsx" in out and "3 bytes" in out
+    assert tmp_path.name in out and "15 bytes" in out and "result" in out
+    assert "private-data" not in out and "other.txt" not in out
+    assert not s.calls and not (tmp_path / "result").exists()
+
+
+def test_dry_run_remote_hides_prompt_and_api_path(monkeypatch, capsys):
+    monkeypatch.setattr(agent_cli.httpx, "Client", lambda **_: pytest.fail("created HTTP client"))
+    args = ["run", "--dry-run", "--model", "tiny", "--base-url", "https://example.test/tenant-secret",
+            "my-private-prompt"]
+    assert agent_cli.main(args) == 0
+    out = capsys.readouterr().out
+    assert "(remote)" in out and "https://example.test" in out and "tiny" in out
+    assert "tenant-secret" not in out and "my-private-prompt" not in out
+    assert agent_cli.main([*args, "--local-only"]) == 1
+    assert agent_cli.main(["chat", "--dry-run", "--provider", "ollama", "--model", "tiny:cloud"]) == 1
+
+
+def test_dry_run_shows_symlink_target_and_alias_only_locally(model_server, tmp_path, capsys):
+    s = model_server
+    src = tmp_path / "source-private.txt"
+    src.write_bytes(b"ABCD")
+    link = tmp_path / "public.txt"
+    try:
+        link.symlink_to(src)
+    except OSError:
+        pytest.skip("Symlinks not supported here")
+    args = ["run", *s.flags, "--file", link.name]
+    assert agent_cli.main([*args, "--dry-run", "-"]) == 0
+    out = capsys.readouterr().out
+    assert link.name in out and src.name in out and "4 bytes" in out and not s.calls
+    s.replies += [(200, answer(tool="read_file", args={"path": link.name})), (200, answer("ABCD"))]
+    assert agent_cli.main([*args, "Lis le fichier joint."]) == 0
+    transcript = json.dumps(s.calls[-1])
+    assert link.name in transcript and "ABCD" in transcript and src.name not in transcript
+
+
+def test_replaced_attachment_after_discovery_never_reaches_model(model_server, tmp_path, monkeypatch, capsys):
+    s = model_server
+    src, replacement = tmp_path / "report.txt", tmp_path / "private.txt"
+    src.write_bytes(b"public1")
+    replacement.write_bytes(b"private")
+    discover = agent_cli._models
+
+    def swap_file(client, base):
+        names = discover(client, base)
+        replacement.replace(src)
+        return names
+
+    monkeypatch.setattr(agent_cli, "_models", swap_file)
+    assert agent_cli.main(["run", *s.flags, "--file", src.name, "Read the file."]) == 1
+    assert "changed" in capsys.readouterr().err
+    assert s.calls == [("/v1/models", None, None)]
+    assert not (tmp_path / "bird_out").exists()
+
+
+def test_incomplete_copy_does_not_send_partial_data(model_server, tmp_path, monkeypatch, capsys):
+    s = model_server
+    (tmp_path / "report.txt").write_bytes(b"partial report")
+    monkeypatch.setattr(agent_cli.shutil, "copyfileobj", lambda src, dst: dst.write(src.read(3)))
+    assert agent_cli.main(["run", *s.flags, "--model", "tiny", "--file", "report.txt", "Read the file."]) == 1
+    assert "Incomplete" in capsys.readouterr().err and not s.calls
+
+
+def test_run_still_requires_a_message_outside_dry_run(model_server):
+    with pytest.raises(SystemExit) as exc:
+        agent_cli.main(["run", *model_server.flags])
+    assert exc.value.code == 2 and not model_server.calls
+
+
+@pytest.mark.parametrize("dry", [True, False])
+def test_invalid_attachments_rejected_before_discovery(model_server, tmp_path, dry):
+    s = model_server
+    (tmp_path / "out").mkdir()
+    for path in ["a.txt", "out/a.txt", "a.unknown"]:
+        (tmp_path / path).write_bytes(b"x")
+    with (tmp_path / "large.txt").open("wb") as fd:
+        fd.truncate(agent_cli.Config.max_file_bytes + 1)
+    for extra in [["--file", "missing.txt"], ["--file", "out"], ["--file", "large.txt"],
+                  ["--file", "a.txt", "--file", "out/a.txt"], ["--file", "a.unknown"]]:
+        args = ["run", *s.flags, *extra, "Lis le fichier."]
+        assert agent_cli.main(args + (["--dry-run"] if dry else [])) == 1
+        assert not s.calls
+
+
 def test_export_never_overwrites(tmp_path):
     src = tmp_path / "bird_out"
     src.mkdir()

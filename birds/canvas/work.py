@@ -505,6 +505,42 @@ def error_signature(text: str, command: str = "") -> str:
     return _digest(" ".join(str(command or "").split()) + "\n" + _NOISE.sub("#", tail.lower()))
 
 
+# Many test runners put the identity of the failing check BEFORE a long traceback or timing summary.
+# Only keep a short digest alongside the existing excerpt, never another copy of project output.
+_FAILED_CHECK = re.compile(r"^(?:not ok\s+\d+\s*-\s*|FAILED\s+|FAIL(?:ED)?[: ]\s*|✖\s+)(.+)", re.IGNORECASE)
+
+
+def failed_checks(out: str, err: str) -> str:
+    names = set()
+    for stream in (out, err):
+        for line in stream[:65536].splitlines():
+            match = _FAILED_CHECK.match(line.strip()[:500])
+            if match:
+                name = match[1].split(" # time=")[0]
+                names.add(_NOISE.sub("#", name.lower()))
+    return _digest("\n".join(sorted(names))) if names else ""
+
+
+def command_failure_count(errors: dict, receipt: dict, args: dict) -> int:
+    """Track unresolved checks across revisions. An unrelated success or a cosmetic edit clears nothing."""
+    command, directory = str(args.get("command") or "").strip(), args.get("directory") or ""
+    if (args.get("background") or not command or receipt.get("complete") is not True
+            or receipt.get("command") != command or (receipt.get("directory") or "") != directory):
+        return 0
+    scope = _digest(json.dumps([directory, command])) + ":"
+    if receipt.get("ok"):
+        if not receipt.get("unverified"):
+            for key in list(errors):
+                if key.startswith(scope):
+                    del errors[key]
+        return 0
+    evidence = [receipt.get("exit"), bool(receipt.get("timed_out")), receipt.get("failed_checks"),
+                error_signature(receipt.get("error") or "")]
+    key = scope + _digest(json.dumps(evidence))
+    errors[key] = errors.get(key, 0) + 1
+    return errors[key]
+
+
 # Exit status 1 of a command that ANSWERS with it (qwen-code v1.0.0-preview ``tools/shell-exit-status.ts``,
 # Apache-2.0: EXPECTED_EXIT_ONE; « exit codes >= 2 stay errors »). Before 11/12/2026 a `grep -n foo index.html` with
 # no match marked the last run failed: the end gate ran the grep again or sent GATE_FAILED, and three of them ended
@@ -999,7 +1035,7 @@ class Loop:
             gen, queue, pre_notes = 0, [], []
             mem = {}
         mem.setdefault("hist", [])  # [key, head, result digest]
-        mem.setdefault("errors", {})  # error signature -> count
+        mem.setdefault("errors", {})  # command, directory and unresolved failure signature -> count
         mem.setdefault("targets", [])
         mem.setdefault("idle", 0)
         mem.setdefault("nudged", False)
@@ -1309,6 +1345,8 @@ class Loop:
                     # step's boundary as their own words (kimi-code steer); the work goes on with it
                     messages.append({"role": "user", "content": said})
                     mem["steers"] = [*mem["steers"], said][-STEER_MAX:]
+                    # Re-evaluate the person's new objective. Keep permissions, budgets and revision history.
+                    mem["errors"], mem["fail_seen"] = {}, []
                     mem["idle"], mem["nudged"], mem["gates"], mem["todo_told"] = 0, False, 0, False
                     mem["conts"], mem["partial"] = 0, ""
                     unproven_page = repeated_call = None
@@ -1633,6 +1671,16 @@ class Loop:
                     mem["tool_errors"] = {k: v for k, v in mem["tool_errors"].items() if not k.startswith(name + ":")}
                     mem["error_heads"] = {k: v for k, v in mem["error_heads"].items() if not k.startswith(name + ":")}
                 digest = _digest(result)
+                failures = 0
+                if name == "project_run" and not step.error:
+                    last = self.project.get("last_run") or {}
+                    failures = command_failure_count(mem["errors"], last, args)
+                    if failures and failures == policy.same_error - 1:
+                        result += ("\n[This command timed out again. Narrow the check or inspect the stalled operation "
+                                   "before retrying.]" if last.get("timed_out") else
+                                   "\n[The same check is still failing. Inspect the failing assertion and the relevant "
+                                   "source, then try a different correction. Keep the requested behavior and original "
+                                   "test intact. Re-run the check after the change.]")
                 if grade is not None:
                     result += REPEAT_NOTES[grade].format(n=len(same) + 1)
                 if redo >= REDO_AT[0] and not step.error:
@@ -1701,12 +1749,8 @@ class Loop:
                     mem["todo_at"] = gen
                     if hooks.on_plan:
                         hooks.on_plan(todo_plan(self.project.get("todos") or [], lang))
-                last = self.project.get("last_run") or {}
-                if name == "project_run" and not step.error and not last.get("ok"):
-                    sig = error_signature(last.get("error") or "", str(last.get("command") or ""))
-                    mem["errors"][sig] = mem["errors"].get(sig, 0) + 1
-                    if mem["errors"][sig] >= policy.same_error:
-                        return finish("stuck", wrap_up("stuck", n=mem["errors"][sig]))
+                if failures and failures >= policy.same_error and not mem["steer_pending"] and not (box and box.waiting()):
+                    return finish("stuck", wrap_up("stuck", n=failures))
                 if flip >= FLIP_AT[2]:
                     # the fifth return to one state: nothing the model sends moves the work any more
                     return finish("no_progress", wrap_up("no_progress"))

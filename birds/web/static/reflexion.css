@@ -239,6 +239,9 @@
 }
 .rf-track::before {content:""; position:absolute; inset:50% 16px auto; border-top:1px solid var(--line)}
 .rf-track .rf-bird {width:23px; height:23px}
+/* The reduced-motion rule gives every element a short duration. Never transition visibility
+   between the released thumb and the mark it covers. */
+.rf-stops > span {transition-property:none}
 .rf-stops [data-state="current"] {visibility:hidden}
 .rf-thumb {
   position:absolute; top:6px; left:calc((100% - 36px) * var(--stop)); pointer-events:none; transition:none;

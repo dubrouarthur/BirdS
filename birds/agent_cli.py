@@ -6,9 +6,10 @@ import json
 import os
 import re
 import shutil
+import stat
 import sys
 import tempfile
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import httpx
@@ -164,23 +165,69 @@ class _ChatClient(CompletionsClient):
                                 _chars=chatroute.chars(body), _convert=lambda: _Reply(self.model), **kw)
 
 
-def _attachments(paths: list[Path], cfg: Config) -> str:
-    """Only these copies appear in the model's temporary workspace, never the source directories."""
+@dataclass(frozen=True)
+class _Attachment:
+    name: str
+    source: Path
+    info: os.stat_result
+
+    def check(self, current: os.stat_result) -> None:
+        if (not os.path.samestat(self.info, current) or current.st_size != self.info.st_size
+                or current.st_mtime_ns != self.info.st_mtime_ns):
+            raise CliError("An attachment changed during preparation. Check the files and try again.")
+
+
+def _manifest(paths: list[Path]) -> list[_Attachment]:
+    """Metadata only. Reject invalid inputs before credentials, discovery or inference."""
     from birds.harness.tools.files import READERS, TEXT_SUFFIXES
 
-    names = []
+    files = []
+    names = set()
     for path in paths:
-        if not path.is_file() or path.stat().st_size > cfg.max_file_bytes:
-            raise CliError(f"Provide regular files up to {cfg.max_file_bytes} bytes each.")
+        try:
+            source = path.resolve(strict=True)
+            info = source.stat()
+        except (OSError, RuntimeError):
+            raise CliError("Check attachment paths and permissions.") from None
+        if not stat.S_ISREG(info.st_mode) or info.st_size > Config.max_file_bytes:
+            raise CliError(f"Provide regular files up to {Config.max_file_bytes} bytes each.")
         if path.suffix.lower() not in set(READERS) | TEXT_SUFFIXES or not path.name.isprintable():
             raise CliError("Unsupported attachment. Use a text, PDF or Office file.")
-        target = cfg.workspace / path.name
+        key = os.path.normcase(path.name)
+        if key in names:
+            raise CliError("Use distinct file names for the attachments.")
+        names.add(key)
+        files.append(_Attachment(path.name, source, info))
+    return files
+
+
+def _preview(files: list[_Attachment], model: str | None, output: Path) -> None:
+    print("Model ·", model or "automatic (discovery skipped)")
+    print(f"Attachments · {len(files)} · {sum(f.info.st_size for f in files)} bytes")
+    for f in files:
+        print(f"  {f.name!r} · {f.info.st_size} bytes · {str(f.source)!r}")
+    print(f"Output directory (if needed) · {os.path.abspath(output)!r}")
+    if files:
+        print("A live run can share file names and extracted content with the model server.")
+    print("Dry run only. No model request, file content read or output created.")
+
+
+def _attachments(files: list[_Attachment], workspace: Path) -> str:
+    """Only these copies appear in the model's temporary workspace, never the source directories."""
+    names = []
+    for f in files:
+        target = workspace / f.name
         try:
-            with path.open("rb") as source, target.open("xb") as dest:
+            f.check(f.source.stat())
+            with f.source.open("rb") as source, target.open("xb") as dest:
+                f.check(os.fstat(source.fileno()))
                 shutil.copyfileobj(source, dest)
+                f.check(os.fstat(source.fileno()))
+                if dest.tell() != f.info.st_size:
+                    raise CliError("Incomplete attachment copy. Check the file and try again.")
         except FileExistsError:
             raise CliError("Use distinct file names for the attachments.") from None
-        names.append(path.name)
+        names.append(f.name)
     return "\n\nAttachments: " + json.dumps(names, ensure_ascii=False) if names else ""
 
 
@@ -236,7 +283,7 @@ def _failed_edits(steps) -> bool:
     return bool(failed)
 
 
-def _session(args, llm: _ChatClient, workspace: Path) -> int:
+def _session(args, llm: _ChatClient, workspace: Path, files: list[_Attachment]) -> int:
     from birds.harness import Agent, deliveries, history
     from birds.harness.agent import detect_lang
     from birds.harness.template import TemplateTokenizer
@@ -246,7 +293,7 @@ def _session(args, llm: _ChatClient, workspace: Path) -> int:
                  agent_first=not args.text_only, compact_office=not args.text_only,
                  search_default="none", widgets=False, router="regex", prefill_chart=False,
                  audit_file=None, context_tokens=llm.context_limit, max_tokens=args.max_tokens)
-    attachment = _attachments(args.file, cfg)
+    attachment = _attachments(files, workspace)
     tok = models.ModelTemplate(TemplateTokenizer(), llm.model_spec)
     conversation = []
     status = 0
@@ -323,15 +370,23 @@ def _run(args) -> int:
         raise CliError("--local-only requires a loopback model server.")
     if args.command == "doctor" and args.check_tools and not local:
         raise CliError("The optional tool check runs on localhost only.")
-    key = _credential(base, args.key_env)
-    if args.command == "doctor":
-        # A reverse proxy's path can contain confidential tenant information.
-        route = "local" if local else "remote"
-        print(f"Model server ({route}) · {url.scheme}://{url.netloc.decode('ascii')}")
-        print("Authentication · bearer key" if key else "Authentication · none")
     model, context = getattr(args, "model", None), 0
     if model is not None and (not model.isprintable() or not model.strip()):
         raise CliError("Provide a model identifier.")
+    dry_run = getattr(args, "dry_run", False)
+    files = _manifest(args.file) if getattr(args, "file", None) else []
+    if args.command == "doctor" or dry_run:
+        # A reverse proxy's path can contain confidential tenant information.
+        route = "local" if local else "remote"
+        print(f"Model server ({route}) · {url.scheme}://{url.netloc.decode('ascii')}")
+    if dry_run:
+        if model:
+            _check_local_model(base, model)
+        _preview(files, model, args.output_dir)
+        return 0
+    key = _credential(base, args.key_env)
+    if args.command == "doctor":
+        print("Authentication · bearer key" if key else "Authentication · none")
     if not model or args.command == "doctor":
         with httpx.Client(trust_env=False, follow_redirects=False,
                           headers={"Authorization": f"Bearer {key}"} if key else {}) as client:
@@ -357,7 +412,7 @@ def _run(args) -> int:
     _check_local_model(base, model)
     llm = _ChatClient(base, model, key, args.context or context)
     with llm.http, tempfile.TemporaryDirectory(prefix="bird-agent-") as directory:
-        return _session(args, llm, Path(directory).resolve())
+        return _session(args, llm, Path(directory).resolve(), files)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -382,14 +437,18 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--check-tools", action="store_true", help="Request a single synthetic tool call on localhost")
         else:
             p.add_argument("--file", type=Path, action="append", default=[], help="Attach a local file (repeatable)")
+            p.add_argument("--dry-run", action="store_true",
+                           help="Preview the server and file metadata offline without sending anything")
             p.add_argument("--output-dir", type=Path, default=Path("bird_out"))
             p.add_argument("--text-only", action="store_true", help="Do not offer tools")
             p.add_argument("--context", type=int, help="Model context window in tokens")
             p.add_argument("--max-tokens", type=int, default=1024, help="Output budget per generation")
             if name == "run":
-                p.add_argument("message", help="Question, or - to read standard input")
+                p.add_argument("message", nargs="?", help="Question or - for stdin (optional with --dry-run)")
     args = parser.parse_args(argv)
     if args.command in ("run", "chat"):
+        if args.command == "run" and not args.dry_run and args.message is None:
+            parser.error("Provide a question or - to read standard input.")
         if args.max_tokens <= 0 or (args.context is not None and args.context <= 0):
             parser.error("Token budgets must be positive.")
         if args.file and args.text_only:

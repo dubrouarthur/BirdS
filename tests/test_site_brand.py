@@ -88,7 +88,17 @@ def test_no_per_request_energy_figures(page):
 @pytest.mark.parametrize("page", ["empreinte.html", "en/footprint.html", "index.html", "en/index.html"])
 def test_frugality_is_said_without_figures(page):
     html = text(SITE / page)
-    assert ("consomme moins d’énergie" if "en/" not in page else "uses less energy") in html
+    fr = "en/" not in page
+    comparison = "consomme moins d’énergie" if fr else "uses less energy"
+    if page.endswith("index.html"):
+        # The models page describes research and estimates without claiming a measured gain.
+        assert comparison not in html
+        rse = re.search(r'<section class="rse on-dark" id="rse".*?</section>', html, re.S).group(0)
+        assert ("consommation électrique" if fr else "electricity") in rse
+        assert ("estime l’énergie utilisée par réponse" if fr else "estimates energy per response") in rse
+        assert ("charge du serveur" if fr else "server load") in rse
+    else:
+        assert comparison in html
     charts = re.findall(r'<ul class="bars rse-bars".*?</ul>', html, re.S)
     assert len(charts) <= 1 and all("400" in c for c in charts)  # the only bar chart left is the size one
     for img in re.findall(r'src="/assets/img/([^"]+)"', html):
@@ -105,17 +115,18 @@ def test_contact_address_is_not_invented():
 @pytest.mark.parametrize(
     ("page", "words"),
     [
-        ("index.html", ["Léger", "petits modèles", "vrais", "usages", "légèreté", "où vous voulez", "Conçu en France",
-                        "sources d’énergie variées"]),
-        ("en/index.html", ["Light", "small models", "real", "work", "lightness", "wherever you want",
-                           "Designed in France", "varied energy sources"]),
+        ("index.html", ["Conçus en France", "documents", "code", "vos exemples", "devis", "e-mail"]),
+        ("en/index.html", ["Designed in France", "documents", "code", "examples", "quotes", "email"]),
     ],
-)  # fmt: skip
-def test_home_puts_lightness_freedom_and_france_first(page, words):
+)
+def test_home_introduces_the_models_then_agent_and_hosting(page, words):
     html = text(SITE / page)
     hero = html[html.index('class="hero"') : html.index("</section>", html.index('class="hero"'))]
     for w in words:
         assert w in hero, w
+    assert re.findall(r"<dt>Bird (\d+) <span>(\d+B)</span></dt>", hero) == [("35", "35B"), ("4", "4B")]
+    assert html.index('id="hero-h"') < html.index('id="demo-h">Bird Agent</h2>') < html.index('id="where-h"')
+    assert "BirdCloud" in re.search(r'<h2 class="h2" id="where-h">(.*?)</h2>', html).group(1)
     assert html.index('id="installer"' if page == "index.html" else 'id="install"') < html.index('id="rse"')
 
 

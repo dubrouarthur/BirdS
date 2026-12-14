@@ -447,7 +447,7 @@ def _harvest(store: EngineStore, session: dict, turn: Turn, before: int, *,
 def _revision_images(session, turn, step, files, ws):
     """Sample only the newly committed Office copy. Never recover a stale page from session history."""
     from birds.harness import deckcode
-    from birds.web import delivery_previews
+    from birds.web import delivery_previews, office_delivery
 
     from .session import GRACE
 
@@ -469,7 +469,8 @@ def _revision_images(session, turn, step, files, ws):
         pages = preview.get("slides") or preview.get("pages") or []
         if len(pages) != preview["total"]:
             return []
-        step.info.update(preview=preview, preview_fkey=saved["fkey"])
+        proof = office_delivery.preview_digest(step.tool, raw, step.info["office"], preview)
+        step.info.update(preview=preview, preview_fkey=saved["fkey"], preview_digest=proof)
         keys = [p["img"] if "img" in p else p["shapes"][0]["img"] for p in pages]
         data = [base64.b64decode(preview["media"][key], validate=True) for key in keys]
         # A requested page is a review target, not proof that it was changed.

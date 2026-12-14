@@ -53,7 +53,8 @@ def test_generic_change_after_launch_uses_the_dedicated_key_probe(target):
     # Do not replace an explicit assertion about a specific outcome with mere movement.
     concrete = preview.flow_checks({"steps": steps, "appears": "Level 2"})
     assert concrete[1]["expect"] == {"text": "Level 2"}
-    assert preview.flow_status(receipt(after={**MOVED, "text_changed": True}), concrete) == "passed"
+    assert preview.flow_status(receipt(after={**MOVED, "text_changed": True}), concrete) == "inconclusive"
+    assert preview.flow_status(receipt(after={**MOVED, "text_changed": True, "last_step": True}), concrete) == "passed"
 
 
 @pytest.mark.parametrize(("target", "expect", "count"), [
@@ -87,6 +88,8 @@ def test_menu_change_is_not_evidence_for_a_second_game_control(start, expect, ac
     assert not preview.verified_after(payload, checks)
     assert "control" not in info and "Gauche" not in block["text"]
     concrete = preview.flow_checks({"steps": steps, "appears": "Checkpoint 2"})
+    assert preview.flow_status(rows, concrete) == "inconclusive"
+    rows[1]["facts"].update(last_step=True, mobile=True)
     assert preview.flow_status(rows, concrete) == "passed"
     assert preview.flow_status(receipt(), concrete) == "inconclusive"
     rows[1]["pass"] = False
@@ -147,6 +150,54 @@ def test_saved_page_replay_keeps_only_the_typed_facts_needed_for_pixel_evidence(
 
 
 CHROME = os.getenv("BIRD_TEST_CHROMIUM", "/usr/bin/chromium")
+
+
+@pytest.mark.parametrize(("last", "mobile", "expected"), [
+    (None, None, "inconclusive"), (False, None, "failed"), (1, True, "inconclusive"),
+    (True, 1, "unverified"), (True, False, "failed"), (True, None, "unverified"), (True, True, "passed"),
+])
+def test_submission_proof_survives_only_with_typed_receipts_on_both_devices(last, mobile, expected):
+    steps = [{"do": "click", "target": "Open"}, {"do": "click", "target": "Save"}]
+    checks = preview.flow_checks({"steps": steps, "appears": "Saved"})
+    facts = {**MOVED, "text_changed": True, "last_step": last, "mobile": mobile}
+    payload = {**GOOD, "accept": receipt(after=facts)}
+    for raw in (facts, pagecheck._flow_facts(facts)):
+        payload["accept"][1]["facts"] = raw
+        block, = preview._observations(payload, False, 0, 1, flow=checks)
+        info = json.loads(block["text"])
+        assert info["flow"] == expected
+        assert (info["touch_360"] == "passed") is (expected == "passed")
+        assert preview.verified_after(payload, checks) is (expected == "passed")
+    for fault in ({"timed_out": True}, {"widths": {**GOOD["widths"], "360": {"rendered": False}}},
+                  {"accept": list(reversed(payload["accept"]))}):
+        broken = {**payload, **fault}
+        block, = preview._observations(broken, False, 0, 1, flow=checks)
+        assert json.loads(block["text"])["touch_360"] != "passed"
+        assert not preview.verified_after(broken, checks)
+
+
+@pytest.mark.skipif(not NODE or not PW or not Path(CHROME).is_file(),
+                    reason="requested with BIRD_PLAYWRIGHT and local Chromium")
+def test_real_draft_early_echo_cannot_clear_submission_until_same_flow_is_fixed(tmp_path):
+    source = _replace(SOURCE, NODE, CHECKER).replace(
+        'env = {"PATH":', 'env = {"BIRD_CHROMIUM": ' + repr(CHROME) + ', "BIRD_PLAYWRIGHT": ' + repr(PW) + ', "PATH":')
+    flow = {"steps": [{"do": "type", "target": "Tâche", "text": "Bird 4826"},
+                      {"do": "click", "target": "Ajouter"}], "appears": "Bird 4826"}
+    repairs = preview.Repairs()
+    for fixed in (False, True):
+        handler = 'onclick="save()"' if fixed else 'oninput="save()"'
+        html = (f'<!doctype html><input placeholder="Tâche" {"" if fixed else handler}>'
+                f'<button {handler if fixed else ""}>Ajouter</button><output></output>'
+                '<script>function save(){document.querySelector("output").textContent='
+                'document.querySelector("input").value}</script>')
+        (tmp_path / "index.html").write_text(html, encoding="utf-8")
+        reply, = _run(tmp_path, [_call(flow=flow)], source=source)
+        info = json.loads(reply["result"]["content"][0]["text"])
+        assert "Bird 4826" not in str(reply)
+        assert info["flow"] == ("passed" if fixed else "failed"), info
+        assert info["touch_360"] == ("passed" if fixed else "unverified")
+        repairs.observe({"html": html}, {}, preview.flow_checks(flow), info)
+        assert bool(repairs.pending) is not fixed
 
 
 @pytest.mark.skipif(not NODE or not PW or not Path(CHROME).is_file(),

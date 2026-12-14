@@ -20,8 +20,9 @@ PAGES = {
 
 def block(page: str) -> str:
     s = (SITE / page).read_text(encoding="utf-8")
-    m = re.findall(r'<section class="section biz on-dark" id="entreprises".*?</section>', s, re.S)
+    m = re.findall(r'<section class="section biz" id="entreprises".*?</section>', s, re.S)
     assert len(m) == 1, page
+    assert '<details class="home-fold wrap"><summary>' in m[0]
     return m[0]
 
 
