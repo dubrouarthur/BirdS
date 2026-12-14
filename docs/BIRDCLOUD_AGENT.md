@@ -94,6 +94,10 @@ Un **test ciblé** couvre le comportement central sur un cas reproductible. **Pa
 | `97423b36` | L’agent reçoit les écarts de mise en forme avant de terminer son travail dans PowerPoint. | Qwen Code local, réponses simulées. Une seule carte finale pour deux corrections successives. |
 | `a788c41b` | Le lecteur PDF prévient quand des valeurs peuvent manquer sur une page de formulaire. | Lecture par page, sans modification de champ. |
 | `7a9ec454` | Le chat conserve un parcours web en échec au message suivant, même si le modèle change de test. | [Essais et limites](measures/birdcloud-2026-12-14.md#corrections-sur-plusieurs-tours). Six scénarios enregistrés au maximum par projet. |
+| `0edcfbbd` | [Rendus Excel et PowerPoint](measures/birdcloud-2026-12-14.md#graphiques-à-petites-valeurs) avec grands totaux, longues légendes et petites parts. | Contrôle dans LibreOffice, à confirmer dans Office. |
+| `671e8f20` et `04a0e7ae` | L’Atelier rejoue le clic de la page secondaire sur la version enregistrée. Un délai dépassé conserve les erreurs déjà constatées. | Chromium local et modèle simulé, une page secondaire au plus. |
+| `223a54ad` | Les suggestions non mesurées ne font plus disparaître la consommation de la réponse. | [Reprise du relevé](measures/birdcloud-2026-12-14.md#crédits-dans-la-console) sur PostgreSQL jetable. |
+| `b63a6c99` et `0156d354` | [Une consommation mensuelle](#lire-le-suivi-mensuel) dans le chat et un budget par offre dans l’administration. | Forfaits fictifs. Cas tardif, incomplet et changement de compte contrôlés. |
 
 ### P0 · Fiabilité du travail livré
 
@@ -102,7 +106,7 @@ Un **test ciblé** couvre le comportement central sur un cas reproductible. **Pa
 | 01 · Reprendre après l’échec du modèle | **Test ciblé** | Testé en CLI. Un fichier Office validé avant une erreur de synthèse reste disponible. |
 | 02 · Distinguer une modification refusée | **Test ciblé** | Testé sur lots Office. Renvoyer l’échec résiduel et préserver les autres fichiers. |
 | 03 · Vérifier chaque action dans Chromium | **Test ciblé** | Chromium rejette une confirmation apparue dès la saisie et accepte celle du dernier clic, même après une attente finale. Rejouer les saisies et clics admissibles sur écran tactile à 360 px. Un contrôle absent reste à vérifier. |
-| 04 · Corriger puis retester | **Test ciblé** | Dans le [chat web](../tests/test_code_path.py), changer le scénario après un échec ne valide plus la correction. Qwen Code reçoit aussi le détail des styles manquants dans la copie PowerPoint. Tests avec réponses simulées. |
+| 04 · Corriger puis retester | **Test ciblé** | Dans le [chat web](../tests/test_code_path.py), changer le scénario après un échec ne valide plus la correction. Qwen Code reçoit aussi le détail des styles manquants dans la copie PowerPoint. Tests avec réponses simulées. L’Atelier distingue l’accueil et la page du panier sur la version enregistrée. |
 | 05 · Afficher la bonne révision du site | **Test ciblé** | [Aperçu et ZIP](../tests/e2e/code_refresh.spec.js) contrôlés dans Chromium à 360 et 1 280 px. Après deux rechargements, une édition manuelle et une suppression, la carte courante livre la dernière version, les cartes historiques gardent la leur. Le compteur fonctionne aussi depuis le ZIP extrait. |
 | 06 · Éviter les sauts de page | **Test ciblé** | Testé en ralentissant le chargement du compte et des raccourcis. Contrôler les largeurs intermédiaires. |
 | 07 · Préserver la saisie | **Test ciblé** | Quand une offre ou un modèle change, le sélecteur conserve le texte et la pièce jointe. L’utilisateur choisit à nouveau avant toute transmission. |
@@ -114,12 +118,12 @@ Un **test ciblé** couvre le comportement central sur un cas reproductible. **Pa
 
 | Travail | État | Preuve ou suite |
 |---|---|---|
-| 11 · Un compte, une consommation mensuelle | **Test ciblé** | [Barre mensuelle](../tests/e2e/monthly_badge.spec.js) dans le chat, détail à la demande. Contrôles sur compte fictif, actualisation après envoi, réponse pour un autre compte et déconnexion. Les estimations ne déclenchent aucun prélèvement. |
+| 11 · Un compte, une consommation mensuelle | **Test ciblé** | [Barre mensuelle](../tests/e2e/monthly_badge.spec.js) dans le chat, détail à la demande. Contrôles sur compte fictif, actualisation après envoi, réponse pour un autre compte et déconnexion. Les estimations ne déclenchent aucun prélèvement. Les [comptes](../tests/e2e/admin_subscriptions.spec.js) et les [offres](../tests/e2e/admin_plan_models.spec.js) suivent la même enveloppe. Un relevé tardif déclenche une seconde lecture. |
 | 12 · Vérifier les droits à chaque envoi | **Test ciblé** | [De l’offre au chat](../tests/test_catalogue_chat.py), le serveur relit le forfait, le modèle et la version de prix. Accès refusé si la sélection est périmée ou le budget épuisé. Identités et inférence simulées. |
 | 13 · Garder le tarif de départ | **Test ciblé** | Testé en PostgreSQL. Une hausse ne réévalue pas une requête en cours. |
-| 14 · Éviter les doubles décomptes | **Test ciblé** | Six écritures concurrentes, reconnexion à un flux et reçus cumulatifs. Le compteur accepte une reprise après interruption au moment de la confirmation et la compte une seule fois, même si l’accusé de réception se perd. |
+| 14 · Éviter les doubles décomptes | **Test ciblé** | Six écritures concurrentes, reconnexion à un flux et reçus cumulatifs. Le compteur accepte une reprise après interruption au moment de la confirmation et la compte une seule fois, même si l’accusé de réception se perd. Le [reçu des suggestions](../tests/test_usage_suggestions.py) reste distinct quand leur coût est inconnu. |
 | 15 · Compter les images | **Test ciblé** | Le compte affiche le nombre d’images et la part du forfait déjà comprise dans la consommation du mois. La console distingue création et retouche au mégapixel. Un montant inconnu reste signalé. |
-| 16 · Distinguer estimations et relevés | **Partiel** | Testé sur compteurs absents ou invalides. Rapprocher les sorties inconnues des relevés des fournisseurs. |
+| 16 · Distinguer estimations et relevés | **Partiel** | Testé sur compteurs absents ou invalides. Rapprocher les sorties inconnues des relevés des fournisseurs. La part mesurée reste visible si les suggestions ne sont pas chiffrées. |
 | 17 · Évaluer les coûts de l’Atelier | **À engager** | À mesurer. Durée, mémoire, stockage, trafic, attente, reprise et coût d’une tâche ratée par profil. |
 | 18 · Réserver avant une opération | **À engager** | À construire avant vente. Sérialiser les réservations concurrentes, plafonner la consommation et solder ou libérer les réservations abandonnées. |
 | 19 · Tester la clôture du mois | **Partiel** | Changement de mois UTC et aller-retour Free → Premium → Free contrôlés sous PostgreSQL. Restent le prorata, les avoirs, le renouvellement et la résiliation. |
@@ -146,10 +150,10 @@ Un **test ciblé** couvre le comportement central sur un cas reproductible. **Pa
 |---|---|---|
 | 31 · Propager une correction | **Test ciblé** | [Dossier sur trois tours](../tests/test_office_bench_turns.py). Le transport passe de 89 à 102 puis 96 k€. Fichiers Excel, Word et PowerPoint rouverts, total de 235 k€ et dépassement de 10 k€ repris dans le brouillon de courriel. Les six versions antérieures sont intactes. Modèle simulé, aucun envoi. |
 | 32 · Traduire sans redessiner | **Test ciblé** | [Présentation mixte](../tests/test_translate_deck_review.py) rouverte, notes et tableau traduits, position des objets et données du graphique conservées. Les éléments non traduits sont signalés. Pour SmartArt, seule la référence XML a été testée. |
-| 33 · Rendre le classeur calculable | **Partiel** | [Taux locaux](../tests/test_excel_scoped_names.py) et série du graphique recalculés après deux modifications. LibreOffice retrouve 70 puis 110. Vérifier Excel, les tableaux croisés et les feuilles masquées. |
-| 34 · Livrer une présentation éditable | **Partiel** | [Retouches successives](../tests/test_office_turn_cli.py) du fond et de la police, [photo masquée ou hors cadre](../tests/test_office_visual_revision.py), [contrastes et longues cellules](../tests/test_office_deck_layout.py). Contrôler les masques et les objets natifs dans PowerPoint. |
+| 33 · Rendre le classeur calculable | **Partiel** | [Taux locaux](../tests/test_excel_scoped_names.py) et série du graphique recalculés après deux modifications. LibreOffice retrouve 70 puis 110. Vérifier Excel, les tableaux croisés et les feuilles masquées. Le [rendu Calc](../tests/test_excel_native_charts.py) conserve les totaux et les 24 barres sur la page du graphique. |
+| 34 · Livrer une présentation éditable | **Partiel** | [Retouches successives](../tests/test_office_turn_cli.py) du fond et de la police, [photo masquée ou hors cadre](../tests/test_office_visual_revision.py), [contrastes et longues cellules](../tests/test_office_deck_layout.py). Contrôler les masques et les objets natifs dans PowerPoint. Les [graphiques en anneau](../tests/test_birddeck_chart_layout.py) gardent jusqu’à douze catégories distinctes. |
 | 35 · Réviser un PDF | **Partiel** | [Le lecteur PDF](../tests/test_pdf_form_read.py) distingue le texte d’une page de la présence de champs, y compris avec OCR. Modifier un champ dans une copie et vérifier les valeurs après réouverture reste à faire. |
-| 36 · Valider une application | **Partiel** | Le Runner local a reproduit la panne de la touche Entrée, avec un clic fonctionnel. Les deux passent après correction. Le jeu rejette les animations masquées. Confirmer dans l’Atelier partagé et privé, puis tester persistance et interruption réseau. |
+| 36 · Valider une application | **Partiel** | Le Runner local a reproduit la panne de la touche Entrée, avec un clic fonctionnel. Les deux passent après correction. Le jeu rejette les animations masquées. Confirmer dans l’Atelier partagé et privé, puis tester persistance et interruption réseau. Le [contrôle de la page secondaire](../tests/test_atelier_page_answer.py) bloque une conclusion positive si un clic échoue. |
 
 ### P1 · Choix des modèles et comparaison des agents
 
@@ -157,7 +161,7 @@ Un **test ciblé** couvre le comportement central sur un cas reproductible. **Pa
 |---|---|---|
 | 37 · Choisir le modèle au moindre coût utile | **À engager** | À expérimenter sur le même corpus. Proposer le modèle admissible le moins coûteux qui passe les contrôles. L’utilisateur garde le choix. |
 | 38 · Réutiliser les procédures validées | **À engager** | À construire. Capturer les étapes d’une tâche réussie avec ses preuves, supprimer les données du client et faire approuver la procédure avant partage. |
-| 39 · Tester la régression par version | **Partiel** | 318 scénarios hors ligne réussis sur le lot du 14 décembre. Reste à automatiser le contrôle de livraison pour chaque changement de modèle, d’outil ou de client. |
+| 39 · Tester la régression par version | **Partiel** | 324 scénarios hors ligne réussis sur le lot du 14 décembre. Reste à automatiser le contrôle de livraison pour chaque changement de modèle, d’outil ou de client. |
 | 40 · Comparer en aveugle | **Partiel** | Agrégateur testé sur données synthétiques. Même modèle et mêmes limites, puis configurations optimales de chaque produit dans un second essai. Publier les cas en échec, coût complet et délai au 95e centile. |
 
 Voir les études de [huit agents de code](AGENTS_CODE.md), des [assistants de bureau](AGENTS_BUREAU.md), de [Hermes sur Office](HERMES_OFFICE.md) et de [Hermes et Qwen sur les environnements](ATELIER_CLOUD.md), ainsi que la [sélection des modèles](MODELES_OUVERTS.md). Aucune supériorité mesurée n’est revendiquée.
@@ -194,6 +198,18 @@ La clé dédiée est prioritaire. Seuls les deux couples exacts identifiant et r
 Le [script de rapprochement](../deploy/catalogue/align-birdcloud-plans.sql) vérifie les prix publiés et les échéances avant de créer les définitions manquantes Essentiel, Plus et Max. Les limites existantes de Free et Premium restent héritées. La limite visiteur reste fixée à deux messages.
 
 La publication établit la grille indicative. L’attribution d’un profil aux comptes est une opération séparée. Le chat exige un compte autorisé, une configuration valide, une offre avec du budget et un choix explicite. Une révision de la grille oblige à revérifier ce choix. Le suivi mensuel seul ne réserve pas les fonds et ne règle aucun paiement.
+
+### Lire le suivi mensuel
+
+| Question | Où regarder | Règle |
+|---|---|---|
+| Quelle part ai-je utilisée ? | Chat → forfait → Compte | Un seul pourcentage mensuel. Les images font partie du total. Le nom et le prix du forfait restent visibles. |
+| Combien de crédits sont inclus ? | Administration → Abonnements → Ajuster les crédits | Le budget appartient à la grille publiée. Changer les crédits conserve le prix du compte et les accès. Un crédit Bird correspond à un euro TTC dans le calcul interne. |
+| Pourquoi ce montant ? | Administration → Comptes → Détails | La part consommée dépend des entrées, des entrées en cache, des sorties et des images. Les tarifs sont propres à chaque modèle. Une retouche ou une image est incluse une seule fois. |
+| Que signifie une mesure partielle ? | Détails du compte | Seuls les montants mesurés sont connus. Un relevé absent ou incompatible avec l’offre ne vaut jamais zéro. |
+| Quelle limite peut bloquer le chat ? | Administration → Abonnements | La console précise le mode du serveur. En suivi simple, le solde de Bird35B est indicatif, les modèles externes demandent un solde positif. En mode contrôlé, le chat hébergé vérifie le solde à l’entrée. |
+
+Les plafonds quotidiens de messages et missions sont indépendants du calcul des crédits. Ils restent applicables et modifiables dans **Avancé**. Le visiteur garde deux messages par jour. Une installation sans suivi mensuel conserve sa vue quotidienne. En suivi simple, les conversations temporaires sur le modèle par défaut sont exclues des relevés mensuels. Le contrôle à l’entrée ne réserve pas le coût final. Deux demandes simultanées peuvent donc dépasser le solde. Prochaine étape avant facturation réelle, réserver une enveloppe par demande et rapprocher les relevés incomplets avec les fournisseurs.
 
 ## Exploitation du catalogue
 
