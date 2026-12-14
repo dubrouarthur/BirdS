@@ -60,15 +60,15 @@ Le choix **Ce poste** doit être fait depuis BirdAgent sur l’appareil concern�
 | 01–10 · Agent et chat | 10 | 0 | 0 |
 | 11–20 · Accès, usage et coûts | 5 | 2 | 3 |
 | 21–30 · Poste et entreprise | 1 | 3 | 6 |
-| 31–36 · Documents et applications | 1 | 3 | 2 |
+| 31–36 · Documents et applications | 2 | 4 | 0 |
 | 37–40 · Choix et comparaison | 0 | 2 | 2 |
-| **Total** | **17** | **10** | **13** |
+| **Total** | **18** | **11** | **11** |
 
 Un **test ciblé** couvre le comportement central sur un cas reproductible. **Partiel** indique un composant ou un outil de mesure disponible, avec une étape indispensable encore ouverte. **À engager** indique que la preuve attendue manque. Ces nombres ne mesurent ni un pourcentage d’achèvement ni une performance en production.
 
 ### Prochains tests, dans l’ordre
 
-1. **31, 33 et 34 · Dossier de bureau.** Rejouer le dossier à deux corrections avec un modèle connecté et des données fictives. Comparer les montants, graphiques et formules dans Microsoft 365 et LibreOffice. Contrôler le brouillon de courriel sans l’envoyer.
+1. **31 à 35 · Dossier de bureau.** Rejouer le dossier à deux corrections avec un modèle connecté et des données fictives. Comparer les montants, graphiques et formules dans Microsoft 365 et LibreOffice. Contrôler le brouillon de courriel sans l’envoyer. Sur un PDF fictif, modifier un champ autorisé puis vérifier les autres après réouverture.
 2. **03, 04, 05 et 36 · Application.** Rejouer un formulaire et un jeu en 360 et 1 280 px. Démarrer, agir, contrôler l’effet puis recharger. Répéter sur le service partagé et dans un Atelier privé. Comparer la révision testée à l’aperçu et au ZIP.
 3. **39 et 40 · Comparaison en aveugle.** Exécuter trois répétitions des mêmes dossiers par agent, d’abord à modèle et budget comparables. Conserver les échecs. Relever qualité visuelle, corrections nécessaires, durée et coût par tâche réussie. [Protocole](#essai-comparatif-en-aveugle).
 4. **17, 18 et 23–25 · Service hybride.** Réserver le budget de deux tâches concurrentes et récupérer la part inutilisée après interruption. Lier puis révoquer un poste BirdAgent utilisant son abonnement BirdCloud. Tester la même tâche sur le poste et sur le [Runner](BIRD_RUNNER.md).
@@ -89,6 +89,11 @@ Un **test ciblé** couvre le comportement central sur un cas reproductible. **Pa
 | `3a888e9c` | Modèles sélectionnables par forfait et contrôle des droits lors d’une rétrogradation en cours de requête. | Grille v5 et définitions des offres relues en base. Réservation et mesure testées en local. |
 | `8445c3e6` | Barre mensuelle dans le chat et contrôle conjoint du dernier aperçu et de son ZIP. | Chromium, fichiers réels et comptes de test. |
 | `d7eba66d` | Le Runner contrôle que le dessin du jeu est visible après une action. | Tests positifs et négatifs sous Chromium local. |
+| `b6260427` | Un taux local à une feuille Excel prime sur le taux du classeur. | LibreOffice Calc a recalculé le total et le graphique après suppression de leurs valeurs mémorisées. |
+| `33916439` | La traduction signale les libellés, images et SmartArt à relire sur les diapositives concernées. | Comparaison des rendus de fichiers réels dans LibreOffice. Traductions simulées. |
+| `97423b36` | L’agent reçoit les écarts de mise en forme avant de terminer son travail dans PowerPoint. | Qwen Code local, réponses simulées. Une seule carte finale pour deux corrections successives. |
+| `a788c41b` | Le lecteur PDF prévient quand des valeurs peuvent manquer sur une page de formulaire. | Lecture par page, sans modification de champ. |
+| `7a9ec454` | Le chat conserve un parcours web en échec au message suivant, même si le modèle change de test. | [Essais et limites](measures/birdcloud-2026-12-14.md#corrections-sur-plusieurs-tours). Six scénarios enregistrés au maximum par projet. |
 
 ### P0 · Fiabilité du travail livré
 
@@ -97,7 +102,7 @@ Un **test ciblé** couvre le comportement central sur un cas reproductible. **Pa
 | 01 · Reprendre après l’échec du modèle | **Test ciblé** | Testé en CLI. Un fichier Office validé avant une erreur de synthèse reste disponible. |
 | 02 · Distinguer une modification refusée | **Test ciblé** | Testé sur lots Office. Renvoyer l’échec résiduel et préserver les autres fichiers. |
 | 03 · Vérifier chaque action dans Chromium | **Test ciblé** | Chromium rejette une confirmation apparue dès la saisie et accepte celle du dernier clic, même après une attente finale. Rejouer les saisies et clics admissibles sur écran tactile à 360 px. Un contrôle absent reste à vérifier. |
-| 04 · Corriger puis retester | **Test ciblé** | Testé avec Qwen Code et Chromium, modèle simulé. Conserver les échecs si l’agent affaiblit l’assertion. |
+| 04 · Corriger puis retester | **Test ciblé** | Dans le [chat web](../tests/test_code_path.py), changer le scénario après un échec ne valide plus la correction. Qwen Code reçoit aussi le détail des styles manquants dans la copie PowerPoint. Tests avec réponses simulées. |
 | 05 · Afficher la bonne révision du site | **Test ciblé** | [Aperçu et ZIP](../tests/e2e/code_refresh.spec.js) contrôlés dans Chromium à 360 et 1 280 px. Après deux rechargements, une édition manuelle et une suppression, la carte courante livre la dernière version, les cartes historiques gardent la leur. Le compteur fonctionne aussi depuis le ZIP extrait. |
 | 06 · Éviter les sauts de page | **Test ciblé** | Testé en ralentissant le chargement du compte et des raccourcis. Contrôler les largeurs intermédiaires. |
 | 07 · Préserver la saisie | **Test ciblé** | Quand une offre ou un modèle change, le sélecteur conserve le texte et la pièce jointe. L’utilisateur choisit à nouveau avant toute transmission. |
@@ -140,11 +145,11 @@ Un **test ciblé** couvre le comportement central sur un cas reproductible. **Pa
 | Travail | État | Preuve ou suite |
 |---|---|---|
 | 31 · Propager une correction | **Test ciblé** | [Dossier sur trois tours](../tests/test_office_bench_turns.py). Le transport passe de 89 à 102 puis 96 k€. Fichiers Excel, Word et PowerPoint rouverts, total de 235 k€ et dépassement de 10 k€ repris dans le brouillon de courriel. Les six versions antérieures sont intactes. Modèle simulé, aucun envoi. |
-| 32 · Traduire sans redessiner | **À engager** | Tester tableaux, images, graphiques et notes. Comparer les rendus et signaler les éléments non modifiables. |
-| 33 · Rendre le classeur calculable | **Partiel** | La série du graphique suit deux retouches de 30 à 45 puis 57. Les résultats en cache et le rendu LibreOffice ont été contrôlés. Comparer les résultats dans Excel et LibreOffice avec plages nommées, tableaux croisés et feuilles masquées. |
-| 34 · Livrer une présentation éditable | **Partiel** | Les liens et emphases restent éditables après deux révisions. [Contrastes et longues cellules](../tests/test_office_deck_layout.py) contrôlés sur les thèmes clair et sombre. Vérifier les masques, les objets natifs et les sauts de page sous PowerPoint. |
-| 35 · Réviser un PDF | **À engager** | Distinguer pages OCR, texte, champs de formulaire et images. Rouvrir le PDF et vérifier les champs ciblés. |
-| 36 · Valider une application | **Partiel** | Après « Jouer », le test local rejette une animation masquée, transparente, hors écran ou recouverte. Confirmer les deux largeurs dans l’Atelier partagé et privé, puis tester persistance et interruption réseau. |
+| 32 · Traduire sans redessiner | **Test ciblé** | [Présentation mixte](../tests/test_translate_deck_review.py) rouverte, notes et tableau traduits, position des objets et données du graphique conservées. Les éléments non traduits sont signalés. Pour SmartArt, seule la référence XML a été testée. |
+| 33 · Rendre le classeur calculable | **Partiel** | [Taux locaux](../tests/test_excel_scoped_names.py) et série du graphique recalculés après deux modifications. LibreOffice retrouve 70 puis 110. Vérifier Excel, les tableaux croisés et les feuilles masquées. |
+| 34 · Livrer une présentation éditable | **Partiel** | [Retouches successives](../tests/test_office_turn_cli.py) du fond et de la police, [photo masquée ou hors cadre](../tests/test_office_visual_revision.py), [contrastes et longues cellules](../tests/test_office_deck_layout.py). Contrôler les masques et les objets natifs dans PowerPoint. |
+| 35 · Réviser un PDF | **Partiel** | [Le lecteur PDF](../tests/test_pdf_form_read.py) distingue le texte d’une page de la présence de champs, y compris avec OCR. Modifier un champ dans une copie et vérifier les valeurs après réouverture reste à faire. |
+| 36 · Valider une application | **Partiel** | Le Runner local a reproduit la panne de la touche Entrée, avec un clic fonctionnel. Les deux passent après correction. Le jeu rejette les animations masquées. Confirmer dans l’Atelier partagé et privé, puis tester persistance et interruption réseau. |
 
 ### P1 · Choix des modèles et comparaison des agents
 
@@ -152,7 +157,7 @@ Un **test ciblé** couvre le comportement central sur un cas reproductible. **Pa
 |---|---|---|
 | 37 · Choisir le modèle au moindre coût utile | **À engager** | À expérimenter sur le même corpus. Proposer le modèle admissible le moins coûteux qui passe les contrôles. L’utilisateur garde le choix. |
 | 38 · Réutiliser les procédures validées | **À engager** | À construire. Capturer les étapes d’une tâche réussie avec ses preuves, supprimer les données du client et faire approuver la procédure avant partage. |
-| 39 · Tester la régression par version | **Partiel** | 307 scénarios hors ligne réussis sur le lot du 14 décembre. Reste à automatiser le contrôle de livraison pour chaque changement de modèle, d’outil ou de client. |
+| 39 · Tester la régression par version | **Partiel** | 318 scénarios hors ligne réussis sur le lot du 14 décembre. Reste à automatiser le contrôle de livraison pour chaque changement de modèle, d’outil ou de client. |
 | 40 · Comparer en aveugle | **Partiel** | Agrégateur testé sur données synthétiques. Même modèle et mêmes limites, puis configurations optimales de chaque produit dans un second essai. Publier les cas en échec, coût complet et délai au 95e centile. |
 
 Voir les études de [huit agents de code](AGENTS_CODE.md), des [assistants de bureau](AGENTS_BUREAU.md), de [Hermes sur Office](HERMES_OFFICE.md) et de [Hermes et Qwen sur les environnements](ATELIER_CLOUD.md), ainsi que la [sélection des modèles](MODELES_OUVERTS.md). Aucune supériorité mesurée n’est revendiquée.

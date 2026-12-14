@@ -306,3 +306,14 @@ office.chiffres-perimes	tests/test_bench_office_delivery.py::test_authoritative_
 excel.cache-corrige	tests/test_bench_office_delivery.py::test_formula_cache_must_agree_with_the_correction	Refuser la valeur périmée d’une formule de la version précédente
 slides.montant	tests/test_office_bench_turns.py::test_amount_match_preserves_unit_style_and_unrelated_values	Conserver les montants voisins et le style de l’unité insécable
 web.attente-finale	tests/test_canvas_submission.py::test_a_wait_after_submission_is_not_the_action_under_test	Ne pas attribuer à un clic la confirmation observée durant une attente
+slides.retouche-ciblee	tests/test_office_visual_revision.py::test_mcp_checks_the_new_copy_before_the_agent_finishes	Renvoyer la seule police manquante à l’agent et conserver la couleur de la correction précédente
+slides.photo-visible	tests/test_office_visual_revision.py::test_a_non_visible_picture_is_not_an_inserted_photo	Refuser de confirmer une photo PowerPoint masquée ou hors diapositive
+slides.traduction-mixte	tests/test_translate_deck_review.py::test_chat_reports_preserved_chart_labels_and_reopens_the_editable_copy	Rouvrir la traduction PowerPoint et repérer les libellés de graphique conservés
+excel.portee-locale	tests/test_excel_scoped_names.py::test_local_rates_override_global_per_sheet_across_two_chat_edits	Recalculer chaque région avec son propre taux après deux modifications du classeur
+web.controle-omis	tests/test_code_path.py::test_replacing_a_failed_enter_key_cannot_clear_it	Conserver le contrôle en échec au clavier si seul le bouton est retesté
+slides.styles-distincts	tests/test_office_visual_revision.py::test_repair_feedback_follows_each_target_and_stops_prompting_after_repeated_edits	Restreindre le retour à l’agent aux propriétés manquantes de chaque diapositive
+slides.remplacement	tests/test_office_visual_revision.py::test_use_the_new_style_and_never_ask_the_agent_to_restore_the_old_one	Distinguer la nouvelle couleur et la nouvelle police de celles à remplacer
+slides.portee	tests/test_office_visual_revision.py::test_no_slide_wide_repair_for_local_or_ambiguous_edits	Éviter une modification globale en réponse à une retouche du seul titre
+excel.nom-deplace	tests/test_excel_scoped_names.py::test_local_name_follows_insert_then_quoted_sheet_rename_on_replay	Conserver les noms locaux après insertion et renommage d’une feuille
+web.reprise-clavier	tests/test_code_path.py::test_next_edit_cannot_discard_the_failed_enter_key_and_an_exact_replay_retires_it	Reprendre le test au clavier en échec au message suivant du même projet
+pdf.champs-page	tests/test_pdf_form_read.py::test_field_warning_only_on_the_right_page_without_field_data	Signaler la page avec des champs de formulaire sans interpréter une valeur absente comme un champ vide
