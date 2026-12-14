@@ -554,7 +554,7 @@ def plan(agent, words, new, old, made):
     return rel, language
 
 
-def _overflow_note(slides, fr):
+def _slide_list(slides, fr):
     numbers = [str(n) for n in sorted(slides)]
     if len(numbers) > 5:
         rest = len(numbers) - 4
@@ -564,7 +564,25 @@ def _overflow_note(slides, fr):
     else:
         where = ("les diapositives " if fr else "slides ") + ", ".join(numbers[:-1])
         where += (" et " if fr else " and ") + numbers[-1]
+    return where
+
+
+def _overflow_note(slides, fr):
+    where = _slide_list(slides, fr)
     return f"Le texte risque de dépasser du cadre sur {where}." if fr else f"Text may overflow on {where}."
+
+
+def _preserved_notes(preserved, fr):
+    labels = {
+        "chart": ("Les libellés de graphique liés aux données restent inchangés",
+                  "Chart labels linked to data are unchanged"),
+        "smartart": ("Le texte des SmartArt reste inchangé", "SmartArt text is unchanged"),
+        "image": ("Le texte éventuel des images reste inchangé", "Any text in images is unchanged"),
+    }
+    return " ".join(
+        (f"{french} sur " if fr else f"{english} on ") + _slide_list(preserved[key], fr) + "."
+        for key, (french, english) in labels.items() if preserved.get(key)
+    )
 
 
 def attempt(agent, ctx, lang, plan):
@@ -590,9 +608,10 @@ def attempt(agent, ctx, lang, plan):
     step = Step(0, event["tool"], {}, result=label)
     run.steps.append(step)
     workspace = agent.cfg.workspace
+    preserved = {}
     try:
         data = safe_path(workspace, rel).read_bytes()
-        mapping = native.map_text(data)
+        mapping = native.map_text(data, preserved=preserved) if ext == ".pptx" else native.map_text(data)
         changes = _translate(agent, ctx, run, mapping, language)
         if not changes:
             raise Incomplete
@@ -618,7 +637,12 @@ def attempt(agent, ctx, lang, plan):
             if fr
             else "I translated the editable text in a copy of the file. Images and object positions are preserved."
         )
-        if ext == ".docx":
+        if preserved:
+            run.answer = (
+                "J’ai créé une copie PowerPoint traduite en conservant la position des éléments. "
+                if fr else "I created a translated PowerPoint copy, keeping objects in place. "
+            ) + _preserved_notes(preserved, fr)
+        elif ext == ".docx":
             run.answer = (
                 "J’ai traduit le texte modifiable dans une copie Word. Les images et les champs automatiques sont "
                 "conservés. Vérifiez les sauts de page, car la longueur du texte peut changer."
@@ -635,6 +659,11 @@ def attempt(agent, ctx, lang, plan):
             if fr
             else "I couldn't verify the complete translation. The original is unchanged."
         )
+        if preserved and not any(_groups(mapping)):
+            run.answer = (
+                "Je n’ai trouvé aucun texte modifiable à traduire. L’original est intact. "
+                if fr else "I found no editable text to translate. The original is unchanged. "
+            ) + _preserved_notes(preserved, fr)
     except OverflowError:
         step.error = "file_too_large"
         run.answer = (
