@@ -135,7 +135,7 @@ def test_partial_access_edit_never_opens_unmentioned_features(env, tier):
     assert saved.status_code == 200
     expected = {**plan["access"], **changes}
     assert saved.json()["plan"]["access"] == expected
-    assert db.access[tier] == {k: v for k, v in expected.items() if k != "sandbox"}
+    assert db.access[tier] == {k: v for k, v in expected.items() if k not in ("sandbox", "sandbox_limit")}
 
 
 def test_sandbox_override_roundtrip_partial_edit_and_automatic_reset(env):
@@ -295,3 +295,17 @@ def test_full_path_from_admin_to_chat_and_member_with_real_sql():
             "where bird.subscription_plans.id='anon';", original=original)
         sql("delete from auth.users where id=:'uid'; delete from bird.subscription_plans where id=:'key';",
             uid=uid, key="p" + uid.replace("-", "")[:18])
+
+
+def test_sandbox_limit_survives_partial_update_and_is_cleared_on_shared(env):
+    c, db, _ = env
+    signed(c)
+    plan = next(p for p in c.get(PATH).json()["plans"] if p["id"] == "pro")
+    plan.pop("members")
+    for bad in (0, 11, -1, True, "4", 2.5):
+        assert c.post(PATH, headers=WRITE, json={**plan, "access": {"sandbox_limit": bad}}).status_code == 422
+    for changes, expected in (({"sandbox_limit": 4}, 4), ({"studio": False}, 4), ({"sandbox": False}, None)):
+        saved = c.post(PATH, headers=WRITE, json={**plan, "access": changes})
+        assert saved.status_code == 200 and saved.json()["plan"]["access"]["sandbox_limit"] == expected
+        assert db.access["pro"].get("sandbox_limit") == expected
+    assert c.post(PATH, headers=WRITE, json={**plan, "access": {"sandbox_limit": 3}}).status_code == 422

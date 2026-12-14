@@ -230,7 +230,7 @@ class Result:
 
     def lines(self) -> str:
         """The whole report as the tool result shows it."""
-        if self.reason in ("no_results", "timeout") or (self.ran and not self.outcomes):
+        if not self.outcomes and (self.reason in ("no_results", "timeout") or self.ran):
             why = "the browser request timed out" if self.reason == "timeout" else "the browser returned no results"
             return (f"Acceptance checks unverified: {why}. Actions may have started. "
                     "Do not replay them or infer a page defect from this.")
@@ -427,12 +427,20 @@ def _untouched(check: dict) -> bool:
             and not (check.get("expect") or {}).get("changed"))  # fmt: skip
 
 
-def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: str = "", client=None) -> Result:
+def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: str = "", client=None, ctx=None) -> Result:
     """Play ``checks`` (``clean``'s) on ``doc`` in Bird Runner's browser. Never raises. The checks a call's 15 s had
     no time even to start can be sent again, up to ``ROUNDS`` calls. Missing results never authorize a replay."""
     checks = clean(checks)
     if not checks:
         return unavailable("none")
+    if getattr(cfg, "runner_lease", None):
+        if not pagecheck.previewable(doc):
+            return unavailable("not_page")
+        session = session or runner.session_of(cfg)
+        try:
+            cfg = runner.endpoint(cfg)
+        except runner.RunnerError:
+            return unavailable("runner_down")
     ok, why = offered(cfg, client)
     if not ok:
         return unavailable(why)
@@ -453,27 +461,43 @@ def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: 
     entry = str(((doc or {}).get("code") or {}).get("entry") or "")
     here = [not c.get("page") or c["page"] == entry for c in checks]
     idle = next((i for i, c in enumerate(checks) if here[i] and _untouched(c)), None)
+    # Software WebGL can spend almost the entire runner deadline on a single action.
+    # Split up front within the same request cap, preserving the original order and receipts.
+    files = (doc.get("code") or {}).get("files") or []
+    animated = bool(files) and pagecheck._animated(files)
     calls = 0
+    reason = ""
     for _ in range(ROUNDS):
-        got = _post(cfg, doc, frame, [checks[i] for i in todo], session, client)
+        if ctx is not None and not pagecheck._can_check(ctx, retry=True):
+            reason = "time"
+            break
+        size = (len(todo) + ROUNDS - calls - 1) // (ROUNDS - calls) if animated else len(todo)
+        sent, later = todo[:size], todo[size:]
+        got = _post(cfg, doc, frame, [checks[i] for i in sent], session, client)
         calls += 1
-        if not got.ran and not done:
-            return got
+        if not got.ran:
+            if not done and not later:
+                return got
+            reason = got.reason
         progress = False
-        for i, o in zip(todo, got.outcomes, strict=False):
+        for i, o in zip(sent, got.outcomes, strict=False):
             done[i] = o
             progress = progress or not o.timed
         # A missing receipt on a retry invalidates any earlier "not started" evidence.
-        for i in todo[len(got.outcomes):]:
+        for i in sent[len(got.outcomes):]:
             done[i] = Outcome(checks[i]["name"], passed=False, ran=False, why=_MISSING, timed=True)
-        todo = [i for i in todo if done[i].not_started]
-        if not todo or not progress:
+        todo = later + [i for i in sent if done[i].not_started]
+        if not todo or (not progress and not later) or (not got.ran and reason != "timeout"):
             break
+    for i in todo:
+        done.setdefault(i, Outcome(checks[i]["name"], passed=False, ran=False, why=_NOT_STARTED, timed=True,
+                                   not_started=True))
     load_text = ""
     probe = None
     if idle is not None and idle in done and done[idle].ran and not done[idle].timed:
         load_text = str(done[idle].facts.get("text_after") or "")
-    elif idle is None and calls < ROUNDS and not any(o.timed for o in done.values()):
+    elif (idle is None and calls < ROUNDS and not any(o.timed for o in done.values())
+          and (ctx is None or pagecheck._can_check(ctx, retry=True))):
         candidate = _intermediate_probe(checks, done, here)
         probes = [AT_LOAD_CHECK] + ([candidate[1]] if candidate else [])
         mine = _post(cfg, doc, frame, probes, session, client)
@@ -492,7 +516,7 @@ def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: 
                 and not middle.passed and _norm(checks[index]["expect"]["text"]) in _norm(middle.facts.get("text_after"))):
             judged[index] = dataclasses.replace(outcome, passed=False, vacuous=True, why=PREMATURE)
     _verified_returns(checks, judged, probe)
-    out = Result(status="ran", outcomes=tuple(judged.values()), seconds=time.monotonic() - t0)
+    out = Result(status="ran", reason=reason, outcomes=tuple(judged.values()), seconds=time.monotonic() - t0)
     _LOG.info("acceptance: %d passed, %d completed, %d unverified, %.1fs",
               out.passed, len(out.played), out.skipped, out.seconds)
     return out

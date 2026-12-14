@@ -577,7 +577,7 @@ def _run(*, settings, state, owner, host, selection, instruction, lang, cancel, 
         if (not isinstance(grant, workspace_access.Grant) or grant.uid != account
                 or not grant.eligible):
             raise Unavailable()
-        manager = atelier_turn.manager_for(settings)
+        manager = atelier_turn.manager_for_grant(settings, grant)
         if not manager:
             raise Unavailable()
         # Reuse the account's Office VM, never its folder or Qwen history.

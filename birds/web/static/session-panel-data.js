@@ -260,8 +260,46 @@ export function webPolicy(raw) {
   return raw.hosts.length ? null : { mode: raw.mode, hosts: [], max_hosts: max };
 }
 
+export function networkPolicy(env) {
+  const web = webPolicy(env?.public_web);
+  return typeof env?.package_access === "boolean" ?
+    { ...(web || { mode: null, hosts: [], max_hosts: 8 }), packages: env.package_access } : web;
+}
+
 function environmentBlock(env, page) {
   const L = page.lang;
+  const web = page.project && env?.mode === "online" && networkPolicy(env);
+  const settings = (terminal, pending) => ({kind:"web",policy:web,terminal,
+    value:[web.mode && tr(L,"web." + web.mode,{n:web.hosts.length}),
+      (!web.mode || env.state === "ready") && web.packages != null &&
+        (web.packages ? "npm + PyPI" : tr(L,"vm.noPackages"))].filter(Boolean).join(" · "),
+    pending:pending ? tr(L,"web.next") : ""});
+  // The snapshot may still describe the shared default. The project policy is
+  // editable independently of the current sandbox and applies to the next task.
+  if (page.vm) {
+    const {vm, signal:{webMode,packages,vmReason} = {}} = page;
+    const active = ["ready","shared","fallback"].includes(vm);
+    const match = vm === "ready" && page.project && env?.kind === "dedicated" &&
+      env.mode === "online" && !env.fallback && env.state === "ready";
+    const rows = [];
+    const pair = (icon,key,value) => rows.push({kind:"pair",icon,label:tr(L,key),value,wrap:true});
+    if (!["ready","shared"].includes(vm) && ["cap","fleet","starting","unavailable","health","budget"].includes(vmReason))
+      rows.push({kind:"note",text:tr(L,"vm."+vmReason)});
+    if (page.project) pair("folder","env.project",page.project.name);
+    if (vm === "ready" && ["off","ask","auto","hosts"].includes(webMode))
+      pair("net","web.current",tr(L,webMode === "hosts" ? "web.hosts.title" : "web."+webMode));
+    // A verified, isolated private runner is authoritative even when the panel
+    // snapshot still describes the shared machine. Web tools go through Bird.
+    const declared = vm === "ready" && typeof packages === "boolean" ? "none" : match && env.network?.declared;
+    const network = tr(L,declared === "open" ? "env.net.open" : declared === "none" ? "web.isolated" : "env.net.unconfirmed");
+    if (active) pair("terminal","web.terminal",network);
+    if (vm === "ready" && typeof packages === "boolean")
+      rows.push({kind:"note",icon:"download",text:tr(L,packages ? "env.net.download" : "vm.noPackages",{names:"npm + PyPI"})});
+    if (web) rows.push(settings(network,true));
+    if (!rows.length) rows.push({kind:"note",text:tr(L,"env.live")});
+    return {id:"environment", title:tr(L,"b.environment"), summary:page.vmLabel, rows,
+      state:active ? "ready" : "unknown", tone:["ready","shared"].includes(page.vm) ? "active" : page.vm === "preparing" ? "idle" : "warn"};
+  }
   if (!env) return null;
   if (!page.project && !page.execution && !page.ran && !page.tasks.length && !page.run) return null; // a plain chat: nothing ran
   const execution = page.execution && { kind: "note", text: tr(L, "env.last") + " · " + tr(L, "env.via." + page.execution, { limit: page.cap ? " (" + page.cap + ")" : "" }) };
@@ -272,8 +310,6 @@ function environmentBlock(env, page) {
   const net = env.network || {};
   const level = ["none", "packages", "hosts"].includes(net.level) ? net.level : "none";
   const access = level === "none" && net.declared === "open" ? "open" : level;
-  // Only the server can offer project settings. They apply to the next Atelier job, even when the VM is asleep.
-  const web = page.project && env.mode === "online" ? webPolicy(env.public_web) : null;
   const dedicated = env.kind === "dedicated" && env.mode === "online";
   const ready = dedicated && state === "ready" && !env.fallback;
   // Only live registry attestations can establish package access on a dedicated machine.
@@ -302,8 +338,7 @@ function environmentBlock(env, page) {
   rows.push({ kind: "pair", icon: stores.length ? "download" : access === "none" ? "nonet" : "net",
     label: tr(L, web ? "web.terminal" : "env.network"), value: network, wrap: true,
     hosts: !dedicated && level === "hosts" ? (net.hosts || []).map((x) => str(x, 253)) : [] }); // prettier-ignore
-  if (web) rows.push({ kind: "web", policy: web, terminal: network, value: tr(L, "web." + web.mode, { n: web.hosts.length }),
-    pending: env.fallback || state !== "ready" || env.kind !== "dedicated" ? tr(L, "web.next") : "" });
+  if (web) rows.push(settings(network,!ready));
   if (tools.length && state === "ready") rows.push({ kind: "pair", icon: "tools", label: tr(L, "env.tools"), value: tools.join(", "), wrap: true });
   if (env.kind === "dedicated" && int(env.limits?.idle_min)) rows.push({ kind: "note", text: tr(L, "env.idle", { n: int(env.limits.idle_min) }) });
   if (env.kind !== "secure") rows.push({ kind: "note", icon: "key", text: tr(L, "env.keys") });
@@ -400,7 +435,7 @@ function tasksBlock(page) {
 
 export function view(snapshot, page) {
   const L = page.lang;
-  const machine = !!(page.project || page.tasks.length || page.run || page.ran || page.execution);
+  const machine = !!(page.vm || page.project || page.tasks.length || page.run || page.ran || page.execution);
   const sources = page.sources.length ? { id:"sources", title:tr(L,"b.sources"), rows:page.sources } : null;
   const show = !!(machine || page.outputs.length || sources || page.agents);
   const made = { environment: environmentBlock(snapshot?.environment, page), context: contextBlock(page), connectors: connectorsBlock(page),

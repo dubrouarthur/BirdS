@@ -69,7 +69,8 @@ def _objects(page):
                 if pixels > 24_000_000:
                     raise ValueError("oversized PDF images")
             if kind != api.FPDF_PAGEOBJ_TEXT:
-                art.append((kind, box))
+                # The same enclosing rectangle can be a background or a foreground mask.
+                art.append((kind, box, len(texts)))
                 continue
             rgba = [ctypes.c_uint() for _ in range(4)]
             if not api.FPDFPageObj_GetFillColor(obj, *rgba) or not rgba[-1].value:
@@ -178,13 +179,15 @@ def _intersects(a, b):
     return min(a[2], b[2]) > max(a[0], b[0]) and min(a[3], b[3]) > max(a[1], b[1])
 
 
-def _visible(page, edited):
+def _visible(page, edited, overlaid):
     """Render the output, then hide just its modified objects in memory. Each must contribute visible ink."""
     import pypdfium2.raw as api
     from PIL import ImageChops
 
-    def pixels():
-        bitmap = page.render(scale=1)
+    def pixels(**kwargs):
+        # Object bounds are in unrotated PDF space. Cancel the viewer's page
+        # rotation for these measurements only, never on the delivered page.
+        bitmap = page.render(scale=1, rotation=(-page.get_rotation()) % 360, **kwargs)
         try:
             return bitmap.to_pil().copy()
         finally:
@@ -204,17 +207,43 @@ def _visible(page, edited):
             index += 1
     ink = ImageChops.difference(shown, pixels())
     x, _, _, y = page.get_bbox()
-    for left, bottom, right, top in edited.values():
-        area = math.floor(left - x), math.floor(y - top), math.ceil(right - x), math.ceil(y - bottom)
+    areas = {index: (math.floor(left - x), math.floor(y - top), math.ceil(right - x), math.ceil(y - bottom))
+             for index, (left, bottom, right, top) in edited.items()}
+    for area in areas.values():
         if not ink.crop(area).getbbox():
             raise ValueError("replacement PDF text is not visible")
+    if not overlaid:
+        return
+    # A compound path may enclose the entire line but cover just its final
+    # digits. Compare the edited glyphs alone on a transparent ground with the
+    # ink they contributed to the real page. Work on this verification view
+    # only. Older PDFium versions lacking the switch cannot prove visibility.
+    deactivate = getattr(api, "FPDFPageObj_SetIsActive", None)
+    index = 0
+    for i in range(api.FPDFPage_CountObjects(page)):
+        obj = api.FPDFPage_GetObject(page, i)
+        if api.FPDFPageObj_GetType(obj) == api.FPDF_PAGEOBJ_TEXT:
+            mode = 0 if index in overlaid else 3
+            if not api.FPDFTextObj_SetTextRenderMode(obj, mode):
+                raise ValueError("PDF visibility could not be verified")
+            index += 1
+        elif not deactivate or not deactivate(obj, False):
+            raise ValueError("PDF foreground artwork could not be checked")
+    glyphs = pixels(fill_color=(0, 0, 0, 0), force_bitmap_format=api.FPDFBitmap_BGRA).getchannel("A")
+    for index in overlaid:
+        area = areas[index]
+        # Ignore anti-aliased edges. A solid text pixel must have changed the page.
+        solid = glyphs.crop(area).point(lambda v: 255 if v >= 128 else 0)
+        blank = ink.crop(area).convert("L").point(lambda v: 0 if v else 255)
+        if not solid.getbbox() or ImageChops.multiply(solid, blank).getbbox():
+            raise ValueError("replacement PDF text is not fully visible behind foreground artwork")
 
 
 def _verify(page, lines, artwork, changes):
     objects, art = _objects(page)
     if art != artwork or len(objects) != len(lines):
         raise ValueError("PDF graphics or text structure changed")
-    edited = {}
+    edited, overlaid = {}, set()
     for i, (line, obj) in enumerate(zip(lines, objects, strict=True)):
         old = line.original
         expected = changes.get(line.name, old.text)
@@ -231,11 +260,15 @@ def _verify(page, lines, artwork, changes):
             raise ValueError(f"{line.name} translation does not fit, shorten the text")
         if any(other is not obj and _intersects(box, other.box) for other in objects):
             raise ValueError(f"{line.name} translation overlaps another text block")
-        for _, bounds in art:
-            if _intersects(box, bounds) and not (_inside(old.box, bounds) and _inside(box, bounds)):
+        for _, bounds, preceding in art:
+            if not _intersects(box, bounds):
+                continue
+            if not (_inside(old.box, bounds) and _inside(box, bounds)):
                 raise ValueError(f"{line.name} translation may overlap artwork")
+            if preceding > i:
+                overlaid.add(i)
         edited[i] = box
-    _visible(page, edited)
+    _visible(page, edited, overlaid)
 
 
 def _work(data, changes):
@@ -259,16 +292,19 @@ def _work(data, changes):
         if len(document) != len(source.pages):
             raise ValueError("inconsistent PDF page count")
         for i, page in enumerate(source.pages):
-            if page.rotation or page.get("/Annots") or "/AA" in page:
-                raise ValueError("unsupported rotated or annotated page")
+            if page.get("/Annots") or "/AA" in page:
+                raise ValueError("unsupported annotated page")
             view = document[i]
+            angle = view.get_rotation()
+            if not isinstance(page.rotation, int) or page.rotation % 360 != angle or angle not in (0, 90, 180, 270):
+                raise ValueError("unsupported PDF page rotation")
             objects, art = _objects(view)
             content, lines = _decode(page, objects, i + 1, digest, glyphs)
             mapping.update((line.name, line.original.text) for line in lines if line.original.text.strip())
             chars += sum(len(line.original.text) for line in lines)
             if len(mapping) > _MAX_LINES or chars > 200_000:
                 raise ValueError("too many PDF text blocks")
-            pages.append((content, lines, art, view.get_bbox()))
+            pages.append((content, lines, art, (view.get_bbox(), angle)))
             view.close()
     if not mapping:
         raise ValueError("scan or PDF without native text")
@@ -309,9 +345,9 @@ def _work(data, changes):
     with pdfium.PdfDocument(result) as checked:
         if len(checked) != len(pages):
             raise ValueError("PDF page count changed")
-        for i, (_, lines, art, bbox) in enumerate(pages):
+        for i, (_, lines, art, geometry) in enumerate(pages):
             view = checked[i]
-            if view.get_bbox() != bbox:
+            if (view.get_bbox(), view.get_rotation()) != geometry:
                 raise ValueError("PDF page geometry changed")
             _verify(view, lines, art, changes)
             view.close()

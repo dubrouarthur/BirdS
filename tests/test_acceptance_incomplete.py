@@ -87,3 +87,45 @@ def test_load_timeout_does_not_hide_an_actual_click_failure():
     result = acceptance.parse({"ok": True, "accept": rows})
     assert result.skipped == 1 and not result.ok
     assert len(result.failures()) == 1 and "page.click" in result.failures()[0]
+
+
+def _animated(runner_cfg, browser, ctx=None):  # noqa: F811
+    from birds.web import canvas_work
+
+    doc = canvas_work.page_doc({"index.html": "<canvas></canvas><script>new THREE.WebGLRenderer()</script>"})
+    return acceptance.run(runner_cfg, doc, ("<html></html>", "default-src 'none'"), CHECKS, session="s",
+                          client=browser, ctx=ctx)
+
+
+def test_webgl_has_one_budget_per_gesture_without_replaying_a_timeout(runner_cfg):  # noqa: F811
+    browser = Browser({"accept": [OPEN]}, httpx.ReadTimeout("cut"), {"accept": [{"name": "close", "ran": True,
+                                                                                  "pass": True}]})
+    result = _animated(runner_cfg, browser)
+    assert browser.calls == [["open"], ["save"], ["close"]]
+    assert [o.name for o in result.played] == ["open", "close"]
+    assert result.passed == 2 and result.skipped == 1 and result.reason == "timeout"
+    assert "ok: open" in result.lines() and "ok: close" in result.lines()
+    assert result.outcomes[1].timed and not result.outcomes[1].not_started
+
+
+def test_webgl_checks_stop_at_cancellation_or_budget(runner_cfg):  # noqa: F811
+    import threading
+    from types import SimpleNamespace
+
+    for cancelled in (True, False):
+        browser = Browser({"accept": [OPEN]})
+        ctx = SimpleNamespace(cancel=threading.Event(), seconds_left=lambda browser=browser: 120 if not browser.calls else 3)
+        if cancelled:
+            ctx.cancel.set()
+        result = _animated(runner_cfg, browser, ctx)
+        assert browser.calls == ([] if cancelled else [["open"]])
+        assert all(o.not_started for o in result.outcomes if o.timed)
+        assert result.skipped == (3 if cancelled else 2)
+
+
+def test_animation_probe_skips_attached_binary_assets():
+    from birds.canvas.pagecheck import _animated
+
+    images = [{"name": "texture.png", "data": "..."}, None, {"name": "sprite.svg", "text": None}]
+    assert not _animated(images)
+    assert _animated([*images, {"name": "index.html", "text": "<script src='three.min.js'></script>"}])

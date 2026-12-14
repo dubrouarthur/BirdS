@@ -3,6 +3,8 @@
 // The session is the console's cookie (HttpOnly); writes carry the X-Bird-Admin header. A key is never typed here:
 // an entry names the environment variable that holds it. Every node is built with textContent (no HTML from data).
 
+import { minimumImageDebit } from "/admin/assets/cloud-margin.js";
+
 const TEXT = {
   fr: {
     pill: "Administration", back: "← Console", other: "English", loading: "Chargement…",
@@ -28,12 +30,12 @@ const TEXT = {
     "license.hint": "affichée sous l'image, ex. Apache-2.0", enabled: "Activé", save: "Enregistrer", cancel: "Annuler",
     rates: "Tarifs par mégapixel", generation: "Création", retouching: "Retouche",
     supplier: "Coût fournisseur (€)", credits: "Prix interne (crédits)",
-    "rates.hint": "1 crédit = 1 €. Laissez les deux champs vides pour utiliser le tarif connu du fournisseur, s’il existe. Aucun paiement.",
+    "rates.hint": "En recharge, 1 crédit vaut 1 € TTC. Le minimum vise 60 % de marge sur 5 € après TVA, frais et réserve. Laissez les deux champs vides pour utiliser le tarif connu du fournisseur, s’il existe. Aucun paiement.",
     "rates.auto": "Automatique si connu", "rates.min": "Minimum de {n} crédits pour ce coût.",
     "rates.reuse": "La configuration du fournisseur a changé. Conserver les anciens tarifs personnalisés pour cette nouvelle configuration ?",
     "rates.summary": "{cost} € · {price} crédits / MP",
     "e.bad_rates": "Renseignez le coût et le prix ensemble, entre 0,000001 et 100, avec 6 décimales au plus.",
-    "e.image_margin": "Le prix doit couvrir au moins six fois le coût et préserver 60 % de marge sur les offres BirdCloud.",
+    "e.image_margin": "Vérifiez le minimum indiqué et les marges des offres BirdCloud.",
     saved: "Enregistré.", "signed_out": "Connectez-vous d'abord à la console.", "signin": "Ouvrir la console", closed: "Console fermée.",
     "e.no_key": "La variable {key_env} n'est pas définie sur cette instance : ajoutez la clé dans l'environnement du serveur.",
     "e.auth": "Le service a refusé la clé (vérifiez la variable et ses droits).", "e.busy": "Le service est saturé ou limite le débit. Réessayez dans un instant.",
@@ -75,12 +77,12 @@ const TEXT = {
     "license.hint": "shown under the picture, e.g. Apache-2.0", enabled: "Enabled", save: "Save", cancel: "Cancel",
     rates: "Rates per megapixel", generation: "Generation", retouching: "Editing",
     supplier: "Supplier cost (€)", credits: "Internal price (credits)",
-    "rates.hint": "1 credit = €1. Leave both fields blank to use the provider rate when known. No payment is taken.",
+    "rates.hint": "On top-ups, 1 credit is €1 including VAT. The minimum targets 60% on €5 after VAT, fees and reserve. Leave both fields blank to use the provider rate when known. No payment is taken.",
     "rates.auto": "Automatic if known", "rates.min": "Minimum of {n} credits for this cost.",
     "rates.reuse": "The provider settings have changed. Keep the existing custom rates for this new configuration?",
     "rates.summary": "€{cost} · {price} credits / MP",
     "e.bad_rates": "Enter both cost and price between 0.000001 and 100, with up to 6 decimal places.",
-    "e.image_margin": "The price must cover at least six times the cost and keep a 60% margin on BirdCloud plans.",
+    "e.image_margin": "Check the indicated minimum and the margins on BirdCloud plans.",
     saved: "Saved.", "signed_out": "Sign in to the console first.", "signin": "Open the console", closed: "Console closed.",
     "e.no_key": "The variable {key_env} is not set on this instance: add the key to the server's environment.",
     "e.auth": "The service refused the key (check the variable and its rights).", "e.busy": "The service is busy or rate-limited. Try again shortly.",
@@ -279,7 +281,7 @@ function ratesPanel(ep) {
       const note = h("span", { class: "hint", role: "status" });
       const update = () => {
         const n = micros(supplier.querySelector("input").value);
-        note.textContent = n ? t("rates.min", { n: decimal(6n * BigInt(n)) }) : "";
+        note.textContent = n ? t("rates.min", { n: decimal(minimumImageDebit(n)) }) : "";
       };
       supplier.addEventListener("input", update);
       update();
@@ -402,7 +404,7 @@ async function submit(event) {
     const a = micros(fd.get(cost)), b = micros(fd.get(price));
     if (a === false || b === false || (a === null) !== (b === null))
       return fail("bad_rates", !a ? cost : price);
-    if (a && b < 6 * a) return fail("image_margin", price);
+    if (a && b < minimumImageDebit(a)) return fail("image_margin", price);
     if (a || state.form?.ep?.[cost]) {
       body[cost] = a;
       body[price] = b;

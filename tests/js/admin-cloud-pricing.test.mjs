@@ -6,8 +6,10 @@ test("image provider cost and Bird credits use exact micros, both or neither", (
   assert.deepEqual(imagePricePair("  ", ""), [null, null]);
   assert.deepEqual(imagePricePair("0,000001", "0.000006"), [1, 6]);
   assert.deepEqual(imagePricePair("0.027", "0,162"), [27000, 162000]);
+  assert.deepEqual(imagePricePair("0.02", "0,112360"), [20000, 112360]);
+  assert.deepEqual(imagePricePair("0.03", "0,168540"), [30000, 168540]);
   assert.deepEqual(imagePricePair("10", "100"), [10000000, 100000000]);
-  for (const [cost, price] of [["0.027", "0,161999"], ["0", "1"], ["1", "100.000001"],
+  for (const [cost, price] of [["0.027", "0,151685"], ["0", "1"], ["1", "100.000001"],
     ["0.0000001", "1"], ["", "2"], ["1", ""], ["1e-2", "1"]]) {
     assert.equal(imagePricePair(cost, price), null);
   }
@@ -79,4 +81,18 @@ test("incomplete or invalid replies cannot become the saved price book", () => {
   const full = Array.from({length:32},(_,i) => ({...book.models[0],id:i ? "extra-"+i : "bird35",label:"Model "+i}));
   assert.ok(validCloudPricing({...book, models:full}));
   assert.equal(validCloudPricing({...book, models:[...full, book.models[1]]}),false);
+});
+
+test("supplier cost, credit price and gross margin are three separate amounts", async () => {
+  const { minimumImageDebit, unitEconomics, saleFloor } = await import("../../birds/web/admin/cloud-margin.js");
+  const doubled = unitEconomics(120000, 240000);
+  assert.equal(doubled.ratio, 2);
+  assert.equal(doubled.net, 200000);
+  assert.equal(doubled.grossMargin, 0.4);
+  assert.equal(unitEconomics(120000, 360000).grossMargin, 0.6);
+  assert.equal(unitEconomics(20000, 120000).grossMargin, 0.8);
+  assert.equal(minimumImageDebit(20000), 112360);
+  assert.equal(minimumImageDebit(30000), 168540);
+  assert.equal(minimumImageDebit(120000), 674158);
+  for (const n of [1, 20000, 30000, 120000, 1e8]) assert.equal(minimumImageDebit(n), saleFloor(n, 500));
 });

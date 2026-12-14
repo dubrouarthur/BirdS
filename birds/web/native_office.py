@@ -10,6 +10,7 @@ import stat
 import threading
 import time
 import zipfile
+from contextlib import ExitStack
 from pathlib import PurePosixPath
 from types import SimpleNamespace
 from urllib.parse import unquote, urlsplit
@@ -130,23 +131,49 @@ def _check_package(data: bytes, ext: str, remaining: list[int] | None = None) ->
                 raise ValueError
 
 
-def _preview(body, settings, encoded: str):
-    from . import canvas_work, delivery_previews
+def _preview(body, settings, encoded: str, request):
+    from birds.harness import runner
+
+    from . import accounts, canvas_work, chat_runner, delivery_previews, workspace_access
     from .backends import RunContext
 
-    cfg = SimpleNamespace(runner_url=settings.runner_url, runner_token=settings.runner_token,
-                          runner_ask=canvas_work.asks_runs(body, settings))
-    if cfg.runner_ask or not (cfg.runner_url and cfg.runner_token):
+    if request is None or canvas_work.asks_runs(body, settings):
         return None
     ctx = RunContext(emit=lambda _: None, cancel=threading.Event(), sign=lambda _: "", deadline=time.monotonic() + 90)
-    return delivery_previews.render_revision({"name": body.name, "data": encoded}, cfg, ctx, body.lang)
+    state = request.app.state
+    member = state.account_of(request)
+    if member is None and request.cookies.get(accounts.COOKIE):
+        return None  # An unresolved session is not permission to send a private file to a shared machine.
+    with ExitStack() as stack:
+        cfg = SimpleNamespace(runner_url=settings.runner_url, runner_token=settings.runner_token, runner_ask=False)
+        if member is not None:
+            # Editing is local. Only the optional render needs a fresh zero-unit plan read.
+            policy = state.accounts.policy(member)
+            if policy is None:
+                return None
+            usage = state.accounts.usage(member, policy, state.quota_clock(), fresh=True)
+            if usage is None or usage.plan is None:
+                return None
+            access = usage.plan.access
+            if not access.chat or not access.files:
+                return None
+            if access.sandbox is True:
+                grant = workspace_access.from_quota(member, usage)
+                if not grant or not grant.required:
+                    return None
+                chat_runner.attach(ctx, request, settings, grant, SimpleNamespace(conversation_id=None), stack)
+                cfg.runner_url = cfg.runner_token = None
+                cfg.runner_lease = ctx.runner_lease
+        if not runner.configured(cfg):
+            return None
+        return delivery_previews.render_revision({"name": body.name, "data": encoded}, cfg, ctx, body.lang)
 
 
 def _bytes(value) -> int:
     return len(json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode())
 
 
-def apply(body: NativeBody, settings) -> dict:
+def apply(body: NativeBody, settings, *, request=None) -> dict:
     lang = body.lang == "en"
     ext = PurePosixPath(body.name).suffix[1:].lower()
     if ext not in {"docx", "pptx"} or re.search(r"[\\/:\x00-\x1f]", body.name):
@@ -216,7 +243,7 @@ def apply(body: NativeBody, settings) -> dict:
         raise _invalid(lang) from None
     if body.edits:
         try:
-            preview = _preview(body, settings, result["data"])
+            preview = _preview(body, settings, result["data"], request)
             if (preview and preview.get("kind") == result["kind"]
                     and response_size + _bytes(preview) + 12 <= _MAX_RESPONSE):
                 result["preview"] = preview

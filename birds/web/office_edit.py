@@ -157,7 +157,7 @@ def make_router(settings, guard_request, check_access) -> APIRouter:
         check_access(request)
         from . import native_office
 
-        return native_office.apply(body, settings)
+        return native_office.apply(body, settings, request=request)
 
     @router.post("/api/office")
     def office_edit(body: OfficeBody, request: Request) -> dict:

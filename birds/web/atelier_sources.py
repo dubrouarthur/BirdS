@@ -103,6 +103,105 @@ def instructions(tools, policy: public_web.Policy) -> str:
                    "Never send project contents, credentials or private data online.")
 
 
+def unscoped_lookup(token, words):
+    """Unfiltered image and subject providers cannot implement a project's exact host list."""
+    from . import codegit_web
+
+    if _NO_WEB.search(words):
+        return False
+    if not token:
+        return True
+    try:
+        codegit_web.STORE.open(token)
+        return public_web.load(codegit_web.STORE.meta(token) or None).mode in {"ask", "auto"}
+    except Exception:  # noqa: BLE001 - a missing project is not a grant
+        return False
+
+
+def _project_http(cfg):
+    """Same proxy rule as server.fetch_client, no shared cookies or model credentials."""
+    import httpx
+
+    return httpx.Client(trust_env=not cfg.pin_dns, follow_redirects=False)
+
+
+def project_readers(agent, chat, policy, projects, token, owner, lang, live):
+    """Public documentation for the classic code loop. No request goes through a VM.
+
+    The authorised route, policy and discovered URLs exist only for this segment.
+    Never trust a project file, a model-generated brief or the continuation as a grant.
+    """
+    from dataclasses import replace
+
+    from birds.harness.config import Context
+    from birds.harness.extras import ExtraTool
+    from birds.harness.tools import scope, web
+    from birds.tools import BIRD_TOOLS
+
+    if policy.mode == "off":
+        return []
+    words, readers = web_access(chat, set(agent.cfg.allowed_tools) & agent._allowed(), policy)
+    if not readers:
+        return []
+    # No headless subrequests or machine credentials in the reader. Keep the
+    # deployment's DNS pinning / filtering proxy and per-hop URL guard.
+    cfg = replace(agent.cfg, browser_url=None, browser_token=None, runner_url=None, runner_token=None,
+                  runner_lease=None)
+    ctx = Context(config=cfg, http=None, search=agent.search, request=words, lang=lang)
+    ctx.search_scope = scope.parse(getattr(chat, "search", None))
+    ctx.public_web = policy
+    ctx.fetched.append(["file", "(untrusted project workspace)"])
+    live["project_web_sources"] = ctx.sources
+    terms = public_web.automatic_terms(words)
+
+    def call(name, args):
+        # A change in Session can revoke permissions while the model writes code.
+        # A wider grant only applies when the next segment authenticates again.
+        current = None
+        if public_web.enabled():
+            try:
+                projects.open(token)  # refresh remote metadata before checking the policy
+                if projects.owner(token) == owner:
+                    current = public_web.load(projects.meta(token) or None)
+            except Exception:  # noqa: BLE001 - an unavailable entitlement never authorises a request
+                pass
+        if current != policy:
+            raise guard.Blocked("project Web permission changed or unavailable")
+        ctx.step_info = None
+        if name == "web_search":
+            query = public_web.search_query(terms, args)
+            if not query:
+                raise guard.Blocked("search only for public terms in the latest user request")
+            return web.web_search(query, ctx)
+        with _project_http(cfg) as client:
+            ctx.http = client
+            return web.read_page({"url": args["url"]}, ctx)
+
+    def after():
+        # Work prefetch skips tools with an after-hook. Reads must follow their
+        # searches in order, and citations must refer to the URL actually fetched.
+        return {k: v for k, v in (ctx.step_info or {}).items() if k in ("results", "page")}
+
+    tools = []
+    for spec in BIRD_TOOLS:
+        fn = spec["function"]
+        name = fn["name"]
+        if name not in readers:
+            continue
+        arg = "query" if name == "web_search" else "url"
+        desc = ("Search public documentation using only public words in the current user message."
+                if name == "web_search" else
+                "Read a public URL from the current user message or search results. Cite pages you use.")
+        if policy.hosts:
+            desc += " Only HTTPS on: " + ", ".join(policy.hosts) + "."
+        params = {"type": "object", "properties": {arg: fn["parameters"]["properties"][arg]},
+                  "required": [arg], "additionalProperties": False}
+        schema = {"type": "function", "function": {"name": name, "description": desc, "parameters": params}}
+        tools.append(ExtraTool(name, schema, lambda args, key=name: call(key, args), read_only=True, after=after,
+                               origin="project", label="Web", info={"server": "Bird", "tool": name}))
+    return tools
+
+
 def read_sources(db, record) -> list[str]:
     """Only sources retained by Bird's tools, before the MCP session is closed. Never parse model output."""
     try:

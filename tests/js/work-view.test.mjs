@@ -178,3 +178,61 @@ test("the folded row's words, and no remote server's sentence under a step store
   assert.equal(rows[0].tries, 2);
   assert.equal(rows[0].error, ""); // nothing true to say: no line, rather than the MCP sentence
 });
+
+test("three failed patches and repeated printf writes never pass the tests or the browser check", async () => {
+  const { rowParts } = await import("../../birds/web/static/work-view.js");
+  const command = "printf '%s' '<!DOCTYPE html><title>test</title>' > index.html";
+  const attempts = [0,1,2].map(n => failEdit(n, "index.html", "not_found", "Impossible"));
+  const writes = [run(3,command,true),run(4,command,true)];
+  const [failed, shell, other] = W.workRows([...attempts, ...writes]);
+  assert.equal(other, undefined);
+  assert.equal(failed.tries, 3);
+  assert.equal(shell.tests, false);
+  assert.equal(shell.writes, true);
+  assert.equal(shell.steps.length, 2);
+  const result = rowParts(shell);
+  assert.match(result.verdict, /terminée|completed/);
+  assert.ok(result.tries && !result.good && !result.text.includes("DOCTYPE"));
+  assert.equal(W.endState({steps:writes}).tests, null);
+  assert.deepEqual(W.workSummary({ steps:[check(0,"verified"),...writes]}).map(p=>p.key), ["wk.end.stale"]);
+  const turn = {steps:[run(0,"node --test",true),check(1,"verified"),...writes]};
+  assert.equal(W.endState(turn).check, "stale");
+  assert.equal(W.endState(turn).tests.stale, true);
+  assert.deepEqual(W.workSummary(turn).map(p=>p.key), ["wk.end.tests.stale"]);
+  const fresh = {...turn,steps:[...turn.steps,run(5,"cd site && npm test",true),check(6,"verified")]};
+  assert.deepEqual(W.workSummary(fresh).map(p=>p.key), ["wk.sum.tests.ok","wk.sum.verified"]);
+  const prefix="printf '%s' '"+"x".repeat(130);
+  for (const pair of [
+    [run(0,prefix+"a' > f",true),run(1,prefix+"b' > f",true)],
+    [run(0,command,true),run(1,command,false)],
+    [run(0,"npm test",true),run(1,"npm test",true)],
+    [run(0,"printf '…'",true),run(1,"printf '…'",true)],
+  ]) assert.equal(W.workRows(pair).length,2);
+});
+
+test("a stopped, incomplete, empty or masked test is neutral, never passed", async () => {
+  const { rowParts } = await import("../../birds/web/static/work-view.js");
+  const absent = run(0,"npm test",true);
+  absent.info.work.exit=null;
+  assert.equal(W.workRows([absent])[0].exit,null);
+  for(const s of [absent, run(0,"pytest",true,"","stopped"),run(0,"pytest || true",true),
+    run(0,"pytest --collect-only",true),run(0,"node --test",true,"# tests 0"),run(0,"npm test",true,"No tests found")]){
+    const r = W.workRows([s])[0];
+    assert.equal(r.ok,false);
+    assert.equal(rowParts(r).good,false);
+    assert.match(rowParts(r).verdict,/à confirmer|unconfirmed/);
+    assert.equal(W.endState({steps:[s]}).tests.ok,null);
+    assert.deepEqual(W.workSummary({ steps:[s] }).map(p=>p.key), ["wk.tests.unknown"]);
+  }
+  const wrong = run(0,"pytest",true);
+  wrong.info.work.exit=2;
+  assert.equal(W.workRows([wrong])[0].failed,true);
+  const noMatch=run(0,"grep test index.html",true);
+  noMatch.info.work.exit=1;
+  const [row]=W.workRows([noMatch]);
+  assert.ok(!row.tests && !row.failed && !rowParts(row).good);
+  assert.ok(rowParts(W.workRows([run(0,"node --test",true,"# pass 3")])[0]).good);
+  const later=W.endState({steps:[check(0,"verified"),run(1,"printf 'x > hi'",true)]});
+  assert.equal(later.check,"verified");
+  assert.equal(W.endState({steps:[{...check(0,"verified"),status:"stopped"}]}).check,"unverified");
+});

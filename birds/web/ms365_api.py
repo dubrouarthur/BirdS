@@ -228,7 +228,7 @@ def register(app, settings, *, accounts, guard, ip, mode, selector, streams, err
                     usage["quota"]["scope"] = scope
             if scope:
                 raise error(429, "quota_reached", "daily quota reached", headers=headers, **usage)
-            grant = workspace_access.from_quota(member, counters)
+            grant = workspace_access.from_quota(member, counters, addin=True)
         accepted = False
         try:
             meter = cloud_usage.ChatMeter(member.id, None) if usage_rpc else None

@@ -22,15 +22,19 @@ import json
 import re
 
 _OPEN = re.compile(r"(?:<tool_call>\s*)?<function(?:=|\s+name=)\s*[\"']?([\w.\- ]+?)[\"']?\s*>")
-_END = re.compile(r"</function[^>]*>(?:\s*</tool_call>)?|</tool_call>")
+# A source file may contain real </parameters> and </functions> tags. They
+# are not protocol delimiters. Keep the model's alternate </function=name>.
+_END = re.compile(r"</function(?=[\s=>])[^>]*>(?:\s*</tool_call>)?|</tool_call>")
 _PARAM = re.compile(
-    r"<parameter(?:=|\s+name=)\s*[\"']?([\w\-]+)[\"']?\s*>\n?(.*?)\n?(?:</parameter[^>]*>|(?=<parameter[=\s])|\Z)", re.S
+    r"<parameter(?:=|\s+name=)\s*[\"']?([\w\-]+)[\"']?\s*>\n?(.*?)\n?"
+    r"(?:</parameter(?=[\s=>])[^>]*>|(?=<parameter[=\s])|\Z)", re.S
 )
-_PARAM_END = re.compile(r"</parameter[^>]*>\s*\Z")
+_PARAM_END = re.compile(r"</parameter(?=[\s=>])[^>]*>\s*\Z")
 _THINK = re.compile(r"<think>(.*?)</think>", re.S)
 _CALL_START = re.compile(r"\s*(?:<function\b|[{\[]|\Z)")
 _CALL_MARKER = re.compile(r"<tool_call>\s*(?:<function\b)?|<function\b")
 TOOL_OPEN = "<tool_call>"
+_FILE_CHANGES = frozenset(("write_file", "project_write", "edit_file", "project_edit", "edit"))
 
 
 def _value(raw: str):
@@ -74,9 +78,22 @@ def _calls(text: str, truncated: bool) -> tuple[list[dict], int | None, bool]:
             if not _PARAM_END.search(body) or (truncated and not nxt):
                 return [], None, True
             pos = nxt.start() if nxt else len(text)
-        params = _PARAM.findall(body)
+        name = m.group(1).strip()
+        strict = name.casefold() in _FILE_CHANGES
+        params = [] if strict and body.lstrip().startswith("{") else list(_PARAM.finditer(body))
         if params:
-            args = {k.strip(): _value(v) for k, v in params}
+            args = {}
+            consumed = 0
+            for param in params:
+                key, raw = param.groups()
+                # Never execute part of a write. Duplicate keys used to overwrite
+                # a complete body, and HTML outside a parameter vanished silently.
+                if strict and (key in args or body[consumed:param.start()].strip()):
+                    return [], None, True
+                args[key] = _value(raw)
+                consumed = param.end()
+            if strict and (body[consumed:].strip() or not _PARAM_END.search(body)):
+                return [], None, True
         elif body.strip().startswith("{"):
             args = _json_args(body)
             if args is None:
@@ -87,7 +104,7 @@ def _calls(text: str, truncated: bool) -> tuple[list[dict], int | None, bool]:
             args = {}
         if dangling_call(text[through:m.start()]) is not None:
             return [], None, True
-        calls.append({"name": m.group(1).strip(), "arguments": args})
+        calls.append({"name": name, "arguments": args})
         through = pos
         first = m.start() if first is None else first
     if calls:

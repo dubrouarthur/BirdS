@@ -6,6 +6,7 @@ const { chromium } = require("playwright");
 
 const root = path.resolve(__dirname, "../../birds/web/static");
 const id = "cp_" + "a".repeat(32);
+const noWeb = "cp_" + "c".repeat(32);
 const html = `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="stylesheet" href="/static/app.css">
   <div class="app"><div class="main"><header class="top"></header><div id="conversation"></div></div></div>
@@ -14,7 +15,7 @@ const html = `<!doctype html><meta name="viewport" content="width=device-width, 
 async function scenario(browser, width, height, lang, theme, capacity = "") {
   const page = await browser.newPage({ viewport: { width, height }, isMobile: width < 600, hasTouch: width < 600 });
   const errors = [], sent = [], settings = new Set(), models = [];
-  let reject = true;
+  let reject = true, packages = true;
   page.setDefaultTimeout(15000);
   page.on("pageerror", (e) => errors.push(e.message));
   await page.route("**/*", async (route) => {
@@ -32,11 +33,12 @@ async function scenario(browser, width, height, lang, theme, capacity = "") {
       const { model } = req.postDataJSON();
       models.push(model);
       if (model !== "bird-35b") return route.fulfill({ json: { v: 1, environment: {
-        etag:"e2", name:"Atelier", kind:"dedicated", mode:"online", public_web:web, state:"unavailable", issue:"model",
+        etag:"e2", name:"Atelier", kind:"dedicated", mode:"online", public_web:web, package_access:web ? packages : undefined, state:"unavailable", issue:"model",
       } } });
       return route.fulfill({ json: { v: 1, environment: { etag: "e1", name: "Atelier", kind: "dedicated", mode: "online",
         place: "Atelier", state: "ready", network: { level: "none", declared: "none",
-          registries: lang === "en" ? ["npm", "pypi"] : [] }, public_web: web } } });
+          registries: lang === "en" ? ["npm", "pypi"] : [] }, public_web: web,
+          package_access:web ? packages : req.postDataJSON().project === noWeb ? false : undefined } } });
     }
     if (url.pathname === "/api/session/public-web") {
       assert.equal(req.method(), "POST");
@@ -45,7 +47,9 @@ async function scenario(browser, width, height, lang, theme, capacity = "") {
       sent.push(body);
       if (reject === "mismatch") return route.fulfill({ json: { public_web: { mode: "ask", hosts: [], max_hosts: 8 } } });
       if (reject) return route.fulfill({ status: 400, json: { detail: { code: "invalid_web_policy" } } });
-      return route.fulfill({ json: { public_web: { mode: body.mode, hosts: body.hosts, max_hosts: 8 } } });
+      if (body.project === noWeb) return route.fulfill({json:{package_access:body.packages}});
+      if ("packages" in body) packages = body.packages;
+      return route.fulfill({ json: { public_web: { mode: body.mode || "auto", hosts: body.hosts || [], max_hosts: 8 }, package_access:packages } });
     }
     return route.fulfill({ json: {} });
   });
@@ -193,6 +197,17 @@ async function scenario(browser, width, height, lang, theme, capacity = "") {
   await btn.click();
   await auto.waitFor();
   assert.equal(await auto.isChecked(), true);
+  const registry = dialog.getByRole("checkbox");
+  assert.equal(await registry.isChecked(), true);
+  if (width < 600) await registry.tap();
+  else await registry.press("Space");
+  await shot("packages");
+  await submit.click();
+  await dialog.waitFor({state:"hidden"});
+  assert.deepEqual(sent[5], {project:id, packages:false});
+  await btn.click();
+  assert.equal(await registry.isChecked(), false);
+  assert.equal(await auto.isChecked(), true);
   await page.evaluate(async () => {
     const { state } = await import("/static/core.js");
     state.conv = { id: "c2", turns: [], repo: { id: "cp_" + "b".repeat(32), name: "Second", branch: "main" } };
@@ -201,7 +216,21 @@ async function scenario(browser, width, height, lang, theme, capacity = "") {
   await dialog.waitFor({ state: "hidden" });
   await btn.waitFor({ state: "hidden" });
   await page.locator('[data-block="environment"]').getByText("Second").waitFor();
-  assert.equal(sent.length, 5);
+  assert.equal(sent.length, 6);
+  // If the public reader is disabled by the operator the registry grant still belongs to the project.
+  await page.evaluate(async (id) => {
+    const { state } = await import("/static/core.js");
+    state.conv = { id:"c3", turns:[], repo:{ id, name:"NPM", branch:"main" } };
+    document.dispatchEvent(new CustomEvent("bird:turn"));
+  }, noWeb);
+  await btn.click();
+  await dialog.waitFor();
+  assert.equal(await sw.count(), 0);
+  assert.equal(await registry.isChecked(), false);
+  await registry.check();
+  await submit.click();
+  await dialog.waitFor({state:"hidden"});
+  assert.deepEqual(sent[6], {project:noWeb, packages:true});
   assert.deepEqual(errors, []);
   await page.close();
   console.log("OK", width, lang, theme);

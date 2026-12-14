@@ -1,0 +1,193 @@
+"""Strict hosted plans must never disclose tool inputs to the shared runner."""
+
+import base64
+import io
+import json
+import zipfile
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+from dataclasses import replace
+from types import SimpleNamespace as Obj
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from birds.canvas import acceptance, pagecheck
+from birds.harness import runner
+from birds.harness.config import Context, python_on
+from birds.harness.tools import actions, site
+from birds.web import atelier_turn, canvas_work, chat_runner, delivery_previews, project_runner, workspace_access
+from birds.web.backends import HarnessBackend
+from tests.test_account_plan_quota import Plans
+from tests.test_accounts import MSG, Model, make, sign_in
+from tests.test_atelier_access import UID, private_rollout  # noqa: F401
+from tests.test_project_runner import HEALTH, PRIVATE, Settings, machine  # noqa: F401
+
+GRANT = workspace_access.Grant(UID, "plus", required=True)
+
+
+def configuration(tmp_path, chat, ctx):
+    base = Obj(config={"runner_url": "https://shared.invalid", "runner_token": "shared-key", "allow_python": True},
+               workspace=None, cache_isolation=True, model_key=None)
+    return HarnessBackend._config(base, tmp_path, chat, ctx)
+
+
+def bind(fixture, tmp_path, stack, cid="thread", *, grant=GRANT):
+    web, _, ctx, *_ = fixture
+    chat = Obj(conversation_id=cid)
+    ctx.max_inline_file_bytes = 1000000
+    ctx.project_runner = project_runner.bind(web, Settings, grant, "ext-test", stack)
+    chat_runner.attach(ctx, web, Settings, grant, chat, stack)
+    return configuration(tmp_path, chat, ctx)
+
+
+def test_authoritative_plan_is_read_without_provisioning_a_vm_for_hello(tmp_path, monkeypatch):
+    app, db = make(Plans())
+    original, seen = Model.run, []
+
+    def observe(self, request, ctx):
+        cfg = configuration(tmp_path, request, ctx)
+        seen.append((bool(cfg.runner_lease), cfg.runner_url, cfg.allow_python))
+        original(self, request, ctx)
+
+    monkeypatch.setattr(Model, "run", observe)
+    with TestClient(app) as client:
+        assert sign_in(client).status_code == 200
+        for value in (True, False, None):
+            db.plan["access"] = {**db.plan["access"], "sandbox": value}
+            response = client.post("/api/chat", json=MSG)
+            assert response.status_code == 200 and '"workspace"' not in response.text
+    assert seen == [(True, None, False), (False, "https://shared.invalid", True), (False, "https://shared.invalid", True)]
+
+
+def test_first_real_tool_opens_one_machine_until_the_segment_ends(tmp_path, monkeypatch, machine):  # noqa: F811
+    _, _, ctx, attempts, leases = machine
+    calls = []
+
+    def answer(request):
+        assert leases and request.url.host == "private.invalid"
+        assert request.headers["authorization"] == "Bearer hidden-machine-auth"
+        data = json.loads(request.content)
+        calls.append((request.url.path, data["session"]))
+        return httpx.Response(200, json={"ok": True, "exit_code": 0, "data": "b2s=", "files": [], "stdout": "42"})
+
+    with ExitStack() as stack:
+        http = stack.enter_context(httpx.Client(transport=httpx.MockTransport(answer)))
+        monkeypatch.setattr(runner, "_client", lambda: http)
+        monkeypatch.setattr(runner, "health", lambda target: HEALTH | {"packages": ["pypi", "npm"]})
+        cfg = bind(machine, tmp_path, stack)
+        session = runner.session_of(cfg)
+        assert not attempts and not leases and not cfg.allow_python and python_on(cfg)
+        assert cfg.runner_url is None and cfg.runner_token is None
+        assert runner.background_offered(cfg) is None and not attempts
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(lambda name: runner.put_file(replace(cfg), session, name, b"secret"), ("a", "b")))
+        runner.execute(cfg, "print(42)")
+        assert runner.get_file(cfg, session, "test.docx") == b"ok"
+        runner.background(cfg, session, "list")
+        assert [p for p, _ in calls] == ["/v1/files", "/v1/files", "/v1/exec", "/v1/file", "/v1/bg"]
+        assert {directory for _, directory in calls} == {session}
+        assert len(attempts) == len(leases) == 1
+        assert ctx.events[-1] == {"type": "workspace", "kind": "private", "state": "ready",
+                                  "packages": True, "web_mode": "off"}
+        assert not any(token in str(ctx.events) for token in (session, PRIVATE, UID, "hidden-machine-auth"))
+    assert not leases
+    with pytest.raises(runner.RunnerDown):
+        runner.execute(cfg, "late")
+
+
+def test_session_is_bound_to_both_account_and_conversation(tmp_path, machine):  # noqa: F811
+    with ExitStack() as stack:
+        def sid(cid, uid=UID):
+            return runner.session_of(bind(machine, tmp_path, stack, cid, grant=replace(GRANT, uid=uid)))
+
+        assert sid("a") == sid("a")
+        assert len({sid("a"), sid("b"), sid(None), sid(None), sid("a", "22222222-2222-4222-8222-222222222222")}) == 5
+        assert not machine[3]
+
+
+def test_office_render_and_browser_requests_use_private_credentials(tmp_path, monkeypatch, machine):  # noqa: F811
+    from docx import Document
+
+    doc, source, rendered = Document(), io.BytesIO(), io.BytesIO()
+    doc.add_paragraph("Private")
+    doc.save(source)
+    with zipfile.ZipFile(rendered, "w") as archive:
+        archive.writestr("page-1.jpg", b"page")
+        archive.writestr("pages.json", json.dumps({"pages": 1, "text": ["Private"]}))
+    calls = []
+
+    def answer(request):
+        assert request.url.host == "private.invalid"
+        assert request.headers["authorization"] == "Bearer hidden-machine-auth"
+        payload = json.loads(request.content)
+        calls.append((request.url.path, payload["session"]))
+        if request.url.path == "/v1/file":
+            return httpx.Response(200, json={"ok": True, "data": base64.b64encode(rendered.getvalue()).decode()})
+        return httpx.Response(200, json={"ok": True, "exit_code": 0, "rendered": True,
+                                         "accept": [{"name": "load", "ran": True, "pass": True}]})
+
+    with ExitStack() as stack:
+        http = stack.enter_context(httpx.Client(transport=httpx.MockTransport(answer)))
+        monkeypatch.setattr(runner, "_client", lambda: http)
+        monkeypatch.setattr(pagecheck, "_HEALTH", {})
+        health = HEALTH | {"check": {"accept": {}}, "browser": True, "look": True}
+        monkeypatch.setattr(runner, "health", lambda *_: health)
+        cfg = replace(bind(machine, tmp_path, stack), runner_ask=False)
+        preview = delivery_previews.render_copy("rapport.docx", source.getvalue(), cfg, "fr", lambda: 160)
+        assert preview and preview["rendered"]
+        html = "<!doctype html><html><body>test</body></html>"
+        page = canvas_work.page_doc({"index.html": html})
+        frame = ("<html></html>", "default-src 'none'")
+        session = runner.session_of(cfg)
+        assert site.on_runner(cfg, html, session, client=http)[1] == ""
+        pagecheck.check(cfg, page, frame, client=http)
+        checks = [{"name": "load", "steps": [{"do": "wait", "ms": 100}], "expect": {"text": "test"}}]
+        assert acceptance.run(cfg, page, frame, checks, client=http).ok
+        assert [p for p, _ in calls[:3]] == ["/v1/files", "/v1/exec", "/v1/file"]
+        assert len({sid for _, sid in calls[:3]}) == 1 and calls[0][1] != session
+        assert calls[3:] == [("/v1/look-site", session), ("/v1/check-page", session), ("/v1/check-page", session)]
+        assert len(machine[3]) == 1
+
+
+@pytest.mark.parametrize("reason", ["health", "budget", "cap", "unavailable"])
+def test_no_local_or_shared_fallback_on_refusal(reason, tmp_path, monkeypatch, machine):  # noqa: F811
+    _, _, ctx, attempts, leases = machine
+    if reason == "health":
+        monkeypatch.setattr(runner, "health", lambda _: HEALTH | {"network": "open"})
+    elif reason == "budget":
+        ctx.seconds_left = lambda: 10
+    elif reason == "cap":
+        m = Obj(ensure=lambda *a, **k: Obj(ready=False, reason="cap"))
+        monkeypatch.setattr(atelier_turn, "manager_for", lambda *_: m)
+    else:
+        monkeypatch.setattr(atelier_turn, "manager_for", lambda *_: None)
+    with ExitStack() as stack:
+        transport = httpx.MockTransport(lambda req: pytest.fail("unexpected runner request"))
+        http = stack.enter_context(httpx.Client(transport=transport))
+        monkeypatch.setattr(runner, "_client", lambda: http)
+        cfg = bind(machine, tmp_path, stack)
+        with pytest.raises(runner.RunnerDown):
+            runner.put_file(cfg, runner.session_of(cfg), "client.xlsx", b"private")
+        with pytest.raises(runner.RunnerDown):
+            runner.execute(cfg, "test")
+        assert site.on_runner(cfg, "private", runner.session_of(cfg)) == (None, "runner_down")
+        with pytest.raises(actions.ToolError):
+            actions.run_python({"code": "print(42)"}, Context(cfg, None))
+        assert not leases and len(attempts) <= 1
+        assert [ev["state"] for ev in ctx.events] == ["preparing", "unavailable"]
+        assert ctx.events[-1]["reason"] == reason
+
+
+@pytest.mark.parametrize("owns", [True, False])
+def test_project_does_not_open_or_inherit_the_generic_lease(owns, tmp_path, machine):  # noqa: F811
+    _, _, ctx, attempts, leases = machine
+    with ExitStack() as stack:
+        cfg = bind(machine, tmp_path, stack)
+        projects = Obj(owner=lambda _: "user:" + UID if owns else "other", meta=lambda _: {})
+        project_cfg = ctx.project_runner(ctx, cfg, projects, "project", {}, {})
+        assert project_cfg.runner_lease is None
+        assert project_cfg.runner_url == (PRIVATE if owns else None)
+        assert runner.configured(project_cfg) is owns
+        assert len(attempts) == len(leases) == int(owns)

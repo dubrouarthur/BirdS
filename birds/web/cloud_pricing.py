@@ -13,6 +13,8 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
+from birds.harness.imagegen import IMAGE_COST_RATIO
+
 Micros = Annotated[int, Field(ge=1, le=100_000_000_000)]
 Cents = Annotated[int, Field(ge=1, le=10_000_000)]
 ModelID = Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]{0,47}$")]
@@ -24,9 +26,9 @@ _CARD_RATE = Fraction(22, 1000)
 _FIXED_CENTS = 25
 _TARGET = Fraction(60, 100)
 _OPERATIONS = Fraction(10, 100)
-# imagegen.clean_endpoint and estimate_image_cost require at least 6× cost
-# for both creation and editing. The image route may change after publication.
-_IMAGE_COST_RATIO = Fraction(1, 6)
+# Worst image cost that an owner may configure independently of this book.
+_IMAGE_COST_RATIO = Fraction(*IMAGE_COST_RATIO)
+_RANK = {key: i for i, (key, _) in enumerate(_LAYOUT)}
 
 
 class StrictRecord(BaseModel):
@@ -97,6 +99,9 @@ class ModelRate(StrictRecord):
         if not v.strip() or v != v.strip() or "  " in v:
             raise ValueError("invalid model label")
         return v
+
+    def available_to(self, plan_id: PlanID) -> bool:
+        return self.enabled and (plan_id in self.plan_ids if self.plan_ids else _RANK[self.min_plan] <= _RANK[plan_id])
 
     @property
     def cost_ratio(self) -> Fraction:
@@ -201,7 +206,7 @@ def _topup_margin(price: StoredPrice, ratio: Fraction) -> bool:
 def image_margin(price: StoredPrice, cost: int, amount: int) -> bool:
     # Image prices constrain the top-up. The bundle check already includes
     # the maximum possible image cost and keeps Free on the actual text rates.
-    return _topup_margin(price, Fraction(cost, amount)) and meets_margin(price)
+    return 0 < cost <= amount * _IMAGE_COST_RATIO and meets_margin(price)
 
 
 def meets_margin(price: StoredPrice) -> bool:
@@ -210,14 +215,26 @@ def meets_margin(price: StoredPrice) -> bool:
     Use exact arithmetic even at the boundary, with no savings assumed from cache hits.
     The minimum top-up carries the largest share of the fixed transaction fee.
     """
-    worst = max(m.cost_ratio for m in price.models if m.enabled)
-    if not _topup_margin(price, worst):
+    return _covers(price, _IMAGE_COST_RATIO)
+
+
+def _published(price: StoredPrice) -> bool:
+    # Old publications were allowed to assume a 1/6 ceiling on configurable images.
+    # An upgrade never suspends those accounts. All writes, including route edits,
+    # use today's stricter ceiling. Restrict the compatibility path to old valid books.
+    return price.published and (meets_margin(price) or _covers(price, Fraction(1, 6), legacy=True))
+
+
+def _covers(price: StoredPrice, image_ratio: Fraction, *, legacy: bool = False) -> bool:
+    rates = [(m, m.cost_ratio) for m in price.models if m.enabled]
+    worst = max(ratio for _, ratio in rates)
+    if not _topup_margin(price, worst if legacy else max(worst, image_ratio)):
         return False
-    paid = max(worst, _IMAGE_COST_RATIO)
     revenue = costs = 0
     for plan, reserve, count in zip(price.plans, (2, 10, 50, 200, 1500), (900, 60, 30, 10, 1), strict=True):
         net = plan.price_cents / _VAT_FACTOR
-        direct = reserve + plan.credit_cents * (paid if net else worst)
+        text = worst if legacy else max((r for m, r in rates if m.available_to(plan.id)), default=Fraction(0))
+        direct = reserve + plan.credit_cents * (max(text, image_ratio) if net else text)
         if net:
             direct += _CARD_RATE * plan.price_cents + Fraction(_FIXED_CENTS, plan.months)
             if direct > net * (1 - _TARGET):
@@ -240,7 +257,7 @@ def provider_pricing(rpc) -> dict[str, str]:
         price = StoredPrice.model_validate(result["pricing"])
     except Exception:  # noqa: BLE001 - do not expose upstream responses or prevent restoring service
         return dict.fromkeys(keys, "unavailable")
-    if not price.published or not meets_margin(price):
+    if not _published(price):
         return dict.fromkeys(keys, "unpublished")
     rates = {m.id: "ready" if m.enabled else "disabled" for m in price.models}
     return {key: rates.get(rate_id(key), "missing") for key in keys}
@@ -385,7 +402,7 @@ def register(app, *, gate, rpc, api_error, audit, configured, metering=False):
         except ValidationError:
             raise api_error(503, "unavailable", "could not verify pricing") from None
         if op == "public":
-            if not price.published or not meets_margin(price):
+            if not _published(price):
                 return {"ok": True, "pricing": None}
             return {"ok": True, "pricing": price.public_quote()}
         saved = price.model_dump(exclude_none=True)
@@ -480,7 +497,7 @@ def account_offer(rpc, uid):
         if not isinstance(raw, dict):
             return None
         price = StoredPrice.model_validate(raw["pricing"])
-        if not price.published or not meets_margin(price):
+        if not _published(price):
             return None
         rank = {plan.id: i for i, plan in enumerate(price.plans)}
         plan_id = raw["plan_id"]
@@ -492,7 +509,7 @@ def account_offer(rpc, uid):
                 or type(raw.get("incomplete", False)) is not bool):
             return None
         rates = {m.id: m.model_dump(exclude_none=True) for m in price.models
-                 if m.enabled and (plan_id in m.plan_ids if m.plan_ids else rank[m.min_plan] <= index)}
+                 if m.available_to(plan_id)}
         return {"uid": uid, "plan_id": plan_id, "version": price.version, "month": raw["month"],
                 "remaining_micros": left, "included_micros": included, "rates": rates,
                 "incomplete": raw.get("incomplete", False)}

@@ -1,9 +1,4 @@
-// The libraries Bird serves to the code canvas's preview (docs/CANVAS.md § 20): three.js and its addons (MIT,
-// vendor/three/, scripts/vendor_three.mjs). The preview frame has no network; a page written the usual way —
-// `import * as THREE from "three"`, an import map to unpkg / jsDelivr / esm.sh, or `<script src=".../three.min.js">`
-// — gets Bird's own copies instead: the addresses are rewritten to bare specifiers, one import map is put first
-// (its addresses « bird-vendor:<spec> », turned into blob: URLs inside the frame), and a classic three.min.js becomes
-// Bird's global build. Nothing is ever requested from a CDN; what Bird does not have is named in the console.
+// Offline Three.js (MIT, scripts/vendor_three.mjs). The frame resolves bird-vendor: module URLs to blobs.
 import { THREE_FILES } from "./vendor/three/manifest.js";
 
 export const VENDOR_BASE = "/static/vendor/three/";
@@ -27,6 +22,7 @@ const BARE_EXAMPLES = /(["'])three\/examples\/jsm\/([\w./-]+?)(?:\.js)?\1/g;
 const LIL_URL = new RegExp(`${HOSTS}lil-gui${VER}(?:/[^"'\\s]*)?(?=["'])`, "g");
 // the classic scripts: three.min.js (window.THREE) and the old examples/js addons it carries
 const GLOBAL_SRC = /^(?:https?:)?\/\/[^"'\s]*\/three(?:\.js)?(?:@[\w.^~+-]*)?\/(?:r\d+\/|build\/)?three(?:\.min)?\.js(?:\?.*)?$/i;
+const LOCAL = /^\/?(?:[\w.-]+\/)*three\.min\.js(?:[?#].*)?$/i;
 const OLD_ADDON =
   /^(?:https?:)?\/\/[^"'\s]*\/three(?:\.js)?(?:@[\w.^~+-]*)?\/examples\/js\/(?:controls|postprocessing|shaders|math|geometries|objects|misc|utils)\/(\w+)\.js(?:\?.*)?$/i;
 export const GLOBAL_ADDONS = new Set([
@@ -40,7 +36,7 @@ export const GLOBAL_ADDONS = new Set([
 export function vendoredScript(src) {
   const u = String(src || "").trim();
   const old = OLD_ADDON.exec(u);
-  return GLOBAL_SRC.test(u) || (!!old && GLOBAL_ADDONS.has(old[1]));
+  return LOCAL.test(u) || GLOBAL_SRC.test(u) || (!!old && GLOBAL_ADDONS.has(old[1]));
 }
 
 const ALIAS = { "lil-gui": "three/addons/libs/lil-gui.module.min.js" };
@@ -86,27 +82,21 @@ export function closure(specs) {
 const IMPORT_MAP = /<script\b[^>]*\btype\s*=\s*["']?importmap["']?[^>]*>([\s\S]*?)<\/script\s*>/gi;
 const QUOTED_SPEC = /(["'])(three(?:\/addons\/[\w./-]+)?|lil-gui)\1/g;
 
-/**
- * The page with three.js resolved to Bird's copies: {html, specs (module files to send), global (Bird's classic
- * three.min.js wanted), missing: [specs a page imports that Bird does not carry]}. ``html`` is unchanged when the page
- * does not use three.
- */
-export function vendorize(html) {
-  let s = String(html || "");
-  if (!/three|lil-gui/i.test(s)) return { html: s, specs: [], global: false, missing: [] };
+// The same classic build for preview and ZIP. Keep inline code, comments and module scripts intact.
+export function classicThree(html, replacement, supplied) {
   let global = false;
   const dropped = [];
-  // classic scripts: three.min.js → Bird's global build (window.THREE with the usual addons); an old addon it holds
-  // goes, one it does not hold stays (the preview names it offline)
-  s = s.replace(
-    /<script\b([^>]*?)\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))([^>]*)>\s*<\/script\s*>/gi,
-    (tag, a1, s1, s2, s3, a2) => {
-      const src = (s1 ?? s2 ?? s3 ?? "").trim();
-      if (/\btype\s*=\s*["']?module/i.test(a1 + a2)) return tag;
-      if (GLOBAL_SRC.test(src)) {
+  const text = html.replace(
+    /<!--[\s\S]*?-->|<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi,
+    (tag, attrs, body) => {
+      if (!attrs || body.trim() || /\stype\s*=\s*["']?module/i.test(attrs)) return tag;
+      const m = attrs.match(/\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+      if (!m) return tag;
+      const src = (m[1] ?? m[2] ?? m[3]).trim();
+      if (GLOBAL_SRC.test(src) || (LOCAL.test(src) && !supplied?.(src))) {
         if (global) return "";
         global = true;
-        return `<script data-bird-vendor="${GLOBAL_SPEC}"></script>`;
+        return replacement;
       }
       const old = OLD_ADDON.exec(src);
       if (old && GLOBAL_ADDONS.has(old[1])) {
@@ -116,6 +106,14 @@ export function vendorize(html) {
       return tag;
     },
   );
+  return { text, global, dropped };
+}
+
+export function vendorize(html) {
+  const raw = String(html || "");
+  if (!/three|lil-gui/i.test(raw)) return { html: raw, specs: [], global: false, missing: [] };
+  const { text, global, dropped } = classicThree(raw, `<script data-bird-vendor="${GLOBAL_SPEC}"></script>`);
+  let s = text;
   // the page's own import maps (read before the addresses are rewritten): their three entries become Bird's, the
   // others are kept as written (an online library: the preview names it, it loads once the page is published)
   const extra = {};

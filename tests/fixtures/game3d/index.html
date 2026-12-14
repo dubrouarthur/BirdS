@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Chasse de minuit</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="three.min.js"></script>
+  <script defer src="game.js"></script>
+</head>
+<body>
+  <canvas id="scene" aria-label="Salon en trois dimensions, vue derrière le chat"></canvas>
+  <div id="shade"></div>
+  <header>
+    <div class="glass badge">
+      <svg viewBox="0 0 40 40" aria-hidden="true">
+        <path fill="#FFCD63" d="M22 3a17 17 0 1 0 15 23A16 16 0 0 1 22 3Z"/>
+        <path fill="#FFEFC9" d="m30 3 2 6 6 2-6 2-2 6-2-6-6-2 6-2Z"/>
+      </svg>
+      <div><h1>Chasse de minuit</h1><div id="score">0 sur 3 attrapées</div></div>
+    </div>
+    <div class="tools">
+      <button id="camera" aria-label="Changer de caméra" title="Changer de caméra (C)" class="glass icon">
+        <svg viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3Z"/><circle cx="12" cy="13" r="4"/></svg>
+      </button>
+      <button id="pause" aria-label="Pause" title="Pause (P)" class="glass icon">
+        <svg viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></svg>
+      </button>
+    </div>
+  </header>
+  <div id="hint" role="status" hidden></div>
+  <div id="pointer" aria-hidden="true" hidden>➤</div>
+  <section id="intro">
+    <h2 id="title">Attrape les trois souris</h2>
+    <button id="play">Jouer <span aria-hidden="true">▶</span></button>
+  </section>
+  <div id="keys" class="glass">
+    <span><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> Piloter</span>
+    <span><kbd>Espace</kbd> Mordre</span>
+    <span><kbd>C</kbd> Caméra</span>
+  </div>
+  <div id="touch">
+    <div id="stick" class="glass" aria-label="Glisser pour déplacer le chat"><span id="knob"></span></div>
+    <button id="bite">Mordre</button>
+  </div>
+  <noscript>Activez JavaScript pour jouer.</noscript>
+</body>
+</html>

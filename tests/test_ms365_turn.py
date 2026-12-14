@@ -75,7 +75,7 @@ def test_real_cli_selection_only_with_local_calculator(tmp_path, local_machine, 
         meter = Obj(
             enabled=True,
             policy=lambda _: True,
-            charge=lambda *a: charges.append(a[2]) or (Obj(plan=Obj(id="plus")), False),
+            charge=lambda *a: charges.append(a[2]) or (Obj(plan=Obj(id="plus", access=Obj(office=True))), False),
             adjust=lambda *a: charges.append(a[1]),
         )
         ms365_api.register(
@@ -132,6 +132,17 @@ def _closed(turn):
     assert revoked and turn.revocations == [record["turn"]]
     assert any("bird_engine_turn.json" in cmd for cmd in turn.cleanup)
     assert not turn.db.raw.files
+
+
+@pytest.mark.parametrize(("limit", "expected"), [(2, 2), (7, 4)])
+def test_addin_respects_the_account_and_fleet_limits(selection_turn, limit, expected):
+    turn = selection_turn
+    turn.args["grant"] = workspace_access.Grant(cli.ALICE, "plus", limit=limit)
+    manager = atelier_turn.workshop.build(turn.args["settings"])
+    manager.cap, manager.fleet_cap = 9, 4
+    _stream(turn.ws, [], "Bilan corrigé.")
+    assert ms.propose(**turn.args) == "Bilan corrigé."
+    assert manager.cap == expected
 
 
 @pytest.mark.parametrize("host", ["word", "powerpoint", "excel"])

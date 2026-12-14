@@ -35,6 +35,7 @@ import zipfile
 from dataclasses import dataclass, field
 
 from birds.canvas import gitrepo
+from birds.canvas.coderepair import incomplete_html
 
 PUSH_NAME = "bird_sync.zip"  # plain names: the runner's /v1/files and /v1/file take nothing else
 HARVEST_JSON = "bird_harvest.json"
@@ -437,8 +438,9 @@ def harvested(result: dict) -> bool:
 
 
 WHY_FR = {"link": "lien", "large": "trop gros pour l'historique", "total": "au-delà de la récolte",
-          "unreadable": "illisible"}  # fmt: skip
-WHY_EN = {"link": "link", "large": "too large for the history", "total": "beyond the harvest", "unreadable": "unreadable"}
+          "unreadable": "illisible", "incomplete_html": "page HTML incomplète, réécrire la page entière"}  # fmt: skip
+WHY_EN = {"link": "link", "large": "too large for the history", "total": "beyond the harvest", "unreadable": "unreadable",
+          "incomplete_html": "incomplete HTML, write the whole page again"}  # fmt: skip
 
 
 @dataclass
@@ -539,6 +541,12 @@ def accept(repo: gitrepo.Repo, meta: dict, data: bytes, *, base: str | None, mes
         total += len(blob)
         if path in moved:
             side[path] = blob
+            continue
+        # A native CLI writes straight into the VM, outside the project tools.
+        # Keep the last working entry and restore it on the next sync.
+        if path.lower() in ("index.html", "index.htm") and incomplete_html(path, blob):
+            out.skipped.append({"path": path, "why": "incomplete_html"})
+            moved.add(path)
             continue
         mode = gitrepo.MODE_EXEC if row.get("mode") == gitrepo.MODE_EXEC else gitrepo.MODE_FILE
         if files.get(path, ("",))[0] == gitrepo.MODE_GITLINK:

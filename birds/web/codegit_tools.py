@@ -28,6 +28,7 @@ import zipfile
 from birds.canvas import code as codemod
 from birds.canvas import commitmsg, gitrepo
 from birds.canvas import work as workmod
+from birds.canvas.coderepair import incomplete_html
 from birds.harness.extras import ExtraTool
 
 READ_LINES = 300
@@ -847,6 +848,8 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
                 got["res"] = exactedit.apply(before, edits)
             except exactedit.EditError as e:
                 raise gitrepo.GitError("edit_failed", str(e)) from None
+            if why := incomplete_html(path, got["res"].text):
+                raise gitrepo.GitError("incomplete_html", why)
             files[path] = (old[0], got["res"].text.encode("utf-8"))
 
         sha, changes, note = commit(mutate, args.get("message"), (path,))
@@ -885,6 +888,8 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
                 data = old[1] + (b"" if not old[1] or old[1].endswith(b"\n") else b"\n") + data
                 if len(data) > WRITE_MAX * 4:
                     raise gitrepo.GitError("too_large", f"{path} would pass {WRITE_MAX * 4} characters")
+            if why := incomplete_html(path, content if append and content.strip() else data):
+                raise gitrepo.GitError("incomplete_html", why)
             made["lines"] = data.count(b"\n") + (0 if data.endswith(b"\n") or not data else 1)
             files[path] = (old[0] if old else gitrepo.MODE_FILE, data)
 

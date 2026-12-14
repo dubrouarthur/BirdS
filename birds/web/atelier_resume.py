@@ -65,6 +65,8 @@ class Receipt:
                 job["page_layout"] = ws.st["page_layout"]
             if ws.st.get("max_result") is True:
                 job["max_result"] = True
+            if ws.st.get("packages") is False:
+                job["packages"] = False
             aid, version = self.canvas
             self.store.update_session(self.id, lambda row: {**row, "job": job, "aid": aid, "base": version,
                                                              "recover_after": time.time() + LEASE})
@@ -203,7 +205,8 @@ class Receipt:
             return None  # never substitute or overwrite someone else's edit
         if row.get("recover_after", 0) > time.time():
             return row
-        key = atelier_turn.project_key(settings.signing_secret, token)
+        # A receipt recovers only the VM originally used, even after a project setting changes.
+        key = atelier_turn.project_key(settings.signing_secret, token, packages=job.get("packages", True))
         manager = atelier_turn.manager_for(settings)
         # A sealed receipt can collect a specific result after a downgrade, never start another Max job.
         if not manager:

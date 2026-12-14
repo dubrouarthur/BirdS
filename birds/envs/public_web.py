@@ -60,6 +60,9 @@ def load(meta) -> Policy:
     if not enabled() or not isinstance(meta, dict):
         return Policy("off")
     if KEY not in meta:
+        # A recovered file tree says nothing about the owner's current permissions.
+        if isinstance(meta.get("source"), dict) and meta["source"].get("restored"):
+            return Policy("off")
         return Policy()
     value = meta[KEY]
     if isinstance(value, dict):
@@ -94,6 +97,21 @@ def automatic_terms(text: str) -> str:
     text = re.sub(r"https?://\S+", " ", guard.redact(text), flags=re.I)
     text = re.sub(r"(?<![\w.-])[\w.-]+\s*=\s*\S+|\[REDACTED\]", " ", text)
     return _PRIVATE_DATA.sub(" ", text)
+
+
+def search_query(request: str, args) -> dict | None:
+    """Search with the person's words only. No project-only terms, extra queries or arbitrary punctuation."""
+    if not isinstance(args, dict) or not isinstance(args.get("query"), str):
+        return None
+    words = set(re.findall(r"\w+", request.casefold()))
+    terms = re.findall(r"\w+", args["query"].casefold())
+    if not terms or not set(terms) <= words:
+        return None
+    query = " ".join(terms)
+    # Keep personal identifiers intact for the regular web guard, or refuse to send them.
+    if "@" in args["query"] or re.search(r"\d{8,}", query):
+        return None
+    return {"query": query}
 
 
 def publishable_source(url: str, *, automatic: bool = False) -> bool:

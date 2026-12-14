@@ -168,12 +168,16 @@ async function check(browser, lang, width) {
   assert.match(content, /0[.,]031.*0[.,]186/s);
   assert.match(content, /payants.*Free|paid.*Free/s);
   assert.doesNotMatch(content,/internal\/image|0[.,]018|org\/Example/);
+  await press(".model-image-prices .sub-unit-rates summary");
+  assert.match(await el(".model-image-prices .sub-unit-rates").innerText(),/×6.*80 %/s);
   await shot("generators");
   await press("#edit-image-rates");
   await el("#image-cost_micros").fill("0,03");
   await press("#sub-save");
   await el(".sub-dialog .error").waitFor();
   assert.equal(imageWrites.length,0);
+  await press("#image-min-price_micros");
+  assert.match(await el("#image-price_micros").inputValue(),/^0[.,]16854$/);
   await el("#image-price_micros").fill("0,18");
   await shot("generator-editor");
   await press("#sub-save");

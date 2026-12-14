@@ -54,7 +54,11 @@ const FR = {
   "wk.row.other": "Étape",
   "wk.rows.earlier.one": "1 étape plus tôt",
   "wk.rows.earlier.many": "{n} étapes plus tôt",
-  "wk.ok": "réussi",
+  "wk.ok": "réussis",
+  "wk.finished": "terminée",
+  "wk.shell": "Commande",
+  "wk.unknown": "à confirmer",
+  "wk.tests.unknown": "Tests non confirmés",
   "wk.ko": "échec",
   "wk.ko.exit": "échec (code {n})",
   "wk.check.verified": "vérifiée",
@@ -156,6 +160,10 @@ const EN = {
   "wk.rows.earlier.one": "1 earlier step",
   "wk.rows.earlier.many": "{n} earlier steps",
   "wk.ok": "passed",
+  "wk.finished": "completed",
+  "wk.shell": "Command",
+  "wk.unknown": "unconfirmed",
+  "wk.tests.unknown": "Tests unconfirmed",
   "wk.ko": "failed",
   "wk.ko.exit": "failed (exit {n})",
   "wk.check.verified": "verified",
@@ -259,7 +267,16 @@ export function todoList(turn) {
 
 const files = (list) => (list.length === 1 ? W.baseName(list[0].path || list[0]) : t("wk.row.files", { n: list.length }));
 
-function rowParts(row) {
+// Project tool previews contain instructions for the model. Render the receipt only.
+export function pageDetail(step, status) {
+  const card = step.info?.pagecheck;
+  const result = h("p", { class:"step-summary pc-detail", text:t(status ? `wk.end.${status}` : "wk.now.check") });
+  if (card && status && W.browserVerdict(card) === status)
+    import("./pagecheck.js").then(m => result.textContent = m.pageCheckText(card)).catch(() => {});
+  return result;
+}
+
+export function rowParts(row) {
   const running = row.status === "running";
   if (row.kind === "read") {
     const one = row.n === 1 && row.files[0];
@@ -271,14 +288,17 @@ function rowParts(row) {
   }
   if (row.kind === "edit") {
     const name = row.files.length ? files(row.files) : "";
-    // refused several times on the same file: one line with its count (work-data.js workRows), the reason once
+    if (!running && !["done","error"].includes(row.status)) return { ico: "edit", text: t("wk.unknown"), note: name };
     if (row.status === "error") return { ico: "alert", text: t(name ? "wk.row.edit.failed" : "wk.row.edit.failed.bare", { file: name }), tries: row.tries > 1 ? t("wk.row.tries", { n: row.tries }) : "", bad: true, note: row.error, plain: true };
     return { ico: "edit", text: running ? t(name ? `wk.now.${row.verb}` : `wk.now.${row.verb}.bare`, { file: name }) : t(`wk.row.${row.verb}`, { file: name }), stat: diffStat(row.plus, row.minus), note: row.message };
   }
   if (row.kind === "run") {
-    const text = row.tests ? t(running ? "wk.row.tests.running" : "wk.row.tests") : t(running ? "wk.row.run.running" : "wk.row.run", { what: row.command });
-    const verdict = running ? "" : row.failed ? (row.exit != null && row.exit !== 0 ? t("wk.ko.exit", { n: row.exit }) : t("wk.ko")) : t("wk.ok");
-    return { ico: "terminal", text, mono: !row.tests, verdict, bad: row.failed, good: !running && !row.failed, note: row.error };
+    const text = row.tests ? t(running ? "wk.row.tests.running" : "wk.row.tests")
+      : row.writes ? t("wk.shell") : t(running ? "wk.row.run.running" : "wk.row.run", { what: row.command });
+    const verdict = running ? "" : row.failed ? (row.exit ? t("wk.ko.exit", { n: row.exit }) : t("wk.ko"))
+      : t(!row.ok ? "wk.unknown" : row.tests ? "wk.ok" : "wk.finished");
+    const tries = row.steps.length > 1 ? t("wk.row.tries", { n: row.steps.length }) : "";
+    return { ico: "terminal", text, mono: !row.tests && !row.writes, verdict, tries, bad: row.failed, good: row.ok && row.tests, note: row.error };
   }
   if (row.kind === "check") {
     const s = row.check.status;
@@ -365,7 +385,8 @@ export function workEnd(turn) {
     end.check === "issues" && chip("is-bad", "alert", t("wk.end.issues")),
     end.check === "stale" && chip("is-quiet", "info", t("wk.end.stale")),
     ["unverified", "incomplete", "display"].includes(end.check) && chip("is-quiet", "info", t(`wk.end.${end.check}`)),
-    end.tests && !end.tests.stale && chip(end.tests.ok ? "is-good" : "is-bad", end.tests.ok ? "check" : "alert", t(end.tests.ok ? "wk.end.tests.ok" : "wk.end.tests.ko")),
+    end.tests && !end.tests.stale && (end.tests.ok === null ? chip("is-quiet", "info", t("wk.tests.unknown")) :
+      chip(end.tests.ok ? "is-good" : "is-bad", end.tests.ok ? "check" : "alert", t(end.tests.ok ? "wk.end.tests.ok" : "wk.end.tests.ko"))),
     end.tests?.stale && chip("is-quiet", "info", t("wk.end.tests.stale")),
   ].filter(Boolean);
   const shown = end.files.slice(0, 6);

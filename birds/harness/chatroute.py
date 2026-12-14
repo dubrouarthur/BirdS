@@ -24,6 +24,7 @@ import json
 import re
 
 TEXT_CLOSE = "</think>"
+_RESERVED_TAG = re.compile(r"<(?:/?(?:tool_call|function|parameter|think)\b|\|im_end\|>)")
 
 
 def call_text(name: str, arguments) -> str:
@@ -37,7 +38,12 @@ def call_text(name: str, arguments) -> str:
         raise ValueError("expected a tool arguments object")
     out = [f"<tool_call>\n<function={name}>\n"]
     for k, v in arguments.items():
-        out.append(f"<parameter={k}>\n{v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)}\n</parameter>\n")
+        raw = v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
+        if _RESERVED_TAG.search(raw):
+            # A literal parser marker in HTML, JS or XML is data. Escape at
+            # the JSON boundary so parse._value restores it without splitting the call.
+            raw = json.dumps(v, ensure_ascii=False).replace("<", r"\u003c")
+        out.append(f"<parameter={k}>\n{raw}\n</parameter>\n")
     out.append("</function>\n</tool_call>")
     return "".join(out)
 

@@ -82,6 +82,7 @@ import {
   outputsOf,
   findIn,
   fork,
+  interruptedCode,
   keepConvLang,
   switchVersion,
   userTitled,
@@ -279,6 +280,7 @@ function syncBusy() {
   if (unsaved.size) saveNotice();
   document.getElementById("conversation")?.classList.toggle("is-busy", state.busy);
   renderQueue();
+  document.dispatchEvent(new Event("bird:workspace"));
 }
 
 // — the message queue (chatux.js, queue-data.js)
@@ -1020,21 +1022,18 @@ function syncNewButton() {
 function renderSidebar() {
   const list = $("conv-list");
   const q = search.trim();
-  // a redraw in the background (a title proposed, an answer saved) keeps the keyboard where it was in the list
+  // Keep keyboard focus on redraw.
   const had = !sideFocus && list.contains(document.activeElement) && document.activeElement.closest("[data-conv]");
   if (had && document.activeElement.matches(".conv-open, .conv-more"))
     sideFocus = { id: had.dataset.conv, what: document.activeElement.matches(".conv-more") ? "more" : "open" };
-  // N8: the search box stays in place (no jump at the first message), disabled while there is nothing to search
   const box = $("conv-search");
   box.closest(".side-search").hidden = false;
   box.disabled = !state.convs.length && !q;
   $("conv-search-clear").hidden = !search;
   syncNewButton();
   delete document.documentElement.dataset.first; // theme.js's guess before this ran: the attributes above say it now
-  // the title first, then the questions and answers (accents and case ignored); a match in the text shows its snippet
   const snippets = new Map();
-  // « Projets »: their conversations are listed on their page (a search finds them); before projects.js is here, every
-  // conversation that names a project waits for it (never listed, then moved away a moment later)
+  // Wait for project ownership before listing chats.
   const inProjects = prj ? prj.knownIds() : { has: (id) => !!id };
   const items = state.convs.filter((c) => !c.arch && !(c.own && state.wsOwner && c.own !== state.wsOwner)).filter((c) => {
     if (!q && c.project && inProjects.has(c.project)) return false;
@@ -1044,8 +1043,6 @@ function renderSidebar() {
     return !!hit;
   });
   if (!items.length) {
-    // archived conversations are not « nothing »: the empty line says so, and a search that only finds archived
-    // ones points to them (« Archivées » in Réglages) instead of a bare « Aucun résultat »
     const arch = state.convs.filter((c) => c.arch);
     const archHits = q ? arch.filter((c) => findIn(c.title || "", q) || findIn(searchText(c), q, 12)).length : 0;
     const projects = q ? null : prj?.sideSection();
@@ -1504,10 +1501,7 @@ function trapDrawer(e) {
 const closeDrawer = () => isNarrow() && setSidebar(false);
 const showOffice = pair => import("./office-install.js").then(m=>m.openOffice(pair),needEngine);
 
-// — the profile row (N3)
-// One row pinned at the foot of the sidebar: the person's initials and name, « Se connecter », or « Sur cet appareil »
-// where the deployment has no accounts. It opens a short menu (Réglages, Empreinte, Studio et MCP, Raccourcis,
-// À propos, the legal pages, Se déconnecter) in place of the five rows the footer used to stack.
+// Profile menu
 
 let personGlyph = null; // the signed-out drawing of the row, kept to come back after a sign-out
 const profileItems = () =>
@@ -1644,7 +1638,6 @@ function showView(view, hash = VIEW_HASH[view]) {
   updateJump();
 }
 
-// NAV-01: each page has an address (#reglages, #reglages-modele, #empreinte, #a-propos), read once at start
 const VIEW_HASH = {
   settings: "#reglages",
   footprint: "#empreinte",
@@ -1667,13 +1660,11 @@ function setHash(hash, st = history.state) {
 /** Réglages, on the model section (the model pill's « Plus de réglages », Bird local, one's own server). */
 function showModelSettings() {
   showView("settings", "#reglages-modele");
-  // the page's own scroller only: scrollIntoView also scrolled the window (body overflow: hidden), which pushed the
-  // top bar off screen with no way back, on a phone and on a desktop (red-team review of lot 3)
+  // Avoid scrolling the body.
   const go = () => {
     // N4: the « Modèle » section (a phone: its own page; a large screen: the rail scrolls to it)
     if (state.view === "settings") V.showSettingsSection("model");
   };
-  // views.js draws Réglages: on a cold #reglages-modele it is not here yet, and its arrival draws the page first
   if (V) go();
   else engine().then(go, needEngine);
 }
@@ -1712,8 +1703,7 @@ function openFromHash() {
           ? "section"
           : Object.keys(VIEW_HASH).find((v) => VIEW_HASH[v] === hash);
   if (!view) return false;
-  // the entry under the page is the chat: Back from the page lands there, not on the page again. Its state goes
-  // too: a reload keeps the page's old {birdLayer, depth}, which Back then read as a Forward (the page stayed open)
+  // Clear the layer on reload so Back returns to the chat.
   setHash("", null);
   if (view === "model") showModelSettings();
   else if (view === "company") showCompanySection();
@@ -1760,15 +1750,11 @@ function updateTop() {
     project: prj?.pageTitle() || "",
     knowledge: t("kb.title"),
   };
-  // an empty chat shows no top title (the page's own heading says it all) and a page (Réglages, Empreinte, Studio)
-  // shows its title once, as its own heading below: the level-1 heading keeps the words for screen readers only
   const empty = !(state.conv?.turns || []).length;
   const page = titles[state.view];
   const quiet = !page && empty ? t("nav.new") : "";
   const title = page || quiet || state.conv?.title || t("side.untitled");
   const top = $("top-title");
-  // an empty chat shows no top title; a page names itself there (N15: a phone's Réglages had a bare bar), its own
-  // heading below taking the words on a large screen (app.css)
   if (quiet) top.replaceChildren(h("span", { class: "sr-only", text: title }));
   else top.textContent = title;
   top.classList.toggle("is-empty", !!quiet);
@@ -1785,12 +1771,9 @@ function updateTop() {
     : activeMode() === "local"
       ? t("mm.local")
       : modelLabel();
-  // the dot says the real state of the model (TURN-07): ready, waking up, paused, or a server still to set up
   const ms = modelState();
   const pill = $("btn-model");
-  // N9: until /api/health has answered, the dot is neutral and claims no model (it said « Bird S 4B », ready, for a
-  // moment, then « démo »); the top bar shows a dot only, the words are its label and tooltip (N1: one model control,
-  // in the composer)
+  // Avoid claiming a model until health loads.
   const known = !!state.health;
   pill.classList.toggle("is-pending", !known);
   $("model-name").textContent = !known
@@ -3435,10 +3418,12 @@ function sentSource(ds) {
   return out.label ? out : null;
 }
 
-function apiMessages(resend = false, conv = state.conv) {
+function apiMessages(resend = false, conv = state.conv, canvas = null) {
   const messages = [];
   const turns = conv.turns;
   const lastUser = turns.map((x) => x.role).lastIndexOf("user");
+  const cut = canvas?.doc?.kind === "code" && interruptedCode(conv);
+  const saved = cut && cut.a.aid === canvas.aid && !cut.turn.answer?.content ? cut.turn : null;
   // Quote shared exchanges once, ahead of the visitor's first message.
   let quoted = V?.share.quotedContext(turns, state.prefs.lang) || "";
   const withQuoted = (text) => {
@@ -3457,8 +3442,7 @@ function apiMessages(resend = false, conv = state.conv) {
   turns.forEach((turn, i) => {
     if (turn.shared) return;
     if (turn.role === "user") {
-      const answered =
-        turns[i + 1]?.role === "assistant" && turns[i + 1].answer?.content;
+      const answered = turns[i + 1]?.role === "assistant" && (turns[i + 1].answer?.content || turns[i + 1] === saved);
       if (i !== lastUser && !answered) return; // a request that never got an answer is not history
       // the exact text the model received for that turn (image transcriptions and notes included)
       if (turn.sent && (i !== lastUser || resend)) {
@@ -3478,6 +3462,9 @@ function apiMessages(resend = false, conv = state.conv) {
         // shared conversation's exchanges ahead of the first own message (withQuoted)
         content: withQuoted(withQuotes([turn.content, ...notes].join("\n"), turn.quotes, conv.lang || state.prefs.lang)),
       });
+    } else if (turn === saved) {
+      messages.push({ role: "assistant", interrupted: true, content: (conv.lang || state.prefs.lang) === "en"
+        ? "[Code project saved. Response interrupted.]" : "[Projet de code enregistré. Réponse interrompue.]" });
     } else if (turn.answer?.content) {
       const m = { role: "assistant", content: turn.answer.content };
       if (turn.answer.memo) m.memo = turn.answer.memo;
@@ -3717,9 +3704,12 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       const key = kind === "private" && ["preparing", "ready", "unavailable"].includes(phase) ? phase
         : kind === "shared" && phase === "ready" ? (fallback === true ? "fallback" : "shared")
         : kind === "shared" && phase === "unavailable" ? "offline" : null;
-      if (turn.ui?.vm === key) return;
-      (turn.ui ||= {}).vm = key;
-      if (key && state.conv === conv) announce(t(`vm.${key}`));
+      const previous = turn.ui?.vm;
+      Object.assign(turn.ui ||= {}, { vm: key, webMode: event.web_mode, packages: event.packages, vmReason: event.reason });
+      if (state.conv === conv) {
+        document.dispatchEvent(new Event("bird:workspace"));
+        if (key && key !== previous) announce(t(`vm.${key}`));
+      }
       break;
     }
     case "delta":
@@ -4172,6 +4162,7 @@ async function reattach(turn, controller, setAttempt, said = "rs.reconnecting") 
   const r = turn.resume;
   if (!r?.id) return null;
   if (turn.ui) delete turn.ui.vm;
+  document.dispatchEvent(new Event("bird:workspace"));
   streamNotice(turn, said);
   if (!r.tries && state.conv?.turns.includes(turn)) announce(t(said));
   try {
@@ -4288,7 +4279,7 @@ async function prepareTurn(conv, turn, extra, resend, headers, agent, model, rep
     ...files, lang: state.prefs.lang, conversation_id: conv.cid, temporary: !!pz.isTemp(conv),
     ...(sentModel ? { model: sentModel } : {}),
   } : {
-    messages: apiMessages(!!resend, conv),
+    messages: apiMessages(!!resend, conv, files.canvas),
     ...convLangToSend(conv),
     conversation_id: conv.cid,
     // No server memo for a temporary chat.
@@ -4344,8 +4335,8 @@ const turnOffers = new WeakMap();
 async function runTurn(turn, extra = {}, partial = null, displayedModel = displayedFactory()) {
   if (displayedModel) $("factory-held").hidden = true;
   const conv = state.conv, owner = accountEmail(), headers = requestHeaders();
-  const repo = conv.repo; // A later choice applies to the next message.
-  const agent = turn.agent || state.agent, model = state.prefs.hostedModel;
+  const repo = conv.repo;
+  const agent = turn.agent || state.agent, model = state.prefs.hostedModel, originalModel = MP?.currentModel();
   if (!turnOffers.has(turn)) turnOffers.set(turn, MP?.offer());
   const offer = turnOffers.get(turn);
   if (state.late) state.late.abort();
@@ -4369,14 +4360,12 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
   let events = null;
   const ticker = window.setInterval(tick, 1000);
   let stalled = false, posting = false, lastByte, lastFrame, attempt, watchdog;
-  // The host can still be uploading files or admitting the request. Allow its full
-  // advertised budget plus closing time. Heartbeats alone must not extend it forever.
+  // Allow for uploads and closing, even with heartbeats.
   const budgetMs = ((Number(state.health?.limits?.max_seconds) || 300) + 45) * 1000;
   let due;
   const onVisible = () => {
     if (!document.hidden) lastByte = lastFrame = Date.now();
   };
-  // Each GET gets its own silence window, including the wait for headers.
   const watch = next => {
     attempt = next;
     lastByte = lastFrame = Date.now();
@@ -4393,15 +4382,16 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
         streamNotice(turn, posting ? "rs.sending" : "rs.waiting");
     }, 5000);
   };
-  // One controller and one conversation own the whole chain, including background steps.
   async function segment({ body, docs }, continuing) {
     const reattachOnly = !body;
     let checkpoint = false, tailTimer;
     finished = late = stalled = false;
+    // Validate the original choice against the live catalogue.
+    const pinned = continuing && headers["X-Bird-Mode"] === "server" && MP && await import("./model-picker-data.js");
     controller.signal.throwIfAborted();
-    // Another chat can open while files load. A different account or endpoint cannot inherit this request.
-    const visible = continuing && displayedModel && MP?.factory() === displayedModel
-      ? displayedModel : displayedFactory();
+    const route = pinned ? pinned.factoryRoute(model, state.health, "server") : MP?.factory();
+    const activeOffer = pinned ? pinned.cloudOffer(model, state.health, "server") : MP?.offer();
+    const visible = pinned ? route : displayedFactory();
     const current = requestHeaders();
     if (owner !== accountEmail() ||
         Object.keys({ ...headers, ...current }).some(k => k !== "X-Bird-Lang" && headers[k] !== current[k])) {
@@ -4409,8 +4399,11 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
       turn.error = { code: reattachOnly ? "dropped" : "stopped" };
       return;
     }
-    if (!reattachOnly && (monthlyLimit() || offer?.key !== MP?.offer()?.key || (offer && (!offer.id ||
-        (body.model && body.model !== offer.id) || (MP.factory() && (!displayedModel || displayedModel !== visible)))))) {
+    const expected = body?.model || originalModel;
+    const changed = pinned && (displayedModel !== route ||
+      (expected && expected !== pinned.effectiveModel(model, state.health, "server")));
+    if (!reattachOnly && (monthlyLimit() || changed || offer?.key !== activeOffer?.key ||
+        (offer && (!offer.id || (body.model && body.model !== offer.id) || (route && (!displayedModel || displayedModel !== visible)))))) {
       turn.status = "error";
       turn.error = { code: "cloud_price_changed", message: t(monthlyLimit() ? "md.limit" : "md.check") };
       return;
@@ -4458,12 +4451,11 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
       } catch {
         /* not JSON */
       }
-      // Bird local without its key (pair_locked: too many calls without it): the link, never a countdown
       const unpaired = detail?.code === "pair_locked";
       if (response.status === 409 && ["factory_notice_required", "cloud_price_changed"].includes(detail?.code)) {
         turn.status = "error";
         turn.error = { code: detail.code, message: t(detail.code === "cloud_price_changed" ? "md.check" : "error.factory_notice_required") };
-        // The server stopped before forwarding. Refresh the route, never replay the request.
+        // Refresh without replay.
         const health = await checkHosted().catch(() => null);
         if (owner === accountEmail() && activeMode() === "server" && health?.modes?.server) {
           state.health = health;
@@ -4496,12 +4488,10 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
       turn.error = response.status === 429 && !unpaired && !quotaHit ? rateLimitError(detail, response) : {
         code: quotaHit ? "quota_reached" : detail?.code || `http_${response.status}`,
         message: httpMessage(response.status, detail),
-        // Other failures keep diagnostics folded under « Détails techniques ».
         detail: [`HTTP ${response.status}`, detail?.message].filter(Boolean).join(" · "),
       };
       if (detail?.code === "confirm_invalid" && turn.confirm) {
-        // the approval expired before it was used: nothing was allowed and nothing ran, so the turn never says
-        // « Vous avez autorisé cette action » and the waiting step is not shown as a failure
+        // An expired approval authorized nothing.
         delete turn.confirm.decision;
         for (const step of turn.steps || []) if (step.status === "running") step.status = "stopped";
       }
@@ -4520,7 +4510,7 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
       if (liveId && (turn.cont || turn.files.length || turn.steps.length)) turn.resume.base = {
         chars: turn.cont?.length || 0, steps: turn.steps.length, files: turn.files.filter(f => !f.nativeEdit).length,
       };
-      if (liveId) saveConv(conv); // a reload from here on finds the turn to read on
+      if (liveId) saveConv(conv);
     }
     watch(attempt);
     for (;;) {
@@ -4532,7 +4522,7 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
           if (typeof event.token === "string" && event.token &&
               (event.type === "work_continue" || (event.type === "agent_slice" && event.auto))) {
             checkpoint = true;
-            // Read trailing quota updates, but a stuck stream cannot hold the signed handoff.
+            // Bound the wait for trailing quota updates.
             tailTimer ??= window.setTimeout(() => attempt.abort(), 2500);
           }
           if ((event.type === "answer" || event.type === "confirm") && Array.isArray(event.files) && event.files.length) {
@@ -4554,12 +4544,12 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
             finished = true;
             break;
           }
-          // A work checkpoint ends the segment. Only the server's closing timeout can follow it.
+          // A closing timeout cannot undo a signed handoff.
           if (checkpoint && turn.workNext && event.type === "error" && event.code === "timeout") continue;
           if (event.type === "quota") {
             if (turn.mode === "server" && owner === accountEmail()) quotaEvent(event);
           } else if (event.type === "final") {
-            // the answer and its receipt are in: the turn ends here for the user, late events follow (readLate)
+            // readLate handles remaining events.
             finished = true;
             if (event.atelier_pending === true) (turn.resume ||= {}).project = true;
             else if (turn.resume) turn.resume.project = false;
@@ -4570,7 +4560,7 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
             break;
           } else if (partial?.canvasMade && event.type === "canvas" && event.aid === partial.canvasMade.aid &&
                      ["stream", "final"].includes(event.phase)) {
-            // A reload after a final event must not push the same canvas version or commit it a second time.
+            // Keep the original version on replay.
             turn.canvasMade = partial.canvasMade;
             turn.canvasLive = partial.canvasLive;
             if (event.phase === "final") partial.canvasMade = null;
@@ -4618,13 +4608,13 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
     extra = rest;
     if (!conv.cid) conv.cid = randomId();
     await lazy.load().catch(() => null);
-    // Reading a live stream never needs a new request body or a second file upload.
     let prepared = reattachOnly ? { docs: MA.reviewDocs(conv.attachments) }
       : await prepareTurn(conv, turn, extra, resend, headers, agent, model, repo);
     if (!prepared) return;
     let continuing = false;
     for (;;) {
       const next = await segment(prepared, continuing);
+      if (continuing && turn.error) turn.error.continuing = true;
       if (!next) break;
       controller.signal.throwIfAborted();
       if (!prepared.body) {
@@ -5926,7 +5916,9 @@ function bind() {
     })
     .catch(() => {});
   // the Session panel (session-panel.js): its chip mounts itself, absent in a plain chat
-  import("./session-panel.js").then((m) => m.mountSessionPanel({ headers: () => requestHeaders() })).catch(() => {});
+  import("./session-panel.js").then((m) => m.mountSessionPanel({
+    headers: () => requestHeaders(), activeTurn: () => running.get(state.conv?.id)?.turn,
+  })).catch(() => {});
   // « Connecter un dépôt »: the small git button, loaded after the first screen like the model selector
   import("./repo-picker.js")
     .then((m) => {

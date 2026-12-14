@@ -1,8 +1,9 @@
-"""BirdCloud usage simulation on a disposable BIRD_TEST_PG with cloud migrations through 20261214201000."""
+"""BirdCloud usage simulation on a disposable BIRD_TEST_PG with cloud migrations through 20261214223000."""
 
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from threading import Barrier
 from uuid import uuid4
 
@@ -20,6 +21,7 @@ ACCEPTED = {"ok": True, "recorded": True}
 REPLAYED = {"ok": True, "recorded": False, "reason": "duplicate"}
 CONFLICT = {"ok": False, "code": "conflict"}
 INVALID = {"ok": False, "code": "invalid"}
+MIGRATIONS = Path(__file__).resolve().parents[1] / "deploy" / "supabase" / "migrations"
 
 
 def record(event):
@@ -412,7 +414,64 @@ def test_custom_image_price_is_frozen_per_receipt_and_never_charged_twice(accoun
     assert record(payload) == ACCEPTED
     assert record(payload) == REPLAYED
     assert record(payload | {"image_amount_micros": 300000}) == CONFLICT
-    assert record(payload | {"image_amount_micros": 239999}) == INVALID
+    assert record(payload | {"image_amount_micros": 239999}) == CONFLICT
+    assert record(payload | {"image_amount_micros": 224719}) == INVALID
     assert record(event(one, image_amount_micros=8000)) == INVALID
     assert record(payload | {"ref": str(uuid4()), "image_amount_micros": "290000"}) == INVALID
     assert month(one)["image_amount_micros"] == month(one)["amount_micros"] == 290000
+
+
+@pytest.mark.parametrize(("cost", "minimum"), [(1, 6), (89, 500), (20000, 112360), (30000, 168540), (40000, 224720)])
+def test_image_margin_uses_exact_integer_floor(accounts, cost, minimum):
+    one, _ = accounts
+    payload = event(one, prompt_tokens=0, completion_tokens=0, images=1, image_unknown=0,
+                    image_cost_micros=cost, image_amount_micros=minimum)
+    assert record(payload | {"image_amount_micros": minimum - 1}) == INVALID
+    assert record(payload) == ACCEPTED
+    assert record(payload) == REPLAYED
+    assert record(payload | {"image_amount_micros": minimum + 1}) == CONFLICT
+    assert month(one)["amount_micros"] == minimum
+
+
+def test_unknown_image_cost_never_permits_a_charge(accounts):
+    one, _ = accounts
+    payload = event(one, prompt_tokens=0, completion_tokens=0, images=1, image_unknown=1,
+                    image_cost_micros=0, image_amount_micros=0)
+    assert record(payload | {"image_amount_micros": 1}) == INVALID
+    assert record(payload | {"image_unknown": 0}) == INVALID
+    assert record(payload) == ACCEPTED
+    report = month(one)
+    assert report["amount_micros"] == 0 and report["image_unknown"] == 1
+
+
+def test_image_margin_migration_keeps_old_receipts_and_privileges(accounts):
+    one, _ = accounts
+    # Restore just the previous function body, without applying any permission changes.
+    previous = (MIGRATIONS / "20261214201000_birdcloud_image_rates.sql").read_text().split("revoke all", 1)[0]
+    migration = (MIGRATIONS / "20261214223000_birdcloud_image_margin.sql").read_text()
+    identity = ("select jsonb_build_array(oid,proowner,proacl,prosecdef,proconfig) from pg_proc "
+                "where oid='public.bird_cloud_usage(text,jsonb)'::regprocedure;")
+    receipt = "select to_jsonb(c) from bird.cloud_usage c where uid=:'uid'::uuid;"
+    old = event(one, prompt_tokens=0, completion_tokens=0, images=1, image_unknown=0, image_cost_micros=20000)
+    explicit = event(one, prompt_tokens=0, completion_tokens=0, images=1, image_unknown=0,
+                     image_cost_micros=20000, image_amount_micros=112360)
+    other = RECORD.replace(":'event'", ":'explicit'")
+    query = "\n".join(["begin;", previous, identity, SERVICE, RECORD, other, "reset role;", receipt,
+                       migration, identity, receipt, migration, identity, SERVICE, RECORD, other, "rollback;"])
+    lines = sql(query, uid=one, event=json.dumps(old), explicit=json.dumps(explicit)).splitlines()
+    before, saved, rejected, initial, after, copied, rerun, replay, accepted = map(json.loads, lines)
+    assert before == after == rerun
+    assert initial == copied and initial["image_amount_micros"] == 120000
+    assert saved == ACCEPTED and replay == REPLAYED
+    assert rejected == INVALID and accepted == ACCEPTED
+
+
+@pytest.mark.parametrize(("original", "change"), [
+    ("declare", "declare -- unrelated migration"),
+    ("security definer", "security invoker"),
+])
+def test_image_margin_migration_refuses_other_definitions(original, change):
+    previous = (MIGRATIONS / "20261214201000_birdcloud_image_rates.sql").read_text().split("revoke all", 1)[0]
+    migration = (MIGRATIONS / "20261214223000_birdcloud_image_margin.sql").read_text()
+    with pytest.raises(AssertionError, match="Unexpected bird_cloud_usage definition"):
+        sql("begin;\n" + previous.replace(original, change, 1) + migration + "\nrollback;")

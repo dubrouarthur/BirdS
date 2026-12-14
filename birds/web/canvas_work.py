@@ -261,6 +261,13 @@ def _tools(token: str, lang: str, cfg, ctx, project_state: dict, live: dict, age
     if out and agent is not None and extra and extra.get("page"):
         out.append(check_tool(agent, token, lang, ctx, project_state, str(extra.get("words") or ""),
                               base=lambda: extra.get("base"), extra=extra, live=live))
+    if (out and agent is not None and project_state.get("workspace_kind") == "private"
+            and (permission := getattr(ctx, "project_web", None))):
+        from . import atelier_sources
+
+        chat, policy, verified_token, owner = permission
+        if token == verified_token:
+            out.extend(atelier_sources.project_readers(agent, chat, policy, codegit_web.STORE, token, owner, lang, live))
     # Keep a broad, non-sensitive explanation with the actual project steps, including after a confirmation.
     fallback = (extra or {}).get("atelier_fallback")
     if fallback in {"confirmation", "studio", "untrusted", "unavailable", "cap", "fleet"}:
@@ -549,6 +556,14 @@ def _check_key(check: dict) -> str:
     return json.dumps({k: check.get(k) for k in ("steps", "expect", "page")}, sort_keys=True, ensure_ascii=False)
 
 
+def _action_key(check: dict, entry: str) -> str:
+    """Renaming a test or changing its assertion does not make its actions safe to repeat."""
+    import hashlib
+
+    action = _check_key({"steps": check["steps"], "page": check.get("page") or entry})
+    return hashlib.sha256(action.encode()).hexdigest()
+
+
 def _keep_checks(token: str, checks: list[dict], pending=(), scope=None) -> None:
     from . import codegit_web
 
@@ -651,6 +666,17 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
                 return "Browser not run. " + workmod.missing_web_note(missing, lang)
         # An automatic inspection without an edit should not demand a repair from a past turn.
         checks = stated or ([] if inspecting and pending else saved)
+        # A transport timeout can lose the receipt after a click. Keep only action hashes in
+        # the signed turn, never in the project. A corrected revision gets another chance.
+        uncertain = st.get("uncertain_actions") or {}
+        blocked = set(uncertain.get("keys") or []) if uncertain.get("head") == head else set()
+        actions = [_action_key(c, scope["entry"]) for c in checks]
+        skip = {i for i, action in enumerate(actions) if action in blocked}
+        if blocked and (not stated or len(skip) == len(checks)):
+            last["replay_blocked"] = True
+            return ("Not rerun. Browser actions may already have started on this revision. "
+                    "Report the missing evidence, or check a different interaction. Do not infer a defect.")
+        playable = [c for i, c in enumerate(checks) if i not in skip]
         now = {_check_key(x) for x in checks}
         omitted = [x["name"] for x in saved if _check_key(x) in (pending - now)]
         rewritten_keys = set(st.get("checks_rewritten") or []) | ((set(st.get("checks_failed") or []) | pending) - now)
@@ -682,7 +708,8 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
                 return acceptance.unavailable("none" if can else why_not)
             if not c.rendered:
                 return acceptance.unavailable("not_rendered")
-            return acceptance.run(agent.cfg, doc, (canvas_web.FRAME_HTML, canvas_web.FRAME_CSP), checks, session=session)
+            return acceptance.run(agent.cfg, doc, (canvas_web.FRAME_HTML, canvas_web.FRAME_CSP), playable,
+                                  session=session, ctx=budget)
 
         def look():
             return pagecheck.look(agent.llm, c, words, source=doc, deadline=time.monotonic() + pagecheck.LOOK_S)
@@ -699,6 +726,23 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
         else:
             lk = look() if sees and c.shots else None
             acc = play()
+        if not acc.outcomes and (acc.reason in ("timeout", "no_results") or acc.ran):
+            blocked.update(actions)
+        elif acc.ran:
+            if skip:
+                # Keep the original order and denominator. An unplayed step cannot certify a fix.
+                outcomes = iter(acc.outcomes)
+                rows = []
+                for i, check in enumerate(checks):
+                    observed = None if i in skip else next(outcomes, None)
+                    rows.append(observed or acceptance.Outcome(name=check["name"], ran=False, passed=False,
+                                                              why="no receipt returned", timed=True))
+                acc = dataclasses.replace(acc, outcomes=tuple(rows))
+            blocked.update(k for k, o in zip(actions, acc.outcomes, strict=False) if o.timed and not o.not_started)
+        if blocked:
+            st["uncertain_actions"] = {"head": head, "keys": sorted(blocked)}
+        else:
+            st.pop("uncertain_actions", None)
         if lk is not None:
             defects = list(lk.defects)
             last["looked"] = bool(lk.looked)
@@ -738,7 +782,7 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
         # asked once more by the gate, like any other problem; never of a turn that changed no file (a question
         # answered, « the page already does that »: three gate rounds were spent asking for checks, test 11/12/2026)
         owed = [NO_CHECKS] if can and not checks and not inspecting else []
-        if omitted and not inspecting:
+        if omitted and not inspecting and not blocked:
             owed.append("Failed checks not replayed: " + ", ".join(omitted) + ". A different check cannot prove a fix. "
                         "Run check_page without arguments to replay the original checks. "
                         "If the requirement changed or the check was wrong, report the gap. Do not undo a requested change.")
@@ -750,18 +794,22 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
             finished = [o for o in acc.played if o.ran] if acc.ran else []
             passed = sum(o.passed and not o.vacuous for o in finished)
             card["scenarios"] = {"passed": passed, "total": len(checks), "pending": len(checks) - len(finished)}
+            if acc.reason in ("timeout", "no_results"):
+                card["scenarios"]["reason"] = acc.reason
+            if omitted:
+                card["scenarios"]["omitted"] = len(omitted)
             if rewritten:
                 card["scenarios"]["rewritten"] = rewritten
             if passed != len(checks) or rewritten:
                 card["status"] = "issues"
         else:
             card["render_only"] = True
-        if not ok or omitted:
+        if not ok or omitted or blocked:
             card["status"] = "issues"
         last["pagecheck"] = dict(card)
         pending_actions = bool(checks and card["scenarios"]["pending"])
         # Missing measurements are a coverage gap, never evidence that the author should rewrite the site.
-        gaps = not c.complete or pending_actions
+        gaps = not c.complete or pending_actions or bool(blocked)
         repairs = [*c.problems(8, include_gaps=False), *defects, *failed, *owed][:8]
         st["last_page"] = {"checked": True, "ok": ok and not gaps, "head": head, "problems": repairs,
                            "accept": {**acc.as_dict(), **({"rewritten": rewritten} if rewritten else {}),
@@ -770,6 +818,11 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
                            "card": card}  # fmt: skip
         if gaps and not repairs:
             st["last_page"]["incomplete"] = True
+        if blocked and not repairs:
+            st["last_page"]["coverage"] = (
+                "Certaines actions ont pu démarrer sans résultat confirmé." if fr else
+                "Some browser actions may have started without a confirmed result."
+            )
         if not c.complete:
             status = ("La vérification de l’affichage est incomplète." if fr else "The display check is incomplete.")
             if c.errors_total:
@@ -800,10 +853,13 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
             text += f"\nCompleted button clicks: {c.clicked}."
         if checks or not can:
             text += "\n" + acc.lines()
-            if failed:
+            if failed and not blocked:
                 text += "\n" + ON_FAILED
             if omitted and not inspecting:
-                text += "\n" + owed[-1]
+                text += ("\nEarlier failures not replayed: " + ", ".join(omitted) + ". Report them as unverified."
+                         if blocked else "\n" + owed[-1])
+            if blocked and not pending_actions:
+                text += "\nEarlier actions on this revision remain unverified. Do not replay them."
         elif owed:
             text += "\nNot done yet: " + NO_CHECKS + "."
         if omitted and inspecting:
@@ -1097,12 +1153,13 @@ def run_new(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, sy
         body = ask + "\n\n" + ("Le projet est neuf et vide (dépôt git créé pour cette demande)." if lg == "fr" else
                                 "The project is new and empty (a git repository made for this request).")  # fmt: skip
         if not attached:
-            from birds.canvas.codekit.web_patterns import project_example
+            from birds.canvas.codekit.directions import project_prompt
 
-            example = project_example(p.kit, lg)
+            example = project_prompt(p.kit, words, lg)
             if example:
                 body += "\n\n" + example
     if not repo.ref() and re.search(r"\b(jeu|game|fps)\b", words, re.I):
+        extra["game"] = True
         body += ("\nÉcris d’abord un index.html jouable. Prévois démarrage, commandes clavier et tactiles, "
                  "objectif et redémarrage. Vérifie que le jeu réagit aux commandes." if lg == "fr" else
                  "\nWrite a playable index.html first. Include start, keyboard and touch controls, a goal and "
@@ -1769,6 +1826,8 @@ def _run_loop(loop, ctx, lang, *args, **kwargs):
 def finish(run, loop, ctx, lang: str):
     try:
         out = _finish(run, loop, ctx, lang)
+        if out and (sources := (getattr(loop, "live", None) or {}).get("project_web_sources")):
+            out.sources = list(dict.fromkeys([*out.sources, *sources]))
         # A conventional loop may already have permission to verify a page. Never widen that permission or
         # cross over from a private Atelier to the shared runner. Only inspect the files actually delivered.
         if (out and loop.extra.get("page") and not loop.extra.get("atelier_fallback")
@@ -1809,7 +1868,11 @@ def _finish(run, loop, ctx, lang: str):
         # A single read retry is safe even if this turn already ran commands and committed its files.
         repo = codegit_web.STORE.open(extra["token"])
     base, head = project.get("base"), repo.ref()
-    if not save_error and run.stop_reason == "answer" and (not head or base == head) and not extra.get("reasked"):
+    docs_only = (extra.get("game") and head and not base and not extra.get("attached")
+                 and not extra.get("reasked") and run.stop_reason == "answer"
+                 and all(p.lower().endswith((".md", ".txt", ".rst")) for p in repo.read_tree(repo.commit_of(head).tree)))
+    if (not save_error and run.stop_reason == "answer" and (not head or base == head or docs_only)
+            and not extra.get("reasked") and not run.report.get("engine_failure")):
         # a code turn that ends with no file is a failure handled here, never a description shown as the result:
         # one more round with the file contract (live 11/12/2026, s5: a paragraph about a pomodoro, no code)
         return finish(_reask(run, loop, "new" if extra.get("new") else "edit", lang), loop, ctx, lang)
@@ -1866,7 +1929,13 @@ def _finish(run, loop, ctx, lang: str):
         run.report["project_error"] = save_error
         text = (("Only part of the changes could be saved. " if lang == "en" else
                  "Seule une partie des modifications a pu être enregistrée. ") + codegit_web.msg(save_error, lang))
-    if extra.get("new") and not head and extra.get("reasked"):
+    if (extra.get("game") and not base and not extra.get("attached") and files
+            and all(name.lower().endswith((".md", ".txt", ".rst")) for name in files)):
+        text = ("Only documentation was saved. No playable game was created." if lang == "en" else
+                "Seule la documentation a été enregistrée. Le jeu n’est pas encore jouable.")
+        run.answer = text
+        run.chips = [canvas_web.retry_chip(str(extra.get("words") or ""), lang)]
+    elif extra.get("new") and not head and extra.get("reasked"):
         text = NO_FILE[lang]  # still nothing after the second try: said plainly
         run.chips = [canvas_web.retry_chip(str(extra.get("words") or ""), lang)]
         run.answer = text

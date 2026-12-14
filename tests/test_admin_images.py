@@ -304,12 +304,12 @@ def test_image_rates_round_trip_through_the_existing_rpc_with_independent_edit_p
     app.state.image_endpoints.attach(rpc)
     c = signed(app)
     path = "/api/admin/images/maison"
-    rates = dict(cost_micros=20001, price_micros=120006, edit_cost_micros=30000, edit_price_micros=180000)
+    rates = dict(cost_micros=20001, price_micros=112366, edit_cost_micros=30000, edit_price_micros=168540)
     for fields in ({"cost_micros": 1}, {"price_micros": 6}, {"edit_price_micros": 1},
                    {**rates, "cost_micros": True}, {**rates, "cost_micros": 1.0}, {**rates, "cost_micros": "1"},
-                   {**rates, "price_micros": 0}, {**rates, "price_micros": 120005},
+                   {**rates, "price_micros": 0}, {**rates, "price_micros": 112365},
                    {**rates, "price_micros": 100000001},
-                   {**rates, "edit_price_micros": 179999}, {**rates, "edit_price_micros": None}):
+                   {**rates, "edit_price_micros": 168539}, {**rates, "edit_price_micros": None}):
         assert c.put(path, headers=WRITE, json={**ENTRY, **fields}).status_code == 422
     assert not db
     body = {**ENTRY, **rates}
@@ -325,7 +325,7 @@ def test_image_rates_round_trip_through_the_existing_rpc_with_independent_edit_p
     cleared = c.put(path, headers=WRITE, json={**ENTRY, "cost_micros": None, "price_micros": None})
     row = cleared.json()["endpoints"][-1]
     assert "cost_micros" not in row and "price_micros" not in row
-    assert row["edit_cost_micros"] == 30000 and row["edit_price_micros"] == 180000
+    assert row["edit_cost_micros"] == 30000 and row["edit_price_micros"] == 168540
 
 
 def test_rate_patch_never_replaces_the_provider_or_replays_a_stale_price(monkeypatch):
@@ -341,7 +341,7 @@ def test_rate_patch_never_replaces_the_provider_or_replays_a_stale_price(monkeyp
     assert TestClient(app).patch(patch, headers=WRITE, json=change).status_code == 401
     assert c.patch(patch, json=change).status_code == 403
     for invalid in ({"model": "other"}, {"previous": {}}, {"key_env": "NEW_KEY"}, {"cost_micros": True},
-                    {"price_micros": 119999}, {"edit_cost_micros": 1}, {"rate_revision": None}):
+                    {"price_micros": 112359}, {"edit_cost_micros": 1}, {"rate_revision": None}):
         assert c.patch(patch, headers=WRITE, json=change | invalid).status_code == 422
     with monkeypatch.context() as no_network:
         no_network.setattr(guard, "resolve", lambda *_: pytest.fail("rate edits require no network lookup"))
@@ -369,6 +369,55 @@ def test_disabled_known_image_route_shows_its_automatic_edit_price():
     assert row["rate_defaults"]["edit_price_micros"] == 180000
 
 
+def test_price_reset_and_activation_verify_automatic_rates_without_storing_them(monkeypatch):
+    from copy import deepcopy
+
+    from tests.test_cloud_prices import INITIAL
+
+    app = make()
+    c = signed(app)
+    book = deepcopy(INITIAL)
+    custom = dict(cost_micros=20_001, price_micros=112_366)
+    stored = [IG.BUILTIN.public() | custom]
+    verified = []
+    check = AI.cloud_pricing.image_margin
+
+    def observe(pricing, cost, amount):
+        verified.append((cost, amount))
+        return check(pricing, cost, amount)
+
+    def rpc(name, args):
+        if name == "bird_cloud_pricing":
+            return {"ok": bool(book), "pricing": book}
+        assert name == "bird_image_endpoints"
+        if args["op"] == "set":
+            stored[:] = deepcopy(args["value"])
+        return {"endpoints": deepcopy(stored)}
+
+    monkeypatch.setattr(AI.cloud_pricing, "image_margin", observe)
+    app.state.image_endpoints.attach(rpc)
+    path = "/api/admin/images/hf-qwen-image"
+    row = c.get("/api/admin/images").json()["endpoints"][0]
+    empty = dict.fromkeys(AI.Rates.model_fields)
+    change = {**empty, "previous": empty | custom, "rate_revision": row["rate_revision"]}
+    assert c.post(path + "/default", headers=WRITE).status_code == 200
+    assert verified == [(20_001, 112_366), (30_000, 180_000)]
+    book["topup_cents"] = 499
+    denied = c.patch(path + "/rates", headers=WRITE, json=change)
+    assert denied.status_code == 422 and denied.json()["detail"]["code"] == "image_margin"
+    assert stored[0].items() >= custom.items()
+    book["topup_cents"] = 500
+    assert c.patch(path + "/rates", headers=WRITE, json=change).status_code == 200
+    assert verified[-2:] == [(20_000, 120_000), (30_000, 180_000)]
+    assert stored == [IG.BUILTIN.public()]
+    # A missing price book must not block turning off the route, or allow turning it back on.
+    book.clear()
+    assert c.post(path + "/enabled", headers=WRITE, json={"enabled": False}).status_code == 200
+    assert c.post(path + "/enabled", headers=WRITE, json={"enabled": True}).status_code == 503
+    assert not stored[0]["enabled"]
+    assert c.delete(path, headers=WRITE).status_code == 200
+
+
 def test_price_editor_rechecks_shared_routes_after_margin_lookup():
     from copy import deepcopy
 
@@ -379,7 +428,7 @@ def test_price_editor_rechecks_shared_routes_after_margin_lookup():
     book = deepcopy(INITIAL)
     # Free consumes text only. Simulating it as image traffic would incorrectly reject this book.
     book["models"][0].update(input_micros=720000, output_micros=4320000)
-    book["plans"][0]["credit_cents"] = 35
+    book["plans"][0]["credit_cents"] = 31
     stored = [IG.BUILTIN.public()]
     writes = []
 

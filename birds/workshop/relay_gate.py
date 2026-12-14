@@ -4,6 +4,8 @@ The package gate normally stops a process after it sends 256 KiB through one tun
 or 1 MiB across the session. A conversation sends the whole tool catalogue and
 history again on each generation, often reusing one TLS connection. Only the
 existing Bird host gets a separate allowance. The shared runner is untouched.
+Disabling registry access leaves only the explicit Bird relay in the HTTPS
+allowlist. Browser checks and unseparated sessions still have no proxy.
 
 The driver sends a fixed, self-contained script. There are no variables from the
 project, prompt or account in the command. The source hash is that of runner.py
@@ -27,16 +29,26 @@ revisions = {
     "6d5a09d1fe54d56048c0f6db62dd144f7659fae7a591bd60d37004da7e0dd386":
         "665bae3e0eadb1af5253123ece98249b5881a66d146d5430237c2f3a83f5f729",
 }
+# The v2 relay protocol is unchanged. Pin both the intermediate checkpoint
+# upgrade and the final one so a previously upgraded image can resume safely.
+independent = {
+    "5153e37bc8cfb2ba8e097bbce21733d74c1bd90558d4be909aacca68acf97bed":
+        "619d3dfdbc3f82d6e468f6b0d56e57fb5a1ac99e1efa8f55b8cb5564cc884b89",
+    "448f9c089f12ddd216b99300faa0cb418789cdfc984f8476ee37d2947c5a3793":
+        "f8cd3cec7b3db50fe808f3cd837ed033b26469c89f1aad7f95d0705928e401b3",
+    "665bae3e0eadb1af5253123ece98249b5881a66d146d5430237c2f3a83f5f729":
+        "ac6c2db4e4146afc5b8efdb3b59e32d4fbc7571f0dbc0f722691dc65fa7e43d4",
+}
 data = path.read_bytes()
 digest = sha256(data).hexdigest()
-if digest in revisions.values():
+if digest in independent.values():
     raise SystemExit(0)
-new = revisions.get(digest)
-if new is None:
+new = revisions.get(digest, digest)
+if new not in independent:
     raise SystemExit("unexpected Atelier runner revision")
 
 source = data.decode()
-source = source.replace(
+source = source if digest == new else source.replace(
     "a.settimeout(60)  # a tunnel silent for a minute is closed",
     """relay = host == "www.askbird.io" and host in PKG_HOSTS
         a.settimeout(360 if relay else 60)""",
@@ -56,6 +68,16 @@ source = source.replace(
 )
 if sha256(source.encode()).hexdigest() != new:
     raise SystemExit("unexpected Atelier gate revision")
+source = source.replace(
+    'if PACKAGES and os.environ.get("RUNNER_BIRD_RELAY") == "1":',
+    'if os.environ.get("RUNNER_BIRD_RELAY") == "1":',
+).replace(
+    "if PACKAGES and SEPARATE and not", "if PKG_HOSTS and SEPARATE and not",
+).replace(
+    '"packages": gate is not None', '"packages": bool(PACKAGES) and gate is not None',
+)
+if sha256(source.encode()).hexdigest() != independent[new]:
+    raise SystemExit("unexpected Atelier relay-only revision")
 compile(source, str(path), "exec")
 with NamedTemporaryFile(dir=path.parent, delete=False) as f:
     f.write(source.encode())

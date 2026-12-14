@@ -2862,9 +2862,13 @@ def create_app(
                 # serve no entry their kind deems too old for it (birds/harness/cachepolicy.py)
                 with cachepolicy.fresh(wants_fresh), ExitStack() as stack:
                     ctx.code_owner = chat_request.code_owner
+                    grant = workspace_access.from_quota(member, q_state) if mode == "server" else None
                     if hosted and not chat_request.studio:
-                        grant = workspace_access.from_quota(member, q_state)
-                        ctx.project_runner = project_runner.bind(request, s, grant, route_key, stack)
+                        ctx.project_runner = project_runner.bind(request, s, grant, route_key, stack, chat=chat_request)
+                    if grant and grant.required:
+                        from . import chat_runner
+
+                        chat_runner.attach(ctx, request, s, grant, chat_request, stack)
                     backend.run(chat_request, ctx)
                 finished = not cancel.is_set()
                 touch = getattr(app.state, "workspace_touch", None)

@@ -754,3 +754,50 @@ def test_a_change_made_once_per_file_is_never_taken_for_an_alternation(project, 
     loop, msgs, _ = loop_for(store, token, [*texts, "Fait."], tmp_path, seen=True)
     run = loop.run(msgs)
     assert all("applied" not in r for r in results(run)) and len(run.steps) == 6
+
+
+def test_long_build_compacts_in_a_large_window_and_never_prompts_with_a_write_marker(project, tmp_path):
+    store, token, repo = project
+    # Deliberately far below a provider's hard context limit. There is no summary call.
+    calls = [call("project_write", path=f"js/item{i}.js", content=f"// part {i}\n" + "renderScore(2);\n" * 625,
+                  message="Ajoute une partie") for i in range(13)]
+    loop, msgs, llm = loop_for(store, token, calls + ["Fini."], tmp_path, window=1_048_576,
+                               policy=workmod.WorkPolicy(max_steps=20, writes=20))
+    run = loop.run(msgs)
+    assert run.report["work"]["microcompactions"] > 0 and not run.report["work"]["compactions"]
+    assert len(llm.seen) == 14 and len([n for n in repo.files_at() if n.startswith("js/item")]) == 13
+    assert all(workmod.STUB_OPEN not in row["prompt"] for row in llm.seen)
+    assert "part 12" in llm.seen[-1]["prompt"] and "part 0" not in llm.seen[-1]["prompt"]
+    assert max(g["tokens"] for g in llm.seen) < 20_000
+    assert one_result_per_call(run.messages)
+
+
+def test_refused_history_markers_are_not_repeated_in_the_prompt_and_the_next_write_works(project, tmp_path):
+    store, token, repo = project
+    marker = workmod.WRITE_STUB.format(path="index.html", n=120)
+    text = "<!doctype html><h1>Salon</h1>"
+    loop, msgs, llm = loop_for(store, token, [
+        call("project_write", path="index.html", content="   " + marker, message="Écran"),
+        call("project_edit", path="index.html", edits=[{"old": "Jeu", "new": marker}], message="Remplace"),
+        call("project_write", path="index.html", content=text, message="Écran complet"), "Fini."],
+        tmp_path, seen=True)
+    run = loop.run(msgs)
+    assert all(workmod.STUB_OPEN not in m["prompt"] for m in llm.seen)
+    assert sum("not a file's content" in s for s in results(run)) == 2
+    assert repo.files_at()["index.html"].decode().strip() == text and len(loop.project["made"]) == 1
+
+
+def test_early_compression_preserves_the_final_diagnostic_and_long_file_counts():
+    args = {"path": "large/" + "a" * 140 + ".js", "content": "x\n" * 625, "append": True}
+    messages = [{"role": "user", "content": "Corrige le jeu"},
+                {"role": "assistant", "tool_calls": [{"function": {"name": "project_write", "arguments": args}}]},
+                {"role": "tool", "content": "Saved"},
+                {"role": "assistant", "content": "npm test"},
+                {"role": "tool", "content": "npm log\n" * 200 + "The command failed: missing module"}]
+    for _ in range(7):
+        messages.extend([{"role": "assistant", "content": "read"}, {"role": "tool", "content": "ok\n" * 110}])
+    assert workmod.microcompact(messages, 0, early=True)
+    assert messages[4]["content"].endswith("The command failed: missing module")
+    assert "625 lines" in args["content"] and not workmod.microcompact(messages, 0, early=True)
+    view = workmod._model_view(messages)
+    assert view[1]["tool_calls"][0]["function"]["arguments"] == {"path": args["path"], "append": True}

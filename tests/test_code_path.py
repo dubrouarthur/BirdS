@@ -287,7 +287,8 @@ def test_timeout_does_not_clear_a_failure_or_lock_a_new_check(store, tmp_path, m
     canvas_work._keep_checks(token, acceptance.clean(CHECKS))
     script_checks(monkeypatch, [checked()])
     first, second = result(False, True).outcomes
-    timeout = acceptance.Result("ran", outcomes=(dataclasses.replace(first, ran=False, timed=True), second))
+    # This retry is safe only when the runner explicitly confirms it never started the action.
+    timeout = acceptance.Result("ran", outcomes=(dataclasses.replace(first, ran=False, timed=True, not_started=True), second))
     button = result(True, names=(CHECKS[1]["name"],))
     played = script_accept(monkeypatch, [result(False, True), timeout, button, result(True, True), timeout, button])
     st = {}
@@ -303,6 +304,60 @@ def test_timeout_does_not_clear_a_failure_or_lock_a_new_check(store, tmp_path, m
     tool.run({})
     assert "not replayed" not in tool.run(narrowed)
     assert st["last_page"]["ok"]
+
+
+@pytest.mark.parametrize("reason", ["timeout", "no_results", "partial"])
+def test_ambiguous_game_actions_are_not_repeated_or_mistaken_for_a_repair(
+    store, tmp_path, monkeypatch, reason,
+):
+    from birds.canvas.work import Loop, WorkPolicy
+
+    token, repo = store.new("Jeu", {"kind": "bird"})
+    repo.commit({"index.html": b"<canvas></canvas>"}, "Jeu")
+    bite = {"name": "Espace mord", "steps": [{"do": "press", "key": "Space"}], "expect": {"text": "Score 0"}}
+    left = {"name": "Tourner", "steps": [{"do": "press", "key": "ArrowLeft"}], "expect": {"changed": True}}
+    right = {"name": "Avancer", "steps": [{"do": "press", "key": "ArrowRight"}], "expect": {"changed": True}}
+    seen = script_checks(monkeypatch, [checked()])
+    missing = (acceptance.Result("ran", outcomes=(acceptance.Outcome("Tourner", False, False, timed=True),))
+               if reason == "partial" else acceptance.unavailable(reason))
+    played = script_accept(monkeypatch, [result(False, names=("Espace mord",)), missing,
+                                         result(True, names=("Avancer",)), result(True, names=("Espace mord",))])
+    state = {}
+    tool = canvas_work.check_tool(agent_for(tmp_path, []), token, "fr", None, state, "Vérifie")
+    tool.run({"checks": [bite]})
+    report = tool.run({"checks": [left]})
+    assert "Do not replay" in report and "Run check_page" not in report and "Espace mord" in report
+    page = state["last_page"]
+    assert not page["ok"] and page["incomplete"] and not page["problems"]
+    assert state["checks_pending"] == [0] and page["accept"]["omitted"] == ["Espace mord"]
+    loop = Loop(None, {"check_page": tool}, WorkPolicy(), project=state, head=repo.ref, extra={"page": True})
+    assert loop._gate({"gates": 0}, "") is None
+    # A new segment, a renamed check and a different assertion cannot bypass the earlier timeout.
+    resumed = canvas_work.check_tool(agent_for(tmp_path, []), token, "fr", None, state, "Vérifie")
+    retry = dict(left, name="Gauche", page="./index.html", expect={"text": "Gauche"})
+    assert "Not rerun" in resumed.run({}) and "Not rerun" in resumed.run({"checks": [retry]})
+    assert len(played) == len(seen) == 2
+    resumed.run({"checks": [retry, right]})
+    assert played[2] == acceptance.clean([right])
+    assert state["last_page"]["card"]["scenarios"]["pending"] == 1
+    assert not state["last_page"]["ok"] and state["checks_pending"] == [0]
+    repo.commit({"index.html": b"<canvas id='game'></canvas>"}, "Corrige le jeu")
+    resumed.run({})
+    assert played[3] == acceptance.clean([bite]) and state["last_page"]["ok"]
+
+
+@pytest.mark.usefixtures("fake_runner")
+def test_an_uncertain_browser_receipt_never_prompts_the_loop_to_replay_the_action(
+    store, tmp_path, monkeypatch,
+):
+    seen = script_checks(monkeypatch, [checked()])
+    played = script_accept(monkeypatch, [acceptance.unavailable("timeout")])
+    check = call("check_page", checks=CHECKS)
+    run = new(agent_for(tmp_path, [WRITE, check, check, call("check_page"), say("Contrôle incomplet.")]))
+    reports = [m["content"] for m in run.messages if m["role"] == "tool"]
+    assert len(played) == len(seen) == 1 and run.report["work"]["gates"] == 0
+    assert "Do not replay" in reports[1] and "Not rerun" in reports[2]
+    assert not any("Fix the interaction and replay" in r or "Run check_page" in r for r in reports)
 
 
 @pytest.mark.usefixtures("fake_runner")
@@ -466,6 +521,103 @@ def test_a_runner_that_plays_no_scenario_is_said_and_never_owed(store, tmp_path,
     assert not any(canvas_work.NO_CHECKS in str(m["content"]) for m in run.messages)
     # the scripted model's closing words never came (reasoning only): the answer opens on the harness's own lead
     assert run.answer.startswith(canvas_work.NO_WORDS["fr"] + "\n\n- Projet créé")
+
+
+def _game_build():
+    html = ('<!doctype html><link rel="stylesheet" href="style.css"><canvas></canvas>'
+            '<script src="game.js"></script>\n')
+    return [
+        call("project_write", path="index.html", content=html, message="Écran du jeu"),
+        call("project_write", path="style.css", content="canvas{width:100%}\n", message="Plateau"),
+        call("project_write", path="game.js", content="const speed = 0;\nstartGame();\n", message="Démarrage"),
+        *[call("project_edit", path="game.js", edits=[{"old": f"speed = {i}", "new": f"speed = {i+1}"}],
+               message=f"Vitesse {i+1}") for i in range(6)],
+        call("project_edit", path="game.js", edits=[{"old": "startGame();", "new": "document.title = 'Jeu';"}],
+             message="Corrige le démarrage"),
+    ]
+
+
+@pytest.mark.usefixtures("fake_runner")
+def test_ten_commits_without_a_text_answer_still_test_the_saved_game_and_its_last_repair(
+    store, tmp_path, monkeypatch,
+):
+    from birds.canvas.work import WorkPolicy
+
+    policy = WorkPolicy(max_steps=10, extend_steps=0, writes=10, tool_calls=12)
+    monkeypatch.setattr(WorkPolicy, "for_cfg", lambda *a, **kw: policy)
+    monkeypatch.setattr(acceptance, "offered", lambda *a, **kw: (False, "runner_old"))
+    issue = "ReferenceError: startGame is not defined"
+    seen = script_checks(monkeypatch, [checked([pagecheck.PageError(text=issue, file="game.js", line=2)]), checked()])
+    agent = agent_for(tmp_path, _game_build() + [say("Fin du tour.")])
+    run = new(agent, words="Crée un jeu de course")
+    checks = [s for s in run.steps if s.tool == "check_page"]
+    assert len(seen) == len(checks) == 2 and all(s.info.get("reserve") for s in checks)
+    assert any(issue in str(prompt) for prompt in agent.llm.prompts[3:9])
+    assert "startGame();" in next(f["text"] for f in seen[0]["code"]["files"] if f["name"] == "game.js")
+    assert seen[-1]["code"]["files"] == run.canvas["doc"]["code"]["files"]
+    assert "startGame();" not in str(seen[-1]["code"]["files"])
+    assert run.report["work"]["steps"] == 10 and policy.calls == 12 and policy.wrote == 10
+    assert len(store.open(run.canvas["project"]["id"]).log()) == 10
+
+
+@pytest.mark.usefixtures("fake_runner")
+@pytest.mark.parametrize(("limits", "count"), [
+    ({"tool_calls": 4}, 1), ({"tool_calls": 3}, 0), ({"session_s": 30}, 0), ({"end_gates": 0}, 0),
+])
+def test_only_a_complete_page_with_time_permission_and_a_real_tool_slot_is_checked(
+    store, tmp_path, monkeypatch, limits, count,
+):
+    from birds.canvas.work import WorkPolicy
+
+    policy = WorkPolicy(max_steps=3, extend_steps=0, **limits)
+    monkeypatch.setattr(WorkPolicy, "for_cfg", lambda *a, **kw: policy)
+    seen = script_checks(monkeypatch, [checked()])
+    run = new(agent_for(tmp_path, _game_build()[:3] + [say("Fin du tour.")]), words="Crée un jeu")
+    assert len(seen) == count and policy.calls == 3 + count
+    assert run.report["work"]["steps"] == 3
+    if seen:
+        assert {f["name"] for f in seen[0]["code"]["files"]} == {"index.html", "style.css", "game.js"}
+
+
+@pytest.mark.usefixtures("fake_runner")
+def test_stopping_at_the_last_write_cancels_the_reserved_check_and_the_model_summary(
+    store, tmp_path, monkeypatch,
+):
+    import threading
+
+    from birds.canvas.work import WorkPolicy
+
+    policy = WorkPolicy(max_steps=3, extend_steps=0)
+    monkeypatch.setattr(WorkPolicy, "for_cfg", lambda *a, **kw: policy)
+    seen = script_checks(monkeypatch, [checked()])
+    agent = agent_for(tmp_path, _game_build()[:3])
+    agent.hooks.cancel = threading.Event()
+    agent.hooks.on_step_end = lambda i, step: agent.hooks.cancel.set() if i == 2 else None
+    run = new(agent, words="Crée un jeu")
+    assert not seen and len(agent.llm.prompts) == 3 and policy.calls == 3
+    assert run.report["work"]["reason"] == "stopped"
+
+
+@pytest.mark.usefixtures("fake_runner")
+def test_the_reserve_does_not_spend_more_than_the_turn_output_allowance(store, tmp_path, monkeypatch):
+    from birds.canvas.work import WorkPolicy
+
+    policy = WorkPolicy(out_tokens=80)
+    monkeypatch.setattr(WorkPolicy, "for_cfg", lambda *a, **kw: policy)
+    seen = script_checks(monkeypatch, [checked()])
+    agent = agent_for(tmp_path, _game_build())
+    generate = agent.llm.generate
+    allowances = []
+
+    def observe(prompt, max_tokens, *args, **kw):
+        allowances.append(max_tokens)
+        return generate(prompt, max_tokens, *args, **kw)  # 20 completion tokens per generation
+
+    monkeypatch.setattr(agent.llm, "generate", observe)
+    run = new(agent, words="Crée un jeu")
+    assert allowances == [80, 60, 40, 20]
+    assert len(seen) == 1 and run.report["work"]["tokens_out"] == 80
+    assert run.report["work"]["reason"] == "budget"
 
 
 # ------------------------------------------------------------------ a code turn with no file
@@ -892,3 +1044,113 @@ def test_no_measurements_do_not_invent_problems_or_mask_javascript_errors(store,
         assert gate is None and pg["incomplete"] and not pg["problems"]
         assert canvas_work.chips(project, "fr")[0]["label"] == "Reprendre la vérification"
         assert "Parcours restant" in last
+
+
+def _game_canvas():
+    p = edit_plan([
+        {"name": "index.html", "lang": "html",
+         "text": '<!doctype html><canvas></canvas><output></output><script type="module" src="script.js"></script>\n'},
+        {"name": "script.js", "lang": "js", "text": """import * as THREE from 'three';
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, 2, 0.1, 100);
+camera.position.set(6, 3, 0);
+camera.lookAt(0, 0, 0);
+const renderer = new THREE.WebGLRenderer({canvas: document.querySelector('canvas')});
+const player = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshNormalMaterial());
+scene.add(player);
+const step = 2;
+function draw() {
+    renderer.render(scene, camera);
+    document.querySelector('output').textContent = 'Position ' + player.position.x;
+}
+addEventListener('keydown', e => {
+    if (e.key === 'ArrowLeft') player.position.x -= step;
+    if (e.key === 'ArrowRight') player.position.x += step;
+    draw();
+});
+draw();
+"""},
+    ])
+    p.base["title"] = "La poursuite"
+    return {"aid": p.aid, "version": p.version, "doc": p.base, "fresh": True, "open": False}
+
+
+@pytest.mark.usefixtures("fake_runner")
+@pytest.mark.parametrize("words", [
+    "il faut qu'on vois le personnage de derriere c trop dur de le piloter la",
+    "mets la caméra derrière le chat", "j'aimerais voir le personnage de dos",
+    "I need to see the player from behind", "the game controls are too sensitive",
+    "place la caméra derrière mon joueur", "move the camera behind my character",
+])
+def test_followup_after_interrupted_game_edits_the_saved_files(store, tmp_path, monkeypatch, words):
+    raw = _game_canvas()
+    token, repo = store.new("La poursuite", {"kind": "bird"}, owner="user:42")
+    source = {f["name"]: f["text"].encode() for f in raw["doc"]["code"]["files"]}
+    repo.commit(source, "Jeu")
+    raw["project"] = {"id": token, "head": repo.ref()}
+    req = Req()
+    req.canvas = canvas_web.canvas_in(raw)
+    p = canvas_web._plan_for(req, words, "fr")
+    assert p and p.mode == "patch" and p.aid == raw["aid"] and p.version == 2
+    assert req.canvas["project"]["id"] == token
+    if "sensitive" in words:
+        old, new, label, step = "const step = 2", "const step = 1", "Commandes adoucies", 1
+    else:
+        old, new, label, step = "camera.position.set(6, 3, 0)", "camera.position.set(0, 3, 6)", "Vue arrière", 2
+    checks = [
+        {"name": "Virage à gauche", "steps": [{"do": "press", "key": "ArrowLeft"}],
+         "expect": {"text": f"Position {-step}"}},
+        {"name": "Virage à droite", "steps": [{"do": "press", "key": "ArrowRight"}],
+         "expect": {"text": f"Position {step}"}},
+    ]
+    seen = script_checks(monkeypatch, [checked()])
+    played = script_accept(monkeypatch, [result(True, True, names=[c["name"] for c in checks])])
+    edits = [{"old": old, "new": new}]
+    agent = agent_for(tmp_path, [call("project_edit", path="script.js", edits=edits, message=label),
+                                 call("check_page", checks=checks), say(label)])
+    ctx = Ctx()
+    run = canvas_work.run_work(agent, p, req, ctx, user_sent=words, words=words,
+                               history=[], lang="fr", system="Bird")
+    assert run.canvas["version"] == 3 and run.canvas["aid"] == raw["aid"]
+    saved = store.open(token)
+    assert len(saved.log()) == 2 and saved.files_at(raw["project"]["head"]) == source
+    assert {"type": "project", "id": token, "head": saved.ref()} in ctx.events
+    expected = {**source, "script.js": source["script.js"].replace(old.encode(), new.encode())}
+    assert saved.files_at() == expected
+    assert played == [acceptance.clean(checks)]
+    for doc in (run.canvas["doc"], seen[-1]):
+        assert {f["name"]: f["text"].encode() for f in doc["code"]["files"]} == expected
+
+
+@pytest.mark.parametrize("words", [
+    "comment piloter ce jeu ?", "je veux acheter une caméra", "j'aimerais voir la photo de dos",
+    "je veux un nouveau jeu de course en vue arrière", "il faut que je voie le client demain",
+    "do not move the camera", "Don't move the camera", "ne déplace pas la caméra", "comment changer de caméra ?",
+    "je veux contrôler les factures", "il faut contrôler les comptes", "j'aimerais piloter une équipe",
+    "I want to steer the company", "I want to know what's behind the flight delay",
+    "je veux changer le point de vue du client",
+])
+def test_viewpoint_words_do_not_invent_edits_of_a_game(words):
+    c = _game_canvas()
+    p = turn.plan(words, c, "fr")
+    assert not p or p.mode != "patch"
+    assert not turn.plan("il faut qu'on voie le personnage de derrière", dict(c, fresh=False), "fr")
+    assert not turn.plan("il faut qu'on voie le personnage de derrière", dict(c, doc=edit_plan().base), "fr")
+
+
+@pytest.mark.usefixtures("fake_runner")
+def test_readme_alone_is_not_the_game_and_one_bounded_recovery_writes_the_page(store, tmp_path, monkeypatch):
+    seen = script_checks(monkeypatch, [checked()])
+    docs = call("project_write", path="README.md", content="# Chasse", message="Décrit le jeu")
+    agent = agent_for(tmp_path, [docs, say("J'ai fini."), *_game_build()[:3], say("Voici la page.")])
+    run = new(agent, words="Crée un mini jeu en 3D")
+    assert run.canvas and seen
+    files = store.open(run.canvas["project"]["id"]).files_at()
+    assert set(files) == {"README.md", "index.html", "style.css", "game.js"}
+
+
+@pytest.mark.usefixtures("fake_runner")
+def test_a_second_readme_only_answer_does_not_claim_success(store, tmp_path):
+    docs = call("project_write", path="README.md", content="# Chasse", message="Documentation")
+    run = new(agent_for(tmp_path, [docs, say("Jeu prêt."), say("Jeu prêt.")]), words="Crée un mini jeu en 3D")
+    assert "Seule la documentation" in run.answer and "Jeu prêt" not in run.answer

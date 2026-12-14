@@ -406,6 +406,8 @@ def _can_check(ctx, *, retry=False) -> bool:
 def _animated(files) -> bool:
     from birds.canvas import code, codeinside
 
+    files = [f for f in files if isinstance(f, dict) and isinstance(f.get("name"), str)
+             and isinstance(f.get("text"), str)]
     facts = codeinside.facts([{**f, "lang": code.name_lang(f["name"])} for f in files])
     return facts["surface"] in ("webgl", "webgl2") or (facts["loop"] and (
         facts["surface"] == "canvas" or any("<canvas" in f["text"].lower() for f in files)
@@ -509,6 +511,16 @@ def check(cfg, doc: dict, frame: tuple[str, str], *, session: str = "", shot: in
     screenshots a model with vision looks at. A live turn context enables bounded viewport recovery."""
     if not _can_check(ctx):
         return unavailable("time")
+    if getattr(cfg, "runner_lease", None):
+        if not previewable(doc):
+            return unavailable("not_page")
+        session = session or runner.session_of(cfg)
+        try:
+            cfg = runner.endpoint(cfg)
+        except runner.RunnerError:
+            return unavailable("runner_down")
+        if not _can_check(ctx):
+            return unavailable("time")
     ok, why = available(cfg, client)
     if not ok:
         return unavailable(why)

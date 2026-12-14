@@ -166,7 +166,7 @@ async function check(browser, lang, width, colorScheme) {
   assert.doesNotMatch(summaryText, /Bird Full|Bird Factory/);
   assert.ok(await el("#cloud-model-1-id").isDisabled());
   assert.match(await el(".sub-cloud-model:first-child output").innerText(), /0[.,]90/);
-  assert.deepEqual((await el(".sub-cloud-stats dd").allTextContents()).map(s=>s.replace(/[^\d]/g,"")),["6136","6136","6384"]);
+  assert.deepEqual((await el(".sub-cloud-stats dd").allTextContents()).map(s=>s.replace(/[^\d]/g,"")),["6136","6136","60","631"]);
   assert.equal(await el("#cloud-model-0-min_plan").inputValue(), "essential");
   assert.equal(await el("#cloud-model-3-min_plan").inputValue(), "free");
   assert.ok(await el("#cloud-model-3-enabled").isEnabled());
@@ -256,7 +256,7 @@ async function check(browser, lang, width, colorScheme) {
   assert.equal(await el(".sub-cloud-model").count(), 4);
   await press(".sub-cloud-margins summary");
   assert.ok(await el(".sub-cloud-margins details[open] p").first().isVisible());
-  assert.match(await el(".sub-cloud-margins details[open]").innerText(), /birdimage.*6 cr[ée]dits/);
+  assert.match(await el(".sub-cloud-margins details[open]").innerText(), /birdimage.*0[.,]178/);
   await press(".sub-cloud-margins summary");
   await el("#cloud-model-0-input_micros").fill("0.0000001");
   await save();
@@ -290,7 +290,18 @@ async function check(browser, lang, width, colorScheme) {
   assert.ok(await el("#cloud-pricing .error").isVisible());
   await press("#cloud-edit");
   await el("#cloud-model-0-input_micros").fill("0,403456");
-  await press(".sub-cloud-plans summary");
+  assert.match(await el("#cloud-warning").innerText(),/birdimage/);
+  await el("#cloud-topup").fill("5.00");
+  assert.ok(await el("#cloud-warning").isHidden());
+  await press(".sub-cloud-plans > summary");
+  const premium = ".sub-cloud-plans .sub-margin[data-plan=pro]";
+  await press(premium+" summary");
+  await el("#cloud-pro-price").fill("17.90");
+  const income = el(premium+" [data-amount=net]");
+  assert.match(await income.innerText(),/14[.,]92/);
+  await el("#cloud-pro-price").fill("19.99");
+  assert.match(await income.innerText(),/16[.,]66/);
+  await press(premium+" summary");
   assert.ok(await el("#cloud-free-price").isDisabled());
   assert.equal(await el("#cloud-max-price").inputValue(), "100");
   assert.equal(await el("#cloud-max-credits").inputValue(), "80");
@@ -351,7 +362,7 @@ async function check(browser, lang, width, colorScheme) {
   await save();
   await confirm();
   await closed();
-  assert.deepEqual(writes.at(-1), { version:3, published:true, models:[{...models[0],input_micros:403456,output_micros:2111111},...models.slice(1)], topup_cents:450,
+  assert.deepEqual(writes.at(-1), { version:3, published:true, models:[{...models[0],input_micros:403456,output_micros:2111111},...models.slice(1)], topup_cents:500,
     plans:plans.map(plan => ({ ...plan, ...(plan.id==="plus" ? { credit_cents:235 } : plan.id==="essential" ? { price_cents:129 }
       : plan.id==="pro" ? {credit_cents:1100} : {}) })) });
   assert.ok(await el("#cloud-pricing .active").isVisible());

@@ -85,7 +85,19 @@ class RunnerDown(RunnerError):
 
 
 def configured(cfg) -> bool:
-    return bool(getattr(cfg, "runner_url", None) and getattr(cfg, "runner_token", None))
+    return bool(getattr(cfg, "runner_lease", None)
+                or (getattr(cfg, "runner_url", None) and getattr(cfg, "runner_token", None)))
+
+
+def endpoint(cfg):
+    """Resolve only on use. A failed private lease never falls back to deployment credentials."""
+    lease = getattr(cfg, "runner_lease", None)
+    if lease is None:
+        return cfg
+    target = lease.acquire()
+    if not target or not target.runner_url or not target.runner_token:
+        raise RunnerDown("the private computer is unavailable for this request")
+    return target
 
 
 # Files only Bird's remote computer can open (an archive, an old Office or OpenDocument file, a database): accepted
@@ -102,6 +114,8 @@ def computer_only(name: str) -> bool:
 def session_of(cfg, ctx=None) -> str:
     """One working folder per conversation (so a follow-up finds the files of the step before), named by a hash:
     the runner never sees a conversation id. Without one, a folder for this run only."""
+    if lease := getattr(cfg, "runner_lease", None):
+        return lease.session
     seed = getattr(cfg, "cache_salt", None) or getattr(cfg, "runner_session", None)
     if not seed:
         seed = getattr(ctx, "_runner_session", None) or secrets.token_hex(16)
@@ -150,8 +164,9 @@ def execute(cfg, code: str, *, kind: str = "python", timeout: float = 10.0, sess
         raise RunnerError("no remote computer is configured on this deployment")
     if len(code) > MAX_CODE:
         raise RunnerError(f"the code is longer than {MAX_CODE} characters")
-    url = str(cfg.runner_url).rstrip("/") + "/v1/exec"
     body = {"session": session or session_of(cfg), "kind": kind, "code": code, "timeout": timeout}
+    cfg = endpoint(cfg)
+    url = str(cfg.runner_url).rstrip("/") + "/v1/exec"
     if join:
         body["join"] = join
     headers = {"Authorization": f"Bearer {cfg.runner_token}"}
@@ -212,6 +227,7 @@ MAX_TRANSFER = 20 * 1024 * 1024  # bytes of one file sent to, or read back from,
 
 
 def _call(cfg, route: str, body: dict, what: str, wait: float, client=None, *, optional_check=False) -> dict:
+    cfg = endpoint(cfg)
     headers = {"Authorization": f"Bearer {cfg.runner_token}"}
     http = client if client is not None else _client()
     read_only = route == "/v1/file" or (route == "/v1/bg" and body.get("action") in ("read", "list"))
@@ -268,7 +284,7 @@ FEATURES_TTL = 300.0
 def background_offered(cfg, client=None) -> dict | None:
     """The runner's background tasks ({"max_s", "per_session", "join"}), or None (a runner from before v8, or one
     that does not answer): read from /healthz, kept FEATURES_TTL seconds."""
-    if not configured(cfg):
+    if not configured(cfg) or getattr(cfg, "runner_lease", None):
         return None
     key = str(cfg.runner_url)
     now = time.monotonic()
@@ -295,7 +311,7 @@ def background(cfg, session: str, action: str, client=None, **kw) -> dict:
 
 def health(cfg, client=None) -> dict | None:
     """The runner's own statement (network isolated or open, user), or None when it does not answer."""
-    if not configured(cfg):
+    if not configured(cfg) or getattr(cfg, "runner_lease", None):
         return None
     try:
         http = client if client is not None else _client()

@@ -16,10 +16,11 @@ import hashlib
 import hmac
 
 from fastapi import FastAPI, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from birds.canvas.gitrepo import GitError
 from birds.envs import model, public_web, route, snapshot
+from birds.workshop.policy import PROJECT_PACKAGES, project_policy
 
 SWITCH = "BIRD_SESSION_PANEL"
 
@@ -38,8 +39,9 @@ class StateBody(BaseModel):
 
 class PublicWebBody(BaseModel):
     project: str = Field(max_length=80)
-    mode: str
+    mode: str | None = None
     hosts: list = Field(default_factory=list)
+    packages: StrictBool | None = None
 
 
 def register(app: FastAPI, settings, *, guard_request, check_access, store=None, client_ip=None, admin_emails=(),
@@ -66,9 +68,6 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
         return "anon:" + hmac.new(secret, ("code-owner:" + quota_mod.network(ip or "")).encode(),
                                   hashlib.sha256).hexdigest()[:16]  # fmt: skip
 
-    def project_key(token: str) -> str:
-        return hmac.new(secret, ("code-project:" + token).encode(), hashlib.sha256).hexdigest()[:24]
-
     def not_found() -> HTTPException:
         return HTTPException(404, {"code": "not_found", "message": "not found"})
 
@@ -81,8 +80,8 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
         grant = workspace_access.for_panel(request, ident.user_id)
         return atelier_turn.bind(request, settings, grant=grant)
 
-    def can_manage_web(capability, st, token, ident, env):
-        return (capability is not None and public_web.enabled() and env.kind == "dedicated"
+    def can_manage_network(capability, st, token, ident, env):
+        return (capability is not None and env.kind == "dedicated"
                 and st.owner(token) == "user:" + ident.user_id)
 
     def execution_issue(request, selected, uid):
@@ -121,8 +120,12 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
         st = store if store is not None else getattr(app.state, "code_projects", None)
         if not st or not (capability := private_workspace(request, ident, is_owner)):
             raise not_found()
+        if body.mode is not None and not public_web.enabled():
+            raise not_found()
         try:
-            policy = public_web.validate(body.mode, body.hosts)
+            if body.mode is None and (body.hosts or body.packages is None):
+                raise ValueError("no setting")
+            policy = public_web.validate(body.mode, body.hosts) if body.mode is not None else None
         except ValueError:
             raise HTTPException(400, {"code": "invalid_web_policy"}) from None
         try:
@@ -131,14 +134,22 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
                 meta = st.meta(body.project)
                 env = model.from_meta(meta.get("env"), "atelier") if route.allowed("BIRD_ENVIRONMENTS", owner=is_owner) \
                     else model.BUILTINS["atelier"]
-                if not can_manage_web(capability, st, body.project, ident, env):
+                if not can_manage_network(capability, st, body.project, ident, env):
                     raise not_found()
-                st.write_meta(body.project, {**meta, public_web.KEY: {"mode": policy.mode, "hosts": list(policy.hosts)}})
+                updated = dict(meta)
+                if policy is not None:
+                    updated[public_web.KEY] = {"mode": policy.mode, "hosts": list(policy.hosts)}
+                if body.packages is not None:
+                    updated[PROJECT_PACKAGES] = body.packages
+                st.write_meta(body.project, updated)
         except GitError as e:
             if e.code in ("store_error", "conflict", "quota"):
                 raise HTTPException(409 if e.code == "conflict" else 503, {"code": e.code}) from None
             raise not_found() from None
-        return {"public_web": policy.public()}
+        result = {"package_access": project_policy(updated).packages}
+        if public_web.enabled():
+            result["public_web"] = public_web.load(updated).public()
+        return result
 
     @app.post("/api/session/state")
     def session_state(body: StateBody, request: Request) -> dict:
@@ -174,9 +185,9 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
         if env.kind == "dedicated" and not atelier:
             # A saved choice predating a downgrade cannot carry its network policy into Calcul.
             env = model.BUILTINS["calcul"]
-        if env.kind == "dedicated":
-            from . import atelier_turn
+        from . import atelier_turn
 
+        packages = project_policy(meta).packages
         registry = workspaces if atelier else None
         manager = None
         if registry is None and atelier and repo and env.kind == "dedicated" and ident.user_id:
@@ -186,10 +197,16 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
             if manager:
                 registry = Registry(manager)  # peek only, no VM creation or renewal on a panel read
         target = route.runner_for(settings, env, owner=who(request),
-                                  project_key=project_key(body.project) if body.project else "",
+                                  project_key=atelier_turn.project_key(secret, body.project, packages=packages)
+                                  if body.project else "",
                                   workspaces=registry)  # fmt: skip
+        if target.fallback and env.kind == "dedicated" and (not packages or getattr(capability, "required", False)):
+            # The executing turn will not use Compute. Never probe or advertise that machine here.
+            target = route.Target(env.id, None, None, asked=env.id)
         private = env.kind == "dedicated" and not target.fallback
         facts = snapshot.runner_facts(target, health=health, atelier_check=atelier_turn.runner_issue if private else None)
+        if private and (not target.configured or (not packages and not facts.get("packages_closed"))):
+            facts = {**facts, "state": "unavailable", "tools": []}
         if private and facts["state"] == "ready":
             # Recheck the selected route even on a cached runner snapshot.
             try:
@@ -214,7 +231,9 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
         if private and manager and isinstance(getattr(manager, "idle_min", None), int):
             blocks["environment"]["limits"]["idle_min"] = manager.idle_min
             blocks["environment"]["etag"] = snapshot.etag(blocks["environment"])
-        if body.project and can_manage_web(capability, st, body.project, ident, env):
-            blocks["environment"]["public_web"] = public_web.load(meta).public()
+        if body.project and can_manage_network(capability, st, body.project, ident, env):
+            blocks["environment"]["package_access"] = packages
+            if public_web.enabled():
+                blocks["environment"]["public_web"] = public_web.load(meta).public()
             blocks["environment"]["etag"] = snapshot.etag(blocks["environment"])
         return snapshot.build(blocks, have=body.have)

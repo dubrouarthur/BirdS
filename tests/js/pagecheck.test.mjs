@@ -236,6 +236,30 @@ test("failed, pending and rewritten flows cannot masquerade as a verified page",
   state.prefs.lang = "fr";
 });
 
+test("flow gaps stay separate from rendering and never echo raw tool text", async () => {
+  const { pageStatus } = await import("../../birds/web/static/work-data.js");
+  const info = { studio:{server:"Projet",project:true,tool:"check_page",view:{kind:"text",text:"Run check_page without arguments."}} };
+  assert.equal(pageStatus({status:"done",info}),"unverified");
+  for (const lang of ["fr", "en"]) {
+    state.prefs.lang = lang;
+    for (const reason of ["timeout","no_results"]) {
+      const card = {...VERIFIED, scenarios:{passed:0,total:2,pending:2,reason,omitted:2}};
+      const step = {status:"done",info:{...info,pagecheck:card}};
+      assert.equal(pageStatus(step),"incomplete");
+      assert.equal(pageCheckView(card).status,"issues");
+      const text = pageCheckText(card);
+      assert.match(text,lang==="fr" ? /2 parcours sans résultat.*sans résultat confirmé.*2 parcours en échec/s : /2 flows without results.*without a confirmed result.*2 previously failed flows/s);
+      assert.equal(/Délai dépassé|timed out/.test(text),reason==="timeout");
+      assert.doesNotMatch(text,/Run check_page/);
+      assert.equal(pageStatus({...step,info:{...info,pagecheck:{...card,errors:1}}}),"issues");
+    }
+    assert.equal(pageCheckView({...VERIFIED,render_only:true}).status,"issues");
+    for (const status of ["error","stopped"])
+      assert.equal(pageStatus({status,info:{...info,pagecheck:VERIFIED}}),"unverified");
+  }
+  state.prefs.lang = "fr";
+});
+
 test("a missing visual element has a distinct label from a missing viewport measurement", () => {
   for (const lang of ["fr", "en"]) {
     state.prefs.lang = lang;

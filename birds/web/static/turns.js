@@ -52,8 +52,8 @@ import { birdIcon, flightTag, flyingBird, flyingText, renderFlight, thoughtLine 
 import { activityEl, answerSummary, slowText, sumDuration, summaryNodes, timeText } from "./activity.js"; // the one activity line while Bird works
 import { browserRead, groupSteps, isFailure } from "./activity-data.js";
 import { isMcpStep, mcpCard } from "./mcp-step.js"; // the card of a Studio agent's MCP tool call
-import { browserVerdict, isWorkTurn } from "./work-data.js";
-import { heldHead, todoList, workEnd, workRowsEl } from "./work-view.js";
+import { pageStatus, isWorkTurn } from "./work-data.js";
+import { heldHead, pageDetail, todoList, workEnd, workRowsEl } from "./work-view.js";
 import { isRunStep, threadCards } from "./terminal-data.js"; // the console of Bird Runner: in the details, never in the thread
 export { applyThinkEvent } from "./activity-data.js"; // the live reasoning's event, for app.js (which loads this module lazily)
 import { thinkingTail } from "./activity-data.js";
@@ -352,8 +352,7 @@ function renderFailedFile(turn, step) {
 
 const STATUS_ICON = { done: "check", empty: "minus", error: "alert", denied: "ban", awaiting: "shield", stopped: "pause" };
 
-// the thumbnails of pages read in Bird's browser, as blob: addresses (the CSP allows blob:, never data: nor a third
-// party): made once per picture, kept while the page lives
+// Cache local blob URLs for the life of the page.
 const shots = new Map();
 function shotUrl(b64) {
   if (!shots.has(b64)) {
@@ -366,10 +365,7 @@ function shotUrl(b64) {
   return shots.get(b64);
 }
 
-/**
- * « Page lue dans un navigateur »: the page Bird read in its own browser (Bird Browser, docs/BROWSER.md), with its
- * source and the thumbnail Bird's server made of it. The picture comes from Bird's server, never from the site.
- */
+// Bird's server supplies the image. Never load it from the site.
 function browserCard(step) {
   const b = browserRead(step);
   if (!b) return null;
@@ -406,22 +402,17 @@ function browserCard(step) {
   );
 }
 
-/** One step of the timeline: its name, what it was about, how it ended; open, the request and a preview. */
 function stepRow(turn, raw, asking) {
-  // a step paused on the approval sheet is waiting for you, not running
   const step = asking && raw.status === "running" ? { ...raw, status: "awaiting" } : raw;
-  const page = (step.tool === "check_page" || step.info?.pagecheck) && ["done","error"].includes(step.status)
-    ? browserVerdict(step.info?.pagecheck) : "";
+  const page = pageStatus(step);
   const status = !page || page === "verified" ? step.status : page === "issues" ? "error" : "info";
   const injection = (step.flags || []).includes("possible_injection");
-  // a failure is said calmly (a muted mark and the provider's own sentence), never as a red cross
   const statusIcon = { done: "check", empty: "minus", error: "alert", denied: "ban", awaiting: "shield", stopped: "pause", info:"info" }[
     status
   ];
   const what = target(step.tool, step.arguments);
-  // a run on Bird Runner opens on its console (command, output, how it ended; live while it runs): the one place it
-  // is shown, never in the thread (terminal.js stepConsole). Drawn when opened only
-  const run = isRunStep(step) ? h("div", { class: "step-console" }) : null;
+  // Only render a console on expansion.
+  const run = page === null && isRunStep(step) ? h("div", { class: "step-console" }) : null;
   const box = details(
     "step-box",
     turn.ui.stepOpen[step.index] ?? injection,
@@ -433,15 +424,13 @@ function stepRow(turn, raw, asking) {
         { class: "step-title" },
         h("span", { class: "step-label", text: toolLabel(stepTool(step)) }),
         what && h("span", { class: "step-target", text: what }),
-        // a rung of the retry ladder (birds/harness/persist.py): Bird tried again before concluding. Inside the
-        // title, so that on a phone it wraps under the step's name instead of squeezing it
+        // Wrap retries inside the title on narrow screens.
         step.info?.ladder &&
           h("span", {
             class: "badge badge-auto badge-ladder",
             title: t("step.ladder.title"),
             text: t(`step.ladder.${step.info.ladder}`),
           }),
-        // a real failure says why in the row itself, in the provider's calm sentence (never « échec » alone)
         !page && step.status === "error" && step.summary && step.info?.code && isFailure(step) && h("span", { class: "step-why", text: step.summary }),
       ),
       step.info?.label &&
@@ -450,7 +439,6 @@ function stepRow(turn, raw, asking) {
           title: step.info.fallback_from
             ? t("steps.fallback", { from: step.info.fallback_from, label: step.info.label })
             : t("steps.via", { label: step.info.label }),
-          // screen readers get the whole search trail, not only the engine that answered
           "aria-label": step.info.trail
             ? t("steps.trail", { trail: step.info.trail })
             : t("steps.via", { label: step.info.label }),
@@ -494,8 +482,7 @@ function stepRow(turn, raw, asking) {
           h("span", { text: t("steps.injection") }),
         ),
       injection && step.flagged_excerpt && ignoredQuote(step),
-      // an MCP tool of a Studio agent: its own card (server, tool, what was sent, a readable answer)
-      ...(run ? [run] : isMcpStep(step) ? [mcpCard(step)] : stepLines(step)),
+      ...(page !== null ? [pageDetail(step, page)] : run ? [run] : isMcpStep(step) ? [mcpCard(step)] : stepLines(step)),
       browserCard(step),
       step.info?.fallback_from &&
         !step.info?.trail &&
@@ -515,8 +502,7 @@ function stepRow(turn, raw, asking) {
   if (run) {
     const fill = () => {
       if (!box.open) return run.replaceChildren();
-      // the console module is lazy (widgets.js, terminal.css): the step is drawn again when it arrives
-      // a run with nothing to show in a console (the remote computer did not answer): its own lines, its reason kept
+      // The console module loads lazily. Preserve the runner's error if it is unavailable.
       const el = heavy() ? lazy.mods.widgets.stepConsole(turn, step.index) : null;
       run.replaceChildren(...(el ? [el] : stepLines(step).filter(Boolean)));
     };
@@ -526,14 +512,7 @@ function stepRow(turn, raw, asking) {
   return h("li", { class: `step step-${status}${injection ? " step-flagged" : ""}` }, box);
 }
 
-/** What a step was sent and what came back, as the details show it. */
 function stepLines(step) {
-  if (step.info?.pagecheck || step.tool === "check_page" && step.status === "done") {
-    const card = step.info?.pagecheck;
-    const result = h("p", { class:"step-summary pc-detail", text:t(`wk.end.${browserVerdict(card)}`) });
-    if (card) import("./pagecheck.js").then(m => result.textContent = m.pageCheckText(card)).catch(() => {});
-    return [result];
-  }
   return [
     h("p", { class: "eyebrow", text: t("steps.args") }),
     h("dl", { class: "kv" }, argRows(step.arguments)),

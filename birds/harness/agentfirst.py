@@ -867,19 +867,21 @@ def empty_file(content: str, request: str) -> str:
 
 
 def _write(agent, args: dict, run, ctx) -> str:
+    from birds.canvas.coderepair import incomplete_html
     from birds.harness import guard
     from birds.harness.tools.files import OUT_DIR
 
     name = _clean_name(args["name"])
     if not name or not name.lower().endswith(TEXT_EXT) or name.startswith("."):
         raise guard.ToolError(f"a text file name with one of these extensions: {', '.join(TEXT_EXT)}")
-    why = empty_file(str(args.get("content") or ""), getattr(ctx, "request", "") or "")
+    text = str(args.get("content") or "")
+    why = incomplete_html(name, text) or empty_file(text, getattr(ctx, "request", "") or "")
     if why:
         raise guard.ToolError(why)
     out = Path(ctx.workspace).resolve() / OUT_DIR
     out.mkdir(parents=True, exist_ok=True)
     p = out / name
-    text = guard.redact(str(args["content"]))
+    text = guard.redact(text)
     p.write_text(text, encoding="utf-8")
     rel = p.relative_to(Path(ctx.workspace).resolve()).as_posix()
     if rel not in ctx.files:
@@ -911,6 +913,7 @@ def _edit(agent, args: dict, run, ctx) -> str:
     # spaces, spacing, typographic quotes; the file's indentation kept) and its errors that show the nearest lines,
     # instead of an exact count only (« `old` was not found: read it again »)
     from birds.canvas import exactedit
+    from birds.canvas.coderepair import incomplete_html
 
     edit = {"old": old, "new": new, "replace_all": bool(args.get("replace_all"))}
     if isinstance(args.get("line"), int) and not isinstance(args.get("line"), bool):
@@ -920,6 +923,8 @@ def _edit(agent, args: dict, run, ctx) -> str:
     except exactedit.EditError as e:
         raise guard.ToolError(_edit_error(str(e), p.name)) from None
     n, text = max(1, len(done.changed)), done.text
+    if why := incomplete_html(p.name, text):
+        raise guard.ToolError(why)
     if len(text) > FILE_CHARS:
         raise guard.ToolError("the file would be too long")
     out_dir = root / OUT_DIR

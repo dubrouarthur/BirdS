@@ -56,7 +56,7 @@ def estimate_image_cost(
                    else (endpoint.cost_micros, endpoint.price_micros))
     if cost is not None or price is not None:
         if (type(cost) is not int or type(price) is not int or not 1 <= cost <= IG.MAX_RATE_MICROS
-                or not 6 * cost <= price <= IG.MAX_RATE_MICROS):
+                or not IG.minimum_price_micros(cost) <= price <= IG.MAX_RATE_MICROS):
             return None
         return ImageCost("edit" if edit else "generate", units, units * cost, units * price)
     if endpoint.kind != "hf_providers" or endpoint.hf_router is not True or provider != "fal-ai":

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from birds.workshop import lifecycle, railway, store
+from birds.workshop import lifecycle, policy, railway, relay_gate, store
 
 ROOT = Path(__file__).resolve().parents[1]
 HOST = "www.askbird.io"
@@ -79,7 +79,7 @@ class Pipe:
         pass
 
 
-@pytest.mark.parametrize("enabled,packages", [(True, True), (False, True), (True, False)])
+@pytest.mark.parametrize("enabled,packages", [(True, True), (False, True), (True, False), (False, False)])
 def test_only_the_enabled_bird_host_gets_the_model_allowance(checkpoint, monkeypatch, tmp_path, enabled, packages):
     runner, boot = checkpoint
     assert boot().returncode == 0
@@ -87,8 +87,9 @@ def test_only_the_enabled_bird_host_gets_the_model_allowance(checkpoint, monkeyp
     monkeypatch.setenv("RUNNER_BIRD_RELAY", "1" if enabled else "0")
     monkeypatch.setenv("RUNNER_WORK", str(tmp_path))
     module = runpy.run_path(str(runner))
-    assert (HOST in module["PKG_HOSTS"]) == (enabled and packages)
-    if not (enabled and packages):
+    allowed = {"pypi.org", "files.pythonhosted.org", "registry.npmjs.org"} if packages else set()
+    assert module["PKG_HOSTS"] == (allowed | ({HOST} if enabled else set()))
+    if not enabled:
         return
     gate = module["Gate"](tmp_path / "project")
     state = module["usage"](gate.name)
@@ -105,6 +106,80 @@ def test_only_the_enabled_bird_host_gets_the_model_allowance(checkpoint, monkeyp
     session["relay_up"] = 32 * 1024 * 1024
     other._pipe(Pipe(1), Pipe(), HOST, True, [0, 0])
     assert session["blocked"] == "model upload quota spent"
+
+
+def test_private_project_without_packages_uses_only_the_relay(checkpoint, monkeypatch, tmp_path):
+    from birds.harness import runner
+    from birds.web import atelier_turn, project_runner
+
+    path, boot = checkpoint
+    assert boot().returncode == 0
+    offline = policy.project_policy({policy.PROJECT_PACKAGES: False})
+    provider = lifecycle.FakeDriver(boot_polls=0)
+    manager = lifecycle.Manager(store.MemoryStore(), provider, b"s" * 32, pool=0,
+                                runner_env={"RUNNER_BIRD_RELAY": "1", "RUNNER_PACKAGES": "pypi,npm"})
+    spec = manager._make_spec("test", "test-token", offline)
+    assert spec.env["RUNNER_PACKAGES"] == "" and not spec.packages
+    for key, value in spec.env.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv("RUNNER_WORK", str(tmp_path))
+    module = runpy.run_path(str(path))
+    env = module["_execute"].__globals__
+    env.update(NETWORK="isolated", REFUSE=False, SEPARATE=["separated"])
+
+    def health(*_):
+        response = {}
+        handler = SimpleNamespace(path="/healthz", _send=lambda status, data: response.update(data))
+        module["Handler"].do_GET(handler)
+        return response
+
+    monkeypatch.setattr(runner, "health", health)
+    assert health()["bird_relay"] == relay_gate.VERSION and health()["packages"] == []
+    assert lifecycle.serving(health()) and not atelier_turn.runner_issue(health())
+    owner = "user:" + store.new_account()
+    ctx = SimpleNamespace(check=lambda: None, seconds_left=lambda: 155)
+    target = project_runner._target(manager, owner, "project", ctx, policy=offline)
+    assert target and project_runner._target(manager, owner, "project", ctx, policy=offline).runner_url == target.runner_url
+    assert len(provider.machines) == 1
+
+    # No sockets or subprocesses. Check the real CONNECT guard before even resolving a hostname.
+    gate = module["Gate"](tmp_path)
+    env["_resolve"] = lambda *_: pytest.fail("unexpected DNS lookup")
+    denied = []
+    gate._refuse = lambda connection, host, why: denied.append(host)
+    for host in ("pypi.org", "files.pythonhosted.org", "registry.npmjs.org", "example.org"):
+        conn = Pipe()
+        conn.recv = lambda _, h=host: f"CONNECT {h}:443 HTTP/1.1\r\n\r\n".encode()
+        gate._tunnel(conn)
+        assert denied[-1] == host
+
+    # The proxy must be wired for actual commands and background jobs, never browser checks.
+    class BeforeLaunch(Exception):
+        pass
+
+    def capture(*args, env, **kwargs):
+        raise BeforeLaunch("HTTPS_PROXY" in env)
+
+    monkeypatch.setattr(module["Gate"], "start", lambda self: True)
+    monkeypatch.setattr(subprocess, "Popen", capture)
+    usage = module["usage"](tmp_path.name)
+
+    def proxy(kind):
+        with pytest.raises(BeforeLaunch) as stop:
+            if kind == "background":
+                module["BgTask"](tmp_path, usage, "", 1).start()
+            else:
+                module["_execute"](tmp_path, usage, kind, "", 1)
+        return stop.value.args[0]
+
+    assert proxy("shell") and proxy("background")
+    assert not proxy("check") and not proxy("look")
+    usage["blocked"] = "quota"
+    assert not proxy("shell") and not proxy("background")
+    usage["blocked"] = ""
+    env["SEPARATE"] = []
+    assert health()["bird_relay"] == 0 and not lifecycle.serving(health())
+    assert not proxy("shell") and not proxy("background")
 
 
 def test_relay_policy_upgrades_existing_machines_and_filters_the_pool():

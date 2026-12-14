@@ -645,6 +645,19 @@ def test_image_route_keeps_optional_edit_pricing_separate():
     assert route.is_edit and route.reported_units == 2
     assert (route.cost_micros, route.price_micros) == (10000, 60000)
     assert (route.edit_cost_micros, route.edit_price_micros) == (30000, 180000)
-    for bad in (False, 0, "10000", 10000.0, None, 10001):
+    for bad in (False, 0, "10000", 10000.0, None, 10681):
         with pytest.raises(ValueError):
             IG.clean_endpoint({**ep.public(), "cost_micros": bad}, resolve=False)
+
+
+@pytest.mark.parametrize(("cost", "minimum"), [
+    (1, 6), (89, 500), (10_000, 56_180), (20_001, 112_366), (17_800_000, IG.MAX_RATE_MICROS),
+])
+def test_image_rate_rounds_up_to_the_first_acceptable_microcredit(cost, minimum):
+    assert IG.minimum_price_micros(cost) == minimum
+    assert 89 * (minimum - 1) < cost * 500 <= 89 * minimum
+    for cost_field, price_field in IG.RATE_PAIRS:
+        row = IG.BUILTIN.public() | {cost_field: cost, price_field: minimum}
+        assert IG.clean_endpoint(row, resolve=False).public() == row
+        with pytest.raises(ValueError, match="image_margin"):
+            IG.clean_endpoint(row | {price_field: minimum - 1}, resolve=False)

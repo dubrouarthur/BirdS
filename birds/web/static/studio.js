@@ -5,6 +5,8 @@ import { $, activeMode, button, download, h, icon, state, t, toast, toolLabel } 
 import * as cx from "./conversation.js";
 import { renderMarkdown } from "./markdown.js";
 import { isMcpStep, mcpCard } from "./mcp-step.js";
+import { pageStatus } from "./work-data.js";
+import { pageDetail } from "./work-view.js";
 import { birdIcon } from "./reflexion.js";
 import * as D from "./studio-data.js";
 import { STRINGS } from "./i18n.js";
@@ -2181,7 +2183,7 @@ function stop() {
   view.test.controller?.abort();
 }
 
-/** Every turn's node (once), the empty state, the send / stop button. ``rebuild``: a new log (workspace drawn). */
+// Rebuild only for a new workspace.
 function paintTests(rebuild = false) {
   const ui = view.ui;
   if (!ui) return;
@@ -2214,7 +2216,6 @@ function paintBusy() {
   ui.sendBtn.title = on ? label : `${label} (↵ · ${mod("↵")})`;
 }
 
-/** The empty Tester: the agent's tile, one line, its starters first. Rebuilt only when they change. */
 function paintEmpty(force = false) {
   const ui = view.ui;
   if (!ui || view.test.turns.length) return;
@@ -2294,7 +2295,7 @@ function decide(turn, allow) {
   run(turn.messages, { [allow ? "approved" : "denied"]: [token] }, turn);
 }
 
-/** Paint a turn now (its node made once); a streaming turn is painted at most once per frame (``paintSoon``). */
+// paintSoon limits updates to one per frame.
 function paintSoon(turn) {
   if (turn.raf || turn.timer) return;
   const wait = Math.max(0, 32 - (performance.now() - (turn.painted || 0))); // ≈ 30 paints a second at most
@@ -2398,8 +2399,7 @@ function paintAssistant(turn) {
   }
 }
 
-/** Markdown while streaming: the finished blocks once (appended), only the last block again on each frame; one full
- *  render at the end. A block ends at a blank line outside a code fence. */
+// Only the last Markdown block changes while streaming. Render all once at the end.
 function paintBody(turn) {
   const el = turn.el;
   const text = turn.text || "";
@@ -2435,8 +2435,7 @@ function paintBody(turn) {
   }
 }
 
-/** The answer's documents, as in the chat: the « Dans vos documents » card (knowledge-card.js, from the tool's
- *  result only) and the cited passages, each opening the viewer at its page on this device (« bird:kb-open »). */
+// Only the tool's document receipts and their cited passages.
 function paintCards(turn) {
   const el = turn.el;
   const kbCards = (turn.widgets || []).filter((w) => w?.type === "knowledge");
@@ -2455,19 +2454,20 @@ function paintCards(turn) {
   );
 }
 
-/** A tool step as in the chat: label, status, duration; unfolded, its arguments, its result and where it ran. */
 function stepCard(s) {
   const label = s.label || toolLabel(s.tool);
-  const status = s.status === "error" ? t("plan.status.failed") : t(`status.${s.status}`);
+  const page = pageStatus(s);
+  const state = page && page !== "verified" ? page === "issues" ? "error" : "info" : s.status;
+  const status = page ? t(`wk.end.${page}`) : s.status === "error" ? t("plan.status.failed") : t(`status.${s.status}`);
   const args = Object.entries(s.arguments || {}).slice(0, 8);
   const secs = s.seconds ? `${s.seconds.toLocaleString(locale(), { maximumFractionDigits: 1 })} s` : "";
-  return h("li", { class: `sd-step is-${s.status}` },
+  return h("li", { class: `sd-step is-${state}` },
     h("details", { class: "sd-step-card" },
-      h("summary", null, s.status === "running" ? h("span", { class: "spinner sd-step-spin", "aria-hidden": "true" }) : icon(s.status === "done" ? "check" : s.status === "error" ? "alert" : s.status === "denied" ? "ban" : "tool"),
+      h("summary", null, state === "running" ? h("span", { class: "spinner sd-step-spin", "aria-hidden": "true" }) : icon(state === "done" ? "check" : state === "error" ? "alert" : state === "denied" ? "ban" : state === "info" ? "info" : "tool"),
         h("span", { class: "sd-step-label", text: label, title: label }), (s.flags || []).includes("possible_injection") && h("span", { class: "sd-badge is-write", text: t("studio.test.flagged") }),
         status !== `status.${s.status}` && h("span", { class: "sd-step-time", text: status }),
         secs && h("span", { class: "sd-step-time num", text: secs })),
-      // an MCP tool: the chat's card (mcp-step.js), so « Tester » shows exactly what the chat will
+      page !== null ? h("div", { class: "sd-step-body" }, pageDetail(s, page)) :
       isMcpStep(s) ? h("div", { class: "sd-step-body sd-step-mcp" }, mcpCard(s, { flat: true })) : h("div", { class: "sd-step-body" },
         args.length > 0 && h("dl", { class: "sd-step-args" }, args.flatMap(([key, v]) => [h("dt", { text: key }), h("dd", { text: typeof v === "string" ? v.slice(0, 300) : JSON.stringify(v).slice(0, 300) })])),
         s.summary && h("p", { class: "sd-hint", text: s.summary }),
@@ -2718,7 +2718,7 @@ document.addEventListener("keydown", (e) => {
     publish();
   } else if (cmd && k === "enter") {
     e.preventDefault();
-    if (view.ui.testRoute.id && narrow() && view.pane !== "test") {
+    if (narrow() && view.pane !== "test") {
       setPane("test");
       return view.ui.input.focus();
     }

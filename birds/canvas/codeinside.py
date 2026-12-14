@@ -9,7 +9,7 @@ import re
 
 _ADDON = re.compile(r"""["'](?:three/(?:addons|examples/jsm)/|[^"']*/three(?:@[^/"']*)?/examples/jsm/)[\w/.-]*?(\w+)(?:\.js)?["']""")
 _THREE = re.compile(r"""from\s*["'](?:three|[^"']*/three(?:@[^/"']*)?(?:/build/three\.module(?:\.min)?\.js)?)["']|"""
-                    r"""\bTHREE\.\w+|/three(?:\.min)?\.js\b""")  # fmt: skip
+                    r"""\bTHREE\.\w+|(?:/|\bsrc\s*=\s*["']?)three(?:\.min)?\.js\b""")  # fmt: skip
 _LIL = re.compile(r"""["'](?:lil-gui|[^"']*lil-gui[^"']*)["']|\bnew\s+(?:lil\.)?GUI\s*\(""")
 _SURFACE = (
     ("webgl2", re.compile(r"""getContext\(\s*["']webgl2["']|WebGL2RenderingContext|#version\s+300\s+es""")),
