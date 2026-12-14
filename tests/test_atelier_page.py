@@ -200,6 +200,31 @@ def test_snapshot_is_private_bound_to_the_commit_and_skips_an_expired_budget(tmp
     assert not status["checked"] and status["reason"] == "no_browser"
 
 
+@pytest.mark.parametrize("case", ["covered", "multiple", "revoked"])
+def test_generic_replay_respects_coverage_budget_and_revocation(monkeypatch, case):
+    snapshot = atelier_page.Snapshot("en", rename=False)
+    snapshot.doc = canvas_work.page_doc({"index.html": "<h1>Home</h1><button>OK</button>",
+                                        "shop.html": "<button>Pay</button>", "list.html": "<button>List</button>"})
+    snapshot.head = "saved"
+    opened = []
+
+    def browser(*args, **kwargs):
+        opened.append(True)
+        return pagecheck.PageCheck("checked", rendered=True, overflow={360: 0, 1280: 0}, clicked=1, clicks_tried=1)
+
+    monkeypatch.setattr(pagecheck, "check", browser)
+    failed = {"index.html"} if case == "covered" else {"shop.html"}
+    if case == "multiple":
+        failed.add("list.html")
+    ctx = Obj(seconds_left=lambda: 120, cancel=threading.Event(), atelier_receipt=Obj(stopped=lambda: case == "revoked"))
+    report = snapshot.verify(head="saved", target=None, client=None, session=None, health={"browser": True},
+                             ctx=ctx, layout="", failed_pages=failed)
+    assert len(opened) == 1
+    assert report["ok"] is (case == "covered")
+    if case != "covered":
+        assert "unconfirmed" in report["problems"][0]
+
+
 def test_skips_scripts_and_attached_repositories(tmp_path):
     repo = gitrepo.Repo.init(tmp_path / "app.git")
     request = Obj(repo={"id": "attached"}, messages=[{"role": "user", "content": "Separate CSS and JS."}])

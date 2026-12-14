@@ -9,6 +9,81 @@ from birds.web import atelier_page, atelier_turn, codegit_web
 from tests.test_atelier_turn import _stream, scenario  # noqa: F401
 
 
+@pytest.mark.parametrize("case", ["broken", "repaired", "removed", "partial", "low_time", "draft_retested", "regressed"])
+def test_passing_home_flow_does_not_clear_a_generic_failure_on_another_page(
+        scenario, tmp_path, monkeypatch, case):  # noqa: F811
+    args, _, _, ws = scenario
+    repo = gitrepo.Repo.init(tmp_path / "store.git")
+    files = {"index.html": b"<button>Home</button>", "shop/cart.html": b"<button>Confirm</button>"}
+    base, _ = repo.commit(files, "Create")
+    ws.st = {"sync": {"commit": base}}
+    projects, req, agent = args["projects"], args["request"], args["agent"]
+    projects.open = lambda _: repo
+    monkeypatch.setattr(codegit_web, "STORE", projects)
+    health = {**atelier_turn.runner.health(None), "browser": True, "check": {"accept": {}}}
+    monkeypatch.setattr(atelier_turn.runner, "health", lambda *_: health)
+
+    def workspace(*args, on_commit, **kwargs):
+        def harvest(*_):
+            files["index.html"] += b"<h1>Shop</h1>"
+            if case == "removed":
+                del files["shop/cart.html"]
+            sha, _ = repo.commit(files, "Save")
+            saved = sync.Accepted(sha, changed=["index.html"])
+            ws.prepare_metadata(repo, saved, {})
+            on_commit(sha)
+            return saved
+
+        ws.harvest = harvest
+        return ws
+
+    opened = []
+
+    def browser(target, doc, frame, **kw):
+        opened.append(doc["code"]["entry"])
+        good = dict(rendered=True, overflow={360: 0, 1280: 0})
+        if len(opened) == 1:
+            assert kw.get("checks")
+            if case == "low_time":
+                args["ctx"].seconds_left = lambda: 5
+            outcomes = tuple({"name": c["name"], "ran": True, "pass": True, "facts": {"text_changed": True}}
+                             for c in kw["checks"])
+            return pagecheck.PageCheck("checked", **good, outcomes=outcomes)
+        assert not kw.get("checks") and not kw.get("shots")
+        return pagecheck.PageCheck("checked", **good, clicks_tried=2, clicked=1 if case == "partial" else 2,
+                                   click_errors=int(case in ("broken", "regressed")))
+
+    monkeypatch.setattr(atelier_turn, "Workspace", workspace)
+    monkeypatch.setattr(pagecheck, "check", browser)
+    preview = "mcp__preview__check_page"
+    actions = [(preview, {"entry": "./shop/cart.html"}, False), ("edit", {"file_path": "index.html"}, False)]
+    outputs = {0: '{"open_checks":1}'}
+    if case in ("draft_retested", "regressed"):
+        outputs[len(actions)] = '{"open_checks":0}'
+        actions.append(actions[0])
+        if case == "regressed":
+            actions.append(("edit", {"file_path": "shop/cart.html"}, False))
+    else:
+        outputs[len(actions)] = '{"open_checks":1}'
+    actions.append((preview, {"flow": {"steps": [{"do": "click", "target": "Home"}], "appears": "Welcome"}}, False))
+    _stream(ws, actions, "Le site est prêt !", outputs=outputs)
+    agent.cfg = SimpleNamespace()
+    req.runner_ask = False
+    req.atelier_turn = lambda **kw: atelier_turn.drive(**{**args, **kw})
+    extra = {"base": base, "token": args["token"], "names": list(files), "words": "Vérifie le site"}
+    run = atelier_turn.attempt(agent, req, args["ctx"], extra, args["prompt"], [], "fr", False)
+    confirmed = case in ("repaired", "draft_retested")
+    assert not run.report.get("engine_failure")
+    assert bool(run.report.get("atelier_incomplete")) != confirmed
+    assert ("Le site est prêt" in run.answer) == confirmed
+    assert "shop/cart.html" not in run.report.get("atelier_notice", "")
+    if not confirmed:
+        assert ("erreur JavaScript" if case in ("broken", "regressed") else "reste à confirmer") in run.answer
+    card, = [w for w in run.widgets if w["type"] == "pagecheck"]
+    assert card["click_errors"] == int(case in ("broken", "regressed"))
+    assert opened == (["index.html"] if case in ("removed", "low_time") else ["index.html", "shop/cart.html"])
+
+
 @pytest.mark.parametrize("lang,claim,detail", [
     ("fr", "Le vélo est corrigé.", "J’ai ajusté la position du guidon dans le code."),
     ("en", "The bike is fixed.", "I changed the handlebar position in the code."),

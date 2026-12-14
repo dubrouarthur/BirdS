@@ -49,6 +49,8 @@ class _Checks:
         self._shell_edits = set()
         self.flow = []  # Turn-local only; consumed on the final snapshot.
         self._ambiguous = []  # One boolean per flow. No additional copy of typed inputs.
+        self.failed_pages = set()  # Generic checks have no flow. Never include these paths in a receipt.
+        self._open_checks = 0
         self.preview_repair = ""
         self.ran_command = False
         self.ran_tests = False
@@ -141,14 +143,25 @@ class _Checks:
             self.failures[key] = i, event.get("code"), work.get("exit")
         elif status == "done":
             if tool == "check_page":
+                args = event.get("arguments") or {}
                 count = (event.get("info") or {}).get("open_checks")
                 if type(count) is int and 0 <= count <= 32:
                     if count:
                         self.preview_repair = "pending"
+                        if count > self._open_checks and "flow" not in args:
+                            from birds.workshop import preview_stdio
+
+                            try:
+                                entry = preview_stdio._path(args.get("entry", "index.html"), (".html", ".htm"))
+                            except ValueError:
+                                entry = ""  # An unknown target cannot be replaced with the homepage.
+                            self.failed_pages.add(entry)
                     elif self.preview_repair:
+                        # A draft retry does not cover later edits or the final Git merge.
                         self.preview_repair = "rechecked"
-                if "flow" in (event.get("arguments") or {}):
-                    self._remember_flow(event["arguments"], event.get("info") or {})
+                    self._open_checks = count
+                if "flow" in args:
+                    self._remember_flow(args, event.get("info") or {})
             if changes:
                 # Results already in flight cannot attest to a subsequent edit.
                 self.wrote |= tool in engine.WRITE_TOOLS
@@ -954,7 +967,8 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                 page = snapshot.verify(head=head, target=target, layout=layout if commits else "",
                                        session=route.session_for(secret, owner, project + turn_id + "-page"),
                                        client=ws._client, health=health, ctx=ctx,
-                                       reviewer=agent.llm if vision else None, visual_edit=visual_edit, flow=checks.flow)
+                                       reviewer=agent.llm if vision else None, visual_edit=visual_edit, flow=checks.flow,
+                                       failed_pages=checks.failed_pages)
                 _check_stop(ctx, receipt)
         if result.ok and ctx.cancel.is_set():
             # Keep the commit and usage, but never publish screenshots from a cancelled review.
