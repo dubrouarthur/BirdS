@@ -13,20 +13,6 @@ const count = n => Number.isSafeInteger(n) && n >= 0;
 const span = (cls, text) => h("span", { class: cls, text });
 const retry = onclick => h("button", { class: "link", type: "button", text: en() ? "Retry" : "Réessayer", onclick });
 
-function showPlan(box, plan) {
-  const label = box.closest("dialog").querySelector(".acct-tier > span");
-  if (!label || !["free", "pro"].includes(plan?.tier)) return;
-  const cents = plan.price_cents;
-  label.className = "use-plan";
-  label.replaceChildren(h("strong", { text: t(tierKey(plan.tier)) }));
-  if (count(cents)) {
-    const price = (cents / 100).toLocaleString(locale(), {
-      style: "currency", currency: "EUR", minimumFractionDigits: cents % 100 ? 2 : 0,
-    });
-    label.append(span("use-price", price + (en() ? " / month" : " / mois")));
-  }
-}
-
 function meter({ key, used, limit, ratio, label = t(key), text = limit
   ? t("account.use.of", { used: number(used), limit: number(limit) })
   : number(used) + (en() ? " · Unlimited" : " · Illimité") }) {
@@ -50,7 +36,6 @@ function valid(days) {
   });
 }
 
-// One keyboard stop for all thirty days. Use the server's date, even west of UTC.
 function chart(days) {
   const date = new Intl.DateTimeFormat(locale(), { day: "numeric", month: "short", timeZone: "UTC" });
   const total = field => number(days.reduce((n, day) => n + day[field], 0));
@@ -85,6 +70,18 @@ function chart(days) {
     readout);
 }
 
+function imageUsage(i) {
+  const known = count(i.count);
+  const share = known && Number.isFinite(i.percent) && i.percent >= 0 && i.percent <= 100
+    ? monthlyUse(i, state.prefs.lang).percent : "";
+  const active = i.enabled === true && i.label === "birdimage";
+  return h("div", { class: "use-images acct-fine" },
+    h("div", { class: "acct-meter-head" }, "Images", known && span("", number(i.count))),
+    active && h("div", { text: (en() ? "Current model" : "Modèle actuel") + " · " + i.label }),
+    share ? share + (en() ? " of your plan, included above" : " du forfait, inclus dans le total")
+      : en() ? "Usage unavailable" : "Consommation indisponible");
+}
+
 function monthly(box, section, read, live, reload) {
   const health = state.health;
   const tracking = !health.cloud_usage;
@@ -92,21 +89,23 @@ function monthly(box, section, read, live, reload) {
   const title = en() ? "Monthly usage" : "Consommation du mois";
   box.setAttribute("aria-label", title);
   if (!tracking && !initial) return section.append(span("acct-fine", t("md.unavailable")));
-  function render(usage, incomplete) {
+  function render(usage, incomplete, images) {
     const { label, percent, note } = monthlyUse(usage, state.prefs.lang);
     const month = new Date(usage.month + "-01").toLocaleDateString(locale(), {
       year: "numeric", month: "long", timeZone: "UTC" });
-    const estimate = incomplete ? (en() ? "Partial estimate" : "Estimation partielle") : note;
+    const estimate = incomplete || images?.incomplete ? (en() ? "Partial estimate" : "Estimation partielle") : note;
     section.replaceChildren(meter({ label, text: percent, used: usage.percent, limit: 100, ratio: usage.percent / 100 }),
       span("acct-fine", [month, estimate].filter(Boolean).join(" · ")));
+    if (images) section.append(imageUsage(images));
   }
   async function load() {
     const fromRetry = section.contains(document.activeElement);
     section.setAttribute("aria-busy", "true");
     if (initial) render(initial, health.cloud_usage.incomplete);
     else section.replaceChildren(span("acct-fine", title + "…"));
+    let data;
     try {
-      const data = await read("birdcloud", AbortSignal.timeout(6000), tracking);
+      data = await read("birdcloud", AbortSignal.timeout(6000), tracking);
       if (!data) return;
       const fresh = cloudUsage({ cloud_usage: data.usage });
       if (!fresh) {
@@ -116,8 +115,7 @@ function monthly(box, section, read, live, reload) {
         }
         throw Error();
       }
-      render(fresh, data.usage.incomplete);
-      // Indicative usage must never change routing or block a turn.
+      render(fresh, data.usage.incomplete, data.images);
       if (!tracking && state.health === health) {
         if (fresh.version === initial?.version)
           state.health = { ...health, cloud_usage: { ...fresh, incomplete: data.usage.incomplete === true } };
@@ -128,6 +126,7 @@ function monthly(box, section, read, live, reload) {
       if (!initial) section.replaceChildren(h("strong", { text: title }));
       section.append(h("div", { class: "use-result" },
         span("acct-fine", en() ? "Couldn’t refresh usage." : "Actualisation indisponible."), retry(load)));
+      if (data?.images) section.append(imageUsage({ ...data.images, count: null }));
     } finally {
       section.removeAttribute("aria-busy");
       if (live() && fromRetry && document.body === document.activeElement)
@@ -137,7 +136,7 @@ function monthly(box, section, read, live, reload) {
   return load();
 }
 
-export function show(box, quota, email, current, refresh, reload) {
+export function show(box, quota, email, current, refresh, reload, showPlan) {
   box.removeAttribute("aria-busy");
   if (!email) {
     const rows = state.quota?.visitor ? usageRows(state.quota) : [];
@@ -159,7 +158,7 @@ export function show(box, quota, email, current, refresh, reload) {
       reload?.();
       return;
     }
-    if (!data?.ok || (requireOwner && !owner)) throw Error();
+    if (!data?.ok || ((requireOwner || data.images) && !owner)) throw Error();
     return data;
   }
   const showMonth = state.health?.monthly_tracking === true || state.health?.cloud_usage;

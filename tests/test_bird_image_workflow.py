@@ -32,24 +32,26 @@ def app(monkeypatch):
     return app.state
 
 
-def test_free_and_pro_share_one_cap_per_id_and_admin_keeps_only_the_global_cap(app):
+def test_free_cannot_generate_and_paid_admin_keeps_only_the_global_cap(app):
     caller = app.image_caller
     assert ig.QUOTA.take(caller(None)) == (False, "closed", 0)
     member = Member("one", "alice@example.org")
-    assert ig.QUOTA.take(caller(None, member)) == (True, "", 0)
-    assert ig.QUOTA.take(caller(None, replace(member, tier="pro"))) == (False, "person", 0)
+    assert ig.QUOTA.take(caller(None, member)) == (False, "closed", 0)
+    assert ig.QUOTA.take(caller(None, replace(member, tier="pro"))) == (True, "", 0)
     pro = caller(None, Member("two", "bob@example.org", "pro"))
     assert [ig.QUOTA.take(pro)[0] for _ in range(2)] == [True, False]
-    admin = caller(None, Member("three", "OWNER@example.org"))
+    assert ig.QUOTA.take(caller(None, Member("three", "OWNER@example.org"))) == (False, "closed", 0)
+    admin = caller(None, Member("three", "OWNER@example.org", "pro"))
     ig.QUOTA.total = 4
     assert ig.QUOTA.take(admin) == ig.QUOTA.take(admin) == (True, "", -1)
     assert ig.QUOTA.take(admin) == (False, "deployment", 0)
     app.quota_clock = lambda: pro.resets + 1
-    assert ig.QUOTA.take(caller(None, member)) == (True, "", 0)
+    assert ig.QUOTA.take(caller(None, member)) == (False, "closed", 0)
+    assert ig.QUOTA.take(caller(None, replace(member, tier="pro"))) == (True, "", 0)
 
 
 def test_one_image_across_concurrent_servers_and_failed_provider_refund(app):
-    who = app.image_caller(None, Member("one", "alice@example.org"))
+    who = app.image_caller(None, Member("one", "alice@example.org", "pro"))
     workers = [ig.Quota(total=100, store=ig.QUOTA.store) for _ in range(4)]
     with ThreadPoolExecutor(max_workers=8) as pool:
         results = list(pool.map(lambda i: workers[i % 4].take(who), range(32)))
@@ -62,7 +64,7 @@ def test_one_image_across_concurrent_servers_and_failed_provider_refund(app):
 
 
 def test_offline_counter_cannot_reopen_paid_generation(app):
-    who = app.image_caller(None, Member("one", "alice@example.org"))
+    who = app.image_caller(None, Member("one", "alice@example.org", "pro"))
     workers = [ig.Quota(store=object()), ig.Quota(store=SimpleNamespace(pipeline=lambda commands: []))]
     for worker in workers:
         with pytest.raises(ig.ImageError, match="allowance"):
@@ -70,7 +72,7 @@ def test_offline_counter_cannot_reopen_paid_generation(app):
 
 
 def test_generated_picture_survives_an_earlier_media_lookup_without_billing_again(app, tmp_path):
-    who = app.image_caller(None, Member("one", "alice@example.org"))
+    who = app.image_caller(None, Member("one", "alice@example.org", "pro"))
     token = ig.begin(who)
     try:
         p = Provider(fal_answer())
@@ -86,7 +88,7 @@ def test_generated_picture_survives_an_earlier_media_lookup_without_billing_agai
         assert c.generated_pictures == [name] and c.step_info["widget"]["left"] == 0
         for _ in range(2):
             picture, = files.file_media(c, "", web=False)
-            assert picture.kind == "generated" and picture.alias == name and "Bird Image" in picture.credit
+            assert picture.kind == "generated" and picture.alias == name and "birdimage" in picture.credit
             assert picture.data.startswith(b"\xff\xd8") and b"confidential" not in picture.data
         assert ig.QUOTA.used(who) == 1 and len(p.seen) == 1
         note = image.generate_image({"prompt": "a second picture"}, c)
@@ -117,7 +119,7 @@ def test_media_never_follows_a_link_from_generated_or_uploaded_pictures(tmp_path
 def test_one_quota_for_image_edits_and_generation(tmp_path, app, edit_first):
     from test_image_edit_tool import photo
 
-    who = app.image_caller(None, Member("one", "alice@example.org"))
+    who = app.image_caller(None, Member("one", "alice@example.org", "pro"))
     provider = Provider(fal_answer())
     c = ctx(tmp_path, provider)
     for i, editing in enumerate((edit_first, not edit_first)):
@@ -134,6 +136,9 @@ def test_one_quota_for_image_edits_and_generation(tmp_path, app, edit_first):
 
 @pytest.mark.parametrize("prompt,expected", [
     ("Crée un Word. Génère avec Bird Image une illustration en couverture.", "new"),
+    ("Crée un Word. Génère avec birdimage une illustration en couverture.", "new"),
+    ("Make slides. Create with birdimage a new picture.", "new"),
+    ("Make slides. Do not create with birdimage a new picture.", "reuse"),
     ("Create a picture of a sailboat and put it on the cover of my presentation.", "new"),
     ("Crée une présentation avec l’image déjà créée, sans générer de nouvelle image.", "reuse"),
     ("Reuse the previous image in my Word document.", "reuse"),

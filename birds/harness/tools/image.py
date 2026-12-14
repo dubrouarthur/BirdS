@@ -196,6 +196,15 @@ def _state_card(state: str, lang: str, *, title: str, prompt: str, **extra) -> d
 
 def generate_image(args: dict, ctx) -> str:
     lang = _lang(ctx)
+    who = IG.caller()
+    if who is not None and who.closed:
+        # A stale agent tool call must never resolve an endpoint, decode references or spend a quota.
+        ctx.step_info = {"widget": _state_card("quota", lang, title="", prompt="", cap="closed", limit=0,
+                                               tier=who.tier, resets=who.resets), "quota": "closed"}
+        account = ""
+        if who.tier in ("anon", "free"):
+            account = " (un compte payant est nécessaire)" if lang == "fr" else " (a paid account is required)"
+        return _QUOTA["closed"][lang].format(account=account)
     prompt = IG._text(args.get("prompt"), PROMPT_MAX)
     if len(prompt) < 3:
         raise guard.ToolError("prompt is empty: write the full description of the picture in `prompt`, e.g. "
@@ -218,7 +227,6 @@ def generate_image(args: dict, ctx) -> str:
         ctx.step_info = {"widget": _state_card("refused", lang, title=title, prompt="", rule=rule), "refused": rule}
         return _REFUSED[lang].format(why=why)
 
-    who = IG.caller()
     if who and who.missing_edit_source:
         raise IG.ImageError(
             "bad_reference",
@@ -268,17 +276,12 @@ def generate_image(args: dict, ctx) -> str:
         ctx.step_info = {"widget": _state_card("quota", lang, title=title, prompt=prompt, cap=cap, limit=limit,
                                                tier=who.tier if who else "", resets=who.resets if who else 0),
                          "quota": cap}  # fmt: skip
-        account = ""
-        if cap == "person" and who is not None and who.tier == "anon":
-            account = " ; un compte gratuit en donne davantage" if lang == "fr" else "; a free account gives more"
-        elif cap == "closed" and who is not None and who.tier == "anon":
-            account = " (il faut un compte)" if lang == "fr" else " (an account is needed)"
         if cap == "person" and limit == 1:
             return ("Image non générée. L’image du jour a déjà été utilisée. Propose de réutiliser celle-ci "
                     "ou d’attendre demain. Ne rappelle pas l’outil." if lang == "fr" else
                     "No new picture. Today's image has already been used. Offer to reuse it or wait until tomorrow. "
                     "Do not call the tool again.")
-        return _QUOTA[cap][lang].format(limit=limit, account=account)
+        return _QUOTA[cap][lang].format(limit=limit, account="")
 
     if prev is not None and who and who.edit_fork:
         # Match the edit dialog's earlier-version behavior. Reuse its pixels, never
@@ -346,7 +349,7 @@ def generate_image(args: dict, ctx) -> str:
                                                "attempts": made.attempts, "version": version}}  # fmt: skip
     if re.search(r"\b(?:docx?|pptx?|powerpoint|word|diapos?(?:itives?)?|slides?|documents?|pr[ée]sentations?|"
                  r"rapports?|reports?|decks?|brochures?|pdf)\b", str(getattr(ctx, "request", "")), re.I):
-        return (f"Bird Image created {name}. If the user asked for a document, continue now. Use this exact file "
+        return (f"{IG.IMAGE_BRAND} created {name}. If the user asked for a document, continue now. Use this exact file "
                 "in make_word or make_deck with d.cover(image='generated') or the picture method. For an existing "
                 "Word file use edit_office_file insert_image with image='generated'. Do not recreate the picture. "
                 "The image alone is not a document. Only claim delivery after checking the resulting file.")

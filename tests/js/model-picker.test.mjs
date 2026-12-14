@@ -16,6 +16,7 @@ import {
   factoryRoute,
   offersThinking,
   shortTokens,
+  shortName,
   hostedModels,
   labelOf,
   modelForRequest,
@@ -363,7 +364,7 @@ test("admin models require a deliberate choice in both monthly modes, with no si
     for (const lang of ["fr", "en"]) {
       const rows = pickerRows(health, "server", lang);
       assert.deepEqual(rows.map(r => r.label), [item.label, "Bird35B"]);
-      assert.equal(rows[0].line, item.description[lang]);
+      assert.equal(rows[0].line, lang === "fr" ? "Voit les images · Outils" : "Sees images · Tools");
     }
     assert.ok(!pickerRows(health, "local").some(r => r.id === id));
     for (const change of [{ models: [full] }, { models: [full, { ...item, available: false }] }, { model_choice: false }]) {
@@ -388,5 +389,37 @@ test("extension receipts use the historical display label, never an id, raw back
   for (const id of ["ext-", "ext-A", "ext-" + "a".repeat(37), "ext-a/remote", "ext-a\n"]) {
     assert.equal(explicitModel(id), false);
     assert.deepEqual(hostedModels({ models: [{ id, label: "Not available" }] }), []);
+  }
+});
+
+
+test("the selector separates legacy host descriptions from names and verified capabilities", () => {
+  const id = "ext-mistral";
+  for (const host of ["Hugging Face Inference Providers", "OVHcloud AI Endpoints", "Hugging Face"]) {
+    const label = "Mistral 7B via " + host;
+    const source = { id, label, available: true, description: { fr: "Modèle via " + host },
+      capabilities: { context_tokens: 65536, tools: true } };
+    for (const h of [cloud(source), { monthly_tracking: true, catalog_version: 4, models: [source] }]) {
+      const row = pickerRows(h, "server")[0];
+      assert.equal(row.line, "Outils · Contexte 64 k");
+      assert.equal(row.label, "Mistral 7B");
+      assert.equal(labelOf(id, h), row.label);
+      assert.equal(receiptModel({ model_id: id, model_label: label }), row.label);
+      assert.equal(factoryRoute(id, h, "server"), id);
+      assert.equal(h.models[0].description.fr, "Modèle via " + host);
+    }
+  }
+  const model = { id, label: "Mistral", available: false, description: { fr: "Pour la rédaction" },
+    reason_text: { fr: "OVHcloud inaccessible" } };
+  const row = pickerRows(cloud(model), "server")[0];
+  assert.equal(row.line, "Pour la rédaction");
+  assert.equal(row.reason, "Indisponible");
+  assert.equal(row.disabled, true);
+});
+
+test("mobile names keep family and model size", () => {
+  for (const [label, expected] of [["GPT-OSS-20B", "OSS 20B"], ["Mistral Small 3.2 24B", "Mistral24B"],
+    ["Qwen3-Coder-30B-A3B-Instruct", "Qwen 30B"], ["Inkling-2-Small", "Inkling"], ["Atlas", "Atlas"]]) {
+    assert.equal(shortName(label), expected);
   }
 });

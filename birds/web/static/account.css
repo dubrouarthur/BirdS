@@ -363,6 +363,22 @@
   font-size: 0.86rem;
   color: var(--muted);
 }
+.use-plan {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 9px;
+  max-inline-size: 100%;
+  margin-block-start: 4px;
+}
+.use-plan strong {
+  font-weight: 600;
+  color: var(--link);
+  overflow-wrap: anywhere;
+}
+.use-price {
+  white-space: nowrap;
+}
 .acct-usage {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

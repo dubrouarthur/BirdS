@@ -373,7 +373,8 @@ async function check(browser, lang, width, colorScheme) {
   // The models tab opens this same editor. No account or provider changes on navigation.
   await press("#tab-models");
   await el("#manage-cloud-models").waitFor();
-  assert.equal(await el("#manage-image-models").getAttribute("href"),"/admin/images");
+  assert.equal(await el("#manage-image-models").count(),0);
+  assert.ok(await el("#model-add").isVisible());
   await el("#manage-cloud-models").evaluate(e=>e.scrollIntoView({block:"center"}));
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
   await shot("new-model-entry");

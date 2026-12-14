@@ -56,7 +56,7 @@ KIND_LABEL = {
 HF_ROUTER = "https://router.huggingface.co"
 HF_HUB_API = "https://huggingface.co/api/models/"
 DEFAULT_MODEL = "Qwen/Qwen-Image-2512"
-IMAGE_BRAND = "Bird Image"
+IMAGE_BRAND = "birdimage"
 DEFAULT_KEY_ENV = "HF_TOKEN"
 # Public Hub inferenceProviderMapping for Qwen/Qwen-Image-Edit-2511 (task image-to-image).
 # Keep this separate from text-to-image discovery: never submit an edit to a generator.

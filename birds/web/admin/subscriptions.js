@@ -435,9 +435,10 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
   }
 
   // The BirdCloud price book is independent of the quotas granted to individual accounts.
-  function cloudPricing(manageModels) {
-    const title = msg("Tarifs BirdCloud", "BirdCloud prices");
-    const card = h("section", { class: "sub-cloud", id: "cloud-pricing", "aria-label": title });
+  function cloudPricing(manageModels, pricingLink) {
+    const title = pricingLink ? msg("Modèles externes", "External models") : msg("Tarifs BirdCloud", "BirdCloud prices");
+    const card = h("section", { class: pricingLink ? "model-box model-profiles" : "sub-cloud",
+      id: pricingLink ? "model-profiles" : "cloud-pricing", "aria-label": title });
     const publishedLabel = live => live ? msg("Publié", "Published") : status.draft;
     const euro = value => new Intl.NumberFormat(locale, { style: "currency", currency: "EUR",
       maximumFractionDigits: 8 }).format(value);
@@ -529,7 +530,37 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       ])];
     }
 
+    function renderProfiles(p, focus) {
+      const add = button(msg("Ajouter un modèle", "Add a model"), e => openPricing(p, e.currentTarget, "new"),
+        "btn-primary", { id:"model-add", disabled:p.models.length >= 32, "aria-haspopup":"dialog" });
+      const profiles = p.models.filter(m => m.id.startsWith("ext-"));
+      const cards = profiles.map(m => {
+        const edit = button(msg("Modifier", "Edit"), e => openPricing(p, e.currentTarget, m.id), "btn-outline",
+          { id:"edit-" + m.id, "aria-haspopup":"dialog", "aria-label":msg("Modifier ", "Edit ") + m.label });
+        return h("li", { class:"model-profile" }, [
+          h("div", {}, [
+            h("div", { class:"model-top" }, [
+              h("strong", { text:m.label }),
+              h("span", { class:"badge badge-soft", text:m.provider === "hf" ? "Hugging Face" : "OVHcloud" }),
+              !m.enabled && h("span", { class:"badge badge-soft", text:msg("Masqué", "Hidden") }),
+            ]),
+            h("code", { text:m.remote_model }),
+            note(accessText(m)),
+          ]), edit,
+        ]);
+      });
+      card.replaceChildren(h("div", { class:"model-top" }, [
+        h("h2", { text:title }), h("span", { class:"sub-status "+ (p.published ? "active" : "draft"),
+          text:publishedLabel(p.published) }),
+      ]), note(msg("Hugging Face ou OVHcloud, sur sélection dans le chat.", "Hugging Face or OVHcloud, selected in chat.")),
+      h("div", { class:"model-top" }, [add, pricingLink]),
+      cards.length ? h("ul", { class:"model-profile-list" }, cards) : note(msg("Aucun modèle personnalisé.", "No custom models.")),
+      add.disabled && note(msg("La grille contient déjà 32 modèles.", "The price list already contains 32 models.")) || "");
+      if (focus) (card.querySelector("#edit-" + focus) || add).focus();
+    }
+
     function render(p, focus) {
+      if (pricingLink) return renderProfiles(p, focus);
       const listed = p.models.filter(m => m.enabled).length;
       const edit = button(msg("Modifier les tarifs", "Edit prices"), () => openPricing(p, edit), "btn-outline",
         { id: "cloud-edit", "aria-haspopup": "dialog" });
@@ -892,7 +923,26 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         }
         add.disabled = rows.length >= 32;
       }
-      return { section, values, update, invalid, rebase };
+      // Reuse the versioned price editor and its checks. Only the chosen profile is
+      // editable here. A conflict reveals the complete set for explicit review.
+      function selectProfile(id) {
+        const row = id === "new" ? append() : rows.find(item => item.saved === id);
+        add.hidden = true;
+        for (const item of rows) item.panel.hidden = item !== row;
+        row.panel.open = true;
+        const remove = row.panel.querySelector(":scope > button");
+        if (remove) remove.hidden = true;
+        return row;
+      }
+      function showAll() {
+        add.hidden = false;
+        rows.forEach(row => {
+          row.panel.hidden = false;
+          const remove = row.panel.querySelector(":scope > button");
+          if (remove) remove.hidden = false;
+        });
+      }
+      return { section, values, update, invalid, rebase, selectProfile, showAll };
     }
 
     function planFields(seed) {
@@ -997,9 +1047,12 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       return { section, update };
     }
 
-    function openPricing(seed, back) {
-      const { dlg, form, error, submit, actions, reject, showError, saving } = modal(title, back);
+    function openPricing(seed, back, profileId) {
+      const caption = !profileId ? title : profileId === "new" ? msg("Ajouter un modèle", "Add a model")
+        : msg("Modifier le modèle", "Edit model");
+      const { dlg, form, error, submit, actions, reject, showError, saving } = modal(caption, back);
       const models = modelFields(seed);
+      const profile = profileId && models.selectProfile(profileId);
       const topup = amount("topup", seed.topup_cents / 100);
       const publish = h("input", { type: "checkbox", id: "cloud-publish", checked: seed.published });
       const plans = planFields(seed);
@@ -1007,10 +1060,14 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       const review = h("div", { class: "sub-cloud-review", hidden: true });
       const scope = msg("Publier la grille met à jour les accès par forfait. Aucun paiement ne sera déclenché.",
         "Publishing updates model access by plan. No payment will be taken.");
-      form.append(models.section, label(msg("Recharge minimum (€ TTC)", "Minimum top-up (EUR incl. VAT)"), topup),
-      plans.section, margins.section,
-      h("label", { class: "sub-cloud-toggle" }, [publish, msg("Afficher tous ces tarifs sur la page À propos", "Show all these prices on the About page")]),
-      note(scope), review, error, actions);
+      const topupField = label(msg("Recharge minimum (€ TTC)", "Minimum top-up (EUR incl. VAT)"), topup);
+      const publishField = h("label", { class:"sub-cloud-toggle" },
+        [publish, msg("Afficher tous ces tarifs sur la page À propos", "Show all these prices on the About page")]);
+      const sharedFields = [topupField, plans.section, publishField];
+      if (profile) sharedFields.forEach(field => { field.hidden = true; });
+      form.append(models.section, topupField, plans.section, margins.section, publishField,
+        note(profile && !seed.published ? msg("Brouillon. Publiez depuis Tarifs et marges pour ouvrir les accès.",
+          "Draft. Publish in Pricing and margins to grant access.") : scope), review, error, actions);
       function readPricing() {
         return { published: publish.checked, models: models.values(),
           topup_cents: priceCents(topup.value), plans: plans.values() };
@@ -1040,6 +1097,10 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         }
         // Keep local edits, but adopt concurrent changes where this form still has the old values.
         const next = r.data.pricing;
+        if (profile) {
+          models.showAll();
+          sharedFields.forEach(field => { field.hidden = false; });
+        }
         models.rebase(baseline.models, next.models);
         if (priceCents(topup.value) === baseline.topup_cents) topup.value = decimal(next.topup_cents / 100);
         if (publish.checked === baseline.published) publish.checked = next.published;
@@ -1100,10 +1161,11 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
           return showError(msg("Enregistrement non confirmé. Votre saisie est conservée.", "Save not confirmed. Your edits are still here."));
         }
         dlg.close();
-        render(p, true);
-        toast(msg("Tarifs BirdCloud enregistrés.", "BirdCloud prices saved."));
+        render(p, profile ? profile.fields.id.value.trim() : true);
+        toast(profile ? msg("Modèle enregistré.", "Model saved.") : msg("Tarifs BirdCloud enregistrés.", "BirdCloud prices saved."));
       };
       dlg.showModal();
+      if (profile) (profile.saved ? profile.fields.label : profile.fields.id).focus();
     }
     load(false);
     return card;
@@ -1136,5 +1198,5 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     dashboard.append(h("div", { class: "sub-cards" }, cards));
     return dashboard;
   }
-  return { dashboard, account };
+  return { dashboard, account, profiles: pricingLink => cloudPricing(false, pricingLink) };
 }

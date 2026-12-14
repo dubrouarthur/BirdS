@@ -6,7 +6,7 @@
 const TEXT = {
   fr: {
     pill: "Administration", back: "← Console", other: "English", loading: "Chargement…",
-    title: "Bird Image · Services de génération",
+    title: "birdimage · Services de génération",
     intro: "Le service auquel Bird demande ses images. Un seul est utilisé à la fois : celui par défaut, s'il est activé et que sa clé est présente. La clé n'est jamais saisie ici : indiquez le nom de la variable d'environnement qui la contient.",
     "src.console": "Liste enregistrée depuis cette page", "src.env": "Liste fournie par l'environnement (BIRD_IMAGE_*)",
     "src.default": "Configuration par défaut", "src.off": "Génération d'image coupée (BIRD_IMAGE=0)",
@@ -52,7 +52,7 @@ const TEXT = {
   },
   en: {
     pill: "Administration", back: "← Console", other: "Français", loading: "Loading…",
-    title: "Bird Image · Generation services",
+    title: "birdimage · Generation services",
     intro: "The service Bird asks its pictures from. One is used at a time: the default one, when it is enabled and its key is present. A key is never typed here: give the name of the environment variable that holds it.",
     "src.console": "List saved from this page", "src.env": "List given by the environment (BIRD_IMAGE_*)",
     "src.default": "Default configuration", "src.off": "Image generation switched off (BIRD_IMAGE=0)",
@@ -175,7 +175,7 @@ function resultNode(ep) {
   );
 }
 
-const brand = "Bird Image";
+const brand = "birdimage";
 const legacy = value => /qwen/i.test(value || "");
 const endpointLabel = ep => legacy(ep.label) ? brand : ep.label;
 

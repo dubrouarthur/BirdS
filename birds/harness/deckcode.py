@@ -335,9 +335,9 @@ def named_media(ctx, names) -> list:
             info = imagegen.read_meta(path) if generated else None
             if generated and (not info or imagegen.file_name(info["id"], info["version"]) != name):
                 continue
-            alt = (info["title"] or "Bird Image") if generated else re.sub(r"[_-]+", " ", path.stem)[:120]
-            credit = "Illustration générée par IA · Bird Image" if getattr(ctx, "lang", "") != "en" else (
-                "AI-generated illustration · Bird Image")
+            alt = (info["title"] or imagegen.IMAGE_BRAND) if generated else re.sub(r"[_-]+", " ", path.stem)[:120]
+            prefix = "AI-generated illustration" if getattr(ctx, "lang", "") == "en" else "Illustration générée par IA"
+            credit = f"{prefix} · {imagegen.IMAGE_BRAND}"
             out.append(om.prepare(raw, f"named{len(out) + 1}", "generated" if generated else "user",
                                   alias=name, title=alt, alt=alt, credit=credit if generated else ""))
         except (OSError, ValueError):

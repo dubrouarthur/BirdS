@@ -26,6 +26,9 @@
   const amount = cents => (cents % 100 ? decimal : whole).format(cents / 100);
   const list = panel.querySelector("[data-models]");
   const planPicker = document.getElementById("cloud-plan");
+  const imageLabel = panel.querySelector("[data-image-model]");
+  const imageIncluded = panel.querySelector("[data-image-included]");
+  const imageExcluded = panel.querySelector("[data-image-excluded]");
 
   // If any plan or rate is missing, show the on-request copy instead of a partial catalogue.
   function valid(pricing) {
@@ -65,6 +68,8 @@
   function show(pricing) {
     const models = [...pricing.models].sort((a,b) => tier(a) - tier(b));
     const selected = planPicker.value || "plus";
+    // This is the only public name. Unknown labels and internal routes stay off the page.
+    const imageName = pricing.image_model === "birdimage" ? pricing.image_model : "";
     function selectPlan() {
       const current = planPicker.value;
       for (const card of cards) {
@@ -79,6 +84,10 @@
       });
       list.replaceChildren(...rows);
       panel.querySelector("[data-empty]").hidden = rows.length > 0;
+      const paid = pricing.plans.some(p => p.id === current && p.price_cents > 0);
+      imageLabel.textContent = paid ? imageName : "";
+      imageIncluded.hidden = !paid;
+      imageExcluded.hidden = paid;
     }
 
     panel.querySelector("[data-comparison]").hidden = !pricing.plans.some(plan => plan.usage_multiple);

@@ -24,7 +24,8 @@ def png(color):
 
 
 def run(monkeypatch, *, text="Traduis l’affiche en anglais en gardant son style", lang="fr", auto=False,
-        edit=True, reference=True, model=models.BIRD_35B_FAST, attachments=None, route="chat", count=1):
+        edit=True, reference=True, model=models.BIRD_35B_FAST, attachments=None, route="chat", count=1,
+        closed=False):
     calls, events = [], []
     uploads = [{"name": f"original{i}.png", "url": png((i, 42, 30))} for i in range(count)]
     monkeypatch.setattr(IG, "configured", lambda *_: True)
@@ -50,7 +51,7 @@ def run(monkeypatch, *, text="Traduis l’affiche en anglais en gardant son styl
                        reflexion="auto" if auto else None)
     ctx = RunContext(events.append, threading.Event(), lambda _: "signed", time.monotonic() + 120)
     refs = tuple(i["url"] for i in uploads) if reference else ()
-    token = IG.begin(IG.Caller("test", 2, references=refs, edit_requested=edit))
+    token = IG.begin(IG.Caller("test", 2, references=refs, edit_requested=edit, closed=closed))
     try:
         backend.run(turn, ctx)
     finally:
@@ -125,6 +126,14 @@ def test_transcription_is_kept_for_ocr_only(monkeypatch):
     assert len(calls) == 1 and not calls[0].get("tools")
     assert any(e.get("tool") == "read_image" and e.get("status") == "done" for e in events)
     assert any("Texte lu." in e["content"] for e in events if e["type"] == "answer")
+
+
+def test_closed_generation_removes_even_a_stale_edit_offer_without_disabling_image_reading(monkeypatch):
+    _, calls, events = run(monkeypatch, text="Décris cette photo pour préparer mon rapport.", closed=True)
+    assert any(e.get("tool") == "read_image" and e.get("status") == "done" for e in events)
+    assert "Texte lu." in str(calls[-1]["messages"][-1]["content"])
+    assert "edit='change'" not in calls[-1]["messages"][0]["content"]
+    assert "generate_image" not in [tool["function"]["name"] for tool in calls[-1]["tools"]]
 
 
 @pytest.mark.parametrize("model", [models.BIRD_35B, models.BIRD_35B_FAST])

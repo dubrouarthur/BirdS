@@ -740,6 +740,10 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
         hidden = frozenset(k for k in models.EXPLICIT_KEYS if hosted.backend(k) is None)
         if any(k not in models.REGISTRY or k in hidden for k in asked):
             raise api_error(404, "not_found", "no such model")
+        # Two technical keys, one Bird35B provider. Keep old snapshots readable and
+        # require an explicit choice on save rather than inferring a route from uptime.
+        if models.BIRD_35B.key in asked and models.BIRD_35B_FACTORY.key in asked:
+            raise api_error(422, "model_provider", "Choose a single Bird35B provider.")
         try:
             got = hosted.switch.set(asked, previous=body.previous, hidden=hidden)
         except SwitchConflict:
@@ -768,9 +772,10 @@ def models_view(hosted) -> dict:
         if key in models.EXPLICIT_KEYS and not configured:
             continue
         on = enabled is None or key in enabled
-        reason = hosted.why_not(key) if configured else "not_configured"
+        # Never wake an endpoint to display settings or acknowledge a saved choice.
+        reason = hosted.why_not(key, cached=True) if configured else "not_configured"
         rows.append({"id": key, "label": m.label, "description": dict(m.description), "configured": configured,
-                     "fallback_only": key == models.BIRD_35B_FACTORY.key,
+                     "fallback_only": False,  # retained for older consoles
                      "enabled": on, "available": reason is None, "reason": reason,
                      "priority": models.PRIORITY.index(key) if key in models.PRIORITY else len(models.PRIORITY)})  # fmt: skip
     rows.sort(key=lambda r: r["priority"])

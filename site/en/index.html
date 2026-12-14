@@ -179,16 +179,26 @@
             <button type="button" class="cloud-access" aria-controls="cloud-models"></button>
           </li>
         </ul>
+        <p class="cloud-images">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="1.5"/><path d="m21 14-4-4-10 11"/></svg>
+          <span>All paid plans, starting with Essential, include <strong>image generation and editing</strong>.</span>
+        </p>
         <div class="cloud-meter">
           <div>
             <h3 id="cloud-access-title">Included models</h3>
-            <select id="cloud-plan" aria-label="Compare a plan" aria-controls="cloud-models"></select>
+            <select id="cloud-plan" aria-label="Compare a plan" aria-controls="cloud-models cloud-image-access"></select>
             <ul data-models id="cloud-models" aria-labelledby="cloud-access-title" aria-live="polite"></ul>
             <p data-empty hidden>No models announced for this plan.</p>
+            <p id="cloud-image-access" aria-live="polite" aria-atomic="true">
+              <span data-image-included hidden><strong data-image-model></strong>Image generation and editing included.</span>
+              <span data-image-excluded hidden>Image generation and editing are unavailable to visitors and on the Discovery plan.</span>
+            </p>
+            <p class="cloud-image-reading">Support for reading attached images depends on the chat model you choose.</p>
           </div>
           <div>
             <h3>Monthly usage</h3>
-            <p>Usage depends on the model and task. <span data-comparison hidden>Monthly allowances are compared with Discovery and rounded down to whole multiples.</span></p>
+            <p>Usage depends on the model and task. Each image you generate or edit counts toward your monthly usage.</p>
+            <p data-comparison hidden>Monthly allowances are compared with Discovery and rounded down to whole multiples.</p>
             <div class="cloud-usage"><span>Usage example</span><strong>35% used</strong></div>
             <progress max="100" value="35" aria-label="Monthly usage example"></progress>
             <p>No automatic overage charges.</p>

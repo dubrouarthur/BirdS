@@ -2930,7 +2930,7 @@ class Agent:
                          if picture_task == "new" else
                          "Reuse the requested existing picture. Do not generate or search for a replacement. ")
                 messages[-1]["content"] += (
-                    "\n(Bird Image: " + first + "For the latest Bird picture use the literal 'generated' in "
+                    f"\n({image_service.IMAGE_BRAND}: " + first + "For the latest Bird picture use the literal 'generated' in "
                     "d.cover(image='generated') or the picture method. For a specific image use the exact filename. "
                     "Finish and deliver the requested Office file in this turn.)")
             ctx.deferred = {t["function"]["name"] for t in deferred}

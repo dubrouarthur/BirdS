@@ -12,15 +12,17 @@ const base = "http://127.0.0.1:" + port + "/";
 const shots = process.env.SHOTS;
 if (shots) fs.mkdirSync(shots, { recursive: true });
 
-async function monthly(browser, mobile, lang, colorScheme, managed) {
-  const name = [managed ? "managed" : "tracking", mobile ? "phone" : "desk", lang, colorScheme].join("-");
+async function monthly(browser, mobile, lang, colorScheme, managed, free = false) {
+  const name = [free ? "free" : managed ? "managed" : "tracking", mobile ? "phone" : "desk", lang, colorScheme].join("-");
   console.log(name);
   const page = await browser.newPage({ viewport: mobile ? { width: 320, height: 740 } : { width: 1280, height: 880 },
     isMobile: mobile, hasTouch: mobile, colorScheme, timezoneId: "America/New_York" });
   page.setDefaultTimeout(7500);
-  const account = { email: "bird@example.test", tier: "free" };
+  const account = { email: "bird@example.test", tier: free ? "free" : "pro" };
   const quota = { messages: { used: 36, limit: 1000 }, agent: { used: 3, limit: 100 } };
   const usage = { month: "2026-12", percent: 0.14, simulation: true, version: 3 };
+  const images = { label: "birdimage", count: 3, enabled: true, percent: 0.08, incomplete: false,
+    credit_cents: 50001, tokens: 90002 };
   const errors = [];
   let mode = "ok", requests = 0, history = 0;
   page.on("pageerror", e => errors.push(e.message));
@@ -41,7 +43,7 @@ async function monthly(browser, mobile, lang, colorScheme, managed) {
     requests++;
     if (mode === "error") return r.fulfill({ status: 503, json: { ok: false } });
     const owner = mode === "switch" ? { email: "other@example.test" } : mode === "no-owner" ? null : account;
-    return r.fulfill({ json: { ok: true, account: owner,
+    return r.fulfill({ json: { ok: true, account: owner, ...(!free && { images }),
       usage: mode === "missing" ? null : usage } });
   });
   await page.addInitScript(({ lang, theme }) =>
@@ -49,6 +51,7 @@ async function monthly(browser, mobile, lang, colorScheme, managed) {
   await page.goto(base);
   const panel = page.locator("#account-panel");
   const meter = panel.locator(".use-month [role=progressbar]");
+  const image = panel.locator(".use-images");
   const toggle = panel.locator(".use-limits > summary");
   const retry = panel.locator(".use-month button");
   const activate = el => mobile ? el.tap() : el.press("Enter");
@@ -76,8 +79,18 @@ async function monthly(browser, mobile, lang, colorScheme, managed) {
   assert.match(text, lang === "en" ? /December 2026/ : /décembre 2026/i);
   assert.match(text, /Estima/);
   assert.match(text, lang === "en" ? /monthly usage/i : /mensuels/);
-  assert.doesNotMatch(text, /36 (of|sur)|credits?|crédits?|€|tokens?|jetons?/i);
+  assert.doesNotMatch(text, /36 (of|sur)|credits?|crédits?|€|tokens?|jetons?|50001|90002/i);
   assert.equal(await panel.getByRole("progressbar").count(), 1);
+  assert.equal(await image.count(), free ? 0 : 1);
+  if (free) {
+    assert.doesNotMatch(text, /birdimage|images|undefined|null/i);
+    await close();
+    await page.close();
+    return;
+  }
+  assert.match(await image.innerText(), /birdimage/);
+  assert.match(await image.innerText(), /\b3\b/);
+  assert.match(await image.innerText(), lang === "en" ? /0\.08%/ : /0,08\s*%/);
   await shot("month");
   await activate(toggle);
   await panel.locator(".use-today").waitFor();
@@ -90,12 +103,37 @@ async function monthly(browser, mobile, lang, colorScheme, managed) {
   await open();
   await retry.waitFor();
   assert.equal(await meter.count(), managed ? 1 : 0);
+  assert.equal(await image.count(), 0);
   assert.doesNotMatch(await panel.innerText(), /\b0\s*%/);
   mode = "ok";
   Object.assign(usage, { percent: 100, incomplete: true });
+  Object.assign(images, { count: null, percent: null, incomplete: true });
   await activate(retry);
   await panel.locator('.use-month [aria-valuenow="100"]').waitFor();
   assert.match(await panel.innerText(), /parti/i);
+  assert.match(await image.innerText(), lang === "en" ? /unavailable/i : /indisponible/i);
+  assert.match(await image.innerText(), /birdimage/);
+  assert.doesNotMatch(await image.innerText(), /\d|%/);
+  await shot("missing");
+  await close();
+  Object.assign(images, { enabled: false, count: 7, percent: null, incomplete: true });
+  await open();
+  await image.waitFor();
+  assert.match(await image.innerText(), /\b7\b/);
+  assert.doesNotMatch(await image.innerText(), /birdimage|%/);
+  await close();
+  Object.assign(images, { enabled: true, count: 0, percent: 0, incomplete: false });
+  await open();
+  await image.waitFor();
+  assert.match(await image.innerText(), /\b0\b/);
+  assert.match(await image.innerText(), /birdimage/);
+  await shot("zero");
+  await close();
+  mode = "no-owner";
+  await open();
+  await retry.waitFor();
+  assert.equal(await image.count(), 0);
+  assert.equal(await meter.count(), managed ? 1 : 0);
   await close();
   if (!managed) {
     // A tracking-only 100% reading must never disable the composer.
@@ -103,15 +141,12 @@ async function monthly(browser, mobile, lang, colorScheme, managed) {
     await composer.fill("Bonjour");
     await page.locator("#btn-send:enabled").waitFor();
     await composer.fill("");
-    mode = "no-owner";
-    await open();
-    await retry.waitFor();
-    assert.equal(await meter.count(), 0);
-    await close();
     mode = "missing";
     await open();
     await retry.waitFor();
     assert.equal(await meter.count(), 0);
+    assert.match(await image.innerText(), /birdimage/);
+    assert.doesNotMatch(await image.innerText(), /\d|%/);
     mode = "ok";
     Object.assign(usage, { percent: 0, incomplete: false });
     await activate(retry);
@@ -261,6 +296,7 @@ async function journey(browser, mobile, lang, colorScheme) {
   await navTo(page, "#nav-account");
   await panel.locator(".use-visitor").waitFor();
   assert.match(await panel.innerText(), lang === "en" ? /Signed out/ : /Non connecté/);
+  assert.equal(await panel.locator(".use-images").count(), 0);
   assert.match(await panel.locator(".use-visitor").innerText(), /Messages 0\/10\s+Missions 0\/2/);
   assert.doesNotMatch(await panel.innerText(), /Private|453|BirdStudio|Premium|€/);
   assert.equal(await summary.count(), 0);
@@ -281,6 +317,7 @@ async function journey(browser, mobile, lang, colorScheme) {
       await wait(160);
     }
     browser = await chromium.launch({ executablePath: process.env.CHROME || process.env.BROWSER_PATH || undefined });
+    await monthly(browser, true, "fr", "dark", false, true);
     for (const mobile of [false, true]) {
       await monthly(browser, mobile, "fr", mobile ? "light" : "dark", false);
       await monthly(browser, mobile, "en", mobile ? "dark" : "light", mobile);

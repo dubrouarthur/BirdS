@@ -52,7 +52,7 @@ def test_catalogue_route_is_per_turn_and_never_uses_a_custom_origin(monkeypatch,
     row = catalogue.public(rate)
     assert row["available"] and not row["default"] and not row["local"]
     assert row["label"] == rate["label"] and row["id"] == rate["id"]
-    assert all(provider in row["description"][lang] for lang in ("fr", "en"))
+    assert all(row["description"][lang] and provider not in row["description"][lang] for lang in ("fr", "en"))
     assert row["capabilities"]["images"] == ("native" if rate["vision"] else None)
     assert row["capabilities"]["context_tokens"] == rate["context"] and row["capabilities"]["tools"]
     assert not any(v in json.dumps(row) for v in (*KEYS.values(), *KEYS, rate["remote_model"], "https:"))
@@ -226,3 +226,54 @@ def test_inkling_inference_pins_provider_and_accepts_only_its_declared_alias(mon
     body = json.loads(request.content)
     assert body["model"] == "thinkingmachines/Inkling-2-Small:cloudflare"
     assert body["reasoning_effort"] == "high" and "chat_template_kwargs" not in body
+
+
+def apache_models():
+    from pathlib import Path
+
+    return json.loads((Path(__file__).parents[1] / "deploy/catalogue/hf-apache-2026-12-14.json").read_text())
+
+
+@pytest.mark.parametrize("rate", apache_models(), ids=lambda r: r["id"])
+def test_reviewed_model_bindings_only_accept_the_exact_hf_route(monkeypatch, rate):
+    cfg = {"HF_TOKEN": "hf_fictitious000000", "VERCEL": "1", "VERCEL_ENV": "production"}
+    monkeypatch.setattr(vault, "setting", cfg.get)
+    assert catalogue.ready(rate)
+    assert not catalogue.ready(rate | {"id": "ext-other"})
+    assert not catalogue.ready(rate | {"remote_model": rate["remote_model"].split(":")[0] + ":other"})
+    public = catalogue.public(rate)
+    assert public["capabilities"]["tools"] and public["label"] == rate["label"]
+    assert public["capabilities"]["images"] == ("native" if rate["vision"] else None)
+    assert not any(word in json.dumps(public).lower() for word in
+                   ("deepinfra", "hugging face", "parasail", "hf_fictitious", "https:", "remote_model"))
+    alias = rate["remote_model"].partition(":")[0].lower()
+    if rate["id"] == "ext-qwen-coder-480b":
+        alias = "qwen/qwen3-coder"
+    _, requests = mock(monkeypatch, httpx.Response(200, json={
+        "model": alias, "choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 23, "completion_tokens": 4},
+    }))
+    result = build(rate).llm.chat([{"role": "user", "content": "Bonjour"}], 256)
+    assert result["text"] == "OK"
+    request, = requests
+    assert str(request.url) == "https://router.huggingface.co/v1/chat/completions"
+    assert json.loads(request.content)["model"] == rate["remote_model"]
+    cfg["BIRD_CATALOGUE_SHARED_HF"] = "0"
+    assert not catalogue.ready(rate)
+
+
+def test_published_catalogue_matches_the_models_each_plan_can_run():
+    from birds.web.cloud_pricing import StoredPrice, account_offer, meets_margin
+    from tests.test_cloud_prices import INITIAL
+
+    book = INITIAL | {"published": True, "models": [INITIAL["models"][0], inkling_rate(), *apache_models()]}
+    price = StoredPrice.model_validate(book)
+    assert meets_margin(price)
+    for plan, expected in zip(price.plans, (1, 3, 6, 8, 10), strict=True):
+        included = plan.credit_cents * 10000
+        offer = {"plan_id": plan.id, "pricing": book, "month": "2026-12",
+                 "included_micros": included, "remaining_micros": included}
+        actual = account_offer(lambda *_, row=offer: {"ok": True, "offer": row}, "test")
+        assert len(actual["rates"]) == expected
+        assert set(actual["rates"]) == {m["id"] for m in book["models"]
+                                        if plan.id in m.get("plan_ids", [plan.id])}

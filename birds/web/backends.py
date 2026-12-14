@@ -3936,7 +3936,7 @@ class HarnessBackend:
         return out
 
     def _config(self, workspace: Path, request: ChatRequest, ctx: RunContext):
-        from birds.harness import Config, agentsystem
+        from birds.harness import Config, agentsystem, imagegen
 
         cfg = Config(workspace=workspace, **self.config)
         # the agent system chosen for this model in the console or by its environment variable (birds/harness/
@@ -3959,6 +3959,11 @@ class HarnessBackend:
         api_cfg = (getattr(request, "api", None) or {}).get("config") or {}
         if "allowed_tools" in api_cfg:  # the API's tool allowlist: never wider than the deployment's
             cfg.allowed_tools = tuple(t for t in cfg.allowed_tools if t in set(api_cfg["allowed_tools"]))
+        # Never offer image generation or implicit illustration to a web job without a grant.
+        # Filtering the request config also covers deferred tools, Studio and agent workers.
+        image_caller = imagegen.caller()
+        if image_caller is None or image_caller.closed:
+            cfg.allowed_tools = tuple(t for t in cfg.allowed_tools if t != "generate_image")
         for k in ("max_result_chars", "max_context_chars", "max_tokens"):
             if isinstance(api_cfg.get(k), int) and api_cfg[k] > 0:
                 setattr(cfg, k, api_cfg[k] if k != "max_tokens" else min(cfg.max_tokens, api_cfg[k]))

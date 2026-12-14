@@ -135,6 +135,8 @@ class StoredPrice(StrictRecord):
     def public_quote(self):
         # A product may have several internal routes. Expose one public row and keep the
         # exact per-provider price keys, cost and allowance amounts inside the ledger.
+        from birds.harness.imagegen import IMAGE_BRAND
+
         rank = {plan.id: i for i, plan in enumerate(self.plans)}
         models = {}
         for rate in self.models:
@@ -159,7 +161,8 @@ class StoredPrice(StrictRecord):
             if plan.credit_cents >= free:
                 public["usage_multiple"] = plan.credit_cents // free
             plans.append(public)
-        return {"topup_cents": self.topup_cents, "plans": plans, "models": list(models.values())}
+        return {"topup_cents": self.topup_cents, "plans": plans, "models": list(models.values()),
+                "image_model": IMAGE_BRAND}
 
 
 def meets_margin(price: StoredPrice) -> bool:
@@ -259,6 +262,33 @@ def admin_allowances(rpc):
     return {}
 
 
+def image_progress(rpc, uid, offer, generation):
+    """Image spending is a share of the same monthly allowance, already in the total.
+
+    Validate the two snapshots against each other. A new receipt, a plan change or a
+    UTC rollover between reads must never display figures from different months.
+    """
+    from birds.harness.imagegen import IMAGE_BRAND
+
+    if not generation.get("eligible") or (offer and offer["plan_id"] == "free"):
+        return {}
+    summary = {"label": IMAGE_BRAND, "enabled": generation.get("enabled") is True,
+               "count": None, "percent": None, "incomplete": True}
+    out = {"images": summary}
+    if not offer or offer.get("uid") != uid:
+        return out
+    row = admin_balances(rpc, {uid: offer["plan_id"]}, detail=True).get(uid)
+    if not row or any(row[k] != offer[k] for k in ("month", "included_micros", "remaining_micros")):
+        return out
+    count, missing, amount = (row[k] for k in ("images", "image_unknown", "image_amount_micros"))
+    if missing > count or amount > row["amount_micros"] or (not count and amount):
+        return out
+    summary["count"] = count
+    if not missing:
+        summary.update(percent=min(100, amount * 10000 // row["included_micros"] / 100), incomplete=False)
+    return out
+
+
 def register(app, *, gate, rpc, api_error, audit, configured, metering=False):
     def query(op, edit: StoredPrice | None = None):
         change = edit.model_dump(exclude_none=True) if edit is not None else {}
@@ -307,7 +337,10 @@ def register(app, *, gate, rpc, api_error, audit, configured, metering=False):
         def my_usage(request: Request):
             from .accounts import require_user
             member = require_user(request)
-            return JSONResponse({"ok": True, "usage": public_usage(app.state.monthly_offer(request)),
+            offer = app.state.monthly_offer(request)
+            generation = getattr(app.state, "image_generation", None)
+            images = image_progress(rpc, member.id, offer, generation(request)) if generation else {}
+            return JSONResponse({"ok": True, "usage": public_usage(offer), **images,
                                  "account": {"email": member.email}},
                                 headers={"Cache-Control": "private, no-store", "Vary": "Cookie"})
 

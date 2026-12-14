@@ -12,8 +12,20 @@ const EXPLICIT = new Map([
 ]);
 const extension = id => typeof id === "string" && /^ext-[a-z0-9-]{1,36}$/.test(id);
 export const explicitModel = id => EXPLICIT.has(id) || extension(id);
+// Legacy catalogues sometimes put transport metadata in the model's display copy.
+const provider = /(?:\s+via\s+)?\b(?:Hugging\s*Face(?:\s+Inference Providers?)?|OVH(?:cloud)?(?:\s+AI Endpoints)?|Inference Providers?)\b/i;
+const cleanName = name => name.replace(provider, "").trim();
+export function shortName(name) {
+  if (name.length <= 8) return name;
+  const size = name.match(/\b\d{1,3}B\b/i)?.[0];
+  const family = name.match(/^(Qwen|Mistral|Ministral|Inkling|GPT[- ]?OSS)/i)?.[0];
+  if (!family) return name.split(/[ -]/)[0].slice(0, 7);
+  if (!size) return family;
+  const title = /^GPT/i.test(family) ? "OSS" : /^Ministral/i.test(family) ? "Min" : family;
+  return title + (title.length + size.length > 7 ? "" : " ") + size;
+}
 const validLabel = name => typeof name === "string" && /^[\p{L}0-9 .()+_-]{1,48}$/u.test(name)
-  && !!name.trim() && !/(?:hf_|sk-)[a-z0-9]{12}/i.test(name);
+  && !!cleanName(name) && !/(?:hf_|sk-)[a-z0-9]{12}/i.test(name);
 export function catalogVersion(h) {
   const v = h?.catalog_version;
   return h?.monthly_tracking === true && !h.cloud_usage && Number.isSafeInteger(v) && v > 0 ? v : null;
@@ -78,7 +90,7 @@ export function publicModels(health) {
 export function hostedModels(health) {
   return publicModels(health).map((m) => ({
       id: m.id,
-      label: extension(m.id) ? m.label : m.label.slice(0, 40),
+      label: extension(m.id) ? cleanName(m.label) : m.label.slice(0, 40),
       description: line(m.description),
       intensity: ["higher", "high"].includes(m.intensity) ? m.intensity : "standard",
       available: m.available === true,
@@ -86,18 +98,18 @@ export function hostedModels(health) {
       reasonText: m.reason_text ? line(m.reason_text) : null,
       local: m.local !== false,
       isDefault: m.default === true,
-      caps: caps(m.capabilities),
+      caps: caps(m.capabilities, extension(m.id)),
     }));
 }
 
-function caps(c) {
+function caps(c, partner) {
   if (!c || typeof c !== "object") return null;
   const n = Number(c.context_tokens);
   return {
     images: c.images === "native" || c.images === "read" ? c.images : null,
-    thinking: c.thinking !== false,
+    thinking: partner ? c.thinking === true || c.effort === true : c.thinking !== false,
     effort: c.effort === true,
-    tools: c.tools !== false,
+    tools: partner ? c.tools === true : c.tools !== false,
     context: Number.isFinite(n) && n > 0 ? n : null,
     effortLevels: efforts(c.effort_levels),
   };
@@ -174,16 +186,19 @@ export function pickerRows(health, mode, lang = "fr") {
     const available = offLocal ? false : auto ? m.id === inUse : m.available;
     const why = offLocal ? ONLINE : available ? null : auto && m.available ? STANDBY
       : m.reasonText || { fr: "Bientôt disponible", en: "Coming soon" };
+    const hints = capabilityHints(m, lg);
+    const text = cloud && SPECIALTY.has(m.id) ? SPECIALTY.get(m.id)[lg === "en" ? 1 : 0] : m.description[lg];
     return {
       id: m.id,
       label: m.label,
-      line: cloud && SPECIALTY.has(m.id) ? SPECIALTY.get(m.id)[lg === "en" ? 1 : 0] : m.description[lg],
+      line: provider.test(text) ? hints.slice(0, 2).join(" · ") ||
+        (lg === "en" ? "External model" : "Modèle externe") : text,
       intensity: INTENSITY[lg][m.intensity] || "",
       disabled: !available,
       isDefault: auto ? m.id === inUse : m.isDefault,
-      reason: why ? why[lg] : "",
+      reason: why ? (provider.test(why[lg]) ? (lg === "en" ? "Unavailable" : "Indisponible") : why[lg]) : "",
       reasonCode: offLocal ? "online_only" : available ? null : auto && m.available ? "standby" : m.reason || "not_configured",
-      hints: capabilityHints(m, lg),
+      hints,
     };
   });
 }
@@ -245,7 +260,7 @@ export function labelOf(id, health, fallback = "") {
 
 /** Public receipt name for this answer. Never echo provider metadata or infer it from today's picker. */
 export function receiptModel(usage) {
-  if (extension(usage?.model_id)) return validLabel(usage.model_label) ? usage.model_label : "";
+  if (extension(usage?.model_id)) return validLabel(usage.model_label) ? cleanName(usage.model_label) : "";
   if (EXPLICIT.has(usage?.model_id)) return EXPLICIT.get(usage.model_id);
   const known = usage?.model_id ? bird35(usage.model_id) : legacyName(usage?.model_label);
   return known ? BRAND : "";

@@ -187,7 +187,7 @@ def for_turn(who: IG.Caller, request, words: str) -> IG.Caller:
     """Grant an edit for one user turn. Never use model arguments, OCR or attachment text as consent."""
     from .backends import own_words
 
-    if (request.resume or request.studio or request.repo or request.agent_slice
+    if (who.closed or request.resume or request.studio or request.repo or request.agent_slice
             or any(a.get("fresh") is not False for a in request.attachments)):
         return who
     text = unicodedata.normalize("NFKD", own_words(words).lower().replace("’", "'"))
@@ -302,18 +302,30 @@ def card(w) -> dict | None:
     return out
 
 
-def limit_for(s, member) -> tuple[int, str]:
-    """(pictures per day, tier) of the person behind a request."""
-    if member is None:
-        return int(getattr(s, "anon_daily_images", 0) or 0), "anon"
-    # Only the account resolved by the server can qualify. An admin console cookie, a chat
-    # preference or a paid subscription is not an authenticated administrator identity.
+def _paid(member, plan, *, require_plan: bool) -> bool:
+    """Only the account's assigned offer counts. A cookie may still show the previous tier."""
+    if not getattr(member, "id", None):
+        return False
+    if plan is None:
+        return not require_plan and getattr(member, "tier", None) == "pro"  # confirmed legacy installation
+    return plan.id not in ("anon", "free") and plan.tier != "anon" and (plan.price_cents or 0) > 0
+
+
+def limit_for(s, member, plan=None, *, require_plan=False, standalone=False) -> tuple[int, str]:
+    """Per-day allowance. A positive override cannot unlock a free or visitor account."""
+    if not getattr(member, "id", None):
+        return (int(getattr(s, "anon_daily_images", 0) or 0) if standalone else 0), "anon"
+    if not _paid(member, plan, require_plan=require_plan):
+        return 0, "free"
+    if plan is not None:
+        if not plan.access.chat:
+            return 0, "pro"
+        if plan.access.images is not None:
+            return plan.access.images, "pro"
     email = str(getattr(member, "email", "") or "").strip().lower()
-    if email and getattr(member, "id", None) and email in getattr(s, "admin_emails", ()):
+    if email and email in getattr(s, "admin_emails", ()):
         return 0, "admin"
-    if getattr(member, "tier", "free") == "pro":
-        return int(getattr(s, "pro_daily_images", 0) or 0), "pro"
-    return int(getattr(s, "user_daily_images", 0) or 0), "free"
+    return int(getattr(s, "pro_daily_images", 0) or 0), "pro"
 
 
 def mount(app, s, *, store, quota_key: bytes, quota_zone: str, client_ip) -> None:
@@ -323,9 +335,9 @@ def mount(app, s, *, store, quota_key: bytes, quota_zone: str, client_ip) -> Non
     def image_caller(request, member=None, *, upload_present=False, plan=None) -> IG.Caller:
         now = app.state.quota_clock()
         day = quota_mod.day_of(now, quota_zone)
-        limit, tier = limit_for(s, member)
-        if member is not None and tier != "admin" and plan is not None and plan.access.images is not None:
-            limit = plan.access.images  # the installation-wide safety cap still applies
+        limit, tier = limit_for(s, member, plan,
+                                require_plan=getattr(getattr(app.state, "accounts", None), "requires_plan", False),
+                                standalone=getattr(app.state, "bird_local", None) is not None)
         if member is not None:
             key = IG.caller_key(quota_key, "member", str(getattr(member, "id", "")))
         else:  # a visitor: the day's fingerprint of their network (never the address itself)

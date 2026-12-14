@@ -9,8 +9,8 @@ from PIL import Image
 from birds.harness import imagegen as ig
 from birds.web.backends import ChatRequest
 from birds.web.images_web import for_turn
-from birds.web.server import create_app
-from birds.web.settings import Settings
+from tests.test_account_plan_quota import Plans
+from tests.test_accounts import Model, make, sign_in
 
 WHO = ig.Caller("anonymous", 1)
 PHOTO = {"name": "Transforme-moi en cartoon.png", "url": "data:image/png;base64,ABCD"}
@@ -90,22 +90,21 @@ def test_source_scope():
     assert for_turn(WHO, ChatRequest([], made=[{"name": "x.docx"}, PREV]), text) is WHO
 
 
-def test_photo_scope_reaches_only_one_chat_worker():
+def test_photo_scope_reaches_only_one_chat_worker(monkeypatch):
     seen = []
 
-    class Backend:
-        images = True
-        kind = model = "test"
-
-        def run(self, request, ctx):
-            seen.append(ig.caller())
-            ctx.emit({"type": "answer", "content": "OK"})
+    def run(self, request, ctx):
+        seen.append(ig.caller())
+        ctx.emit({"type": "answer", "content": "OK"})
 
     buf = io.BytesIO()
     Image.new("RGB", (850, 500)).save(buf, "PNG")
     pic = {**PHOTO, "url": "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()}
-    app = create_app(Settings(demo_delay=0.0, anon_daily_images=1), server_backend=Backend())
+    monkeypatch.setattr(Model, "run", run)
+    monkeypatch.setattr(Model, "images", True, raising=False)
+    app, _ = make(Plans())
     with TestClient(app) as client:
+        sign_in(client)
         for text in ("ameliore le met le dans un avion", "Lis le texte"):
             body = {"messages": [{"role": "user", "content": text}], "images": [pic]}
             r = client.post("/api/chat", json=body)
@@ -297,26 +296,25 @@ def test_description_discussion_and_denials_cannot_trigger_an_implicit_scene_cha
     "dans un style wes anderson",
     "elle bois un café et s'est fait un maquillage violet , elle dis que cest parce quelle a le teint jaune",
 ])
-def test_style_from_the_chat_sends_the_selected_jpeg_only_on_that_request(text):
+def test_style_from_the_chat_sends_the_selected_jpeg_only_on_that_request(text, monkeypatch):
     from uuid import uuid4
 
     seen = []
 
-    class Backend:
-        images = True
-        kind = model = "test"
-
-        def run(self, request, ctx):
-            seen.append((ig.caller().edit_source, [item["name"] for item in request.made]))
-            ctx.emit({"type": "answer", "content": "OK"})
+    def run(self, request, ctx):
+        seen.append((ig.caller().edit_source, [item["name"] for item in request.made]))
+        ctx.emit({"type": "answer", "content": "OK"})
 
     data = io.BytesIO()
     Image.new("RGB", (850, 500)).save(data, "JPEG")
     file = {**PREV, "content": base64.b64encode(data.getvalue()).decode()}
     msg = {"role": "user", "content": text}
     body = {"messages": [msg], "agent": "auto", "attachments": [], "conversation_id": str(uuid4())}
-    app = create_app(Settings(demo_delay=0.0, anon_daily_images=1), server_backend=Backend())
+    monkeypatch.setattr(Model, "run", run)
+    monkeypatch.setattr(Model, "images", True, raising=False)
+    app, _ = make(Plans())
     with TestClient(app) as client:
+        sign_in(client)
         for payload in ({**body, "made": [file]}, {**body, "conversation_id": str(uuid4())}, body):
             response = client.post("/api/chat", json=payload)
             assert response.status_code == 200 and file["content"] not in response.text

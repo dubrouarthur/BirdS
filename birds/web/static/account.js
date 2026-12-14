@@ -591,8 +591,6 @@ function paintSide() {
   btn.setAttribute("aria-haspopup", "dialog");
 }
 
-/** « Se connecter » in the top bar for a visitor without an account, where ChatGPT and Claude put it (audit 4: the
- * only way in was a quiet entry at the foot of the sidebar, hidden in the drawer on a phone). Gone once signed in. */
 function paintTop() {
   let btn = $("btn-signin-top");
   const want = online() && !acc.account;
@@ -665,12 +663,26 @@ function head(titleKey) {
   );
 }
 
+function showPlan(box, plan) {
+  const label = box.closest("dialog").querySelector(".acct-tier > span");
+  if (!label || !["free", "pro"].includes(plan?.tier)) return;
+  const cents = plan.price_cents, en = state.prefs.lang === "en";
+  label.className = "use-plan";
+  label.replaceChildren(h("strong", { text: t(tierKey(plan.tier)) }));
+  if (Number.isSafeInteger(cents) && cents >= 0) {
+    const price = (cents / 100).toLocaleString(en ? "en-GB" : "fr-FR", {
+      style: "currency", currency: "EUR", minimumFractionDigits: cents % 100 ? 2 : 0,
+    });
+    label.append(h("span", { class: "use-price", text: price + (en ? " / month" : " / mois") }));
+  }
+}
+
 function usage() {
   const box = h("section", { class: "acct-usage", "aria-busy": "true", "aria-label": t("account.today") });
   const email = accountEmail();
   Promise.all([import("./consumption.js"), loading]).then(([module]) => {
     if (box.closest("dialog[open]") && email === accountEmail())
-      module.show(box, accQuota, email, accountEmail, () => loadAccount(true), hooks.refresh);
+      module.show(box, accQuota, email, accountEmail, () => loadAccount(true), hooks.refresh, showPlan);
   }).catch(() => box.remove());
   return box;
 }

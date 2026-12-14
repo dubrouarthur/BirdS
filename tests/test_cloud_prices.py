@@ -85,6 +85,7 @@ def test_access_and_public_contract(env, capsys):
         result = visitor.get(PUBLIC)
         assert result.headers["cache-control"] == "no-store"
         assert result.json() == {"ok": True, "pricing": {
+            "image_model": "birdimage",
             "models": [{"id": "bird35", "label": "Bird35B", "min_plan": "free", "input_micros": 360000, "output_micros": 2350123},
                        {"id": "gpt-oss-120b", "label": "GPT-OSS 120B", "min_plan": "plus", "input_micros": 540000, "output_micros": 3240000}],
             "topup_cents": 500, "plans": [{k:v for k,v in p.items() if k != "credit_cents"} | {"usage_multiple": mult}

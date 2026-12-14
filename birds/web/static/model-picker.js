@@ -1,15 +1,8 @@
-// The one model control (docs/MODELS.md, UI/UX audit N1): a quiet pill in the composer, next to Send, that names what
-// answers (« Démo », « Bird S 4B », « Mon serveur », « Bird local »), and one menu: the way Bird runs here (demo,
-// hosted, one's own server, Bird local, from app.js), the hosted models when there is a choice (birds/harness/models.py
-// via /api/health), the reasoning level as one row that opens the composer's « Auto » pill (its list is reflexion.js's),
-// « Conversation temporaire » on a phone, « Comparer les modèles » and « Plus de réglages ». The top bar's status dot
-// opens the same menu. A model that cannot answer here is listed under details with its reason, never chosen, never an error
-// at send time. The menu reuses the Mode Réflexion menu's look (reflexion.css .rf-menu / .rf-opt); its own placement
-// and section labels are app.css's (.mp-*). Logic: model-picker-data.js.
+// Shared composer and status menu. The server validates every selection.
 import { activeMode, announce, h, icon, modelState, savePrefs, state, t } from "./core.js";
 import { STRINGS } from "./i18n.js";
 import { autoPicked, cloudOffer, cloudUsage, explicitModel, effectiveModel, factoryRoute, labelOf,
-  monthlyUse, pickerRows, pickerShown } from "./model-picker-data.js";
+  monthlyUse, pickerRows, pickerShown, shortName } from "./model-picker-data.js";
 
 const MODEL_STRINGS = {
   fr: {
@@ -168,7 +161,7 @@ function render() {
     details.append(h("div", {},
       r !== active && h("b", { text: r.label }),
       r.disabled && r !== active && h("span", { class: "md-why", text: r.reason }),
-      hint && line && h("div", { text: line }),
+      hint && line && !r.hints.join(" · ").startsWith(line) && h("div", { text: line }),
       hint && r.hints.length > 0 && h("div", { id: "md-caps-" + r.id, text: r.hints.join(" · ") })));
   }
   const action = (act, label, glyph, fn) => row(label, glyph, leave(fn), {
@@ -303,14 +296,14 @@ export function updateModelPicker() {
     picker.sig = sig;
     picker.button.replaceChildren(
       h("span", { class: "md-pill-name", text: pill }),
-      // a phone: the short name, without « Bird » for a hosted model (« 4B », « 35B », « 35B Fast »); a way of running
-      // in one word (« Démo »); the full name is in the label
+      // The control keeps the full accessible name on phones.
       h("span", {
         class: "md-pill-short",
         "aria-hidden": "true",
         text: (pill === name && ({ "gpt-oss-120b": "GPT-OSS", "deepseek-v41-flash": "DeepSeek",
           "qwen3-coder": "Coder", "qwen3-vl": "Qwen VL", "deepseek-v4-pro": "V4 Pro",
-          "mimo-v26-pro": "MiMo Pro", "ext-inkling-2-small": name === "Inkling-2-Small" && "Inkling" })[id]) ||
+          "mimo-v26-pro": "MiMo Pro" })[id]) ||
+          (pill === name && explicitModel(id) && shortName(name)) ||
           (pill === name ? name.replace(/^Bird(?:35| S)?\s+/, "") || name : pill.length <= 8 ? pill : pill.split(/\s+/).pop()),
       }),
       h("span", { class: "rf-pill-caret", "aria-hidden": "true" }, icon("chevron")),
