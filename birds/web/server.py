@@ -1314,6 +1314,15 @@ def create_app(
     def cloud_mode():
         return s.cloud_metering and hosted_cache and selector.choice and quota_applies("server")
 
+    def monthly_policy():
+        # Report the same runtime decision used in /api/chat, even when the
+        # deployment has pricing data but currently runs against a local model.
+        if not (tracking and hosted_cache and accounts.enabled and quota_applies("server")):
+            return "unavailable"
+        return "check" if cloud_mode() else "estimate"
+
+    app.state.monthly_policy = monthly_policy
+
     def partner_routes(offer):
         if not offer or not offer.get("remaining_micros"):
             return []

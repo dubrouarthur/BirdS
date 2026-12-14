@@ -266,6 +266,7 @@ def register(app, accounts, *, settings, gate, rpc, uid_of, api_error, audit):
         data = catalogue.call("list")
         if tracking:
             allowances = cloud_pricing.admin_allowances(rpc)
+            data["monthly_policy"] = app.state.monthly_policy()
             for plan in data["plans"]:
                 if plan["id"] in allowances:
                     plan["credit_cents"] = allowances[plan["id"]]

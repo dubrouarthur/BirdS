@@ -245,7 +245,8 @@ export function renderQuota() {
     said = line;
     return;
   }
-  const left = q && !scope ? leftLine(q) : null;
+  const monthly = !q?.visitor && (state.health?.monthly_tracking || state.health?.cloud_usage);
+  const left = q && !scope && !monthly ? leftLine(q) : null;
   const custom = left && extras.line?.(left); // « Encore 3 messages sans compte · Créer un compte gratuit »
   if (custom) {
     if (note.dataset.custom !== custom.text || !note.firstElementChild) {

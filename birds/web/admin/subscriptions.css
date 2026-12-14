@@ -316,6 +316,20 @@
   letter-spacing: -.025em;
 }
 .sub-dialog .credit-balance, .sub-allowance { font-size: var(--fs-s) }
+.sub-plan-budget {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  padding: 12px;
+}
+.sub-plan-budget .btn { padding-inline: 8px; margin-inline-start: -8px; color: var(--accent) }
+.sub-plan-budget .sub-allowance { font-weight: 650 }
+.sub-fields .sub-note { grid-column: 1 / -1 }
+.sub-dialog .sub-credit-rates div { display: block }
+.sub-dialog .sub-credit-rates + a { display: inline-block; margin-block-end: 10px; color: var(--accent) }
+.sub-dialog #cloud-monthly-credits { font-size: 16px }
 .credit-summary progress {
   accent-color: var(--accent);
   width: 100%;

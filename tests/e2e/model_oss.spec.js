@@ -86,7 +86,7 @@ async function check(browser, lang, width, colorScheme, target) {
       } });
       usageChecks++;
       latest = { ...latest, cloud_usage: { ...latest.cloud_usage, percent: 100 }, models: [], model_state: "down" };
-      return r.fulfill({ json: { ok: true, usage: latest.cloud_usage } });
+      return r.fulfill({ json: { ok: true, account: { email: "bird@example.test" }, usage: latest.cloud_usage } });
     }
     if (url.pathname === "/api/title") titles++;
     if (url.pathname !== "/api/chat") {

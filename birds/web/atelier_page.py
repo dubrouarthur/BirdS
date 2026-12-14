@@ -120,6 +120,48 @@ def _report(doc, check, lang, layout):
     return {"checked": check.checked, "ok": ok, "problems": problems, "reason": check.reason, "card": card}
 
 
+def _generic_replay(doc, failed_pages, main_check, card, *, target, client, session, ctx, lang):
+    """A named journey disables generic button clicks. Recheck at most one uncovered entry on the saved tree."""
+    from . import canvas_web
+
+    left = set(failed_pages)
+    files = code.files_of(doc)
+    main = files[0]["name"]
+    if main_check and main_check.clicked and main_check.clicked == main_check.clicks_tried:
+        left.discard(main)
+    if not left:
+        return ""
+    unresolved = ("Un contrôle précédent de la page reste à confirmer sur la version enregistrée." if lang != "en"
+                  else "An earlier page check remains unconfirmed on the saved version.")
+    if len(left) != 1 or ctx.seconds_left() < 60 or not pagecheck._can_check(ctx, retry=True):
+        return unresolved
+    entry = left.pop()
+    html = next((f for f in files if f["name"] == entry and f["lang"] == "html" and f["text"].strip()), None)
+    if not html:
+        return unresolved
+    # The bundler promotes index.html. Keep the requested HTML and its web assets, not a second entry.
+    selected = {**doc, "code": code.make_code([html, *(f for f in files if f["lang"] != "html")])}
+    if _resources(selected):
+        return unresolved
+    check = pagecheck.check(target, selected, (canvas_web.FRAME_HTML, canvas_web.FRAME_CSP),
+                            session=session, shot=0, client=client, ctx=ctx)
+    # Keep the homepage screenshots. Aggregate measured clicks and errors so the card cannot
+    # claim zero JavaScript errors next to an error on the second page.
+    card["clicks"] += check.clicks_tried
+    card["clicked"] += check.clicked
+    card["errors"] += check.errors_total
+    card["click_errors"] += check.click_errors
+    card["seconds"] = round(card["seconds"] + check.seconds, 1)
+    card["timed_out"] |= check.timed_out
+    if check.click_errors or check.errors_total:
+        return ("Le navigateur a détecté une erreur JavaScript sur la page retestée." if lang != "en"
+                else "The browser detected a JavaScript error on the rechecked page.")
+    if not (check.ok and not check.external and not check.vendor_missing
+            and check.clicked and check.clicked == check.clicks_tried):
+        return unresolved
+    return ""
+
+
 class Snapshot:
     """Prepare a preview while the local Git tree is available. Perform no network I/O under the project lock."""
 
@@ -156,8 +198,9 @@ class Snapshot:
         except Exception:  # noqa: BLE001 - a concurrent checkout may have moved
             self.doc, self.head = None, None
 
-    def verify(self, *, head, target, client, session, health, ctx, layout, reviewer=None, visual_edit="", flow=None):
-        """One bounded browser check per accepted web edit, only after the save succeeds."""
+    def verify(self, *, head, target, client, session, health, ctx, layout, reviewer=None, visual_edit="", flow=None,
+               failed_pages=None):
+        """Check the accepted web edit and, if necessary, an unresolved generic check from the draft."""
         flows = tuple(flow or ())
         if isinstance(flow, list):
             flow.clear()  # Never carry typed steps over to another turn.
@@ -274,6 +317,13 @@ class Snapshot:
                     report["ok"] = False
                     report["card"]["status"] = "issues"
                     report["problems"].append(site_review.warning(missing, self.lang))
+            if failed_pages and report["ok"]:
+                gap = _generic_replay(self.doc, failed_pages, None if checks else check, report["card"], target=target,
+                                      client=client, session=session, ctx=ctx, lang=self.lang)
+                if gap:
+                    report["ok"] = False
+                    report["card"]["status"] = "issues"
+                    report["problems"].append(gap)
             review_ms = None
             if check.checked and check.shots:
                 from . import atelier_visual

@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import json
 
-from .preview_stdio import MAX_CALLS, MAX_LINE, WIDTHS, flow_checks
+from .preview_stdio import MAX_CALLS, MAX_LINE, WIDTHS, _number, _touch_replay, flow_checks
 
 _NAME = "mcp__preview__check_page"
 _PREFIX = "Bird preview observation: "
 _JPEG = "\n[Tool 'check_page' provided the following image data with mime-type: image/jpeg]"
-_FAILED = ("The last check_page action at 1280 px did not produce the expected result. "
+_FAILED = ("The last check_page {action} did not produce the expected result. "
            "Inspect the tested control, assertion and implementation. If the user requested changes, "
            "fix the cause within scope. Do not weaken the check.")
 _TIME = ("The last check_page timed out. This does not establish a defect. Before concluding, "
@@ -19,6 +19,26 @@ def _function(tool):
     if isinstance(tool, dict) and tool.get("type") == "function" and isinstance(tool.get("function"), dict):
         return tool["function"]
     return {}
+
+
+def _diagnostic(data, checks):
+    """Keep measured failures distinct from missing evidence. Never quote tool or page text."""
+    notes = []
+    if data.get("flow") == "failed":
+        touch = data.get("touch_360") == "failed" and _touch_replay(checks[1])
+        notes.append(_FAILED.format(action="touch action at 360 px" if touch else "action at 1280 px"))
+    if data["timed_out"]:
+        clicks = data.get("clicks")
+        if _number(data.get("errors_total")) or (isinstance(clicks, dict) and _number(clicks.get("errors"))):
+            notes.append("The browser recorded a JavaScript error.")
+        for width in WIDTHS:
+            row = data["widths"][str(width)]
+            if row.get("rendered") is True and (_number(row.get("overflow_px")) or 0) > 1:
+                notes.append(f"The page showed horizontal overflow at {width} px.")
+        if not notes:
+            return _TIME
+        notes.append("The preview also timed out. Coverage is incomplete. Do not infer further defects from the delay.")
+    return " ".join(notes)
 
 
 def _receipt(assistant, result, media=None):
@@ -49,8 +69,9 @@ def _receipt(assistant, result, media=None):
         args, data = json.loads(raw), json.loads(text)
         if not isinstance(args, dict) or set(args) - {"entry", "files", "flow"} or not isinstance(data, dict):
             return None
+        checks = []
         if "flow" in args:
-            flow_checks(args["flow"])
+            checks = flow_checks(args["flow"])
             if data.get("flow_width") != 1280 or data.get("flow") not in (
                 "failed", "passed", "inconclusive", "unverified"
             ):
@@ -65,9 +86,7 @@ def _receipt(assistant, result, media=None):
             or type(data.get("rendered")) is not bool or not isinstance(widths, dict)
             or not all(isinstance(widths.get(str(w)), dict) for w in WIDTHS)):
         return None
-    if data["timed_out"]:
-        return remaining, _TIME
-    return remaining, _FAILED if data.get("flow") == "failed" else ""
+    return remaining, _diagnostic(data, checks)
 
 
 def _media(message):

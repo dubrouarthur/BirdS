@@ -36,6 +36,9 @@ const sameModels = (a, b) => a.length === b.length && a.every(m => {
   return saved && sameAccess(m, saved) &&
     ["label", "enabled", "provider", "remote_model", "context", "vision", ...modelRates].every(k => m[k] === saved[k]);
 });
+const savedPricing = (sent, saved) => validCloudPricing(saved) && saved.version === sent.version + 1 &&
+  samePlans(sent.plans, saved.plans) && sameModels(sent.models, saved.models) &&
+  sent.published === saved.published && sent.topup_cents === saved.topup_cents;
 
 export function tokenRateMicros(input) {
   const rate = scaledPrice(input, 6);
@@ -303,16 +306,26 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         label(msg("Nom", "Name"), name), label(msg("Identifiant", "ID"), id),
         label(msg("Niveau d’accès", "Access tier"), tier), label(msg("État", "Status"), mode),
       ]),
-      label(msg("Tarif mensuel en euros", "Monthly price in euros"), euro), note(noCharge));
-    form.append(h("fieldset", { class: "sub-fields" }, [
-        h("legend", { text: msg("Limites quotidiennes", "Daily limits") }),
-        label(labels.messages, messages), label(labels.agent, agent),
-      ]), note(msg("0 signifie sans limite pour les messages et missions. Chaque mission compte aussi comme un message.",
-        "0 means unlimited for messages and tasks. Each task also counts as a message.")));
+      label(msg("Prix du compte par mois (€)", "Monthly account price (€)"), euro), note(noCharge));
+    const tracked = existing && hasAllowance(seed);
+    const daily = h("fieldset", { class: "sub-fields" }, [
+      h("legend", { text: msg("Limites quotidiennes", "Daily limits") }),
+      label(labels.messages, messages), label(labels.agent, agent),
+      h("p", { class:"sub-note", text:msg("0 signifie sans limite. Chaque mission compte aussi comme un message.",
+        "0 means unlimited. Each task also counts as a message.") }),
+    ]);
+    if (tracked) {
+      form.append(h("div", { class:"sub-plan-budget" }, [h("strong", { text:allowance(seed) }),
+        note(msg("Ajustez les crédits depuis la carte de l’offre. Modifier le prix du compte ne change ni les crédits ni le prix public.",
+          "Edit credits on the plan card. Changing the account price does not change the credits or public price."))]));
+    }
     if (locked && !anon) form.append(note(seed.members ? msg("Le niveau et l’état sont verrouillés tant que des comptes utilisent cette offre.",
       "The tier and status are locked while accounts use this plan.") : msg("Le niveau et l’état de cette offre sont fixes.", "This plan’s tier and status are fixed.")));
     const access = accessEditor(seed);
-    form.append(access.section, error, actions);
+    const advanced = !anon && monthly;
+    const caps = advanced ? dailyDetails(msg("Avancé · plafonds par jour", "Advanced · daily limits"), daily) : daily;
+    if (advanced) caps.addEventListener("invalid", () => { caps.open = true; }, true);
+    form.append(access.section, caps, error, actions);
     form.onsubmit = async e => {
       e.preventDefault();
       if (submit.disabled || !current()) return;
@@ -326,6 +339,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       }
       const problem = validatePlan(body);
       if (problem) {
+        if (tracked && ["agent", "messages"].includes(problem)) caps.open = true;
         showError({
           id: msg("Utilisez des minuscules, chiffres et _ en commençant par une lettre.", "Start with a lowercase letter, then use lowercase letters, digits or _."),
           price: msg("Indiquez un prix entre 0 et 100 000 € avec deux décimales au maximum.", "Enter a price from €0 to €100,000 with up to two decimal places."),
@@ -337,7 +351,8 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       if (live || body.status === "active") {
         const impact = live && !anon ? count(seed.members) + msg(" sur cette offre. ", " on this plan. ") : "";
         if (!await askConfirm({ primary: true, title: msg("Appliquer ces changements ?", "Apply these changes?"),
-          body: impact + summary(body) + " · " + status[body.status] + ". " + accessSummary(body) + ". " + noCharge, ok: save })) return;
+          body: impact + (tracked ? allowance(seed) + msg(" · inchangés. ", " · unchanged. ") : "") +
+            summary(body) + " · " + status[body.status] + ". " + accessSummary(body) + ". " + noCharge, ok: save })) return;
       }
       if (!current() || !dlg.open) return;
       saving(true);
@@ -352,13 +367,24 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
   }
 
   const hasAllowance = p => p.id !== "anon" && Number.isSafeInteger(p.credit_cents) && p.credit_cents >= 0;
-  const allowance = p => msg("Crédits par mois · ", "Monthly credits · ") + num(p.credit_cents / 100);
+  const monthly = !!data?.monthly_policy || !!data?.plans?.some(hasAllowance);
+  const policyLabel = {
+    check:msg("Le chat vérifie le solde avant chaque demande. Les plafonds journaliers restent actifs.",
+      "Chat checks the balance before each request. Daily limits still apply."),
+    estimate:msg("Le solde est indicatif pour Bird35B. Les modèles externes exigent un solde positif. Les plafonds journaliers restent actifs.",
+      "The balance is indicative for Bird35B. Other models require a positive balance. Daily limits still apply."),
+    unavailable:msg("Suivi mensuel indisponible sur ce serveur.", "Monthly tracking is unavailable on this server."),
+  }[data?.monthly_policy];
+  const creditNumber = micros => new Intl.NumberFormat(locale, { maximumFractionDigits:6 }).format(micros / 1e6);
+  const credits = micros => creditNumber(micros) + msg(" crédits Bird", " Bird credits");
+  const allowance = p => credits(p.credit_cents * 10000) + msg(" / mois", " / month");
   const dailyDetails = (title, content) => h("details", { class:"sub-daily" }, [h("summary", { text:title }), content]);
   // Historical receipts keep their route keys. A provider switch does not rename the product.
   const birdRouteName = id => id === "bird35" ? "Bird35B · Inference Endpoint" :
     id === "bird-factory" ? "Bird35B · Hugging Face" : "";
   const rateName = m => birdRouteName(m.id) || m.label || m.id;
   const creditId = id => birdRouteName(id) || ({
+    "ext-qwen35-397b":"Qwen3.5 397B",
     "gpt-oss-120b":"GPT-OSS 120B", "deepseek-v41-flash":"DeepSeek V4.1 Flash",
     "qwen3-coder":"Qwen3 Coder", "qwen3-vl":"Qwen3 VL", "deepseek-v4-pro":"DeepSeek V4 Pro",
     "mimo-v26-pro":"MiMo V2.6 Pro"})[id] || id;
@@ -374,6 +400,8 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     }
     return h("section", { class:"credit-detail" }, [
       h("h3", { text:msg("Crédits par modèle", "Credits by model") }),
+      note(msg("Chaque modèle utilise les crédits du mois à son tarif. Les montants sont estimés.",
+        "Each model draws from the monthly allowance at its own rate. Amounts are estimates.")),
       c.models.length ? h("ul", {}, c.models.map(m => h("li", {}, [
         h("div", { class:"sub-row" }, [h("strong", { text:creditId(m.id) }), h("strong", { text:credit(m.amount_micros) })]),
         note(num(m.prompt_tokens) + (m.prompt_tokens === 1 ? msg(" jeton en entrée · ", " input token · ")
@@ -382,16 +410,16 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         note(num(m.measured) + msg(m.measured === 1 ? " relevé complet" : " relevés complets", " measured") +
           (m.incomplete ? " · " + num(m.incomplete) + msg(m.incomplete === 1 ? " incomplet" : " incomplets", " incomplete") : "")),
       ]))) : note(msg("Aucun relevé ce mois-ci.", "No records this month.")),
-      h("div", { class:"credit-images" }, [
+      c.images > 0 && h("div", { class:"credit-images" }, [
         h("div", { class:"sub-row" }, [
-          h("span", { text:msg("Dont ", "Includes ") + num(c.images) + (c.images === 1 ? " image" : " images") }),
+          h("span", { text:msg("Dont birdimage · ", "Includes birdimage · ") + num(c.images) + (c.images === 1 ? " image" : " images") }),
           h("strong", { text:credit(c.image_amount_micros) }),
         ]),
         c.image_unknown > 0 && note(msg("Coût inconnu pour ", "Unknown cost for ") + num(c.image_unknown) +
           (c.image_unknown === 1 ? " image." : " images.")),
       ]),
-      note(msg("Estimation sans facturation. Les images et retouches sont incluses dans les montants par modèle.",
-        "Estimate only, no charge. Model totals include images and edits.")),
+      c.images > 0 && note(msg("Les images et retouches sont déjà incluses dans les montants par modèle.",
+        "Images and edits are already included in the model totals.")),
     ]);
   }
 
@@ -407,31 +435,48 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     if (!dlg.open || !current()) return dlg.close();
     loading.remove();
     const plan = r.data?.plan, days = r.data?.daily;
-    const tracked = (r.data && typeof r.data === "object" && "credits" in r.data) || "credits" in user;
+    const tracked = monthly || "credits" in user ||
+      (r.data && typeof r.data === "object" && "credits" in r.data);
     if (!r.ok || !r.data?.ok || !plan?.id || (!tracked && (!Array.isArray(days) || !days.length))) return reject(r);
     const selectable = assignable(data.plans, plan.id);
     const pick = select("sub-assignment", plan.id, [plan, ...selectable].map(p => [p.id, p.name]));
     const recap = h("div", { class: "sub-selected" });
     const selected = () => selectable.find(p => p.id === pick.value);
+    // History and catalogue are separate reads. For the current plan prefer the balance
+    // in the actual statement. A prospective change only has a catalogue allowance.
+    const totals = tracked && monthlyCredits(r.data.credits, true, plan.id);
+    const validBalance = tracked && totals.classList.contains("credit-summary");
+    const monthlyTerms = target => {
+      const currentPlan = target.id === plan.id;
+      const included = currentPlan
+        ? validBalance && credits(r.data.credits.included_micros)
+        : hasAllowance(target) && credits(target.credit_cents * 10000);
+      return [price(target.price_cents), included || msg("Crédits indisponibles", "Credits unavailable")].join(" · ");
+    };
     pick.onchange = () => {
       const next = selected();
       submit.disabled = !next;
       const target = next || plan;
-      recap.replaceChildren(note(tracked ? [price(target.price_cents), hasAllowance(target) && allowance(target)]
-        .filter(Boolean).join(" · ") : summary(target)));
+      recap.replaceChildren(note(tracked ? monthlyTerms(target) : summary(target)));
+      // Keep the new terms above the sticky confirmation buttons on small screens.
+      if (next && recap.getBoundingClientRect().bottom > actions.getBoundingClientRect().top)
+        recap.scrollIntoView({ block:"center" });
     };
     submit.textContent = msg("Changer d’offre", "Change plan");
     submit.hidden = false;
     pick.onchange();
     if (tracked) {
-      const c = r.data.credits;
-      const totals = monthlyCredits(c, true);
       form.insertBefore(totals, error);
-      if (totals.classList.contains("credit-summary")) form.insertBefore(breakdown(c), error);
+      if (validBalance) form.insertBefore(breakdown(r.data.credits), error);
     }
     if (Array.isArray(days) && days.length) {
       const chart = trend(days, days.at(-1), true);
-      form.insertBefore(tracked ? dailyDetails(msg("Messages et missions par jour", "Daily messages and tasks"), chart) : chart, error);
+      form.insertBefore(tracked ? dailyDetails(msg("Plafonds par jour et activité", "Daily limits and activity"),
+        h("div", {}, [
+          note(msg("Ces limites s’appliquent en plus des crédits mensuels. Une mission compte aussi comme un message.",
+            "These limits apply alongside monthly credits. Each task also counts as a message.")),
+          quotas(plan), chart,
+        ])) : chart, error);
     }
     form.insertBefore(label(msg("Abonnement", "Subscription"), pick), error);
     form.insertBefore(recap, error);
@@ -440,7 +485,8 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       const next = selected();
       if (!next || submit.disabled || !current()) return;
       if (!await askConfirm({ primary: true, title: msg("Changer l’offre de ce compte ?", "Change this account’s plan?"),
-        body: user.email + " · " + plan.name + " → " + summary(next) + ". " + accessSummary(next) + ". " + noCharge, ok: submit.textContent })) return;
+        body: user.email + " · " + plan.name + " → " + (tracked ? next.name + " · " + monthlyTerms(next) : summary(next))
+          + ". " + accessSummary(next) + ". " + noCharge, ok: submit.textContent })) return;
       if (!current() || !dlg.open) return dlg.close();
       saving(true);
       const result = await call(path + "/subscription", { method: "POST", body: { plan_id: next.id, previous: plan.id } });
@@ -461,7 +507,38 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     });
   }
 
-  const modelSlots = new Map();
+  const modelSlots = new Map(), budgetSlots = new Map();
+  function planBudget(plan, adjust) {
+    const slot = budgetSlots.get(plan.id);
+    if (!slot) return;
+    if (!hasAllowance(plan)) {
+      if (!monthly || plan.id === "anon") return slot.replaceChildren(quotas(plan));
+      return slot.replaceChildren(note(msg("Crédits mensuels indisponibles pour cette offre.", "Monthly credits unavailable for this plan.")),
+        dailyDetails(msg("Plafonds par jour", "Daily limits"), quotas(plan)));
+    }
+    slot.replaceChildren(h("div", { class:"sub-plan-budget" }, [
+      h("strong", { class:"sub-allowance", text:credits(plan.credit_cents * 10000) }),
+      adjust && button(msg("Ajuster les crédits", "Edit credits"), e => adjust(e.currentTarget), "btn-quiet",
+        { id:"sub-credits-" + plan.id, "aria-haspopup":"dialog",
+          "aria-label":msg("Ajuster les crédits de ", "Edit credits for ") + nameOf(plan) }),
+    ]), dailyDetails(msg("Plafonds par jour", "Daily limits"), quotas(plan)));
+  }
+
+  function creditRates(book, plan) {
+    const rows = book.models.filter(m => includedOnPlan(book, m, plan.id));
+    return h("details", { class:"sub-daily" }, [
+      h("summary", { text:msg("Coût par modèle", "Cost by model") }),
+      note(msg("Crédits Bird par million de jetons.", "Bird credits per million tokens.")),
+      h("dl", { class:"sub-quotas sub-credit-rates" }, rows.map(m => h("div", {}, [
+        h("dt", { text:rateName(m) }), h("dd", { text:creditNumber(m.input_micros) + msg(" en entrée", " in") +
+          " · " + creditNumber(m.output_micros) + msg(" en sortie", " out") +
+          (m.cached_input_micros ? " · " + creditNumber(m.cached_input_micros) + msg(" en cache", " cached") : "") }),
+      ]))),
+      h("a", { href:"/admin/images", target:"_blank", rel:"noopener noreferrer", class:"sub-note",
+        title:msg("Ouvrir dans un nouvel onglet", "Open in a new tab"),
+        text:msg("birdimage · Tarifs des images et retouches", "birdimage · Image and edit rates") }),
+    ]);
+  }
   function planPicker(book, plan, back, configured) {
     const { dlg, form, actions, submit, error, reject, showError, saving } =
       modal(msg("Modèles de l’offre", "Plan models") + " · " + nameOf(plan), back);
@@ -527,10 +604,22 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     dlg.showModal();
   }
 
-  function showPlanModels(book, configured) {
+  function showPlanModels(book, configured, adjust) {
     for (const plan of data.plans) {
       const slot = modelSlots.get(plan.id);
-      if (!slot || !book.plans.some(p => p.id === plan.id)) continue;
+      const bundle = book.plans.find(p => p.id === plan.id);
+      if (!slot || !bundle) continue;
+      if (monthly && plan.id !== "anon") {
+        if (book.published) {
+          // The pricing API owns monthly credits. An account card may predate a price book change.
+          plan.credit_cents = bundle.credit_cents;
+          planBudget(plan, back => adjust(plan, bundle, back));
+        } else {
+          delete plan.credit_cents;
+          budgetSlots.get(plan.id)?.replaceChildren(note(msg("Grille en brouillon", "Draft catalogue")),
+            dailyDetails(msg("Plafonds par jour", "Daily limits"), quotas(plan)));
+        }
+      }
       const selected = book.models.filter(m => !birdRouteName(m.id) && includedOnPlan(book, m, plan.id));
       const names = ["Bird35B", ...selected.map(m => m.label)];
       const missing = selected.filter(m => m.provider && Array.isArray(configured) && !configured.includes(m.id));
@@ -597,9 +686,9 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         ]);
       });
       return h("details", { class: "sub-cloud-compare sub-cloud-offers", open: !!card.querySelector(".sub-cloud-offers[open]") }, [
-        h("summary", { text: msg("Comparer avec les offres des comptes", "Compare with account plans") }),
-        note(msg("Prix mensuels TTC comparés par identifiant exact. Un même prix ne garantit ni les mêmes accès ni les mêmes limites.",
-          "Monthly prices including VAT, matched by exact ID. Equal prices do not imply equal access or limits.")),
+        h("summary", { text: msg("Prix publics et prix des comptes", "Public and account prices") }),
+        note(msg("Vérifiez que chaque offre de la page À propos existe pour les comptes et affiche le même prix. Les crédits et les accès se règlent séparément.",
+          "Check that each plan on the About page has a matching account plan at the same price. Set credits and access separately.")),
         h("ul", {}, rows),
       ]);
     }
@@ -617,11 +706,11 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         .format(new Date(usage.month + "-01T00:00:00Z"));
       return [h("details", { class: "sub-cloud-compare sub-cloud-usage", open: !!card.querySelector(".sub-cloud-usage[open]") }, [
         h("summary", { text: msg("Simulation de consommation · ", "Usage simulation · ") + month +
-          (Number.isSafeInteger(usage.amount_micros) && usage.amount_micros >= 0 ? " · " + euro(usage.amount_micros / 1e6) : "") }),
+          (Number.isSafeInteger(usage.amount_micros) && usage.amount_micros >= 0 ? " · " + credits(usage.amount_micros) : "") }),
         note(msg("Aucun débit. Les relevés incomplets sont indiqués à part.", "No charge. Incomplete records are shown separately.")),
         ...(Number.isSafeInteger(usage.images) && usage.images > 0 && Number.isSafeInteger(usage.image_amount_micros)
           ? [note(msg("Images et retouches", "Images and edits") + " · " + num(usage.images) + " · " +
-            msg("part estimée incluse ", "included estimate ") + euro(usage.image_amount_micros / 1e6) +
+            msg("part estimée incluse ", "included estimate ") + credits(usage.image_amount_micros) +
             (usage.image_unknown ? msg(" · tarif inconnu pour ", " · unpriced ") + num(usage.image_unknown) : ""))]
           : []),
         usage.models.length ? h("ul", {}, usage.models.map(m => h("li", {}, [
@@ -634,7 +723,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
             h("div", {}, [h("dt", { text: msg("Jetons en entrée", "Input tokens") }), h("dd", { text: num(m.prompt_tokens) })]),
             h("div", {}, [h("dt", { text: msg("Jetons en sortie", "Output tokens") }), h("dd", { text: num(m.completion_tokens) })]),
           ]),
-          h("strong", { text: euro(m.amount_micros / 1e6) }),
+          h("strong", { text: credits(m.amount_micros) }),
         ]))) : note(msg("Aucun relevé ce mois-ci.", "No records this month.")),
       ])];
     }
@@ -670,7 +759,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
 
     function render(p, focus) {
       if (pricingLink) return renderProfiles(p, focus);
-      showPlanModels(p, configured);
+      showPlanModels(p, configured, (plan, bundle, back) => editCredits(p, plan, bundle, back));
       const listed = new Set(p.models.filter(m => m.enabled).map(m => birdRouteName(m.id) ? "bird35" : m.id)).size;
       const edit = button(msg("Modifier les tarifs", "Edit prices"), () => openPricing(p, edit), "btn-outline",
         { id: "cloud-edit", "aria-haspopup": "dialog" });
@@ -679,8 +768,9 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
           text: publishedLabel(p.published) })]),
         note(msg("À la demande · ", "Pay as you go · ") + (listed === 1 ? msg("1 modèle", "1 model")
           : num(listed) + msg(" modèles", " models")) + " · " + recharge(p)),
-        note(msg("Le prix du forfait reste fixe. Chaque modèle consomme les mêmes crédits mensuels à son propre tarif.",
-          "The monthly fee is fixed. Each model draws on the same monthly credits at its own rate.")),
+        note(msg("Chaque compte dispose d’une enveloppe mensuelle commune aux modèles et aux images. Chaque modèle a son tarif.",
+          "Models and images share one monthly allowance per account. Each model has its own rate.")),
+        p.published && policyLabel && note(policyLabel),
         !cloudMargin(p).ok && h("p", { class: "error", text: marginWarning }),
       ]), edit, comparison(p), ...simulation(p));
       if (focus) edit.focus();
@@ -1158,6 +1248,67 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       return { section, update };
     }
 
+    function editCredits(seed, plan, bundle, back) {
+      const { dlg, form, error, submit, actions, reject, showError, saving } = modal(
+        msg("Crédits mensuels", "Monthly credits") + " · " + nameOf(plan), back);
+      const units = amount("monthly-credits", bundle.credit_cents / 100);
+      const margins = h("p", { class:"sub-note", role:"status" });
+      // Reuse the versioned price book. Never send an account edit or change a neighbouring plan.
+      function quote() {
+        const n = priceCents(units.value);
+        const plans = seed.plans.map(p => p === bundle ? { ...p, credit_cents:n } : p);
+        const body = { ...seed, plans };
+        const estimate = validAmount(n) && cloudMargin(body);
+        submit.disabled = !estimate?.ok || n === bundle.credit_cents;
+        margins.className = estimate?.ok ? "sub-note" : "error";
+        const index = plans.findIndex(p => p.id === plan.id);
+        margins.textContent = !estimate ? msg("Saisissez entre 0,01 et 100 000 crédits, avec deux décimales au maximum.",
+          "Enter 0.01 to 100,000 credits with up to two decimals.") : !estimate.ok ? marginWarning :
+          (index ? msg("Marge estimée de l’offre · ", "Estimated plan margin · ") + percent(estimate.bundles[index - 1]) + " · " : "") +
+          msg("Ensemble des offres · ", "All plans · ") + percent(estimate.portfolio);
+        return { body, n };
+      }
+      form.append(note([count(plan.members), msg("Prix public", "Public price") + " " + price(bundle.price_cents)].join(" · ")),
+        label(msg("Crédits Bird par compte et par mois", "Bird credits per account per month"), units),
+        note(msg("Le suivi du mois utilise ce montant pour tous les comptes de l’offre. Les plafonds quotidiens restent indépendants.",
+          "Monthly usage is measured against this amount for every account on the plan. Daily limits are separate.")),
+        creditRates(seed, plan), margins, error, actions);
+      units.addEventListener("input", () => { error.hidden = true; quote(); });
+      quote();
+      form.onsubmit = async event => {
+        event.preventDefault();
+        if (submit.disabled || !current()) return;
+        const { body, n } = quote();
+        if (submit.disabled || !await askConfirm({
+          primary:true, ok:save, title:msg("Ajuster les crédits de ", "Edit credits for ") + nameOf(plan) + " ?",
+          body:num(bundle.credit_cents / 100) + " → " + allowance({credit_cents:n}) + " · " + count(plan.members) + ". " +
+            msg("Le prix, les accès et les autres offres restent inchangés. Aucun paiement.", "Prices, access and other plans stay unchanged. No payment."),
+        }) || !current() || !dlg.open) return;
+        saving(true);
+        const r = await call(cloudPath, { method:"POST", body });
+        if (!current() || !dlg.open) return;
+        saving(false);
+        if (r.status === 409) {
+          units.readOnly = true;
+          showError(msg("La grille a changé. Votre saisie n’a pas été appliquée.", "The catalogue changed. Your edit was not applied."));
+          const reload = button(msg("Actualiser", "Refresh"), () => { dlg.close(); refresh(back.id); });
+          submit.replaceWith(reload);
+          reload.focus();
+          return;
+        }
+        if (r.code === "margin") return showError(marginWarning);
+        if (!r.ok) return reject(r);
+        if (!r.data?.ok || !savedPricing(body, r.data.pricing))
+          return showError(msg("Enregistrement non confirmé. Votre saisie est conservée.", "Save not confirmed. Your edits are still here."));
+        dlg.close();
+        render(r.data.pricing, false);
+        document.getElementById(back.id)?.focus();
+        toast(msg("Crédits mensuels mis à jour.", "Monthly credits updated."));
+      };
+      dlg.showModal();
+      units.select();
+    }
+
     function openPricing(seed, back, profileId) {
       const caption = !profileId ? title : profileId === "new" ? msg("Ajouter un modèle", "Add a model")
         : msg("Modifier le modèle", "Edit model");
@@ -1265,8 +1416,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
           return;
         }
         const p = r.data?.pricing;
-        if (!r.ok || !r.data?.ok || !validCloudPricing(p) || p.version !== body.version + 1 || !samePlans(body.plans, p.plans) ||
-          !sameModels(body.models, p.models) || p.published !== body.published || p.topup_cents !== body.topup_cents) {
+        if (!r.ok || !r.data?.ok || !savedPricing(body, p)) {
           if (r.status === 422 && r.code === "margin") return showError(marginWarning);
           if (r.status === 401 || r.status === 422) return reject(r);
           return showError(msg("Enregistrement non confirmé. Votre saisie est conservée.", "Save not confirmed. Your edits are still here."));
@@ -1287,23 +1437,24 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     const dashboard = h("section", { class: "sub-root", "aria-label": title });
     const newPlan = button(msg("Créer une offre", "Create plan"), e => edit(e.currentTarget), "btn-primary", { id: "sub-create" });
     const members = button(msg("Voir les comptes", "View accounts"), () => selectTab("users", true), "btn-outline", { id: "sub-accounts" });
-    const tracked = data.plans.some(hasAllowance);
+    const tracked = monthly;
     const history = trend(data.daily, data.today);
     dashboard.append(h("header", { class: "sub-header" }, [h("h2", { text: title }), members, newPlan]),
       tracked ? dailyDetails(msg("Activité quotidienne", "Daily activity"), history) : history, cloudPricing(manageModels), h("div", {}, [
-        h("h3", { text: tracked ? msg("Offres et crédits", "Plans and credits") : msg("Offres et limites quotidiennes", "Plans and daily limits") }),
+        h("h3", { text: tracked ? msg("Offres et crédits mensuels", "Plans and monthly credits") : msg("Offres et limites quotidiennes", "Plans and daily limits") }),
         note(noCharge),
       ]));
-    for (const p of data.plans) modelSlots.set(p.id, h("div", { class:"sub-plan-models" }));
+    for (const p of data.plans) {
+      modelSlots.set(p.id, h("div", { class:"sub-plan-models" }));
+      budgetSlots.set(p.id, h("div"));
+      planBudget(p);
+    }
     const order = ["anon", "free", "essential", "plus", "pro", "max"];
     const rank = p => order.includes(p.id) ? order.indexOf(p.id) : order.length;
     const cards = [...data.plans].sort((a,b) => rank(a) - rank(b)).map(p => h("article", { class: "sub-card" }, [
       h("div", { class: "sub-row" }, [h("h4", { text: nameOf(p) }), h("span", { class: "sub-status " + p.status, text: status[p.status] })]),
       h("p", { class: "sub-price", text: price(p.price_cents) }),
-      hasAllowance(p) ? h("div", {}, [
-        h("strong", { class:"sub-allowance", text:allowance(p) }),
-        dailyDetails(msg("Limites quotidiennes", "Daily limits"), quotas(p)),
-      ]) : quotas(p),
+      budgetSlots.get(p.id),
       modelSlots.get(p.id),
       h("div", { class: "sub-row" }, [note(p.id === "anon" ? msg("Sans compte", "No account needed") : count(p.members)),
         button(msg("Modifier", "Edit"), e => edit(e.currentTarget, p), "btn-outline", {
@@ -1313,5 +1464,5 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     dashboard.append(h("div", { class: "sub-cards" }, cards));
     return dashboard;
   }
-  return { dashboard, account, profiles: pricingLink => cloudPricing(false, pricingLink) };
+  return { dashboard, account, tracked: monthly, profiles: pricingLink => cloudPricing(false, pricingLink) };
 }

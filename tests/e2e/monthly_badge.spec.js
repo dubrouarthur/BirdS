@@ -19,11 +19,12 @@ async function journey(browser, width) {
     isMobile: phone, hasTouch: phone, colorScheme: theme, reducedMotion: "reduce" });
   page.setDefaultTimeout(10000);
   const account = { email: "bird@example.test", tier: "pro", name: "Camille Démo" };
-  const quota = { messages: { used: 36, limit: 1000 }, agent: { used: 3, limit: 100 } };
+  const quota = { tier:"pro", warn_at:3, reset_in:3600, messages:{ used:999, remaining:1, limit:1000 },
+    agent:{ used:3, remaining:97, limit:100 } };
   const usage = { month: "2026-12", version: 3, percent: 0, simulation: true,
     credit_cents: 50001, tokens: 90002, provider: "private-backend" };
   const errors = [], summaries = [], posts = [];
-  let beforeStyles = null;
+  let beforeStyles = null, delayed = false;
   let details = 0, wrongOwner = false, signedOut = false;
   page.on("pageerror", e => errors.push(e.message));
   await page.route("**/*", async route => {
@@ -48,6 +49,10 @@ async function journey(browser, width) {
       accounts: true, bird_local: false, monthly_tracking: true, session_panel: width === 320 ? "1" : "0" } });
     if (url.pathname === "/api/birdcloud/usage") {
       assert.equal(request.method(), "GET");
+      if (!phone && !delayed && posts.length === 1 && url.searchParams.get("summary") === "true") {
+        delayed = true;
+        return route.fulfill({ json:{ ok:true, account, usage:{ ...usage, percent:0, incomplete:false } } });
+      }
       if (url.searchParams.get("summary") === "true") summaries.push(usage.percent);
       else details++;
       const owner = wrongOwner ? "different@example.test" : account.email;
@@ -60,6 +65,7 @@ async function journey(browser, width) {
     assert.equal(request.method(), "POST");
     posts.push(request.postDataJSON().messages.at(-1).content);
     usage.percent = [38, 100, 79][posts.length - 1];
+    usage.incomplete = posts.length === 1;
     wrongOwner = posts.length === 3;
     // The tightest header includes Session and Deliverables next to the usage button.
     const files = width === 320 ? [{ name: "report.txt", mime: "text/plain", data: "SGVsbG8=", size: 5 }] : [];
@@ -92,8 +98,9 @@ async function journey(browser, width) {
     const label = await button.getAttribute("aria-label");
     assert.match(label, phone ? /Monthly usage/i : /Consommation du mois/i);
     assert.match(label, percent);
+    if (value === 38) assert.match(label, phone ? /Partial estimate/ : /Estimation partielle/);
     assert.match(await button.getAttribute("title"), percent);
-    assert.equal(await button.innerText(), phone ? "This month" : "Ce mois");
+    assert.equal(await button.innerText(), button === badge ? "Premium" : phone ? "This month" : "Ce mois");
     assert.doesNotMatch(await button.innerText(), /%/);
     const meter = await button.evaluate(el => ({
       fraction: getComputedStyle(el).getPropertyValue("--fraction").trim(),
@@ -105,7 +112,13 @@ async function journey(browser, width) {
       "usage bar width must reflect the current reading");
     assert.doesNotMatch(await button.evaluate(el => [el.innerText, el.title, el.ariaLabel].join(" ")), privateData);
     if (button === badge) {
+      assert.match(label, /Premium/);
       assert.equal(await page.locator("#monthly-plan").innerText(), "Premium");
+      const name = await page.locator("#side-profile-name").boundingBox();
+      const plan = await page.locator("#monthly-plan").boundingBox();
+      assert.ok(Math.abs(name.x - plan.x) < 2 && name.y + name.height <= plan.y + 1,
+        "plan label and bar should align below the name");
+      assert.ok(meter.track >= 60 && !/Ce mois|This month/.test(await button.innerText()));
       assert.match(await page.locator("#side-profile-name").innerText(), /Camille Démo/);
     }
     assert.ok(await button.evaluate(el => {
@@ -145,6 +158,7 @@ async function journey(browser, width) {
   await check(phone ? top : badge, 0);
   if (width === 320) assert.equal(beforeStyles, 0, "no unstyled usage controls during a slow CSS download");
   assert.ok(summaries.includes(0));
+  assert.equal(await page.locator(".dock-note.is-quota").count(), 0, "no competing daily message meter");
   assert.equal(details, 0);
   await shot("zero");
   await open(phone ? top : badge, 0);
@@ -153,6 +167,7 @@ async function journey(browser, width) {
     "Résume les actions du comité logistique pour la prochaine réunion de direction.", 1);
   await check(phone ? top : badge, 38);
   assert.ok(summaries.includes(38));
+  assert.equal(delayed, !phone);
   assert.equal(details, initialDetails);
   if (width === 320) {
     await page.locator("#btn-session").waitFor();
@@ -191,6 +206,9 @@ async function journey(browser, width) {
   }
   await shot("unavailable");
   await activate(page.locator("#btn-menu"));
+  await badge.waitFor();
+  await shot("sidebar-unavailable");
+  assert.equal(await badge.evaluate(el => getComputedStyle(el, "::after").visibility), "hidden");
   await activate(page.locator("#side-profile"));
   await page.locator("#nav-signout").waitFor();
   await activate(page.locator("#nav-signout"));

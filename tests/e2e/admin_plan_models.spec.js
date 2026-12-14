@@ -1,4 +1,4 @@
-// Real subscription cards and dialogs, local assets only. Only the plan's model list can be written.
+// Real subscription cards and dialogs, local assets only. Versioned writes are simulated below.
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
 const path = require("node:path");
@@ -19,6 +19,7 @@ const book = {version:19, published:true, plans, topup_cents:500, models:[
   {...rates, id:"bird35", label:"Bird Full", min_plan:"free"},
   {...rates, id:"bird-factory", label:"Bird Factory", min_plan:"free"},
   {...rates, id:oss, label:"GPT-OSS 120B", provider:"hf", remote_model:"openai/gpt-oss-120b:example",
+    cached_input_micros:120006, cost_cached_input_micros:20001,
     context:131072, vision:false, min_plan:"plus", plan_ids:["plus", "pro", "max"]},
   {...rates, id:qwen, label:"Qwen3.5 397B", provider:"ovh", remote_model:"Qwen3.5-397B-A17B",
     context:65536, vision:true, min_plan:"max", plan_ids:["max"]},
@@ -29,7 +30,7 @@ async function check(browser, lang, width, colorScheme) {
   const page = await browser.newPage({viewport:{width, height:phone ? 770 : 920}, locale:lang, colorScheme,
     isMobile:phone, hasTouch:phone, serviceWorkers:"block"});
   page.setDefaultTimeout(10000);
-  const errors = [], writes = [];
+  const errors = [], writes = [], budgets = [];
   let stored = structuredClone(book), collateral = false;
   page.on("pageerror", e => errors.push(e.message));
   await page.addInitScript(lang => localStorage.setItem("bird.prefs", JSON.stringify({lang})), lang);
@@ -57,6 +58,15 @@ async function check(browser, lang, width, colorScheme) {
       stored = {...stored, models, version:stored.version + 1};
       return send({ok:true, pricing:stored});
     }
+    if (req.method() === "POST" && file === pricing) {
+      const body = req.postDataJSON();
+      if (req.headers()["x-bird-admin"] !== "1" || !Array.isArray(body.plans)) return reject();
+      budgets.push(body);
+      if (body.version !== stored.version) return route.fulfill({status:409, json:{detail:{code:"conflict"}}});
+      if (collateral) return send({ok:true, pricing:{...body, topup_cents:900, version:stored.version + 1}});
+      stored = {...body, version:stored.version + 1};
+      return send({ok:true, pricing:stored});
+    }
     if (req.method() !== "GET") return reject();
     if (file === "/admin") return route.fulfill({path:path.join(root, "admin/index.html")});
     if (file.startsWith("/admin/assets/")) return route.fulfill({path:path.join(root, "admin", path.basename(file))});
@@ -64,7 +74,7 @@ async function check(browser, lang, width, colorScheme) {
     if (file === "/api/admin/session") return send({signed_in:true});
     if (file === "/api/admin/overview") return send({counts:{users:40, active_7d:18, active_today:6}});
     if (file === "/api/admin/subscriptions")
-      return send({ok:true, plans:accounts, today:{active:6, messages:12, agent:2}, daily:[]});
+      return send({ok:true, plans:accounts, monthly_policy:phone ? "check" : "estimate", today:{active:6, messages:12, agent:2}, daily:[]});
     if (file === pricing) return send({ok:true, pricing:stored, configured_models:[oss, qwen]});
     return reject();
   });
@@ -124,7 +134,61 @@ async function check(browser, lang, width, colorScheme) {
   await page.goto("http://127.0.0.1/admin#subscriptions");
   for (const id of ids) await el(".sub-card #sub-models-" + id + ":enabled").waitFor();
   await el("#sub-models-pro").evaluate(e => e.scrollIntoView({block:"center"}));
+  assert.match(await el(".sub-root").innerText(), phone ? /solde avant chaque demande|balance before each request/
+    : /indicatif pour Bird35B|indicative for Bird35B/);
   await shot("cards");
+  const credit = el("#cloud-monthly-credits");
+  const amount = el(".sub-card").filter({has:el("#sub-credits-pro")}).locator(".sub-allowance");
+  await hit("#sub-credits-pro");
+  assert.equal(await credit.inputValue(), lang === "fr" ? "10,8" : "10.8");
+  assert.ok(await el("#sub-save").isDisabled());
+  await credit.fill("1000");
+  assert.match(await form.locator("[role=status]").innerText(),/60/);
+  assert.ok(await el("#sub-save").isDisabled(), "60% minimum margin still applies");
+  await credit.fill("8.237");
+  assert.ok(await el("#sub-save").isDisabled());
+  await credit.fill("8.23");
+  await hit(".sub-dialog .sub-daily summary");
+  assert.match(await form.innerText(), /GPT-OSS 120B/);
+  assert.match(await form.innerText(), /0[,.]120006/);
+  assert.equal(await form.locator('a[href="/admin/images"]').getAttribute("target"), "_blank");
+  assert.doesNotMatch(await form.innerText(), /Qwen3.5 397B/);
+  await shot("allowance");
+  await hit("#sub-save");
+  await hit(confirm + " .btn-quiet");
+  assert.deepEqual(budgets, []);
+  await hit("#sub-save");
+  collateral = true;
+  await hit(confirm + " .btn-primary");
+  await form.locator('[role="alert"]').waitFor();
+  assert.match(await amount.innerText(), /10[,.]8/);
+  collateral = false;
+  await hit("#sub-save");
+  await hit(confirm + " .btn-primary");
+  await form.waitFor({state:"detached"});
+  const edited = structuredClone(book);
+  edited.plans[3].credit_cents = 823;
+  assert.deepEqual(budgets, [edited, edited], "only the selected plan's allowance changes");
+  assert.match(await amount.innerText(), /8[,.]23/);
+  assert.equal(await el("#sub-credits-pro").evaluate(e => document.activeElement === e), true);
+  await hit("#sub-edit-pro");
+  assert.match(await form.innerText(), /8[,.]23/);
+  assert.ok(await el("#sub-messages").isHidden());
+  await hit(".sub-dialog .sub-daily summary");
+  assert.equal(await el("#sub-messages").inputValue(), "200");
+  await cancel();
+  await hit("#sub-credits-pro");
+  await credit.fill("8.42");
+  await hit("#sub-save");
+  stored.version++;
+  await hit(confirm + " .btn-primary");
+  await form.locator('[role="alert"]').waitFor();
+  assert.match(await form.locator('[role="alert"]').innerText(), /grille a changé|catalogue changed/);
+  assert.match(await amount.innerText(), /8[,.]23/);
+  await cancel();
+  await page.reload();
+  await el("#sub-credits-pro").waitFor();
+  assert.match(await amount.innerText(), /8[,.]23/, "fresh pricing supersedes stale account data");
   await open("pro", [oss]);
   await shot("choices");
   await toggle(qwen);

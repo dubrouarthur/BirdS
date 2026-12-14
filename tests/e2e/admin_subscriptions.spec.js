@@ -39,7 +39,7 @@ async function check(browser, lang, width) {
     if (file === "/api/admin/session") return send({signed_in:true});
     if (file === "/api/admin/overview") return send({counts:{users:218,active_7d:73,active_today:41,beta:22}});
     if (file === "/api/admin/users") return send({subscriptions:available,rows:[user],total:1,page:1});
-    if (file === "/api/admin/users/ada/usage") return send({ok:true,plan:plans.find(p=>p.id === user.plan_id),
+    if (file === "/api/admin/users/ada/usage") return send({ok:true,plan:{...plans.find(p=>p.id === user.plan_id),credit_cents:undefined},
       credits:breakdown, daily:daily.map(d=>({...d,messages:11,agent:2}))});
     if (file === "/api/admin/subscriptions" && req.method() === "GET") return send({
       ok:true,plans,today:daily.at(-1),daily,suggestions:[],
@@ -96,8 +96,11 @@ async function check(browser, lang, width) {
   plans[1].credit_cents = 7;
   plans[2].credit_cents = 1080;
   await showCredits(monthly, {...monthly,...items});
-  assert.match(await numbers(".cell-credits strong"),/0\.000825(sur|of)0\.07/);
-  assert.match(await numbers(".cell-credits .credit-balance"),/0\.069175/);
+  assert.match(await numbers(".cell-credits strong"),/1\.17%/);
+  assert.match(await numbers(".cell-credits .credit-balance"),/0\.07/);
+  assert.equal(await el(".cell-credits progress").getAttribute("max"), "70000");
+  assert.equal(await el(".cell-credits progress").getAttribute("value"), "825");
+  assert.match((await el(".cell-credits progress").getAttribute("aria-valuetext")).replace(/,/g, "."), /0\.000825/);
   assert.ok(await el(".cell-credits").isVisible());
   await shot("credits-accounts");
   await press("#sub-user-ada");
@@ -108,12 +111,25 @@ async function check(browser, lang, width) {
   assert.match(await el(".credit-detail li").first().innerText(), /Bird35B · Hugging Face/);
   assert.match(await numbers(".credit-detail li:last-child"),/0\.000001/);
   assert.match(await numbers(".credit-images"),/0\.000125/);
+  assert.match(await el(".credit-images").innerText(),/birdimage/);
   assert.equal(await el(".sub-dialog .credit-partial").count(),0);
   assert.ok(await el(".sub-dialog .sub-trend").isHidden());
   assert.doesNotMatch(await el(".sub-dialog .sub-selected").innerText(), /Messages par jour|Daily messages/);
+  assert.match(await numbers(".sub-dialog .sub-selected"), /0\.07/);
   await shot("credits-usage");
   await press(".sub-dialog .sub-daily > summary");
   assert.ok(await el(".sub-dialog .sub-trend").isVisible());
+  assert.deepEqual(await el(".sub-dialog .sub-daily .sub-quotas dd").allInnerTexts(), ["100", "10"]);
+  await press(".sub-dialog .sub-daily > summary");
+  await el("#sub-assignment").selectOption("pro");
+  assert.match(await numbers(".sub-dialog .sub-selected"), /10\.8/);
+  assert.ok(await el(".sub-dialog .sub-selected").evaluate(recap =>
+    recap.getBoundingClientRect().bottom <= recap.closest("form").querySelector(".dialog-actions").getBoundingClientRect().top));
+  await press("#sub-save");
+  await el("#dlg-confirm-title").waitFor();
+  assert.match(await numbers("dialog[open]:has(#dlg-confirm-title)"),/10\.8/);
+  await page.keyboard.press("Escape");
+  await el("#dlg-confirm-title").waitFor({state:"hidden"});
   await closeUsage();
   const partial = {...monthly,incomplete:true};
   await showCredits(partial,{...partial,...items,image_unknown:1,models:[{...items.models[0],amount_micros:825,incomplete:1}]});
@@ -123,8 +139,31 @@ async function check(browser, lang, width) {
   assert.match(await el(".credit-images").innerText(),lang==="fr" ? /inconnu/ : /Unknown/);
   await shot("credits-partial");
   await closeUsage();
+  const over = {...monthly, amount_micros:70001, remaining_micros:0};
+  await showCredits(over, {...over,...items,models:[{...items.models[0],amount_micros:70001}]});
+  assert.match(await numbers(".cell-credits strong"),/100%/);
+  assert.equal(await el(".cell-credits progress").getAttribute("value"), "70000");
+  await press("#sub-user-ada");
+  await el(".sub-dialog .credit-partial").waitFor();
+  assert.match(await el(".sub-dialog .credit-partial").innerText(),lang==="fr" ? /dépassée/ : /exceeded/);
+  assert.match(await numbers(".sub-dialog .credit-summary strong"),/0\.070001(sur|of)0\.07/);
+  await closeUsage();
   await showCredits({...monthly, remaining_micros:0}, null);
   assert.ok(await el(".cell-credits .credit-missing").isVisible());
+  // With a catalogue in credits, an incomplete response must not restore a daily allowance.
+  await showCredits(undefined, undefined);
+  assert.ok(await el(".cell-credits .credit-missing").isVisible());
+  await press("#sub-user-ada");
+  await el(".sub-dialog .credit-missing").waitFor();
+  assert.ok(await el(".sub-dialog .sub-trend").isHidden());
+  await closeUsage();
+  const unexpected = {...monthly, plan_id:"pro"};
+  await showCredits(unexpected, {...unexpected,...items});
+  assert.ok(await el(".cell-credits .credit-missing").isVisible());
+  await press("#sub-user-ada");
+  await el(".sub-dialog .credit-missing").waitFor();
+  assert.doesNotMatch(await numbers(".sub-dialog .sub-selected"), /0\.07|10\.8/);
+  await closeUsage();
   await showCredits(null, null);
   assert.ok(await el(".cell-credits .credit-missing").isVisible());
   await press("#sub-user-ada");

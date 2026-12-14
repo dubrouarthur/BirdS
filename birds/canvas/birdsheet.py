@@ -29,6 +29,7 @@ native and read the table's cells. openpyxl and the standard library only. Every
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import textwrap
@@ -120,6 +121,12 @@ def _num(v) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
+def _number_width(value, fmt) -> int:
+    """Reserve decimal places, currency/unit and padding in addition to the grouped integer."""
+    extra = {"eur2": 7, "keur": 5, "num": 5, "hours": 6, "pct": 6}.get(fmt, 4)
+    return len(f"{value:,.0f}") + extra
+
+
 def _text_width(text: str) -> int:
     return max(map(len, text.splitlines()), default=0) if "\n" in text or "\r" in text else len(text)
 
@@ -147,6 +154,7 @@ class _Sheet:
         self.row = 4  # next free row
         self.widths: dict[int, float] = {1: 2.5}
         self.blocks: list[dict] = []
+        self._chart_breaks: list[int] = []
         self.freeze: str | None = None
         self.max_col = 2
         ws = self.ws
@@ -273,13 +281,17 @@ class _Sheet:
         thin = Side(style="thin", color=c["hair"])
         head_side = Side(style="medium", color=c["head"])
         requested = {k: v for k, v in widths.items() if _num(v) and v > 0} if isinstance(widths, dict) else {}
+        # A right-aligned amount otherwise touches the text of the next column.
+        indents = [int(j > 0 and formats.get(cols[j - 1]) in NUMERIC_FORMATS and formats.get(h) not in NUMERIC_FORMATS)
+                   for j, h in enumerate(cols)]
         for j, h in enumerate(cols):
             cell = ws.cell(top, left + j, h)
             cell.font = Font(name=FONT, size=10, bold=True, color="FFFFFF")
             cell.fill = _fill(c["head"])
             numeric = formats.get(h) in NUMERIC_FORMATS
-            cell.alignment = Alignment(horizontal="right" if numeric else "left", vertical="center", wrap_text=True)
-            self._width(left + j, requested.get(h, _text_width(h) + 3))
+            cell.alignment = Alignment(horizontal="right" if numeric else "left", vertical="center",
+                                       wrap_text=True, indent=indents[j])
+            self._width(left + j, requested.get(h, _text_width(h) + 3 + 3 * indents[j]))
         for i, r in enumerate(rows):
             rr = top + 1 + i
             row_lines = 1
@@ -305,19 +317,23 @@ class _Sheet:
                 # but must not squeeze an amount into a row of hashes.
                 shown = 1234567.0 if cell.data_type == "f" else v
                 if _num(shown):
-                    self._width(left + j, len(f"{shown:,.0f}") + 4)
+                    self._width(left + j, _number_width(shown, fmt))
                 else:
-                    self._width(left + j, requested.get(h, _text_width(str(shown or "")) + 2))
-                lines = _table_lines(v, self.widths[left + j]) if cell.data_type == "s" and isinstance(v, str) else 1
+                    self._width(left + j, requested.get(h, _text_width(str(shown or "")) + 2 + 3 * indents[j]))
+                space = self.widths[left + j] - 3 * indents[j]
+                lines = _table_lines(v, space) if cell.data_type == "s" and isinstance(v, str) else 1
                 row_lines = max(row_lines, lines)
                 cell.alignment = Alignment(horizontal="right" if fmt in NUMERIC_FORMATS or _num(v) else "left",
-                                           vertical="center", wrap_text=True if lines > 1 else None)  # fmt: skip
+                                           vertical="center", wrap_text=True if lines > 1 else None,
+                                           shrink_to_fit=True if _num(shown) else None,
+                                           indent=0 if _num(shown) else indents[j])  # fmt: skip
                 cell.border = Border(bottom=thin)
                 if i % 2 == 1:
                     cell.fill = _fill(c["tint"])
             if row_lines > 1:
                 ws.row_dimensions[rr].height = min(408, 14 * row_lines + 6)
-        head_lines = max((_table_lines(h, self.widths[left + j], header=True) for j, h in enumerate(cols)), default=1)
+        head_lines = max(_table_lines(h, self.widths[left + j] - 3 * indents[j], header=True)
+                         for j, h in enumerate(cols))
         base = 30 if any(len(h) > 14 for h in cols) else 22
         ws.row_dimensions[top].height = min(408, max(base, 14 * head_lines + 8))
         last = top + len(rows)
@@ -354,7 +370,10 @@ class _Sheet:
                 elif how:
                     b.problems.append(f"{where}: total « {how} » for « {h} »: sum, avg, min, max or a formula")
                 cell.number_format = b._fmt(where, formats.get(h)) if formats.get(h) else "General"
-                cell.alignment = Alignment(horizontal="right")
+                if cell.data_type == "f":
+                    # The bold aggregate can be wider than every input, especially after an edit.
+                    self._width(left + j, _number_width(1234567.0, formats.get(h)) + 2)
+                cell.alignment = Alignment(horizontal="right", shrink_to_fit=True)
             t["total_row"] = tr
             last = tr
         for h, how in (highlight or {}).items():
@@ -479,6 +498,20 @@ class _Sheet:
                 ch.legend = None
         ch.title = str(title) if title else None
         ch.width, ch.height = 17.0, 8.5
+        if kind == "bar":
+            from openpyxl.chart.text import RichText
+            from openpyxl.drawing.text import CharacterProperties, Paragraph, ParagraphProperties
+            from openpyxl.drawing.text import Font as ChartFont
+
+            # Horizontal bars need one line per category. Keep common dashboards legible
+            # without forcing hundreds of labels into an A4-sized chart.
+            count = t["last"] - t["first"] + 1
+            ch.height = max(ch.height, min(16, 3.8 + count * 0.58))
+            if count <= 24:
+                ch.x_axis.tickLblSkip = 1
+                # Calc drops every other label at its default font metrics on a 24-category plot.
+                style = CharacterProperties(sz=850 if count > 16 else 1000, latin=ChartFont(typeface=FONT))
+                ch.x_axis.txPr = RichText(p=[Paragraph(pPr=ParagraphProperties(defRPr=style))])
         ch.style = 2
         if where == "below" or t["sheet"] != self.name:
             anchor_row, anchor_col = self.row, 2
@@ -489,7 +522,12 @@ class _Sheet:
             beside = previous["kind"] == "table" and previous["name"] == t["name"]
             anchor_row = t["top"] if beside else self.row
             anchor_col = t["left"] + len(t["columns"]) + 1
-        self.row = max(self.row, anchor_row + 19)
+        if anchor_row == self.row and anchor_row > 4:
+            # On long sheets a standalone chart must not straddle a page break. Keep one
+            # blank row before its anchor: Calc otherwise echoes the title on the preceding page.
+            self._chart_breaks.append(anchor_row - 2)
+        chart_rows = math.ceil(ch.height * 72 / 2.54 / (self.ws.sheet_format.defaultRowHeight or 15))
+        self.row = max(self.row, anchor_row + chart_rows + 2)
         self.ws.add_chart(ch, f"{get_column_letter(anchor_col)}{anchor_row}")
         self.max_col = max(self.max_col, anchor_col + 8)
         b.charts += 1
@@ -507,10 +545,12 @@ class _Sheet:
             ws.freeze_panes = self.freeze
         ps = ws.page_setup
         blocks = [block["kind"] for block in self.blocks]
-        # Charts can extend past the last populated row. Keep their reserved canvas together as before.
+        # Charts extend past the last populated cell. Count their space and the actual
+        # height of wrapped table rows, even when both share one worksheet.
         default = ws.sheet_format.defaultRowHeight
-        height = ws.max_row * default + sum((d.height or default) - default for d in ws.row_dimensions.values())
-        height_cm = self.row * 0.5 if "chart" in blocks else height * 2.54 / 72
+        last = max(ws.max_row, self.row - 3) if "chart" in blocks else ws.max_row
+        height = last * default + sum((d.height or default) - default for d in ws.row_dimensions.values())
+        height_cm = height * 2.54 / 72
         width_cm = sum(self.widths.values()) * 0.2 + (9 if self.max_col > 8 else 0)
         if ps.orientation is None:
             ps.orientation = "landscape" if width_cm > 1.15 * height_cm or width_cm > 30 else "portrait"
@@ -528,8 +568,12 @@ class _Sheet:
         if ps.fitToWidth is None:
             ps.fitToWidth = 1
         if ps.fitToHeight is None:
-            one_page = self.row <= 70 if "chart" in blocks else height * 0.8 <= printable
-            ps.fitToHeight = 1 if one_page else 0
+            ps.fitToHeight = 1 if height * 0.8 <= printable else 0
+            if not ps.fitToHeight and not ws.row_breaks.brk:
+                from openpyxl.worksheet.pagebreak import Break
+
+                for row in self._chart_breaks:
+                    ws.row_breaks.append(Break(id=row))
         # Excel repeats print titles across the whole sheet. Repeat only a single table's own headings,
         # not its introductory KPIs, and never put one table's labels above another table.
         if ps.fitToHeight == 0 and not ws.print_title_rows:
