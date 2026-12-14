@@ -689,3 +689,98 @@ def test_the_guidance_for_games_asks_for_an_idle_start_survived_and_a_player_tha
     assert "ne touche à rien au départ survit plusieurs secondes" in fr and "touches nothing at the start survives several seconds" in en
     assert "une couleur vive et opaque qui tranche sur le fond" in fr and "a bright, opaque colour that stands out" in en
     assert canvas_work.BUILD is workmod.NEW_PROJECT
+
+
+def _run_after_edits(project, monkeypatch, tmp_path, sequence, commands=None):
+    store, token, _ = project
+    replies = iter(sequence)
+    fake_runs(monkeypatch, lambda _: next(replies))
+    texts = []
+    for i, command in enumerate(commands or ["node --test"] * len(sequence)):
+        if i:
+            texts.append(call("project_edit", path="js/app.js",
+                              edits=[{"old": str(199 + i), "new": str(200 + i)}], message=f"Essai {i}"))
+        texts.append(call("project_run", command=command))
+    loop, msgs, model = loop_for(store, token, [*texts, "Bilan."], tmp_path, cfg_kw=RUNNER)
+    return loop.run(msgs), model
+
+
+def test_repaired_failure_does_not_count_against_a_later_revision(project, tmp_path, monkeypatch):
+    fail = {"exit_code": 1, "stdout": "not ok 1 - adds"}
+    ok = {"exit_code": 0, "stdout": "ok"}
+    run, _ = _run_after_edits(project, monkeypatch, tmp_path, [fail, fail, ok, fail, ok])
+    assert run.stop_reason == "answer"
+    assert len([s for s in run.steps if s.tool == "project_run"]) == 5
+
+
+def test_unrelated_success_never_resets_a_stalled_check(project, tmp_path, monkeypatch):
+    fail = {"exit_code": 1, "stdout": "not ok 1 - saves"}
+    run, _ = _run_after_edits(project, monkeypatch, tmp_path,
+                              [fail, fail, {"exit_code": 0, "stdout": "ok"}, fail],
+                              ["node --test", "node --test", "pwd", "node --test"])
+    assert run.stop_reason == "stuck"
+
+
+def test_failed_checks_with_identical_long_tail_can_still_make_progress(project, tmp_path, monkeypatch):
+    tail = "  at assert (app.js:10:2)\n" * 60 + "# fail 1"
+    failures = [{"exit_code": 1, "stdout": f"not ok 1 - {case}\n{tail}"} for case in ("add", "edit", "save")]
+    run, _ = _run_after_edits(project, monkeypatch, tmp_path, [*failures, {"exit_code": 0, "stdout": "ok"}])
+    assert run.stop_reason == "answer"
+
+
+def test_agent_gets_a_diagnostic_before_the_same_failure_stops_the_turn(project, tmp_path, monkeypatch):
+    fail = {"exit_code": 1, "stdout": "not ok 1 - adds"}
+    run, model = _run_after_edits(project, monkeypatch, tmp_path, [fail, fail, fail])
+    assert run.stop_reason == "stuck"
+    assert any("Inspect the failing assertion" in p for p in model.seen[:-1])
+
+
+def test_a_timeout_is_not_the_previous_assertion_failure(project, tmp_path, monkeypatch):
+    fail = {"exit_code": 1, "stdout": "running the test"}
+    run, _ = _run_after_edits(project, monkeypatch, tmp_path,
+                              [fail, fail, dict(fail, timed_out=True), {"exit_code": 0, "stdout": "ok"}])
+    assert run.stop_reason == "answer"
+
+
+def test_command_retries_require_a_matching_completed_run_and_same_directory():
+    errors = {}
+    call_args = {"command": "node --test", "directory": "frontend"}
+    receipt = {**call_args, "ok": False, "exit": 1, "complete": True, "error": "assertion failed"}
+    count = workmod.command_failure_count
+    assert count(errors, receipt, call_args) == 1
+    assert count(errors, receipt, dict(call_args, background=True)) == 0
+    assert count(errors, dict(receipt, complete=False), call_args) == 0
+    assert count(errors, dict(receipt, ok=True, unverified=True), call_args) == 0
+    other = dict(call_args, directory="backend")
+    assert count(errors, {**receipt, **other}, other) == 1
+    restored = json.loads(json.dumps(errors))
+    assert count(restored, receipt, call_args) == 2
+    assert count(restored, dict(receipt, ok=True, exit=0), call_args) == 0
+    assert count(restored, receipt, call_args) == 1
+    assert count(restored, {**receipt, **other}, other) == 2
+
+
+def test_a_user_correction_while_the_third_run_is_finishing_is_processed(project, tmp_path, monkeypatch):
+    store, token, _ = project
+    texts = []
+    for i in range(3):
+        texts += [call("project_edit", path="js/app.js", edits=[{"old": str(200 + i), "new": str(201 + i)}],
+                       message=f"Essai {i}"), call("project_run", command="node --test")]
+    loop, msgs, model = loop_for(store, token, [*texts, "Bien reçu."], tmp_path, cfg_kw=RUNNER)
+    loop.steer = "change-of-goal"
+    seen = []
+    def reply(_):
+        seen.append(1)
+        if len(seen) == 3:
+            assert workmod.STEER.deliver(loop.steer, {"id": "new-1", "text": "Garde la version de démonstration."})
+        return {"exit_code": 1, "stdout": "not ok 1 - saves"}
+    fake_runs(monkeypatch, reply)
+    run = loop.run(msgs)
+    assert len(seen) == 3 and run.stop_reason == "answer"
+    assert "Garde la version de démonstration." in model.seen[-1]
+
+
+def test_test_names_in_a_long_trace_ignore_timing_and_order():
+    first = workmod.failed_checks("not ok 1 - adds (0.32s)\nFAILED t.py::price", "")
+    assert first and first == workmod.failed_checks("FAILED t.py::price\nnot ok 3 - adds (2.24s)", "")
+    assert first != workmod.failed_checks("not ok 1 - adds (0.32s)\nFAILED t.py::discount", "")

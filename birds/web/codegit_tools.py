@@ -1045,6 +1045,8 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
         st["last_run"] = {"command": command, "complete": True, "ok": not failed, "exit": code, "head": head,
                           "timed_out": bool(got.get("timed_out")), "error": error,
                           **({"answer": answer} if answer else {})}  # fmt: skip
+        if failed and (checks := workmod.failed_checks(out, err)):
+            st["last_run"]["failed_checks"] = checks
         last.clear()
         last.update({"runner": {"remote": True}, "widget": terminal_card(command, got, [], "sh"),
                      "work": {"kind": "run", "ok": not failed, "exit": code}})  # fmt: skip

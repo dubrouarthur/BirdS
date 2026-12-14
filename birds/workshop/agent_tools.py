@@ -280,6 +280,8 @@ def atelier_tools(store, token: str, ws: Workspace, *, lang: str = "fr", on_comm
         error = (err[-700:] + "\n" + out[-800:]).strip() if failed else ""
         # The end gate can execute this receipt. Never substitute the shortened command shown on a card.
         check.update(complete=True, ok=not failed, exit=code, timed_out=bool(got.get("timed_out")), error=error)
+        if failed and (checks := workmod.failed_checks(out, err)):
+            check["failed_checks"] = checks
         if answer:
             check["answer"] = answer
         # "ok" describes the process. A write cannot verify the resulting revision, and replaying
