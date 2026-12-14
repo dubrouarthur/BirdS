@@ -138,8 +138,9 @@ async function exerciseStartup(browser){
   console.log("Office startup: CDN blocked or slow, retry, late or rejected onReady and no host OK");
 }
 async function exercise(browser,origin,host,width){
-  const {p,requests,errors}=await pane(browser,origin,host,width);
+  const {p,requests,errors,state}=await pane(browser,origin,host,width);
   const online=origin===hosted;
+  if(online && host==="Word")state.reply={json:{engine:"bird-shared",proposal:suggestion}};
   assert.equal(await p.isVisible("#modes"),online);
   if (width<=320) await p.tap("#read"); else await p.press("#read","Enter");
   await p.waitForSelector("#ask:enabled");
@@ -347,6 +348,7 @@ const actionReply=list=>({json:{engine:"qwen-code",actions:list,message:list.len
 async function exercisePlan(browser,host,width){
   const {p,requests,state,errors}=await pane(browser,hosted,host,width);
   state.reply=actionReply(actions[host]);
+  if(host==="PowerPoint")state.reply.json.engine="bird-shared";
   await p.click("#read");
   await p.fill("#proposal","Mon texte privé");
   await p.press("#rewrite-tab","ArrowRight");
@@ -511,6 +513,7 @@ async function planEdges(browser){
 
 async function testChat(browser,width){
   const {p,state,errors,requests}=await pane(browser,hosted,"Excel",width,"fr-FR","normal",true);
+  const engine=width===320?"bird-shared":"qwen-code";
   assert.equal(await p.evaluate(()=>window.reads),0);
   assert.equal(requests.length,0);
   await view(p,"chat-"+width);
@@ -520,7 +523,7 @@ async function testChat(browser,width){
   const instruction="Quel est le total ?";
   const message="La somme des deux dépenses est de 166,50 €.";
   await p.fill("#goal",instruction);
-  state.reply={json:{engine:"qwen-code",message,actions:[]}};
+  state.reply={json:{engine,message,actions:[]}};
   await p.press("#goal","Enter");
   await p.locator(".ec-reply").waitFor();
   assert.deepEqual(requests[0].body,{host:"excel",lang:"fr",instruction,
@@ -529,7 +532,7 @@ async function testChat(browser,width){
   assert.ok(await p.isHidden("#preview"));
   const followup="Ajoute le total en B4.";
   await p.fill("#goal",followup);
-  state.reply={json:{engine:"qwen-code",message:"Je propose une formule de somme dans la cellule B4.",actions:[actions.Excel[3]]}};
+  state.reply={json:{engine,message:"Je propose une formule de somme dans la cellule B4.",actions:[actions.Excel[3]]}};
   await p.click("#plan");
   await p.waitForSelector("#apply-plan:enabled");
   assert.deepEqual(requests[1].body.history,[{role:"user",content:instruction},{role:"assistant",content:message}]);

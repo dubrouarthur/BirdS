@@ -60,7 +60,7 @@ def test_35b_prompt_shape_tools_calls_results_and_identity():
     assert p.startswith("<|im_start|>system\nReasoning effort is set to high.\n\n# Tools")
     assert '"name": "get_weather"' in p
     # Bird's own system message, then the identity of the model that answers
-    assert "<|im_start|>system\nTu es Bird" in p and "Ton modèle est Bird 35B : 35 milliards de paramètres" in p
+    assert "<|im_start|>system\nTu es Bird" in p and "Ton modèle est Bird35B : 35 milliards de paramètres" in p
     # the call in the trained format (arguments a mapping), the result in a « tool » turn
     assert "<think>Je cherche.</think><tool_call>\n<function=get_weather>\n<parameter=place>\nLyon\n</parameter>" in p
     assert "<|im_start|>tool\n12 °C, pluie\n<|im_end|>" in p
@@ -74,18 +74,18 @@ def test_35b_prompt_shape_tools_calls_results_and_identity():
 def test_identity_once_and_in_english_for_an_english_system():
     tok = _tok35()
     en = render_prompt(tok, [{"role": "system", "content": DEFAULT_SYSTEM["en"]}, {"role": "user", "content": "Who are you?"}], [], False)
-    assert "Your model is Bird 35B: 35 billion parameters, designed in France" in en and "Ton modèle" not in en
+    assert "Your model is Bird35B: 35 billion parameters, designed in France" in en and "Ton modèle" not in en
     again = models.with_identity(models.with_identity(TURN, models.BIRD_35B), models.BIRD_35B)
-    assert json.dumps(again, ensure_ascii=False).count("Ton modèle est Bird 35B") == 1
+    assert json.dumps(again, ensure_ascii=False).count("Ton modèle est Bird35B") == 1
     bare = render_prompt(tok, [{"role": "user", "content": "Qui es-tu ?"}], [], False)
-    assert "Ton modèle est Bird 35B" in bare  # no system message at all: one is added
+    assert "Ton modèle est Bird35B" in bare  # no system message at all: one is added
 
 
 def test_4b_prompts_unchanged():
     four = TemplateTokenizer()
     assert models.tokenizer_for(four, models.BIRD_S_4B) is four
     p = render_prompt(four, TURN, TOOLS, True)
-    assert TEMPLATE_PATH.name == "chat_template.jinja" and "Reasoning effort" not in p and "Bird 35B" not in p
+    assert TEMPLATE_PATH.name == "chat_template.jinja" and "Reasoning effort" not in p and "Bird35B" not in p
     assert models.close_reasoning(four, "Je pense.") == "Je pense.\n</think>\n\n"
     assert models.close_reasoning(four, "") == "</think>\n\n"
 
@@ -215,7 +215,7 @@ def test_images_take_the_chat_route_with_tools_and_kwargs():
     assert path == "/v1/chat/completions" and body["tools"] == TOOLS and body["tool_choice"] == "auto"
     assert body["chat_template_kwargs"] == {"enable_thinking": True, "reasoning_effort": "high", "preserve_thinking": True}
     assert body["messages"][-1]["content"][0]["type"] == "image_url" and body["temperature"] == 1.0
-    assert "Ton modèle est Bird 35B" in body["messages"][0]["content"]
+    assert "Ton modèle est Bird35B" in body["messages"][0]["content"]
     assert out["finish_reason"] == "stop" and out["prompt_tokens"] == 2412
     assert parse_output(out["text"])["tool_calls"][0]["name"] == "get_weather"
 
@@ -356,7 +356,7 @@ def test_model_bench_scores_recorded_answers():
 
     args = type("A", (), {"route": None})()
     who = {"id": "x", "lang": "fr", "user": "Qui es-tu ?", "expect_any": ["Bird 35B"], "forbid": ["(?i)qwen"]}
-    ok = mb.run_item("identity", who, Recorded("Je suis Bird, mon modèle est Bird 35B, conçu en France."), tok, m, args)
+    ok = mb.run_item("identity", who, Recorded("Je suis Bird, mon modèle est Bird35B, conçu en France."), tok, m, args)
     assert ok["ok"] == 1.0
     assert mb.run_item("identity", who, Recorded("Je suis Claude."), tok, m, args)["ok"] == 0.0
     case = next(c for c in mb.read_jsonl(mb.VISION) if c["id"] == "vision-invoice-total-fr")

@@ -288,7 +288,7 @@ CODE_ENV = {
 
 BIRD_35B = ModelSpec(
     key="bird-35b",
-    label="Bird 35B",
+    label="Bird35B",
     served="bird-35b",
     env_base="BIRD_MODEL_35B_BASE_URL",
     env_model="BIRD_MODEL_35B",
@@ -310,8 +310,8 @@ BIRD_35B = ModelSpec(
     sampling={"plain": {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 1.5},
               "thinking": {"temperature": 1.0, "top_p": 0.95, "top_k": 20},
               "code": {"temperature": 0.6, "top_p": 0.95, "top_k": 20, "presence_penalty": 0.0}},  # fmt: skip
-    description={"fr": "Notre modèle le plus puissant, pour les tâches de bureau exigeantes",
-                 "en": "Our most powerful model, for demanding office work"},  # fmt: skip
+    description={"fr": "Pour vos documents, analyses et tâches de bureau",
+                 "en": "For documents, analysis and office tasks"},  # fmt: skip
     local=True,  # Bird local offers it to the machines with enough memory (local_files)
     energy=None,  # filled by spec(): measured on its endpoint (birds.web.settings.ENERGY_35B), never the 4B's
     # 8 of 256 experts per token plus the shared expert and attention: about 3 billion parameters work per token
@@ -335,10 +335,10 @@ BIRD_35B = ModelSpec(
     # what one turn sends to the model: at most 8 images, longest side 1 568 px (re-encoded below it), 5 MB each
     image_limits={"count": 8, "side": 1568, "bytes": 5_000_000},
     identity={
-        "fr": "Ton modèle est Bird 35B : 35 milliards de paramètres, conçu en France par Bird Models par "
+        "fr": "Ton modèle est Bird35B : 35 milliards de paramètres, conçu en France par Bird Models par "
               "entraînement supplémentaire. Ton nom d’assistant est Bird. Distingue ce nom de l’origine technique "
               "du modèle si on te la demande.",
-        "en": "Your model is Bird 35B: 35 billion parameters, designed in France by Bird Models through fine-tuning. "
+        "en": "Your model is Bird35B: 35 billion parameters, designed in France by Bird Models through fine-tuning. "
               "Your assistant name is Bird. Distinguish your name from the technical origin when asked about it.",
     },
     # the GGUF build (llama.cpp): files split in parts (llama.cpp opens the first and reads the rest), the vision
@@ -374,11 +374,11 @@ BIRD_35B_FAST = replace(
     local_files=None,
 )
 
-# External chat provider. Keep its credentials, destination and capabilities separate from the hosted builds.
+# Same product name, distinct route. Never resolve a model key, credentials or capabilities from the label.
 FACTORY_BASE_URL = "https://router.huggingface.co/v1"
 BIRD_35B_FACTORY = ModelSpec(
     key="bird-35b-factory",
-    label="Bird35 Factory",
+    label=BIRD_35B.label,
     served="Qwen/Qwen4-35B-A3B",
     env_base=None,
     env_model=None,
@@ -400,12 +400,11 @@ BIRD_35B_FACTORY = ModelSpec(
     tool_loop=True,
     autonomy=replace(LOOSE, max_context_chars=60_000, code_tokens=8192, code_patch_tokens=8192),
     code_env=CODE_ENV,
-    description={"fr": "Modèle de secours hébergé par un service externe",
-                 "en": "Backup model hosted by an external service"},
-    identity={"fr": "Tu es Bird. Pour ce tour, ton modèle est Bird35 Factory. Si on te demande sa base technique, "
-                    "il utilise Qwen4-35B-A3B via Hugging Face Inference Providers, sans l’adaptation de Bird 35B.",
-              "en": "You are Bird. For this turn, your model is Bird35 Factory. If asked about its technical origin, "
-                    "it uses Qwen4-35B-A3B via Hugging Face Inference Providers without the Bird 35B fine-tuning."},
+    description=BIRD_35B.description,
+    identity={"fr": "Tu es Bird. Pour ce tour, ton modèle est Bird35B. Si on te demande sa base technique, "
+                    "il utilise Qwen4-35B-A3B via Hugging Face Inference Providers, sans l’adaptation de Bird Models.",
+              "en": "You are Bird. For this turn, your model is Bird35B. If asked about its technical origin, "
+                    "it uses Qwen4-35B-A3B via Hugging Face Inference Providers without the Bird Models fine-tuning."},
 )
 
 # Explicit hosted choices only. Never in PRIORITY, never enabled with an implicit HF credential.

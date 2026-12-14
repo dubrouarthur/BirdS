@@ -142,8 +142,8 @@ def test_home_keeps_the_energy_philosophy_beside_models(page, href, anchor, lang
     assert "<figcaption>" in hero
     cta = re.search(r'<div class="cta-row">.*?</div>', hero, re.S).group(0)
     assert "data-try" in cta and f'<a href="{href}">' in key
-    # The only figures in the hero are the two model names and parameter counts.
-    assert re.findall(r"\d+B?", words(hero.replace(home_svg, ""))) == ["35", "4", "35", "35B", "4", "4B"]
+    # Only the two names, total parameter counts, and the 35B active count belong here.
+    assert re.findall(r"\d+B?", words(hero.replace(home_svg, ""))) == ["35B", "4B", "35B", "35", "3", "4B", "4"]
     # the replayed exchange that the hero used to hold, right after it
     demo = re.search(r"<section class=\"section demo-home\".*?</section>", main, re.S).group(0)
     assert sections[1].startswith('<section class="section demo-home"') and "data-scene" in demo

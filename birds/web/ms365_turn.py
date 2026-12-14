@@ -1,4 +1,4 @@
-"""One isolated Qwen Code turn. The caller authenticates and checks the Atelier/Office gates and quota.
+"""A shared model call or an isolated Qwen Code turn. The caller verifies Office access and quota.
 
 Chat may include six recent messages and one explicit selection (100 Excel cells or a short text excerpt).
 No automatic document reads, account data, repository, stored conversations or connectors.
@@ -23,7 +23,7 @@ from birds.harness.lang import first_lang
 from birds.workshop import engine, relay, store
 from birds.workshop.workspace import WorkspaceError, manager_connect
 
-from . import atelier_plan, atelier_turn, ms365_plan, office_turn
+from . import atelier_plan, atelier_turn, ms365_plan, office_turn, workspace_access
 from .ms365_api import _line
 
 _HOSTS = ("word", "powerpoint", "excel")
@@ -123,10 +123,10 @@ def _result(active, cancel, deadline):
         raise Unavailable("limited" if result.reason in {"busy", "quota"} else "unavailable")
     if failed_calculations or result.denied or active.mapper.st.get("calls") or (plan and plan.open):
         raise Unavailable()
-    return result.answer
+    return result
 
 
-def propose(*, settings, state, owner, host, selection, instruction, lang, cancel) -> str:
+def propose(*, settings, state, owner, host, selection, instruction, lang, cancel, grant=None, meter=None) -> str:
     if not _line(selection, host):
         raise Unavailable("invalid")
     answer = _run(
@@ -138,13 +138,15 @@ def propose(*, settings, state, owner, host, selection, instruction, lang, cance
         lang=lang,
         cancel=cancel,
         selection=selection,
+        grant=grant,
+        meter=meter,
     )
     if not _line(answer, host) or _MARKUP.search(answer):
         raise Unavailable("invalid")
     return answer
 
 
-def plan(*, settings, state, owner, host, instruction, lang, cancel) -> list[dict]:
+def plan(*, settings, state, owner, host, instruction, lang, cancel, grant=None, meter=None) -> list[dict]:
     """Plan a set of native actions without granting access to the open document."""
     answer = _run(
         settings=settings,
@@ -155,6 +157,8 @@ def plan(*, settings, state, owner, host, instruction, lang, cancel) -> list[dic
         lang=lang,
         cancel=cancel,
         selection=None,
+        grant=grant,
+        meter=meter,
     )
     try:
         actions = ms365_plan.parse(answer, host)
@@ -392,7 +396,8 @@ def _powerpoint_reply(reply, instruction, lang):
     return {"actions": [], "message": message}
 
 
-def chat(*, settings, state, owner, host, instruction, lang, cancel, history=None, selection=None) -> dict:
+def chat(*, settings, state, owner, host, instruction, lang, cancel, history=None, selection=None,
+         grant=None, meter=None) -> dict:
     """The HTTP boundary validates the complete transcript and optional range before charging."""
     if selection is not None:
         if host == "excel" and not isinstance(selection, dict):
@@ -409,6 +414,8 @@ def chat(*, settings, state, owner, host, instruction, lang, cancel, history=Non
         cancel=cancel,
         selection=selection,
         history=history or [],
+        grant=grant,
+        meter=meter,
     )
     try:
         reply = json.loads(answer, object_pairs_hook=ms365_plan._object, parse_constant=ms365_plan._nonfinite)
@@ -474,7 +481,61 @@ def _chat_prompt(host, lang):
     )
 
 
-def _run(*, settings, state, owner, host, selection, instruction, lang, cancel, history=None) -> str:
+def _prompt(host, instruction, lang, history, selection):
+    payload = {"host": host, "instruction": instruction}
+    if history is not None:
+        system = _chat_prompt(host, lang)
+        payload["history"] = history
+        if selection is not None:
+            payload["selection"] = selection
+            if host == "excel" and (summary := _displayed_sum(selection)):
+                payload["displayed_values_summary"] = summary
+                system += (
+                    " Bird computed displayed_values_summary from the entire attached column of displayed "
+                    "values. For its total use this exact sum directly, without calling calculate. "
+                    "For a different calculation, use plain numbers and operators without currency symbols."
+                )
+    elif selection is None:
+        system = ms365_plan.prompt(host, lang)
+    else:
+        system = _SYSTEM
+        payload["selection"] = selection
+    prompt = json.dumps(payload, ensure_ascii=False)
+    return system, prompt
+
+
+def _shared(gateway, token, system, prompt, meter):
+    """One bounded request through the admitted relay, with no tool channel or runner."""
+    system = system.replace("Use calculate only for arithmetic. ", "")
+    messages = [{"role": "system", "content": system + " No tools are available. Never claim to run a tool."},
+                {"role": "user", "content": guard.defang(prompt)}]
+    request = {"model": gateway.cfg.alias, "messages": messages, "max_tokens": 4096,
+               "temperature": 0.1, "stream": False}
+    reply = gateway.complete("Bearer " + token, json.dumps(request, ensure_ascii=False).encode())
+    if reply.status != 200:
+        raise Unavailable("limited" if reply.status == 429 else "unavailable")
+    choices = (reply.body or {}).get("choices")
+    if not isinstance(choices, list) or len(choices) != 1 or choices[0].get("finish_reason") != "stop":
+        raise Unavailable("invalid")
+    msg = choices[0].get("message") or {}
+    text = msg.get("content")
+    if (msg.get("role") != "assistant" or msg.get("tool_calls") or msg.get("function_call")
+            or not isinstance(text, str) or not text.strip() or token in text or guard.redact(text) != text):
+        raise Unavailable("invalid")
+    if meter:
+        # The relay replaces the upstream model name with its public alias.
+        # Its fixed deployment profile is the actual rate key, never the alias or a pane field.
+        usage = reply.body.get("usage")
+        usage = usage if isinstance(usage, dict) else {}
+        detail = usage.get("prompt_tokens_details")
+        meter.observe({"type": "usage", "model_id": gateway.cfg.profile, "tokens_kind": "counted",
+                       "prompt_tokens": usage.get("prompt_tokens"), "completion_tokens": usage.get("completion_tokens"),
+                       "cached_tokens": detail.get("cached_tokens") if isinstance(detail, dict) else None})
+    return text
+
+
+def _run(*, settings, state, owner, host, selection, instruction, lang, cancel, history=None, grant=None,
+         meter=None) -> str:
     """A cooperative 100 s deadline including VM startup. HTTP also bounds any stalled transport."""
     mode = office_turn.MODE
     limits = modes.budget(mode)
@@ -502,8 +563,20 @@ def _run(*, settings, state, owner, host, selection, instruction, lang, cancel, 
             raise Unavailable()
         # A local factual reply only after account, route and profile checks. Never intercept edits.
         if history is not None and selection is None and (profile := models.REGISTRY.get(gateway.cfg.profile)):
-            if identity := brandguard.direct_identity(instruction, profile.label):
+            if identity := brandguard.direct_identity(instruction, profile):
                 return json.dumps({"message": identity, "actions": []})
+        system, prompt = _prompt(host, instruction, lang, history, selection)
+        if grant is None:
+            account_id = relay.account_key(secret, owner)
+            token = relay.mint(gateway.cfg.key, machine=relay.machine_key("office-shared-" + account_id),
+                               account=account_id, turn=turn, mode=mode, ttl_s=deadline - time.monotonic())
+            _check(cancel, deadline)
+            answer = _shared(gateway, token, system, prompt, meter)
+            _check(cancel, deadline)
+            return answer
+        if (not isinstance(grant, workspace_access.Grant) or grant.uid != account
+                or not workspace_access.private_eligible(grant.plan_id)):
+            raise Unavailable()
         manager = atelier_turn.manager_for(settings)
         if not manager:
             raise Unavailable()
@@ -572,33 +645,23 @@ def _run(*, settings, state, owner, host, selection, instruction, lang, cancel, 
             # output token. EngineTurn still applies the installation's lower cap.
             win=getattr(gateway.cfg.upstream, "context", None) or 16384,
         )
-        payload = {"host": host, "instruction": instruction}
-        if history is not None:
-            system = _chat_prompt(host, lang)
-            payload["history"] = history
-            if selection is not None:
-                payload["selection"] = selection
-                if host == "excel" and (summary := _displayed_sum(selection)):
-                    payload["displayed_values_summary"] = summary
-                    system += (
-                        " Bird computed displayed_values_summary from the entire attached column of displayed "
-                        "values. For its total use this exact sum directly, without calling calculate. "
-                        "For a different calculation, use plain numbers and operators without currency symbols."
-                    )
-        elif selection is None:
-            system = ms365_plan.prompt(host, lang)
-        else:
-            system = _SYSTEM
-            payload["selection"] = selection
-        prompt = json.dumps(payload, ensure_ascii=False)
         with manager.heartbeat(owner, project):
             _check(cancel, deadline)
             active.start(
                 guard.defang(prompt), system_prompt=system, voice_settings=_settings(url, mcp_token, active.win)
             )
-            answer = _result(active, cancel, deadline)
+            result = _result(active, cancel, deadline)
+            answer = result.answer
         if token in answer or mcp_token in answer or guard.redact(answer) != answer:
             raise Unavailable("invalid")
+        if meter:
+            # EngineTurn.finish already read the cumulative relay receipt. Never add CLI estimates,
+            # individual generations or a second counter read to that total.
+            usage = result.usage
+            counted = not usage.get("source") and usage.get("requests") and usage.get("prompt") and usage.get("completion")
+            meter.observe({"type": "usage", "model_id": gateway.cfg.profile,
+                           "tokens_kind": "counted" if counted else "unknown", "prompt_tokens": usage.get("prompt"),
+                           "completion_tokens": usage.get("completion"), "cached_tokens": usage.get("cached")})
     except Unavailable:
         raise
     except WorkspaceError as exc:

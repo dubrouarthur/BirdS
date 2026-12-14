@@ -39,7 +39,9 @@ def office(monkeypatch):
     state.account_of = Mock(return_value=USER)
     state.quota_clock = Mock(return_value=1024)
     state.accounts.policy = Mock(return_value=True)
-    state.accounts.charge = Mock(return_value=({}, None))
+    # These legacy pane tests exercise the private Qwen Code contract.
+    # test_ms365_subscription exercises real server plan snapshots and downgrades.
+    state.accounts.charge = Mock(return_value=(SimpleNamespace(plan=SimpleNamespace(id="plus")), None))
     state.accounts.adjust = Mock()
     runner = Mock(return_value="Budget de 40 €")
     ready = Mock(return_value=None)

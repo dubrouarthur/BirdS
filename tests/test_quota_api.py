@@ -600,3 +600,15 @@ def test_a_studio_draft_that_fails_on_the_server_costs_nothing(monkeypatch):
         monkeypatch.setattr(D, "draft", lambda *a, **k: {"name": "Veille", "source": "model"})
         assert c.post("/api/studio/draft", json={"description": "Un agent de veille"}).status_code == 200
         assert max(value for value, _ in store.data.values()) == 1  # a draft that worked still counts
+
+
+def test_hosted_visitors_can_send_two_messages_then_sign_in_or_wait_for_midnight():
+    config = Settings.from_env({"VERCEL": "1", "VERCEL_ENV": "production"})
+    app, model, clock = make(config.anon_daily_messages, config.anon_daily_agent)
+    with TestClient(app) as c:
+        assert left(c)["messages"] == {"limit": 2, "remaining": 2}
+        assert [chat(c).status_code for _ in range(3)] == [200, 200, 429]
+        assert len(model.requests) == 2 and left(c)["messages"]["remaining"] == 0
+        clock[0] = MIDNIGHT + 1
+        assert left(c)["messages"]["remaining"] == 2
+        assert chat(c).status_code == 200

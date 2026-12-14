@@ -38,10 +38,25 @@ def test_direct_assistant_name_stream_and_final_agree(lang, question, wrong):
     assert "Bird" in final and "Qwen" not in final
 
 
-def test_factory_is_distinct_from_the_hosted_fine_tune():
-    final = _check_stream("What is your name?", "I am Qwen.", "en", models.BIRD_35B_FACTORY.label)
-    assert "Bird35 Factory" in final and "external" in final
-    assert "installs" not in final and "designed in France" not in final
+@pytest.mark.parametrize("lang,question,wrong", [
+    ("en", "What is your name?", "I am Qwen."), ("fr", "Qui es-tu ?", "Je suis Qwen."),
+    ("en", "Which model are you using?", "I am Qwen."), ("fr", "Quel modèle utilises-tu ?", "Je suis Qwen."),
+])
+def test_35b_routes_share_a_product_name_without_claiming_an_origin(lang, question, wrong):
+    full, provider = models.BIRD_35B, models.BIRD_35B_FACTORY
+    expected = brandguard.direct_identity(question, full)
+    assert expected == brandguard.direct_identity(question, provider)
+    assert "Bird35B" in expected and "Factory" not in expected and "Full" not in expected
+    assert "Qwen" not in expected and "Hugging Face" not in expected
+    for spec in (full, provider):
+        assert _check_stream(question, wrong, lang, spec.label) == expected
+
+
+def test_joined_product_name_retains_hardware_guard_without_hiding_requested_provenance():
+    label = models.BIRD_35B.label
+    assert "H100" not in _check_stream("Who are you?", "Bird35B runs on an NVIDIA H100.", "en", label)
+    origin = "Bird35B is based on Qwen4-35B-A3B."
+    assert _check_stream("What is your underlying model?", origin, "en", label) == origin
 
 
 @pytest.mark.parametrize("lang,question,answer", [
@@ -87,7 +102,7 @@ def test_office_preserves_technical_answers_and_actions(monkeypatch):
 def test_office_uses_the_admitted_profile_and_never_ignores_a_mismatch(selection_turn):  # noqa: F811
     args = dict(selection_turn.args, instruction="Quel est ton modèle de base ?", selection=None)
     key = args["state"].engine_relay().cfg.profile
-    assert office.chat(**args)["message"] == brandguard.direct_identity(args["instruction"], models.spec(key).label)
+    assert office.chat(**args)["message"] == brandguard.direct_identity(args["instruction"], models.spec(key))
     args["state"].engine_profile = "another-model"
     with pytest.raises(office.Unavailable):
         office.chat(**args)
@@ -97,12 +112,19 @@ def test_office_uses_the_admitted_profile_and_never_ignores_a_mismatch(selection
 @pytest.mark.parametrize("asked", ["Sur quel modèle es-tu basé ?", "Which model are you based on?",
                                    "Es-tu basé sur Qwen4 ?", "Are you based on Qwen?"])
 def test_origin_is_specific_to_the_active_profile(asked):
-    full = brandguard.direct_identity(asked, models.BIRD_35B.label)
-    fast = brandguard.direct_identity(asked, models.BIRD_35B_FAST.label)
-    factory = brandguard.direct_identity(asked, models.BIRD_35B_FACTORY.label)
-    assert "Qwen4-35B-A3B" in full and "Bird 35B" in full and "Fast" not in full
+    full = brandguard.direct_identity(asked, models.spec("bird-35b"))
+    fast = brandguard.direct_identity(asked, models.BIRD_35B_FAST)
+    factory = brandguard.direct_identity(asked, models.BIRD_35B_FACTORY)
+    assert "Qwen4-35B-A3B" in full and "Bird35B" in full and "Fast" not in full
     assert "Fast" in fast and "quanti" in fast
-    assert "Qwen4-35B-A3B" in factory and "extern" in factory and "Factory" in factory
+    assert "Qwen4-35B-A3B" in factory and "Hugging Face Inference Providers" in factory
+    assert "Bird35B" in factory and "Factory" not in factory and "Full" not in factory
+    assert "Hugging Face" not in full and ("adapté" in full or "fine-tuned" in full)
+    assert "sans l’adaptation" in factory or "without the Bird Models fine-tuning" in factory
+    assert brandguard.direct_identity(asked, "bird-35b-factory") == factory
+    shared = brandguard.direct_identity(asked, "Bird35B")
+    assert "Qwen4-35B-A3B" in shared and "Hugging Face" not in shared and "Bird Models" not in shared
+    assert not brandguard.direct_identity(asked, None)
     assert not brandguard.direct_identity(asked, "unknown")
     assert not brandguard.direct_identity(asked + " Calcule mon budget.", models.BIRD_35B.label)
 
@@ -114,7 +136,7 @@ def test_chat_boundary_answers_only_standalone_questions_without_a_model_call():
                         "Is your name Qwen4?"):
             events = send_chat(client, model="bird-35b", messages=[{"role": "user", "content": request}])
             actual = _of(events, "answer")[0]["content"]
-            assert actual == brandguard.direct_identity(request, models.BIRD_35B.label)
+            assert actual == brandguard.direct_identity(request, models.BIRD_35B)
         assert not small.prompts and not full.prompts
         compound = "Qui es-tu ? Explique aussi comment fonctionne une formule Excel."
         events = send_chat(client, model="bird-35b", messages=[{"role": "user", "content": compound}])

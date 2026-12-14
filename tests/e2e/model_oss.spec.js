@@ -94,10 +94,13 @@ async function check(browser, lang, width, colorScheme, target) {
     const picker = page.locator("#md-button"), menu = page.locator("#model-menu"), input = page.locator("#composer-input");
     await picker.waitFor();
     assert.equal(await picker.getAttribute("data-model"), bird);
-    if (phone) assert.equal(await picker.locator(".md-pill-short").innerText(), "Full");
+    if (phone) assert.equal(await picker.locator(".md-pill-short").innerText(), "Bird35B");
     await input.fill(prompt);
     await open(picker);
     await menu.waitFor();
+    assert.equal(await menu.locator('[role="menuitemradio"][data-model^="bird-35b"]').count(), 1);
+    assert.match(await menu.innerText(), /Bird35B/);
+    assert.doesNotMatch(await menu.innerText(), /Bird (?:Factory|Full)/);
     const item = menu.locator('[role="menuitemradio"][data-model="' + id + '"]');
     assert.equal(await item.getAttribute("aria-checked"), "false");
     const hint = item.locator(".rf-opt-hint");
@@ -192,7 +195,7 @@ async function check(browser, lang, width, colorScheme, target) {
       await shot("changed");
       await open(menu.locator(".md-opt"));
       await menu.waitFor({ state: "hidden" });
-      if (phone) assert.equal(await picker.locator(".md-pill-short").innerText(), "Factory");
+      if (phone) assert.equal(await picker.locator(".md-pill-short").innerText(), "Bird35B");
       await open(page.locator("#btn-send"));
       await page.locator("#conversation:not(.is-busy) .turn-bird .md").nth(1).waitFor();
       assert.equal(sent.length, 3);

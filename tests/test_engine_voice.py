@@ -50,7 +50,7 @@ def test_prompt_carries_bird_identity_method_and_report_word_for_word(lang):
     assert text.startswith(DEFAULT_SYSTEM[lang])
     assert voice.identity(lang) in text
     assert agentfirst.REPORT[lang].strip() in text
-    assert ("Bird 35B" in text) and ("conçu en France" in text if lang == "fr" else "designed in France" in text)
+    assert ("Bird35B" in text) and ("conçu en France" in text if lang == "fr" else "designed in France" in text)
     assert ("Rapprocher les besoins de l'énergie disponible" if lang == "fr"
             else "Bringing needs closer to available energy") in text  # fmt: skip
 

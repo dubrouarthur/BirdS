@@ -21,6 +21,8 @@ import {
   pickerRows,
   pickerShown,
   receiptModel,
+  publicLabel,
+  publicModels,
 } from "../../birds/web/static/model-picker-data.js";
 
 const month = { month: "2026-12", percent: 42, simulation: true, version: 2 };
@@ -42,7 +44,7 @@ test("Cloud shows the monthly percentage, including zero and the limit, without 
   }
   assert.equal(cloudUsage({ cloud_usage: { ...month, month: "2026-13" } }), null);
   assert.equal(cloudUsage({ cloud_usage: { ...month, version: "2\r\n" } }).version, null);
-  const h = cloud({ ...full, rate: { input_micros: 300000 }, intensity: "higher" }, { ...factory, intensity: "high" });
+  const h = cloud({ ...full, rate: { input_micros: 300000 }, intensity: "higher" }, { ...factory, id: "qwen3-vl", label: "Qwen3 VL", intensity: "high" });
   assert.equal(pickerRows(h, "server", "fr")[0].intensity, "Consommation plus rapide");
   assert.equal(pickerRows(h, "server", "en")[1].intensity, "High usage");
   assert.doesNotMatch(JSON.stringify(pickerRows(h, "server")), /micros|price|€/);
@@ -58,7 +60,7 @@ test("a single Cloud choice stays visible and a withdrawn model requires a fresh
   assert.equal(factoryRoute(factory.id, h, "server"), factory.id);
   assert.equal(modelForRequest(factory.id, h, "server"), undefined);
   assert.equal(modelForRequest("", cloud(full), "server"), full.id);
-  assert.equal(modelForRequest(factory.id, cloud(full, factory), "server"), factory.id);
+  assert.equal(modelForRequest(factory.id, cloud(full, factory), "server"), undefined);
   const a = cloudOffer("", h, "server");
   assert.equal(a.version, 2);
   for (const mode of ["demo", "local", "user"]) assert.equal(cloudOffer("", h, mode), null);
@@ -66,7 +68,7 @@ test("a single Cloud choice stays visible and a withdrawn model requires a fresh
   assert.notEqual(cloudOffer("", { ...h, cloud_usage: { ...month, version: 3 } }, "server").key, a.key);
   assert.notEqual(cloudOffer("", cloud(full), "server").key, a.key);
   for (const { id, label } of [full, factory]) {
-    assert.equal(receiptModel({ model_id: id, model_label: label, model: "private-name" }), label);
+    assert.equal(receiptModel({ model_id: id, model_label: label, model: "private-name" }), "Bird35B");
   }
 });
 
@@ -85,11 +87,39 @@ test("none of the explicit models can take over, even as the only available opti
   }
 });
 
-test("receipts show only Factory's public name for that turn, including saved turns", () => {
+test("one Bird35B choice follows the available preferred route without changing consent or accounting", () => {
+  const hf = { ...factory, default: true, energy: { wh_per_1k_out: 4 } };
+  const endpoint = { ...full, default: false, energy: { wh_per_1k_out: 8 } };
+  for (const [first, second, selected] of [
+    [factory, full, full], [endpoint, hf, hf],
+    [{ ...hf, available: false }, endpoint, endpoint],
+    [{ ...full, available: false }, factory, factory],
+    [hf, hf, hf],
+  ]) {
+    const h = cloud(first, second);
+    assert.deepEqual(publicModels(h), [{ ...selected, label: "Bird35B" }]);
+    assert.deepEqual(pickerRows(h, "server").map(row => row.label), ["Bird35B"]);
+    assert.equal(effectiveModel("", h, "server"), selected.id);
+    assert.equal(modelForRequest("", h, "server"), selected.id);
+    assert.equal(factoryRoute("", h, "server"), selected.id === factory.id ? factory.id : "");
+    assert.notEqual(selected.label, "Bird35B");
+  }
+  assert.notEqual(cloudOffer("", cloud(hf), "server").key, cloudOffer("", cloud(full), "server").key);
+  assert.equal(effectiveModel(factory.id, cloud(full, factory), "server"), "");
+  assert.equal(factoryRoute(factory.id, cloud(full, factory), "server"), "");
+  assert.equal(publicLabel("Bird 35B Fast"), "Bird 35B Fast");
+});
+
+test("saved receipts use the product name for either route, never private provider metadata", () => {
+  for (const model_label of ["Bird35B", "Bird 35B", "Bird Full", "Bird Factory", "Bird 35 factory", "Bird35 Factory"]) {
+    assert.equal(receiptModel({ model_label }), "Bird35B");
+    assert.equal(publicLabel(model_label), "Bird35B");
+    assert.equal(receiptModel({ model_label, model_id: "unrelated" }), "");
+  }
   const old = { model_label: "Bird35 Factory", model: "Qwen/Qwen4-35B-A3B" };
-  assert.equal(receiptModel(old), "Bird 35 factory");
-  assert.equal(receiptModel({ ...old, model_id: "bird-35b-factory", model_label: "internal" }), "Bird 35 factory");
-  assert.equal(receiptModel({ ...old, model_id: "bird-35b" }), "");
+  assert.equal(receiptModel(old), "Bird35B");
+  assert.equal(receiptModel({ ...old, model_id: "bird-35b-factory", model_label: "internal" }), "Bird35B");
+  assert.equal(receiptModel({ ...old, model_id: "bird-35b" }), "Bird35B");
   assert.equal(receiptModel({ model: old.model }), "");
   assert.equal(receiptModel({ model_label: "Bird35 Factory · " + old.model }), "");
   assert.equal(receiptModel(null), "");
@@ -182,7 +212,7 @@ test("unexpected shapes are left out (an id that is not a slug, no label)", () =
 
 test("the selector uses the catalog label or its fallback", () => {
   const h = health(big(true));
-  assert.equal(labelOf("bird-35b", h), "Bird 35B");
+  assert.equal(labelOf("bird-35b", h), "Bird35B");
   assert.equal(labelOf("nope", h, "Bird S 4B"), "Bird S 4B");
 });
 

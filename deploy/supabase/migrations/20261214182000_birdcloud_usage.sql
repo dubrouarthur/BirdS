@@ -18,6 +18,7 @@ create table if not exists bird.cloud_usage (
   primary key (uid, ref)
 );
 create index if not exists cloud_usage_month on bird.cloud_usage(started_at);
+create index if not exists cloud_usage_member_month on bird.cloud_usage(uid, started_at);
 alter table bird.cloud_usage enable row level security;
 revoke all on bird.cloud_usage from public, anon, authenticated, service_role;
 
@@ -44,6 +45,8 @@ declare
   plan_key text;
   allocation numeric;
   spent numeric;
+  partial_usage boolean;
+  requested uuid[];
   old bird.cloud_usage;
   totals jsonb;
 begin
@@ -51,6 +54,49 @@ begin
   if p ? 'uid' then
     owner_id := (p->>'uid')::uuid;
     if owner_id is null then return invalid; end if;
+  end if;
+  if op = 'members' then
+    -- One bounded read per admin page. Bind the allowance and receipts in the same
+    -- snapshot, and never send a member's activity in a different member's row.
+    if p - 'uids' <> '{}'::jsonb or jsonb_typeof(p->'uids') is distinct from 'array' then return invalid; end if;
+    if jsonb_array_length(p->'uids') not between 1 and 50 then return invalid; end if;
+    select array_agg(distinct value::uuid) into requested from jsonb_array_elements_text(p->'uids');
+    if array_position(requested,null) is not null or cardinality(requested) <> jsonb_array_length(p->'uids')
+      then return invalid; end if;
+    with book as (
+      select published, plans from bird.cloud_prices order by version desc limit 1
+    ), members as (
+      select m.user_id, m.plan_id, (item->>'credit_cents')::bigint * 10000 as included
+        from bird.member_plan_ids m join book b on b.published
+        cross join lateral jsonb_array_elements(b.plans) item
+        where m.user_id=any(requested) and item->>'id'=m.plan_id
+    ), costs as (
+      select uid, model_id,
+        count(amount_picos) filter (where image_unknown=0) as measured,
+        count(*) filter (where amount_picos is null or image_unknown>0) as missing,
+        sum(images) as outputs, sum(image_unknown) as unknowns, sum(image_amount_micros) as image_amount,
+        coalesce(sum(prompt_tokens),0) as prompts, coalesce(sum(completion_tokens),0) as completions,
+        sum(coalesce(amount_picos,0)+image_amount_micros::numeric*1000000) as picos
+      from bird.cloud_usage where uid = any(requested)
+        and started_at >= month_start and started_at < (month_start at time zone 'UTC' + interval '1 month') at time zone 'UTC'
+      group by uid, model_id
+    ), balances as (
+      select m.user_id, m.plan_id, m.included, coalesce(ceil(sum(c.picos)/1000000),0) as used,
+        coalesce(bool_or(c.missing>0),false) as partial,
+        case when cardinality(requested)=1 then jsonb_build_object(
+          'images',coalesce(sum(c.outputs),0),'image_unknown',coalesce(sum(c.unknowns),0),
+          'image_amount_micros',coalesce(sum(c.image_amount),0),
+          'models',coalesce(jsonb_agg(jsonb_build_object('id',c.model_id,'measured',c.measured,'incomplete',c.missing,
+            'prompt_tokens',c.prompts,'completion_tokens',c.completions,'amount_micros',round(c.picos/1000000))
+            order by c.model_id) filter (where c.model_id is not null),'[]'::jsonb))
+        else '{}'::jsonb end as breakdown
+      from members m left join costs c on c.uid=m.user_id group by m.user_id, m.plan_id, m.included
+    )
+    select coalesce(jsonb_object_agg(user_id,jsonb_build_object(
+      'month',to_char(month_start at time zone 'UTC','YYYY-MM'),'plan_id',plan_id,'included_micros',included,
+      'amount_micros',used,'remaining_micros',greatest(0,included-used),'incomplete',partial) || breakdown),'{}'::jsonb)
+      into totals from balances;
+    return jsonb_build_object('ok',true,'members',totals);
   end if;
   if op = 'offer' then
     -- Server-only read. An unknown, unassigned custom plan never defaults to a paid package.
@@ -62,11 +108,13 @@ begin
         from jsonb_array_elements(price.plans) as item where item->>'id'=plan_key;
     end if;
     if allocation is null then return '{"ok":true,"offer":null}'; end if;
-    select coalesce(sum(coalesce(amount_picos,0)+image_amount_micros::numeric*1000000),0) into spent from bird.cloud_usage where uid = owner_id
+    select coalesce(sum(coalesce(amount_picos,0)+image_amount_micros::numeric*1000000),0),
+           coalesce(bool_or(amount_picos is null or image_unknown > 0), false) into spent, partial_usage
+      from bird.cloud_usage where uid = owner_id
       and started_at >= month_start and started_at < (month_start at time zone 'UTC' + interval '1 month') at time zone 'UTC';
     return jsonb_build_object('ok',true,'offer',jsonb_build_object(
       'plan_id',plan_key,'month',to_char(month_start at time zone 'UTC','YYYY-MM'),
-      'pricing',to_jsonb(price)-array['changed_at','input_micros','output_micros'],
+      'incomplete',partial_usage, 'pricing',to_jsonb(price)-array['changed_at','input_micros','output_micros'],
       'remaining_micros',floor(greatest(0,allocation-spent)/1000000),
       'included_micros',floor(allocation/1000000)));
   end if;

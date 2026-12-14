@@ -33,6 +33,15 @@ FACTORY = models.BIRD_35B_FACTORY.key
 EXPLICIT_KEYS = models.EXPLICIT_KEYS
 
 
+def public_routes(rows: list[dict]) -> list[dict]:
+    """One Bird35B choice. Retain the selected backend ID for capabilities and transfer checks."""
+    keys = (models.BIRD_35B.key, FACTORY)
+    selected = max((row for row in rows if row["id"] in keys),
+                   key=lambda row: (row["default"], row["available"], row["reason"] == "down",
+                                    row["id"] != FACTORY), default=None)
+    return [row for row in rows if row["id"] not in keys or row is selected]
+
+
 class _ProviderStatus(models.Status):
     """The external router has no per-replica health probe. Only live turns can report an outage."""
 

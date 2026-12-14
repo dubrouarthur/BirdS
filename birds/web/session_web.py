@@ -71,12 +71,18 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
     def not_found() -> HTTPException:
         return HTTPException(404, {"code": "not_found", "message": "not found"})
 
-    def can_manage_web(request, st, token, ident, is_owner, env):
-        from . import atelier_turn
+    def private_workspace(request, ident, is_owner):
+        from . import atelier_turn, workspace_access
 
-        return (public_web.enabled() and ident.user_id and route.allowed(SWITCH, owner=is_owner)
-                and getattr(app.state, "bird_local", None) is None and env.kind == "dedicated"
-                and st.owner(token) == "user:" + ident.user_id and atelier_turn.bind(request, settings) is not None)
+        if (not ident.user_id or getattr(app.state, "bird_local", None) is not None
+                or not route.allowed(SWITCH, owner=is_owner) or not atelier_turn.allowed(admin=is_owner)):
+            return None
+        grant = workspace_access.for_panel(request, ident.user_id)
+        return atelier_turn.bind(request, settings, grant=grant)
+
+    def can_manage_web(capability, st, token, ident, env):
+        return (capability is not None and public_web.enabled() and env.kind == "dedicated"
+                and st.owner(token) == "user:" + ident.user_id)
 
     @app.post("/api/session/public-web")
     def set_public_web(body: PublicWebBody, request: Request) -> dict:
@@ -86,7 +92,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
         ident = identity_of(request)
         is_owner = bool(ident.email and str(ident.email).lower() in owners)
         st = store if store is not None else getattr(app.state, "code_projects", None)
-        if not st or not ident.user_id or not route.allowed("BIRD_ATELIER", owner=is_owner):
+        if not st or not (capability := private_workspace(request, ident, is_owner)):
             raise not_found()
         try:
             policy = public_web.validate(body.mode, body.hosts)
@@ -98,7 +104,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
                 meta = st.meta(body.project)
                 env = model.from_meta(meta.get("env"), "atelier") if route.allowed("BIRD_ENVIRONMENTS", owner=is_owner) \
                     else model.BUILTINS["atelier"]
-                if not can_manage_web(request, st, body.project, ident, is_owner, env):
+                if not can_manage_web(capability, st, body.project, ident, env):
                     raise not_found()
                 st.write_meta(body.project, {**meta, public_web.KEY: {"mode": policy.mode, "hosts": list(policy.hosts)}})
         except GitError as e:
@@ -131,10 +137,16 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
             if not st.allowed(body.project, who(request)):  # another person's project: as if it did not exist
                 raise not_found()
             meta = st.meta(body.project)
-        atelier = route.allowed("BIRD_ATELIER", owner=is_owner)
+        # A link can open an anonymous or legacy project. Only a matching account owns a private VM.
+        owns_project = repo is not None and ident.user_id and st.owner(body.project) == f"user:{ident.user_id}"
+        capability = private_workspace(request, ident, is_owner) if owns_project else None
+        atelier = capability is not None
         default = model.select(project=repo is not None, signed_in=bool(ident.user_id), atelier=atelier)
         env = model.from_meta((meta or {}).get("env"), default) if route.allowed("BIRD_ENVIRONMENTS", owner=is_owner) \
             else model.BUILTINS[default]  # fmt: skip
+        if env.kind == "dedicated" and not atelier:
+            # A saved choice predating a downgrade cannot carry its network policy into Calcul.
+            env = model.BUILTINS["calcul"]
         if env.kind == "dedicated":
             from . import atelier_turn
 
@@ -143,10 +155,9 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
         if registry is None and atelier and repo and env.kind == "dedicated" and ident.user_id:
             from birds.workshop.lifecycle import Registry
 
-            if capability := atelier_turn.bind(request, settings):
-                manager = capability.manager()
-                if manager:
-                    registry = Registry(manager)  # peek only, no VM creation or renewal on a panel read
+            manager = capability.manager()
+            if manager:
+                registry = Registry(manager)  # peek only, no VM creation or renewal on a panel read
         target = route.runner_for(settings, env, owner=who(request),
                                   project_key=project_key(body.project) if body.project else "",
                                   workspaces=registry)  # fmt: skip
@@ -176,7 +187,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
         if private and manager and isinstance(getattr(manager, "idle_min", None), int):
             blocks["environment"]["limits"]["idle_min"] = manager.idle_min
             blocks["environment"]["etag"] = snapshot.etag(blocks["environment"])
-        if body.project and can_manage_web(request, st, body.project, ident, is_owner, env):
+        if body.project and can_manage_web(capability, st, body.project, ident, env):
             blocks["environment"]["public_web"] = public_web.load(meta).public()
             blocks["environment"]["etag"] = snapshot.etag(blocks["environment"])
         return snapshot.build(blocks, have=body.have)

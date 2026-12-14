@@ -72,7 +72,8 @@ async function check(browser, lang, width, changed) {
       await shot("changed");
     }
     await clean();
-    assert.match(await picker.getAttribute("aria-label"), /Bird35 Factory/);
+    assert.match(await picker.getAttribute("aria-label"), /Bird35B/);
+    assert.equal(await picker.getAttribute("title"), "Bird35B");
     assert.equal(await page.locator("dialog.bp-sheet[open]").count(), 0);
     await shot("ready");
     if (phone) await picker.tap();
@@ -122,19 +123,27 @@ async function check(browser, lang, width, changed) {
       assert.equal(sent[1].body.messages.at(-1).content, next);
       assert.equal(await page.locator("#queue .qu-item").count(), 0);
     }
+    if (changed) {
+      // Reopen a saved answer after the admin has changed the route back.
+      factory = false;
+      await page.reload();
+      await page.locator('#md-button[data-model="bird-35b"]').waitFor();
+      await page.locator(".turn-bird .receipt-fold").last().waitFor();
+      assert.equal(sent.length, 2);
+    }
     const receipt = page.locator(".turn-bird .receipt-fold").last();
     const open = control => phone ? control.tap() : control.press("Enter");
     await open(receipt.locator(".receipt-chip"));
     await open(receipt.locator(".receipt-detail > summary"));
     await receipt.locator(".meter-table").waitFor();
     assert.match(await receipt.innerText(), /143/);
-    const internal = /Qwen|Bird35 Factory|bird-35b-factory|Nom déclaré par le serveur|Name declared by the server/i;
+    const internal = /Qwen|Bird(?:\s?35B?)? (?:Factory|Full)|bird-35b-factory|Nom déclaré par le serveur|Name declared by the server/i;
     assert.doesNotMatch(await receipt.innerText(), internal);
     const modelRow = receipt.locator("tr").filter({
       has: page.getByRole("rowheader", { name: lang === "fr" ? "Modèle" : "Model", exact: true }),
     });
     assert.equal(await modelRow.count(), 1);
-    assert.equal(await modelRow.locator("td").innerText(), "Bird 35 factory");
+    assert.equal(await modelRow.locator("td").innerText(), "Bird35B");
     assert.equal(await modelRow.locator(".tag, .meter-why").count(), 0);
     await modelRow.scrollIntoViewIfNeeded();
     if (process.env.SHOTS) await modelRow.screenshot({path: path.join(process.env.SHOTS, `model-${lang}-${width}.png`)});

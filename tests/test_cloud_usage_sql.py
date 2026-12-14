@@ -127,8 +127,10 @@ def test_fractional_microeuros_sum_before_rounding_and_unknown_tokens_stay_incom
     assert record(payload) == ACCEPTED
     assert month(one)["amount_micros"] == 0
     assert record(payload | {"ref": str(uuid4())}) == ACCEPTED
+    assert offer(one)["incomplete"] is False
     unknown = event(one)
     assert record(unknown) == ACCEPTED
+    assert offer(one)["incomplete"] is True
     assert record(unknown) == REPLAYED
     assert record(unknown | {"prompt_tokens": 0, "completion_tokens": 0}) == CONFLICT
     assert record(event(one, prompt_tokens=1)) == INVALID
@@ -240,3 +242,37 @@ def test_image_generation_and_edit_costs_are_counted_once_and_unknowns_flagged(a
     assert report["amount_micros"] == 305760
     assert report["models"][0]["incomplete"] == 1
     assert offer(one)["remaining_micros"] == 0
+
+
+def test_admin_current_balances_are_batched_scoped_and_exact_even_over_budget(accounts):
+    one, two = accounts
+    sql("insert into bird.profiles(id,tier) values (:'uid','pro');", uid=two)
+
+    def members(ids):
+        query = "select public.bird_cloud_usage('members', :'page'::jsonb);"
+        return json.loads(sql(SERVICE + query, page=json.dumps({"uids": ids})))
+
+    for invalid in [[], [one, one], [None], ["invalid"], [str(uuid4()) for _ in range(51)]]:
+        assert members(invalid) == INVALID
+    assert members([str(uuid4())]) == {"ok": True, "members": {}}
+    payload = event(one, prompt_tokens=10000, completion_tokens=1000, images=3, image_unknown=1, image_cost_micros=50000)
+    assert record(payload) == ACCEPTED
+    assert record(payload) == REPLAYED
+    assert record(event(two, prompt_tokens=1, completion_tokens=0)) == ACCEPTED
+    page = members([two, one])["members"]
+    assert set(page) == {one, two}
+    assert page[one]["amount_micros"] == 305760
+    assert page[one]["incomplete"] and page[one]["plan_id"] == "free"
+    assert page[two]["amount_micros"] == 1
+    assert not page[two]["incomplete"] and page[two]["plan_id"] == "pro"
+    for uid in page:
+        assert "models" not in page[uid]
+        assert page[uid]["remaining_micros"] == offer(uid)["remaining_micros"]
+    obj = members([one])["members"]
+    assert set(obj) == {one}
+    detail = obj[one]
+    assert detail["models"] == month(one)["models"]
+    assert detail["images"] == 3 and detail["image_unknown"] == 1
+    assert detail["image_amount_micros"] == 300000
+    assert detail["remaining_micros"] == 0
+    assert all(detail[k] == v for k, v in page[one].items())

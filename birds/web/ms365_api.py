@@ -16,10 +16,11 @@ from typing import Literal
 from fastapi import Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from starlette.background import BackgroundTask
 
 from . import accounts as account_types
+from . import cloud_usage, tokens, workspace_access
 from . import quota as quota_mod
-from . import tokens
 
 _LINK_SECONDS = 900
 _HEADERS = {"Cache-Control": "private, no-store"}
@@ -146,7 +147,7 @@ def _ready(state, selector, admin):
     return None
 
 
-def register(app, settings, *, accounts, guard, ip, mode, selector, streams, error):
+def register(app, settings, *, accounts, guard, ip, mode, selector, streams, error, usage_rpc=None):
     state = app.state
 
     def check_request(request, *, pairing=False):
@@ -191,6 +192,7 @@ def register(app, settings, *, accounts, guard, ip, mode, selector, streams, err
         # counter as Bird chat. Do not start a paid VM when metering is unavailable.
         policy, now = accounts.policy(member), state.quota_clock()
         headers, usage = dict(_HEADERS), {}
+        grant = None
         if policy:
             charge = accounts.charge(member, policy, 1, 0, now)
             if charge is None:
@@ -211,12 +213,14 @@ def register(app, settings, *, accounts, guard, ip, mode, selector, streams, err
                     usage["quota"]["scope"] = scope
             if scope:
                 raise error(429, "quota_reached", "daily quota reached", headers=headers, **usage)
+            grant = workspace_access.from_quota(member, counters)
         accepted = False
         try:
+            meter = cloud_usage.ChatMeter(member.id, None) if usage_rpc else None
             try:
                 run = {Selection: ms365_turn.propose, Chat: ms365_turn.chat, Instruction: ms365_turn.plan}[type(body)]
                 result = run(settings=settings, state=state, owner="user:" + member.id,
-                             cancel=cancel, **body.model_dump(exclude_none=True))
+                             cancel=cancel, grant=grant, meter=meter, **body.model_dump(exclude_none=True))
                 if isinstance(body, Chat):
                     valid = ms365_turn.valid_reply(result, body.host)
                     payload = result
@@ -235,7 +239,11 @@ def register(app, settings, *, accounts, guard, ip, mode, selector, streams, err
                 raise error(503, "unavailable", "no proposal") from None
             if cancel.is_set() or not valid:
                 raise error(422, "invalid", "no applicable proposal")
-            response = JSONResponse({**payload, **usage, "engine": "qwen-code"}, headers=headers)
+            engine = "qwen-code" if grant else "bird-shared"
+            response = JSONResponse({**payload, **usage, "engine": engine}, headers=headers)
+            # Only a validated proposal with a relay receipt. Local answers have no receipt.
+            if meter and meter.has_receipt and meter.model:
+                response.background = BackgroundTask(meter.finish, usage_rpc(), True)
             accepted = True
             return response
         finally:

@@ -4,6 +4,7 @@ project, who may read it, the switch, and the health flag of the real app."""
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
@@ -37,6 +38,21 @@ def make(tmp_path, settings=Settings, health=lambda cfg, client=None: HEALTH, gu
                          rate_allow=lambda r: True, store=store)  # fmt: skip
     session_web.register(app, settings(), guard_request=guard, check_access=lambda r: None, health=health)
     return TestClient(app), store
+
+
+def panel_plan(client, uid, plan_id):
+    """Provide an account and the current server-side assignment, independent of the cookie's tier."""
+    state = client.app.state
+    member = SimpleNamespace(id=uid, tier="free")
+    state.account_of = lambda _: member
+    state.quota_clock = lambda: 10
+    state.accounts = SimpleNamespace(enabled=True, policy=lambda _: object())
+
+    def usage(account, policy, now, *, fresh=False):
+        assert account is member and fresh
+        return SimpleNamespace(plan=SimpleNamespace(id=plan_id))
+
+    state.accounts.usage = usage
 
 
 def new_project(c, n=2):
@@ -200,13 +216,12 @@ def test_the_panel_loads_after_the_first_screen_and_keeps_the_csp():
 
 
 def test_panel_finds_the_chat_machine_without_launching_another(tmp_path, monkeypatch):
-    from types import SimpleNamespace
-
     from birds.web import atelier_turn
     from birds.web.studio import identity
 
     c, _ = make(tmp_path)
     alice = identity.Identity("11111111-1111-4111-8111-111111111111", "owner@example.com", None)
+    panel_plan(c, alice.user_id, "plus")
     monkeypatch.setattr(identity, "current", lambda request: alice)
     monkeypatch.setenv("BIRD_ATELIER", "owner")
     monkeypatch.setenv("BIRD_ENGINE_MODES", "atelier:owner")
@@ -232,8 +247,6 @@ def test_panel_finds_the_chat_machine_without_launching_another(tmp_path, monkey
     ({}, ""),
 ])
 def test_private_runner_must_also_be_usable_by_chat(tmp_path, monkeypatch, changes, reason):
-    from types import SimpleNamespace
-
     from birds.web import atelier_turn
     from birds.web.studio import identity
 
@@ -246,6 +259,7 @@ def test_private_runner_must_also_be_usable_by_chat(tmp_path, monkeypatch, chang
 
     c, _ = make(tmp_path, health=health)
     alice = identity.Identity("11111111-1111-4111-8111-111111111111", "owner@example.com", None)
+    panel_plan(c, alice.user_id, "essential")
     monkeypatch.setattr(identity, "current", lambda request: alice)
     monkeypatch.setenv("BIRD_ATELIER", "owner")
     monkeypatch.setenv("BIRD_ENGINE_MODES", "atelier:owner")

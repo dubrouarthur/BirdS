@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 def rate_id(key: str) -> str:
     # Each serving profile of Bird 35 uses the same commercial rate. Other model
     # ids need their own price: an unknown model never inherits another's cost.
-    return {"bird-35b": "bird35", "bird-35b-factory": "bird-factory"}.get(key, key)
+    return {"bird-35b": "bird35", "bird-35b-fast": "bird35", "bird-35b-factory": "bird-factory"}.get(key, key)
 
 
 class ChatMeter:

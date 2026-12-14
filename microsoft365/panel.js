@@ -138,7 +138,7 @@ async function officeRequest({request,intent,code,signal,plan}){
   if (response.status!==200 || !response.headers.get("content-type")?.startsWith("application/json"))
     throw new Error("invalid");
   const data=await response.json();
-  if (hosted && data?.engine!=="qwen-code") throw new Error("invalid");
+  if (hosted && !["qwen-code","bird-shared"].includes(data?.engine)) throw new Error("invalid");
   if(plan){
     if(typeof data.message!=="string" || !data.message.trim() || data.message.length>2000 ||
       !Array.isArray(data.actions) || data.actions.length>8 || (code && JSON.stringify(data).includes(code)))

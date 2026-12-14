@@ -6,7 +6,9 @@
 « abonné ». Mesures : `docs/measures/quota-2026-11-30.md`. Captures : `docs/screenshots/quota-*.png`.
 
 À décider par le propriétaire : les chiffres, le branchement du compteur partagé, et la lecture RGPD du § 11.
-**Mise à jour du 02/12/2026** : environ 10 messages sans compte puis une invitation douce à créer un compte gratuit
+**14 décembre 2026** Le déploiement hébergé autorise par défaut deux messages par jour sans connexion. Une mission Agent compte aussi comme un message. La limite du profil « Non connecté » reste réglable dans la console.
+
+**Historique du 02/12/2026** : environ 10 messages sans compte puis une invitation douce à créer un compte gratuit
 (§ 15) ; défauts sur Vercel ramenés à 10 messages et 2 missions par jour.
 
 ## 1. Ce qui existait avant ce chantier (lu dans le code)
@@ -88,7 +90,7 @@ Réglages proposés (le propriétaire décide des chiffres) :
 
 | Variable                                                                                         | Défaut         | Rôle                                                                                            |
 | ------------------------------------------------------------------------------------------------ | -------------- | ----------------------------------------------------------------------------------------------- |
-| `BIRD_ANON_DAILY_MESSAGES`                                                                       | `10`           | messages par jour et par navigateur ; `0` = pas de plafond                                      |
+| `BIRD_ANON_DAILY_MESSAGES`                                                                       | `2`            | messages par jour et par navigateur ; `0` = pas de plafond                                      |
 | `BIRD_ANON_DAILY_AGENT`                                                                          | `2`            | missions du Mode Agent par jour ; `0` = pas de sous-plafond                                     |
 | `BIRD_ANON_IP_FACTOR`                                                                            | `10`           | étage 2 : plafond par adresse = facteur × plafond navigateur ; `0` = pas de plafond par adresse |
 | `BIRD_QUOTA_TZ`                                                                                  | `Europe/Paris` | fuseau de la remise à zéro (minuit)                                                             |
@@ -473,12 +475,12 @@ Demande du propriétaire : « environ 10 messages sans compte, puis une invitati
 `deploy/supabase/migrations/0003_accounts.sql` ; tests : `tests/test_accounts.py` (Supabase simulé, aucun réseau),
 `tests/js/account.test.mjs`, `tests/e2e/account.spec.js` (vrai serveur, `tests/fixtures/account_server.py`).
 
-### Pourquoi 10 messages **par jour** plutôt qu'à vie
+### Pourquoi un plafond **par jour** plutôt qu'à vie
 
 Un compte « à vie » demanderait un identifiant durable dans le navigateur : il contredirait la promesse publiée
 (« un petit cookie technique […] s'efface chaque nuit », `site/securite.html`) et sortirait de l'exemption CNIL du
-§ 11. Le même cookie quotidien suffit à l'effet voulu : un nouveau venu découvre Bird sur 10 messages, puis le compte
-gratuit lui en donne dix fois plus. `BIRD_ANON_DAILY_MESSAGES` reste réglable.
+§ 11. Le même cookie quotidien suffit à l'effet voulu : un nouveau venu découvre Bird sur deux messages, puis le compte
+gratuit lui donne accès à un plafond supérieur. `BIRD_ANON_DAILY_MESSAGES` reste réglable.
 
 ### Parcours
 

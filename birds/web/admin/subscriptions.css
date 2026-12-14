@@ -286,6 +286,46 @@
 }
 .sub-cloud-plans fieldset { margin-block: 12px }
 .sub-cloud-plans output { color: var(--muted); font-size: var(--fs-s) }
+.sub-dialog .credit-summary {
+  padding: 14px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  gap: 5px;
+}
+.sub-dialog .credit-summary strong {
+  font: 650 var(--fs-l) / 1.4 var(--display);
+  letter-spacing: -.025em;
+}
+.sub-dialog .credit-balance, .sub-allowance { font-size: var(--fs-s) }
+.credit-summary progress {
+  accent-color: var(--accent);
+  width: 100%;
+  height: 6px;
+  margin-block: 4px;
+  border: 0;
+  border-radius: 6px;
+  appearance: none;
+  background: var(--line);
+}
+.credit-summary progress::-webkit-progress-bar { background: var(--line); border-radius: 6px }
+.credit-summary progress::-webkit-progress-value { background: var(--accent); border-radius: 6px }
+.credit-summary progress::-moz-progress-bar { background: var(--accent); border-radius: 6px }
+.credit-detail ul { margin: 0; padding: 0; list-style: none }
+.credit-detail .sub-row { flex-wrap: wrap }
+.credit-detail li, .credit-images {
+  padding-block: 9px;
+  font-size: var(--fs-s);
+  border-bottom: 1px solid var(--line);
+}
+.credit-detail .sub-note { margin: 3px 0 0 }
+.credit-detail > .sub-note { margin-top: 8px }
+.sub-daily summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-size: var(--fs-s);
+  padding-block: 10px;
+}
+.sub-dialog .sub-daily { border-block: 1px solid var(--line) }
 .sub-quotas {
   margin: 8px 0;
   border-block: 1px solid var(--line);

@@ -12,7 +12,7 @@ from birds.web import atelier_sources, atelier_turn
 from birds.web.studio import identity
 from tests.test_atelier_turn import scenario as scenario
 from tests.test_engine_execute import Backend, fresh, world
-from tests.test_session_panel_web import make, new_project
+from tests.test_session_panel_web import make, new_project, panel_plan
 
 SET = "/api/session/public-web"
 GET = "/api/session/state"
@@ -27,6 +27,7 @@ AUTO = {"mode": "auto", "hosts": []}
 @pytest.fixture
 def project(tmp_path, monkeypatch):
     client, store = make(tmp_path)
+    panel_plan(client, USER.user_id, "pro")
     monkeypatch.setattr(identity, "current", lambda _: USER)
     monkeypatch.setenv("BIRD_ATELIER", "owner")
     monkeypatch.setenv("BIRD_ENGINE_MODES", "atelier:owner")

@@ -17,7 +17,7 @@ KEY = "BIRD_MODEL_35B_FACTORY_API_KEY"
 def test_factory_is_last_online_only_and_keeps_its_own_capabilities():
     assert models.PRIORITY == ("bird-35b-fast", "bird-35b", "bird-s-4b", "bird-35b-factory")
     assert models.spec("bird-35b-factory") is FACTORY
-    assert FACTORY.label == "Bird35 Factory" and not FACTORY.local and not FACTORY.local_files
+    assert FACTORY.label == models.BIRD_35B.label == "Bird35B" and not FACTORY.local and not FACTORY.local_files
     assert agentsystem.default_of(FACTORY) == "agent_loop"
     assert not agentsystem.refusal(FACTORY, "agent_loop")
     assert FACTORY.env_system == "BIRD_MODEL_35B_FACTORY_AGENT_SYSTEM"
@@ -27,6 +27,19 @@ def test_factory_is_last_online_only_and_keeps_its_own_capabilities():
     assert (caps["context_tokens"], caps["max_output_tokens"]) == (32_768, 8192)
     assert models.energy_public(FACTORY)["status"] == "pending"
     assert models.energy_config(FACTORY)["wh_per_1k_out"] is None
+
+
+def test_same_product_name_never_selects_a_route_or_confuses_the_two_profiles():
+    full = models.spec("bird-35b")
+    assert full.description == FACTORY.description
+    assert full.key != FACTORY.key and not models.known(full.label)
+    assert full.local and full.local_files and not FACTORY.local
+    assert full.vision and not FACTORY.vision and full.tool_loop and FACTORY.tool_loop
+    assert full.served != FACTORY.served and full.env_key != FACTORY.env_key
+    for spec in (full, FACTORY):
+        profile = models.public(spec, available=True, reason=None, default=False)
+        assert profile["id"] == spec.key and profile["label"] == "Bird35B"
+        assert all("Bird35B" in s and "Factory" not in s and "Full" not in s for s in spec.identity.values())
 
 
 @pytest.mark.parametrize(("keys", "expected"), [

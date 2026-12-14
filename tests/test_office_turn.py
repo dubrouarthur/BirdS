@@ -10,6 +10,7 @@ from birds.harness.llm import Cancelled
 from birds.web import atelier_turn, office_turn
 from birds.web.backends import ChatRequest
 from birds.web.studio import identity
+from birds.web.workspace_access import Grant
 from birds.workshop import engine, relay
 from birds.workshop.workspace import WorkspaceError
 from tests.test_atelier_turn import OWNER, scenario  # noqa: F401
@@ -46,19 +47,21 @@ def test_server_binds_the_same_user_and_switches(monkeypatch):
     monkeypatch.setattr(identity, "current", lambda _: user)
     settings = Obj(admin_emails=set())
     req = Obj(app=Obj(state=object()))
-    assert atelier_turn.bind(req, settings) is None
+    grant = Grant(user.user_id, "plus")
+    assert atelier_turn.bind(req, settings, grant=grant) is None
     settings.admin_emails.add(user.email)
-    assert not hasattr(atelier_turn.bind(req, settings), "office")
+    assert not hasattr(atelier_turn.bind(req, settings, grant=grant), "office")
     monkeypatch.setenv("BIRD_ENGINE_MODES", "atelier:owner,work-docs:owner")
     monkeypatch.setattr(office_turn, "drive", lambda **kw: kw)
-    run = atelier_turn.bind(req, settings).office()
+    assert atelier_turn.bind(req, settings, grant=Grant(user.user_id, "free")) is None
+    run = atelier_turn.bind(req, settings, grant=grant).office()
     assert run == {"owner": OWNER, "state": req.app.state, "settings": settings}
     settings.admin_emails.clear()
     monkeypatch.setenv("BIRD_ATELIER", "1")
     monkeypatch.setenv("BIRD_ENGINE_MODES", "atelier,work-docs:owner")
-    assert not hasattr(atelier_turn.bind(req, settings), "office")
+    assert not hasattr(atelier_turn.bind(req, settings, grant=grant), "office")
     user.user_id = None
-    assert atelier_turn.bind(req, settings) is None
+    assert atelier_turn.bind(req, settings, grant=grant) is None
 
 
 def _set_relay(state, profile):
@@ -81,14 +84,15 @@ def test_chat_and_relay_must_use_the_same_canonical_profile(scenario, monkeypatc
     monkeypatch.setattr(identity, "current", lambda _: user)
     settings = Obj(admin_emails={user.email})
     req = Obj(app=Obj(state=state))
+    grant = Grant(user.user_id, "pro")
     for key in (other, "bird-s-4b", state.engine_relay().served):
-        assert atelier_turn.bind(req, settings, model_key=key) is None
-    assert callable(atelier_turn.bind(req, settings, model_key=profile).office)
+        assert atelier_turn.bind(req, settings, model_key=key, grant=grant) is None
+    assert callable(atelier_turn.bind(req, settings, model_key=profile, grant=grant).office)
     settings.admin_emails.clear()
-    bound = atelier_turn.bind(req, settings, model_key=profile)
+    bound = atelier_turn.bind(req, settings, model_key=profile, grant=grant)
     assert callable(bound) and not hasattr(bound, "office")
     user.user_id = None
-    assert atelier_turn.bind(req, settings, model_key=profile) is None
+    assert atelier_turn.bind(req, settings, model_key=profile, grant=grant) is None
 
 
 def _request(**opts):

@@ -1,5 +1,6 @@
 // Secondary views: the footprint ("Empreinte"), settings, about, welcome, keyboard help.
 import { saveAgentMode } from "./agent-mode.js";
+import { publicModels } from "./model-picker-data.js";
 import { exportData, exportName, importData } from "./backup.js"; // Données: export / import (SYS-11)
 import { confirmDialog } from "./conversation.js"; // the app's own confirmation, never window.confirm
 import {
@@ -705,7 +706,7 @@ function localNote(body) {
 /** « Par modèle »: the energy figures of each hosted model, from the registry (birds/harness/models.py via
  *  /api/health), with their sources; a model with no sourced figure yet says so, never a made-up number. */
 function modelsPanel() {
-  const list = Array.isArray(state.health?.models) ? state.health.models : [];
+  const list = publicModels(state.health);
   if (list.length < 2) return null;
   const row = (m) => {
     const e = m.energy || {};

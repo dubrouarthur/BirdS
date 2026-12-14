@@ -81,7 +81,7 @@ export function planAccess(plan) {
   };
 }
 
-export function subscriptions(data, { h, call, toast, failed, askConfirm, selectTab, shortDate, current, lang, refresh }) {
+export function subscriptions(data, { h, call, toast, failed, askConfirm, selectTab, shortDate, monthlyCredits, current, lang, refresh }) {
   if (!document.getElementById("subscriptions-style"))
     document.head.append(h("link", { id: "subscriptions-style", rel: "stylesheet", href: "/admin/assets/subscriptions.css" }));
   const en = lang === "en";
@@ -326,6 +326,46 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     dlg.showModal();
   }
 
+  const hasAllowance = p => p.id !== "anon" && Number.isSafeInteger(p.credit_cents) && p.credit_cents >= 0;
+  const allowance = p => msg("Crédits par mois · ", "Monthly credits · ") + num(p.credit_cents / 100);
+  const dailyDetails = (title, content) => h("details", { class:"sub-daily" }, [h("summary", { text:title }), content]);
+  const creditId = id => ({"bird-factory":"Bird35B · Providers", bird35:"Bird35B · Endpoint",
+    "gpt-oss-120b":"GPT-OSS 120B", "deepseek-v41-flash":"DeepSeek V4.1 Flash",
+    "qwen3-coder":"Qwen3 Coder", "qwen3-vl":"Qwen3 VL", "deepseek-v4-pro":"DeepSeek V4 Pro",
+    "mimo-v26-pro":"MiMo V2.6 Pro"})[id] || id;
+
+  function breakdown(c) {
+    const valid = n => Number.isSafeInteger(n) && n >= 0;
+    const nf = new Intl.NumberFormat(locale, { maximumFractionDigits:6 });
+    const credit = n => nf.format(n / 1e6);
+    if (!Array.isArray(c.models) || c.models.some(m => typeof m?.id !== "string" ||
+        ![m.measured, m.incomplete, m.prompt_tokens, m.completion_tokens, m.amount_micros].every(valid)) ||
+        ![c.images, c.image_unknown, c.image_amount_micros].every(valid) || c.image_unknown > c.images) {
+      return note(msg("Détail indisponible.", "Breakdown unavailable."));
+    }
+    return h("section", { class:"credit-detail" }, [
+      h("h3", { text:msg("Crédits par modèle", "Credits by model") }),
+      c.models.length ? h("ul", {}, c.models.map(m => h("li", {}, [
+        h("div", { class:"sub-row" }, [h("strong", { text:creditId(m.id) }), h("strong", { text:credit(m.amount_micros) })]),
+        note(num(m.prompt_tokens) + (m.prompt_tokens === 1 ? msg(" jeton en entrée · ", " input token · ")
+          : msg(" jetons en entrée · ", " input tokens · ")) + num(m.completion_tokens) +
+          msg(" en sortie", m.completion_tokens === 1 ? " output token" : " output tokens")),
+        note(num(m.measured) + msg(m.measured === 1 ? " relevé complet" : " relevés complets", " measured") +
+          (m.incomplete ? " · " + num(m.incomplete) + msg(m.incomplete === 1 ? " incomplet" : " incomplets", " incomplete") : "")),
+      ]))) : note(msg("Aucun relevé ce mois-ci.", "No records this month.")),
+      h("div", { class:"credit-images" }, [
+        h("div", { class:"sub-row" }, [
+          h("span", { text:msg("Dont ", "Includes ") + num(c.images) + (c.images === 1 ? " image" : " images") }),
+          h("strong", { text:credit(c.image_amount_micros) }),
+        ]),
+        c.image_unknown > 0 && note(msg("Coût inconnu pour ", "Unknown cost for ") + num(c.image_unknown) +
+          (c.image_unknown === 1 ? " image." : " images.")),
+      ]),
+      note(msg("Estimation sans facturation. Les images et retouches sont incluses dans les montants par modèle.",
+        "Estimate only, no charge. Model totals include images and edits.")),
+    ]);
+  }
+
   async function usage(user, back) {
     const { dlg, form, error, actions, close, submit, reject, saving } = modal(msg("Consommation", "Usage"), back);
     const loading = h("p", { role: "status", text: msg("Chargement…", "Loading…") });
@@ -338,7 +378,8 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     if (!dlg.open || !current()) return dlg.close();
     loading.remove();
     const plan = r.data?.plan, days = r.data?.daily;
-    if (!r.ok || !r.data?.ok || !plan?.id || !Array.isArray(days) || !days.length) return reject(r);
+    const tracked = (r.data && typeof r.data === "object" && "credits" in r.data) || "credits" in user;
+    if (!r.ok || !r.data?.ok || !plan?.id || (!tracked && (!Array.isArray(days) || !days.length))) return reject(r);
     const selectable = assignable(data.plans, plan.id);
     const pick = select("sub-assignment", plan.id, [plan, ...selectable].map(p => [p.id, p.name]));
     const recap = h("div", { class: "sub-selected" });
@@ -346,12 +387,23 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     pick.onchange = () => {
       const next = selected();
       submit.disabled = !next;
-      recap.replaceChildren(note(summary(next || plan)));
+      const target = next || plan;
+      recap.replaceChildren(note(tracked ? [price(target.price_cents), hasAllowance(target) && allowance(target)]
+        .filter(Boolean).join(" · ") : summary(target)));
     };
     submit.textContent = msg("Changer d’offre", "Change plan");
     submit.hidden = false;
     pick.onchange();
-    form.insertBefore(trend(days, days.at(-1), true), error);
+    if (tracked) {
+      const c = r.data.credits;
+      const totals = monthlyCredits(c, true);
+      form.insertBefore(totals, error);
+      if (totals.classList.contains("credit-summary")) form.insertBefore(breakdown(c), error);
+    }
+    if (Array.isArray(days) && days.length) {
+      const chart = trend(days, days.at(-1), true);
+      form.insertBefore(tracked ? dailyDetails(msg("Messages et missions par jour", "Daily messages and tasks"), chart) : chart, error);
+    }
     form.insertBefore(label(msg("Abonnement", "Subscription"), pick), error);
     form.insertBefore(recap, error);
     form.onsubmit = async e => {
@@ -955,14 +1007,20 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     const dashboard = h("section", { class: "sub-root", "aria-label": title });
     const newPlan = button(msg("Créer une offre", "Create plan"), e => edit(e.currentTarget), "btn-primary", { id: "sub-create" });
     const members = button(msg("Voir les comptes", "View accounts"), () => selectTab("users", true), "btn-outline", { id: "sub-accounts" });
+    const tracked = data.plans.some(hasAllowance);
+    const history = trend(data.daily, data.today);
     dashboard.append(h("header", { class: "sub-header" }, [h("h2", { text: title }), members, newPlan]),
-      trend(data.daily, data.today), cloudPricing(), h("div", {}, [
-        h("h3", { text: msg("Offres et limites quotidiennes", "Plans and daily limits") }),
+      tracked ? dailyDetails(msg("Activité quotidienne", "Daily activity"), history) : history, cloudPricing(), h("div", {}, [
+        h("h3", { text: tracked ? msg("Offres et crédits", "Plans and credits") : msg("Offres et limites quotidiennes", "Plans and daily limits") }),
         note(noCharge),
       ]));
     const cards = data.plans.map(p => h("article", { class: "sub-card" }, [
       h("div", { class: "sub-row" }, [h("h4", { text: nameOf(p) }), h("span", { class: "sub-status " + p.status, text: status[p.status] })]),
-      h("p", { class: "sub-price", text: price(p.price_cents) }), quotas(p),
+      h("p", { class: "sub-price", text: price(p.price_cents) }),
+      hasAllowance(p) ? h("div", {}, [
+        h("strong", { class:"sub-allowance", text:allowance(p) }),
+        dailyDetails(msg("Limites quotidiennes", "Daily limits"), quotas(p)),
+      ]) : quotas(p),
       h("div", { class: "sub-row" }, [note(p.id === "anon" ? msg("Sans compte", "No account needed") : count(p.members)),
         button(msg("Modifier", "Edit"), e => edit(e.currentTarget, p), "btn-outline", {
           id: "sub-edit-" + p.id, "aria-label": msg("Modifier ", "Edit ") + nameOf(p),

@@ -159,14 +159,14 @@ async function arenaCase(browser, cfg, lang) {
   const tag = `${name}-${lang}`;
   await page.fill("#composer-input", lang === "fr" ? "Explique en trois phrases la différence entre puissance et énergie." : "In three sentences, explain the difference between power and energy.");
   await page.locator("#md-button").click();
-  await page.waitForSelector("#md-menu:not([hidden])");
+  await page.waitForSelector("#model-menu:not([hidden])");
   await page.locator('[data-act="arena"]').click();
   await page.waitForSelector(".arena", { state: "visible" });
   await page.waitForFunction(() => getComputedStyle(document.querySelector(".arena")).visibility === "visible");
   const focused = await page.waitForFunction(() => document.activeElement?.id === "arena-q", null, { timeout: 3000 }).then(() => true, () => false);
   check(focused, `${tag}: the message box has the focus (${await page.evaluate(() => `${document.activeElement?.tagName}#${document.activeElement?.id}.${document.activeElement?.className}`)})`);
   const names = await page.locator(".arena-name").allTextContents();
-  check(names[0] === "Bird 35B" && names[1] === "Bird S 4B", `${tag}: the model in use left, the other right (${names.join(" / ")})`);
+  check(names[0] === "Bird35B" && names[1] === "Bird S 4B", `${tag}: the model in use left, the other right (${names.join(" / ")})`);
   await page.locator('[data-act="arena-go"]').click();
   await page.waitForFunction(() => [...document.querySelectorAll(".arena-col")].every((c) => ["done", "error", "off"].includes(c.dataset.status)),
     null, { timeout: 240000 });

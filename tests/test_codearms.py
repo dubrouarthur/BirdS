@@ -268,8 +268,8 @@ def test_lean_prompt_puts_the_date_last_and_shortens_tools():
     plain, lean = render_prompt(tok, msgs, TOOLS, True), render_prompt(tok.with_lean(), msgs, TOOLS, True)
     assert len(lean) < len(plain) and "Search query, in the user's language" not in lean
     head = lean.split("Date du jour")[0]
-    assert "Environnement de code" in head and "Ton modèle est Bird 35B" in head  # stable above the date
-    assert plain.index("Date du jour") < plain.index("Ton modèle est Bird 35B")  # today's order
+    assert "Environnement de code" in head and "Ton modèle est Bird35B" in head  # stable above the date
+    assert plain.index("Date du jour") < plain.index("Ton modèle est Bird35B")  # today's order
 
 
 def test_lean_kit_context_for_a_free_page():

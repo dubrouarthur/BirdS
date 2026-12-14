@@ -197,6 +197,7 @@ def test_full_path_from_admin_to_chat_and_member_with_real_sql():
     uid = db.add_user(EMAIL)
     sql("insert into auth.users(id) values (:'uid');", uid=uid)
     c = TestClient(app)
+    original = sql("select to_jsonb(p) from bird.subscription_plans p where id='anon';")
     try:
         signed(c)
         initial = c.get(PATH).json()["plans"]
@@ -243,5 +244,9 @@ def test_full_path_from_admin_to_chat_and_member_with_real_sql():
         assert c.post(assign, headers=WRITE, json=dict(plan_id="free", previous=offer["id"])).status_code == 200
         assert c.get(PRIVATE).json()["plan"]["id"] == "free"
     finally:
+        # Keep the disposable database reusable. This test overrides the anonymous plan.
+        sql("update bird.subscription_plans set messages=p.messages,agent=p.agent,access=p.access,version=p.version "
+            "from jsonb_populate_record(null::bird.subscription_plans, :'original'::jsonb) p "
+            "where bird.subscription_plans.id='anon';", original=original)
         sql("delete from auth.users where id=:'uid'; delete from bird.subscription_plans where id=:'key';",
             uid=uid, key="p" + uid.replace("-", "")[:18])

@@ -10,8 +10,7 @@ const shots = process.env.SHOTS;
 const pricing = {
   topup_cents: 500,
   models: [
-    {id: "bird-factory", min_plan: "free", label: "Bird Factory", input_micros: 360000, output_micros: 2160000, cached_input_micros: 18000},
-    {id: "bird35", min_plan: "essential", label: "Bird Full", input_micros: 360000, output_micros: 2160000},
+    {id: "bird35", min_plan: "free", label: "Bird35B", input_micros: 360000, output_micros: 2160000},
     {id: "gpt-oss-120b", min_plan: "plus", label: "GPT-OSS 120B", input_micros: 540000, output_micros: 3240000},
     {id: "deepseek-v41-flash", min_plan: "plus", label: "DeepSeek V4.1 Flash", input_micros: 900000, output_micros: 3600000, cached_input_micros: 18000},
     {id: "qwen3-coder", min_plan: "pro", label: "Qwen3 Coder", input_micros: 1800000, output_micros: 6000000, cached_input_micros: 600000},
@@ -20,11 +19,11 @@ const pricing = {
     {id: "mimo-v26-pro", min_plan: "max", label: "MiMo V2.6 Pro", input_micros: 2322000, output_micros: 4698000, cached_input_micros: 19440},
   ],
   plans: [
-    {id: "free", price_cents: 0, months: 1},
-    {id: "essential", price_cents: 100, months: 12},
-    {id: "plus", price_cents: 450, months: 1},
-    {id: "pro", price_cents: 1790, months: 1},
-    {id: "max", price_cents: 9500, months: 1},
+    {id: "free", price_cents: 0, months: 1, usage_multiple: 1},
+    {id: "essential", price_cents: 100, months: 12, usage_multiple: 6},
+    {id: "plus", price_cents: 450, months: 1, usage_multiple: 30},
+    {id: "pro", price_cents: 1790, months: 1, usage_multiple: 154},
+    {id: "max", price_cents: 9500, months: 1, usage_multiple: 1142},
   ],
 };
 async function check(browser, lang, width, colorScheme) {
@@ -48,9 +47,12 @@ async function check(browser, lang, width, colorScheme) {
   await page.route(url, route => route.fulfill(reply));
   page.setDefaultTimeout(5000);
   await page.goto(view);
-  assert.equal(await page.locator("h1").innerText(), en ? "Bird 35 and Bird 4" : "Bird 35 et Bird 4");
+  assert.equal(await page.locator("h1").innerText(), en ? "Bird35B and Bird 4B" : "Bird35B et Bird 4B");
   assert.match(await page.locator(".lede").first().innerText(), en ? /documents.*code.*fine-tune/ : /documents.*code.*exemples/);
-  assert.deepEqual(await page.locator(".model-guide dt").allTextContents(), ["Bird 35 35B", "Bird 4 4B"]);
+  assert.deepEqual(await page.locator(".model-guide dt").allTextContents(), ["Bird35B", "Bird 4B"]);
+  const guide = await page.locator(".model-guide dd").allInnerTexts();
+  assert.match(guide[0], en ? /35 billion.*about 3 billion active per token/ : /35 milliards.*environ 3 milliards actifs par jeton/);
+  assert.match(guide[1], en ? /dense model.*4 billion/ : /modèle dense.*4 milliards/);
   assert.equal(await page.locator("#demo-h").innerText(), "Bird Agent");
   assert.match(await page.locator(".demo-home .section-sub").innerText(),
     en ? /Excel.*reopens the workbook/ : /Excel.*rouvre le classeur/);
@@ -89,7 +91,7 @@ async function check(browser, lang, width, colorScheme) {
   const tuning = page.locator(".cloud-option summary");
   await open(tuning);
   const business = await page.locator(".cloud-option").innerText();
-  assert.match(business, /Bird 35.*Bird 4/);
+  assert.match(business, /Bird35B.*Bird 4B/);
   assert.match(business, /fine-tun/i);
   assert.match(business, en ? /€8 per hour excluding VAT/ : /8\s*€ HT par heure/);
   await open(tuning);
@@ -101,8 +103,12 @@ async function check(browser, lang, width, colorScheme) {
     .filter(x => x.clientWidth && x.scrollWidth > x.clientWidth + 1).map(x => x.tagName + x.className));
   const models = pricing.models.map(model => model.label);
   assert.equal(await panel.locator("[data-plan]").count(), 5);
+  assert.ok(await panel.locator("[data-comparison]").isVisible());
+  const volumes = await panel.locator("[data-volume]").allInnerTexts();
+  assert.deepEqual(volumes.map(text => text.replace(/\D/g, "")), ["1", "6", "30", "154", "1142"]);
+  assert.doesNotMatch(await page.locator("body").innerText(), /Bird(?:35)? (?:Factory|Full)/i);
   assert.equal(await picker.inputValue(), "plus");
-  assert.deepEqual(await modelList.allInnerTexts(), models.slice(0, 4));
+  assert.deepEqual(await modelList.allInnerTexts(), models.slice(0, 3));
   assert.equal(await panel.locator("progress").getAttribute("value"), "35");
   assert.match(await clean('[data-plan="essential"]'), en ? /€12/ : /12€/);
   const prices = await panel.locator("[data-plan] [data-price]").allInnerTexts();
@@ -118,7 +124,7 @@ async function check(browser, lang, width, colorScheme) {
     await section.evaluate(el => window.scrollTo(0, window.scrollY + el.getBoundingClientRect().top - 100));
     await section.screenshot({path: path.join(shots, tag + ".png")});
   }
-  for (const [plan, limit] of [["free",1],["essential",2],["plus",4],["pro",6],["max",8]]) {
+  for (const [plan, limit] of [["free",1],["essential",1],["plus",3],["pro",5],["max",7]]) {
     if (plan === "free" || plan === "max") {
       const button = panel.locator('[data-plan="' + plan + '"] button');
       if (mobile) await button.tap();
@@ -126,6 +132,10 @@ async function check(browser, lang, width, colorScheme) {
       assert.equal(await picker.evaluate(el => document.activeElement === el), true);
     } else await picker.selectOption(plan);
     assert.equal(await picker.inputValue(), plan);
+    const card = panel.locator('[data-plan="' + plan + '"]');
+    assert.equal(await card.locator("button").innerText(), (en ? "View " : "Voir ") + limit +
+      (en ? " model" : " modèle") + (limit > 1 ? "s" : ""));
+    assert.equal(await modelList.filter({hasText: "Bird35B"}).count(), 1);
     assert.equal(await panel.locator("[data-selected]").getAttribute("data-plan"), plan);
     assert.equal(await panel.locator('[aria-pressed="true"]').count(), 1);
     assert.deepEqual(await modelList.allInnerTexts(), models.slice(0, limit));
@@ -137,23 +147,25 @@ async function check(browser, lang, width, colorScheme) {
   const rates = panel.locator("[data-rates] li");
   await rates.first().waitFor();
   assert.equal(await rates.count(), models.length);
-  assert.match(await rates.nth(3).innerText(), /0[.,]018/);
+  assert.equal(await rates.filter({hasText:"Bird35B"}).count(), 1);
+  assert.match(await rates.nth(2).innerText(), /0[.,]018/);
   assert.doesNotMatch(await rates.nth(1).innerText(), /cache/);
   assert.doesNotMatch(await panel.innerText(), /cr[ée]dit/i);
   assert.deepEqual(await checkWidth(), [], tag + " usage");
   await help.click();
   if (width === 360 || width === 1280) {
-    const {min_plan, ...defaultTier} = pricing.models[1];
+    const {min_plan, ...defaultTier} = pricing.models[0];
     reply = { json: {ok: true, pricing: {
       ...pricing, topup_cents: 999,
       models: [{ ...defaultTier, input_micros: 780001, output_micros: 2500000 }],
-      plans: [...pricing.plans].reverse().map(p => p.id === "essential" ? {...p, price_cents: 199} : p)
+      plans: [...pricing.plans].reverse().map(p => p.id === "essential" ? {...p, price_cents: 199, usage_multiple: 17} : p)
     }}};
     await page.reload();
     await panel.waitFor();
     await picker.selectOption("free");
-    assert.deepEqual(await modelList.allInnerTexts(), ["Bird Full"]);
+    assert.deepEqual(await modelList.allInnerTexts(), ["Bird35B"]);
     assert.match(await clean('[data-plan="essential"]'), /23[.,]88/);
+    assert.match(await clean('[data-plan="essential"] [data-volume]'), /×17$/);
     await help.click();
     await rates.first().waitFor();
     assert.match(await rates.first().innerText(), /0[.,]780001/);
@@ -162,10 +174,13 @@ async function check(browser, lang, width, colorScheme) {
     const many = Array.from({length: 32}, (_, i) => i === 0 ? defaultTier : ({
       ...defaultTier, id: "custom-" + i, label: "Modèle métier " + i,
     }));
-    reply = {json: {ok: true, pricing: {...pricing, models: many}}};
+    const oldPlans = pricing.plans.map(({usage_multiple, ...p}) => p);
+    reply = {json: {ok: true, pricing: {...pricing, models: many, plans: oldPlans}}};
     await page.reload();
     await panel.waitFor();
     assert.equal(await modelList.count(), 32);
+    assert.ok(await panel.locator("[data-comparison]").isHidden());
+    assert.equal(await panel.locator("[data-volume]:visible").count(), 0);
     assert.deepEqual(await checkWidth(), []);
     const malformed = [
       { models: [] }, { models: [...many, pricing.models[0]] },
@@ -177,6 +192,10 @@ async function check(browser, lang, width, colorScheme) {
       { models: [{...pricing.models[0], cached_input_micros: 360001}] },
       { models: [{...pricing.models[0], cached_input_micros: 0}] },
       { plans: pricing.plans.map(p => ({...p, price_cents: 0})) },
+      ...[0, -1, 1.1, "6"].map(usage_multiple => ({
+        plans: pricing.plans.map(p => p.id === "essential" ? {...p, usage_multiple} : p),
+      })),
+      { plans: pricing.plans.map(p => p.id === "free" ? {...p, usage_multiple: 2} : p) },
     ];
     for (reply of [
       { json: {ok: true, pricing: null} }, { status: 503, body: "Offline" }, { status: 404 },
