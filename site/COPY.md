@@ -653,7 +653,7 @@ Surtitre (micro-label, sans pastille) : Conçu en France · Bird S 4B
 
 Léger. L’hébergement.
 
-Avec BirdAgent, passez de vos notes à une présentation, vérifiez un budget ou préparez un e-mail. Utilisez le même agent sur BirdCloud ou votre infrastructure.
+Un seul agent pour vos documents et votre code, sur BirdCloud ou chez vous. Demandez à BirdAgent d’ajouter une formule Excel. Il rouvre le classeur pour vérifier la modification.
 
 [Essayer Bird →]  ·  Notre philosophie de l’énergie → (/energie)
 
@@ -686,18 +686,20 @@ Surtitre : Liberté d’installation
 
 Le même moteur BirdAgent fonctionne dans BirdCloud et sur votre infrastructure. Les outils disponibles dépendent de votre installation.
 
-- **BirdAgent avec BirdCloud**. BirdCloud héberge et gère BirdAgent pour vous. Nous assurons les mises à jour et la gestion des modèles. Vous travaillez dans votre navigateur, sans installation.
+- **BirdAgent avec BirdCloud**. BirdCloud héberge et gère BirdAgent pour vous, sans installation. Si l’Atelier est activé, demandez à BirdAgent de tester votre code dans un navigateur.
 - **BirdAgent sur vos serveurs**. Installez le client Python en ligne de commande. Choisissez un modèle déjà servi par vLLM ou Ollama via une API compatible OpenAI. Créez et modifiez vos fichiers Word, Excel et PowerPoint locaux.
 
 ### Les tarifs de BirdCloud
 
-BirdCloud propose des forfaits par compte et une formule à la demande, sans abonnement.
+Selon votre budget, vous pourrez choisir un forfait par compte ou payer à la demande, sans abonnement.
+
+Le prix mensuel reste fixe. La part utilisée varie selon le modèle et la tâche, par exemple rédiger 5 e-mails courts ou résumer un rapport de 30 pages.
 
 ### BirdModel en option pour les entreprises
 
 Nous pouvons réentraîner notre modèle phare sur vos exemples métier pour l’adapter à vos documents et à votre vocabulaire. Instance dédiée à partir de 8 € HT par heure, hors adaptation sur devis.
 
-La version compacte en ligne de commande n’inclut ni l’Atelier ni le navigateur de l’agent.
+Le client local se connecte uniquement au serveur que vous choisissez. La version compacte en ligne de commande n’inclut ni l’Atelier ni le navigateur de l’agent.
 Parler de votre installation → (si le formulaire ou le lien e-mail est disponible)
 
 ### Home — hero (EN)
@@ -708,7 +710,7 @@ Eyebrow (micro-label, no pill): Designed in France · Bird S 4B
 
 Light. Installed wherever you want.
 
-Turn notes into slides, check a budget or draft an email with BirdAgent. Use the same agent on BirdCloud or your own infrastructure.
+One agent for documents and code, on BirdCloud or your own servers. Ask BirdAgent to add an Excel formula. It reopens the workbook to check the change.
 
 [Try Bird →]  ·  Our energy philosophy → (/en/energy)
 
@@ -739,18 +741,20 @@ Eyebrow: Freedom to install
 
 The same BirdAgent engine runs on BirdCloud and on your own infrastructure. The tools available depend on your setup.
 
-- **BirdAgent on BirdCloud**. BirdCloud hosts and manages BirdAgent for you. We handle the models and updates. You work in your browser without installing anything.
+- **BirdAgent on BirdCloud**. BirdCloud hosts and manages BirdAgent for you. There’s nothing to install. With the Workshop enabled, you can ask BirdAgent to test your code in a browser.
 - **BirdAgent on your servers**. Install the Python command-line client. Choose a model already served by vLLM or Ollama through an OpenAI-compatible API. Create and edit local Word, Excel and PowerPoint files.
 
 ### BirdCloud pricing
 
-BirdCloud offers per-account plans and a pay-as-you-go option with no subscription.
+You’ll be able to choose a per-account plan or pay as you go, depending on your budget.
+
+Your monthly price stays the same. Usage depends on your model and task, whether you’re drafting 5 short emails or summarising a 30-page report.
 
 ### Optional BirdModel for businesses
 
 We can retrain our flagship model on your business examples to match your documents and terminology. Dedicated instance from €8 per hour excluding VAT. Customisation is quoted separately.
 
-The compact command-line client does not include the Workshop or the agent’s browser.
+The local client connects only to the server you choose. The compact command-line client does not include the Workshop or the agent’s browser.
 Talk about your setup → (when the form or email link is available)
 
 ## Mission et ton — refonte éditoriale (décembre 2026) / Mission and tone — editorial redesign (December 2026)

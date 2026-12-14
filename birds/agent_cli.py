@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -33,6 +34,27 @@ def _endpoint(value: str) -> str:
             or not (url.scheme == "https" or (url.scheme == "http" and url.host in LOCAL))):
         raise CliError("Use HTTP on localhost or HTTPS on a trusted host, without credentials, query or fragment.")
     return normalize_base_url(str(url))
+
+
+def _credential(base: str, selected: str | None) -> str | None:
+    """Only send a key pinned to this API root or explicitly chosen for this invocation."""
+    name = "BIRD_AGENT_KEY" if selected is None else selected
+    if not re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*", name):
+        raise CliError("--key-env expects an environment variable name, never a secret.")
+    binding = os.getenv(name + "_URL")
+    if binding is not None and _endpoint(binding) != base:
+        if selected is not None:
+            raise CliError("The selected key is bound to another API URL.")
+        return None
+    key = os.getenv(name)
+    if selected is None and binding is None:
+        if key:
+            print("Ignoring unbound BIRD_AGENT_KEY. Set BIRD_AGENT_KEY_URL or pass --key-env BIRD_AGENT_KEY.",
+                  file=sys.stderr)
+        return None
+    if not key or not re.fullmatch(r"[!-~]+", key):
+        raise CliError("The selected API key is missing or invalid.")
+    return key
 
 
 def _models(client: httpx.Client, base: str) -> dict[str, int]:
@@ -179,8 +201,14 @@ def _deliver(workspace: Path, relative: str, output: Path) -> Path:
             except FileExistsError:
                 target = output / f"{source.stem}-{i}{source.suffix}"
                 continue
-            with os.fdopen(fd, "wb") as dest:
-                shutil.copyfileobj(inp, dest)
+            try:
+                with os.fdopen(fd, "wb") as dest:
+                    shutil.copyfileobj(inp, dest)
+            except BaseException:
+                # This invocation just created the entry exclusively. Never leave a truncated
+                # document under a normal Office filename, even on Ctrl+C or a full disk.
+                target.unlink(missing_ok=True)
+                raise
             return target
     raise CliError("Could not allocate an output file.")
 
@@ -190,10 +218,29 @@ def _clean(text: str) -> str:
     return "".join(c for c in text if c.isprintable() or c in "\t\n" or c == "\u00a0")
 
 
+def _failed_edits(steps) -> bool:
+    """A later corrected version clears the edit refusal only for that same file family."""
+    failed = set()
+    for step in steps:
+        if step.tool != "edit_office_file":
+            continue
+        from birds.harness.officetools import family
+
+        report = step.info.get("office") or {}
+        name = str(step.arguments.get("path") or report.get("file") or "").replace("\\", "/")
+        key = family(name.lower())[:2]
+        if step.error or step.decision not in ("allow", "confirmed") or report.get("refused"):
+            failed.add(key)
+        elif report.get("file"):
+            failed.discard(key)
+    return bool(failed)
+
+
 def _session(args, llm: _ChatClient, workspace: Path) -> int:
-    from birds.harness import Agent, history
+    from birds.harness import Agent, deliveries, history
     from birds.harness.agent import detect_lang
     from birds.harness.template import TemplateTokenizer
+    from birds.harness.tools.files import OUT_DIR
 
     cfg = Config(workspace=workspace, allowed_tools=() if args.text_only else OFFICE,
                  agent_first=not args.text_only, compact_office=not args.text_only,
@@ -202,11 +249,23 @@ def _session(args, llm: _ChatClient, workspace: Path) -> int:
     attachment = _attachments(args.file, cfg)
     tok = models.ModelTemplate(TemplateTokenizer(), llm.model_spec)
     conversation = []
+    status = 0
+    completed = set()
+
+    def remember_file(_index, step):
+        # If the next generation raises, Agent.run cannot return run.files. Keep only the
+        # harness's confirmed outputs from this turn, never scan for unfinished writes.
+        if not step.error and step.decision in ("allow", "confirmed"):
+            name = step.info.get("preview_file") or (step.info.get("office") or {}).get("file")
+            if name and Path(name).name == name:
+                completed.add(f"{OUT_DIR}/{name}")
+
     # All tool traffic is disabled independently of routing and the allowlist.
     with httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(403))) as offline, \
             open(os.devnull, "w") as quiet:
         agent = Agent(llm, tok, cfg, http=offline)
         agent.audit.stream = quiet
+        agent.hooks.on_step_end = remember_file
         while True:
             if args.command == "run":
                 question = (sys.stdin.read() if args.message == "-" else args.message).strip()
@@ -216,27 +275,38 @@ def _session(args, llm: _ChatClient, workspace: Path) -> int:
                 try:
                     question = input("BirdAgent > ").strip()
                 except EOFError:
-                    return 0
+                    return status
                 if not question:
-                    return 0
+                    return status
             budget = max(256, (llm.context_limit or 8192) // 3)
             kept, note, _ = history.window(conversation, budget, lang=detect_lang(question),
                                            msg_cap_tokens=min(3168, budget // 2))
             if note:
                 kept.insert(0, {"role": "user", "content": note})
-            run = agent.run(question + attachment, history=kept, attached=bool(attachment), request_text=question)
+            completed.clear()
+            try:
+                run = agent.run(question + attachment, history=kept, attached=bool(attachment), request_text=question)
+            except (Exception, KeyboardInterrupt):
+                if completed:
+                    print("Turn interrupted. Saving completed files only.", file=sys.stderr)
+                    for relative in sorted(completed):
+                        print(_deliver(workspace, relative, args.output_dir))
+                raise
             for relative in run.files:
                 print(_deliver(workspace, relative, args.output_dir))
             for draft in run.drafts:
                 print(_clean(f"Draft · {', '.join(draft['to'])}\n{draft['subject']}\n{draft['body']}"))
             print(_clean(run.answer))
+            status = 0
             if run.stop_reason != "answer":
                 print(f"Turn interrupted ({run.stop_reason}).", file=sys.stderr)
-                if args.command == "run":
-                    return 1
-            elif args.command == "run":
-                return 0
-            else:
+                status = 1
+            elif deliveries.Batch(run.steps).evidence(run.files).failed or _failed_edits(run.steps):
+                print("One or more Office operations failed.", file=sys.stderr)
+                status = 1
+            if args.command == "run":
+                return status
+            if run.stop_reason == "answer" or run.files or run.drafts:
                 memo = history.memo(run.lang, [], [], run.files, run.drafts[-1] if run.drafts else None)
                 conversation += [{"role": "user", "content": question},
                                  {"role": "assistant", "content": run.answer, "memo": memo}]
@@ -247,14 +317,24 @@ def _run(args) -> int:
     if not address:
         raise CliError("Provide --base-url for your OpenAI-compatible chat server.")
     base = _endpoint(address)
-    if args.command == "doctor" and args.check_tools and httpx.URL(base).host not in LOCAL:
+    url = httpx.URL(base)
+    local = url.host in LOCAL
+    if args.local_only and not local:
+        raise CliError("--local-only requires a loopback model server.")
+    if args.command == "doctor" and args.check_tools and not local:
         raise CliError("The optional tool check runs on localhost only.")
-    key = os.getenv("BIRD_AGENT_KEY") or None
+    key = _credential(base, args.key_env)
+    if args.command == "doctor":
+        # A reverse proxy's path can contain confidential tenant information.
+        route = "local" if local else "remote"
+        print(f"Model server ({route}) · {url.scheme}://{url.netloc.decode('ascii')}")
+        print("Authentication · bearer key" if key else "Authentication · none")
     model, context = getattr(args, "model", None), 0
     if model is not None and (not model.isprintable() or not model.strip()):
         raise CliError("Provide a model identifier.")
     if not model or args.command == "doctor":
-        with httpx.Client(trust_env=False, headers={"Authorization": f"Bearer {key}"} if key else {}) as client:
+        with httpx.Client(trust_env=False, follow_redirects=False,
+                          headers={"Authorization": f"Bearer {key}"} if key else {}) as client:
             available = _models(client, base)
             if args.command == "models":
                 print("\n".join(available))
@@ -293,6 +373,8 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--provider", choices=SERVERS, default="vllm",
                        help="Local vllm (8000), ollama (11434) or openai (requires --base-url)")
         p.add_argument("--base-url", help="Override the local default with a local server or trusted HTTPS endpoint")
+        p.add_argument("--local-only", action="store_true", help="Refuse non-loopback model servers before connecting")
+        p.add_argument("--key-env", metavar="NAME", help="Use a key from this environment variable for this request")
         if name == "models":
             continue
         p.add_argument("--model", help="Exact served model identifier (auto if just one)")

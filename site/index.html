@@ -53,7 +53,7 @@
     <div class="hero-copy">
       <p class="hero-pillars">Conçu en France · Bird S 4B</p>
       <h1 class="display" id="hero-h">Rapprocher les besoins <em>de l’énergie disponible.</em></h1>
-      <p class="lede">Avec BirdAgent, passez de vos notes à une présentation, vérifiez un budget ou préparez un e-mail. Utilisez le même agent sur <a href="#installer">BirdCloud ou votre infrastructure</a>.</p>
+      <p class="lede">Un seul agent pour vos documents et votre code, <a href="#installer">sur BirdCloud ou chez vous</a>. Demandez à BirdAgent d’ajouter une formule Excel. Il rouvre le classeur pour vérifier la modification.</p>
       <div class="cta-row"><a class="btn btn-lg" href="#essayer" data-try>Essayer Bird <span aria-hidden="true">→</span></a><a class="link-arrow" href="/energie">Pourquoi l’énergie ? <span aria-hidden="true">→</span></a></div>
     </div>
     <figure class="hero-visual hero-energy">
@@ -127,67 +127,74 @@
   <div class="wrap">
     <div class="section-head"><p class="eyebrow eyebrow-leaf">Liberté d’installation</p><h2 class="h2" id="where-h">Vous choisissez <em>où installer</em> Bird.</h2><p class="section-sub">Le même moteur BirdAgent fonctionne dans BirdCloud et sur votre infrastructure. Les outils disponibles dépendent de votre installation.</p></div>
     <ul class="where-list" aria-label="Deux façons d’utiliser BirdAgent">
-      <li class="where-item is-place"><span class="where-ico" aria-hidden="true"><svg viewBox="0 0 48 48" focusable="false"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 37h20a8.5 8.5 0 0 0 .9-17A11.5 11.5 0 0 0 13.6 22.6 7.3 7.3 0 0 0 14.5 37z"/><path d="M24 25v8M20.5 29.5L24 33l3.5-3.5"/></g></svg></span><span><b>BirdAgent avec BirdCloud</b><span class="where-k">BirdCloud héberge et gère BirdAgent pour vous. Nous assurons les mises à jour et la gestion des modèles. Vous travaillez dans votre navigateur, sans installation. <a href="#tarifs">Voir les tarifs</a></span></span></li>
+      <li class="where-item is-place"><span class="where-ico" aria-hidden="true"><svg viewBox="0 0 48 48" focusable="false"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 37h20a8.5 8.5 0 0 0 .9-17A11.5 11.5 0 0 0 13.6 22.6 7.3 7.3 0 0 0 14.5 37z"/><path d="M24 25v8M20.5 29.5L24 33l3.5-3.5"/></g></svg></span><span><b>BirdAgent avec BirdCloud</b><span class="where-k">BirdCloud héberge et gère BirdAgent pour vous, sans installation. Si l’Atelier est activé, demandez à BirdAgent de tester votre code dans un navigateur. <a href="#tarifs">Voir les tarifs</a></span></span></li>
       <li class="where-item is-place"><span class="where-ico" aria-hidden="true"><svg viewBox="0 0 48 48" focusable="false"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="10" y="7" width="28" height="34" rx="3.5"/><path d="M10 18.5h28M10 29.5h28"/><path d="M16 12.8h.01M16 23.8h.01M16 35h.01" stroke-width="3.2"/><path d="M23 12.8h9M23 23.8h9M23 35h9"/></g></svg></span><span><b>BirdAgent sur vos serveurs</b><span class="where-k">Installez le client Python en ligne de commande. Choisissez un modèle déjà servi par vLLM ou Ollama via une API compatible OpenAI. Créez et modifiez vos fichiers Word, Excel et PowerPoint locaux.</span></span></li>
     </ul>
-    <p class="where-foot"><span>La version compacte en ligne de commande n’inclut ni l’Atelier ni le navigateur de l’agent.</span> <a class="link-arrow" href="#contact" data-contact-only hidden data-contact-href="?subject=Installer%20Bird%20chez%20nous">Parler de votre installation <span aria-hidden="true">→</span></a></p>
+    <p class="where-foot"><span>Le client local se connecte uniquement au serveur que vous choisissez. La version compacte en ligne de commande n’inclut ni l’Atelier ni le navigateur de l’agent.</span> <a class="link-arrow" href="#contact" data-contact-only hidden data-contact-href="?subject=Installer%20Bird%20chez%20nous">Parler de votre installation <span aria-hidden="true">→</span></a></p>
     <div class="cloud" id="tarifs" data-cloud role="region" aria-labelledby="cloud-h">
       <p class="eyebrow">Offres en préparation</p>
       <h3 class="h2" id="cloud-h">Les tarifs de BirdCloud</h3>
-      <p class="section-sub">BirdCloud propose des forfaits par compte et une formule à la demande, sans abonnement.</p>
+      <p class="section-sub">Selon votre budget, vous pourrez choisir un forfait par compte ou payer à la demande, sans abonnement.</p>
       <p data-on-request>Tarifs sur demande. <a class="link-arrow" href="#contact" data-contact-only hidden data-contact-href="?subject=BirdCloud">Demander les tarifs <span aria-hidden="true">→</span></a></p>
       <div data-prices hidden>
-        <p class="cloud-note">Prix TTC en France, par compte. Aucun paiement sur cette page.</p>
+        <p class="cloud-note">Tarifs indicatifs TTC en France, par compte. Disponibilité des modèles à confirmer. Aucun paiement sur cette page.</p>
         <ul class="cloud-plans" aria-label="Forfaits BirdCloud">
           <li data-plan="free">
             <h4>Découverte</h4>
             <p>Premiers essais</p>
             <p class="cloud-price"><strong data-price></strong> / mois</p>
             <p data-schedule></p>
-            <p data-credits></p>
+            <button type="button" class="cloud-access" aria-controls="cloud-models"></button>
           </li>
           <li data-plan="essential">
             <h4>Essentiel</h4>
             <p>Usage ponctuel</p>
             <p class="cloud-price"><strong data-price></strong> / mois</p>
             <p data-schedule></p>
-            <p data-credits></p>
+            <button type="button" class="cloud-access" aria-controls="cloud-models"></button>
           </li>
           <li data-plan="plus">
             <h4>Plus</h4>
             <p>Travail quotidien</p>
             <p class="cloud-price"><strong data-price></strong> / mois</p>
             <p data-schedule></p>
-            <p data-credits></p>
+            <button type="button" class="cloud-access" aria-controls="cloud-models"></button>
           </li>
           <li data-plan="pro">
             <h4>Premium</h4>
             <p>Projets complexes</p>
             <p class="cloud-price"><strong data-price></strong> / mois</p>
             <p data-schedule></p>
-            <p data-credits></p>
+            <button type="button" class="cloud-access" aria-controls="cloud-models"></button>
+          </li>
+          <li data-plan="max">
+            <h4>Max</h4>
+            <p>Usage intensif</p>
+            <p class="cloud-price"><strong data-price></strong> / mois</p>
+            <p data-schedule></p>
+            <button type="button" class="cloud-access" aria-controls="cloud-models"></button>
           </li>
         </ul>
-        <p class="cloud-note">Les crédits se renouvellent chaque mois. Aucun supplément automatique.</p>
-        <details class="cloud-help">
-          <summary>Que représente un crédit&nbsp;?</summary>
-          <p>À titre indicatif, un échange de 4&nbsp;000 jetons en entrée et 1&nbsp;000 en sortie représente un crédit. Une mission peut nécessiter plusieurs appels au modèle. Ce repère concerne uniquement les forfaits.</p>
-        </details>
         <div class="cloud-meter">
           <div>
-            <h4>À la demande</h4>
-            <p>Sans abonnement. Recharge minimale de <strong data-topup></strong>.</p>
-            <p>Par million de jetons, comptez <strong data-read></strong> en entrée et <strong data-write></strong> en sortie.</p>
+            <h4 id="cloud-access-title">Modèles inclus</h4>
+            <select id="cloud-plan" aria-label="Forfait à comparer" aria-controls="cloud-models"></select>
+            <ul data-models id="cloud-models" aria-labelledby="cloud-access-title" aria-live="polite"></ul>
+            <p data-empty hidden>Aucun modèle annoncé pour ce forfait.</p>
           </div>
-          <fieldset>
-            <legend>Estimer votre consommation</legend>
-            <div class="cloud-fields">
-              <label>Jetons en entrée<input type="text" inputmode="numeric" id="cloud-in" value="1000000" autocomplete="off"></label>
-              <label>Jetons en sortie<input type="text" inputmode="numeric" id="cloud-out" value="250000" autocomplete="off"></label>
-            </div>
-            <p>Estimation TTC <output for="cloud-in cloud-out" id="cloud-estimate" aria-live="polite"></output></p>
-          </fieldset>
+          <div>
+            <h4>Votre usage du mois</h4>
+            <p>Le prix mensuel reste fixe. La part utilisée varie selon le modèle et la tâche, par exemple rédiger 5 e-mails courts ou résumer un rapport de 30 pages.</p>
+            <div class="cloud-usage"><span>Exemple de suivi</span><strong>35&nbsp;% utilisés</strong></div>
+            <progress max="100" value="35" aria-label="Exemple de consommation du mois"></progress>
+            <p>Sans supplément automatique.</p>
+          </div>
         </div>
+        <details class="cloud-help">
+          <summary>À la demande, sans abonnement</summary>
+          <p>Recharge minimale de <strong data-topup></strong>. Tarifs indicatifs TTC par million de jetons, uniquement pour l’offre à la demande.</p>
+          <ul data-rates aria-label="Tarifs à la demande"></ul>
+        </details>
       </div>
     </div>
     <div class="cloud-option">
@@ -349,7 +356,7 @@
       </div>
     </div>
     <div class="footer-bar">
-      <div class="weight"><p class="weight-fig"><span class="weight-lead">Cette page pèse</span> <strong class="weight-num">369&nbsp;Ko</strong></p><p class="weight-note">Sur ordinateur, images comprises, 13 requêtes. Aucun traceur, aucune police externe, aucun cookie.</p></div>
+      <div class="weight"><p class="weight-fig"><span class="weight-lead">Cette page pèse</span> <strong class="weight-num">373&nbsp;Ko</strong></p><p class="weight-note">Sur ordinateur, images comprises, 13 requêtes. Aucun traceur, aucune police externe, aucun cookie.</p></div>
       <div class="prefs" role="group" aria-label="Préférences"><p class="langs"><span class="visually-hidden">Langue : </span><a href="/" hreflang="fr" lang="fr" aria-current="true">FR</a><span aria-hidden="true"> / </span><a href="/en/" hreflang="en" lang="en">EN</a></p><button class="theme-btn" type="button" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></g></svg><svg class="moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg><span>Thème sombre</span></button></div>
     </div>
   </div>

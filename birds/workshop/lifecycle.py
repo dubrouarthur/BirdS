@@ -47,6 +47,7 @@ import secrets
 import threading
 import time
 from dataclasses import dataclass, field
+from enum import Enum
 from typing import Protocol
 
 from . import policy as policy_mod
@@ -61,6 +62,12 @@ STARTED_STATUS_S = 5.0  # provider recheck while a started runner's /healthz is 
 
 # what a person is told (env-DECISION § 3.1 Workspace.state)
 STATES = ("none", "preparing", "ready", "stored", "queued", "unavailable")
+
+
+class Resources(Enum):
+    """Fixed server-side VM classes. A client string cannot select one."""
+
+    MAX = "max-8gb-4-v1"
 
 
 class DriverError(RuntimeError):
@@ -253,7 +260,7 @@ class Manager:
                  idle_min: int = 30, wait_s: float = 25.0, poll_s: float = 1.0, stale_s: float = 180.0,
                  keepalive_s: float = 600.0, check_s: float = 20.0, runner_env: dict | None = None, health=None,
                  pool: int = 0, pool_policy: policy_mod.Policy | None = None, pool_max_age_s: float | None = None,
-                 clock=time.time, sleep=time.sleep):  # fmt: skip
+                 resources: Resources | None = None, clock=time.time, sleep=time.sleep):  # fmt: skip
         if not secret:
             raise ValueError("the Atelier needs the server's key")
         self.store, self.driver, self._secret = store, driver, bytes(secret)
@@ -266,7 +273,8 @@ class Manager:
         self._beats: dict[str, float] = {}  # ws -> last heartbeat sent or seen by THIS process (the row is the truth)
         self._beats_lock = threading.Lock()
         self._doubts: set[str] = set()  # ws whose machine a caller of THIS process saw stop answering (``doubt``)
-        self.pool = max(0, min(10, int(pool)))
+        self.resources = resources
+        self.pool = 0 if self.resources is Resources.MAX else max(0, min(10, int(pool)))
         self.pool_policy = pool_policy or policy_mod.BUILTIN["atelier"]
         # a pool machine lives idle_min at the provider from its start: replace it well before, so that a taken one
         # still has minutes left for its first heartbeat
@@ -281,7 +289,7 @@ class Manager:
                 f"pool={self.pool} idle={self.idle_min}min>")
 
     # --- helpers
-    def _ws(self, owner: str, project_key: str) -> tuple[str | None, str]:
+    def _ws(self, owner: str, project_key: str, *, max_result: bool = False) -> tuple[str | None, str]:
         acct = store_mod.account_id(owner)
         if acct is None or not project_key:
             return None, ""
@@ -289,7 +297,12 @@ class Manager:
             # A rolling upgrade must not terminate the previous deployment's
             # active turn. Leave that machine to its heartbeat and idle timeout.
             project_key = f"bird-relay:{relay_gate.VERSION}\0{project_key}"
-        return acct, workspace_key(self._secret, acct, project_key)
+        # A change in entitlement must neither reuse a larger VM nor evict a running turn.
+        # A separate signing domain also prevents a project name from selecting this namespace.
+        secret = self._secret
+        if self.resources is Resources.MAX or max_result:
+            secret = _hkdf(secret, Resources.MAX.value.encode())
+        return acct, workspace_key(secret, acct, project_key)
 
     def _call(self, op: str, acct: str | None, args: dict) -> dict:
         return self.store.call(op, acct, args)
@@ -301,6 +314,8 @@ class Manager:
         # A VM's environment is fixed at creation. Never give an engine turn a
         # package-only VM (or the reverse), including machines in the warm pool.
         key = policy_mod.fingerprint(pol)
+        if self.resources is Resources.MAX:
+            key = hashlib.sha256(f"{key}:{Resources.MAX.value}".encode()).hexdigest()[:24]
         if self.runner_env.get("RUNNER_BIRD_RELAY") == "1":
             return hashlib.sha256(f"{key}:bird-relay:{relay_gate.VERSION}".encode()).hexdigest()[:24]
         return key
@@ -340,9 +355,9 @@ class Manager:
             return False  # the provider's own idle timeout takes it; the reaper tries again
 
     # --- the five verbs
-    def peek(self, owner: str, project_key: str) -> Ensured:
+    def peek(self, owner: str, project_key: str, *, max_result: bool = False) -> Ensured:
         """What exists now. Creates nothing, asks the provider nothing, never raises."""
-        acct, ws = self._ws(owner, project_key)
+        acct, ws = self._ws(owner, project_key, max_result=max_result)
         if acct is None:
             return Ensured("none", reason="not_account")
         try:
@@ -666,6 +681,8 @@ class Manager:
         missing, within the fleet cap; start their runner and check it, at most ``wait_s``. Never raises.
         -> {"dropped", "added", "ready", "pending", "refused"}."""
         out = {"dropped": 0, "added": 0, "ready": 0, "pending": 0, "refused": ""}
+        if self.resources is Resources.MAX:
+            return out  # on demand only, never drain or fill the deployment's standard warm pool
         want = self._fingerprint(self.pool_policy)
         try:
             rows = self._call("pool_list", None, {}).get("pool") or []

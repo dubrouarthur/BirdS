@@ -2,6 +2,7 @@
 
 Le chat hébergé donne la priorité à **Bird 35B Fast**, puis à **Bird 35B** et à **Bird S 4B**.
 **Bird35 Factory** intervient en dernier recours, en mode externe (§ 1 bis).
+Les modèles externes à la demande nécessitent un choix explicite (§ 1 ter).
 Bird local propose les deux modèles ci-dessous.
 
 | | **Bird S 4B** (par défaut) | **Bird 35B** |
@@ -99,6 +100,41 @@ du compte. Le fournisseur applique son gabarit de conversation. Bird conserve le
 vLLM ni réglage d’effort, et utilise les transcriptions des images. Le budget de Bird est de 32 768 jetons
 de contexte et 8 192 en sortie. L’estimation énergétique reste en attente de mesures propres au service.
 Les tests hors ligne sont dans `tests/test_factory_spec.py`.
+
+## 1 ter. Modèles externes à la demande
+
+Pour proposer un profil dans le chat BirdCloud, préparer les migrations, les droits et la grille
+comme décrit dans [le plan BirdCloud](BIRDCLOUD_AGENT.md). Activer `BIRD_MODEL_CHOICE=1` et
+`BIRD_CLOUD_METERING=1` en recette pour le suivi simulé, puis définir sa clé dédiée
+sur le serveur. Les clés des autres profils, `HF` et `HF_TOKEN` ne l’activent jamais. Si une liste de
+modèles a déjà été enregistrée, activer également le profil dans la console. L’administrateur peut
+désactiver chaque modèle indépendamment de Bird35 Factory.
+
+| Identifiant | Clé serveur | Route fixe chez Hugging Face | Contexte en jetons | Images |
+|---|---|---|---:|---|
+| `gpt-oss-120b` | `BIRD_MODEL_GPT_OSS_120B_API_KEY` | `openai/gpt-oss-120b:deepinfra` | 131 072 | Non |
+| `deepseek-v41-flash` | `BIRD_MODEL_DEEPSEEK_FLASH_API_KEY` | `deepseek-ai/DeepSeek-V4.1-Flash-1214:cloudflare` | 1 048 576 | Oui |
+| `deepseek-v4-pro` | `BIRD_MODEL_DEEPSEEK_PRO_API_KEY` | `deepseek-ai/DeepSeek-V4-Pro-0813:deepinfra` | 1 048 576 | Non |
+| `qwen3-coder` | `BIRD_MODEL_QWEN_CODER_API_KEY` | `Qwen/Qwen3-Coder-480B-A35B-Instruct:deepinfra` | 262 144 | Non |
+| `qwen3-vl` | `BIRD_MODEL_QWEN_VL_API_KEY` | `Qwen/Qwen3-VL-235B-A22B-Instruct:deepinfra` | 262 144 | Oui |
+| `mimo-v26-pro` | `BIRD_MODEL_MIMO_PRO_API_KEY` | `XiaomiMiMo/MiMo-V2.6-Pro-RL:deepinfra` | 1 048 576 | Non |
+
+Chaque envoi doit désigner le même profil dans `model` et `X-Bird-Displayed-Model`. Bird conserve
+ses priorités habituelles pour les autres envois. Aucun de ces profils ne devient un modèle par défaut
+ou de secours. Si le profil choisi est indisponible, la demande échoue sans changer de fournisseur.
+
+Le routeur de Hugging Face (`https://router.huggingface.co/v1/chat/completions`) transmet à DeepInfra
+ou à Cloudflare le contexte utile au tour, y compris les messages, les extraits de documents, les
+descriptions d’outils et leurs résultats. Pour les deux modèles visuels, cela peut inclure des images
+jointes, des scans et des captures. Les images doivent être intégrées aux messages, avec une limite de
+huit par appel, 1 568 pixels de côté et 5 Mo chacune. Bird refuse les adresses distantes.
+
+Le sélecteur n’envoie aucune requête de test. Seul un appel réel confirme les droits et la disponibilité
+du fournisseur. Ces six modèles prennent en charge le texte, les outils et les sorties structurées.
+Bird borne chaque génération à 16 384 jetons. Du niveau Colibri au niveau Albatros, GPT-OSS utilise
+`low`, `low`, `medium`, `high`, `high` et DeepSeek utilise `none`, `low`, `high`, `high`, `max`.
+Les profils Qwen3 et MiMo ne reçoivent aucun paramètre de raisonnement.
+Les tests hors ligne figurent dans `tests/test_gpt_oss.py`.
 
 ## 2. Ce qui change d'un modèle à l'autre (le registre)
 
@@ -212,6 +248,12 @@ restent ceux du profil du modèle : « Guidé » sur Bird 35B, c'est le harnais 
 | Bird 35B | `agent_loop` | `guided`, `agent`, `agent_loop` | `BIRD_MODEL_35B_AGENT_SYSTEM` |
 | Bird S 4B | `guided` | `guided` seulement : il n'est pas entraîné à enchaîner seul des appels d'outils et garde ses prompts d'entraînement octet pour octet (`tool_loop = non`, contexte de 8 192 jetons) | `BIRD_AGENT_SYSTEM` |
 | Bird35 Factory | `agent_loop` | `guided`, `agent`, `agent_loop` | `BIRD_MODEL_35B_FACTORY_AGENT_SYSTEM` |
+| GPT-OSS 120B | `agent_loop` | `guided`, `agent`, `agent_loop` | `BIRD_MODEL_GPT_OSS_120B_AGENT_SYSTEM` |
+| DeepSeek V4.1 Flash | `agent_loop` | `guided`, `agent`, `agent_loop` | `BIRD_MODEL_DEEPSEEK_FLASH_AGENT_SYSTEM` |
+| DeepSeek V4 Pro | `agent_loop` | `guided`, `agent`, `agent_loop` | `BIRD_MODEL_DEEPSEEK_PRO_AGENT_SYSTEM` |
+| Qwen3 Coder | `agent_loop` | `guided`, `agent`, `agent_loop` | `BIRD_MODEL_QWEN_CODER_AGENT_SYSTEM` |
+| Qwen3 VL | `agent_loop` | `guided`, `agent`, `agent_loop` | `BIRD_MODEL_QWEN_VL_AGENT_SYSTEM` |
+| MiMo V2.6 Pro | `agent_loop` | `guided`, `agent`, `agent_loop` | `BIRD_MODEL_MIMO_PRO_AGENT_SYSTEM` |
 
 **Qui décide** (`agentsystem.resolve`, un seul résolveur) : le choix enregistré dans la console (`/admin` → Modèles →
 « Système d'agent par modèle ») > la variable d'environnement du modèle (`guided`, `agent` ou `agent_loop`) > le
@@ -246,17 +288,17 @@ et la source suivante décide (la console l'affiche).
 
 ## 4. Un tour avec le modèle choisi
 
-- La page envoie `model` (mode serveur seulement) ; le serveur le valide : inconnu, malformé ou indisponible →
-  Bird S 4B répond et la page reçoit un événement `notice` (« Bird 35B n'est pas disponible pour le moment :
-  Bird S 4B vous répond. »), jamais une erreur à l'envoi.
+- La page envoie `model` en mode serveur. Si un modèle Bird est inconnu ou indisponible, le serveur peut
+  proposer un autre modèle actif et la page reçoit un événement `notice`. Le serveur refuse l’envoi si
+  le modèle externe affiché ne correspond pas à la destination prévue (§ 1 bis et § 1 ter).
 - Tous les appels au modèle du tour (routeur, appels structurés, réponse, outils qui appellent le modèle) passent
   par le client du modèle choisi (`models.TurnClient`).
 - **Repli en cours de tour** : si le 35B échoue (injoignable, en panne, refus) **avant** qu'un mot soit affiché, le
   reste du tour passe sur Bird S 4B, une seule fois et sans retour, la page est prévenue (`notice` `model_fallback`)
   et les métadonnées conservent le modèle qui a réellement répondu (`model_id`, `model_switched`). Après le premier mot, pas de
   repli : l'erreur suit le chemin habituel.
-- Une confirmation, un plan ou une suite de tâche longue est terminé par le modèle qui l'a émis (jeton signé lié au
-  modèle).
+- Un jeton signé rattache une confirmation, un plan ou la suite d’une tâche longue à son modèle d’origine.
+  Pour reprendre sur un modèle à la demande, le client doit aussi le désigner et l’afficher lors du nouvel envoi.
 - Le reçu de consommation et son export Markdown omettent les identifiants de routage, y compris pour les tours
   enregistrés. Pour Factory, le détail du reçu indique uniquement « Bird 35 factory », selon le modèle qui a
   répondu à ce tour. Le sélecteur conserve le nom du modèle proposé pour le prochain envoi.

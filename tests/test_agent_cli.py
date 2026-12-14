@@ -20,11 +20,16 @@ def answer(content=None, *, tool=None, args=None):
             "usage": {"prompt_tokens": 400, "completion_tokens": 75}}
 
 
+@pytest.fixture(autouse=True)
+def isolate_credentials(monkeypatch):
+    monkeypatch.delenv("BIRD_AGENT_KEY", raising=False)
+    monkeypatch.delenv("BIRD_AGENT_KEY_URL", raising=False)
+    monkeypatch.setenv("BIRD_API_KEY", "never-forward-hosted-credentials")
+
+
 @pytest.fixture
 def model_server(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("BIRD_AGENT_KEY", raising=False)
-    monkeypatch.setenv("BIRD_API_KEY", "never-forward-hosted-credentials")
     for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
         monkeypatch.setenv(name, "http://127.0.0.1:1")
     monkeypatch.setenv("NO_PROXY", "")
@@ -35,7 +40,8 @@ def model_server(monkeypatch, tmp_path):
 
         def do_GET(self):
             self.server.calls.append((self.path, self.headers.get("Authorization"), None))
-            self.reply(200, {"data": [{"id": name, "max_model_len": 4096} for name in self.server.names]})
+            self.reply(getattr(self.server, "status", 200),
+                       {"data": [{"id": name, "max_model_len": 4096} for name in self.server.names]})
 
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -104,6 +110,69 @@ def test_openai_requires_explicit_destination():
     assert agent_cli.main(["models", "--provider", "openai"]) == 1
 
 
+@pytest.mark.parametrize("command", ["models", "doctor", "run", "chat"])
+def test_local_only_rejects_remote_before_any_connection(monkeypatch, command):
+    def unexpected_connection(*args, **kwargs):
+        pytest.fail("A remote request was attempted")
+
+    monkeypatch.setattr(agent_cli.httpx.Client, "send", unexpected_connection)
+    args = ["--model", "tiny", "Private request"] if command == "run" else []
+    assert agent_cli.main([command, "--local-only", "--base-url", "https://localhost.example.org", *args]) == 1
+
+
+def test_ambient_key_is_never_sent_outside_pinned_api(model_server, monkeypatch, capsys):
+    s = model_server
+    monkeypatch.setenv("BIRD_AGENT_KEY", "test-token")
+    assert agent_cli.main(["models", *s.flags]) == 0
+    assert "BIRD_AGENT_KEY_URL" in capsys.readouterr().err
+    monkeypatch.setenv("BIRD_AGENT_KEY_URL", s.flags[1] + "/tenant/v1/")
+    s.replies += [(200, answer("Bonjour."))]
+    assert agent_cli.main(["run", *s.flags, "--local-only", "Bonjour"]) == 0
+    assert all(not auth for _, auth, _ in s.calls)
+    assert agent_cli.main(["doctor", *s.flags, "--key-env", "BIRD_AGENT_KEY"]) == 1
+    assert len(s.calls) == 3  # a scoped key cannot be explicitly forced onto a different API
+    assert agent_cli.main(["doctor", "--base-url", s.flags[1] + "/tenant"]) == 0
+    assert s.calls[-1] == ("/tenant/v1/models", "Bearer test-token", None)
+    captured = capsys.readouterr()
+    assert "test-token" not in captured.err + captured.out
+    assert "tenant" not in captured.out
+    assert "(local)" in captured.out and "bearer key" in captured.out
+
+
+def test_named_key_used_for_both_catalogue_and_chat(model_server, monkeypatch, capsys):
+    s = model_server
+    monkeypatch.setenv("BIRD_AGENT_KEY", "never-use-ambient")
+    monkeypatch.setenv("BIRD_TEST_OFFICE_KEY", "test-token")
+    monkeypatch.delenv("BIRD_TEST_OFFICE_KEY_URL", raising=False)
+    s.replies += [(200, answer("Bonjour."))]
+    assert agent_cli.main(["run", *s.flags, "--key-env", "BIRD_TEST_OFFICE_KEY", "Bonjour"]) == 0
+    assert [auth for _, auth, _ in s.calls] == ["Bearer test-token", "Bearer test-token"]
+    s.status = 307
+    assert agent_cli.main(["doctor", *s.flags, "--key-env", "BIRD_TEST_OFFICE_KEY"]) == 1
+    assert [p for p, _, _ in s.calls] == ["/v1/models", "/v1/chat/completions", "/v1/models"]
+    captured = capsys.readouterr()
+    assert "test-token" not in captured.err + captured.out
+
+
+def test_invalid_credentials_do_not_connect_or_echo_values(model_server, monkeypatch, capsys):
+    s = model_server
+    for key in ["", "invalid-test-value\n", "bébé-test-value"]:
+        monkeypatch.setenv("BIRD_AGENT_KEY", key)
+        assert agent_cli.main(["doctor", *s.flags, "--key-env", "BIRD_AGENT_KEY"]) == 1
+    assert agent_cli.main(["doctor", *s.flags, "--key-env", "raw-test-value"]) == 1
+    assert not s.calls
+    captured = capsys.readouterr()
+    assert "test-value" not in captured.err + captured.out
+
+
+def test_doctor_remote_output_omits_private_path(monkeypatch, capsys):
+    monkeypatch.setattr(agent_cli, "_models", lambda client, base: {"small": 4096})
+    assert agent_cli.main(["doctor", "--base-url", "https://models.example.org/private-tenant/v1"]) == 0
+    out = capsys.readouterr().out
+    assert "(remote)" in out and "https://models.example.org" in out and "none" in out
+    assert "private-tenant" not in out
+
+
 @pytest.mark.parametrize("name", ["tiny:cloud", "tiny:4b-cloud", "vendor/model-cloud:latest"])
 def test_local_server_must_not_forward_to_cloud_model(model_server, name):
     s = model_server
@@ -144,6 +213,7 @@ def test_no_tool_probe_on_external_host():
 def test_failure_never_changes_route_or_model(model_server, capsys, monkeypatch, status):
     s = model_server
     monkeypatch.setenv("BIRD_AGENT_KEY", "test-token")
+    monkeypatch.setenv("BIRD_AGENT_KEY_URL", s.flags[1])
     s.replies.append((status, {"error": "The model small does not exist. Valid aliases: big. test-token"}))
     assert agent_cli.main(["run", *s.flags, "--model", "small", "bonjour"]) == 1
     assert [(p, auth, b["model"]) for p, auth, b in s.calls] == [
@@ -220,6 +290,122 @@ def test_native_edits_follow_latest_version_without_other_tools(model_server, mo
     offered = {t["function"]["name"] for _, _, b in s.calls if b for t in b.get("tools", [])}
     assert {"read_file", "edit_office_file"} <= offered <= set(agent_cli.OFFICE)
     assert not offered.intersection({"run_office_script", "run_python", "web_search"})
+
+
+def test_model_disconnect_after_second_edit_saves_only_new_file(model_server, monkeypatch, tmp_path, capsys):
+    from docx import Document
+
+    s = model_server
+    src = tmp_path / "rapport.docx"
+    original = Document()
+    original.add_paragraph("Budget de mai")
+    original.save(src)
+    monkeypatch.setattr("sys.stdin", io.StringIO(
+        "Remplace Budget par Frais dans rapport.docx.\nDans le même document, remplace mai par juin.\n"))
+    _edit_replies(s, src.name, {"op": "replace_text", "find": "Budget", "replace": "Frais"}, "Titre modifié.")
+    _edit_replies(s, src.name, {"op": "replace_text", "find": "mai", "replace": "juin"}, "Titre modifié.")
+    s.replies[-2:] = [(401, {"error": "access revoked"})]  # the file already exists when the final answer fails
+    assert agent_cli.main(["chat", *s.flags, "--file", src.name, "--context", "16384", "--output-dir", "saved"]) == 1
+    outputs = sorted((tmp_path / "saved").iterdir())
+    assert [p.name for p in outputs] == ["rapport-v2.docx", "rapport-v3.docx"]
+    assert [Document(p).paragraphs[0].text for p in (src, *outputs)] == ["Budget de mai", "Frais de mai", "Frais de juin"]
+    captured = capsys.readouterr()
+    assert "rapport-v3.docx" in captured.out and "interrupted" in captured.err
+
+
+@pytest.mark.parametrize("interrupt, code", [(KeyboardInterrupt(), 130), (agent_cli.EndpointError("timeout", ""), 1)])
+def test_interrupted_generation_preserves_workbook(model_server, tmp_path, monkeypatch, interrupt, code):
+    from openpyxl import load_workbook
+
+    s = model_server
+    args = {"title": "Budget", "columns": ["Mois", "Montant"], "rows": [["Mai", 120], ["Juin", 200]]}
+    s.replies += [(200, answer(tool="make_sheet", args=args))]
+    generate = agent_cli._ChatClient.generate
+
+    def interrupt_after_write(self, *args, **kwargs):
+        if not s.replies:
+            raise interrupt
+        return generate(self, *args, **kwargs)
+
+    monkeypatch.setattr(agent_cli._ChatClient, "generate", interrupt_after_write)
+    assert agent_cli.main(["run", *s.flags, "Crée un tableur Excel du budget, mai 120 et juin 200."]) == code
+    workbook, = (tmp_path / "bird_out").glob("*.xlsx")
+    wb = load_workbook(workbook)
+    assert {"Mai", "Juin", 120, 200} <= {cell.value for row in wb.active for cell in row}
+    wb.close()
+
+
+@pytest.mark.parametrize("resume", [False, True])
+def test_chat_timeout_keeps_completed_edits_for_next_turn(model_server, tmp_path, monkeypatch, resume):
+    from docx import Document
+
+    s = model_server
+    src = Document()
+    src.add_paragraph("Mai 2030")
+    src.save(tmp_path / "rapport.docx")
+    _edit_replies(s, "rapport.docx", {"op": "replace_text", "find": "Mai", "replace": "Juin"}, "")
+    del s.replies[2:]
+    generate = agent_cli._ChatClient.generate
+
+    def timeout_after_edit(self, *args, **kwargs):
+        if not s.replies:
+            raise agent_cli.EndpointError("timeout", "")
+        return generate(self, *args, **kwargs)
+
+    def questions():
+        yield "Remplace Mai par Juin dans rapport.docx."
+        if resume:
+            s.replies.append((200, answer("La dernière version est la version 2.")))
+            yield "Quelle version est la plus récente ?"
+        yield ""
+
+    inputs = questions()
+    monkeypatch.setattr("builtins.input", lambda _: next(inputs))
+    monkeypatch.setattr(agent_cli._ChatClient, "generate", timeout_after_edit)
+    assert agent_cli.main(["chat", *s.flags, "--file", "rapport.docx", "--context", "16384"]) == (0 if resume else 1)
+    if resume:
+        assert any(m["role"] == "assistant" and "rapport-v2.docx" in m["content"] for m in s.calls[-1][2]["messages"])
+
+
+@pytest.mark.parametrize("fixed", [False, True])
+def test_exit_status_reflects_final_delivery_after_retry(model_server, tmp_path, fixed):
+    s = model_server
+    args = {"title": "Budget", "sections": []}
+    s.replies += [(200, answer(tool="make_document", args=args))]
+    if fixed:
+        args["sections"] = [{"heading": "Mai", "content": "Le budget de mai atteint 120 euros."}]
+        s.replies += [(200, answer(tool="make_document", args=args)), (200, answer("Voici le document."))]
+    else:
+        s.replies += [(200, answer("Impossible de produire ce document."))] * 3
+    code = agent_cli.main(["run", *s.flags, "Crée un document Word sur le budget de mai de 120 euros."])
+    assert code == (0 if fixed else 1)
+    assert len(list((tmp_path / "bird_out").glob("*.docx"))) == int(fixed)
+
+
+@pytest.mark.parametrize("retry, expected", [(None, 1), ("notes.docx", 1), ("rapport-v2.docx", 0)])
+def test_partial_edit_only_cleared_by_delivery_on_same_file(model_server, tmp_path, retry, expected):
+    from docx import Document
+
+    s = model_server
+    src = Document()
+    src.add_paragraph("Mai 2030")
+    src.add_paragraph("Montant en attente")
+    src.save(tmp_path / "rapport.docx")
+    src.save(tmp_path / "notes.docx")
+    ops = [{"op": "replace_text", "find": "Mai", "replace": "Juin"},
+           {"op": "set_text", "id": "p99", "text": "250 euros"}]
+    s.replies += [(200, answer(tool="read_file", args={"path": "rapport.docx"})),
+                  (200, answer(tool="edit_office_file", args={"path": "rapport.docx", "operations": ops}))]
+    if retry:
+        corrected = {"path": retry, "operations": [{"op": "set_text", "id": "p2", "text": "250 euros"}]}
+        s.replies += [(200, answer(tool="edit_office_file", args=corrected))]
+    s.replies += [(200, answer("Voici le bilan.")), (200, answer('{"unsupported":[]}'))]
+    code = agent_cli.main(["run", *s.flags, "--context", "16384", "--file", "rapport.docx", "--file", "notes.docx",
+                           "Remplace Mai par Juin et renseigne 250 euros dans le second paragraphe de rapport.docx."])
+    assert code == expected
+    assert Document(tmp_path / "bird_out" / "rapport-v2.docx").paragraphs[0].text == "Juin 2030"
+    if not expected:
+        assert Document(tmp_path / "bird_out" / "rapport-v3.docx").paragraphs[1].text == "250 euros"
 
 
 def test_native_workbook_edit_keeps_other_sheets_and_formulas(model_server, tmp_path):
@@ -317,3 +503,22 @@ def test_export_never_overwrites(tmp_path):
     dest = agent_cli._deliver(tmp_path, "bird_out/test.xlsx", output)
     assert dest.read_bytes() == b"new"
     assert (output / "test.xlsx").read_bytes() == b"old"
+
+
+def test_export_failure_removes_only_the_unfinished_copy(tmp_path, monkeypatch):
+    src = tmp_path / "bird_out"
+    src.mkdir()
+    (src / "test.xlsx").write_bytes(b"new")
+    output = tmp_path / "files"
+    output.mkdir()
+    (output / "test.xlsx").write_bytes(b"old")
+
+    def broken_copy(source, dest):
+        dest.write(source.read(1))
+        raise OSError("disk full")
+
+    monkeypatch.setattr(agent_cli.shutil, "copyfileobj", broken_copy)
+    with pytest.raises(OSError):
+        agent_cli._deliver(tmp_path, "bird_out/test.xlsx", output)
+    existing, = output.iterdir()
+    assert existing.read_bytes() == b"old"

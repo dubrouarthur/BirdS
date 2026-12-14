@@ -11,12 +11,27 @@ async function check(browser, lang, width, colorScheme) {
     locale: lang, colorScheme, serviceWorkers: "block" });
   page.setDefaultTimeout(5000);
   const plans = [
-    { id: "free", price_cents: 0, credits: 20, months: 1 },
-    { id: "essential", price_cents: 100, credits: 120, months: 12 },
-    { id: "plus", price_cents: 500, credits: 600, months: 1 },
-    { id: "pro", price_cents: 1999, credits: 3000, months: 1 },
+    { id: "free", price_cents: 0, credit_cents: 7, months: 1 },
+    { id: "essential", price_cents: 100, credit_cents: 43, months: 12 },
+    { id: "plus", price_cents: 500, credit_cents: 216, months: 1 },
+    { id: "pro", price_cents: 1999, credit_cents: 1080, months: 1 },
+    { id: "max", price_cents: 10000, credit_cents: 8000, months: 1 },
   ];
-  let stored = { version: 1, published: false, input_micros: 360000, output_micros: 2160000, topup_cents: 500, plans };
+  let stored = { version: 1, published: false, topup_cents: 500,
+    models: [
+      { id:"bird35", label:"Bird Full", min_plan:"essential", enabled:true, input_micros:360000, output_micros:2160000,
+        cost_input_micros:60000, cost_output_micros:360000 },
+      { id:"gpt-oss-120b", label:"GPT-OSS 120B", min_plan:"plus", enabled:true, input_micros:540000, output_micros:3240000,
+        cost_input_micros:37000, cost_output_micros:170000 },
+      { id:"deepseek-v41-flash", label:"DeepSeek V4.1 Flash", min_plan:"pro", enabled:true, input_micros:900000, output_micros:3600000,
+        cost_input_micros:150000, cost_output_micros:600000, cached_input_micros:18000, cost_cached_input_micros:3000 },
+      { id:"bird-factory", label:"Bird Factory", min_plan:"free", enabled:true, input_micros:360000, output_micros:2160000,
+        cost_input_micros:60000, cost_output_micros:360000, cached_input_micros:18000, cost_cached_input_micros:3000 },
+    ], plans };
+  const models = structuredClone(stored.models);
+  const usage = {month:"2026-12", images:3, image_unknown:1, image_amount_micros:300000, amount_micros:301234, models:[
+    {id:"bird35", measured:2, incomplete:1, prompt_tokens:123, completion_tokens:456, amount_micros:301234},
+  ]};
   const writes = [], errors = [], accountWrites = [];
   let unavailable = true, mismatch = false, belowFloor = false;
   page.on("pageerror", e => errors.push(e.message));
@@ -48,11 +63,11 @@ async function check(browser, lang, width, colorScheme) {
       assert.equal(req.headers()["x-bird-admin"], "1");
       if (body.version !== stored.version) return route.fulfill({ status:409, json:{ detail:{code:"conflict"} } });
       if (belowFloor) return route.fulfill({ status:422, json:{ detail:{code:"margin"} } });
-      if (mismatch) return send({ ok:true, pricing:{...stored, ...body, input_micros:1, version:body.version + 1} });
+      if (mismatch) return send({ ok:true, pricing:{...stored, ...body, models:body.models.slice(0,1), version:body.version + 1} });
       if (!unavailable) stored = { ...stored, ...body, version: body.version + 1 };
     }
     if (unavailable) return route.fulfill({ status:503, json:{ detail:{code:"unavailable"} } });
-    return send({ ok:true, pricing:stored });
+    return send({ ok:true, pricing:stored, ...(req.method()==="GET" ? {usage} : {}) });
   });
   const el = selector => page.locator(selector);
   const press = selector => phone ? el(selector).tap() : el(selector).press("Enter");
@@ -79,13 +94,21 @@ async function check(browser, lang, width, colorScheme) {
   await press("#cloud-pricing button");
   await el("#cloud-edit").waitFor();
   await shot("pricing");
-  await press(".sub-cloud-compare summary");
-  const matched = el(".sub-cloud-compare li .sub-status");
+  await press(".sub-cloud-usage summary");
+  assert.match(await el(".sub-cloud-usage summary").innerText(),/0[,.]301234/);
+  assert.match(await el(".sub-cloud-usage li").innerText(),/Bird Full[\s\S]*123[\s\S]*456[\s\S]*0[,.]301234/);
+  await el(".sub-cloud-usage").evaluate(e => e.scrollIntoView({block:"center"}));
+  assert.match(await el(".sub-cloud-usage").innerText(),/Images and edits|Images et retouches/);
+  assert.match(await el(".sub-cloud-usage").innerText(),/unpriced 1|tarif inconnu pour 1/);
+  await shot("simulation");
+  await press(".sub-cloud-usage summary");
+  await press(".sub-cloud-offers summary");
+  const matched = el(".sub-cloud-offers li .sub-status");
   assert.deepEqual(await matched.allTextContents(), lang === "fr"
-    ? ["Même prix","Offre absente","Offre inactive","Écart de prix"]
-    : ["Same price","Missing plan","Inactive plan","Price differs"]);
+    ? ["Même prix","Offre absente","Offre inactive","Écart de prix","Offre absente"]
+    : ["Same price","Missing plan","Inactive plan","Price differs","Missing plan"]);
   if (phone) await page.evaluate(() => window.scrollTo(0, 0)); // Keep the sticky header at the top in full-page captures.
-  else await el(".sub-cloud-compare").evaluate(e => e.scrollIntoView({block:"start"}));
+  else await el(".sub-cloud-offers").evaluate(e => e.scrollIntoView({block:"start"}));
   await shot("compare");
   await press("#cloud-offer-essential");
   assert.equal(await el("#sub-id").inputValue(), "essential");
@@ -131,22 +154,111 @@ async function check(browser, lang, width, colorScheme) {
   assert.deepEqual(accountWrites, []);
   assert.equal(writes.length, 0);
   await press("#cloud-edit");
-  assert.equal(await el("#cloud-input").inputValue(), lang === "fr" ? "0,36" : "0.36");
-  assert.match(await el("#cloud-sample").innerText(), /0[.,]90/);
-  assert.deepEqual((await el(".sub-cloud-stats dd").allTextContents()).map(s=>s.replace(/[^\d]/g,"")),["6136","6136","6394"]);
+  assert.equal(await el("#cloud-model-0-input_micros").inputValue(), lang === "fr" ? "0,36" : "0.36");
+  assert.ok(await el("#cloud-model-0-enabled").isDisabled());
+  assert.ok(await el("#cloud-model-0-id").isDisabled());
+  assert.ok(await el("#cloud-model-1-id").isDisabled());
+  assert.match(await el(".sub-cloud-model:first-child output").innerText(), /0[.,]90/);
+  assert.deepEqual((await el(".sub-cloud-stats dd").allTextContents()).map(s=>s.replace(/[^\d]/g,"")),["6136","6136","6384"]);
+  assert.equal(await el("#cloud-model-0-min_plan").inputValue(), "essential");
+  assert.equal(await el("#cloud-model-3-min_plan").inputValue(), "free");
+  assert.ok(await el("#cloud-model-3-enabled").isEnabled());
+  assert.deepEqual(await el("#cloud-model-0-min_plan option").evaluateAll(options=>options.map(o=>o.value)),
+    ["free","essential","plus","pro","max"]);
   await shot("rates");
+  await press(".sub-cloud-model:nth-child(3) > summary");
+  const cached = el("#cloud-model-2-cached_input_micros"), cacheCost = el("#cloud-model-2-cost_cached_input_micros");
+  assert.equal(await cached.inputValue(), lang === "fr" ? "0,018" : "0.018");
+  assert.equal(await cacheCost.inputValue(), lang === "fr" ? "0,003" : "0.003");
+  await el(".sub-cloud-model:nth-child(3)").evaluate(e=>e.scrollIntoView({block:"start"}));
+  await shot("cached");
+  const calculator = ".sub-cloud-model:nth-child(3) .sub-cloud-calc";
+  const suggestion = el(calculator + " [role=status]");
+  const target = el("#cloud-model-2-target"), apply = "#cloud-model-2-apply";
+  await press(calculator+" summary");
+  assert.equal(await target.inputValue(),"60");
+  assert.match(await suggestion.innerText(),/0[,.]842697/);
+  await target.fill("59.99");
+  assert.ok(await el(apply).isDisabled());
+  await target.fill("87.36");
+  assert.match(await suggestion.innerText(),/réserve|reserve/i);
+  await target.fill("65,50");
+  await el("#cloud-topup").fill("1");
+  assert.ok(await el(apply).isDisabled());
+  assert.match(await suggestion.innerText(),/recharge|top-up/i);
+  await el("#cloud-topup").fill("5");
+  await cacheCost.fill("0.3");
+  assert.ok(await el(apply).isDisabled());
+  await cacheCost.fill("0.003");
+  await target.press("Enter");
+  assert.match(await suggestion.innerText(),/1[.,]134931.*4[.,]539723.*0[.,]022699/);
+  assert.equal(await cached.inputValue(), lang === "fr" ? "0,018" : "0.018");
+  assert.equal(writes.length,0);
+  await el(calculator).evaluate(e=>e.scrollIntoView({block:"center"}));
+  await shot("calculator");
+  await press(apply);
+  assert.ok(await el(apply).isDisabled());
+  assert.ok(await suggestion.evaluate(e=>document.activeElement === e));
+  for (const [k,v] of Object.entries({input_micros:"1.134931", output_micros:"4.539723", cached_input_micros:"0.022699"}))
+    assert.equal((await el("#cloud-model-2-"+k).inputValue()).replace(",","."),v);
+  assert.equal(await cacheCost.inputValue(),"0.003");
+  assert.equal((await el("#cloud-model-0-input_micros").inputValue()).replace(",","."),"0.36");
+  assert.equal(writes.length,0);
+  await page.keyboard.press("Escape");
+  await closed();
+  await press("#cloud-edit");
+  await press(".sub-cloud-model:nth-child(3) > summary");
+  assert.equal(await cached.inputValue(), lang === "fr" ? "0,018" : "0.018");
+  await cacheCost.fill("");
+  await save();
+  assert.ok(await el(".sub-cloud-model:nth-child(3) .sub-cloud-cache .error").isVisible());
+  assert.equal(writes.length,0);
+  await cacheCost.fill("0.003");
+  await cached.fill("0.91");
+  await save();
+  assert.equal(writes.length,0);
+  await cached.fill("0,01");
+  await el("#cloud-publish").check();
+  await save();
+  assert.equal(writes.length,0);
+  assert.match(await el("#cloud-warning").innerText(),/DeepSeek V4.1 Flash.*cache/i);
+  await el("#cloud-publish").uncheck();
+  await cached.fill("0.018");
+  assert.ok(await el("#cloud-warning").isHidden());
+  await press(".sub-cloud-model:nth-child(2) > summary");
+  await el("#cloud-model-1-cost_input_micros").fill("0.3");
+  assert.match(await el("#cloud-warning").innerText(),/GPT-OSS 120B/);
+  await el("#cloud-model-1-enabled").uncheck();
+  assert.ok(await el("#cloud-warning").isHidden());
+  await el("#cloud-model-1-enabled").check();
+  await el("#cloud-model-1-cost_input_micros").fill("0.037");
+  assert.ok(await el("#cloud-warning").isHidden());
+  await press("#cloud-add");
+  await press(".sub-cloud-model:last-child .sub-cloud-calc summary");
+  assert.ok(await el("#cloud-model-4-apply").isDisabled());
+  await el("#cloud-model-4-cost_input_micros").fill("0.06");
+  await el("#cloud-model-4-cost_output_micros").fill("100000");
+  assert.ok(await el("#cloud-model-4-apply").isDisabled());
+  await el("#cloud-model-4-cost_output_micros").fill("0,36");
+  await press("#cloud-model-4-apply");
+  assert.equal((await el("#cloud-model-4-input_micros").inputValue()).replace(",","."),"0.337079");
+  assert.equal((await el("#cloud-model-4-output_micros").inputValue()).replace(",","."),"2.022472");
+  assert.equal(await el("#cloud-model-4-cached_input_micros").inputValue(),"");
+  assert.equal(writes.length,0);
+  await press(".sub-cloud-model:last-child .btn-quiet");
+  assert.equal(await el(".sub-cloud-model").count(), 4);
   await press(".sub-cloud-margins summary");
   assert.ok(await el(".sub-cloud-margins details[open] p").first().isVisible());
   await press(".sub-cloud-margins summary");
-  await el("#cloud-input").fill("0.0000001");
+  await el("#cloud-model-0-input_micros").fill("0.0000001");
   await save();
   assert.ok(await alert.isVisible());
-  await el("#cloud-input").fill("0,123456");
+  await el("#cloud-model-0-input_micros").fill("0,123456");
   await el("#cloud-topup").fill("0.009");
   await save();
   assert.equal(writes.length,0);
   await el("#cloud-topup").fill("4,50");
-  assert.match(await el("#cloud-sample").innerText(), /0[.,]663456/);
+  assert.match(await el(".sub-cloud-model:first-child output").innerText(), /0[.,]663456/);
   await el("#cloud-publish").check();
   await save();
   assert.equal(writes.length,0);
@@ -160,44 +272,52 @@ async function check(browser, lang, width, colorScheme) {
   unavailable = true;
   await save();
   await el("#sub-save:enabled").waitFor();
-  assert.equal(await el("#cloud-input").inputValue(), "0,123456");
+  assert.equal(await el("#cloud-model-0-input_micros").inputValue(), "0,123456");
   assert.ok(await alert.isVisible());
   unavailable = false;
   await save();
   await closed();
-  assert.deepEqual(writes.at(-1), {version:1, published:false, input_micros:123456, output_micros:2160000, topup_cents:450});
+  assert.deepEqual(writes.at(-1), {version:1, published:false, models:[{...models[0],input_micros:123456},...models.slice(1)], plans, topup_cents:450});
   assert.ok(await el("#cloud-edit").evaluate(e => document.activeElement === e));
   assert.ok(await el("#cloud-pricing .error").isVisible());
   await press("#cloud-edit");
-  await el("#cloud-input").fill("0,403456");
+  await el("#cloud-model-0-input_micros").fill("0,403456");
   await press(".sub-cloud-plans summary");
   assert.ok(await el("#cloud-free-price").isDisabled());
+  assert.equal(await el("#cloud-max-price").inputValue(), "100");
+  assert.equal(await el("#cloud-max-credits").inputValue(), "80");
+  await el("#cloud-max-credits").fill("100");
+  assert.match(await el("#cloud-warning").innerText(),/Max/);
+  await el("#cloud-max-credits").fill("80");
+  await el("#cloud-max-credits").evaluate(e=>e.scrollIntoView({block:"center"}));
+  await shot("max");
   await el("#cloud-essential-price").fill("1.29");
   assert.match(await el(".sub-cloud-plans output").innerText(), /15[.,]48/);
-  await el("#cloud-plus-credits").fill("1000001");
+  await el("#cloud-plus-credits").fill("1.001");
   await save();
   assert.equal(writes.length, 2);
   assert.ok(await alert.isVisible());
-  await el("#cloud-plus-credits").fill("1000000");
+  await el("#cloud-plus-credits").fill("10000");
   await el("#cloud-publish").check();
   await save();
   assert.equal(writes.length, 2);
   assert.match(await el("#cloud-warning").innerText(),/Plus/);
-  await el("#cloud-plus-credits").fill("730");
+  await el("#cloud-plus-credits").fill("2.35");
   assert.ok(await el("#cloud-warning").isHidden());
   await el("#cloud-essential-price").scrollIntoViewIfNeeded();
   await shot("bundles");
   await save();
   await el("#dlg-confirm-title").waitFor();
-  assert.match(await el("#dlg-confirm-body").innerText(), /730/);
+  assert.match(await el("#dlg-confirm-body").innerText(), /2[,.]35/);
+  assert.match(await el("#dlg-confirm-body").innerText(), /0[,.]018/);
   await shot("publish");
   await page.keyboard.press("Escape");
   assert.equal(writes.length,2);
-  assert.equal(await el("#cloud-plus-credits").inputValue(), "730");
+  assert.equal(await el("#cloud-plus-credits").inputValue(), "2.35");
   // A concurrent edit changes an untouched price and allowance. Keep both when merging.
   stored.version++;
-  stored.plans[3].credits = 4500;
-  stored.output_micros = 2111111;
+  stored.plans[3].credit_cents = 1100;
+  stored.models[0].output_micros = 2111111;
   await save();
   await confirm();
   await el(".sub-cloud-review button").waitFor();
@@ -210,21 +330,22 @@ async function check(browser, lang, width, colorScheme) {
   await press(".sub-cloud-review button");
   await el(".sub-cloud-review strong").waitFor();
   assert.equal(await el("#cloud-essential-price").inputValue(), "1.29");
-  assert.equal(await el("#cloud-plus-credits").inputValue(), "730");
-  assert.equal(await el("#cloud-pro-credits").inputValue(), "4500");
+  assert.equal(await el("#cloud-plus-credits").inputValue(), "2.35");
+  assert.equal(await el("#cloud-pro-credits").inputValue(), "11");
   await shot("review");
   belowFloor = true;
   await save();
   await confirm();
   await alert.waitFor();
   assert.match(await alert.innerText(),/60/);
-  assert.equal(await el("#cloud-plus-credits").inputValue(),"730");
+  assert.equal(await el("#cloud-plus-credits").inputValue(),"2.35");
   belowFloor = false;
   await save();
   await confirm();
   await closed();
-  assert.deepEqual(writes.at(-1), { version:3, published:true, input_micros:403456, output_micros:2111111, topup_cents:450,
-    plans:plans.map(plan => ({ ...plan, ...(plan.id==="plus" ? { credits:730 } : plan.id==="essential" ? { price_cents:129 } : {}) })) });
+  assert.deepEqual(writes.at(-1), { version:3, published:true, models:[{...models[0],input_micros:403456,output_micros:2111111},...models.slice(1)], topup_cents:450,
+    plans:plans.map(plan => ({ ...plan, ...(plan.id==="plus" ? { credit_cents:235 } : plan.id==="essential" ? { price_cents:129 }
+      : plan.id==="pro" ? {credit_cents:1100} : {}) })) });
   assert.ok(await el("#cloud-pricing .active").isVisible());
   assert.equal(await el("#cloud-pricing .error").count(),0);
   assert.ok(await el(".sub-cloud-compare[open]").isVisible());
@@ -234,7 +355,7 @@ async function check(browser, lang, width, colorScheme) {
   await closed();
   assert.deepEqual(accountWrites, []);
   await press("#cloud-edit");
-  await el("#cloud-input").fill("0.07");
+  await el("#cloud-model-0-input_micros").fill("0.07");
   await el("#cloud-publish").uncheck();
   mismatch = true;
   await save();
@@ -245,8 +366,61 @@ async function check(browser, lang, width, colorScheme) {
   await save();
   await confirm();
   await closed();
-  assert.ok(!("plans" in writes.at(-1)));
+  assert.deepEqual(writes.at(-1).plans, stored.plans);
   assert.ok(await el("#cloud-pricing .draft").isVisible());
+  // Manage the price list without activating chat routing, changing plans or assigning accounts.
+  await press("#cloud-edit");
+  await press(".sub-cloud-model:nth-child(2) > summary");
+  await el("#cloud-model-1-enabled").uncheck();
+  await press("#cloud-add");
+  for (const [k,v] of Object.entries({ id:"bird35", label:"Bird Test", input_micros:"1.2", output_micros:"4.8",
+      cost_input_micros:"0,1", cost_output_micros:"0,3" })) await el("#cloud-model-4-"+k).fill(v);
+  const before = writes.length;
+  await save();
+  assert.ok(await alert.isVisible());
+  assert.equal(writes.length,before);
+  await el("#cloud-model-4-id").fill("bird-lab");
+  await el("#cloud-model-4-label").fill("bird full");
+  await save();
+  assert.equal(writes.length,before);
+  assert.ok(await alert.isVisible());
+  await el("#cloud-model-4-label").fill("Bird Test");
+  assert.equal(await el("#cloud-model-4-min_plan").inputValue(), "free");
+  await el("#cloud-model-4-min_plan").selectOption("max");
+  await el("#cloud-model-4-enabled").check();
+  await el(".sub-cloud-model:last-child").evaluate(e=>e.scrollIntoView({block:"start"}));
+  await shot("new-model");
+  // Another admin adds a rate with the same ID. Preserve both changes and
+  // require explicit resolution, instead of replacing their saved model.
+  const concurrent = {...models[1], id:"bird-lab", label:"Lab", enabled:false};
+  stored.models.push(concurrent);
+  stored.version++;
+  await save();
+  await press(".sub-cloud-review button");
+  await el(".sub-cloud-review strong").waitFor();
+  assert.equal(await el("#cloud-model-4-label").inputValue(), "Bird Test");
+  assert.equal(await el("#cloud-model-5-label").inputValue(), "Lab");
+  assert.ok(await el("#cloud-model-5-id").isDisabled());
+  await save();
+  assert.ok(await alert.isVisible());
+  assert.equal(writes.length,before + 1);
+  await el("#cloud-model-4-id").fill("bird-lab-2");
+  await save();
+  await confirm();
+  await closed();
+  assert.deepEqual(writes.at(-1).models.slice(1), [{...models[1],enabled:false},models[2],models[3],
+    {id:"bird-lab-2",label:"Bird Test",enabled:true,min_plan:"max",input_micros:1200000,output_micros:4800000,
+      cost_input_micros:100000,cost_output_micros:300000},concurrent]);
+  // Clearing both overrides returns to the ordinary input rate, without nulls or zero prices.
+  await press("#cloud-edit");
+  await press(".sub-cloud-model:nth-child(3) > summary");
+  await cached.fill("");
+  await cacheCost.fill("");
+  await save();
+  await closed();
+  assert.equal("cached_input_micros" in writes.at(-1).models[2],false);
+  assert.equal("cost_cached_input_micros" in writes.at(-1).models[2],false);
+  assert.ok(await el(".sub-cloud-usage").isVisible());
   assert.deepEqual(accountWrites, []);
   assert.deepEqual(errors,[]);
   console.log("OK BirdCloud",width,lang,colorScheme);

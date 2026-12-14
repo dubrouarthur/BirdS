@@ -775,7 +775,7 @@ def test_static_payload_budget():
         "studio.js", "studio.css", "studio-i18n.js", "studio-templates.js", "studio-flight.svg",
         "studio-connectors.js", "studio-connectors.css", "studio-connectors-i18n.js", "studio-connectors-data.js",
     )}
-    assert sum(p.stat().st_size for p in studio_ui) < 303_000
+    assert sum(p.stat().st_size for p in studio_ui) < 308_000
     # The visual instruction builder loads on demand only, even inside Studio.
     flow = {STATIC_DIR / name for name in ("studio-flow.js", "studio-flow.css")}
     assert sum(p.stat().st_size for p in flow) < 15_000
@@ -793,6 +793,14 @@ def test_static_payload_budget():
     for entry in ("app.js", *assets.ENGINE):
         assert deck_zip.name not in assets.static_graph(entry)
     revisions.update((cache, deck_zip))
+    # Comparing two models has a separate, click-only bundle. Fail if a
+    # future import starts loading it in the chat or the agent on startup.
+    arena = {STATIC_DIR / name for name in ("arena.js", "arena-data.js", "arena.css")}
+    assert sum(p.stat().st_size for p in arena) < 31_500
+    for entry in ("app.js", *assets.ENGINE):
+        assert not {p.name for p in arena}.intersection(assets.static_graph(entry))
+    assert "arena.css" not in (STATIC_DIR / "index.html").read_text()
+    revisions |= arena
     direct = {STATIC_DIR / name for name in ("doc-review.js", "doc-review.css", "native-editor.js", "native-order.js")}
     # The multi-selection controls are only loaded with the native editor.
     # Include the editor's undo/redo wiring in the same budget as the controls.
@@ -1319,7 +1327,8 @@ def test_static_payload_budget():
     # Image UI split out above, with 3 kB reserved for chat routing and local recovery.
     # Cache and on-demand ZIP code now have separate limits above. Lower
     # the remaining ceiling to account for the original 10.6 kB of storage.
-    assert total < 5_023_500, f"static payload is {total} bytes"
+    # Move 5 kB to Studio and 6.5 kB to the on-demand arena above.
+    assert total < 5_012_000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

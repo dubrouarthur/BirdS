@@ -282,6 +282,18 @@ def test_factory_context_is_explained_in_privacy_policy(lang, anchor, files, too
     assert 'href="https://huggingface.co/docs/inference-providers/security"' in item
 
 
+@pytest.mark.parametrize("lang,anchor,files,tools,photos", [
+    ("fr", "destinataires", "fichiers joints", "résultats d’outils", "captures d’écran"),
+    ("en", "recipients", "attached files", "tool results", "screenshots"),
+])
+def test_optional_model_recipients_and_media_are_disclosed(lang, anchor, files, tools, photos):
+    section = text(LEGAL[lang]["privacy"]).split(f'id="{anchor}"', 1)[1].split("</section>", 1)[0]
+    item = next(li for li in re.findall(r"<li>(.*?)</li>", section, re.S) if "GPT-OSS 120B" in li)
+    for word in ("DeepInfra", "Cloudflare", "DeepSeek V4.1 Flash", "Coder", "VL", files, tools, photos):
+        assert word in item
+    assert 'href="https://huggingface.co/docs/inference-providers/security"' in item
+
+
 def test_the_policy_and_the_terms_point_at_each_other():
     assert 'href="/conditions"' in text("confidentialite.html").split("<footer")[0]
     assert 'href="/confidentialite"' in text("conditions.html").split("<footer")[0]

@@ -3,7 +3,17 @@
 // SSE frames, one side's state from its events and the figures shown under each answer (time, tokens, speed,
 // energy). Every figure comes from the server's own « usage » event; nothing here is estimated by the page.
 import { CUT_REASONS } from "./errors.js";
-import { hostedModels } from "./model-picker-data.js";
+import { cloudUsage, hostedModels } from "./model-picker-data.js";
+
+/** A Cloud comparison requires two deliberate, distinct choices in the same live offer. */
+export function cloudPair(health, version, selected) {
+  const usage = cloudUsage(health);
+  if (!usage?.version || usage.version !== version || usage.percent >= 100 || health.model_choice !== true ||
+      selected.length !== 2 || !selected[0] || !selected[1] || selected[0] === selected[1]) return [];
+  const models = hostedModels(health);
+  const pair = selected.map(id => models.find(m => m.id === id && m.available));
+  return pair.every(Boolean) ? pair : [];
+}
 
 export const ARENA_MAX_CHARS = 4000; // the message compared (a question, not a document)
 

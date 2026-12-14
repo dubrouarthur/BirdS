@@ -29,6 +29,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 
+from birds.harness import models
 from birds.scoring import _BRAND_RE, _NEGATED, _OTHER, brand_violation, identity_violation
 
 IDENTITY_LINE = {
@@ -44,6 +45,8 @@ SHORT_LINE = {
 NAME_PLACEHOLDER = {"fr": "[Votre nom]", "en": "[Your name]"}
 _DEFAULT_MODEL = "Bird S 4B"
 _FACTORY = "Bird35 Factory"
+_EXPLICIT = frozenset(models.REGISTRY[k].label for k in models.EXPLICIT_KEYS)
+_NAMED = _EXPLICIT | {"Bird 35B", "Bird 35B Fast", _FACTORY}
 _QWEN = r"qwen(?:[ -]?4(?:-35b-a3b)?)?"
 _NAME_ONLY = {
     "fr": re.compile(r"qui (?:es[- ]tu|[êe]tes[- ]vous|tu es|vous [êe]tes)|(?:tu es|t'es|vous [êe]tes) qui|"
@@ -79,14 +82,16 @@ def _question(asked: str) -> str:
 def direct_identity(asked: str, model: str) -> str:
     """Only a standalone question about Bird's name or a known profile's base. No guessed profile."""
     question = _question(asked)
-    if not question or model not in ("Bird 35B", "Bird 35B Fast", _FACTORY):
+    if not question or model not in _NAMED:
         return ""
     for lang in ("fr", "en"):
         if _NAME_ONLY[lang].fullmatch(question):
-            if model == _FACTORY:
+            if model == _FACTORY or model in _EXPLICIT:
                 return identity_line(lang, model)
             return "Je suis Bird, l’assistant de Bird Models." if lang == "fr" else "I'm Bird, the assistant from Bird Models."
         if _BASE_ONLY[lang].fullmatch(question):
+            if model in _EXPLICIT:
+                return identity_line(lang, model, short=True)
             if model == _FACTORY:
                 return ("Bird35 Factory utilise Qwen4-35B-A3B via un fournisseur externe, sans l’adaptation de Bird 35B."
                         if lang == "fr" else
@@ -103,6 +108,10 @@ def identity_line(lang: str, model: str = "", short: bool = False) -> str:
     """Keep the original 4B line. For other models give the answering profile's public label."""
     if not model or model == _DEFAULT_MODEL:
         return (SHORT_LINE if short else IDENTITY_LINE)[lang]
+    if model in _EXPLICIT:
+        if lang == "fr":
+            return ("" if short else "Je suis Bird. ") + f"Le modèle sélectionné est {model}."
+        return ("" if short else "I'm Bird. ") + f"The selected model is {model}."
     if model == _FACTORY:
         # A hosted route to the upstream model, not an installable Bird fine-tune.
         if lang == "fr":
@@ -321,9 +330,7 @@ class _State:
         self.lang, self.asked, self.model = _lang(lang), asked or "", model or ""
         question = _question(self.asked)
         self.name_only = any(pattern.fullmatch(question) for pattern in _NAME_ONLY.values())
-        self.allow_origin = self.model in ("Bird 35B", "Bird 35B Fast", _FACTORY) and bool(
-            _PROVENANCE.search(self.asked)
-        )
+        self.allow_origin = self.model in _NAMED and bool(_PROVENANCE.search(self.asked))
         self.replaced = False  # the identity line was already given
         self.named = False  # the answer already introduced Bird (« Je suis Bird »)
         self.hits: list[str] = []
@@ -339,7 +346,8 @@ class _State:
                 rest = sentence[m.end() :]
                 sentence = sentence[: m.start(1)] + rest[:1].upper() + rest[1:]
         kind = offence(sentence, self.asked, allow_origin=self.allow_origin)
-        if self.name_only and _OTHER_RE.search(sentence) and not re.search(r"\bbird(?:35)?\b", sentence, re.I):
+        if (self.name_only and _OTHER_RE.search(sentence) and not re.search(r"\bbird(?:35)?\b", sentence, re.I)
+                and sentence.strip() != identity_line(self.lang, self.model, short=True)):
             # A bare name or "This is Qwen" only identifies the speaker in this narrow context.
             kind = "identity"
         last_me = self.last_me

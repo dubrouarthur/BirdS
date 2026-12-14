@@ -151,6 +151,8 @@ def view(hosted, store: Choices) -> dict:
     rows = []
     for key, m in models.REGISTRY.items():
         backend = hosted.backend(key) if hosted is not None else None
+        if key in models.EXPLICIT_KEYS and backend is None:
+            continue
         env = agentsystem.env_choice(m)
         rows.append({
             "id": key, "label": m.label, "configured": backend is not None,
@@ -182,7 +184,7 @@ def register_admin(app, adm, *, api_error, audit, rpc=None) -> Choices:
         p = adm.gate(request, write=True)
         key = body.model.strip().lower()
         m = models.REGISTRY.get(key)
-        if m is None:
+        if m is None or (key in models.EXPLICIT_KEYS and app.state.hosted.backend(key) is None):
             raise api_error(404, "not_found", "no such model")
         system = (body.system or "").strip().lower() or None
         if system is not None:

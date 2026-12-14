@@ -6,7 +6,8 @@ import { button, fmtEnergy, fmtInt, fmtNum, fmtSeconds, h, icon, state, t } from
 import { STRINGS } from "./i18n.js";
 import { renderMarkdown, stabilize } from "./markdown.js";
 import { typeset } from "./answers.js"; // formulas: the self-hosted KaTeX, as in the chat
-import { ARENA_MAX_CHARS, applyArena, arenaBody, arenaPair, arenaVerdict, newSide, noticeText, sideFigures, sseEvents } from "./arena-data.js";
+import { cloudUsage, pickerRows } from "./model-picker-data.js";
+import { ARENA_MAX_CHARS, applyArena, arenaBody, arenaPair, arenaVerdict, cloudPair, newSide, noticeText, sideFigures, sseEvents } from "./arena-data.js";
 
 export const ARENA_STRINGS = {
   fr: {
@@ -39,6 +40,10 @@ export const ARENA_STRINGS = {
     "arena.lighter": "Moins d'énergie",
     "arena.foot": "Chiffres du serveur pour chaque réponse : temps total, jetons comptés, énergie mesurée ou estimée (≈).",
     "arena.empty": "Écrivez un message à comparer.",
+    "arena.cloud": "Choisissez deux modèles. Les deux réponses comptent dans votre consommation du mois. La conversation reste temporaire.",
+    "arena.pick": "Choisir le modèle {n}",
+    "arena.choose": "Choisissez deux modèles différents.",
+    "arena.changed": "Le choix de modèles a changé. Rouvrez la comparaison pour le vérifier.",
     "arena.announce.done": "Les deux réponses sont là.",
   },
   en: {
@@ -71,6 +76,10 @@ export const ARENA_STRINGS = {
     "arena.lighter": "Less energy",
     "arena.foot": "The server's figures for each answer: total time, counted tokens, measured or estimated (≈) energy.",
     "arena.empty": "Write a message to compare.",
+    "arena.cloud": "Choose two models. Both answers count towards this month’s usage. The conversation stays temporary.",
+    "arena.pick": "Choose model {n}",
+    "arena.choose": "Choose two different models.",
+    "arena.changed": "The available models changed. Reopen the comparison to review your choices.",
     "arena.announce.done": "Both answers are in.",
   },
 };
@@ -163,10 +172,11 @@ function paint() {
   frame = requestAnimationFrame(() => {
     frame = 0;
     if (!open) return;
-    const both = open.sides.every((s) => s.status === "done");
+    const both = open.sides.length === 2 && open.sides.every((s) => s.status === "done");
     const verdict = both ? arenaVerdict(open.sides[0], open.sides[1]) : { faster: null, lighter: null };
     open.sides.forEach((s, i) => paintCol(open.cols[i], s, verdict, i));
     const busy = open.sides.some((s) => s.status === "running" || s.status === "queued");
+    for (const select of open.choices) select.disabled = busy;
     open.go.replaceChildren(icon(busy ? "stop" : "send"), h("span", { class: "btn-label", text: t(busy ? "arena.stop" : "arena.go") }));
     open.go.dataset.busy = busy ? "1" : "";
     open.el.setAttribute("aria-busy", busy ? "true" : "false");
@@ -175,10 +185,22 @@ function paint() {
 
 /** One side's stream: its events into its state, the column redrawn at most once per frame. 429 « too many at
  *  once » (a deployment that serves one answer per person at a time): the side waits for the other, then goes. */
-async function runSide(side, body, signal, headers) {
+async function runSide(side, body, signal, session) {
+  const headers = { ...session.headers(), Accept: "text/event-stream" };
+  if (session.version) {
+    if (open !== session || !session.currentAccount() || headers["X-Bird-Mode"] !== "server" ||
+        !cloudPair(state.health, session.version, session.pair.map(m => m.id)).length) {
+      side.status = "error";
+      side.error = t("arena.changed");
+      paint();
+      return "error";
+    }
+    headers["X-Bird-Displayed-Model"] = side.model;
+    headers["X-Bird-Price-Version"] = String(session.version);
+  }
   const response = await fetch("/api/chat", {
     method: "POST",
-    headers: { ...headers(), Accept: "text/event-stream" },
+    headers,
     body: JSON.stringify(body),
     signal,
   });
@@ -191,12 +213,19 @@ async function runSide(side, body, signal, headers) {
     }
     if (response.status === 429 && detail?.code === "concurrency_limit") return "busy";
     side.status = "error";
-    side.error = String(detail?.message || `HTTP ${response.status}`).slice(0, 300);
+    side.error = response.status === 409 && session.version ? t("arena.changed")
+      : String(detail?.message || `HTTP ${response.status}`).slice(0, 300);
     paint();
     return "error";
   }
   for await (const ev of sseEvents(response.body.getReader())) {
     if (signal.aborted) break;
+    if (session.version && ev.type === "usage" && (ev.model_switched || (ev.model_id && ev.model_id !== side.model))) {
+      side.status = "error";
+      side.error = t("arena.changed");
+      side.answer = side.text = "";
+      break;
+    }
     if (applyArena(side, ev)) paint();
     if (ev.type === "done") break;
   }
@@ -216,6 +245,19 @@ async function compare() {
     open.input.focus();
     return;
   }
+  if (open.version) {
+    const ids = open.choices.map(select => select.value);
+    const pair = cloudPair(state.health, open.version, ids);
+    if (!pair.length) {
+      const missing = open.choices.find(select => !select.value);
+      open.hint.textContent = t(missing || ids[0] === ids[1] ? "arena.choose" : "arena.changed");
+      missing?.focus();
+      return;
+    }
+    open.pair = pair;
+    open.cols = pair.map((m, i) => buildCol(newSide(m), i));
+    open.el.querySelector(".arena-cols").replaceChildren(...open.cols.map(c => c.el));
+  }
   open.hint.textContent = "";
   open.live.textContent = "";
   const controller = new AbortController();
@@ -229,8 +271,9 @@ async function compare() {
     s.started = Date.now();
   }
   paint();
+  const session = open;
   const go = (s) =>
-    runSide(s, arenaBody(text, s.model, opts), controller.signal, open.headers).catch(() => {
+    runSide(s, arenaBody(text, s.model, opts), controller.signal, session).catch(() => {
       if (s.status === "running" || s.status === "queued") {
         s.status = controller.signal.aborted ? "stopped" : "error";
         if (!controller.signal.aborted) s.error = t("error.dropped");
@@ -286,7 +329,7 @@ function trapKey(e) {
     return;
   }
   if (e.key !== "Tab") return;
-  const items = [...open.el.querySelectorAll("button, textarea, [href], [tabindex]:not([tabindex='-1'])")].filter(
+  const items = [...open.el.querySelectorAll("button, select, textarea, [href], [tabindex]:not([tabindex='-1'])")].filter(
     (x) => !x.disabled && !x.hidden && x.offsetParent !== null,
   );
   if (!items.length) return;
@@ -318,11 +361,23 @@ function styleSheet() {
  * Opens the comparison. ``headers()``: the request headers of the app (its mode, its access key); ``text``: what the
  * message box holds, as a start; ``current``: the model in use; ``reflexion``: the same reasoning choice for both.
  */
-export async function openArena({ headers, text = "", current = "", reflexion = "auto", tz = "", back = null } = {}) {
+export async function openArena({ headers, text = "", current = "", reflexion = "auto", tz = "", back = null,
+  currentAccount = () => false } = {}) {
   if (open) closeArena();
   await styleSheet(); // never drawn without its style sheet
-  const pair = arenaPair(state.health, current, lang());
-  if (pair.length < 2 || typeof headers !== "function") return null;
+  if (typeof headers !== "function") return null;
+  const cloud = state.health?.cloud_usage;
+  const version = cloudUsage(state.health)?.version;
+  const options = cloud ? pickerRows(state.health, "server", lang()).filter(m => !m.disabled) : [];
+  const pair = cloud ? [] : arenaPair(state.health, current, lang());
+  if (cloud ? !version || !currentAccount() || cloud.percent >= 100 || options.length < 2 ||
+    headers()["X-Bird-Mode"] !== "server" : pair.length < 2) return null;
+  const choices = cloud ? [1, 2].map(n => {
+    const label = t("arena.pick", { n });
+    return h("select", { "aria-label": label, required: true },
+      h("option", { value: "", text: label }),
+      options.map(m => h("option", { value: m.id, text: m.label })));
+  }) : [];
   const input = h("textarea", {
     id: "arena-q",
     class: "arena-input",
@@ -350,9 +405,10 @@ export async function openArena({ headers, text = "", current = "", reflexion = 
       "header",
       { class: "arena-head" },
       h("div", { class: "arena-titles" }, h("h2", { id: "arena-title", class: "arena-title" }, icon("split"), h("span", { text: t("arena.open") })),
-        h("p", { id: "arena-sub", class: "arena-sub", text: t("arena.sub") })),
+        h("p", { id: "arena-sub", class: "arena-sub", text: t(cloud ? "arena.cloud" : "arena.sub") })),
       button("btn-quiet btn-icon arena-close", "cross", t("arena.close"), () => closeArena(), { "data-act": "arena-close" }),
     ),
+    cloud && h("div", { class: "arena-choices" }, choices),
     h(
       "div",
       { class: "arena-ask" },
@@ -368,9 +424,10 @@ export async function openArena({ headers, text = "", current = "", reflexion = 
   const scrim = h("div", { class: "arena-scrim", onclick: () => closeArena() });
   document.body.append(scrim, el);
   document.body.classList.add("arena-open");
-  open = { el, scrim, pair, sides, cols, input, go, hint, live, headers, reflexion, tz, back, controller: null, onKey: trapKey };
+  open = { el, scrim, pair, sides, cols, input, go, hint, live, headers, reflexion, tz, back, version,
+    choices, currentAccount, controller: null, onKey: trapKey };
   document.addEventListener("keydown", trapKey, true);
   paint();
-  input.focus();
+  (choices[0] || input).focus();
   return el;
 }

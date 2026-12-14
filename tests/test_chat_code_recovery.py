@@ -73,6 +73,52 @@ def test_new_files_fit_the_next_chat_request_and_exclude_private_data(projects):
     assert code.normalize(code.make_code(after))["files"] == after
 
 
+def test_css_only_edit_of_partial_canvas_publishes_the_checked_files(projects, tmp_path):
+    token, repo = projects.new("Boutique", {"kind": "bird"}, owner="user:42")
+    html = '<link rel="stylesheet" href="./style.css?v=1"><h1>Boutique</h1>'
+    files = {"index.html": html.encode(), "style.css": b"h1{color:black}", "unrelated.js": b"private()"}
+    base, _ = repo.commit(files, "Original")
+    req, ctx = Req(), Ctx()
+    req.runner_ask = False
+    req.canvas = {"project": {"id": token, "head": base}}
+    patch = turn.Plan(mode="patch", kind="code", aid="a0123456789ab", version=1,
+                      base=canvas_work.page_doc({"index.html": html}))
+
+    def execute(**kw):
+        assert kw["token"] == token
+        sha, _ = repo.commit({**files, "style.css": b"h1{color:orange}"}, "Orange")
+        return Run(answer="Fait", stop_reason="answer"), [sha]
+
+    req.atelier_turn = execute
+    words = "Change le titre en orange."
+    run = canvas_web.run_canvas(script(tmp_path), patch, req, ctx, user_sent=words, words=words, lang="fr",
+                                mode="chat", history=[], system=None)
+    assert run.canvas and run.canvas["version"] == 2
+    final, = [e for e in ctx.events if e["type"] == "canvas" and e["phase"] == "final"]
+    assert final["aid"] == patch.aid and final["base"] == 1
+    assert {f["name"]: f["text"] for f in code.files_of(final["doc"])} == {
+        "index.html": html, "style.css": "h1{color:orange}",
+    }
+    assert len(repo.log()) == 2
+
+
+def test_partial_canvas_reads_only_its_linked_assets_at_the_pinned_revisions(projects):
+    _, repo = projects.new("Boutique", {"kind": "bird"}, owner="user:42")
+    page = "pages/index.html"
+    html = (b'<link rel="stylesheet" href="../styles/site.css#section"><script src="/app.js"></script>'
+            b'<link href="//remote.example/test.css"><link href="../../private.css"><script src="/.env.js"></script>')
+    files = {page: html, "styles/site.css": b"h1{color:black}", "app.js": b"init()",
+             "remote.example/test.css": b"remote", "private.css": b"private", ".env.js": b"secret"}
+    base, _ = repo.commit(files, "Initial")
+    head, _ = repo.commit({**files, "styles/site.css": b"h1{color:orange}"}, "Orange")
+    deleted, _ = repo.commit({page: html}, "Suppression")
+    before, after = canvas_work.page_files(repo, base, head, [page])
+    assert [f["name"] for f in before] == [f["name"] for f in after] == [page, "styles/site.css", "app.js"]
+    assert before[1]["text"] == "h1{color:black}" and after[1]["text"] == "h1{color:orange}"
+    _, after = canvas_work.page_files(repo, head, deleted, [page])
+    assert [f["name"] for f in after] == [page]
+
+
 def test_failed_project_rename_does_not_hide_the_committed_page(projects, tmp_path, monkeypatch):
     write_meta = projects.write_meta
     def rename(token, meta):

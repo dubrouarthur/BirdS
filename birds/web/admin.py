@@ -347,7 +347,8 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
 
     catalogue = subscriptions.register(app, accounts, settings=s, gate=gate, rpc=rpc, uid_of=uid_of,
                                        api_error=api_error, audit=audit)
-    cloud_pricing.register(app, gate=gate, rpc=rpc, api_error=api_error, audit=audit, configured=db is not None)
+    cloud_pricing.register(app, gate=gate, rpc=rpc, api_error=api_error, audit=audit, configured=db is not None,
+                           metering=s.cloud_metering)
 
     # --- the page and its files
     @app.get("/admin", include_in_schema=False)
@@ -730,11 +731,12 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
 
         p = gate(request, write=True)
         asked = {str(k).strip().lower() for k in body.enabled}
-        if any(k not in models.REGISTRY for k in asked):
-            raise api_error(404, "not_found", "no such model")
         hosted = app.state.hosted
+        hidden = frozenset(k for k in models.EXPLICIT_KEYS if hosted.backend(k) is None)
+        if any(k not in models.REGISTRY or k in hidden for k in asked):
+            raise api_error(404, "not_found", "no such model")
         try:
-            got = hosted.switch.set(asked, previous=body.previous)
+            got = hosted.switch.set(asked, previous=body.previous, hidden=hidden)
         except SwitchConflict:
             audit("models", p["via"], False)
             raise api_error(409, "conflict", "model settings changed") from None
@@ -758,6 +760,8 @@ def models_view(hosted) -> dict:
     enabled = hosted.switch.enabled()  # one snapshot, including preferences for unconfigured models
     for key, m in models.REGISTRY.items():
         configured = hosted.backend(key) is not None
+        if key in models.EXPLICIT_KEYS and not configured:
+            continue
         on = enabled is None or key in enabled
         reason = hosted.why_not(key) if configured else "not_configured"
         rows.append({"id": key, "label": m.label, "description": dict(m.description), "configured": configured,

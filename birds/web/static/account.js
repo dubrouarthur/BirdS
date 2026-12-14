@@ -670,7 +670,7 @@ function usage() {
   const email = accountEmail();
   Promise.all([import("./consumption.js"), loading]).then(([module]) => {
     if (box.closest("dialog[open]") && email === accountEmail())
-      module.show(box, accQuota, email, accountEmail, () => loadAccount(true));
+      module.show(box, accQuota, email, accountEmail, () => loadAccount(true), hooks.refresh);
   }).catch(() => box.remove());
   return box;
 }

@@ -355,6 +355,17 @@ class Made:
     provider: str  # « fal-ai », « openai », « endpoint »
     seconds: float = 0.0
     attempts: int = 1
+    reported_units: int | None = None
+
+
+def _fal_units(headers: dict) -> int | None:
+    """Keep only integer units. None means absent. Zero marks an unreadable receipt, never free."""
+    value = headers.get("x-fal-billable-units")
+    if value is None:
+        return None
+    if isinstance(value, str) and re.fullmatch(r"[1-9][0-9]?(?:\.0{1,8})?", value):
+        return int(value.partition(".")[0])
+    return 0
 
 
 def edit_endpoint(ep: Endpoint | None) -> Endpoint | None:
@@ -741,8 +752,9 @@ def generate(
         picture, seed = _read(shape, ctype, raw, http, cfg, timeout, inline_only=editing)
         if not picture:
             raise ImageError("bad_answer", "the image service returned an unreadable picture")
+        units = _fal_units(hdrs) if provider == "fal-ai" and ep.base_url.rstrip("/") == HF_ROUTER else None
         return Made(raw=picture, seed=seed if seed is not None else ask.seed, provider=provider,
-                    seconds=round(time.monotonic() - t0, 2), attempts=attempts)  # fmt: skip
+                    seconds=round(time.monotonic() - t0, 2), attempts=attempts, reported_units=units)  # fmt: skip
     raise last or ImageError("down", "the image service failed (HTTP 503)")
 
 
@@ -760,6 +772,11 @@ _XMP = (
 def encode(raw: bytes, meta: dict) -> tuple[bytes, int, int]:
     """The provider's bytes decoded and written again as a JPEG that carries ``meta`` (JSON, ASCII) in its EXIF
     description and the IPTC « made by AI » mark in XMP. (bytes, width, height); ImageError when it is no picture."""
+    return encode_sized(raw, meta)[:3]
+
+
+def encode_sized(raw: bytes, meta: dict) -> tuple[bytes, int, int, tuple[int, int]]:
+    """As encode, also returning the validated provider dimensions before any local downscaling."""
     from PIL import Image
 
     try:
@@ -769,6 +786,7 @@ def encode(raw: bytes, meta: dict) -> tuple[bytes, int, int]:
             if im.width * im.height > MAX_PIXELS or min(im.size) < 16:
                 raise ValueError("size")
             im.load()
+            source_size = im.size
             rgb = im.convert("RGB")
             if max(rgb.size) > MAX_SIDE:
                 rgb.thumbnail((MAX_SIDE, MAX_SIDE), Image.LANCZOS)
@@ -779,7 +797,7 @@ def encode(raw: bytes, meta: dict) -> tuple[bytes, int, int]:
     exif[0x0131] = "Bird"  # Software
     out = io.BytesIO()
     rgb.save(out, "JPEG", quality=JPEG_QUALITY, optimize=True, exif=exif.tobytes(), xmp=_XMP.encode("utf-8"))
-    return out.getvalue(), rgb.width, rgb.height
+    return out.getvalue(), rgb.width, rgb.height, source_size
 
 
 def _int(v, lo: int, hi: int) -> int | None:
@@ -869,6 +887,23 @@ def refusal(*texts: str) -> str:
 # ---------------------------------------------------------------- the day's allowance
 
 
+@dataclass(frozen=True, slots=True)
+class ImageRoute:
+    """Request-local accounting reference. Exclude credentials, endpoint URLs and free-form labels."""
+
+    id: str
+    kind: str
+    model: str
+    provider: str
+    hf_router: bool
+    reported_units: int | None = None
+
+    @classmethod
+    def of(cls, endpoint: Endpoint, reported_units: int | None = None) -> ImageRoute:
+        return cls(endpoint.id, endpoint.kind, endpoint.model, endpoint.provider,
+                   endpoint.base_url.rstrip("/") == HF_ROUTER, reported_units)
+
+
 @dataclass(frozen=True)
 class Caller:
     """The allowance and request-local edit sources. ``key`` is already a keyed hash (never an address or an account id),
@@ -887,6 +922,7 @@ class Caller:
     edit_fork: bool = False  # an explicitly selected earlier version starts a separate series
     upload_present: bool = False  # receipt alone never grants access to the pixels
     missing_edit_source: bool = False  # a requested edit must not fall back to another picture or text-only generation
+    on_image: Callable[..., None] | None = field(default=None, repr=False, compare=False)
 
 
 _CALLER: ContextVar[Caller | None] = ContextVar("bird_image_caller", default=None)

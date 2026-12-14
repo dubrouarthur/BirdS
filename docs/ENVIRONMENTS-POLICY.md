@@ -162,6 +162,7 @@ adresse, un jeton, un identifiant de machine, un fournisseur.
 | `BIRD_ATELIER_IDLE_MIN` | minutes d'inactivité avant rangement (défaut 30, de 1 à 120) |
 | `BIRD_ATELIER_POOL` | machines démarrées d'avance et attribuées à personne (réserve chaude, défaut 2, `0` la coupe) ; elles comptent dans le plafond de la flotte |
 | `BIRD_ATELIER_MEMORY_GB` | plafond de mémoire d'une machine (défaut 4, de 1 à 8 : le maximum de l'offre) ; facturé à l'usage réel |
+| `BIRD_ATELIER_MAX` | désactivé par défaut. La valeur `1` autorise le [profil Max à la demande](ATELIER_MAX.md) après vérification du compte et du solde côté serveur. |
 
 `workshop.build(settings)` rend le gestionnaire, ou `None` (interrupteur à 0, pas de base, pas de clé, pas de
 flotte) : `None` n'est pas une erreur, tout s'exécute alors en Calcul.

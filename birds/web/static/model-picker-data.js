@@ -4,6 +4,45 @@
 
 export const DEFAULT_MODEL = "bird-s-4b";
 const FACTORY = "bird-35b-factory";
+const EXPLICIT = new Map([
+  ["gpt-oss-120b", "GPT-OSS 120B"], ["deepseek-v41-flash", "DeepSeek V4.1 Flash"],
+  ["qwen3-coder", "Qwen3 Coder"], ["qwen3-vl", "Qwen3 VL"],
+  ["deepseek-v4-pro", "DeepSeek V4 Pro"], ["mimo-v26-pro", "MiMo V2.6 Pro"],
+]);
+export const explicitModel = id => EXPLICIT.has(id);
+
+/** Only the monthly percentage belongs in the chat. Zero and a full allowance are both meaningful. */
+export function cloudUsage(health) {
+  const u = health?.cloud_usage;
+  if (!u || !Number.isFinite(u.percent) || u.percent < 0 || u.percent > 100 ||
+      typeof u.month !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(u.month)) return null;
+  return { percent: u.percent, month: u.month, simulation: u.simulation === true,
+    version: Number.isSafeInteger(u.version) && u.version > 0 ? u.version : null };
+}
+
+export function monthlyUse(usage, lang) {
+  const en = lang === "en";
+  const percent = (usage.percent / 100).toLocaleString(en ? "en-GB" : "fr-FR",
+    { style: "percent", maximumFractionDigits: 2 });
+  const label = en ? "Monthly usage" : "Consommation du mois";
+  const note = usage.simulation ? (en ? "Estimate" : "Estimation") : "";
+  return { label, percent, note };
+}
+
+const INTENSITY = {
+  fr: { higher: "Consommation plus rapide", high: "Consommation élevée" },
+  en: { higher: "Uses your allowance faster", high: "High usage" },
+};
+const SPECIALTY = new Map([
+  [FACTORY, ["Demandes courantes", "Everyday questions"]],
+  ["bird-35b", ["Documents et outils", "Documents and tools"]],
+  ["gpt-oss-120b", ["Raisonnement et outils", "Reasoning and tools"]],
+  ["deepseek-v41-flash", ["Textes longs et images", "Long documents and images"]],
+  ["deepseek-v4-pro", ["Analyse approfondie", "In-depth analysis"]],
+  ["qwen3-coder", ["Code et outils", "Coding and tools"]],
+  ["qwen3-vl", ["Images et documents", "Images and documents"]],
+  ["mimo-v26-pro", ["Textes longs et outils", "Long documents and tools"]],
+]);
 const ID = /^[a-z0-9-]{1,40}$/;
 
 const line = (v) =>
@@ -20,6 +59,7 @@ export function hostedModels(health) {
       id: m.id,
       label: m.label.slice(0, 40),
       description: line(m.description),
+      intensity: ["higher", "high"].includes(m.intensity) ? m.intensity : "standard",
       available: m.available === true,
       reason: typeof m.reason === "string" ? m.reason : null,
       reasonText: m.reason_text ? line(m.reason_text) : null,
@@ -43,7 +83,7 @@ function caps(c) {
   };
 }
 
-const EFFORTS = ["off", "low", "high", "xhigh"]; // the 35B template's own levels (chat_template_35b.jinja)
+const EFFORTS = ["off", "none", "low", "medium", "high", "xhigh", "max"]; // the 35B template's own levels (chat_template_35b.jinja)
 
 /** The model's effort per Mode Réflexion level ({colibri: "off", faucon: "high", …}), null when it has none. */
 function efforts(v) {
@@ -99,9 +139,9 @@ export const offersThinking = (chosen, health, mode) => {
   return !c || c.thinking;
 };
 
-/** The selector is shown with the hosted model or Bird local, and only when there is more than one model. */
+/** A Cloud account can check its monthly usage even with a single model. */
 export const pickerShown = (health, mode) =>
-  (mode === "server" || mode === "local") && hostedModels(health).length > 1;
+  (mode === "server" && !!cloudUsage(health)) || ((mode === "server" || mode === "local") && hostedModels(health).length > 1);
 
 /** Bird chooses the model (/api/health ``model_choice: false``, birds/harness/models.py PRIORITY): the menu shows
  *  the one in use and the others on standby, none can be picked, and no ``model`` is sent. */
@@ -113,7 +153,8 @@ export function pickerRows(health, mode, lang = "fr") {
   const ONLINE = { fr: "En ligne uniquement", en: "Online only" };
   const STANDBY = { fr: "En réserve", en: "On standby" };
   const auto = autoPicked(health, mode);
-  const list = hostedModels(health);
+  const cloud = mode === "server" && cloudUsage(health);
+  const list = hostedModels(health).filter(m => !explicitModel(m.id) || (!auto && mode === "server"));
   const inUse = auto ? (list.find((m) => m.isDefault && m.available) || list.find((m) => m.available))?.id : null;
   return list.map((m) => {
     const offLocal = mode === "local" && !m.local;
@@ -124,7 +165,8 @@ export function pickerRows(health, mode, lang = "fr") {
     return {
       id: m.id,
       label: m.label,
-      line: m.description[lg],
+      line: cloud && SPECIALTY.has(m.id) ? SPECIALTY.get(m.id)[lg === "en" ? 1 : 0] : m.description[lg],
+      intensity: INTENSITY[lg][m.intensity] || "",
       disabled: !available,
       isDefault: auto ? m.id === inUse : m.isDefault,
       reason: why ? why[lg] : "",
@@ -136,9 +178,13 @@ export function pickerRows(health, mode, lang = "fr") {
 
 /** The model the next message goes with: the stored choice when it can answer here, else the default. */
 export function effectiveModel(chosen, health, mode) {
-  const rows = pickerRows(health, mode);
+  if (mode === "server" && health?.cloud_usage?.unavailable) return "";
+  const rows = pickerRows(health, mode).filter(r => !explicitModel(r.id) || chosen === r.id);
   const row = !autoPicked(health, mode) && rows.find((r) => r.id === chosen && !r.disabled);
   if (row) return row.id;
+  // An offer can disappear between two tab visits. Require a new choice, including for a one-row catalogue.
+  if (mode === "server" && cloudUsage(health) &&
+      ((chosen && !autoPicked(health, mode)) || !rows.some(r => !r.disabled))) return "";
   // With automatic routing no id is sent. Keep the name of the hosted model during maintenance.
   if (autoPicked(health, mode) && !rows.some(r => !r.disabled))
     return hostedModels(health).find(m => m.isDefault && m.reason === "down")?.id || DEFAULT_MODEL;
@@ -153,14 +199,26 @@ export function effectiveModel(chosen, health, mode) {
 /** The request body's ``model``: only for the hosted model, and only when there is a choice (an older server or one
  *  with a single model gets nothing new). */
 export function modelForRequest(chosen, health, mode) {
-  return mode === "server" && pickerShown(health, mode) && !autoPicked(health, mode)
-    ? effectiveModel(chosen, health, mode)
-    : undefined;
+  if (mode !== "server" || autoPicked(health, mode)) return undefined;
+  const id = effectiveModel(chosen, health, mode);
+  return id && (hostedModels(health).length > 1 || explicitModel(id) || (cloudUsage(health) && id !== FACTORY))
+    ? id : undefined;
+}
+
+/** Comparisons bind a draft to the displayed offer, independently of live consumption updates. */
+export function cloudOffer(chosen, health, mode) {
+  if (mode === "server" && health?.cloud_usage?.unavailable) return { id: "", version: null, key: "unavailable" };
+  const usage = mode === "server" && cloudUsage(health);
+  if (!usage) return null;
+  const id = effectiveModel(chosen, health, mode);
+  return { id, version: usage.version, key: `cloud:${id}:${usage.version || ""}` };
 }
 
 /** A hosted route, not a stored preference. Automatic selection and a single model omit body.model. */
 export function factoryRoute(chosen, health, mode) {
-  if (mode !== "server" || health?.bird_local || health?.models_off || health?.model_state !== "ready") return "";
+  if (mode !== "server" || health?.bird_local || health?.models_off || health?.model_state === "off") return "";
+  if (explicitModel(chosen) && modelForRequest(chosen, health, mode) === chosen) return chosen;
+  if (health?.model_state !== "ready") return "";
   if (!Array.isArray(health.models) || !health.models.some(row => row?.id === FACTORY && row.available === true)) return "";
   return effectiveModel(chosen, health, mode) === FACTORY ? FACTORY : "";
 }
@@ -172,6 +230,9 @@ export function labelOf(id, health, fallback = "") {
 
 /** Public receipt name for this answer. Never echo provider metadata or infer it from today's picker. */
 export function receiptModel(usage) {
+  if (explicitModel(usage?.model_id)) return EXPLICIT.get(usage.model_id);
+  if (usage?.model_id === FACTORY && usage.model_label === "Bird Factory") return "Bird Factory";
+  if (usage?.model_id === "bird-35b" && usage.model_label === "Bird Full") return "Bird Full";
   const factory = usage?.model_id
     ? usage.model_id === FACTORY
     : /^Bird\s?35 Factory$/i.test(usage?.model_label || "");

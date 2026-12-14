@@ -354,11 +354,23 @@ def entry_of(files: dict[str, str]) -> str | None:
 
 
 def _linked(entry: str, text: str):
-    folder = entry.rsplit("/", 1)[0] + "/" if "/" in entry else ""
+    """Resolve local references as the offline preview does (canvas-code.js relativeTo)."""
     for ref in _LINKED.findall(text):
-        ref = ref.split("?")[0].split("#")[0].removeprefix("./")
-        if ref and "//" not in ref and not ref.startswith("/") and ":" not in ref.split("/")[0]:
-            yield folder + ref
+        ref = ref.split("?")[0].split("#")[0]
+        if not ref or ref.startswith("//") or ":" in ref.split("/")[0]:
+            continue
+        parts = [] if ref.startswith("/") else entry.split("/")[:-1]
+        for part in ref.split("/"):
+            if part == "..":
+                if not parts:
+                    break  # never resolve outside the project
+                parts.pop()
+            elif part and part != ".":
+                parts.append(part)
+        else:
+            path = "/".join(parts)
+            if _show_file(path):
+                yield path
 
 
 def page_doc(files: dict[str, str], title: str = "", lang: str = "fr") -> dict | None:
@@ -1184,7 +1196,20 @@ def page_files(repo, base: str | None, head: str | None, names: list[str]) -> tu
             path = c["path"]
             if c["status"] == "added" and path not in names and (not web or codefiles.name_lang(path) in codefiles.WEB):
                 added.append(path)
-    return _files_at(repo, base, names), _files_at(repo, head, names + added)
+    before, after = _files_at(repo, base, names), _files_at(repo, head, names + added)
+    if web:
+        # A partial canvas may only hold index.html. A CSS-only edit would then disappear from both
+        # the diff and the final event, even though the browser checked the full project. Resolve only
+        # linked assets at the exact two revisions, never copy an old file over a deletion.
+        known = set(names + added)
+        linked = list(dict.fromkeys(
+            path for f in after if f["lang"] == "html" for path in _linked(f["name"], f["text"])
+            if path not in known and codefiles.name_lang(path) in ("css", "js") and not path.startswith(_SKIP_DIRS)
+        ))
+        if linked:
+            before = _files_at(repo, base, names + linked)
+            after = _files_at(repo, head, names + linked + added)
+    return before, after
 
 
 _TESTS = re.compile(r"(?:^|/)(?:tests?|__tests__|spec)/|(?:^|/)test_[^/]+\.py$|[._-](?:test|spec)\.[cm]?[jt]sx?$", re.I)

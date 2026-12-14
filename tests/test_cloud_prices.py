@@ -16,14 +16,25 @@ from tests.test_admin import CODE, WRITE, signed
 PUBLIC = "/api/birdcloud/pricing"
 ADMIN = "/api/admin/birdcloud/pricing"
 INITIAL = {
-    "version": 1, "published": False, "input_micros": 360000, "output_micros": 2160000, "topup_cents": 500,
+    "version": 2, "published": False, "topup_cents": 500,
+    "models": [
+        {"id": "bird35", "label": "Bird 35", "min_plan": "free", "enabled": True, "input_micros": 360000,
+         "output_micros": 2160000, "cost_input_micros": 60000, "cost_output_micros": 360000},
+        {"id": "gpt-oss-120b", "label": "GPT-OSS 120B", "min_plan": "plus", "enabled": True, "input_micros": 540000,
+         "output_micros": 3240000, "cost_input_micros": 37000, "cost_output_micros": 170000},
+    ],
     "plans": [
-        {"id": "free", "price_cents": 0, "credits": 20, "months": 1},
-        {"id": "essential", "price_cents": 100, "credits": 120, "months": 12},
-        {"id": "plus", "price_cents": 500, "credits": 600, "months": 1},
-        {"id": "pro", "price_cents": 1999, "credits": 3000, "months": 1},
+        {"id": "free", "price_cents": 0, "credit_cents": 7, "months": 1},
+        {"id": "essential", "price_cents": 100, "credit_cents": 43, "months": 12},
+        {"id": "plus", "price_cents": 500, "credit_cents": 216, "months": 1},
+        {"id": "pro", "price_cents": 1999, "credit_cents": 1080, "months": 1},
+        {"id": "max", "price_cents": 10000, "credit_cents": 8000, "months": 1},
     ],
 }
+
+
+def with_rate(**kw):
+    return {"models": [{**INITIAL["models"][0], **kw}, INITIAL["models"][1]]}
 
 
 class QuoteDB(FakeSupabase):
@@ -66,22 +77,22 @@ def test_access_and_public_contract(env, capsys):
     assert c.post(ADMIN, json=INITIAL).status_code == 403
     assert c.post(ADMIN, json=INITIAL, headers={**WRITE, "Origin": "https://other.invalid"}).status_code == 403
     first = c.post(ADMIN, json={**INITIAL, "published": True}, headers=WRITE)
-    assert first.json()["pricing"]["version"] == 2
+    assert first.json()["pricing"]["version"] == 3
     assert c.post(ADMIN, json=INITIAL, headers=WRITE).status_code == 409
-    draft = {**INITIAL, "published": True}
-    draft.pop("plans")
-    assert c.post(ADMIN, json=draft, headers=WRITE).status_code == 409
-    assert c.post(ADMIN, json={**draft, "version": 2, "output_micros": 2350123}, headers=WRITE).status_code == 200
+    updated = {**INITIAL, "published": True, "version": 3, **with_rate(output_micros=2350123)}
+    assert c.post(ADMIN, json=updated, headers=WRITE).status_code == 200
     with TestClient(c.app) as visitor:
         result = visitor.get(PUBLIC)
         assert result.headers["cache-control"] == "no-store"
-        assert result.json() == {"ok": True, "pricing": {"input_micros": 360000, "output_micros": 2350123,
-                                                          "topup_cents": 500, "plans": INITIAL["plans"]}}
-    assert c.post(ADMIN, json={**INITIAL, "version": 3}, headers=WRITE).status_code == 200
+        assert result.json() == {"ok": True, "pricing": {
+            "models": [{"id": "bird35", "label": "Bird 35", "min_plan": "free", "input_micros": 360000, "output_micros": 2350123},
+                       {"id": "gpt-oss-120b", "label": "GPT-OSS 120B", "min_plan": "plus", "input_micros": 540000, "output_micros": 3240000}],
+            "topup_cents": 500, "plans": [{k:v for k,v in p.items() if k != "credit_cents"} for p in INITIAL["plans"]]}}
+    assert c.post(ADMIN, json={**INITIAL, "version": 4}, headers=WRITE).status_code == 200
     assert c.get(PUBLIC).json()["pricing"] is None
     assert db.calls.count("save") == 4
     rows = [json.loads(s) for s in capsys.readouterr().out.splitlines() if "cloud_pricing_save" in s]
-    assert [r["ok"] for r in rows] == [True, False, False, True, True]
+    assert [r["ok"] for r in rows] == [True, False, True, True]
     assert "2350123" not in str(rows)
 
 
@@ -92,11 +103,16 @@ def test_no_database_no_made_up_prices():
 
 
 @pytest.mark.parametrize("changes", [
-    {"input_micros": 0}, {"output_micros": -1}, {"output_micros": 100_000_000_001}, {"topup_cents": True},
+    with_rate(input_micros=0), with_rate(output_micros=-1), with_rate(output_micros=100_000_000_001),
+    with_rate(cached_input_micros=None), with_rate(cost_cached_input_micros=3),
+    with_rate(cost_cached_input_micros=3, cached_input_micros=360001), with_rate(min_plan="owner"),
+    with_rate(enabled=False), with_rate(label=""), with_rate(label="GPT-OSS 120B"), with_rate(label="<img>"),
+    with_rate(cost_input_micros=False), with_rate(cost_output_micros=0), with_rate(input_micros=1.5),
+    with_rate(id="gpt-oss-120b"), {"models": []}, {"models": INITIAL["models"] * 17}, {"topup_cents": True},
     {"input_micros": 0.1}, {"published": "true"}, {"plans": None}, {"plans": INITIAL["plans"][:3]},
     {"plans": INITIAL["plans"][::-1]}, {"version": 0}, {"private": True},
     *[{"plans": [{**INITIAL["plans"][0], **p}, *INITIAL["plans"][1:]]}
-      for p in ({"months": True}, {"price_cents": 1}, {"credits": 0}, {"id": "pro"}, {"user_id": 1})],
+      for p in ({"months": True}, {"price_cents": 1}, {"credits": 0}, {"credit_cents": 0}, {"id": "pro"}, {"user_id": 1})],
 ])
 def test_bad_admin_edits_cannot_reach_the_database(env, changes):
     c, db = env
@@ -108,7 +124,7 @@ def test_bad_admin_edits_cannot_reach_the_database(env, changes):
 def test_incomplete_or_stale_response_is_never_success(env):
     c, db = env
     signed(c)
-    db.failure = {"ok": True, "pricing": {**INITIAL, "version": 2, "output_micros": 800}}
+    db.failure = {"ok": True, "pricing": {**INITIAL, "version": 3, **with_rate(output_micros=800)}}
     assert c.post(ADMIN, json=INITIAL, headers=WRITE).status_code == 503
     for bad in [{"ok": "true"}, {"ok": True}, {"ok": True, "pricing": {**INITIAL, "input_micros": "1"}},
                 {"ok": True, "pricing": {**INITIAL, "published": True, "secret": "not for sale"}}]:
@@ -122,22 +138,22 @@ def test_incomplete_or_stale_response_is_never_success(env):
 def test_exact_floor_even_for_a_pure_input_or_output_workload(env, field, threshold):
     c, db = env
     signed(c)
-    change = {**INITIAL, field: threshold-1, "published": True}
+    change = {**INITIAL, **with_rate(**{field: threshold-1}), "published": True}
     rejected = c.post(ADMIN, json=change, headers=WRITE)
     assert rejected.status_code == 422 and rejected.json()["detail"]["code"] == "margin"
     assert db.calls == []
     assert c.post(ADMIN, json={**change, "published": False}, headers=WRITE).status_code == 200
     assert c.get(PUBLIC).json()["pricing"] is None
-    assert c.post(ADMIN, json={**change, "version": 2, field: threshold}, headers=WRITE).status_code == 200
-    assert c.get(PUBLIC).json()["pricing"][field] == threshold
+    assert c.post(ADMIN, json={**change, "version": 3, **with_rate(**{field: threshold})}, headers=WRITE).status_code == 200
+    assert c.get(PUBLIC).json()["pricing"]["models"][0][field] == threshold
 
 
 def test_free_cost_and_small_recharges_are_not_funded_by_another_offer(env):
     c, db = env
     signed(c)
-    for index in range(4):
+    for index in range(5):
         data = deepcopy(INITIAL)
-        data["plans"][index]["credits"] = [45, 320, 1400, 6700][index]
+        data["plans"][index]["credit_cents"] = [30, 116, 504, 2412, 9531][index]
         data["published"] = True
         assert not meets_margin(StoredPrice.model_validate(data))
         assert c.post(ADMIN, json=data, headers=WRITE).status_code == 422
@@ -171,7 +187,26 @@ def test_real_storage_contract_in_rollback():
     assert conflict == {"ok": False, "code": "conflict"}
     assert private["pricing"]["version"] == version+2
     assert masked == {"ok": True, "pricing": None}
-    for change in ({"published": "false"}, {"input_micros": -1}, {"plans": None}, {"plans": []},
+    for change in ({"published": "false"}, with_rate(input_micros=-1), with_rate(cost_output_micros=0),
+                   with_rate(enabled=False), with_rate(id="gpt-oss-120b"), {"models": []}, {"plans": None}, {"plans": []},
                    {"plans": data["plans"][::-1]}, {"plans": [0]*4}, {"other": True}):
         assert json.loads(sql("begin;" + SERVICE + save + "rollback;", body=json.dumps(data | change))) == {
             "ok": False, "code": "invalid"}
+
+
+def test_any_model_can_block_publication_but_disabled_rates_are_private(env):
+    c, db = env
+    signed(c)
+    data = deepcopy(INITIAL)
+    data.update(published=True)
+    data["models"].append({**data["models"][0], "id": "custom", "label": "Externe",
+                           "cost_output_micros": 1_000_000})
+    assert c.post(ADMIN, json=data, headers=WRITE).status_code == 422
+    assert "save" not in db.calls
+    data["models"][-1]["enabled"] = False
+    assert c.post(ADMIN, json=data, headers=WRITE).status_code == 200
+    public = c.get(PUBLIC)
+    assert "custom" not in public.text and "cost_" not in public.text and "enabled" not in public.text
+    data["models"][-1].update(enabled=True, output_micros=6_000_000)
+    assert c.post(ADMIN, json={**data, "version": 3}, headers=WRITE).status_code == 200
+    assert c.get(PUBLIC).json()["pricing"]["models"][-1]["label"] == "Externe"

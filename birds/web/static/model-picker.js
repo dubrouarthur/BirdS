@@ -8,11 +8,11 @@
 // and section labels are app.css's (.mp-*). Logic: model-picker-data.js.
 import { activeMode, announce, h, icon, modelState, savePrefs, state, t } from "./core.js";
 import { STRINGS } from "./i18n.js";
-import { autoPicked, effectiveModel, factoryRoute, labelOf, pickerRows, pickerShown } from "./model-picker-data.js";
+import { autoPicked, cloudOffer, cloudUsage, explicitModel, effectiveModel, factoryRoute, labelOf,
+  monthlyUse, pickerRows, pickerShown } from "./model-picker-data.js";
 
 const MODEL_STRINGS = {
   fr: {
-    "md.menu": "Modèle",
     "md.button": "Modèle : {name}. Changer de modèle",
     "md.changed": "{name} répondra à vos prochains messages",
     "md.answered": "Répondu par {name}",
@@ -26,7 +26,6 @@ const MODEL_STRINGS = {
     "md.pill.local": "Bird local",
   },
   en: {
-    "md.menu": "Model",
     "md.button": "Model: {name}. Change the model",
     "md.changed": "{name} will answer your next messages",
     "md.answered": "Answered by {name}",
@@ -47,6 +46,8 @@ let hooks = {}; // app.js: modes(), chooseMode(mode), more(), reasoning(), temp(
 
 /** The id the next message goes with (the stored choice when it can answer here, else the default). */
 export const currentModel = () => effectiveModel(state.prefs.hostedModel, state.health, activeMode());
+export const offer = (health = state.health) => cloudOffer(state.prefs.hostedModel, health, activeMode());
+export { explicitModel };
 export const factory = (health = state.health) => factoryRoute(state.prefs.hostedModel, health, activeMode());
 
 /** The element the open menu came from (the pill or the top bar's dot), or null when it is closed. */
@@ -139,6 +140,8 @@ function render() {
   const external = factory();
   const auto = autoPicked(state.health, mode);
   const rows = pickerShown(state.health, mode) ? pickerRows(state.health, mode, state.prefs.lang) : [];
+  const usage = mode === "server" && cloudUsage(state.health);
+  const monthly = usage && monthlyUse(usage, state.prefs.lang);
   const selected = rows.find((r) => r.id === now);
   const rf = hooks.reasoning?.();
   const tc = phone() && hooks.temp?.();
@@ -148,7 +151,7 @@ function render() {
   const status = stateKey === "off" ? t("mm.beta")
     : stateKey === "down" || selected?.reasonCode === "down" ? t("mm.down")
     : stateKey === "waking" ? t("mm.waking") : t("md.autoNote");
-  const fold = row(auto ? (stateKey === "off" ? "Bird" : selected?.label) : t("md.details"),
+  const fold = row(auto ? (stateKey === "off" ? "Bird" : selected?.label || t("md.details")) : t("md.details"),
     auto ? "leaf" : "info", (e) => {
       details.hidden = !details.hidden;
       e.currentTarget.setAttribute("aria-expanded", String(!details.hidden));
@@ -157,7 +160,7 @@ function render() {
     auto ? status : "", icon("chevron", "rf-more-chev"));
   const active = auto && stateKey !== "off" && selected;
   for (const r of active ? [active, ...rows.filter(r => r !== active)] : rows) {
-    const line = r.id === external ? "" : r.line;
+    const line = r.id === external && !explicitModel(r.id) ? "" : r.line;
     if (r === active && !line && !r.hints.length) continue;
     const hint = !auto || r === active;
     details.append(h("div", {},
@@ -176,12 +179,15 @@ function render() {
   }
   menu.replaceChildren(
     h("p", { class: "sr-only", id: "md-menu-title", text: t("md.menu") }),
-    h("div", { class: "rf-list md-options", role: "menu", "aria-labelledby": "md-menu-title" },
+    monthly && h("div", { class: "md-details", id: "md-month" },
+      monthly.label + " · ", h("b", { text: monthly.percent }), monthly.note && " · " + monthly.note),
+    h("div", { class: "rf-list md-options", role: "menu", "aria-labelledby": "md-menu-title",
+      "aria-describedby": monthly ? "md-month" : null },
       !auto && rows.filter(r => !r.disabled).map(r =>
         row(r.label, "leaf", () => choose(r), {
           class: "rf-opt md-opt" + (r.id === now ? " is-on" : ""), role: "menuitemradio", "data-model": r.id,
           "aria-checked": String(r.id === now), "aria-describedby": r.hints.length ? "md-caps-" + r.id : null,
-        })),
+        }, [usage || explicitModel(r.id) ? r.line : "", r.intensity].filter(Boolean).join(" · "))),
       rows.length > 0 && [fold, details, sep()],
       rf && row(t("md.reasoning"), "spark", leave(rf.open), {
         class: "rf-opt mp-link", "data-act": "reasoning", "aria-haspopup": "dialog",
@@ -190,7 +196,8 @@ function render() {
         class: "rf-opt mp-temp" + (tc.on ? " is-on" : ""), role: "menuitemcheckbox", "data-act": "temp",
         "aria-checked": String(!!tc.on), title: tc.hint,
       }),
-      rows.length > 0 && !auto && action("arena", t("md.arena"), "split", () => document.dispatchEvent(new CustomEvent("bird:arena"))),
+      rows.length > 1 && !auto && (!usage || (usage.version && usage.percent < 100 &&
+        rows.filter(r => !r.disabled).length > 1)) && action("arena", t("md.arena"), "split", () => document.dispatchEvent(new CustomEvent("bird:arena"))),
       modes.length > 1 && [sep(), ...modes.filter(m => !rows.length || !m.on || mode !== "server").map(m =>
         row(m.title, m.icon, leave(() => hooks.chooseMode?.(m.mode)), {
           class: "rf-opt mp-mode" + (m.on ? " is-on" : ""), "data-mode": m.mode,
@@ -275,7 +282,8 @@ export function updateModelPicker() {
   const mode = activeMode();
   const shown = pickerShown(state.health, mode);
   const id = currentModel();
-  const name = modelState() === "off" ? "Bird" : labelOf(id, state.health, "Bird S 4B");
+  const name = modelState() === "off" || (mode === "server" && state.health?.cloud_usage?.unavailable)
+    ? "Bird" : labelOf(id, state.health, id ? "Bird S 4B" : t("md.choose"));
   // core.modelLabel(): the header's name follows the choice, or the priority system's model (no selector)
   state.hostedLabel = shown ? name : "";
   picker.button.hidden = !state.health; // until /api/health answers, nothing is claimed (N9)
@@ -288,7 +296,7 @@ export function updateModelPicker() {
     shown ? t(autoPicked(state.health, mode) ? "md.auto" : "md.button", { name }) : t("md.button", { name: pill }),
   );
   picker.button.title = pill;
-  const sig = `${pill}|${state.prefs.lang}`;
+  const sig = `${id}|${pill}|${state.prefs.lang}`;
   if (picker.sig !== sig) {
     picker.sig = sig;
     picker.button.replaceChildren(
@@ -298,7 +306,10 @@ export function updateModelPicker() {
       h("span", {
         class: "md-pill-short",
         "aria-hidden": "true",
-        text: pill === name ? name.replace(/^Bird(?:35| S)?\s+/, "") || name : pill.length <= 8 ? pill : pill.split(/\s+/).pop(),
+        text: (pill === name && ({ "gpt-oss-120b": "GPT-OSS", "deepseek-v41-flash": "DeepSeek",
+          "qwen3-coder": "Coder", "qwen3-vl": "Qwen VL", "deepseek-v4-pro": "V4 Pro",
+          "mimo-v26-pro": "MiMo Pro" })[id]) ||
+          (pill === name ? name.replace(/^Bird(?:35| S)?\s+/, "") || name : pill.length <= 8 ? pill : pill.split(/\s+/).pop()),
       }),
       h("span", { class: "rf-pill-caret", "aria-hidden": "true" }, icon("chevron")),
     );

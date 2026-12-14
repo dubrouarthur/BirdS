@@ -505,7 +505,8 @@ function gitCtx(a, c = conv, files = null) {
       for (const k of ["title", "aria-label"]) chip.setAttribute(k, next.getAttribute(k) || "");
       chip.querySelector(".cv-gitchip-text").textContent = next.textContent;
     },
-    committing: () => gitWriting.has(a) || gitFlushes.has(a.aid),
+    committing: () => gitWriting.has(a) || gitFlushes.has(a.aid) || (shown() && !!view.drafts &&
+      cc.filesOf(current(a)).some(f => view.drafts[f.name] != null && view.drafts[f.name] !== f.text)),
     files: () => files || cc.filesOf(current(a)),
     headers: () => handlers.headers(),
     save: () => handlers.save(c),
@@ -516,7 +517,7 @@ function gitCtx(a, c = conv, files = null) {
       render();
     },
     /** A new version with these files (the others kept); from the repository, so not committed again. */
-    setFiles: (files, label, { show = null, media, same, repair } = {}) => {
+    setFiles: (files, label, { show = null, media, same, repair, removed = [], complete } = {}) => {
       if (repair) {
         pictures(a.aid, current(a), media, true);
         handlers.save(c);
@@ -524,14 +525,20 @@ function gitCtx(a, c = conv, files = null) {
       }
       const doc = clone(current(a));
       if (!pictures(a.aid, doc, media) && same) return;
+      if (removed.length) doc.code.files = cc.filesOf(doc).filter(f => !removed.includes(f.name));
       for (const f of files) cc.setFile(doc, f.name, f.text);
-      gitQuiet = true;
-      try {
-        pushVersion(a, doc, label).v.sha = a.project.head;
-      } finally {
-        gitQuiet = false;
+      if (complete) {
+        // Only missing dependencies were read from this exact commit. No file was edited.
+        a.versions[a.cur].doc = doc;
+      } else {
+        gitQuiet = true;
+        try {
+          pushVersion(a, doc, label).v.sha = a.project.head;
+        } finally {
+          gitQuiet = false;
+        }
+        a.fresh = true;
       }
-      a.fresh = true;
       if (show) Object.assign(view, { file: show, userFile: true, tab: "code", userTab: true });
       handlers.save(c);
       if (shown()) render();
@@ -710,6 +717,8 @@ export function pendingDeliver(c) {
   return d;
 }
 
+const projectDrafts = new WeakMap(); // draft document → its turn's live marker (never persisted)
+
 /** ``canvas`` and ``canvas_media`` events. Returns true when the turn's card should be redrawn. */
 export function onEvent(c, turn, ev) {
   if (ev.type === "project") {
@@ -724,10 +733,15 @@ export function onEvent(c, turn, ev) {
   }
   if (ev.type !== "canvas" || typeof ev.aid !== "string") return false;
   if (ev.phase === "deliver") return deliver(c, ev);
-  // a version from Bird while a section is open in the rich editor: the typing is saved first, the new one on top
-  if (editing?.aid === ev.aid && c === conv) leaveEditor(false);
   const s = store(c);
   let a = s.list[ev.aid];
+  if (ev.phase === "stream" && ev.doc?.kind === "code") {
+    const project = projectOf(ev);
+    if (turn.canvasMade?.aid === ev.aid || (project && a?.project?.id && project.id !== a.project.id)) return false;
+    if (Number.isInteger(ev.base) && a?.versions.length && ev.base !== a.versions[a.cur]?.n) return false;
+  }
+  // a version from Bird while a section is open in the rich editor: the typing is saved first, the new one on top
+  if (editing?.aid === ev.aid && c === conv) leaveEditor(false);
   if (!a) {
     if (!ev.doc) return false;
     a = s.list[ev.aid] = {
@@ -778,9 +792,11 @@ export function onEvent(c, turn, ev) {
     if (!a.versions.length) delete s.list[ev.aid];
   } else if (ev.phase === "stream" && ev.doc) {
     a.draft = ev.doc;
-    // a project Bird is building (canvas_work.stream_page): each draft is a version of its files saved whole, so the
-    // preview shows it at once (a page cut mid-generation waits for its end)
     a.draftWhole = !!projectOf(ev);
+    if (a.draftWhole && a.versions.length) {
+      projectDrafts.set(a.draft, turn.canvasLive);
+      if (cc.missingWebFiles(cc.filesOf(a.draft)).length) a.draftWhole = false;
+    }
   } else if (ev.phase === "final" && ev.doc) {
     const prev = a.versions.at(-1)?.doc;
     a.changed = prev ? changedBlock(prev, ev.doc) : null; // the block to show and flash (scroll + .is-changed)
@@ -1036,6 +1052,18 @@ export function followBranch(c, dropped = null) {
 
 /** The answer's ``canvas`` field: a document a trained file tool made arrives here (not streamed). */
 export function onAnswer(c, turn, ref) {
+  // No visible diff can mean a project turn ends without a canvas/final. Never leave a temporary
+  // snapshot over the saved version, or let a late answer discard another turn's work.
+  const live = turn.canvasLive;
+  if (live?.phase === "stream") {
+    const a = art(live.aid, c);
+    if (a?.versions.length && projectDrafts.get(a.draft) === live) {
+      a.draft = null;
+      a.draftWhole = false;
+      turn.canvasLive = null;
+      if (c === conv && view.aid === live.aid && isOpen()) render();
+    }
+  }
   // a code project in hand: the model may have read, edited and committed it with its tools this turn
   const held = store(c).list[store(c).active];
   if (held?.project?.id && held.kind === "code" && c === conv)
@@ -1044,7 +1072,6 @@ export function onAnswer(c, turn, ref) {
   // the card says the version the canvas numbered (after a regenerate the server's own count can lag behind)
   if (turn.canvasMade?.aid === ref.aid && turn.answer?.canvas?.aid === ref.aid)
     turn.answer.canvas.version = turn.canvasMade.n;
-  const live = turn.canvasLive;
   turn.canvasLive = live?.phase === "variants" ? live : null;
   if (ref.doc) {
     const s = store(c);

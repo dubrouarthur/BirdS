@@ -408,7 +408,63 @@ BIRD_35B_FACTORY = ModelSpec(
                     "it uses Qwen4-35B-A3B via Hugging Face Inference Providers without the Bird 35B fine-tuning."},
 )
 
-REGISTRY: dict[str, ModelSpec] = {m.key: m for m in (BIRD_S_4B, BIRD_35B, BIRD_35B_FAST, BIRD_35B_FACTORY)}
+# Explicit hosted choices only. Never in PRIORITY, never enabled with an implicit HF credential.
+def _explicit(key, label, env, served, context, description, *, efforts=None, vision=False) -> ModelSpec:
+    """The provider renders the chat. The local template is only a length estimate."""
+    levels = ("colibri", "hirondelle", "faucon", "chouette", "albatros")
+    effort = dict(zip(levels, efforts, strict=True)) if efforts else {}
+    return ModelSpec(
+        key=key, label=label, served=served, env_base=None, env_model=None,
+        env_key=f"BIRD_MODEL_{env}_API_KEY", env_system=f"BIRD_MODEL_{env}_AGENT_SYSTEM",
+        route="chat", local=False, context_tokens=context,
+        # Shared Bird budget, at most the smallest provider's completion limit.
+        max_tokens=16_384, history_tokens=48_000, history_msg_tokens=16_000,
+        thinking_off={"reasoning_effort": effort["colibri"]} if effort else {},
+        thinking_on={"reasoning_effort": effort["faucon"]} if effort else {},
+        effort_key="reasoning_effort" if effort else None, effort=effort,
+        vision=vision, image_limits=dict(BIRD_35B.image_limits) if vision else {},
+        tool_loop=True, autonomy=LOOSE, code_env=CODE_ENV,
+        description={"fr": description[0], "en": description[1]},
+        identity={"fr": f"Tu es Bird. Pour ce tour, tu utilises {label}, un modèle externe.",
+                  "en": f"You are Bird. This turn uses {label}, an external model."},
+    )
+
+
+GPT_OSS_120B = _explicit(
+    "gpt-oss-120b", "GPT-OSS 120B", "GPT_OSS_120B", "openai/gpt-oss-120b:deepinfra", 131_072,
+    ("Modèle externe pour le raisonnement et les outils", "External model for reasoning and tools"),
+    efforts=("low", "low", "medium", "high", "high"),
+)
+DEEPSEEK_FLASH = _explicit(
+    "deepseek-v41-flash", "DeepSeek V4.1 Flash", "DEEPSEEK_FLASH",
+    "deepseek-ai/DeepSeek-V4.1-Flash-1214:cloudflare", 1_048_576,
+    ("Modèle externe pour les textes longs et les images", "External model for long documents and images"),
+    efforts=("none", "low", "high", "high", "max"), vision=True,
+)
+DEEPSEEK_PRO = _explicit(
+    "deepseek-v4-pro", "DeepSeek V4 Pro", "DEEPSEEK_PRO",
+    "deepseek-ai/DeepSeek-V4-Pro-0813:deepinfra", 1_048_576,
+    ("Modèle externe pour les analyses approfondies de textes longs",
+     "External model for in-depth analysis of long documents"),
+    efforts=("none", "low", "high", "high", "max"),
+)
+QWEN_CODER = _explicit(
+    "qwen3-coder", "Qwen3 Coder", "QWEN_CODER", "Qwen/Qwen3-Coder-480B-A35B-Instruct:deepinfra", 262_144,
+    ("Modèle externe pour le code et les outils", "External model for coding and tools"),
+)
+QWEN_VL = _explicit(
+    "qwen3-vl", "Qwen3 VL", "QWEN_VL", "Qwen/Qwen3-VL-235B-A22B-Instruct:deepinfra", 262_144,
+    ("Modèle externe pour les images et les documents", "External model for images and documents"), vision=True,
+)
+MIMO_PRO = _explicit(
+    "mimo-v26-pro", "MiMo V2.6 Pro", "MIMO_PRO", "XiaomiMiMo/MiMo-V2.6-Pro-RL:deepinfra", 1_048_576,
+    ("Modèle externe pour les textes longs et les outils", "External model for long documents and tools"),
+)
+
+_EXPLICIT = (GPT_OSS_120B, DEEPSEEK_FLASH, DEEPSEEK_PRO, QWEN_CODER, QWEN_VL, MIMO_PRO)
+EXPLICIT_KEYS = frozenset(m.key for m in _EXPLICIT)
+EXTERNAL_KEYS = EXPLICIT_KEYS | {BIRD_35B_FACTORY.key}
+REGISTRY: dict[str, ModelSpec] = {m.key: m for m in (BIRD_S_4B, BIRD_35B, BIRD_35B_FAST, BIRD_35B_FACTORY, *_EXPLICIT)}
 
 # the order the hosted models are tried in: the first that answers takes the conversation (owner 10/12/2026: the
 # priority system chooses the model, people do not)
@@ -469,11 +525,13 @@ def endpoint(m: ModelSpec, env: Mapping[str, str]) -> Endpoint | None:
             return None
         return (env.get(k) or "").strip() or None
 
-    if m.key == BIRD_35B_FACTORY.key:
+    if m.key in EXTERNAL_KEYS:
         # A provider token must never follow an endpoint, route or served-name override.
-        factory = BIRD_35B_FACTORY
-        token = get(factory.env_key) or get("HF_TOKEN") or get("HF")
-        return Endpoint(FACTORY_BASE_URL, factory.served, token, "chat", factory.context_tokens) if token else None
+        provider = REGISTRY[m.key]
+        token = get(provider.env_key)
+        if m.key == BIRD_35B_FACTORY.key:
+            token = token or get("HF_TOKEN") or get("HF")
+        return Endpoint(FACTORY_BASE_URL, provider.served, token, "chat", provider.context_tokens) if token else None
     base = get(m.env_base)
     if not base:
         return None
@@ -891,7 +949,9 @@ def capabilities(m: ModelSpec, context: int | None = None) -> dict:
     # the context said is the one the engine serves: a model whose deployment says it (env_context) and did not
     # shows none, never its trained window (« Contexte 1 M » while the engine runs -c 32768)
     ctx = min(context, m.context_tokens) if context else (None if m.env_context else m.context_tokens)
-    return {"images": "native" if m.vision else "read", "thinking": bool(m.thinking_on), "effort": bool(m.effort_key),
+    # A text-only external profile has no OCR route. Never send its images to a different provider.
+    images = "native" if m.vision else None if m.key in EXPLICIT_KEYS else "read"
+    return {"images": images, "thinking": bool(m.thinking_on), "effort": bool(m.effort_key),
             "effort_levels": levels, "tools": True, "context_tokens": int(ctx) if ctx else None,
             "max_output_tokens": m.max_tokens, "local_memory_gb": q.get("min_memory_gb")}  # fmt: skip
 

@@ -595,6 +595,25 @@ def final_event(pending: list[str] | None = None) -> Event:
     return {"type": "final", "pending": list(pending or [])}
 
 
+def _auxiliary_usage(usage: dict) -> dict:
+    """Only keep bounded counters and timings. Missing tokens must not look like a measured zero."""
+    def counter(key):
+        n = usage.get(key)
+        return n if type(n) is int and 0 <= n < 2**53 else None
+
+    prompt = counter("prompt_tokens")
+    cached = 0 if usage.get("cached_tokens") is None else counter("cached_tokens")
+    if cached is None or cached > (prompt or 0):
+        # An inconsistent cache breakdown leaves the billable input unknown.
+        prompt, cached = None, 0
+    counts = {"prompt_tokens": prompt, "completion_tokens": counter("completion_tokens"), "cached_tokens": cached}
+    for key in ("seconds", "busy_seconds", "first_token_seconds"):
+        n = usage.get(key)
+        if type(n) in (float, int) and 0 <= n <= 86_400:
+            counts[key] = n
+    return counts
+
+
 def usage_event(
     *,
     model: str,
@@ -3973,20 +3992,7 @@ class HarnessBackend:
             parts.append(head.format(name=name) + "\n\n" + text if text else empty.format(name=name))
         run = Run(lang=lang, answer="\n\n---\n\n".join(parts), stop_reason="answer")
         run.report = meter.report(
-            [
-                {
-                    k: u.get(k)
-                    for k in (
-                        "prompt_tokens",
-                        "completion_tokens",
-                        "cached_tokens",
-                        "seconds",
-                        "busy_seconds",
-                        "first_token_seconds",
-                    )  # fmt: skip
-                }
-                for u in image_usage
-            ],
+            [_auxiliary_usage(u) for u in image_usage],
             wall_seconds=wall,
             tool_calls=len(image_usage),
             bytes_fetched=0,
@@ -4444,7 +4450,7 @@ class HarnessBackend:
                     system = (system or "") + "\n\n" + notepad_note
                 if facts_for is not None and facts_for.log:
                     hist_stats["compaction"] = [{k: v for k, v in g.items() if k != "usage"} for g in facts_for.log[-4:]]
-                    compact_usage = [g["usage"] for g in facts_for.log if g.get("usage")]  # counted in the meter
+                    compact_usage = [g["usage"] for g in facts_for.log if isinstance(g.get("usage"), dict)]
                 user_sent = with_canvas_note(user_sent, canvas_files, request, rl)
                 if hist_stats.get("personal_applied"):  # « Personnalisé · Pourquoi ? »: what shaped this answer
                     ctx.emit({"type": "personal", "applied": hist_stats["personal_applied"],
@@ -4753,13 +4759,17 @@ class HarnessBackend:
             busy = float(report.get("busy_seconds") or 0.0)
             tin, tout = report.get("prompt_tokens") or 0, report.get("completion_tokens") or 0
             cached = int(report.get("cached_tokens") or 0)
-            side_usage = [studio.pick["usage"]] if studio is not None and studio.pick.get("usage") else []
+            exact = report.get("tokens_exact", True)
+            side_usage = [studio.pick["usage"]] if studio is not None and isinstance(studio.pick.get("usage"), dict) else []
             side_usage += compact_usage  # the facts of the dropped turns (birds/harness/compaction.py)
-            for u in image_usage + side_usage:  # image tokens are prompt tokens of the reading call; skill choice
-                tin += int(u.get("prompt_tokens") or 0)
-                tout += int(u.get("completion_tokens") or 0)
-                cached += min(int(u.get("cached_tokens") or 0), int(u.get("prompt_tokens") or 0))
-                busy += float(u.get("busy_seconds") or 0.0)
+            readings = [_auxiliary_usage(u) for u in image_usage]
+            for u in readings + [_auxiliary_usage(u) for u in side_usage]:
+                # The cost of seeing images is already in this model call's input.
+                exact = exact and u["prompt_tokens"] is not None and u["completion_tokens"] is not None
+                tin += u["prompt_tokens"] or 0
+                tout += u["completion_tokens"] or 0
+                cached += u["cached_tokens"]
+                busy += u.get("busy_seconds", 0.0)
 
             def estimate(tin: int, tout: int, cached: int, busy: float) -> dict | None:
                 """The energy of the turn's calls when it is estimated (tokens, or power x time); None: measured."""
@@ -4772,7 +4782,7 @@ class HarnessBackend:
                                            out_range=o["wh_per_1k_out_range"], cached_share=o["cached_input_share"],
                                            serving_overhead=o["serving_overhead"], model=o["energy_model"],
                                            gpu_s_per_1k=(o["gpu_s_per_1k_out"], o["gpu_s_per_1k_in"]),
-                                           exact=bool(report.get("tokens_exact", True)))  # fmt: skip
+                                           exact=bool(exact))  # fmt: skip
                 return None
 
             # the reading calls' tokens count like the others
@@ -4994,11 +5004,11 @@ class HarnessBackend:
                         energy_wh=energy,
                         energy_kind=energy_kind,
                         energy_source=energy_source,
-                        tokens_kind="counted" if report.get("tokens_exact", True) else "estimated",
+                        tokens_kind="counted" if exact else "estimated",
                         energy_method=energy_method,
                         energy_basis=energy_basis,
                         busy_seconds=busy or None,
-                        first_token_seconds=(image_usage[0].get("first_token_seconds") if image_usage else None)
+                        first_token_seconds=(readings[0].get("first_token_seconds") if readings else None)
                         or report.get("first_token_seconds"),
                         history=hist_stats,
                         generation_seconds=report.get("generation_seconds"),
@@ -5045,7 +5055,7 @@ class HarnessBackend:
             # only fill up to three), so it is not made. An image edit already has the image card's actions.
             # Never bill a second external generation for suggestions, or send a locally answered identity.
             later = (stop_reason == "length" or (stop_reason == "answer" and _ns.wanted(content, shown, request_words))) \
-                and not identity and self.model_key != models.BIRD_35B_FACTORY.key \
+                and not identity and self.model_key not in models.EXTERNAL_KEYS \
                 and bool(content.strip()) and not api and not edit_image and len(first) < 3 and self._suggest_on(ctx) \
                 and not workbook_final and not getattr(run, "ask", None) and not report.get("engine_mode")
             if stop_reason not in ("answer", "confirm", "length") and not api and content.strip() and not ctx.cancel.is_set():
@@ -5076,12 +5086,13 @@ class HarnessBackend:
                                     # a draft shown is a one-off task: its chips are the mail's, never a preference
                                     # proposal (owner's report 04/12/2026: « Retrouve un échange passé » after it)
                                     candidate="" if chip_draft else getattr(request, "pref_candidate", ""))  # fmt: skip
-                used = (got or {}).get("usage") or {}
-                if used.get("prompt_tokens") or used.get("completion_tokens"):
+                if isinstance((got or {}).get("usage"), dict):
                     # the receipt again, with the next-steps call in it: the Consommation panel and the ledger
                     # count every generation of the turn (the client keeps the last usage event of the stream)
-                    n_in, n_out = int(used.get("prompt_tokens") or 0), int(used.get("completion_tokens") or 0)
-                    n_cached = min(int(used.get("cached_tokens") or 0), n_in)
+                    used = _auxiliary_usage(got["usage"])
+                    exact = exact and used["prompt_tokens"] is not None and used["completion_tokens"] is not None
+                    n_in, n_out = used["prompt_tokens"] or 0, used["completion_tokens"] or 0
+                    n_cached = used["cached_tokens"]
                     t_in, t_out, t_cached = tin + n_in, tout + n_out, cached + n_cached
                     t_busy = busy + float(got.get("seconds") or 0.0)
                     e, e_source, e_basis = energy, energy_source, energy_basis

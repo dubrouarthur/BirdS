@@ -218,6 +218,7 @@ class Settings:
     # evaluations only (docs/MODELS.md « Mesurer »): the model a request that names none is answered by (a registry
     # key, e.g. bird-35b), so the existing evals run a model with its own profile; unset = the default model
     model_eval: str = ""
+    cloud_metering: bool = False  # BIRD_CLOUD_METERING: private usage estimates only
     model_choice: bool = False  # BIRD_MODEL_CHOICE: people pick their model; off: the priority system does
     # BIRD_MODELS_ENABLED: the hosted models switched on when the console's choice is not in Bird's database (a comma
     # list of registry keys, « none » for none); unset: every model on (birds/web/model_switch.py)
@@ -554,6 +555,7 @@ class Settings:
             api_key=api_key,
             model_endpoints=_model_endpoints(e),
             model_eval=(get("BIRD_MODEL_EVAL") or "").strip().lower(),
+            cloud_metering=_flag(get("BIRD_CLOUD_METERING"), default=False),
             model_choice=_flag(get("BIRD_MODEL_CHOICE"), default=False),
             models_enabled=(get("BIRD_MODELS_ENABLED") or "").strip().lower()[:200],
             served_model=_served(get("BIRD_SERVED_MODEL")),
@@ -662,15 +664,17 @@ def _served(value: str | None) -> str:
     from birds.harness import models
 
     v = (value or "").strip().lower()
-    return v if models.known(v) and v != models.BIRD_35B_FACTORY.key else models.DEFAULT
+    return v if models.known(v) and v not in models.EXTERNAL_KEYS else models.DEFAULT
 
 
 def _model_endpoints(env: Mapping[str, str]) -> dict:
     """The endpoints of the models other than the default one (birds/harness/models.py), configured in ``env``."""
     from birds.harness import models
 
+    choice = _flag(env.get("BIRD_MODEL_CHOICE"), default=False)
     return {key: ep for key, m in models.REGISTRY.items()
-            if key != models.DEFAULT and (ep := models.endpoint(m, env)) is not None}
+            if key != models.DEFAULT and (key not in models.EXPLICIT_KEYS or choice)
+            and (ep := models.endpoint(m, env)) is not None}
 
 
 def _zone(value: str | None) -> str:

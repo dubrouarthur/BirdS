@@ -3,6 +3,7 @@ import { h, icon, state, t } from "./core.js";
 import { tierKey, usageRows } from "./account-data.js";
 import { resetWhen } from "./quota-data.js";
 import { sheet } from "./lazy.js";
+import { cloudUsage, monthlyUse } from "./model-picker-data.js";
 
 sheet("consumption.css");
 
@@ -26,10 +27,9 @@ function showPlan(box, plan) {
   }
 }
 
-function meter({ key, used, limit, ratio }) {
-  const label = t(key);
-  const text = limit ? t("account.use.of", { used: number(used), limit: number(limit) })
-    : number(used) + (en() ? " · Unlimited" : " · Illimité");
+function meter({ key, used, limit, ratio, label = t(key), text = limit
+  ? t("account.use.of", { used: number(used), limit: number(limit) })
+  : number(used) + (en() ? " · Unlimited" : " · Illimité") }) {
   const fill = h("span");
   fill.style.inlineSize = (100 * ratio) + "%";
   return h("div", { class: "acct-meter" },
@@ -85,7 +85,45 @@ function chart(days) {
     readout);
 }
 
-export function show(box, quota, email, current, refresh) {
+// The signed-in Cloud view uses one percentage only. Keep the last reading if the refresh fails.
+async function monthly(box, initial, email, current, refresh, reload) {
+  const health = state.health;
+  const live = () => box.closest("dialog[open]") && email === current() && state.health === health;
+  const render = usage => {
+    const { label, percent, note } = monthlyUse(usage, state.prefs.lang);
+    box.setAttribute("aria-label", label);
+    box.replaceChildren(meter({ label, text: percent, used: usage.percent, limit: 100, ratio: usage.percent / 100 }));
+    if (note) box.append(span("acct-fine", note));
+  };
+  render(initial);
+  try {
+    const res = await fetch("/api/birdcloud/usage", {
+      cache: "no-store", credentials: "same-origin", signal: AbortSignal.timeout(6000),
+    });
+    const data = res.ok ? await res.json() : null;
+    if (!live()) return;
+    if (res.status === 401) {
+      box.closest("dialog").close();
+      refresh();
+      reload?.();
+      return;
+    }
+    if (!data?.ok) throw Error();
+    const fresh = cloudUsage({ cloud_usage: data.usage });
+    if (!fresh && data.usage !== null) throw Error();
+    if (fresh) render(fresh);
+    else box.remove();
+    // Never combine a new offer version with the previous catalogue.
+    if (fresh && fresh.version === initial.version) state.health = { ...health, cloud_usage: fresh };
+    else reload?.();
+  } catch {
+    if (live()) box.append(span("acct-fine", en() ? "Couldn’t refresh usage." : "Actualisation indisponible."));
+  } finally {
+    box.removeAttribute("aria-busy");
+  }
+}
+
+export function show(box, quota, email, current, refresh, reload) {
   if (!email) {
     const rows = state.quota?.visitor ? usageRows(state.quota) : [];
     box.classList.add("use-visitor");
@@ -93,6 +131,13 @@ export function show(box, quota, email, current, refresh) {
     box.replaceChildren(h("strong", { text: t(tierKey("anon")) + (rows.length ? " · " + t("account.today") : "") }),
       ...rows.map(({ key, used, limit }) => span("", (key === "account.use.agent" ? "Missions" : t(key))
         + " " + number(used) + "/" + number(limit))));
+    return;
+  }
+  const cloud = cloudUsage(state.health);
+  if (cloud) return monthly(box, cloud, email, current, refresh, reload);
+  if (state.health?.cloud_usage?.unavailable) {
+    box.removeAttribute("aria-busy");
+    box.replaceChildren(span("acct-fine", t("md.unavailable")));
     return;
   }
   const today = h("div", { class: "use-today" });

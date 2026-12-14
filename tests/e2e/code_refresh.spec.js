@@ -97,6 +97,9 @@ async function run(browser, width, lang, colorScheme) {
     const events = [
       { ...canvas, phase: "stream", doc: site(Math.max(1, n - 1), lang) },
       { ...canvas, phase: "final", doc },
+      // An older, partial project snapshot arrived after the CSS-only edit was saved.
+      ...(n === 3 ? [{ ...canvas, phase: "stream",
+        doc: { ...doc, code: { ...doc.code, files: [doc.code.files[0]] } } }] : []),
       { type: "answer", content: doc.title, canvas: { aid, version: n } },
       { type: "final" }, { type: "done" },
     ];
@@ -115,6 +118,7 @@ async function run(browser, width, lang, colorScheme) {
     if (mobile) await openReady(page);
     const frame = await displayed(page);
     assert.equal(await versionCount(page), i + 1);
+    assert.equal(await page.locator("#canvas .cv-status.is-writing").count(), 0);
     const banner = await frame.locator("header").evaluate(el => getComputedStyle(el).backgroundColor);
     const border = await frame.locator("main").evaluate(el => getComputedStyle(el).borderBottomColor);
     console.log(tag, i + 1, banner, border);

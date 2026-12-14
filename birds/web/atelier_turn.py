@@ -8,6 +8,7 @@ import os
 import re
 import secrets
 import time
+from dataclasses import replace
 from types import SimpleNamespace
 
 from birds import workshop
@@ -47,6 +48,7 @@ class _Checks:
         self._empty_suites = {}
         self._shell_edits = set()
         self.flow = []  # Turn-local only; consumed on the final snapshot.
+        self._ambiguous = []  # One boolean per flow. No additional copy of typed inputs.
         self.preview_repair = ""
         self.ran_command = False
         self.ran_tests = False
@@ -88,6 +90,33 @@ class _Checks:
             self._plans[index] = atelier_plan.Progress.from_args(args)
         self._keys[index] = self._key({"index": index, "tool": tool, "arguments": args}, complete=True)
 
+    def _remember_flow(self, args, info):
+        from birds.workshop import preview_stdio
+
+        try:
+            entry = preview_stdio._path(args.get("entry", "index.html"), (".html", ".htm"))
+            checks = preview_stdio.flow_checks(args["flow"])
+        except ValueError:
+            return  # An invalid follow-up cannot erase an earlier check.
+        action = checks[1]
+        ambiguous = info.get("inconclusive_control") is True and preview_stdio._earlier_step_only(action)
+        item = entry, checks
+        if item in self.flow:
+            i = self.flow.index(item)
+            self._ambiguous[i] &= ambiguous  # A measured failure always retains its original assertion.
+            return
+        if len(self.flow) >= preview_stdio.MAX_CALLS:
+            return
+        if action["expect"].get("text"):
+            # A change in the opening screen cannot prove a second action. Accept
+            # a more specific result for the very same steps, then replay it on Git.
+            for i in reversed(range(len(self.flow))):
+                page, previous = self.flow[i]
+                if self._ambiguous[i] and page == entry and previous[1]["steps"] == action["steps"]:
+                    del self.flow[i], self._ambiguous[i]
+        self.flow.append(item)  # flow_checks copies the steps and rebuilds the assertion.
+        self._ambiguous.append(ambiguous)
+
     def observe(self, event):
         i, tool, status = event["index"], event["tool"], event["status"]
         if status == "running":
@@ -118,19 +147,8 @@ class _Checks:
                         self.preview_repair = "pending"
                     elif self.preview_repair:
                         self.preview_repair = "rechecked"
-            if tool == "check_page" and "flow" in (event.get("arguments") or {}):
-                from birds.workshop import preview_stdio
-
-                args = event["arguments"]
-                try:
-                    entry = preview_stdio._path(args.get("entry", "index.html"), (".html", ".htm"))
-                    item = entry, preview_stdio.flow_checks(args["flow"])
-                    if item not in self.flow and len(self.flow) < preview_stdio.MAX_CALLS:
-                        from copy import deepcopy
-
-                        self.flow.append(deepcopy(item))
-                except ValueError:
-                    pass  # An invalid follow-up cannot erase an earlier check.
+                if "flow" in (event.get("arguments") or {}):
+                    self._remember_flow(event["arguments"], event.get("info") or {})
             if changes:
                 # Results already in flight cannot attest to a subsequent edit.
                 self.wrote |= tool in engine.WRITE_TOOLS
@@ -453,8 +471,27 @@ def record_usage(run, usage):
     run.report.update(counts)
 
 
-def manager_for(settings):
-    manager = workshop.build(settings)
+def _resources(request, uid):
+    """Consult only the server's signed-in account offer. Never read a plan from the chat payload."""
+    if os.getenv("BIRD_ATELIER_MAX") != "1" or not uid:
+        return None
+    resolve = getattr(request.app.state, "cloud_offer", None)
+    if not callable(resolve):
+        return None
+    try:
+        offer = resolve(request)
+    except Exception:  # noqa: BLE001 - a failed entitlement lookup grants no extra resources
+        return None
+    if not isinstance(offer, dict) or offer.get("uid") != uid or offer.get("plan_id") != "max":
+        return None
+    remaining = offer.get("remaining_micros")
+    if type(remaining) is int and remaining > 0:
+        return workshop.lifecycle.Resources.MAX
+    return None
+
+
+def manager_for(settings, *, resources=None):
+    manager = workshop.build(settings, resources=resources) if resources is not None else workshop.build(settings)
     if manager is not None:
         manager.runner_env = {**manager.runner_env, "RUNNER_BIRD_RELAY": "1"}
     return manager
@@ -532,8 +569,15 @@ def bind(request, settings, model_key=None):
         if model_key != profile:
             return None
 
+    def get_manager():
+        # Consult the original HTTP request only when the project owner and ordinary gates have passed.
+        resources = _resources(request, ident.user_id)
+        return manager_for(settings, resources=resources) if resources is not None else manager_for(settings)
+
     def execute(**kw):
-        return drive(settings=settings, owner=owner, state=state, **kw)
+        return drive(settings=settings, owner=owner, state=state, get_manager=get_manager, **kw)
+
+    execute.manager = get_manager  # the session panel uses the same class for a read-only peek
 
     # This capability cannot be supplied by a chat client. Respect a narrower
     # Office rollout as well as both existing server-side Atelier gates.
@@ -660,7 +704,8 @@ def _check_stop(ctx, receipt):
         ctx.cancel.set()
 
 
-def drive(*, settings, owner, state, agent, request, ctx, projects, token, prompt, history, lang, visual_edit="", audit=None):
+def drive(*, settings, owner, state, agent, request, ctx, projects, token, prompt, history, lang, visual_edit="", audit=None,
+          get_manager=None):
     """Only fall back before launch. A new jail per turn avoids stale uploads and concurrent writers
     sharing a token file. Git plus the recent conversation are the continuation across VM replacements."""
     from birds.harness.agent import Run, Step
@@ -691,9 +736,10 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         if reason:
             return None
         stage = "configuration"
-        manager = manager_for(settings)
+        manager = get_manager() if get_manager else manager_for(settings)
         if manager is None:
             return None
+        enhanced = getattr(manager, "resources", None) is workshop.lifecycle.Resources.MAX
         project = project_key(secret, token)
         layout = atelier_page.layout(request)
         snapshot = atelier_page.Snapshot(lang, rename=not getattr(request, "repo", None))
@@ -701,7 +747,8 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
             stage = "machine"
             wait_s = min(getattr(manager, "wait_s", 60), max(0, ctx.seconds_left() - 100))
             ws = Workspace(manager_connect(manager, owner, project, wait_s=wait_s), store=projects, token=token,
-                           state={"page_layout": layout}, session=route.session_for(secret, owner, project + turn_id),
+                           state={"page_layout": layout, "max_result": enhanced},
+                           session=route.session_for(secret, owner, project + turn_id),
                            on_commit=commits.append, lang=lang)
             ws.prepare_metadata = snapshot.prepare
             target = ws.target()
@@ -722,6 +769,11 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
             return None
         stage = "budget"
         budget = modes.budget("atelier")
+        ceiling = modes.BUDGETS["atelier"]
+        if enhanced:
+            # More slots never buy extra generations, tools or runtime. Respect smaller operator limits.
+            budget = replace(budget, generations=min(budget.generations, ceiling.generations),
+                             calls=min(budget.calls, ceiling.calls), seconds=min(budget.seconds, ceiling.seconds))
         seconds = min(int(ctx.seconds_left()) - 40, budget.seconds)
         if seconds < 60 or ctx.cancel.is_set():
             return None
@@ -742,7 +794,8 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
             tools=sorted(allowed), model=gateway.cfg.profile, web="bird" if web_tools else "off",
             context=context if web_tools else None,
             engine_tools=engine.MACHINE_TOOLS, extras=refs,
-            budget=modes.Budget(budget.generations, budget.calls, seconds))
+            budget=replace(budget, seconds=seconds, file_bytes=min(budget.file_bytes, ceiling.file_bytes),
+                           per_minute=min(budget.per_minute, ceiling.per_minute)))
         mcp_id = record["tid"]
         auth = engine.turn_token(gateway, secret=secret, account=owner, machine_address=target.machine,
                                  turn=turn_id, budget_s=seconds)

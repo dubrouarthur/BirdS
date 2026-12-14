@@ -322,6 +322,34 @@ def test_replay_distinct_flows_once_with_strict_pairing_and_no_input_retention(l
         assert ("sur 3" if lang == "fr" else "of 3") in report["problems"][-1]
 
 
+@pytest.mark.parametrize("case", ["stronger", "other-entry", "other-steps", "unknown", "failure",
+                                  "failed-then-ambiguous", "weaker", "different-result"])
+def test_only_a_proven_ambiguous_control_can_be_replaced_by_a_specific_result(case):
+    track = atelier_turn._Checks()
+    steps = [{"do": "click", "target": "Ouvrir"}, {"do": "click", "target": "Valider"}]
+    weak = {"steps": steps, "expect": {"changed": True}}
+    strong = {"steps": steps, "appears": "Devis validé"}
+
+    def observe(flow, *, entry="index.html", unclear=False, failed=False):
+        info = {"open_checks": 1} if failed else {"inconclusive_control": True} if unclear else {}
+        track.observe({"index": len(track.flow), "status": "done", "tool": "check_page",
+                       "arguments": {"entry": entry, "flow": flow}, "info": info})
+
+    if case == "failed-then-ambiguous":
+        observe(weak, failed=True)
+    observe(strong if case in ("weaker", "different-result") else weak,
+            unclear=case not in ("unknown", "failure"), failed=case == "failure")
+    second = weak if case == "weaker" else strong
+    if case == "different-result":
+        second = {**strong, "appears": "Devis ouvert"}
+    if case == "other-steps":
+        second = {**strong, "steps": [steps[0]]}
+    observe(second, entry="other.html" if case == "other-entry" else "./index.html")
+    assert len(track.flow) == (1 if case == "stronger" else 2)
+    if case == "stronger":
+        assert track.flow[0][1][1]["expect"] == {"text": "Devis validé"}
+
+
 def test_stale_snapshot_discards_bounded_turn_local_flows():
     track = atelier_turn._Checks()
     for i in range(4):
