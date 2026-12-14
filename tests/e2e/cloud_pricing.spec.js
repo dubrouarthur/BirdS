@@ -22,9 +22,9 @@ const pricing = {
   plans: [
     {id: "free", price_cents: 0, months: 1},
     {id: "essential", price_cents: 100, months: 12},
-    {id: "plus", price_cents: 500, months: 1},
-    {id: "pro", price_cents: 1999, months: 1},
-    {id: "max", price_cents: 10000, months: 1},
+    {id: "plus", price_cents: 450, months: 1},
+    {id: "pro", price_cents: 1790, months: 1},
+    {id: "max", price_cents: 9500, months: 1},
   ],
 };
 async function check(browser, lang, width, colorScheme) {
@@ -105,8 +105,11 @@ async function check(browser, lang, width, colorScheme) {
   assert.deepEqual(await modelList.allInnerTexts(), models.slice(0, 4));
   assert.equal(await panel.locator("progress").getAttribute("value"), "35");
   assert.match(await clean('[data-plan="essential"]'), en ? /€12/ : /12€/);
-  assert.match(await clean('[data-plan="pro"]'), en ? /€19\.99/ : /19,99€/);
-  assert.equal(await clean('[data-plan="max"] [data-price]'), en ? "€100" : "100€");
+  const prices = await panel.locator("[data-plan] [data-price]").allInnerTexts();
+  assert.deepEqual(prices.map(price => price.replace(/\s/g, "")), en
+    ? ["€0", "€1", "€4.50", "€17.90", "€95"]
+    : ["0€", "1€", "4,50€", "17,90€", "95€"]);
+  assert.match(await picker.locator("option:checked").innerText(), en ? /€4\.50/ : /4,50\s*€/);
   assert.doesNotMatch(await panel.innerText(), /cr[ée]dit|0[,.]36|per million|million de jetons/i);
   assert.equal(await panel.locator("[data-rates] li").count(), 0);
   assert.deepEqual(await checkWidth(), [], tag);

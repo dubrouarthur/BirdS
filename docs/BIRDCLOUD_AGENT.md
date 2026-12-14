@@ -138,12 +138,12 @@ Document interne. L’utilisateur voit son tarif et sa consommation mensuelle en
 |---|---|---|---|
 | Découverte | 0 € | Bird Factory | Coût simulé de 0,032 € |
 | Essentiel | 1 €/mois payé 12 € par an | Bird Full | 74,26 % |
-| Plus | 5 €/mois | GPT-OSS 120B et DeepSeek V4.1 Flash | 70,72 % |
-| Premium | 19,99 €/mois | Qwen3 Coder et Qwen3 VL | 73,05 % |
-| Max | 100 €/mois | DeepSeek V4 Pro et MiMo V2.6 Pro | 63,06 % |
+| Plus | 4,50 €/mois | GPT-OSS 120B et DeepSeek V4.1 Flash | 67,76 % |
+| Premium | 17,90 €/mois | Qwen3 Coder et Qwen3 VL | 70,21 % |
+| Max | 95 €/mois | DeepSeek V4 Pro et MiMo V2.6 Pro | 61,25 % |
 | À la demande | Recharge minimale de 5 € | Selon les prix publiés | 61,36 % au minimum de recharge |
 
-Hypothèses de simulation. TVA 20 %, un dollar pour un euro, frais de 2,2 % du TTC et 0,25 € par paiement. Le coût d’exploitation réservé vaut 10 % du HT à la demande et respectivement 0,02 €, 0,10 €, 0,50 €, 2 € et 15 € par compte et par mois sur les abonnements. Le coût de l’inférence à pleine consommation prend le rapport achat/vente le plus défavorable sur les entrées, sorties et entrées en cache. Pour 900, 60, 30, 10 et 1 comptes, la simulation donne 63,84 % de marge. Ce résultat dépend du prix des fournisseurs et du coût effectif des machines. Les 60 % sont un seuil de publication sur hypothèses, sans garantie de marge réalisée.
+Hypothèses de simulation. TVA 20 %, un dollar pour un euro, frais de 2,2 % du TTC et 0,25 € par paiement. Le coût d’exploitation réservé vaut 10 % du HT à la demande et respectivement 0,02 €, 0,10 €, 0,50 €, 2 € et 15 € par compte et par mois sur les abonnements. Le coût de l’inférence à pleine consommation prend le rapport achat/vente le plus défavorable sur les entrées, sorties et entrées en cache. Pour 900, 60, 30, 10 et 1 comptes, la simulation donne 60,92 % de marge. Avec les mêmes plafonds d’usage et une hausse de 5 % du coût d’inférence, la marge simulée passe à 60,19 %. À +10 %, elle passe sous le seuil de 60 %. Ce résultat dépend du prix des fournisseurs et du coût effectif des machines. Les 60 % sont un seuil de publication sur hypothèses, sans garantie de marge réalisée.
 
 Les [images générées et retouchées](COUT_IMAGES.md) utilisent les unités signalées ou la résolution produite, à raison de 0,02 $ ou 0,03 $ par mégapixel sur les routes de référence. Une image déjà incluse dans les jetons d’entrée ne reçoit aucun surcoût de génération. Le serveur applique un coefficient interne de six aux estimations de création et de retouche. Les coûts inconnus restent signalés. Il faut encore mesurer les coûts réels de Bird Full, l’infrastructure et les effets de change.
 
