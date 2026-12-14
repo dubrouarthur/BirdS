@@ -88,7 +88,6 @@ function monthly(box, section, read, live, reload) {
   let initial = cloudUsage(health);
   const title = en() ? "Monthly usage" : "Consommation du mois";
   box.setAttribute("aria-label", title);
-  if (!tracking && !initial) return section.append(span("acct-fine", t("md.unavailable")));
   function render(usage, incomplete, images) {
     const { label, percent, note } = monthlyUse(usage, state.prefs.lang);
     const month = new Date(usage.month + "-01").toLocaleDateString(locale(), {
@@ -96,6 +95,9 @@ function monthly(box, section, read, live, reload) {
     const estimate = incomplete || images?.incomplete ? (en() ? "Partial estimate" : "Estimation partielle") : note;
     section.replaceChildren(meter({ label, text: percent, used: usage.percent, limit: 100, ratio: usage.percent / 100 }),
       span("acct-fine", [month, estimate].filter(Boolean).join(" · ")));
+    section.append(span("acct-fine", en()
+      ? "Usage varies with the model and the size of each task."
+      : "La consommation varie selon le modèle et la taille de chaque tâche."));
     if (images) section.append(imageUsage(images));
   }
   async function load() {
@@ -105,7 +107,7 @@ function monthly(box, section, read, live, reload) {
     else section.replaceChildren(span("acct-fine", title + "…"));
     let data;
     try {
-      data = await read("birdcloud", AbortSignal.timeout(6000), tracking);
+      data = await read("birdcloud", AbortSignal.timeout(6000));
       if (!data) return;
       const fresh = cloudUsage({ cloud_usage: data.usage });
       if (!fresh) {
@@ -147,7 +149,7 @@ export function show(box, quota, email, current, refresh, reload, showPlan) {
     return;
   }
   const live = () => box.closest("dialog[open]") && email === current();
-  async function read(scope, signal, requireOwner = true) {
+  async function read(scope, signal) {
     const res = await fetch("/api/" + scope + "/usage", { cache: "no-store", credentials: "same-origin", signal });
     const data = res.ok ? await res.json() : null;
     const owner = data?.account?.email;
@@ -158,15 +160,22 @@ export function show(box, quota, email, current, refresh, reload, showPlan) {
       reload?.();
       return;
     }
-    if (!data?.ok || ((requireOwner || data.images) && !owner)) throw Error();
+    if (!data?.ok || !owner) throw Error();
     return data;
   }
-  const showMonth = state.health?.monthly_tracking === true || state.health?.cloud_usage;
+  // Cloud accounts have one monthly view, even on a failed refresh. The legacy
+  // daily history belongs only to installations without monthly tracking.
+  if (state.health?.monthly_tracking || state.health?.cloud_usage) {
+    showPlan(box, quota?.plan);
+    const section = h("div", { class: "use-month", role: "status", tabindex: -1, "aria-atomic": "true" });
+    box.replaceChildren(section);
+    return monthly(box, section, read, live, reload);
+  }
   const rows = usageRows(quota);
   const today = h("div", { class: "use-today" });
   const reset = Number(quota?.reset_at) * 1000;
   function daily(plan, rows) {
-    if (!showMonth) showPlan(box, plan);
+    showPlan(box, plan);
     const when = reset > 0 && reset < 8.64e15 && resetWhen(reset, state.prefs.lang);
     today.replaceChildren(h("div", { class: "use-head" },
       h("h3", { id: "acct-today", text: t("account.today") }),
@@ -207,16 +216,5 @@ export function show(box, quota, email, current, refresh, reload, showPlan) {
       result.replaceChildren();
     }
   });
-  if (!showMonth) {
-    box.replaceChildren(today, details);
-    return;
-  }
-  const section = h("div", { class: "use-month", role: "status", tabindex: -1, "aria-atomic": "true" });
-  box.replaceChildren(section);
-  if (rows.length) {
-    const label = en() ? "Daily limits" : "Limites quotidiennes";
-    box.append(h("details", { class: "use-details use-limits" },
-      h("summary", {}, label, icon("chevron")), today, details));
-  }
-  return monthly(box, section, read, live, reload);
+  box.replaceChildren(today, details);
 }

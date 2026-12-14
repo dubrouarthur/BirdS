@@ -33,7 +33,7 @@ export const ACCOUNT_STRINGS = {
     "account.kept.later": "Votre message partira dès la connexion — ou revenez {when}.",
     "account.later": "Ou revenez {when} : vos messages sans compte reviennent.",
     "account.fine":
-      "Bird conserve votre e-mail et vos compteurs d’activité quotidiens et, selon l’offre, mensuels. Ces compteurs ne contiennent ni adresse IP ni conversation. Vous pouvez supprimer votre compte à tout moment.",
+      "Bird conserve votre e-mail et vos relevés de consommation. Ces relevés ne contiennent ni adresse IP ni conversation. Vous pouvez supprimer votre compte à tout moment.",
     "account.legal": "En continuant, vous acceptez les {terms} et la {privacy} de Bird.",
     "account.legal.terms": "conditions d'utilisation",
     "account.legal.privacy": "politique de confidentialité",
@@ -87,7 +87,7 @@ export const ACCOUNT_STRINGS = {
       "Beaucoup de messages sont partis de votre réseau aujourd'hui. En un clic, avec un compte que vous avez déjà, Bird continue tout de suite.",
     "account.panel.lead.sso": "Avec un compte Free",
     "account.fine.sso":
-      "Votre fournisseur transmet votre nom et votre e-mail, jamais votre mot de passe. Bird conserve vos compteurs quotidiens et, selon l’offre, mensuels, sans adresse IP ni conversation. Vous pouvez supprimer votre compte à tout moment.",
+      "Votre fournisseur transmet votre nom et votre e-mail, jamais votre mot de passe. Bird conserve vos relevés de consommation, sans adresse IP ni conversation. Vous pouvez supprimer votre compte à tout moment.",
     "beta.line": "Bird local · bêta fermée",
     "beta.title": "Bird local · bêta fermée",
     "beta.body":
@@ -139,7 +139,7 @@ export const ACCOUNT_STRINGS = {
     "account.kept.later": "Your message goes as soon as you are signed in — or come back {when}.",
     "account.later": "Or come back {when}: your messages without an account return.",
     "account.fine":
-      "Bird stores your email address and daily usage totals. Some plans also track monthly usage. These totals exclude your IP address and conversations. You can delete your account at any time.",
+      "Bird stores your email address and usage totals. These totals exclude your IP address and conversations. You can delete your account at any time.",
     "account.legal": "By continuing, you accept Bird's {terms} and {privacy}.",
     "account.legal.terms": "terms of use",
     "account.legal.privacy": "privacy policy",
@@ -193,7 +193,7 @@ export const ACCOUNT_STRINGS = {
       "Many messages came from your network today. In one click, with an account you already have, Bird carries on right away.",
     "account.panel.lead.sso": "With a Free account",
     "account.fine.sso":
-      "Your provider shares your name and email with Bird, never your password. Bird keeps daily usage totals and, on some plans, monthly totals. They exclude your IP address and conversations. You can delete your account at any time.",
+      "Your provider shares your name and email with Bird, never your password. Bird keeps usage totals. They exclude your IP address and conversations. You can delete your account at any time.",
     "beta.line": "Bird local · closed beta",
     "beta.title": "Bird local · closed beta",
     "beta.body":

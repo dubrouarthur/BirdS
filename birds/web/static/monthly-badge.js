@@ -14,21 +14,21 @@ const en = () => state.prefs.lang === "en";
 
 function paint() {
   const full = reading && monthlyUse(reading, state.prefs.lang);
-  const title = full ? [full.label, full.percent, full.note].filter(Boolean).join(" · ")
+  const title = full ? [full.label, full.percent, reading.partial ? (en() ? "Partial estimate" : "Estimation partielle") : full.note].filter(Boolean).join(" · ")
     : en() ? "Monthly usage unavailable" : "Consommation du mois indisponible";
   const n = reading?.percent;
   for (const id of ["monthly-badge", "monthly-top"]) {
     const b = $(id);
     b.title = title;
-    b.setAttribute("aria-label", title + (en() ? ". View account" : ". Voir mon compte"));
-    b.textContent = en() ? "This month" : "Ce mois";
+    b.setAttribute("aria-label", (id === "monthly-badge" ? $("monthly-plan").textContent + " · " : "") + title + (en() ? ". View account" : ". Voir mon compte"));
+    if (id === "monthly-top") b.textContent = en() ? "This month" : "Ce mois";
     b.classList.toggle("no-reading", !reading);
     b.classList.toggle("near-limit", n >= 90);
     b.style.setProperty("--fraction", (n || 0) / 100);
   }
 }
 
-async function read() {
+async function read(retry = false) {
   if (!owner) return;
   request?.abort();
   const controller = request = new AbortController();
@@ -39,19 +39,27 @@ async function read() {
       cache: "no-store", mode: "same-origin", signal: controller.signal,
     });
     const data = res.ok && await res.json();
-    if (data?.ok && data.account?.email === owner && !data.usage?.incomplete)
+    if (data?.ok && data.account?.email === owner) {
       value = cloudUsage({ cloud_usage: data.usage });
+      if (value) value.partial = data.usage.incomplete === true;
+    }
   } catch { /* Missing usage never means zero. */ }
   finally { clearTimeout(timeout); }
   if (request !== controller) return;
+  // A receipt can commit after streaming ends. Retry an unchanged reading once.
+  if (retry && !refresh && value && value.month === reading?.month && value.percent === reading.percent)
+    refresh = setTimeout(read, 3000);
   checked = Date.now();
   reading = value;
   paint();
 }
 
-function schedule() {
+function schedule(event) {
   clearTimeout(refresh);
-  if (owner) refresh = setTimeout(read, 750);
+  if (owner) refresh = setTimeout(() => {
+    refresh = null;
+    read(event?.type === "bird:usage");
+  }, 750);
 }
 
 document.addEventListener("bird:usage", schedule);
@@ -74,15 +82,17 @@ export async function sync(email, plan, open) {
     request?.abort();
     request = reading = null;
     clearTimeout(refresh);
+    refresh = null;
     owner = email;
-    for (const id of ["monthly-badge", "monthly-top", "monthly-plan"]) $(id)?.remove();
+    for (const id of ["monthly-badge", "monthly-top"]) $(id)?.remove();
   }
   if (!owner) return;
   if (changed) {
     const button = id => h("button", { id, type: "button", class: "monthly-meter",
       "aria-haspopup": "dialog", onclick: () => open() });
-    $("side-profile-name").after(h("span", { id: "monthly-plan" }));
-    $("side-profile").after(button("monthly-badge"));
+    const badge = button("monthly-badge");
+    badge.append(h("span", { id: "monthly-plan" }));
+    $("side-profile").after(badge);
     $("btn-new-top").before(button("monthly-top"));
     read();
   }

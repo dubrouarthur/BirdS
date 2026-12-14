@@ -34,7 +34,6 @@ section.use-visitor {
   white-space: nowrap;
 }
 .use-month .acct-bar:not([aria-valuenow="0"]) > span { min-inline-size: 2px }
-.use-limits > .use-today { margin-block: 4px 14px }
 .use-head, .use-day, .use-details > summary, .use-result {
   display: flex;
   align-items: center;

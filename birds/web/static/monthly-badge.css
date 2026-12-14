@@ -1,72 +1,80 @@
-#side-profile:has(#monthly-plan) {
-  display:grid;
-  grid-template-columns:auto minmax(0, 1fr);
-  gap:0 10px;
-  min-block-size:54px;
-  inline-size:calc(100% - 94px);
-  padding-block:5px;
+#side-profile:has(+ #monthly-badge) {
+  min-block-size:40px;
+  padding-inline:52px 32px;
+  align-items:end;
 }
-#side-profile:has(#monthly-plan) .side-avatar {grid-row:span 2}
-#side-profile:has(#monthly-plan) .side-profile-name {align-self:end}
+.side-foot:has(#monthly-badge) :is(.side-avatar,.side-profile-caret) {
+  position:absolute;
+  top:calc(50% + 3px);
+  transform:translateY(-50%);
+}
+.side-foot:has(#monthly-badge) .side-avatar {
+  inset-inline-start:8px;
+  inline-size:34px;
+  block-size:34px;
+  font-size:13px;
+}
+.side-foot:has(#monthly-badge) .side-profile-caret {inset-inline-end:8px}
 #monthly-plan {
-  align-self:start;
-  font-size:var(--fs-xs);
-  line-height:1.45;
-  color:var(--muted);
+  grid-area:1/1;
   white-space:nowrap;
   overflow:hidden;
   text-overflow:ellipsis;
 }
-#monthly-plan + .side-profile-caret, body.side-open #monthly-top {display:none}
-#monthly-badge {position:absolute;inset-inline-end:2px;inset-block-end:5px}
+body.side-open #monthly-top {display:none}
 .monthly-meter {
   appearance:none;
   border:0;
-  background:transparent;
+  background:none;
   font-weight:500;
   font-family:inherit;
   font-size:12px;
+  line-height:16px;
   cursor:pointer;
-  position:relative;
   flex:none;
-  display:flex;
-  flex-direction:column;
-  align-items:flex-start;
-  justify-content:center;
-  gap:6px;
-  inline-size:92px;
-  block-size:44px;
-  padding:0 8px;
+  display:grid;
+  align-items:center;
+  block-size:40px;
   border-radius:var(--radius-s);
   color:var(--muted);
   --fill:var(--accent);
 }
-.monthly-meter::after {
+#monthly-badge {
+  grid-template-columns:fit-content(60%) minmax(0,1fr);
+  column-gap:12px;
+  margin-inline-start:46px;
+  inline-size:calc(100% - 78px);
+  padding:0 6px 16px;
+}
+.monthly-meter::before,.monthly-meter::after {
   content:"";
-  inline-size:100%;
+  grid-area:1/2;
   block-size:4px;
-  background:var(--line-strong);
   border-radius:4px;
+  background:var(--line-strong);
 }
 .monthly-meter::before {
-  content:"";
-  position:absolute;
-  inset-inline-start:8px;
-  inset-block-end:9px;
-  inline-size:calc((100% - 16px) * var(--fraction));
-  height:4px;
-  border-radius:4px;
+  z-index:1;
+  inline-size:calc(100% * var(--fraction));
   background:var(--fill);
 }
-.monthly-meter {line-height:16px}
-.monthly-meter.no-reading::after {background:repeating-linear-gradient(90deg,var(--line-strong) 0 6px,transparent 6px 9px)}
+.monthly-meter.no-reading::before,.monthly-meter.no-reading::after {visibility:hidden}
 .monthly-meter.near-limit {--fill:var(--warn-ink)}
-.monthly-meter:hover {background:var(--selected);color:var(--ink)}
-#monthly-top {inline-size:max-content;min-inline-size:66px;white-space:nowrap}
+.monthly-meter:hover {color:var(--ink)}
+.side-foot:has(#monthly-badge):has(> button:hover) {background:var(--selected);border-radius:var(--radius-s)}
+#monthly-top {
+  inline-size:max-content;
+  min-inline-size:66px;
+  white-space:nowrap;
+  padding:6px 8px;
+  grid-template-rows:16px 4px;
+  row-gap:6px;
+}
+#monthly-top::before,#monthly-top::after {grid-area:2/1}
+#monthly-top:hover {background:var(--selected)}
 @media (prefers-reduced-motion:no-preference) {
   .monthly-meter::before {transition:inline-size .25s ease-out}
 }
-/* Keep room for Session, files and the new-chat action in a narrow header. */
 @media (max-width:480px) {
   body:not(.side-open) .top:has(:is(#btn-session,#btn-deliverables,#btn-notes):not([hidden])):not(.is-page):has(#monthly-top):has(#top-title:not(.is-empty)) {
     display:grid;
@@ -86,12 +94,7 @@
     inline-size:100%;
     min-inline-size:0;
     padding-inline:6px;
-    justify-content:flex-end;
+    align-content:end;
     padding-block-end:7px;
-  }
-  .top:has(:is(#btn-session,#btn-deliverables,#btn-notes):not([hidden])):not(.is-page) #top-title:not(.is-empty) ~ #monthly-top::before {
-    inset-inline-start:6px;
-    inset-block-end:7px;
-    inline-size:calc((100% - 12px) * var(--fraction));
   }
 }

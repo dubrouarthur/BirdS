@@ -19,7 +19,8 @@ async function monthly(browser, mobile, lang, colorScheme, managed, free = false
     isMobile: mobile, hasTouch: mobile, colorScheme, timezoneId: "America/New_York" });
   page.setDefaultTimeout(7500);
   const account = { email: "bird@example.test", tier: free ? "free" : "pro" };
-  const quota = { messages: { used: 36, limit: 1000 }, agent: { used: 3, limit: 100 } };
+  const quota = { plan:{ id:account.tier, tier:account.tier, name:free ? "Free" : "Premium", price_cents:free ? 0 : 1790 },
+    messages: { used: 36, limit: 1000 }, agent: { used: 3, limit: 100 } };
   const usage = { month: "2026-12", percent: 0.14, simulation: true, version: 3 };
   const images = { label: "birdimage", count: 3, enabled: true, percent: 0.08, incomplete: false,
     credit_cents: 50001, tokens: 90002 };
@@ -53,7 +54,6 @@ async function monthly(browser, mobile, lang, colorScheme, managed, free = false
   const panel = page.locator("#account-panel");
   const meter = panel.locator(".use-month [role=progressbar]");
   const image = panel.locator(".use-images");
-  const toggle = panel.locator(".use-limits > summary");
   const retry = panel.locator(".use-month button");
   const activate = el => mobile ? el.tap() : el.press("Enter");
   const open = async () => {
@@ -79,8 +79,11 @@ async function monthly(browser, mobile, lang, colorScheme, managed, free = false
   const text = await panel.innerText();
   assert.match(text, lang === "en" ? /December 2026/ : /décembre 2026/i);
   assert.match(text, /Estima/);
-  assert.match(text, lang === "en" ? /monthly usage/i : /mensuels/);
-  assert.doesNotMatch(text, /36 (of|sur)|credits?|crédits?|€|tokens?|jetons?|50001|90002/i);
+  assert.match(text, lang === "en" ? /varies with the model/ : /varie selon le modèle/);
+  assert.equal(await panel.locator(".use-limits,.use-today,.use-details").count(), 0);
+  assert.match(await panel.locator(".use-price").innerText(), free ? /0/ : /17[,.]90/);
+  assert.doesNotMatch(await panel.locator(".acct-usage").innerText(), /€/);
+  assert.doesNotMatch(text, /36 (of|sur)|credits?|crédits?|tokens?|jetons?|50001|90002/i);
   assert.equal(await panel.getByRole("progressbar").count(), 1);
   assert.equal(await image.count(), free ? 0 : 1);
   if (free) {
@@ -93,19 +96,15 @@ async function monthly(browser, mobile, lang, colorScheme, managed, free = false
   assert.match(await image.innerText(), /\b3\b/);
   assert.match(await image.innerText(), lang === "en" ? /0\.08%/ : /0,08\s*%/);
   await shot("month");
-  await activate(toggle);
-  await panel.locator(".use-today").waitFor();
-  assert.match(await panel.innerText(), /36 (of|sur) 1[\s,]000/);
   assert.equal(history, 0);
-  await shot("limits");
-  await activate(toggle);
   await close();
   mode = "error";
   await open();
   await retry.waitFor();
   assert.equal(await meter.count(), managed ? 1 : 0);
   assert.equal(await image.count(), 0);
-  assert.doesNotMatch(await panel.innerText(), /\b0\s*%/);
+  assert.doesNotMatch(await panel.innerText(), /\b0\s*%|36 (of|sur)|30 derniers jours|Last 30 days/);
+  assert.equal(await panel.locator(".use-limits,.use-today,.use-details").count(), 0);
   mode = "ok";
   Object.assign(usage, { percent: 100, incomplete: true });
   Object.assign(images, { count: null, percent: null, incomplete: true });
