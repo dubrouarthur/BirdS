@@ -46,6 +46,7 @@ The answer always says what was verified and what was not (« non vérifié dans
 from __future__ import annotations
 
 import dataclasses
+import hmac
 import os
 import re
 import secrets
@@ -246,8 +247,11 @@ def _tools(token: str, lang: str, cfg, ctx, project_state: dict, live: dict, age
         # the canvas follows the work as a draft (phase « stream »: shown, no version): one user turn is ONE canvas
         # version, made at the end (``finish``). Until 11/12/2026 each commit sent a « project » event, the page
         # reloaded the project and every project_edit became a visible version (« Version 4 » after one request)
-        if ctx is not None and extra:
-            stream_page(ctx, extra, lang)
+        if extra:
+            project_state.pop("web_missing", None)
+            doc = stream_page(ctx, extra, lang)
+            if extra.get("new") and not extra.get("attached") and (missing := _missing_web(doc)):
+                project_state["web_missing"] = missing
 
     if ctx is not None:
         live["emit"] = ctx.emit  # a background task's card follows its state (« bg_task »)
@@ -355,7 +359,11 @@ def entry_of(files: dict[str, str]) -> str | None:
 
 def _linked(entry: str, text: str):
     """Resolve local references as the offline preview does (canvas-code.js relativeTo)."""
-    for ref in _LINKED.findall(text):
+    yield from _resolve_links(entry, _LINKED.findall(text))
+
+
+def _resolve_links(entry: str, refs):
+    for ref in refs:
         ref = ref.split("?")[0].split("#")[0]
         if not ref or ref.startswith("//") or ":" in ref.split("/")[0]:
             continue
@@ -371,6 +379,19 @@ def _linked(entry: str, text: str):
             path = "/".join(parts)
             if _show_file(path):
                 yield path
+
+
+def _missing_web(doc) -> list[str]:
+    """A missing style or script may only raise a console warning in the offline frame."""
+    from birds.canvas import webfiles
+
+    files = codefiles.files_of(doc)
+    entry = next((f for f in files if f["lang"] == "html"), None)
+    if not entry:
+        return []
+    present = {f["name"] for f in files if f["text"].strip()}
+    refs = _resolve_links(entry["name"], webfiles.local_assets(entry["text"]))
+    return list(dict.fromkeys(p for p in refs if p not in present))[:8]
 
 
 def page_doc(files: dict[str, str], title: str = "", lang: str = "fr") -> dict | None:
@@ -448,7 +469,7 @@ def _patch_doc(extra: dict, after: list[dict]) -> dict:
     return doc
 
 
-def stream_page(ctx, extra: dict, lang: str) -> None:
+def stream_page(ctx, extra: dict, lang: str) -> dict | None:
     """The project's page as it is now, sent to the canvas while Bird works (phase « stream »: shown, no version
     yet). Never raises."""
     from . import canvas_web, codegit_web
@@ -456,10 +477,11 @@ def stream_page(ctx, extra: dict, lang: str) -> None:
     try:
         repo = codegit_web.STORE.open(str(extra["token"]))
         p, doc = _draft(repo, extra, lang)
-        if doc is None:
-            return
+        if doc is None or ctx is None:
+            return doc
         canvas_web.emit_doc(ctx, p, doc, "stream", lang, label=str(extra.get("words") or "")[:80],
                             project=project_ref(extra, repo))  # fmt: skip
+        return doc
     except Exception:  # noqa: BLE001 - the canvas simply waits for the next commit
         return
 
@@ -618,6 +640,15 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
         # replays after an edit while a real failure is still outstanding.
         saved = acceptance.clean(st.get("page_checks"))
         pending = {_check_key(c) for i, c in enumerate(saved) if i in (st.get("checks_pending") or [])}
+        if extra and extra.get("new") and not extra.get("attached"):
+            st.pop("web_missing", None)
+            if missing := _missing_web(doc):
+                last.clear()
+                st["web_missing"] = missing
+                st["last_page"] = {"checked": False, "ok": False, "head": head, "reason": "missing_files"}
+                if stated and not pending:  # replay the requested interactions once all files are present
+                    st["page_checks"] = stated
+                return "Browser not run. " + workmod.missing_web_note(missing, lang)
         # An automatic inspection without an edit should not demand a repair from a past turn.
         checks = stated or ([] if inspecting and pending else saved)
         now = {_check_key(x) for x in checks}
@@ -891,17 +922,28 @@ def _system(system, lg: str, *parts: str) -> str:
     return "\n\n".join([system or DEFAULT_SYSTEM[lg], workmod.PROTOCOL[lg], *[x for x in parts if x]])
 
 
-def _start(agent, p, request, ctx, *, token: str, extra: dict, sys_text: str, body: str, history, lg: str,
+def _page_prompt(agent, repo, extra, lg):
+    """Choose browser tools and their instructions only after routing the project's runner."""
+    new = bool(extra.get("new"))
+    extra["page"] = checks_page(agent, repo, new=new)
+    if extra["page"]:
+        return PAGE_RULE[lg]
+    return NO_RUNNER[lg] if new or _has_page(repo) else ""
+
+
+def _start(agent, p, request, ctx, *, token: str, repo, extra: dict, system, body: str, history, lg: str,
            tainted: bool = False, shown: str = ""):  # fmt: skip
     """The loop of a new turn on ``token``: its tools, its policy, its first messages; (loop, messages).
     ``shown``: the overview's text as the model gets it: the files it shows whole count as read (the project tools'
     read-before-write record, codegit_tools ``mark_shown``), so a small project needs no read step."""
-    from . import codegit_web
+    from . import codegit_web, project_runner
 
     project_state: dict = {}
     live: dict = {}
     lvl, chosen = _level(agent, request, p)
     extra["level"] = lvl.key
+    agent = project_runner.for_loop(agent, ctx, codegit_web.STORE, token, project_state, extra)
+    sys_text = _system(system, lg, BUILD[lg] if extra.get("new") else "", _page_prompt(agent, repo, extra, lg))
     tools = _tools(token, lg, agent.cfg, ctx, project_state, live, agent=agent, extra=extra)
     if shown and callable(live.get("shown")):
         try:
@@ -943,10 +985,9 @@ def run_work(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, s
     except Exception:  # noqa: BLE001 - quota reached, store down: the page is edited at once, as before
         return None
     names = [f["name"] for f in codefiles.files_of(p.base)]
-    page = checks_page(agent, repo)
     extra = {"aid": p.aid, "version": p.version, "names": names, "words": words[:2000], "token": token,
              "meta": {k: v for k, v in (p.base or {}).items() if k != "code"},
-             "kit": ((p.base or {}).get("code") or {}).get("kit"), "page": page, "base": repo.ref(),
+             "kit": ((p.base or {}).get("code") or {}).get("kit"), "base": repo.ref(),
              "seeded": seeded}  # fmt: skip
     from . import project_pictures
 
@@ -973,18 +1014,15 @@ def run_work(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, s
     if note:
         note = workmod.unforge(guard.defang(guard.redact(note)))
         body += "\n\n" + guard.wrap_untrusted(note, lg)
-    if not page and _has_page(repo):
-        body += "\n\n" + NO_RUNNER[lg]
     from . import atelier_turn
 
-    managed = atelier_turn.attempt(agent, request, ctx, extra, body.removesuffix("\n\n" + NO_RUNNER[lg]),
-                                   history, lg, bool(guard.scan_injection(overview + note)))
+    tainted = bool(guard.scan_injection(overview + note))
+    managed = atelier_turn.attempt(agent, request, ctx, extra, body, history, lg, tainted)
     if managed is not None:
         managed.steps = [*searches, *managed.steps]
         return managed
-    loop, messages = _start(agent, p, request, ctx, token=token, extra=extra, body=body, history=history, lg=lg,
-                            sys_text=_system(system, lg, PAGE_RULE[lg] if page else ""),
-                            tainted=bool(guard.scan_injection(overview + note)), shown=overview)  # fmt: skip
+    loop, messages = _start(agent, p, request, ctx, token=token, repo=repo, extra=extra, body=body, history=history, lg=lg,
+                            system=system, tainted=tainted, shown=overview)  # fmt: skip
     out = _run_loop(loop, ctx, lg, messages)
     out.steps = [*searches, *out.steps]
     return out
@@ -1029,9 +1067,8 @@ def run_new(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, sy
         original = {} if attached else codegit_web.STORE.meta(token)
     except Exception:  # noqa: BLE001 - quota reached, store down, no owner: the page is written at once, as before
         return None
-    page = checks_page(agent, repo, new=True)
     extra = {"aid": p.aid, "version": 0, "names": [], "words": words[:2000], "token": token, "meta": {"lang": lg},
-             "kit": None, "new": True, "page": page, "attached": attached, "base": repo.ref()}  # fmt: skip
+             "kit": None, "new": True, "attached": attached, "base": repo.ref()}  # fmt: skip
     if brief is not None:
         extra["brief"] = brief.state()
         extra["requested_photos"] = bool((p.kit or {}).get("images"))
@@ -1060,19 +1097,15 @@ def run_new(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, sy
         note = workmod.unforge(guard.defang(guard.redact(brief.note)))
         tainted = tainted or bool(guard.scan_injection(note))
         body += "\n\n" + guard.wrap_untrusted(note, lg)
-    if not page:
-        body += "\n\n" + NO_RUNNER[lg]
     from . import atelier_turn
 
-    managed = atelier_turn.attempt(agent, request, ctx, extra, body.removesuffix("\n\n" + NO_RUNNER[lg]),
-                                   history, lg, tainted)
+    managed = atelier_turn.attempt(agent, request, ctx, extra, body, history, lg, tainted)
     if managed is not None:
         if brief and brief.steps:
             managed.steps = [*brief.steps, *managed.steps]
         return managed
-    loop, messages = _start(agent, p, request, ctx, token=token, extra=extra, body=body, history=history, lg=lg,
-                            sys_text=_system(system, lg, BUILD[lg], PAGE_RULE[lg] if page else ""),
-                            tainted=tainted, shown=overview)  # fmt: skip
+    loop, messages = _start(agent, p, request, ctx, token=token, repo=repo, extra=extra, body=body, history=history, lg=lg,
+                            system=system, tainted=tainted, shown=overview)  # fmt: skip
     out = _run_loop(loop, ctx, lg, messages)
     # A model can finish twice without a project_write. Recover via the independent
     # canvas writer only for a pristine, newly allocated project. Never replay a
@@ -1117,7 +1150,15 @@ def carried_steers(raw) -> list[dict]:
 SNAP_CHARS = 320_000  # of a project's text files carried in a paused state (a store that does not keep projects)
 
 
-def _snapshot(run, extra: dict) -> None:
+def _account_tag(ctx, token: str, owner: str) -> str:
+    """Bind the signed snapshot to its account without exposing a stable account identifier."""
+    secret = getattr(ctx, "secret", None)
+    if not secret or not owner.startswith("user:"):
+        raise ValueError("project account not verified")
+    return hmac.digest(secret, f"canvas-resume:{token}\0{owner}".encode(), "sha256").hex()
+
+
+def _snapshot(run, extra: dict, ctx=None) -> None:
     """A paused turn (confirmation, continuation) where projects are not kept (``bound`` False: a serverless
     instance with no persistent store, whose next request may land on another instance): the project's text files
     travel in the signed state, so a segment continued on another instance restores them (``_restore``). A project
@@ -1128,7 +1169,8 @@ def _snapshot(run, extra: dict) -> None:
     if not isinstance(state, dict) or bound():
         return
     try:
-        repo = codegit_web.STORE.open(str(extra.get("token") or ""))
+        token = str(extra.get("token") or "")
+        repo = codegit_web.STORE.open(token)
         now = _tree_text(repo)
         before = {}
         if extra.get("base"):
@@ -1136,7 +1178,11 @@ def _snapshot(run, extra: dict) -> None:
             before = {k: v.decode("utf-8", "replace") for k, v in data.items() if not _binary(v)}
         if sum(map(len, now.values())) + sum(map(len, before.values())) > SNAP_CHARS:
             return
-        state.setdefault("extra", extra)["snap"] = {"before": before, "now": now}
+        snap = {"before": before, "now": now}
+        owner = codegit_web.STORE.owner(token)
+        if owner.startswith("user:"):
+            snap["account"] = _account_tag(ctx, token, owner)
+        state.setdefault("extra", extra)["snap"] = snap
     except Exception:  # noqa: BLE001 - no snapshot: the continuation says so if the repository is gone
         return
 
@@ -1147,7 +1193,7 @@ def _binary(data: bytes) -> bool:
     return gitrepo.is_binary(data)
 
 
-def _restore(state: dict, extra: dict) -> str:
+def _restore(state: dict, extra: dict, ctx=None) -> str:
     """The project of a paused turn made again from the state's snapshot (the instance that held it is gone):
     its start as a first commit, its files at the pause as a second; the turn's ``base`` follows. Returns the new
     token; raises when the state carries no snapshot."""
@@ -1156,9 +1202,20 @@ def _restore(state: dict, extra: dict) -> str:
     snap = extra.get("snap")
     if not isinstance(snap, dict) or not isinstance(snap.get("now"), dict):
         raise ValueError("no snapshot")
+    # A conversation signature alone does not identify a person. Only recreate a
+    # private project for its original, still authenticated account. An anonymous
+    # snapshot never acquires the identity of whoever presents it.
+    owner = ""
+    if "account" in snap:
+        owner = _owner(ctx)
+        if not hmac.compare_digest(snap["account"], _account_tag(ctx, extra["token"], owner)):
+            raise ValueError("project account mismatch")
+    elif (state.get("project") or {}).get("workspace_kind") == "private":
+        raise ValueError("private project without account verification")
     lg = "en" if state.get("lang") == "en" else "fr"
     token, repo = codegit_web.STORE.new(str(extra.get("words") or "")[:60] or "Projet",
-                                        {"kind": "canvas" if not extra.get("new") else "bird", "restored": True})  # fmt: skip
+                                        {"kind": "canvas" if not extra.get("new") else "bird", "restored": True},
+                                        owner=owner)  # fmt: skip
     base = None
     with codegit_web.STORE.lock(token):
         if snap.get("before"):
@@ -1172,6 +1229,10 @@ def _restore(state: dict, extra: dict) -> str:
     project["made"] = [repo.ref()] if repo.ref() and repo.ref() != base else []
     for key in ("last_run", "last_page"):  # checked on commits that no longer exist
         project.pop(key, None)
+    if project.get("workspace_kind") == "private":
+        # A new project capability selects a new machine. Never attach old process IDs.
+        project.pop("session", None)
+        project.pop("bg", None)
     extra["token"], extra["base"] = token, base
     return token
 
@@ -1192,17 +1253,32 @@ def resume_work(agent, state: dict, decision: bool | None, ctx, steers=None):
     token = str(extra.get("token") or "")
     lg = "en" if state.get("lang") == "en" else "fr"
     try:
-        codegit_web.STORE.open(token)
-    except Exception:  # noqa: BLE001 - the project is not on this instance
         try:
-            token = _restore(state, extra)
-        except Exception:  # noqa: BLE001 - and the state carries no copy: said plainly, never a silent loss
-            run = Run(lang=lg)
-            run.answer, run.stop_reason, run.harness_answer = LOST[lg], "answer", True
-            return run
+            repo = codegit_web.STORE.open(token)
+        except GitError as error:
+            if error.code != "not_found":
+                raise
+            token = _restore(state, extra, ctx)
+            repo = codegit_web.STORE.open(token)
+        if not codegit_web.STORE.allowed(token, _owner(ctx)):
+            raise ValueError("project account mismatch")
+    except Exception:  # noqa: BLE001 - missing or inaccessible, never expose another account's project
+        run = Run(lang=lg)
+        run.answer, run.stop_reason, run.harness_answer = LOST[lg], "answer", True
+        return run
     extra.pop("snap", None)
     project_state = dict(state.get("project") or {})
     live: dict = {}
+    from . import project_runner
+
+    agent = project_runner.for_loop(agent, ctx, codegit_web.STORE, token, project_state, extra)
+    # A resumed private machine may be unavailable, or have come back online.
+    # Change only the system suffix we own. Never edit user messages or reset budgets.
+    prompt = _page_prompt(agent, repo, extra, lg)
+    messages = state.get("messages") or []
+    if messages and messages[0].get("role") == "system":
+        text = messages[0]["content"].removesuffix("\n\n" + PAGE_RULE[lg]).removesuffix("\n\n" + NO_RUNNER[lg])
+        messages[0]["content"] = text + ("\n\n" + prompt if prompt else "")
     tools = _tools(token, lg, agent.cfg, ctx, project_state, live, agent=agent, extra=extra)
     lvl = reflex.LEVELS.get(str(extra.get("level") or ""))
     a = _loop_agent(agent, tools, lvl)
@@ -1696,7 +1772,7 @@ def _finish(run, loop, ctx, lang: str):
     run.lang = lang
     extra, project = loop.extra, loop.project
     if run.stop_reason in ("confirm", "continue"):
-        _snapshot(run, extra)
+        _snapshot(run, extra, ctx)
         if run.stop_reason == "continue":
             _rest_plan(ctx, project, lang)
         return run
@@ -1757,6 +1833,13 @@ def _finish(run, loop, ctx, lang: str):
         elif not current and base != head:
             text = ("Files saved. I couldn't verify this revision in the browser." if lang == "en" else
                     "Fichiers enregistrés. Je n’ai pas pu vérifier cette version dans le navigateur.")
+    if (files and not save_error and run.stop_reason == "answer" and not extra.get("attached")
+            and run.report.get("engine_mode") != "atelier" and not run.report.get("engine_failure")
+            and (missing := _missing_web(page_doc(files, lang=lang)))):
+        names = ", ".join(missing)
+        text = (f"La page est incomplète. Fichiers liés absents ou vides dans l’aperçu : {names}." if lang == "fr"
+                else f"The page is incomplete. Missing or empty files in the preview: {names}.")
+        project["last_page"] = {"checked": False, "ok": False, "head": head, "reason": "missing_files"}
     if save_error:
         run.report["project_error"] = save_error
         text = (("Only part of the changes could be saved. " if lang == "en" else

@@ -88,3 +88,9 @@ export function resetWhen(resetAt, lang = "fr", timeZone = undefined) {
   const time = lang === "en" ? `${hour}:${minute}` : `${+hour}\u00a0h${minute === "00" ? "" : `\u00a0${minute}`}`;
   return { key: "quota.when.time", time };
 }
+// A monthly reading is tied to one account and supersedes only the matching health snapshot.
+export function monthlyBlocked(health, mode, owner, receipt) {
+  if (!owner || mode !== "server" || health?.bird_local || !(health?.monthly_tracking || health?.cloud_usage)) return false;
+  const u = receipt?.owner === owner && receipt.base === health.cloud_usage ? receipt.value : health.cloud_usage;
+  return u?.percent === 100 && /^\d{4}-(0[1-9]|1[0-2])$/.test(u.month);
+}

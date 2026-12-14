@@ -151,6 +151,7 @@ def test_temporary_partner_request_has_its_own_meter_and_cannot_change_bird_stat
 def test_publishing_a_partner_preserves_the_automatic_bird_route(monkeypatch, primary):
     db = DB()
     db.plan = "free"
+    db.price["models"][0]["min_plan"] = "free"  # both Bird35B routes are priced on this plan
     db.price["models"].append(HF)
     app, _ = make(db, monthly_tracking=True, model_choice=False, cloud_metering=False, accounts=True)
     selector = app.state.hosted
@@ -244,12 +245,14 @@ def test_real_shortlist_from_admin_plan_to_chat_and_receipt(monkeypatch):
         assert [row["model_id"] for row in db.records] == [qwen["id"]]
         assert db.records[0]["prompt_tokens"] == 700
         db.remaining = 0
-        assert offered() == [] and send(qwen["id"], version + 1).status_code == 409
+        assert offered() == []
+        exhausted = send(qwen["id"], version + 1)
+        assert exhausted.status_code == 429 and exhausted.json()["detail"]["code"] == "monthly_limit_reached"
         assert len(arrivals) == 1
 
 
-@pytest.mark.parametrize(("downgrade", "agent", "missions"), [("plus", "on", 1), ("free", "off", 0)])
-def test_partner_downgrade_at_reservation_blocks_transfer_and_restores_quotas(monkeypatch, downgrade, agent, missions):
+@pytest.mark.parametrize(("downgrade", "agent"), [("plus", "on"), ("free", "off")])
+def test_partner_downgrade_at_admission_blocks_transfer_without_daily_charge(monkeypatch, downgrade, agent):
     changes, arrivals = [], []
 
     class DowngradeDB(DB):
@@ -259,7 +262,8 @@ def test_partner_downgrade_at_reservation_blocks_transfer_and_restores_quotas(mo
             if name != "bird_plan_usage":
                 return super().rpc(name, args)
             dm, da = args["dm"], args["da"]
-            if dm > 0:
+            if getattr(self, "downgrade_next", False):
+                self.downgrade_next = False
                 # The earlier monthly offer was still Max. This snapshot wins under the assignment lock.
                 self.plan = downgrade
             if dm or da:
@@ -282,11 +286,12 @@ def test_partner_downgrade_at_reservation_blocks_transfer_and_restores_quotas(mo
         assert any(row["id"] == HF["id"] and row["available"] for row in health["models"])
         counters, = db.usage.values()
         counters[:] = [2, 1]
+        db.downgrade_next = True
         headers = {"X-Bird-Displayed-Model": HF["id"], "X-Bird-Price-Version": str(health["catalog_version"])}
         for _ in range(2):  # an unchanged tab retries, now rejected before the reservation
             response = c.post("/api/chat", json=MSG | {"model": HF["id"], "agent": agent}, headers=headers)
             assert response.status_code == 409 and response.json()["detail"]["code"] == "cloud_price_changed"
-            assert changes == [(1, missions), (-1, -missions)]
+            assert changes == []
             assert list(db.usage.values()) == [[2, 1]]
             assert not arrivals and not db.records
         assert all(row["id"] != HF["id"] for row in c.get("/api/health").json()["models"])

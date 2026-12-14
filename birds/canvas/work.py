@@ -896,6 +896,22 @@ RUNS_REFUSED = ("Error: not run. {n} commands or page checks already ran since y
 # bounded extension (``WorkPolicy.extend_steps``) for work that changed a file within the last EXTEND_RECENT steps.
 STEPS_LAST = 3
 EXTEND_RECENT = 6
+# A new request may have more time or reach a responsive endpoint. Two consecutive
+# failures of either kind without a completed generation must not spawn another one.
+MIN_GENERATION_S = 20.0
+MAX_GENERATION_STALLS = 2
+MODEL_TIMEOUT = {
+    "fr": "Le modèle n’a pas répondu à temps malgré une nouvelle tentative. Le travail reste inachevé.",
+    "en": "The model timed out again after a retry. The work is incomplete.",
+}
+MODEL_DISCONNECTED = {
+    "fr": "La connexion au modèle a échoué de nouveau. Le projet reste inachevé.",
+    "en": "The connection to the model failed again. The project is incomplete.",
+}
+SEGMENT_TOO_SHORT = {
+    "fr": "Même après la reprise, il restait trop peu de temps pour interroger le modèle. Le travail reste inachevé.",
+    "en": "Even after resuming, there was too little time left to call the model. The work is incomplete.",
+}
 STEPS_LEFT = {
     "fr": "Il te reste {n} étapes pour ce tour. Finis ce qui est commencé, vérifie, puis conclus. N'en parle pas à "
           "l'utilisateur, et ne déclare terminé que ce qui l'est.",
@@ -966,6 +982,15 @@ RETRY_HINTS = {
     "project_read": "Another approach: list the files (project_files) to get the exact path.",
     "": "Another approach: use a different tool, or give your final answer and say what blocks you.",
 }  # fmt: skip
+
+
+def missing_web_note(paths, lang):
+    names = ", ".join(paths)
+    if lang == "fr":
+        return (f"Fichiers locaux absents ou vides dans la page : {names}. "
+                "Écris-les avec project_write ou corrige les liens avant de vérifier et de conclure.")
+    return (f"Local files missing or empty on this page: {names}. "
+            "Write them with project_write or fix the links before checking and finishing.")
 
 
 @dataclass
@@ -1042,6 +1067,10 @@ class Loop:
         mem.setdefault("gates", 0)
         mem.setdefault("reads", [])  # [message index, path] of project_read results (superseded later)
         mem.setdefault("speed", [])  # seconds of the last generations (a segment never starts one it cannot end)
+        mem.setdefault("model_timeouts", 0)  # total, including earlier requests
+        mem.setdefault("consecutive_timeouts", 0)
+        mem.setdefault("model_disconnects", 0)
+        mem.setdefault("short_segments", 0)
         mem.setdefault("steer_pending", [])  # the person's messages not read yet (between two segments)
         mem.setdefault("steer_seen", [])  # their ids, once read (a message is never given twice)
         mem.setdefault("steers", [])  # their words, verbatim (given back whole after a compaction)
@@ -1131,11 +1160,12 @@ class Loop:
             return max_out if not window else max(0, min(max_out, window - tokens_of(prompt) - MARGIN))
 
         def wrap_up(kind: str, **fmt) -> str:
+            if self.clock() + MIN_GENERATION_S > hard_end:
+                return ""
             note = {"role": "user", "content": harness_note(WRAP_UP[kind][lang].format(**fmt))}
             prompt = render_prompt(agent.tok, [*messages, note], [], False)
             try:
-                out, stream = generate(prompt, False, max(self.clock() + 20.0, hard_end),
-                                       max(OUT_MIN, room_for(prompt)))  # fmt: skip
+                out, stream = generate(prompt, False, hard_end, max(OUT_MIN, room_for(prompt)))
             except EndpointError:
                 return ""
             text = guard.redact(parse_output(out.get("text") or "")["content"]).strip()
@@ -1164,8 +1194,7 @@ class Loop:
                     prompt = render_prompt(agent.tok, [*view, ask], [], False)
                 if tokens_of(prompt) + OUT_MIN + MARGIN <= window:
                     try:
-                        out, _ = generate(prompt, False, max(self.clock() + 20.0, hard_end),
-                                          min(HANDOFF_TOKENS, room_for(prompt)), quiet=True)  # fmt: skip
+                        out, _ = generate(prompt, False, hard_end, min(HANDOFF_TOKENS, room_for(prompt)), quiet=True)
                         summary = unforge(guard.redact(parse_output(out.get("text") or "")["content"])).strip()
                     except EndpointError:
                         summary = ""
@@ -1291,6 +1320,8 @@ class Loop:
                 run.report = {}
             run.report["work"] = {"steps": gen, "calls": policy.calls, "writes": policy.wrote, "runs": policy.ran,
                                   "seconds": round(policy.spent_s, 1), "tokens_out": tokens_out(),
+                                  "model_timeouts": mem["model_timeouts"],
+                                  "model_disconnects": mem["model_disconnects"],
                                   "gates": mem["gates"], "reason": reason,
                                   "compactions": mem["compact"]["n"], "microcompactions": mem["compact"]["micro"],
                                   "cut_calls": mem["cuts"], "parallel_reads": mem["parallel"],
@@ -1298,6 +1329,22 @@ class Loop:
                                   "runs_refused": mem["runs_refused"], "extended": policy.extended,
                                   "max_steps": policy.max_steps}  # fmt: skip
             return run
+
+        def defer_generation(*, timed_out=False, disconnected=False):
+            # Only the pending generation is retried. Never rerun a tool, or ask a
+            # non-responsive endpoint for one more generation to explain the stop.
+            if hooks.cancel is not None and hooks.cancel.is_set():
+                return finish("stopped", content)
+            if timed_out or disconnected:
+                mem["model_disconnects" if disconnected else "model_timeouts"] += 1
+                mem["consecutive_timeouts"] += 1
+                if mem["consecutive_timeouts"] >= MAX_GENERATION_STALLS:
+                    return finish("timeout", (MODEL_DISCONNECTED if disconnected else MODEL_TIMEOUT)[lang])
+            elif fresh:
+                mem["short_segments"] += 1
+                if mem["short_segments"] >= MAX_GENERATION_STALLS:
+                    return finish("timeout", SEGMENT_TOO_SHORT[lang])
+            return pause(None, "continue")
 
         def prefetch() -> dict:
             """The read-only calls at the head of the queue, run at the same time (qwen-code
@@ -1371,11 +1418,15 @@ class Loop:
                         or (left_n == policy.max_steps // 2 and policy.max_steps >= 16 and not policy.extended)):
                     mem["steps_told"] = left_n
                     messages.append({"role": "user", "content": harness_note(STEPS_LEFT[lang].format(n=left_n))})
-                est = max(20.0, 1.3 * (sum(mem["speed"][-3:]) / len(mem["speed"][-3:]))) if mem["speed"] else 20.0
+                # The moving average decides when to leave a used segment. A slow
+                # step (e.g. 190s × 1.3 > 240s) cannot veto every fresh request.
+                recent = mem["speed"][-3:]
+                est = MIN_GENERATION_S if fresh or not recent else max(MIN_GENERATION_S, 1.3 * sum(recent) / len(recent))
                 if self.clock() + est > segment_end:
-                    return pause(None, "continue")  # never a generation cut by the request's end: the page continues
+                    return defer_generation()
                 if not context_retries:  # a continuation requested without reasoning stays that way on retry
-                    think = self.thinking and not mem.pop("plain", False)
+                    think = self.thinking and not mem.get("plain", False)
+                handoffs = mem["compact"]["n"]
                 if gap_chars:
                     # The last refusal already triggered a measured reduction. Running the proactive
                     # compactor again here could discard more recent reads, or ask for a summary.
@@ -1387,6 +1438,8 @@ class Loop:
                     # nothing left to give up and no room to write: said plainly, never an overflow sent to the engine
                     return finish("budget", wrap_up("budget", why=CONTEXT_FULL[lang]))
                 t_gen = self.clock()
+                if mem["compact"]["n"] != handoffs and t_gen + MIN_GENERATION_S > segment_end:
+                    return defer_generation()
                 try:
                     out, stream = generate(prompt, think, hard_end, room)
                 except EndpointError as e:
@@ -1405,9 +1458,17 @@ class Loop:
                             run.shrunk += 1
                             continue
                     if e.kind == "timeout":
-                        return pause(None, "continue")
+                        return defer_generation(timed_out=True)
+                    # A stream can drop after the provider has sent partial tokens. The transport
+                    # rightly avoids retrying it in place. Resume the next generation only, with
+                    # the signed work log. Never repeat a command or retry a refusal or rate limit.
+                    if (policy.calls and e.kind in ("unreachable", "server")
+                            and e.status in (None, 500, 502, 503, 504)):
+                        return defer_generation(disconnected=True)
                     raise
                 context_retries = gap_chars = 0
+                mem["consecutive_timeouts"] = mem["short_segments"] = 0
+                mem.pop("plain", None)
                 fresh = False
                 mem["speed"] = [*mem["speed"][-4:], round(self.clock() - t_gen, 1)]
                 text = out.get("text") or ""
@@ -1687,6 +1748,8 @@ class Loop:
                     result += REDO_NOTE.format(n=redo, where=str(args.get("path") or "the project"))
                 flip = 0
                 if tool.kind == "write" and not step.error and len(self.project.get("made") or []) > made_n:
+                    if missing := self.project.get("web_missing"):
+                        result += "\n" + missing_web_note(missing, self.lang)
                     trees = self.project.get("trees") or []
                     flip = trees.count(trees[-1]) if trees else 0
                     if flip >= FLIP_AT[0]:
@@ -1954,6 +2017,12 @@ class Loop:
                 return "rerun", str(last.get("command") or "")
         if last and last.get("ok") and last.get("head") != head and "project_run" in self.tools:
             return "rerun", str(last.get("command") or "")
+        if self.project.get("web_missing") and self.project.get("head") == head:
+            missing = self.project["web_missing"]
+            if mem.get("web_retry") != missing:
+                mem["web_retry"] = missing
+                return "note", missing_web_note(missing, lang)
+            return None  # same gap, no progress: the final answer names the missing files
         if self.extra.get("page") and "check_page" in self.tools and (head or not self.extra.get("new")):
             # a web project Bird builds (canvas_work): its page is checked in the browser on the version that ends
             page = self.project.get("last_page") or {}

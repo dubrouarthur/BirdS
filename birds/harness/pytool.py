@@ -19,8 +19,9 @@ DESCRIPTION = (
     "Run Python 3 in Bird's sandbox and return what it prints. No network; numpy, pandas, scipy, sympy and "
     "matplotlib are available. Use it for every figure beyond simple mental arithmetic (percentages, interest and "
     "loans, dates and weekdays, unit conversions, statistics, sums of a table) and to check a total or a claim by "
-    "computing it, instead of estimating. Print each result with a label. For a figure, plot it with matplotlib and "
-    "save a PNG. Not for what another tool already answers."
+    "computing it. Print each result with a label. Save plots as PNG. "
+    "On Bird Runner create ./work/ for intermediate files. /tmp can disappear between calls. "
+    "Not for what another tool already answers."
 )
 STATE_SENTENCE = (
     "Variables, functions and imports are kept between calls in this conversation for 30 minutes, as in a notebook."

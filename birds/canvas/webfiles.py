@@ -89,6 +89,18 @@ class _Page(HTMLParser):
             self.pending = None
 
 
+def local_assets(src: str) -> list[str]:
+    """Only direct dependencies of a static page, never URLs, templates or scripts in examples."""
+    try:
+        page = _Page(src)
+    except (AssertionError, ValueError):
+        return []
+    if page.unsafe:
+        return []
+    return [path for path in page.links if not path.startswith("//") and
+            re.fullmatch(r"[a-z0-9_./-]{1,160}\.(?:css|m?js)", path, re.I | re.ASCII)]
+
+
 def organize(files: list[dict], words: str, *, before: list[dict] | None = None,
              force_split: bool = False) -> list[dict]:
     """Return original files on any ambiguity. Only generated root pages are candidates."""

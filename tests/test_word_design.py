@@ -36,7 +36,7 @@ def test_native_lead_and_timeline_remain_editable_and_cited(tmp_path):
     assert any("Note de la mairie" in p.text for p in doc.paragraphs)
     assert any(p.text == "Un rendez-vous est prévu sur place." for p in doc.paragraphs)
     manifest = json.loads((tmp_path / "doc.json").read_text())
-    assert manifest["word_layout"] == 3
+    assert manifest["word_layout"] == 4
     assert docrender.word_problems("Introduction de deux phrases", manifest, None) == []
     assert docrender.word_problems("Conserve l’introduction", {"blocks": []}, manifest)
 
@@ -156,32 +156,38 @@ d.save()"""
     assert Document(io.BytesIO(changed)).styles["Title"].font.name == "Arial"
 
 
-def test_second_word_layout_keeps_its_table_after_an_agent_revision(cfg, tmp_path, monkeypatch):  # noqa: F811
+@pytest.mark.parametrize("layout", [2, 3])
+def test_prior_word_layout_keeps_its_tables_after_an_agent_revision(cfg, tmp_path, monkeypatch, layout):  # noqa: F811
     ctx = _ctx(cfg, tmp_path, "Modifie la date dans la note.")
     original = tmp_path / "bird_out"
     original.mkdir(exist_ok=True)
     header = ["École", "Travaux", "Montant"]
     rows = [["École du centre", "Réfection des salles de lecture", "12 000 €"]]
     with monkeypatch.context() as legacy:
-        legacy.setattr(birddoc, "WORD_LAYOUT", 2)
+        legacy.setattr(birddoc, "WORD_LAYOUT", layout)
         d = birddoc.Doc("Travaux", kind="memo", folder=tmp_path)
         d.para("Début en avril.")
         d.table(header, rows)
+        d.callout("Contrôle du chantier en juin.", title="Réception")
+        d.kpis([("30", "classes")], source="État des lieux")
         raw = Path(d.save()).read_bytes()
     script = f"""from birddoc import Doc
 d = Doc("Travaux", kind="memo")
 d.para("Début en avril.")
 d.table({header!r}, {rows!r})
+d.callout("Contrôle du chantier en juin.", title="Réception")
+d.kpis([("30", "classes")], source="État des lieux")
 d.save()"""
     meta = json.loads((tmp_path / "doc.json").read_text())
     meta["fp"] = doccode.fingerprint(raw)
     (original / "travaux.docx").write_bytes(doccode.embed(raw, script, meta, "docx"))
     doccode.run(None, {"path": "travaux.docx", "replace": [{"old": "avril", "new": "mai"}]}, _Run(), ctx, "docx")
     changed = (tmp_path / ctx.files[0]).read_bytes()
-    assert doccode.embedded(changed)[1]["word_layout"] == 2
+    assert doccode.embedded(changed)[1]["word_layout"] == layout
     doc = Document(io.BytesIO(changed))
     assert any(p.text == "Début en mai." for p in doc.paragraphs)
-    assert doc.tables[0]._tbl.xml == Document(io.BytesIO(raw)).tables[0]._tbl.xml
+    assert [t._tbl.xml for t in doc.tables] == [t._tbl.xml for t in Document(io.BytesIO(raw)).tables]
+    assert "État des lieux" in doc.paragraphs[-1].text
 
 
 @pytest.mark.parametrize("lang,amount,rate", [("fr", "128 450 €", "82 %"), ("en", "$128,450", "82%")])

@@ -103,6 +103,27 @@ def _piece(obj: dict) -> str:
     return ""
 
 
+def _pending_delta(obj: dict) -> bool:
+    """ChatDeltas may hold content and arguments until the call or reasoning is complete."""
+    choices = obj.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        return False
+    choice = choices[0]
+    delta = choice.get("delta") or choice.get("message") or {}
+    if not isinstance(delta, dict):
+        return False
+    if any(delta.get(k) for k in ("content", "reasoning", "reasoning_content")):
+        return True
+    calls = delta.get("tool_calls")
+    if not isinstance(calls, list):
+        return False
+    for call in calls:
+        fn = call.get("function") if isinstance(call, dict) else None
+        if isinstance(fn, dict) and (fn.get("name") or fn.get("arguments")):
+            return True
+    return False
+
+
 def _usage(obj: dict) -> tuple[int | None, int | None]:
     """(prompt_tokens, completion_tokens) when the engine reports them, in any of the shapes we know."""
     u = obj.get("usage")
@@ -310,6 +331,8 @@ class CompletionsClient:
     RETRIES = 2
     allow_model_alias = True
     RETRY_BASE_S = 1.0
+    # After the first token only. Even one character of reasoning or tool arguments resets the wait.
+    STREAM_PROGRESS_TIMEOUT = 60.0
 
     def __init__(
         self,
@@ -408,31 +431,39 @@ class CompletionsClient:
                     _meta(data, meta)
                     return _usage(data)
                 tin = tout = None
+                idle, limit = 0.0, read_timeout  # allow the full prefill wait, including cold starts
+                waiting = time.monotonic()
                 for line in r.iter_lines():
                     # HTTPX limits idle socket reads only. Even blank lines and keepalives can
                     # keep a generation open past the caller's deadline without reaching on_piece.
                     check_wait()
-                    if not line.startswith("data:"):
-                        continue
-                    payload = line[5:].strip()
+                    idle += time.monotonic() - waiting
+                    payload = line[5:].strip() if line.startswith("data:") else ""
                     if payload == "[DONE]":
                         break
                     try:
-                        obj = json.loads(payload)
+                        obj = json.loads(payload) if payload else None
                     except ValueError:
-                        continue
-                    if not isinstance(obj, dict):
-                        continue
-                    if obj.get("error"):
-                        err = obj["error"]
-                        raise EndpointError("server", _safe(err.get("message") if isinstance(err, dict) else err))
-                    if meta is not None and "event_at" not in meta:
-                        meta["event_at"] = time.monotonic()
-                    _meta(obj, meta)
-                    a, b = _usage(obj)
-                    tin, tout = (a if a is not None else tin), (b if b is not None else tout)
-                    if on_piece(piece(obj)) or obj.get("stop") is True:
-                        break
+                        obj = None
+                    if isinstance(obj, dict):
+                        if obj.get("error"):
+                            err = obj["error"]
+                            raise EndpointError("server", _safe(err.get("message") if isinstance(err, dict) else err))
+                        if meta is not None and "event_at" not in meta:
+                            meta["event_at"] = time.monotonic()
+                        _meta(obj, meta)
+                        a, b = _usage(obj)
+                        fragment = piece(obj)
+                        if fragment or _pending_delta(obj) or (type(b) is int and b > (tout if type(tout) is int else 0)):
+                            idle, limit = 0.0, min(read_timeout, self.STREAM_PROGRESS_TIMEOUT)
+                        tin, tout = (a if a is not None else tin), (b if b is not None else tout)
+                        if on_piece(fragment) or obj.get("stop") is True:
+                            break
+                    if idle > limit:
+                        if meta and meta.get("finish_reason"):
+                            break  # only usage or [DONE] is missing
+                        raise EndpointError("timeout", "the model stream stopped making progress")
+                    waiting = time.monotonic()  # exclude local processing and a slow consumer
                 return tin, tout
         except _Renamed as e:
             check_wait()

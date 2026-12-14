@@ -426,8 +426,15 @@ def public_research_allowed(request: str) -> bool:
         r"documents?|fichiers?|provided|files?|input))", " ".join(request.split()), re.I)
 
 
+_WRITERS = {
+    "make_deck": ("PowerPoint presentation", "birddeck"),
+    "make_word": ("Word document", "birddoc"),
+    "make_excel": ("Excel workbook", "birdsheet"),
+}
+
+
 def writer_help(name: str) -> str:
-    library = {"make_deck": "birddeck", "make_word": "birddoc", "make_excel": "birdsheet"}[name]
+    _, library = _WRITERS[name]
     return (f"Use {name} with a {library} Python script in code. If a script failed, correct it with the "
             "same tool. Preserve the file path on edits. No file was made by this call.")
 
@@ -970,6 +977,43 @@ def simple_review(request: str) -> bool:
     return len(lines) == 3 and bool(_ONE_REPLACEMENT.fullmatch(lines[1]))
 
 
+_SIMPLE_READING = re.compile(
+    r"(?:(?:r[ée]sume(?:-moi)?|lis|explique(?:-moi)?|peux[- ]tu (?:me )?(?:r[ée]sumer|lire)|"
+    r"fais(?:-moi)? (?:un r[ée]sum[ée]|une synth[èe]se) (?:de|du)) "
+    r"(?:(?:ce|mon|le) )?(?:pdf|(?:fichier|document)(?: pdf)?)(?: (?:joint|ci-joint|en pi[èe]ce jointe))?"
+    r"(?: en (?:[1-9]|trois|cinq|dix) (?:points|phrases|lignes))?|"
+    r"(?:please )?(?:summari[sz]e|read|explain) (?:this|the|my) (?:attached )?(?:document|file|pdf)"
+    r"(?: in [1-9] (?:points|sentences))?) ?[.?!]?", re.I,
+)
+
+
+def reading_tools(offered: list[dict], files: list[str], steps: list, ctx) -> list[dict]:
+    """Keep the Office writers callable but defer their long code guides for a simple reading.
+
+    Only the user's entire instruction qualifies. A search, a failed read or any
+    step outside the reading flow restores the original descriptions on the next prompt.
+    """
+    if (len(files) != 1 or not files[0].lower().endswith((".pdf", ".txt", ".md"))
+            or ctx.office or ctx.knowledge or ctx.connectors or ctx.active_draft
+            or not _SIMPLE_READING.fullmatch(" ".join(ctx.request.split()))
+            or any(s.error or s.decision != "allow" or s.tool not in {"read_file", "list_environment", "todo_write"}
+                   for s in steps)):
+        return offered
+    writers = set(native_writers(ctx).values())
+    if not writers or not {"read_file", "search_tools"} <= {t["function"]["name"] for t in offered}:
+        return offered
+    result = []
+    for tool in offered:
+        fn = tool["function"]
+        if fn["name"] in writers:
+            kind, library = _WRITERS[fn["name"]]
+            desc = (f"Create or edit the requested {kind} with {library}. "
+                    f"First load the full guide with search_tools(query='{fn['name']}').")
+            tool = {**tool, "function": {**fn, "description": desc}}
+        result.append(tool)
+    return result
+
+
 def review_tools(offered: list[dict], target: str, steps: list, ctx) -> list[dict]:
     """Keep a stable prefix across the read, edit and report. Never change tool permissions.
 
@@ -1026,7 +1070,8 @@ def _search(agent, args: dict, run, ctx) -> str:
             wanted.add("make_document")
     hits = [t for t in hits if t["function"]["name"] not in writers]
     dset.difference_update(writers)
-    deck_note = " ".join(writer_help(new) for old, new in writers.items() if old in wanted)
+    # A native writer's short description points here by its current name, outside the deferred index.
+    deck_note = " ".join(writer_help(new) for old, new in writers.items() if old in wanted or new in names)
     if getattr(ctx, "review_hidden", None):
         # These tools were already loaded before the presentation filter, including
         # agent-local tools outside the product index. A search always reveals them.

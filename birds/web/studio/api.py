@@ -161,8 +161,8 @@ def lang_of(v: str | None) -> str:
 def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_tools, backend=None,
              quota_gate=None) -> StudioConfig:
     """Add the routes. ``guard_request``: same-origin + rate limit of the app; ``limiter``: a stricter limiter for
-    the calls that reach an MCP server (they cost an outbound connection); ``quota_gate(request)``: the daily quota
-    of the hosted model for a model draft (raises a 429, or returns the headers to send: the counter's cookie)."""
+    the calls that reach an MCP server (they cost an outbound connection); ``quota_gate(request, backend)``: check access and usage
+    for a draft using the hosted model, before any provider call."""
     cfg = config_from(settings, backend_tools)
     app.state.studio = cfg
 
@@ -264,7 +264,11 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_
         """« Décrivez votre agent »: a draft agent from a sentence (the model, or the demo's script), validated by
         spec.clean_agent; never a server, a URL or a token (birds/web/studio/draft.py)."""
         guard_request(request)
-        model = getattr(backend, "llm", None) is not None and getattr(backend, "tok", None) is not None
+        from ..models_web import Following
+
+        # Pin the serving route through admission and generation, even if the preferred model changes.
+        chosen = backend.snapshot() if isinstance(backend, Following) else backend
+        model = getattr(chosen, "llm", None) is not None and getattr(chosen, "tok", None) is not None
         if model:  # a model call: the deployment's access code, like a chat message (server.py resolve_mode)
             access(request)
         if not drafts.allow(client_ip(request)):
@@ -279,12 +283,12 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_
         text, _ = draft_mod.clean_input(body.description)
         if not text.strip():  # only orders to the assistant: nothing to draft, no model called, nothing counted
             raise fail(422, "draft_flagged", DRAFT_MESSAGES["draft_flagged"][lang])
-        # the hosted model's daily quota counts a draft like a message (server.py studio_quota); the demo is free
-        headers = dict((await asyncio.to_thread(quota_gate, request)) if model and quota_gate is not None else {})
+        headers = dict((await asyncio.to_thread(quota_gate, request, chosen)) if model and quota_gate else {})
         undo = headers.pop("_undo", None)
+        record = headers.pop("_record", None)
         try:
-            got = await asyncio.to_thread(draft_mod.draft, backend, body.description, current=current, lang=lang,
-                                          available=list(cfg.tools))  # fmt: skip
+            got = await asyncio.to_thread(draft_mod.draft, chosen, body.description, current=current, lang=lang,
+                                          available=list(cfg.tools), record=record)  # fmt: skip
         except draft_mod.DraftFlagged:
             raise fail(422, "draft_flagged", DRAFT_MESSAGES["draft_flagged"][lang]) from None
         except draft_mod.DraftFailed:

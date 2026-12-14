@@ -26,6 +26,8 @@ const tests = new Map(); // agent id → its Tester conversation (kept while the
 const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
 const locale = () => (lang() === "en" ? "en-GB" : "fr-FR");
 const errText = (e) => {
+  if (e?.code === "monthly_unavailable") return t("md.unavailable");
+  if (e?.code === "monthly_limit_reached") return t("md.limit");
   const key = `studio.err.${e?.code}`;
   const s = t(key);
   return s === key ? t("studio.err.generic") : s;
@@ -2094,7 +2096,7 @@ function canRunTest() {
   return false;
 }
 
-// A 409 comes before forwarding. Refresh the catalogue, never replay the prompt.
+// Refresh after a refusal without replaying the prompt.
 async function refreshTestOffer(owner) {
   const previous = state.health;
   const res = await fetch("/api/health", { cache: "no-store", signal: AbortSignal.timeout(10000) });
@@ -2524,8 +2526,7 @@ async function run(messages, extra = {}, resumeTurn = null) {
   paintStale();
   const controller = new AbortController();
   tt.controller = controller;
-  // the same body as the chat's (app.js, studio-pick.js studioPayload): the agent's reasoning level when it has one,
-  // the agent mode of the person's settings, the passages of the agent's « Sources » preselected on this device
+  // Match chat settings and select the agent's sources locally.
   try {
     const users = messages.filter((m) => m.role === "user");
     const sources = extra.approved || extra.denied ? turn.knowledge : await agentKnowledge(view.draft, users.at(-1)?.content, users.at(-2)?.content).catch(() => null);
@@ -2557,10 +2558,12 @@ async function run(messages, extra = {}, resumeTurn = null) {
     }
   } catch (e) {
     if (controller.signal.aborted) turn.stopped = !turn.confirm;
-    else if ((!e.status || e.status === 409) && ["cloud_price_changed", "factory_notice_required"].includes(e.code)) {
-      if (e.status === 409) await refreshTestOffer(owner).catch(() => {});
-      turn.error = t(state.health?.cloud_usage?.unavailable ? "md.unavailable" :
-        state.health?.cloud_usage?.percent === 100 ? "md.limit" : "md.check");
+    else if ((e.status === 429 && e.code === "monthly_limit_reached") ||
+             ((!e.status || e.status === 409) && ["cloud_price_changed", "factory_notice_required"].includes(e.code))) {
+      if (e.status) await refreshTestOffer(owner).catch(() => {});
+      const usage = state.health?.cloud_usage;
+      turn.error = t(e.status === 429 || usage?.percent === 100 ? "md.limit" :
+        usage?.unavailable ? "md.unavailable" : "md.check");
       if (user?.role === "user") {
         // A newer draft wins. Keep the rejected prompt available for explicit retry only.
         user.notSent = true;
@@ -2575,7 +2578,6 @@ async function run(messages, extra = {}, resumeTurn = null) {
         }
       }
     }
-    // the chat's own sentences (errors.js), never the browser's « Failed to fetch » nor a bare « HTTP 429 »
     else failTest(turn, e, e?.status || 0);
   } finally {
     if (tt.controller === controller) tt.controller = null;

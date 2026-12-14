@@ -178,6 +178,7 @@ RUNNER_DIR = "runner"  # under <workspace>/bird_out: the files a run wrote on th
 RUNNER_SEND = 8  # files of the conversation put on the remote computer for a run (Config.runner_files per model)
 RUNNER_BACK = 8  # files a run wrote that are brought back as downloads
 RUNNER_BACK_BYTES = 12_000_000  # in all
+RUNNER_LIST_TOP = 50  # deploy/runner/runner.py LIST_TOP. A full listing may be truncated.
 RUNNER_BOOKS = (".xlsx", ".xlsm")
 RUNNER_TEMP_BOOK = re.compile(r"^(?:~\$|\.|_|(?:tmp|temp|scratch|intermediate|recalc)(?:[-_. ]|$))|[.-](?:tmp|part)\.", re.I)
 
@@ -253,7 +254,19 @@ def conversation_files(ctx) -> dict[str, Path]:
     # apostrophe of a Mac's screenshots) travels under a plain one, never left out of the jobs
     safe: dict[str, Path] = {}
     for name, f in out.items():
-        safe.setdefault(name if _RUNNER_NAME.fullmatch(name) else runner_name(name), f)
+        if _RUNNER_NAME.fullmatch(name):
+            safe[name] = f
+            continue
+        # Two Greek titles can both reduce to "fichier.pdf". Keep both and
+        # never take the name of a real attachment still to come.
+        alias = runner_name(name)
+        stem, suffix = Path(alias).stem, Path(alias).suffix
+        i = 1
+        while alias in out or alias in safe:
+            i += 1
+            tail = f"-{i}{suffix[:16]}"
+            alias = stem[:120 - len(tail)] + tail
+        safe[alias] = f
     return safe
 
 
@@ -368,6 +381,16 @@ def _runner_send(cfg, ctx, session: str, client=None, need: list[str] | None = N
     if sent is not None:
         names = [n for n in need or [] if n not in sent and n in files and n not in (getattr(ctx, "_runner_made", None) or [])]
         skipped = getattr(ctx, "_runner_skipped", None) or []
+        # A writer can make a new document between two console commands.
+        # Send only new outputs, and only if the previous complete listing
+        # showed the name free. Never replace an attachment or the runner's work.
+        top = getattr(ctx, "_runner_top", None)
+        if top is not None and not need:
+            from birds.harness.tools.files import OUT_DIR
+
+            folder = ctx.workspace.resolve() / OUT_DIR
+            names.extend(n for n, f in files.items() if f.parent == folder and not f.is_symlink()
+                         and n not in sent and n not in skipped and n not in top)
     else:
         sent, skipped = {}, []
         first = [n for n in need or [] if n in files]
@@ -422,7 +445,7 @@ def _book_problem(ctx, data: bytes) -> str:
     return "incomplete or invalid Excel workbook"
 
 
-def _runner_back(cfg, ctx, session: str, listing: list, client=None, *, failed=False) -> list[str]:
+def _runner_back(cfg, ctx, session: str, listing: list, client=None, *, failed=False, complete=True) -> list[str]:
     """The files this run wrote or changed (the runner says which), brought back under <workspace>/bird_out/runner
     and offered as downloads: their names. A file that was only sent, or left as it was, is not a result."""
     from birds.harness.tools.files import OUT_DIR
@@ -432,17 +455,30 @@ def _runner_back(cfg, ctx, session: str, listing: list, client=None, *, failed=F
     one = int(getattr(cfg, "runner_file_bytes", 0) or 0) or RUNNER_BACK_BYTES  # what the front end can hand over
     left = ctx._runner_left = []  # written by the run and not handed over: said to the model, never passed over
     problems = ctx._runner_book_errors = []
-    # The runner lists all top-level files up to LIST_TOP. Retire a deleted or superseded workbook,
-    # including when the next write failed or exceeded the transfer limit.
+    # Retire a deleted or superseded workbook even if the next write failed.
+    # A moved draft also stops being a download after a complete successful listing.
+    # Only update the delivery list. Never delete a local or remote file.
     top = {str(f["name"]): f for f in listing if "/" not in str(f["name"])}
+    complete = complete and len(top) < RUNNER_LIST_TOP
+    if complete and not failed:
+        ctx._runner_top = set(top)
+    moved = {Path(f["name"]).name for f in listing if "/" in f["name"] and f.get("changed")}
     retired = set()
     prefix = f"{OUT_DIR}/{RUNNER_DIR}/"
     for rel in list(ctx.files):
-        if rel.startswith(prefix) and rel.lower().endswith(RUNNER_BOOKS):
-            previous = top.get(Path(rel).name)
-            if (previous is None and len(top) < 50) or (previous and previous.get("changed")):
-                ctx.files.remove(rel)
-                retired.add(Path(rel).name)
+        if not rel.startswith(prefix):
+            continue
+        name = Path(rel).name
+        previous = top.get(name)
+        removed = previous is None and complete
+        if rel.lower().endswith(RUNNER_BOOKS):
+            retire = removed or (previous and previous.get("changed"))
+        else:
+            # Missing alone could also mean a lost session or an older runner.
+            retire = removed and not failed and name in moved and name in (getattr(ctx, "_runner_made", None) or [])
+        if retire:
+            ctx.files.remove(rel)
+            retired.add(name)
     for f in listing:
         name, size = str(f.get("name") or ""), int(f.get("bytes") or 0)
         if not f.get("changed") or not _RUNNER_NAME.fullmatch(name):
@@ -575,6 +611,7 @@ def _runner_run(ctx, cfg, client, session: str, wall: float, code: str, title: s
         tell = pystate.LiveFilter(tell)  # the state wrapper's own line never reaches the console
     try:
         sent = _runner_send(cfg, ctx, session, client, need)
+        ctx._runner_top = None  # a failed or interrupted command might still have written a file
         got = runner.execute(cfg, code if send is None else send, kind=kind, timeout=wall, session=session,
                              client=client, on_output=tell)  # fmt: skip
     except runner.RunnerError as e:
@@ -592,11 +629,13 @@ def _runner_run(ctx, cfg, client, session: str, wall: float, code: str, title: s
     elif kind == "shell" and str(got.get("stderr") or "").strip():
         # a command that « succeeded » may still have complained (the last one of a « ; » chain decides the code)
         out += "\n[stderr]\n" + str(got["stderr"])[-max(800, n_err * 800 // 1500):]
-    listing = [f for f in got.get("files") or [] if isinstance(f, dict) and f.get("name")]
+    raw_files = got.get("files")
+    listing = [f for f in raw_files or [] if isinstance(f, dict) and isinstance(f.get("name"), str) and f["name"]]
+    complete = isinstance(raw_files, list) and len(listing) == len(raw_files)
     # « Fichiers écrits »: what this run wrote or changed, never a file that was only there (sent, or left by an
     # earlier command)
     files = [str(f["name"])[:80] for f in listing if f.get("changed")][:12]
-    back = _runner_back(cfg, ctx, session, listing, client, failed=bool(got.get("exit_code")))
+    back = _runner_back(cfg, ctx, session, listing, client, failed=bool(got.get("exit_code")), complete=complete)
     card = terminal_card(code, got, files, lang)
     card["downloads"] = back
     card["images"] = _runner_images(ctx, back)
@@ -608,9 +647,10 @@ def _runner_run(ctx, cfg, client, session: str, wall: float, code: str, title: s
                      "runner": {"remote": True, "ms": got.get("duration_ms"), "files": files, "back": back},
                      "widget": card}  # fmt: skip
     notes = []
-    if sent and not getattr(ctx, "_runner_told", False):
-        ctx._runner_told = True
-        notes.append("Files of the conversation available in the working folder: " + ", ".join(sorted(sent)) + ".")
+    added = sent.keys() - getattr(ctx, "_runner_told", set())
+    if added:
+        ctx._runner_told = set(sent)
+        notes.append("Files of the conversation available in the working folder: " + ", ".join(sorted(added)) + ".")
     if getattr(ctx, "_runner_skipped", None) and not back and not sent:
         notes.append("Not available there (too large or unusual name): " + ", ".join(ctx._runner_skipped[:6]) + ".")
     if back:
@@ -634,6 +674,7 @@ def _runner_run(ctx, cfg, client, session: str, wall: float, code: str, title: s
 
 
 _INSTALL = re.compile(r"\b(?:pip3?|python3?\s+-m\s+pip|uv\s+pip)\s+install\b|\b(?:npm|pnpm|yarn)\s+(?:install|i|add)\b")
+_TEMP_PATH = re.compile(r"(?<![\w./])/(?:tmp|var/tmp|dev/shm)(?![\w.-])|\b(?:tempfile|mktemp|TMPDIR)\b")
 
 
 def _workbench_notes(ctx, got: dict, code: str, kind: str) -> list[str]:
@@ -641,6 +682,9 @@ def _workbench_notes(ctx, got: dict, code: str, kind: str) -> list[str]:
     subfolders (a project) are not handed over one by one; the package registries are reachable through the runner's
     gate, or there is no network at all; what the gate refused; a session cut off for abuse."""
     notes = []
+    if _TEMP_PATH.search(code):
+        notes.append("Temporary folders such as /tmp may be empty in the next call. Create ./work/ in the working "
+                     "folder and keep intermediate files there across commands. Put only final downloads at the top.")
     nested = got.get("nested") if isinstance(got.get("nested"), dict) else {}
     if int(nested.get("changed") or 0):
         names = [str(f["name"]) for f in got.get("files") or [] if isinstance(f, dict) and "/" in str(f.get("name"))

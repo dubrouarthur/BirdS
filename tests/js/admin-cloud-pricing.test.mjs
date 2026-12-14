@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { compareCloudPlans, tokenRateMicros, validCloudPricing } from "../../birds/web/admin/subscriptions.js";
+import { compareCloudPlans, imagePricePair, tokenRateMicros, validCloudPricing } from "../../birds/web/admin/subscriptions.js";
+
+test("image provider cost and Bird credits use exact micros, both or neither", () => {
+  assert.deepEqual(imagePricePair("  ", ""), [null, null]);
+  assert.deepEqual(imagePricePair("0,000001", "0.000006"), [1, 6]);
+  assert.deepEqual(imagePricePair("0.027", "0,162"), [27000, 162000]);
+  assert.deepEqual(imagePricePair("10", "100"), [10000000, 100000000]);
+  for (const [cost, price] of [["0.027", "0,161999"], ["0", "1"], ["1", "100.000001"],
+    ["0.0000001", "1"], ["", "2"], ["1", ""], ["1e-2", "1"]]) {
+    assert.equal(imagePricePair(cost, price), null);
+  }
+});
 
 const book = {
   version: 1, published: false, topup_cents: 500,

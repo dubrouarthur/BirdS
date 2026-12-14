@@ -103,6 +103,19 @@ const html = read("admin_images.py").split('PAGE = """')[1].split('"""')[0];
       await save();
       assert.deepEqual([writes[3].cost_micros,writes[3].price_micros,writes[3].edit_cost_micros,
         writes[3].edit_price_micros],[null,null,30000,180000]);
+      await open();
+      await page.locator("input[name=model]").fill("publisher/another-model");
+      page.once("dialog", async dialog => {
+        assert.match(dialog.message(), /fournisseur|provider/i);
+        await dialog.dismiss();
+      });
+      await send();
+      assert.equal(writes.length, 4);
+      assert.equal(await page.locator("input[name=model]").inputValue(), "publisher/another-model");
+      page.once("dialog", dialog => dialog.accept());
+      await save();
+      assert.equal(writes[4].model, "publisher/another-model");
+      assert.equal(writes[4].edit_cost_micros, 30000);
       assert.deepEqual(errors, []);
       await page.close();
       console.log(lang, "birdimage");

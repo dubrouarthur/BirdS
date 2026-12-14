@@ -11,8 +11,10 @@ from docx.enum.style import WD_STYLE_TYPE
 from docx.opc.constants import RELATIONSHIP_TYPE
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
+from docx.shared import RGBColor
 from lxml import etree as ET
 
+from birds.canvas import office_text
 from birds.web import docx_text, native_word, translate_turn
 from tests import test_translate_turn as chat
 
@@ -121,6 +123,75 @@ def test_chat_preserves_word_structure_and_checks_units(backend_fixture, monkeyp
     assert "sauts de page" in result["content"]
     _, blocks = native_word.process(data, [])
     assert any(b.get("text") == "Projet pilote" for b in blocks)
+
+
+@pytest.mark.parametrize(("left", "label", "right", "translation", "styled"), [
+    ("Le taux de contribution applicable à toutes les entreprises est de ", "15 %", " au 1er janvier.",
+     "The rate is 15 % for all businesses as of 1 January.", "15 %"),
+    ("Εντός προθεσμίας τουλάχιστον δεκαπέντε (", "15", ") ημερών.",
+     "Within at least fifteen (15) days of the date of the application.", "15"),
+    ("Une recherche de gouvernance selon le référentiel ", "ISO 27001", " est prévue.",
+     "An ISO 27001 governance review is scheduled.", "ISO 27001"),
+    ("Les entreprises en France déclarent un taux de ", "18\u202f%", " en 2025.",
+     "In 2025 the rate is 18% for companies in France.", "18%"),
+])
+def test_translation_keeps_inline_emphasis_on_the_figure(left, label, right, translation, styled):
+    doc = Document()
+    p = doc.add_paragraph()
+    p.add_run(left)
+    figure = p.add_run(label)
+    figure.bold = True
+    figure.font.color.rgb = RGBColor.from_string("A64821")
+    p.add_run(right)
+    src = _save(doc)
+    ((key, text),) = docx_text.map_text(src).items()
+    assert text == left + label + right  # keep the whole sentence as translation context
+    data = docx_text.replace_text(src, {key: translation})
+    para = Document(io.BytesIO(data)).paragraphs[0]
+    assert para.text == translation
+    assert [r.text for r in para.runs if r.bold] == [styled]
+    assert para.runs[1].font.color.rgb == figure.font.color.rgb
+    restored = docx_text.replace_text(data, {key: text})
+    assert [r.text for r in Document(io.BytesIO(restored)).paragraphs[0].runs] == [left, label, right]
+
+
+def test_chat_translation_keeps_each_style_and_its_spacing_in_the_same_table_cell(backend_fixture, monkeypatch):
+    doc = Document()
+    p = doc.add_table(1, 1).cell(0, 0).paragraphs[0]
+    p.add_run("Sur le périmètre du programme ")
+    p.add_run("Bird").italic = True
+    p.add_run(", la capacité sera de")
+    p.add_run(" 12 MW ").underline = True
+    p.add_run("en juillet.")
+    translation = "For Bird, 12 MW will be available in July."
+    result, calls = chat.request_file(
+        backend_fixture, monkeypatch, "Traduis ce fichier Word en anglais.", "Projet.docx", _save(doc),
+        lambda b: {k: translation for k in b}, previous=True,
+    )
+    assert len(calls) == 1 and list(calls[0].values()) == [p.text]
+    (file,) = result["files"]
+    out = Document(io.BytesIO(base64.b64decode(file["data"])))
+    cell = out.tables[0].cell(0, 0).paragraphs[0]
+    assert cell.text == translation
+    assert [r.text for r in cell.runs if r.italic] == ["Bird"]
+    assert [r.text for r in cell.runs if r.underline] == [" 12 MW "]
+
+
+@pytest.mark.parametrize(("parts", "translation"), [
+    (["Effectif : ", "15", " salariés."], "For 150 employees a new report is required."),
+    (["Effectif : ", "15", " salariés."], "For 15.5 employees a new report is required."),
+    (["Effectif : ", "15", " salariés."], "For 2.15 employees a new report is required."),
+    (["Effectif : ", "15", " salariés."], "For 15 employees a report is due within 15 days."),
+    (["Après ", "15", " jours pour 15 salariés."], "After 15 days for the staff."),
+    (["Après ", "15", " jours pour ", "25", " salariés."], "For 25 employees after 15 days."),
+])
+def test_ambiguous_or_reordered_values_keep_the_standard_split(parts, translation):
+    nodes = []
+    for text in parts:
+        nodes.append(OxmlElement("w:t"))
+        nodes[-1].text = text
+    expected = office_text.divide(nodes, translation)
+    assert office_text.divide_translation(nodes, "".join(parts), translation) == expected
 
 
 def _field(p, what):

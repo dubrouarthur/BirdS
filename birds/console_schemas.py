@@ -19,7 +19,9 @@ CONSOLE_SCHEMAS: list[dict] = [
         "run_command",
         "Run one shell command in the console of Bird's remote computer, in the working folder of the conversation: "
         "the attached files are there, and so is what an earlier command or program wrote (folders too: a project "
-        "stays there for the whole conversation). Use it to look before acting (ls -la, file, head, wc -l, unzip -l, "
+        "stays there for the session). For multi-step work create ./work/ for intermediate files. /tmp, /var/tmp "
+        "and /dev/shm can disappear after each command. Keep only final deliverables at the top level. "
+        "Use it to look before acting (ls -la, file, head, wc -l, unzip -l, "
         "pdfinfo), to run command-line tools on the files (unzip, zip, grep, sort, sed, awk, jq, sqlite3, pdftotext, "
         "qpdf, gs, magick, ffmpeg, tesseract, libreoffice), and to build and check real work: write a project's "
         "files, run python3, node, npm, tsc, gcc, make or pytest, and test a small web server by starting it in the "

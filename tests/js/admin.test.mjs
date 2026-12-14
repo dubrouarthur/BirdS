@@ -266,3 +266,16 @@ test("agent system per model: where the setting comes from, and the state chips"
   assert.deepEqual(four.map((x) => x.key), ["agents.route.raw", "agents.ctx.profile", "agents.loop.off", "agents.work.off", "agents.router.auto"]);
   for (const it of [...on, ...four]) assert.ok(it.key in ADMIN_STRINGS.fr && it.key in ADMIN_STRINGS.en, it.key);
 });
+
+test("Bird35B separates advertised, declared and effective request windows", () => {
+  const chips = (state, lang = "en") => A.agentStateItems({state}, lang)
+    .filter(x => x.key.startsWith("agents.ctx.")).map(x => [x.key, x.vars.n]);
+  const hf = chips({provider_context_max:1048576, context_tokens:32768, context_source:"service"}, "fr");
+  assert.deepEqual(hf, [["agents.ctx.provider", "1\u202f048\u202f576"], ["agents.ctx.request", "32\u202f768"]]);
+  const dedicated = chips({endpoint_context_tokens:65536, context_tokens:16384, context_source:"served"});
+  assert.deepEqual(dedicated, [["agents.ctx.endpoint", "65,536"], ["agents.ctx.request", "16,384"]]);
+  const unknown = chips({endpoint_context_tokens:null, context_tokens:1048576, context_source:"profile"});
+  assert.deepEqual(unknown, [["agents.ctx.undeclared", undefined], ["agents.ctx.profile", "1,048,576"]]);
+  for (const [key] of [...hf, ...dedicated, ...unknown])
+    assert.ok(key in ADMIN_STRINGS.fr && key in ADMIN_STRINGS.en, key);
+});

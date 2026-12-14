@@ -24,10 +24,11 @@ async function check(browser, lang, width) {
   let stored = {version:1,published:false,models:[...builtins,hf],plans,topup_cents:500};
   const image = {id:"hf-image", model_label:"birdimage", model:"internal/image", enabled:true,
     default:true, kind:"hf_providers", provider:"fal-ai", key_set:true,
-    cost_micros:27000, price_micros:162000,
+    cost_micros:27000, price_micros:162000, rate_revision:"a".repeat(32), pricing:{generate:"custom", edit:"automatic"},
     rate_defaults:{cost_micros:18000,price_micros:108000,edit_cost_micros:31000,edit_price_micros:186000}};
   let available = true;
-  const errors = [], writes = [];
+  let blockedSwitch = false;
+  const errors = [], writes = [], imageWrites = [];
   page.on("pageerror",err=>errors.push(err.message));
   await page.route("**/*",route=>{
     const req = route.request(), url = new URL(req.url()), file = url.pathname;
@@ -40,6 +41,22 @@ async function check(browser, lang, width) {
       writes.push(body);
       stored = {...body,version:stored.version + 1};
       return send({ok:true,pricing:stored});
+    }
+    if (file === "/api/admin/models" && req.method() === "POST" && !blockedSwitch) {
+      blockedSwitch = true;
+      assert.ok(req.postDataJSON().enabled.includes("bird-35b-factory"));
+      return route.fulfill({status:422,json:{detail:{code:"missing_provider_rate"}}});
+    }
+    if (file === "/api/admin/images/hf-image/rates" && req.method() === "PATCH") {
+      assert.equal(req.headers()["x-bird-admin"], "1");
+      const {previous, rate_revision, ...next} = req.postDataJSON();
+      if (rate_revision !== image.rate_revision) return route.fulfill({status:409,json:{detail:{code:"conflict"}}});
+      const keys = ["cost_micros","edit_cost_micros","edit_price_micros","price_micros"];
+      assert.deepEqual(Object.keys(next).sort(),keys);
+      assert.deepEqual(previous,Object.fromEntries(keys.map(k=>[k,image[k]??null])));
+      imageWrites.push(next);
+      Object.assign(image,next);
+      return send({active:image.id,endpoints:[image]});
     }
     if (req.method() !== "GET") { errors.push(file); return route.abort(); }
     if (file === "/admin") return route.fulfill({path:path.join(root,"admin/index.html")});
@@ -58,10 +75,11 @@ async function check(browser, lang, width) {
   });
   const el = s=>page.locator(s);
   const press = s=>phone?el(s).tap():el(s).press("Enter");
+  const confirm = () => press("dialog[open]:has(#dlg-confirm-title) .btn-primary");
   const shot = async name=>{
     await page.evaluate(()=>document.fonts.ready);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth &&
-      [...document.querySelectorAll(".model-box,dialog[open],dialog[open] form")].every(e=>e.scrollWidth<=e.clientWidth+1)));
+      [...document.querySelectorAll(".model-provider,.model-tariff,.model-box,dialog[open],dialog[open] form")].every(e=>e.scrollWidth<=e.clientWidth+1)));
     if (process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS,name+"-"+lang+"-"+width+".png"), animations:"disabled"});
   };
   await page.goto("http://127.0.0.1/admin#models");
@@ -103,6 +121,43 @@ async function check(browser, lang, width) {
   assert.match(await profiles.innerText(),/OVHcloud/);
   await page.evaluate(()=>window.scrollTo(0,0));
   await shot("catalogue-both");
+  const initial = stored.models;
+  assert.match(await el("#provider-prices").innerText(),/0[.,]09.*0[.,]9/s);
+  await el("#model-provider").selectOption("hf");
+  await press("#model-apply");
+  await confirm();
+  await press(".toast-act");
+  assert.ok(blockedSwitch);
+  assert.equal(await el("#model-provider").inputValue(),"endpoint");
+  assert.equal(await el(".sub-cloud-model:visible").count(),1);
+  assert.equal(await el("#cloud-model-4-cost_input_micros").inputValue(),"");
+  for (const [k,v] of Object.entries(rate)) if (k !== "enabled") await el("#cloud-model-4-"+k).fill(String(v/1e6));
+  await press("#sub-save");
+  await el(".sub-dialog").waitFor({state:"detached"});
+  assert.deepEqual(stored.models,[...initial,{...rate,id:"bird-factory",label:"Bird35B HF",min_plan:"free"}]);
+  assert.equal(stored.published,false);
+  stored = {...stored,published:true,version:stored.version+1};
+  await page.reload();
+  await press("#edit-bird35");
+  await el("#cloud-model-0-cost_input_micros").fill("0,8");
+  await press("#sub-save");
+  assert.equal(await el("#dlg-confirm-title").count(),0);
+  assert.equal(writes.length,3);
+  await el("#cloud-model-0-cost_input_micros").fill("0,12");
+  await el("#cloud-model-0-input_micros").fill("1,1");
+  await shot("provider-editor");
+  await press("#sub-save");
+  const approval = await el("dialog[open]:has(#dlg-confirm-title)").innerText();
+  assert.match(approval,/Inference Endpoint.*0[.,]12.*1[.,]1/s);
+  assert.doesNotMatch(approval,/Example legacy|OVHcloud/);
+  await confirm();
+  await el(".sub-dialog").waitFor({state:"detached"});
+  assert.equal(stored.published,true);
+  assert.equal(writes.length,4);
+  assert.deepEqual(stored.plans,plans);
+  assert.deepEqual(stored.models,[{...initial[0],cost_input_micros:120000,input_micros:1100000},...writes[2].models.slice(1)]);
+  assert.match(await el("#provider-prices").innerText(),/0[.,]12.*1[.,]1/s);
+  await shot("providers");
   assert.equal(await el("#tab-images").innerText(),en?"Image generators":"Générateurs d’image");
   await press("#tab-images");
   await el("#manage-image-models").waitFor();
@@ -114,6 +169,27 @@ async function check(browser, lang, width) {
   assert.match(content, /payants.*Free|paid.*Free/s);
   assert.doesNotMatch(content,/internal\/image|0[.,]018|org\/Example/);
   await shot("generators");
+  await press("#edit-image-rates");
+  await el("#image-cost_micros").fill("0,03");
+  await press("#sub-save");
+  await el(".sub-dialog .error").waitFor();
+  assert.equal(imageWrites.length,0);
+  await el("#image-price_micros").fill("0,18");
+  await shot("generator-editor");
+  await press("#sub-save");
+  await confirm();
+  await el(".model-image-prices td").filter({hasText:/^0[.,]18$/}).waitFor();
+  assert.deepEqual(imageWrites,[{cost_micros:30000,price_micros:180000,edit_cost_micros:null,edit_price_micros:null}]);
+  await press("#edit-image-rates");
+  image.rate_revision = "b".repeat(32);
+  await el("#image-edit_cost_micros").fill("0.04");
+  await el("#image-edit_price_micros").fill("0.24");
+  await press("#sub-save");
+  await confirm();
+  await el(".sub-dialog .error").waitFor();
+  assert.ok(await el("#sub-save").isDisabled());
+  assert.equal(imageWrites.length,1);
+  assert.equal(writes.length,4);
   available=false;
   await page.reload();
   await el("#manage-image-models").waitFor();

@@ -15,13 +15,17 @@ async function check(browser, lang, width, changed) {
   const checkQueue = !phone && !changed;
   const firstReply = new Promise(resolve => { resume = resolve; });
   page.on("pageerror", e => errors.push(e.message));
-  await page.addInitScript(lang => localStorage.setItem("bird.prefs", JSON.stringify({ lang, mode: "server", welcomed: true })), lang);
+  await page.addInitScript(lang => {
+    localStorage.setItem("bird.prefs", JSON.stringify({ lang, mode: "server", welcomed: true }));
+    localStorage.setItem("bird.reflexion", "albatros");
+  }, lang);
   await page.route("**/*", async r => {
     const req = r.request(), url = new URL(req.url());
     if (url.origin !== root.origin) return r.abort();
     if (url.pathname === "/api/health") {
       const response = await r.fetch(), body = await response.json();
-      const model = factory ? { id, label } : { id: "bird-35b", label: "Bird 35B" };
+      const model = factory ? { id, label, capabilities: { thinking: false, effort: false, tools: true, images: "read" } }
+        : { id: "bird-35b", label: "Bird 35B", capabilities: { thinking: true, effort: true, tools: true } };
       return r.fulfill({ response, json: { ...body, modes: { server: true }, default_mode: "server",
         model_choice: false, models_off: false, model_state: "ready", model_label: model.label,
         models: [{ ...model, default: true, available: true, local: false }] } });
@@ -45,7 +49,7 @@ async function check(browser, lang, width, changed) {
   const input = page.locator("#composer-input"), button = page.locator("#btn-send"), picker = page.locator("#md-button");
   const send = () => phone ? button.tap() : input.press("Control+Enter");
   const shot = async name => {
-    if (process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS, [name,lang,width,colorScheme].join("-")+".png")});
+    if (process.env.SHOTS) await page.screenshot({animations:"disabled",path:path.join(process.env.SHOTS, [name,lang,width,colorScheme].join("-")+".png")});
   };
   try {
     await page.goto(root.href);
@@ -72,6 +76,20 @@ async function check(browser, lang, width, changed) {
       await shot("changed");
     }
     await clean();
+    const level = page.locator("#rf-button");
+    const agent = lang === "fr" ? "Réglage de l’agent" : "Agent setting";
+    await page.waitForSelector("#rf-button[data-level=albatros]", { timeout: 5000 });
+    if (phone) await level.tap();
+    else await level.press("Enter");
+    await page.locator("#rf-menu").waitFor();
+    assert.equal(await page.locator("#rf-menu .rf-model").innerText(), agent);
+    assert.ok((await level.getAttribute("aria-label")).includes(agent));
+    assert.equal(await page.getByRole("slider", { name: agent }).inputValue(), "5");
+    await shot("agent");
+    await page.locator("#rf-range").press("Home");
+    assert.equal(await level.getAttribute("data-level"), "auto");
+    await page.keyboard.press("Escape");
+    await page.locator("#rf-menu").waitFor({ state: "hidden" });
     assert.match(await picker.getAttribute("aria-label"), /Bird35B/);
     assert.equal(await picker.getAttribute("title"), "Bird35B");
     assert.equal(await page.locator("dialog.bp-sheet[open]").count(), 0);
@@ -80,6 +98,7 @@ async function check(browser, lang, width, changed) {
     else await picker.press("Enter");
     const menu = page.locator("#model-menu");
     await menu.waitFor();
+    assert.ok((await menu.locator('[data-act="reasoning"]').innerText()).includes(agent));
     assert.equal(await menu.locator("#md-month").count(), 0);
     assert.deepEqual(await menu.evaluate(el => [...el.childNodes]
       .filter(node => node.nodeType === Node.TEXT_NODE).map(node => node.textContent.trim()).filter(Boolean)), []);
@@ -95,7 +114,7 @@ async function check(browser, lang, width, changed) {
     const next = "Now write a title.";
     const posted = page.waitForRequest(req => new URL(req.url()).pathname === "/api/chat");
     await send();
-    await posted;
+    assert.equal((await posted).postDataJSON().reflexion, "auto");
     if (checkQueue) {
       await input.fill(next);
       await send();

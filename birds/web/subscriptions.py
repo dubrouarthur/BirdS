@@ -34,6 +34,7 @@ class Access(BaseModel):
     studio: bool = True
     office: bool = True
     connectors: bool = True
+    sandbox: bool | None = None  # Automatic for paid accounts, False forces the shared workspace.
     images: int | None = Field(default=None, ge=0, le=1000)
 
     def levels(self) -> tuple[str, ...] | None:
@@ -87,6 +88,8 @@ class PlanBody(Limits):
     def consistent(self):
         if self.messages and self.agent > self.messages:
             raise ValueError("missions are included in messages")
+        if self.access.sandbox is True and not self.can_dedicate():
+            raise ValueError("a dedicated workspace requires a paid account plan")
         if self.id == "anon" or self.tier == "anon":
             if (self.id != "anon" or self.tier != "anon" or self.name != "Non connecté"
                     or self.price_cents != 0 or self.access.images is not None):
@@ -94,6 +97,9 @@ class PlanBody(Limits):
         if self.id in ("anon", "free", "pro") and (self.tier != self.id or self.status != "active" or not self.version):
             raise ValueError("the base tiers must remain available")
         return self
+
+    def can_dedicate(self) -> bool:
+        return self.id not in {"anon", "free"} and self.tier != "anon" and (self.price_cents or 0) > 0
 
 
 class StoredPlan(Limits):
@@ -168,6 +174,12 @@ class Catalogue:
         day = quota.day_of(self.app.state.quota_clock(), self.accounts.tz)
         defaults = {k: {"messages": m, "agent": a} for k, (m, a) in self.defaults.items()}
         query = {"op": operation, "p": {"day": day, "defaults": defaults, **args}}
+        if operation == "save" and "access" in args["plan"]:
+            # The RPC replaces this whole object. Omit auto to clear an override and keep
+            # default saves compatible with databases predating the sandbox option.
+            rights = args["plan"]["access"]
+            if rights.get("sandbox") is None:
+                query["p"]["plan"] = {**args["plan"], "access": {k: v for k, v in rights.items() if k != "sandbox"}}
         result = self.rpc("bird_subscriptions", query, **({"timeout": 0.8} if operation == "anon" else {}))
         if not isinstance(result, dict) or result.get("ok") is not True:
             code = result.get("code") if isinstance(result, dict) else None
@@ -238,6 +250,8 @@ class Catalogue:
                 if current["version"] != body.version:
                     raise self.error(409, "conflict", "subscription has changed")
                 access = current["access"] | changes
+                if access["sandbox"] is True and not body.can_dedicate():
+                    raise self.error(422, "invalid", "a dedicated workspace requires a paid account plan")
             plan["access"] = access
         return self.call("save", plan=plan)
 

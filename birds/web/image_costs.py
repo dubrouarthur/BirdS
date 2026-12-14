@@ -46,16 +46,20 @@ def estimate_image_cost(
         units = (width * height + _PIXELS_PER_MP - 1) // _PIXELS_PER_MP
     elif type(units) is not int or not 1 <= units <= IG.MAX_PIXELS // _PIXELS_PER_MP:
         return None  # conflicting or malformed receipt, don't substitute an optimistic estimate
-    edit = endpoint.is_edit or endpoint.model == IG.EDIT_MODEL
+    # A configured price applies only to the route that produced this output.
+    # A model name on an OpenAI-compatible server does not select an HF editor.
+    allowed = {"hf_providers": IG.PROVIDERS, "openai_images": ("openai",), "hf_endpoint": ("endpoint",)}
+    if provider not in allowed.get(endpoint.kind, ()) or endpoint.provider not in ("", provider):
+        return None
+    edit = endpoint.is_edit or (endpoint.kind == "hf_providers" and endpoint.model == IG.EDIT_MODEL)
     cost, price = ((endpoint.edit_cost_micros, endpoint.edit_price_micros) if edit
                    else (endpoint.cost_micros, endpoint.price_micros))
     if cost is not None or price is not None:
         if (type(cost) is not int or type(price) is not int or not 1 <= cost <= IG.MAX_RATE_MICROS
-                or not 6 * cost <= price <= IG.MAX_RATE_MICROS or endpoint.provider not in ("", provider)):
+                or not 6 * cost <= price <= IG.MAX_RATE_MICROS):
             return None
         return ImageCost("edit" if edit else "generate", units, units * cost, units * price)
-    if (endpoint.kind != "hf_providers" or endpoint.hf_router is not True
-            or provider != "fal-ai" or endpoint.provider not in ("", provider)):
+    if endpoint.kind != "hf_providers" or endpoint.hf_router is not True or provider != "fal-ai":
         return None
     if (not edit and endpoint.model == "Qwen/Qwen-Image-2512"
             and IG.KNOWN_MAPPING.get(endpoint.model, {}).get(provider) == "fal-ai/qwen-image-2512"):

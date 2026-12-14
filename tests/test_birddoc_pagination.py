@@ -2,10 +2,14 @@
 
 import io
 import json
+import shutil
+import subprocess
 import zipfile
+from pathlib import Path
 
 import pytest
 from docx import Document
+from docx.shared import Pt
 from openpyxl import load_workbook
 
 from birds.canvas import birddoc
@@ -122,9 +126,75 @@ def test_more_figures_use_balanced_native_rows_with_one_attribution(tmp_path, n,
     d.kpis(items, source="Synthèse des adhésions")
     doc = Document(d.save())
     assert [len(t.columns) for t in doc.tables] == widths
+    assert all(t.rows[0]._tr.xpath("./w:trPr/w:cantSplit") for t in doc.tables)
+    source = next(p for p in doc.paragraphs if "Synthèse des adhésions" in p.text)
+    assert source.paragraph_format.keep_with_next and source._p.getnext() == doc.tables[0]._tbl
     assert [cell.text for t in doc.tables for cell in t.rows[0].cells] == ["\n".join(item) for item in items]
     assert sum("Synthèse des adhésions" in p.text for p in doc.paragraphs) == 1
     assert len(json.loads((tmp_path / "doc.json").read_text())["blocks"]) == 1
+
+
+@pytest.mark.parametrize(("cite", "links"), [("", {0, 3}), ("Registre", {0, 3, 4})])
+def test_lists_and_timelines_keep_pairs_and_source_but_allow_middle_breaks(tmp_path, cite, links):
+    d = birddoc.Doc("Parcours", kind="memo", folder=tmp_path)
+    events = [(str(i), f"Atelier {i}") for i in range(5)]
+    d.timeline(events, source=cite)
+    d.bullets(events, source=cite)
+    doc = Document(d.save())
+    assert _links(doc.tables[0]) == links
+    entries = [p for p in doc.paragraphs if p.style.name == "List Bullet"]
+    assert {i for i, p in enumerate(entries) if p.paragraph_format.keep_with_next} == links
+    if cite:
+        assert doc.paragraphs[-1].paragraph_format.keep_together
+        assert not doc.paragraphs[-1].paragraph_format.keep_with_next
+
+
+@pytest.mark.skipif(not shutil.which("soffice") or not shutil.which("pdftotext"), reason="requires Writer and Poppler")
+def test_short_blocks_and_attributions_render_on_one_page_each(tmp_path):
+    d = birddoc.Doc("Bibliothèques", kind="memo", folder=tmp_path)
+    d.para("Préparation des ouvertures.")
+    cases = []
+    for kind in ("box", "kpi", "quote", "list", "timeline", "single"):
+        for space in (30, 48, 66, 75):
+            # Vary remaining space without depending on the exact width of an installed font.
+            p = d.doc.add_paragraph("Préparatifs")
+            p.paragraph_format.page_break_before = True
+            p.paragraph_format.space_before = p.paragraph_format.space_after = Pt(0)
+            p.paragraph_format.line_spacing = Pt(722 - space)
+            a, b, c = (f"{prefix}{kind}{space}" for prefix in ("Alpha", "Bravo", "Charlie"))
+            cases.append((a, b, c))
+            if kind == "box":
+                d.callout(f"{b} Les bibliothécaires assurent la réception des ouvrages avant l’ouverture. {c}", title=a)
+            elif kind == "kpi":
+                d.kpis([("3750", a, b), ("38", "Sites ouverts", "Pour les lecteurs")], source=c)
+            elif kind == "quote":
+                d.quote(f"{a} Le réseau mutualise ses collections.", author=b, source=c)
+            elif kind == "list":
+                d.bullets([a, b], source=c)
+            else:
+                d.timeline([(a, b)] if kind == "single" else [("Avril", a), ("Mai", b)], source=c)
+    src = Path(d.save())
+    subprocess.run(["soffice", "--headless", "--norestore", f"-env:UserInstallation={(tmp_path / 'lo').as_uri()}",
+                    "--convert-to", "pdf", "--outdir", str(tmp_path), str(src)], timeout=45, capture_output=True, check=True)
+    pages = subprocess.check_output(["pdftotext", "-layout", str(src.with_suffix(".pdf")), "-"],
+                                    text=True, timeout=10).split("\f")
+    for words in cases:
+        assert all(sum(page.count(w) for page in pages) == 1 for w in words), words
+        assert any(all(w in page for w in words) for page in pages), words
+
+
+def test_long_blocks_can_span_pages_without_losing_text_or_forcing_a_new_page(tmp_path):
+    d = birddoc.Doc("Bibliothèques", kind="memo", folder=tmp_path)
+    lines = "\n".join(f"Annexe {i}" for i in range(110))
+    d.callout(lines, title="Travaux")
+    d.kpis([("3750", "Livres", lines)], source="Inventaire")
+    d.timeline([("Avril", lines)], source="Calendrier")
+    doc = Document(d.save())
+    assert len(doc.tables) == 3
+    for table in doc.tables:
+        assert not table.rows[0]._tr.xpath("./w:trPr/w:cantSplit")
+        assert table.rows[0].cells[-1].text.endswith(lines)
+    assert not doc.tables[0].cell(0, 0).paragraphs[0].paragraph_format.keep_with_next
 
 
 def test_native_chart_keeps_a_whole_two_year_series(tmp_path):

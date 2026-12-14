@@ -541,6 +541,9 @@ def drive(*, settings, owner, state, agent, request, ctx, prompt, lang, subject,
         if manager is None:
             fallback = "no_manager"
             return None
+        from .project_runner import report
+
+        report(ctx, "private", "preparing")
         stage = "office_machine"
         project = atelier_turn.project_key(secret, "office-" + account)
         wait_s = min(getattr(manager, "wait_s", 60), max(0, ctx.seconds_left() - 100))
@@ -554,6 +557,7 @@ def drive(*, settings, owner, state, agent, request, ctx, prompt, lang, subject,
             fallback = "unverified"
             return None
         fallback = "time_left"
+        report(ctx, "private", "ready")
         budget = modes.budget(MODE)
         seconds = min(int(ctx.seconds_left()) - 35, budget.seconds)
         if seconds < 60 or ctx.cancel.is_set():

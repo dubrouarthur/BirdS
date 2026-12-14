@@ -434,6 +434,84 @@ def test_a_segment_out_of_time_continues_from_its_state(project, fake_runner, tm
     assert run2.report["completion_tokens"] == 60
 
 
+def test_a_190_second_generation_cannot_block_every_fresh_segment(project, tmp_path):
+    store, token, _ = project
+    now = [0.0]
+    loop, msgs, llm = loop_for(store, token, [call("project_read", path="calc.py"), "Lu."], tmp_path,
+                               clock=lambda: now[0])  # fmt: skip
+    generate = llm.generate
+
+    def slow(*args, **kwargs):
+        if not llm.prompts:
+            now[0] += 190.0  # estimated next step: 247 s, longer than a full segment
+        return generate(*args, **kwargs)
+
+    llm.generate = slow
+    first = loop.run(msgs)
+    assert first.stop_reason == "continue" and len(llm.prompts) == 1
+    state = json.loads(json.dumps(first.state))
+    assert state["mem"]["speed"] == [190.0] and not state["queue"]
+    # A slow recent generation is not permission to start too close to the host's deadline.
+    loop.deadline = now[0] + 40
+    clipped = loop.run(resume=state)
+    assert clipped.stop_reason == "continue" and len(llm.prompts) == 1
+    loop.deadline = now[0] + 260
+    done = loop.run(resume=json.loads(json.dumps(clipped.state)))
+    assert done.stop_reason == "answer" and len(llm.prompts) == 2
+    assert [s.tool for s in done.steps] == ["project_read"]
+    assert done.report["work"]["seconds"] == 190 and done.report["generations"] == 2
+
+
+def test_repeated_model_timeouts_do_not_replay_a_finished_command_or_loop(project, fake_runner, tmp_path):
+    from birds.harness.llm import EndpointError
+
+    store, token, _ = project
+    command = "python -c 'print(42)'"
+    loop, msgs, llm = loop_for(store, token, [call("project_run", command=command)], tmp_path)
+    generate = llm.generate
+    attempts = []
+
+    def unavailable(*args, **kwargs):
+        if not llm.prompts:
+            return generate(*args, **kwargs)
+        attempts.append(args[0])
+        raise EndpointError("timeout", "lost reply")
+
+    llm.generate = unavailable
+    first = loop.run(msgs)
+    assert first.stop_reason == "continue" and not first.state["queue"]
+    state = json.loads(json.dumps(first.state))
+    loop.policy = workmod.WorkPolicy.load(state["policy"])
+    done = loop.run(resume=state, decision=True)
+    assert done.stop_reason == "timeout" and not done.state and "inachevé" in done.answer
+    assert len(attempts) == 2 and fake_runner.calls == [command]
+    assert done.report["work"]["model_timeouts"] == 2 and done.report["work"]["runs"] == 1
+    assert done.report["generations"] == 1
+
+
+def test_a_successful_generation_restores_the_timeout_retry(project, tmp_path):
+    from birds.harness.llm import EndpointError
+
+    store, token, _ = project
+    loop, msgs, llm = loop_for(store, token, [call("project_read", path="calc.py"), "Lu."], tmp_path)
+    generate = llm.generate
+    failures = iter([True, False, True, False])
+
+    def intermittent(*args, **kwargs):
+        if next(failures):
+            raise EndpointError("timeout", "lost reply")
+        return generate(*args, **kwargs)
+
+    llm.generate = intermittent
+    first = loop.run(msgs)
+    assert first.stop_reason == "continue"
+    second = loop.run(resume=json.loads(json.dumps(first.state)))
+    assert second.stop_reason == "continue" and len(second.steps) == 1
+    done = loop.run(resume=json.loads(json.dumps(second.state)))
+    assert done.stop_reason == "answer" and done.report["work"]["model_timeouts"] == 2
+    assert done.report["generations"] == 2 and len(done.steps) == 1
+
+
 def test_a_command_asks_once_pauses_and_resumes_with_the_answer(project, fake_runner, tmp_path):
     store, token, repo = project
     asked = []
@@ -726,6 +804,10 @@ def test_the_requests_deadline_bounds_the_segment(project, fake_runner, tmp_path
     loop.deadline = 1000.0 + 40.0  # routing and planning used most of the request
     run = loop.run(msgs)
     assert run.stop_reason == "continue" and not llm.prompts  # no generation the server would cut
+    # If the next request has the very same limit, stop instead of exchanging empty states indefinitely.
+    done = loop.run(resume=json.loads(json.dumps(run.state)))
+    assert done.stop_reason == "timeout" and not done.state and "trop peu de temps" in done.answer
+    assert not llm.prompts and done.report["work"]["model_timeouts"] == 0
 
 
 def test_a_work_turn_reports_its_tokens_and_energy(project, tmp_path):
@@ -910,3 +992,38 @@ def test_the_protocol_asks_for_a_completion_audit_in_both_languages():
     for lg, words in (("fr", ("point par point", "plusieurs fichiers", "contourne")),
                       ("en", ("point by point", "several files", "work around"))):  # fmt: skip
         assert all(w in workmod.PROTOCOL[lg] for w in words)
+
+
+@pytest.mark.parametrize(("kind", "status", "can_resume"), [
+    ("unreachable", None, True), ("server", 502, True), ("server", 429, False), ("blocked", 403, False),
+])
+def test_interrupt_after_a_saved_file_retries_only_the_pending_generation(project, tmp_path, kind, status, can_resume):
+    from birds.harness.llm import EndpointError
+
+    store, token, repo = project
+    write = call("project_write", path="style.css", content="body { color: blue }", message="Style")
+    loop, msgs, llm = loop_for(store, token, [write, "Enregistré."], tmp_path)
+    generate = llm.generate
+    calls = []
+
+    def interrupted(*a, **kw):
+        calls.append(True)
+        if len(calls) == 2:
+            raise EndpointError(kind, "private provider detail", status)
+        return generate(*a, **kw)
+
+    llm.generate = interrupted
+    if not can_resume:
+        with pytest.raises(EndpointError):
+            loop.run(msgs)
+        assert len(calls) == 2
+        return
+    first = loop.run(msgs)
+    revision = repo.ref()
+    assert first.stop_reason == "continue" and first.state and not first.state["queue"]
+    assert "private provider detail" not in str(first.state)
+    loop.policy = workmod.WorkPolicy.load(first.state["policy"])
+    final = loop.run(resume=json.loads(json.dumps(first.state)))
+    assert final.stop_reason == "answer" and final.report["work"]["model_disconnects"] == 1
+    assert repo.ref() == revision and final.report["work"]["writes"] == 1
+    assert len(calls) == 3

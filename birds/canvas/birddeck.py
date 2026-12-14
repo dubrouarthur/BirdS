@@ -2036,16 +2036,43 @@ class Deck:
             return False
         step = (CONTENT_BOTTOM - CONTENT_TOP) / len(events)
         h = step - 0.12
-        for dt, pt in ((46, 34), (40, 30), (34, 26), (30, 24), (26, 22), (22, 20), (20, 18), (18, 16)):
+        scale = ((46, 34), (40, 30), (34, 26), (30, 24), (26, 22), (22, 20), (20, 18), (18, 16))
+
+        def widths(dt):
             dw = min(5.5, max(2.5, max(text_width(d, dt, True) for d in dates) + 0.12))
-            tw = width - dw - 0.55
+            return dw, width - dw - 0.55
+
+        rows = [(CONTENT_TOP + step * i, h) for i in range(len(events))]
+        for dt, pt in scale:
+            dw, tw = widths(dt)
             if (all(text_height([d], dw, dt, True) <= h for d in dates)
                     and all(text_height([t], tw, pt) <= h for t in copy)):
                 break
         else:
-            return False
+            # Keep every previously valid horizontal timeline. If even its
+            # smallest captions overflow, let short rows give space to long
+            # ones instead of rejecting an otherwise usable presentation.
+            if all(text_height([t], width / len(events) - .24, 16) <= 2.11 for t in copy):
+                return False
+            for dt, pt in scale:
+                dw, tw = widths(dt)
+                required = [max(text_height([d], dw - .1, dt, True), text_height([t], tw - .1, pt))
+                            for d, t in zip(dates, copy, strict=True)]
+                spare = h - sum(required) / len(events)
+                if spare < 0:
+                    continue
+                if not (_whole_words(dates, dw, max(required), (dt,), bold=True)
+                        and _whole_words(copy, tw, max(required), (pt,))):
+                    continue
+                rows, y = [], CONTENT_TOP
+                for height in required:
+                    rows.append((y, height + spare))
+                    y += height + spare + .12
+                break
+            else:
+                return False
         for i, (date, text) in enumerate(zip(dates, copy, strict=True)):
-            y = CONTENT_TOP + step * i
+            y, h = rows[i]
             self._check_text(e["_where"], "date", date)
             self._check_text(e["_where"], "event", text)
             if i:

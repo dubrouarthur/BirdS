@@ -30,6 +30,7 @@ const TEXT = {
     supplier: "Coût fournisseur (€)", credits: "Prix interne (crédits)",
     "rates.hint": "1 crédit = 1 €. Laissez les deux champs vides pour utiliser le tarif connu du fournisseur, s’il existe. Aucun paiement.",
     "rates.auto": "Automatique si connu", "rates.min": "Minimum de {n} crédits pour ce coût.",
+    "rates.reuse": "La configuration du fournisseur a changé. Conserver les anciens tarifs personnalisés pour cette nouvelle configuration ?",
     "rates.summary": "{cost} € · {price} crédits / MP",
     "e.bad_rates": "Renseignez le coût et le prix ensemble, entre 0,000001 et 100, avec 6 décimales au plus.",
     "e.image_margin": "Le prix doit couvrir au moins six fois le coût et préserver 60 % de marge sur les offres BirdCloud.",
@@ -76,6 +77,7 @@ const TEXT = {
     supplier: "Supplier cost (€)", credits: "Internal price (credits)",
     "rates.hint": "1 credit = €1. Leave both fields blank to use the provider rate when known. No payment is taken.",
     "rates.auto": "Automatic if known", "rates.min": "Minimum of {n} credits for this cost.",
+    "rates.reuse": "The provider settings have changed. Keep the existing custom rates for this new configuration?",
     "rates.summary": "€{cost} · {price} credits / MP",
     "e.bad_rates": "Enter both cost and price between 0.000001 and 100, with up to 6 decimal places.",
     "e.image_margin": "The price must cover at least six times the cost and keep a 60% margin on BirdCloud plans.",
@@ -247,6 +249,7 @@ const rates = [
   ["generation", "cost_micros", "price_micros"],
   ["retouching", "edit_cost_micros", "edit_price_micros"],
 ];
+const routeFields = ["model", "kind", "provider", "base_url", "key_env"];
 
 function decimal(value) {
   if (value == null) return "";
@@ -290,7 +293,7 @@ function formNode() {
   if (!f) return null;
   const ep = f.ep || {};
   const clearExamples = ({ target }) => {
-    if (!["model", "kind", "provider", "base_url"].includes(target.name)) return;
+    if (!routeFields.includes(target.name)) return;
     for (const [, cost, price] of rates) {
       for (const key of [cost, price]) target.form.elements.namedItem(key).placeholder = t("rates.auto");
     }
@@ -407,6 +410,10 @@ async function submit(event) {
   }
   if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(id)) return fail("bad_id");
   if (!state.form?.ep && state.data.endpoints.some((e) => e.id === id)) return fail("duplicate_id");
+  const old = state.form?.ep;
+  if (old && routeFields.some(k => (old[k] || "") !== body[k]) &&
+      rates.some(([, c, p]) => old[c] && body[c] === old[c] && body[p] === old[p]) &&
+      !window.confirm(t("rates.reuse"))) return;
   const r = await api("PUT", `/api/admin/images/${encodeURIComponent(id)}`, body);
   if (!r.ok) return gate(r) || fail(r.code);
   state.data = r.data;

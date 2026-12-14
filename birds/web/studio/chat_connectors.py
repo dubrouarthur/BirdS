@@ -296,7 +296,7 @@ def pick(llm, tok, words: str, tools: list[ExtraTool], lang: str, n: int, *, cac
             extra["cache_salt"] = cache_salt
         kw = {"deadline": t0 + PICK_BUDGET_S, "extra": extra} if accepts(llm.generate, "extra") else {}
         out = llm.generate(prompt, PICK_TOKENS, router.STOP, **kw)
-        meta["usage"] = {k: out.get(k) for k in ("prompt_tokens", "completion_tokens", "seconds") if k in out}
+        meta["usage"] = {k: out[k] for k in ("prompt_tokens", "completion_tokens", "cached_tokens", "seconds") if k in out}
         got = router.parse_raw(out.get("text") or "", prefix).get("tools")
         if not isinstance(got, list) or not all(isinstance(x, str) for x in got):
             raise ValueError("not a list of names")

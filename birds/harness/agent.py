@@ -47,7 +47,7 @@ from birds.harness import reflexion as reflex
 from birds.harness.config import Config, Context, python_on
 from birds.harness.lang import guess as lang_guess
 from birds.harness.llm import STOP, EndpointError, accepts
-from birds.harness.models import close_reasoning, label_of, sampling_of, spec_of
+from birds.harness.models import ModelTemplate, close_reasoning, label_of, sampling_of, spec_of
 from birds.harness.tools import TOOLS, make_search
 from birds.harness.tools import places as places_tool
 from birds.parse import dangling_call, multiple_calls, parse_output, parse_step
@@ -2514,7 +2514,7 @@ class Agent:
             )
         except EndpointError:
             return content
-        run.usage.append({**{k: out.get(k) for k in ("prompt_tokens", "completion_tokens", "seconds", "busy_seconds",
+        run.usage.append({**{k: out.get(k) for k in ("prompt_tokens", "completion_tokens", "cached_tokens", "seconds", "busy_seconds",
                                                     "finish_reason") if k in out}, "kind": "review"})  # fmt: skip
         if out.get("finish_reason") in ("think_budget", "repetition", "length"):
             return content  # never replace a complete draft with another cut or degenerate generation
@@ -2546,7 +2546,7 @@ class Agent:
                                              deadline, lead=True, cont=True)  # fmt: skip
             except EndpointError:
                 break
-            run.usage.append({**{k: nxt.get(k) for k in ("prompt_tokens", "completion_tokens", "seconds",
+            run.usage.append({**{k: nxt.get(k) for k in ("prompt_tokens", "completion_tokens", "cached_tokens", "seconds",
                                                          "busy_seconds", "finish_reason") if k in nxt},
                               "kind": "continue"})  # fmt: skip
             more = (nxt.get("text") or "").split(_TOOL_OPEN, 1)[0]
@@ -2571,7 +2571,7 @@ class Agent:
                                         lead=True, cont=True, quiet=True)  # fmt: skip
             except EndpointError:
                 break
-            run.usage.append({**{k: nxt.get(k) for k in ("prompt_tokens", "completion_tokens", "seconds",
+            run.usage.append({**{k: nxt.get(k) for k in ("prompt_tokens", "completion_tokens", "cached_tokens", "seconds",
                                                          "busy_seconds", "finish_reason") if k in nxt},
                               "kind": "continue_call"})  # fmt: skip
             more = nxt.get("text") or ""
@@ -2948,10 +2948,11 @@ class Agent:
                     if lg == "fr" else "\n(Bird: edit the selected version with generate_image, edit='change'.)")
             self._meta = agentfirst.schemas(deferred, bool(getattr(self, "_canvas_ok", False)), ctx.office,
                                             deck=deck_native, docs=docs_native, compact_office=cfg.compact_office)
-            # Only an isolated greeting. Preserve the full contract for every follow-up, attached file,
-            # configured capability and approval. A mid-turn steer also restores the catalogue below.
+            # The web chat attaches its built-in notebook even when empty. It is not a custom integration.
+            # Keep all instructions, tools and context available if the user steers this first turn.
             brief_opening = (not attached and not history and not ctx.active_draft and not ctx.knowledge
-                             and not ctx.connectors and not ctx.office and not self.extras
+                             and not ctx.connectors and not ctx.office
+                             and all(name == "notes" and tool.origin == "notes" for name, tool in self.extras.items())
                              and turnchecks.small_talk(req) and turnchecks.small_talk(user))
             hint_line, af_hinted = agentfirst.hint(req, attached, run.lang, self._allowed() - routed,
                                                    office=bool(ctx.office), deck=deck_native, docs=docs_native)
@@ -3676,6 +3677,10 @@ class Agent:
                                 ctx.review_hidden = None
                                 if review_focus and not af_rounds and (run.steps or not gen):
                                     offered = agentfirst.review_tools(offered, review_focus, run.steps, ctx)
+                                elif (attached and resume is None and not history and not af_rounds
+                                      and not editing and not picture_task and (run.steps or not gen)
+                                      and sum(m.get("role") == "user" for m in messages) == 1):
+                                    offered = agentfirst.reading_tools(offered, self._job_names, run.steps, ctx)
                                 # Keep the same short prefix for the result. A search, a failed edit,
                                 # a second instruction or another tool restores the full catalogue.
                                 if edit_focus and (
@@ -3693,6 +3698,12 @@ class Agent:
                             if step_thinking and getattr(cfg, "scaffold", True) else ""  # fmt: skip
                         redo = False
                         step_messages = messages
+                        opening = brief_opening and not gen and not offered and len(messages) == turn_at + 1
+                        if opening:
+                            # Render a separate view. The tool manual is irrelevant without tools;
+                            # identity, account preferences, user language and thinking level still apply.
+                            step_messages = [{"role": "system", "content": base_system},
+                                             {"role": "user", "content": guard.defang(user)}]
                         if awaiting_batch:
                             # No call was executed, so a strict chat server would reject an orphan tool result.
                             # Keep this reminder on just the retry and out of the user's saved conversation.
@@ -3701,7 +3712,11 @@ class Agent:
                                     "successful steps.")
                             last = messages[-1]
                             step_messages = [*messages[:-1], {**last, "content": last["content"] + "\n\n" + note}]
-                        prompt = self._fit_window(step_messages, offered, step_thinking, turn_at, run)
+                        if opening and isinstance(self.tok, ModelTemplate):
+                            # No history or tool results to compress on this path.
+                            prompt = render_prompt(self.tok.without_code_env(), step_messages, [], step_thinking)
+                        else:
+                            prompt = self._fit_window(step_messages, offered, step_thinking, turn_at, run)
                         out, stream = self._generate(prompt + opener, step_thinking, deadline)
                         if opener:
                             got = out.get("text") or ""
@@ -4959,7 +4974,7 @@ class Agent:
                 run.usage.append(
                     {
                         k: used.get(k)
-                        for k in ("prompt_tokens", "completion_tokens", "seconds", "busy_seconds", "finish_reason")
+                        for k in ("prompt_tokens", "completion_tokens", "cached_tokens", "seconds", "busy_seconds", "finish_reason")
                         if k in used
                     }
                 )

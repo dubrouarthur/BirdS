@@ -230,7 +230,11 @@ def _fit(paragraph, edits, *, slide, review):
             continue
         if metrics is None:
             return None
-        sizes[style] = metrics[1]
+        # A figure can move to the start of the translated title, leaving
+        # its lead-in run empty. Keep that run for measuring the source,
+        # but its font must neither shrink nor constrain the visible text.
+        if edits.get(node, node.text):
+            sizes[style] = metrics[1]
         lines[-1].append((node, *metrics))
     if not sizes:
         return None
@@ -339,7 +343,7 @@ def _scan(archive, changes, review, preserved=None):
             texts[key] = text
             value = changes.get(key, text)
             if value != text:
-                pieces = office_text.divide(nodes, value)
+                pieces = office_text.divide_translation(nodes, text, value)
                 edits.update((n, v) for n, v in zip(nodes, pieces, strict=True) if n.text != v)
         if edits and root.tag == P + "sld":
             # Links split translation units, not layout. Measure each changed paragraph just once.

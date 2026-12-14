@@ -575,7 +575,7 @@ def _run(*, settings, state, owner, host, selection, instruction, lang, cancel, 
             _check(cancel, deadline)
             return answer
         if (not isinstance(grant, workspace_access.Grant) or grant.uid != account
-                or not workspace_access.private_eligible(grant.plan_id)):
+                or not grant.eligible):
             raise Unavailable()
         manager = atelier_turn.manager_for(settings)
         if not manager:

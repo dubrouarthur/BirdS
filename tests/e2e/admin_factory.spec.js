@@ -19,6 +19,10 @@ async function check(browser, lang, width) {
     id, label:labels[i], description:{fr:"Modèle hébergé par Bird",en:"Model hosted by Bird"},
     configured:id !== missing, enabled:active.includes(id), fallback_only:id === factory, priority:i,
   }))});
+  const systems = () => ({shared:true, models:[
+    {id:primary, configured:true, state:{route:"chat", endpoint_context_tokens:65536, context_tokens:16384, context_source:"served"}},
+    {id:factory, configured:missing !== factory, state:{route:"chat", provider_context_max:1048576, context_tokens:32768, context_source:"service"}},
+  ]});
   page.on("pageerror", e => errors.push(e.message));
   await page.route("**/*", route => {
     const req = route.request(), url = new URL(req.url()), file = url.pathname;
@@ -27,7 +31,7 @@ async function check(browser, lang, width) {
       if (file.startsWith("/admin/assets/")) return route.fulfill({path:path.join(root,"admin",path.basename(file))});
       if (file.startsWith("/static/")) return route.fulfill({path:path.join(root,file)});
       const json = {session:{signed_in:true}, overview:{counts:{users:1}}, users:{rows:[],total:0,page:1},
-        models:view(), "agent-systems":{models:[],shared:true}}[path.basename(file)];
+        models:view(), "agent-systems":systems()}[path.basename(file)];
       return json ? route.fulfill({json}) : route.fulfill({status:404});
     }
     if (url.hostname === "127.0.0.1" && file === "/api/admin/models" && req.method() === "POST"
@@ -71,6 +75,15 @@ async function check(browser, lang, width) {
   assert.match(await page.locator("#provider-help").innerText(), /Bird 35B Fast, Bird S 4B/);
   assert.doesNotMatch(await page.locator("#panel").innerText(), /secours|fallback|urgence/i);
   await shot("-providers");
+  const hfWindow = page.locator(".agent-card").filter({hasText:"Hugging Face"});
+  const dedicated = page.locator(".agent-card").filter({hasText:"Inference Endpoint"});
+  assert.match(await hfWindow.innerText(), lang === "en" ? /Up to 1,048,576 tokens/ : /Jusqu’à 1\s048\s576 jetons/);
+  assert.match(await hfWindow.innerText(), lang === "en" ? /request to 32,768/ : /requête à 32\s768/);
+  assert.match(await dedicated.innerText(), /65[,\s]536[\s\S]*16[,\s]384/);
+  assert.ok(await page.locator(".agent-chip").evaluateAll(nodes => nodes.every(n => n.scrollWidth <= n.clientWidth)));
+  await hfWindow.scrollIntoViewIfNeeded();
+  await shot("-context");
+  await picker.scrollIntoViewIfNeeded();
   await choose("hf");
   await dialog.waitFor();
   assert.match(await dialog.innerText(), /Hugging Face Inference Providers/);

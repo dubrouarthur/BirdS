@@ -8,6 +8,25 @@ import { STRINGS } from "../../birds/web/static/i18n.js";
 import * as Q from "../../birds/web/static/quota-data.js";
 import { QUOTA_STRINGS } from "../../birds/web/static/quota-i18n.js";
 
+test("monthly holds use only full server readings for the active account and mode", () => {
+  const health = { monthly_tracking:true }, owner = "a@example.test";
+  const value = { month:"2026-12", percent:100 };
+  const receipt = { owner, value };
+  const held = (r, h = health) => Q.monthlyBlocked(h, "server", owner, r);
+  assert.equal(held(receipt), true);
+  for (const mode of ["demo","local","user"]) assert.equal(Q.monthlyBlocked(health,mode,owner,receipt), false);
+  for (const r of [null, {owner}, {owner:"b@example.test",value}, {owner,value:{percent:100}},
+    {owner,value:{...value,percent:99.99}}]) assert.equal(held(r), false);
+  assert.equal(held(receipt,{...health,bird_local:true}), false);
+  assert.equal(held(receipt,{}), false);
+  const managed = { cloud_usage:value };
+  assert.equal(held(null,managed), true);
+  assert.equal(held({owner,base:value,value:{...value,percent:10}},managed), false);
+  assert.equal(held({owner,base:value,value}, {cloud_usage:{...value,percent:40}}), false);
+  assert.equal(Q.monthlyBlocked(managed,"server",null,null), false);
+  assert.equal(errorText("monthly_limit_reached", key => key, "server"),"md.limit");
+});
+
 const NOW = Date.UTC(2026, 10, 30, 11, 0, 0); // 12:00 in Paris
 const MIDNIGHT = Date.UTC(2026, 10, 30, 23, 0, 0) / 1000; // midnight in Paris, epoch seconds
 const raw = (left, over = {}) => ({

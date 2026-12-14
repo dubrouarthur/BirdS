@@ -45,6 +45,9 @@ async function check(browser, lang, width, target, colorScheme) {
     if (sent.length === 1 || sent.length === 3 || sent.length === 5) {
       if (sent.length === 3) await wait;
       version++;
+      if (sent.length === 5 && phone) return r.fulfill({ status: 429, json: { detail: {
+        code: "monthly_limit_reached", cloud_usage: { month: "2026-12", percent: 100, version },
+      } } });
       return r.fulfill({ status: 409, json: { detail: {
         code: version === 4 ? "factory_notice_required" : "cloud_price_changed",
       } } });

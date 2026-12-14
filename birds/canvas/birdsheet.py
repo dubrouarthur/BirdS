@@ -771,6 +771,7 @@ class Book:
         if not 1 <= len(items) <= MAX["inputs"]:
             self.problems.append(f"{name}: {len(items)} inputs, 1 to {MAX['inputs']}")
         thin = Side(style="thin", color=c["hair"])
+        s._width(3, 16)
         for i, it in enumerate(items[: MAX["inputs"]]):
             key, label, value = str(it[0]), str(it[1]), it[2]
             fmt = str(it[3]) if len(it) > 3 else "num"
@@ -791,7 +792,17 @@ class Book:
             vc.font = Font(name=FONT, size=10, bold=True, color="1F4ED8")
             vc.fill = _fill("FFF8DC")
             vc.number_format = self._fmt(f"{name}!C{r}", fmt)
-            vc.alignment = Alignment(horizontal="right", vertical="center")
+            # A fixed 16-character input column prints large currency amounts as ### in Calc.
+            # Size the bold figures before printing, with a fallback for recalculation or later edits.
+            value_lines = 1
+            if _num(value) or vc.data_type == "f":
+                s._width(3, _number_width(value if _num(value) else 1234567.0, fmt) + 2)
+                vc.alignment = Alignment(horizontal="right", vertical="center", shrink_to_fit=True)
+            else:
+                text = str(vc.value or "")
+                s._width(3, _text_width(text) + 4)
+                value_lines = _table_lines(text, s.widths[3] - 2)
+                vc.alignment = Alignment(horizontal="right", vertical="center", wrap_text=True)
             # The native number format already carries the unit. A note is always literal text.
             nc = s.ws.cell(r, 4, note_)
             nc.data_type = "s"
@@ -804,9 +815,8 @@ class Book:
             self.wb.defined_names[key] = DefinedName(key, attr_text=ref)
             s._width(2, _text_width(label) + 3)
             s._width(4, _text_width(note_) + 5)
-            lines = max(_table_lines(label, s.widths[2]), _table_lines(note_, s.widths[4] - 3))
+            lines = max(value_lines, _table_lines(label, s.widths[2]), _table_lines(note_, s.widths[4] - 3))
             s.ws.row_dimensions[r].height = min(408, 14 * lines + 6)
-        s._width(3, 16)
         s._width(4, len(head[2]) + 4)
         s.row = top + len(items) + 3
         s.blocks.append({"kind": "inputs", "names": list(self.names)})

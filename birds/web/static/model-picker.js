@@ -1,6 +1,7 @@
 // Shared composer and status menu. The server validates every selection.
 import { activeMode, announce, h, icon, modelState, savePrefs, state, t } from "./core.js";
 import { STRINGS } from "./i18n.js";
+import { agentSettingLabel, updatePicker as updateReasoningPicker } from "./reflexion.js";
 import { autoPicked, cloudOffer, cloudUsage, explicitModel, effectiveModel, factoryRoute, labelOf,
   monthlyUse, pickerRows, pickerShown, shortName } from "./model-picker-data.js";
 
@@ -188,7 +189,7 @@ function render() {
           "aria-checked": String(r.id === now), "aria-describedby": r.hints.length ? "md-caps-" + r.id : null,
         }, [usage || explicitModel(r.id) ? r.line : "", r.intensity].filter(Boolean).join(" · "))),
       rows.length > 0 && [fold, details, sep()],
-      rf && row(t("md.reasoning"), "spark", leave(rf.open), {
+      rf && row(agentSettingLabel() || t("md.reasoning"), "spark", leave(rf.open), {
         class: "rf-opt mp-link", "data-act": "reasoning", "aria-haspopup": "dialog",
       }, "", h("span", { class: "md-level" }, rf.label, icon("chevron"))),
       tc?.shown && row(tc.label, document.querySelector("#pz-temp svg")?.cloneNode(true), leave(tc.toggle), {
@@ -222,6 +223,7 @@ function choose(row) {
   }
   closeModelPicker();
   updateModelPicker();
+  updateReasoningPicker();
 }
 
 function onKey(e) {

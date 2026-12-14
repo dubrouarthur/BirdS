@@ -1,6 +1,7 @@
-// Session (docs/ENVIRONMENTS.md). The server supplies the environment and changes for one project.
+// Session (docs/ENVIRONMENTS.md).
 
-import { $, h, icon, state, store, toast } from "./core.js";
+import { $, activeMode, h, icon, prefsListeners, state, store, toast } from "./core.js";
+import { effectiveModel } from "./model-picker-data.js";
 import * as D from "./session-panel-data.js";
 import { tr } from "./session-panel-i18n.js";
 import { sheet } from "./lazy.js";
@@ -49,7 +50,6 @@ function canvasBeside() {
   const cv = cvOpen() && $("canvas");
   return cv && !cv.hidden && getComputedStyle(cv).position !== "fixed" ? cv : null;
 }
-// A manual summary floats below the chip. Alongside a canvas, keep the preview clear.
 function mode() {
   const main = document.querySelector(".app > .main");
   const canvas = !!canvasBeside();
@@ -63,7 +63,7 @@ const offered = () => state.health?.session_panel === "1" || state.health?.sessi
 // A repository chosen in the project menu can differ from an earlier code preview.
 function project() {
   const c = state.conv;
-  if (ui.repo && ui.repo === snapshotKey(c, c?.repo)) return D.projectOf({ repo: c.repo });
+  if (ui.repo && ui.repo === projectKey(c, c?.repo)) return D.projectOf({ repo: c.repo });
   ui.repo = null;
   return D.projectOf(c);
 }
@@ -82,7 +82,6 @@ function localConnectors() {
   }
 }
 
-/** The person's connectors: this browser's records, or the account's (one read when the panel opens, kept a minute). */
 async function loadConnectors() {
   const local = localConnectors();
   const account = store.json("bird.connectors.account", null);
@@ -101,9 +100,11 @@ async function loadConnectors() {
   }
 }
 
-/** The server's blocks for this conversation: asked when there is something to show, again when a turn ends, with
- *  the etags held (a block that did not change comes back as « same »). Never asked in a plain chat. */
-const snapshotKey = (conv, project) => `${conv?.id || ""}|${project?.id || ""}`;
+// Automatic routing can omit model from the chat POST. Use the actual picker route.
+const route = () => activeMode() === "server" && !state.health?.models_off
+  ? effectiveModel(state.prefs.hostedModel, state.health, "server") : "";
+const projectKey = (c, p) => `${c?.id || ""}|${p?.id || ""}`;
+const snapshotKey = (c, p) => projectKey(c, p) + (p ? "|" + route() : "");
 
 function resetSnapshot(key) {
   ui.webDialog?.close();
@@ -121,10 +122,9 @@ async function loadSnapshot(force = false) {
   ui.snapState = "loading";
   try {
     const r = await fetch("/api/session/state", { method: "POST", headers: ui.headers(),
-      body: JSON.stringify({ ...(p ? { project: p.id } : {}), lang: lang(), have: D.haveOf(ui.snap) }) }); // prettier-ignore
+      body: JSON.stringify({ ...(p ? { project: p.id, model: route() } : {}), lang: lang(), have: D.haveOf(ui.snap) }) });
     if (mine !== ui.asked || ui.snapFor !== key) return;
     if (r.status === 404 && p) {
-      // the project is gone (or is another person's): the environment alone, said without it
       const again = await fetch("/api/session/state", { method: "POST", headers: ui.headers(), body: JSON.stringify({ lang: lang() }) });
       const snap = again.ok ? D.mergeSnapshot(null, await again.json()) : null;
       if (mine !== ui.asked) return;
@@ -300,7 +300,6 @@ function draw() {
   if (ui.snapFor !== key) resetSnapshot(key); // never display a previous project's domains during a switch
   const v = D.view(ui.snap, p);
   const show = offered() && v.show && state.view === "chat";
-  // ---- the chip
   chip.hidden = !show;
   chip.dataset.dot = v.chip.dot;
   chip.setAttribute("aria-label", v.chip.name);
@@ -324,7 +323,6 @@ function draw() {
     return;
   }
   if (!ui.open) return;
-  // ---- the panel (redrawn only when what it says changed; the focus stays on the same control)
   const sig = JSON.stringify([v.blocks, ui.snapState, mode(), ui.earlier, ui.finished, ui.sheetOpen, ui.allSources, state.busy, folded(), lang()]);
   if (sig !== ui.drawn) {
     ui.drawn = sig;
@@ -345,12 +343,10 @@ function draw() {
     body.scrollTop = top;
     if (key) panel.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
   }
-  // one polite live region for the whole panel: the chip's fact, when it changes
   if (v.chip.fact !== ui.lastFact) {
     if (ui.lastFact !== "" || v.chip.fact) live.textContent = v.chip.fact ? `${T("panel")} · ${v.chip.fact}` : "";
     ui.lastFact = v.chip.fact;
   }
-  // a running task's elapsed time ticks once a second, only while the panel shows it
   const ticking = p.tasks.some(D.isRunning);
   if (ticking && !ui.tick) ui.tick = setInterval(draw, 1000);
   if (!ticking && ui.tick) ui.tick = void clearInterval(ui.tick);
@@ -433,7 +429,6 @@ function applyMode() {
     panel.removeAttribute("aria-modal");
   }
   backdrop.hidden = !modal;
-  // a drawer beside the canvas stands over the chat, against the canvas's left edge (session-panel.css « data-cv »)
   panel.toggleAttribute("data-cv", m === "drawer" && !!canvasBeside());
   document.documentElement.classList.toggle("sp-rail-open", ui.open && m === "rail");
   document.documentElement.classList.toggle("sp-rail-cv", ui.open && m === "rail" && cvOpen()); // chat, canvas, panel
@@ -489,10 +484,13 @@ function onKey(e) {
 }
 
 
-/** Called once by app.js after the first screen. ``headers()``: the page's request headers (access code, mode). */
 export function mountSessionPanel({ headers } = {}) {
   if (ui.mounted || !document.querySelector("header.top") || !document.querySelector(".app")) return false;
-  if (typeof headers === "function") ui.headers = headers;
+  if (typeof headers === "function") ui.headers = () => {
+    const h = new Headers(headers());
+    for (const k of ["X-Bird-Token", "X-Bird-Endpoint", "X-Bird-Model"]) h.delete(k);
+    return h;
+  };
   sheet("session-panel.css");
   chip = h("button", { id: "btn-session", class: "btn btn-chip sp-chip", type: "button", hidden: true, "aria-haspopup": "true", "aria-expanded": "false", "aria-controls": "session-panel",
     onclick: () => (ui.open ? close({ byPerson: true }) : open()) },
@@ -512,7 +510,7 @@ export function mountSessionPanel({ headers } = {}) {
 
   document.addEventListener("bird:project-environment", () => {
     if (!offered() || state.view !== "chat" || !D.projectOf({ repo: state.conv?.repo })) return;
-    ui.repo = snapshotKey(state.conv, state.conv.repo);
+    ui.repo = projectKey(state.conv, state.conv.repo);
     open();
     ui.sheetOpen = {environment:true};
     store.set(OPEN_KEY, JSON.stringify({ ...folded(), environment: true }));
@@ -529,7 +527,6 @@ export function mountSessionPanel({ headers } = {}) {
   });
   document.addEventListener("bird:turn", () => soon(60));
   document.addEventListener("keydown", onKey);
-  // a drawer (not the rail, not the modal sheet) closes on a click outside it
   document.addEventListener("pointerdown", (e) => {
     if (ui.open && mode() === "drawer" && !panel.contains(e.target) && !chip.contains(e.target)) close({ quiet: true });
   });
@@ -545,8 +542,14 @@ export function mountSessionPanel({ headers } = {}) {
     soon();
   };
   if (conv) new MutationObserver(changed).observe(conv, { childList: true });
+  conv?.addEventListener("change", e => {
+    if (ui.open && e.target.matches(".deck-versions")) draw();
+  });
   new MutationObserver(changed).observe(document.documentElement, { attributes: true, attributeFilter: ["class", "lang"] });
-  // the sidebar opened or closed, the window resized: the room for three columns changed
+  const modelChanged = () => { if (ui.snapFor !== snapshotKey(state.conv, project())) draw(); };
+  prefsListeners.add(modelChanged);
+  if ($("md-slot")) new MutationObserver(modelChanged).observe($("md-slot"),
+    { subtree:true, attributes:true, attributeFilter:["data-model", "data-mode"] });
   const main = document.querySelector(".app > .main");
   if (main && typeof ResizeObserver === "function") new ResizeObserver(() => ui.open && panel.dataset.mode !== mode() && changed()).observe(main);
   const top = $("top-title");

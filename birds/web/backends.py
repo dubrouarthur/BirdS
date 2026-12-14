@@ -4395,7 +4395,8 @@ class HarnessBackend:
 
                 translation = None
                 if (not (studio or api or pure_ocr or request.images or edit_image or request.canvas)
-                        and (new_names or old_names or request.made) and self.model_key in ("bird-35b-fast", "bird-35b")
+                        and (new_names or old_names or request.made)
+                        and self.model_key in ("bird-35b-fast", "bird-35b", "bird-35b-factory")
                         and agentfirst.enabled(cfg)):
                     translation = translate_turn.plan(agent, words, new_names, old_names, request.made)
                 scan_pages: list[dict] = []
@@ -4768,7 +4769,9 @@ class HarnessBackend:
             tin, tout = report.get("prompt_tokens") or 0, report.get("completion_tokens") or 0
             cached = int(report.get("cached_tokens") or 0)
             exact = report.get("tokens_exact", True)
-            side_usage = [studio.pick["usage"]] if studio is not None and isinstance(studio.pick.get("usage"), dict) else []
+            side_usage = [source.pick["usage"] for source in (studio, conn)
+                          if source is not None and isinstance(getattr(source, "pick", None), dict)
+                          and isinstance(source.pick.get("usage"), dict)]
             side_usage += compact_usage  # the facts of the dropped turns (birds/harness/compaction.py)
             readings = [_auxiliary_usage(u) for u in image_usage]
             for u in readings + [_auxiliary_usage(u) for u in side_usage]:

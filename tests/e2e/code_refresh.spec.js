@@ -107,6 +107,112 @@ async function exercise(page, title, preview, mobile, tag) {
   await check(title);
 }
 
+// Hold a real chat stream between file events and interact with the sandbox through the coding veil.
+async function previewSignal(browser, mobile) {
+  const lang = mobile ? "en" : "fr";
+  const page = await browser.newPage({ viewport:{width:mobile ? 360 : 1280, height:800}, locale:lang,
+    isMobile:mobile, hasTouch:mobile, colorScheme:mobile ? "dark" : "light" });
+  page.setDefaultTimeout(10000);
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  await page.route("**/*", route => new URL(route.request().url()).origin === new URL(url).origin ?
+    route.continue() : route.abort());
+  await page.addInitScript(lang => {
+    if (window !== window.top) return;
+    localStorage.setItem("bird.prefs", JSON.stringify({lang, welcomed:true}));
+    const fetch = window.fetch;
+    window.fetch = async (input, init) => {
+      if (input === "/api/code/project/state") return Response.json({}, {status:503});
+      if (input !== "/api/chat") return fetch(input, init);
+      return new Response(new ReadableStream({start(controller) {
+        init.signal.addEventListener("abort", () => controller.error(init.signal.reason));
+        window.sendPreview = event => controller.enqueue(new TextEncoder().encode("data: "+JSON.stringify(event)+"\n\n"));
+      }}), {headers:{"Content-Type":"text/event-stream"}});
+    };
+  }, lang);
+  await page.goto(url);
+  await page.locator("#starters .starter").first().waitFor();
+  const project = {id:"cp_"+"2".repeat(32),head:"b".repeat(40),branch:"main",name:"Studio"};
+  const doc = site(1,lang);
+  const entry = doc.code.files[0];
+  entry.text = doc.code.text = entry.text.replace("</main>",
+    '<p><button>+1</button> <output>0</output></p><script>document.querySelector("button").onclick=()=>document.querySelector("output").value++</script></main>');
+  doc.code.files[2].text += "body{min-height:1800px}";
+  const event = { type:"canvas", phase:"stream", aid, kind:"code", open:true, project, doc };
+  const send = (...events) => page.evaluate(events => events.forEach(window.sendPreview), events);
+  const signal = page.locator("#cv-pane-preview .cv-coding");
+  const begin = async (prompt, draft) => {
+    if (mobile && await page.locator("#canvas").isVisible()) await page.locator('#canvas [data-k="close"]').tap();
+    await page.evaluate(() => { delete window.sendPreview; });
+    await page.fill("#composer-input", prompt);
+    await page.keyboard.press("Control+Enter");
+    await page.waitForFunction(() => !!window.sendPreview);
+    await send(draft);
+    if (mobile) await page.locator(".turn-bird").last().locator(".cv-card-open").tap();
+    await signal.waitFor();
+  };
+  const finished = async () => {
+    await page.waitForSelector("#btn-send:not([hidden])", {state:"attached"});
+    assert.equal(await signal.count(), 0);
+    assert.equal(await page.locator("#canvas .cv-status.is-writing").count(), 0);
+    assert.equal(await versionCount(page), 1);
+  };
+  await begin("Create a site",event);
+  const frame = await displayed(page);
+  assert.equal(await signal.innerText(), mobile ? "Bird is coding…" : "Bird code…");
+  const motion = () => signal.evaluate(el => getComputedStyle(el,"::before").animationName);
+  assert.equal(await motion(), "cv-sweep");
+  if (shots) {
+    await page.waitForFunction(() => getComputedStyle(document.querySelector("#canvas .cv-frame")).opacity === "1");
+    await signal.evaluate(el => {
+      const sweep = el.getAnimations({subtree:true}).find(a => a.animationName === "cv-sweep");
+      sweep.pause();
+      sweep.currentTime = 1800;
+    });
+    await page.screenshot({path:path.join(shots,lang+"-coding.png")});
+  }
+  await page.emulateMedia({reducedMotion:"reduce"});
+  assert.equal(await motion(), "none");
+  const button = frame.locator("button");
+  if (mobile) await button.tap(); else await button.click();
+  assert.equal(await frame.locator("output").textContent(),"1");
+  if (!mobile) {
+    await button.hover();
+    await page.mouse.wheel(0,200);
+    await page.frames().find(f => f.url().endsWith("/canvas/frame")).waitForFunction(() => scrollY > 0);
+  }
+  await send({...event, phase:"final"}, {type:"answer", content:"OK", canvas:{aid,version:1}}, {type:"final"});
+  await finished();
+  assert.equal(await frame.locator("output").textContent(), "1", "same frame survives final");
+  const draft = {...event, base:1, doc:{...doc,code:{...doc.code,open:"index.html",files:[entry]}}};
+  await begin("Edit it",draft);
+  await displayed(page);
+  for (const tab of ["code","project","preview"]) {
+    await page.locator("#cv-tab-"+tab).click();
+    assert.equal(await signal.count(), tab === "preview" ? 1 : 0);
+  }
+  await displayed(page);
+  if (shots) await page.screenshot({path:path.join(shots,lang+"-editing.png")});
+  await send({type:"error",code:"internal"},{type:"final"});
+  await finished();
+  if (!mobile) {
+    await begin("Try again",draft);
+    await page.locator("#btn-stop").click();
+    await finished();
+  } else {
+    await begin("Try again",draft);
+    await page.locator('#canvas [data-k="close"]').tap();
+    await page.locator("#btn-stop").tap();
+    await page.waitForSelector("#btn-send:not([hidden])");
+    await page.locator(".cv-card-open").first().tap();
+    await displayed(page);
+    await finished();
+  }
+  assert.deepEqual(errors,[]);
+  await page.close();
+  console.log(lang,"coding indicator, interaction and cleanup OK");
+}
+
 async function run(browser, width, lang, colorScheme) {
   const mobile = width < 600;
   const page = await browser.newPage({ viewport: { width, height: 800 }, locale: lang, colorScheme, isMobile: mobile, hasTouch: mobile });
@@ -301,6 +407,8 @@ async function run(browser, width, lang, colorScheme) {
 (async () => {
   const browser = await chromium.launch();
   try {
+    await previewSignal(browser, false);
+    await previewSignal(browser, true);
     await run(browser, 360, "en", "dark");
     await run(browser, 1280, "fr", "light");
   } finally { await browser.close(); }

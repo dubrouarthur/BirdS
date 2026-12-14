@@ -220,19 +220,34 @@ def test_missing_or_invalid_ocr_usage_never_masquerades_as_a_counted_total(monke
     assert meter.has_receipt and not meter.counts and meter.images == 0
 
 
-def test_late_partial_suggestion_usage_revokes_the_first_receipt(monkeypatch):
-    from birds.harness import nextsteps
+@pytest.mark.parametrize("suggestions", [{}, {"prompt_tokens": 13}, {"prompt_tokens": 13, "completion_tokens": 9}])
+def test_suggestions_preserve_measured_vision_usage_and_never_repeat_it(monkeypatch, suggestions):
+    from birds.harness import nextsteps, router
 
+    # Do not include process-wide structured-output discovery probes in the user's calls.
+    monkeypatch.setattr(router, "structured_kind", lambda *args, **kwargs: None)
     monkeypatch.setattr(nextsteps, "wanted", lambda *_: True)
-    monkeypatch.setattr(HarnessBackend, "_suggest", lambda *args, **kwargs: {"usage": {}, "seconds": 0.1})
-    _, _, events = run_multimodal(monkeypatch, text="Analyse cette facture.", edit=False, auto=True)
+    monkeypatch.setattr(HarnessBackend, "_suggest", lambda *args, **kwargs: {"usage": suggestions, "seconds": 0.1})
+    _, calls, events = run_multimodal(monkeypatch, text="Analyse cette facture.", edit=False, auto=True)
     first, last = [e for e in events if e["type"] == "usage"]
-    assert first["tokens_kind"] == "counted" and last["tokens_kind"] == "estimated"
+    measured = "completion_tokens" in suggestions
+    assert first["tokens_kind"] == "counted" and last["tokens_kind"] == ("counted" if measured else "estimated")
+    assert (first["prompt_tokens"], first["completion_tokens"]) == (23 * len(calls), 4 * len(calls))
     meter = ChatMeter("synthetic", "bird35")
     meter.observe(first)
-    assert meter.counts
     meter.observe(last)
-    assert not meter.counts
+    rows = []
+    meter.finish(lambda _, p: rows.append(p["p"]) or {"ok": True, "recorded": True}, True)
+    assert len(rows) == (1 if measured else 2)
+    primary = rows[0]
+    assert primary["prompt_tokens"] == first["prompt_tokens"] + (13 if measured else 0)
+    assert primary["completion_tokens"] == first["completion_tokens"] + (9 if measured else 0)
+    assert "images" not in primary  # The uploaded invoice is input, never a generated image.
+    if not measured:
+        # A separate incomplete receipt carries no estimates and no copy of the input.
+        partial = rows[1]
+        assert partial.keys() == {"uid", "ref", "model_id", "started_at"}
+        assert partial["ref"] != primary["ref"] and partial["model_id"] == primary["model_id"]
 
 
 def test_configured_generation_and_edit_tariffs_follow_each_validated_output():

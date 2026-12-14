@@ -300,7 +300,7 @@ def propose(llm, tok, turns: list[list[dict]], *, first: int = 1, lang: str = "f
         return {"facts": [], "source": "none", "reason": e.kind}
     except Exception as e:  # noqa: BLE001 - the extractive note stands in, never an error for the turn
         return {"facts": [], "source": "none", "reason": type(e).__name__}
-    usage = {x: out.get(x) for x in ("prompt_tokens", "completion_tokens", "seconds") if x in out}
+    usage = {x: out[x] for x in ("prompt_tokens", "completion_tokens", "cached_tokens", "seconds") if x in out}
     obj = parse(out.get("text") or "", "" if kind else PREFIX)
     if not isinstance(obj, dict):
         return {"facts": [], "source": "none", "reason": "invalid", "usage": usage}

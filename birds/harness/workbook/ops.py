@@ -1071,17 +1071,18 @@ def shift_formula(formula: str, home: str, target: str, axis: str, at: int, coun
     return "".join(out)
 
 
-def _chart_refs(wb, sheet):
-    """Only direct links to this sheet. A dashboard can live on a different sheet from its data."""
+def _chart_refs(state, sheet, *, rename=False):
+    """Shift direct addresses only. A scoped name follows a rename but its definition already shifts."""
     seen = set()
-    for home, _, ref, _ in chartcache.sources(wb):
+    for home, _, ref, _ in chartcache.sources(state.wb):
         source, address = split_sheet(ref.f)
         if (source or home).lower() != sheet.lower() or id(ref) in seen:
             continue
         try:
-            parse_area(address)
+            chartcache.direct_area(ref.f, home)
         except RefError:
-            continue
+            if not rename or not source or chartcache.named_definition(state.book, ref.f) is None:
+                continue
         seen.add(id(ref))
         yield ref, source, address
 
@@ -1205,15 +1206,12 @@ def _shift_everything(state: State, sheet: str, axis: str, at: int, count: int) 
         from openpyxl.worksheet.cell_range import MultiCellRange as MCR
 
         dv.sqref = MCR(" ".join(r for r in rngs if r) or "A1")
-    for ref, _, address in _chart_refs(state.wb, sheet):
+    for ref, _, address in _chart_refs(state, sheet):
         shifted = _shift_ref(address, axis, at, count)
         if shifted is None:
             # Nothing remains to refresh on export. Don't keep displaying deleted data.
             ref.f = "#REF!"
-            if hasattr(ref, "numCache"):
-                ref.numCache = None
-            else:
-                ref.strCache = None
+            chartcache.clear_cache(ref)
         elif shifted != address:
             ref.f = ref.f[: -len(address)] + shifted
     if ws.freeze_panes:
@@ -1564,7 +1562,7 @@ def op_rename_sheet(state, op, touched):
         sh, ref = split_sheet(dn.attr_text or "")
         if sh and sh.lower() == old.lower():
             dn.attr_text = f"{quote_sheet(new)}!{ref}"
-    for link, source, address in _chart_refs(state.wb, old):
+    for link, source, address in _chart_refs(state, old, rename=True):
         if source:
             link.f = f"{quote_sheet(new)}!{address}"
     ws = state.wb[old]

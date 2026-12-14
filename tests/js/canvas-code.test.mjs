@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import * as cc from "../../birds/web/static/canvas-code.js";
-import { onAnswer, onEvent } from "../../birds/web/static/canvas.js";
+import { finishCode, onAnswer, onEvent } from "../../birds/web/static/canvas.js";
 
 const page = {
   kind: "code",
@@ -44,6 +44,29 @@ test("project: an incomplete draft never replaces the saved preview after an ans
   assert.equal(a.draft, null);
   assert.equal(a.versions.length, 1);
   assert.equal(a.versions[0].doc, page);
+});
+
+test("code: stopping a stream only clears its own temporary preview, including on an unbound page", () => {
+  const { a, c, stream } = linkedCanvas();
+  const first = {}, next = {};
+  onEvent(c, first, { ...stream, project: null });
+  onEvent(c, next, { ...stream, project: null, doc: structuredClone(page) });
+  finishCode(c, first);
+  assert.ok(a.draft);
+  finishCode(c, next);
+  assert.equal(a.draft, null);
+  assert.equal(next.canvasLive, null);
+  assert.equal(a.versions[0].doc, page);
+  const other = { ...stream, aid: "a2", base: null };
+  onEvent(c, next, stream);
+  onEvent(c, next, other);
+  assert.equal(a.draft, null);
+  assert.ok(c.canvas.list.a2.draft);
+  c.canvas.active = "a2";
+  finishCode(c, next);
+  assert.equal(c.canvas.list.a2, undefined);
+  assert.equal(c.canvas.active, null);
+  assert.equal(a.versions.length, 1);
 });
 
 test("project: an obsolete stream cannot replace newer edits or attach another project's files", () => {

@@ -1,4 +1,3 @@
-// Catalogue, consent and request routing. The server validates every selection again.
 export const DEFAULT_MODEL = "bird-s-4b";
 const FACTORY = "bird-35b-factory";
 const bird35 = id => id === FACTORY || id === "bird-35b";
@@ -12,7 +11,6 @@ const EXPLICIT = new Map([
 ]);
 const extension = id => typeof id === "string" && /^ext-[a-z0-9-]{1,36}$/.test(id);
 export const explicitModel = id => EXPLICIT.has(id) || extension(id);
-// Legacy catalogues sometimes put transport metadata in the model's display copy.
 const provider = /(?:\s+via\s+)?\b(?:Hugging\s*Face(?:\s+Inference Providers?)?|OVH(?:cloud)?(?:\s+AI Endpoints)?|Inference Providers?)\b/i;
 const cleanName = name => name.replace(provider, "").trim();
 export function shortName(name) {
@@ -75,8 +73,7 @@ function routes(health) {
     && (!m.id.startsWith("ext-") || (extension(m.id) && validLabel(m.label))));
 }
 
-/** Older registries can list both routes. Display only the server's preferred available route,
- * keeping its actual id, capability, intensity and energy data together. */
+// Collapse old duplicate routes without mixing capabilities.
 export function publicModels(health) {
   const list = routes(health);
   const birds = list.filter(m => bird35(m.id));
@@ -159,10 +156,15 @@ export const acceptsImages = (chosen, health, mode) => {
   return !c || c.images !== null;
 };
 
-export const offersThinking = (chosen, health, mode) => {
-  const c = capsOf(chosen, health, mode);
-  return !c || c.thinking;
-};
+// Checks and reviews remain configurable even without native reasoning.
+export function reasoningControl(chosen, health, mode) {
+  const id = effectiveModel(chosen, health, mode);
+  const caps = hostedModels(health).find(m => m.id === id)?.caps;
+  if (!caps || caps.thinking) return "model";
+  return mode === "server" && !health?.bird_local && caps.tools && (id === FACTORY || explicitModel(id)) ? "agent" : null;
+}
+
+export const offersThinking = (...args) => reasoningControl(...args) === "model";
 
 export const pickerShown = (health, mode) =>
   (mode === "server" && (!!cloudUsage(health) || health?.monthly_tracking === true ||

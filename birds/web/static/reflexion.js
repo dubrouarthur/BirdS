@@ -4,12 +4,10 @@ import { STRINGS } from "./i18n.js";
 import { BIRDS, CHOICES, LEVELS, availableChoices, flightFacts, flightMetaKeys, flightShown, flightTagKeys, isLimited, normalizeChoice, offReason } from "./reflexion-data.js";
 import { REFLEXION_STRINGS } from "./reflexion-i18n.js";
 
-// the models' capabilities come with the selector's data, loaded after the first screen (the pill shows until then)
 let modelData = null;
 
 for (const [lang, strings] of Object.entries(REFLEXION_STRINGS)) Object.assign(STRINGS[lang], strings);
 
-/** An inline SVG of one bird (a constant drawing of reflexion-data.js). */
 export function birdIcon(key, cls = "") {
   const wrap = document.createElement("span");
   wrap.innerHTML = `<svg class="rf-bird ${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${BIRDS[key] || BIRDS.auto}</svg>`;
@@ -20,6 +18,7 @@ const nameOf = (key) => t(`rf.level.${key}`);
 // ------------------------------------------------------------------ the picker
 
 let picker = null; // {button, menu, scrim, onPick}
+export const agentSettingLabel = () => picker?.agent;
 
 function close(focusButton = true) {
   if (!picker || picker.menu.hidden) return;
@@ -35,13 +34,13 @@ function outside(e) {
 }
 
 function open(byKeyboard = true) {
+  updatePicker();
+  if (picker.button.hidden) return;
   renderMenu();
-  // The limit is already explained inside this popover.
   for (const el of [...(document.getElementById("toasts")?.children || [])])
     if ([t("rf.local.adapted"), t("rf.plan.adapted")].includes(el.dataset?.text)) el.remove();
   const phone = window.matchMedia("(max-width: 640px)").matches;
   const box = picker.button.getBoundingClientRect();
-  // fixed, never absolute: the dock scrolls and would clip a popover (the photo menu's lesson); a phone gets a sheet
   picker.menu.style.insetInlineStart = phone ? "" : `${Math.max(12, Math.min(box.left, window.innerWidth - 352))}px`;
   picker.menu.style.insetBlockEnd = phone ? "" : `${Math.max(12, window.innerHeight - box.top + 8)}px`;
   picker.menu.hidden = false;
@@ -94,13 +93,13 @@ function renderMenu() {
     thumb.classList.remove("rf-held");
   };
   for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) range.addEventListener(name, release);
-  picker.ui = {range,title,hint,model,summary,note,stops,thumb};
-  picker.menu.replaceChildren(h("span",{id:"rf-menu-title",class:"sr-only",text:t("rf.menu")}),
+  const heading = h("span",{id:"rf-menu-title",class:"sr-only"});
+  picker.ui = {range,title,hint,model,summary,note,stops,thumb,heading};
+  picker.menu.replaceChildren(heading,
     h("div",{class:"rf-heading"},title,model),hint,h("div",{class:"rf-track"},stops,thumb,range),summary,note);
   syncMenu();
 }
 
-// The scale contains only the levels the current model supports, including sparse local lists.
 const choices = () => availableChoices(state.reflexionLimits);
 
 function syncMenu() {
@@ -110,21 +109,22 @@ function syncMenu() {
   const i = Math.max(0,levels.indexOf(state.reflexion)), key = levels[i];
   const label = key === "auto" ? nameOf(key) : t("rf.level."+key+".label");
   const hint = key === "auto" ? t("rf.slider.auto") : t("rf.level."+key+".hint");
-  const effort = modelData?.capsOf(state.prefs.hostedModel || modelData.DEFAULT_MODEL,state.health,activeMode())?.effortLevels?.[key];
+  const effort = !picker.agent && modelData?.capsOf(state.prefs.hostedModel || modelData.DEFAULT_MODEL,state.health,activeMode())?.effortLevels?.[key];
   const lim = state.reflexionLimits;
   const why = isLimited(lim) && offReason(lim,LEVELS.find(k=>!levels.includes(k)));
   ui.note.hidden = !why;
   ui.note.textContent = !why ? "" : lim.plan
     ? t("rf.plan.limit", { name: t(`rf.level.${lim.levels.at(-1)}.label`) })
     : t("rf.local.adapted")+" · "+t(why.key,why.vars);
-  ui.summary.textContent = effort && effort !== "off" ? hint+" · "+t("rf.effort."+effort) : hint;
   ui.title.textContent = label;
-  ui.model.textContent = document.getElementById("md-button")?.querySelector(".md-pill-name")?.textContent || modelLabel();
+  ui.model.textContent = picker.agent || document.getElementById("md-button")?.querySelector(".md-pill-name")?.textContent || modelLabel();
   const brief = {
     fr: ["Bird choisit selon votre demande", "Une réponse directe", "E-mails et résumés", "Calculs, comparaisons et code", "Analyse et relecture", "Recherche et tâches longues"],
     en: ["Bird chooses for each request", "A direct answer", "Emails and summaries", "Calculations, comparisons and code", "Analysis and review", "Research and longer tasks"],
   };
   ui.hint.textContent = (brief[state.prefs.lang] || brief.en)[CHOICES.indexOf(key)];
+  ui.heading.textContent = picker.agent || t("rf.menu");
+  ui.summary.textContent = picker.agent ? ui.hint.textContent : effort && effort !== "off" ? hint+" · "+t("rf.effort."+effort) : hint;
   if (ui.scale !== levels.join()) {
     ui.scale = levels.join();
     ui.range.max = String(levels.length-1);
@@ -154,7 +154,6 @@ function onKey(e) {
   }
 }
 
-/** Wires the picker into the composer row (``slot``); ``onPick(choice)`` stores the choice and redraws. */
 export function mountPicker(slot, onPick) {
   const button = h("button", {
     id: "rf-button",
@@ -183,23 +182,22 @@ export function mountPicker(slot, onPick) {
   updatePicker();
 }
 
-/** The pill shows the bird chosen (its drawing and its name, « Auto » for Bird's own choice). */
 export function updatePicker() {
   if (!picker) return;
-  // a model that cannot reason gets no Mode Réflexion pill (/api/health capabilities; unknown: shown, as before)
   if (!modelData) {
-    // the effort tags of an open menu need the models too: synced once they are here
     import("./model-picker-data.js").then((m) => { modelData = m; updatePicker(); if (picker?.ui) syncMenu(); }, () => {});
   } else {
-    picker.button.hidden = !modelData.offersThinking(state.prefs.hostedModel || modelData.DEFAULT_MODEL, state.health, activeMode());
+    const control = modelData.reasoningControl(state.prefs.hostedModel || modelData.DEFAULT_MODEL, state.health, activeMode());
+    picker.agent = control === "agent" && (state.prefs.lang === "fr" ? "Réglage de l’agent" : "Agent setting");
+    picker.button.hidden = !control;
     if (picker.button.hidden) return close(false);
   }
   const key = normalizeChoice(state.reflexion);
-  // the level in words (« Précis »), the bird only in the tooltip (N2)
   const name = key === "auto" ? t("rf.level.auto") : t(`rf.level.${key}.label`);
   picker.button.dataset.level = key;
-  picker.button.setAttribute("aria-label", t("rf.button", { name }));
-  picker.button.title = key === "auto" ? t("rf.level.auto.hint") : `${nameOf(key)} · ${t(`rf.level.${key}.hint`)}`;
+  const label = picker.agent && picker.agent+" · "+name;
+  picker.button.setAttribute("aria-label", label || t("rf.button", { name }));
+  picker.button.title = label || (key === "auto" ? t("rf.level.auto.hint") : `${nameOf(key)} · ${t(`rf.level.${key}.hint`)}`);
   // the children are rebuilt only when the bird or the language changes: a redraw between pointerdown and pointerup
   // would remove the pressed drawing and the browser would drop the click
   const sig = `${key}|${state.prefs.lang}`;
@@ -211,8 +209,6 @@ export function updatePicker() {
     h("span", { class: "rf-pill-caret", "aria-hidden": "true" }, icon("chevron")),
     );
   }
-  // an open menu is redrawn only when its language changed: the composer redraws often, and a menu rebuilt under
-  // the pointer or the focus would lose the click and the arrow keys
   if (!picker.menu.hidden) picker.lang !== state.prefs.lang ? renderMenu() : syncMenu();
 }
 

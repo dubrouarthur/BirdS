@@ -625,7 +625,13 @@ def with_model(llm, tok, text: str, *, available: list[str], current: dict | Non
             raise ValueError("a refine without instructions")  # cut off: never an agent emptied
         if new and not str(raw.get("instructions") or "").strip() and len(raw.get("rules") or []) < MIN_RULES:
             raise ValueError("a new agent with too few rules")  # the script's draft rather than a one-line agent
-        meta["usage"] = {k: out.get(k) for k in ("prompt_tokens", "completion_tokens", "seconds") if k in out}
+        # Refinement can make two calls. Never turn a missing counter into a measured zero.
+        usage = {k: out[k] for k in ("prompt_tokens", "completion_tokens", "cached_tokens", "seconds") if k in out}
+        if attempt:
+            previous = meta["usage"]
+            usage = {k: previous[k] + v for k, v in usage.items()
+                     if type(v) is int and v >= 0 and type(previous.get(k)) is int and previous[k] >= 0}
+        meta["usage"] = usage
         agent = finish(raw, available=available, current=current, lang=lang)
         if new or changes(cur, agent):
             meta["seconds"] = round(time.monotonic() - t0, 3)
@@ -637,7 +643,7 @@ class DraftFlagged(Exception):
     """The whole request was orders to the assistant: nothing to draft from (422 « draft_flagged »)."""
 
 
-def draft(backend, description: str, *, current: dict | None, lang: str, available: list[str]) -> dict:
+def draft(backend, description: str, *, current: dict | None, lang: str, available: list[str], record=None) -> dict:
     """The endpoint's work: {agent, source, flagged, changed}. The model when the backend has one, else the script.
     A new agent falls back to the script when the model fails; a refine never does (``DraftFailed``: the agent
     stays), and a refine that changes nothing says so (``DraftUnchanged``)."""
@@ -649,13 +655,16 @@ def draft(backend, description: str, *, current: dict | None, lang: str, availab
     if llm is not None and tok is not None:
         try:
             agent, meta = with_model(llm, tok, text, available=available, current=current, lang=lang)
-            return {"agent": agent, "source": "model", "flagged": flagged, "seconds": meta.get("seconds"),
-                    **({"changed": changes(current, agent)} if refine else {})}  # fmt: skip
         except DraftUnchanged:
             raise
         except Exception as e:  # noqa: BLE001 - endpoint down, invalid JSON, cut off
             if refine:
                 raise DraftFailed() from e
+        else:
+            if record is not None:
+                record(meta["usage"])
+            return {"agent": agent, "source": "model", "flagged": flagged, "seconds": meta.get("seconds"),
+                    **({"changed": changes(current, agent)} if refine else {})}  # fmt: skip
     agent = scripted(text, available=available, current=current, lang=lang)
     return {"agent": agent, "source": "script", "flagged": flagged,
             **({"changed": changes(current, agent)} if refine else {})}  # fmt: skip

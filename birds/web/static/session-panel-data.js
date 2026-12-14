@@ -291,7 +291,10 @@ function environmentBlock(env, page) {
   if (env.mode === "local") rows.push({ kind: "note", text: tr(L, "env.mode.local") });
   if (env.fallback) rows.push({ kind: "warn", text: tr(L, "env.fallback") });
   if (state === "not_configured") rows.push({ kind: "warn", text: tr(L, "env.not_configured") });
-  if (state === "unavailable") rows.push({ kind: "warn", text: tr(L, env.issue && env.issue !== "not_ready" ? "env.incompatible" : "env.unavailable"), retry: true });
+  if (state === "unavailable") {
+    const model = env.issue === "model";
+    rows.push({ kind: "warn", text: tr(L, model ? "env.model" : env.issue && env.issue !== "not_ready" ? "env.incompatible" : "env.unavailable"), retry: !model });
+  }
   if (p) rows.push({ kind: "pair", icon: p.github ? "github" : "folder", label: tr(L, "env.project"), value: str(p.github || p.name, 140) });
   if (p?.branch)
     rows.push({ kind: "pair", icon: "branch", label: tr(L, "env.branch"), value: str(p.branch, 100), mono: true,
@@ -336,7 +339,8 @@ function outputsBlock(page) {
   if (!all.length) return null;
   const rows = all.map((o) => {
     const name = o.name || tr(L, `out.kind.${o.kind}`);
-    const meta = [o.version > 1 || o.type === "canvas" ? tr(L, "out.version", { n: o.version || 1 }) : "", fmtAgo(o.at, page.now, L),
+    const version = o.selected ? o.selected + "/" + o.version : o.version;
+    const meta = [o.version > 1 || o.type === "canvas" ? tr(L, "out.version", { n: version || 1 }) : "", fmtAgo(o.at, page.now, L),
       o.type !== "file" ? tr(L, "out.device") : ""].filter(Boolean).join(" · "); // prettier-ignore
     return { ...o, name, label: tr(L, `out.kind.${o.kind}`), meta, goto: tr(L, "out.goto", { name }) };
   });

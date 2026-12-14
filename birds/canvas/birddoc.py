@@ -45,7 +45,7 @@ from docx.oxml.ns import qn
 from docx.shared import Cm, Emu, Pt, RGBColor
 
 __all__ = ["Doc", "DocError", "THEMES", "KINDS"]
-WORD_LAYOUT = 3  # doccode pins old scripts to their original pagination and table geometry.
+WORD_LAYOUT = 4  # doccode pins old scripts to their original pagination and table geometry.
 
 # ---------------------------------------------------------------- design tokens
 # the palettes of birddeck.THEMES (tests/test_birddoc.py checks they are equal): one Bird look, decks and documents
@@ -314,6 +314,31 @@ def _header_row(row) -> None:
     trPr = row._tr.get_or_add_trPr()
     e = OxmlElement("w:tblHeader")
     trPr.append(e)
+
+
+def _keep_row(row) -> None:
+    for cell in row.cells:
+        for paragraph in cell.paragraphs:
+            paragraph.paragraph_format.keep_with_next = True
+
+
+def _compact_row(row, width_cm: float) -> bool:
+    # Keep short boxes intact, but let long prose flow. Otherwise Writer can
+    # push a multi-page row to a fresh page, leaving only its source behind.
+    # Allow roughly four body characters per cm and at most a third of a page.
+    wrap = max(1, int(width_cm * 4))
+    return all(sum(max(1, (len(line) + wrap - 1) // wrap) for line in cell.text.splitlines()) <= 12
+               for cell in row.cells)
+
+
+def _list_links(count: int, cite: str) -> set[int]:
+    """Keep the first and last pairs together without chaining the entire list."""
+    if WORD_LAYOUT < 4:
+        return set()
+    links = {0, count - 2} if count > 1 else set()
+    if cite:
+        links.add(count - 1)
+    return links
 
 
 def _table_flow(table, count: int, total: bool, has_note: bool) -> None:
@@ -741,12 +766,18 @@ class Doc:
             r.font.size = Pt(SIZE["meta"])
             r.font.color.rgb = _rgb(self.c["muted"])
 
-    def _source_line(self, text: str, align=WD_ALIGN_PARAGRAPH.LEFT) -> None:
+    def _source_line(self, text: str, align=WD_ALIGN_PARAGRAPH.LEFT, *, above=False) -> None:
         if not text:
             return
         p = self.doc.add_paragraph()
+        if WORD_LAYOUT >= 4:
+            p.paragraph_format.keep_together = True
         p.alignment = align
-        p.paragraph_format.space_before, p.paragraph_format.space_after = Pt(2), Pt(10)
+        if above:
+            p.paragraph_format.keep_with_next = True
+            p.paragraph_format.space_before, p.paragraph_format.space_after = Pt(6), Pt(2)
+        else:
+            p.paragraph_format.space_before, p.paragraph_format.space_after = Pt(2), Pt(10)
         r = p.add_run(f"{self.w['source']} : {text}")
         r.font.size, r.italic = Pt(SIZE["meta"]), True
         r.font.color.rgb = _rgb(self.c["muted"])
@@ -996,6 +1027,9 @@ class Doc:
                            not all(str(v or "").strip() for v in x) for x in rows):
             self.problems.append(f"{where}: use (date, event) pairs, each with a date and a description")
             return
+        above = WORD_LAYOUT >= 4 and len(rows) == 1
+        if above:
+            self._source_line(self._cite(where, source), above=True)
         t = self.doc.add_table(rows=len(rows), cols=2)
         t.alignment = WD_TABLE_ALIGNMENT.CENTER
         _cell_margins(t, 100, 100, 80, 80)
@@ -1004,14 +1038,18 @@ class Doc:
         date_w = max(2.5, min(5.2, max(len(str(a)) for a, _ in rows) * 0.26 + 0.6))
         _widths(t, [date_w, self.text_w - date_w])
         for row, (date, event) in zip(t.rows, rows, strict=True):
-            _no_split(row)
             self._check(where, "date", date)
             self._check(where, "event", event)
             left, right = (c.paragraphs[0] for c in row.cells)
             left.paragraph_format.space_after = right.paragraph_format.space_after = Pt(0)
             self._runs(left, date, SIZE["body"], self.c["accent"], bold=True)
             self._runs(right, event)
-        self._source_line(self._cite(where, source))
+            if WORD_LAYOUT < 4 or _compact_row(row, self.text_w - date_w):
+                _no_split(row)
+        cite = "" if above else self._cite(where, source)
+        for i in _list_links(len(rows), cite):
+            _keep_row(t.rows[i])
+        self._source_line(cite)
         self._block("timeline", text=" ".join(f"{date} {event}" for date, event in rows))
 
     def bullets(self, items: list, numbered: bool = False, source=None) -> None:
@@ -1021,11 +1059,12 @@ class Doc:
         if not 1 <= len(items) <= MAX["items"]:
             self.problems.append(f"{where}: use 1 to {MAX['items']} items per list; split longer lists into sections")
             return
-        texts = []
+        texts, paragraphs = [], []
         for it in items:
             label, text = (it[0], it[1]) if isinstance(it, (list, tuple)) and len(it) >= 2 else ("", it)
             self._check(where, "item", f"{label} {text}")
             p = self._p("List Number" if numbered else "List Bullet")
+            paragraphs.append(p)
             if label:
                 self._runs(p, str(label), bold=True)
                 self._runs(p, " — " + str(text))
@@ -1035,7 +1074,10 @@ class Doc:
         seen = [t.lower() for t in texts]
         if len(set(seen)) < len(seen):
             self.problems.append(f"{where}: the same item twice")
-        self._source_line(self._cite(where, source))
+        cite = self._cite(where, source)
+        for i in _list_links(len(items), cite):
+            paragraphs[i].paragraph_format.keep_with_next = True
+        self._source_line(cite)
         self._block("bullets", items=texts, words=_written_words(texts))
 
     def callout(self, text: str, kind: str = "key", title: str = "", source=None) -> None:
@@ -1058,6 +1100,8 @@ class Doc:
             p = cell.add_paragraph()
         self._runs(p, text)
         self._attribution(p, where, f"{title} {text}", source)
+        if WORD_LAYOUT >= 4 and _compact_row(t.rows[0], self.text_w):
+            _no_split(t.rows[0])
         self._p().paragraph_format.space_after = Pt(2)
         self._block("callout", text=f"{title} {text}".strip(), style=kind)
 
@@ -1072,11 +1116,18 @@ class Doc:
         p.paragraph_format.space_before, p.paragraph_format.space_after = Pt(8), Pt(2)
         self._runs(p, f"« {text} »" if self.lang == "fr" else f"“{text}”", SIZE["body"] + 1.5, self.c["head"],
                    italic=True)  # fmt: skip
+        cite = self._cite(where, source)
+        if WORD_LAYOUT >= 4 and (author or cite):
+            p.paragraph_format.keep_with_next = True
         if author:
             a = self._p()
+            if WORD_LAYOUT >= 4:
+                a.paragraph_format.keep_together = True
+                if cite:
+                    a.paragraph_format.keep_with_next = True
             a.paragraph_format.left_indent = Cm(0.6)
             self._runs(a, "— " + str(author), SIZE["small"], self.c["muted"])
-        self._source_line(self._cite(where, source))
+        self._source_line(cite)
         self._block("quote", text=str(text), author=str(author))
 
     def page_break(self) -> None:
@@ -1103,6 +1154,11 @@ class Doc:
         # Balance the rows (e.g. 3+2 rather than 4+1) and let Word break between them.
         rows = (len(items) + 3) // 4
         width, extra = divmod(len(items), rows)
+        # Writer can detach a trailing source from a single-row table even with
+        # keepNext on each cell. Introduce the entire group on its first page.
+        if WORD_LAYOUT >= 4:
+            cite = self._cite(where, source)
+            self._source_line(cite, above=True)
         start = 0
         for i in range(rows):
             stop = start + width + (i < extra)
@@ -1112,8 +1168,10 @@ class Doc:
                 gap.paragraph_format.space_after = Pt(0)
             self._kpi_row(where, items[start:stop])
             start = stop
-        self._source_line(self._cite(where, source))
-        if not self._cite(where, source):
+        if WORD_LAYOUT < 4:
+            cite = self._cite(where, source)
+            self._source_line(cite)
+        if not cite:
             self._p().paragraph_format.space_after = Pt(4)
         labels = [" ".join(str(x) for x in it) for it in items]
         self._block("kpis", items=labels, words=_written_words(labels))
@@ -1144,6 +1202,8 @@ class Doc:
                 c = cell.add_paragraph()
                 c.paragraph_format.space_after = Pt(0)
                 self._runs(c, context, SIZE["meta"], self.c["muted"])
+        if WORD_LAYOUT >= 4 and _compact_row(t.rows[0], self.text_w / len(items)):
+            _no_split(t.rows[0])
 
     def table(self, header: list, rows: list, title: str = "", total: bool | str = False, widths: list | None = None,
               source=None, note: str = "") -> None:  # fmt: skip

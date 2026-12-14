@@ -744,7 +744,9 @@ def test_gap_in_the_log_cannot_confirm_success_or_join_unrelated_lines(scenario,
     ws.harvest = saves.append
     run, _ = turn.drive(**args)
     assert run.report["engine_failure"] == "incomplete"
-    assert not run.steps and not events and saves == ["Bird Atelier"]
+    assert not run.steps and saves == ["Bird Atelier"]
+    assert events == [{"type": "workspace", "kind": "private", "state": state}
+                      for state in ("preparing", "ready")]
     assert "journal" in run.answer and "Tout fonctionne" not in run.answer
     event = _last_event(capsys)
     assert event["outcome"] == "failed" and event["reason"] == "incomplete"

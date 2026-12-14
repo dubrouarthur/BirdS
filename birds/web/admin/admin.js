@@ -88,11 +88,19 @@ export function agentSourceLine(row) {
 /** The « état actuel » chips of a model: [{key, vars, off}] (what is really in force, read-only). */
 export function agentStateItems(row, lang) {
   const st = row?.state || {};
-  const n = Number(st.context_tokens || 0).toLocaleString(lang === "en" ? "en-GB" : "fr-FR");
+  const chip = (key, tokens) => ({ key: "agents.ctx." + key, info: true,
+    vars: tokens ? { n: Number(tokens).toLocaleString(lang === "en" ? "en-GB" : "fr-FR") } : {} });
+  const context = [];
+  if (st.provider_context_max) context.push(chip("provider", st.provider_context_max));
+  if ("endpoint_context_tokens" in st) {
+    context.push(st.endpoint_context_tokens ? chip("endpoint", st.endpoint_context_tokens) : chip("undeclared"));
+  }
+  const request = st.context_source === "service" || ("endpoint_context_tokens" in st && st.context_source === "served");
+  context.push(chip(request ? "request" : st.context_source === "served" ? "served" : "profile", st.context_tokens));
   const route = ["chat", "raw", "auto"].includes(st.route) ? st.route : "raw";
   return [
     { key: `agents.route.${route}`, vars: {}, info: true },
-    { key: st.context_source === "served" ? "agents.ctx.served" : "agents.ctx.profile", vars: { n }, info: true },
+    ...context,
     { key: st.agent_loop ? "agents.loop.on" : "agents.loop.off", vars: {}, off: !st.agent_loop },
     { key: st.work_loop ? "agents.work.on" : "agents.work.off", vars: {}, off: !st.work_loop },
     { key: st.router === "model" ? "agents.router.model" : "agents.router.auto", vars: {}, info: true },
@@ -233,6 +241,7 @@ export function adErrorKey(status, code) {
 const state = {
   lang: "fr",
   session: null,
+  leaving: null,
   overview: null,
   tab: "users",
   lists: { users: { page: 1, q: "" }, keys: { page: 1, q: "" }, webinar: { page: 1, q: "" }, messages: { page: 1, kind: "all" }, academy: { page: 1 } },
@@ -258,14 +267,24 @@ function h(tag, attrs = {}, children = []) {
   return el;
 }
 
-async function call(path, { method = "GET", body } = {}) {
+// Authenticated requests renew the session cookie. Finish them before the
+// sign-out response clears it, including writes already sent by this tab.
+const inflight = new Set();
+function call(path, options) {
+  if (state.leaving) return Promise.resolve({ ok:false, status:0 });
+  const task = request(path, options);
+  inflight.add(task);
+  return task.finally(() => inflight.delete(task));
+}
+
+async function request(path, { method = "GET", body, signal } = {}) {
   const headers = { Accept: "application/json" };
   if (method !== "GET") {
     headers["Content-Type"] = "application/json";
     headers["X-Bird-Admin"] = "1";
   }
   try {
-    const r = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined, credentials: "same-origin", cache: "no-store" });
+    const r = await fetch(path, { method, headers, signal, body: body ? JSON.stringify(body) : undefined, credentials: "same-origin", cache: "no-store" });
     let data = null;
     try {
       data = await r.json();
@@ -281,6 +300,7 @@ async function call(path, { method = "GET", body } = {}) {
 let toastTimer = 0;
 /** A short message at the bottom; with ``action`` ({label, run}), one button (« Annuler ») and a longer stay. */
 function toast(text, kind = "ok", action = null) {
+  if (state.leaving) return;
   const el = document.getElementById("toast");
   const act = action
     ? h("button", { class: "toast-act", type: "button", text: action.label, onclick: () => (el.classList.remove("show"), action.run()) })
@@ -362,9 +382,42 @@ function askCode() {
   });
 }
 
+function clearConsole() {
+  loadSeq++;
+  state.session = { ...state.session, signed_in:false };
+  state.overview = state.adEdit = state.purged = null;
+  state.vaultTest = {};
+  for (const list of Object.values(state.lists)) {
+    list.page = 1;
+    if ("q" in list) list.q = "";
+  }
+  const notice = document.getElementById("toast");
+  notice.classList.remove("show");
+  notice.replaceChildren();
+  for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
+  const dlg = document.getElementById("dlg-delete");
+  delete dlg.dataset.uid;
+  delete dlg.dataset.email;
+  document.getElementById("dlg-delete-input").value = "";
+  document.getElementById("dlg-delete-body").textContent = "";
+}
+
+async function signOut() {
+  if (state.leaving === "pending") return;
+  state.leaving = "pending";
+  clearConsole();
+  render();
+  const signal = AbortSignal.timeout(15000);
+  await Promise.race([Promise.allSettled([...inflight]), new Promise(resolve =>
+    signal.addEventListener("abort", resolve, {once:true}))]);
+  const r = await request("/api/admin/logout", { method:"POST", body:{}, signal });
+  state.leaving = r.ok && r.data?.signed_in === false ? null : "failed";
+  render();
+}
+
 function failed(r) {
   if (r.status === 401 && r.code === "admin_signed_out") {
-    state.session = { ...(state.session || {}), signed_in: false };
+    clearConsole();
     toast(t("err.expired"), "error");
     render();
     return;
@@ -562,10 +615,16 @@ function searchBox(kind, placeholderKey) {
   const input = h("input", { type: "search", id: `q-${kind}`, value: state.lists[kind].q, placeholder: t(placeholderKey), autocomplete: "off", spellcheck: "false" });
   let timer = 0;
   input.addEventListener("input", () => {
+    // Invalidate the previous result before the debounce. It could otherwise
+    // replace this input and cancel the more recent search along with it.
+    loadSeq++;
+    state.lists[kind] = { page: 1, q: input.value.trim() };
+    const panel = input.closest("#panel");
+    panel?.setAttribute("aria-busy", "true");
+    for (const el of panel?.querySelectorAll(".table-wrap, .pager") || []) el.inert = true;
     clearTimeout(timer);
     timer = setTimeout(() => {
       if (!input.isConnected) return;
-      state.lists[kind] = { page: 1, q: input.value.trim() };
       loadPanel({ keepFocus: `q-${kind}` });
     }, 300);
   });
@@ -1202,6 +1261,13 @@ async function saveModels(rows, enabled, { prompt, primary, focus, done }) {
     const body = { enabled, previous: rows.filter(m => m.enabled).map(m => m.id) };
     const r = await call("/api/admin/models", { method:"POST", body });
     if (r.status === 409) toast(t("models.conflict"), "error");
+    else if (r.code === "missing_provider_rate") {
+      const key = enabled.includes(providers35) ? "bird-factory" : "bird35";
+      toast(t("models.route.noRate"), "error", { label:t("models.route.reviewRate"), run:() => {
+        if (state.tab === "models") document.getElementById("edit-" + key)?.click();
+      } });
+      return;
+    }
     else if (!r.ok) return failed(r);
     else if (r.data?.ok && Array.isArray(r.data.models) && rows.every(row =>
       r.data.models.find(m => m.id === row.id)?.enabled === enabled.includes(row.id))) {
@@ -1221,7 +1287,7 @@ function setModel(data, row, on) {
   });
 }
 
-function providerChoice(rows) {
+function providerChoice(rows, prices) {
   const endpoint = rows.find(m => m.id === endpoint35);
   const external = rows.find(m => m.id === providers35);
   if (!endpoint && !external) return null;
@@ -1274,6 +1340,7 @@ function providerChoice(rows) {
     h("div", { class:"model-route-actions" }, [select, apply, pause]),
     h("p", { class:"muted model-line", id:"provider-help", text:t(mixed ? "models.route.resolve" : "models.route.help") +
       (others.length ? " " + t("models.route.others", { names:others.join(", ") }) : "") }),
+    prices,
   ]);
 }
 
@@ -1361,7 +1428,7 @@ function agentSystemsSection(data) {
   ]);
 }
 
-function imageProfiles(result) {
+function imageProfiles(result, catalogue) {
   const data = result.ok && result.data;
   const rows = Array.isArray(data?.endpoints) ? data.endpoints : [];
   const active = rows.find(row => row.id === data.active);
@@ -1369,18 +1436,6 @@ function imageProfiles(result) {
   const ep = known && (active || rows.find(row => row.default) || rows[0]);
   const kind = data?.kinds?.find(k => k.id === ep?.kind);
   const supplier = ep && [kind?.[state.lang] || ep.kind, ep.provider].filter(Boolean).join(" · ");
-  const amount = new Intl.NumberFormat(state.lang === "en" ? "en-GB" : "fr-FR", { maximumFractionDigits:6 });
-  const price = (key, prefix) => {
-    const cost = prefix + "cost_micros", credits = prefix + "price_micros";
-    const auto = ep[cost] == null && ep[credits] == null;
-    const source = auto ? ep.rate_defaults : ep;
-    const valid = [cost, credits].every(k => Number.isSafeInteger(source?.[k]) && source[k] > 0);
-    return h("div", {}, [
-      h("dt", { text:t(key) }),
-      h("dd", {}, [valid ? amount.format(source[cost] / 1e6) + " € · " + amount.format(source[credits] / 1e6)
-        : t("models.imageUnset"), valid && auto && h("span", { class:"badge badge-soft", text:t("models.imageAuto") })]),
-    ]);
-  };
   return h("section", { class:"model-box model-images", "aria-labelledby":"image-model-heading" }, [
     h("div", { class:"model-top" }, [
       h("h2", { id:"image-model-heading", text:"birdimage" }),
@@ -1389,10 +1444,7 @@ function imageProfiles(result) {
     ]),
     ep && h("p", { class:"model-line", text:supplier }),
     h("p", { class:"muted model-line", text:t("models.imageAccess") }),
-    ep && h("dl", { class:"model-image-prices" }, [price("models.imageGen", ""), price("models.imageEdit", "edit_")]),
-    ep && h("p", { class:"muted model-line", text:t("models.imageCost") + (ep.rate_defaults &&
-      (ep.cost_micros == null && ep.rate_defaults.cost_micros || ep.edit_cost_micros == null && ep.rate_defaults.edit_cost_micros)
-      ? " · " + t("models.imageDefault") : "") }),
+    ep && catalogue?.imagePrices(ep),
     h("a", { id:"manage-image-models", class:"btn btn-outline", href:"/admin/images", text:t("models.imageRates") }),
   ]);
 }
@@ -1780,7 +1832,9 @@ function adsView(data) {
 // ------------------------------------------------------------------ loading
 
 async function refreshOverview() {
+  const session = state.session;
   const r = await call("/api/admin/overview");
+  if (session !== state.session || !session?.signed_in) return;
   if (!r.ok && !state.overview?.counts) {
     state.overview = { failed: true };
     document.querySelector(".stats")?.replaceWith(statsView());
@@ -1870,14 +1924,16 @@ async function loadPanel({ keepFocus, manageModels } = {}) {
     if (!r.ok) return panelError(panel, r);
     const pricing = h("button", { id:"manage-cloud-models", type:"button", class:"btn btn-outline", "aria-haspopup":"dialog",
       text:t("models.manage"), onclick: () => selectTab("subscriptions", true, true) });
-    parts = [providerChoice(r.data.models || []), profiles.catalogue?.profiles(pricing) || pricing, ...modelsView(r.data)];
+    const rates = h("div", { id:"provider-prices" });
+    parts = [providerChoice(r.data.models || [], rates),
+      profiles.catalogue?.profiles(pricing, rates, r.data) || pricing, ...modelsView(r.data)];
     if (quality) parts.push(quality.qualityView(h, state.lang));
     if (g.ok) parts.push(agentSystemsSection(g.data));
   } else if (tab === "images") {
-    const images = await call("/api/admin/images");
+    const [images, profiles] = await Promise.all([call("/api/admin/images"), loadCatalogue(panel, seq, true)]);
     if (seq !== loadSeq) return;
     if (images.status === 401) return panelError(panel, images);
-    parts = [imageProfiles(images)];
+    parts = [imageProfiles(images, profiles.catalogue)];
   } else if (tab === "vault") {
     const r = await call("/api/admin/vault");
     if (seq !== loadSeq) return;
@@ -1934,7 +1990,15 @@ function panelError(panel, r) {
 function render(manageModels = false) {
   const main = document.getElementById("main");
   const signed = !!state.session?.signed_in;
-  document.getElementById("btn-logout").hidden = !signed;
+  const exit = document.getElementById("btn-logout");
+  exit.hidden = !signed && !state.leaving;
+  exit.disabled = state.leaving === "pending";
+  if (state.leaving) {
+    main.replaceChildren(h("p", { class:"state-box", role:exit.disabled ? "status" : "alert",
+      text:t(exit.disabled ? "logout.pending" : "logout.failed") }));
+    if (!exit.disabled) exit.focus();
+    return;
+  }
   if (!signed) {
     main.replaceChildren(signInView());
     document.getElementById("admin-code")?.focus();
@@ -1979,12 +2043,7 @@ if (typeof document !== "undefined" && document.getElementById("main")) {
     setLang(state.lang === "fr" ? "en" : "fr");
     render();
   });
-  document.getElementById("btn-logout").addEventListener("click", async () => {
-    await call("/api/admin/logout", { method: "POST", body: {} });
-    state.session = { ...(state.session || {}), signed_in: false };
-    state.overview = null;
-    render();
-  });
+  document.getElementById("btn-logout").addEventListener("click", signOut);
   wireDeleteDialog();
   wirePurgeDialog();
   boot();

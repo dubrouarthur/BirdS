@@ -57,6 +57,68 @@ def divide(nodes, value):
     return [value[a:b] for a, b in zip(cuts, cuts[1:], strict=False)]
 
 
+def _inline_marker(text):
+    """Recognise whole figures and names, allowing typographic spacing in the translation."""
+    token = text.strip()
+    if len(token) > 100 or not any(c.isdigit() or c.isupper() for c in token):
+        return None
+    percent = token[-1] in "%‰"
+    words = token[:-1].split() if percent else token.split()
+    pattern = r"\s+".join(map(re.escape, words))
+    if percent:
+        pattern += r"\s*" + token[-1]
+    if token[0].isalnum():
+        pattern = r"(?<!\w)" + pattern
+    if token[-1].isalnum():
+        pattern += r"(?!\w)"
+    if token[0].isdigit():
+        pattern = r"(?<!\d[.,])" + pattern
+    if token[-1].isdigit():
+        pattern += r"(?![.,]\d)"
+    return re.compile(pattern)
+
+
+def divide_translation(nodes, source, value):
+    """Keep distinct figures and names in their original Word or PowerPoint runs."""
+    # A translated clause can move a bold number far from its old relative
+    # position. Match unambiguous interior runs first, then split only the gaps.
+    # Bound repeated searches on long or highly fragmented paragraphs.
+    if len(nodes) < 3 or len(nodes) * (len(source) + len(value)) > 250_000:
+        return divide(nodes, value)
+    pieces = []
+    left = offset = 0
+    pos = len(nodes[0].text)
+    for i, node in enumerate(nodes[1:-1], 1):
+        text = node.text
+        pos += len(text)
+        marker = _inline_marker(text)
+        if marker is None:
+            continue
+        old = marker.search(source)
+        if not old or old.start() != pos - len(text.lstrip()) or marker.search(source, old.start() + 1):
+            continue
+        new = marker.search(value)
+        if not new or marker.search(value, new.start() + 1):
+            continue
+        start, end = new.span()
+        # Underlines and highlighting also cover spaces inside the styled run.
+        if text[0].isspace():
+            while start > offset and value[start - 1].isspace():
+                start -= 1
+        if text[-1].isspace():
+            while end < len(value) and value[end].isspace():
+                end += 1
+        if start < offset or (i == left and start != offset):
+            # Reordered markers or no intervening run to receive new words.
+            return divide(nodes, value)
+        if i > left:
+            pieces.extend(divide(nodes[left:i], value[offset:start]))
+        pieces.append(value[start:end])
+        left, offset = i + 1, end
+    pieces.extend(divide(nodes[left:], value[offset:]))
+    return pieces
+
+
 def patch(raw, root, edits):
     # lxml identified the exact nodes. Locate their UTF-8 byte ranges with a real
     # XML parser, so even prefixes, comments and attribute quoting survive unchanged.

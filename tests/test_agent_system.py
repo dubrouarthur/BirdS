@@ -360,6 +360,32 @@ def test_state_says_the_served_context_and_the_route_of_a_configured_endpoint():
     assert rows["bird-s-4b"]["configured"] is True and rows["bird-35b"]["configured"] is False
 
 
+def test_console_distinguishes_provider_windows_from_both_bird35_request_limits():
+    dedicated, hf = models.BIRD_35B, models.BIRD_35B_FACTORY
+    app, _ = make(base_url="http://127.0.0.1:9/v1", model_endpoints={
+        dedicated.key: models.Endpoint("http://127.0.0.1:9/v1", dedicated.served, None, "chat", 65_536),
+        hf.key: models.endpoint(hf, {"HF": "synthetic-token"}),
+    })
+    client = signed(app)
+
+    def states():
+        response = client.get("/api/admin/agent-systems")
+        assert "synthetic-token" not in response.text and hf.served not in response.text
+        return {row["id"]: row["state"] for row in response.json()["models"]}
+
+    current = states()
+    assert current[hf.key]["provider_context_max"] == 1_048_576
+    assert current[hf.key]["context_source"] == "service"
+    assert current[hf.key]["context_tokens"] == app.state.hosted.backend(hf.key).llm.context_limit == 32_768
+    assert "provider_context_max" not in current[dedicated.key]
+    assert current[dedicated.key]["endpoint_context_tokens"] == current[dedicated.key]["context_tokens"] == 65_536
+    # A refused request can reveal a smaller window than the deployment declared.
+    app.state.hosted.backend(dedicated.key).llm.context_limit = 16_384
+    updated = states()[dedicated.key]
+    assert updated["endpoint_context_tokens"] == 65_536 and updated["context_tokens"] == 16_384
+    assert agent_choice.state_of(dedicated, None)["endpoint_context_tokens"] is None
+
+
 def test_console_saves_a_choice_audits_it_and_takes_it_back(capsys):
     app, fake = make()
     c = signed(app)

@@ -3,6 +3,7 @@ person works with: named inputs the formulas read, real Excel tables whose formu
 totals in formulas, number formats, conditional formats, native charts, key figures; LibreOffice recalculates it
 with no error; every problem comes back at once, with the cell and the fix."""
 
+import re
 import shutil
 import subprocess
 import tempfile
@@ -34,6 +35,51 @@ def test_inputs_keep_units_in_the_number_format_and_notes_as_text(tmp_path, lang
     assert ws["D10"].alignment.wrap_text
     assert ws.row_dimensions[9].height > ws.row_dimensions[5].height
     assert ws.row_dimensions[10].height > ws.row_dimensions[5].height
+
+
+def _large_inputs(tmp_path):
+    b = Book("Plan de financement", folder=str(tmp_path))
+    b.inputs("Hypothèses", [
+        ("enveloppe", "Enveloppe initiale", 123456789012.34, "eur2", "Budget du groupe"),
+        ("ajustement", "Ajustement", -98765432109.25, "eur2", "Engagement antérieur"),
+        ("disponible", "Solde disponible", "=enveloppe+ajustement", "eur2", "Hors taxes"),
+        ("scenario", "Scénario", "Ouverture des agences\nValidation régionale", "text", "Décision du comité"),
+    ])
+    return Path(b.save())
+
+
+def test_inputs_fit_large_amounts_and_multiline_values_without_losing_names(tmp_path):
+    wb = openpyxl.load_workbook(_large_inputs(tmp_path))
+    ws = wb["Hypothèses"]
+    assert ws.column_dimensions["C"].width >= len("123 456 789 012,34 €")
+    assert ws["C5"].value == 123456789012.34 and ws["C6"].value == -98765432109.25
+    assert ws["C7"].value == "=enveloppe+ajustement" and ws["C7"].alignment.shrink_to_fit
+    assert all(ws[f"C{r}"].number_format == birdsheet.FORMATS["eur2"] for r in (5, 6, 7))
+    assert wb.defined_names["enveloppe"].attr_text == "'Hypothèses'!$C$5"
+    assert ws["C8"].alignment.wrap_text and ws.row_dimensions[8].height >= 32
+
+
+@pytest.mark.parametrize(("amount", "width"), [(1500, 16), (-98765432109.25, 24)])
+def test_inputs_size_the_value_column_for_currency_only_when_needed(tmp_path, amount, width):
+    b = Book("Budget", folder=str(tmp_path))
+    b.inputs("Budget", [("reserve", "Réserve", amount, "eur2")])
+    ws = openpyxl.load_workbook(b.save()).active
+    assert ws.column_dimensions["C"].width == width
+    assert ws["C5"].alignment.shrink_to_fit and ws.row_dimensions[5].height == 20
+
+
+@pytest.mark.skipif(not shutil.which("soffice") or not shutil.which("pdftotext"), reason="Needs Calc and pdftotext")
+def test_inputs_are_legible_after_recalculation_and_printing(tmp_path):
+    source = _large_inputs(tmp_path)
+    subprocess.run(["soffice", "--headless", "--norestore", f"-env:UserInstallation={(tmp_path / 'lo').as_uri()}",
+                    "--convert-to", "pdf", "--outdir", str(tmp_path), str(source)],
+                   capture_output=True, timeout=120, check=True)
+    text = subprocess.check_output(["pdftotext", "-layout", str(source.with_suffix(".pdf")), "-"],
+                                   encoding="utf-8", timeout=10)
+    assert "###" not in text
+    digits = re.sub(r"\D", "", text)  # grouping and decimal separators depend on the Calc locale
+    assert all(value in digits for value in ("12345678901234", "9876543210925", "2469135690309"))
+    assert "Ouverture des agences" in text and "Validation régionale" in text
 
 
 def _book(folder) -> Book:

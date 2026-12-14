@@ -31,6 +31,7 @@ def mode() -> str:
 
 class StateBody(BaseModel):
     project: str | None = Field(default=None, max_length=80)
+    model: str | None = Field(default=None, max_length=64)
     lang: str = Field(default="fr", max_length=8)
     have: dict[str, str] | None = None
 
@@ -83,6 +84,32 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
     def can_manage_web(capability, st, token, ident, env):
         return (capability is not None and public_web.enabled() and env.kind == "dedicated"
                 and st.owner(token) == "user:" + ident.user_id)
+
+    def execution_issue(request, selected, uid):
+        """Check the selected route without probing or waking a model."""
+        from birds.harness import models
+
+        from . import atelier_turn
+
+        if request.headers.get("x-bird-mode", "server").strip().lower() != "server":
+            return "model"
+        # Providers run inference elsewhere. A missing provider grant can never
+        # be replaced by a relay, even if it has a matching profile name.
+        if selected in models.EXTERNAL_KEYS or (selected or "").startswith("ext-"):
+            return "" if atelier_turn.project_tools_supported(request, selected, uid) else "model"
+        relay, _, issue = atelier_turn.services(app.state)
+        if issue:
+            return issue
+        hosted = getattr(app.state, "hosted", None)
+        profile = getattr(app.state, "engine_profile", None) or relay.cfg.profile
+        if selected is None and hosted is None:  # standalone panel with a single relay
+            selected = profile
+        if (not selected or selected != profile or selected != relay.cfg.profile
+                or profile in models.EXTERNAL_KEYS or profile.startswith("ext-")):
+            return "model"
+        if hosted is not None and (not hosted.on(selected) or hosted.backend(selected) is None):
+            return "model"
+        return ""
 
     @app.post("/api/session/public-web")
     def set_public_web(body: PublicWebBody, request: Request) -> dict:
@@ -164,9 +191,9 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
         private = env.kind == "dedicated" and not target.fallback
         facts = snapshot.runner_facts(target, health=health, atelier_check=atelier_turn.runner_issue if private else None)
         if private and facts["state"] == "ready":
-            # /healthz is about the machine. The chat needs a model relay and a session store too.
+            # Recheck the selected route even on a cached runner snapshot.
             try:
-                issue = atelier_turn.services(app.state)[2]
+                issue = "model" if local else execution_issue(request, body.model, ident.user_id)
             except Exception:  # noqa: BLE001 - keep project history available when configuration is faulty
                 issue = "unavailable"
             if issue:

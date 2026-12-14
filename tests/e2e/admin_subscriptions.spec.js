@@ -3,7 +3,7 @@ const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const root = path.resolve(__dirname, "../../birds/web");
-const defaults = {max_reflexion:"albatros",chat:true,agent:true,files:true,studio:true,office:true,connectors:true,images:null};
+const defaults = {max_reflexion:"albatros",chat:true,agent:true,files:true,studio:true,office:true,connectors:true,images:null,sandbox:null};
 
 async function check(browser, lang, width) {
   const phone = width < 600;
@@ -14,14 +14,14 @@ async function check(browser, lang, width) {
     id, tier:id, name:i ? "Premium" : "Free", price_cents:i ? 1999 : 0, status:"active", version:i+1,
     members:i ? 5 : 213, messages:i ? 1000 : 100, agent:i ? 100 : 10,
   }));
-  plans.unshift({id:"anon",tier:"anon",name:"Non connecté",status:"active",version:1,members:0,price_cents:0,messages:10,agent:2});
+  plans.unshift({id:"anon",tier:"anon",name:"Non connecté",status:"active",version:1,members:0,price_cents:0,messages:2,agent:2});
   plans[2].access = {...defaults};
   const daily = Array.from({length:30}, (_,i) => ({
     day:"2026-11-" + String(i+1).padStart(2, "0"), messages: 200 + i*10 + i*47%100, agent: 40 + i*31%100, active: 12 + i,
   }));
   const user = { id:"ada", email:"ada@example.org", tier:"free", plan_id:"free", created_at:"2026-10-12", today_m:11, today_a:2 };
   const writes = [], errors = [];
-  let conflict = true, available = true, breakdown;
+  let conflict = true, available = true, breakdown, monthlyPolicy;
   const monthly = {month:"2026-12",plan_id:"free",included_micros:70000,amount_micros:825,remaining_micros:69175,incomplete:false};
   const items = {images:2, image_unknown:0, image_amount_micros:125, models:[
     {id:"bird-factory",measured:2,incomplete:0,prompt_tokens:123,completion_tokens:56,amount_micros:824},
@@ -42,7 +42,7 @@ async function check(browser, lang, width) {
     if (file === "/api/admin/users/ada/usage") return send({ok:true,plan:{...plans.find(p=>p.id === user.plan_id),credit_cents:undefined},
       credits:breakdown, daily:daily.map(d=>({...d,messages:11,agent:2}))});
     if (file === "/api/admin/subscriptions" && req.method() === "GET") return send({
-      ok:true,plans,today:daily.at(-1),daily,suggestions:[],
+      ok:true,plans,today:daily.at(-1),daily,suggestions:[],monthly_policy:monthlyPolicy,
     });
     if (req.method() === "POST") {
       const body = req.postDataJSON();
@@ -95,6 +95,7 @@ async function check(browser, lang, width) {
   }
   plans[1].credit_cents = 7;
   plans[2].credit_cents = 1080;
+  plans[2].access.images = 7; // A positive legacy cap grants permission under monthly billing.
   await showCredits(monthly, {...monthly,...items});
   assert.match(await numbers(".cell-credits strong"),/1\.17%/);
   assert.match(await numbers(".cell-credits .credit-balance"),/0\.07/);
@@ -119,7 +120,7 @@ async function check(browser, lang, width) {
   await shot("credits-usage");
   await press(".sub-dialog .sub-daily > summary");
   assert.ok(await el(".sub-dialog .sub-trend").isVisible());
-  assert.deepEqual(await el(".sub-dialog .sub-daily .sub-quotas dd").allInnerTexts(), ["100", "10"]);
+  assert.equal(await el(".sub-dialog .sub-daily .sub-quotas").count(), 0);
   await press(".sub-dialog .sub-daily > summary");
   await el("#sub-assignment").selectOption("pro");
   assert.match(await numbers(".sub-dialog .sub-selected"), /10\.8/);
@@ -128,6 +129,9 @@ async function check(browser, lang, width) {
   await press("#sub-save");
   await el("#dlg-confirm-title").waitFor();
   assert.match(await numbers("dialog[open]:has(#dlg-confirm-title)"),/10\.8/);
+  const dailyCaps = /limites de secours|fallback limits|limites quotidiennes|daily limits|messages par jour|daily messages|dont missions agent|of which agent tasks|images par jour|daily images/i;
+  assert.doesNotMatch(await el("#dlg-confirm-body").textContent(), dailyCaps);
+  assert.match(await el("#dlg-confirm-body").textContent(), /birdimage autorisé|birdimage allowed/);
   await page.keyboard.press("Escape");
   await el("#dlg-confirm-title").waitFor({state:"hidden"});
   await closeUsage();
@@ -175,12 +179,126 @@ async function check(browser, lang, width) {
   await ready("#sub-create");
   assert.deepEqual((await el(".sub-allowance").allInnerTexts()).map(s=>s.replace(/[^0-9.,]/g,"").replace(",",".")),["0.07","10.8"]);
   assert.ok(await el(".sub-trend").isHidden());
-  assert.ok(await el(".sub-card").last().locator(".sub-quotas").isHidden());
+  assert.equal(await el(".sub-card .sub-quotas,.sub-card .sub-daily").count(),0);
+  assert.match(await el(".sub-card").first().innerText(), lang === "fr" ? /2 messages par jour/ : /2 messages a day/);
   await shot("credits-plans");
+  const sandbox = el("#sub-sandbox");
+  const shared = lang === "fr" ? "Atelier partagé" : "Shared workspace";
+  const dedicated = lang === "fr" ? "Sandbox dédiée" : "Dedicated sandbox";
+  assert.deepEqual(await el(".sub-workspace").allTextContents(), [shared,shared,dedicated+" · auto"]);
+  await press("#sub-edit-anon");
+  assert.ok(await sandbox.isDisabled());
+  assert.equal(await sandbox.inputValue(),"shared");
+  assert.equal(await el("#sub-messages").inputValue(), "2");
+  assert.equal(await el("#sub-images,#sub-allow-images").count(), 0);
+  await page.keyboard.press("Escape");
+  await el(".sub-dialog").waitFor({state:"detached"});
+  await press("#sub-edit-pro");
+  assert.equal(await sandbox.inputValue(),"auto");
+  await sandbox.selectOption("shared");
+  await shot("sandbox");
+  assert.equal(await el("#sub-messages,#sub-agent,#sub-images,.sub-dialog .sub-daily").count(), 0);
+  assert.doesNotMatch(await el(".sub-dialog").textContent(), dailyCaps);
+  await press(".sub-access summary");
+  const images = el("#sub-allow-images");
+  assert.ok(await images.isChecked());
+  await el("#sub-allow-chat").uncheck();
+  assert.ok(await images.isDisabled());
+  assert.equal(await images.isChecked(), false);
+  await el("#sub-allow-chat").check();
+  assert.ok(await images.isChecked());
+  await images.uncheck();
+  await shot("image-permission");
+  await el("#sub-name").fill("Premium Plus");
+  await press("#sub-save");
+  await el("#dlg-confirm-title").waitFor();
+  assert.doesNotMatch(await el("#dlg-confirm-body").textContent(), dailyCaps);
+  assert.match(await el("#dlg-confirm-body").textContent(), /(?:Accès désactivés|Disabled access).*birdimage/);
+  assert.ok((await el("#dlg-confirm-body").textContent()).includes(shared));
+  await press("dialog[open]:has(#dlg-confirm-title) .btn-primary");
+  await el(".sub-dialog [role=alert]").waitFor();
+  const edited = writes.pop().body;
+  assert.equal(edited.name, "Premium Plus");
+  assert.equal(edited.messages, 1000);
+  assert.equal(edited.agent, 100);
+  assert.equal(edited.access.images, 0);
+  assert.equal(edited.access.sandbox, false);
+  plans[2].access.images = 0;
+  await page.keyboard.press("Escape");
+  await el(".sub-dialog").waitFor({state:"detached"});
   delete plans[1].credit_cents;
   delete plans[2].credit_cents;
   delete user.credits;
   breakdown = undefined;
+  // The monthly policy is still authoritative when neither pricing call returns an allowance.
+  monthlyPolicy = phone ? "unavailable" : "check";
+  await page.reload();
+  await ready("#sub-create");
+  assert.equal(await el(".sub-card .sub-quotas").count(), 0);
+  await press("#sub-edit-pro");
+  await press(".sub-access summary");
+  assert.equal(await images.isChecked(), false);
+  await images.check();
+  await press("#sub-save");
+  await el("#dlg-confirm-title").waitFor();
+  assert.match(await el("#dlg-confirm-body").textContent(), /birdimage autorisé|birdimage allowed/);
+  await press("dialog[open]:has(#dlg-confirm-title) .btn-primary");
+  await el(".sub-dialog [role=alert]").waitFor();
+  assert.equal(writes.pop().body.access.images, null);
+  await page.keyboard.press("Escape");
+  await el(".sub-dialog").waitFor({state:"detached"});
+  plans[2].access.images = null;
+  await press("#sub-edit-free");
+  assert.equal(await el("#sub-messages,#sub-agent,#sub-images").count(), 0);
+  assert.doesNotMatch(await el(".sub-dialog").textContent(), dailyCaps);
+  assert.ok(await images.isDisabled());
+  await el("#sub-price").fill("1");
+  assert.ok(await images.isDisabled());
+  assert.ok(await sandbox.isDisabled());
+  await page.keyboard.press("Escape");
+  await el(".sub-dialog").waitFor({state:"detached"});
+  await press("#sub-create");
+  assert.equal(await el("#sub-messages,#sub-agent").count(), 0);
+  assert.doesNotMatch(await el(".sub-dialog").textContent(), dailyCaps);
+  await el("#sub-name").fill("Monthly");
+  assert.ok(await images.isDisabled());
+  assert.ok(await sandbox.isDisabled());
+  await el("#sub-price").fill("1");
+  assert.ok(await images.isEnabled());
+  assert.ok(await images.isChecked());
+  assert.equal(await sandbox.inputValue(),"auto");
+  await sandbox.selectOption("dedicated");
+  await el("#sub-price").fill("0");
+  assert.ok(await sandbox.isDisabled());
+  assert.equal(await sandbox.inputValue(),"shared");
+  await el("#sub-price").fill("1");
+  assert.equal(await sandbox.inputValue(),"dedicated");
+  conflict = false;
+  await press("#sub-save");
+  await ready("#sub-edit-monthly");
+  const created = writes.pop().body;
+  assert.equal(created.status, "draft");
+  assert.equal(created.messages, 0);
+  assert.equal(created.agent, 0);
+  assert.equal(created.access.images, null);
+  assert.equal(created.access.sandbox, true);
+  const draft = el(".sub-card").filter({has:el("#sub-edit-monthly")});
+  assert.equal(await draft.locator(".sub-workspace").textContent(), dedicated);
+  for (const [before, after, value] of [["dedicated","shared",false],["shared","auto",null]]) {
+    await press("#sub-edit-monthly");
+    assert.equal(await sandbox.inputValue(), before);
+    await sandbox.selectOption(after);
+    await press("#sub-save");
+    await el(".sub-dialog").waitFor({state:"detached"});
+    await ready("#sub-edit-monthly");
+    assert.equal(writes.pop().body.access.sandbox, value);
+    assert.equal(await draft.locator(".sub-workspace").textContent(), value === false ? shared : dedicated+" · auto");
+  }
+  assert.equal(await draft.locator(".sub-quotas").count(), 0);
+  assert.doesNotMatch(await draft.textContent(), dailyCaps);
+  assert.equal(plans.pop().id, "monthly");
+  conflict = true;
+  monthlyPolicy = undefined;
   await press("#sub-accounts");
   await ready("#sub-user-ada");
   assert.equal(await el(".cell-credits").count(),0);
@@ -193,7 +311,7 @@ async function check(browser, lang, width) {
   await shot("catalogue");
   assert.deepEqual(await el(".sub-card h4").allTextContents(),[lang==="fr"?"Non connecté":"Signed out","Free","Premium"]);
   const limits = await el(".sub-card dd").allTextContents();
-  assert.deepEqual(limits.map(s=>Number(s.replace(/\D/g,""))),[10,2,100,10,1000,100]);
+  assert.deepEqual(limits.map(s=>Number(s.replace(/\D/g,""))),[2,2,100,10,1000,100]);
   assert.doesNotMatch(await el(".sub-card").first().innerText(),/0 (comptes|accounts)/);
   assert.match(await el(".sub-card .sub-price").last().innerText(),/19[,.]99/);
   await press("#sub-edit-pro");

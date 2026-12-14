@@ -451,5 +451,8 @@ class Following:
     def __init__(self, get):
         self._get = get
 
+    def snapshot(self):
+        return self._get()
+
     def __getattr__(self, name):
         return getattr(self._get(), name)
