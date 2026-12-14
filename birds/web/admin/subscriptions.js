@@ -331,7 +331,11 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
   const hasAllowance = p => p.id !== "anon" && Number.isSafeInteger(p.credit_cents) && p.credit_cents >= 0;
   const allowance = p => msg("Crédits par mois · ", "Monthly credits · ") + num(p.credit_cents / 100);
   const dailyDetails = (title, content) => h("details", { class:"sub-daily" }, [h("summary", { text:title }), content]);
-  const creditId = id => ({"bird-factory":"Bird35B · Providers", bird35:"Bird35B · Endpoint",
+  // Historical receipts keep their route keys. A provider switch does not rename the product.
+  const birdRouteName = id => id === "bird35" ? "Bird35B · Inference Endpoint" :
+    id === "bird-factory" ? "Bird35B · Hugging Face" : "";
+  const rateName = m => birdRouteName(m.id) || m.label || m.id;
+  const creditId = id => birdRouteName(id) || ({
     "gpt-oss-120b":"GPT-OSS 120B", "deepseek-v41-flash":"DeepSeek V4.1 Flash",
     "qwen3-coder":"Qwen3 Coder", "qwen3-vl":"Qwen3 VL", "deepseek-v4-pro":"DeepSeek V4 Pro",
     "mimo-v26-pro":"MiMo V2.6 Pro"})[id] || id;
@@ -444,7 +448,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       maximumFractionDigits: 8 }).format(value);
     const recharge = p => msg("Recharge minimum ", "Minimum top-up ") + euro(p.topup_cents / 100);
     const rates = p => recharge(p) + msg(". Entrée / sortie par million de jetons TTC · ", ". Input / output per million tokens incl. VAT · ") +
-      p.models.map(m => m.label + (m.provider ? " · " + (m.provider === "hf" ? "Hugging Face" : "OVHcloud") +
+      p.models.map(m => rateName(m) + (m.provider ? " · " + (m.provider === "hf" ? "Hugging Face" : "OVHcloud") +
         " · " + m.remote_model : "") + " " + (m.enabled ? "(" + accessText(m) + ") " +
         euro(m.input_micros / 1e6) + " / " + euro(m.output_micros / 1e6) +
         (m.cached_input_micros ? msg(" · entrée en cache ", " · cached input ") + euro(m.cached_input_micros / 1e6) : "")
@@ -517,7 +521,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
           : []),
         usage.models.length ? h("ul", {}, usage.models.map(m => h("li", {}, [
           h("div", {}, [
-            h("strong", { text: p.models.find(x => x.id === m.id)?.label || m.id }),
+            h("strong", { text: rateName(p.models.find(x => x.id === m.id) || m) }),
             note(num(m.measured) + msg(m.measured === 1 ? " mesuré · " : " mesurés · ", " measured · ") +
               num(m.incomplete) + msg(m.incomplete === 1 ? " incomplet" : " incomplets", " incomplete")),
           ]),
@@ -770,7 +774,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         const example = h("output", { for: fields.input_micros.id + " " + fields.output_micros.id });
         const panel = h("details", { class: "sub-cloud-model", open: !rows.length }, [
           h("summary", {}, [title, description]),
-          h("div", { class: "sub-fields" }, [
+          h("div", { class: "sub-fields", hidden: !!birdRouteName(initial?.id) }, [
             label(msg("Identifiant", "ID"), fields.id), label(msg("Nom public", "Display name"), fields.label),
           ]),
           route, access,
@@ -817,7 +821,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
           if (!cacheError.hidden) cacheError.textContent = msg(
             "Saisissez les deux tarifs, positifs et au plus égaux aux tarifs d’entrée correspondants, avec six décimales au maximum.",
             "Enter both prices, positive and no higher than their standard input prices, with up to six decimal places.");
-          title.textContent = (m.label || m.id || msg("Nouveau modèle", "New model")) +
+          title.textContent = (rateName(m) || msg("Nouveau modèle", "New model")) +
             (m.enabled ? " · " + accessText(m) : "");
           const total = (m.input_micros + m.output_micros / 4) / 1e6;
           example.value = Number.isFinite(total) ? euro(total) : "—";
@@ -1034,10 +1038,10 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
             reasons.push(msg("Augmentez la recharge minimum.", "Increase the minimum top-up."));
             break;
           }
-          if (model.input_micros < item.minInput) reasons.push(model.label + msg(" · entrée minimum ", " · minimum input ") + euro(item.minInput / 1e6) + ".");
+          if (model.input_micros < item.minInput) reasons.push(rateName(model) + msg(" · entrée minimum ", " · minimum input ") + euro(item.minInput / 1e6) + ".");
           if (item.minCache !== null && model.cached_input_micros < item.minCache)
-            reasons.push(model.label + msg(" · entrée en cache minimum ", " · minimum cached input ") + euro(item.minCache / 1e6) + ".");
-          if (model.output_micros < item.minOutput) reasons.push(model.label + msg(" · sortie minimum ", " · minimum output ") + euro(item.minOutput / 1e6) + ".");
+            reasons.push(rateName(model) + msg(" · entrée en cache minimum ", " · minimum cached input ") + euro(item.minCache / 1e6) + ".");
+          if (model.output_micros < item.minOutput) reasons.push(rateName(model) + msg(" · sortie minimum ", " · minimum output ") + euro(item.minOutput / 1e6) + ".");
         }
         m.bundles.forEach((value, i) => { if (value < .60) reasons.push(paid[i] + " " + percent(value) + "."); });
         if (m.portfolio < .60) reasons.push(msg("Revoyez l’ensemble des forfaits.", "Review the combined plan margins."));
