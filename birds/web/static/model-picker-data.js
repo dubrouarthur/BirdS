@@ -1,7 +1,4 @@
-// The model selector's logic, without the DOM (tests/js/model-picker.test.mjs): which hosted models /api/health
-// lists (birds/harness/models.py), which can be chosen here and which one a message is sent with.
-// The server checks the choice again (birds/web/models_web.py).
-
+// Catalogue, consent and request routing. The server validates every selection again.
 export const DEFAULT_MODEL = "bird-s-4b";
 const FACTORY = "bird-35b-factory";
 const bird35 = id => id === FACTORY || id === "bird-35b";
@@ -13,9 +10,15 @@ const EXPLICIT = new Map([
   ["qwen3-coder", "Qwen3 Coder"], ["qwen3-vl", "Qwen3 VL"],
   ["deepseek-v4-pro", "DeepSeek V4 Pro"], ["mimo-v26-pro", "MiMo V2.6 Pro"],
 ]);
-export const explicitModel = id => EXPLICIT.has(id);
+const extension = id => typeof id === "string" && /^ext-[a-z0-9-]{1,36}$/.test(id);
+export const explicitModel = id => EXPLICIT.has(id) || extension(id);
+const validLabel = name => typeof name === "string" && /^[\p{L}0-9 .()+_-]{1,48}$/u.test(name)
+  && !!name.trim() && !/(?:hf_|sk-)[a-z0-9]{12}/i.test(name);
+export function catalogVersion(h) {
+  const v = h?.catalog_version;
+  return h?.monthly_tracking === true && !h.cloud_usage && Number.isSafeInteger(v) && v > 0 ? v : null;
+}
 
-/** Only the monthly percentage belongs in the chat. Zero and a full allowance are both meaningful. */
 export function cloudUsage(health) {
   const u = health?.cloud_usage;
   if (!u || !Number.isFinite(u.percent) || u.percent < 0 || u.percent > 100 ||
@@ -56,7 +59,8 @@ const line = (v) =>
 
 function routes(health) {
   const list = Array.isArray(health?.models) ? health.models : [];
-  return list.filter((m) => m && typeof m.id === "string" && ID.test(m.id) && typeof m.label === "string");
+  return list.filter(m => typeof m?.id === "string" && ID.test(m.id) && typeof m.label === "string"
+    && (!m.id.startsWith("ext-") || (extension(m.id) && validLabel(m.label))));
 }
 
 /** Older registries can list both routes. Display only the server's preferred available route,
@@ -66,16 +70,15 @@ export function publicModels(health) {
   const birds = list.filter(m => bird35(m.id));
   const active = birds.find(m => m.default === true && m.available === true)
     || birds.find(m => m.available === true) || birds.find(m => m.default === true) || birds[0];
-  const index = list.indexOf(active);
-  return list.filter((m, i) => !bird35(m.id) || i === index)
+  const seen = new Set();
+  return list.filter(m => (!bird35(m.id) || m === active) && !seen.has(m.id) && seen.add(m.id))
     .map(m => m === active ? { ...m, label: BRAND } : m);
 }
 
-/** The models /api/health lists, cleaned (an unknown shape is left out); [] when there is no choice to make. */
 export function hostedModels(health) {
   return publicModels(health).map((m) => ({
       id: m.id,
-      label: m.label.slice(0, 40),
+      label: extension(m.id) ? m.label : m.label.slice(0, 40),
       description: line(m.description),
       intensity: ["higher", "high"].includes(m.intensity) ? m.intensity : "standard",
       available: m.available === true,
@@ -87,7 +90,6 @@ export function hostedModels(health) {
     }));
 }
 
-/** What a model can do, from /api/health (birds/harness/models.py ``capabilities``); null for an older server. */
 function caps(c) {
   if (!c || typeof c !== "object") return null;
   const n = Number(c.context_tokens);
@@ -101,9 +103,8 @@ function caps(c) {
   };
 }
 
-const EFFORTS = ["off", "none", "low", "medium", "high", "xhigh", "max"]; // the 35B template's own levels (chat_template_35b.jinja)
+const EFFORTS = ["off", "none", "minimal", "low", "medium", "high", "xhigh", "max"];
 
-/** The model's effort per Mode Réflexion level ({colibri: "off", faucon: "high", …}), null when it has none. */
 function efforts(v) {
   if (!v || typeof v !== "object") return null;
   const out = {};
@@ -111,7 +112,6 @@ function efforts(v) {
   return Object.keys(out).length ? out : null;
 }
 
-/** « 8 k », « 128 k », « 1 M » (tokens of context, the way people read it). */
 export function shortTokens(n) {
   if (!n) return "";
   if (n >= 1_000_000) return `${Math.round(n / 104_857.6) / 10} M`.replace(".0 ", " ").replace(".", ",");
@@ -125,8 +125,6 @@ const HINTS = {
         tools: "Tools", ctx: "{n} context" },
 };
 
-/** The short capability hints of a selector row (« Voit les images · Réflexion approfondie · Outils · Contexte 1 M »),
- *  [] for an older server that does not say. */
 export function capabilityHints(model, lang = "fr") {
   const c = model?.caps;
   if (!c) return [];
@@ -139,33 +137,29 @@ export function capabilityHints(model, lang = "fr") {
   return out;
 }
 
-/** The capabilities of the model the next message goes with (null: unknown, an older server: nothing is refused). */
 export function capsOf(chosen, health, mode) {
   const id = effectiveModel(chosen, health, mode);
   return hostedModels(health).find((m) => m.id === id)?.caps || null;
 }
 
-/** Images can be attached for this model: unknown capabilities (an older server, the demo) keep today's behaviour. */
 export const acceptsImages = (chosen, health, mode) => {
   const c = capsOf(chosen, health, mode);
   return !c || c.images !== null;
 };
 
-/** The Mode Réflexion pill is offered for this model (hidden for a model that cannot reason). */
 export const offersThinking = (chosen, health, mode) => {
   const c = capsOf(chosen, health, mode);
   return !c || c.thinking;
 };
 
-/** A Cloud account can check its monthly usage even with a single model. */
 export const pickerShown = (health, mode) =>
-  (mode === "server" && !!cloudUsage(health)) || ((mode === "server" || mode === "local") && hostedModels(health).length > 1);
+  (mode === "server" && (!!cloudUsage(health) || health?.monthly_tracking === true ||
+    (health?.model_choice === true && hostedModels(health).length > 0))) ||
+  ((mode === "server" || mode === "local") && hostedModels(health).length > 1);
 
-/** Bird chooses the model (/api/health ``model_choice: false``, birds/harness/models.py PRIORITY): the menu shows
- *  the one in use and the others on standby, none can be picked, and no ``model`` is sent. */
+// Automatic selection never sends a model id.
 export const autoPicked = (health, mode) => mode === "server" && health?.model_choice === false;
 
-/** The rows of the selector for this way of running Bird: Bird local runs the models made for it only. */
 export function pickerRows(health, mode, lang = "fr") {
   const lg = lang === "en" ? "en" : "fr";
   const ONLINE = { fr: "En ligne uniquement", en: "Online only" };
@@ -194,12 +188,14 @@ export function pickerRows(health, mode, lang = "fr") {
   });
 }
 
-/** The model the next message goes with: the stored choice when it can answer here, else the default. */
 export function effectiveModel(chosen, health, mode) {
   if (mode === "server" && health?.cloud_usage?.unavailable) return "";
-  const rows = pickerRows(health, mode).filter(r => !explicitModel(r.id) || chosen === r.id);
+  const list = pickerRows(health, mode);
+  const rows = list.filter(r => !explicitModel(r.id) || chosen === r.id);
   const row = !autoPicked(health, mode) && rows.find((r) => r.id === chosen && !r.disabled);
   if (row) return row.id;
+  if (mode === "server" && (explicitModel(chosen) ||
+      (list.some(r => explicitModel(r.id)) && !rows.some(r => !r.disabled)))) return "";
   // An offer can disappear between two tab visits. Require a new choice, including for a one-row catalogue.
   if (mode === "server" && cloudUsage(health) &&
       ((chosen && !autoPicked(health, mode)) || !rows.some(r => !r.disabled))) return "";
@@ -214,8 +210,6 @@ export function effectiveModel(chosen, health, mode) {
   );
 }
 
-/** The request body's ``model``: only for the hosted model, and only when there is a choice (an older server or one
- *  with a single model gets nothing new). */
 export function modelForRequest(chosen, health, mode) {
   if (mode !== "server" || autoPicked(health, mode)) return undefined;
   const id = effectiveModel(chosen, health, mode);
@@ -226,10 +220,13 @@ export function modelForRequest(chosen, health, mode) {
 /** Comparisons bind a draft to the displayed offer, independently of live consumption updates. */
 export function cloudOffer(chosen, health, mode) {
   if (mode === "server" && health?.cloud_usage?.unavailable) return { id: "", version: null, key: "unavailable" };
-  const usage = mode === "server" && cloudUsage(health);
-  if (!usage) return null;
-  const id = effectiveModel(chosen, health, mode);
-  return { id, version: usage.version, key: `cloud:${id}:${usage.version || ""}` };
+  if (mode !== "server") return null;
+  const usage = cloudUsage(health);
+  let id = effectiveModel(chosen, health, mode);
+  if (!usage && id && (!explicitModel(id) || !health?.monthly_tracking)) return null;
+  const version = usage?.version ?? catalogVersion(health);
+  if (!usage && !version) id = "";
+  return { id, version, key: `cloud:${id}:${version || ""}` };
 }
 
 /** A hosted route, not a stored preference. Automatic selection and a single model omit body.model. */
@@ -241,7 +238,6 @@ export function factoryRoute(chosen, health, mode) {
   return effectiveModel(chosen, health, mode) === FACTORY ? FACTORY : "";
 }
 
-/** The product name of ``id`` from /api/health, or ``fallback``. */
 export function labelOf(id, health, fallback = "") {
   if (bird35(id)) return BRAND;
   return hostedModels(health).find((m) => m.id === id)?.label || fallback;
@@ -249,7 +245,8 @@ export function labelOf(id, health, fallback = "") {
 
 /** Public receipt name for this answer. Never echo provider metadata or infer it from today's picker. */
 export function receiptModel(usage) {
-  if (explicitModel(usage?.model_id)) return EXPLICIT.get(usage.model_id);
+  if (extension(usage?.model_id)) return validLabel(usage.model_label) ? usage.model_label : "";
+  if (EXPLICIT.has(usage?.model_id)) return EXPLICIT.get(usage.model_id);
   const known = usage?.model_id ? bird35(usage.model_id) : legacyName(usage?.model_label);
   return known ? BRAND : "";
 }

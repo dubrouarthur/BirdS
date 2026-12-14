@@ -276,3 +276,16 @@ def test_admin_current_balances_are_batched_scoped_and_exact_even_over_budget(ac
     assert detail["image_amount_micros"] == 300000
     assert detail["remaining_micros"] == 0
     assert all(detail[k] == v for k, v in page[one].items())
+
+
+def test_custom_image_price_is_frozen_per_receipt_and_never_charged_twice(accounts):
+    one, _ = accounts
+    payload = event(one, prompt_tokens=0, completion_tokens=0, images=2, image_unknown=0,
+                    image_cost_micros=40000, image_amount_micros=290000)
+    assert record(payload) == ACCEPTED
+    assert record(payload) == REPLAYED
+    assert record(payload | {"image_amount_micros": 300000}) == CONFLICT
+    assert record(payload | {"image_amount_micros": 239999}) == INVALID
+    assert record(event(one, image_amount_micros=8000)) == INVALID
+    assert record(payload | {"ref": str(uuid4()), "image_amount_micros": "290000"}) == INVALID
+    assert month(one)["image_amount_micros"] == month(one)["amount_micros"] == 290000

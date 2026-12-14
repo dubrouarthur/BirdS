@@ -23,6 +23,7 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import Annotated
 
 import httpx
 from fastapi import Request
@@ -31,6 +32,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from birds.harness import guard
 from birds.harness import imagegen as IG
+from birds.web import cloud_pricing
 
 TTL_S = 30.0
 READ_TIMEOUT_S = 4.0
@@ -103,6 +105,8 @@ class Endpoints:
         if self.rpc is not None:
             try:
                 value = self._read(self.rpc("bird_image_endpoints", {"op": "set", "value": rows}))
+                if value != rows:
+                    raise StoreUnavailable("unconfirmed image endpoints")
             except Exception:  # noqa: BLE001 - the store's words never go upward
                 self.reachable = False
                 raise StoreUnavailable("store unreachable") from None
@@ -111,6 +115,9 @@ class Endpoints:
             value = rows
         with self._lock:
             self._value, self._at, self._gen = value, self.monotonic(), self._gen + 1
+
+
+Rate = Annotated[int, Field(strict=True, ge=1, le=IG.MAX_RATE_MICROS)]
 
 
 class EndpointBody(BaseModel):
@@ -126,6 +133,31 @@ class EndpointBody(BaseModel):
     provider: str = Field(default="", max_length=60)
     steps: int = Field(default=0, ge=0, le=100)
     license: str = Field(default="", max_length=60)
+    cost_micros: Rate | None = None
+    price_micros: Rate | None = None
+    edit_cost_micros: Rate | None = None
+    edit_price_micros: Rate | None = None
+
+
+def _check_margin(store: Endpoints, row: dict) -> None:
+    """Local-only installs enforce the sixfold floor in clean_endpoint. A shared install
+    also checks both operations against the current BirdCloud bundles and transaction fees."""
+    pairs = [(row[c], row[p]) for c, p in IG.RATE_PAIRS if c in row]
+    if not pairs or store.rpc is None:
+        return
+    try:
+        result = store.rpc("bird_cloud_pricing", {"op": "read", "p": {}})
+        if result.get("ok") is not True:
+            raise StoreUnavailable
+        book = cloud_pricing.StoredPrice.model_validate(result["pricing"])
+    except Exception:  # noqa: BLE001 - never echo database errors or accept an unverifiable price
+        raise StoreUnavailable from None
+    for cost, price in pairs:
+        rate = cloud_pricing.ModelRate(id="image", label="Image", enabled=True,
+                                       cost_input_micros=cost, cost_output_micros=cost,
+                                       input_micros=price, output_micros=price)
+        if not cloud_pricing.meets_margin(book.model_copy(update={"models": [rate]})):
+            raise ValueError("image_margin")
 
 
 class FlagBody(BaseModel):
@@ -133,12 +165,31 @@ class FlagBody(BaseModel):
     enabled: bool
 
 
+def _rate_defaults(ep: IG.Endpoint) -> dict:
+    """Illustrate automatic rates only for known routes, without storing them as overrides."""
+    from birds.web.image_costs import estimate_image_cost
+
+    base = dataclasses.replace(ep, **{key: None for pair in IG.RATE_PAIRS for key in pair})
+    rates = {}
+    for index, target in enumerate((base, IG.edit_endpoint(base))):
+        if target is None:
+            continue
+        route = IG.ImageRoute.of(target, is_edit=bool(index))
+        example = estimate_image_cost(route, provider="fal-ai", width=1024, height=1024)
+        if example and example.operation == ("edit" if index else "generate"):
+            cost, price = IG.RATE_PAIRS[index]
+            rates[cost] = example.cost_usd_micros
+            rates[price] = example.amount_micros
+    return rates
+
+
 def view(store: Endpoints, *, fresh: bool = False) -> dict:
     store.get(fresh=fresh)
     rows, source = IG.endpoints()
     act = IG.active()
     return {
-        "endpoints": [{**e.public(), "model_label": e.model_label, "key_set": bool(IG.key_of(e))} for e in rows],
+        "endpoints": [{**e.public(), "model_label": e.model_label, "key_set": bool(IG.key_of(e)),
+                       "rate_defaults": _rate_defaults(e)} for e in rows],
         "source": source,  # console | env | default | off
         "active": act.id if act is not None else None,
         "kinds": [{"id": k, "fr": IG.KIND_LABEL[k][0], "en": IG.KIND_LABEL[k][1]} for k in IG.KINDS],
@@ -169,6 +220,8 @@ def register(app, s, adm, accounts=None, *, api_error, audit, rpc=None, http_fac
     def current() -> list[dict]:
         """The list an edit starts from: the one in force (the first edit copies the environment's into the store)."""
         store.get(fresh=True)
+        if store.shared and not store.reachable:
+            raise api_error(503, "unavailable", "could not read current image settings")
         rows, _ = IG.endpoints()
         return [e.public() for e in rows]
 
@@ -220,7 +273,18 @@ def register(app, s, adm, accounts=None, *, api_error, audit, rpc=None, http_fac
         old = next((r for r in rows if r["id"] == eid), None)
         raw = {"id": eid, **body.model_dump(), "default": bool(old and old["default"])}
         try:
+            for pair in IG.RATE_PAIRS:
+                # Older clients omit both fields. Two explicit nulls restore automatic pricing.
+                supplied = body.model_fields_set.intersection(pair)
+                if len(supplied) == 1:
+                    raise ValueError("bad_rates")
+                if not supplied and old:
+                    raw.update({name: old.get(name) for name in pair})
             entry = IG.clean_endpoint(raw, resolve=True).public()
+            _check_margin(store, entry)
+        except StoreUnavailable:
+            audit("image_endpoint", p["via"], False, public={"endpoint": eid})
+            raise api_error(503, "unavailable", "could not verify pricing") from None
         except ValueError as e:
             audit("image_endpoint", p["via"], False, public={"endpoint": eid})
             raise bad(str(e)) from None
@@ -334,6 +398,8 @@ MESSAGES = {
     "key_host": "HF_TOKEN is only sent to Hugging Face; give another service its own BIRD_IMAGE_* variable",
     "bad_provider": "the provider name is not valid for this kind",
     "bad_steps": "steps is a number from 0 to 100",
+    "bad_rates": "specify a positive supplier cost and credit price together, or clear both",
+    "image_margin": "use at least six times supplier cost and meet the 60% BirdCloud margin",
     "bad_flag": "enabled and default are true or false",
     "bad_list": "at most 12 endpoints",
     "duplicate_id": "this id is already used",

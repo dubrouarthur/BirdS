@@ -78,11 +78,15 @@ class OlderRunner:
 
 
 @pytest.mark.parametrize("early", [True, False])
-def test_an_existing_legacy_probe_can_disprove_an_inert_submit_without_an_extra_request(runner_cfg, early):  # noqa: F811
+@pytest.mark.parametrize("waits", [0, 1, 2])
+def test_an_existing_legacy_probe_can_disprove_an_inert_submit_without_an_extra_request(runner_cfg, early, waits):  # noqa: F811
     browser = OlderRunner(early)
-    result = play(runner_cfg, browser, [SUBMIT])
+    check = {**SUBMIT, "steps": SUBMIT["steps"] + [{"do": "wait", "ms": 100}] * waits}
+    result = play(runner_cfg, browser, [check])
     assert result.ok is not early
     assert len(browser.batches) == 2 and len(browser.batches[-1]) == 2
+    assert browser.batches[0] == acceptance.clean([check])
+    assert browser.batches[-1][1]["steps"] == browser.batches[0][0]["steps"][:1]
 
 
 @pytest.mark.parametrize("fault", ["wrong_order", "not_run", "duplicate", "bad_row"])
@@ -111,7 +115,18 @@ def test_a_wait_after_submission_is_not_the_action_under_test():
     assert result.ok
 
 
-def test_a_reset_may_restore_the_initial_text_when_the_intermediate_value_was_proven(runner_cfg):  # noqa: F811
+def test_a_positive_last_step_receipt_only_proves_the_literal_step():
+    # A message that appeared while waiting could also be a delayed reaction to typing.
+    waited = {**SUBMIT, "steps": [*SUBMIT["steps"], {"do": "wait", "ms": 100}]}
+    for check, needs_probe in [(SUBMIT, False), (waited, True)]:
+        supplied = acceptance.clean([check])
+        row = acceptance.parse({"ok": True, "accept": [receipt(check, last_step=True)]}, checks=supplied)
+        probe = acceptance._intermediate_probe(supplied, {0: row.outcomes[0]}, [True])
+        assert (probe is not None) is needs_probe
+
+
+@pytest.mark.parametrize("trailing_wait", [False, True])
+def test_a_reset_may_restore_the_initial_text_when_the_intermediate_value_was_proven(runner_cfg, trailing_wait):  # noqa: F811
     from tests.test_acceptance_reset import CHECKS, Browser
 
     class ResetRunner(Browser):
@@ -122,6 +137,10 @@ def test_a_reset_may_restore_the_initial_text_when_the_intermediate_value_was_pr
                     row["facts"]["last_step"] = False  # the initial and final values match
             return response
 
-    result = play(runner_cfg, ResetRunner(), CHECKS)
+    reset = CHECKS[1]
+    if trailing_wait:
+        reset = {**reset, "steps": [*reset["steps"], {"do": "wait", "ms": 100}]}
+    result = play(runner_cfg, ResetRunner(), [CHECKS[0], reset])
     assert result.ok and result.outcomes[-1].facts["return_verified"]
-    assert not play(runner_cfg, ResetRunner(), CHECKS[1:]).ok
+    assert play(runner_cfg, ResetRunner(probe=True), [reset]).ok
+    assert not play(runner_cfg, ResetRunner(), [reset]).ok

@@ -26,6 +26,13 @@ const TEXT = {
     "key.hint": "HF_TOKEN ou un nom commençant par BIRD_IMAGE_",
     "provider.hint": "Inference Providers seulement ; vide : choisi automatiquement", "steps.hint": "0 : réglage du service",
     "license.hint": "affichée sous l'image, ex. Apache-2.0", enabled: "Activé", save: "Enregistrer", cancel: "Annuler",
+    rates: "Tarifs par mégapixel", generation: "Création", retouching: "Retouche",
+    supplier: "Coût fournisseur (€)", credits: "Prix interne (crédits)",
+    "rates.hint": "1 crédit = 1 €. Laissez les deux champs vides pour utiliser le tarif connu du fournisseur, s’il existe. Aucun paiement.",
+    "rates.auto": "Automatique si connu", "rates.min": "Minimum de {n} crédits pour ce coût.",
+    "rates.summary": "{cost} € · {price} crédits / MP",
+    "e.bad_rates": "Renseignez le coût et le prix ensemble, entre 0,000001 et 100, avec 6 décimales au plus.",
+    "e.image_margin": "Le prix doit couvrir au moins six fois le coût et préserver 60 % de marge sur les offres BirdCloud.",
     saved: "Enregistré.", "signed_out": "Connectez-vous d'abord à la console.", "signin": "Ouvrir la console", closed: "Console fermée.",
     "e.no_key": "La variable {key_env} n'est pas définie sur cette instance : ajoutez la clé dans l'environnement du serveur.",
     "e.auth": "Le service a refusé la clé (vérifiez la variable et ses droits).", "e.busy": "Le service est saturé ou limite le débit. Réessayez dans un instant.",
@@ -65,6 +72,13 @@ const TEXT = {
     "key.hint": "HF_TOKEN or a name starting with BIRD_IMAGE_",
     "provider.hint": "Inference Providers only; empty: chosen automatically", "steps.hint": "0: the service's setting",
     "license.hint": "shown under the picture, e.g. Apache-2.0", enabled: "Enabled", save: "Save", cancel: "Cancel",
+    rates: "Rates per megapixel", generation: "Generation", retouching: "Editing",
+    supplier: "Supplier cost (€)", credits: "Internal price (credits)",
+    "rates.hint": "1 credit = €1. Leave both fields blank to use the provider rate when known. No payment is taken.",
+    "rates.auto": "Automatic if known", "rates.min": "Minimum of {n} credits for this cost.",
+    "rates.summary": "€{cost} · {price} credits / MP",
+    "e.bad_rates": "Enter both cost and price between 0.000001 and 100, with up to 6 decimal places.",
+    "e.image_margin": "The price must cover at least six times the cost and keep a 60% margin on BirdCloud plans.",
     saved: "Saved.", "signed_out": "Sign in to the console first.", "signin": "Open the console", closed: "Console closed.",
     "e.no_key": "The variable {key_env} is not set on this instance: add the key to the server's environment.",
     "e.auth": "The service refused the key (check the variable and its rights).", "e.busy": "The service is busy or rate-limited. Try again shortly.",
@@ -188,6 +202,8 @@ function endpointCard(ep) {
       ep.kind === "hf_providers" && fact(t("provider"), ep.provider || t("auto")),
       fact(t("steps"), ep.steps ? String(ep.steps) : t("steps.auto")),
       ep.license && fact(t("license"), ep.license),
+      rates.map(([key, cost, price]) => ep[cost] && fact(t(key),
+        t("rates.summary", { cost: decimal(ep[cost]), price: decimal(ep[price]) }))),
     ),
     resultNode(ep),
     h(
@@ -227,10 +243,58 @@ function modelField(ep) {
   return group;
 }
 
+const rates = [
+  ["generation", "cost_micros", "price_micros"],
+  ["retouching", "edit_cost_micros", "edit_price_micros"],
+];
+
+function decimal(value) {
+  if (value == null) return "";
+  const digits = String(value).padStart(7, "0");
+  const fraction = digits.slice(-6).replace(/0+$/, "");
+  return digits.slice(0, -6) + (fraction ? (state.lang === "fr" ? "," : ".") + fraction : "");
+}
+
+function micros(value) {
+  const text = value.trim();
+  if (!text) return null;
+  const m = /^(\d{0,6})(?:[,.](\d{1,6}))?$/.exec(text);
+  if (!m) return false;
+  const amount = BigInt(m[1] + (m[2] || "").padEnd(6, "0"));
+  return amount > 0n && amount <= 100000000n ? Number(amount) : false;
+}
+
+function ratesPanel(ep) {
+  return h("section", { class: "img-prices", "aria-labelledby": "img-price-title" },
+    h("h3", { id: "img-price-title", text: t("rates") }),
+    h("p", { class: "hint", text: t("rates.hint") }),
+    h("div", { class: "img-form-grid" }, rates.map(([key, cost, price]) => {
+      const input = (name, label) => field(name, t(label), "", decimal(ep[name]), {
+        inputmode: "decimal", type: "text", placeholder: decimal(ep.rate_defaults?.[name]) || t("rates.auto"),
+      });
+      const supplier = input(cost, "supplier");
+      const note = h("span", { class: "hint", role: "status" });
+      const update = () => {
+        const n = micros(supplier.querySelector("input").value);
+        note.textContent = n ? t("rates.min", { n: decimal(6n * BigInt(n)) }) : "";
+      };
+      supplier.addEventListener("input", update);
+      update();
+      return h("fieldset", {}, h("legend", { text: t(key) }), supplier, input(price, "credits"), note);
+    })),
+  );
+}
+
 function formNode() {
   const f = state.form;
   if (!f) return null;
-  const ep = f.draft || f.ep || {};
+  const ep = f.ep || {};
+  const clearExamples = ({ target }) => {
+    if (!["model", "kind", "provider", "base_url"].includes(target.name)) return;
+    for (const [, cost, price] of rates) {
+      for (const key of [cost, price]) target.form.elements.namedItem(key).placeholder = t("rates.auto");
+    }
+  };
   const kinds = h(
     "select",
     { name: "kind" },
@@ -239,7 +303,8 @@ function formNode() {
   const title = f.ep ? t("form.edit", { label: endpointLabel(f.ep) }) : t("form.add");
   return h(
     "form",
-    { class: "card img-form", id: "img-form", novalidate: true, "aria-labelledby": "img-form-title", onsubmit: submit },
+    { class: "card img-form", id: "img-form", novalidate: true, "aria-labelledby": "img-form-title",
+      oninput: clearExamples, onsubmit: submit },
     h("h2", { id: "img-form-title", text: title }),
     h(
       "div",
@@ -255,6 +320,7 @@ function formNode() {
       field("steps", t("steps"), t("steps.hint"), String(ep.steps ?? 0), { type: "number", min: 0, max: 100, inputmode: "numeric" }),
       field("license", t("license"), t("license.hint"), ep.license, { maxlength: 40 }),
     ),
+    ratesPanel(ep),
     h("label", { class: "img-check" }, h("input", { type: "checkbox", name: "enabled", checked: ep.enabled !== false }), h("span", { text: t("enabled") })),
     h("p", { class: "error", id: "img-form-error", role: "alert", hidden: !f.error, text: f.error || "" }),
     h(
@@ -323,11 +389,22 @@ async function submit(event) {
     license: String(fd.get("license") || "").trim(),
     enabled: fd.get("enabled") === "on",
   };
-  const fail = (code) => {
-    state.form = { ep: state.form?.ep || null, draft: { id, ...body }, error: errorText(code) };
-    render();
-    document.querySelector('#img-form input[name="label"]')?.focus();
+  const fail = (code, name = "label") => {
+    const error = document.getElementById("img-form-error");
+    error.hidden = false;
+    error.textContent = errorText(code);
+    event.target.elements.namedItem(name)?.focus();
   };
+  for (const [, cost, price] of rates) {
+    const a = micros(fd.get(cost)), b = micros(fd.get(price));
+    if (a === false || b === false || (a === null) !== (b === null))
+      return fail("bad_rates", !a ? cost : price);
+    if (a && b < 6 * a) return fail("image_margin", price);
+    if (a || state.form?.ep?.[cost]) {
+      body[cost] = a;
+      body[price] = b;
+    }
+  }
   if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(id)) return fail("bad_id");
   if (!state.form?.ep && state.data.endpoints.some((e) => e.id === id)) return fail("duplicate_id");
   const r = await api("PUT", `/api/admin/images/${encodeURIComponent(id)}`, body);

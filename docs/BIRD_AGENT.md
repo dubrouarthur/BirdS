@@ -34,8 +34,9 @@ Le paquet nécessite des bibliothèques Python. Pour un réseau fermé, prépare
 | Ollama | `http://127.0.0.1:11434/v1` | `bird-agent models --provider ollama` |
 | vLLM | `http://127.0.0.1:8000/v1` | `bird-agent models --provider vllm` |
 | Serveur compatible OpenAI | Adresse requise | `bird-agent models --provider openai --base-url https://ia.example.org/v1` |
+| Hugging Face Inference Providers | `https://router.huggingface.co/v1` | `bird-agent models --provider hf` |
 
-Le moteur par défaut est vLLM. L’option `--base-url` est prioritaire pour chaque moteur. Les trois profils utilisent l’API compatible OpenAI. Il faut une version du moteur qui expose `/v1/chat/completions`. La découverte utilise `GET /v1/models`. S’il n’y a qu’un seul identifiant, BirdAgent peut le sélectionner. Sinon, passez l’identifiant exact avec `--model`. Avec `run` et `chat`, cette option permet aussi de travailler si le catalogue du serveur est désactivé.
+Le moteur par défaut est vLLM. Les quatre profils utilisent l’API compatible OpenAI et demandent `/v1/chat/completions`. La découverte utilise `GET /v1/models`. Pour vLLM, Ollama et OpenAI, l’option `--base-url` est prioritaire et BirdAgent peut sélectionner le modèle si le catalogue contient un seul identifiant. Avec ces trois profils, `run` et `chat` acceptent aussi `--model` lorsque le catalogue est désactivé. Hugging Face utilise une adresse fixe et exige le choix du modèle et du fournisseur.
 
 Pour limiter les quatre commandes au poste, ajoutez `--local-only`. BirdAgent accepte alors uniquement `127.0.0.1`, `::1` et `localhost`. Il vérifie l’adresse avant la première connexion, même si vous avez fourni une URL HTTPS. Cette restriction s’applique à la liaison entre BirdAgent et le serveur. Elle ne contrôle pas les connexions du serveur lui-même.
 
@@ -59,6 +60,33 @@ Si le test échoue, vérifiez que le moteur et le modèle gèrent les appels de 
 ```sh
 bird-agent run --provider vllm --model mon-modele --text-only "Résume en une phrase la différence entre un devis et une facture."
 ```
+
+## Relire du code avec Hugging Face
+
+Sélectionnez une route exacte dans le [catalogue public](https://router.huggingface.co/v1/models). Ces deux commandes effectuent uniquement une lecture publique, sans jeton ni génération. Le diagnostic indique le contexte et la prise en charge annoncée des outils. Il ne valide ni le crédit du compte ni la qualité du modèle.
+
+```sh
+bird-agent models --provider hf
+bird-agent doctor --provider hf --model Qwen/Qwen3-Coder-480B-A35B-Instruct:deepinfra
+```
+
+Depuis la racine du dépôt, vérifiez les données qui pourront être partagées. Cette simulation fonctionne hors ligne, même sans `HF_TOKEN`.
+
+```sh
+bird-agent run --dry-run --provider hf --model Qwen/Qwen3-Coder-480B-A35B-Instruct:deepinfra --tools read --file birds/agent_cli.py
+```
+
+Pour exécuter la demande, faites renseigner la variable `HF_TOKEN` par votre gestionnaire de secrets avec la permission [Make calls to Inference Providers](https://huggingface.co/docs/inference-providers/en/index). **Une génération peut être facturée** selon le [tarif du fournisseur](https://huggingface.co/docs/inference-providers/pricing). Le routeur et le fournisseur reçoivent la demande et les extraits lus. Une relecture peut nécessiter plusieurs générations. Pour éviter d’envoyer du code confidentiel, utilisez le mode local et des poids installés sur votre machine.
+
+```sh
+bird-agent chat --provider hf --model Qwen/Qwen3-Coder-480B-A35B-Instruct:deepinfra --tools read --file birds/agent_cli.py
+```
+
+Dans le chat, demandez par exemple « Lis agent_cli.py et propose un diff unifié qui améliore les erreurs réseau. » Puis « Ajoute un test de non-régression au diff et explique ses limites. » Le terminal affiche les propositions. La commande ne modifie pas le dépôt et ne lance aucun test.
+
+- Le profil `hf` démarre en texte seul. `--tools read` permet au modèle de consulter les copies des fichiers joints. `--tools office` autorise aussi les brouillons et les créations ou révisions Office, avec le même contrôle des fichiers que les autres profils.
+- Le choix `organisation/dépôt:fournisseur` est obligatoire pour `run` et `chat`. BirdAgent vérifie la disponibilité déclarée au début de la session et refuse les politiques automatiques telles que `:fastest`. Si le catalogue ne confirme pas les outils demandés, la commande s’arrête avant l’inférence. Le nom renvoyé doit correspondre au dépôt sélectionné, avec ou sans le suffixe du fournisseur. Une réponse sans identifiant ou avec un autre modèle est rejetée. Les alias propres à certains fournisseurs peuvent donc être incompatibles.
+- Seule la lecture du catalogue public accepte le proxy système. Les requêtes d’inférence nécessitent une connexion HTTPS directe. `--base-url` et les clés alternatives sont refusées avec `hf`. Le profil ignore `HF_ENDPOINT` et `BIRD_AGENT_KEY`. Une panne du catalogue bloque le lancement. `--local-only` interdit ce profil.
 
 ## Migrer un serveur protégé par une clé
 
@@ -129,7 +157,7 @@ Seul le serveur sélectionné reçoit les requêtes d’inférence, notamment le
 
 Le client refuse les redirections, les changements automatiques de modèle et les réponses qui déclarent un identifiant différent. Il n’active ni recherche Web, ni exécution de code, ni connecteurs, ni basculement vers BirdCloud. Le profil compact utilise les outils de lecture, de rédaction de brouillons, de création et de modification Office du moteur Bird. Il ne contient pas l’interface Web complète.
 
-La validation de cette version couvre l’installation du paquet en environnement isolé sur Linux avec Python 3.12. Les essais utilisent un serveur HTTP local simulant les réponses du modèle. La création, la modification et la relecture des fichiers DOCX, XLSX et PPTX sont réelles. Restent à qualifier Windows, macOS, les moteurs vLLM et Ollama en charge et les modèles effectivement retenus par l’entreprise.
+La validation de cette version couvre l’installation du paquet en environnement isolé sur Linux avec Python 3.12. Les essais simulent les réponses des modèles et du routeur HF. La création, la modification et la relecture des fichiers DOCX, XLSX et PPTX sont réelles. Un diagnostic en lecture seule a également vérifié le catalogue public HF. Restent à qualifier l’inférence réelle chez chaque fournisseur, Windows, macOS, les moteurs vLLM et Ollama en charge et les modèles effectivement retenus par l’entreprise.
 
 ## Références de conception
 

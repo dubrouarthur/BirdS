@@ -139,7 +139,9 @@ function render() {
   const now = currentModel();
   const external = factory();
   const auto = autoPicked(state.health, mode);
-  const rows = pickerShown(state.health, mode) ? pickerRows(state.health, mode, state.prefs.lang) : [];
+  // If an explicit route disappeared, let the user accept the active route before resending.
+  const reselect = mode === "server" && !now && explicitModel(state.prefs.hostedModel);
+  const rows = reselect || pickerShown(state.health, mode) ? pickerRows(state.health, mode, state.prefs.lang) : [];
   const usage = mode === "server" && cloudUsage(state.health);
   const monthly = usage && monthlyUse(usage, state.prefs.lang);
   const selected = rows.find((r) => r.id === now);
@@ -183,7 +185,7 @@ function render() {
       monthly.label + " · ", h("b", { text: monthly.percent }), monthly.note && " · " + monthly.note)] : []),
     h("div", { class: "rf-list md-options", role: "menu", "aria-labelledby": "md-menu-title",
       "aria-describedby": monthly ? "md-month" : null },
-      !auto && rows.filter(r => !r.disabled).map(r =>
+      (!auto || reselect) && rows.filter(r => !r.disabled).map(r =>
         row(r.label, "leaf", () => choose(r), {
           class: "rf-opt md-opt" + (r.id === now ? " is-on" : ""), role: "menuitemradio", "data-model": r.id,
           "aria-checked": String(r.id === now), "aria-describedby": r.hints.length ? "md-caps-" + r.id : null,
@@ -215,7 +217,7 @@ function render() {
 }
 
 function choose(row) {
-  if (autoPicked(state.health, activeMode()) || row.disabled) return;
+  if (row.disabled || (autoPicked(state.health, activeMode()) && currentModel())) return;
   if (state.prefs.hostedModel !== row.id) {
     state.prefs.hostedModel = row.id;
     savePrefs();
@@ -308,7 +310,7 @@ export function updateModelPicker() {
         "aria-hidden": "true",
         text: (pill === name && ({ "gpt-oss-120b": "GPT-OSS", "deepseek-v41-flash": "DeepSeek",
           "qwen3-coder": "Coder", "qwen3-vl": "Qwen VL", "deepseek-v4-pro": "V4 Pro",
-          "mimo-v26-pro": "MiMo Pro" })[id]) ||
+          "mimo-v26-pro": "MiMo Pro", "ext-inkling-2-small": name === "Inkling-2-Small" && "Inkling" })[id]) ||
           (pill === name ? name.replace(/^Bird(?:35| S)?\s+/, "") || name : pill.length <= 8 ? pill : pill.split(/\s+/).pop()),
       }),
       h("span", { class: "rf-pill-caret", "aria-hidden": "true" }, icon("chevron")),

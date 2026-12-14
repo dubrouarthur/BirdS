@@ -1293,7 +1293,7 @@ def create_app(
             return None
         return app.state.account_of(request)
 
-    from . import cloud_pricing, cloud_usage
+    from . import catalogue_backend, cloud_pricing, cloud_usage
 
     tracking = s.cloud_metering or s.monthly_tracking
 
@@ -1311,6 +1311,19 @@ def create_app(
 
     def cloud_mode():
         return s.cloud_metering and hosted_cache and selector.choice and quota_applies("server")
+
+    def partner_routes(offer):
+        if not offer or not offer.get("remaining_micros"):
+            return []
+        rows = []
+        for key, rate in offer["rates"].items():
+            if key.startswith("ext-") and catalogue_backend.ready(rate):
+                row = catalogue_backend.public(rate)
+                relative = 4 * rate["input_micros"] + rate["output_micros"]
+                row["intensity"] = "standard" if relative <= 3600000 else "higher" if relative < 18000000 else "high"
+                if row["available"]:
+                    rows.append(row)
+        return rows
 
     def cloud_models(offer):
         # Build from the account's routes only. Never probe a disabled or off-plan endpoint.
@@ -1551,6 +1564,18 @@ def create_app(
                 if row["id"] not in models_web.EXPLICIT_KEYS
                 or (offer and offer["remaining_micros"] and row["id"] in offer["rates"])
             ])
+        # A separately published partner can be picked explicitly even when Bird's
+        # own two upstreams are selected automatically. Never change that default.
+        catalogue = offer
+        if tracking and hosted_cache and not local and not cloud_mode() and not catalogue:
+            catalogue = app.state.monthly_offer(request)
+        partners = partner_routes(catalogue)
+        if partners:
+            if not selector.choice:
+                available = [row for row in available if row["default"]]
+            available.extend(partners)
+            if hosted_state in ("off", "down"):
+                hosted_state = "ready"
         # A paused primary is still the selected model. During startup name the
         # model whose waiting indicator is shown, even if a fallback is enabled.
         starting = selector.extra_starting() if hosted_state == "waking" and not local else None
@@ -1576,7 +1601,8 @@ def create_app(
             **({"monthly_tracking": True} if tracking and hosted_cache and not local and not cloud_mode()
                and accounts.enabled else {}),
             # False: the priority system picks the model (models.PRIORITY), the page shows no selector
-            "model_choice": bool(selector.choice or selector.local),
+            "model_choice": bool(selector.choice or selector.local or partners),
+            **({"catalog_version": catalogue["version"]} if partners else {}),
             # Keep the owner switch distinct from an explicit pause reported by the host.
             "models_off": hosted_state == "off",
             "models_paused": models_paused(hosted_state, available),
@@ -2290,8 +2316,9 @@ def create_app(
         # a long task goes on with the model that started it (its token's binding)
         model_key, model_notice = models_web.DEFAULT, None
         displayed = request.headers.get("x-bird-displayed-model")
-        explicit = body.model in models_web.EXPLICIT_KEYS
-        if ((explicit or displayed in models_web.EXPLICIT_KEYS)
+        partner = (body.model or "").startswith("ext-")
+        explicit = partner or body.model in models_web.EXPLICIT_KEYS
+        if ((explicit or displayed in models_web.EXPLICIT_KEYS or (displayed or "").startswith("ext-"))
                 and (displayed != body.model or mode != "server")):
             raise ApiError(409, "factory_notice_required", "Select an available hosted model.")
         managed = mode == "server" and cloud_mode()
@@ -2299,8 +2326,11 @@ def create_app(
         if mode == "server":
             selector.local = getattr(app.state, "bird_local", None) is not None
             if managed or explicit:
-                offer = await asyncio.to_thread(app.state.cloud_offer, request)
-            if managed:
+                resolve = app.state.monthly_offer if partner else app.state.cloud_offer
+                offer = await asyncio.to_thread(resolve, request)
+            if partner:
+                model_key = body.model
+            elif managed:
                 model_key = body.model
                 if not explicit:
                     if model_key and model_key not in cloud_names:
@@ -2317,7 +2347,7 @@ def create_app(
             selected = model_key
             states = [t for t in ((body.approved or body.denied or [None])[0], body.agent_slice,
                                   body.agent_plan.token if body.agent_plan is not None else None) if t]  # fmt: skip
-            if states:
+            if states and not partner:
                 model_key = selector.bound(states[0], s.signing_secret, model_key, lambda b: binding_of(b))
             if managed or explicit or model_key in models_web.EXPLICIT_KEYS:
                 if (selected != model_key or selector.local or model_notice
@@ -2330,12 +2360,22 @@ def create_app(
                                     or (offer.get("version") is not None and
                                         request.headers.get("x-bird-price-version") != str(offer["version"]))):
                     raise ApiError(409, "cloud_price_changed", "Check your monthly usage and model selection.")
-                backend = selector.for_turn(model_key, allow_fallback=False)
+                if partner:
+                    rate = offer["rates"][model_key]
+                    try:
+                        backend = await asyncio.to_thread(catalogue_backend.build, rate, s, harness_config, fetch_client)
+                    except ValueError:
+                        raise ApiError(409, "cloud_price_changed", "Check the selected model.") from None
+                    # A confirmation is valid only for the same provider, model and price revision.
+                    binding = "catalogue:" + tokens.digest([model_key, rate["provider"], rate["remote_model"],
+                                                            offer["version"]])[:24]
+                else:
+                    backend = selector.for_turn(model_key, allow_fallback=False)
                 if backend is None:
                     raise ApiError(409, "factory_notice_required", "Select an available hosted model.")
                 if body.images and not getattr(backend, "images", False):
                     raise ApiError(422, "invalid_request", "Select an image-capable model.")
-            if not selector.on(model_key):
+            if not partner and not selector.on(model_key):
                 raise ApiError(503, "models_disabled", ep.explain("models_disabled", "en"))
             if model_key == models_web.FACTORY:
                 # The request carries the displayed route, never an assertion of consent. Older
@@ -2345,7 +2385,7 @@ def create_app(
                     # A stale tab may still show an internal model. Refresh the label before any
                     # transfer, quota debit or consumption of a single-use resume token.
                     raise ApiError(409, "factory_notice_required", "Review the backup provider before sending.")
-            if model_key != models_web.DEFAULT:
+            if not partner and model_key != models_web.DEFAULT:
                 binding = binding_of(selector.backend(model_key))
         conv = tokens.digest(
             {
@@ -2410,6 +2450,11 @@ def create_app(
         q_state, q_m, q_a, q_headers, agent_capped, q_next = None, 0, 0, {}, False, False
 
         async def check_access(state):
+            if partner and state.plan is not None and state.plan.id != offer["plan_id"]:
+                release(False)
+                if member is not None and (q_m or q_a):
+                    await asyncio.to_thread(accounts.adjust, member, -q_m, -q_a, q_now)
+                raise ApiError(409, "cloud_price_changed", "The account plan changed. Refresh the model list.")
             if state.plan is None:
                 return
             denied = state.plan.access.denied(body)
@@ -2566,7 +2611,8 @@ def create_app(
             repo=repo_in,
             code_owner=_code_owner(request),
             atelier_turn=(atelier_turn.bind(request, s, model_key, workspace_access.from_quota(member, q_state))
-                          if mode == "server" and model_key != models_web.FACTORY and model_key not in models_web.EXPLICIT_KEYS else None),
+                          if mode == "server" and model_key != models_web.FACTORY and not explicit
+                          and model_key not in models_web.EXPLICIT_KEYS else None),
             reflexion_levels=reflexion_levels,
             history_cap=history_cap,
             home=body.home.plain() if body.home else None,
@@ -2588,7 +2634,7 @@ def create_app(
         meter = None
         # As for daily quotas, a temporary chat counts only toward the allowance.
         # No conversation id, attachment name or message enters this receipt.
-        if tracking and hosted and member is not None and (managed or not (body.temp or body.temporary)):
+        if tracking and hosted and member is not None and (managed or partner or not (body.temp or body.temporary)):
             previous = agent_slice or resume or (agent_plan and agent_plan["payload"])
             meter = cloud_usage.ChatMeter(member.id, getattr(backend, "model_key", None) or model_key, previous)
         # the hosted model (never Bird local, the demo or a visitor's endpoint)
@@ -2706,6 +2752,9 @@ def create_app(
             image_who = with_callback(image_who, on_image=meter.observe_image)
 
         def note_answering_model(value: str) -> None:
+            if partner:
+                # Dynamic providers have no shared health cache. Never assign their state to Bird.
+                return
             # A turn can switch to a fallback before its first token. Only that
             # endpoint's status cache should learn the result of the last call.
             answered = getattr(getattr(backend, "llm", None), "answered_by", model_key)

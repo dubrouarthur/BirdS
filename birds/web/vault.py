@@ -77,6 +77,7 @@ class Group:
 
 GROUPS: tuple[Group, ...] = (
     Group("github", {"fr": "GitHub · connexion OAuth", "en": "GitHub · OAuth sign-in"}, True),
+    Group("catalogue", {"fr": "Modèles partenaires", "en": "Partner models"}, False),
 )
 
 CATALOG: tuple[Spec, ...] = (
@@ -114,6 +115,26 @@ CATALOG: tuple[Spec, ...] = (
         url="https://github.com/settings/developers",
         pattern=r"[A-Za-z0-9._-]{20,128}",
         max_len=128,
+    ),
+    Spec(
+        name="BIRD_CATALOGUE_HF_TOKEN", group="catalogue", secret=True,
+        label={"fr": "Jeton Hugging Face", "en": "Hugging Face token"},
+        help={"fr": "Autorise les modèles du catalogue servis par Hugging Face Inference Providers.",
+              "en": "Enables catalogue models served by Hugging Face Inference Providers."},
+        where={"fr": "Dans Hugging Face, créez un jeton limité aux appels Inference Providers.",
+               "en": "In Hugging Face, create a token scoped to Inference Providers calls."},
+        url="https://huggingface.co/settings/tokens",
+        pattern=r"[A-Za-z0-9._~-]{16,256}", max_len=256,
+    ),
+    Spec(
+        name="BIRD_CATALOGUE_OVH_TOKEN", group="catalogue", secret=True,
+        label={"fr": "Clé OVHcloud AI Endpoints", "en": "OVHcloud AI Endpoints key"},
+        help={"fr": "Autorise les modèles du catalogue servis par OVHcloud AI Endpoints.",
+              "en": "Enables catalogue models served by OVHcloud AI Endpoints."},
+        where={"fr": "Dans votre projet Public Cloud, créez une clé pour AI Endpoints.",
+               "en": "In your Public Cloud project, create an AI Endpoints key."},
+        url="https://www.ovhcloud.com/en/public-cloud/ai-endpoints/",
+        pattern=r"[A-Za-z0-9._~+/-]{16,2048}={0,2}", max_len=2048,
     ),
 )
 

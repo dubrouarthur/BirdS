@@ -3925,6 +3925,9 @@ class HarnessBackend:
         """Which model answered this turn (the usage event's ``model_id`` and ``model_label``), from the client that
         made the calls: after a switch to the fallback model mid-turn, the fallback's (models.TurnClient)."""
         key = getattr(self.llm, "answered_by", None) or self.model_key
+        if isinstance(key, str) and key.startswith("ext-"):
+            route = models.spec_of(self.llm)
+            return {"model_id": key, "model_label": route.label} if route and route.key == key else {}
         if not models.known(key):
             return {}
         out = {"model_id": key, "model_label": models.spec(key).label}
@@ -5055,7 +5058,7 @@ class HarnessBackend:
             # only fill up to three), so it is not made. An image edit already has the image card's actions.
             # Never bill a second external generation for suggestions, or send a locally answered identity.
             later = (stop_reason == "length" or (stop_reason == "answer" and _ns.wanted(content, shown, request_words))) \
-                and not identity and self.model_key not in models.EXTERNAL_KEYS \
+                and not identity and self.model_key not in models.EXTERNAL_KEYS and not (self.model_key or "").startswith("ext-") \
                 and bool(content.strip()) and not api and not edit_image and len(first) < 3 and self._suggest_on(ctx) \
                 and not workbook_final and not getattr(run, "ask", None) and not report.get("engine_mode")
             if stop_reason not in ("answer", "confirm", "length") and not api and content.strip() and not ctx.cancel.is_set():

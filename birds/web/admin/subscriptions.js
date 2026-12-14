@@ -29,10 +29,12 @@ const positiveInt = (n, max) => Number.isSafeInteger(n) && n > 0 && n <= max;
 const validRate = n => positiveInt(n, 100_000_000_000);
 const validAmount = n => positiveInt(n, 10_000_000);
 const samePlans = (a, b) => a.every((p, i) => p.credit_cents === b[i].credit_cents && p.price_cents === b[i].price_cents);
+const sameAccess = (a, b) => (a.min_plan ?? "free") === (b.min_plan ?? "free") &&
+  (a.plan_ids ?? []).length === (b.plan_ids ?? []).length && (a.plan_ids ?? []).every(id => b.plan_ids?.includes(id));
 const sameModels = (a, b) => a.length === b.length && a.every(m => {
   const saved = b.find(other => other.id === m.id);
-  return saved && (m.min_plan ?? "free") === (saved.min_plan ?? "free") &&
-    ["label", "enabled", ...modelRates].every(k => m[k] === saved[k]);
+  return saved && sameAccess(m, saved) &&
+    ["label", "enabled", "provider", "remote_model", "context", "vision", ...modelRates].every(k => m[k] === saved[k]);
 });
 
 export function tokenRateMicros(input) {
@@ -433,7 +435,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
   }
 
   // The BirdCloud price book is independent of the quotas granted to individual accounts.
-  function cloudPricing() {
+  function cloudPricing(manageModels) {
     const title = msg("Tarifs BirdCloud", "BirdCloud prices");
     const card = h("section", { class: "sub-cloud", id: "cloud-pricing", "aria-label": title });
     const publishedLabel = live => live ? msg("Publié", "Published") : status.draft;
@@ -441,13 +443,18 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       maximumFractionDigits: 8 }).format(value);
     const recharge = p => msg("Recharge minimum ", "Minimum top-up ") + euro(p.topup_cents / 100);
     const rates = p => recharge(p) + msg(". Entrée / sortie par million de jetons TTC · ", ". Input / output per million tokens incl. VAT · ") +
-      p.models.map(m => m.label + " " + (m.enabled ? "(" + msg("dès ", "from ") + names[m.min_plan ?? "free"] + ") " +
+      p.models.map(m => m.label + (m.provider ? " · " + (m.provider === "hf" ? "Hugging Face" : "OVHcloud") +
+        " · " + m.remote_model : "") + " " + (m.enabled ? "(" + accessText(m) + ") " +
         euro(m.input_micros / 1e6) + " / " + euro(m.output_micros / 1e6) +
         (m.cached_input_micros ? msg(" · entrée en cache ", " · cached input ") + euro(m.cached_input_micros / 1e6) : "")
         : msg("(masqué)", "(hidden)"))).join(", ");
     const heading = h("h3", { text: title });
     const paid = [msg("Essentiel", "Essential"), "Plus", "Premium", "Max"];
     const names = { free: msg("Découverte", "Discovery"), essential: paid[0], plus: paid[1], pro: paid[2], max: paid[3] };
+    const ids = Object.keys(names);
+    const planLabel = id => names[id];
+    const accessText = m => m.plan_ids ? m.plan_ids.map(planLabel).join(", ")
+      : msg("dès ", "from ") + names[m.min_plan ?? "free"];
     const percent = rate => rate >= .59995 && rate < .60 ? msg("< 60 %", "< 60%") :
       new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 2 }).format(rate);
     const marginWarning = msg("Marge inférieure à 60 %. Publication bloquée.", "Margin below 60%. Publishing is blocked.");
@@ -545,11 +552,18 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       if (r.status === 401) return failed(r);
       if (r.ok && r.data?.ok && validCloudPricing(r.data.pricing)) {
         usage = r.data.usage;
-        return render(r.data.pricing, retry);
+        render(r.data.pricing, retry);
+        if (manageModels) {
+          manageModels = false;
+          const edit = card.querySelector("#cloud-edit");
+          edit.scrollIntoView({ block:"center" });
+          edit.click();
+        }
+        return;
       }
       const again = button(msg("Réessayer", "Retry"), () => load(true));
       card.replaceChildren(h("div", {}, [heading, note(msg("Tarifs indisponibles.", "Prices unavailable."))]), again);
-      if (retry) again.focus();
+      if (retry || manageModels) again.focus();
     }
 
     const decimal = value => String(value).replace(".", msg(",", "."));
@@ -632,9 +646,9 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       }, "btn-outline", { id: "cloud-add" });
       const section = h("section", { class: "sub-cloud-editor" }, [
         h("h3", { text: msg("Prix par million de jetons", "Prices per million tokens") }),
-        note(msg("Achat en euros HT, vente en euros TTC. Afficher un modèle ne l’active pas dans le chat.",
-          "Purchase prices exclude VAT. Sales include VAT. Listing a model does not enable it in chat.")),
-        list, add,
+        note(msg("Achat en euros HT, vente en euros TTC. Configurez la clé du fournisseur sur le serveur ou dans Réglages sécurisés.",
+          "Purchase prices exclude VAT. Sales include VAT. Set the provider key on the server or in Secure settings.")),
+        add, list,
       ]);
       function append(initial) {
         const prefix = "model-" + counter++ + "-";
@@ -648,6 +662,63 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
             disabled: initial?.id === "bird35" }),
         };
         fields.min_plan.required = true;
+        const custom = !initial || initial.id.startsWith("ext-");
+        const choose = custom || !!initial.plan_ids || ["gpt-oss-120b", "deepseek-v41-flash", "qwen3-coder", "qwen3-vl",
+          "deepseek-v4-pro", "mimo-v26-pro"].includes(initial.id);
+        const boxes = new Map();
+        const access = choose ? h("fieldset", { class:"sub-cloud-access" }, [
+          h("legend", { text:msg("Forfaits autorisés", "Allowed plans") }),
+          ...ids.map(id => {
+            const box = h("input", { type:"checkbox", id:"cloud-" + prefix + "plan-" + id });
+            boxes.set(id, box);
+            return h("label", { class:"sub-cloud-toggle" }, [box, planLabel(id)]);
+          }),
+        ]) : label(msg("Forfait minimum", "Minimum plan"), fields.min_plan);
+        let explicit = false;
+        function setAccess(model) {
+          explicit = !!model?.plan_ids;
+          fields.min_plan.value = model?.min_plan ?? "free";
+          const included = model?.plan_ids ?? (model ? ids.slice(ids.indexOf(fields.min_plan.value)) : []);
+          boxes.forEach((box, id) => { box.checked = included.includes(id); });
+        }
+        setAccess(initial);
+        function readAccess() {
+          if (!choose) return { min_plan:fields.min_plan.value };
+          const selected = ids.filter(id => boxes.get(id).checked);
+          const min = selected[0] ?? "free";
+          const contiguous = selected.length === ids.length - ids.indexOf(min);
+          return { min_plan:min, ...(custom || explicit || !contiguous ? { plan_ids:selected } : {}) };
+        }
+        let route = null;
+        if (custom) {
+          fields.id.placeholder = "ext-modele";
+          fields.provider = select("cloud-" + prefix + "provider", initial?.provider || "", [
+            ["", msg("Choisir un fournisseur", "Choose a provider")], ["hf", "Hugging Face"], ["ovh", "OVHcloud"],
+          ]);
+          fields.remote_model = field("remote_model", { maxlength:243, required:false, spellcheck:"false", autocapitalize:"none" });
+          fields.context = field("context", { inputmode:"numeric", maxlength:7, required:false, value:initial?.context ?? 8192 });
+          fields.vision = h("input", { type:"checkbox", id:"cloud-" + prefix + "vision", checked:initial?.vision });
+          const hint = note("");
+          const updateRoute = () => {
+            const provider = fields.provider.value;
+            fields.remote_model.placeholder = provider === "ovh" ? "Modele-123" : "org/model:provider";
+            hint.textContent = provider ? msg("Clé à configurer dans Réglages sécurisés · ", "Key in Secure settings · ") +
+              (provider === "ovh" ? "BIRD_CATALOGUE_OVH_TOKEN" : "BIRD_CATALOGUE_HF_TOKEN") :
+              msg("Les clés se configurent dans Réglages sécurisés.", "Set the keys in Secure settings.");
+          };
+          fields.provider.addEventListener("change", updateRoute);
+          updateRoute();
+          route = h("div", { class:"sub-external" }, [
+            label(msg("Fournisseur", "Provider"), fields.provider), hint,
+            label(msg("Nom du modèle chez le fournisseur", "Provider model name"), fields.remote_model),
+            h("div", { class:"sub-fields" }, [
+              label(msg("Contexte en jetons", "Context in tokens"), fields.context),
+              h("label", { class:"sub-cloud-toggle" }, [fields.vision, msg("Accepte les images", "Accepts images")]),
+            ]),
+            note(msg("De 8 192 à 1 048 576 jetons. Utilisation sur choix explicite uniquement.",
+              "8,192 to 1,048,576 tokens. Only used when explicitly selected.")),
+          ]);
+        }
         for (const k of modelRates) {
           fields[k] = amount(prefix + k, initial?.[k] ? initial[k] / 1e6 : "");
           if (cacheRates.includes(k)) fields[k].required = false;
@@ -670,7 +741,9 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
           h("summary", {}, [title, description]),
           h("div", { class: "sub-fields" }, [
             label(msg("Identifiant", "ID"), fields.id), label(msg("Nom public", "Display name"), fields.label),
-            label(msg("Forfait minimum", "Minimum plan"), fields.min_plan),
+          ]),
+          route, access,
+          h("div", { class:"sub-fields" }, [
             label(msg("Achat · entrée", "Buy · input"), fields.cost_input_micros),
             label(msg("Achat · sortie", "Buy · output"), fields.cost_output_micros),
             label(msg("Vente · entrée", "Sell · input"), fields.input_micros),
@@ -681,7 +754,8 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
           h("label", { class: "sub-cloud-toggle" }, [fields.enabled, msg("Inclure dans la grille", "Include in the price list")]),
         ]);
         panel.addEventListener("invalid", () => { panel.open = true; }, true);
-        const row = { fields, panel, title, description, example, cache, cacheError, calculator, saved: initial?.id };
+        const row = { fields, panel, title, description, example, cache, cacheError, calculator,
+          boxes, setAccess, readAccess, saved: initial?.id };
         rows.push(row);
         if (!initial) panel.append(button(msg("Retirer ce nouveau modèle", "Remove this new model"), () => {
           rows.splice(rows.indexOf(row), 1);
@@ -696,8 +770,10 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       }
       seed.models.forEach(append);
       function values() {
-        return rows.map(({ fields: f }) => ({
-          id: f.id.value.trim(), label: f.label.value.trim(), enabled: f.enabled.checked, min_plan: f.min_plan.value,
+        return rows.map(({ fields: f, readAccess }) => ({
+          id: f.id.value.trim(), label: f.label.value.trim(), enabled: f.enabled.checked, ...readAccess(),
+          ...(f.provider ? { provider:f.provider.value, remote_model:f.remote_model.value.trim(), vision:f.vision.checked,
+            context:/^\d+$/.test(f.context.value) ? Number(f.context.value) : NaN } : {}),
           ...Object.fromEntries(modelRates.filter(k => !cacheRates.includes(k) || f[k].value.trim())
             .map(k => [k, tokenRateMicros(f[k].value)])),
         }));
@@ -711,7 +787,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
             "Saisissez les deux tarifs, positifs et au plus égaux aux tarifs d’entrée correspondants, avec six décimales au maximum.",
             "Enter both prices, positive and no higher than their standard input prices, with up to six decimal places.");
           title.textContent = (m.label || m.id || msg("Nouveau modèle", "New model")) +
-            (m.enabled ? msg(" · Dès ", " · From ") + names[m.min_plan] : "");
+            (m.enabled ? " · " + accessText(m) : "");
           const total = (m.input_micros + m.output_micros / 4) / 1e6;
           example.value = Number.isFinite(total) ? euro(total) : "—";
           description.classList.toggle("error", !!margins && m.enabled && !margins.ok);
@@ -735,6 +811,23 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
           const problem = duplicate ? "id" : taken ? "label" : modelProblem(m);
           if (!problem) { used.add(m.id); names.add(m.label.toLowerCase()); continue; }
           row.panel.open = true;
+          const advice = {
+            provider:msg("Choisissez le fournisseur.", "Choose a provider."),
+            remote_model:m.provider === "hf" ? msg("Indiquez un fournisseur précis · org/modèle:fournisseur", "Use org/model:provider with a named provider")
+              : msg("Indiquez le nom OVHcloud, par exemple Modele-123.", "Enter the OVHcloud name, such as Model-123."),
+            context:msg("Saisissez un entier entre 8 192 et 1 048 576.", "Enter an integer from 8,192 to 1,048,576."),
+            plan_ids:msg("Sélectionnez au moins un forfait.", "Select at least one plan."),
+          };
+          if (problem === "label" && row.fields.provider && /^bird\s*(?:35b?|4b?|full|factory)/i.test(m.label))
+            advice.label = msg("Nom réservé à Bird. Choisissez un autre nom.", "This name is reserved for Bird. Choose another name.");
+          if (problem === "id" && row.fields.provider && !duplicate)
+            advice.id = msg("Utilisez ext- suivi de 1 à 36 minuscules, chiffres ou tirets.",
+              "Use ext- followed by 1 to 36 lowercase letters, digits or hyphens.");
+          if (advice[problem]) {
+            showError(advice[problem]);
+            (problem === "plan_ids" ? row.boxes.get("free") : row.fields[problem]).focus();
+            return true;
+          }
           if (cacheRates.includes(problem)) {
             row.cache.open = true;
             showError(row.cacheError.textContent);
@@ -766,7 +859,11 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
           const [old] = local.splice(i, 1);
           if (sameModels([old], before.filter(m => m.id === row.saved))) continue;
           const draft = append();
-          for (const k of ["id", "label", "min_plan", ...modelRates]) draft.fields[k].value = row.fields[k].value;
+          for (const k of ["id", "label", "provider", "remote_model", "context", ...modelRates])
+            if (row.fields[k]) draft.fields[k].value = row.fields[k].value;
+          draft.fields.vision.checked = !!row.fields.vision?.checked;
+          draft.fields.provider.dispatchEvent(new Event("change"));
+          draft.setAccess(old);
           draft.panel.open = true;
         }
         for (const m of after) {
@@ -776,7 +873,17 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
           const f = rows[i].fields;
           if (local[i].label === prev.label) f.label.value = m.label;
           if (local[i].enabled === prev.enabled) f.enabled.checked = m.enabled;
-          if (local[i].min_plan === (prev.min_plan ?? "free")) f.min_plan.value = m.min_plan ?? "free";
+          if (sameAccess(local[i], prev)) rows[i].setAccess(m);
+          if (f.provider) {
+            // Provider and remote ID are one choice. Never pair a local ID with a different provider on conflict.
+            if (local[i].provider === prev.provider && local[i].remote_model === prev.remote_model) {
+              f.provider.value = m.provider;
+              f.remote_model.value = m.remote_model;
+              f.provider.dispatchEvent(new Event("change"));
+            }
+            if (local[i].vision === prev.vision) f.vision.checked = m.vision;
+            if (local[i].context === prev.context) f.context.value = m.context;
+          }
           const cacheEdited = cacheRates.some(k => local[i][k] !== prev[k]);
           for (const k of modelRates) {
             if (cacheRates.includes(k) && cacheEdited) continue;
@@ -898,8 +1005,8 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       const plans = planFields(seed);
       const margins = marginPanel();
       const review = h("div", { class: "sub-cloud-review", hidden: true });
-      const scope = msg("Tarifs indicatifs. Aucun encaissement, changement de quota ou activation de modèle.",
-        "Estimates only. No payment, quota change or model activation.");
+      const scope = msg("Publier la grille met à jour les accès par forfait. Aucun paiement ne sera déclenché.",
+        "Publishing updates model access by plan. No payment will be taken.");
       form.append(models.section, label(msg("Recharge minimum (€ TTC)", "Minimum top-up (EUR incl. VAT)"), topup),
       plans.section, margins.section,
       h("label", { class: "sub-cloud-toggle" }, [publish, msg("Afficher tous ces tarifs sur la page À propos", "Show all these prices on the About page")]),
@@ -1002,7 +1109,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     return card;
   }
 
-  function dashboard() {
+  function dashboard(manageModels = false) {
     const title = msg("Abonnements", "Subscriptions");
     const dashboard = h("section", { class: "sub-root", "aria-label": title });
     const newPlan = button(msg("Créer une offre", "Create plan"), e => edit(e.currentTarget), "btn-primary", { id: "sub-create" });
@@ -1010,7 +1117,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     const tracked = data.plans.some(hasAllowance);
     const history = trend(data.daily, data.today);
     dashboard.append(h("header", { class: "sub-header" }, [h("h2", { text: title }), members, newPlan]),
-      tracked ? dailyDetails(msg("Activité quotidienne", "Daily activity"), history) : history, cloudPricing(), h("div", {}, [
+      tracked ? dailyDetails(msg("Activité quotidienne", "Daily activity"), history) : history, cloudPricing(manageModels), h("div", {}, [
         h("h3", { text: tracked ? msg("Offres et crédits", "Plans and credits") : msg("Offres et limites quotidiennes", "Plans and daily limits") }),
         note(noCharge),
       ]));

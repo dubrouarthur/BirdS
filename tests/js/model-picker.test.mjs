@@ -9,6 +9,8 @@ import {
   autoPicked,
   capabilityHints,
   cloudOffer,
+  catalogVersion,
+  explicitModel,
   cloudUsage,
   effectiveModel,
   factoryRoute,
@@ -309,6 +311,16 @@ test("a paused Fast endpoint keeps its label without selecting a disabled 4B or 
   assert.equal(effectiveModel("", h, "server"), DEFAULT_MODEL);
 });
 
+test("Inkling retains mandatory minimal reasoning without becoming the automatic choice", () => {
+  const id = "ext-inkling-2-small";
+  const caps = { effort: true, effort_levels: { colibri: "minimal", albatros: "max" } };
+  const row = { id, label: "Inkling-2-Small", available: true, local: false, capabilities: caps };
+  const health = { model_choice: true, model_state: "ready", models: [four, row] };
+  assert.notEqual(modelForRequest("", health, "server"), id);
+  assert.equal(modelForRequest(id, health, "server"), id);
+  assert.deepEqual(hostedModels(health)[1].caps.effortLevels, caps.effort_levels);
+});
+
 test("the higher-priced hosted model requires a deliberate visible choice", () => {
   const id = "gpt-oss-120b";
   const gpt = { id, label: "GPT-OSS 120B", available: true, local: false,
@@ -323,4 +335,58 @@ test("the higher-priced hosted model requires a deliberate visible choice", () =
     assert.equal(factoryRoute(id, { ...health, ...patch }, "server"), "");
   }
   assert.equal(factoryRoute(id, health, "local"), "");
+});
+
+
+test("admin models require a deliberate choice in both monthly modes, with no silent substitution", () => {
+  const item = { id: "ext-atlas", label: "Atlas 8B", available: true, default: true,
+    description: { fr: "Code via Hugging Face", en: "Coding via Hugging Face" },
+    capabilities: { context_tokens: 65536, thinking: false, tools: true, images: "native" } };
+  const id = item.id;
+  const h = { model_choice: true, model_state: "ready", monthly_tracking: true,
+    catalog_version: 4, models: [item, item, { ...full, default: false }] };
+  assert.equal(explicitModel(id), true);
+  assert.equal(pickerShown({ ...h, models: [item] }, "server"), true);
+  assert.equal(cloudUsage(h), null);
+  assert.equal(catalogVersion(h), 4);
+  assert.equal(cloudOffer(full.id, h, "server"), null);
+  assert.equal(effectiveModel("", h, "server"), full.id);
+  assert.equal(cloudOffer("", { ...h, models: [item] }, "server").id, "");
+  for (const health of [h, cloud(...h.models)]) {
+    const offer = cloudOffer(id, health, "server");
+    assert.equal(offer.version, health === h ? 4 : 2);
+    assert.equal(offer.id, id);
+    assert.equal(modelForRequest(id, health, "server"), id);
+    assert.equal(factoryRoute(id, health, "server"), id);
+    assert.equal(offersThinking(id, health, "server"), false);
+    assert.equal(acceptsImages(id, health, "server"), true);
+    for (const lang of ["fr", "en"]) {
+      const rows = pickerRows(health, "server", lang);
+      assert.deepEqual(rows.map(r => r.label), [item.label, "Bird35B"]);
+      assert.equal(rows[0].line, item.description[lang]);
+    }
+    assert.ok(!pickerRows(health, "local").some(r => r.id === id));
+    for (const change of [{ models: [full] }, { models: [full, { ...item, available: false }] }, { model_choice: false }]) {
+      const gone = { ...health, ...change };
+      assert.equal(cloudOffer(id, gone, "server").id, "");
+      assert.equal(factoryRoute(id, gone, "server"), "");
+      assert.equal(modelForRequest(id, gone, "server"), undefined);
+    }
+  }
+  for (const catalog_version of [null, 0, "4", 2.5, -1, 1e28])
+    assert.equal(cloudOffer(id, { ...h, catalog_version }, "server").id, "");
+  assert.notEqual(cloudOffer(id, { ...h, catalog_version: 5 }, "server").key, cloudOffer(id, h, "server").key);
+});
+
+test("extension receipts use the historical display label, never an id, raw backend or credential", () => {
+  const data = { model_id: "ext-office-3", model_label: "Bureau Plus (8B)", model: "owner/private:provider" };
+  assert.equal(receiptModel(data), data.model_label);
+  for (const model_label of [undefined, data.model, "a".repeat(49), "sk-" + "0".repeat(31), "hf_" + "Z".repeat(30)]) {
+    assert.equal(receiptModel({ ...data, model_label }), "");
+    assert.deepEqual(hostedModels({ models: [{ id: data.model_id, label: model_label }] }), []);
+  }
+  for (const id of ["ext-", "ext-A", "ext-" + "a".repeat(37), "ext-a/remote", "ext-a\n"]) {
+    assert.equal(explicitModel(id), false);
+    assert.deepEqual(hostedModels({ models: [{ id, label: "Not available" }] }), []);
+  }
 });

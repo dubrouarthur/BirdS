@@ -632,3 +632,19 @@ def test_the_account_token_serves_when_hf_token_is_not_set_and_only_a_hugging_fa
     assert imagegen.key_of(ep, {"BIRD_API_KEY": "hf_abc", "HF_TOKEN": "hf_own"}) == "hf_own"
     assert imagegen.key_of(ep, {"BIRD_API_KEY": "sk-other-service"}) == ""
     assert imagegen.configured({"BIRD_API_KEY": "hf_abc"}) and not imagegen.configured({})
+
+
+def test_image_route_keeps_optional_edit_pricing_separate():
+    assert "price_micros" not in IG.BUILTIN.public()
+    rates = dict(cost_micros=10000, price_micros=60000, edit_cost_micros=30000, edit_price_micros=180000)
+    ep = IG.clean_endpoint({**IG.BUILTIN.public(), **rates}, resolve=False)
+    editor = IG.edit_endpoint(ep)
+    assert editor.public().items() >= rates.items()
+    assert not IG.ImageRoute.of(ep).is_edit
+    route = IG.ImageRoute.of(editor, 2, is_edit=True)
+    assert route.is_edit and route.reported_units == 2
+    assert (route.cost_micros, route.price_micros) == (10000, 60000)
+    assert (route.edit_cost_micros, route.edit_price_micros) == (30000, 180000)
+    for bad in (False, 0, "10000", 10000.0, None, 10001):
+        with pytest.raises(ValueError):
+            IG.clean_endpoint({**ep.public(), "cost_micros": bad}, resolve=False)

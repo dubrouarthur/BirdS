@@ -5,6 +5,7 @@ import io
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
 
 import pytest
 
@@ -25,6 +26,193 @@ def isolate_credentials(monkeypatch):
     monkeypatch.delenv("BIRD_AGENT_KEY", raising=False)
     monkeypatch.delenv("BIRD_AGENT_KEY_URL", raising=False)
     monkeypatch.setenv("BIRD_API_KEY", "never-forward-hosted-credentials")
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    monkeypatch.delenv("HF_TOKEN_URL", raising=False)
+
+
+HF_REPO = "Qwen/Qwen3-Coder-480B-A35B-Instruct"
+HF_ROUTE = HF_REPO + ":deepinfra"
+HF_FLAGS = ["--provider", "hf", "--model", HF_ROUTE]
+
+
+@pytest.fixture
+def hf_router(monkeypatch, tmp_path):
+    """Intercept the HTTP transport, including discovery, even if a test accidentally selects another host."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HF_TOKEN", "hf_synthetic")
+    monkeypatch.setenv("BIRD_AGENT_KEY", "never-use-bird")
+    monkeypatch.setenv("HF_ENDPOINT", "https://ignored.invalid")
+    provider = {"provider": "deepinfra", "status": "live", "supports_tools": True, "context_length": 16384,
+                "max_completion_tokens": 4096, "url": "https://ignored.invalid"}
+    router = SimpleNamespace(provider=provider, calls=[], replies=[], catalogue_status=200)
+
+    def handle(self, request):
+        body = json.loads(request.content) if request.content else None
+        router.calls.append((request.method, body))
+        origin = "https://router.huggingface.co/v1"
+        if request.method == "GET":
+            assert str(request.url) == origin + "/models"
+            assert "authorization" not in request.headers
+            data = [{"id": HF_REPO, "providers": [provider, {"provider": "stale", "status": "offline"}]}]
+            status, reply = router.catalogue_status, {"data": data}
+        else:
+            assert str(request.url) == origin + "/chat/completions" and request.method == "POST"
+            assert request.headers["authorization"] == "Bearer hf_synthetic"
+            assert body["model"] == HF_ROUTE and not body["stream"]
+            assert "hf_synthetic" not in str(body) and "never-use-bird" not in str(body)
+            assert router.replies, "unexpected generation"
+            status, reply = router.replies.pop(0)
+        headers = {"Location": "https://elsewhere.invalid/secret"} if status == 307 else {}
+        return agent_cli.httpx.Response(status, json=reply, headers=headers)
+
+    monkeypatch.setattr(agent_cli.httpx.HTTPTransport, "handle_request", handle)
+    return router
+
+
+def test_hf_read_only_catalogue_never_uses_credentials(hf_router, monkeypatch, capsys):
+    monkeypatch.setattr(agent_cli, "_credential", lambda *_: pytest.fail("credential lookup"))
+    assert agent_cli.main(["models", "--provider", "hf"]) == 0
+    assert capsys.readouterr().out.splitlines() == [HF_ROUTE]
+    assert agent_cli.main(["doctor", *HF_FLAGS]) == 0
+    out = capsys.readouterr().out
+    assert "16384" in out and "advertised" in out and HF_ROUTE in out
+    assert agent_cli.main(["doctor", *HF_FLAGS, "--check-tools"]) == 1
+    assert hf_router.calls == [("GET", None)] * 2
+
+
+@pytest.mark.parametrize("command", ["run", "chat"])
+def test_hf_dry_run_needs_no_network_token_or_input(command, hf_router, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(agent_cli, "_credential", lambda *_: pytest.fail("credential lookup"))
+    monkeypatch.setattr(agent_cli.httpx, "Client", lambda **_: pytest.fail("network"))
+    monkeypatch.setattr(agent_cli.tempfile, "TemporaryDirectory", lambda **_: pytest.fail("workspace"))
+    src = tmp_path / "calcul.py"
+    src.write_text("hidden-content")
+    monkeypatch.setattr(agent_cli.Path, "open", lambda *a, **k: pytest.fail("content read"))
+    assert agent_cli.main([command, *HF_FLAGS, "--dry-run", "--file", src.name, "--tools", "read"]) == 0
+    out = capsys.readouterr().out
+    assert "router.huggingface.co" in out and HF_ROUTE in out and "Tools · read" in out
+    assert "hidden-content" not in out and "hf_synthetic" not in out and not hf_router.calls
+
+
+@pytest.mark.parametrize("options", [
+    ["--provider", "hf"], ["--provider", "hf", "--model", HF_REPO],
+    ["--provider", "hf", "--model", HF_REPO + ":fastest"], [*HF_FLAGS, "--local-only"],
+    [*HF_FLAGS, "--base-url", "https://router.huggingface.co.example.org/v1"],
+    [*HF_FLAGS, "--key-env", "BIRD_AGENT_KEY"],
+    ["--base-url", "https://example.org/v1", "--key-env", "HF_TOKEN"],
+    ["--base-url", "https://router.huggingface.co/tenant/v1", "--key-env", "hf_token"],
+])
+def test_hf_requires_an_explicit_destination_and_route(hf_router, options, capsys):
+    assert agent_cli.main(["run", *options, "private"]) == 1
+    assert not hf_router.calls
+    captured = capsys.readouterr()
+    assert "hf_synthetic" not in captured.err + captured.out
+
+
+def test_hf_no_ambient_key_or_attachment_opt_in(hf_router, monkeypatch):
+    monkeypatch.delenv("HF_TOKEN")
+    assert agent_cli.main(["run", *HF_FLAGS, "private"]) == 1
+    with pytest.raises(SystemExit) as exc:
+        agent_cli.main(["run", *HF_FLAGS, "--file", "document.txt", "question"])
+    assert exc.value.code == 2 and not hf_router.calls
+
+
+def test_hf_text_only_by_default_does_not_send_tools(hf_router, capsys):
+    hf_router.replies.append((200, {"model": HF_REPO, **answer("Bonjour.")}))
+    assert agent_cli.main(["run", *HF_FLAGS, "Bonjour"]) == 0
+    assert [m for m, _ in hf_router.calls] == ["GET", "POST"]
+    assert "tools" not in hf_router.calls[-1][1]
+    assert "Bonjour." in capsys.readouterr().out
+
+
+def test_hf_proxy_only_for_anonymous_discovery(hf_router, monkeypatch):
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:1")
+    monkeypatch.setenv("NO_PROXY", "")
+    transport = agent_cli.httpx.HTTPTransport
+    original = transport.handle_request
+    policies = []
+
+    def observe(self, request):
+        policies.append((request.method, type(self._pool).__name__))
+        return original(self, request)
+
+    monkeypatch.setattr(transport, "handle_request", observe)
+    hf_router.replies.append((200, {"model": HF_REPO, **answer("Bonjour.")}))
+    assert agent_cli.main(["run", *HF_FLAGS, "Bonjour"]) == 0
+    assert policies == [("GET", "HTTPProxy"), ("POST", "ConnectionPool")]
+
+
+@pytest.mark.parametrize("options", [["--tools", "read"], ["--context", "65536"], ["--max-tokens", "4097"]])
+def test_hf_refuses_unsupported_capabilities_before_inference(hf_router, options):
+    hf_router.provider["supports_tools"] = False
+    assert agent_cli.main(["run", *HF_FLAGS, *options, "private"]) == 1
+    assert hf_router.calls == [("GET", None)]
+
+
+def test_hf_only_reads_the_named_source_and_never_executes_or_edits_it(hf_router, tmp_path, capsys):
+    src = tmp_path / "calcul.py"
+    code = "raise AssertionError('example-marker')\n"
+    src.write_text(code)
+    (tmp_path / "omit.py").write_text("another-marker")
+    hf_router.replies += [(200, {"model": HF_REPO, **answer(tool="read_file", args={"path": src.name})}),
+                          (200, {"model": HF_ROUTE, **answer("Le test déclenche une exception.")})]
+    assert agent_cli.main(["run", *HF_FLAGS, "--tools", "read", "--file", src.name,
+                           "Lis calcul.py et explique ce que fait le test."]) == 0
+    assert [m for m, _ in hf_router.calls] == ["GET", "POST", "POST"]
+    offered = {t["function"]["name"] for _, b in hf_router.calls if b for t in b.get("tools", [])}
+    assert offered == {"read_file"}
+    transcript = str(hf_router.calls[-1])
+    assert "example-marker" in transcript and "another-marker" not in transcript
+    assert src.read_text() == code and not (tmp_path / "bird_out").exists()
+    assert "une exception" in capsys.readouterr().out
+
+
+def test_hf_office_opt_in_keeps_the_previous_version_and_native_document_checks(hf_router, tmp_path):
+    from docx import Document
+
+    doc = Document()
+    doc.add_paragraph("Budget de mai", style="Heading 1")
+    doc.add_paragraph("Total hors taxes")
+    src = tmp_path / "rapport.docx"
+    doc.save(src)
+    before = src.read_bytes()
+    _edit_replies(hf_router, src.name, {"op": "replace_text", "find": "mai", "replace": "juin"},
+                  "Le mois a été corrigé.")
+    for _, reply in hf_router.replies:
+        reply["model"] = HF_REPO
+    assert agent_cli.main(["run", *HF_FLAGS, "--tools", "office", "--file", src.name,
+                           "Remplace mai par juin dans rapport.docx."]) == 0
+    assert src.read_bytes() == before
+    result = Document(tmp_path / "bird_out" / "rapport-v2.docx")
+    assert [p.text for p in result.paragraphs] == ["Budget de juin", "Total hors taxes"]
+    assert result.paragraphs[0].style.name == "Heading 1"
+    offered = {t["function"]["name"] for _, b in hf_router.calls if b for t in b.get("tools", [])}
+    assert {"read_file", "edit_office_file"} <= offered <= set(agent_cli.OFFICE)
+
+
+@pytest.mark.parametrize("declared", [{}, {"model": "other"}, {"model": HF_REPO, "provider": "other"},
+                                     {"model": HF_REPO + ":other"}])
+def test_hf_unconfirmed_reply_cannot_write_files(hf_router, tmp_path, declared):
+    args = {"title": "Budget", "columns": ["Mai"], "rows": [[120]]}
+    hf_router.replies.append((200, {**declared, **answer(tool="make_sheet", args=args)}))
+    assert agent_cli.main(["run", *HF_FLAGS, "--tools", "office", "Crée un tableur Excel."]) == 1
+    assert len(hf_router.calls) == 2 and not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("failure", ["catalogue", "chat", "unavailable"])
+def test_hf_never_follows_redirects_or_changes_provider(hf_router, failure, capsys):
+    if failure == "catalogue":
+        hf_router.catalogue_status = 307
+    elif failure == "unavailable":
+        hf_router.provider["provider"] = "other"
+    else:
+        hf_router.replies.append((307, {"error": "hf_synthetic"}))
+    assert agent_cli.main(["run", *HF_FLAGS, "private"]) == 1
+    assert len(hf_router.calls) == (2 if failure == "chat" else 1)
+    captured = capsys.readouterr()
+    assert "hf_synthetic" not in captured.err + captured.out
+    if failure == "catalogue":
+        assert "public Hugging Face model catalogue" in captured.err
 
 
 @pytest.fixture

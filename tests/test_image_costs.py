@@ -90,7 +90,8 @@ def test_one_private_observation_uses_decoded_size_before_resize_not_prompt_or_j
     observer.assert_called_once()
     route, = observer.call_args.args
     assert asdict(route) == {"id": IG.BUILTIN.id, "model": IG.DEFAULT_MODEL, "kind": "hf_providers",
-                             "provider": "", "hf_router": True, "reported_units": None}
+                             "provider": "", "hf_router": True, "reported_units": None, "is_edit": False,
+                             "cost_micros": None, "price_micros": None, "edit_cost_micros": None, "edit_price_micros": None}
     assert observer.call_args.kwargs == {"provider": "fal-ai", "width": 3000, "height": 700, "attempts": 2}
     assert estimate_image_cost(route, **observer.call_args.kwargs) == ImageCost("generate", 3, 60_000)
     assert "private-" not in str(observer.call_args) and KEY not in str(observer.call_args)
@@ -232,3 +233,25 @@ def test_late_partial_suggestion_usage_revokes_the_first_receipt(monkeypatch):
     assert meter.counts
     meter.observe(last)
     assert not meter.counts
+
+
+def test_configured_generation_and_edit_tariffs_follow_each_validated_output():
+    endpoint = replace(IG.BUILTIN, cost_micros=10000, price_micros=70000,
+                       edit_cost_micros=20000, edit_price_micros=180000)
+    meter = ChatMeter("synthetic", "bird-35b")
+    meter.observe_image(endpoint, provider="fal-ai", width=2048, height=1024)
+    meter.observe_image(IG.ImageRoute.of(IG.edit_endpoint(endpoint), is_edit=True),
+                        provider="fal-ai", width=1024, height=1024)
+    recorded = []
+    meter.finish(lambda _, p: recorded.append(p["p"]) or {"ok": True}, True)
+    row, = recorded
+    assert (row["images"], row["image_cost_micros"], row["image_amount_micros"]) == (2, 40000, 320000)
+    assert "private" not in repr(row)
+
+
+def test_same_image_model_does_not_inherit_the_wrong_operation_price():
+    endpoint = replace(IG.BUILTIN, kind="openai_images", model="studio", cost_micros=10000, price_micros=89000)
+    args = dict(provider="openai", width=1024, height=1024)
+    assert estimate_image_cost(endpoint, **args).amount_micros == 89000
+    assert estimate_image_cost(IG.ImageRoute.of(endpoint, is_edit=True), **args) is None
+    assert estimate_image_cost(replace(endpoint, price_micros=59000), **args) is None

@@ -5,7 +5,6 @@ from __future__ import annotations
 from birds.harness import chatroute, models
 from birds.harness.llm import CompletionsClient, EndpointError
 
-_CHAT = models.FACTORY_BASE_URL + "/chat/completions"
 _FIELDS = frozenset({"messages", "tools", "tool_choice", "max_tokens", "temperature", "top_p",
                      "presence_penalty", "frequency_penalty", "response_format", "stream", "stream_options"})
 
@@ -27,13 +26,16 @@ class FactoryClient(CompletionsClient):
     allow_model_alias = False
     router_structured = ""  # never discover provider capabilities with billable generations
     SPEC = models.BIRD_35B_FACTORY
+    BASE_URL = models.FACTORY_BASE_URL
+    HTTP = None
 
     def __init__(self, api_key, *, timeout=300, transport=None, stream=True):
         if not api_key or not api_key.strip():
             raise ValueError("An inference provider key is required")
         self.model_spec = self.SPEC
-        super().__init__(models.FACTORY_BASE_URL, self.model_spec.served, api_key, timeout=timeout,
-                         transport=transport, stream=stream)
+        self._chat_url = self.BASE_URL + "/chat/completions"
+        super().__init__(self.BASE_URL, self.model_spec.served, api_key, timeout=timeout,
+                         transport=transport, stream=stream, http=self.HTTP)
         self.route = "chat"
 
     def health_status(self, timeout=6.0, tries=2):
@@ -44,14 +46,14 @@ class FactoryClient(CompletionsClient):
         raise EndpointError("blocked", "No billable probe on an external model")
 
     def generate(self, prompt, max_tokens, stop, *, _body=None, _url=None, _convert=None, _chars=None, **kw):
-        if _url and _url != _CHAT:
+        if _url and _url != self._chat_url:
             raise EndpointError("blocked", "Unexpected inference provider destination")
         if _body is None:
             chat = getattr(prompt, "chat", None) or {"messages": [{"role": "user", "content": str(prompt)}]}
             _body = chatroute.body(self.model, chat, max_tokens, self.temperature, self.stream, self.extra)
             _chars = chatroute.chars(chat)
         # Pass the chat body directly. A rejected request must never be retried on /completions.
-        return super().generate("", max_tokens, stop, _body=_body, _url=_CHAT, _chars=_chars,
+        return super().generate("", max_tokens, stop, _body=_body, _url=self._chat_url, _chars=_chars,
                                 _convert=_ProviderDeltas, **kw)
 
     def _provider_body(self, body):
@@ -62,11 +64,11 @@ class FactoryClient(CompletionsClient):
         return clean
 
     def _post(self, body, read_timeout, on_piece, url=None, *args, **kw):
-        if url != _CHAT or not body.get("messages"):
+        if url != self._chat_url or not body.get("messages"):
             raise EndpointError("blocked", "External providers only accept chat requests")
         clean = self._provider_body(body)
         try:
-            return super()._post(clean, read_timeout, on_piece, _CHAT, *args, **kw)
+            return super()._post(clean, read_timeout, on_piece, self._chat_url, *args, **kw)
         except EndpointError as exc:
             if exc.kind in {"context_too_long", "context_full", "timeout", "blocked"}:
                 raise
@@ -75,16 +77,8 @@ class FactoryClient(CompletionsClient):
             raise EndpointError(kind, "The external provider could not complete this request", exc.status) from None
 
 
-class ExplicitClient(FactoryClient):
-    """One explicitly selected route. Never substitute another model, including for OCR or tools."""
-
-    router_structured = "response_format"
-
-    def __init__(self, key, api_key, **kwargs):
-        if key not in models.EXPLICIT_KEYS:
-            raise ValueError("An explicit inference provider profile is required")
-        self.SPEC = models.REGISTRY[key]
-        super().__init__(api_key, **kwargs)
+class PartnerClient(FactoryClient):
+    """Validate the selected provider's media and reasoning capabilities at the wire boundary."""
 
     def _provider_body(self, body):
         clean = super()._provider_body(body)
@@ -124,3 +118,15 @@ class ExplicitClient(FactoryClient):
                 item["content"] = parts
             out.append(item)
         return out
+
+
+class ExplicitClient(PartnerClient):
+    """One explicitly selected route. Never substitute another model, including for OCR or tools."""
+
+    router_structured = "response_format"
+
+    def __init__(self, key, api_key, **kwargs):
+        if key not in models.EXPLICIT_KEYS:
+            raise ValueError("An explicit inference provider profile is required")
+        self.SPEC = models.REGISTRY[key]
+        super().__init__(api_key, **kwargs)

@@ -18,7 +18,12 @@ _PIXELS_PER_MP = 1024 * 1024  # fal's published per-megapixel example, not a pay
 class ImageCost:
     operation: Literal["generate", "edit"]
     megapixels: int
-    cost_usd_micros: int
+    cost_usd_micros: int  # legacy name, published defaults assume one USD per EUR
+    configured_amount: int | None = None
+
+    @property
+    def amount_micros(self) -> int:
+        return self.configured_amount if self.configured_amount is not None else 6 * self.cost_usd_micros
 
 
 def estimate_image_cost(
@@ -30,8 +35,7 @@ def estimate_image_cost(
     """
     if isinstance(endpoint, IG.Endpoint):
         endpoint = IG.ImageRoute.of(endpoint)
-    if (not isinstance(endpoint, IG.ImageRoute) or endpoint.kind != "hf_providers" or endpoint.hf_router is not True
-            or provider != "fal-ai" or endpoint.provider not in ("", provider)
+    if (not isinstance(endpoint, IG.ImageRoute) or type(endpoint.is_edit) is not bool
             or type(attempts) is not int or attempts not in (1, 2)
             or type(width) is not int or type(height) is not int
             or not 16 <= width <= IG.MAX_PIXELS or not 16 <= height <= IG.MAX_PIXELS
@@ -42,7 +46,18 @@ def estimate_image_cost(
         units = (width * height + _PIXELS_PER_MP - 1) // _PIXELS_PER_MP
     elif type(units) is not int or not 1 <= units <= IG.MAX_PIXELS // _PIXELS_PER_MP:
         return None  # conflicting or malformed receipt, don't substitute an optimistic estimate
-    if (endpoint.model == "Qwen/Qwen-Image-2512"
+    edit = endpoint.is_edit or endpoint.model == IG.EDIT_MODEL
+    cost, price = ((endpoint.edit_cost_micros, endpoint.edit_price_micros) if edit
+                   else (endpoint.cost_micros, endpoint.price_micros))
+    if cost is not None or price is not None:
+        if (type(cost) is not int or type(price) is not int or not 1 <= cost <= IG.MAX_RATE_MICROS
+                or not 6 * cost <= price <= IG.MAX_RATE_MICROS or endpoint.provider not in ("", provider)):
+            return None
+        return ImageCost("edit" if edit else "generate", units, units * cost, units * price)
+    if (endpoint.kind != "hf_providers" or endpoint.hf_router is not True
+            or provider != "fal-ai" or endpoint.provider not in ("", provider)):
+        return None
+    if (not edit and endpoint.model == "Qwen/Qwen-Image-2512"
             and IG.KNOWN_MAPPING.get(endpoint.model, {}).get(provider) == "fal-ai/qwen-image-2512"):
         return ImageCost("generate", units, units * 20_000)
     if (endpoint.model == IG.EDIT_MODEL == "Qwen/Qwen-Image-Edit-2511"

@@ -22,6 +22,27 @@ export function modelProblem(model) {
       !/^[\p{L}0-9 .()_+-]{1,48}$/u.test(model.label)) return "label";
   if (typeof model.enabled !== "boolean" || (model.id === "bird35" && !model.enabled)) return "enabled";
   if ("min_plan" in model && !plansByTier.includes(model.min_plan)) return "min_plan";
+  // Only explicit catalogue routes may carry provider metadata. No URL or credential fields.
+  const custom = model.id.startsWith("ext-") || "provider" in model || "remote_model" in model ||
+    "context" in model || "vision" in model;
+  if (custom) {
+    if (!/^ext-[a-z0-9-]{1,36}$/.test(model.id)) return "id";
+    if (/^bird\s*(?:35b?|4b?|full|factory)/i.test(model.label)) return "label";
+    if (!["hf", "ovh"].includes(model.provider)) return "provider";
+    const remote = model.provider === "hf"
+      ? /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}\/[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}:[a-z0-9][a-z0-9-]{0,47}$/
+      : /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
+    if (typeof model.remote_model !== "string" || model.remote_model.includes("..") || !remote.test(model.remote_model) ||
+        (model.provider === "hf" && /:(auto|fastest|cheapest|preferred|balanced)$/.test(model.remote_model))) return "remote_model";
+    if (!valid(model.context, 1048576) || model.context < 8192) return "context";
+    if (typeof model.vision !== "boolean") return "vision";
+  }
+  if (custom || "plan_ids" in model) {
+    const ids = model.plan_ids;
+    if (!Array.isArray(ids) || !ids.length || ids.some(id => !plansByTier.includes(id)) ||
+        new Set(ids).size !== ids.length || plansByTier.find(id => ids.includes(id)) !== model.min_plan ||
+        ["bird35", "bird-factory"].includes(model.id)) return "plan_ids";
+  }
   const missing = baseRates.find(k => !valid(model[k], 1e11));
   if (missing) return missing;
   if (cacheRates.some(k => k in model)) {

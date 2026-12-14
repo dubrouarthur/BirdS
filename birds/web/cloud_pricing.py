@@ -5,6 +5,7 @@ at one such unit costs one pico-euro. No rounding per request, no payment here.
 """
 from __future__ import annotations
 
+import re
 from fractions import Fraction
 from typing import Annotated, Literal
 
@@ -39,6 +40,31 @@ class ModelRate(StrictRecord):
     cost_output_micros: Micros
     cached_input_micros: Micros | None = None
     cost_cached_input_micros: Micros | None = None
+    plan_ids: list[PlanID] | None = Field(default=None, min_length=1, max_length=5)
+    provider: Literal["hf", "ovh"] | None = None
+    remote_model: str | None = Field(default=None, max_length=243)
+    context: int | None = Field(default=None, ge=8192, le=1_048_576)
+    vision: bool | None = None
+
+    @model_validator(mode="after")
+    def check_route(self):
+        routes = {"provider", "remote_model", "context", "vision"}
+        if self.id.startswith("ext-"):
+            from .catalogue_backend import valid_remote
+
+            if (not re.fullmatch(r"ext-[a-z0-9-]{1,36}", self.id) or not self.provider or not self.plan_ids
+                    or self.context is None or self.vision is None or not self.remote_model
+                    or not valid_remote(self.provider, self.remote_model)
+                    or re.fullmatch(r"bird\s*(?:35b?|4b?|full|factory).*", self.label, re.I)):
+                raise ValueError("invalid partner route")
+        elif routes & self.model_fields_set:
+            raise ValueError("a built-in model cannot change destination")
+        if "plan_ids" in self.model_fields_set:
+            if (self.id in ("bird35", "bird-factory") or not self.plan_ids or "min_plan" not in self.model_fields_set
+                    or len(set(self.plan_ids)) != len(self.plan_ids)
+                    or self.min_plan != next(key for key, _ in _LAYOUT if key in self.plan_ids)):
+                raise ValueError("invalid plan assignments")
+        return self
 
     @model_validator(mode="after")
     def check_cache(self):
@@ -115,7 +141,7 @@ class StoredPrice(StrictRecord):
             if not rate.enabled:
                 continue
             row = rate.model_dump(exclude_none=True, include={
-                "id", "label", "min_plan", "input_micros", "output_micros", "cached_input_micros"})
+                "id", "label", "min_plan", "plan_ids", "input_micros", "output_micros", "cached_input_micros"})
             if rate.id in ("bird35", "bird-factory"):
                 row.update(id="bird35", label="Bird35B")
                 if other := models.get("bird35"):
@@ -328,7 +354,7 @@ def account_offer(rpc, uid):
                 or type(raw.get("incomplete", False)) is not bool):
             return None
         rates = {m.id: m.model_dump(exclude_none=True) for m in price.models
-                 if m.enabled and rank[m.min_plan] <= index}
+                 if m.enabled and (plan_id in m.plan_ids if m.plan_ids else rank[m.min_plan] <= index)}
         return {"uid": uid, "plan_id": plan_id, "version": price.version, "month": raw["month"],
                 "remaining_micros": left, "included_micros": included, "rates": rates,
                 "incomplete": raw.get("incomplete", False)}

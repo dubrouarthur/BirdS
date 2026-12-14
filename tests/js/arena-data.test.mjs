@@ -142,3 +142,14 @@ test("a terminal marker alone never promotes a partial, empty, stopped or failed
     assert.equal(complete.status, "done");
   }
 });
+
+
+test("extensions never enter automatic comparisons and require the current tracking catalogue", () => {
+  const model = { id: "ext-test", label: "Custom Model", available: true };
+  const h = { model_choice: true, monthly_tracking: true, catalog_version: 4, models: [HEALTH.models[0], model] };
+  const ids = h.models.map(m => m.id);
+  assert.deepEqual(arenaPair(h, model.id), []);
+  assert.deepEqual(cloudPair(h, 4, ids).map(m => m.id), ids);
+  assert.deepEqual(cloudPair(h, 3, ids), []);
+  assert.deepEqual(cloudPair({ ...h, models: [HEALTH.models[0]] }, 4, ids), []);
+});

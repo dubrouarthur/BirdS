@@ -4,6 +4,8 @@ import base64
 import io
 import json
 import subprocess
+import tempfile
+from pathlib import Path
 
 import pytest
 
@@ -69,6 +71,9 @@ def run(tmp_path, *, flow=START, html=TITLE, width=(1280,), shots=(1280,), enabl
                              text=True, capture_output=True, timeout=22)
     result = json.loads(process.stdout)
     assert result["ok"] and not result["timed_out"] and result["rendered"], result
+    if not shots:
+        assert not result.get("images_file") and not result["shots"] and result["errors_total"] == 0
+        return result["accept"], []
     assert result["images_file"] and not result["shots"] and result["errors_total"] == 0
     images = json.loads((tmp_path / ".bird_images.json").read_text())["shots"]
     assert len(images) <= 4
@@ -127,3 +132,41 @@ def test_no_extra_frame_for_unrequested_unsafe_or_unconfirmed_interactions(tmp_p
     assert rows[0]["pass"] == (case != "before")
     assert rows[1]["pass"] == (case not in ("covered", "wrong"))
     assert len(images) == 1 and images[0]["width"] == width[0] and "phase" not in images[0]
+
+
+@needs_browser
+@pytest.mark.parametrize("event", ["oninput", "onclick"])
+def test_submit_confirmation_is_caused_by_the_button_even_with_a_final_wait(event):
+    """Use actual Runner receipts for the same form before and after the edit, with delayed observation."""
+    from types import SimpleNamespace
+
+    import httpx
+
+    from birds.canvas import acceptance
+    from birds.web.canvas_web import FRAME_CSP, FRAME_HTML
+
+    cfg = SimpleNamespace(runner_url="https://runner.invalid", runner_token="synthetic")
+    target = "client" if event == "oninput" else "send"
+    html = ('<!doctype html><h1>Devis</h1><input id="client"><button id="send">Valider</button>'
+            '<output id="result"></output><script>document.getElementById("' + target + '").' + event +
+            ' = () => document.getElementById("result").textContent="Devis validé";</script>')
+    doc = {"kind": "code", "code": {"files": [{"name": "index.html", "lang": "html", "text": html}]}}
+    steps = [{"do": "type", "target": "#client", "text": "Démo"}, {"do": "click", "target": "Valider"}]
+    checks = [{"name": "Validation", "steps": steps + [{"do": "wait", "ms": 100}], "expect": {"text": "Devis validé"}}]
+
+    class Driver:
+        @staticmethod
+        def get(_url, **_kw):
+            return httpx.Response(200, json={"browser": True, "check": {"accept": {}}})
+
+        @staticmethod
+        def post(_url, *, json, **_kw):
+            # Chromium creates a Unix socket under TMPDIR. Long pytest paths exceed its length limit.
+            with tempfile.TemporaryDirectory(prefix="bc", dir="/tmp") as folder:
+                rows, _ = run(Path(folder), html=html, checks=json["accept"], enabled=False, shots=(), width=(360,))
+            return httpx.Response(200, json={"ok": True, "accept": rows})
+
+    result = acceptance.run(cfg, doc, (FRAME_HTML, FRAME_CSP), checks, session="acc-" + event, client=Driver())
+    assert result.ran and not result.skipped
+    assert result.ok == (event == "onclick")
+    assert result.outcomes[0].vacuous == (event == "oninput")
