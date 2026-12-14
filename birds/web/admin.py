@@ -55,6 +55,7 @@ ASSETS = {
     "admin.js": "text/javascript", "admin-i18n.js": "text/javascript", "admin.css": "text/css",
     "programs.js": "text/javascript", "programs.css": "text/css",
     "subscriptions.js": "text/javascript", "subscriptions.css": "text/css",
+    "cloud-margin.js": "text/javascript",
     "quality.js": "text/javascript",
 }
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -342,10 +343,11 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
             raise api_error(404, "not_found", "not found")
         return uid
 
-    from . import subscriptions
+    from . import cloud_pricing, subscriptions
 
     catalogue = subscriptions.register(app, accounts, settings=s, gate=gate, rpc=rpc, uid_of=uid_of,
                                        api_error=api_error, audit=audit)
+    cloud_pricing.register(app, gate=gate, rpc=rpc, api_error=api_error, audit=audit, configured=db is not None)
 
     # --- the page and its files
     @app.get("/admin", include_in_schema=False)

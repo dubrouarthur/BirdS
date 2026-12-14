@@ -1,6 +1,6 @@
 # Site corporate Bird Models
 
-Site statique (HTML, CSS, ~4 Ko de JavaScript), sans framework ni étape de build.
+Site statique (HTML, CSS, JavaScript), sans framework ni étape de build.
 Aucune requête externe : polices auto-hébergées (woff2), images locales, pas de traceur.
 
 ## Arborescence
@@ -19,11 +19,19 @@ site/
 ├── conditions.html     Conditions d’utilisation (FR) ; /a-propos/conditions
 ├── en/                 Version anglaise (index, training, approach, research, safety, documents, footprint = « Frugality », energy = « Energy », privacy, terms)
 ├── config.js           URL du bouton « Essayer Bird » et adresse de contact
-├── assets/             site.css, site.js, fonts/ (woff2 + licences OFL), illustrations en laine WebP issues de Bird Academy, img/grain.svg, favicon, marque
+├── assets/             site.css, site.js, home.css et cloud.js pour l’accueil, fonts/ (woff2 + licences OFL), illustrations en laine WebP issues de Bird Academy, img/grain.svg, favicon, marque
 ├── vercel.json         URL propres + en-têtes de sécurité (CSP stricte)
 ├── .vercelignore       Exclut COPY.md, ce README (et un éventuel screenshots/) du déploiement
 └── COPY.md             Texte de référence (non publié)
 ```
+
+## Tarifs et hébergement
+
+Les accueils `/a-propos/#tarifs` et `/a-propos/en/#pricing` présentent un seul moteur, BirdAgent. BirdCloud héberge et gère BirdAgent pour le compte du client. L’installation autonome utilise le même moteur avec un choix d’outils plus restreint. Le [client Python en ligne de commande](../docs/BIRD_AGENT.md) crée et modifie des fichiers Office locaux avec un modèle déjà servi par vLLM ou Ollama via une API compatible OpenAI. Cette version compacte n’inclut ni l’Atelier ni le navigateur de l’agent. BirdModel reste une option entreprise avec un tarif horaire HT par instance, hors réentraînement.
+
+Seul `GET /api/birdcloud/pricing` sur la même origine fournit les tarifs publics BirdCloud en préparation. Si le service est absent, masqué ou si les tarifs sont incomplets, la page propose de demander les tarifs. Les prix des forfaits sont mensuels et exprimés en centimes TTC. L’échéance est calculée selon le nombre de mois facturés. L’estimateur à la demande utilise des microeuros par million de jetons, indépendamment des crédits mensuels. Le calcul se fait dans le navigateur, sans transmettre les volumes saisis ni déclencher de paiement.
+
+Pour tester en local, lancer `python scripts/serve.py --demo --port 9461` à la racine du dépôt puis `node tests/e2e/cloud_pricing.spec.js` avec Playwright et Chromium installés. Le test simule la réponse tarifaire sur les pages du serveur local.
 
 ## Avant la mise en ligne
 
@@ -31,8 +39,8 @@ site/
 2. **Contact**. L’accueil FR et EN vérifie la disponibilité de `GET /api/contact`. Quand le service répond `{"open":true}`, les liens mènent au formulaire qui envoie le message à `POST /api/contact`. Le nom et l’adresse de réponse sont facultatifs. Sans API, les sites qui définissent une adresse publique `CONTACT_EMAIL` dans `config.js` conservent leurs liens de messagerie. Sinon, le formulaire et ses liens restent masqués.
 3. **Poids affiché en pied de page** : chaque page affiche son propre poids. Si une page change, remesurer et mettre à jour son pied de page.
    Méthode : charger la page dans Chromium (1440 px, cache désactivé), faire défiler jusqu'en bas pour charger toutes les images, additionner la taille des fichiers reçus, puis ajouter la favicon (`assets/favicon.svg`, que Chromium sans interface ne demande pas). 1 Ko = 1 000 octets. Le chiffre « compressé » est la même somme avec les fichiers texte (HTML, CSS, JS, SVG) compressés en gzip niveau 9 ; les images WebP sont comptées telles quelles.
-   Valeurs actuelles (thème clair, 1440 px, 12 décembre 2026 après la mise à jour de la navigation et du formulaire de contact). Les totaux incluent les polices et la favicon, et pour Énergie et Energy les deux affiches du film. Pages mesurées sous `/a-propos/` après défilement complet : accueil FR **351 Ko** (12 requêtes) ; accueil EN 350 KB (12) ; Entraîner Bird 189 Ko (8) ; Train Bird 189 KB (8) ; Notre démarche 187 Ko (8) ; Our approach 186 KB (8) ; Sobriété 196 Ko (8) ; Frugality 195 KB (8) ; Énergie 219 Ko (10) ; Energy 215 KB (10) ; Recherche 224 Ko (8) ; Research 220 KB (8) ; Sécurité 185 Ko (7) ; Safety 184 KB (7) ; Bird Documents 192 Ko (8) ; Bird Documents EN 191 KB (8) ; Presse 198 Ko (9 : aucune image matricielle, logos en SVG) ; Press 196 KB (9) ; Politique de confidentialité 206 Ko (7) ; Privacy policy 203 KB (7) ; Conditions d'utilisation 190 Ko (7) ; Terms of use 188 KB (7). L'appel de l'accueil à `/api/contact` (disponibilité du formulaire) n'est pas compté : ce n'est pas un fichier du site. Les fichiers à télécharger de la salle de presse (kit ZIP, PDF, visuels) ne sont pas comptés : ils ne se chargent qu'au clic.
-   Les trois illustrations en laine de l’accueil sont reprises de `birds/web/static/academy/img` pour une publication autonome. Mesures avec le formulaire disponible. Sur écran de 390 px, la petite île remplace la grande (315 Ko FR et 313 KB EN pour la page). Les deux images secondaires sont chargées à l’approche du défilement.
+   Valeurs actuelles (thème clair, 1440 px, accueils remesurés le 14 décembre 2026 avec BirdCloud et BirdAgent, autres pages le 12 décembre 2026). Les totaux incluent les polices et la favicon, et pour Énergie et Energy les deux affiches du film. Pages mesurées sous `/a-propos/` après défilement complet : accueil FR **369 Ko** (13 requêtes) ; accueil EN 367 KB (13) ; Entraîner Bird 189 Ko (8) ; Train Bird 189 KB (8) ; Notre démarche 187 Ko (8) ; Our approach 186 KB (8) ; Sobriété 196 Ko (8) ; Frugality 195 KB (8) ; Énergie 219 Ko (10) ; Energy 215 KB (10) ; Recherche 224 Ko (8) ; Research 220 KB (8) ; Sécurité 185 Ko (7) ; Safety 184 KB (7) ; Bird Documents 192 Ko (8) ; Bird Documents EN 191 KB (8) ; Presse 198 Ko (9 : aucune image matricielle, logos en SVG) ; Press 196 KB (9) ; Politique de confidentialité 206 Ko (7) ; Privacy policy 203 KB (7) ; Conditions d'utilisation 190 Ko (7) ; Terms of use 188 KB (7). Seuls les fichiers du site sont comptés. Les appels à `/api/contact` et `/api/birdcloud/pricing` sont exclus. Les fichiers à télécharger de la salle de presse (kit ZIP, PDF, visuels) ne sont pas comptés : ils ne se chargent qu'au clic.
+   Les trois illustrations en laine de l’accueil sont reprises de `birds/web/static/academy/img` pour une publication autonome. Mesures avec le formulaire disponible. Sur écran de 390 px, la petite île remplace la grande (333 Ko FR et 331 KB EN pour la page). Les deux images secondaires sont chargées à l’approche du défilement.
    Les polices woff2 sont déjà compressées : elles comptent telles quelles, comme les images.
 
 ## Système visuel
@@ -80,7 +88,7 @@ npx vercel@latest --prod
 
 `vercel.json` active `cleanUrls` (`/demarche` sert `demarche.html`) et ajoute une CSP stricte :
 `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'` … Aucun script ni style en ligne n'est autorisé :
-tout nouveau code va dans `assets/site.js` ou `assets/site.css`, jamais dans un attribut `style=` ou `onclick=`.
+le code commun va dans `assets/site.js` ou `assets/site.css`, celui de l’accueil dans `assets/cloud.js` ou `assets/home.css`, jamais dans un attribut `style=` ou `onclick=`.
 
 ## Tester en local
 
