@@ -1,6 +1,7 @@
 """Public and private catalogues, entitlement changes and explicit provider selection over real ASGI requests."""
 from copy import deepcopy
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
@@ -183,3 +184,109 @@ def test_publishing_a_partner_preserves_the_automatic_bird_route(monkeypatch, pr
         headers = {"X-Bird-Displayed-Model": primary} if primary == models_web.FACTORY else {}
         assert c.post("/api/chat", headers=headers, json=MSG).status_code == 200
         assert arrivals == [primary]
+
+
+def test_real_shortlist_from_admin_plan_to_chat_and_receipt(monkeypatch):
+    """The hosted defaults use monthly tracking without the legacy global picker."""
+    from tests.test_catalogue_backend import apache_models
+
+    db = DB()
+    oss, qwen = apache_models()
+    db.price["models"] = [dict(m, min_plan="free") for m in db.price["models"]
+                          if m["id"] in {"bird35", "bird-factory"}] + [oss, qwen]
+    app, _ = make(db, monthly_tracking=True, model_choice=False, cloud_metering=False,
+                  admin_code=CODE, accounts=True)
+    cloud = {"VERCEL": "1", "VERCEL_ENV": "production", "HF_TOKEN": "hf_fictitious000000"}
+    monkeypatch.setattr(vault, "setting", cloud.get)
+    arrivals = []
+
+    def synthetic_run(self, request, ctx):
+        arrivals.append((self.model, self.images))
+        ctx.emit({"type": "answer", "content": "OK", "sources": [], "files": []})
+        ctx.emit({"type": "usage", **self.model_fields(), "tokens_kind": "counted",
+                  "prompt_tokens": 700, "completion_tokens": 50})
+
+    monkeypatch.setattr(HarnessBackend, "run", synthetic_run)
+    with TestClient(app) as admin, TestClient(app) as c:
+        signed(admin)
+        settings = admin.get(ADMIN).json()
+        assert settings["configured_models"] == [oss["id"], qwen["id"]]
+
+        def offered():
+            health = c.get("/api/health").json()
+            return [r["id"] for r in health["models"] if r["id"].startswith("ext-") and r["available"]]
+
+        assert offered() == []
+        sign_in(c)
+        for plan, expected in (("free", []), ("essential", []), ("plus", [oss["id"]]),
+                               ("pro", [oss["id"]]), ("max", [oss["id"], qwen["id"]])):
+            db.plan = plan
+            assert offered() == expected
+        version = settings["pricing"]["version"]
+        db.plan = "pro"
+        change = admin.post("/api/admin/birdcloud/plans/pro/models", headers=WRITE,
+                            json={"version": version, "models": [qwen["id"]]})
+        assert change.status_code == 200 and offered() == [qwen["id"]]
+        public = c.get(PUBLIC).json()["pricing"]
+        assert {m["id"]: m["plan_ids"] for m in public["models"] if m["id"].startswith("ext-")} == {
+            oss["id"]: ["plus", "max"], qwen["id"]: ["pro", "max"]}
+
+        def send(key, revision):
+            return c.post("/api/chat", json=MSG | {"model": key}, headers={
+                "X-Bird-Displayed-Model": key, "X-Bird-Price-Version": str(revision)})
+
+        assert send(oss["id"], version).status_code == 409
+        assert send(oss["id"], version + 1).status_code == 409
+        assert send(qwen["id"], version).status_code == 409
+        assert arrivals == [] and db.records == []
+        assert send(qwen["id"], version + 1).status_code == 200
+        assert arrivals == [(qwen["remote_model"], True)] and db.sent.wait(2)
+        assert [row["model_id"] for row in db.records] == [qwen["id"]]
+        assert db.records[0]["prompt_tokens"] == 700
+        db.remaining = 0
+        assert offered() == [] and send(qwen["id"], version + 1).status_code == 409
+        assert len(arrivals) == 1
+
+
+@pytest.mark.parametrize(("downgrade", "agent", "missions"), [("plus", "on", 1), ("free", "off", 0)])
+def test_partner_downgrade_at_reservation_blocks_transfer_and_restores_quotas(monkeypatch, downgrade, agent, missions):
+    changes, arrivals = [], []
+
+    class DowngradeDB(DB):
+        plan = "max"
+
+        def rpc(self, name, args):
+            if name != "bird_plan_usage":
+                return super().rpc(name, args)
+            dm, da = args["dm"], args["da"]
+            if dm > 0:
+                # The earlier monthly offer was still Max. This snapshot wins under the assignment lock.
+                self.plan = downgrade
+            if dm or da:
+                changes.append((dm, da))
+            cents = next(p["price_cents"] for p in self.price["plans"] if p["id"] == self.plan)
+            plan = dict(id=self.plan, name=self.plan, tier="pro" if cents else "free",
+                        price_cents=cents, messages=10, agent=5)
+            result = super().rpc("bird_usage", dict(args, cap_m=10, cap_a=5))
+            return httpx.Response(200, json=result.json() | {"plan": plan})
+
+    db = DowngradeDB()
+    db.price["models"].append(HF | {"min_plan": "max", "plan_ids": ["max"]})
+    app, _ = make(db, monthly_tracking=True, model_choice=False, cloud_metering=False, accounts=True)
+    monkeypatch.setattr(vault, "setting", KEYS.get)
+    monkeypatch.setattr(HarnessBackend, "run", lambda *args: arrivals.append("partner"))
+    monkeypatch.setattr(app.state.hosted.default, "run", lambda *args: arrivals.append("fallback"))
+    with TestClient(app) as c:
+        assert sign_in(c).status_code == 200
+        health = c.get("/api/health").json()
+        assert any(row["id"] == HF["id"] and row["available"] for row in health["models"])
+        counters, = db.usage.values()
+        counters[:] = [2, 1]
+        headers = {"X-Bird-Displayed-Model": HF["id"], "X-Bird-Price-Version": str(health["catalog_version"])}
+        for _ in range(2):  # an unchanged tab retries, now rejected before the reservation
+            response = c.post("/api/chat", json=MSG | {"model": HF["id"], "agent": agent}, headers=headers)
+            assert response.status_code == 409 and response.json()["detail"]["code"] == "cloud_price_changed"
+            assert changes == [(1, missions), (-1, -missions)]
+            assert list(db.usage.values()) == [[2, 1]]
+            assert not arrivals and not db.records
+        assert all(row["id"] != HF["id"] for row in c.get("/api/health").json()["models"])

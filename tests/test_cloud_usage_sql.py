@@ -1,4 +1,4 @@
-"""BirdCloud usage simulation on a disposable BIRD_TEST_PG with cloud migrations through 20261214182000."""
+"""BirdCloud usage simulation on a disposable BIRD_TEST_PG with cloud migrations through 20261214201000."""
 
 import json
 import os
@@ -8,7 +8,8 @@ from uuid import uuid4
 
 import pytest
 
-from tests.test_subscriptions_sql import SERVICE, sql
+from birds.web.cloud_usage import ChatMeter
+from tests.test_subscriptions_sql import SERVICE, rpc, sql
 
 pytestmark = pytest.mark.skipif(not os.getenv("BIRD_TEST_PG"), reason="requires disposable PostgreSQL")
 RECORD = "select public.bird_cloud_usage('record', :'event'::jsonb);"
@@ -41,6 +42,10 @@ def published():
         dict(id="bird35", label="Bird 35", enabled=True, input_micros=360000, output_micros=2160000,
              cost_input_micros=60000, cost_output_micros=360000),
         dict(id="deepseek-v41-flash", label="DeepSeek V4.1 Flash", enabled=True,
+             input_micros=900000, output_micros=3600000, cost_input_micros=150000, cost_output_micros=600000,
+             cached_input_micros=18000, cost_cached_input_micros=3000),
+        dict(id="ext-demo", label="Demo", provider="hf", remote_model="Team/Demo:example",
+             min_plan="pro", plan_ids=["pro", "max"], vision=False, context=8192, enabled=True,
              input_micros=900000, output_micros=3600000, cost_input_micros=150000, cost_output_micros=600000,
              cached_input_micros=18000, cost_cached_input_micros=3000),
     ])
@@ -177,6 +182,101 @@ def test_credit_allowance_is_shared_across_models_and_never_changes_daily_quotas
     assert offer(two) == premium
     assert sql("select count(*) from bird.usage_daily where user_id in (:'one', :'two');", one=one, two=two) == "0"
     assert sql("select count(*) from bird.profiles where id=:'one';", one=one) == "0"
+
+
+def test_plan_change_midmonth_keeps_all_prior_usage_and_never_tops_up_on_reassignment(accounts, published):
+    one, two = accounts
+    allowances = {p["id"]: p["credit_cents"] * 10000 for p in published["plans"]}
+    original = offer(one)
+    assert offer(two) == original
+    first = event(one, prompt_tokens=10000, completion_tokens=0)
+    assert record(first) == ACCEPTED
+
+    def switch(previous, target, spent):
+        assert rpc("assign", uid=one, plan_id=target, previous=previous)["ok"]
+        current = offer(one)
+        assert current["month"] == original["month"] and current["plan_id"] == target
+        assert current["included_micros"] == allowances[target]
+        assert current["remaining_micros"] == max(0, allowances[target] - spent)
+        assert month(one)["amount_micros"] == spent
+
+    switch("free", "pro", 3600)
+    assert record(first) == REPLAYED
+    second = event(one, model_id="ext-demo", prompt_tokens=100000, completion_tokens=0)
+    assert record(second) == ACCEPTED
+    switch("pro", "free", 93600)
+    assert offer(one)["remaining_micros"] == 0
+    assert record(second) == REPLAYED
+    switch("free", "pro", 93600)
+    assert [row["measured"] for row in month(one)["models"]] == [1, 1]
+    assert offer(two) == original
+
+
+@pytest.mark.parametrize("finished", [True, False], ids=["suspended", "worker-cancelled-after-signing"])
+def test_suspended_external_turn_records_one_cumulative_receipt_after_lost_ack(accounts, finished):
+    one, two = accounts
+    assert rpc("assign", uid=one, plan_id="pro", previous="free")["ok"]
+    initial = offer(one)["remaining_micros"]
+    results = []
+
+    def send(name, args):
+        assert (name, args["op"]) == ("bird_cloud_usage", "record")
+        result = record(args["p"])
+        results.append(result)
+        if len(results) == 1:
+            raise TimeoutError("simulated lost acknowledgement after commit")
+        return result
+
+    start = ChatMeter(one, "ext-demo")
+    previous = start.signed_fields()
+    start.finish(send, finished)
+    assert not results
+    for _ in range(2):
+        resumed = ChatMeter(one, "ext-demo", previous)
+        for completion in (500, 1000):
+            resumed.observe(dict(type="usage", tokens_kind="counted", model_id="ext-demo",
+                                 prompt_tokens=100000, cached_tokens=90000, completion_tokens=completion))
+        resumed.finish(send, True)
+    assert results == [ACCEPTED, REPLAYED]
+    total = 9000 + 1620 + 3600
+    assert month(one)["models"] == [dict(id="ext-demo", measured=1, incomplete=0, prompt_tokens=100000,
+                                          completion_tokens=1000, amount_micros=total)]
+    assert offer(one)["remaining_micros"] == initial - total
+    assert month(two)["models"] == []
+
+
+def test_abandoned_turn_without_resume_never_creates_a_token_charge(accounts):
+    from birds.harness.imagegen import BUILTIN
+
+    one, two = accounts
+    results = []
+
+    def send(name, args):
+        results.append(record(args["p"]))
+        return results[-1]
+
+    for uid, signed in ((one, True), (two, False)):
+        meter = ChatMeter(uid, "bird35")
+        if signed:
+            meter.signed_fields()
+        meter.finish(send, False)
+        assert month(uid)["amount_micros"] == 0
+    # Unanswered signed prompts have no receipt. A cancellation without a
+    # continuation is still visible as incomplete, with no guessed token count.
+    assert results == [ACCEPTED]
+    assert month(one)["models"] == []
+    assert month(two)["models"][0]["incomplete"] == 1
+
+    # A validated image is retained even if the user never resumes.
+    assert rpc("assign", uid=one, plan_id="pro", previous="free")["ok"]
+    meter = ChatMeter(one, "ext-demo")
+    meter.observe_image(BUILTIN, provider="fal-ai", width=1024, height=1024)
+    meter.signed_fields()
+    meter.finish(send, False)
+    usage = month(one)
+    assert results == [ACCEPTED, ACCEPTED]
+    assert usage["images"] == 1
+    assert usage["amount_micros"] == usage["image_amount_micros"] == 120000
 
 
 def test_no_implicit_credit_from_a_custom_plan_or_private_price_book(accounts, published):

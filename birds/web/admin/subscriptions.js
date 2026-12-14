@@ -58,6 +58,29 @@ export function compareCloudPlans(pricing, accounts) {
   });
 }
 
+// plan_ids is an exact set. An older catalogue only specified a starting tier.
+export function includedOnPlan(book, model, plan) {
+  const index = id => book.plans.findIndex(p => p.id === id);
+  const start = index(model.min_plan ?? "free");
+  return model.enabled && index(plan) >= 0 &&
+    (model.plan_ids ? model.plan_ids.includes(plan) : start >= 0 && index(plan) >= start);
+}
+
+// Verify the saved selection and all unaffected plans before showing success.
+export function confirmedSelection(before, after, plan, selected) {
+  if (!validCloudPricing(after) || after.version !== before.version + 1 ||
+      before.published !== after.published || before.topup_cents !== after.topup_cents ||
+      !samePlans(before.plans, after.plans) || before.models.length !== after.models.length) return false;
+  return before.models.every(m => {
+    const updated = after.models.find(other => other.id === m.id);
+    if (!updated || !["label", "provider", "remote_model", "context", "vision", ...modelRates]
+      .every(k => m[k] === updated[k])) return false;
+    if (["bird35", "bird-factory"].includes(m.id)) return sameModels([m], [updated]);
+    return before.plans.every(({ id }) => includedOnPlan(after, updated, id) ===
+      (id === plan ? selected.includes(m.id) : includedOnPlan(before, m, id)));
+  });
+}
+
 export function validatePlan(p) {
   if (!p.name.trim() || p.name.length > 50 || /[\p{C}\p{Z}]/u.test(p.name.replaceAll(" ", ""))) return "name";
   if (!slug.test(p.id) || (!p.version && ["anon", "free", "pro"].includes(p.id))) return "id";
@@ -438,6 +461,88 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
     });
   }
 
+  const modelSlots = new Map();
+  function planPicker(book, plan, back, configured) {
+    const { dlg, form, actions, submit, error, reject, showError, saving } =
+      modal(msg("Modèles de l’offre", "Plan models") + " · " + nameOf(plan), back);
+    const models = book.models.filter(m => !birdRouteName(m.id));
+    const group = h("div", { class:"sub-model-options" }, [
+      h("div", { class:"sub-model-option" }, [
+        h("strong", { text:"Bird35B" }), h("span", { class:"sub-status active", text:msg("Inclus", "Included") }),
+      ]),
+    ]);
+    const controls = models.map(m => {
+      const selected = includedOnPlan(book, m, plan.id);
+      const unconfigured = m.provider && Array.isArray(configured) && !configured.includes(m.id);
+      const box = h("input", { type:"checkbox", id:"sub-model-" + m.id, checked:selected, disabled:unconfigured && !selected });
+      const provider = m.provider === "hf" ? "Hugging Face" : m.provider === "ovh" ? "OVHcloud" : "";
+      const detail = [provider, m.remote_model].filter(Boolean).join(" · ");
+      const warning = unconfigured ? msg("Fournisseur à configurer", "Set up the provider") :
+        !m.enabled ? msg("Cocher pour réactiver sur cette offre uniquement", "Select to reactivate for this plan only") : "";
+      group.append(h("label", { class:"sub-model-option" }, [
+        h("span", {}, [h("strong", { text:m.label }), detail && note(detail), warning && note(warning)]), box,
+      ]));
+      return { m, box, selected };
+    });
+    const update = () => { submit.disabled = !controls.some(row => row.box.checked !== row.selected); };
+    form.append(note(book.published ? msg("Chaque modèle utilise le solde mensuel de cette offre.",
+      "Each model draws on this plan’s monthly allowance.") : msg("Cette grille est en brouillon.", "This catalogue is a draft.")),
+      group, error, actions);
+    form.addEventListener("change", update);
+    update();
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (submit.disabled || !current()) return;
+      const changes = controls.filter(row => row.box.checked !== row.selected);
+      const models = controls.filter(row => row.box.checked).map(row => row.m.id);
+      if (!changes.length || !await askConfirm({
+        primary:true, ok:save, title:msg("Modifier les modèles de ", "Change models for ") + nameOf(plan) + " ?",
+        body:changes.map(({ m, box }) => (box.checked ? msg("Ajouter ", "Add ") : msg("Retirer ", "Remove ")) +
+          m.label).join(" · ") + ". " + msg("Le prix et les autres offres restent inchangés.",
+          "The price and other plans stay the same."),
+      }) || !current() || !dlg.open) return;
+      saving(true);
+      const r = await call("/api/admin/birdcloud/plans/" + plan.id + "/models", {
+        method:"POST", body:{ version:book.version, models },
+      });
+      if (!current() || !dlg.open) return;
+      saving(false);
+      if (r.status === 409) {
+        showError(msg("La grille a changé. Vérifiez la nouvelle version avant de modifier cette offre.",
+          "The catalogue changed. Review the new version before editing this plan."));
+        const reload = button(msg("Revoir la grille", "Review catalogue"), () => { dlg.close(); refresh(back.id); });
+        submit.replaceWith(reload);
+        reload.focus();
+        return;
+      }
+      if (r.code === "margin") return showError(msg("La marge serait inférieure à 60 %.", "Margin would fall below 60%."));
+      if (!r.ok) return reject(r);
+      if (!r.data?.ok || !confirmedSelection(book, r.data.pricing, plan.id, models))
+        return showError(msg("Enregistrement non confirmé. Votre sélection est conservée.",
+          "Save not confirmed. Your selection is still here."));
+      dlg.close();
+      toast(msg("Modèles enregistrés pour ", "Models saved for ") + nameOf(plan));
+      refresh(back.id);
+    };
+    dlg.showModal();
+  }
+
+  function showPlanModels(book, configured) {
+    for (const plan of data.plans) {
+      const slot = modelSlots.get(plan.id);
+      if (!slot || !book.plans.some(p => p.id === plan.id)) continue;
+      const selected = book.models.filter(m => !birdRouteName(m.id) && includedOnPlan(book, m, plan.id));
+      const names = ["Bird35B", ...selected.map(m => m.label)];
+      const missing = selected.filter(m => m.provider && Array.isArray(configured) && !configured.includes(m.id));
+      const pick = button(msg("Choisir les modèles", "Choose models"),
+        e => planPicker(book, plan, e.currentTarget, configured), "btn-outline",
+        { id:"sub-models-" + plan.id, "aria-haspopup":"dialog",
+          "aria-label":msg("Choisir les modèles de ", "Choose models for ") + nameOf(plan) });
+      slot.replaceChildren(h("div", { class:"sub-model-tags" }, names.map(text => h("span", { text }))),
+        ...missing.map(m => note(m.label + msg(" · Fournisseur à configurer", " · Set up the provider"))), pick);
+    }
+  }
+
   // The BirdCloud price book is independent of the quotas granted to individual accounts.
   function cloudPricing(manageModels, pricingLink) {
     const title = pricingLink ? msg("Modèles externes", "External models") : msg("Tarifs BirdCloud", "BirdCloud prices");
@@ -499,7 +604,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       ]);
     }
 
-    let usage;
+    let usage, configured;
     function simulation(p) {
       if (usage === undefined) return [];
       if (!usage || !/^\d{4}-(0[1-9]|1[0-2])$/.test(usage.month) || !Array.isArray(usage.models) ||
@@ -565,7 +670,8 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
 
     function render(p, focus) {
       if (pricingLink) return renderProfiles(p, focus);
-      const listed = p.models.filter(m => m.enabled).length;
+      showPlanModels(p, configured);
+      const listed = new Set(p.models.filter(m => m.enabled).map(m => birdRouteName(m.id) ? "bird35" : m.id)).size;
       const edit = button(msg("Modifier les tarifs", "Edit prices"), () => openPricing(p, edit), "btn-outline",
         { id: "cloud-edit", "aria-haspopup": "dialog" });
       card.replaceChildren(h("div", {}, [
@@ -587,6 +693,7 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
       if (r.status === 401) return failed(r);
       if (r.ok && r.data?.ok && validCloudPricing(r.data.pricing)) {
         usage = r.data.usage;
+        configured = r.data.configured_models;
         render(r.data.pricing, retry);
         if (manageModels) {
           manageModels = false;
@@ -1187,13 +1294,17 @@ export function subscriptions(data, { h, call, toast, failed, askConfirm, select
         h("h3", { text: tracked ? msg("Offres et crédits", "Plans and credits") : msg("Offres et limites quotidiennes", "Plans and daily limits") }),
         note(noCharge),
       ]));
-    const cards = data.plans.map(p => h("article", { class: "sub-card" }, [
+    for (const p of data.plans) modelSlots.set(p.id, h("div", { class:"sub-plan-models" }));
+    const order = ["anon", "free", "essential", "plus", "pro", "max"];
+    const rank = p => order.includes(p.id) ? order.indexOf(p.id) : order.length;
+    const cards = [...data.plans].sort((a,b) => rank(a) - rank(b)).map(p => h("article", { class: "sub-card" }, [
       h("div", { class: "sub-row" }, [h("h4", { text: nameOf(p) }), h("span", { class: "sub-status " + p.status, text: status[p.status] })]),
       h("p", { class: "sub-price", text: price(p.price_cents) }),
       hasAllowance(p) ? h("div", {}, [
         h("strong", { class:"sub-allowance", text:allowance(p) }),
         dailyDetails(msg("Limites quotidiennes", "Daily limits"), quotas(p)),
       ]) : quotas(p),
+      modelSlots.get(p.id),
       h("div", { class: "sub-row" }, [note(p.id === "anon" ? msg("Sans compte", "No account needed") : count(p.members)),
         button(msg("Modifier", "Edit"), e => edit(e.currentTarget, p), "btn-outline", {
           id: "sub-edit-" + p.id, "aria-label": msg("Modifier ", "Edit ") + nameOf(p),

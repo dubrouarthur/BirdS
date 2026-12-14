@@ -111,9 +111,30 @@ def test_catalogue_plan_allowlists_must_match_the_lowest_offer(current):
 
 def test_complete_partner_catalogue_preserves_plan_selection(current):
     root = Path(__file__).parents[1] / "deploy/catalogue"
-    models = [BASE, FACTORY, json.loads((root / "inkling-2-small.json").read_text()),
+    models = [BASE, FACTORY,
               *json.loads((root / "hf-apache-2026-12-14.json").read_text())]
     prices = current | {"models": models, "published": True}
     saved, read = map(json.loads, sql("begin;" + SERVICE + SAVE + READ + "rollback;",
                                      prices=json.dumps(prices)).splitlines())
     assert saved == read == {"ok": True, "pricing": prices | {"version": current["version"] + 1}}
+
+
+def test_standard_offers_keep_inherited_caps_and_match_the_publication(current):
+    root = Path(__file__).parents[1] / "deploy/catalogue"
+    align = (root / "align-birdcloud-plans.sql").read_text()
+    prices = current | {"published": True, "plans": [
+        p | {"price_cents": value} for p, value in zip(current["plans"], [0, 100, 450, 1790, 9500], strict=True)
+    ]}
+    # Only the temporary database is used. Snapshot any inherited values before the update.
+    read = "select jsonb_object_agg(id,to_jsonb(p)) from bird.subscription_plans p;"
+    query = "begin;" + read + SERVICE + SAVE + "reset role;" + align + read + align + read + "rollback;"
+    original, saved, first, again = map(json.loads, sql(query, prices=json.dumps(prices)).splitlines())
+    assert saved["ok"] and first == again
+    assert first["anon"] == original["anon"] and first["free"] == original["free"]
+    assert first["pro"] == original["pro"] | {"price_cents": 1790, "version": original["pro"]["version"] + 1}
+    for plan in prices["plans"]:
+        record = first[plan["id"]]
+        assert record["price_cents"] == plan["price_cents"] and record["status"] == "active"
+        if plan["id"] in {"essential", "plus", "max"}:
+            assert record["tier"] == "pro" and record["messages"] >= record["agent"] > 0
+    assert json.loads(sql(read)) == original

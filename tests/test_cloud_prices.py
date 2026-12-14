@@ -86,10 +86,10 @@ def test_access_and_public_contract(env, capsys):
         assert result.headers["cache-control"] == "no-store"
         assert result.json() == {"ok": True, "pricing": {
             "image_model": "birdimage",
-            "models": [{"id": "bird35", "label": "Bird35B", "min_plan": "free", "input_micros": 360000, "output_micros": 2350123},
-                       {"id": "gpt-oss-120b", "label": "GPT-OSS 120B", "min_plan": "plus", "input_micros": 540000, "output_micros": 3240000}],
-            "topup_cents": 500, "plans": [{k:v for k,v in p.items() if k != "credit_cents"} | {"usage_multiple": mult}
-                                          for p, mult in zip(INITIAL["plans"], [1, 6, 30, 154, 1142], strict=True)]}}
+            "models": [{"id": "bird35", "label": "Bird35B", "min_plan": "free"},
+                       {"id": "gpt-oss-120b", "label": "GPT-OSS 120B", "min_plan": "plus"}],
+            "plans": [{k:v for k,v in p.items() if k != "credit_cents"} for p in INITIAL["plans"]]}}
+        assert all(field not in result.text for field in ("micros", "topup", "credit_cents", "usage_multiple"))
     assert c.post(ADMIN, json={**INITIAL, "version": 4}, headers=WRITE).status_code == 200
     assert c.get(PUBLIC).json()["pricing"] is None
     assert db.calls.count("save") == 4
@@ -147,7 +147,8 @@ def test_exact_floor_even_for_a_pure_input_or_output_workload(env, field, thresh
     assert c.post(ADMIN, json={**change, "published": False}, headers=WRITE).status_code == 200
     assert c.get(PUBLIC).json()["pricing"] is None
     assert c.post(ADMIN, json={**change, "version": 3, **with_rate(**{field: threshold})}, headers=WRITE).status_code == 200
-    assert c.get(PUBLIC).json()["pricing"]["models"][0][field] == threshold
+    assert c.get(ADMIN).json()["pricing"]["models"][0][field] == threshold
+    assert field not in c.get(PUBLIC).text
 
 
 def test_free_cost_and_small_recharges_are_not_funded_by_another_offer(env):
@@ -220,8 +221,7 @@ def test_one_bird35b_product_even_when_provider_costs_and_availability_differ():
                   label="Bird Factory", cached_input_micros=18000, cost_cached_input_micros=3000)
     for routes in ([base, backup], [backup, base]):
         book = StoredPrice.model_validate(dict(INITIAL, models=routes))
-        assert book.public_quote()["models"] == [dict(id="bird35", label="Bird35B", min_plan="free",
-                                                      input_micros=420000, output_micros=2160000)]
+        assert book.public_quote()["models"] == [dict(id="bird35", label="Bird35B", min_plan="free")]
     backup["enabled"] = False
     row, = StoredPrice.model_validate(dict(INITIAL, models=[base, backup])).public_quote()["models"]
-    assert row["min_plan"] == "essential" and row["input_micros"] == 360000
+    assert row["min_plan"] == "essential" and "input_micros" not in row

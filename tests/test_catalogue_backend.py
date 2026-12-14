@@ -188,26 +188,22 @@ def test_inkling_price_and_capabilities_match_cloudflare():
                                           chouette="high", albatros="max")
 
 
-def test_only_the_pinned_inkling_route_can_use_the_shared_cloud_token(monkeypatch):
+def test_only_active_shortlist_can_use_the_shared_cloud_token(monkeypatch):
     cfg = {"HF": "hf_fictitious000000", "VERCEL_ENV": "production", "VERCEL": "1"}
     monkeypatch.setattr(vault, "setting", cfg.get)
-    rate = inkling_rate()
-    assert catalogue.ready(rate)
-    assert not catalogue.ready(HF)
-    assert not catalogue.ready(OVH)
-    for wrong in ({"id": "ext-other"}, {"remote_model": "thinkingmachines/Inkling-2-Small:other"},
-                  {"remote_model": "other/Inkling-2-Small:cloudflare"}, {"enabled": False}):
-        assert not catalogue.ready(rate | wrong)
-    cfg["BIRD_CATALOGUE_HF_TOKEN"] = "invalid"
-    assert not catalogue.ready(rate)
-    del cfg["BIRD_CATALOGUE_HF_TOKEN"]
-    cfg["BIRD_INKLING_SHARED_HF"] = "0"
-    assert not catalogue.ready(rate)
-    del cfg["BIRD_INKLING_SHARED_HF"]
-    cfg["VERCEL_ENV"] = "preview"
-    assert not catalogue.ready(rate)
+    assert not any(catalogue.ready(rate) for rate in (HF, OVH, inkling_rate()))
+    assert set(catalogue._SHARED_HF) == {row["id"] for row in apache_models()}
+    for rate in apache_models():
+        assert catalogue.ready(rate)
+        assert not catalogue.ready(rate | {"enabled": False})
+        cfg["BIRD_CATALOGUE_HF_TOKEN"] = "invalid"
+        assert not catalogue.ready(rate)
+        del cfg["BIRD_CATALOGUE_HF_TOKEN"]
+        cfg["VERCEL_ENV"] = "preview"
+        assert not catalogue.ready(rate)
+        cfg["VERCEL_ENV"] = "production"
     cfg["BIRD_CATALOGUE_HF_TOKEN"] = KEYS["BIRD_CATALOGUE_HF_TOKEN"]
-    assert catalogue.ready(rate)
+    assert catalogue.ready(inkling_rate())
 
 
 @pytest.mark.parametrize("name", ["thinkingmachines/Inkling-2-Small", "thinkingmachines/inkling-2-small"])
@@ -247,8 +243,6 @@ def test_reviewed_model_bindings_only_accept_the_exact_hf_route(monkeypatch, rat
     assert not any(word in json.dumps(public).lower() for word in
                    ("deepinfra", "hugging face", "parasail", "hf_fictitious", "https:", "remote_model"))
     alias = rate["remote_model"].partition(":")[0].lower()
-    if rate["id"] == "ext-qwen-coder-480b":
-        alias = "qwen/qwen3-coder"
     _, requests = mock(monkeypatch, httpx.Response(200, json={
         "model": alias, "choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}],
         "usage": {"prompt_tokens": 23, "completion_tokens": 4},
@@ -266,10 +260,10 @@ def test_published_catalogue_matches_the_models_each_plan_can_run():
     from birds.web.cloud_pricing import StoredPrice, account_offer, meets_margin
     from tests.test_cloud_prices import INITIAL
 
-    book = INITIAL | {"published": True, "models": [INITIAL["models"][0], inkling_rate(), *apache_models()]}
+    book = INITIAL | {"published": True, "models": [INITIAL["models"][0], *apache_models()]}
     price = StoredPrice.model_validate(book)
     assert meets_margin(price)
-    for plan, expected in zip(price.plans, (1, 3, 6, 8, 10), strict=True):
+    for plan, expected in zip(price.plans, (1, 1, 2, 2, 3), strict=True):
         included = plan.credit_cents * 10000
         offer = {"plan_id": plan.id, "pricing": book, "month": "2026-12",
                  "included_micros": included, "remaining_micros": included}
