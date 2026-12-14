@@ -2,7 +2,13 @@ import { $, h, state } from "./core.js";
 import { sheet } from "./lazy.js";
 import { cloudUsage, monthlyUse } from "./model-picker-data.js";
 
-sheet("monthly-badge.css");
+// Do not insert two unstyled buttons into the header while CSS is still in flight.
+// The optional indicator can wait without blocking sign-in, the composer or the profile.
+const styles = sheet("monthly-badge.css", 0).then(() => {
+  const href = new URL("./monthly-badge.css", import.meta.url).href;
+  return !!document.querySelector(`link[href="${href}"]`)?.sheet;
+});
+let pending;
 let owner, reading, request, refresh, language, checked = 0;
 const en = () => state.prefs.lang === "en";
 
@@ -56,7 +62,10 @@ document.addEventListener("close", e => {
   if (e.target.id === "account-panel") schedule();
 }, true);
 
-export function sync(email, plan, open) {
+export async function sync(email, plan, open) {
+  const update = pending = {};
+  const ready = await styles;
+  if (!ready || pending !== update) return;
   if (!state.health?.monthly_tracking && !state.health?.cloud_usage) email = null;
   const changed = email !== owner;
   if (!changed && language === state.prefs.lang && $("monthly-plan")?.textContent === plan) return;
