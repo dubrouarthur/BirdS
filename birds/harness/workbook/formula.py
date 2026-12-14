@@ -161,6 +161,9 @@ def _operand(tok: Token):
         return ("e", "#REF!")
     if sheet is not None and ":" in sheet and not sheet.startswith("'"):
         return ("unsupported", "3D")
+    # In a formula, CA is a defined name. Only CA:CA denotes the whole column.
+    if re.fullmatch(r"[a-zA-Z]{1,3}", ref):
+        return ("name", ref, sheet)
     try:
         a = parse_area(ref)
         return ("ref", sheet, a.r0, a.c0, a.r1, a.c1)
@@ -613,7 +616,11 @@ class Engine:
         return V.REF
 
     def _name(self, name: str, sheet: str | None, ctx):
-        ref = self.book.name_ref(name)
+        if sheet is not None:
+            if not self.book.has_sheet(sheet):
+                return V.REF
+            ctx = (self.book.sheet_name(sheet), ctx[1], ctx[2])
+        ref = self.book.name_ref(name, ctx[0])
         if ref is None:
             table = self.book.table(name)
             if table is not None:

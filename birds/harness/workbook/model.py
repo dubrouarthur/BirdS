@@ -70,6 +70,7 @@ class Book:
 
     def __post_init__(self):
         self._by = {s.name.lower(): s for s in self.sheets}
+        self._name_refs = {k.lower(): v for k, v in self.names.items()}
         self._engine = None
 
     # -- the engine's interface
@@ -96,11 +97,14 @@ class Book:
         s = self.sheet(sheet)
         return s.max_row, s.max_col
 
-    def name_ref(self, name: str):
-        for k, v in self.names.items():
-            if k.lower() == name.lower():
-                return v
-        return None
+    def name_ref(self, name: str, sheet: str | None = None):
+        # A local defined name shadows a workbook name only on its own sheet.
+        key = name.lower()
+        if sheet:
+            local = f"{quote_sheet(sheet)}!{name}".lower()
+            if local in self._name_refs:
+                return self._name_refs[local]
+        return self._name_refs.get(key)
 
     def table(self, name: str):
         for k, v in self.tables.items():
@@ -292,7 +296,7 @@ def book_from_openpyxl(wb, name: str, kind: str = "xlsx") -> Book:
     for ws in wb.worksheets:  # names scoped to a sheet
         for dn_name, dn in getattr(ws, "defined_names", {}).items():
             if not dn_name.startswith("_xlnm"):
-                names.setdefault(dn_name, dn.attr_text)
+                names[f"{quote_sheet(ws.title)}!{dn_name}"] = dn.attr_text
     tables = {}
     for ws in wb.worksheets[:MAX_SHEETS]:
         for t in ws.tables.values():
