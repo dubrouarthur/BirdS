@@ -23,6 +23,7 @@ from . import office_text, officecode, officemap
 P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
 A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 C = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
+DGM = "{http://schemas.openxmlformats.org/drawingml/2006/diagram}"
 R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 REL = "{http://schemas.openxmlformats.org/package/2006/relationships}"
 PRES = "ppt/presentation.xml"
@@ -86,13 +87,14 @@ def _displayed(root, *tags):
             yield node
 
 
-def _parts(archive):
+def _parts(archive, preserved=None):
     pres = _xml(archive.read(PRES))
     rels = _relations(archive, PRES)
     ordered = pres.findall(f"{P}sldIdLst/{P}sldId")
     if pres.tag != P + "presentation" or not 1 <= len(ordered) <= 500:
         raise ValueError("invalid presentation")
     seen = set()
+    linked_charts = set()
     for number, item in enumerate(ordered, 1):
         prefix = f"s{number}"
         kind, slide = rels[item.get(R + "id")]
@@ -104,10 +106,21 @@ def _parts(archive):
         if root.tag != P + "sld":
             raise ValueError("invalid slide part")
         yield prefix, slide, raw, root
-        used = {c.get(R + "id") for c in _displayed(root, C + "chart")}
+        used = set()
+        for ref in _displayed(root, C + "chart", A + "blip", DGM + "relIds"):
+            if ref.tag == C + "chart":
+                used.add(ref.get(R + "id"))
+            elif preserved is not None:
+                key = "image" if ref.tag == A + "blip" else "smartart"
+                preserved.setdefault(key, set()).add(number)
         charts = 0
         for rid, (kind, part) in _relations(archive, slide).items():
-            if kind not in ("notesSlide", "chart") or part in seen or (kind == "chart" and rid not in used):
+            if kind not in ("notesSlide", "chart") or (kind == "chart" and rid not in used):
+                continue
+            if part in seen:
+                # Translate a shared chart once, but flag every slide that displays it.
+                if preserved is not None and part in linked_charts:
+                    preserved.setdefault("chart", set()).add(number)
                 continue
             seen.add(part)
             raw = archive.read(part)
@@ -115,6 +128,9 @@ def _parts(archive):
             if root.tag != (C + "chartSpace" if kind == "chart" else P + "notes"):
                 raise ValueError("invalid chart or notes part")
             if kind == "chart":
+                if preserved is not None and next(root.iter(C + "strRef", C + "multiLvlStrRef"), None) is not None:
+                    linked_charts.add(part)
+                    preserved.setdefault("chart", set()).add(number)
                 charts += 1
                 yield f"{prefix}.chart{charts}", part, raw, root
             else:
@@ -308,9 +324,9 @@ def _fit(paragraph, edits, *, slide, review):
     return {style: points * lo * 50 // size for style, points in sizes.items()}
 
 
-def _scan(archive, changes, review):
+def _scan(archive, changes, review, preserved=None):
     parts, texts, size = {}, {}, 0
-    for prefix, path, raw, root in _parts(archive):
+    for prefix, path, raw, root in _parts(archive, preserved):
         edits = {}
         for index, nodes in enumerate(_units(root), 1):
             text = "".join(node.text for node in nodes)
@@ -336,7 +352,7 @@ def _scan(archive, changes, review):
     return texts, parts
 
 
-def _process(data, changes, review=None):
+def _process(data, changes, review=None, preserved=None):
     if not isinstance(data, bytes) or len(data) > officecode.MAX_FILE:
         raise ValueError("invalid PowerPoint size")
     officemap.check_zip(data)
@@ -352,7 +368,7 @@ def _process(data, changes, review=None):
                         el.get("ContentType", "").endswith("presentationml.presentation.main+xml") for el in types)
                     or any("macroenabled" in el.get("ContentType", "").lower() for el in types)):
                 raise ValueError("unsupported PowerPoint package")
-            texts, parts = _scan(archive, changes, review)
+            texts, parts = _scan(archive, changes, review, preserved)
             if changes.keys() - texts.keys():
                 raise ValueError("unknown PowerPoint text address")
             if not parts:
@@ -367,9 +383,17 @@ def _process(data, changes, review=None):
         raise ValueError("invalid PowerPoint package") from exc
 
 
-def map_text(data: bytes) -> dict[str, str]:
-    """Ordered text units of the actual slides, their speaker notes and literal chart labels."""
-    return _process(data, {})[0]
+def map_text(data: bytes, *, preserved: dict[str, set[int]] | None = None) -> dict[str, str]:
+    """Ordered text units of slides, speaker notes and literal chart labels.
+
+    Optionally report slides with pictures, SmartArt or data-linked chart labels
+    without opening images, workbooks or external resources.
+    """
+    found = {} if preserved is not None else None
+    texts = _process(data, {}, preserved=found)[0]
+    if preserved is not None:
+        preserved.update(found)
+    return texts
 
 
 def replace_text(data: bytes, changes: dict[str, str], *, review_slides: set[int] | None = None) -> bytes:

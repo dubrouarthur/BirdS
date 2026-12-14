@@ -156,6 +156,139 @@ def test_the_models_checks_are_played_their_failure_goes_back_and_the_fixed_page
 
 
 @pytest.mark.usefixtures("fake_runner")
+@pytest.mark.parametrize("repair", [False, True])
+@pytest.mark.parametrize("rewrite", [False, True])
+def test_replacing_a_failed_enter_key_cannot_clear_it(store, tmp_path, monkeypatch, repair, rewrite):
+    script_checks(monkeypatch, [checked()])
+    subset = [{**CHECKS[0], "expect": {"changed": True}}, CHECKS[1]] if rewrite else [CHECKS[1]]
+    passed = result(True, True, names=[c["name"] for c in subset])
+    played = script_accept(monkeypatch, [result(False, True), passed, result(True, True)])
+    texts = [WRITE, call("check_page", checks=CHECKS), call("check_page", checks=subset), say("C’est prêt.")]
+    if repair:
+        # A genuine edit triggers the harness's automatic check of the saved page.
+        texts.append(call("project_edit", path="index.html", message="Entrée ajoute la tâche",
+                          edits=[{"old": "<script>", "new": "<script>t.onkeydown = (e) => e.key === 'Enter' && add.click();"}]))
+    run = new(agent_for(tmp_path, texts + [say("C’est prêt.")] * 8))
+    notes = [m["content"] for m in run.messages if m["role"] == "user"]
+    assert any("not replayed" in n and CHECKS[0]["name"] in n for n in notes)
+    assert canvas_work._stored_checks(run.canvas["project"]["id"]) == acceptance.clean(CHECKS)
+    card = next(w for w in run.widgets if w["type"] == "pagecheck")
+    if repair:
+        assert len(played) == 3 and played[2] == played[0]
+        assert card["status"] == "verified" and "2/2 passent" in run.answer
+    else:
+        assert len(played) == 2 and card["status"] == "issues"
+        assert "C’est prêt" not in run.answer and "Page vérifiée" not in run.answer
+        assert "non rejoué" in run.answer and CHECKS[0]["name"] in run.answer
+
+
+@pytest.mark.usefixtures("fake_runner")
+def test_next_edit_cannot_discard_the_failed_enter_key_and_an_exact_replay_retires_it(store, tmp_path, monkeypatch):
+    script_checks(monkeypatch, [checked()])
+    button = result(True, names=(CHECKS[1]["name"],))
+    played = script_accept(monkeypatch, [result(False, True), button, result(True, True), button])
+    initial = new(agent_for(tmp_path, [WRITE, call("check_page", checks=CHECKS)] + [say("C’est prêt.")] * 8))
+    token = initial.canvas["project"]["id"]
+    req = Req()
+    req.canvas = initial.canvas
+    change = call("project_edit", path="index.html", message="Gestion du clavier",
+                  edits=[{"old": "<script>", "new": "<script>t.onkeydown = (e) => e.key === 'Enter' && add.click();"}])
+    texts = [change, call("check_page", checks=CHECKS[1:]), say("C’est prêt."), call("check_page"), say("Testé.")]
+    words = "Corrige le clavier"
+    edited = canvas_work.run_work(agent_for(tmp_path, texts), edit_plan(), req, Ctx(), user_sent=words,
+                                  words=words, system=None, history=[], lang="fr")
+    assert any("not replayed" in m["content"] for m in edited.messages if m["role"] == "user")
+    assert played[2] == played[0] and "2/2 passent" in edited.answer
+    st = {}
+    tool = canvas_work.check_tool(agent_for(tmp_path, []), token, "fr", None, st, "Vérifie le bouton")
+    assert "not replayed" not in tool.run({"checks": CHECKS[1:]})
+    assert st["last_page"]["ok"] and canvas_work._stored_checks(token) == acceptance.clean(CHECKS[1:])
+
+
+@pytest.mark.parametrize("stale", [False, True])
+def test_read_only_turn_preserves_a_failure_without_demanding_an_edit_and_unrelated_revision_drops_it(
+        store, tmp_path, monkeypatch, stale):
+    token, repo = store.new("Liste", {"kind": "bird"})
+    repo.commit({"index.html": PAGE.encode()}, "Liste")
+    script_checks(monkeypatch, [checked()])
+    button = result(True, names=(CHECKS[1]["name"],))
+    played = script_accept(monkeypatch, [result(False, True), button])
+    agent = agent_for(tmp_path, [])
+    canvas_work.check_tool(agent, token, "fr", None, {}, "Teste").run({"checks": CHECKS})
+    st = {}
+    tool = canvas_work.check_tool(agent, token, "fr", None, st, "Décris la page", base=repo.ref)
+    assert "Do not claim a fix" in tool.run({})
+    assert len(played) == 1 and st["last_page"]["ok"] and st["last_page"]["card"]["status"] == "issues"
+    assert "Page vérifiée" not in " ".join(canvas_work.verified_lines(st, repo.ref(), "fr"))
+    current = PAGE.replace("Tâches", "Commandes") if stale else PAGE
+    if stale:
+        repo.commit({"index.html": current.encode()}, "Autre version")
+    base = repo.ref()
+    repo.commit({"index.html": current.encode(), "style.css": b"h1 {color: navy}"}, "Ajuste le style")
+    st = {}
+    edit = canvas_work.check_tool(agent, token, "fr", None, st, "Ajuste le style", base=lambda: base)
+    report = edit.run({"checks": CHECKS[1:]})
+    assert ("not replayed" in report) is not stale
+    assert st["last_page"]["ok"] is stale
+    assert canvas_work._stored_checks(token) == acceptance.clean(CHECKS[1:] if stale else CHECKS)
+
+
+def test_unavailable_browser_on_an_edit_cannot_clear_a_previous_failure(store, tmp_path, monkeypatch):
+    token, repo = store.new("Liste", {"kind": "bird"})
+    repo.commit({"index.html": PAGE.encode()}, "Liste")
+    script_checks(monkeypatch, [checked()])
+    button = result(True, names=(CHECKS[1]["name"],))
+    script_accept(monkeypatch, [result(False, True), acceptance.unavailable("busy"), button])
+    agent = agent_for(tmp_path, [])
+    canvas_work.check_tool(agent, token, "fr", None, {}, "Teste").run({"checks": CHECKS})
+    base = repo.ref()
+    repo.commit({"index.html": (PAGE + "\n").encode()}, "Première tentative")
+    canvas_work.check_tool(agent, token, "fr", None, {}, "Corrige", base=lambda: base).run({})
+    base = repo.ref()
+    repo.commit({"index.html": (PAGE + "\n\n").encode()}, "Deuxième tentative")
+    again = canvas_work.check_tool(agent, token, "fr", None, {}, "Continue", base=lambda: base)
+    assert "not replayed" in again.run({"checks": CHECKS[1:]})
+
+
+def test_focused_run_can_reveal_a_second_failure_without_losing_the_first(store, tmp_path, monkeypatch):
+    token, repo = store.new("Liste", {"kind": "bird"})
+    repo.commit({"index.html": PAGE.encode()}, "Liste")
+    script_checks(monkeypatch, [checked()])
+    played = script_accept(monkeypatch, [result(False), result(False, names=(CHECKS[1]["name"],)), result(True, True)])
+    st = {}
+    tool = canvas_work.check_tool(agent_for(tmp_path, []), token, "fr", None, st, "Vérifie")
+    for check in CHECKS:
+        tool.run({"checks": [check]})
+        assert not st["last_page"]["ok"]
+    tool.run({})
+    assert played[-1] == acceptance.clean(CHECKS) and st["last_page"]["ok"]
+
+
+def test_timeout_does_not_clear_a_failure_or_lock_a_new_check(store, tmp_path, monkeypatch):
+    token, repo = store.new("Liste", {"kind": "bird"})
+    repo.commit({"index.html": PAGE.encode()}, "Liste")
+    canvas_work._keep_checks(token, acceptance.clean(CHECKS))
+    script_checks(monkeypatch, [checked()])
+    first, second = result(False, True).outcomes
+    timeout = acceptance.Result("ran", outcomes=(dataclasses.replace(first, ran=False, timed=True), second))
+    button = result(True, names=(CHECKS[1]["name"],))
+    played = script_accept(monkeypatch, [result(False, True), timeout, button, result(True, True), timeout, button])
+    st = {}
+    tool = canvas_work.check_tool(agent_for(tmp_path, []), token, "fr", None, st, "Vérifie")
+    tool.run({})  # inherited from the project
+    tool.run({})
+    narrowed = {"checks": [CHECKS[1]]}
+    assert "not replayed" in tool.run(narrowed)
+    assert not st["last_page"]["ok"]
+    tool.run({})
+    assert played[3] == played[0] and st["last_page"]["ok"]
+    # A timeout by itself is not a new defect.
+    tool.run({})
+    assert "not replayed" not in tool.run(narrowed)
+    assert st["last_page"]["ok"]
+
+
+@pytest.mark.usefixtures("fake_runner")
 @pytest.mark.parametrize("next_step", ["correct", "answer", "repeat"])
 def test_repeated_uninformative_check_has_one_reminder_and_leaves_a_corrected_check_open(store, tmp_path, monkeypatch, next_step):
     seen = script_checks(monkeypatch, [checked()])

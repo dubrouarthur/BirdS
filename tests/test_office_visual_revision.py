@@ -11,7 +11,7 @@ from pptx.dml.color import RGBColor
 from pptx.util import Inches
 
 from birds.harness.agent import Step
-from birds.web import office_delivery, office_turn
+from birds.web import office_delivery, office_slides, office_turn
 from tests.test_atelier_turn import scenario  # noqa: F401
 from tests.test_office_turn import _agent
 
@@ -146,3 +146,103 @@ def test_ordered_history_requires_one_family_and_unique_increasing_versions():
                   {"turn": 5, "name": "Mode-v2.pptx"}, {"turn": 2, "name": "Mode-v3.pptx"},
                   {"turn": 3, "name": "Mode-v3.pptx"}, {"name": "Mode-v3.pptx"}):
         assert not office_turn._latest_delivery([v1, v2, other])
+
+
+def test_mcp_checks_the_new_copy_before_the_agent_finishes():
+    """Text-only tool loop, a partial edit, replay, then a targeted repair from that exact version."""
+    import re
+
+    from birds.engine import execute
+    from tests.test_engine_execute import fresh, world
+
+    path = ".bird_made/0001/Mode-v1.pptx"
+    prompt = FR.split(", et la photo")[0]
+    store, ex, tok, rec = world(["read_file"], prompt, mode="work-docs", web="off", context={"office_revision": path})
+    execute.attach(store, rec, path, deck())
+
+    def edit(version, op):
+        name = f"Mode-v{version}.pptx"
+        view = ex.call(fresh(store, tok), "read_attachment", {"path": name}, f"read{version}")
+        rev = re.search(r"base_revision=(v\d+-[a-f0-9]{64})", view.text)
+        assert rev, view.text
+        args = {"path": name, "base_revision": rev[1], "operations": [dict(op, id="s2")]}
+        reply = ex.call(fresh(store, tok), "edit_office_file", args, f"edit{version}")
+        assert reply.status == "done", reply.text
+        assert ex.call(fresh(store, tok), "edit_office_file", args, f"edit{version}").text == reply.text
+        return reply.text
+
+    partial = edit(1, {"op": "set_theme", "background": "FFA500"})
+    assert "Slide 2: font georgia" in partial and "Slide 2: background" not in partial
+    assert "read_attachment" in partial and "format_text" in partial
+    corrected = edit(2, {"op": "format_text", "font": "Georgia"})
+    assert "Unverified" not in corrected and "Mode-v3.pptx" in corrected
+    files, _ = office_delivery._read(store, fresh(store, tok))
+    assert set(files) == {"bird_out/Mode-v2.pptx", "bird_out/Mode-v3.pptx"}
+    result = Presentation(io.BytesIO(files["bird_out/Mode-v3.pptx"]))
+    first, second = result.slides
+    assert second.shapes[0].text_frame.paragraphs[0].runs[0].font.name == "Georgia"
+    assert str(second.background.fill.fore_color.rgb) == "FFA500"
+    assert first.shapes[0].text == "Collection" and len(second.shapes) == 2
+
+
+@pytest.mark.parametrize("kind", ["outside", "hidden", "transparent", "tiny", "opacity"])
+def test_a_non_visible_picture_is_not_an_inserted_photo(review, kind):
+    result = Presentation(io.BytesIO(deck(font="Georgia", color="FFA500", photo=True)))
+    pic = result.slides[1].shapes[-1]
+    if kind == "outside":
+        pic.left = result.slide_width + Inches(1)
+    elif kind == "tiny":
+        pic.width = pic.height = 1
+    elif kind == "transparent":
+        from pptx.oxml.ns import qn
+
+        image = io.BytesIO()
+        Image.new("RGBA", (40, 60), (0, 0, 0, 0)).save(image, "PNG")
+        blip = pic._element.xpath("./p:blipFill/a:blip")[0]
+        result.slides[1].part.related_part(blip.get(qn("r:embed")))._blob = image.getvalue()
+    elif kind == "opacity":
+        from pptx.oxml.xmlchemy import OxmlElement
+
+        alpha = OxmlElement("a:alphaModFix")
+        alpha.set("amt", "0")
+        pic._element.xpath("./p:blipFill/a:blip")[0].append(alpha)
+    else:
+        pic._element.xpath("./p:nvPicPr/p:cNvPr")[0].set("hidden", "1")
+    buf = io.BytesIO()
+    result.save(buf)
+    run = review(buf.getvalue())
+    assert run.report.get("atelier_incomplete") and "photo" in run.answer and CLAIM not in run.answer
+
+
+def test_repair_feedback_follows_each_target_and_stops_prompting_after_repeated_edits():
+    prompt = "Sur la diapo 1, mets un fond bleu, et sur la diapo 2 mets la police Georgia."
+    checks = office_slides.requests_for(prompt)
+    assert checks == [(1, "bleu", None, False), (2, None, "georgia", False)]
+    raw = deck()
+    message = office_slides.feedback(raw, raw, checks, retry=True)
+    assert "Slide 1: background bleu" in message and "Slide 2: font georgia" in message
+    assert "format_text" in message and "set_theme" in message
+    last = office_slides.feedback(raw, raw, checks, retry=False)
+    assert "font georgia" in last and "Stop retrying" in last and "edit_office_file" not in last
+
+
+@pytest.mark.parametrize(("body", "fill", "face"), [
+    ("Sur la diapo 2, remplace le fond orange par du bleu.", "bleu", None),
+    ("Slide 2 — Replace the blue background with an orange background.", "orange", None),
+    ("Slide 2 — Change the font from Calibri to Georgia.", None, "georgia"),
+    ("Diapositive 2 — Remplace la police Calibri par Georgia.", None, "georgia"),
+    ("Slide 2 — Make the slide orange with Georgia font.", "orange", "georgia"),
+])
+def test_use_the_new_style_and_never_ask_the_agent_to_restore_the_old_one(body, fill, face):
+    assert office_slides.requests_for(body) == [(2, fill, face, False)]
+
+
+@pytest.mark.parametrize("body", [
+    "Sur la slide 2, remplace le titre par « Fond orange ».",
+    "Slide 2 — Set the title in Georgia font. Keep the rest of the text.",
+    "Diapositive 2 — Mets le titre en police Georgia. Garde le corps tel quel.",
+    "Diapositive 2 — Remplace le fond orange par du saumon.",
+    "Mets le fond de la slide 1 en bleu et celui de la slide 2 en orange.",
+])
+def test_no_slide_wide_repair_for_local_or_ambiguous_edits(body):
+    assert not office_slides.requests_for(body)

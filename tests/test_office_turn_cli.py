@@ -569,3 +569,31 @@ def test_office_cli_keeps_a_clarifying_question_without_a_file(office_driver):
     run, _, _, _ = office_driver("Prépare une présentation PowerPoint pour le comité.", [], question)
     assert not run.files and run.answer == question
     assert not run.report.get("atelier_incomplete")
+
+
+def test_office_cli_receives_a_repair_before_finishing_and_delivers_one_revision(office_driver):
+    from tests.test_office_visual_revision import FR, deck
+
+    name, v2 = "Mode-v1.pptx", "Mode-v2.pptx"
+    made = [{"name": name, "turn": 1, "content": base64.b64encode(deck()).decode()}]
+    actions = [("mcp__bird__read_attachment", {"path": name}),
+               ("mcp__bird__edit_office_file", {"path": name, "operations": [
+                   {"op": "set_theme", "id": "s2", "background": "FFA500"}]}),
+               ("mcp__bird__read_attachment", {"path": v2}),
+               ("mcp__bird__edit_office_file", {"path": v2, "operations": [
+                   {"op": "format_text", "id": "s2", "font": "Georgia"}]})]
+    run, _, machine, workspace = office_driver(
+        FR.split(", et la photo")[0], actions, "Fond orange et texte en Georgia sur la diapositive 2.", made=made)
+    assert "Slide 2: font georgia" in json.dumps(machine.requests[2]["messages"][-1])
+    assert "Unverified" not in json.dumps(machine.requests[-1]["messages"][-1])
+    assert not run.report.get("atelier_incomplete")
+    # The audit trail retains both writes. Only the last revision should reach the chat.
+    assert run.files == ["bird_out/Mode-v2.pptx", "bird_out/Mode-v3.pptx"]
+    previews, _ = delivery_previews.delivered_previews(run)
+    outputs = [(rel, backends.inline_file(workspace / rel, previews.get(rel), 1_000_000)) for rel in run.files]
+    card, = delivery_previews.delivery_cards(run, outputs)
+    assert card["name"] == "Mode-v3.pptx"
+    first, second = Presentation(io.BytesIO(base64.b64decode(card["data"]))).slides
+    assert first.shapes[0].text == "Collection" and len(second.shapes) == 2
+    assert second.shapes[0].text_frame.paragraphs[0].runs[0].font.name == "Georgia"
+    assert str(second.background.fill.fore_color.rgb) == "FFA500"

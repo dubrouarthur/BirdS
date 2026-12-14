@@ -247,9 +247,11 @@ def _known(state: State, tree, sheet: str | None) -> None:
     def walk(n):
         if not isinstance(n, tuple):
             return
-        if n[0] == "ref" and n[1] and not state.book.has_sheet(n[1]):
-            raise PatchError(f"unknown sheet {n[1]!r}", f"feuille inconnue « {n[1]} »")
-        if n[0] == "name" and state.book.name_ref(n[1]) is None and state.book.table(n[1]) is None:
+        if n[0] in ("ref", "name"):
+            target = n[1] if n[0] == "ref" else n[2]
+            if target and not state.book.has_sheet(target):
+                raise PatchError(f"unknown sheet {target!r}", f"feuille inconnue « {target} »")
+        if n[0] == "name" and state.book.name_ref(n[1], n[2] or sheet) is None and state.book.table(n[1]) is None:
             raise PatchError(f"unknown name {n[1]!r}", f"nom inconnu « {n[1]} »")
         if n[0] == "sref" and n[1] and state.book.table(n[1]) is None:
             raise PatchError(f"unknown table {n[1]!r}", f"tableau inconnu « {n[1]} »")
@@ -1145,6 +1147,12 @@ def _shift_table(ws, table, axis: str, at: int, count: int) -> None:
             order.ref, order.sortCondition = area, kept
 
 
+def _defined_names(wb):
+    yield from wb.defined_names.values()
+    for ws in wb.worksheets:
+        yield from ws.defined_names.values()
+
+
 def _shift_everything(state: State, sheet: str, axis: str, at: int, count: int) -> int:
     """Formulas of every sheet, defined names, tables, merged cells, conditional formats and validations of
     ``sheet``, charts' references, frozen panes: shifted for the rows / columns inserted or deleted."""
@@ -1163,7 +1171,7 @@ def _shift_everything(state: State, sheet: str, axis: str, at: int, count: int) 
                 for expression in (column.calculatedColumnFormula, column.totalsRowFormula):
                     if expression is not None and expression.text:
                         expression.text = shift_formula("=" + expression.text, ws.title, sheet, axis, at, count)[1:]
-    for _name, dn in list(state.wb.defined_names.items()):
+    for dn in _defined_names(state.wb):
         txt = dn.attr_text or ""
         sh, ref = split_sheet(txt)
         if sh and sh.lower() == sheet.lower():
@@ -1552,7 +1560,7 @@ def op_rename_sheet(state, op, touched):
                             tv = f"{quote_sheet(new)}!{ref}"
                     out.append(tv)
                 cell.value = "".join(out)
-    for _name, dn in state.wb.defined_names.items():
+    for dn in _defined_names(state.wb):
         sh, ref = split_sheet(dn.attr_text or "")
         if sh and sh.lower() == old.lower():
             dn.attr_text = f"{quote_sheet(new)}!{ref}"

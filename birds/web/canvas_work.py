@@ -487,7 +487,8 @@ ON_FAILED = ("A failed check is either a defect of the page or a wrong check; de
              "anything. A check must describe what the person asked for, as they would want it. When it asks for "
              "something no player or user wants (losing after a second or two, an end nothing in the steps causes), "
              "or for a control that does not exist or a text the page never shows, the CHECK is wrong: call "
-             "check_page again with it corrected (or left out) and leave the page as it is. Otherwise fix the page. "
+             "check_page again with it corrected and leave the page as it is. If a past check conflicts with a "
+             "new requirement, keep the requested change and report the conflict. Otherwise fix the page. "
              "Never make the page worse for the person (harder, shorter, less playable, a feature removed) to turn "
              "a check green. Then run check_page again.")  # fmt: skip
 NO_CHECKS = ("no acceptance check was stated for this page: call check_page again with « checks » (3 to 5 checks of "
@@ -495,16 +496,28 @@ NO_CHECKS = ("no acceptance check was stated for this page: call check_page agai
 STORED_CHECKS = 6
 
 
-def _stored_checks(token: str) -> list[dict]:
-    """The acceptance checks the project keeps from an earlier turn (bird.json): an edit plays them again."""
+def _saved_suite(token: str, scope: dict | None = None) -> tuple[list[dict], list[int]]:
+    """Only carry failures from the exact project revision an edit started from."""
     from birds.canvas import acceptance
 
     from . import codegit_web
 
     try:
-        return acceptance.clean(codegit_web.STORE.meta(token).get("page_checks"))
+        meta = codegit_web.STORE.meta(token)
+        checks = acceptance.clean(meta.get("page_checks"))
+        record = meta.get("page_checks_pending")
+        if not record or scope is None:
+            return checks, []
+        if (not scope["head"] or record.get("scope") != scope or checks != meta["page_checks"]
+                or not isinstance(record.get("indices"), list)):
+            return [], []
+        return checks, [i for i in record["indices"] if type(i) is int and 0 <= i < len(checks)]
     except Exception:  # noqa: BLE001
-        return []
+        return [], []
+
+
+def _stored_checks(token: str) -> list[dict]:
+    return _saved_suite(token)[0]
 
 
 def _check_key(check: dict) -> str:
@@ -514,13 +527,18 @@ def _check_key(check: dict) -> str:
     return json.dumps({k: check.get(k) for k in ("steps", "expect", "page")}, sort_keys=True, ensure_ascii=False)
 
 
-def _keep_checks(token: str, checks: list[dict]) -> None:
+def _keep_checks(token: str, checks: list[dict], pending=(), scope=None) -> None:
     from . import codegit_web
 
     try:
         meta = codegit_web.STORE.meta(token)
-        if meta and meta.get("page_checks") != checks:
+        record = {"scope": scope, "indices": pending} if pending and scope else None
+        if meta and (meta.get("page_checks") != checks or meta.get("page_checks_pending") != record):
             meta["page_checks"] = checks[:STORED_CHECKS]
+            if record:
+                meta["page_checks_pending"] = record
+            else:
+                meta.pop("page_checks_pending", None)
             codegit_web.STORE.write_meta(token, meta)
     except Exception:  # noqa: BLE001 - the checks of this turn still ran
         pass
@@ -563,7 +581,7 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
     at the screenshots when it sees), then the acceptance checks the model states (birds/canvas/acceptance.py: its
     own 3-5 checks of the request, played in Chromium; the facts come back, a failure is a problem to fix). The
     facts as the result, ``st["last_page"]`` for the end gate, the card and the answer's « vérifié » line. Called
-    with no check (the end gate's own call, an older habit), the checks last stated this turn are played again,
+    with no check (including the end gate's own call), replay the last suite that kept outstanding failures,
     else the ones the project keeps; with none at all the result asks for them (a problem the gate sends back)."""
     from birds.canvas import acceptance, pagecheck
     from birds.harness import guard
@@ -591,15 +609,20 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
                                       "page), whole, then check it")  # fmt: skip
             raise guard.ToolError("no HTML page in the project yet: write index.html first")
         stated = acceptance.clean(args.get("checks"))
-        if stated:
-            st["page_checks"] = stated
-            _keep_checks(token, stated)
-        checks = stated or acceptance.clean(st.get("page_checks")) or _stored_checks(token)
-        # a check that failed this turn and is no longer played as it was (rewritten or left out): the answer says
-        # so and never counts it as proof (``verified_lines``)
+        start = base() if base is not None else head
+        inspecting = base is not None and head == start
+        scope = {"head": head, "branch": repo.head_branch(), "entry": doc["code"]["entry"]}
+        if "page_checks" not in st:
+            st["page_checks"], st["checks_pending"] = _saved_suite(token, {**scope, "head": start})
+        # A narrower run is useful for diagnosis, but must not replace the suite the end gate
+        # replays after an edit while a real failure is still outstanding.
+        saved = acceptance.clean(st.get("page_checks"))
+        pending = {_check_key(c) for i, c in enumerate(saved) if i in (st.get("checks_pending") or [])}
+        # An automatic inspection without an edit should not demand a repair from a past turn.
+        checks = stated or ([] if inspecting and pending else saved)
         now = {_check_key(x) for x in checks}
-        st["checks_rewritten"] = sorted(set(st.get("checks_rewritten") or [])
-                                        | {k for k in st.get("checks_failed") or [] if k not in now})
+        omitted = [x["name"] for x in saved if _check_key(x) in (pending - now)]
+        rewritten_keys = set(st.get("checks_rewritten") or []) | ((set(st.get("checks_failed") or []) | pending) - now)
         sees = canvas_web.page_sees(agent)
         if inconclusive and inconclusive[:3] == (head, checks, sees):
             last["reused"] = True
@@ -613,6 +636,8 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
         last.clear()
         last["pagecheck"] = c.card(lang)
         if not c.checked:
+            if pending and not inspecting and repo.ref() == head:
+                _keep_checks(token, saved, st["checks_pending"], scope)
             st["last_page"] = {"checked": False, "ok": False, "head": head, "problems": [], "reason": c.reason,
                                "card": c.card(lang)}
             return f"The page could not be checked ({c.reason}). Carry on; say it was not checked in a browser."
@@ -654,13 +679,37 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
                                " Check the winning declarations on the visible surfaces, not just tokens.css.")
                 last["pagecheck"]["status"] = "issues"
         failed = acc.failures() if acc.ran else []
+        if stated and not omitted and (acc.ran or not pending):
+            st["page_checks"] = stated
         if acc.ran:  # ``acc.outcomes`` follow ``checks`` in order (acceptance.run)
-            lost = {_check_key(k) for k, o in zip(checks, acc.outcomes, strict=False) if not o.timed and not o.passed}
+            finished_checks = [(_check_key(k), o) for k, o in zip(checks, acc.outcomes, strict=False) if not o.timed]
+            lost = {k for k, o in finished_checks if not o.passed}
             st["checks_failed"] = sorted(set(st.get("checks_failed") or []) | lost)
-        rewritten = min(len(st.get("checks_rewritten") or []), len(acc.played)) if acc.ran else 0
+            # Only a completed observation can settle a prior failure. A vacuous assertion
+            # needs a better check, not a change to the application.
+            passed_keys = {k for k, o in finished_checks if o.ran and o.passed and not o.vacuous} - lost
+            rewritten_keys -= passed_keys
+            pending -= passed_keys
+            pending.update(k for k, o in finished_checks if o.ran and not o.passed and not o.vacuous)
+            if omitted and pending - {_check_key(c) for c in saved}:
+                # A focused run can expose another failure. Keep the originals first, then
+                # new failures, then passing controls, up to the runner's bound.
+                known = {_check_key(c): c for c in [*saved, *checks]}
+                replay = sorted(known, key=lambda k: k not in pending)
+                st["page_checks"] = [known[k] for k in replay[:STORED_CHECKS]]
+        # Indices into the saved suite avoid another copy of the user's typed inputs.
+        st["checks_pending"] = [i for i, c in enumerate(st.get("page_checks") or []) if _check_key(c) in pending]
+        if (acc.ran or pending) and st["page_checks"] and repo.ref() == head:
+            _keep_checks(token, st["page_checks"], st["checks_pending"], scope)
+        st["checks_rewritten"] = sorted(rewritten_keys)
+        rewritten = min(len(rewritten_keys), len(acc.played)) if acc.ran else 0
         # asked once more by the gate, like any other problem; never of a turn that changed no file (a question
         # answered, « the page already does that »: three gate rounds were spent asking for checks, test 11/12/2026)
-        owed = [NO_CHECKS] if can and not checks and (base is None or head != base()) else []
+        owed = [NO_CHECKS] if can and not checks and not inspecting else []
+        if omitted and not inspecting:
+            owed.append("Failed checks not replayed: " + ", ".join(omitted) + ". A different check cannot prove a fix. "
+                        "Run check_page without arguments to replay the original checks. "
+                        "If the requirement changed or the check was wrong, report the gap. Do not undo a requested change.")
         ok = c.ok and not defects and not failed and not owed
         # A clean render says nothing about a button's effect. Keep the same receipt for the tool,
         # the saved report and the final card. A timeout alone must never trigger a code rewrite.
@@ -675,11 +724,12 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
                 card["status"] = "issues"
         else:
             card["render_only"] = True
-        if not ok:
+        if not ok or omitted:
             card["status"] = "issues"
         last["pagecheck"] = dict(card)
         st["last_page"] = {"checked": True, "ok": ok, "head": head, "problems": [*problems, *defects, *failed, *owed][:8],
-                           "accept": {**acc.as_dict(), **({"rewritten": rewritten} if rewritten else {})},
+                           "accept": {**acc.as_dict(), **({"rewritten": rewritten} if rewritten else {}),
+                                      **({"omitted": omitted} if omitted else {})},
                            "browser_ok": bool(c.ok and not defects),
                            "card": card}  # fmt: skip
         if live is not None and c.shots:
@@ -706,8 +756,12 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
             text += "\n" + acc.lines()
             if failed:
                 text += "\n" + ON_FAILED
+            if omitted and not inspecting:
+                text += "\n" + owed[-1]
         elif owed:
             text += "\nNot done yet: " + NO_CHECKS + "."
+        if omitted and inspecting:
+            text += "\nPrior failures not replayed on this unchanged revision. Do not claim a fix."
         # A check for text already there before any action proves nothing. Repeating that exact request on
         # the same commit is not a correction. Never reuse a real defect, a timeout or an incomplete check.
         if (head and c.ok and not problems and not defects and (not sees or last.get("looked")) and failed
@@ -1367,7 +1421,7 @@ def verified_lines(project: dict, head: str | None, lang: str, page: bool = True
                     else f"{total} check{s} written by Bird, played in the browser: {ok_n}/{total} "
                          f"pass{'es' if ok_n == 1 else ''}")  # fmt: skip
             redone = min(int(acc.get("rewritten") or 0), total)
-            if redone:
+            if redone and not acc.get("omitted"):
                 r = "s" if redone > 1 else ""
                 said += (f", dont {redone} réécrite{r} après un échec (à essayer vous-même)" if fr
                          else f", {redone} of them rewritten after failing (worth trying yourself)")  # fmt: skip
@@ -1381,6 +1435,10 @@ def verified_lines(project: dict, head: str | None, lang: str, page: bool = True
         else:
             out.append("Aucune vérification d'usage jouée dans le navigateur." if fr
                        else "No usage check played in the browser.")  # fmt: skip
+        if acc.get("omitted"):
+            names = ", ".join(f"« {x} »" for x in acc["omitted"])
+            out.append((f"Parcours en échec non rejoué : {names}." if len(acc["omitted"]) == 1
+                        else f"Parcours en échec non rejoués : {names}.") if fr else f"Failed checks not replayed: {names}.")
     elif page:
         # ``checker``: check_page was offered this turn (Bird Runner configured); a check that could not run says why
         why = _WHY_NOT["fr" if fr else "en"].get(str(pg.get("reason") or ("" if checker or commands else "runner_off")), "")

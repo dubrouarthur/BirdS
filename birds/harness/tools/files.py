@@ -39,9 +39,26 @@ SCANNED_CHARS = 40  # a PDF page with less extractable text than this, and an im
 
 
 class PageText(str):
-    """The text layer of a PDF page, with whether the page draws an image (``has_image``)."""
+    """PDF text layer with page-local metadata. None means annotation inspection was inconclusive."""
 
     has_image: bool = True
+    has_form_fields: bool | None = False
+
+
+def _has_form_fields(page) -> bool | None:
+    """Identify widgets, including those with an inherited field type. Never read names or values."""
+    annotations = page.get("/Annots")
+    if annotations is None:
+        return False
+    try:
+        for i, ref in enumerate(annotations.get_object()):
+            if i >= 512:  # Bound extra object resolution on pages with many links.
+                return None
+            if ref.get_object().get("/Subtype") == "/Widget":
+                return True
+    except Exception:  # noqa: BLE001 - malformed annotation references must not hide readable page text
+        return None
+    return False
 
 
 def _has_image(page) -> bool:
@@ -60,7 +77,7 @@ def _has_image(page) -> bool:
 
 
 def pdf_pages(p: Path, *, max_pages: int | None = None, deadline: float | None = None) -> list[str]:
-    """The text layer of each page ('' for a scanned page), as ``PageText`` (``has_image``). ``max_pages`` /
+    """The text layer of each page ('' for a scanned page), as ``PageText``. ``max_pages`` /
     ``deadline`` (time.monotonic()): ValueError beyond them (a crafted PDF must not hold a worker for minutes)."""
     reader = _need("pypdf", "pypdf").PdfReader(str(p))
     pages = reader.pages
@@ -72,6 +89,7 @@ def pdf_pages(p: Path, *, max_pages: int | None = None, deadline: float | None =
             raise ValueError("the PDF takes too long to read")
         t = PageText((page.extract_text() or "").strip())
         t.has_image = _has_image(page) if len(t) < SCANNED_CHARS else True
+        t.has_form_fields = _has_form_fields(page)
         out.append(t)
     return out
 
@@ -156,13 +174,22 @@ def _pdf(p: Path, cap: int | None = None) -> str:
     read = json.loads(side.read_text(encoding="utf-8")) if side.is_file() else {}
     parts, unknown = [], []
     for i, text in enumerate(pages, 1):
+        fields = getattr(text, "has_form_fields", False)
+        # Keep the warning inside this page's segment, including for OCR and read_file(pages=...).
+        warning = ""
+        if fields is not False:
+            status = "Form fields detected" if fields else "Could not check for form fields"
+            warning = f"[{status}. The text may omit field values. Do not assume missing values are blank.]"
         if is_text_page(text):
-            parts.append(f"[page {i}]\n{text}")
+            label, body = f"[page {i}]", text
         elif read.get(str(i)):
-            parts.append(f"[page {i}, scanned, read as an image]\n{read[str(i)].strip()}")
+            label, body = f"[page {i}, scanned, read as an image]", read[str(i)].strip()
+        elif fields and not text.has_image:
+            label, body = f"[page {i}]", ""
         else:
             unknown.append(i)
-            parts.append(f"[page {i}: scanned image, its text could not be read]")
+            label, body = f"[page {i}: scanned image, its text could not be read]", ""
+        parts.append("\n".join(part for part in (label, warning, body) if part))
         if sum(len(x) for x in parts) > cap:
             parts.append(f"… (tronqué après {i} pages / truncated after {i} pages)")
             break
