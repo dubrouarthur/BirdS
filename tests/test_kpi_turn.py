@@ -192,3 +192,14 @@ def test_kpi_rent_history_never_becomes_a_workbook_edit_or_web_search(client):
 def test_one_unusable_table_reports_the_issue_instead_of_spending_tokens(client, upload):
     answer = _post(client, _body(REQUEST, upload))
     assert "présentation KPI" in answer["content"] and not answer["files"] and not answer["sources"]
+
+
+def test_chat_preserves_the_per_area_unit_from_cells_in_slides_and_preview(client):
+    csv = "Année;Loyer\n2016;20,3 €/m²\n2017;20,7 €/m²"
+    answer = _post(client, _body(REQUEST, {**FILE, "content": csv}))
+    file, = answer["files"]
+    assert file["preview"]["value"] == "Loyer (€/m²)"
+    assert "Loyer (€/m²)" in answer["content"]
+    slides = Presentation(BytesIO(base64.b64decode(file["data"], validate=True))).slides
+    chart, = [s.chart for s in slides[0].shapes if s.has_chart]
+    assert chart.series[0].name == "Loyer (€/m²)"

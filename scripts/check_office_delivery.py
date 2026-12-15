@@ -134,6 +134,36 @@ def dashboard(client):
     return {"sales": data["total"], "slides": len(pages)}
 
 
+def annual(client):
+    """Include a second metric and a unit that only appears in the workbook's number format."""
+    book = Workbook()
+    ws = book.active
+    ws.title = "Évolution des loyers à Paris"
+    ws.append(["Année", "Valeur", "Variation (%)"])
+    rents = (20.3, 20.8, 21.6, 21.4, 22.9, 22.5, 23.1, 23.4, 24.5, 24.8)
+    for i in reversed(range(len(rents))):
+        ws.append([2016 + i, rents[i], rents[i] / rents[i-1] - 1 if i else None])
+        ws.cell(ws.max_row, 2).number_format = '0.0 "€/m²"'
+        ws.cell(ws.max_row, 3).number_format = "0.00%"
+    body = {"filename": "Loyers.xlsx", "lang": "fr", "content": base64.b64encode(_bytes(book)).decode()}
+    data = client.post("/api/kpi", json=body).raise_for_status().json()["data"]
+    assert data.get("trend") and data["total"] is None, "A rent is not an additive metric"
+    assert tuple(row["value"] for row in data["items"]) == rents
+    raw = client.post("/api/kpi", json={**body, "export": True}).raise_for_status().content
+    pages = Presentation(io.BytesIO(raw)).slides
+    chart, = [s.chart for s in pages[0].shapes if s.has_chart]
+    assert tuple(chart.series[0].values) == rents
+    assert chart.series[0].name == "Valeur (€/m²)"
+    tables = [s.table for p in pages for s in p.shapes if s.has_table]
+    assert [len(table.rows) - 1 for table in tables] == [5, 5]
+    assert tables[1].cell(1, 2).text == "-0,4"
+    assert any("2023 → 2024" in s.text for s in pages[2].shapes if s.has_text_frame)
+    mixed = "Année;Loyer moyen\n2016;20,3 €/m²\n2017;1 100 €".encode()
+    invalid = {"filename": "Mixed.csv", "lang": "fr", "content": base64.b64encode(mixed).decode()}
+    assert client.post("/api/kpi", json=invalid).status_code == 422
+    return {"years": len(rents), "slides": len(pages), "mixed_units_rejected": True}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--production", action="store_true", help="Send generated fixtures to www.askbird.io")
@@ -153,7 +183,7 @@ def main():
     with client:
         version = client.get("/api/health").raise_for_status().json()["version"]
         print(json.dumps({"version": version, "production": args.production}), flush=True)
-        for probe in (document, slides, dashboard):
+        for probe in (document, slides, dashboard, annual):
             try:
                 result = probe(client)
             except (AssertionError, KeyError, ValueError, httpx.HTTPError) as exc:

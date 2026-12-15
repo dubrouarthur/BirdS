@@ -399,3 +399,11 @@ tableur.loyers-paris	tests/test_kpi_turn.py::test_kpi_rent_history_never_becomes
 tableur.diagnostic-kpi	tests/test_kpi_turn.py::test_one_unusable_table_reports_the_issue_instead_of_spending_tokens	Expliquer la limite des données sans démarrer une boucle d’outils
 tableur.sous-totaux-nommes	tests/test_kpi_data.py::test_named_subtotals_and_corroborated_total_are_excluded_once	Exclure les sous-totaux et contrôler le total fourni sans double comptage
 tableur.marge-pertinente	tests/test_kpi_data.py::test_no_auto_margin_for_counts_profit_or_signed_debits	Éviter de calculer une marge brute sur des volumes ou des débits déjà signés
+tableur.releves-equilibres	tests/test_kpi_deck.py::test_paris_rent_pages_balance_the_rows_and_highlight_real_intervals	Répartir dix relevés sur deux pages et garder la variation entre pages
+tableur.baisses-annuelles	tests/test_kpi_deck.py::test_annual_highlight_handles_a_drop_between_pages_and_unchanged_series	Distinguer série constante et baisse au changement de page
+tableur.details-ventes	tests/test_kpi_deck.py::test_sales_tables_do_not_leave_an_orphan_row	Équilibrer les lignes de ventes sans isoler le dernier groupe
+tableur.unite-loyer	tests/test_kpi_turn.py::test_chat_preserves_the_per_area_unit_from_cells_in_slides_and_preview	Afficher le prix au m² du classeur au graphique dans les diapositives
+tableur.comparabilite	tests/test_kpi_data.py::test_amount_per_square_metre_and_absolute_currency_are_not_comparable	Refuser la comparaison d’un loyer au m² avec un montant brut
+tableur.colonne-taux	tests/test_kpi_data.py::test_generic_annual_value_with_an_extra_percentage_is_not_summed	Reconnaître un niveau annuel accompagné de son taux de variation
+tableur.perimetre	tests/test_kpi_data.py::test_annual_location_selected_from_title_with_formatted_area_units	Identifier la série qui correspond au périmètre indiqué dans la feuille
+tableur.serie-ambigue	tests/test_kpi_data.py::test_ambiguous_levels_require_selection_and_annual_sales_keep_their_own_totals	Ne pas attribuer arbitrairement un chiffre à la mauvaise série

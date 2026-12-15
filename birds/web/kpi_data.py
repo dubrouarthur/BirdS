@@ -110,6 +110,8 @@ _HEADER_UNIT = re.compile(r"(?<!\w)[km]\s*(?:[€$£]|" + _CODES + ")|" + _CURRE
 _SYMBOL = {"EUR": "€", "EURO": "€", "EUROS": "€", "GBP": "£", "USD": "$"}
 _CURRENCY_COLUMNS = {"devise", "monnaie", "currency", "currency code", "code devise"}
 _LEVEL = re.compile(r"\b(?:loyers?|rents?|rental|prix|prices?|indices?|index|m2|cout unitaire|unit cost)\b")
+_PER_AREA = re.compile(r"(?:/|\bpar\b|\bper\b)\s*m(?:²|\^?2)\b", re.I)
+_GENERIC_VALUE = {"value", "valeur", "montant", "amount"}
 _SOURCE = re.compile(r"^sources?(?:\s*[:：–—-]|\s*$)", re.I)
 
 
@@ -126,6 +128,7 @@ class _Error(ValueError):
 class _Money(NamedTuple):
     value: int | float
     unit: str
+    per_area: bool = False
 
 
 def _key(label: str) -> str:
@@ -204,8 +207,10 @@ def _year_label(value):
 
 
 def _level_cell(value):
+    if isinstance(value, _Money) and value.per_area:
+        return value._replace(per_area=False)
     if isinstance(value, str):
-        return re.sub(r"\s*/\s*m(?:²|2)\s*$", "", value, flags=re.I)
+        return _PER_AREA.sub("", value).strip()
     return value
 
 
@@ -253,6 +258,8 @@ def _styled_number(value, fmt):
     symbols = {_currency(s) for s in _CURRENCY.findall(fmt)}
     if len(symbols) > 1:
         raise ValueError
+    if _PER_AREA.search(fmt.replace("\\", "").replace('"', "")):
+        return _Money(value, symbols.pop() if symbols else "", per_area=True)
     return _Money(value, symbols.pop()) if symbols else value
 
 
@@ -461,13 +468,20 @@ def _table(source, tr, warnings, *, sheet=""):
         )
     if len(indices) != len(header):
         warnings.append(tr("Colonnes entièrement vides ignorées.", "Empty columns excluded."))
-    return columns, [[r[i] if i < len(r) else None for i in indices] for r in rows]
+    title = next(
+        (_label(v) for row in sample[:offset] for v in row if isinstance(v, str) and _LEVEL.search(_key(v))),
+        "",
+    )
+    return columns, [[r[i] if i < len(r) else None for i in indices] for r in rows], title
 
 
 def _amount(v, decimal, units):
     """No float conversion for CSV. Require valid grouping and reject rates, errors and non-finite values."""
     if isinstance(v, _Money):
-        units.add(v.unit)
+        if v.per_area:
+            raise ValueError  # Only the dedicated series reader can consume levels.
+        if v.unit:
+            units.add(v.unit)
         v = v.value
     if isinstance(v, str):
         s = v.strip().replace("−", "-")
@@ -573,12 +587,36 @@ def _check_currency(keys, detail, units, tr):
             )
 
 
-def _annual_series(detail, keys, sheet, group, value, cost, target, lang, tr):
+def _per_area(v):
+    if isinstance(v, _Money):
+        return v.per_area
+    return isinstance(v, str) and bool(_PER_AREA.search(v))
+
+
+def _annual_series(detail, keys, context, group, value, cost, target, lang, tr):
     """A level is observed once per period. No synthetic totals, profits or targets."""
     columns = list(keys)
-    levels = [c for c, key in keys.items() if _LEVEL.search(key) and "%" not in c and "‰" not in c]
-    if not levels and len(columns) == 2 and _LEVEL.search(_key(sheet)):
-        levels = [c for c, key in keys.items() if key in {"value", "valeur", "montant", "amount"}]
+    title = _key(context)
+    titled = bool(_LEVEL.search(title))
+    area = {c for i, c in enumerate(columns) if _per_area(c) or any(_per_area(row[i]) for row in detail)}
+    # A title may identify the intended series among multiple territories.
+    # A separate rate/variation column does not make an annual rent additive.
+    matches = {
+        c
+        for c, key in keys.items()
+        if titled
+        and len(key) >= 3
+        and f" {key} " in f" {title} "
+        and key not in _VALUE | {"evolution", "variation", "change", "growth", "trend"}
+    }
+    levels = [
+        c
+        for c, key in keys.items()
+        if (_LEVEL.search(key) or c in area or titled and (key in _GENERIC_VALUE or c in matches))
+        and not _temporal(key)
+        and "%" not in c
+        and "‰" not in c
+    ]
     if not levels or value and value not in levels:
         return None
     if not value and any(key in _VALUE for c, key in keys.items() if c not in levels):
@@ -606,13 +644,46 @@ def _annual_series(detail, keys, sheet, group, value, cost, target, lang, tr):
                 "Remove costs and targets to show this trend.",
             )
         )
+    if not value and len(levels) > 1:
+        preferred = [c for c in levels if c in matches]
+        if not preferred and titled and not any(_LEVEL.search(keys[c]) for c in levels):
+            preferred = [c for c in levels if keys[c] in _GENERIC_VALUE]
+        if len(preferred) != 1:
+            raise _Error(
+                tr(
+                    "Plusieurs séries annuelles sont possibles. Précisez la colonne à suivre ou gardez une seule série.",
+                    "Several annual series are possible. Specify the column to track or keep just one series.",
+                )
+            )
+        value = preferred[0]
+    value = value or levels[0]
     series = {}
     for col in levels:
         pos = columns.index(col)
+        if col in area:
+            # A plain Excel currency format may inherit the denominator from
+            # its header. An explicit text amount in euros is never €/m².
+            mixed = any(
+                isinstance(v, _Money)
+                and not v.per_area
+                and not _per_area(col)
+                or isinstance(v, str)
+                and _CURRENCY.search(v)
+                and not _per_area(v)
+                for v in (row[pos] for row in detail)
+            )
+            if mixed:
+                if col != value:
+                    continue
+                raise _Error(
+                    tr(
+                        "La série mélange des montants par m² et des montants sans unité de surface. Utilisez la même unité pour chaque année.",
+                        "The series mixes amounts per m² with amounts without an area unit. Use the same unit for each year.",
+                    )
+                )
         parsed = _amounts(col, [_level_cell(row[pos]) for row in detail], lang)
         if parsed:
             series[col] = parsed
-    value = value or next(iter(series), "")
     if value not in series:
         raise _Error(
             tr(
@@ -622,6 +693,10 @@ def _annual_series(detail, keys, sheet, group, value, cost, target, lang, tr):
         )
     observations, units = series[value]
     _check_currency(keys, detail, units, tr)
+    unit = ""
+    if value in area and not _per_area(value):
+        currency = next(iter(units), "")
+        unit = f"{currency}/m²" if currency else tr("par m²", "per m²")
     return dict(
         trend=True,
         group=year,
@@ -637,6 +712,7 @@ def _annual_series(detail, keys, sheet, group, value, cost, target, lang, tr):
         total=None,
         total_cost=None,
         total_target=None,
+        **({"unit": unit} if unit else {}),
     )
 
 
@@ -774,7 +850,7 @@ def analyze(
             sheets, source = [], _csv_rows(raw, tr)
         else:
             raise _Error(tr("Choisissez un fichier CSV ou XLSX.", "Choose a CSV or XLSX file."))
-        columns, rows = _table(source, tr, warnings, sheet=sheet)
+        columns, rows, title = _table(source, tr, warnings, sheet=sheet)
     except _Error:
         raise
     except Exception:
@@ -809,7 +885,7 @@ def analyze(
             else tr(f"Bird a exclu {excluded} lignes de total.", f"Bird excluded {excluded} total rows.")
         )
 
-    annual = _annual_series(detail, keys, sheet, group, value, cost, target, lang, tr)
+    annual = _annual_series(detail, keys, f"{sheet} {title}", group, value, cost, target, lang, tr)
     if annual:
         return dict(sheets=sheets, sheet=sheet, columns=columns, warnings=warnings, **annual)
 
