@@ -22,7 +22,7 @@
 .dr.nc-deck.ne-editing .ne-mode .ne-review,.dr.nc-deck .ne-arrange:disabled {display:none}
 .dr.nc-deck .ne-slide .ne-object[aria-label]:not(:focus) {border:none}
 .dr .nc-dock .btn:disabled {cursor:default}
-.dr .nc-dock {grid-column:1/-1; grid-row:4; margin:4px auto 12px; padding:4px; gap:0}
+.dr .nc-dock {margin:4px auto 12px; padding:4px; gap:0}
 .dr.nc-deck.ne-editing {background:color-mix(in srgb,var(--surface-2) 85%,var(--line))}
 .dr.nc-deck .wb-vtop {background:var(--surface)}
 .dr .nc-count {font-size:.77rem; font-variant-numeric:tabular-nums; min-width:38px; text-align:center}
@@ -30,7 +30,7 @@
 .dr .nc-dock .btn-icon {width:33px; height:34px}
 .dr .nc-dock .nc-ask {background:var(--accent-soft); color:var(--accent)}
 .dr .nc-dock .nc-text {margin:0 4px; border-left:1px solid var(--line); border-radius:0}
-.dr.nc-deck .ne-info {grid-row:5; text-align:center; font-size:.76rem; background:var(--surface); padding:5px}
+.dr.nc-deck .ne-info {text-align:center; font-size:.76rem; background:var(--surface); padding:5px}
 .dr.nc-deck .ne-slide {border-radius:8px; box-shadow:0 3px 16px #0f182322}
 .dr.nc-deck .ne-block.ne-active {outline-color:#2470f4}
 .dr.nc-deck .ne-block.ne-active:before {content:""; position:absolute; inset:-4px -4px auto auto;

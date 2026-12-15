@@ -28,9 +28,9 @@ const MAX_BINARY = 2_000_000; // bytes of one PDF / Office file (base64 grows it
 export const KINDS = {
   pdf: { label: "PDF", cls: "k-pdf" },
   docx: { label: "Word", cls: "k-word" },
-  xlsx: { label: "Excel", cls: "k-excel" },
-  xlsm: { label: "Excel", cls: "k-excel" }, // macros kept as they are, never run
-  pptx: { label: "PowerPoint", cls: "k-ppt" },
+  xlsx: { label: "Tableur", key: "att.kind.sheet", cls: "k-excel" },
+  xlsm: { label: "Tableur", key: "att.kind.sheet", cls: "k-excel" }, // macros kept as they are, never run
+  pptx: { label: "Présentation", key: "att.kind.slides", cls: "k-ppt" },
   csv: { label: "CSV", cls: "k-sheet" },
   tsv: { label: "TSV", cls: "k-sheet" },
   md: { label: "Markdown", cls: "k-text" },
@@ -45,10 +45,10 @@ export const KINDS = {
   doc: { label: "Word", cls: "k-word" },
   odt: { label: "Document", cls: "k-word" },
   rtf: { label: "Document", cls: "k-word" },
-  xls: { label: "Excel", cls: "k-excel" },
+  xls: { label: "Tableur", key: "att.kind.sheet", cls: "k-excel" },
   ods: { label: "Tableur", key: "att.kind.sheet", cls: "k-excel" },
-  ppt: { label: "PowerPoint", cls: "k-ppt" },
-  odp: { label: "Diapos", key: "att.kind.slides", cls: "k-ppt" },
+  ppt: { label: "Présentation", key: "att.kind.slides", cls: "k-ppt" },
+  odp: { label: "Présentation", key: "att.kind.slides", cls: "k-ppt" },
   db: { label: "Base", key: "att.kind.db", cls: "k-sheet" },
   sqlite: { label: "Base", key: "att.kind.db", cls: "k-sheet" },
   epub: { label: "EPUB", cls: "k-text" },
@@ -485,7 +485,7 @@ export const isImageFile = (file) =>
 // ------------------------------------------------------------------ cards
 
 /** A document card. `doc`: {name, size, encoding, status?, content?}. */
-export function docCard(doc, { onRemove, status, compact, excerpt, onOpen } = {}) {
+export function docCard(doc, { onRemove, status, compact, excerpt, onOpen, paired } = {}) {
   const k = kindOf(doc.name);
   const ext = extOf(doc.name) || "txt";
   // `onOpen`: a click (or Enter) on the card shows what Bird will read in it; the remove button keeps its own job
@@ -515,7 +515,7 @@ export function docCard(doc, { onRemove, status, compact, excerpt, onOpen } = {}
       { class: "att-meta" },
       h("span", {
         class: "att-name",
-        text: middle(doc.name, compact ? 24 : 28),
+        text: middle(doc.name, paired ? 21 : compact ? 24 : 28),
       }),
       h(
         "span",

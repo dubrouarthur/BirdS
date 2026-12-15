@@ -22,7 +22,17 @@ from openpyxl.formula.tokenizer import Token, Tokenizer, TokenizerError
 
 from birds.harness.workbook import values as V
 from birds.harness.workbook.funcs_fr import DYNAMIC, FR_EN, XLFN, en_name, fr_name
-from birds.harness.workbook.refs import MAX_COL, MAX_ROW, RefError, col_index, col_letter, parse_area, split_sheet
+from birds.harness.workbook.refs import (
+    MAX_COL,
+    MAX_ROW,
+    STRUCTURED_FIELD,
+    RefError,
+    col_index,
+    col_letter,
+    compact_range,
+    parse_area,
+    split_sheet,
+)
 
 MAX_CELLS = 200_000
 MAX_SECONDS = 2.0
@@ -463,7 +473,13 @@ def translate(formula: str, origin: str, dest: str) -> str:
     from openpyxl.formula.translate import Translator
 
     try:
-        return Translator(formula, origin=origin).translate_formula(dest)
+        translator = Translator(formula, origin=origin)
+        # Translator treats the last ! as a single sheet prefix and would move only the far endpoint.
+        if ":" in formula and formula.count("!") >= 2:
+            for token in translator.get_tokens():
+                if token.type == Token.OPERAND and token.subtype == Token.RANGE:
+                    token.value = compact_range(token.value)
+        return translator.translate_formula(dest)
     except Exception:  # noqa: BLE001 - a formula openpyxl cannot translate: kept as is
         return formula
 
@@ -480,8 +496,8 @@ def absolute(formula: str, which=lambda sheet, ref: True) -> str:
         if t.type == Token.OPERAND and t.subtype == Token.RANGE and "[" not in v:
             sheet, ref = split_sheet(v)
             if re.fullmatch(r"[$A-Za-z0-9:]+", ref) and re.search(r"\d", ref) and which(sheet, ref):
-                ref = _REF_PART.sub(lambda m: f"${m.group(2).upper()}${m.group(4)}", ref)
-                v = (v[: len(v) - len(split_sheet(v)[1])] if sheet is not None else "") + ref
+                prefix = compact_range(v)[:-len(ref)] if sheet is not None else ""
+                v = prefix + _REF_PART.sub(lambda m: f"${m.group(2).upper()}${m.group(4)}", ref)
         out.append(v)
     return "".join(out)
 
@@ -640,12 +656,15 @@ class Engine:
         if t is None:
             return V.REF
         sheet, (r0, c0, r1, c1), cols, header, totals = t["sheet"], t["area"], t["columns"], t["header"], t["totals"]
-        parts = re.findall(r"\[([^\[\]]*)\]", spec) or [spec]
+        # The outer pair has already been stripped. A simple field may itself contain escaped brackets.
+        parts = [spec]
+        if spec.startswith(("[", "@[")):
+            parts = [m[1] + m[2] for m in STRUCTURED_FIELD.finditer(spec)] or parts
         dr0 = r0 + (1 if header else 0)
         dr1 = r1 - (1 if totals else 0)
         rr0, rr1 = dr0, dr1
         cc0, cc1 = c0, c1
-        this_row = False
+        this_row = spec.startswith("@[")
         col_parts = []
         for p in parts:
             p = p.strip()
@@ -663,11 +682,13 @@ class Engine:
                 if p.startswith("@") and len(p) > 1:
                     col_parts.append(p[1:].strip().strip("[]"))
             elif p:
-                col_parts.append(p.replace("'", ""))
+                col_parts.append(p)
         if col_parts:
             idx = []
+            names = [c.lower() for c in cols]
             for name in col_parts:
-                names = [c.lower() for c in cols]
+                # MS-XLSX §2.2.2: a tick escapes one special character, including a literal apostrophe.
+                name = re.sub(r"'(['#@\[\]])", r"\1", name)
                 if name.lower() not in names:
                     return V.REF
                 idx.append(names.index(name.lower()))

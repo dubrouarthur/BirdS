@@ -1,9 +1,10 @@
-"""Serve simple one-table KPI requests and explicit two-CSV comparisons without inference."""
+"""Serve simple one-table KPI requests and explicit CSV or workbook comparisons without inference."""
 
 from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import re
 import time
 from decimal import ROUND_HALF_UP, Decimal
@@ -76,8 +77,99 @@ def _eligible(request: ChatRequest) -> bool:
     )
 
 
-def _csv_pair(request: ChatRequest):
-    # Operate on newly uploaded CSVs only, in the order shown in the composer.
+# Only the unmodified composer templates in a new, empty chat. An ordinary request
+# for a demonstration or a follow-up about an earlier document still needs the agent.
+_UPLOAD_PROMPTS = {
+    "Crée un tableau de bord KPI à partir de ce fichier et prépare les diapositives.":
+        "Joignez le fichier CSV ou XLSX, ou son archive ZIP, pour créer le tableau de bord et les diapositives.",
+    "Create a KPI dashboard from this file and prepare the slides.":
+        "Attach a file (CSV, XLSX or a ZIP containing it) to create the dashboard and slides.",
+    "Compare les KPI de ces deux fichiers et prépare les diapositives.":
+        "Joignez deux fichiers CSV ou XLSX. Le premier servira de référence pour la comparaison.",
+    "Compare the KPIs of these two files and prepare the slides.":
+        "Attach two files (CSV or XLSX). The first will serve as the baseline for the comparison.",
+}
+
+
+def _other_context(request: ChatRequest) -> bool:
+    return bool(any(request.history_brief) or request.canvas or request.made or request.canvas_media
+                or request.knowledge or request.api or (request.notes or {}).get("items")
+                or (request.personal or {}).get("project"))
+
+
+def _missing_upload(request: ChatRequest) -> str:
+    if (len(request.messages) != 1 or request.messages[0].get("role") != "user"
+            or request.attachments or not _eligible(request) or _other_context(request)):
+        return ""
+    return _UPLOAD_PROMPTS.get(request.messages[0]["content"].strip(), "")
+
+
+# Extract quoted sheet names before normalising the surrounding command. Cell ranges,
+# filters, or further instructions are never stripped to force a native comparison.
+_SHEET_NAME = r'(?:"[^"]{1,31}"|«[^«»]{1,33}»|“[^“”]{1,31}”)'
+_SHEETS = re.compile(
+    r" (?:sur (?:la feuille|les feuilles|l[’']onglet|les onglets)|(?:on|in) (?:the )?(?:work)?sheets?) "
+    rf"({_SHEET_NAME})(?: (?:et|and) ({_SHEET_NAME}))?", re.I,
+)
+
+
+def _sheet_memo(request, history, clarification):
+    """Bind a one-turn answer to this thread, prompt and ordered inputs. This is
+    a consistency check, never an authorization. Both files are validated again."""
+    from .kpi_data import _SHEET_CHOICE
+
+    files = request.attachments
+    if (not request.conversation_id or len(files) != 2 or _other_context(request)
+            or len({a["name"].casefold() for a in files}) != 2
+            or not any(a["name"].lower().endswith(".xlsx") for a in files)
+            or any(not a["name"].lower().endswith((".xlsx", ".csv")) or a.get("patches") or a.get("selection")
+                   for a in files)):
+        return None
+    fr, en = _SHEET_CHOICE
+    if clarification not in (f"Référence — {fr}", f"Période comparée — {fr}",
+                              f"Baseline — {en}", f"Comparison period — {en}"):
+        return None
+    digest = hashlib.sha256()
+
+    def add(text):
+        buf = text.encode("utf-8")
+        digest.update(len(buf).to_bytes(8, "big"))
+        digest.update(buf)
+
+    add(request.conversation_id)
+    for message in history:
+        add(message["role"])
+        add(message["content"])
+    add(clarification)
+    for file in files:
+        add(file["name"])
+        add(file.get("encoding", "text"))
+        add(file["content"])
+    return "kpi-sheet:" + digest.hexdigest()
+
+
+def _sheet_reply(request, prompt):
+    prompt = prompt.removesuffix(".").rstrip()
+    choice = _SHEETS.fullmatch(" " + prompt)
+    if not choice or len(request.messages) < 3 or any(a.get("fresh") is not False for a in request.attachments):
+        return None
+    a, b = choice.groups()
+    forms = ((f"sur les feuilles {a} et {b}", f"on sheets {a} and {b}") if b else
+             (f"sur la feuille {a}", f"on sheet {a}"))
+    if prompt.casefold() not in {s.casefold() for s in forms}:
+        return None
+    original, answer, reply = request.messages[-3:]
+    instruction = original["content"].strip()
+    if ([original["role"], answer["role"], reply["role"]] != ["user", "assistant", "user"]
+            or answer.get("interrupted") or not answer.get("memo")
+            or len(instruction) > 220 or "\n" in instruction or _SHEETS.search(instruction)
+            or answer["memo"] != _sheet_memo(request, request.messages[:-2], answer["content"])):
+        return None
+    return instruction, choice
+
+
+def _pair(request: ChatRequest):
+    # Only the immediate reply to a sheet clarification may reuse earlier inputs.
     # A named metric, requested filter, named period or additional task belongs to the agent.
     if len(request.attachments) < 2 or not _eligible(request):
         return None
@@ -86,13 +178,25 @@ def _csv_pair(request: ChatRequest):
     prompt = request.messages[-1]["content"].strip()
     if "\n" in prompt or len(prompt) > 220:
         return None
+    files = [a for a in request.attachments if a.get("fresh")]
+    if not files:
+        resumed = _sheet_reply(request, prompt)
+        if not resumed:
+            return None
+        prompt, choice = resumed
+        files = request.attachments
+    else:
+        choice = _SHEETS.search(prompt)
+        if choice:
+            prompt = prompt[:choice.start()] + " " + prompt[choice.end():]
     words = plain(re.sub(r"[-’'.,!?\s:]+", " ", prompt))
     match = re.fullmatch(
         r"(?:please |peux tu |pouvez vous |can you )?compare(?:r|z)? "
         r"(?:(?:les|mes|the|my) )?kpis? "
         r"(?:(?:de|des|entre|from|of|between|for|in) )?"
         r"(?:(?:ces|les|mes|the|these|my) )?(?:(?:deux|two|2) )?"
-        r"(?:fichiers(?: csv)?|csv(?: files?)?|files|periodes|periods)"
+        r"(?P<kind>fichiers(?: csv| xlsx| excel)?|(?:csv|xlsx|excel)(?: files?)?|files|periodes|periods"
+        r"|classeurs|workbooks|tableurs|spreadsheets)"
         r"(?: (?:joints|attached))?"
         r"(?P<slides> (?:et|and) (?:(?:prepare|cree|genere|make|create|generate) )?"
         r"(?:(?:les|une|des|a|the) )?(?:diapositives|diapos|presentation|slides|deck|pptx))?",
@@ -100,11 +204,22 @@ def _csv_pair(request: ChatRequest):
     )
     if not match:
         return None
-    fresh = [a for a in request.attachments if a.get("fresh")]
-    if len(fresh) != 2 or any(a.get("selection") or a.get("patches") or not a["name"].lower().endswith(".csv")
-                              for a in fresh):
+    if len(files) != 2 or any(a.get("selection") or a.get("patches") or
+                              not a["name"].lower().endswith((".csv", ".xlsx")) for a in files):
         return None
-    return fresh, bool(match["slides"])
+    books = [i for i, a in enumerate(files) if a["name"].lower().endswith(".xlsx")]
+    kind = match["kind"]
+    wants_books = "xlsx" in kind or "excel" in kind or kind in {"classeurs", "workbooks", "tableurs", "spreadsheets"}
+    if ("csv" in kind and books) or (wants_books and len(books) != 2):
+        return None
+    sheets = ["", ""]
+    if choice:
+        titles = [q[1:-1].strip() for q in choice.groups() if q]
+        if not all(titles) or len(titles) > len(books):
+            return None
+        for i in books:
+            sheets[i] = titles[0] if len(titles) == 1 else titles[i]
+    return files, bool(match["slides"]), sheets, prompt
 
 
 def _source(request: ChatRequest) -> tuple[str, bytes] | None:
@@ -228,9 +343,15 @@ def _summary(data: dict, name: str, en: bool) -> str:
 
 
 def try_run(request: ChatRequest, ctx: RunContext) -> bool:
-    pair = _csv_pair(request)
+    pair = _pair(request)
     source = _source(request) if pair is None else None
-    if not source and not pair:
+    missing = _missing_upload(request) if not pair and not source else ""
+    if not source and not pair and not missing:
+        # history._render appends tool memos to the model's context. Leave the
+        # readable question intact but remove this private bookkeeping field.
+        for message in request.messages:
+            if message.get("role") == "assistant" and re.fullmatch(r"kpi-sheet:[0-9a-f]{64}", message.get("memo") or ""):
+                message.pop("memo")
         return False
     from birds.harness.lang import guess
 
@@ -240,27 +361,31 @@ def try_run(request: ChatRequest, ctx: RunContext) -> bool:
     start = time.monotonic()
     ctx.check()
     # The table may be in a different language from the actual request.
-    lang = guess(request.messages[-1]["content"].strip().partition("\n")[0]) or conv_lang(request)
-    def done(text, files):
+    instruction = pair[3] if pair else request.messages[-1]["content"].strip().partition("\n")[0]
+    lang = guess(instruction) or conv_lang(request)
+
+    def done(text, files, memo=None):
         ctx.check()
         # Set before the final event can reach the stream reader on another thread.
         ctx.local_kpi_only = True
         ctx.emit({"type": "answer", "content": text, "stop_reason": "answer", "files": files,
-                  "sources": [], "widgets": [], "charts": []})
+                  "sources": [], "widgets": [], "charts": [], **({"memo": memo} if memo else {})})
         ctx.emit(usage_event(model="Bird", thinking=False, seconds=time.monotonic() - start))
         ctx.emit(final_event())
         return True
 
-    instruction = request.messages[-1]["content"].strip().splitlines()[0]
+    if missing:
+        return done(missing, [])
+
     if pair:
         from . import kpi_compare
 
-        sources, include_slides = pair
+        sources, include_slides, sheets, _ = pair
         en = lang == "en"
         files = []
         try:
-            comparison = kpi_compare.compare([(a["name"], _raw(a)) for a in sources], lang=lang)
-            text = _summary(comparison, "", en)
+            comparison = kpi_compare.compare([(a["name"], _raw(a)) for a in sources], lang=lang, sheets=sheets)
+            text = "\n\n".join([_summary(comparison, "", en), *comparison["warnings"]])
             formats = [(".xlsx", kpi_compare.workbook)]
             if include_slides:
                 formats.append((".pptx", deck))
@@ -272,14 +397,14 @@ def try_run(request: ChatRequest, ctx: RunContext) -> bool:
                 files.append({"name": "Bird-Comparaison" + ext, "mime": MIME[ext], "size": len(blob),
                               "data": base64.b64encode(blob).decode("ascii"), "preview": {}})
         except _Error as exc:
-            return done(str(exc), [])
+            return done(str(exc), [], _sheet_memo(request, request.messages, str(exc)))
         except ValueError:
             if files:
                 message = ("The presentation export failed. The workbook is attached." if en
                            else "La présentation n’a pas pu être exportée. Le tableur est joint.")
                 return done(text + "\n\n" + message, files)
-            return done("Check the two CSV files. The workbook export failed." if en
-                        else "Le tableur n’a pas pu être exporté. Vérifiez les deux CSV.", [])
+            return done("Check both files. The workbook export failed." if en
+                        else "Le tableur n’a pas pu être exporté. Vérifiez les deux fichiers.", [])
         return done(text, files)
     name, raw = source
     slides, workbook = _formats(instruction)

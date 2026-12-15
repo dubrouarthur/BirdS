@@ -5,7 +5,7 @@ import io
 import json
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from dataclasses import replace
 from types import SimpleNamespace as Obj
 
@@ -23,6 +23,8 @@ from tests.test_account_plan_quota import Plans
 from tests.test_accounts import MSG, Model, make, sign_in
 from tests.test_atelier_access import UID, private_rollout  # noqa: F401
 from tests.test_project_runner import HEALTH, PRIVATE, Settings, machine  # noqa: F401
+from tests.test_session_panel_web import make as make_panel
+from tests.test_session_panel_web import new_project, panel_plan
 
 GRANT = workspace_access.Grant(UID, "plus", required=True)
 
@@ -208,6 +210,81 @@ def test_automatic_browser_for_single_file_game_uses_eligible_vm(tmp_path, machi
         assert runner.endpoint(browser).runner_url == PRIVATE and len(attempts) == 1
         assert [e["state"] for e in ctx.events if e.get("type") == "workspace"] == ["preparing", "ready"]
     assert not lease
+
+
+def test_session_without_git_reads_the_same_private_machine_as_the_game(monkeypatch):
+    from birds.envs import snapshot
+    from birds.harness import FakeClient, models
+    from tests import test_accounts
+    from tests.test_canvas import _chat
+    from tests.test_pagecheck import FIXED, GOOD
+    from tests.test_web import _Tok
+
+    llm = FakeClient([f"```html\n{FIXED}\n```"])
+    llm.model_spec = models.BIRD_35B
+    monkeypatch.setattr(test_accounts, "Model", lambda: HarnessBackend(llm, _Tok(), kind="completions", model="bird-test"))
+    app, db = make(Plans())
+    db.plan["access"] = {**db.plan["access"], "sandbox": True}
+    vm = Obj(ready=True, url=PRIVATE, token="hidden-machine-auth", pooled=False)
+    opened, peeks, checks = [], [], []
+
+    def ensure(owner, key, *args, **kwargs):
+        opened.append((owner, key))
+        return vm
+
+    def peek(owner, key):
+        peeks.append((owner, key))
+        return vm
+
+    def post(url, **kw):
+        assert url == PRIVATE + "/v1/check-page" and kw["headers"]["Authorization"] == "Bearer " + vm.token
+        checks.append([f["name"] for f in kw["json"]["doc"]["code"]["files"]])
+        return httpx.Response(200, json=GOOD)
+
+    manager = Obj(ensure=ensure, peek=peek, heartbeat=lambda *_: nullcontext())
+    monkeypatch.setattr(atelier_turn, "manager_for", lambda _: manager)
+    monkeypatch.setattr(snapshot, "_FACTS", {})
+    monkeypatch.setattr(pagecheck, "_HEALTH", {})
+    health = HEALTH | {"version": 10, "browser": True, "packages": ["npm", "pypi"]}
+    monkeypatch.setattr(runner, "health", lambda *_: health)
+    monkeypatch.setattr(httpx, "post", post)
+    with TestClient(app) as client:
+        assert sign_in(client).status_code == 200
+        events = _chat(client, "cree un mini jeu snake")
+        assert checks == [["index.html"]]
+        assert [(e["kind"], e["state"]) for e in events if e["type"] == "workspace"] == [
+            ("private", "preparing"), ("private", "ready")]
+        first = client.post("/api/session/state", json={}).json()["environment"]
+        assert (first["kind"], first["state"], first["project"]) == ("dedicated", "ready", None)
+        assert "votre compte" in first["place"]
+        assert first["network"]["registries"] == ["npm", "pypi"] and "browser" in first["tools"]
+        assert "package_access" not in first and "public_web" not in first
+        assert not any(secret in str(first) for secret in (PRIVATE, vm.token, *opened[0]))
+        # A cached response must not survive a downgrade or a switch to personal inference.
+        for sandbox, mode in ((True, "user"), (False, "server"), (None, "server")):
+            db.plan["access"] = {**db.plan["access"], "sandbox": sandbox}
+            result = client.post("/api/session/state", headers={"X-Bird-Mode": mode},
+                                 json={"have": {"environment": first["etag"]}})
+            assert result.json()["environment"]["kind"] == "shared"
+    assert len(opened) == 1 and peeks == opened
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+@pytest.mark.parametrize("project", [True, False])
+def test_session_never_advertises_compute_or_opens_a_machine_for_strict_chat(
+        tmp_path, monkeypatch, machine, enabled, project):  # noqa: F811
+    _, _, _, attempts, leases = machine
+    probes = []
+    client, _ = make_panel(tmp_path, health=lambda cfg, client: probes.append(cfg.runner_url))
+    panel_plan(client, UID, "plus", access=Obj(chat=True, sandbox=True))
+    if enabled:
+        monkeypatch.setattr(atelier_turn, "manager_for", lambda _: Obj(peek=lambda *_: Obj(ready=False)))
+    else:
+        monkeypatch.setenv("BIRD_ATELIER", "0")
+    body = {"project": new_project(client, 1)} if project else {}
+    env = client.post("/api/session/state", json=body).json()["environment"]
+    assert (env["kind"], env["state"], env["fallback"]) == ("dedicated", "unavailable", None)
+    assert not env["tools"] and not probes and not attempts and not leases
 
 
 def test_optional_preview_lease_survives_backend_config_without_opening(tmp_path, machine):  # noqa: F811

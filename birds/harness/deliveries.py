@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections import Counter
 from dataclasses import dataclass
@@ -14,6 +15,47 @@ WRITERS = {
 _KIND = {tool: kind for kind, tools in WRITERS.items() for tool in tools}
 _SUFFIX = {"document": ".docx", "sheet": ".xlsx", "slides": ".pptx"}
 _LABEL = {"document": "Word", "sheet": "Excel", "slides": "PowerPoint"}
+
+# Only an unambiguous request for one file. Separate copies can legitimately differ by title alone.
+_ONE = r"\b(?:un|une|a|an|one|1)\s+(?:(?:seule?|single)\s+)?"
+_SINGLE = {
+    "make_document": re.compile(_ONE + r"(?:document|rapport|fiche|report|word|docx)\b"),
+    "make_sheet": re.compile(_ONE + r"(?:tableur|classeur|spreadsheet|workbook|excel|xlsx)\b"),
+    "make_slides": re.compile(_ONE + r"(?:pr[ée]sentation|diaporama|deck|powerpoint|pptx)\b"),
+}
+_COPIES = re.compile(r"\b(?:copies|exemplaires|versions|variantes|variants|each|every|per|par|chaque|chacune?|plusieurs|"
+                     r"another|autre|distincte?s?|s[ée]par[ée]s?|separate|respectivement|"
+                     r"(?:et|puis|and|then)\s+(?:une?|a|one|pour|for))\b")
+
+
+def retitled_copy(call, ctx, steps) -> str:
+    """Skip a second download with identical contents, only after the first was delivered."""
+    from birds.harness import guard
+
+    writer = call.get("name")
+    if writer not in _SINGLE or not ctx.files:
+        return ""
+    text = (ctx.request or "").casefold()
+    if len(_SINGLE[writer].findall(text)) != 1 or _COPIES.search(text) or _NUMBER.search(text):
+        return ""
+    # Compare what the writer actually receives, e.g. a section's "body" becomes "content".
+    args, error = guard.validate_args(writer, call.get("arguments"), ctx.config.allowed_tools)
+    if error:
+        return ""
+
+    def payload(arguments):
+        # Preserve even the distinction between true and 1 in spreadsheet cells.
+        return json.dumps({k: v for k, v in arguments.items() if k != "title"}, sort_keys=True, default=str)
+
+    body = payload(args)
+    for step in reversed(steps):
+        if step.tool != writer or step.error or step.decision not in ("allow", "confirmed"):
+            continue
+        preview = (step.info or {}).get("preview_file")
+        if preview and any(str(f).rsplit("/", 1)[-1] == preview for f in ctx.files) and payload(step.arguments) == body:
+            return ("The requested file with the same content was already delivered. Changing the title alone "
+                    "would create a duplicate. Use the existing file or edit it if it needs a correction.")
+    return ""
 
 
 def _title(step):

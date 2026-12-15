@@ -252,6 +252,53 @@ def workbook(client):
     return {"edits": len(ops), "total": cached["Bilan"]["B1"].value, "values": [v.v for v in series.numCache.pt]}
 
 
+def qualified_ranges(client):
+    """Two external exports. Reopen references, cached values and chart points after each."""
+    from openpyxl.chart import BarChart, Reference
+    from openpyxl.chart.data_source import NumData, NumVal
+    from openpyxl.worksheet.table import Table
+
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Ventes"
+    sheet.append(["Site", "Qté", "Prix", "Chiffre d'affaires"])
+    for n, (place, quantity, price) in enumerate([("Lyon", 10, 3), ("Nancy", 4, 7), ("Lille", 7, 6)], 2):
+        sheet.append([place, quantity, price, f"=B{n}*C{n}"])
+    sheet.add_table(Table(displayName="TVentes", ref="A1:D4"))
+    summary = book.create_sheet("Bilan")
+    summary["B1"] = "=SUM(Ventes!D2:D4)"
+    summary["A2"] = "=SUM(TVentes[Chiffre d''affaires])"
+    summary["B2"] = "=SUM(Ventes!$D$2:Ventes!$D$4)"
+    summary["C2"] = "=SUM(Ventes!$D$2:$D$4)"
+    chart = BarChart()
+    chart.add_data(Reference(sheet, min_col=4, min_row=2, max_row=4))
+    ref = chart.series[0].val.numRef
+    ref.f = "'Ventes'!$D$2:'Ventes'!$D$4"
+    ref.numCache = NumData(ptCount=3, pt=[NumVal(idx=i, v=v) for i, v in enumerate([30, 28, 42])])
+    summary.add_chart(chart, "A4")
+    raw = _bytes(book)
+    steps = [
+        ([{"op": "insert_rows", "sheet": "Ventes", "at": 1, "count": 1},
+          {"op": "insert_cols", "sheet": "Ventes", "at": "B", "count": 1}], "'Ventes'", 100, 30),
+        ([{"op": "rename_sheet", "name": "Ventes", "new_name": "L'été à Tours"},
+          {"op": "set_values", "range": "'L''été à Tours'!C3", "values": [[12]]}], "'L''été à Tours'", 106, 36),
+    ]
+    for ops, name, total, point in steps:
+        body = {"name": "Bilan.xlsx", "content": base64.b64encode(raw).decode(), "encoding": "base64",
+                "lang": "fr", "patches": [{"ops": [op]} for op in ops]}
+        raw = client.post("/api/workbook/export", json=body).raise_for_status().content
+        summary = load_workbook(io.BytesIO(raw))["Bilan"]
+        cached = load_workbook(io.BytesIO(raw), data_only=True)["Bilan"]
+        cells = ("B1", "A2", "B2", "C2")
+        assert all(summary[c].data_type == "f" for c in cells)
+        totals = [cached[c].value for c in cells]
+        assert totals == [total] * 4, totals
+        ref = summary._charts[0].series[0].val.numRef
+        assert ref.f == f"{name}!$E$3:$E$5", ref.f
+        assert ref.numCache and [p.v for p in ref.numCache.pt] == [point, 28, 42]
+    return {"exports": len(steps), "totals": totals, "chart": [p.v for p in ref.numCache.pt]}
+
+
 def comparison_revision(client):
     """Build a two-period fixture locally, then exercise the target server's workbook exporter twice."""
     from birds.web import kpi_compare
@@ -327,7 +374,8 @@ def main():
     with client:
         version = client.get("/api/health").raise_for_status().json()["version"]
         print(json.dumps({"version": version, "production": args.production}), flush=True)
-        for probe in (document, slides, dashboard, workbook, annual, archived_sales, illustrated_revision, comparison_revision):
+        for probe in (document, slides, dashboard, workbook, annual, archived_sales,
+                      illustrated_revision, comparison_revision, qualified_ranges):
             try:
                 result = probe(client)
             except (AssertionError, KeyError, ValueError, httpx.HTTPError) as exc:

@@ -33,7 +33,7 @@
 .dr textarea {min-height:56px;height:86px}
 }
 
-/* Only loaded with the native review dialog. Keep the notes and the source side by side. */
+/* Notes beside source */
 .dr .dr-page {
   font: inherit; font-size: .9rem; font-weight: 600; color: inherit; text-align: center;
   background: var(--surface); padding: 6px 2px; min-height: 40px; min-width: 0;
@@ -120,6 +120,9 @@
 .ne-tools input[type=number] {width:60px; cursor:text}
 .ne-tools input[type=color] {width:36px; padding:3px}
 .ne-tools button:disabled,.ne-tools input:disabled {opacity:.48; cursor:default}
+/* Reserve the dock row before native-context.css loads. */
+.dr .nc-dock {grid-column:1/-1; grid-row:4; min-width:0}
+.dr.nc-deck .ne-info {grid-row:5}
 .ne-info {grid-row:4; grid-column:1/-1; padding:9px 14px; font-size:.8rem; color:var(--ink-2)}
 .ne-paper,.ne-slide {
   color-scheme:light; background:white; width:100%; flex:none; margin:auto; position:relative;
@@ -183,7 +186,7 @@
   .dr-side aside {padding-inline:8px}
 }
 
-/* The same canvas dialog fills the viewport. Phones and tablets already have this layout. */
+/* Full screen */
 .dr.dr-side[open]:modal {position:fixed; inset:0; width:100%; height:100dvh}
 .dr-side:modal .ne-paper {max-width:68rem}
 .dr-side:modal .dr-stage {container-type:size}

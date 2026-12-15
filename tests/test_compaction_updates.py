@@ -63,6 +63,30 @@ def test_many_cuts_keep_whole_facts_and_report_only_the_ones_the_model_receives(
     assert 0 < stats["facts"] == len(body.splitlines()) < 30
 
 
+@pytest.mark.parametrize("lang", ["fr", "en"])
+def test_many_files_in_one_turn_keep_the_final_revision_through_both_history_stages(lang):
+    files = [f"atlas_export_formation_budget_comptabilite_agence_nord_automne_v{i}.pptx" for i in range(1, 10)]
+    turn = _turn("Atlas.")
+    turn[1]["memo"] = H.memo(lang, [], [], files, None)
+    kept, _, _ = H.window(turn, 6000, lang=lang)
+    assert [name for name in files if name in kept[-1]["content"]] == [files[0], *files[-5:]]
+    _, note, stats = H.window(turn + _turn("Continue."), 20, lang=lang)
+    assert stats["dropped_turns"] == 1
+    assert note.index(files[0]) < note.index(files[-1])
+
+
+@pytest.mark.parametrize("lang", ["fr", "en"])
+def test_long_answer_preserves_the_whole_memo_when_it_fits_the_message_cap(lang):
+    files = [f"rapport_atlas_comptabilite_agence_nord_v{i}.xlsx" for i in range(1, 7)]
+    turn = _turn("Atlas.")
+    memo = H.memo(lang, [], [], files, None, todo=["Contrôler les unités", "Vérifier la légende"])
+    turn[1].update(memo=memo, interrupted=True, content="Rapport. " * 500)
+    kept, _, _ = H.window(turn, 2000, lang=lang, msg_cap_tokens=200)
+    text = kept[-1]["content"]
+    assert len(text) <= 200 * H.CHARS_PER_TOKEN + 5
+    assert text.startswith("Rapport.") and text.endswith(memo + "\n\n" + H.INTERRUPTED[lang])
+
+
 def test_file_lists_keep_the_original_and_final_revision_even_in_the_oldest_summary():
     files = [f"atlas_export_v{i}.pptx" for i in range(1, 21)]
     items = [{"files": [name], "sites": []} for name in files]

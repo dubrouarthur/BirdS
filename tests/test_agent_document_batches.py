@@ -112,6 +112,76 @@ def test_document_repeat_does_not_hide_the_writer_or_repeat_any_side_effect(tmp_
     assert [s.arguments["title"] for s in run.steps] == ["Lyon", "Paris"]
 
 
+def _retitled(title):
+    return call("make_document", title=title, sections=[{"heading": "Vélo", "content": "Le bilan des trajets."}])
+
+
+@pytest.mark.parametrize("first", [True, False])
+@pytest.mark.parametrize("parallel", [True, False])
+def test_one_requested_document_does_not_create_retitled_copies(tmp_path, first, parallel):
+    writes = [_retitled(t) for t in ("Bilan", "Bilan final", "Rapport")]
+    if parallel:
+        writes = ["\n".join(writes)]
+    agent, llm = make(tmp_path, [*writes, "Voici le document."], first=first)
+    run = agent.run("Fais un document sur le vélo.")
+    assert run.stop_reason == "answer"
+    assert [s.arguments["title"] for s in run.steps] == ["Bilan"]
+    assert len(delivered(tmp_path, run)) == len(list(tmp_path.rglob("*.docx"))) == 1
+    assert "same content" in llm.prompts[-1]
+
+
+@pytest.mark.parametrize(("request_text", "writer", "payload"), [
+    ("Create one spreadsheet about risk.", "make_sheet",
+     {"columns": ["Risk", "Count"], "rows": [["Delay", 5]]}),
+    ("Crée une présentation sur les risques.", "make_slides",
+     {"slides": [{"title": "Risques", "bullets": ["Retard", "Budget"]}]}),
+])
+def test_retitled_spreadsheet_or_deck_is_not_written_twice(tmp_path, request_text, writer, payload):
+    llm = Script([call(writer, title=t, **payload) for t in ("Audit", "Audit final")] + ["OK."])
+    cfg = Config(workspace=tmp_path, allowed_tools=(writer,), audit_file=None, router="regex")
+    run = Agent(llm, Tok(), cfg).run(request_text)
+    assert len(run.files) == len(run.steps) == 1 and not run.steps[0].error
+    path = tmp_path / run.files[0]
+    if writer == "make_sheet":
+        assert openpyxl.load_workbook(path).active["B2"].value == 5
+    else:
+        assert len(pptx.Presentation(path).slides) >= 2
+
+
+@pytest.mark.parametrize("request_text", [
+    "Crée trois documents avec le même contenu, chacun avec son titre.",
+    "Écris un document par client avec la même introduction.",
+    "Crée un document pour chacun des clients Lyon, Paris et Lille avec le même texte.",
+    "Fais un rapport pour chacune des villes Lyon, Paris et Lille avec la même trame.",
+    "Crée un document pour Lyon puis pour Paris et pour Lille avec le même texte.",
+    "Make one report for Lyon, then for Paris and for Lille, using the same template.",
+    "Make one report for each of the three sites.",
+    "Fais un document pour Lyon et un document pour Paris puis un document pour Lille.",
+])
+def test_requested_copies_can_differ_by_title_only(tmp_path, request_text):
+    agent, _ = make(tmp_path, [_retitled(t) for t in ("Lyon", "Paris", "Lille")] + ["Voici les trois fichiers."])
+    run = agent.run(request_text)
+    assert [s.arguments["title"] for s in run.steps] == ["Lyon", "Paris", "Lille"]
+    assert len(delivered(tmp_path, run)) == 3
+
+
+def test_retitled_retry_after_a_failure_can_deliver(tmp_path, monkeypatch):
+    from birds.harness import guard, tools
+
+    original = tools.TOOLS["make_document"]
+
+    def write(args, ctx):
+        if args["title"] == "Bilan":
+            raise guard.ToolError("invalid title")
+        return original(args, ctx)
+
+    monkeypatch.setitem(tools.TOOLS, "make_document", write)
+    agent, _ = make(tmp_path, [_retitled("Bilan"), _retitled("Rapport"), "Voici le document."])
+    run = agent.run("Fais un document sur le vélo.")
+    assert run.steps[0].error and not run.steps[1].error
+    assert len(delivered(tmp_path, run)) == 1
+
+
 def test_a_repeat_on_a_different_file_does_not_abandon_the_remaining_files(tmp_path):
     outputs = [doc(city) for city in ("Lyon", "Lyon", "Paris", "Paris", "Lille")]
     agent, _ = make(tmp_path, [*outputs, "Terminé."])

@@ -180,3 +180,25 @@ def test_shared_health_cache_cannot_certify_a_private_machine():
     strict = snapshot.runner_facts(target, health=health, atelier_check=runner_issue)
     assert strict["state"] == "unavailable" and strict["issue"] == "relay_version" and not strict["tools"]
     assert snapshot.runner_facts(target, health=health)["state"] == "ready"
+
+
+def test_recycled_vm_address_requires_new_health_attestation():
+    from birds.web.atelier_turn import runner_issue
+    from birds.workshop import relay_gate
+
+    snapshot._FACTS.clear()
+    calls = []
+
+    def health(cfg, client):
+        calls.append(cfg.runner_token)
+        return {**HEALTH, "bird_relay": 0 if cfg.runner_token == "new-machine" else relay_gate.VERSION}
+
+    def read(token):
+        target = route.Target("atelier", "https://machine.invalid", token)
+        return snapshot.runner_facts(target, now=100, health=health, atelier_check=runner_issue)
+
+    assert read("old-machine")["state"] == "ready"
+    assert read("old-machine")["state"] == "ready"
+    assert read("new-machine")["state"] == "unavailable"
+    assert calls == ["old-machine", "new-machine"]
+    assert all(token not in repr(snapshot._FACTS) for token in calls)

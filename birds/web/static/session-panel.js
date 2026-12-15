@@ -130,22 +130,18 @@ async function loadSnapshot(force = false) {
     const r = await fetch("/api/session/state", { method: "POST", headers: ui.headers(),
       body: JSON.stringify({ ...(p ? { project: p.id, model: route() } : {}), lang: lang(), have: D.haveOf(ui.snap) }) });
     if (mine !== ui.asked || ui.snapFor !== key) return;
-    if (r.status === 404 && p) {
-      const again = await fetch("/api/session/state", { method: "POST", headers: ui.headers(), body: JSON.stringify({ lang: lang() }) });
-      const snap = again.ok ? D.mergeSnapshot(null, await again.json()) : null;
-      if (mine !== ui.asked) return;
-      ui.snap = snap;
-      ui.snapState = again.ok ? "ok" : "error";
-    } else if (!r.ok) ui.snapState = "error";
-    else {
-      const next = await r.json();
-      if (mine !== ui.asked) return;
-      ui.snap = D.mergeSnapshot(ui.snap, next);
-      if (!D.networkPolicy(ui.snap?.environment)) ui.webDialog?.close();
-      ui.snapState = "ok";
-    }
+    // An inaccessible project cannot inherit the private machine of an unrelated chat.
+    if (!r.ok) throw new Error("session");
+    const next = await r.json();
+    if (mine !== ui.asked) return;
+    ui.snap = D.mergeSnapshot(ui.snap, next);
+    if (!D.networkPolicy(ui.snap?.environment)) ui.webDialog?.close();
+    ui.snapState = "ok";
   } catch {
-    if (mine === ui.asked) ui.snapState = "error";
+    if (mine !== ui.asked) return;
+    ui.snap = null;
+    ui.webDialog?.close();
+    ui.snapState = "error";
   }
   draw();
 }

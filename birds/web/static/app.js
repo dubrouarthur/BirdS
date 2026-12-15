@@ -1697,10 +1697,10 @@ function showSettingsAt(hash) {
 }
 let studioRoute = ""; // Bird AI Studio: the workspace of one agent (#studio/agent/<id>), or a new one (#studio/new)
 function canCompareKpi(docs, imgs) {
-  return !imgs.length && docs.length === 2 && docs.every(doc => doc.content && /\.csv$/i.test(doc.name));
+  return !imgs.length && docs.length === 2 && docs.every(doc => doc.content && /\.(csv|xlsx)$/i.test(doc.name));
 }
 
-// Only adjust an unchanged KPI suggestion after adding or removing a CSV.
+// Only adjust an unchanged KPI suggestion after adding or removing a table.
 // Never take focus from the tray or rewrite a custom request.
 function syncKpiSuggestion(docs) {
   const el = input();
@@ -2520,6 +2520,7 @@ function drawAttachments(box) {
               size: doc.size || (doc.content ? doc.content.length : 0),
             },
             {
+              paired: compare,
               onRemove: () => dropDoc(doc, "att.removed"),
               onOpen: () => cx.previewDialog(doc),
               status: { kind: "ok", text: t("att.ready") },

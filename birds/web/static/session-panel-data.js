@@ -300,14 +300,16 @@ function environmentBlock(env, page) {
     return {id:"environment", title:tr(L,"b.environment"), summary:page.vmLabel, rows,
       state:active ? "ready" : "unknown", tone:["ready","shared"].includes(page.vm) ? "active" : page.vm === "preparing" ? "idle" : "warn"};
   }
-  if (page.run && !env?.project && env?.mode === "online" && !page.execution && !page.project)
+  // Before a project exists the account's private machine can already be online.
+  const confirmed = !env?.project && env?.kind === "dedicated" && env.mode === "online" && env.state === "ready" && !env.fallback;
+  if (!confirmed && page.run && !env?.project && env?.mode === "online" && !page.execution && !page.project)
     return {id:"environment",title:tr(L,"b.environment"),summary:tr(L,"env.state.unknown"),tone:"idle",state:"unknown",
       rows:[{kind:"note",text:tr(L,"env.pending")}]};
   if (!env) return null;
   if (!page.project && !page.execution && !page.ran && !page.tasks.length && !page.run) return null; // a plain chat: nothing ran
   const execution = page.execution && { kind: "note", text: tr(L, "env.last") + " · " + tr(L, "env.via." + page.execution, { limit: page.cap ? " (" + page.cap + ")" : "" }) };
   // Before the first commit there is no project to query. A shared default says nothing about this machine.
-  if (page.execution === "atelier" && !page.project)
+  if (!confirmed && page.execution === "atelier" && !page.project)
     return { id: "environment", title: tr(L, "b.environment"), summary: tr(L, "env.via.atelier"), tone: "idle", state: "unknown", rows: [execution] };
   const state = ["ready", "unavailable", "not_configured", "none"].includes(env.state) ? env.state : "unknown";
   const net = env.network || {};
@@ -345,8 +347,10 @@ function environmentBlock(env, page) {
   if (tools.length && state === "ready") rows.push({ kind: "pair", icon: "tools", label: tr(L, "env.tools"), value: tools.join(", "), wrap: true });
   if (env.kind === "dedicated" && int(env.limits?.idle_min)) rows.push({ kind: "note", text: tr(L, "env.idle", { n: int(env.limits.idle_min) }) });
   if (env.kind !== "secure") rows.push({ kind: "note", icon: "key", text: tr(L, "env.keys") });
-  const status = tr(L, env.kind === "dedicated" && state === "ready" ? "env.machine" : "env.state." + state);
-  return { id: "environment", title: tr(L, "b.environment"), summary: `${str(env.name, 40)} · ${status}`,
+  const shared = env.mode === "online" && env.kind === "shared" && state === "ready";
+  const summary = ready ? tr(L, "env.machine") : shared ? tr(L, "env.shared") :
+    str(env.name, 40) + " · " + tr(L, "env.state." + state);
+  return { id: "environment", title: tr(L, "b.environment"), summary,
     state, tone: state === "ready" ? "ok" : state === "none" ? "idle" : "warn", rows }; // prettier-ignore
 }
 

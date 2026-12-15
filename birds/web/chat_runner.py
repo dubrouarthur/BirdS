@@ -16,12 +16,17 @@ from birds.workshop.workspace import WorkspaceError
 from . import atelier_turn, project_runner
 
 
+def machine_key(secret, owner):
+    """One account-level machine for chat and Office, separate from per-project VMs."""
+    account = store.account_id(owner)
+    return atelier_turn.project_key(secret, "office-" + account) if account else ""
+
+
 def attach(ctx, request, settings, grant, chat, stack, *, preview_only=False):
     """Attach an inert capability. Only an actual tool request can open the lease."""
     owner = "user:" + grant.uid
     secret = settings.signing_secret
-    account = store.account_id(owner)
-    project = atelier_turn.project_key(secret, "office-" + account) if account else ""
+    project = machine_key(secret, owner)
     cid = chat.conversation_id or secrets.token_hex(16)
     session = route.session_for(secret, owner, "chat:" + cid)
     lock = threading.Lock()
@@ -43,7 +48,7 @@ def attach(ctx, request, settings, grant, chat, stack, *, preview_only=False):
             facts = {}
             try:
                 # Authorisation, quotas and machine health are never inferred from a client preference.
-                capability = atelier_turn.bind(request, settings, grant=grant) if account else None
+                capability = atelier_turn.bind(request, settings, grant=grant) if project else None
                 if ctx.seconds_left() < 45:
                     facts["reason"] = "budget"
                 elif capability and (manager := capability.manager()):

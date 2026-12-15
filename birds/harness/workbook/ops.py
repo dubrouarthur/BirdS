@@ -28,11 +28,13 @@ from birds.harness.workbook.numfmt import PRESETS, to_serial
 from birds.harness.workbook.refs import (
     MAX_COL,
     MAX_ROW,
+    STRUCTURED_FIELD,
     Area,
     RefError,
     cell_name,
     col_index,
     col_letter,
+    compact_range,
     parse_area,
     parse_cell,
     quote_sheet,
@@ -535,7 +537,6 @@ def _rename_table_fields(wb, owner, table, changed):
         return re.sub(r"[\[\]'#@]", lambda m: "'" + m[0], label)
 
     names = {escaped(old).casefold(): escaped(new) for old, new in changed.items()}
-    fields = re.compile(r"\[(@?)((?:'.|[^\[\]'])+)\]")
     bounds = parse_area(table.ref)
 
     def replace(m):
@@ -556,7 +557,7 @@ def _rename_table_fields(wb, owner, table, changed):
                 continue
             name = token.value.partition("[")[0].rpartition("!")[2]
             if (not name and local) or name.casefold() == table.displayName.casefold():
-                updated = fields.sub(replace, token.value)
+                updated = STRUCTURED_FIELD.sub(replace, token.value)
                 modified |= updated != token.value
                 token.value = updated
         return ("=" + "".join(t.value for t in tokens))[len(prefix):] if modified else text
@@ -1080,7 +1081,9 @@ def shift_formula(formula: str, home: str, target: str, axis: str, at: int, coun
         new = _shift_ref(ref, axis, at, count)
         if new is None and not home:  # deleted defined name source
             return "#REF!"
-        return value[:-len(ref)] + (new or "#REF!")
+        if new == ref:
+            return value
+        return compact_range(value)[:-len(ref)] + (new or "#REF!")
 
     return _rewrite_refs(formula, shift)
 
@@ -1241,7 +1244,7 @@ def _shift_everything(state: State, sheet: str, axis: str, at: int, count: int) 
             ref.f = "#REF!"
             chartcache.clear_cache(ref)
         elif shifted != address:
-            ref.f = ref.f[: -len(address)] + shifted
+            ref.f = compact_range(ref.f)[: -len(address)] + shifted
     if ws.freeze_panes:
         new = _shift_ref(ws.freeze_panes, axis, at, count) if count > 0 else ws.freeze_panes
         ws.freeze_panes = new

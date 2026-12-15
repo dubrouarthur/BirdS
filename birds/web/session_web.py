@@ -79,13 +79,13 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
     def not_found() -> HTTPException:
         return HTTPException(404, {"code": "not_found", "message": "not found"})
 
-    def private_workspace(request, ident, is_owner):
+    def private_workspace(request, ident, is_owner, grant=None):
         from . import atelier_turn, workspace_access
 
         if (not ident.user_id or getattr(app.state, "bird_local", None) is not None
                 or not route.allowed(SWITCH, owner=is_owner) or not atelier_turn.allowed(admin=is_owner)):
             return None
-        grant = workspace_access.for_panel(request, ident.user_id)
+        grant = grant or workspace_access.for_panel(request, ident.user_id)
         return atelier_turn.bind(request, settings, grant=grant)
 
     def can_manage_network(capability, st, token, ident, env):
@@ -230,6 +230,8 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
 
     @app.post("/api/session/state")
     def session_state(body: StateBody, request: Request) -> dict:
+        from . import atelier_turn, chat_runner, workspace_access
+
         guard_request(request)
         check_access(request)
         ident = identity_of(request)
@@ -254,37 +256,48 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
             meta = st.meta(body.project)
         # A link can open an anonymous or legacy project. Only a matching account owns a private VM.
         owns_project = repo is not None and ident.user_id and st.owner(body.project) == f"user:{ident.user_id}"
-        capability = private_workspace(request, ident, is_owner) if owns_project else None
-        atelier = capability is not None
-        default = model.select(project=repo is not None, signed_in=bool(ident.user_id), atelier=atelier)
+        # Single-file canvases and ordinary chat have no Git token. Only a required plan routes
+        # all their tools privately. An optional preview lease is reported by its live event.
+        hosted_chat = repo is None and request.headers.get("x-bird-mode", "server").strip().lower() == "server"
+        grant = None
+        if ident.user_id and not local and (owns_project or hosted_chat):
+            grant = workspace_access.for_panel(request, ident.user_id)
+        required = bool(grant and grant.required)
+        private_chat = required and hosted_chat
+        capability = None
+        if grant and (owns_project or private_chat):
+            capability = private_workspace(request, ident, is_owner, grant)
+        # Keep the isolation requirement even when the fleet is off and no capability is issued.
+        atelier = capability is not None or required
+        default = "atelier" if private_chat else model.select(
+            project=repo is not None, signed_in=bool(ident.user_id), atelier=atelier)
         env = model.from_meta((meta or {}).get("env"), default) if route.allowed("BIRD_ENVIRONMENTS", owner=is_owner) \
             else model.BUILTINS[default]  # fmt: skip
         if env.kind == "dedicated" and not atelier:
             # A saved choice predating a downgrade cannot carry its network policy into Calcul.
             env = model.BUILTINS["calcul"]
-        from . import atelier_turn
-
-        packages = project_policy(meta).packages
-        registry = workspaces if atelier else None
+        packages = private_chat or project_policy(meta).packages
+        registry = workspaces if capability is not None else None
         manager = None
-        if registry is None and atelier and repo and env.kind == "dedicated" and ident.user_id:
+        if registry is None and capability is not None and env.kind == "dedicated":
             from birds.workshop.lifecycle import Registry
 
             manager = capability.manager()
             if manager:
                 registry = Registry(manager)  # peek only, no VM creation or renewal on a panel read
-        target = route.runner_for(settings, env, owner=who(request),
-                                  project_key=atelier_turn.project_key(secret, body.project, packages=packages)
-                                  if body.project else "",
-                                  workspaces=registry)  # fmt: skip
-        if target.fallback and env.kind == "dedicated" and (not packages or getattr(capability, "required", False)):
+        owner = who(request)
+        key = chat_runner.machine_key(secret, owner) if private_chat else ""
+        if body.project:
+            key = atelier_turn.project_key(secret, body.project, packages=packages)
+        target = route.runner_for(settings, env, owner=owner, project_key=key, workspaces=registry)
+        if target.fallback and env.kind == "dedicated" and (required or not packages):
             # The executing turn will not use Compute. Never probe or advertise that machine here.
             target = route.Target(env.id, None, None, asked=env.id)
         private = env.kind == "dedicated" and not target.fallback
         facts = snapshot.runner_facts(target, health=health, atelier_check=atelier_turn.runner_issue if private else None)
         if private and (not target.configured or (not packages and not facts.get("packages_closed"))):
             facts = {**facts, "state": "unavailable", "tools": []}
-        if private and facts["state"] == "ready":
+        if private and repo is not None and facts["state"] == "ready":
             # Recheck the selected route even on a cached runner snapshot.
             try:
                 issue = "model" if local else execution_issue(request, body.model, ident.user_id)
@@ -301,7 +314,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
                 changes = None
         blocks = {
             "environment": snapshot.environment_block(env, target, facts, lang=lang, mode="local" if local else "online",
-                                                      project=project),  # fmt: skip
+                                                      project=project, private_chat=private_chat),  # fmt: skip
             "changes": changes,
         }
         # A deployment may shorten the idle timeout. Only show it for the machine actually serving the project.

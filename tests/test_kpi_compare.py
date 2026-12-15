@@ -146,11 +146,11 @@ def test_24_group_union_paginated_without_merging_different_groups():
 
 def test_comparison_never_takes_over_other_requests():
     for user in [PROMPT + " et explique les marges", "Ne compare pas les KPI des deux CSV", PROMPT + "\nDétails"]:
-        assert kpi_turn._csv_pair(ChatRequest(**_body(user, FIRST, SECOND))) is None
+        assert kpi_turn._pair(ChatRequest(**_body(user, FIRST, SECOND))) is None
     for key in ("resume", "agent_slice", "agent_plan", "studio", "repo"):
-        assert kpi_turn._csv_pair(ChatRequest(**_body(PROMPT, FIRST, SECOND), **{key: {"data": True}})) is None
+        assert kpi_turn._pair(ChatRequest(**_body(PROMPT, FIRST, SECOND), **{key: {"data": True}})) is None
     for extra in ({"fresh": False}, {"selection": {"sheet": "A"}}, {"patches": [1]}):
-        assert kpi_turn._csv_pair(ChatRequest(**_body(PROMPT, FIRST, dict(SECOND, **extra)))) is None
+        assert kpi_turn._pair(ChatRequest(**_body(PROMPT, FIRST, dict(SECOND, **extra)))) is None
 
 
 def test_no_costly_fallback_if_the_pair_exceeds_the_file_limit():

@@ -294,8 +294,9 @@ def memo(
         from birds.harness.followup import memo_part
 
         ctx_part = memo_part(context, lang)
+    shown_files = sorted(_revision_order(len(files))[:6]) if files else []
     fixed = {
-        "files": f"{lab['files']} : " + ", ".join(_field(f, 80) for f in files[:6]) if files else "",
+        "files": f"{lab['files']} : " + ", ".join(_field(files[i], 80) for i in shown_files) if files else "",
         "draft": f"{lab['draft']}{_version_tag(draft)} : « {_field(draft.get('subject'), 120)} » ({lab['notsent']} ; "
                  f"{lab['redraft']})" if draft else "",
         "context": ctx_part,
@@ -342,6 +343,20 @@ def memo(
 
 _HEADS = ("[Mémo de ce tour — ", "[Memo of this turn — ")
 _SOURCE = re.compile(r"\[(\d{1,3})\] (.*?) \((\S+)\)(?= ; \[\d|$)")
+
+
+def reply_excerpt(text: str, cut: int, floor: int) -> str:
+    """Shorten rendered prose after an overflow. Keep the structured memo intact for follow-ups."""
+    from birds.harness.guard import truncate_both
+
+    # _render appends one memo (possibly followed by a canvas or analysis line)
+    # and an optional interruption notice. A memo alone is not shrinkable.
+    end = max(text.rfind(head) for head in _HEADS)
+    if end < 0:
+        end = max(text.rfind(head) for head in ("[canvas ", "[Analyse de ", "[Analysis of "))
+    if end < 0:
+        end = len(text)
+    return truncate_both(text[:end], max(floor, end - cut)) + text[end:]
 
 
 def memo_parts(text: str) -> dict[str, list[str]]:
@@ -443,11 +458,13 @@ def _turns(history: list[dict]) -> list[list[dict]]:
     return turns
 
 
-def cap(text: str, cap_chars: int) -> str:
-    """Head 2/3 + tail 1/3 of a long message. Position-independent: the same message renders the same everywhere."""
+def cap(text: str, cap_chars: int, *, keep_tail: int = 0) -> str:
+    """Head 2/3 + tail 1/3 by default. Retain a longer memo when it fits beside the answer's opening."""
     if len(text) <= cap_chars:
         return text
     head = (cap_chars * 2) // 3
+    if keep_tail < cap_chars:
+        head = min(head, cap_chars - keep_tail)
     tail = cap_chars - head
     return text[:head] + "\n[…]\n" + text[-tail:]
 
@@ -473,11 +490,16 @@ SHOWN = ("chart", "drawing", "diagram")
 
 def _render(m: dict, lang: str, cap_chars: int) -> dict:
     content = str(m.get("content") or "")
+    keep_tail = 0
     if m.get("role") == "assistant":
         if m.get("memo"):
-            content = (content + "\n\n" + _memo_text(m["memo"])).strip()
+            suffix = "\n\n" + _memo_text(m["memo"])
+            content = (content + suffix).strip()
+            keep_tail = len(suffix)
         if m.get("interrupted"):
-            content += "\n\n" + INTERRUPTED["en" if lang == "en" else "fr"]
+            notice = "\n\n" + INTERRUPTED["en" if lang == "en" else "fr"]
+            content += notice
+            keep_tail += len(notice)
         # the chart or the drawing that answer showed, as data for the harness (« trie par valeur » edits the
         # chart's rows, followup.previous_chart; « ajoute un soleil » the drawing's scene, draw.previous_drawing);
         # never rendered into the prompt, so the prefix and the budget are unchanged. Live 09/12/2026: the drawing
@@ -485,8 +507,8 @@ def _render(m: dict, lang: str, cap_chars: int) -> dict:
         # (the diagram too, 10/12/2026: dropped here, « ajoute une étape » after a diagram drew a new one, version 1)
         shown = {k: m[k] for k in SHOWN if isinstance(m.get(k), dict)}
         if shown:
-            return {"role": "assistant", "content": cap(content, cap_chars), **shown}
-    return {"role": m["role"], "content": cap(content, cap_chars)}
+            return {"role": "assistant", "content": cap(content, cap_chars, keep_tail=keep_tail), **shown}
+    return {"role": m["role"], "content": cap(content, cap_chars, keep_tail=keep_tail)}
 
 
 def _still_shown(kept: list[dict]) -> list[dict]:
@@ -587,10 +609,22 @@ def _turn_line(k: int, turn: list[dict], lang: str) -> tuple[str, dict]:
         for v in parts.get("chiffres lus", []) + parts.get("figures read", []):
             figs.append(v)
     extra = []
+    min_gist = 60
     if files:
         names = list(dict.fromkeys(files))
-        shown = sorted(_revision_order(len(names))[:4])
-        extra.append(("fichiers : " if fr else "files: ") + ", ".join(names[i] for i in shown))
+        label = "fichiers : " if fr else "files: "
+        # Select whole names before joining, otherwise clipping the end of a long
+        # list would silently discard the newest version again.
+        room = SUMMARY_LINE - min_gist - len(label) - len(" (…)")
+        shown = []
+        for i in _revision_order(len(names)):
+            if len(names[i]) <= room:
+                shown.append(i)
+                room -= len(names[i]) + len(", ")
+            if len(shown) == 4:
+                break
+        if shown:
+            extra.append(label + ", ".join(names[i] for i in sorted(shown)))
     if srcs:
         extra.append(
             ("sources : " if fr else "sources: ")
@@ -602,7 +636,7 @@ def _turn_line(k: int, turn: list[dict], lang: str) -> tuple[str, dict]:
     line = head + (f" → Bird : {gist}" if gist else "")
     tail = f" ({' ; '.join(extra)})" if extra else ""
     if len(line) + len(tail) > SUMMARY_LINE:  # the request and the answer give way before the files and the sources
-        room = max(60, SUMMARY_LINE - len(tail))
+        room = max(min_gist, SUMMARY_LINE - len(tail))
         line = line if len(line) <= room else line[: room - 1].rstrip() + "…"
         tail = tail if len(line) + len(tail) <= SUMMARY_LINE else tail[: SUMMARY_LINE - len(line) - 2].rstrip() + "…)"
     sites = [re.sub(r"^https?://(?:www\.)?", "", s["url"]).split("/")[0] for s in srcs]
@@ -773,7 +807,7 @@ def window(
     until it is under LOW = HIGH / 2. The cut is replayed over the conversation from its start, so it is a pure
     function of the history (stateless server) and only moves about once per HIGH/2 tokens of new conversation:
     between two moves, turn N+1's prompt starts with exactly the bytes of turn N's prompt (vLLM prefix cache).
-    Every message is capped at ``msg_cap_tokens`` (head 2/3 + tail 1/3). The newest turn is always kept.
+    Every message is capped at ``msg_cap_tokens`` (a longer tail for memos). The newest turn is always kept.
 
     The note carries the standing instructions of the DROPPED turns (the kept ones still show them in their own
     words): it changes only when the cut moves, so the prefix cache is kept.

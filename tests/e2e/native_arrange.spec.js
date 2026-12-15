@@ -56,6 +56,19 @@ async function check(browser,width){
   };
   const initial=await coords();
   await shot("initial");
+  if (mobile) {
+    // Recreate a slow contextual stylesheet even when served from cache.
+    const context = page.locator('link[href$="/native-context.css"]');
+    await page.waitForFunction(()=>document.querySelector('link[href$="/native-context.css"]')?.sheet);
+    await context.evaluate(el=>{el.sheet.disabled=true});
+    try {
+      await shot("before-context");
+      const stage=await panel.locator(".dr-stage").boundingBox();
+      assert.ok(stage.width>=width-2 && stage.x+stage.width<=width+1, JSON.stringify(stage));
+    } finally {
+      await context.evaluate(el=>{el.sheet.disabled=false});
+    }
+  }
   const toggle=panel.locator(".na-toggle");
   await tap(toggle);
   for (const i of [1,2,3]) await tap(hit.nth(i));

@@ -69,7 +69,7 @@ test("the summary puts outputs and work before technical details", () => {
   assert.equal(v.show, true);
   assert.deepEqual(v.blocks.map((b) => b.id), ["outputs", "agents", "tasks", "environment", "changes", "context", "connectors"]);
   const by = Object.fromEntries(v.blocks.map((b) => [b.id, b]));
-  assert.equal(by.environment.summary, "Calcul · Prêt");
+  assert.equal(by.environment.summary, "Machine partagée prête");
   assert.equal(by.context.summary, "38 %");
   assert.equal(by.connectors.summary, "1 connecté");
   assert.equal(by.outputs.summary, "3 fichiers");
@@ -114,7 +114,7 @@ test("the latest agent events distinguish completed agents from tool calls", () 
 test("the chip shows tasks or changes, without repeating the separate folder count", () => {
   const live = D.view(SNAP, D.pageOf(fix(codeConv()), { health: HEALTH, now: NOW }));
   assert.deepEqual([live.chip.fact, live.chip.short, live.chip.dot], ["1 tâche", "1", "running"]);
-  assert.match(live.chip.name, /^Ouvrir le panneau Session · 1 tâche · Calcul · Prêt$/);
+  assert.match(live.chip.name, /^Ouvrir le panneau Session · 1 tâche · Machine partagée prête$/);
   const done = D.view(SNAP, D.pageOf(fix(codeConv({ running: false })), { health: HEALTH, now: NOW }));
   assert.deepEqual([done.chip.fact, done.chip.short, done.chip.dot], ["+40 −2", "+40 −2", "idle"]);
   const noChanges = D.view({ environment: SNAP.environment }, D.pageOf(fix(codeConv({ running: false })), { health: HEALTH, now: NOW }));
@@ -408,7 +408,7 @@ test("machine availability and the latest agent are distinct facts", () => {
   const environment = { ...SNAP.environment, kind: "dedicated", name: "Atelier" };
   const view = (lang = "fr", over = {}) => D.view({ environment: { ...environment, ...over } }, D.pageOf(conv, { lang })).blocks.find(b=>b.id==="environment");
   const last = (lang) => view(lang).rows.find((r) => /Dernière réponse|Latest reply/.test(r.text))?.text;
-  assert.equal(view().summary, "Atelier · En ligne");
+  assert.equal(view().summary, "Machine privée prête");
   assert.equal(last(), undefined);
   reply.steps = [{ info: { engine: true } }];
   assert.equal(last(), "Dernière réponse · Agent de l’Atelier");
@@ -463,6 +463,14 @@ test("a browser check without a project needs a live signal before identifying i
   const block = () => D.view({environment:env},page).blocks.find(b=>b.id==="environment");
   assert.equal(block().state,"unknown");
   assert.doesNotMatch(JSON.stringify(block()), /partagé|sans réseau/i);
+  Object.assign(env, {kind:"dedicated", id:"atelier", name:"Atelier", state:"ready", fallback:null});
+  assert.equal(block().summary, "Machine privée prête");
+  page.execution = "atelier";
+  assert.equal(block().state, "ready");
+  for (const patch of [{state:"unavailable"}, {fallback:"atelier_off"}, {mode:"local"}]) {
+    const environment = {...env, ...patch};
+    assert.equal(D.view({environment},page).blocks.find(b=>b.id==="environment").state,"unknown");
+  }
   Object.assign(page,{vm:"ready",vmLabel:"Sandbox privée active",signal:{packages:true,webMode:"off"}});
   assert.equal(block().summary,"Sandbox privée active");
   Object.assign(page,{vm:"fallback",vmLabel:"Environnement partagé actif"});

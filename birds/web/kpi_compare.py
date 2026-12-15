@@ -1,4 +1,4 @@
-"""Compare two explicitly ordered CSV snapshots. Never treat missing groups as zeros."""
+"""Compare two explicitly ordered CSV/XLSX snapshots. Never treat missing groups as zeros."""
 from __future__ import annotations
 
 import csv
@@ -14,6 +14,7 @@ from . import kpi_data as kd
 
 
 class _Period(NamedTuple):
+    source: str
     schema: set[str]
     unit: str
     group: str
@@ -21,15 +22,29 @@ class _Period(NamedTuple):
     values: dict[str, Decimal]
 
 
-def _period(raw, lang, tr):
+def _period(name, raw, sheet, lang, tr, warnings):
     """Strict headers avoid pairing an inferred, truncated or pooled key with a different period."""
-    invalid = tr("Utilisez une colonne de groupes et une colonne de ventes, avec les mêmes en-têtes dans les deux CSV.",
-                 "Use one group column and one sales column with the same headers in both CSVs.")
+    invalid = tr("Utilisez une colonne de groupes et une colonne de ventes, avec les mêmes en-têtes dans les deux fichiers.",
+                 "Use one group column and one sales column with the same headers in both files.")
     if not raw or len(raw) > kd.MAX_BYTES:
-        raise kd._Error(kd._size_error(tr))
-    rows = kd._csv_rows(raw, tr)
-    row = next(rows, [])
-    if not 2 <= len(row) <= 6 or any(len(v) > 80 for v in row):
+        raise kd._Error(tr("Choisissez un fichier non vide de 4 Mio maximum.", "Choose a non-empty file up to 4 MiB."))
+    if name.lower().endswith(".xlsx"):
+        try:
+            _, selected, values = kd._xlsx(raw, sheet, tr, warnings, comparison=True)
+        except kd._Error:
+            raise
+        except Exception:
+            # Malformed archives, styles and XML must not leak parser details into the chat.
+            raise kd._Error(tr("Classeur illisible. Exportez un XLSX sans macros.",
+                               "Cannot read this workbook. Export a macro-free XLSX file.")) from None
+        name += " · " + selected
+        rows = iter(values)
+    elif name.lower().endswith(".csv") and not sheet:
+        rows = kd._csv_rows(raw, tr)
+    else:
+        raise kd._Error(tr("Choisissez un CSV ou un classeur XLSX.", "Choose a CSV or XLSX workbook."))
+    row = next((r for r in rows if any(kd._label(v) for v in r)), [])
+    if not 2 <= len(row) <= 6 or any(not isinstance(v, str) or len(v) > 80 for v in row):
         raise kd._Error(invalid)
     headers = [kd._label(v) for v in row]
     keys = [kd._key(v) for v in headers]
@@ -43,7 +58,7 @@ def _period(raw, lang, tr):
     metric, group = measures[0], groups[0]
     labels, values, units = [], [], set()
     for row in rows:
-        if not any(s.strip() for s in row):
+        if not any(kd._label(v) for v in row):
             continue
         if len(labels) >= kd.MAX_ROWS:
             raise kd._Error(kd._size_error(tr))
@@ -66,7 +81,7 @@ def _period(raw, lang, tr):
     if keys[group] not in kd._GROUP and not kd._identifier(keys[group]) and all(kd._NUMBER.fullmatch(k) for k in labels):
         raise kd._Error(invalid)
     if markers and not units and not kd._HEADER_UNIT.search(headers[metric]) and any(
-        not kd._CURRENCY.search(v) for v in values
+        not (v.unit if isinstance(v, kd._Money) else kd._CURRENCY.search(str(v))) for v in values
     ):
         raise kd._Error(tr("Précisez la devise dans l’en-tête ou sur chaque ligne.",
                            "Declare the currency in the header or on each row."))
@@ -80,21 +95,28 @@ def _period(raw, lang, tr):
     metric_label = headers[metric]
     if unit and not kd._HEADER_UNIT.search(metric_label):
         metric_label += f" ({unit})"
-    return _Period(set(keys), unit, headers[group], metric_label, by_group)
+    return _Period(name, set(keys), unit, headers[group], metric_label, by_group)
 
 
-def compare(sources, *, lang):
+def compare(sources, *, lang, sheets=("", "")):
     def tr(fr, en):
         return en if lang == "en" else fr
 
-    try:
-        first, second = [_period(raw, lang, tr) for _, raw in sources]
-    except (csv.Error, UnicodeError):
-        raise kd._Error(tr("Vérifiez les séparateurs et l’encodage des CSV.",
-                           "Check CSV separators and encoding.")) from None
+    warnings = []
+    periods = []
+    for (name, raw), sheet in zip(sources, sheets, strict=True):
+        try:
+            periods.append(_period(name, raw, sheet, lang, tr, warnings))
+        except (csv.Error, UnicodeError):
+            raise kd._Error(tr("Vérifiez les séparateurs et l’encodage du CSV.",
+                               "Check CSV separators and encoding.")) from None
+        except kd._Error as exc:
+            role = tr("Période comparée", "Comparison period") if periods else tr("Référence", "Baseline")
+            raise kd._Error(f"{role} — {exc}") from None
+    first, second = periods
     if first.schema != second.schema or first.unit != second.unit:
-        raise kd._Error(tr("Les en-têtes ou les unités diffèrent entre les CSV. Aucune conversion automatique.",
-                           "The CSV headers or units differ. No automatic conversion was applied."))
+        raise kd._Error(tr("Les en-têtes ou les unités des deux fichiers diffèrent. Aucune conversion automatique.",
+                           "The headers or units differ between the files. No automatic conversion was applied."))
     before, after = first.values, second.values
     common = [k for k in before if k in after]
     if not common:
@@ -118,7 +140,7 @@ def compare(sources, *, lang):
             raise kd._Error(tr("Réduisez la précision des montants.", "Reduce the precision of the amounts."))
         kd._json_number(v, tr)
     return dict(group=first.group, value=first.metric, items=items, shared=len(common), totals=totals,
-                matched=matched, periods=[name for name, _ in sources])
+                matched=matched, periods=[first.source, second.source], warnings=list(dict.fromkeys(warnings)))
 
 
 def workbook(data, *, lang):
@@ -175,6 +197,9 @@ def workbook(data, *, lang):
         sheet.merge_range(footer, 0, footer, 4,
                           tr("Les cases vides signalent des groupes absents ou une variation non calculable.",
                              "Blank cells indicate missing groups or an undefined change."), note)
+        if data.get("warnings"):
+            sheet.merge_range(footer + 1, 0, footer + 1, 4, " ".join(data["warnings"]), note)
+            sheet.set_row(footer + 1, 30)
         chart = book.add_chart({"type": "bar"})
         chart.set_title({"name": tr("Groupes communs", "Matched groups")})
         for i, color in enumerate(("#17806D", "#D6993A"), 1):

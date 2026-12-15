@@ -1044,9 +1044,8 @@ def reading_tools(offered: list[dict], files: list[str], steps: list, ctx) -> li
     for tool in offered:
         fn = tool["function"]
         if fn["name"] in writers:
-            kind, library = _WRITERS[fn["name"]]
-            desc = (f"Create or edit the requested {kind} with {library}. "
-                    f"First load the full guide with search_tools(query='{fn['name']}').")
+            kind, _ = _WRITERS[fn["name"]]
+            desc = f"Create/edit {kind}. First call search_tools(query='{fn['name']}')."
             tool = {**tool, "function": {**fn, "description": desc}}
         result.append(tool)
     return result

@@ -1669,7 +1669,9 @@ def _excerpt(text, limit):
 
 def _shrink_gap(messages: list[dict], turn_at: int, gap: int, thinking: bool) -> bool:
     """Recover the measured deficit in one pass. Keep indexes, call/result pairing, the latest
-    parallel batch, user instructions (including steers) and the conversation before this turn."""
+    parallel batch, all user instructions (including steers) and the most recent reply."""
+    from birds.harness.history import reply_excerpt
+
     steps = [(i, m) for i, m in enumerate(messages) if i > turn_at and m.get("role") == "assistant"]
     left = gap
     if thinking:  # no reasoning is replayed in a non-thinking prompt
@@ -1692,17 +1694,38 @@ def _shrink_gap(messages: list[dict], turn_at: int, gap: int, thinking: bool) ->
                 left -= len(text) - len(result["content"])
                 if left <= 0:
                     return True
+    # At resumption or after the first read there may be no old result to give up.
+    # Preserve the last answer the user saw and elide only older prose, oldest first.
+    # History dictionaries can be shared with the caller and the follow-up checks.
+    replies = []
+    ask = -1
+    for i, message in enumerate(messages[:turn_at]):
+        if message.get("role") == "user":
+            ask = i
+        elif (message.get("role") == "assistant" and not message.get("tool_calls")
+              and isinstance(message.get("content"), str) and message["content"].strip()):
+            replies.append((ask, i, message))
+    for turn, i, reply in replies:
+        if turn == replies[-1][0]:  # the last answer can span several messages
+            break
+        text = reply["content"]
+        shorter = reply_excerpt(text, left, SHRUNK_TURN)
+        if len(shorter) < len(text):
+            messages[i] = {**reply, "content": shorter}
+            left -= len(text) - len(shorter)
+            if left <= 0:
+                return True
     return left < gap
 
 
 def shrink_messages(messages: list[dict], turn_at: int = 0, *, gap_chars: int = 0, thinking: bool = True) -> bool:
     """Make a conversation that overflowed the model's context smaller, in place. If measured, recover
-    the gap from older steps. Otherwise use the existing tiers, returning False when exhausted:
+    the gap from older steps and earlier replies. Otherwise use the existing tiers, returning False when exhausted:
     the reasoning of the turn's older tool steps (all but the last THINK_KEEP) is cut to its end,
     then dropped (``trim_reasoning``); shorten older results before the last parallel batch, keeping both ends;
     then the earlier turns (before ``turn_at``, the current request) retain their opening and closing lines.
     The system message, the request and the order of the messages never change (indexes stay valid)."""
-    from birds.harness.history import before_transcript, cap
+    from birds.harness.history import before_transcript, cap, reply_excerpt
 
     if gap_chars > 0:
         return _shrink_gap(messages, turn_at, gap_chars, thinking)
@@ -1722,15 +1745,19 @@ def shrink_messages(messages: list[dict], turn_at: int = 0, *, gap_chars: int = 
         if changed:
             return True
     changed = False
-    for m in messages[:turn_at]:
-        if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str) \
-                and len(m["content"]) > SHRUNK_TURN + len(_SHRUNK_MARK):  # fmt: skip
-            text = m["content"]
-            # A correction or a file memo often comes last. Do not detach OCR from its warning.
-            if m["role"] == "user" and before_transcript(text) != text:
-                m["content"] = text[:SHRUNK_TURN] + _SHRUNK_MARK
-            else:
-                m["content"] = cap(text, SHRUNK_TURN)
+    for i, m in enumerate(messages[:turn_at]):
+        text = m.get("content")
+        if not isinstance(text, str) or len(text) <= SHRUNK_TURN + len(_SHRUNK_MARK):
+            continue
+        if m.get("role") == "assistant" and not m.get("tool_calls"):
+            shorter = reply_excerpt(text, len(text), SHRUNK_TURN)
+        elif m.get("role") == "user":
+            # A correction often comes last. Do not detach OCR from its warning.
+            shorter = text[:SHRUNK_TURN] + _SHRUNK_MARK if before_transcript(text) != text else cap(text, SHRUNK_TURN)
+        else:
+            continue
+        if len(shorter) < len(text):
+            messages[i] = {**m, "content": shorter}
             changed = True
     return changed
 
@@ -4774,9 +4801,11 @@ class Agent:
                                          n=cfg.max_calls_per_step, name=c["name"])})  # fmt: skip
                     continue
                 skip = "" if auto_calls else self._needless(c, ctx, run)
+                if not skip:
+                    # Check when executing, not when planning: an earlier write in this batch may have failed.
+                    skip = deliveries.retitled_copy(c, ctx, run.steps)
                 if skip:
-                    # a web search the turn does not need, or read_file with nothing attached: a short result, no
-                    # step and no error card (turnchecks.WEB_NOT_NEEDED / NO_FILE)
+                    # A needless action gets a short result, no step and no error card.
                     queue.pop(0)
                     ok += 1
                     seen.add(repair.canonical(c["name"], c["arguments"]))  # the same short result every time

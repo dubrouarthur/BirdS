@@ -9,16 +9,17 @@ arrive here with the run store and runner v11 (WP-E4, WP-E6).
 
 from __future__ import annotations
 
+import hashlib
 import threading
 import time
 from datetime import UTC, datetime
 
 from . import model, route
 
-FACTS_TTL = 60.0  # the runner's statement is read at most once a minute per address
+FACTS_TTL = 60.0  # the runner's statement is read at most once a minute per machine
 DOWN_TTL = 15.0  # a runner that did not answer is asked again sooner (it may be waking)
 LOG_WINDOW = 60  # versions read for the totals
-_FACTS: dict[tuple[str, bool], tuple[float, dict]] = {}
+_FACTS: dict[tuple[str, bool], tuple[float, dict, bytes]] = {}
 _LOCK = threading.Lock()
 
 
@@ -64,9 +65,12 @@ def runner_facts(target: route.Target, *, client=None, now: float | None = None,
         return {"state": "not_configured", "tools": [], "network": None}
     now = time.monotonic() if now is None else now
     key = (str(target.url), atelier_check is not None)
+    # Providers may recycle a private URL. Never certify its replacement using the
+    # old machine's isolation and package checks, or retain its bearer credential.
+    binding = hashlib.sha256(str(target.token).encode()).digest()
     with _LOCK:
         got = _FACTS.get(key)
-    if got is not None and now - got[0] < (FACTS_TTL if got[1]["state"] == "ready" else DOWN_TTL):
+    if got is not None and got[2] == binding and now - got[0] < (FACTS_TTL if got[1]["state"] == "ready" else DOWN_TTL):
         return got[1]
     if health is None:
         from birds.harness import runner
@@ -89,21 +93,25 @@ def runner_facts(target: route.Target, *, client=None, now: float | None = None,
         if isinstance(packages, list):
             facts["registries"] = [key for key in ("npm", "pypi") if key in packages]
     with _LOCK:
-        _FACTS[key] = (now, facts)
+        _FACTS[key] = (now, facts, binding)
     return facts
 
 
 def environment_block(env: model.Environment, target: route.Target, facts: dict, *, lang: str = "fr",
-                      mode: str = "online", project: dict | None = None, editable: bool = False) -> dict:  # fmt: skip
+                      mode: str = "online", project: dict | None = None, editable: bool = False,
+                      private_chat: bool = False) -> dict:  # fmt: skip
     """Block 1. ``env``: the policy the work is meant for; ``target``: the runner that serves it (a fallback is
     said); ``facts``: what that runner states. The network shown is what really applies to the call."""
     served = model.BUILTINS.get(target.env, env)
     pub = model.public(env if not target.fallback else served, lang)
+    if private_chat and not project and pub["kind"] == "dedicated":
+        pub["place"] = ("Isolated computer reserved for your account" if lang == "en"
+                        else "Ordinateur isolé réservé à votre compte")
     state = facts.get("state") or "unavailable"
     net = dict(pub["network"])
     if target.fallback:
         net = {"level": "none", "hosts": []}
-    elif (mode == "online" and project and env.kind == "dedicated" and target.env == env.id
+    elif (mode == "online" and (project or private_chat) and env.kind == "dedicated" and target.env == env.id
           and state == "ready" and facts.get("registries")):
         # A later relay/store check can mark a previously healthy machine unavailable.
         # Leave policy, direct network access and Bird's own web tools independent.

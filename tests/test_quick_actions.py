@@ -80,13 +80,19 @@ EXPECTED = {"site": "site", "deck": "deck", "doc": "doc", "cr": "doc", "chart": 
             "weather": "weather", "mail": "mail", "search": "entity", "code": "code", "brief": "brief",
             # « Tableur »: its request waits while the file picker opens; sent without a file, an ordinary answer
             # (with the file, the workbook module's audit: tests/test_workbook_api.py)
-            "sheet": "plain", "recipe": "recipe"}  # fmt: skip
+            "sheet": "plain", "kpi": "plain", "recipe": "recipe"}  # fmt: skip
 
 
 @pytest.mark.parametrize(("lang", "key", "text"), templates())
 def test_each_template_starts_its_module(client, lang, key, text):
     assert key in EXPECTED, key
-    got = module_of(turn(client, text, lang))
+    events = turn(client, text, lang)
+    if key == "kpi":
+        # The picker may have been cancelled. Never invent a dataset, web app or deck.
+        answer = next(e for e in events if e["type"] == "answer")
+        assert not answer.get("files") and "CSV" in answer["content"]
+        assert not any(e["type"] in {"canvas", "error"} for e in events)
+    got = module_of(events)
     assert got == EXPECTED[key], f"{lang} {key}: « {text} » gave {got}"
 
 

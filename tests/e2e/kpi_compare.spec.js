@@ -1,4 +1,4 @@
-// Two freshly attached CSVs, one ordered comparison. Only the disposable demo receives files.
+// Two freshly attached tables, one ordered comparison. Only the disposable demo receives files.
 const assert = require("node:assert/strict");
 const {execFileSync} = require("node:child_process");
 const path = require("node:path");
@@ -6,9 +6,31 @@ const {chromium} = require("playwright");
 const base = (process.env.BIRD_URL || "http://127.0.0.1:9464").replace(/\/$/, "");
 const python = path.resolve(__dirname, "../../.venv/bin/python");
 const csv = (name, rows) => ({name, mimeType:"text/csv", buffer:Buffer.from("Région;Ventes (€)\n" + rows)});
-const files = [csv("janvier-ventes-toutes-regions.csv", "Nord;100\nSud;80"), csv("fevrier.csv", "Sud;120\nNord;90")];
+const tables = [csv("janvier-ventes-toutes-regions.csv", "Nord;100\nSud;80"), csv("fevrier.csv", "Sud;120\nNord;90")];
 
-async function journey(browser, mobile) {
+function workbook(index, multiple = false) {
+  const buffer = execFileSync(python, ["-IB", "-c", `
+from io import BytesIO
+from openpyxl import Workbook
+import sys
+w = Workbook()
+w.active.title = "Ventes"
+w.active.append(["Région","Ventes (€)"])
+for row in ([["Nord",100],["Sud",80]], [["Sud",120],["Nord",90]])[int(sys.argv[1])]:
+    w.active.append(row)
+if sys.argv[2] == "1":
+    ignored = w.create_sheet("Brouillon")
+    ignored.append(["Région", "Ventes (€)"])
+    ignored.append(["Sud", 99999])
+out = BytesIO()
+w.save(out)
+sys.stdout.buffer.write(out.getvalue())
+`,String(index),multiple ? "1" : "0"]);
+  return {name:tables[index].name.replace(/\.csv$/, ".xlsx"), buffer,
+    mimeType:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"};
+}
+
+async function journey(browser, mobile, pair, files) {
   const lang = mobile ? "fr" : "en", theme = mobile ? "light" : "dark";
   const page = await browser.newPage({
     viewport: mobile ? {width:320, height:710} : {width:1280, height:890},
@@ -21,7 +43,7 @@ async function journey(browser, mobile) {
   await page.addInitScript(prefs => localStorage.setItem("bird.prefs", JSON.stringify(prefs)), {lang, theme, welcomed:true});
   const press = async el => mobile ? el.tap() : el.press("Enter");
   const shot = async name => {
-    if (process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS,lang+"-"+name+".png")});
+    if (process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS,lang+"-"+pair+"-"+name+".png")});
   };
   try {
     await page.goto(base + "/#kpi");
@@ -36,7 +58,12 @@ async function journey(browser, mobile) {
       mobile ? ["Référence","Période comparée"] : ["Baseline","Comparison period"]);
     assert.equal(await prompt.count(),1);
     const comparison = await msg.inputValue();
-    assert.match(comparison, /^Compare /);
+    assert.match(comparison, mobile ? /^Compare les KPI de ces deux fichiers/ : /^Compare the KPIs of these two files/);
+    assert.equal(await page.locator(".att-in .att-card").count(),2);
+    if (pair !== "csv") {
+      assert.match(await page.locator(".att-tray").innerText(), mobile ? /Tableur/ : /Spreadsheet/);
+      assert.doesNotMatch(await page.locator(".att-tray").innerText(), /Excel/);
+    }
     await press(page.locator(".att-in .att-x").last());
     await swap.waitFor({state:"hidden"});
     assert.equal(await msg.inputValue(),starter);
@@ -52,17 +79,45 @@ async function journey(browser, mobile) {
     assert.ok(await msg.evaluate(el=>document.activeElement===el));
     await press(swap);
     assert.ok(await swap.evaluate(el=>document.activeElement===el));
-    assert.match(await page.locator(".att-in").first().innerText(), /fevrier.csv/);
+    assert.match(await page.locator(".att-in").first().innerText(), /fevrier\.(csv|xlsx)/);
     if (mobile) await press(swap);
     await page.waitForTimeout(300);
     await shot("ready");
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    if (mobile && pair === "xlsx") {
+      await page.setViewportSize({width:320,height:430});
+      await msg.focus();
+      await page.waitForTimeout(250);
+      await shot("keyboard");
+      const tray = page.locator(".att-tray");
+      assert.ok(await tray.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight));
+      // A second CSS ellipsis must not hide the suffix distinguishing the periods.
+      assert.ok(await tray.locator(".att-name").evaluateAll(ns=>ns.length===2 &&
+        ns.every(n=>n.scrollHeight<=n.clientHeight+1 && n.scrollWidth<=n.clientWidth+1 && n.textContent.endsWith(".xlsx"))));
+      for (const target of [msg,swap,page.locator("#btn-send"), ...await tray.locator(".att-period, .att-name, .att-x").all()]) {
+        const b = await target.boundingBox();
+        assert.ok(b && b.x >= 0 && b.x + b.width <= 320 && b.y >= 0 && b.y + b.height <= 430, JSON.stringify(b));
+      }
+      await page.setViewportSize({width:320,height:710});
+    }
     assert.deepEqual(sent,[]);
     await press(page.locator("#btn-send"));
     const downloads = page.locator(".file-card .card-dl");
+    if (pair.startsWith("multi")) {
+      const reply = page.locator("#conversation:not(.is-busy) .turn-bird").last();
+      await reply.waitFor();
+      assert.match(await reply.innerText(),mobile ? /Plusieurs feuilles/ : /Several sheets/);
+      assert.equal(await downloads.count(),0);
+      await shot("clarify");
+      await msg.fill(mobile ? 'Sur la feuille « Ventes ».' : 'On sheet "Ventes".');
+      await press(page.locator("#btn-send"));
+      await page.locator("#conversation:not(.is-busy) .turn-bird").nth(1).waitFor();
+      assert.deepEqual(sent[1].attachments.map(f=>[f.name,f.fresh]),sent[0].attachments.map(f=>[f.name,false]));
+      assert.doesNotMatch(await reply.innerText(), /99999/);
+    }
     await downloads.nth(1).waitFor();
     assert.equal(await downloads.count(),2);
-    assert.equal(sent.length,1);
+    assert.equal(sent.length,pair.startsWith("multi") ? 2 : 1);
     const names = files.map(f=>f.name);
     assert.deepEqual(sent[0].attachments.map(f=>f.name),mobile ? names : names.reverse());
     await shot("files");
@@ -88,7 +143,7 @@ else:
       execFileSync(python,["-IB","-c",check,await download.path(),ext,mobile ? "30" : "-30"]);
     }
     assert.deepEqual(errors,[]);
-    console.log("OK",lang,"draft preserved, swap, one chat turn, two editable exports");
+    console.log("OK",lang,pair,"draft preserved, swap,",sent.length,"turn(s), two editable exports");
   } finally {
     if (errors.length) console.error(errors);
     await shot("end");
@@ -98,6 +153,14 @@ else:
 (async () => {
   assert.ok(/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(base));
   const browser = await chromium.launch();
-  try { for (const mobile of [true,false]) await journey(browser,mobile); }
+  try {
+    const books = [workbook(0),workbook(1)];
+    for (const mobile of [true,false]) await journey(browser,mobile,"csv",tables);
+    await journey(browser,true,"xlsx",books);
+    await journey(browser,false,"mixed",[tables[0],books[1]]);
+    const multiple = [workbook(0,true),workbook(1,true)];
+    for (const mobile of [true,false]) await journey(browser,mobile,"multi",multiple);
+    await journey(browser,true,"multi-mixed",[tables[0],multiple[1]]);
+  }
   finally { await browser.close(); }
 })().catch(err=>{console.error(err);process.exitCode=1;});

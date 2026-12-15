@@ -25,6 +25,12 @@ MAX_COLS = 256
 MAX_CELLS = 600_000
 HEADER_SCAN = 64
 MAX_GROUPS = 24
+_SHEET_CHOICE = (
+    'Plusieurs feuilles sont visibles. Précisez `sur la feuille "Ventes"` pour un seul classeur ou un nom commun '
+    'ou `sur les feuilles "Janvier" et "Février"` dans l’ordre des fichiers.',
+    'Several sheets are visible. Specify `on sheet "Sales"` for one workbook or a shared name '
+    'or `on sheets "January" and "February"` in file order.',
+)
 
 _VALUE = {
     "ca",
@@ -248,14 +254,15 @@ def _select_sheet(book, names):
     return max(names, key=score)
 
 
-def _styled_number(value, fmt):
+def _styled_number(value, fmt, *, comparison=False):
     if not fmt or fmt == "General" or type(value) not in (int, float):
         return value
     if "%" in fmt or "‰" in fmt:
         return str(Decimal(str(value)) * 100) + "%"
     # Excel formats use [$€-40C] for euros and [$-409] for a locale, not dollars.
     fmt = re.sub(r"\[\$([^\]-]*)(?:-[^\]]*)?\]", r" \1 ", fmt)
-    symbols = {_currency(s) for s in _CURRENCY.findall(fmt)}
+    units = _HEADER_UNIT if comparison else _CURRENCY
+    symbols = {_currency(s) for s in units.findall(fmt)}
     if len(symbols) > 1:
         raise ValueError
     if _PER_AREA.search(fmt.replace("\\", "").replace('"', "")):
@@ -263,13 +270,14 @@ def _styled_number(value, fmt):
     return _Money(value, symbols.pop()) if symbols else value
 
 
-def _xlsx(raw, requested, tr, warnings):
+def _xlsx(raw, requested, tr, warnings, *, comparison=False):
     from openpyxl import load_workbook
 
     from birds.canvas.officemap import check_zip
     from birds.web.workbook_window import _part
 
     check_zip(raw)
+    hidden_parts = set()
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         names = archive.namelist()
         if len(names) > 1024 or len(set(names)) != len(names):
@@ -280,6 +288,11 @@ def _xlsx(raw, requested, tr, warnings):
                 raise ValueError
             if lower.endswith((".xml", ".rels")):
                 xml = _part(archive, name)  # reject entities and document type declarations
+                # Read-only worksheets do not expose filters' hidden rows or hidden columns.
+                # Check during archive validation but only reject the actual sheet being compared.
+                if comparison and re.search(rb"""\b(?:hidden|zeroHeight)\s*=\s*["'](?!0["']|false["'])""",
+                                            xml.replace(b"\0", b"")):
+                    hidden_parts.add(name)
                 if lower == "[content_types].xml" and b"macroenabled" in xml.lower():
                     raise ValueError
 
@@ -295,8 +308,15 @@ def _xlsx(raw, requested, tr, warnings):
             raise _Error(tr("Choisissez une feuille visible du classeur.", "Choose a visible worksheet."))
         if len(names) > 64:
             raise _Error(tr("Limitez le classeur à 64 feuilles.", "Use at most 64 worksheets."))
+        if comparison and not requested and len(names) > 1:
+            raise _Error(tr(*_SHEET_CHOICE))
         selected = requested or _select_sheet(book, names)
         sheet = book[selected]
+        if comparison and sheet._worksheet_path in hidden_parts:
+            raise _Error(tr(
+                "La feuille contient des lignes ou colonnes masquées. Affichez-les ou exportez les données à comparer.",
+                "Some rows or columns are hidden. Unhide them or export the data to compare.",
+            ))
         sheet.reset_dimensions()
         formulas = load(False)
         try:
@@ -323,7 +343,15 @@ def _xlsx(raw, requested, tr, warnings):
                         raise _Error(
                             tr("Corrigez les cellules en erreur dans la feuille.", "Fix worksheet cell errors.")
                         )
-                    values.append(_styled_number(cell.value, cell.number_format))
+                    # A trailing format comma scales the displayed value by 1,000. Reading
+                    # the raw cell with its display suffix would mislabel e.g. 1,000 as 1,000 k€.
+                    if (comparison and type(cell.value) in (int, float)
+                            and re.search(r"[0#?],+(?![,0#?])", cell.number_format or "")):
+                        raise _Error(tr(
+                            "Le format change l’échelle des nombres. Utilisez les montants en unités simples.",
+                            "Number formatting scales the amounts. Use unscaled amounts in both files.",
+                        ))
+                    values.append(_styled_number(cell.value, cell.number_format, comparison=comparison))
                 while values and values[-1] is None:
                     values.pop()
                 cells += len(values)

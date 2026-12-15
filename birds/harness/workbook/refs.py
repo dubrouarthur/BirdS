@@ -11,6 +11,8 @@ MAX_COL = 16_384
 _CELL = re.compile(r"^\$?([A-Za-z]{1,3})\$?(\d{1,7})$")
 _COLS = re.compile(r"^\$?([A-Za-z]{1,3})$")
 _ROWS = re.compile(r"^\$?(\d{1,7})$")
+# Innermost structured fields. A tick can escape a bracket in the column label.
+STRUCTURED_FIELD = re.compile(r"\[(@?)((?:'.|[^\[\]'])+)\]")
 
 
 class RefError(ValueError):
@@ -60,15 +62,37 @@ def quote_sheet(name: str) -> str:
     return "'" + name.replace("'", "''") + "'"
 
 
+def _unquote(sheet: str) -> str:
+    if sheet.startswith("'") and sheet.endswith("'") and len(sheet) >= 2:
+        return sheet[1:-1].replace("''", "'")
+    return sheet
+
+
+def compact_range(text: str) -> str:
+    """« Sales!$D2:Sales!D$4 » is a single range. Keep 3D, external and structured links untouched."""
+    if ":" not in text or text.count("!") < 2 or "[" in text:
+        return text
+    left, _, right = text.partition(":")
+    first, _, start = left.rpartition("!")
+    second, _, end = right.rpartition("!")
+    if not first or not second or _unquote(first).lower() != _unquote(second).lower():
+        return text
+    # Each qualified endpoint must itself be a cell. CA and TVA could be scoped names.
+    try:
+        parse_cell(start)
+        parse_cell(end)
+    except RefError:
+        return text
+    return left + ":" + end
+
+
 def split_sheet(text: str) -> tuple[str | None, str]:
     """« 'Mes ventes'!A1:B2 » → (« Mes ventes », « A1:B2 »)."""
     text = text.strip()
     if "!" not in text:
         return None, text
-    sheet, _, ref = text.rpartition("!")
-    if sheet.startswith("'") and sheet.endswith("'") and len(sheet) >= 2:
-        sheet = sheet[1:-1].replace("''", "'")
-    return sheet, ref
+    sheet, _, ref = compact_range(text).rpartition("!")
+    return _unquote(sheet), ref
 
 
 @dataclass(frozen=True)
@@ -161,5 +185,5 @@ def compress(cells: list[tuple[int, int]], sheet: str | None = None, max_parts: 
     return f"{quote_sheet(sheet)}!{text}" if sheet else text
 
 
-__all__ = ["MAX_COL", "MAX_ROW", "Area", "RefError", "cell_name", "col_index", "col_letter", "compress",
-           "parse_area", "parse_cell", "quote_sheet", "split_sheet"]  # fmt: skip
+__all__ = ["MAX_COL", "MAX_ROW", "STRUCTURED_FIELD", "Area", "RefError", "cell_name", "col_index", "col_letter",
+           "compact_range", "compress", "parse_area", "parse_cell", "quote_sheet", "split_sheet"]  # fmt: skip

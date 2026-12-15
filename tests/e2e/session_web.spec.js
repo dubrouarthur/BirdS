@@ -15,7 +15,7 @@ const html = `<!doctype html><meta name="viewport" content="width=device-width, 
 async function scenario(browser, width, height, lang, theme, capacity = "", cloud = null) {
   const page = await browser.newPage({ viewport: { width, height }, isMobile: width < 600, hasTouch: width < 600 });
   const errors = [], sent = [], settings = new Set(), models = [];
-  let reject = true, packages = true;
+  let reject = true, packages = true, chatReads = 0;
   page.setDefaultTimeout(15000);
   page.on("pageerror", (e) => errors.push(e.message));
   await page.route("**/*", async (route) => {
@@ -29,6 +29,14 @@ async function scenario(browser, width, height, lang, theme, capacity = "", clou
     }
     if (url.pathname === "/api/session/state") {
       for (const key of ["x-bird-token", "x-bird-endpoint", "x-bird-model"]) assert.ok(!(key in req.headers()));
+      const project = req.postDataJSON().project;
+      if (project === "cp_" + "d".repeat(32)) return route.fulfill({status:404, json:{}});
+      if (!project) {
+        chatReads++;
+        return route.fulfill({json:{v:1,environment:{etag:"account",id:"atelier",name:"Atelier",kind:"dedicated",
+          mode:"online",place:lang === "fr" ? "Ordinateur isolé réservé à votre compte" : "Isolated computer reserved for your account",
+          state:"ready",tools:["browser"],network:{level:"none",declared:"none"}}}});
+      }
       const web = req.postDataJSON().project === id ? { mode: "ask", hosts: [], max_hosts: 8 } : null;
       const { model } = req.postDataJSON();
       models.push(model);
@@ -104,7 +112,7 @@ async function scenario(browser, width, height, lang, theme, capacity = "", clou
     await page.close();
     return console.log("OK private workshop", width, lang);
   }
-  assert.match(await block.innerText(), lang === "fr" ? /Atelier · En ligne/ : /Atelier · Online/);
+  assert.match(await block.innerText(), lang === "fr" ? /Machine privée prête/ : /Private computer ready/);
   const reason = { cap: /compte atteinte \(2\).*agent classique a pris le relais/, fleet: /All Workshops were busy.*classic agent took over/ };
   assert.match(await block.innerText(), reason[capacity] || (lang === "fr" ? /Agent classique avec confirmation/ : /Workshop agent/));
   assert.ok(await block.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
@@ -124,7 +132,7 @@ async function scenario(browser, width, height, lang, theme, capacity = "", clou
   });
   await block.getByText(/modèle sélectionné|selected model/).waitFor();
   assert.equal(models.at(-1), "ext-test");
-  assert.doesNotMatch(await block.innerText(), /Atelier · (En ligne|Online)|npm|ext-test|Factory/);
+  assert.doesNotMatch(await block.innerText(), /Machine privée prête|Private computer ready|npm|ext-test|Factory/);
   assert.ok(await btn.isVisible());
   const automatic = page.waitForResponse(r => r.url().endsWith("/api/session/state") &&
     r.request().postDataJSON().model === "bird-35b-factory");
@@ -142,7 +150,7 @@ async function scenario(browser, width, height, lang, theme, capacity = "", clou
     state.health.models[0].id = "bird-35b";
     savePrefs();
   });
-  await block.getByText(/Atelier · (En ligne|Online)/).waitFor();
+  await block.getByText(/Machine privée prête|Private computer ready/).waitFor();
   assert.equal(models.at(-1), "bird-35b");
   // The chosen repository owns the setting, even with an older canvas and a collapsed Environment section.
   await block.locator("h3 button").click();
@@ -255,6 +263,27 @@ async function scenario(browser, width, height, lang, theme, capacity = "", clou
   await submit.click();
   await dialog.waitFor({state:"hidden"});
   assert.deepEqual(sent[6], {project:noWeb, packages:true});
+  // Losing the project must not borrow the account machine. A restored standalone
+  // page check, on the other hand, may already have an attested private VM.
+  await page.evaluate(async () => {
+    const { state } = await import("/static/core.js");
+    state.conv = {id:"c4", turns:[], repo:{id:"cp_"+"d".repeat(32), name:"Absent"}};
+    document.dispatchEvent(new CustomEvent("bird:turn"));
+  });
+  await page.locator(".sp-status [data-key=env-retry]").waitFor({timeout:4000});
+  assert.equal(chatReads,0);
+  assert.equal(await block.count(),0);
+  await page.evaluate(async () => {
+    const { state } = await import("/static/core.js");
+    state.conv = {id:"c5", turns:[{id:"t",role:"assistant",status:"running",
+      steps:[{tool:"check_page",status:"running"}]}]};
+    document.dispatchEvent(new CustomEvent("bird:turn"));
+  });
+  await block.getByText(lang === "fr" ? "Machine privée prête" : "Private computer ready").waitFor();
+  assert.ok(chatReads > 0);
+  assert.equal(await btn.count(),0);
+  assert.doesNotMatch(await block.innerText(), /partagé|shared|Absent/i);
+  await shot("account");
   assert.deepEqual(errors, []);
   await page.close();
   console.log("OK", width, lang, theme);
