@@ -27,7 +27,7 @@ SUITES = (
     "chat_pptx_preview", "kpi", "kpi_trend", "kpi_compare", "native_covers",
     "native_find", "native_layers", "native_themes", "native_arrange", "workbook_entry", "code_refresh", "atelier_game_touch", "canvas_three_zip",
     "chat_slice_resume", "chat_plan", "chat_duplicate_files", "chat_entity_cards", "consumption", "monthly_badge", "upgrade",
-    "admin_access", "admin_model_controls", "cloud_pricing", "admin_accounts",
+    "admin_access", "admin_model_controls", "cloud_pricing", "admin_accounts", "sso",
     "admin_subscriptions", "admin_quality", "admin_overview", "cloud_center", "account_history_tabs",
     "atelier_resume", "atelier_completion", "repo_manager", "chat_compaction",
     "factory_notice", "admin_factory", "admin_model_profiles", "admin_image_name", "admin_cloud_pricing", "admin_plan_models",

@@ -21,8 +21,11 @@ ce ne sont que des navigations de premier niveau).
    (`POST /auth/v1/token?grant_type=pkce` avec `auth_code` + `code_verifier`, clé publishable), puis ouvre **la même
    session `bird_s`** que le code par e-mail (profil `bird_member`, palier, quotas par personne), efface le cookie
    d'état et renvoie vers la page d'origine avec `?signin=ok`. La page lit ce paramètre une fois, l'efface de
-   l'adresse, souhaite la bienvenue et envoie le message resté dans la zone de saisie (gardé le temps du trajet dans
-   `sessionStorage`, cet onglet seulement).
+   l'adresse, souhaite la bienvenue et reprend la question en attente après confirmation du compte.
+   Sur le service hébergé, seul un identifiant aléatoire du trajet reste dans `sessionStorage`.
+   Le texte non envoyé passe par un cookie HttpOnly chiffré AES-GCM de dix minutes, limité au chemin
+   `/api/auth/sso/draft`, lié à cet identifiant et effacé à la récupération. Aucun historique, fichier
+   ou autre onglet ne lui est joint. Une annulation restaure le texte sans l’envoyer.
 
 Sécurité :
 

@@ -47,15 +47,15 @@ const flow = { step: "email", email: "", code: "", sentAt: 0, busy: false, error
 let panelView = "main"; // "main" | "delete"
 let resumeOffice; // signing in from the add-in must never send a draft
 let tick = 0;
-let back = null; // the way back from Google / Microsoft (« ?signin=… »), settled once /api/auth/me has answered
+let back = null; // provider return, settled after /api/auth/me
 let ssoError = ""; // a calm sentence under the provider buttons
-const DRAFT = "bird.signin.draft"; // this tab only
+let departing = false;
 
 const online = () => !!state.health?.accounts && activeMode() === "server";
 const signedIn = () => online() && !!acc.account;
 const ways = () => signInWays(state.health);
 
-/** The address signed in on this page, or null: what « Clés API » keys its kept answer on (api-keys.js). */
+/** Signed-in address for this page. */
 export const accountEmail = () => (signedIn() ? acc.account.email : null);
 
 /** « camille.dupont<wbr>@example.org »: a narrow line breaks before « @ », never inside the domain. */
@@ -69,48 +69,25 @@ export function initAccount(next) {
   hooks = next || {};
   setQuotaExtras({ member: signedIn, render, line, nudge, upgradeButton });
   back = signInReturn(location.search, location.pathname, location.hash);
-  if (back) history.replaceState(history.state, "", back.url); // a reload never replays the message
-}
-
-function keepDraft() {
-  if (accountHistory) return;
-  try {
-    const text = hooks.typed?.() || "";
-    if (text) sessionStorage.setItem(DRAFT, text);
-    else sessionStorage.removeItem(DRAFT);
-  } catch {
-    /* storage refused: the message stays in the box only */
+  if (back) {
+    history.replaceState(history.state, "", back.url); // a reload never replays the message
+    const trip = back;
+    $("composer-input")?.addEventListener("input", () => { trip.edited = true; }, { once:true });
   }
 }
 
-function takeDraft() {
-  if (accountHistory) return "";
-  try {
-    const text = sessionStorage.getItem(DRAFT) || "";
-    sessionStorage.removeItem(DRAFT);
-    return text;
-  } catch {
-    return "";
-  }
-}
-
-/** Back from the provider. */
-function settleReturn() {
-  const was = back;
+async function settleReturn(workspace) {
+  const was = back, owner = accountEmail(), chat = state.conv;
   back = null;
-  const draft = takeDraft();
-  const box = $("composer-input");
-  if (draft && box && !box.value.trim()) {
-    box.value = draft;
-    box.dispatchEvent(new Event("input", { bubbles: true }));
+  try {
+    const [sso] = await Promise.all([import("./account-sso.js"), workspace]);
+    if (invalid || owner !== accountEmail()) return;
+    if (was.outcome === "ok" && owner) notifyTabs("in");
+    await sso.restore(was, hooks, chat, owner, () => !invalid && owner === accountEmail());
+  } catch {
+    toast(t("account.sso.err.read"), "error");
   }
-  if (was.url === "/?office=1") return;
-  if (was.outcome === "ok" && acc.account) {
-    hooks.refresh?.(); // what the server offers this person now (Bird local's closed beta…)
-    toast(t(draft ? "account.welcome.sent" : "account.welcome"), "ok");
-    if (draft) hooks.send?.();
-    return;
-  }
+  if (invalid || owner !== accountEmail() || was.url === "/?office=1" || (was.outcome === "ok" && owner)) return;
   ssoError = signInError(was.outcome === "ok" ? "down" : was.outcome);
   const wall = $("account-wall");
   if (wall && !wall.hidden) paintForms();
@@ -159,6 +136,7 @@ function expire() {
   document.documentElement.hidden = true;
   hooks.afterSignOut?.(true);
   clearHistory();
+  try { sessionStorage.removeItem("bird.signin.tab"); } catch {}
   location.replace(location.pathname);
 }
 function changed(kind) {
@@ -177,6 +155,7 @@ if (accountHistory) {
   });
   window.addEventListener("pageshow", e => {
     if (e.persisted && acc.account) location.reload();
+    else if (e.persisted && departing) { departing = false; paintForms(); }
   });
   window.addEventListener("focus", () => { if (acc.account && !loading && !invalid) loadAccount(true); });
 }
@@ -198,7 +177,7 @@ export function loadAccount(force = false) {
   const request = call("/api/auth/me").then(({ ok, data }) => {
     if (loading !== request) return; // a newer refresh, sign-in or sign-out wins
     loading = null;
-    if (!ok) return;
+    if (!ok) return back && settleReturn();
     const wasMember = !!acc.account;
     const next = accountState(data);
     if (accountHistory && wasMember && next.account?.email !== acc.account.email) return expire();
@@ -211,8 +190,8 @@ export function loadAccount(force = false) {
       refreshQuota();
     } else renderQuota();
     if ($("account-panel")?.open) paintPanel();
-    if (back) settleReturn();
     const workspace = hooks.onAccount?.(acc.account, data?.workspace || null);
+    if (back) return settleReturn(workspace);
     if (force) return workspace;
   });
   loading = request;
@@ -375,8 +354,7 @@ function form(where) {
   ); // prettier-ignore
 }
 
-/** « Continuer avec Google » / « … Microsoft »: links to Bird's own server, which sends the person on to the
- *  provider (a top-level navigation: the page itself never talks to Supabase). */
+/** Bird handles provider redirects and keeps at most one draft for this tab. */
 function ssoButtons(where, providers) {
   const here = `${location.pathname}${location.search}`;
   const list = h(
@@ -393,13 +371,25 @@ function ssoButtons(where, providers) {
         href: ssoHref(p, where === "panel" && resumeOffice ? "/?office=1" : here),
         "data-provider": p,
         "aria-describedby": ssoError ? `acct-sso-err-${where}` : null,
-        onclick: (e) => {
-          if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; // a new tab: nothing to keep
-          keepDraft();
+        onclick: async e => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+          e.preventDefault();
+          if (departing) return;
+          departing = true;
           ssoError = "";
-          const a = e.currentTarget;
-          a.setAttribute("aria-busy", "true");
-          a.querySelector(".acct-sso-label").textContent = t("account.sso.going");
+          const link = e.currentTarget, chat = state.conv, office = !!resumeOffice;
+          const text = office ? "" : hooks.typed?.() || "";
+          link.setAttribute("aria-busy", "true");
+          label.textContent = t("account.sso.going");
+          try {
+            const sso = await import("./account-sso.js");
+            ssoError = await sso.leave(link, text, () => !invalid && !acc.account && chat === state.conv &&
+              (office || text === (hooks.typed?.() || "")));
+          } catch { ssoError = "account.sso.err.save"; }
+          if (ssoError) {
+            departing = false;
+            paintForms();
+          }
         },
       }, glyph, label); // prettier-ignore
     }),

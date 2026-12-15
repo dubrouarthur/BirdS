@@ -1381,6 +1381,10 @@ def create_app(
     # first: with the emailed code off, its 404 for /api/auth/start and /verify takes precedence
     sso = app.state.sso = sso_mod.from_settings(s, accounts)
     sso_mod.register(app, sso, client_ip=client_ip, api_error=ApiError)
+    if sso.enabled:
+        from . import sso_draft
+
+        sso_draft.register(app, sso, client_ip=client_ip, api_error=ApiError, same_origin=same_origin)
     accounts_mod.register(app, accounts, same_origin=same_origin, client_ip=client_ip, api_error=ApiError,
                           usage_of=lambda request, member: quota_public(request, member))  # fmt: skip
     # Bird local in closed beta (birds/web/local_beta.py): the install scripts, the tickets, the relay's tokens

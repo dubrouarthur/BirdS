@@ -92,6 +92,8 @@ On peut alors renvoyer le même lot sans doublon. Voir le [fonctionnement du Stu
   l’identifiant courant et `bird.sync` (propriétaire, révisions et file d’envoi). `keep.js` fait de même
   pour les pièces jointes de la conversation. Ceci s’applique aussi avant connexion, en cas de panne
   et après un refus. Les fichiers de projet ont un stockage distinct dans IndexedDB.
+- Pendant la redirection vers le fournisseur de connexion, la seule question en attente peut
+  transiter sous forme chiffrée pendant dix minutes. Voir [le retour de connexion](SSO.md).
 - Les anciennes copies sur disque ne servent pas à reconstruire cet historique. `retireCache`
   ne retire que les copies du compte connecté dont la révision et la date correspondent au serveur,
   sans brouillon ni envoi en attente. Une ancienne copie non confirmée peut donc rester sur l’appareil.

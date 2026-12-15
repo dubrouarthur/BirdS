@@ -41,8 +41,8 @@ const CONFIGS = [
 ].filter((c) => !ONLY || c.name === ONLY);
 
 const TEXT = {
-  fr: { google: "Continuer avec Google", ms: "Continuer avec Microsoft", or: "ou avec votre adresse e-mail", welcome: "Bienvenue ! Votre message est parti.", cancelled: "Connexion annulée", unverified: "pas confirmé votre adresse", fine: "ne voit jamais votre mot de passe", via: "Connecté avec Google" },
-  en: { google: "Continue with Google", ms: "Continue with Microsoft", or: "or with your email address", welcome: "Welcome! Your message is on its way.", cancelled: "Sign-in cancelled", unverified: "not confirmed your email address", fine: "never sees your password", via: "Signed in with Google" },
+  fr: { google: "Continuer avec Google", ms: "Continuer avec Microsoft", or: "ou avec votre adresse e-mail", welcome: "Bienvenue ! Votre message est parti.", cancelled: "Connexion annulée", unverified: "pas confirmé votre adresse", fine: "votre nom et votre e-mail à Bird, jamais votre mot de passe", via: "Connecté avec Google" },
+  en: { google: "Continue with Google", ms: "Continue with Microsoft", or: "or with your email address", welcome: "Welcome! Your message is on its way.", cancelled: "Sign-in cancelled", unverified: "not confirmed your email address", fine: "your name and email with Bird, never your password", via: "Signed in with Google" },
 };
 
 let failures = 0;
@@ -76,11 +76,17 @@ async function open(browser, cfg, port, consent = "accept") {
   // nothing may leave for Supabase or a provider from the browser: a request there is a failure of the test itself
   await context.route(`${SUPABASE}/**`, (route) => route.abort());
   const page = await context.newPage();
-  const seen = { chats: 0, errors: [], third: [], nav: [] };
+  const seen = { chats: 0, errors: [], third: [], nav: [], drafts: [], turns: [] };
+  // Even a regression in the event listener cannot follow a provider redirect.
+  await page.route(u => /^\/api\/auth\/sso\/(google|azure)$/.test(u.pathname), route => route.abort());
   page.on("console", (m) => m.type() === "error" && !/status of (4\d\d)/.test(m.text()) && seen.errors.push(m.text()));
   page.on("pageerror", (e) => seen.errors.push(String(e)));
   page.on("request", (r) => {
-    if (r.url().includes("/api/chat")) seen.chats += 1;
+    if (r.url() === URL + "api/chat" && r.method() === "POST") {
+      seen.chats += 1;
+      seen.turns.push(r.postDataJSON().messages);
+    }
+    if (r.url().startsWith(URL + "api/auth/sso/draft")) seen.drafts.push(r.postDataJSON());
     if (r.isNavigationRequest()) seen.nav.push(r.url());
     else if (!r.url().startsWith(URL) && !/^(data|blob):/.test(r.url()) && !r.url().startsWith("http://127.0.0.1:8765")) seen.third.push(r.url());
   });
@@ -94,11 +100,17 @@ async function open(browser, cfg, port, consent = "accept") {
 
 /** The click on « Continuer avec … »: its own checks, with the navigation held back (the element's handler runs). */
 async function clickHeld(s, id) {
-  await s.page.evaluate(() => document.addEventListener("click", (e) => e.target.closest?.(".acct-sso-btn") && e.preventDefault(), { capture: true, once: true }));
+  await s.page.evaluate(() => document.addEventListener("bird:sso-ready", e => {
+    e.preventDefault();
+    window.held = true;
+  }, { once: true }));
   await s.page.click(`#${id}`);
+  await s.page.waitForFunction(() => window.held === true, null, { timeout: 10000 });
   return s.page.evaluate((x) => {
     const a = document.getElementById(x);
-    return { busy: a.getAttribute("aria-busy"), label: a.querySelector(".acct-sso-label").textContent, href: a.getAttribute("href"), draft: sessionStorage.getItem("bird.signin.draft") };
+    return { busy: a.getAttribute("aria-busy"), label: a.querySelector(".acct-sso-label").textContent,
+      href: a.getAttribute("href"), tab: sessionStorage.getItem("bird.signin.tab"),
+      store: JSON.stringify([localStorage, sessionStorage]) };
   }, id);
 }
 
@@ -188,7 +200,17 @@ async function ssoOnly(browser, cfg) {
   const before = seen.chats;
   const held = await clickHeld(s, "acct-sso-google-wall");
   check(held.busy === "true" && held.label !== T.google, `the click: aria-busy and « ${held.label} »`);
-  check(held.draft === "Mon message gardé", "the message in the box is kept for the way back (this tab only)");
+  check(!held.store.includes("Mon message gardé") && !held.store.includes("Message 1") &&
+    /^[a-f0-9-]{36}$/.test(held.tab) && !held.href.includes(held.tab), "only a tab nonce in browser storage, nothing in the URL");
+  const keep = seen.drafts[0];
+  check(seen.drafts.length === 1 && keep.tab === held.tab && keep.text === "Mon message gardé" &&
+    Object.keys(keep).length === 2, "only the unsent draft and its nonce went to Bird");
+  const cookie = (await s.context.cookies()).find(c => c.name.startsWith("bird_pending_"));
+  check(cookie?.httpOnly && cookie.path === "/api/auth/sso/draft" && cookie.sameSite === "Strict",
+    "the draft is in an isolated HttpOnly cookie");
+  const saved = page.waitForResponse(r => r.ok() && r.request().method() === "PUT" &&
+    r.url().includes("/api/workspace/convs/") && r.request().postDataJSON().conv?.turns?.at(-1)?.status === "done",
+    { timeout: 25000 });
   const hop = await trip(s, held.href, "Camille Dupont");
   check(hop.status === 302 && hop.location === `${SUPABASE}/auth/v1/authorize` && hop.provider === "google", `Bird's server sends the person to Supabase (${hop.status} ${hop.location})`);
   await page.waitForURL((u) => u.searchParams.get("signin") === null && u.pathname === "/", { timeout: 15000 });
@@ -204,7 +226,16 @@ async function ssoOnly(browser, cfg) {
   check(!page.url().includes("signin="), `« ?signin=ok » removed from the address (${page.url()})`);
   const me = await page.evaluate(() => fetch("/api/auth/me").then((r) => r.json()));
   check(me.account?.email === `${name}@example.org`, "signed in as the provider's address");
-  check(seen.chats === before + 1, "the kept message went at once");
+  check(seen.chats === before + 1 && seen.turns.at(-1)?.filter(m => m.role === "user").length === 1 &&
+    seen.turns.at(-1)?.at(-1)?.content === "Mon message gardé", "only the kept question was sent after login");
+  check(seen.drafts.length === 2 && seen.drafts[1].tab === held.tab && Object.keys(seen.drafts[1]).length === 1 &&
+    !(await s.context.cookies()).some(c => c.name.startsWith("bird_pending_")), "one take consumed the same nonce and cookie");
+  const persisted = await page.request.get((await saved).url(), { headers: { Origin: s.URL.slice(0, -1) } });
+  const conversation = (await persisted.json()).conv;
+  check(conversation?.turns?.length === 2 && conversation.turns[0].content === "Mon message gardé" &&
+    !JSON.stringify(conversation).includes("Message 1"), "saved to the account without guest turns");
+  check(await page.evaluate(() => !sessionStorage.getItem("bird.signin.tab") &&
+    !JSON.stringify([localStorage,sessionStorage]).includes("Mon message gardé")), "no nonce or chat left in Web Storage");
   check(toasts.includes(T.welcome), `« ${T.welcome} »`);
   check(me.account?.name === "Camille Dupont" && me.account?.provider === "google", "the provider's name and the provider are kept");
   await shot(page, `sso-signed-in-${name}.png`);
@@ -219,6 +250,9 @@ async function ssoOnly(browser, cfg) {
   check(await noScroll(page), "no horizontal scroll with the signed-in panel");
   await page.evaluate(() => document.activeElement.blur());
   await shot(page, `sso-panel-member-${name}.png`);
+  await page.reload();
+  await page.waitForSelector("body.ready");
+  check(seen.chats === before + 1 && seen.drafts.length === 2, "reload does not take or send the draft again");
   check(seen.errors.length === 0, `no script or CSP error ${seen.errors.join(" | ")}`);
   check(seen.third.length === 0, `no fetch to a third party ${seen.third.join(" ")}`);
   await s.context.close();
@@ -227,8 +261,11 @@ async function ssoOnly(browser, cfg) {
 async function cancelled(browser, cfg) {
   const s = await open(browser, cfg, PORT, "cancel");
   const { page, T, name } = s;
+  await page.fill("#composer-input", "Question conservée");
   await openPanel(s);
   await trip(s, (await clickHeld(s, "acct-sso-azure-panel")).href);
+  await page.waitForFunction(() => document.querySelector("#composer-input")?.value === "Question conservée");
+  check(s.seen.chats === 0, "an unsuccessful sign-in restores the draft without sending it");
   await page.waitForURL((u) => u.pathname === "/" && !u.search.includes("signin"), { timeout: 15000 });
   await page.waitForSelector("#account-panel[open]", { timeout: 10000 });
   await sleep(300);
@@ -244,8 +281,11 @@ async function cancelled(browser, cfg) {
 async function unverified(browser, cfg) {
   const s = await open(browser, cfg, PORT, "unverified");
   const { page, T, name } = s;
+  await page.fill("#composer-input", "Question conservée");
   await openPanel(s);
   await trip(s, (await clickHeld(s, "acct-sso-azure-panel")).href);
+  await page.waitForFunction(() => document.querySelector("#composer-input")?.value === "Question conservée");
+  check(s.seen.chats === 0, "an unsuccessful sign-in restores the draft without sending it");
   await page.waitForURL((u) => u.pathname === "/" && !u.search.includes("signin"), { timeout: 15000 });
   await page.waitForSelector("#account-panel[open]", { timeout: 10000 });
   await sleep(300);
@@ -271,15 +311,52 @@ async function both(browser, cfg) {
   await s.context.close();
 }
 
+async function failuresAndEdits(browser, cfg) {
+  const s = await open(browser, cfg, PORT);
+  const { page, seen } = s;
+  const button = "#acct-sso-google-panel";
+  const oversized = require("node:crypto").randomBytes(4100).toString("hex");
+  await page.fill("#composer-input", oversized);
+  await openPanel(s);
+  const rejected = page.waitForResponse(r => r.url().endsWith("/api/auth/sso/draft"));
+  await page.click(button);
+  check((await rejected).status() === 413, "a real oversized draft is refused without truncation");
+  await page.locator("#acct-sso-err-panel").filter({hasText:/trop long|too long/}).waitFor();
+  check(await page.inputValue("#composer-input") === oversized && page.url() === s.URL, "oversize keeps the editor and draft intact");
+
+  await page.keyboard.press("Escape");
+  await page.fill("#composer-input", "Question précédente");
+  await openPanel(s);
+  await page.route("**/api/auth/sso/draft", route => route.abort(), {times:1});
+  await page.click(button);
+  await page.locator("#acct-sso-err-panel").filter({hasText:/conservé ici|still here/}).waitFor();
+  check(await page.inputValue("#composer-input") === "Question précédente" && page.url() === s.URL, "failed transfer stays on the page");
+
+  const held = await clickHeld(s, "acct-sso-google-panel");
+  let release;
+  const pause = new Promise(resolve => { release = resolve; });
+  await page.route("**/api/auth/sso/draft/take", async route => { await pause; await route.continue(); }, {times:1});
+  const taking = page.waitForRequest(r => r.url().endsWith("/api/auth/sso/draft/take"));
+  await trip(s, held.href);
+  await taking;
+  await page.fill("#composer-input", "Nouvelle saisie");
+  release();
+  await page.locator(".toast").filter({hasText:/saisie a changé|draft changed/}).waitFor();
+  check(await page.inputValue("#composer-input") === "Nouvelle saisie" && seen.chats === 0,
+    "editing during a slow return never replaces the new text or sends either draft");
+  await s.context.close();
+}
+
 (async () => {
   const servers = [];
   for (const [port, extra] of [[PORT, []], [PORT_BOTH, ["--email", "on"]]]) {
     if (await up(port)) continue;
-    servers.push(spawn(PY, [path.join(ROOT, "tests", "fixtures", "account_server.py"), "--port", String(port), "--messages", "1", "--sso", "google,azure", ...extra], { cwd: ROOT, stdio: "inherit" }));
+    servers.push(spawn(PY, [path.join(ROOT, "tests", "fixtures", "account_server.py"), "--port", String(port), "--messages", "1", "--account-history", "--sso", "google,azure", ...extra], { cwd: ROOT, stdio: "inherit" }));
     for (let i = 0; i < 80 && !(await up(port)); i++) await sleep(150);
   }
   const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
   try {
+    if (CONFIGS.length) await failuresAndEdits(browser, CONFIGS[0]);
     for (const cfg of CONFIGS) {
       await ssoOnly(browser, cfg);
       await cancelled(browser, cfg);
