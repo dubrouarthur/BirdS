@@ -730,7 +730,64 @@ def _exact_count(text: str, revision: bool = False) -> int | None:
     return _quantity(m)
 
 
+_YEAR = re.compile(r"(?<!\d)(?:19|20)\d{2}(?!\d)")
+_QUARTER_LABEL = re.compile(r"\b[qt]\s?([1-4])\b", re.I)
+_REPORTING_YEAR = re.compile(
+    r"(?:^|\bfy\s*|\b(?:[qt]\s?[1-4]|exercice|ann[ée]e|year|ventes?|sales|objectifs?|targets?|"
+    r"r[ée]sultats?|results?|bilan|trajectoire|trimestre|quarter|en|pour|in|for)\s+)"
+    r"((?:19|20)\d{2})(?=$|\s*[:·—–]|\s+(?:sur|du|de|au|et|and|on|to|for)\b|[.,](?!\d))", re.I)
+
+
+def _undated_series(text: str) -> bool:
+    """Only quarterly business figures supplied directly in a brief. No forecast or illustrative data."""
+    if _YEAR.search(text) or not re.search(
+        r"\b(?:ventes?|sales|revenues?|ca|chiffre d.affaires|objectifs?|targets?|budgets?|profits?)\b", text, re.I
+    ) or re.search(r"\b(?:ficti\w+|exemples?|examples?|hypoth\w+|invent\w*|imagina\w+|sc[ée]narios?|"
+                  r"forecast\w*|projection\w*|pr[ée]vision\w*|simul\w*|tradui\w*|translat\w*)\b", text, re.I):
+        return False
+    return (len(set(_QUARTER_LABEL.findall(text))) >= 2
+            and len(re.findall(r"(?<!\w)\d+(?:[.,]\d+)?", _QUARTER_LABEL.sub(" ", text))) >= 2)
+
+
+def reporting_year_issue(ctx, manifest: dict) -> str:
+    """Find ungrounded calendar labels, not raw numeric cells, source dates or notes."""
+    request = str(getattr(ctx, "request", "") or "")
+    if not _undated_series(request) or _translating_deck(request, bool(getattr(ctx, "attached", False))):
+        return ""
+    if _YEAR.search(str(getattr(ctx, "said", ""))) or any(
+        _YEAR.search(text) for _, text in getattr(ctx, "fetched", ()) or ()
+    ):
+        return ""
+    years = {}
+    for i, slide in enumerate(manifest.get("slides") or [], 1):
+        if slide.get("layout") == "sources":
+            continue
+        labels = [slide.get("title")]
+        labels.extend(b.get("text") for b in slide.get("boxes") or []
+                      if b.get("role") in {"kicker", "subtitle", "item", "label", "message", "takeaway", "call",
+                                           "column-title"})
+        for label in labels:
+            for year in _REPORTING_YEAR.findall(str(label or "").strip()):
+                years.setdefault(year, set()).add(i)
+    if not years:
+        return ""
+    places = [f"{year} (slide{'s' if len(pages) > 1 else ''} {', '.join(map(str, sorted(pages)))})"
+              for year, pages in years.items()]
+    return ("Undated quarterly data: no evidence for " + ", ".join(places[:5]) +
+            ". Remove only unsupported calendar labels. Keep quarter names, values and units. "
+            "Refer to the next period without guessing its year.")
+
+
 def draft_hint(request: str) -> str:
+    hint = _composition_hint(request)
+    if _undated_series(request):
+        hint += ("\n(These quarterly figures are undated. Keep quarter names as supplied. "
+                 "Unless the sources give a year, omit it even on the cover and call the next period "
+                 "'the following year' in the requested language.)")
+    return hint
+
+
+def _composition_hint(request: str) -> str:
     """Budget the slides before the first tool call. Never carry excerpts of the input into this hint."""
     text = " ".join(request.lower().split())
     if (re.match(r"(?:merci de |please )?(?:r[ée]utilise[rz]?|reprends?|reuse)\b", text)

@@ -395,15 +395,24 @@ def _resolve_links(entry: str, refs):
 
 def _missing_web(doc) -> list[str]:
     """A missing style or script may only raise a console warning in the offline frame."""
+    return page_assets(doc)[0]
+
+
+def page_assets(doc) -> tuple[list[str], set[str], bool]:
+    """Check the entry shown in the preview, even if another HTML file was written first."""
     from birds.canvas import webfiles
 
     files = codefiles.files_of(doc)
-    entry = next((f for f in files if f["lang"] == "html"), None)
-    if not entry:
-        return []
-    present = {f["name"] for f in files if f["text"].strip()}
-    refs = _resolve_links(entry["name"], webfiles.local_assets(entry["text"]))
-    return list(dict.fromkeys(p for p in refs if p not in present))[:8]
+    supplied = webfiles.supplied_files(files)
+    if not files:
+        return [], supplied, False
+    entry = files[codefiles.entry_index(files)]
+    if entry["lang"] != "html":
+        return [], supplied, False
+    links, scripted = webfiles.page_sources(entry["text"])
+    refs = _resolve_links(entry["name"], links)
+    missing = list(dict.fromkeys(p for p in refs if p not in supplied))[:8]
+    return missing, supplied, scripted
 
 
 def page_doc(files: dict[str, str], title: str = "", lang: str = "fr") -> dict | None:

@@ -2176,7 +2176,7 @@ class Agent:
         result = code.parse_files(text)
         if not result or result["open"]:
             return False
-        names = {f["name"] for f in result["files"] if f["text"].strip()}
+        names = webfiles.supplied_files(result["files"])
         return all(path.rsplit("/", 1)[-1] in names for f in result["files"] if f["lang"] == "html"
                    for path in webfiles.local_assets(f["text"]))
 
@@ -3832,6 +3832,21 @@ class Agent:
             messages[-1]["content"] += turnchecks.VERIFY_NOTE["en" if run.lang == "en" else "fr"]
         self._plan_event(tplan, run, ctx, "", offered_names=self._offered(withdrawn))
 
+        # A model's own checklist can omit a whole file. Check only unambiguous creation lists,
+        # after at least one requested file actually arrives. A later instruction cancels this check.
+        expected = ()
+        if af and not correcting and not run.privacy and not run.flagged and getattr(cfg, "canvas_sink", None) is None:
+            expected = deliveries.requested_formats(ctx.request)
+            if resume is not None:
+                expected = tuple(k for k in expected if k in st.get("expected_formats", ()))
+        completing = bool(expected and resume is not None and st.get("completing_files"))
+
+        available_writers = (self._offered(withdrawn) | {t["function"]["name"] for t in self._meta}) - routed
+
+        def remaining_writers():
+            gaps = deliveries.Batch(run.steps).evidence(ctx.files, expected).omitted
+            return set(deliveries.missing_writers(gaps, agentfirst.native_writers(ctx), available_writers))
+
         steer_box = getattr(self, "_steer_box", None) if af else None  # « Envoyer maintenant à l'agent »
         context_retries = 0
         # A checkpoint keeps the text but never the pixels. Track actual visual
@@ -3856,6 +3871,7 @@ class Agent:
                     # the person's messages sent while Bird works, read between two steps as their own words
                     # (Kimi CLI's steer); the work goes on with them
                     for said in agentfirst.steered(steer_box, getattr(self, "_steer_emit", None)):
+                        expected, completing = (), False
                         edit_focus = False
                         review_focus = ""
                         if picture_task and agentfirst.illustration_route("document " + said) == "reuse":
@@ -3902,6 +3918,9 @@ class Agent:
                                     direct = [t for t in offered if t["function"]["name"] in focus]
                                     if {t["function"]["name"] for t in direct} == focus:
                                         offered = direct
+                                if completing:
+                                    focus = remaining_writers() | ({"todo_write"} if ctx.todos else set())
+                                    offered = [t for t in offered if t["function"]["name"] in focus]
                         # Faucon and above: the reasoning opens on a method the model continues (reflexion.SCAFFOLD)
                         # (Config.scaffold, per model: off, the model reasons in its own way)
                         opener = reflex.scaffold(lvl, run.lang, "redo" if redo else "after" if run.steps else "first") \
@@ -4210,7 +4229,22 @@ class Agent:
                     # The model decides whether to repair a partial delivery. Never replay a successful
                     # action or enlarge the action or generation budget to correct a contradictory verdict.
                     batch = deliveries.Batch(run.steps)
-                    evidence = batch.evidence(ctx.files)
+                    evidence = batch.evidence(ctx.files, expected)
+                    if (evidence.omitted and run.stop_reason == "answer" and not completing and not make_retried
+                            and not run.flagged and not evidence.failed and not content.rstrip().endswith("?")
+                            and not any(s.decision.startswith("denied") for s in run.steps)
+                            and side_effects < cfg.max_side_effects and gen + 2 < cfg.max_steps + spare
+                            and time.monotonic() < deadline - 25 and (writers := remaining_writers() - withdrawn)):
+                        completing = True
+                        run.notes.append("delivery:missing:" + ",".join(sorted(writers)))
+                        ctx.deferred = (getattr(ctx, "deferred", None) or set()) - writers
+                        if stream is not None and stream.streamed and hooks.on_reset:
+                            self._reset("check")
+                        messages.append({"role": "assistant", "content": parsed["content"],
+                                         "reasoning_content": parsed["reasoning"]})
+                        messages.append({"role": "tool", "content": deliveries.completion_note(sorted(writers))})
+                        gen += 1
+                        continue
                     partial_batch = bool(evidence.total and evidence.failed)
                     if (partial_batch and run.stop_reason == "answer" and not canvas and not correcting
                             and not run.privacy and not batch.denied and not make_retried
@@ -4225,7 +4259,7 @@ class Agent:
                         messages.append({"role": "tool", "content": evidence.reminder()})
                         gen += 1
                         continue
-                    if (af and run.stop_reason == "answer" and not partial_batch and af_rounds < agentfirst.GIVEUP_ROUNDS
+                    if (af and run.stop_reason == "answer" and not completing and not partial_batch and af_rounds < agentfirst.GIVEUP_ROUNDS
                             and not run.privacy and not correcting and not canvas
                             and not turnchecks.small_talk(ctx.request, history)
                             and agentfirst.should_send_back(content, ctx.request, run.steps)
@@ -4977,6 +5011,11 @@ class Agent:
                                          n=cfg.max_calls_per_step, name=c["name"])})  # fmt: skip
                     continue
                 skip = "" if auto_calls else self._needless(c, ctx, run)
+                if (completing and not forced and c["name"] not in remaining_writers()
+                        and not (c["name"] == "todo_write" and ctx.todos)):
+                    # A second writer in the same response can already have been satisfied. Do not
+                    # execute an unrelated action even when a model ignores the reduced catalogue.
+                    skip = "Not run. Only make the remaining requested files. Keep everything already delivered."
                 if not skip:
                     # Check when executing, not when planning: an earlier write in this batch may have failed.
                     skip = deliveries.retitled_copy(c, ctx, run.steps)
@@ -5215,7 +5254,7 @@ class Agent:
                     **({"af": True, "deferred": sorted(getattr(ctx, "deferred", None) or set()),
                         "deferred_all": list(getattr(self, "_deferred_all", None) or []),
                         "todos": list(getattr(ctx, "todos", None) or []), "af_hinted": af_hinted,
-                        "af_rounds": af_rounds,
+                        "af_rounds": af_rounds, "expected_formats": list(expected), "completing_files": completing,
                         "slide_renders": getattr(ctx, "_slide_renders", 0),
                         "af_facts": agentfirst.facts_state(ctx),
                         "af_office": list(getattr(ctx, "office_reports", None) or [])} if af else {}),
@@ -5359,13 +5398,13 @@ class Agent:
             content = turnchecks.drop_data_offer(content)
         if af and getattr(ctx, "todos", None) and run.stop_reason != "confirm":
             run.plan = agentfirst.todo_plan(ctx.todos, run.lang, final=True)  # the model's own checklist, as it left it
-            evidence = deliveries.Batch(run.steps).evidence(ctx.files)
-            if (not getattr(cfg, "canvas_sink", None) and evidence.failed
+            evidence = deliveries.Batch(run.steps).evidence(ctx.files, expected)
+            if (not getattr(cfg, "canvas_sink", None) and evidence.missing
                     and run.plan["done"] == run.plan["total"]):
                 # The model owns its tasks. Keep them intact, but do not display a clean bill of
                 # health beside a failed delivery. Only use the static, translated format labels.
                 run.plan["partial"] = True
-                run.plan["missing"] = [taskplan.KINDS[k][2 + (run.lang == "en")] for k in evidence.failed]
+                run.plan["missing"] = [taskplan.KINDS[k][2 + (run.lang == "en")] for k in evidence.missing]
                 if hooks.on_plan:
                     hooks.on_plan(run.plan)
         if run.stop_reason == "answer":
@@ -5394,7 +5433,7 @@ class Agent:
         # A partial stream, a repeated answer or a restored draft can contain the same false receipt.
         # Keep the interruption status and the rest of the text. Never start a new generation here.
         if (content and run.stop_reason not in ("confirm", "canvas") and getattr(cfg, "canvas_sink", None) is None):
-            content = deliveries.Batch(run.steps).settle(content, ctx.files, run.lang)
+            content = deliveries.Batch(run.steps).settle(content, ctx.files, run.lang, expected)
         if run.stop_reason in ("confirm", "canvas"):
             run.answer = ""
         elif run.stop_reason == "answer":

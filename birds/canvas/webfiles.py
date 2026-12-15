@@ -28,6 +28,24 @@ _MANY = re.compile(
     r"(?:css|javascript|scripts?|js) (?:s[ée]par[ée]s?|separately))\b", re.I)
 
 
+_ASSET_PREFIX = re.compile(r"[\s\ufeff]+|//[^\r\n\u2028\u2029]*|/\*.*?(?:\*/|\Z)", re.S)
+
+
+def _has_source(source: str) -> bool:
+    """A generated stub or unfinished comment can load in Chromium without an error."""
+    pos = 0
+    while match := _ASSET_PREFIX.match(source, pos):
+        pos = match.end()
+    return pos < len(source)
+
+
+def supplied_files(files: list[dict]) -> set[str]:
+    """The continuation, project gate and direct repair must agree about comment-only assets."""
+    return {f["name"] for f in files if (
+        _has_source(f["text"]) if f["name"].lower().endswith((".css", ".js", ".mjs")) else f["text"].strip()
+    )}
+
+
 def single_file(words: str) -> bool:
     return bool(_ONE.search(words or ""))
 
@@ -54,6 +72,9 @@ class _Page(HTMLParser):
         self.ends = {}
         self.head = 0
         self.unsafe = False
+        self.has_base = False
+        self.has_script = False
+        self.inline_script = False
         self.feed(src)
         self.close()
 
@@ -69,10 +90,20 @@ class _Page(HTMLParser):
         attrs = dict(attrs)
         if tag in {"head", "html"}:
             self.head = self.pos() + len(self.get_starttag_text())
+        if tag == "base":
+            self.has_base = True
         if tag == "base" or (attrs.get("http-equiv") or "").lower() == "content-security-policy":
             self.unsafe = True
+        if tag == "script":
+            mime = (attrs.get("type") or "").strip().lower()
+            if mime in {"", "module", "text/javascript", "application/javascript", "text/ecmascript",
+                        "application/ecmascript", "application/x-javascript"}:
+                if (attrs.get("src") or "").strip():
+                    self.has_script = True
+                elif "src" not in attrs:
+                    self.inline_script = True
         if tag == "script" or tag == "link" and "stylesheet" in (attrs.get("rel") or "").lower().split():
-            ref = attrs.get("src" if tag == "script" else "href") or ""
+            ref = (attrs.get("src" if tag == "script" else "href") or "").strip()
             if ref:
                 path = re.split("[?#]", ref, maxsplit=1)[0].removeprefix("./")
                 self.links[path] = self.get_starttag_text() + ("</script>" if tag == "script" else "")
@@ -86,7 +117,13 @@ class _Page(HTMLParser):
                 start = self.pos()
                 self.pending = (tag, start, start + len(self.get_starttag_text()))
 
+    def handle_data(self, data):
+        if self.inline_script and not self.has_script and _has_source(data):
+            self.has_script = True
+
     def handle_endtag(self, tag):
+        if tag == "script":
+            self.inline_script = False
         if self.skip:
             if self.skip[-1] == tag:
                 self.skip.pop()
@@ -100,18 +137,23 @@ class _Page(HTMLParser):
 
 def local_assets(src: str) -> list[str]:
     """Only direct dependencies of a static page, never URLs, templates or scripts in examples."""
+    return page_sources(src)[0]
+
+
+def page_sources(src: str) -> tuple[list[str], bool]:
+    """Check links and script presence without rewriting any HTML, including pages with a CSP."""
     try:
         page = _Page(src)
     except (AssertionError, ValueError):
-        return []
-    if page.unsafe:
-        return []
+        return [], False
+    if page.has_base:  # Unlike a CSP, a base URL can change where local paths point.
+        return [], page.has_script
     # Check each tag before deduplicating. A module may reference the same path as a classic script.
     return list(dict.fromkeys(
         path for path, pos, tag in page.refs
         if not (pos in page.bundled and _SCRIPT_END.match(src, pos + len(tag)))
         and not path.startswith("//") and re.fullmatch(r"[a-z0-9_./-]{1,160}\.(?:css|m?js)", path, re.I | re.ASCII)
-    ))
+    )), page.has_script
 
 
 def organize(files: list[dict], words: str, *, before: list[dict] | None = None,

@@ -107,3 +107,18 @@ def test_chat_css_reply_does_not_displace_unfenced_or_not_yet_closed_html(tmp_pa
         "index.html": HTML.splitlines()[1],
         "style.css": "h1 { color: navy; }",
     }
+
+
+@pytest.mark.parametrize("tag,name,stub,body", [
+    ('<script src=" app.js?v=3 "></script>', "app.js", "\ufeff// TODO\n/* missing */", "const ready = 1"),
+    ('<script type="module" src="steps.mjs"></script>', "steps.mjs", "// TODO", "\u2028export const n = 1"),
+    ('<link rel="stylesheet" href="style.css">', "style.css", "/* theme */", "body {color: navy}"),
+])
+def test_placeholder_asset_is_incomplete_even_with_a_csp(tag, name, stub, body):
+    csp = '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'">'
+    html = HTML.replace('<link rel="stylesheet" href="style.css">', csp + tag)
+    asset = "css" if name.endswith(".css") else "js"
+    part = f"{html}\n```{asset} {name}\n{stub}"
+    assert not Agent._page_complete(html)
+    assert not Agent._page_complete(part + "\n```")
+    assert Agent._page_complete(part + "\n" + body + "\n```")

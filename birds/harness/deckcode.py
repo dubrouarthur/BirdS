@@ -1106,7 +1106,13 @@ def run(agent, args: dict, run_, ctx) -> str:
             suggestions.append("deck: a picture is available for the cover or image_text if relevant")
     except Exception:  # noqa: BLE001 - a check that fails never loses the deck
         defects, checked = [], False
-    if defects and not getattr(ctx, "_deck_fixed", False):
+    # Share the one existing correction round. On the last attempt deliver the deck with
+    # a precise warning instead of losing the file or silently editing supplied values.
+    repair = bool(defects)
+    if previous is None and (year_issue := deckrender.reporting_year_issue(ctx, manifest)):
+        defects.insert(0, year_issue)
+        repair = repair or runs < MAX_RUNS - 1
+    if repair and not getattr(ctx, "_deck_fixed", False):
         ctx._deck_fixed = True  # one fix round, then the deck is delivered as it is
         if runs == MAX_RUNS - 1 and len(history) == runs and jpegs:
             ctx._deck_repair = [*history, _script_key(original)]

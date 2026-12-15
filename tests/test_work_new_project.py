@@ -355,6 +355,27 @@ def test_missing_link_does_not_yield_a_false_verified_site_or_an_infinite_retry(
     assert len(agent.llm.prompts) == 4 and run.report["work"]["gates"] == 1
 
 
+@pytest.mark.usefixtures("fake_runner")
+def test_placeholders_cannot_get_a_browser_receipt_before_real_assets_arrive(store, tmp_path, monkeypatch):
+    seen = script_checks(monkeypatch, [checked()])
+    html = ('<html><head><link rel="stylesheet" href="style.css?1"></head>'
+            '<body><main id="board"></main><script src="logic.js"></script></body></html>')
+    files = {"index.html": html, "style.css": "/* design */", "logic.js": "// later"}
+    texts = [call("project_write", path=name, content=body, message="Crée") for name, body in files.items()]
+    texts.append(call("check_page"))
+    for name, content in (("logic.js", APP_JS), ("style.css", CSS)):
+        texts.append(call("project_edit", path=name, message="Complète", edits=[{"old": files[name], "new": content}]))
+    texts.append("Terminé.")  # The gate checks the repaired revision even if the model stops here.
+    run = canvas_work.run_new(agent_for(tmp_path, texts), plan(), Req(), Ctx(), user_sent="Un site", words="Un site",
+                              system=None, history=[], lang="fr")
+    results = [m["content"] for m in run.messages if m["role"] == "tool"]
+    assert any("Browser not run" in r and "style.css, logic.js" in r for r in results)
+    assert len(seen) == 1
+    checked_files = {f["name"]: f["text"].strip() for f in codefiles.files_of(seen[0])}
+    assert checked_files["logic.js"] == APP_JS.strip() and checked_files["style.css"] == CSS.strip()
+    assert "Page vérifiée dans un navigateur" in run.answer
+
+
 def test_missing_links_are_static_local_styles_and_scripts_of_the_entry_page_only():
     html = """<link rel="icon" href="icon.css"><link rel="stylesheet" href="../css/app.css?v=1">
         <script src="logic.js?x=1"></script><script src="/other.mjs#main"></script>

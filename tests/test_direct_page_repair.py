@@ -63,7 +63,11 @@ def test_real_parser_error_can_be_repaired_even_if_second_viewport_timed_out(mon
     assert "}</script>" in files(final)["index.html"]
 
 
-@pytest.mark.parametrize("placeholder", ["", "<script>/* TODO */</script>", "<script>\n// TODO\n</script>"])
+@pytest.mark.parametrize("placeholder", [
+    "", "<script>/* TODO */</script>", "<script>\n// TODO\n</script>", "<script>// TODO</script><p>Suite</p>",
+    "<!-- <script>visit()</script> -->", "<template><script>visit()</script></template>",
+    '<script type="application/json">{"name":"visit"}</script>',
+])
 def test_removing_the_whole_failed_script_is_not_a_repair(monkeypatch, placeholder):
     calls = _script(monkeypatch, [checked([PARSE]), checked()])
     body = "<!doctype html><h1>Chambord</h1>"

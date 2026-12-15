@@ -109,6 +109,45 @@ def test_new_report_does_not_invent_a_year_for_an_undated_workbook():
     assert not deckrender.unsupported_cover_year(ctx, manifest)
 
 
+@pytest.mark.parametrize("brief", [
+    "Prépare une présentation modifiable de quatre diapositives pour la direction. "
+    "Ventes en milliers d’euros du T1 au T4 : 42, 59, 51, 76. Objectifs : 45, 50, 55, 60.",
+    "Build a presentation for the board. Q1–Q4 sales in k€: 42, 59, 51, 76. Targets: 45, 50, 55, 60.",
+])
+def test_undated_quarterly_brief_and_review_use_the_periods_supplied(brief):
+    hint = deckrender.draft_hint(brief)
+    assert "undated" in hint and "next period" in hint
+    assert "42" not in hint
+    ctx = SimpleNamespace(request=brief)
+    manifest = {"slides": [
+        {"layout": "cover", "title": "Studio Frêne · Revue des ventes 2026"},
+        {"layout": "kpis", "title": "2026 : 228 k€ vendus"},
+        {"layout": "chart", "title": "Réalisé et objectif", "data": ["T1 2026"],
+         "boxes": [{"role": "message", "text": "Fixer les objectifs 2027 sur la base des réalisés"}]},
+        {"layout": "bullets", "title": "Next steps", "boxes": [
+            {"role": "label", "text": "FY2027"},
+            {"role": "message", "text": "Valider la trajectoire 2026."},
+            {"role": "source", "text": "Audit 2028"},
+        ]},
+    ]}
+    issue = deckrender.reporting_year_issue(ctx, manifest)
+    assert "2026 (slides 1, 2, 4)" in issue and "2027 (slides 3, 4)" in issue
+    assert "2028" not in issue and "Frêne" not in issue
+    for evidence in ({"said": "Q1–Q4 2026"}, {"fetched": [["file", "FY 2026"]]},
+                     {"request": brief + " Exercice 2026."}, {"request": brief + " Add a fictional scenario."},
+                     {"request": "Translate the deck."}, {"request": "Compare the T1 and T4 bus routes 44 and 51."}):
+        assert not deckrender.reporting_year_issue(SimpleNamespace(**{"request": brief, **evidence}), manifest)
+
+
+def test_reporting_years_do_not_treat_measures_and_metadata_as_dates():
+    ctx = SimpleNamespace(request="Create a slide. Q1 to Q4 sales in euro: 311, 490, 520, 705.")
+    manifest = {"slides": [{"layout": "kpis", "title": "2026 € de ventes", "boxes": [
+        {"role": "value", "text": "2026"}, {"role": "message", "text": "Sales 2026 units"},
+        {"role": "item", "text": "Objectifs 2027,50 €"}, {"role": "kicker", "text": "T4 2028 k€"},
+    ], "notes": "Ventes 2029"}, {"layout": "sources", "title": "Résultats 2030"}]}
+    assert not deckrender.reporting_year_issue(ctx, manifest)
+
+
 def test_comparison_brief_helps_the_first_draft_without_padding_short_decks():
     question = "Fais une présentation sur les sapins de noels en plastique ou des vrais ? un choix difficile"
     for brief in (question, "Prépare-moi un diaporama pour comparer ces solutions",

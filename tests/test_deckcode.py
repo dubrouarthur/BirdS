@@ -163,6 +163,38 @@ def test_the_script_rides_inside_the_pptx_and_powerpoint_parts_stay_valid(tmp_pa
     assert deckcode.embedded((tmp_path / "out.pptx").read_bytes()) is None
 
 
+def test_undated_sales_deck_repair(cfg, tmp_path, monkeypatch):
+    ctx = _ctx(cfg, tmp_path, "Fais 3 diapositives. Ventes du T1 au T4 en k€ : 42, 59, 51, 76. "
+               "Objectifs : 45, 50, 55, 60. Termine par une décision.")
+    script = """from birddeck import Deck
+d = Deck("Studio Frêne · Ventes 2026")
+d.cover()
+d.chart("Ventes et objectifs", "column", ["T1", "T2", "T3", "T4"],
+        {"Ventes": [42, 59, 51, 76], "Objectifs": [45, 50, 55, 60]}, unit="k€")
+d.closing("Décision", ["Valider le bilan", "Fixer les objectifs 2027"])
+d.save()
+"""
+    monkeypatch.setattr(deckrender, "render", lambda *_: [])
+    with pytest.raises(guard.ToolError, match=r"2026 \(slide 1\).*2027 \(slide 3\)"):
+        deckcode.run(None, {"code": script}, _Run(), ctx)
+    assert not ctx.files
+    fix = {"replace": [{"old": "Ventes 2026", "new": "Ventes de T1 à T4"},
+                       {"old": "objectifs 2027", "new": "objectifs du prochain exercice"}]}
+    deckcode.run(None, fix, _Run(), ctx)
+    assert ctx.step_info["deck"]["defects"] == 0 and len(ctx.files) == 1
+    slides = Presentation(tmp_path / ctx.files[0]).slides
+    chart, = [s.chart for s in slides[1].shapes if s.has_chart]
+    assert [list(s.values) for s in chart.series] == [[42, 59, 51, 76], [45, 50, 55, 60]]
+    assert [c.label for c in chart.plots[0].categories] == ["T1", "T2", "T3", "T4"]
+    text = " ".join(s.text for slide in slides for s in slide.shapes if s.has_text_frame)
+    assert "2026" not in text and "2027" not in text and "prochain exercice" in text
+    # No extra round or lost delivery after the last script. The unresolved years are disclosed.
+    ctx = _ctx(cfg, tmp_path, ctx.request)
+    ctx._deck_runs = deckcode.MAX_RUNS - 1
+    result = deckcode.run(None, {"code": script}, _Run(), ctx)
+    assert ctx.step_info["deck"]["defects"] == 1 and "2027 (slide 3)" in result
+
+
 def test_unverified_year_stops_delivery_and_can_be_repaired_in_place(cfg, tmp_path):
     ctx = _ctx(cfg, tmp_path, "Fais une présentation sur les ventes de ventes.xlsx.")
     ctx.fetched.append(["file", "Trimestre | Ventes\nT1 | 2,0\nT2 | 2,2\nT3 | 2,4"])

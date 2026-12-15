@@ -28,6 +28,71 @@ _COPIES = re.compile(r"\b(?:copies|exemplaires|versions|variantes|variants|each|
                      r"(?:et|puis|and|then)\s+(?:une?|a|one|pour|for))\b")
 
 
+# Only positively requested, distinct file formats. A reference to a source,
+# a conversion, alternatives or a graph *inside* a document is not a batch.
+_CREATE = re.compile(
+    r"\b(?:cr[ée]e[rz]?|g[ée]n[èe]re[rz]?|pr[ée]pare[rz]?|fais|faites|produi[st]|fournis|livre[rz]?|"
+    r"write|create|generate|prepare|make|build|produce|deliver|provide)\b(?:-moi)?", re.I)
+_EXCLUDE = re.compile(
+    r"\b(?:ou|soit|or|either|sans|pas|aucun\w*|sauf|ni|ne|non|plutôt|instead|no|not|never|without|only|"
+    r"seulement|uniquement|facultati\w*|option\w*|si|if|unless|comment|how|exempl\w*|example\w*|"
+    r"convert\w*|transform\w*|modifi(?!able)\w*|edit(?!able)\w*|tradui\w*|translate|avant de|before|attends?|wait|"
+    r"deuxi[èe]me|second|another|variantes?|versions?|brouillon|prompt|explic\w*|explique\w*|explain|modèle de demande)\b|\bn['’]|\wn't\b", re.I)
+_FILE_FORMAT = re.compile(
+    r"\s*(?:(?:une?|an?|the|le|la|les|des)\s+)?(?:(?:fichier|file|petit|short|brief|new|nouveau)\s+)?"
+    r"(?:(?P<sheet>tableur|classeur|workbook|spreadsheet|xlsx|excel|(?:tableau de bord|dashboard)(?: kpi)? excel|"
+    r"tableau de bord(?: modifiable)? dans un classeur)|"
+    r"(?P<slides>pr[ée]sentation|diaporama|(?:(?:\d{1,2}|deux|trois|quatre|two|three|four) )?"
+    r"(?:diapos(?:itives)?|slides)|slide deck|deck|pptx|powerpoint)|"
+    r"(?P<document>(?:document|rapport|note|report) (?:word|docx)|word|docx))\b", re.I)
+_FILE_JOIN = re.compile(r"\s*(?:,\s*)?(?:\b(?:et|puis|ainsi que|and|then)\b|[+,;])\s*", re.I)
+_QUALIFIER = re.compile(r"\s+(?:Excel|XLSX|Word|DOCX|PowerPoint|PPTX|workbook|spreadsheet|document|report|presentation|file)\b", re.I)
+
+
+def requested_formats(request: str) -> tuple[str, ...]:
+    """Only a direct list of new files in the user's instruction. Never read a tool result or a plan."""
+    if not request or len(request) > 3000:
+        return ()
+    text = " ".join(request.split())
+    text = re.sub(r'```.*?(?:```|$)|`[^`]*`|«[^»]*»|"[^"]*"|“[^”]*”', " ", text)
+    start = _CREATE.search(text)
+    if not start or start.start() > 80 or ":" in text[:start.start()] or _EXCLUDE.search(text):
+        return ()
+    outputs = []
+    pos = start.end()
+    if now := re.compile(r" (?:maintenant|now)\b", re.I).match(text, pos):
+        pos = now.end()
+    while item := _FILE_FORMAT.match(text, pos):
+        kind = item.lastgroup
+        if kind in outputs:  # counts and variants require interpretation by the model
+            return ()
+        outputs.append(kind)
+        end = item.end()
+        if qualifier := _QUALIFIER.match(text, end):
+            end = qualifier.end()
+        if re.match(r" (?:formul\w*|macro\w*|functions?|fonctions?|tips?|instructions?|plugins?|"
+                    r"templates?|mod[èe]les?|commands?|commandes?|skills?)\b", text[end:], re.I):
+            return ()
+        join = _FILE_JOIN.match(text, end)
+        if not join:
+            break
+        verb = _CREATE.match(text, join.end())
+        pos = verb.end() if verb else join.end()
+    return tuple(outputs) if len(outputs) >= 2 else ()
+
+
+def missing_writers(omitted, replacements, available):
+    writers = [replacements.get(WRITERS[k][0], WRITERS[k][0]) for k in omitted]
+    return tuple(name for name in writers if name in available)
+
+
+def completion_note(writers):
+    return ("The file list is incomplete. Only these requested files have not been attempted: "
+            + ", ".join(writers) + ". Use the corresponding tools now with the facts already available. "
+            "Preserve the other files. Do not repeat successful actions or invent missing information. "
+            "If blocked, explain exactly what is missing.")
+
+
 def retitled_copy(call, ctx, steps) -> str:
     """Skip a second download with identical contents, only after the first was delivered."""
     from birds.harness import guard
@@ -72,6 +137,11 @@ class Evidence:
     failed: dict
     unmatched: set[str]
     covered: set[str]
+    omitted: tuple[str, ...] = ()
+
+    @property
+    def missing(self):
+        return (*self.failed, *self.omitted)
 
     def reminder(self):
         names = ", ".join(sorted({step.tool for step in self.failed.values()}))
@@ -84,6 +154,7 @@ class Batch:
     """A later success can settle an earlier failure, never the other way round."""
 
     def __init__(self, steps):
+        self.tried = set()
         self.done = Counter()
         pending = {}
         uncertain = set()
@@ -99,6 +170,7 @@ class Batch:
                     if isinstance(report, dict) and isinstance(report.get("file"), str):
                         edited_at[report["file"]] = index
                 continue
+            self.tried.add(kind)
             key = kind, _title(step)
             if step.error or step.decision not in ("allow", "confirmed"):
                 pending[key] = step
@@ -125,7 +197,7 @@ class Batch:
             cutoff = failed_at[kind, _title(step)]
             self._prior[kind] = {name for name, pos in edited_at.items() if pos < cutoff}
 
-    def evidence(self, files) -> Evidence:
+    def evidence(self, files, expected=()) -> Evidence:
         # A resumed writer can reuse a path. Only its last bytes survive in the workspace.
         paths = {str(f) for f in files if f}
         counts = {kind: sum(f.lower().endswith(ext) for f in paths) for kind, ext in _SUFFIX.items()}
@@ -137,8 +209,12 @@ class Batch:
                           for f in paths)
             if kind not in self._denied and counts[kind] > self.done[kind] + earlier:
                 covered.add(kind)
+        omitted = ()
+        if (expected and any(counts[k] and self.done[k] for k in expected)
+                and not any(p.lower().endswith(".zip") for p in paths)):
+            omitted = tuple(k for k in expected if not counts[k] and k not in self.tried)
         return Evidence(len(paths), counts, {k: v for k, v in self.failed.items() if k not in covered},
-                        self.unmatched - covered, covered)
+                        self.unmatched - covered, covered, omitted)
 
     def conflicts(self, content, files):
         """Return the contradicted sentences only."""
@@ -147,7 +223,7 @@ class Batch:
     def _corrections(self, content, evidence):
         if content.lstrip().startswith(("{", "[")):
             return
-        if not (evidence.failed or evidence.unmatched):
+        if not (evidence.missing or evidence.unmatched):
             return
         if not evidence.total and (self.done or not evidence.failed):
             return
@@ -179,13 +255,13 @@ class Batch:
         if not words or not _SUCCESS.search(words):
             return False
         named = {kind for kind, pattern in _NOUN.items() if pattern.search(words)}
-        if evidence.failed and _ALL.search(words) and not named:
+        if evidence.missing and _ALL.search(words) and not named:
             # An exception can qualify "all files" across a clause boundary.
             return not qualified
         # A product being available, or a document created by someone else,
         # is not the agent claiming a delivery.
         receipt = _ATTACHED.search(words) or (_OUTPUT.search(words) and _HAS_STATUS.search(words))
-        if receipt and any(not evidence.counts[kind] for kind in named & evidence.failed.keys()):
+        if receipt and any(not evidence.counts[kind] for kind in named.intersection(evidence.missing)):
             return True
         for m in _NUMBER.finditer(words):
             count = _NUM.get(m[1], int(m[1]) if m[1].isdigit() else 0)
@@ -194,13 +270,20 @@ class Batch:
                 return True
         return False
 
-    def settle(self, content, files, lang):
-        evidence = self.evidence(files)
+    def settle(self, content, files, lang, expected=()):
+        evidence = self.evidence(files, expected)
         corrections = dict(self._corrections(content, evidence))
-        if not corrections:
+        if not corrections and not evidence.omitted:
             return content
-        labels = ", ".join(_LABEL[k] for k in evidence.failed)
-        if not evidence.total:
+        labels = ", ".join(_LABEL[k] for k in evidence.missing)
+        if evidence.omitted:
+            formats = ", ".join(_SUFFIX[k][1:].upper() for k in evidence.missing)
+            if len(evidence.missing) == 1:
+                note = f"Le fichier {formats} manque encore." if lang == "fr" else f"The {formats} file is still missing."
+            else:
+                note = (f"Livraison partielle. Il manque encore les fichiers {formats}." if lang == "fr"
+                        else f"Partial delivery. Missing files ({formats}).")
+        elif not evidence.total:
             note = ("Aucun fichier n’a été créé." if lang == "fr" else "No file was created.")
         elif len(evidence.failed) > 1:
             note = (f"Certains fichiers n’ont pas pu être créés ({labels}). Les autres restent disponibles."
