@@ -2,6 +2,8 @@
 
 ## Suivi du 15 décembre 2026
 
+L’[audit des sandbox et des livrables](AUDIT-2026-12-15-sandbox.md) détaille les essais en production du Runner partagé et de la VM privée, les réglages Web et les 99 parcours visuels locaux. Restent à rejouer en conversation Premium le tableau de bord trimestriel et l’ajout d’un filtre à l’application de budget après correction.
+
 Le [contrôle de la reprise, des consoles et des documents](AUDIT-2026-12-15-reprise.md) distingue les incidents reproduits sur le site, les essais sur VM et les contrôles hors ligne. À suivre en priorité, la reprise entre instances et la concordance des chiffres du classeur avec les diapositives.
 
 L’[audit des livraisons de Bird](AUDIT-2026-12-15-agent.md) présente les deux essais publics de l’après-midi et les corrections qui en découlent. Le [protocole de comparaison](COMPARAISON-AGENTS.md) prévoit huit missions répétées trois fois, à modèle identique puis dans les produits tels qu’ils sont proposés. Priorité à la vérification des chiffres après modification et à la reprise sans doublon.
