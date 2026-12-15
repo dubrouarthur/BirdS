@@ -22,6 +22,9 @@ if sys.argv[2] == "1":
     ignored = w.create_sheet("Brouillon")
     ignored.append(["Région", "Ventes (€)"])
     ignored.append(["Sud", 99999])
+    w.move_sheet(ignored, offset=-1)
+    hidden = w.create_sheet("Interne")
+    hidden.sheet_state = "hidden"
 out = BytesIO()
 w.save(out)
 sys.stdout.buffer.write(out.getvalue())
@@ -108,8 +111,34 @@ async function journey(browser, mobile, pair, files) {
       await reply.waitFor();
       assert.match(await reply.innerText(),mobile ? /Plusieurs feuilles/ : /Several sheets/);
       assert.equal(await downloads.count(),0);
+      const picker = reply.locator(".kd-sheets");
+      await picker.waitFor();
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      const selects = picker.locator("select");
+      const mixed = pair.endsWith("mixed"), count = mixed ? 1 : 2;
+      assert.equal(await selects.count(),count);
+      const use = picker.locator("button");
+      assert.ok(await use.isDisabled());
+      for (const select of await selects.all()) {
+        assert.deepEqual((await select.locator("option").allTextContents()).slice(1),["1 · Brouillon","2 · Ventes"]);
+        await select.selectOption("2");
+      }
+      await picker.evaluate(el=>Promise.all(el.getAnimations({subtree:true}).map(a=>a.finished.catch(()=>{}))));
       await shot("clarify");
-      await msg.fill(mobile ? 'Sur la feuille « Ventes ».' : 'On sheet "Ventes".');
+      const rect = await picker.boundingBox(), dock = await page.locator("#dock").boundingBox();
+      assert.ok(rect.y >= 0 && rect.y+rect.height <= dock.y, JSON.stringify({rect,dock}));
+      if (pair.startsWith("multi-picker")) {
+        await msg.fill("Une note à conserver");
+        await press(use);
+        assert.equal(await msg.inputValue(),"Une note à conserver");
+        assert.ok(await picker.getByRole("status").isVisible());
+        await msg.fill("");
+        await press(use);
+        assert.equal(await msg.inputValue(),mixed ? "Feuille visible n° 2." :
+          mobile ? "Feuilles visibles n° 2 et 2." : "Visible sheets #2 and #2.");
+        assert.ok(await msg.evaluate(el=>document.activeElement===el));
+        assert.equal(sent.length,1);
+      } else await msg.fill(mobile ? 'Sur la feuille « Ventes ».' : 'On sheet "Ventes".');
       await press(page.locator("#btn-send"));
       await page.locator("#conversation:not(.is-busy) .turn-bird").nth(1).waitFor();
       assert.deepEqual(sent[1].attachments.map(f=>[f.name,f.fresh]),sent[0].attachments.map(f=>[f.name,false]));
@@ -161,6 +190,8 @@ else:
     const multiple = [workbook(0,true),workbook(1,true)];
     for (const mobile of [true,false]) await journey(browser,mobile,"multi",multiple);
     await journey(browser,true,"multi-mixed",[tables[0],multiple[1]]);
+    for (const mobile of [true,false]) await journey(browser,mobile,"multi-picker",multiple);
+    await journey(browser,true,"multi-picker-mixed",[tables[0],multiple[1]]);
   }
   finally { await browser.close(); }
 })().catch(err=>{console.error(err);process.exitCode=1;});

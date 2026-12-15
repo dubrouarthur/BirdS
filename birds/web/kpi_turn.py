@@ -113,6 +113,39 @@ _SHEETS = re.compile(
 )
 
 
+_TITLES_ONLY = re.compile(rf"({_SHEET_NAME})(?: (?:et|and) ({_SHEET_NAME}))?", re.I)
+_PICK_SHEETS = (
+    "Plusieurs feuilles sont visibles. Choisissez celles à comparer ou indiquez leur nom entre guillemets.",
+    "Several sheets are visible. Choose the sheets to compare or type their names in quotes.",
+)
+_VISIBLE = re.compile(
+    r"(?:feuille visible n° ([1-9]\d?)|visible sheet #([1-9]\d?)"
+    r"|feuilles visibles n° ([1-9]\d?) et ([1-9]\d?)|visible sheets #([1-9]\d?) and #([1-9]\d?))", re.I
+)
+
+
+def _choices(sources, ctx):
+    """Only on a bound clarification. Return labels for the ephemeral controls, never for the LLM."""
+    from . import kpi_data
+
+    options = []
+    for index, source in enumerate(sources):
+        if not source["name"].lower().endswith(".xlsx"):
+            continue
+        ctx.check()
+        try:
+            raw = _raw(source)
+            if not 0 < len(raw) <= kpi_data.MAX_BYTES:
+                return []
+            names = kpi_data._xlsx(raw, "", lambda fr, en: en, [], names_only=True)
+        except Exception:  # A malformed second file must not disclose parser details.
+            return []
+        if any(not name.strip() or len(name) > 31 for name in names):
+            return []
+        options.append({"period": index, "names": names})
+    return options
+
+
 def _sheet_memo(request, history, clarification):
     """Bind a one-turn answer to this thread, prompt and ordered inputs. This is
     a consistency check, never an authorization. Both files are validated again."""
@@ -126,7 +159,7 @@ def _sheet_memo(request, history, clarification):
                    for a in files)):
         return None
     fr, en = _SHEET_CHOICE
-    if clarification not in (f"Référence — {fr}", f"Période comparée — {fr}",
+    if clarification not in (*_PICK_SHEETS, f"Référence — {fr}", f"Période comparée — {fr}",
                               f"Baseline — {en}", f"Comparison period — {en}"):
         return None
     digest = hashlib.sha256()
@@ -151,12 +184,20 @@ def _sheet_memo(request, history, clarification):
 def _sheet_reply(request, prompt):
     prompt = prompt.removesuffix(".").rstrip()
     choice = _SHEETS.fullmatch(" " + prompt)
-    if not choice or len(request.messages) < 3 or any(a.get("fresh") is not False for a in request.attachments):
+    ordinal = _VISIBLE.fullmatch(prompt)
+    if len(request.messages) < 3 or any(a.get("fresh") is not False for a in request.attachments):
         return None
-    a, b = choice.groups()
-    forms = ((f"sur les feuilles {a} et {b}", f"on sheets {a} and {b}") if b else
-             (f"sur la feuille {a}", f"on sheet {a}"))
-    if prompt.casefold() not in {s.casefold() for s in forms}:
+    if choice:
+        a, b = choice.groups()
+        forms = ((f"sur les feuilles {a} et {b}", f"on sheets {a} and {b}") if b else
+                 (f"sur la feuille {a}", f"on sheet {a}"))
+        if prompt.casefold() not in {s.casefold() for s in forms}:
+            return None
+    elif request.messages[-2]["content"] in _PICK_SHEETS:
+        choice = tuple(int(n) for n in ordinal.groups() if n) if ordinal else _TITLES_ONLY.fullmatch(prompt)
+        if not choice:
+            return None
+    else:
         return None
     original, answer, reply = request.messages[-3:]
     instruction = original["content"].strip()
@@ -213,9 +254,15 @@ def _pair(request: ChatRequest):
     if ("csv" in kind and books) or (wants_books and len(books) != 2):
         return None
     sheets = ["", ""]
-    if choice:
-        titles = [q[1:-1].strip() for q in choice.groups() if q]
-        if not all(titles) or len(titles) > len(books):
+    if isinstance(choice, tuple):
+        if len(choice) != len(books):
+            return None
+        for i, n in zip(books, choice, strict=True):
+            sheets[i] = n
+    elif choice:
+        # Straight and English quotes delimit the exact worksheet name, including spaces.
+        titles = [q[1:-1].strip() if q.startswith("«") else q[1:-1] for q in choice.groups() if q]
+        if not all(title.strip() for title in titles) or len(titles) > len(books):
             return None
         for i in books:
             sheets[i] = titles[0] if len(titles) == 1 else titles[i]
@@ -364,12 +411,13 @@ def try_run(request: ChatRequest, ctx: RunContext) -> bool:
     instruction = pair[3] if pair else request.messages[-1]["content"].strip().partition("\n")[0]
     lang = guess(instruction) or conv_lang(request)
 
-    def done(text, files, memo=None):
+    def done(text, files, memo=None, options=None):
         ctx.check()
         # Set before the final event can reach the stream reader on another thread.
         ctx.local_kpi_only = True
         ctx.emit({"type": "answer", "content": text, "stop_reason": "answer", "files": files,
-                  "sources": [], "widgets": [], "charts": [], **({"memo": memo} if memo else {})})
+                  "sources": [], "widgets": [], "charts": [], **({"memo": memo} if memo else {}),
+                  **({"kpi_sheets": options} if options else {})})
         ctx.emit(usage_event(model="Bird", thinking=False, seconds=time.monotonic() - start))
         ctx.emit(final_event())
         return True
@@ -397,7 +445,11 @@ def try_run(request: ChatRequest, ctx: RunContext) -> bool:
                 files.append({"name": "Bird-Comparaison" + ext, "mime": MIME[ext], "size": len(blob),
                               "data": base64.b64encode(blob).decode("ascii"), "preview": {}})
         except _Error as exc:
-            return done(str(exc), [], _sheet_memo(request, request.messages, str(exc)))
+            memo = _sheet_memo(request, request.messages, str(exc))
+            if memo and (options := _choices(sources, ctx)):
+                question = _PICK_SHEETS[int(en)]
+                return done(question, [], _sheet_memo(request, request.messages, question), options)
+            return done(str(exc), [], memo)
         except ValueError:
             if files:
                 message = ("The presentation export failed. The workbook is attached." if en

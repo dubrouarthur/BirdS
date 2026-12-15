@@ -3970,6 +3970,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
             ? event.reflexion
             : null, // checked when drawn
       };
+      if (event.kpi_sheets) FU.sheetChoices.set(turn.answer, {entries:event.kpi_sheets});
       if (event.plan !== undefined) turn.plan = PL.cleanPlan(event.plan); // the final checklist, or none
       addGenerated(conv, turn, event.files);
       lazy.mods.canvas?.onAnswer(conv, turn, event.canvas);

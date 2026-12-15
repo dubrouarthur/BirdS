@@ -39,7 +39,7 @@ import { fmtDay } from "./footprint-data.js";
 import { renderPlan } from "./plan.js"; // task plan checklist (w1-harness)
 import { enhanceAnswer } from "./modules.js";
 import { markFigures, renderFigures, wireFigures } from "./figures.js"; // « Zéro chiffre inventé »
-import { renderChips, transforms } from "./followups.js";
+import { renderChips, sheetChoices, transforms } from "./followups.js";
 import { inlineEditor, versionPager } from "./conversation.js"; // « ‹ 1/2 › », editing a question in place
 import { deliveryGroups } from "./keep.js";
 import { outputsOf, resultCards, turnCards, versionInfo } from "./conversation-data.js";
@@ -2957,6 +2957,7 @@ function fillAssistant(el, turn, isLast) {
             : button("btn-outline btn-small", "retry", t("turn.restart"), () => handlers.onRetry(turn), { "data-act": "restart" })),
       ),
     turn.answer && turn.status !== "running" && redoTag(turn), // « Plus court · 412 → 128 mots », above the actions
+    isLast && sheetChoices.has(turn.answer) && renderChips(turn, handlers.onSuggest, busyNow()),
     keptRow || renderActions(turn, isLast),
     turn.answer && handlers.onOpenConv && branchNotes(turn, { onOpen: handlers.onOpenConv, exists: handlers.convExists }),
     turn.ui?.fbOpen &&
@@ -2983,7 +2984,7 @@ function fillAssistant(el, turn, isLast) {
     !turn.answer && turn.status !== "running" && pagerRow(turn),
     // the energy line first, the next steps under it (C5): chips that land late never push the receipt down
     renderReceipt(turn, isLast),
-    isLast && handlers.onSuggest && renderChips(turn, handlers.onSuggest, busyNow()),
+    isLast && handlers.onSuggest && !sheetChoices.has(turn.answer) && renderChips(turn, handlers.onSuggest, busyNow()),
     isLast && !busyNow() && prefChip(turn, handlers.onSuggest), // a proposal the model kept (one row, rare)
   ];
   const kids = children.filter(Boolean);

@@ -261,8 +261,9 @@ def test_second_file_clarification_preserves_single_output_and_language(client, 
     assert ("Baseline" if lang == "en" else "Référence") in result["content"]
 
 
-def test_sheet_reply_rejects_changed_file_context_and_different_history(client):  # noqa: F811
-    body = _clarify(client)
+@pytest.mark.parametrize("reply", ['sur les feuilles « Janvier » et « Février »', "Feuilles visibles n° 1 et 1."])
+def test_sheet_reply_rejects_changed_file_context_and_different_history(client, reply):  # noqa: F811
+    body = _clarify(client, reply=reply)
     a, b = body["attachments"]
     prompt, question, answer = body["messages"]
     for attachments in ([a], [b, a], [a, b, FIRST], [a, dict(b, fresh=True)], [a, dict(b, name="other.xlsx")],
@@ -319,3 +320,55 @@ def test_clarification_of_only_workbook_keeps_the_csv_in_place(client, reverse):
     sheet = openpyxl.load_workbook(_raw(book), data_only=True).active
     assert sheet["D7"].value == (-30 if reverse else 30)
     assert len(Presentation(_raw(deck)).slides) == 2
+
+
+@pytest.mark.parametrize("reply", ["Feuilles visibles n° 1 et 2.", "Visible sheets #1 and #2.",
+                                   '« Janvier » et « Février »', '"Janvier" and "Février"'])
+def test_sheet_picker_counts_only_visible_tabs_and_accepts_quoted_names(client, reply):  # noqa: F811
+    books = []
+    for title, state, rows in (("Janvier", "hidden", BEFORE), ("Février", "veryHidden", AFTER)):
+        wb = openpyxl.load_workbook(BytesIO(_sheet(rows, title=title, second=[HEADER, ["Sud", 9999]])))
+        if state == "veryHidden":
+            wb.move_sheet("Brouillon", offset=-1)
+        wb.create_sheet("Confidentiel", 0).sheet_state = state
+        raw = BytesIO()
+        wb.save(raw)
+        books.append(_upload(f"{title}.xlsx", raw.getvalue()))
+    body = _body(FR_BOTH, *books) | {"conversation_id": "a8519af4-c6ba-4be6-b4ca-735ac4209de6"}
+    question = _post(client, body)
+    assert question["kpi_sheets"] == [{"period": 0, "names": ["Janvier", "Brouillon"]},
+                                      {"period": 1, "names": ["Brouillon", "Février"]}]
+    assert "Confidentiel" not in str(question) and "9999" not in question["content"]
+    assert "Janvier" not in question["content"] and "Février" not in question["content"]
+    body["attachments"] = [dict(a, fresh=False) for a in books]
+    body["messages"] += [{"role": "assistant", "content": question["content"], "memo": question["memo"]},
+                         {"role": "user", "content": reply}]
+    answer = _post(client, body)
+    assert len(answer["files"]) == 2 and "+30 (16,7" in answer["content"]
+    assert "kpi_sheets" not in answer and "9999" not in answer["content"]
+
+
+def test_sheet_picker_never_guesses_a_missing_or_out_of_range_choice(client):  # noqa: F811
+    body = _clarify(client, reply="Visible sheets #1 and #99.")
+    result = _post(client, body)
+    assert "visible" in result["content"] and not result["files"]
+    for prompt in ("Visible sheet #1.", "Visible sheets #0 and #1.", "Visible sheets #1 and #1. Add a graph",
+                   '"Janvier" and "Février" for Paris', "Feuilles visibles n° 1 et 2.\nFais autre chose."):
+        body["messages"][-1]["content"] = prompt
+        assert not kpi_turn._pair(ChatRequest(**body))
+
+
+def test_quoted_sheet_name_with_trailing_space_is_not_its_neighbour(client):  # noqa: F811
+    wb = openpyxl.load_workbook(BytesIO(_sheet(BEFORE, title="Ventes ", second=[HEADER, ["Sud", 9999]])))
+    wb["Brouillon"].title = "Ventes"
+    raw = BytesIO()
+    wb.save(raw)
+    body = _body(FR_BOTH, _upload("a.xlsx", raw.getvalue()), SECOND)
+    body["conversation_id"] = "a8519af4-c6ba-4be6-b4ca-735ac4209de6"
+    question = _post(client, body)
+    body["attachments"] = [dict(a, fresh=False) for a in body["attachments"]]
+    body["messages"] += [{"role": "assistant", "content": question["content"], "memo": question["memo"]},
+                         {"role": "user", "content": '"Ventes "'}]
+    assert kpi_turn._pair(ChatRequest(**body))[2] == ["Ventes ", ""]
+    answer = _post(client, body)
+    assert len(answer["files"]) == 2 and "+30 (16,7" in answer["content"]

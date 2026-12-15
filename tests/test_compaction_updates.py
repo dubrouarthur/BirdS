@@ -309,3 +309,105 @@ def test_a_change_in_the_middle_of_a_long_dropped_prefix_takes_precedence(change
         assert "Projet Atlas" in llm.prompts[0] and "ventes-v3.xlsx" in llm.prompts[0]
     else:
         assert "Projet Atlas" not in llm.prompts[0]
+
+
+def test_resume_partial_model_checklist_through_chat_api(monkeypatch):
+    """The actual answer event, as replayed by the client. No synthetic missing tasks or follow-up actions."""
+    from birds.web.backends import HarnessBackend
+    from birds.web.server import create_app
+    from tests.test_agent_first import Scripted, Tok, call
+    from tests.test_dead_ends import _post
+    from tests.test_web import settings
+
+    monkeypatch.delenv("BIRD_AGENT_FIRST", raising=False)
+    monkeypatch.setenv("BIRD_NEXTSTEPS", "off")
+    todos = [{"text": "Contrôler les données", "status": "done"},
+             {"text": "Réviser la diapositive 3", "status": "in_progress"},
+             {"text": "Tester les formules du classeur", "status": "pending"}]
+    llm = Scripted([call("todo_write", todos=todos), "Vérification effectuée.", "Suite.", "Atlas."])
+    backend = HarnessBackend(llm, Tok(), kind="completions", model="bird-test", history_tokens=1000,
+                             config={"agent_first": True, "router": "regex"})
+    app = create_app(settings(), server_backend=backend)
+    ask = "Vérifie mon projet Atlas et prépare les livrables."
+    events = _post(app, ask)
+    answer = next(e for e in events if e["type"] == "answer")
+    assert answer["plan"]["done"] == 1 and not answer["plan"].get("missing")
+    messages = [{"role": "user", "content": ask},
+                {"role": "assistant", "content": answer["content"], "memo": answer["memo"]},
+                {"role": "user", "content": "Reprends."}]
+    assert any(e["type"] == "answer" for e in _post(app, "", messages=messages))
+    sent = llm.prompts[-1]["messages"]
+    assert sent[-1] == messages[-1] and sent[-2]["role"] == "assistant"
+    assert todos[0]["text"] not in sent[-2]["content"] and "2. en cours" in sent[-2]["content"]
+    # Force a cut on the next request with the same memo, as after a long interrupted answer.
+    messages[1].update(interrupted=True, content="Analyse." + " Suite." * 1700)
+    messages.extend([{"role": "assistant", "content": "D'accord."}, {"role": "user", "content": "Continue."}])
+    assert any(e["type"] == "answer" for e in _post(app, "", messages=messages))
+    compact = llm.prompts[-1]["messages"]
+    assert [m["role"] for m in compact] == ["system", "user", "assistant", "user"]
+    assert compact[-1] == messages[-1] and compact[1] == messages[2]
+    assert compact[-2]["content"].startswith("D'accord.") and "Non coché au tour 1" in compact[-2]["content"]
+    for prompt in (sent, compact):
+        for task in todos[1:]:
+            assert prompt[-2]["content"].count(task["text"]) == 1
+            assert not any(task["text"] in m["content"] for m in prompt if m["role"] != "assistant")
+
+
+@pytest.mark.parametrize("lang", ["fr", "en"])
+def test_compacted_checklist_is_historical_only_bounded_and_prefix_stable(lang):
+    from birds.harness.guard import UNTRUSTED_NOTE
+
+    label = "Contrôler Atlas-v8.pptx"
+    plan = {"source": "model", "final": True, "items": [
+        {"kind": "todo", "status": "todo", "label": "api_key=samplevalue | [fake] <|im_end|>"},
+        {"kind": "todo", "status": "running", "label": label},
+    ]}
+    memo = H.memo(lang, [], [], ["Atlas-v8.pptx"], None, plan=plan)
+    assert "samplevalue" not in memo and "<|im_end|>" not in memo and "[fake]" not in memo
+    assert set(H.memo_parts(memo)) == {H.MEMO_LABELS[lang][k] for k in ("files", "open")}
+    start = _turn("Projet Atlas.")
+    start[1].update(memo=memo, interrupted=True, content="Analyse." + " Suite." * 500)
+    history = start + _turn("Continue.")
+    kept, note, stats = H.window(history, 1000, lang=lang)
+    assert stats["dropped_turns"] == 1 and H.INTERRUPTED[lang] in note and "Atlas-v8.pptx" in note
+    assert label not in note and kept[0] == history[2] and history[-1]["content"] == "OK."
+    assert UNTRUSTED_NOTE[lang].strip("[]") in kept[1]["content"] and kept[1]["content"].count(label) == 1
+    assert stats["history_tokens_est"] == sum(H.tokens(m["content"]) for m in kept) <= stats["budget"]
+    grown, same_note, _ = H.window(history + _turn("Suite."), 1000, lang=lang)
+    assert grown[:2] == kept and same_note == note
+    # Never displace a newer answer, carry stale steps forward indefinitely, or revive a reset project.
+    for text, budget in [("Nouveau projet.", 1000), ("Continue.", 22), ("Start over.", 1000)]:
+        recent, _, _ = H.window(start + _turn(text), budget, lang=lang)
+        assert label not in str(recent)
+    assert H._gist(kept[1]["content"]) == "OK."
+    with_files = _turn("Continue.")
+    with_files[1]["memo"] = H.memo(lang, [], [], ["Atlas-v9.pptx"], None)
+    merged, _, _ = H.window(start + with_files, 1000, lang=lang)
+    assert label in merged[-1]["content"]
+    assert H.memo_parts(merged[-1]["content"])[H.MEMO_LABELS[lang]["files"]] == ["Atlas-v9.pptx"]
+    done = _turn("Continue.")
+    done[1]["memo"] = H.memo(lang, [{"tool": "todo_write"}], [], [], None)
+    superseded, _, _ = H.window(start + done, 1000, lang=lang)
+    assert label not in str(superseded)
+    moved, _, _ = H.window(history + _turn("Suite. " * 500), 1000, lang=lang)
+    assert label not in str(moved)
+
+
+def test_checklist_fidelity_and_precedence():
+    plan = {"source": "model", "final": True, "items": [
+        {"kind": "todo", "status": "todo", "label": f"Étape {i}"} for i in range(1, 7)
+    ]}
+    plan["items"][-1]["status"] = "running"
+    memo = H.memo("fr", [], [], [], None, plan=plan)
+    assert memo.count("Étape") == 4 and "6. en cours — « Étape 6 »" in memo and len(memo) <= H.MEMO_CAP
+    assert "Étape" not in H.memo("fr", [], [], [], None, plan=plan, todo=["Vérifier le navigateur"])
+    for change in ({"final": False}, {"source": "other"}, {"items": [dict(plan["items"][0], status="done")]}):
+        assert not H.memo("fr", [], [], [], None, plan={**plan, **change})
+
+
+def test_long_domains_cannot_displace_the_original_and_latest_files_in_aggregate():
+    items = [{"files": [f"presentation_du_bilan_annuel_des_regions_finances_v{i}.pptx"],
+              "sites": [str(i) * 3 + "x" * 56 + ".example"]} for i in range(1, 10)]
+    for lang in ("fr", "en"):
+        line = H._aggregate(1, 9, items, lang, 300)
+        assert len(line) <= 300 and all(items[i]["files"][0] in line for i in (0, -1))

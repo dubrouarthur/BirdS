@@ -36,6 +36,7 @@ MEMO_LABELS = {
         "columns": "colonnes",
         "figures": "chiffres lus",
         "todo": "reste à faire",
+        "open": "plan de Bird, étapes non cochées à vérifier",
     },
     "en": {
         "head": "Memo of this turn",
@@ -52,6 +53,7 @@ MEMO_LABELS = {
         "columns": "columns",
         "figures": "figures read",
         "todo": "still to do",
+        "open": "Bird's plan, unchecked steps to verify",
     },
 }
 
@@ -221,6 +223,30 @@ def active_draft(history: list[dict] | None) -> dict | None:
     return memo_draft(str((last or {}).get("memo") or "")) if last else None
 
 
+def _open_steps(plan: dict | None, lang: str) -> str:
+    """Only the final checklist, not a union of old updates. A model checkbox is not delivery evidence."""
+    if not plan or plan.get("source") != "model" or not plan.get("final"):
+        return ""
+    from birds.harness.guard import redact, wrap_untrusted
+
+    lab = MEMO_LABELS["en" if lang == "en" else "fr"]
+    # Keep the item in progress even if it appears late in the list. Preserve the
+    # order, number and labels (up to 60 chars) shown on the checklist.
+    pending = [(i, item) for i, item in enumerate(plan.get("items") or [], 1)
+               if item.get("kind") == "todo" and item.get("status") in ("running", "todo")]
+    selected = sorted(pending, key=lambda pair: pair[1]["status"] != "running")[:4]
+    labels = []
+    for i, item in sorted(selected):
+        label = _quoted(redact(str(item.get("label") or "")), 60)
+        if label:
+            mark = "in progress — " if lang == "en" else "en cours — "
+            labels.append(f"{i}. {mark if item['status'] == 'running' else ''}« {label} »")
+    if not labels:
+        return ""
+    text = " ; ".join(labels) + (f" (+{len(pending) - 4})" if len(pending) > 4 else "")
+    return f"{lab['open']} : " + _field(wrap_untrusted(text, lang), 440)
+
+
 def memo(
     lang: str,
     steps: list[dict],
@@ -232,6 +258,7 @@ def memo(
     context: dict | None = None,
     figures: list | None = None,
     todo: list[str] | None = None,
+    plan: dict | None = None,
 ) -> str:
     """Deterministic, compact record of what the tools did in one turn: tool names and key arguments, pages read and
     search result titles and URLs (so "the second source" can be answered later), files made, draft subject, the data
@@ -239,6 +266,7 @@ def memo(
     à Lyon ? » can ask it again, see followup.py). ``figures`` are the labelled totals the tools read
     (facts.key_figures: « Total TTC 300,00 € », label and amount only), so « envoie ces totaux par mail » has them
     next turn; ``todo`` is what the task plan could not complete, so « vas-y, fais le mail » knows what is left.
+    A model-authored checklist from plan is only an unverified record of the remaining steps.
     Never raw tool output, never excerpts, never an image transcription (it lives in the user turn).
 
     ONE numbering: the pages read keep their citation numbers ([1], [2] of the answer) and the search results not
@@ -300,7 +328,9 @@ def memo(
         "draft": f"{lab['draft']}{_version_tag(draft)} : « {_field(draft.get('subject'), 120)} » ({lab['notsent']} ; "
                  f"{lab['redraft']})" if draft else "",
         "context": ctx_part,
-        "todo": f"{lab['todo']} : " + ", ".join(_field(t, 40) for t in todo[:4]) if todo else "",
+        # Explicitly missing deliverables take precedence over checkboxes. Do not add model text
+        # to plan["missing"], which also supplies prompts written in the person's own voice.
+        "todo": f"{lab['todo']} : " + ", ".join(_field(t, 40) for t in todo[:4]) if todo else _open_steps(plan, lang),
     }
     chart_lines = [chart_line(c, lab) for c in (charts or [])[:3]]
     # shortening steps, in order: (part, level); level -1 leaves the part out
@@ -330,6 +360,10 @@ def memo(
         if len(out) <= MEMO_CAP:
             break
         level[name] = lv
+        out = render()
+    # If the model's checklist pushes a very dense memo over budget, keep the actual file references.
+    if len(out) > MEMO_CAP and not todo and fixed["todo"]:
+        fixed["todo"] = ""
         out = render()
     for name in ("files", "draft", "todo", "context"):  # still too long (unreachable with today's part caps)
         if len(out) <= MEMO_CAP:
@@ -632,7 +666,11 @@ def _turn_line(k: int, turn: list[dict], lang: str) -> tuple[str, dict]:
         )
     if figs:
         extra.append(("chiffres : " if fr else "figures: ") + _field(figs[0], 80))
-    head = f"- {'Tour' if fr else 'Turn'} {k} : « {ask} »" if ask else f"- {'Tour' if fr else 'Turn'} {k}"
+    head = f"- {'Tour' if fr else 'Turn'} {k}"
+    if answers and answers[-1].get("interrupted"):
+        head += " " + INTERRUPTED["fr" if fr else "en"]
+    if ask:
+        head += f" : « {ask} »"
     line = head + (f" → Bird : {gist}" if gist else "")
     tail = f" ({' ; '.join(extra)})" if extra else ""
     if len(line) + len(tail) > SUMMARY_LINE:  # the request and the answer give way before the files and the sources
@@ -651,8 +689,17 @@ def _aggregate(n_from: int, n_to: int, infos: list[dict], lang: str, limit: int)
     head = (f"- Tours {n_from} à {n_to} (plus anciens, détail retiré)" if fr else
             f"- Turns {n_from} to {n_to} (older, detail removed)") if n_to > n_from else (
             f"- Tour {n_from} (plus ancien, détail retiré)" if fr else f"- Turn {n_from} (older, detail removed)")  # fmt: skip
-    tail = (("sites lus : " if fr else "sites read: ") + ", ".join(sites[:4])) if sites else ""
-    line = head + (" : " if files or tail else "")
+    line = head + (" : " if files or sites else "")
+    # Do not trade the original and latest file for a long list of domains.
+    priority = [files[i] for i in _revision_order(len(files))[:2]]
+    reserved = ("fichiers : " if fr else "files: ") + ", ".join(priority) if priority else ""
+    if len(files) > len(priority):
+        reserved += f" (+{len(files) - len(priority)})"
+    tail = ""
+    for site in sites[:4]:
+        trial = (tail + ", " if tail else ("sites lus : " if fr else "sites read: ")) + site
+        if len(line) + len(reserved) + len(trial) + 3 <= limit:
+            tail = trial
     shown = []
     for i in _revision_order(len(files)):  # whole names only; the count of those left out
         more = len(files) - len(shown) - 1
@@ -797,6 +844,50 @@ def _summary(turns: list[list[dict]], lang: str, standing: dict | None = None) -
     return (pinned + "\n" + out if pinned else out)[: SUMMARY_CAP + len(pinned) + 1]
 
 
+def _carry_checklist(turn: list[dict], number: int, kept: list[dict], lang: str, cap_chars: int, room: int) -> int:
+    """Quote the preceding answer's open steps as historical data. Preserve the assistant
+    role and leave the more recent answer and its original memo last."""
+    from birds.harness.guard import UNTRUSTED_NOTE, redact, wrap_untrusted
+
+    if kept[0]["role"] != "user" or _RESET.match(_historical_text(kept[0]["content"])):
+        return 0
+    target = next((m for m in kept if m["role"] == "assistant"), None)
+    answer = next((m for m in reversed(turn) if m.get("role") == "assistant"), {})
+    if target is None or not answer.get("memo"):
+        return 0
+    parts = memo_parts(answer["memo"])
+    keys = [lab[key] for lab in MEMO_LABELS.values() for key in ("todo", "open")]
+    pending = next((parts[key][0] for key in keys if parts.get(key)), "")
+    if not pending:
+        return 0
+    original = target["content"]
+    newer = memo_parts(original)
+    if any(key in newer for key in keys) or any("todo_write" in part for lab in MEMO_LABELS.values()
+                                              for part in newer.get(lab["tools"], [])):
+        return 0  # a later checklist, including a fully checked one, supersedes the earlier plan
+    label = (f"Unchecked at turn {number}. Verify against later work and the current request."
+             if lang == "en" else f"Non coché au tour {number}. Vérifier selon la suite et la demande actuelle.")
+    # The client supplies history. Apply the warning independently of any marker in the original.
+    for warning in UNTRUSTED_NOTE.values():
+        pending = pending.removeprefix(_field(warning, 100)).lstrip()
+    quote = _quoted(redact(pending), 440)
+    field = label + " : " + _field(wrap_untrusted(f"« {quote} »", lang), 540)
+    # Only inside the memo: don't turn it into visible prose for a correction or a translation.
+    at = max(original.rfind(head) + len(head) for head in _HEADS if head in original) if newer else 0
+    if at:
+        if len(original) - at + len(field) + 30 > RENDER_CAP:
+            return 0
+        result = original[:at] + field + " | " + original[at:]
+    else:
+        head = MEMO_LABELS["en" if lang == "en" else "fr"]["head"]
+        result = f"{original}\n\n[{head} — {field}]"
+    cost = tokens(result) - tokens(original)
+    if len(result) > cap_chars or cost > room:
+        return 0
+    target["content"] = result
+    return cost
+
+
 def window(
     history: list[dict], budget_tokens: int, *, lang: str = "fr", msg_cap_tokens: int = 3168, facts_for=None,
     keep_reasoning: int = 0, keep_turns: int = 2,
@@ -830,18 +921,22 @@ def window(
     rendered = [[_render(m, lang, cap_chars) for m in t] for t in turns]
     sizes = [sum(tokens(m["content"]) for m in t) for t in rendered]
     high, low = budget_tokens, budget_tokens // 2
-    drop, running, moved = 0, 0, False
+    drop, running, carried, moved = 0, 0, 0, False
     cuts = [0]  # where the cut stood after each move: the blocks of dropped turns, each summarised once
     for k, size in enumerate(sizes):  # replay: as if each turn were the newest
         running += size
         moved = False
         if running > high:
             while drop < k and running > low:
-                running -= sizes[drop]
+                running -= sizes[drop] + carried
+                carried = 0
                 drop += 1
                 moved = True
             if moved:
                 cuts.append(drop)
+                # Charge the quote once, when the cut moves. A growing suffix must not rewrite the prefix.
+                carried = _carry_checklist(turns[drop - 1], drop, rendered[drop], lang, cap_chars, high - running)
+                running += carried
     kept = _still_shown([m for t in rendered[drop:] for m in t])
     thought = 0
     if keep_reasoning > 0:

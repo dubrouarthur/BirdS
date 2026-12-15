@@ -20,6 +20,15 @@ class _Period(NamedTuple):
     group: str
     metric: str
     values: dict[str, Decimal]
+    decimal: str
+    assumed: bool
+
+
+def _ambiguous(tr):
+    return kd._Error(tr(
+        "Séparateurs décimaux ambigus. Uniformisez les montants sans séparateur de milliers, par exemple 1234,00.",
+        "Ambiguous decimal separators. Use consistent amounts without thousands separators, for example 1234.00.",
+    ))
 
 
 def _period(name, raw, sheet, lang, tr, warnings):
@@ -56,6 +65,9 @@ def _period(name, raw, sheet, lang, tr, warnings):
     if len(measures) != 1 or len(groups) != 1 or len(currencies) > 1:
         raise kd._Error(invalid)
     metric, group = measures[0], groups[0]
+    if kd._unknown_currency_symbol(headers[metric]):
+        raise kd._Error(tr("Précisez la devise dans une colonne séparée.",
+                           "Specify the currency in a separate column."))
     labels, values, units = [], [], set()
     for row in rows:
         if not any(kd._label(v) for v in row):
@@ -65,14 +77,18 @@ def _period(name, raw, sheet, lang, tr, warnings):
         if len(row) != len(headers):
             raise kd._Error(invalid)
         label = normalize("NFC", kd._label(row[group]))
-        if not label or len(label) > 80 or kd._total_marker(label) or kd._key(label).startswith("total "):
+        key = kd._key(label)
+        if not label or len(label) > 80 or kd._total_marker(label) or key.startswith("total ") or key.endswith(" total"):
             raise kd._Error(tr("Retirez les totaux et utilisez des groupes non vides de 80 caractères maximum.",
                                "Remove totals and provide a group of up to 80 characters on each row."))
         labels.append(label)
         values.append(row[metric])
         if currencies:
             units.add(kd._currency(kd._label(row[currencies[0]])))
-    parsed = kd._amounts(headers[metric], values, lang) if values else None
+    decimal, assumed = kd._decimal_style(values, lang)
+    if decimal is None:
+        raise _ambiguous(tr)
+    parsed = kd._parse_amounts(headers[metric], values, decimal) if values else None
     if not parsed:
         raise kd._Error(tr("Vérifiez les montants et leur devise sur toutes les lignes.",
                            "Check the amounts and their currency on every row."))
@@ -95,7 +111,7 @@ def _period(name, raw, sheet, lang, tr, warnings):
     metric_label = headers[metric]
     if unit and not kd._HEADER_UNIT.search(metric_label):
         metric_label += f" ({unit})"
-    return _Period(name, set(keys), unit, headers[group], metric_label, by_group)
+    return _Period(name, set(keys), unit, headers[group], metric_label, by_group, decimal, assumed)
 
 
 def compare(sources, *, lang, sheets=("", "")):
@@ -117,6 +133,12 @@ def compare(sources, *, lang, sheets=("", "")):
     if first.schema != second.schema or first.unit != second.unit:
         raise kd._Error(tr("Les en-têtes ou les unités des deux fichiers diffèrent. Aucune conversion automatique.",
                            "The headers or units differ between the files. No automatic conversion was applied."))
+    # Do not silently compare "1,234" against "1,234.00" as a thousandfold change.
+    if ((first.assumed or second.assumed) and first.decimal and second.decimal
+            and first.decimal != second.decimal):
+        raise _ambiguous(tr)
+    if first.assumed or second.assumed:
+        warnings.append(kd._decimal_warning(tr))
     before, after = first.values, second.values
     common = [k for k in before if k in after]
     if not common:

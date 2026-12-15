@@ -760,11 +760,19 @@ function fillComposer(text) {
 export const chipsWaiting = new WeakSet();
 /** The answers written in this page (app.js marks them when their stream ends): only their chips fade in. */
 export const chipsLive = new WeakSet();
+/** Visible sheet names are only used on the current page. Never store them in the conversation. */
+export const sheetChoices = new WeakMap();
 const chipsShown = new WeakSet(); // the answers whose chips were drawn once already (their fade-in played)
 
 /** The chip row of the last answer, or null: each chip sends a request the user could have typed. */
 export function renderChips(turn, onSuggest, busy = false) {
   if (!turn?.answer || turn.status === "running" || busy) return null;
+  const choice = sheetChoices.get(turn.answer);
+  if (choice) {
+    const host = h("div");
+    import("./kpi.js").then(m => m.sheetPicker(host, choice, fillComposer)).catch(() => {});
+    return host;
+  }
   const answer = visibleAnswer(turn);
   const items = chipItems(
     turn.canvasLive?.phase === "final" && !answer.canvas

@@ -325,6 +325,31 @@ def comparison_revision(client):
     return {"exports": 2, "overall_change": 60, "matched_change": 50, "chart": [v.v for v in ref.numCache.pt]}
 
 
+def decimal_sales(client):
+    """An unambiguous comma fraction in the first row must also apply to the second row."""
+    raw = b"Region;Sales\nNorth;1,3220\nSouth;1,030\n"
+    body = {"filename": "precision.csv", "lang": "en", "content": base64.b64encode(raw).decode()}
+    total = client.post("/api/kpi", json=body).raise_for_status().json()["data"]["total"]
+    raw = client.post("/api/kpi", json={**body, "export": "xlsx"}).raise_for_status().content
+    sheet = load_workbook(io.BytesIO(raw), data_only=True).active
+    points = [point.v for point in sheet._charts[0].series[0].val.numRef.numCache.pt]
+    slides = client.post("/api/kpi", json={**body, "export": True}).raise_for_status().content
+    pages = Presentation(io.BytesIO(slides)).slides
+    graph, = [s.chart for slide in pages for s in slide.shapes if s.has_chart]
+    assert [sheet[c].value for c in ("B5", "B6")] == points == list(graph.series[0].values) == [1.322, 1.03], points
+    assert sheet["B7"].value == total == 2.352, total
+    return {"total": total, "both_charts": points}
+
+
+def sales_rollup(client):
+    """A trailing regional total must agree on all measures or stay a detail row."""
+    raw = b"Ville;CA;Couts\nLyon;21;5\nParis;18;7\nFrance Total;39;12\n"
+    body = {"filename": "bilan.csv", "lang": "fr", "content": base64.b64encode(raw).decode()}
+    data = client.post("/api/kpi", json=body).raise_for_status().json()["data"]
+    assert (data["total"], data["total_cost"], data["rows"]) == (39, 12, 2), data["total"]
+    return {"sales": data["total"], "costs": data["total_cost"], "rows": data["rows"]}
+
+
 def annual(client):
     """Include a second metric and a unit that only appears in the workbook's number format."""
     book = Workbook()
@@ -375,7 +400,7 @@ def main():
         version = client.get("/api/health").raise_for_status().json()["version"]
         print(json.dumps({"version": version, "production": args.production}), flush=True)
         for probe in (document, slides, dashboard, workbook, annual, archived_sales,
-                      illustrated_revision, comparison_revision, qualified_ranges):
+                      illustrated_revision, comparison_revision, qualified_ranges, decimal_sales, sales_rollup):
             try:
                 result = probe(client)
             except (AssertionError, KeyError, ValueError, httpx.HTTPError) as exc:

@@ -187,3 +187,60 @@ export function showReport(host, data) {
   const percent = n => ratio(Number(n.toPrecision(14)));
   host.replaceChildren(...draw(data, t, number, percent));
 }
+
+// Worksheet titles are untrusted data. Keep them out of drafts, command text and stored answers.
+export function sheetPicker(host, choice, fill) {
+  const rows = choice.entries, docs = state.conv?.attachments;
+  if (!host.isConnected || !Array.isArray(rows) || ![1,2].includes(rows.length) ||
+      !Array.isArray(docs) || docs.length !== 2 || rows.some(({period,names}) =>
+        ![0,1].includes(period) || !Array.isArray(names) || !names.length || names.length > 64 ||
+        names.some(n => typeof n !== "string" || !n || n.length > 64))) return;
+  const original = docs.slice();
+  const en = state.prefs.lang === "en";
+  const L = (fr, english) => en ? english : fr;
+  const labels = [L("Référence","Baseline"), L("Période comparée","Comparison period")];
+  const values = choice.values ??= rows.map(row => row.names.length === 1 ? 1 : 0);
+  const notice = h("small",{role:"status"});
+  const apply = h("button", {type:"button", class:"btn btn-primary", onclick:() => {
+    const draft = document.getElementById("composer-input");
+    if (!draft || !host.isConnected) return;
+    const current = state.conv?.attachments;
+    if (current?.length !== 2 || original.some((doc,i)=>doc!==current[i] || !doc.sent || doc.lost)) {
+      notice.textContent = L("Les fichiers ont changé. Relancez la comparaison.","Files have changed. Restart the comparison.");
+      return;
+    }
+    if (draft.value.trim() && choice.last !== draft.value) {
+      notice.textContent = L("Votre brouillon est conservé. Videz-le pour utiliser la sélection.",
+                             "Draft kept. Clear it to use the selection.");
+      draft.focus();
+      return;
+    }
+    const [a,b] = values;
+    const prompt = b ? L(`Feuilles visibles n° ${a} et ${b}.`,`Visible sheets #${a} and #${b}.`)
+                     : L(`Feuille visible n° ${a}.`,`Visible sheet #${a}.`);
+    choice.last = prompt;
+    notice.textContent = "";
+    fill(prompt);
+  }},L("Utiliser la sélection","Use selection"));
+  const update = () => {apply.disabled = values.includes(0)};
+  const fields = rows.map(({period,names},index) => {
+    const name = original[period].name;
+    const options = names.map((title,i)=>h("option",{value:i+1,text:(i+1)+" · "+title}));
+    const picker = h("select", {onchange:e=>{
+      values[index] = Number(e.target.value);
+      notice.textContent = "";
+      update();
+    }}, names.length>1 && h("option",{value:"0",text:L("Choisir une feuille","Choose a sheet")}), options);
+    picker.value = String(values[index]);
+    return h("label",{},h("strong",{text:labels[period]}), h("span",{text:name,title:name,dir:"auto"}), picker);
+  });
+  update();
+  host.className = "kd-sheets";
+  host.replaceChildren(...fields, apply, notice);
+  requestAnimationFrame(() => {
+    const rect = host.getBoundingClientRect(), dock = document.getElementById("dock");
+    const bottom = dock?.getBoundingClientRect().top ?? innerHeight;
+    if (rect.top > 0 && rect.top < bottom && rect.bottom > bottom - 12)
+      document.getElementById("scroll")?.scrollBy(0, rect.bottom - bottom + 12);
+  });
+}

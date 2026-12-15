@@ -152,3 +152,24 @@
 }
 .kd-legend strong { color:var(--kd-bar); font-size:.94rem; font-weight:600; }
 .kd-years { grid-column:2; display:flex; justify-content:space-between; margin-block-start:.36rem; font-size:.82rem; color:var(--muted); }
+.kd-sheets {
+  display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(min(256px,100%),1fr));
+  padding:14px; margin-block:10px; border:1px solid var(--line); border-radius:16px;
+  background:var(--surface); color:var(--ink);
+}
+.kd-sheets label {display:grid; gap:4px; min-width:0; font-size:.85rem}
+.kd-sheets label span {overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:var(--muted)}
+.kd-sheets select {
+  min-width:0; width:100%; min-height:44px; margin-block-start:3px; padding-inline:8px;
+  background:var(--surface); color:inherit; font:inherit; font-size:1rem; border:1px solid var(--line-strong); border-radius:9px
+}
+.kd-sheets .btn {grid-column:1/-1; justify-self:end; min-height:44px}
+@media (max-width:540px) {
+  .kd-sheets {gap:10px; padding:12px}
+  .kd-sheets .btn {justify-self:stretch}
+  .kd-sheets label {grid-template-columns:auto minmax(0,1fr); gap:6px}
+  .kd-sheets label span {text-align:end}
+  .kd-sheets select {grid-column:1/-1; margin-top:0}
+}
+.kd-sheets small {grid-column:1/-1; color:var(--muted)}
+.kd-sheets small:empty {display:none}

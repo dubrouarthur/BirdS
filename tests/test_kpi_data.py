@@ -524,3 +524,34 @@ def test_amount_per_square_metre_and_absolute_currency_are_not_comparable():
     raw = _paris_book(["Année", "Valeur"], [[2016, 20.3], [2017, 1100]], {"B2": '0.0 "€/m²"', "B3": '0.0 "€"'})
     with pytest.raises(ValueError, match="per m²"):
         analyze("paris.xlsx", raw, lang="en")
+
+
+def test_end_label_must_match_all_measures_before_excluding_a_named_total():
+    prefix = "Ville;CA;Coûts\nLyon;21;5\nParis;18;7\n"
+    result = _csv(prefix + "France Total;39;12")
+    assert (result["rows"], result["total"], result["total_cost"]) == (2, 39, 12)
+    assert _csv(prefix + "SARL Total;39;10")["total"] == 78
+    assert _csv(prefix + "SARL Total;25;12")["total"] == 64
+
+
+def test_amounts_and_total_share_context_and_surface_any_locale_assumption():
+    def sales(values):
+        return _csv("Region;Sales\n" + values, lang="en")
+
+    for example in ("A;1,3220\nB;1,030\nTotal;2,352", "A;1,322\nB;1,030\nTotal;2,3520"):
+        result = sales(example)
+        assert result["total"] == 2.352 and result["warnings"] == ["Bird excluded one total row."]
+    result = sales("A;1,322\nB;1,030")
+    assert result["total"] == 2352 and "Ambiguous separators" in result["warnings"][0]
+    result = sales("A;1,322\nB;1,030\nTotal;2,0000")
+    assert result["total"] == 2352 and "differs" in result["warnings"][-1]
+
+
+def test_subtotals_for_contiguous_groups_and_integer_total_evidence():
+    report = _csv("Region;Sales\nNorth;45\nNorth;55\nNorth Total;100\nSouth;60\nTotal South;60\nTotal;160")
+    assert report["rows"] == 3 and report["total"] == 160
+    report = _csv("Région;Ventes\nNorth;1,234\nSouth;2,451\nFrance Total;3685")
+    assert report["rows"] == 2 and report["total"] == 3685
+    assert report["warnings"] == ["Bird a exclu une ligne de total."]
+    result = _csv("Année;Loyer moyen\n2024;1,234\n2025;1,256")
+    assert result["trend"] and "Séparateurs ambigus" in result["warnings"][0]

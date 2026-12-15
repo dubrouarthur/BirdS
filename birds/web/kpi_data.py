@@ -14,8 +14,9 @@ import zipfile
 from decimal import Decimal, InvalidOperation
 from itertools import chain, islice
 from typing import NamedTuple
+from unicodedata import category
 
-from birds.harness.analysis.cells import date_order, number_style, plain
+from birds.harness.analysis.cells import date_order, plain
 from birds.harness.analysis.table import sniff_separator
 from birds.harness.textcodec import decode_bytes, looks_binary
 
@@ -254,13 +255,31 @@ def _select_sheet(book, names):
     return max(names, key=score)
 
 
-def _styled_number(value, fmt, *, comparison=False):
+def _unknown_currency_symbol(text):
+    return any(c not in "€$£" and category(c) == "Sc" for c in text)
+
+
+def _styled_number(value, fmt, tr, *, comparison=False):
     if not fmt or fmt == "General" or type(value) not in (int, float):
         return value
     if "%" in fmt or "‰" in fmt:
         return str(Decimal(str(value)) * 100) + "%"
+    # A numeric code can be formatted as 0001 while another row is really "1".
+    # The raw integer is unchanged if this turns out to be the amount column.
+    if comparison and fmt.startswith("00") and not fmt.strip("0") and int(value) == value:
+        return ("-" if value < 0 else "") + str(abs(int(value))).zfill(min(len(fmt), 81))
     # Excel formats use [$€-40C] for euros and [$-409] for a locale, not dollars.
-    fmt = re.sub(r"\[\$([^\]-]*)(?:-[^\]]*)?\]", r" \1 ", fmt)
+    token = r"\[\$([^\]-]*)(?:-[^\]]*)?\]"
+    if comparison and (
+        any(code and not _HEADER_UNIT.fullmatch(code) for code in re.findall(token, fmt))
+        or _unknown_currency_symbol(fmt)
+        or re.search(r"(?<![A-Z])(?![KM]\$)[A-Z]{1,3}\$", fmt, re.I)
+    ):
+        raise _Error(tr(
+            "La devise du format est inconnue. Précisez la devise dans une colonne et utilisez des nombres simples.",
+            "Unrecognized currency format. Use plain numbers and provide a currency column.",
+        ))
+    fmt = re.sub(token, r" \1 ", fmt)
     units = _HEADER_UNIT if comparison else _CURRENCY
     symbols = {_currency(s) for s in units.findall(fmt)}
     if len(symbols) > 1:
@@ -270,7 +289,7 @@ def _styled_number(value, fmt, *, comparison=False):
     return _Money(value, symbols.pop()) if symbols else value
 
 
-def _xlsx(raw, requested, tr, warnings, *, comparison=False):
+def _xlsx(raw, requested, tr, warnings, *, comparison=False, names_only=False):
     from openpyxl import load_workbook
 
     from birds.canvas.officemap import check_zip
@@ -304,10 +323,21 @@ def _xlsx(raw, requested, tr, warnings, *, comparison=False):
     book = load(True)
     try:
         names = [s.title for s in book.worksheets if s.sheet_state == "visible"]
-        if not names or requested and requested not in names:
-            raise _Error(tr("Choisissez une feuille visible du classeur.", "Choose a visible worksheet."))
         if len(names) > 64:
             raise _Error(tr("Limitez le classeur à 64 feuilles.", "Use at most 64 worksheets."))
+        invalid = tr("Choisissez une feuille visible du classeur.", "Choose a visible worksheet.")
+        if not names:
+            raise _Error(invalid)
+        if names_only:
+            return names
+        # Chat replies refer to positions among visible sheets only. Never interpolate
+        # an uploaded tab title into a command, or count a hidden tab as a choice.
+        if comparison and type(requested) is int:
+            if not 1 <= requested <= len(names):
+                raise _Error(invalid)
+            requested = names[requested - 1]
+        if requested and requested not in names:
+            raise _Error(invalid)
         if comparison and not requested and len(names) > 1:
             raise _Error(tr(*_SHEET_CHOICE))
         selected = requested or _select_sheet(book, names)
@@ -351,7 +381,7 @@ def _xlsx(raw, requested, tr, warnings, *, comparison=False):
                             "Le format change l’échelle des nombres. Utilisez les montants en unités simples.",
                             "Number formatting scales the amounts. Use unscaled amounts in both files.",
                         ))
-                    values.append(_styled_number(cell.value, cell.number_format, comparison=comparison))
+                    values.append(_styled_number(cell.value, cell.number_format, tr, comparison=comparison))
                 while values and values[-1] is None:
                     values.pop()
                 cells += len(values)
@@ -503,6 +533,18 @@ def _table(source, tr, warnings, *, sheet=""):
     return columns, [[r[i] if i < len(r) else None for i in indices] for r in rows], title
 
 
+def _decimal_mark(token):
+    """Only a single separator in e.g. 1,234 could be either grouping or decimal."""
+    if "," in token and "." in token:
+        return "," if token.rfind(",") > token.rfind(".") else "."
+    sep = "," if "," in token else "."
+    if token.count(sep) > 1:  # 1,234,567
+        return "." if sep == "," else ","
+    if re.fullmatch(r"[1-9]\d{0,2}[.,]\d{3}", token):
+        return None
+    return sep  # 0,123, 1234,567 and 1,2345 are all unambiguous.
+
+
 def _amount(v, decimal, units):
     """No float conversion for CSV. Require valid grouping and reject rates, errors and non-finite values."""
     if isinstance(v, _Money):
@@ -524,13 +566,8 @@ def _amount(v, decimal, units):
         s = re.sub(r"[\s\u202f\xa0]", " ", _CURRENCY.sub("", s).strip())
         if s.startswith("(") and s.endswith(")"):
             s = "-" + s[1:-1].strip()
-        # Both separators together disambiguate the decimal mark regardless of locale.
-        if "," in s and "." in s:
-            decimal = "," if s.rfind(",") > s.rfind(".") else "."
-        elif "," in s and (len(s.rsplit(",", 1)[1]) != 3 or s.lstrip("+-").startswith("0,")):
-            decimal = ","
-        elif "." in s and (len(s.rsplit(".", 1)[1]) != 3 or s.lstrip("+-").startswith("0.")):
-            decimal = "."
+        if "," in s or "." in s:
+            decimal = _decimal_mark(s.lstrip("+-")) or decimal
         sep = "," if decimal == "." else "."
         whole, _, fraction = s.partition(decimal)
         if not re.fullmatch(r"[+-]?(?:\d+|\d{1,3}(?:[ " + sep + r"]\d{3})+)", whole):
@@ -546,26 +583,47 @@ def _amount(v, decimal, units):
     return n
 
 
+def _decimal_style(data, lang):
+    """Return the decimal mark and whether only the UI language could decide it."""
+    marks = set()
+    ambiguous = False
+    for cell in data:
+        if not isinstance(cell, str) or len(cell) > 80:
+            continue
+        match = re.search(r"\d[\d.,\s]*", cell)
+        if not match:
+            continue
+        token = match.group().strip()
+        if "," in token or "." in token:
+            if mark := _decimal_mark(token):
+                marks.add(mark)
+            else:
+                ambiguous = True
+    if len(marks) == 1:
+        return marks.pop(), False
+    if not ambiguous:
+        return "", False  # Every value can be read independently.
+    if marks:
+        return None, False  # Conflicting evidence for at least one ambiguous cell.
+    return ("." if lang == "en" else ","), True
+
+
+def _decimal_warning(tr):
+    return tr(
+        "Séparateurs ambigus. Bird a utilisé la virgule comme séparateur décimal. Vérifiez les montants.",
+        "Ambiguous separators. Bird used the point as the decimal separator. Check the amounts.",
+    )
+
+
 def _amounts(column, data, lang):
-    if "%" in column or "‰" in column:
+    style, _ = _decimal_style(data, lang)
+    return _parse_amounts(column, data, style)
+
+
+def _parse_amounts(column, data, style):
+    if style is None or "%" in column or "‰" in column:
         return None
-    style = number_style(v for v in data if isinstance(v, str) and len(v) <= 80)
-    # A leading zero disambiguates three fractional digits for the rest of
-    # the column too. Otherwise 0.123 + 1.234 could be read as 1234.123.
-    decimal_marks = {
-        m[1]
-        for v in data
-        if isinstance(v, str) and len(v) <= 80 and (m := re.fullmatch(r"[^\d]*0([.,])\d{3}[^\d]*", v))
-    }
-    # English 1,234 and French 1,234 convey different amounts with no other clues.
-    if len(decimal_marks) == 1:
-        style = decimal_marks.pop()
-    elif (
-        lang == "en"
-        and style == ","
-        and not any(isinstance(v, str) and re.search(r",\d{1,2}(?:\D|$)", v) for v in data)
-    ):
-        style = "."
+    style = style or "."
     units = {_currency(unit) for unit in _HEADER_UNIT.findall(column)}
     try:
         values = [_amount(v, style, units) for v in data]
@@ -757,16 +815,48 @@ def _total_marker(label):
     return ""
 
 
-def _named_total(row, detail, dimensions, keys, lang):
-    # A business name can also start with 'Total'. For unknown trailing labels
-    # such as 'Total France', require an independently matching sum.
-    if not detail or not any(isinstance(row[i], str) and _key(row[i]).startswith("total ") for i in dimensions):
-        return False
+def _confirmed_style(column, cells, total):
+    """Use a printed total to break a tie only when exactly one reading balances."""
+    matches = []
+    for style in (",", "."):
+        check = _parse_amounts(column, (*cells, total), style)
+        if check and sum(check[0][:-1]) == check[0][-1]:
+            matches.append(style)
+    return matches[0] if len(matches) == 1 else None
+
+
+def _named_total(row, detail, dimensions, keys, lang, last, start_of_block):
+    # "Total Energies" can be a business name. Require independent corroboration
+    # from all available measures for a trailing total or a contiguous group.
+    if not detail:
+        return ""
+    for i in dimensions:
+        if not isinstance(row[i], str):
+            continue
+        key = _key(row[i])
+        if not (key.startswith("total ") or key.endswith(" total")):
+            continue
+        group = key.removeprefix("total ").removesuffix(" total")
+        start = len(detail)
+        while start > start_of_block and isinstance(detail[start - 1][i], str) and _key(detail[start - 1][i]) == group:
+            start -= 1
+        if start < len(detail) and _balances(row, detail[start:], keys, lang):
+            return "subtotal" if start or not last else "total"
+        if last and _balances(row, detail, keys, lang):
+            return "total"
+    return ""
+
+
+def _balances(row, detail, keys, lang):
     matches = False
     for i, (cell, key) in enumerate(zip(row, keys.values(), strict=True)):
         if _non_additive(key) or cell in (None, "") or not _amounts("", [cell], lang):
             continue
-        parsed = _amounts("", [r[i] for r in detail] + [cell], lang)
+        cells = [r[i] for r in detail]
+        style, assumed = _decimal_style(cells, lang)
+        if assumed:
+            style = _confirmed_style("", cells, cell) or style
+        parsed = _parse_amounts("", [*cells, cell], style)
         if parsed:
             if sum(parsed[0][:-1]) != parsed[0][-1]:
                 return False
@@ -931,14 +1021,19 @@ def analyze(
     # Exclude explicit subtotals even if their label is not the grouping column.
     dimensions = [i for i, col in enumerate(columns) if i < 2 or keys[col] in _GROUP or col == group]
     detail, totals_rows = [], []
+    # A group cannot run across a previous subtotal. Bound the total work of
+    # matching consecutive groups, even for repeated roll-ups in long files.
+    start_of_block = 0
     for row in rows:
         marker = next((kind for i in dimensions if isinstance(row[i], str) and (kind := _total_marker(row[i]))), "")
-        if not marker and row is rows[-1] and _named_total(row, detail, dimensions, keys, lang):
-            marker = "total"
+        if not marker:
+            marker = _named_total(row, detail, dimensions, keys, lang, row is rows[-1], start_of_block)
         if not marker:
             detail.append(row)
-        elif marker == "total":
-            totals_rows.append(row)
+        else:
+            start_of_block = len(detail)
+            if marker == "total":
+                totals_rows.append(row)
     if not detail:
         raise _Error(tr("Ajoutez les lignes de détail.", "Add the underlying data rows."))
     if len(detail) != len(rows):
@@ -951,12 +1046,23 @@ def analyze(
 
     annual = _annual_series(detail, keys, f"{sheet} {title}", group, value, cost, target, lang, tr)
     if annual:
+        position = columns.index(annual["value"])
+        if _decimal_style((_level_cell(row[position]) for row in detail), lang)[1]:
+            warnings.append(_decimal_warning(tr))
         return dict(sheets=sheets, sheet=sheet, columns=columns, warnings=warnings, **annual)
 
-    amounts, rates = {}, set()
-    for column, data in zip(columns, zip(*detail, strict=True), strict=True):
-        if not _non_additive(keys[column]) and (parsed := _amounts(column, data, lang)):
+    amounts, rates, assumed, styles = {}, set(), set(), {}
+    for i, (column, data) in enumerate(zip(columns, zip(*detail, strict=True), strict=True)):
+        additive = not _non_additive(keys[column])
+        style, needs_locale = _decimal_style(data, lang) if additive else ("", False)
+        if needs_locale and len(totals_rows) == 1:
+            if hint := _confirmed_style(column, data, totals_rows[0][i]):
+                style, needs_locale = hint, False
+        if additive and (parsed := _parse_amounts(column, data, style)):
             amounts[column] = parsed
+            styles[column] = style
+            if needs_locale:
+                assumed.add(column)
         elif "%" in column or "‰" in column or any(isinstance(v, str) and ("%" in v or "‰" in v) for v in data):
             rates.add(column)
     missing = tr(
@@ -1090,11 +1196,14 @@ def analyze(
 
     labels = _include_year(labels, keys, group, detail, warnings, tr)
     totals = {name: sum(amounts[name][0]) for name in measures}
+    if assumed.intersection(measures):
+        warnings.append(_decimal_warning(tr))
     if len(totals_rows) == 1:
         for name in measures:
             if name not in columns:
                 continue
-            check = _amounts(name, [totals_rows[0][columns.index(name)]], lang)
+            style = styles[name] or ("." if lang == "en" else ",")
+            check = _parse_amounts(name, [totals_rows[0][columns.index(name)]], style)
             if check and check[0][0] != totals[name]:
                 warnings.append(
                     tr(

@@ -424,6 +424,7 @@ def deck(data: dict, *, lang: str = "fr") -> bytes:
         notes.extend(f"{label}   /   " + "   /   ".join(str(row[k]) if row[k] is not None else "—"
                                                         for k in ("before", "after", "delta"))
                      for label, row in zip(labels, items, strict=True))
+        notes.extend(_clean(w) for w in data.get("warnings", ()))
         _comparison(new, data, labels, number, percent, en)
         return save()
 

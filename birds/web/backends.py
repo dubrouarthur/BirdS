@@ -4972,6 +4972,7 @@ class HarnessBackend:
                 context_of(run.steps, getattr(run, "widgets", None)),
                 figures=list(getattr(run, "figures", None) or []),  # task plan (w1-harness): totals read by tools
                 todo=list((getattr(run, "plan", None) or {}).get("missing") or []),
+                plan=getattr(run, "plan", None),
             )
             turn_memo = canvas_web.memo_with_canvas(turn_memo, run, out)
             if getattr(run, "ask", None):  # a clarifying question: the next turn reads its reply with this request
