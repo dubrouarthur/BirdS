@@ -167,13 +167,20 @@ async function test(browser, { background = false } = {}) {
   await a.close();
   await b.reload();
   await b.locator("#conversation").getByText("Cobalt 2", { exact: true }).waitFor();
-  await b.locator('#conversation [data-error="dropped"]').waitFor();
+  await b.locator('#conversation [data-error="dropped"]').waitFor({ timeout: 22000 });
   await b.waitForFunction(() => performance.getEntriesByType("resource")
-    .filter(r => r.name.includes("/api/chat/resume?turn=resume-lost")).length === 2);
+    .filter(r => r.name.includes("/api/chat/resume?turn=resume-lost")).length === 4,
+    null, {timeout: 25000});
+  await b.locator("#conversation:not(.is-busy)").waitFor();
+  const interrupted = b.locator('#conversation [data-error="dropped"]');
+  assert.equal(await interrupted.getAttribute("role"), "status");
+  assert.match(await interrupted.innerText(), /sans renvoyer votre message/);
+  await shot(interrupted, "history-same-request");
+  await b.locator('#conversation [data-act="resume-turn"]').waitFor();
   await row(b, "Dossier Cobalt").click();
   await row(b, "Cobalt 2").click();
   assert.equal(await b.locator("#conversation.is-busy").count(), 0);
-  assert.deepEqual(resumed, ["resume-cobalt", "resume-lost", "resume-lost"]);
+  assert.deepEqual(resumed, ["resume-cobalt", ...Array(4).fill("resume-lost")]);
   const c = await tab();
   // Hold the explicit selection open. A fast submit must not start a new
   // conversation while this tab waits for the selected chat's body.
@@ -401,6 +408,102 @@ async function extendedDefaults(browser, url) {
   } finally { await ctx.close(); }
 }
 
+// Let the real server issue the receipt and retain the SSE frames. Only this
+// page loses its reader, immediately after the chat headers arrive.
+async function loseReader(page) {
+  await page.evaluate(() => {
+    const original = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const reply = await original(input, init);
+      if (new URL(input, location.href).pathname !== "/api/chat") return reply;
+      window.issued = reply.headers.get("X-Bird-Turn");
+      return new Response(new ReadableStream({ start(c) {
+        init.signal.addEventListener("abort", () => c.error(init.signal.reason), { once: true });
+      } }), { headers: reply.headers });
+    };
+  });
+}
+
+async function coldReopen(browser, url) {
+  const prompt = "Dossier Topaze", posts = [], reads = [], errors = [];
+  let cookies = [], receipt, chat;
+  for (const phase of ["send", "recover", "reopen"]) {
+    // Nothing crosses the restart except the session cookie. No peer tab,
+    // navigation marker, app cache, saved context or IndexedDB.
+    const mobile = phase === "recover";
+    const ctx = await browser.newContext({locale:"fr-FR", viewport:{width:mobile ? 360 : 1280,height:840},
+      isMobile:mobile, hasTouch:mobile, colorScheme:mobile ? "dark" : "light",
+      storageState:{cookies, origins:[]}});
+    try {
+      const page = await ctx.newPage();
+      page.setDefaultTimeout(20000);
+      page.on("pageerror", e => errors.push(e.message));
+      page.on("request", r => {
+        if (new URL(r.url()).pathname === "/api/chat") posts.push(r.postDataJSON());
+      });
+      await page.addInitScript(() => {
+        if (window === window.top && location.hostname === "127.0.0.1")
+          localStorage.setItem("bird.prefs", JSON.stringify({welcomed:true,lang:"fr"}));
+      });
+      await page.route(u => u.pathname === "/api/chat/resume", route => {
+        const req = route.request(), params = new URL(req.url()).searchParams;
+        reads.push([phase, req.method(), params.get("turn"), params.get("after")]);
+        if (reads.length <= 2) return route.fulfill({status:404,json:{detail:{code:"turn_gone"}}});
+        return route.continue();
+      });
+      await page.goto(url);
+      if (phase === "send") {
+        await navTo(page, "#nav-account");
+        await page.fill("#acct-email-panel", "topaze@example.test");
+        await page.click("#account-panel .acct-go");
+        const ready = page.waitForResponse(r => r.ok() && r.url().endsWith("/api/workspace/prefs"));
+        await page.fill("#acct-code-panel", "123456");
+        await ready;
+        await page.locator("#account-panel").waitFor({state:"hidden"});
+        await loseReader(page);
+        const checkpoint = page.waitForResponse(r => r.ok() && r.request().method() === "PUT" &&
+          r.url().includes("/api/workspace/convs/") && r.request().postDataJSON().conv.turns.at(-1)?.resume?.id);
+        await page.fill("#composer-input", prompt);
+        await page.click("#btn-send");
+        const put = await checkpoint;
+        chat = put.url();
+        receipt = await page.evaluate(() => window.issued);
+        assert.ok(receipt);
+        assert.equal(put.request().postDataJSON().conv.turns.at(-1).resume.id, receipt);
+        assert.equal(posts[0].sync_history, true);
+        assert.equal(posts[0].history_id, new URL(chat).pathname.split("/").at(-1));
+      } else {
+        if (mobile) await page.locator("#btn-menu").tap();
+        const row = page.locator("#conv-list .conv-open").filter({hasText:prompt});
+        await row.waitFor();
+        assert.equal(await page.locator("#conversation .turn-bird").count(), 0);
+        const persisted = phase === "recover" && page.waitForResponse(r => r.ok() && r.url() === chat &&
+          r.request().method() === "PUT" && r.request().postDataJSON().conv.turns.at(-1)?.status === "done");
+        if (mobile) await row.tap();
+        else await row.press("Enter");
+        const reply = page.locator("#conversation:not(.is-busy) .turn-bird");
+        await reply.getByText(/bien reçu/).waitFor();
+        assert.equal(await reply.count(), 1);
+        assert.equal(await page.locator("#conversation .turn-user").count(), 1);
+        if (persisted) {
+          const turns = (await persisted).request().postDataJSON().conv.turns;
+          assert.equal(turns.length, 2);
+          assert.ok(!turns[1].resume?.id);
+        }
+        assert.deepEqual(reads, Array(3).fill(["recover","GET",receipt,"0"]));
+        await shot(reply, "history-cold-" + phase);
+      }
+      const storage = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]));
+      assert.ok(!storage.includes(prompt) && !storage.includes(receipt));
+      cookies = (await ctx.cookies()).filter(c => c.name === "bird_s");
+      assert.equal(cookies.length, 1);
+      assert.equal(posts.length, 1);
+    } finally { await ctx.close(); }
+  }
+  assert.deepEqual(errors, []);
+  console.log("Account restart: two transient misses, original stream recovered and saved, one chat POST");
+}
+
 async function localServer(browser) {
   const project = path.resolve(__dirname, "../..");
   const socket = createServer().listen(Number(process.env.HISTORY_PORT || 0), "127.0.0.1");
@@ -421,6 +524,7 @@ async function localServer(browser) {
       if (await fetch(url + "/api/health").then(r => r.ok, () => false)) break;
       await sleep(150);
     }
+    await coldReopen(browser, url);
     await context.addInitScript(() => {
       if (window === window.top && location.hostname === "127.0.0.1")
         localStorage.setItem("bird.prefs", JSON.stringify({ welcomed: true, lang: "fr" }));
@@ -433,9 +537,12 @@ async function localServer(browser) {
     const a = await context.newPage(), b = await context.newPage();
     await Promise.all([a.goto(url), b.goto(url)]);
     await b.locator("#composer-input").waitFor();
+    const guest = a.waitForRequest(r => r.url().endsWith("/api/chat") && r.method() === "POST");
     await a.fill("#composer-input", "Question avant connexion");
     await a.click("#btn-send");
     await a.locator("#conversation").getByText(/bien reçu/).first().waitFor();
+    const body = (await guest).postDataJSON();
+    assert.ok(!("sync_history" in body) && !("history_id" in body));
     await a.click("#btn-new");
     await a.fill("#composer-input", "Premier dossier Platine");
     await navTo(a, "#nav-account");
@@ -481,17 +588,7 @@ async function localServer(browser) {
       if (new URL(r.url()).pathname === "/api/chat") calls.push(r.method());
     });
     await a.click("#btn-new");
-    await a.evaluate(() => {
-      const original = window.fetch.bind(window);
-      window.fetch = async (input, init) => {
-        const reply = await original(input, init);
-        if (new URL(input, location.href).pathname !== "/api/chat") return reply;
-        window.issued = reply.headers.get("X-Bird-Turn");
-        return new Response(new ReadableStream({ start(c) {
-          init.signal.addEventListener("abort", () => c.error(init.signal.reason), { once: true });
-        } }), { headers: reply.headers });
-      };
-    });
+    await loseReader(a);
     const saved = a.waitForResponse(r => r.ok() && r.request().method() === "PUT" &&
       r.url().includes("/api/workspace/convs/") && r.request().postDataJSON().conv.turns.at(-1).resume?.id);
     await a.fill("#composer-input", "Question avant coupure");

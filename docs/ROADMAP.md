@@ -2,6 +2,29 @@
 
 ## Suivi du 15 décembre 2026
 
+### Fermeture du navigateur pendant une réponse
+
+[Résultats détaillés et 100 parcours Chromium par nom](AUDIT-2026-12-15-fermeture.md)
+
+Le compte pouvait conserver le plan et perdre la réponse. Le flux ordinaire restait sur une
+seule instance, qui arrêtait le calcul après 45 s sans lecteur. Deux lectures infructueuses
+suffisaient à rendre la reprise indisponible sur le téléphone.
+
+- Les conversations synchronisées disposent maintenant d’une [reprise chiffrée](RESUME.md)
+  pendant 15 minutes. Elle vérifie le compte, les préférences et la présence du même tour dans
+  l’historique. Une coupure et une demande explicite d’arrêt suivent deux chemins distincts.
+- Sur deux instances locales et avec un modèle simulé de 55 s, Chromium a été fermé après
+  sauvegarde de l’identifiant. Le serveur d’origine a terminé 53,7 s après la déconnexion.
+  La réouverture tactile à 390 px a lu le résultat sur la seconde instance. Une nouvelle
+  ouverture à 1 340 px a retrouvé le canevas et une seule réponse dans le compte. Au total,
+  un envoi, un appel au modèle et une lecture de reprise. Aucune erreur JavaScript.
+- Le test navigateur de l’historique couvre deux réponses 404 puis une lecture réussie.
+  Les tests serveur vérifient notamment l’arrêt à distance, le changement de compte, la
+  suppression et les déconnexions ASGI 2.3 et 2.4. Ils font partie du contrôle de publication.
+- Limites à vérifier en conditions réelles sur téléphone, notamment une fermeture avant
+  l’enregistrement de l’identifiant et un arrêt forcé du processus d’hébergement. Une
+  lecture secondaire s’arrête au passage de relais si une autre tranche doit être lancée.
+
 ### Révision d’un bilan trimestriel et reprise du projet actif
 
 Sur www.askbird.io, version `055611f21f2c`, deux tours Premium avec Bird35B et un ZIP de données

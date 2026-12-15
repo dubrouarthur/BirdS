@@ -1,5 +1,5 @@
 import { accountHistory, openingHealth, selectedRow, selectionMark } from "./chat-memory.js";
-import { accountFile } from "./sync-data.js";
+import { accountFile, deviceOnly } from "./sync-data.js";
 // Bird chat (ES modules).
 import { placePayload } from "./brief-place.js"; // the morning brief's place
 import {
@@ -157,14 +157,14 @@ let T = null; // turns.js
 let V = null; // views.js
 const MOD = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "") ? "⌘" : "Ctrl"; // shortcut tooltips
 let AG = null; // agents.js
-let PL = null; // plan.js: the task plan checklist (w1-harness)
+let PL = null; // plan.js
 let RS = null; // research.js
-let FU = null; // followups.js: Bird's next steps (the suggestions event)
+let FU = null; // followups.js
 let engineAsk = null;
-let MP = null; // model-picker.js: the hosted models' selector (docs/MODELS.md), loaded after the first screen
-let NT = null; // notes.js: Bird's notepad for the conversation (its panel, the `notes` events, what a turn sends)
-let CU = null; // chatux.js: the message queue, the search sources and speed (loaded after the first screen)
-let RP = null; // repo-picker.js: « Connecter un dépôt », the conversation's repository, loaded after the first screen
+let MP = null; // model-picker.js
+let NT = null; // notes.js
+let CU = null; // chatux.js
+let RP = null; // repo-picker.js
 let engineToldFail = false;
 const engineSetup = []; // hooks and wiring given to the modules once they are here (init)
 
@@ -244,9 +244,7 @@ const renderConversation = () => (T ? T.renderConversation() : state.conv?.turns
 const updateTurn = (turn) => (T ? T.updateTurn(turn) : needEngine());
 const applyThinkEvent = (turn, event) => !!T && T.applyThinkEvent(turn, event);
 const endThinking = (turn) => void (turn && delete turn.thinkingLive);
-/** The messages carry their own language when it is not the interface's (WCAG 3.1.2): a French conversation read
- * in the English interface is spoken with a French voice; the controls around them keep the page's language. Run by
- * turns.js after each drawing (onDrawn), the older exchanges of a long conversation drawn later included. */
+// WCAG 3.1.2. Mark each rendered message with its language, leaving controls in the UI language.
 function markConvLang(turn = null) {
   const lang = state.conv?.lang === "fr" || state.conv?.lang === "en" ? state.conv.lang : "";
   const other = lang && lang !== state.prefs.lang ? lang : "";
@@ -417,9 +415,7 @@ const newConv = () => ({
   attachments: [],
 });
 
-/** What the person set (docs/PERSONALIZATION.md): the free instructions, « Votre ton » (a temporary chat too), the
- * accepted defaults and at most one proposal candidate (never in a temporary chat). « Pas cette fois » under an
- * answer sends that question once without any of it ({nopers}: the server reads no note either). */
+// Skip personalization once on request, including server notes (docs/PERSONALIZATION.md).
 let noPersonalOnce = false;
 const pzHooksShow = (id) => {
   showView("settings");
@@ -682,7 +678,10 @@ function saveRunning() {
   if (accountHistory && !leavingAccount) wsp.flushSaved();
 }
 window.addEventListener("pagehide", saveRunning);
-document.addEventListener("visibilitychange", () => document.hidden && saveRunning());
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) saveRunning();
+  else if (accountHistory && state.conv?.turns.at(-1)?.resume?.tries) followAccountTurn(state.conv);
+});
 
 function loadConv(id) {
   if (leavingAccount || !readable(id)) return null;
@@ -4242,9 +4241,7 @@ function revealChips(turn) {
   }
 }
 
-/** After « final »: the turn is over for the user (Send is back, a Stop changes nothing); the same stream still
- * brings its late events (Bird's next steps, the receipt that counts them) until « done ». A new turn, a lost
- * connection or a server error only end the wait: the answer stays as it is. */
+// Keep late suggestions and usage until done. A disconnect cannot undo the answer.
 async function readLate(turn, conv, events, controller, stopWatch) {
   state.late = controller;
   try {
@@ -4254,7 +4251,7 @@ async function readLate(turn, conv, events, controller, stopWatch) {
       if (event.type === "suggestions" || event.type === "usage")
         handleEvent(turn, event, conv);
       else if (event.type === "quota" && turn.mode === "server") quotaEvent(event); // a late refund ticket
-      if (event.type === "usage") syncConvFootprint(conv); // the top bar follows the turn's late receipt
+      if (event.type === "usage") syncConvFootprint(conv);
     }
   } catch {
     /* aborted (a new turn) or dropped: nothing to undo */
@@ -4264,15 +4261,13 @@ async function readLate(turn, conv, events, controller, stopWatch) {
     const waited = FU.chipsWaiting.delete(turn);
     countUsage(turn, conv);
     saveConv(conv);
-    if (waited && state.conv === conv) updateTurn(turn); // no next steps after all: the widget chips show
+    if (waited && state.conv === conv) updateTurn(turn);
     syncConvFootprint(conv);
   }
 }
 
-/** The top bar's footprint from the conversation on screen: after a late « usage » (the receipt that counts Bird's
- *  next steps comes after « final »), it says the same total as the turns' own lines. */
+// Include late usage in the visible chat's total.
 function syncConvFootprint(conv) {
-  // views.js holds totals/convUsages (lazy): never a bare reference (ReferenceError on every turn, 02/12/2026)
   if (state.conv === conv && V) syncFootprintChip(V.totals(V.convUsages(conv)));
 }
 
@@ -4287,8 +4282,7 @@ function countUsage(turn, conv) {
   }
 }
 
-/** Bird Ads (ads.js, docs/ADS.md): asked once an answer is done, and only when the deployment offers ads (the
- * module is not even fetched otherwise). The server chooses from the current message alone, or shows nothing. */
+// Load the optional ads module only after a completed reply.
 let adsMod = null;
 function adsAfter(turn, conv) {
   if (!state.health?.ads || turn.status !== "done") return;
@@ -4334,10 +4328,31 @@ function streamNotice(turn, key) {
   if (state.conv?.turns.includes(turn)) updateTurn(turn);
 }
 
+// An owned index entry excludes guest chats and chats started before consent.
+function historyId(conv, mode) {
+  if (!accountHistory || mode !== "server" || !accountEmail() || !wsp.historyOn() ||
+      !conv?.id || pz.isTemp(conv) || deviceOnly(conv)) return;
+  const owner = wsp.owner();
+  if (owner && state.convs.some(e => e.id === conv.id && e.own === owner && !e.device)) return conv.id;
+}
+
+// Check at dispatch, including each continuation. Never reuse an earlier opt-in.
+function chatBody(body, conv, mode) {
+  const { sync_history, history_id, ...payload } = body;
+  const id = !body.temp && !body.temporary && historyId(conv, mode);
+  if (id) Object.assign(payload, { sync_history: true, history_id: id });
+  return JSON.stringify(payload);
+}
+
 // Explicit project checks make one request per click.
-async function reattach(turn, controller, setAttempt, said = "rs.reconnecting") {
+async function reattach(conv, turn, controller, setAttempt, said = "rs.reconnecting") {
   const r = turn.resume;
   if (!r?.id) return null;
+  const account = accountEmail(), owner = wsp.owner();
+  const synced = !r.project && historyId(conv, turn.mode);
+  const allowed = () => !controller.signal.aborted && accountEmail() === account &&
+    (!synced || (wsp.owner() === owner && historyId(conv, turn.mode) === synced));
+  let misses = 0;
   // A resumed stream skips workspace frames already delivered for this turn.
   document.dispatchEvent(new Event("bird:workspace"));
   streamNotice(turn, said);
@@ -4348,7 +4363,7 @@ async function reattach(turn, controller, setAttempt, said = "rs.reconnecting") 
       await pause(wait, controller.signal);
       controller.signal.throwIfAborted();
       await backOnline(RESUME_OFFLINE_MS, controller.signal);
-      if (controller.signal.aborted || navigator.onLine === false) return null;
+      if (!allowed() || navigator.onLine === false) return null;
       r.tries = (r.tries || 0) + 1;
       const a = linkedAbort(controller);
       setAttempt(a);
@@ -4358,10 +4373,13 @@ async function reattach(turn, controller, setAttempt, said = "rs.reconnecting") 
           signal: a.signal,
           cache: "no-store",
         });
+        if (!allowed()) return null;
         if (res.status === 404) {
-          // A different worker may not have this live turn. Retry the same cursor once.
-          if (!r.project && r.tries === 1 && !controller.signal.aborted) continue;
-          r.gone = true;
+          // A different worker may see a missing turn before the account copy arrives.
+          misses++;
+          if (!r.project && r.tries < (synced ? RESUME_WAITS.length : 2)) continue;
+          if (!synced) r.gone = true;
+          else if (misses === RESUME_WAITS.length) r.tries = 0; // Manual resume only until the receipt expires.
           return null;
         }
         if (res.ok && res.body) return res;
@@ -4511,7 +4529,7 @@ async function prepareTurn(conv, turn, extra, resend, headers, agent, model, rep
   const inProject = !photo && prj ? prj.turnExtras(conv, docs, target, lastUser?.content) : { attachments: [], payload: {} };
   // Retrieve matching passages on this device.
   const inKb = !photo && (kb || conv.kb?.length || conv.project) ? await knowledge().then((m) => m.turnPayload(conv, !!resend), () => ({})) : {};
-  // the files this message brings: a table of an earlier message is analysed only when the turn asks for it
+  // Distinguish new files from previous context.
   const brought = new Set((lastUser?.attachments || []).map((a) => a.name));
   const problem = MA.reviewError(target, conv, state, extra.images, false, lastUser?.content);
   const files = photo ? (await import("./image-edit.js")).editPayload(conv, lastUser, sentImages)
@@ -4556,9 +4574,8 @@ async function prepareTurn(conv, turn, extra, resend, headers, agent, model, rep
       encoding: encoding || "text",
       fresh: brought.has(name),
       ...(ocr && encoding === "base64" ? { ocr } : {}),
-      // the workbook's patch log (workbook.js): the server replays it, the file stays the original
+      // The server replays edits on the original workbook.
       ...(wb?.patches?.length ? { patches: wb.patches } : {}),
-      // Include all ranges selected in the workbook panel or the main chat.
       ...selectionOf(lastUser, name),
     })).concat(inProject.attachments),
     ...inProject.payload,
@@ -4567,7 +4584,6 @@ async function prepareTurn(conv, turn, extra, resend, headers, agent, model, rep
     ...placePayload(),
     ...personalPayload(conv),
     ...memoryPayload(conv),
-    // Bird AI Studio: the agent, and its « Sources » joined to the bases the turn carries
     ...studioPayload(conv, normalizeChoice(turn.reflexion || state.reflexion), inKb.knowledge),
     ...(await connectorsPayload().catch(() => ({}))),
     ...sentRepo,
@@ -4576,14 +4592,14 @@ async function prepareTurn(conv, turn, extra, resend, headers, agent, model, rep
   return { body, docs };
 }
 
-// Bind a draft to the model displayed when Send was pressed, before any async preparation.
+// Capture the model visible at Send before async preparation.
 function displayedFactory() {
   const pill = $("md-button"), route = MP?.factory();
   return route && !document.hidden && state.view === "chat" && pill?.dataset.model === route &&
     pill.dataset.mode === "server" && !pill.hidden && pill.offsetWidth ? route : "";
 }
 
-// A continuation or approval belongs to the same offer, even if a different model was selected meanwhile.
+// Continuations and approvals keep their original offer.
 const turnOffers = new WeakMap();
 async function runTurn(turn, extra = {}, partial = null, displayedModel = displayedFactory()) {
   if (displayedModel) $("factory-held").hidden = true;
@@ -4621,7 +4637,10 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
   const budgetMs = ((Number(state.health?.limits?.max_seconds) || 300) + 45) * 1000;
   let due;
   const onVisible = () => {
-    if (!document.hidden) lastByte = lastFrame = Date.now();
+    if (document.hidden) return;
+    lastFrame = Date.now();
+    // Let buffered data arrive before reconnecting a stale mobile stream.
+    lastByte = !posting && turn.resume?.id ? Math.max(lastByte, lastFrame - STALL_MS + 4000) : lastFrame;
   };
   const watch = next => {
     attempt = next;
@@ -4681,14 +4700,14 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
       watch(attempt);
     }
     let response = reattachOnly
-      ? await reattach(turn, controller, watch, "rs.picking")
+      ? await reattach(conv, turn, controller, watch, "rs.picking")
       : await fetch("/api/chat", {
           method: "POST",
           headers: { ...current, Accept: "text/event-stream",
             ...(offer?.version && current["X-Bird-Mode"] === "server" ? { "X-Bird-Price-Version": String(offer.version) } : {}),
             ...(displayedModel && displayedModel === visible && (!body.model || body.model === displayedModel)
               ? { "X-Bird-Displayed-Model": displayedModel } : {}) },
-          body: JSON.stringify(body),
+          body: chatBody(body, conv, current["X-Bird-Mode"]),
           signal: attempt.signal,
         });
     if (posting) {
@@ -4781,6 +4800,14 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
         for (;;) {
           const { value: event, done } = await events.next();
           if (done) break;
+          // A worker can lose its local frames while an account copy remains readable.
+          if (event.type === "error" && event.code === "turn_gone" && turn.resume?.id &&
+              !turn.resume.project && historyId(conv, turn.mode)) {
+            turn.resume.tries = 0;
+            turn.status = "error";
+            turn.error = { code: "dropped", message: t("error.dropped") };
+            return;
+          }
           if (typeof event.token === "string" && event.token &&
               (event.type === "work_continue" || (event.type === "agent_slice" && event.auto))) {
             checkpoint = true;
@@ -4857,7 +4884,7 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
         return nextSegment(turn);
       }
       if (finished || controller.signal.aborted || !turn.resume || turn.resume.project) break;
-      response = await reattach(turn, controller, watch);
+      response = await reattach(conv, turn, controller, watch);
       if (!response) break;
       stalled = false;
       lastByte = Date.now();
@@ -4952,7 +4979,7 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
       stopWatch();
       FU.chipsWaiting.delete(turn);
     }
-    // the team did not report its end: the user stopped it, the server failed, or the connection was lost
+    // Close interrupted teams.
     if (turn.status === "stopped" && turn.crew) turn.crew.checkpoint = ""; // Stop frees everything: no resume
     if (
       turn.crew &&
@@ -5012,7 +5039,7 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
       );
     if (shown && turn.status === "stopped") announce(t("turn.stopped"));
     else if (shown && turn.status === "error" && turn.error) {
-      // the sentence the error notice shows (a raw internal message is never read out)
+      // Never read out internal diagnostics.
       const shownText = document.querySelector(
         `[data-turn="${turn.id}"] .notice-text p`,
       )?.textContent;
@@ -5027,7 +5054,7 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
       if (accountHistory) wsp.flushSaved();
     } else {
       laterBodies.delete(conv.id);
-      if (!state.online) followed.delete(turn.resume?.id);
+      if (!state.online || (turn.resume?.tries && !turn.resume.gone)) followed.delete(turn.resume?.id);
       wsp.refreshNewer(conv.id);
     }
     adsAfter(turn, conv);

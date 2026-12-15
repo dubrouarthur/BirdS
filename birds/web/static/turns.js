@@ -2331,24 +2331,23 @@ function renderError(turn, isLast) {
   return h(
     "div",
     {
-      class: `notice ${calm || received ? "notice-calm" : "notice-error"}`,
-      role: calm || received ? "status" : "alert",
+      class: `notice ${calm || received || live ? "notice-calm" : "notice-error"}`,
+      role: calm || received || live ? "status" : "alert",
       "data-error": code,
     },
-    icon(received ? "check" : calm ? "moon" : "alert"),
+    icon(live ? "retry" : received ? "check" : calm ? "moon" : "alert"),
     h(
       "div",
       { class: "notice-text" },
       h("strong", {
-        text: received ? t("rs.received") : down
+        text: live ? t("rs.lost") : received ? t("rs.received") : down
             ? t(ownDown ? "error.pause.own.title" : "error.pause.title")
             : calm
               ? t("error.waking.title")
               : t("turn.error"),
       }),
-      h("p", { text: live ? t("rs.lost") : text }),
-      live && h("p", { class: "notice-steps", text: t("rs.resume.hint") }),
-      before,
+      h("p", { text: live ? t("rs.resume.hint") : text }),
+      !live && before,
       waiting && h("p", { class: "notice-wait", text: t("error.notify.on") }),
       until > 0 &&
         h("p", {

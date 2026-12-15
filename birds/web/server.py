@@ -401,6 +401,8 @@ class ChatBody(BaseModel):
     conversation_id: str | None = Field(
         default=None, pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
     )
+    sync_history: bool = Field(default=False, strict=True)
+    history_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,80}$")
     tz: str | None = Field(default=None, max_length=64)  # Intl.DateTimeFormat().resolvedOptions().timeZone
     canvas: dict | None = None  # the artifact open in the canvas ({aid, version, doc, target}): see canvas_web
     # the code repository attached to the conversation (« Connecter un dépôt », {"id": cp_…, "head"?}): its note in
@@ -1085,7 +1087,7 @@ def create_app(
     app = FastAPI(title="Bird", docs_url=None, redoc_url=None, openapi_url=None,
                   telemetry={"tracing": False, "metrics": False, "logs": False, "operation_spans": False})  # fmt: skip
     app.state.chat_streams = chat_streams
-    from . import atelier_resume
+    from . import atelier_resume, history_replay
     from .live_turns import Gone, LiveTurns
 
     # answers that pick up after a dropped connection (birds/web/live_turns.py, docs/RESUME.md)
@@ -3028,10 +3030,7 @@ def create_app(
         receipt = None
         if live and someone:
             live.account = "user:" + someone.id
-        if live and chat_request.atelier_turn and someone and mode == "server":
-            receipt = ctx.atelier_receipt = await asyncio.to_thread(atelier_resume.for_request, request, live.id)
-            if receipt:
-                live.account = receipt.user
+        sync_turn = bool(live and someone and mode == "server" and body.sync_history and body.history_id)
 
         async def stream():
             thread = threading.Thread(target=worker, name="bird-chat", daemon=True)
@@ -3070,7 +3069,8 @@ def create_app(
                     yield _sse({"type": "quota", "quota": quota_mod.public(qp, q_state, app.state.quota_clock())})
                 cutoff = ctx.deadline + s.chat_overrun_seconds
                 while True:
-                    if live is not None and live.abandoned() and not cancel.is_set() and not (receipt and receipt.started):
+                    if (live is not None and not live.saved and live.abandoned() and not cancel.is_set()
+                            and not (receipt and receipt.started)):
                         cancel.set()  # nobody has read this turn for a while (the page is gone): it stops here
                     remaining = cutoff - time.monotonic()
                     if remaining <= 0:
@@ -3144,8 +3144,25 @@ def create_app(
         if live is None:
             return StreamingResponse(stream(), media_type="text/event-stream", headers=headers)
 
+        async def record(done):
+            # Run storage admission alongside generation. The browser needs the
+            # turn header immediately so its first account PUT can survive close.
+            replay = await asyncio.to_thread(history_replay.for_request, request, live.id, start=body.history_id)
+            if replay:
+                live.history_id = body.history_id
+                if live.stopped:
+                    await asyncio.to_thread(replay.forget)
+                else:
+                    await replay.watch(live, done, receipt)
+
         async def pump() -> None:
+            nonlocal receipt
+            done, journal = asyncio.Event(), None
             try:
+                if chat_request.atelier_turn and someone and mode == "server":
+                    receipt = ctx.atelier_receipt = await asyncio.to_thread(atelier_resume.for_request, request, live.id)
+                if sync_turn:
+                    journal = asyncio.create_task(record(done))
                 async for frame in stream():
                     if not frame.startswith(":"):  # comments are each response's own (follow sends them)
                         live.add(frame)
@@ -3153,8 +3170,14 @@ def create_app(
                 print(json.dumps({"event": "live_turn_error", "kind": exc.__class__.__name__}), flush=True)
             finally:
                 live.finish()
+                done.set()
+                if journal:
+                    await journal
 
         live.task = asyncio.create_task(pump())
+        if sync_turn:
+            return history_replay.AccountStream(follow_turn(live, 0), live.task, media_type="text/event-stream",
+                                                headers={**headers, "X-Bird-Turn": live.id})
         return StreamingResponse(follow_turn(live, 0), media_type="text/event-stream",
                                  headers={**headers, "X-Bird-Turn": live.id})  # fmt: skip
 
@@ -3181,6 +3204,9 @@ def create_app(
         live = live_turns.get(turn)
         if live and not await follows_owner(live, request):
             raise ApiError(404, "turn_gone", "turn unavailable")
+        if live and live.history_id and not project:
+            if live.stopped or not await asyncio.to_thread(history_replay.still_attached, request, live):
+                raise ApiError(404, "turn_gone", "turn unavailable")
         if after >= 0 and (live is None or (project and live.account)):
             receipt = await asyncio.to_thread(atelier_resume.for_request, request, turn)
             if receipt and (not live or receipt.user == live.account):
@@ -3191,12 +3217,21 @@ def create_app(
                     return StreamingResponse(recover_project(receipt, row, once=project and not wait, pending=project), media_type="text/event-stream",
                                              headers={"Cache-Control": "no-store, no-transform",
                                                       "X-Accel-Buffering": "no", "X-Bird-Version": assets.version()})
+        if not project and live is None and after >= 0:
+            stream = await asyncio.to_thread(history_replay.recover, request, turn, after)
+            if stream is not None:
+                return StreamingResponse(stream, media_type="text/event-stream",
+                                         headers={"Cache-Control": "no-store, no-transform",
+                                                  "X-Accel-Buffering": "no", "X-Bird-Turn": turn,
+                                                  "X-Bird-Replay": "account",
+                                                  "X-Bird-Version": assets.version()})
         if project or live is None or after < live.base or after < 0 or after > live.total:
             raise ApiError(404, "turn_gone", "this answer is no longer kept here: send the message again")
         return StreamingResponse(
             follow_turn(live, after),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no", "X-Bird-Turn": live.id,
+                     "X-Bird-Replay": "memory",
                      "X-Bird-Version": assets.version()},
         )  # fmt: skip
 
@@ -3231,8 +3266,16 @@ def create_app(
             return JSONResponse({"stopped": False})
         if live is None or (live.done and live.account):
             receipt = await asyncio.to_thread(atelier_resume.for_request, request, body.turn)
-            return JSONResponse({"stopped": bool(receipt and await asyncio.to_thread(receipt.stop))})
-        return JSONResponse({"stopped": live_turns.cancel(body.turn)})
+            if receipt and await asyncio.to_thread(receipt.stop):
+                return JSONResponse({"stopped": True})
+            replay = await asyncio.to_thread(history_replay.for_request, request, body.turn)
+            return JSONResponse({"stopped": bool(replay and await asyncio.to_thread(replay.stop))})
+        stopped = live_turns.cancel(body.turn)
+        if stopped and live.history_id:
+            replay = await asyncio.to_thread(history_replay.for_request, request, body.turn)
+            if replay:
+                await asyncio.to_thread(replay.forget)
+        return JSONResponse({"stopped": stopped})
 
     # ------------------------------------------------------------------ frontend
 

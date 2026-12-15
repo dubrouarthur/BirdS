@@ -34,13 +34,17 @@ La limite d’exécution du serveur s’applique même lorsque l’onglet est ma
    de son identifiant serveur. À la réouverture elle cherche la dernière réponse interrompue du compte.
    Une conversation temporaire ne rejoint jamais cet historique.
 5. **« Arrêter »** prévient le serveur (`POST /api/chat/cancel`) : une connexion coupée n'arrête plus le tour, le
-   bouton, lui, l'arrête vraiment. En général, le serveur arrête aussi le tour après 45 s sans lecteur.
-   Un Atelier privé déjà lancé avec un reçu de reprise garde son budget initial.
+   bouton l'arrête. Le serveur arrête les réponses ordinaires après 45 s sans lecteur, sauf pour une
+   réponse synchronisée avec un reçu chiffré ou un Atelier privé déjà lancé avec son propre reçu.
 
 ## Bornes et confidentialité
 
-- Les événements du flux restent en mémoire seulement. Ils sont effacés 2 minutes
-  après sa fin.
+- Le tampon de l’instance d’origine expire 2 minutes après la fin de la réponse.
+- Avec l’historique du compte, le client indique la conversation à chaque envoi. Le serveur vérifie
+  les préférences et la correspondance avec le tour enregistré avant d’écrire les lots d’événements.
+  Il chiffre ces lots avec la clé de données du service. L’accès expire 15 minutes après le début du
+  tour. Les lignes suivent le nettoyage des sessions moteur au-delà de 24 heures. Un tour temporaire,
+  local, invité ou sans historique n’utilise jamais cette copie.
 - Jamais pour une conversation temporaire : le serveur n'ouvre pas de tampon, la réponse se comporte comme avant.
 - 64 tours au plus par instance (les tours finis cèdent la place ; si tous tournent, le nouveau tour s'exécute sans
   reprise), 8 Mo d'événements par tour (au-delà, les événements déjà lus par tous les lecteurs sont lâchés ; une
@@ -88,20 +92,26 @@ est possible :
 - **Coupure brève, même instance** : avec Fluid compute, une instance traite plusieurs requêtes et reste active tant
   qu'une requête est en cours ; le tour continue dans la tâche de l'instance qui l'a lancé, tant que sa durée tient
   dans `maxDuration`. Une reprise qui arrive sur **cette** instance lit la suite.
-- **Reprise sur une autre instance** : la mémoire n'est pas partagée. En dehors de l’Atelier, la route répond `404 turn_gone` et la page
-  affiche « Réessayer » avec la phrase « La suite n'est plus disponible sur le serveur ». Jamais d'erreur muette.
-- **Après la fin de la réponse HTTP** : une fonction peut être suspendue quand plus aucune requête n'est en cours.
-  Si la page a disparu, le tour peut s’arrêter avant les 45 secondes prévues. Le texte en mémoire
-  qui n’a pas encore reçu d’accusé de sauvegarde peut être perdu.
-- **Pour aller plus loin** (non fait) : écrire les événements dans le magasin partagé déjà utilisé pour les quotas
-  (Upstash Redis, `BIRD_QUOTA_STORE`), chiffrés, avec une durée de vie de 2 minutes, pour reprendre depuis n'importe
-  quelle instance ; ou rattacher la page à l'instance (affinité de session).
+- **Reprise sur une autre instance**. Le lecteur authentifié retrouve le reçu associé au compte et au
+  tour dans le stockage chiffré du moteur. Il lit les lots publiés à partir de son curseur. Après une
+  fermeture complète, ouvrir le chat depuis l’historique reprend la lecture à zéro. Un refus temporaire
+  entraîne jusqu’à quatre lectures au total. Le bouton Reprendre reste disponible pendant la fenêtre
+  de récupération. Aucun de ces essais ne renvoie le message au modèle.
+- **Fermeture de la page**. Pour ces réponses, la requête ASGI attend la fin du calcul et la dernière
+  écriture même après déconnexion. Un arrêt explicite sur une autre instance révoque le reçu. Le
+  producteur vérifie son état toutes les quatre secondes environ. Si le processus disparaît, le lecteur
+  n’attend plus après 55 secondes sans renouvellement. La durée maximale de l’hébergeur reste applicable.
+- **Limites**. Une fermeture avant la première sauvegarde de l’identifiant, une défaillance du stockage
+  ou un arrêt du processus peuvent laisser un résultat incomplet. Seule la tranche déjà lancée est
+  suivie. Un lecteur secondaire ne relance ni les outils ni la tranche suivante. Le navigateur
+  enregistre le résultat complet dans l’historique lorsqu’il l’a reçu.
 
 Sur Bird local et un serveur auto-hébergé (un seul processus), la reprise fonctionne pleinement.
 
 ## Code et tests
 
-- Serveur : `birds/web/live_turns.py` (registre, lecteurs, bornes), routes dans `birds/web/server.py`
+- Serveur : `birds/web/live_turns.py` (registre, lecteurs, bornes), `birds/web/history_replay.py`
+  (reprise sur le compte, tests dans `tests/test_history_replay.py`), routes dans `birds/web/server.py`
   (`/api/chat` → `X-Bird-Turn`, `/api/chat/resume`, `/api/chat/cancel`).
 - Page : `app.js` (`reattach`, `resumeTurn`, `canResume`, le compteur `turn.resume.n`), carte « Reprendre » dans
   `turns.js`, phrases `rs.*` dans `chatux-i18n.js`.

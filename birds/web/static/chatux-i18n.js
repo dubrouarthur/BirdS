@@ -35,9 +35,9 @@ export const CHATUX_STRINGS = {
     "rs.sending": "En attente d’une confirmation du serveur…",
     "rs.picking": "Reprise de la réponse en cours…",
     "rs.resumed": "Réponse reprise là où elle s'était arrêtée.",
-    "rs.lost": "La connexion a coupé pendant la réponse.",
+    "rs.lost": "Connexion interrompue",
     "rs.resume": "Reprendre",
-    "rs.resume.hint": "Bird a peut-être continué de son côté : « Reprendre » récupère la suite sans la refaire.",
+    "rs.resume.hint": "« Reprendre » cherche la suite sans renvoyer votre message. « Réessayer » lance une nouvelle réponse.",
     "rs.received": "Réponse conservée",
     "rs.gone": "La reprise n’est plus disponible. « Réessayer » lance une nouvelle réponse.",
     // search sources and speed (« + Outils » › Recherche)
@@ -100,9 +100,9 @@ export const CHATUX_STRINGS = {
     "rs.sending": "Waiting for the server to confirm receipt…",
     "rs.picking": "Picking the answer up again…",
     "rs.resumed": "Answer picked up where it stopped.",
-    "rs.lost": "The connection dropped during the answer.",
+    "rs.lost": "Connection interrupted",
     "rs.resume": "Resume",
-    "rs.resume.hint": "Bird may have carried on meanwhile: “Resume” fetches the rest without redoing it.",
+    "rs.resume.hint": "“Resume” checks for the rest without resending your message. “Try again” starts a new answer.",
     "rs.received": "Answer saved",
     "rs.gone": "Resuming is no longer available. Choose “Try again” for a new answer.",
     // search sources and speed (« + Outils » › Recherche)

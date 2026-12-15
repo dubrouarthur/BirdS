@@ -6,7 +6,7 @@ The response that started the turn reads them from the first; when the connectio
 reload), the page asks ``GET /api/chat/resume?turn=…&after=n`` and reads on from the frame it had, the turn having
 gone on meanwhile. Nothing is generated twice: no Wh spent again for a « Réessayer ».
 
-Bounds (privacy by default): memory only, never written anywhere; a turn's frames are dropped ``KEEP_S`` seconds after
+Local registry (see history_replay.py for opted-in account turns): frames are dropped ``KEEP_S`` seconds after
 its end; a turn nobody reads for ``GRACE_S`` seconds is stopped (the page is gone: no energy spent for nobody); at
 most ``MAX_TURNS`` turns and ``MAX_TURN_BYTES`` per turn (beyond, the frames every reader already has are let go, and
 a resume that needs them is answered ``turn_gone``). A temporary chat is never kept (the route does not open one).
@@ -14,8 +14,8 @@ The turn id is 128 random bits given to the page that started the turn (``X-Bird
 
 On Vercel (fluid compute, one function invocation per request, ``maxDuration`` 300 s), the turn lives in the instance
 that started it: a resume that lands on the same instance while it is up reads on; one that lands elsewhere is
-answered ``turn_gone``, except that private Atelier turns with a sealed receipt can finish without a reader
-and recover their saved Git result across instances (atelier_resume.py).
+answered ``turn_gone`` unless the account has a sealed history replay or a private Atelier receipt
+that can recover a saved Git result across instances (atelier_resume.py).
 """
 
 from __future__ import annotations
@@ -44,6 +44,9 @@ class LiveTurn:
     def __init__(self, tid: str, cancel: threading.Event, clock: Callable[[], float] = time.monotonic):
         self.id = tid
         self.account: str | None = None
+        self.history_id: str | None = None  # account history bound to this live id
+        self.saved = False  # the account has actually saved this turn's resume id
+        self.stopped = False
         self.cancel = cancel  # the turn's own: set by « Arrêter » (POST /api/chat/cancel) or when nobody reads
         self.clock = clock
         self.frames: list[str] = []
@@ -160,5 +163,6 @@ class LiveTurns:
         turn = self.get(tid)
         if turn is None or turn.done:
             return False
+        turn.stopped = True
         turn.cancel.set()
         return True

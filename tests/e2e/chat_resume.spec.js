@@ -98,7 +98,23 @@ async function exercise(browser,lang) {
   assert.equal(await turn.locator(".act-slow:visible").count(),0);
   assert.deepEqual(await page.evaluate(()=>window.calls.reads),[]);
   await shot("waiting");
-  await page.clock.fastForward(41000);
+  if (mobile) {
+    // A suspended phone may have silently lost its TCP connection. Do not start
+    // a second 35 s timeout on return, or abort a stream that still has data.
+    await page.evaluate(() => {
+      Object.defineProperty(document, "hidden", {configurable:true, value:true});
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await page.clock.fastForward(60000);
+    assert.deepEqual(await page.evaluate(()=>window.calls.reads),[]);
+    await page.evaluate(() => {
+      delete document.hidden;
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await page.clock.fastForward(2200);
+    assert.deepEqual(await page.evaluate(()=>window.calls.reads),[]);
+    await page.clock.fastForward(8000);
+  } else await page.clock.fastForward(41000);
   await read(1);
   await now.filter({hasText:mobile ? "Connexion perdue" : "Connection lost"}).waitFor();
   await page.clock.fastForward(9000);
