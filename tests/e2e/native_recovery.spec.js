@@ -99,6 +99,12 @@ async function exercise(browser, ext, width) {
   if (mobile) await last.getByText(/plus disponible/).waitFor();
   else await last.locator('[data-act="open-office"]').waitFor();
   await shot("interrupted");
+  // Repaint existing turns before the server has reported its mode. A send
+  // during that gap must survive the transition from startup to demo.
+  await page.route("**/api/health", async route => {
+    await new Promise(resolve => setTimeout(resolve, 550));
+    return route.continue();
+  });
   await page.reload();
   await last.waitFor();
   await send(mobile ? "Remplace Orion par Atlas dans le titre." : "Replace Orion with Atlas in the title.");

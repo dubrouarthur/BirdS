@@ -4848,16 +4848,19 @@ function send(text, opts = {}, displayedModel = displayedFactory(), offer = MP?.
       "Enregistrez d’abord le document pour que Bird voie vos modifications.");
   }
   // Hold only the last send while loading. Read the draft again when ready.
-  if (!T) {
+  if (!T || !startupReady || sendWaits) {
     const first = !sendWaits;
-    sendWaits = { text, opts, displayedModel, offer, typed: text === input().value, conv: state.conv, repo: state.conv?.repo?.id, owner: accountEmail(), mode: activeMode() };
+    sendWaits = { text, opts, displayedModel, offer, typed: text === input().value, conv: state.conv, repo: state.conv?.repo?.id, owner: accountEmail(), mode: activeMode(), cold: !state.health };
     if (first)
-      engine().then(
+      Promise.all([engine(), healthSeen]).then(
         () => {
           const w = sendWaits;
           sendWaits = null;
-          if (w.conv !== state.conv || w.repo !== state.conv?.repo?.id || w.owner !== accountEmail() || w.mode !== activeMode()) return;
-          send(w.typed ? input().value : w.text, w.opts, w.displayedModel, w.offer);
+          // On a cold start the mode is provisional until the server answers.
+          const demo = w.cold && w.mode === "server" && isDemo() && !state.health?.modes?.server;
+          if (leavingAccount || !state.health || w.conv !== state.conv || w.repo !== state.conv?.repo?.id ||
+              w.owner !== accountEmail() || (!demo && w.mode !== activeMode()) || (w.typed && w.text !== input().value)) return;
+          send(w.text, w.opts, w.displayedModel, w.offer);
         },
         () => ((sendWaits = null), needEngine()),
       );
@@ -6336,7 +6339,7 @@ function refreshAll() {
 }
 
 let canvasClosedSide = false; // the canvas closed the sidebar: it opens again when the canvas closes
-let healthSeenDone = () => {};
+let startupReady = false, healthSeenDone = () => {};
 /** Resolves once the first health answer is in (or failed): the page then knows whether Bird local serves it. */
 const healthSeen = new Promise((done) => (healthSeenDone = done));
 async function init() {
@@ -6848,7 +6851,8 @@ async function init() {
   projects().catch(() => null); // « Projets »: their section and chip come now (asked again at the next send if this failed)
   knowledge().catch(() => null); // « Bases de connaissances »: the « # » of the message box and the attached bases' chips
   await loadHealth();
-  if (state.health?.accounts) loadAccount();
+  if (state.health?.accounts) await loadAccount();
+  startupReady = true;
   healthSeenDone();
   renderChat();
   localStrip();
