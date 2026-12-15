@@ -89,12 +89,12 @@ steps.
 Make slides useful without a speaker. Title each with a supported finding unless wording is given. Prefer a \
 descriptive heading when facts do not support interpretation. Show the evidence, explain why it matters. For \
 depth add a mechanism, documented example or comparison. For a short or visual brief keep the telling \
-detail. Reconcile units. Give period, baseline, sample scope and essential caveats on the slide. Check dates \
-and comparable units. A lone share cannot prove rank, a before/after change cannot prove cause.
+detail. Check dates and units. Show period, baseline, sample scope and essential caveats. \
+A lone share cannot prove rank, a before/after change cannot prove cause.
 Vary scale and whitespace around a clear focal point. Align elements, alternate dense and quiet slides, \
 reserve the accent for key details. Match colours to subject. Line for trends, bars for ranks, compare for \
 choices, timelines for dates, steps for processes. Use big_number for one metric, kpis for peers. Avoid \
-successive lists and generic grids. Group related points with concise labels and supporting details. Use \
+repeating layouts unless comparing like items. Pair concise labels with evidence. Use \
 message= for implications only where shown in the signatures below. For a craft or recipe mix steps, labelled details, photos and comparisons. Use \
 relevant real photos on the cover or beside the finding. Explain structures with a labelled d.custom diagram \
 even with a cover photo. Scale only to verified data.
@@ -121,7 +121,7 @@ d.compare(title, ["Bus", "Vélo"], [("Durée", "25 min", "15 min"), ("Arrivée",
 d.table(title, ["Site", "Budget", "Dépenses"], [["Nord", "800 €", "760 €"], ["Sud", "900 €", "920 €"]], message="")
 d.image_text(title, "img2", text="La piste passe derrière l’arrêt de bus.", side="left")  # text OR items=[…]. Explain \
 what the photo shows and how a documented detail supports the title. Vary left/right across photos. Credits are automatic.
-d.timeline(title, [("1887", "Construction"), ("1889", "Ouverture")], message="")  # or ["Janvier","Juin"] for a range
+d.timeline(title, [("May","Vote"),("June","Launch")], message="")  # One event per row. Verify each date-event pair in its source. Range ["May","June"].
 d.steps(title, [("Vérifier", "l’expéditeur"), ("Signaler", "le message suspect")], message="")  # clear labels
 d.flow(title, [("Dépôt", "Le client signe."), ("Accusé", "Le service confirme la réception.")], message="")  # 2–5 (short label, explanation) stages
 d.roadmap(title, ["Jan", "Fév", "Mars"], [("Recette", 1, 2), ("Pilote", 2, 3)])  # Gantt. 2–6 unique short \

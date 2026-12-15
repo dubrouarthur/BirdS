@@ -118,6 +118,9 @@ def test_native_deck_limits_and_revision_target_match_the_writer(tmp_path):
         assert not re.search(r"(at least \d+|\d+ to \d+) (?:content )?slides", prompt, re.I)
     assert "Keep requested wording and complete lists visible" in guide
     bullets = next(line for line in guide.splitlines() if line.startswith("d.bullets("))
+    assert "repeating layouts unless comparing like items" in guide
+    timeline = next(line for line in guide.splitlines() if line.startswith("d.timeline("))
+    assert "One event per row" in timeline and "Verify each date-event pair in its source" in timeline
     assert "Long lists may span slides" in bullets
     assert not re.search(r"\d+\s*(?:-|to|items?)", bullets)
     brief = "Crée un bilan en 2 diapositives. Termine par une recommandation pour T3."
