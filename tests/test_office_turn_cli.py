@@ -316,6 +316,30 @@ def test_office_cli_does_not_confirm_a_missing_photo_or_send_a_duplicate_slide(o
     assert slide.shapes.title.text_frame.paragraphs[0].runs[0].font.name == "Georgia"
 
 
+def _assert_final_delivery(run, final, names):
+    """A missing renderer leaves usable files, but requires one warning per unchecked format."""
+    assert run.files == ["bird_out/" + name for name in names]
+    previews, _ = delivery_previews.delivered_previews(run)
+    warnings = []
+    for slot, label in (("deck", "PowerPoint"), ("document", "Word")):
+        versions = [step.info[slot] for step in run.steps if not step.error and slot in step.info]
+        if not versions:
+            continue
+        for meta in versions:
+            rel = "bird_out/" + meta["file"]
+            assert rel in run.files and meta["defects"] == 0
+            assert meta["rendered"] is (rel in previews)
+            assert meta["checked"] is (rel in previews)
+        if not versions[-1]["checked"]:
+            warnings.append(f"La mise en page du fichier {label} n’a pas pu être vérifiée.")
+    missing = set(run.files) - set(previews)
+    assert bool(run.report.get("office_preview_missing")) == bool(missing)
+    assert bool(run.report.get("office_quality_warning")) == bool(warnings)
+    prefix = " ".join(warnings) + "\n\n" if warnings else ""
+    suffix = "\n\nAperçu indisponible." if missing else ""
+    assert run.answer == prefix + final + suffix
+
+
 @pytest.mark.parametrize(
     "subject,format_name,script,ext",
     [
@@ -355,8 +379,7 @@ def test_office_cli_delivers_the_native_file_and_only_the_final_answer(
     assert "already delivered" not in observation and "then offer 2-3" not in observation
     computed = json.dumps(last_tool(machine.requests[3]), ensure_ascii=False)
     assert "432000" in "".join(computed.split())
-    suffix = "\n\nAperçu indisponible." if run.report.get("office_preview_missing") else ""
-    assert run.answer == FINAL + suffix
+    _assert_final_delivery(run, FINAL, ["resultats-du-trimestre." + ext])
     assert not run.report.get("atelier_plan_open")
     assert [s["summary"] for s in events if s.get("tool") == "todo_write" and s["status"] == "done"] == [
         "Plan · 0 / 2",
@@ -427,13 +450,12 @@ def test_office_cli_repairs_powerpoint_then_delivers_word_in_the_same_turn(offic
     ):
         response = next(m for m in reversed(request["messages"]) if m["role"] == "tool")
         assert expected in str(response)
-    assert run.answer == final + ("\n\nAperçu indisponible." if run.report.get("office_preview_missing") else "")
+    _assert_final_delivery(run, final, [first, revised, memo])
     assert not run.report.get("atelier_incomplete")
     assert INTERIM not in str(events) and "missing.jpg" not in str(events)
     assert [s.tool for s in run.steps] == ["make_deck", "make_deck", "make_deck", "make_word"]
     assert [bool(s.error) for s in run.steps] == [False, True, False, False]
     assert "deck" not in run.steps[1].info and "preview" not in run.steps[1].info
-    assert run.files == [f"bird_out/{name}" for name in (first, revised, memo)]
     assert {path.name for path in (workspace / "bird_out").iterdir()} == {first, revised, memo}
     previews, _ = delivery_previews.delivered_previews(run)
     assert (len(previews) < 3) == bool(run.report.get("office_preview_missing"))
