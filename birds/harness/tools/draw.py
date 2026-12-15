@@ -304,13 +304,15 @@ def draw_scene(args: dict, ctx) -> str:
                 "search instead; never describe or draw it in text (no ASCII art, no SVG, no code)"
             )
     if not editing:
-        # A chosen style survives edits and replays. A new, plain drawing starts
-        # in coloured pencil unless the person asked for a clean vector look.
+        from birds.harness.draw_build import requested_style
+
+        # The model often fills the optional style with "flat". Only the
+        # person's own request should disable pencil texture on a new drawing.
         words = request or subject
+        explicit = requested_style(words)
         if re.search(D._FLAT + r"|\b(?:aplats?|vectoriel\w*|vector|sans grain|sans bruit|no grain)\b", words, re.I):
-            scene = {**scene, "style": "flat"}
-        elif not scene.get("style") or scene.get("style") == "flat":
-            scene = {**scene, "style": style if style in D.STYLES else "crayon"}
+            explicit = "flat"
+        scene = {**scene, "style": explicit or "crayon"}
     try:
         w = D.widget(scene, lang=lang, version=version, history=history, dropped=dropped, origin=origin)
     except ValueError:

@@ -362,12 +362,17 @@ def _first(table, t: str, default: str = "") -> str:
     return default
 
 
+def requested_style(text: str) -> str:
+    """An explicit style in the original prompt, independent of model defaults."""
+    return _first(_WORDS["style"], D.fold(text or ""))
+
+
 def spec_from_words(text: str, *, lang: str = "fr") -> dict | None:
     """The spec the user's own words ask (the rules composer, the router-off path, and the hints of the model's)."""
     raw = text or ""
     t = D.fold(raw)
     named = D.named(raw)
-    style = _first(_WORDS["style"], t, "flat")
+    style = requested_style(raw) or "flat"
     acc_hits = [a for rx, a in _ACC_WORDS if re.search(rx, t)]
     if re.search(r"\b(?:princesse|prince|princess)\b", t) and named and named[0]["kind"] in PEOPLE and \
             not re.search(r"\bpetit\s+prince\b", t):  # fmt: skip
