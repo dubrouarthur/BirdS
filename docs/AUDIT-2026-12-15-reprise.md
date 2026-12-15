@@ -76,3 +76,26 @@ Les 98 parcours ont abouti après relance des deux cas signalés plus haut. La c
 - 409 scénarios du banc d’essai hors ligne réussis sur 409. Ils recouvrent des tests ci-dessus et ne se cumulent pas avec eux.
 
 Ce banc d’essai ne mesure pas un taux de réussite des générations réelles du modèle.
+
+## Vérifications sur le site après publication
+
+La production sert [la révision 199630eb](https://github.com/dubrouarthur/BirdS/commit/199630eb1b387caf41ec25e94c81300b3f826a2b). Le 15 décembre à partir de 18 h 02 UTC, sept modules JavaScript récupérés sur www.askbird.io sont identiques octet pour octet à ceux du dépôt. Le point de santé du site indique Bird35B disponible. Le catalogue des cinq formules contient un modèle de chat, Bird35B. Le compte de contrôle reste Premium à la demande de l’opérateur.
+
+| Vérification | Preuve obtenue |
+| --- | --- |
+| Runner partagé | Le contrôle d’état après publication confirme l’isolation du réseau et la séparation des sessions. |
+| VM privée de contrôle | Version du site stable avant et après. Une initialisation, reprise de session, rendu aux deux largeurs, interaction et erreur témoin détectée. Destruction de la VM confirmée. |
+| Récupération du projet interrompu | Le compte de test a rouvert sa bibliothèque et exporté la version 10. Les neuf fichiers du ZIP passent le contrôle d’intégrité. Les six sources de la page sont identiques aux données reçues avant l’interruption. La VM les a rendues sans erreur JavaScript. Dans Chromium local, ajout de 1 200 de revenus et 125,50 de dépenses. Le solde de 1 074,50 est conservé après changement de mois et rechargement, à 360 et 1 280 px, sans requête externe. |
+| Traductions en deux tours | PDF synthétique d’une page. Bird35B a produit une copie anglaise en 3,6 s puis deux copies en allemand et chinois en 5,8 s. Les trois PDF sont lisibles avec les textes attendus dans les trois langues et l’année 2025 inchangée. Aucun appel de console dans la relance. La brochure complète a été contrôlée séparément en local. |
+| Fréquentation des gares | En 13,8 s le chat a appelé `station_traffic` et restitué les 47 278 206 montées et descentes de Lyon Part-Dieu, hors RATP. |
+| Nappes | En 8,1 s le chat a appelé `groundwater_level` et restitué la station de Lille, le statut provisoire, la date et les deux mesures attendues. |
+| Reprise de la mission 4 | Nouvelle génération en 427 s avec une seule réponse finale. Après 218,4 s, le client envoie le point de reprise signé et obtient un deuxième HTTP 200. La VM privée est confirmée prête dans les deux segments. Le projet évolue encore après la reprise. La version 13 récupérée dans la bibliothèque contient sept fichiers. Ses six sources Web sont identiques au dernier canevas, qui passe les contrôles de saisie, de solde, de changement de mois et de rechargement aux deux largeurs. Le client de test a suivi le protocole du chat. L’affectation exacte des deux requêtes à des instances de serveur différentes reste inconnue. |
+| Console filtrée | Essai sur une adresse de service public de l’IGN avec la commune de Cergy. Le flux confirme `private` puis `ready`, accès aux paquets actif. Une seule commande `curl` en pipeline, un refus réseau, zéro octet reçu, code de sortie zéro. Bird signale le refus, appelle `find_commune` et ne relance pas le shell. Ce cas ne permet pas d’identifier la machine d’une ancienne conversation. |
+| Nouveau ZIP de la mission 1 | En 51,6 s, un classeur de deux feuilles avec 15 formules et deux versions d’une présentation de trois pages. Le classeur rouvert et la dernière version donnent 380 de ventes, 240 de coûts dans le classeur, 140 de bénéfice et 36,84 % de marge. Les deux séries natives correspondent au fichier. Le premier brouillon indiquait 135 et 35,55 %. Les deux manifestes ne déclarent aucun défaut, car les coûts ne figurent pas sur la diapositive. La correction est intervenue pendant le travail du modèle. |
+
+### Limites qui restent à traiter
+
+- La réponse de la mission 1 contient les deux versions de la présentation. Le contrôle local de `deliveryGroups` avec leurs octets, les titres et les deux conventions de nommage possibles (`-2` et `-v2`) affiche un seul groupe avec la version corrigée choisie. Le client de mesure n’a pas conservé les noms transmis et la vue du chat de cette requête n’a pas été capturée. Pour le prochain contrôle, enregistrer les métadonnées des seuls fichiers synthétiques et vérifier la concordance avec le classeur source lorsque sa correspondance est certaine.
+- Le test de 427 s comporte dix paires de début et fin de vérification de page. Comparer les révisions et les actions demandées avant de conclure à un doublon. Une réussite ne démontre ni une reprise universelle ni une absence de frais supplémentaires chez le fournisseur.
+- Le contrôle des conversations à deux onglets a rencontré un délai lors d’une exécution supplémentaire au moment de rouvrir un chat, avant la saisie. La relance complète est passée. Tester de nouveau la saisie pendant le chargement d’une sélection lente.
+- Aucune fenêtre de connexion de test permanente n’a été ajoutée. La session a été fermée et le forfait Premium du seul compte de contrôle a été vérifié après déconnexion.
