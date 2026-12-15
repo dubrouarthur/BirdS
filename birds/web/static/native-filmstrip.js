@@ -3,7 +3,7 @@
 import { h, b64ToBytes } from "./core.js";
 import { sheet } from "./lazy.js";
 
-function sketch(items,pictures,width) {
+function sketch(items,pictures,width,drawChart) {
   const part=document.createDocumentFragment();
   for (const b of items) {
     const thumb=b.imageData || b.thumb || b.thumbnail;
@@ -15,6 +15,9 @@ function sketch(items,pictures,width) {
       }
       el=h("img",{src:pictures.get(thumb),alt:"",loading:"lazy"});
       if (b.imageData) el.style.objectFit="cover";
+    } else if (b.chart) {
+      el=h("i");
+      drawChart(el,b);
     } else {
       el=h("i",{text:b.text?.slice(0,300)});
       Object.assign(el.style,{backgroundColor:b.fill || "",color:b.color || "#182536",
@@ -55,6 +58,19 @@ export function filmstrip({box,L,pages,total,source,pictures,jump}){
   function reveal(){
     if (nav.clientWidth) active?.scrollIntoView({block:"nearest",inline:"nearest"});
   }
+  // Build plots only for thumbnails near the viewport. Keep hidden pages
+  // cheap, including during edits to another slide in a long presentation.
+  const pending=new WeakMap();
+  const plots=new IntersectionObserver(entries=>{
+    for(const {target,isIntersecting} of entries) if(isIntersecting){
+      plots.unobserve(target);
+      const b=pending.get(target);
+      import("./native-chart.js").then(m=>{
+        if(target.isConnected) m.plot(target,b,source.aspect,L("fr","en"));
+      }).catch(()=>{});
+    }
+  },{root:nav,rootMargin:"200px"});
+  const drawChart=(el,b)=>{ pending.set(el,b); plots.observe(el); };
   const observer=new ResizeObserver(reveal);
   observer.observe(nav);
   sheet("native-filmstrip.css");
@@ -86,7 +102,8 @@ export function filmstrip({box,L,pages,total,source,pictures,jump}){
       btn.title=unit+(title?" · "+title:"")+(modified?L(" · Modifiée"," · Edited"):"");
       btn.setAttribute("aria-label",btn.title);
       frame.style.backgroundColor=source.backgrounds?.[n] || "#fff";
-      const fallback=()=>sketch(blocks,pictures,source.widthPt||960);
+      for(const child of frame.children) plots.unobserve(child);
+      const fallback=()=>sketch(blocks,pictures,source.widthPt||960,drawChart);
       const src=!modified && shots.get(n);
       frame.replaceChildren(src?h("img",{src,alt:"",loading:"lazy",onerror:e=>{
         if (e.target.parentNode===frame) frame.replaceChildren(fallback());
@@ -97,6 +114,6 @@ export function filmstrip({box,L,pages,total,source,pictures,jump}){
       reveal();
     }
   }
-  render.dispose=()=>observer.disconnect();
+  render.dispose=()=>{observer.disconnect(); plots.disconnect();};
   return render;
 }

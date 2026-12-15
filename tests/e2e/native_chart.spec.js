@@ -95,6 +95,7 @@ async function check(browser, width, data) {
     await act(cards.nth(1));
     const amount = lang === "fr" ? "45 517,5" : "45,517.5";
     await chart.locator('[data-value="45517.5"]').waitFor();
+    await cards.nth(1).locator('svg [data-value="45517.5"]').waitFor({state:"attached"});
     assert.ok((await chart.locator("svg text").allTextContents()).includes(amount));
     assert.ok((await chart.getAttribute("aria-label")).includes(amount));
     if (mobile) await cards.nth(2).tap();
@@ -157,10 +158,11 @@ async function check(browser, width, data) {
     assert.equal(writes.length, 1);
     // On the exported V2 change only one source value. Editing and cancelling,
     // undo and redo must neither generate a file nor post a new model turn.
-    if (mobile) await chart.tap();
-    else await chart.focus();
     const command=panel.locator(".ne-values");
-    await act(command);
+    if (mobile) {
+      await chart.tap();
+      await act(command);
+    } else await chart.dblclick();
     const grid=page.locator("dialog.nv-grid[open]");
     const cell=grid.locator("input").nth(1);
     const paste=(field,text)=>field.evaluate((el,text)=>{
@@ -189,7 +191,8 @@ async function check(browser, width, data) {
     await shot("edit");
     await act(submit);
     const changed=[57,116.5,276];
-    const point=value=>chart.locator('[data-value="'+value+'"]').waitFor({state:"attached"});
+    const point=value=>Promise.all([chart,panel.locator(".nf-strip button").nth(2)].map(frame=>
+      frame.locator('[data-value="'+value+'"]').waitFor({state:"attached"})));
     await point(116.5);
     await act(panel.getByRole("button",{name:lang==="fr"?"Annuler":"Undo",exact:true}).first());
     await point(115);

@@ -173,7 +173,9 @@ export function plot(button,b,aspect,lang) {
     button.title=lang==="fr"?"Double-clic ou Entrée pour modifier les données":"Double-click or press Enter to edit data";
     button.setAttribute("aria-haspopup","dialog");
     button.onclick=e=>{
-      if (e.detail===2 || e.detail===0) button.closest(".dr")?.querySelector(".ne-values")?.click();
+      if (e.detail!==2 && e.detail!==0) return;
+      const action=button.closest(".dr")?.querySelector(".ne-values");
+      if (action?.dataset.chart===b.id) action.click();
     };
   }
 }
@@ -197,7 +199,8 @@ export function controls({info,currentChart,btn,L,toast,change}) {
       },action);
     } catch {toast(L("Éditeur indisponible.","Editor unavailable."));}
     finally {action.disabled=false;}
-  },"ne-values");
+  },"ne-values","edit_chart");
+  action.classList.replace("btn-quiet","btn-outline");
   action.dataset.chart=block.id;
   info.replaceChildren(action);
 }

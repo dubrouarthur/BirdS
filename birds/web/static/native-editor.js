@@ -90,6 +90,7 @@ export function mount({ box, stage, created, conv, turn, source, file, slides, L
   box.append(info);
   const nodes = new Map();
   const pictures = new Map();
+  let charts;
   const outline=navigatorFor({box,L,slides,pages,total,source,pictures,jump:target=>{
     if (saving) return;
     if (slides) {
@@ -243,9 +244,11 @@ export function mount({ box, stage, created, conv, turn, source, file, slides, L
       }).catch(()=>{info.textContent=hint});
     } else if (b?.chart && !saving) {
       const currentChart=()=>selected===b.id && editing && !saving && ready() && current(b.id);
-      import("./native-chart.js").then(m=>{
-        if (currentChart()) m.controls({info,currentChart,btn,L,toast,change});
-      }).catch(()=>{});
+      // When the plot is visible, the first double-click must already
+      // have a command for this object, even on a slow connection.
+      const show=m=>currentChart() && m.controls({info,currentChart,btn,L,toast,change});
+      if (charts) show(charts);
+      else import("./native-chart.js").then(show).catch(()=>{});
     } else if(info.textContent!==hint) info.textContent=hint;
   }
   function setPatch(id,patch,typingText=false){
@@ -290,7 +293,10 @@ export function mount({ box, stage, created, conv, turn, source, file, slides, L
       photo.src=pictures.get(b.imageData || b.thumb);
       photo.style.objectFit=b.imageData ? "cover" : "";
     }
-    if (b.chart) import("./native-chart.js").then(m=>m.plot(node.querySelector(".ne-object"),b,source.aspect,state.prefs.lang)).catch(()=>{});
+    if (b.chart) import("./native-chart.js").then(m=>{
+      charts=m;
+      m.plot(node.querySelector(".ne-object"),b,source.aspect,state.prefs.lang);
+    }).catch(()=>{});
     if (b.preset) node.querySelector(".ne-object").style.background=b.fill || "";
     paragraph(node,b);
     const input = node.querySelector(":scope > .ne-text");
