@@ -252,6 +252,15 @@ NEW_PROJECT = {
         "program does, how to use it, and what was checked."
     ),
 }
+PRIOR_JS = {
+    "fr": "Dernier contrôle incomplet. Un contrôle antérieur de cette même version a relevé une erreur JavaScript "
+          "({error}). Vérifie sa cause dans le code. Si la demande autorise les modifications, corrige-la et teste "
+          "la nouvelle version. Ne rejoue pas une action au résultat incertain sur la version inchangée.",
+    "en": "Latest check incomplete. An earlier check of this same revision found a JavaScript error "
+          "({error}). Inspect its cause in the code. If edits are in scope, fix it and test the new revision. "
+          "Do not replay an action with an unknown outcome on the unchanged revision.",
+}
+
 GATE_PAGE = {
     "fr": "La dernière vérification de la page (check_page) sur la version actuelle a trouvé : {problems}. "
           "Corrige ces problèmes puis relance check_page avant de conclure ; une vérification d'acceptation qui "
@@ -2066,7 +2075,9 @@ class Loop:
         else:
             rows.append("- Aucune commande lancée pour l'instant." if fr else "- No command run so far.")
         page = project.get("last_page") or {}
-        if page.get("checked"):
+        if head and page.get("head") == head and page.get("prior_js"):
+            rows.append("- " + PRIOR_JS[lang].format(error=page["prior_js"]))
+        if page.get("checked") and (not page.get("prior_js") or page.get("problems")):
             probs = "; ".join(page.get("problems") or [])[:400]
             ok = ("sans problème" if fr else "no problem") if page.get("ok") else probs or "?"
             stale = "" if page.get("head") == head else (" (version précédente)" if fr else " (an earlier version)")
@@ -2190,7 +2201,7 @@ class Loop:
             # repair allowance. Keep the hard time, step, tool and cancellation limits above.
             page = self.project.get("last_page") or {}
             if (self.extra.get("page") and "check_page" in self.tools and not mem.get("final_page_checked")
-                    and page.get("checked") and page.get("problems") and not page.get("ok")
+                    and (page.get("prior_js") or (page.get("checked") and page.get("problems"))) and not page.get("ok")
                     and not self.project.get("web_missing") and callable(self.head)
                     and (current := self.head()) and page.get("head") != current):
                 mem["final_page_checked"] = True
@@ -2232,6 +2243,8 @@ class Loop:
             page = self.project.get("last_page") or {}
             if not page or page.get("head") != head:
                 return "check", ""
+            if head and page.get("prior_js"):
+                return "note", PRIOR_JS[lang].format(error=page["prior_js"])
             # The model was already asked to correct this exact test or say what remains unverified.
             if (page.get("checked") and not page.get("ok") and page is not unproven_page
                     and not page.get("incomplete")):

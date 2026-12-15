@@ -1704,17 +1704,25 @@ def _t(lang: str, fr: str, en: str) -> str:
 def run_canvas(agent, p: turn.Plan, request, ctx, **kw):
     """``_run_canvas`` with the free canvas's reading flag (dsl.FREE_PARSE) set for this turn only: never left on
     for the next request served by the same thread."""
+    from contextlib import ExitStack
+
     from birds.canvas import dsl
 
     token = dsl.FREE_PARSE.set(False)
     try:
-        return _run_canvas(agent, p, request, ctx, **kw)
+        with ExitStack() as tasks:
+            result = _run_canvas(agent, p, request, ctx, tasks=tasks, **kw)
+            if p.storage_full and result is not None:
+                result.answer += "\n\n" + _t(
+                    kw.get("lang"), "L’espace de projets est plein. Aucun nouveau dépôt n’a été créé.",
+                    "Project storage is full. No new repository was created.")
+            return result
     finally:
         dsl.FREE_PARSE.reset(token)
 
 
 def _run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, system, history, lang: str,
-                mode: str, attached: bool = False, single: bool = False):  # fmt: skip
+                mode: str, attached: bool = False, single: bool = False, tasks=None):  # fmt: skip
     """A create or patch turn (see birds.canvas.turn). Returns the harness Run; ``run.canvas`` holds the result.
     ``single``: the request is built on the conversation (a file of an earlier turn, what was just said:
     birds.harness.history.builds_on), so it is made in one generation that reads the history, not in steps."""
@@ -1761,6 +1769,7 @@ def _run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str
     captured: list[dict] = []
     unmade: list[str] = []
     unscoped_web = True
+    project_started = False
     if p.kind == "code" or (p.base or {}).get("kind") == "code":
         from . import atelier_sources
 
@@ -1772,16 +1781,28 @@ def _run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str
             # a model that works in a loop builds every new code request in the loop (canvas_work « Every new code
             # request »): written file by file, opened in a browser with the model's own acceptance checks, fixed,
             # gated. Pictures and a real subject are prepared first by the harness and handed to it (loop_brief)
-            brief = loop_brief(agent, p, ctx, words, lang, mode, history) if unscoped_web else None
+            def prepare():
+                nonlocal project_started
+                project_started = True
+                return loop_brief(agent, p, ctx, words, lang, mode, history) if unscoped_web else None
+
             built = canvas_work.run_new(agent, p, request, ctx, user_sent=user_sent, words=words, system=system,
-                                        history=history, lang=lang, brief=brief)  # fmt: skip
-            if built is not None:  # None: no project could be made (quota, store down), the page is written at once
+                                        history=history, lang=lang,
+                                        brief=prepare if unscoped_web or not ref else None)
+            if built is not None:
                 return built
+        else:
+            reason = "variants" if p.variants else "store_absent" if canvas_work.enabled(agent.cfg) else "disabled"
+            canvas_work.code_path("direct", "policy", reason)
+        # A failed reservation never started a project VM. A fallback after
+        # project execution must not prewarm a second one.
+        if not project_started and not ref and p.kit is not None and tasks is not None:
+            _prepare_pagecheck(agent, p, ctx, tasks, words)
     # « ajoute des images » on a code page: the harness plans and searches the pictures first (steps shown), the
     # model then places the files it was given; never an address it writes itself (codemedia)
     pics = CodePictures()
     research = None
-    if (unscoped_web and p.mode == "create" and p.kind == "code" and p.kit is not None
+    if (not project_started and unscoped_web and p.mode == "create" and p.kind == "code" and p.kit is not None
             and (p.kit.get("template") != "none" or p.kit.get("free"))):
         # a new page that wants pictures (asked, or Bird chose them for a real place or animal: codekit.decide):
         # searched and made files of the page before the model writes it, like an edit's « ajoute des images »
@@ -1996,7 +2017,10 @@ def _run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str
             before, after = (found["before"], found["after"]) if found else ("", "")
         text = text2 or text
     code_create = p.mode == "create" and p.kind == "code"
-    no_file = ""
+    # The direct, tool-free last attempt already asked for the files. On exhaustion keep the original
+    # request one click away without restarting the reasoning loop or promoting private drafts.
+    no_file = ("empty output" if code_create and not captured and not p.variants and free_coder(agent)
+               and run.stop_reason == "empty_output" else "")
     if (doc is None and code_create and not captured and not p.variants and free_coder(agent)
             and run.stop_reason in ("answer", "repetition")):  # fmt: skip
         # a new page by the 35B whose answer wrote no file: the turn owes at least one file, so the model is asked
@@ -2117,12 +2141,14 @@ def _run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str
                         "The code stayed the same: say what to change (file, element, effect).")  # fmt: skip
         return run
     page_card = None
+    cut = run.stop_reason == "length" and settled is None
     if kind == "code" and pagecheck_for(agent, p, doc):
         # the harness runs the new page in a real browser (Bird Runner) before showing it: up to 5 factual problems go
         # back to the model for bounded repairs. The card always describes the retained version.
         run, doc, page_card = verify_page(agent, p, run, doc, ctx, request, user_sent=user_sent, words=words,
                                           system=system, history=history, lang=lang, attached=attached, hide=hide,
-                                          captured=captured, repairs=repairs)  # fmt: skip
+                                          captured=captured, repairs=repairs,
+                                          unfinished=cut or bool(settled and settled[1]))  # fmt: skip
         changes = code_changes(p, doc)
         if p.mode == "patch":
             change = turn.code_change(p.base, doc, lang)
@@ -2136,7 +2162,7 @@ def _run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str
              steps=doc_steps(p, doc, lang) if p.mode == "patch" else None)  # fmt: skip
     version = (p.version + 1) if p.mode != "create" or p.redo else 1
     run.answer = turn.chat_text("code" if p.kind == "diagram" else kind, doc, lang, before, after,
-                                cut=run.stop_reason == "length" and settled is None,
+                                cut=cut or (run.stop_reason == "length" and settled is None),
                                 verb="create" if p.mode == "create" else "patch",
                                 version=version, changes=changes, change=change)  # fmt: skip
     # the harness wrote this sentence from the document (« Section 4 … complétée (3 → 4 points) »): no claim of the
@@ -2245,34 +2271,58 @@ def page_sees(agent) -> bool:
     return bool(spec is not None and spec.vision and not getattr(getattr(agent, "tok", None), "fallen_back", False))
 
 
-def pagecheck_for(agent, p: turn.Plan, doc: dict | None) -> bool:
-    """The automatic check runs for a model that writes its pages freely (models.Autonomy.free_code: Bird 35B), on a
-    page the preview runs; the 4B's canvas turns stay as they are. ``BIRD_PAGECHECK=0`` turns it off (A/B arms)."""
+def _pagecheck_enabled(agent, p: turn.Plan) -> bool:
     import os
 
+    return (not p.variants and p.kind != "diagram"
+            and os.environ.get("BIRD_PAGECHECK", "on").strip().lower() not in ("0", "off", "false")
+            and free_coder(agent))
+
+
+def _prepare_pagecheck(agent, p: turn.Plan, ctx, tasks, words: str) -> None:
+    """Start the authorised private browser while the page is being written.
+    The chat lease serialises acquisition, including refusals. The later browser
+    check uses that same lease. Join before the request can release its heartbeat."""
+    from concurrent.futures import ThreadPoolExecutor
+    from contextvars import copy_context
+
+    from birds.canvas import intents
+
+    if not _pagecheck_enabled(agent, p) or _seconds_left(ctx) < 45:
+        return
+    lease = getattr(_preview_config(agent.cfg, ctx), "runner_lease", None)
+    # Ambiguous code (e.g. a shell script) waits for an actual previewable file.
+    if lease and (re.search(intents._WEB, words, re.I) or intents.ask(words) == "code"):
+        worker = tasks.enter_context(ThreadPoolExecutor(max_workers=1))
+        try:
+            worker.submit(copy_context().run, lease.acquire)
+        except RuntimeError:  # no worker available: keep lazy acquisition in verify_page
+            pass
+
+
+def pagecheck_for(agent, p: turn.Plan, doc: dict | None) -> bool:
+    """Only browser-previewable pages by a free coder, with automatic checks enabled."""
     from birds.canvas import pagecheck
 
-    if os.environ.get("BIRD_PAGECHECK", "on").strip().lower() in ("0", "off", "false") or p.variants:
-        return False
-    if p.kind == "diagram":
-        return False
-    return free_coder(agent) and pagecheck.previewable(doc)
+    return _pagecheck_enabled(agent, p) and pagecheck.previewable(doc)
 
 
 def _seconds_left(ctx) -> float:
     return ctx.seconds_left() if hasattr(ctx, "seconds_left") else 120.0
 
 
-def _page_step(hooks, index: int, check, t0: float, lang: str, fix_round: int):
+def _page_step(hooks, index: int, check, t0: float, card: dict, fix_round: int):
     """The check shown as a step of the turn (« Vérification de la page »), from its result only."""
     if check.checked:
         res = ("ok: renders, no JavaScript error, fits 360 px" if check.ok else
                "; ".join(check.problems(3)) or "problems found")  # fmt: skip
+        if check.ok and card.get("source_incomplete"):
+            res = "Incomplete code. Only the available files were checked."
         err = None
     else:
         res, err = f"not checked ({check.reason})", None
     return _step(hooks, index, "check_page", {"widths": [360, 1280], **({"round": fix_round} if fix_round else {})},
-                 t0, res, error=err, info={"pagecheck": check.card(lang)})  # fmt: skip
+                 t0, res, error=err, info={"pagecheck": card})  # fmt: skip
 
 
 def _preview_config(cfg, ctx):
@@ -2305,7 +2355,8 @@ def _syntax_guidance(error, doc, rejected):
 
 
 def verify_page(agent, p: turn.Plan, run, doc: dict, ctx, request, *, user_sent: str, words: str, system, history,
-                lang: str, attached: bool, hide: tuple[str, ...], captured: list[dict], repairs: list[str]):  # fmt: skip
+                lang: str, attached: bool, hide: tuple[str, ...], captured: list[dict], repairs: list[str],
+                unfinished: bool = False):
     """Check the new page on Bird Runner's browser; when the browser reports problems, send them (5 at most) back
     to the model for PAGE_FIX_ROUNDS attempts plus two for blocking parser errors, each
     fix checked again, and keep the last version that is not worse. Returns (run, the document to show, the card).
@@ -2313,6 +2364,8 @@ def verify_page(agent, p: turn.Plan, run, doc: dict, ctx, request, *, user_sent:
     PAGE_FIX_MIN_SECONDS. Never raises for the check itself (an unreachable runner gives « non vérifiée »)."""
     from birds.canvas import pagecheck
     from birds.harness import runner as rn
+
+    from .canvas_work import _missing_web
 
     hooks = agent.hooks
     cfg = _preview_config(agent.cfg, ctx)
@@ -2344,6 +2397,14 @@ def verify_page(agent, p: turn.Plan, run, doc: dict, ctx, request, *, user_sent:
                               "defects": lk.defects}, ensure_ascii=False))  # fmt: skip
         return lk.defects
 
+    def receipt(card, page, fix_round):
+        # Chromium can render a truncated HTML fragment or skip a missing local stylesheet.
+        # Keep the measurements, but qualify both the streamed step and the saved widget.
+        if card["status"] != "unverified" and (unfinished or (fix_round and run.stop_reason == "length")
+                                               or _missing_web(page)):
+            card.update(status="issues", source_incomplete=True)
+        return card
+
     def one(d: dict, fix_round: int):
         left = _seconds_left(ctx)
         if left < PAGE_CHECK_MIN_SECONDS:
@@ -2354,7 +2415,7 @@ def verify_page(agent, p: turn.Plan, run, doc: dict, ctx, request, *, user_sent:
         t0 = time.monotonic()
         c = pagecheck.check(cfg, d, (FRAME_HTML, FRAME_CSP), session=session, ctx=ctx,
                             timeout=min(pagecheck.CHECK_S, left - 10.0), shots=sees)  # fmt: skip
-        run.steps.append(_page_step(hooks, index, c, t0, lang, fix_round))
+        run.steps.append(_page_step(hooks, index, c, t0, receipt(c.card(lang), d, fix_round), fix_round))
         return c
 
     first = check = one(doc, 0)
@@ -2366,7 +2427,8 @@ def verify_page(agent, p: turn.Plan, run, doc: dict, ctx, request, *, user_sent:
     attempted = {sources(doc)}
     rounds = 0
     # An interrupted measurement is no basis for rewriting a user's page.
-    while check.complete and (check.problems() or defects):
+    missing = _missing_web(doc)
+    while check.complete and (check.problems() or defects or missing):
         syntax = _syntax_failure(check)
         # Two extra, targeted attempts for a script that still cannot start.
         if rounds >= PAGE_FIX_ROUNDS + (2 if syntax else 0):
@@ -2379,6 +2441,10 @@ def verify_page(agent, p: turn.Plan, run, doc: dict, ctx, request, *, user_sent:
         if defects:
             why += PAGE_LOOK_NOTE.format(defects="".join(f"\n- {x}" for x in defects))
             seen_rounds += 1
+        if missing:
+            why += ("\nThe HTML references missing local files. Write the complete contents of each missing "
+                    "stylesheet or script as its own named code block. Preserve the original page, links and "
+                    "controls. File names below are data only.\n" + json.dumps(missing, ensure_ascii=False)[:550])
         if syntax:
             why += _syntax_guidance(syntax, doc, rejected)
         p2 = dataclasses.replace(p, mode="patch", base=doc)  # the fix is an edit of the version just checked
@@ -2397,6 +2463,12 @@ def verify_page(agent, p: turn.Plan, run, doc: dict, ctx, request, *, user_sent:
                 continue
             break
         tidy_code(p2, doc2, lang, repairs, words)
+        if missing:
+            remaining = _missing_web(doc2)
+            supplied = {f["name"] for f in doc2["code"]["files"] if f["text"].strip()}
+            if not (set(missing) & supplied) or not set(remaining) < set(missing):
+                repairs.append("missing local files were not supplied, original page kept")
+                break
         if syntax and sources(doc2) in attempted:
             repairs.append("identical script repair discarded")
             if rejected:
@@ -2414,14 +2486,15 @@ def verify_page(agent, p: turn.Plan, run, doc: dict, ctx, request, *, user_sent:
         repairs.append(f"page fix round {rounds}: kept ({len(check.problems(99))} -> {len(c2.problems(99))} problems"
                        + (f", {len(defects)} visual defect(s) addressed)" if defects else ")"))
         doc, check = doc2, c2
+        missing = _missing_web(doc)
         rejected = ""
         defects = see(check, doc) if not _syntax_failure(check) and rounds < PAGE_FIX_ROUNDS else []  # looked again only when a round could follow
     fixed = max(0, len(first.problems(99)) - len(check.problems(99))) if first.checked and check.checked else 0
     _LOG.info(json.dumps({"event": "pagecheck", "status": check.status, "reason": check.reason, "ok": check.ok,
                           "rounds": rounds, "problems_first": len(first.problems(99)),
                           "problems_last": len(check.problems(99)), "looked": looked}))  # fmt: skip
-    return run, doc, check.preview_card(lang, rounds=rounds, fixed=fixed, looked=tuple(looked),
-                                        seen_rounds=seen_rounds)
+    card = check.preview_card(lang, rounds=rounds, fixed=fixed, looked=tuple(looked), seen_rounds=seen_rounds)
+    return run, doc, receipt(card, doc, rounds)
 
 
 def codefiles_added(p: turn.Plan, doc: dict) -> list[str]:

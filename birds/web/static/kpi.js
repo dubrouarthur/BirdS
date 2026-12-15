@@ -191,22 +191,24 @@ export function showReport(host, data) {
 // Worksheet titles are untrusted data. Keep them out of drafts, command text and stored answers.
 export function sheetPicker(host, choice, fill) {
   const rows = choice.entries, docs = state.conv?.attachments;
+  const single = rows?.length === 1 && rows[0]?.purpose === "dashboard" && rows[0].period === 0;
   if (!host.isConnected || !Array.isArray(rows) || ![1,2].includes(rows.length) ||
-      !Array.isArray(docs) || docs.length !== 2 || rows.some(({period,names}) =>
+      !Array.isArray(docs) || docs.length !== (single ? 1 : 2) || rows.some(({period,names}) =>
         ![0,1].includes(period) || !Array.isArray(names) || !names.length || names.length > 64 ||
         names.some(n => typeof n !== "string" || !n || n.length > 64))) return;
   const original = docs.slice();
   const en = state.prefs.lang === "en";
   const L = (fr, english) => en ? english : fr;
-  const labels = [L("Référence","Baseline"), L("Période comparée","Comparison period")];
+  const labels = single ? [L("Feuille à analyser","Worksheet")] : [L("Référence","Baseline"), L("Période comparée","Comparison period")];
   const values = choice.values ??= rows.map(row => row.names.length === 1 ? 1 : 0);
   const notice = h("small",{role:"status"});
   const apply = h("button", {type:"button", class:"btn btn-primary", onclick:() => {
     const draft = document.getElementById("composer-input");
     if (!draft || !host.isConnected) return;
     const current = state.conv?.attachments;
-    if (current?.length !== 2 || original.some((doc,i)=>doc!==current[i] || !doc.sent || doc.lost)) {
-      notice.textContent = L("Les fichiers ont changé. Relancez la comparaison.","Files have changed. Restart the comparison.");
+    if (current?.length !== original.length || original.some((doc,i)=>doc!==current[i] || !doc.sent || doc.lost)) {
+      notice.textContent = single ? L("Le fichier a changé. Relancez l’analyse.","The file changed. Restart the analysis.")
+                                  : L("Les fichiers ont changé. Relancez la comparaison.","Files have changed. Restart the comparison.");
       return;
     }
     if (draft.value.trim() && choice.last !== draft.value) {

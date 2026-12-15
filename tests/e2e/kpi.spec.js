@@ -8,7 +8,7 @@ const python = path.resolve(__dirname, "../../.venv/bin/python");
 const csv = "Bilan 2026;;;;\n;;;;\nMois;Ventes;Coûts;Objectif;\nMars;12,5;5;15;\nJanv;25,5;18;20;\nFévr;12;6;13;";
 const xlsx = path.resolve(__dirname, "../fixtures/data/budget_suivi.xlsx");
 
-async function journey(browser, mobile) {
+async function journey(browser, mobile, workbook = !mobile) {
   const lang = mobile ? "fr" : "en", theme = mobile ? "light" : "dark";
   const page = await browser.newPage({
     viewport: mobile ? {width: 320, height: 710} : {width: 1280, height: 890},
@@ -25,7 +25,7 @@ async function journey(browser, mobile) {
   await page.goto(base + (mobile ? "/#kpi" : "/"));
   const msg = page.locator("#composer-input");
   const shot = async name => {
-    if (process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS,"kpi-"+lang+"-"+name+".png")});
+    if (process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS,"kpi-"+lang+(workbook ? "-book-" : "-")+name+".png")});
   };
   try {
     assert.equal(await page.locator('#nav-kpi, .side-tools [data-i18n="qa.kpi"]').count(), 0);
@@ -52,11 +52,11 @@ async function journey(browser, mobile) {
       await msg.press("Enter");
       assert.equal(await msg.inputValue(),starter);
     }
-    await page.locator("#file-input").setInputFiles(mobile
+    await page.locator("#file-input").setInputFiles(!workbook
       ? {name:"Rapport.csv", mimeType:"text/csv", buffer:Buffer.from(csv)} : xlsx);
     const suggestion = page.locator(".att-kpi");
     await suggestion.waitFor();
-    if (mobile) {
+    if (!workbook) {
       await msg.fill("Fais des KPI à partir de ça");
       await suggestion.tap();
       assert.equal(await msg.inputValue(),"Fais des KPI à partir de ça");
@@ -68,12 +68,42 @@ async function journey(browser, mobile) {
     assert.deepEqual(sent,[]);
     await shot("prompt");
     await page.locator("#btn-send").click();
+    if (workbook) {
+      const picker = page.locator(".kd-sheets"), action = picker.locator("button");
+      await picker.waitFor();
+      const select = picker.getByRole("combobox", {name:mobile ? /Feuille à analyser/ : /Worksheet/});
+      assert.ok(await action.isDisabled());
+      assert.equal(await page.locator(".file-card, .kd-report").count(),0);
+      assert.deepEqual((await select.locator("option").allTextContents()).slice(1),
+        ["1 · Réalisé","2 · Budget","3 · Services"]);
+      await select.selectOption("1");
+      await picker.evaluate(el=>Promise.all(el.getAnimations({subtree:true}).map(a=>a.finished.catch(()=>{}))));
+      await shot("select");
+      const rect = await picker.boundingBox(), dock = await page.locator("#dock").boundingBox();
+      assert.ok(rect.y >= 0 && rect.y+rect.height <= dock.y, JSON.stringify({rect,dock}));
+      assert.ok(await picker.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      if (!mobile) {
+        const field = await select.boundingBox(), button = await action.boundingBox();
+        assert.ok(Math.abs(field.y-button.y) < 2 && field.x+field.width < button.x);
+      }
+      const press = el => mobile ? el.tap() : el.press("Enter");
+      await msg.fill("Brouillon");
+      await press(action);
+      assert.equal(await msg.inputValue(),"Brouillon");
+      assert.ok(await picker.getByRole("status").isVisible());
+      await msg.fill("");
+      await press(action);
+      assert.equal(await msg.inputValue(),mobile ? "Feuille visible n° 1." : "Visible sheet #1.");
+      assert.ok(await msg.evaluate(el=>document.activeElement===el));
+      assert.deepEqual(sent,[base+"/api/chat"]);
+      await press(page.locator("#btn-send"));
+    }
     const report = page.locator(".kd-report");
     await report.locator(".kd-card strong").first().waitFor();
     const stats = (await report.locator(".kd-card strong").allTextContents()).map(s=>s.replace(/\s/g,""));
     console.log(lang,stats);
-    assert.deepEqual(sent,[base+"/api/chat"]);
-    if (mobile) {
+    assert.deepEqual(sent,Array(workbook ? 2 : 1).fill(base+"/api/chat"));
+    if (!workbook) {
       assert.deepEqual(stats, ["50","42%","104,2%"]);
       assert.equal(await report.locator(".kd-gap summary strong").textContent(), "+2");
       const details = report.locator("details:not(.kd-gap)");
@@ -87,7 +117,7 @@ async function journey(browser, mobile) {
       await details.locator("summary").tap();
       await report.locator(".kd-gap summary").click();
       assert.match(await report.innerText(), /Manque cumulé/);
-    } else assert.equal(stats[0].replaceAll(",",""),"261464.02");
+    } else assert.equal(stats[0],mobile ? "261464,02" : "261,464.02");
     await page.waitForFunction(()=>getComputedStyle(document.querySelector(".kd-bars")).display==="flex");
     assert.ok(await report.locator(".kd-chart").evaluate(el=>el.clientHeight<=340));
     await report.evaluate(el=>el.closest(".file-card").scrollIntoView({block:"center",behavior:"instant"}));
@@ -107,10 +137,10 @@ chart,=[s.chart for s in p.slides[0].shapes if s.has_chart]
 assert round(sum(chart.series[0].values),2)==float(sys.argv[2])
 if sys.argv[2]=="50":
     assert len(p.slides)==3 and list(chart.series[0].values)==[12.5,25.5,12]
-`, await download.path(), mobile ? "50":"261464.02"]);
+`, await download.path(), !workbook ? "50":"261464.02"]);
     await page.reload();
     await report.locator(".kd-card").first().waitFor();
-    assert.equal(sent.length,1);
+    assert.equal(sent.length,workbook ? 2 : 1);
     assert.deepEqual(errors,[]);
     console.log(lang, "chat, dashboard, native chart, reloaded without replay OK");
   } catch (err) {
@@ -125,5 +155,6 @@ if sys.argv[2]=="50":
   try {
     const settled = await Promise.allSettled([journey(browser,true),journey(browser,false)]);
     for (const result of settled) if(result.status==="rejected") throw result.reason;
+    await journey(browser,true,true);
   } finally {await browser.close();}
 })().catch(e=>{ console.error(e);process.exitCode=1; });

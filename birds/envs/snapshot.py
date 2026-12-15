@@ -82,9 +82,16 @@ def runner_facts(target: route.Target, *, client=None, now: float | None = None,
 
     response = health(_Cfg, client)
     facts = facts_of(response)
-    if atelier_check and (reason := atelier_check(response)):
+    if not atelier_check:
+        # Match project_runner's shared execution gate. "ok" alone describes a
+        # responding service, not a runner able to execute this user's code.
+        from birds.workshop.lifecycle import serving
+
+        if not serving(response):
+            facts.update(state="unavailable", tools=[])
+    elif reason := atelier_check(response):
         facts.update(state="unavailable", tools=[], issue=reason)
-    elif atelier_check and facts["state"] == "ready" and "commands" in facts["tools"]:
+    elif facts["state"] == "ready" and "commands" in facts["tools"]:
         # The isolated terminal may have a separate, restricted package gate. Only keep known
         # registry IDs from this runner's own statement, never a URL, a token or a configured wish.
         packages = response.get("packages")

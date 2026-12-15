@@ -476,3 +476,48 @@ test("a browser check without a project needs a live signal before identifying i
   Object.assign(page,{vm:"fallback",vmLabel:"Environnement partagé actif"});
   assert.equal(block().summary,"Environnement partagé actif");
 });
+
+test("a Loire website research step has no VM claim and can lead to project settings", () => {
+  const turn = {role:"assistant", status:"running", workStep:{n:11}, steps:[{tool:"lookup_entity",status:"done"}]};
+  const account = {mode:"online", kind:"shared", state:"ready", can_configure_project:true};
+  const block = (patch = {}, other = {}) => D.view({environment:{...account,...patch}},
+    {...D.pageOf({turns:[turn]}),...other}).blocks.find(b=>b.id==="environment");
+  assert.equal(block().summary, "À la demande");
+  assert.doesNotMatch(JSON.stringify(block()), /partagé|actif|inconnu/i);
+  assert.equal(block().rows.at(-1).kind, "setup");
+  for (const patch of [{can_configure_project:false},{can_configure_project:"true"},{mode:"local"}])
+    assert.ok(!block(patch).rows.some(r=>r.setup));
+  const pending = {kind:"dedicated",state:"unavailable"};
+  assert.equal(block({...pending,issue:"idle"}).tone, "idle");
+  assert.equal(block({...pending,issue:"starting"},{lang:"en"}).summary, "Starting");
+  const full = block({...pending,issue:"cap"});
+  assert.match(full.rows[0].text, /Limite/);
+  assert.equal(full.tone, "warn");
+  assert.equal(full.rows.at(-1).kind, "setup");
+  const project = block({...pending,issue:"idle",package_access:false},{project:{id:PID,name:"Loire"}});
+  assert.ok(project.rows.some(r=>r.kind==="web"));
+  assert.ok(!project.rows.some(r=>r.setup));
+  const live = block({}, {vm:"ready",vmLabel:"Sandbox privée active"});
+  assert.equal(live.summary, "Sandbox privée active");
+  assert.equal(live.rows.at(-1).kind, "setup");
+});
+
+test("a streamed index.html is still a draft before the first VM or project event", () => {
+  const conv = {
+    canvas:{active:"v1",list:{v1:{aid:"v1",kind:"code",versions:[],
+      draft:{kind:"code",code:{files:[{name:"index.html",text:"<main>\n".repeat(127)}]}}}}},
+    turns:[{role:"assistant",id:"castle",status:"running",canvasLive:{phase:"stream",aid:"v1"},
+      steps:[{tool:"search"},{tool:"read_page"},{tool:"create_in_canvas"}]}]
+  };
+  const env = {mode:"online",kind:"shared",state:"ready",can_configure_project:true};
+  const page = D.pageOf(conv);
+  assert.equal(page.run.turn, "castle");
+  const view = D.view({environment:env},page);
+  const block = view.blocks.find(b=>b.id==="environment");
+  assert.match(block.rows[0].text,/rédige le code/);
+  assert.doesNotMatch(JSON.stringify(block), /partagé|prête|inconnu/i);
+  assert.ok(block.rows.some(r=>r.setup));
+  conv.turns[0].steps.push({tool:"check_page",status:"running"});
+  const checking = D.view({environment:env},D.pageOf(conv)).blocks.find(b=>b.id==="environment");
+  assert.equal(checking.summary,"En attente de confirmation");
+});

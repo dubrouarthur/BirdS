@@ -39,6 +39,8 @@ const labels = {
   fits: ["Tient sur un écran de 360 px", "Fits a 360 px screen"],
   "fits.no": ["Dépasse de {px} px sur un écran de {w} px", "{px} px too wide on a {w} px screen"],
   partial: ["Vérification incomplète", "Incomplete check"],
+  draft: ["Code incomplet", "Incomplete code"],
+  draftNote: ["Le contrôle porte uniquement sur les fichiers disponibles.", "Only the available files were checked."],
   noResult: ["L’affichage de la page reste à confirmer.", "Page rendering still needs to be confirmed."],
   jsPartial: ["Erreur JavaScript · vérification incomplète", "JavaScript error · incomplete check"],
   renderOnly: ["Affichage testé uniquement", "Display tested only"],
@@ -142,6 +144,11 @@ export function pageCheckView(w) {
       view.notes.push(omitted === 1 ? t("pc.omittedOne") : fmt(t("pc.omitted"), { n: omitted }));
   } else if (w.render_only === true) {
     view.notes.push(t("pc.noFlows"));
+  }
+  if (w.source_incomplete === true) {
+    view.status = "issues";
+    if (verdict === "incomplete") view.title = t("pc.draft");
+    view.notes.push(t("pc.draftNote"));
   }
   for (const e of (Array.isArray(w.items) ? w.items : []).slice(0, 3)) {
     const text = String(e?.text || "").slice(0, 160);

@@ -602,6 +602,10 @@ class Rendered(str):
     can only go the raw route."""
 
     chat: dict | None = None
+    # Local framing only. A template ending in <think> expects the answer boundary even
+    # when the provider never exposes reasoning. A forced close below starts a fresh,
+    # already-closed Rendered, with no extra field on the wire.
+    expects_think_close = False
 
     def __add__(self, other):
         text = str.__add__(self, other)
@@ -698,6 +702,7 @@ class ModelTemplate:
         if not isinstance(text, str) or not kw.get("add_generation_prompt"):
             return text
         out = Rendered(text)
+        out.expects_think_close = bool(enable_thinking)
         out.chat = {"messages": messages, "tools": list(tools or []), "images": list(self.images),
                     "kwargs": self.model.template_kwargs(bool(enable_thinking), self.level)}
         return out

@@ -1209,6 +1209,7 @@ class Plan:
     ops: list[dict] | None = None  # direct operations
     said: str = ""
     variants: int = 0  # ✦ on a section: this many rewrites to choose from (2), none applied yet
+    storage_full: bool = dataclasses.field(default=False, init=False)  # confirmed project quota at creation
     # the model writes freely (birds/canvas/free.py: its capabilities allow it): the free format, a larger budget
     free: bool = False
     free_tokens: int = 0

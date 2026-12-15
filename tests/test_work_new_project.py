@@ -548,6 +548,33 @@ def test_a_store_that_refuses_a_new_project_gives_none_so_the_page_is_written_at
     assert out is None
 
 
+@pytest.mark.parametrize("stage, reason", [
+    ("create", "quota"), ("create", "no_owner"), ("open", "not_found"), ("meta", "store_error"), ("meta", "unknown"),
+])
+def test_direct_page_reports_only_a_bounded_storage_reason(monkeypatch, capsys, stage, reason):
+    from birds.canvas.gitrepo import GitError
+
+    def failure(*args, **kwargs):
+        if reason == "no_owner":
+            raise GitError("store_error", "no owner")
+        raise GitError("private project title" if reason == "unknown" else reason, "secret endpoint")
+
+    class Store:
+        def new(self, *args, **kwargs):
+            return "sensitive-token", object()
+
+        def open(self, token):
+            return object()
+
+    monkeypatch.setattr(Store, "new" if stage == "create" else stage, failure, raising=False)
+    monkeypatch.setattr(codegit_web, "STORE", Store())
+    out = canvas_work.run_new(object(), object(), Req(), Ctx(), user_sent="private", words="sensitive", system=None,
+                              history=[], lang="fr", brief=lambda: pytest.fail("no lookup before reservation"))
+    assert out is None
+    assert json.loads(capsys.readouterr().out) == {
+        "event": "code_path", "path": "direct", "stage": stage, "reason": reason}
+
+
 def test_empty_game_uses_independent_canvas_writer(store, tmp_path, monkeypatch):
     script_checks(monkeypatch, [checked()])
     agent = agent_for(tmp_path, ["C'est prêt."] * 8)

@@ -25,6 +25,31 @@ from birds.workshop.policy import PROJECT_PACKAGES, project_policy
 SWITCH = "BIRD_SESSION_PANEL"
 
 
+class _PanelRegistry:
+    """One read per snapshot. A dormant or starting VM is not a failed execution."""
+
+    def __init__(self, manager):
+        self.manager = manager
+        self.issue = ""
+
+    def target(self, owner, project_key):
+        machine = self.manager.peek(owner, project_key)
+        if machine.ready:
+            return machine.url, machine.token
+        # Provider details, identifiers and free-form errors stay on the server.
+        state = getattr(machine, "state", "")
+        reason = getattr(machine, "reason", "")
+        if reason in ("cap", "fleet"):
+            self.issue = reason
+        elif state in ("preparing", "queued") or reason == "timeout":
+            self.issue = "starting"
+        elif state in ("none", "stored") and not reason:
+            self.issue = "idle"
+        else:
+            self.issue = "not_ready"
+        return None
+
+
 def mode() -> str:
     """What ``/api/health`` tells the page: "0", "owner" or "1"."""
     return route.switch(SWITCH)
@@ -265,7 +290,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
         required = bool(grant and grant.required)
         private_chat = required and hosted_chat
         capability = None
-        if grant and (owns_project or private_chat):
+        if grant and (owns_project or hosted_chat):
             capability = private_workspace(request, ident, is_owner, grant)
         # Keep the isolation requirement even when the fleet is off and no capability is issued.
         atelier = capability is not None or required
@@ -280,23 +305,30 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
         registry = workspaces if capability is not None else None
         manager = None
         if registry is None and capability is not None and env.kind == "dedicated":
-            from birds.workshop.lifecycle import Registry
-
             manager = capability.manager()
             if manager:
-                registry = Registry(manager)  # peek only, no VM creation or renewal on a panel read
+                registry = _PanelRegistry(manager)  # no VM creation or renewal on a panel read
         owner = who(request)
         key = chat_runner.machine_key(secret, owner) if private_chat else ""
         if body.project:
             key = atelier_turn.project_key(secret, body.project, packages=packages)
         target = route.runner_for(settings, env, owner=owner, project_key=key, workspaces=registry)
-        if target.fallback and env.kind == "dedicated" and (required or not packages):
-            # The executing turn will not use Compute. Never probe or advertise that machine here.
+        issue = registry.issue if isinstance(registry, _PanelRegistry) else ""
+        if target.fallback and env.kind == "dedicated" and (required or not packages or issue in ("idle", "starting")):
+            # Isolation is mandatory, or private execution has not failed. Do not probe
+            # or advertise Compute until there is evidence of an actual fallback.
             target = route.Target(env.id, None, None, asked=env.id)
         private = env.kind == "dedicated" and not target.fallback
-        facts = snapshot.runner_facts(target, health=health, atelier_check=atelier_turn.runner_issue if private else None)
+        if body.project and env.kind == "shared" and (required or not packages):
+            # A legacy shared choice conflicts with the current isolation gate
+            # in project_runner. Don't probe Compute or silently widen the policy.
+            facts = {"state": "unavailable", "tools": [], "issue": "policy"}
+        else:
+            facts = snapshot.runner_facts(target, health=health,
+                                          atelier_check=atelier_turn.runner_issue if private else None)
         if private and (not target.configured or (not packages and not facts.get("packages_closed"))):
             facts = {**facts, "state": "unavailable", "tools": []}
+            facts.setdefault("issue", issue or "not_ready")
         if private and repo is not None and facts["state"] == "ready":
             # Recheck the selected route even on a cached runner snapshot.
             try:
@@ -320,6 +352,11 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
         # A deployment may shorten the idle timeout. Only show it for the machine actually serving the project.
         if private and manager and isinstance(getattr(manager, "idle_min", None), int):
             blocks["environment"]["limits"]["idle_min"] = manager.idle_min
+            blocks["environment"]["etag"] = snapshot.etag(blocks["environment"])
+        if hosted_chat and capability is not None and st is not None:
+            # Settings belong only to an owned project. The account-level chat/Office
+            # lease has no editable policy. Recheck ownership and plan at every write.
+            blocks["environment"]["can_configure_project"] = True
             blocks["environment"]["etag"] = snapshot.etag(blocks["environment"])
         if body.project and can_manage_network(capability, st, body.project, ident, env):
             blocks["environment"]["package_access"] = packages

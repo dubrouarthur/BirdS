@@ -3914,6 +3914,91 @@ def prepare_turn(
     return system, kept, user_sent, stats
 
 
+def _canvas_with_plan(ctx, build, lang, *, offset, plan=None, page=False):
+    """Keep the checklist across the agent → canvas handoff, outside the writer's messages.
+
+    A new todo_write supersedes the whole list. Only the two built-in HTML milestones can
+    be checked automatically. A file or a successful render cannot prove a model's free-text task.
+    """
+    from birds.canvas.code import files_of
+
+    emit = ctx.emit
+    writing = _t(lang, "Écrire la page", "Write the page")
+    testing = _t(lang, "Vérifier dans le navigateur", "Check in the browser")
+    checking = drafted = False
+
+    def html(doc, *, draft=False):
+        return any((f.get("lang") == "html" or str(f.get("name")).lower().endswith((".htm", ".html")))
+                   and (draft or str(f.get("text") or "").strip()) for f in files_of(doc))
+
+    def milestones(write, check, final=False):
+        items = [{"kind": "page", "label": writing, "status": write},
+                 {"kind": "browser", "label": testing, "status": check}]
+        return {"source": "canvas", "items": items, "total": 2, "done": (write, check).count("done"),
+                "final": final, "partial": final and check != "done",
+                "missing": [i["label"] for i in items if final and i["status"] != "done"]}
+
+    def watch(event):
+        nonlocal plan, page, checking, drafted
+        if event.get("type") == "plan" and event.get("source") == "model":
+            plan = {k: v for k, v in event.items() if k != "type"} if event.get("items") else None
+        if not plan:
+            html_write = (event.get("type") == "step" and event.get("status") == "running"
+                          and event.get("tool") == "project_write"
+                          and str((event.get("arguments") or {}).get("path")).lower().endswith((".html", ".htm")))
+            html_canvas = (event.get("type") == "canvas" and event.get("kind") == "code"
+                           and event.get("phase") in ("stream", "final") and html(event.get("doc"), draft=True))
+            if html_write or html_canvas:
+                drafted = html_canvas and html(event.get("doc"))
+                if not page or (checking and (html_write or event.get("phase") == "stream")):
+                    emit({"type": "plan", **milestones("running", "todo")})
+                    page, checking = True, False
+            elif (event.get("type") == "step" and event.get("tool") == "check_page"
+                  and event.get("status") == "running" and drafted and not checking):
+                emit({"type": "plan", **milestones("done", "running")})
+                checking = True
+        emit(event)
+
+    ctx.emit = watch
+    try:
+        run = build()
+    finally:
+        ctx.emit = emit
+    if run.stop_reason in ("continue", "confirm"):
+        if (run.state or {}).get("k") == "work":
+            # Signed UI state only. Don't feed labels back into project.todos or a prompt.
+            run.state["canvas_progress"] = {"offset": offset, "plan": plan, "page": page}
+        return run
+    if run.plan and run.plan.get("source") == "model":
+        plan = run.plan
+    elif run.plan and not plan:
+        return run
+    doc = (getattr(run, "canvas", None) or {}).get("doc")
+    card = next((w for w in reversed(run.widgets) if isinstance(w, dict) and w.get("type") == "pagecheck"), {})
+    has_html = html(doc)
+    written = has_html and not run.report.get("project_error") and not card.get("source_incomplete")
+    scenarios = card.get("scenarios") or {}
+    failed = any(run.report.get(k) for k in ("project_error", "engine_failure", "atelier_incomplete",
+                                             "atelier_recovery_pending"))
+    verified = (written and not failed and card.get("status") == "verified" and card.get("rendered") is True
+                and not scenarios.get("pending") and not scenarios.get("omitted")
+                and scenarios.get("passed") == scenarios.get("total"))
+    if plan:
+        run.plan = {**plan, "final": True}
+        if any(i.get("status") != "done" for i in plan["items"]):
+            run.plan["partial"] = True
+        elif not doc or failed or ((has_html or page) and not verified):
+            # Only static labels may enter "missing", also used for follow-up prompts.
+            missing = (writing if not written else testing) if page or has_html else _t(
+                lang, "Confirmer le livrable", "Confirm the deliverable")
+            run.plan.update(partial=True, missing=[missing])
+    elif page or has_html:
+        run.plan = milestones("done" if written else "todo", "done" if verified else "todo", final=True)
+    if run.plan:
+        emit({"type": "plan", **run.plan})
+    return run
+
+
 class HarnessBackend:
     """Adapter over ``birds.harness`` (agent loop, tools, guardrails, meter). Stateless between requests.
 
@@ -4369,8 +4454,14 @@ class HarnessBackend:
 
                     state = _resume_state(request.resume.get("state"), workspace)
                     out = state.get("lang") if state.get("lang") in ("fr", "en") else out
-                    run = canvas_work.resume_work(agent, state, bool(request.decision), ctx,
-                                                  steers=request.work_steer)  # fmt: skip
+                    progress = state.pop("canvas_progress", None)
+                    if progress:
+                        offset = progress["offset"]
+                        run = _canvas_with_plan(ctx, lambda: canvas_work.resume_work(
+                            agent, state, bool(request.decision), ctx, steers=request.work_steer), out, **progress)
+                    else:
+                        run = canvas_work.resume_work(agent, state, bool(request.decision), ctx,
+                                                      steers=request.work_steer)  # fmt: skip
                 else:
                     state = _resume_state(request.resume.get("state"), workspace)
                     out = state.get("lang") if state.get("lang") in ("fr", "en") else out
@@ -4764,9 +4855,15 @@ class HarnessBackend:
                                 compact_usage += [u for u in run.usage if isinstance(u, dict)]  # counted in the meter
                                 brief = str(ask.get("request") or "").strip() or words
                                 cp = canvas_turn.Plan("create", str(ask.get("kind") or "doc"), canvas_turn.new_aid())
-                                run = canvas_web.run_canvas(agent, cp, request, ctx, **{
-                                    **canvas_kw, "words": brief,
-                                    "user_sent": user_sent if brief in user_sent else f"{user_sent}\n\n{brief}"})
+                                # Canvas step indices restart at zero. Reserve the preceding chat slots once,
+                                # without replaying the agent's steps, sources or usage in the second run.
+                                offset += started[0]
+                                started[0] = 0
+                                canvas_kw.update(words=brief,
+                                                 user_sent=user_sent if brief in user_sent else f"{user_sent}\n\n{brief}")
+                                run = _canvas_with_plan(
+                                    ctx, lambda: canvas_web.run_canvas(agent, cp, request, ctx, **canvas_kw),
+                                    rl, offset=offset, plan=run.plan)
                                 plain = False
                     except EndpointError:
                         # the model failed after a pre-called tool returned (a plain, crew or canvas turn): answer

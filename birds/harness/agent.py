@@ -495,6 +495,12 @@ LAST_CHANCE = {
     "en": "[Internal instruction] Answer my request now, without calling any tool, using what you already know and "
     "what the previous steps found. If something is missing, say so plainly in one sentence.",
 }
+CODE_LAST_CHANCE = {
+    "fr": "Livre maintenant la page complète, sans outil ni introduction. Écris chaque fichier dans un bloc "
+    "```langage nom.ext, y compris tout fichier CSS ou JavaScript local référencé. Reste concis.",
+    "en": "Deliver the complete page now, without tools or introduction. Write each file in a "
+    "```language filename.ext block, including every referenced local CSS or JavaScript file. Keep it concise.",
+}
 LOOPED = giveup.LOOPED
 DENIED = {
     "denied_unconfirmed": "Action not performed: this run read external content that looks like it contains instructions, "
@@ -2126,13 +2132,31 @@ class Agent:
             return NO_FILE[run.lang]
         return kept + "\n\n" + FILE_PENDING[run.lang]
 
+    def _new_code_page(self) -> bool:
+        return (getattr(self.cfg, "canvas_mode", "") == "create" and getattr(self.cfg, "canvas_kind", "") == "code"
+                and (getattr(self.cfg, "free_code", False) or codearms.free_model(self.llm)))
+
+    @staticmethod
+    def _page_complete(text: str) -> bool:
+        """A continuation that ends in prose may still owe the page its local CSS or JavaScript."""
+        from birds.canvas import code, webfiles
+
+        result = code.parse_files(text)
+        if not result or result["open"]:
+            return False
+        names = {f["name"] for f in result["files"] if f["text"].strip()}
+        return all(path.rsplit("/", 1)[-1] in names for f in result["files"] if f["lang"] == "html"
+                   for path in webfiles.local_assets(f["text"]))
+
     def _last_answer(
         self, messages: list[dict], lang: str, deadline: float, notes: list[str] | None = None
     ) -> tuple[str, dict | None]:
         """One generation with no tools and no reasoning, asked to answer from what is already in the conversation.
         The instruction is a temporary last message: it is never kept in the history. ``notes`` (the run's result
         memory) is repeated in it, so a result pushed out of view by later errors is not lost."""
-        text = LAST_CHANCE[lang if lang in LAST_CHANCE else "en"]
+        # The existing tool-free, non-thinking final attempt must still produce the promised files.
+        prompt = CODE_LAST_CHANCE if self._new_code_page() else LAST_CHANCE
+        text = prompt[lang if lang in prompt else "en"]
         if notes:
             text += ("\nRésultats obtenus : " if lang == "fr" else "\nResults so far: ") + " | ".join(notes[-6:])
         note = {"role": "user", "content": text}
@@ -2586,13 +2610,40 @@ class Agent:
         """(parsed, last output, continuations made) for an answer ``max_tokens`` cut: the prompt is rendered again
         with the reasoning closed and the text written so far, and the model goes on from the last word. Stops when
         a generation ends by itself, adds nothing, opens a tool call or loops, or when time runs short."""
+        from birds.harness.models import EXTERNAL_KEYS
+
         text, n = parsed["content"], 0
-        head = render_prompt(self.tok, messages, offered, True)
-        think = (parsed["reasoning"] or "").strip()
+        page = self._new_code_page()
+        if page:
+            # parse_step strips the whitespace between two fences (or two JS tokens).
+            raw = out.get("text") or ""
+            text += raw[len(raw.rstrip()):]
+        spec = spec_of(self.llm)
+        chat_only = spec is not None and spec.key in EXTERNAL_KEYS
+        if chat_only:
+            # Appending raw text to a Rendered prompt drops its chat payload. A hosted provider
+            # would then receive the whole template, system instructions included, as one user turn.
+            tok = self.tok if isinstance(self.tok, ModelTemplate) else ModelTemplate(self.tok, spec)
+            note = ("Continue ta réponse au caractère exact où elle a été coupée, sans introduction ni répétition."
+                    if run.lang == "fr" else "Continue from the exact cut, without introduction or repetition.")
+            if page:
+                note += (" Termine le fichier en cours et les fichiers CSS et JavaScript référencés. "
+                         "Ne rouvre pas un bloc de code déjà ouvert." if run.lang == "fr" else
+                         " Finish the current file and all referenced CSS and JavaScript files. "
+                         "Do not reopen an already open code block.")
+        else:
+            head = render_prompt(self.tok, messages, offered, True)
+            think = (parsed["reasoning"] or "").strip()
         while n < self.CONTINUE_MAX and out.get("finish_reason") == "length" and deadline - time.monotonic() > 20:
             try:
-                nxt, stream = self._generate(head + close_reasoning(self.tok, think) + text, True,
-                                             deadline, lead=True, cont=True)  # fmt: skip
+                if chat_only:
+                    rows = [*messages, {"role": "assistant", "content": text}, {"role": "user", "content": note}]
+                    prompt = render_prompt(tok, rows, [], False)
+                    if not getattr(prompt, "chat", None):
+                        break  # never fall back to the flattened prompt
+                else:
+                    prompt = head + close_reasoning(self.tok, think) + text
+                nxt, stream = self._generate(prompt, not chat_only, deadline, lead=True, cont=True)
             except EndpointError:
                 break
             run.usage.append({**{k: nxt.get(k) for k in ("prompt_tokens", "completion_tokens", "cached_tokens", "seconds",
@@ -2603,6 +2654,23 @@ class Agent:
                 stream.finish()
             if not more.strip() or nxt.get("finish_reason") == "repetition" or text.rstrip().endswith(more.strip()):
                 break  # nothing new, a loop, or the same words again: what was written stays as it is
+            if page and (_TOOL_OPEN in (nxt.get("text") or "") or "<think>" in more):
+                break
+            if chat_only and page and text.endswith("\n```") and more.startswith("```"):
+                # A separate chat reply often drops the newline between an HTML fence and its CSS.
+                more = "\n" + more
+            if (chat_only and page and text.rstrip().lower().endswith("</html>")
+                    and re.match(r"\s*```(?:css|js|javascript)\b", more, re.I)):
+                # The provider stopped exactly at </html> and started the next file directly.
+                # Preserve a raw page too: parse_files otherwise selects only its fenced sibling.
+                from birds.canvas import code
+
+                fences = code.scan(text)
+                if not fences and re.match(r"\s*(?:<!doctype html|<html)\b", text, re.I):
+                    text = "```html index.html\n" + text
+                    more = "\n```\n" + more
+                elif fences and not fences[-1]["closed"] and fences[-1]["lang"] == "html":
+                    more = "\n```\n" + more
             text, out, n = text + more, nxt, n + 1
         return {**parsed, "content": text}, out, n
 
@@ -3999,7 +4067,9 @@ class Agent:
                         run.stop_reason = "answer" if content else "empty_output"
                         if content and out.get("finish_reason") == "length":
                             run.stop_reason = "length"  # cut by max_tokens: kept, but marked as interrupted
-                            if getattr(cfg, "canvas_kind", None) != "code":  # a cut code edit: canvas_web settles it
+                            # Only edits use canvas_web's settlement against the previous version. A new
+                            # page can continue at the cut, with the same deadline and cap as a text answer.
+                            if getattr(cfg, "canvas_kind", None) != "code" or self._new_code_page():
                                 # never shipped half-written: the model goes on from the last word, in the same
                                 # answer (up to CONTINUE_MAX times), before any check reads it
                                 parsed, out, more = self._continue_cut(messages, offered, parsed, out, run, deadline)
@@ -4007,7 +4077,8 @@ class Agent:
                                     content = guard.redact(parsed["content"])
                                     if rinfo:
                                         rinfo["continued"] = rinfo.get("continued", 0) + more
-                                    if out.get("finish_reason") != "length":
+                                    if out.get("finish_reason") != "length" and (
+                                            not self._new_code_page() or self._page_complete(content)):
                                         run.stop_reason = "answer"
                     if out.get("finish_reason") == "repetition":
                         run.stop_reason = "repetition"  # the model looped: stopped early, one copy kept
@@ -5091,6 +5162,15 @@ class Agent:
                 )
             if last:
                 content, run.stop_reason, run.salvaged = last, "answer", True
+                if self._new_code_page() and (used or {}).get("finish_reason") == "length":
+                    # The final tool-free attempt has the same file contract. It can be cut too.
+                    part = {"content": last, "reasoning": ""}
+                    part, end, more = self._continue_cut(messages, [], part, used, run, deadline)
+                    content = guard.redact(part["content"])
+                    if rinfo and more:
+                        rinfo["continued"] = rinfo.get("continued", 0) + more
+                    if end.get("finish_reason") == "length" or not self._page_complete(content):
+                        run.stop_reason = "length"
         if found_more and not (content or "").strip():
             content, run.stop_reason, run.partial, critic.kept = critic.draft, "answer", False, True
         if run.stop_reason == "answer":
@@ -5133,6 +5213,9 @@ class Agent:
             rinfo["think_chars"] = rinfo.get("think_chars", 0) + len(all_reasoning)
             rinfo["summary"] = (reflex.summary(all_reasoning, run.lang, drafted=bool(ctx.drafts)) if all_reasoning
                                 else rinfo.get("summary", []))
+            # The canvas contains the actual files. Never pass its discarded HTML/CSS draft off as a recap.
+            if self._new_code_page() and (run.think_cut or reflex.has_code_draft(all_reasoning)):
+                rinfo["summary"] = []
             run.reflexion = rinfo
         if (run.stop_reason == "answer" and content and getattr(cfg, "canvas_sink", None) is None
                 and chartedit.chart_turn(ctx.request, content, ctx.prev_chart, bool(ctx.charts))):

@@ -109,8 +109,21 @@ async function exercise(browser,lang) {
   assert.deepEqual(await page.evaluate(()=>window.calls),{sends:1,cancels:0,reads:[["GET","4"]],timedOut:0});
 
   await send(2);
-  await page.evaluate(()=>window.emit({type:"delta",content:"Partial result"}));
+  await page.evaluate(()=>{
+    window.emit({type:"plan",source:"model",items:Array.from({length:12},(_,i)=>({
+      kind:"todo",label:"Task "+(i+1),status:i<8?"done":i===8?"running":"todo"}))});
+    window.emit({type:"delta",content:"Partial result"});
+  });
+  const checkPlan = async () => {
+    const box = turn.locator(".tplan-wrap");
+    await box.waitFor();
+    assert.match(await box.locator(".tplan-count").innerText(), /8\s*\/\s*12/);
+    assert.equal(await box.locator(".tplan-item.is-running .tplan-label").textContent(),"Task 9");
+    assert.equal(await box.locator(".tplan-item").count(),12);
+    assert(await box.evaluate(node=>node.scrollWidth<=node.clientWidth+1));
+  };
   await turn.getByText("Partial result").waitFor();
+  await checkPlan();
   await input.fill("Unsent draft");
   await page.evaluate(()=>{window.network(false);window.end()});
   await now.filter({hasText:mobile ? "Connexion perdue" : "Connection lost"}).waitFor();
@@ -125,6 +138,7 @@ async function exercise(browser,lang) {
   await shot("resume");
   await activate(resume);
   await read(2);
+  await checkPlan(); // Reattachment must retain the last checklist while waiting for the stream.
   // A manual replay needs a timer even before the first response headers.
   await page.clock.fastForward(41000);
   await read(3);
@@ -141,6 +155,7 @@ async function exercise(browser,lang) {
   await turn.locator('[data-act="continue"]').waitFor();
   assert.equal(await resume.count(),0);
   assert.match(await turn.innerText(),/Partial result/);
+  await checkPlan();
   assert.equal(await input.inputValue(),"Unsent draft");
   assert.deepEqual(await page.evaluate(()=>window.calls.reads),[["GET","4"],["GET","0"],["GET","0"]]);
   await shot("expired");

@@ -212,24 +212,67 @@ def test_automatic_browser_for_single_file_game_uses_eligible_vm(tmp_path, machi
     assert not lease
 
 
-def test_session_without_git_reads_the_same_private_machine_as_the_game(monkeypatch):
+@pytest.mark.parametrize("prompt, handoff, quota", [
+    ("cree un mini jeu snake", False, False),
+    ("Crée un mini-site sur les châteaux de la Loire", True, False),
+    ("Create a mini-site about the Loire castles", True, False),
+    ("Crée un mini-site sur les châteaux de la Loire", True, True),
+])
+def test_session_without_git_reads_the_same_private_machine_as_the_game(monkeypatch, prompt, handoff, quota):
+    from threading import Event
+
+    from birds.canvas import codekit
+    from birds.canvas.gitrepo import GitError
     from birds.envs import snapshot
     from birds.harness import FakeClient, models
+    from birds.web import canvas_web, codegit_web
     from tests import test_accounts
+    from tests.test_agent_first import call
     from tests.test_canvas import _chat
     from tests.test_pagecheck import FIXED, GOOD
     from tests.test_web import _Tok
 
-    llm = FakeClient([f"```html\n{FIXED}\n```"])
-    llm.model_spec = models.BIRD_35B
-    monkeypatch.setattr(test_accounts, "Model", lambda: HarnessBackend(llm, _Tok(), kind="completions", model="bird-test"))
+    starting = Event()
+    during_write = []
+
+    class Writer(FakeClient):
+        def generate(self, *args, **kwargs):
+            if len(self.outputs) == 1:
+                during_write.append(starting.wait(2))
+            elif not self.prompts:
+                assert not starting.is_set()  # no warm-up on the initial chat request
+            return super().generate(*args, **kwargs)
+
+    outputs = [call("create_in_canvas", kind="code", request=prompt)] if handoff else []
+    if quota:  # the provider profile also makes a router call for the direct writer
+        outputs.append('{"modules":[],"agent":"off","needs_web":false}')
+    llm = Writer([*outputs, f"```html\n{FIXED}\n```"])
+    monkeypatch.setattr(codekit, "decide", lambda *a, **k: codekit.Picked(images=quota))
+    monkeypatch.delenv("BIRD_AGENT_FIRST", raising=False)
+    monkeypatch.delenv("BIRD_WORK_LOOP", raising=False)
+    llm.model_spec = models.BIRD_35B_FACTORY if quota else models.BIRD_35B
+    config = models.BIRD_35B_FACTORY.config() if quota else {"agent_first": handoff}
+    monkeypatch.setattr(test_accounts, "Model", lambda: HarnessBackend(llm, _Tok(), model="bird-test", config=config))
     app, db = make(Plans())
+    preparation = []
+    if quota:
+        def full(*a, **k):
+            preparation.append("reserve")
+            raise GitError("quota")
+
+        def photos(*a, **k):
+            preparation.append("photos")
+            return canvas_web.CodePictures()
+
+        monkeypatch.setattr(codegit_web.STORE, "new", full)
+        monkeypatch.setattr(canvas_web, "plan_code_pictures", photos)
     db.plan["access"] = {**db.plan["access"], "sandbox": True}
     vm = Obj(ready=True, url=PRIVATE, token="hidden-machine-auth", pooled=False)
     opened, peeks, checks = [], [], []
 
     def ensure(owner, key, *args, **kwargs):
         opened.append((owner, key))
+        starting.set()
         return vm
 
     def peek(owner, key):
@@ -250,8 +293,12 @@ def test_session_without_git_reads_the_same_private_machine_as_the_game(monkeypa
     monkeypatch.setattr(httpx, "post", post)
     with TestClient(app) as client:
         assert sign_in(client).status_code == 200
-        events = _chat(client, "cree un mini jeu snake")
+        events = _chat(client, prompt)
         assert checks == [["index.html"]]
+        assert during_write == [True]
+        assert preparation == (["reserve", "photos"] if quota else [])
+        answer = next(e for e in events if e["type"] == "answer")
+        assert ("projets est plein" in answer["content"]) is quota
         assert [(e["kind"], e["state"]) for e in events if e["type"] == "workspace"] == [
             ("private", "preparing"), ("private", "ready")]
         first = client.post("/api/session/state", json={}).json()["environment"]
@@ -297,3 +344,37 @@ def test_optional_preview_lease_survives_backend_config_without_opening(tmp_path
         assert cfg.preview_lease is ctx.preview_lease and not attempts and not leases
         assert cfg.runner_lease is None and cfg.runner_url == "https://shared.invalid"
     assert cfg.preview_lease.acquire() is None and not attempts
+
+
+@pytest.mark.parametrize("case", ["disabled", "python", "shell", "project", "variants", "budget", "optional"])
+def test_warming_a_private_preview_stays_scoped_to_the_page(tmp_path, monkeypatch, machine, case):  # noqa: F811
+    from birds.canvas import codekit, turn
+    from birds.harness.agent import Hooks
+    from birds.web import canvas_web
+
+    web, _, ctx, attempts, leases = machine
+    ctx.max_inline_file_bytes = 1000000
+    chat = Obj(conversation_id="page")
+    request = Obj(repo={"id": "project"} if case == "project" else None)
+    words = {"python": "Écris un script Python", "shell": "Écris un script bash"}.get(case, "Crée un mini-site")
+    plan = turn.Plan("create", "code", "a", variants=2 if case == "variants" else 0)
+    monkeypatch.setenv("BIRD_PAGECHECK", "off" if case == "disabled" else "on")
+    monkeypatch.setenv("BIRD_WORK_LOOP", "0")
+    monkeypatch.setattr(codekit, "decide", lambda *a, **k: codekit.Picked())
+    if case == "budget":
+        ctx.seconds_left = lambda: 25
+
+    # End the request at the writer boundary, before any page or browser call.
+    def stop(*args, **kwargs):
+        raise StopIteration
+
+    monkeypatch.setattr(turn, "derive_agent", stop)
+    with ExitStack() as stack:
+        chat_runner.attach(ctx, web, Settings, replace(GRANT, required=False), chat, stack, preview_only=True)
+        cfg = replace(configuration(tmp_path, chat, ctx), free_code=True)
+        agent = Obj(cfg=cfg, llm=None, hooks=Hooks(), tok=None)
+        with pytest.raises(StopIteration):
+            canvas_web.run_canvas(agent, plan, request, ctx, user_sent=words, words=words, system="",
+                                  history=[], lang="fr", mode="server")
+        assert len(attempts) == len(leases) == int(case == "optional")
+    assert not leases

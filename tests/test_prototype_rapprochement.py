@@ -152,3 +152,151 @@ def test_cli_never_overwrites_input_or_an_existing_output(tmp_path):
         assert result.returncode == 2
     assert target.read_bytes() == raw
     assert a.read_text(encoding="utf-8") == INVOICES + "001;3;EUR"
+
+
+CREDITS = "avoir;facture;montant;devise\n"
+REVERSALS = "avoir;facture;montant;devise;annule\n"
+
+
+def _credited(invoices="", payments="", notes="", header=REVERSALS):
+    raw = proto.reconcile((INVOICES + invoices).encode(), (PAYMENTS + payments).encode(), (header + notes).encode())
+    return load_workbook(BytesIO(raw))
+
+
+def test_credit_notes_are_neither_cash_nor_a_way_to_clear_another_invoice():
+    book = _credited(
+        "01;100;EUR\n1;20;EUR\nC;25;EUR\nD;8;EUR\nE;10;EUR",
+        "A;01;100;EUR\nB;1;12;EUR\nC;E;10;EUR",
+        "A;01;10;EUR\nB;1;8;EUR\nC;C;25;EUR\nD;D;3,92;EUR",
+        CREDITS,
+    )
+    assert book.sheetnames == ["Synthèse", "Factures", "Règlements", "Bilan des avoirs", "Avoirs"]
+    assert _data(book["Synthèse"]) == [("EUR", 163, 46.92, 116.08, 122, 122, 4.08, 10, 0, 0)]
+    assert _data(book["Factures"]) == [
+        (2, "01", "EUR", 100, 10, 90, 1, 100, 0, 10, "Trop-perçu"),
+        (3, "1", "EUR", 20, 8, 12, 1, 12, 0, 0, "Soldée"),
+        (4, "C", "EUR", 25, 25, 0, 0, 0, 0, 0, "Soldée par avoir"),
+        (5, "D", "EUR", 8, 3.92, 4.08, 0, 0, 4.08, 0, "Partielle"),
+        (6, "E", "EUR", 10, 0, 10, 1, 10, 0, 0, "Soldée"),
+    ]
+    assert _data(book["Bilan des avoirs"]) == [("EUR", 46.92, 0, 46.92, 46.92, 0, 0)]
+    assert _data(book["Règlements"]) == _data(_book("01;100;EUR\n1;20;EUR\nC;25;EUR\nD;8;EUR\nE;10;EUR",
+                                                      "A;01;100;EUR\nB;1;12;EUR\nC;E;10;EUR")["Règlements"])
+    assert all(s.auto_filter.ref and s.freeze_panes == "B4" for s in book)
+    assert book["Avoirs"]["G4"].number_format == "#,##0.00"
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_partial_or_full_credit_reversal_can_precede_the_original(reverse):
+    notes = ["001;A;1,50;CHF;", "1;A;0.25;CHF;001", "002;A;0,26;CHF;001",
+             "003;A;0,85;CHF;", "004;A;0,85;CHF;003"]
+    if reverse:
+        notes.reverse()
+    book = _credited("A;1;CHF", "", "\n".join(notes))
+    assert _data(book["Bilan des avoirs"]) == [("CHF", 2.35, 1.36, 0.99, 0.99, 0, 0)]
+    assert _data(book["Synthèse"]) == [("CHF", 1, 0.99, 0.01, 0, 0, 0.01, 0, 0, 0)]
+    entries = {r[1]: r for r in _data(book["Avoirs"])}
+    assert entries["001"][4:] == (1.5, None, 0.99, "Déduit", 2)
+    assert entries["1"][4:] == (0.25, "001", None, "Contrepassation", 2)
+    assert entries["003"][4:] == (0.85, None, 0, "Annulé", 2)
+    assert entries["004"][0] == (2 if reverse else 6)
+
+
+def test_credits_without_a_matching_invoice_are_traceable_by_currency_after_cancellation():
+    book = _credited("a;100;EUR", "X;a;20;CAD", "A;a;50;CAD;\nB;A;80;USD;\nC;A;5;USD;B\nD;A;7;EUR;")
+    assert _data(book["Synthèse"]) == [
+        ("CAD", 0, 0, 0, 20, 0, 0, 0, 0, 20),
+        ("EUR", 100, 0, 100, 0, 0, 100, 0, 0, 0),
+        ("USD", 0, 0, 0, 0, 0, 0, 0, 0, 0),
+    ]
+    assert _data(book["Bilan des avoirs"]) == [
+        ("CAD", 50, 0, 50, 0, 0, 50),
+        ("EUR", 7, 0, 7, 0, 7, 0),
+        ("USD", 80, 5, 75, 0, 75, 0),
+    ]
+    assert _data(book["Avoirs"])[:2] == [
+        (2, "A", "a", "CAD", 50, None, 50, "Devise incompatible", 2),
+        (3, "B", "A", "USD", 80, None, 75, "Sans facture", None),
+    ]
+    assert _data(_credited(notes="A;Z;1;USD;")["Bilan des avoirs"]) == [("USD", 1, 0, 1, 0, 1, 0)]
+
+
+@pytest.mark.parametrize(("notes", "reason"), [
+    ("A;F;3;EUR;\nA;F;3;EUR;", "déjà présent"),
+    ("A;F;3;EUR;\nA;F;3;EUR;A", "déjà présent"),
+    ("A;F;3;EUR;\nA;G;2;USD;", "déjà présent"),
+    ("A;F;2;EUR;A", "avoir initial"),
+    ("A;F;2;EUR;PAY", "avoir initial"),
+    ("A;F;2;EUR;B\nB;F;2;EUR;A", "avoir initial"),
+    ("A;F;3;EUR;\nB;F;1;EUR;A\nC;F;1;EUR;B", "avoir initial"),
+    ("A;F;3;EUR;\nB;G;1;EUR;A", "facture ou devise"),
+    ("A;F;3;EUR;\nB;F;1;GBP;A", "facture ou devise"),
+    ("A;F;3;EUR;\nB;F;2;EUR;A\nC;F;1,01;EUR;A", "annulations supérieures"),
+    ("A;F;3;EUR;\nB;F;3,01;EUR;A", "annulations supérieures"),
+    ("A;F;3;EUR;\nB;F;7,01;EUR;", "avoirs nets supérieurs"),
+    ("A;F;0;EUR;", "montant positif"),
+    ("A;F;-1;EUR;", "montant positif"),
+    ("A;F;1;EUR;\nB;F;-1;EUR;A", "montant positif"),
+    ("A;F;3;JPY;", "devise"),
+    ("A;F;1;EUR; ", "identifiant"),
+])
+def test_duplicate_credit_notes_or_invalid_reversals_cannot_create_a_workbook(notes, reason):
+    with pytest.raises(ValueError, match=f"Avoirs, ligne [234] .*{reason}"):
+        _credited("F;10;EUR", "PAY;F;4;EUR", notes)
+
+
+def test_reversal_identifiers_are_literal_and_payments_cannot_be_negative():
+    with pytest.raises(ValueError, match="Règlements, ligne 2 .*montant positif"):
+        _credited("A;1;EUR", "P;A;-1;EUR", "C;A;1;EUR;")
+    book = _credited("A;1;EUR", "", "=1+1;A;1;EUR;\nhttps://example.org/id;A;1;EUR;=1+1")
+    assert _data(book["Factures"])[0][-1] == "Non réglée"
+    assert book["Avoirs"]["F5"].value == "=1+1"
+    assert all(c.data_type != "f" and c.hyperlink is None for s in book for row in s for c in row)
+
+
+def test_credits_header_size_precision_and_record_limits(monkeypatch):
+    raw = b"facture;montant;devise\nF;1;EUR"
+    for bad in (b"", PAYMENTS.encode(), CREDITS.encode() + b"A;F;1;EUR;B"):
+        with pytest.raises(ValueError, match="Avoirs, ligne"):
+            proto.reconcile(raw, PAYMENTS.encode(), bad)
+    with pytest.raises(ValueError, match="supérieur"):
+        proto.reconcile(raw, PAYMENTS.encode(), b"x" * (proto.MAX_BYTES + 1))
+    with pytest.raises(ValueError, match="centimes"):
+        _credited(notes="N;Z;9999999999999,99;EUR;\nB;Z;0,01;EUR;")
+    monkeypatch.setattr(proto, "MAX_ROWS", 1)
+    with pytest.raises(ValueError, match="Avoirs, ligne 3 .*limite"):
+        _credited(notes="N;Z;0,01;EUR;\nB;Z;0,01;EUR;")
+
+
+def test_cli_supplies_a_separate_credit_file_without_touching_negative_or_unknown_transactions(tmp_path):
+    a, b, c, out = [tmp_path / name for name in ["i.csv", "p.csv", "c.csv", "out.xlsx"]]
+    a.write_text(INVOICES + "01;100;EUR", encoding="utf-8")
+    b.write_text(PAYMENTS + "P;01;30;EUR", encoding="utf-8")
+    args = [sys.executable, "-IB", str(Path(proto.__file__).resolve()), str(a), str(b), str(out), "--avoirs", str(c)]
+    c.write_text(CREDITS + "C;01;-20;EUR", encoding="utf-8")
+    bad = subprocess.run(args, capture_output=True, check=False)
+    assert bad.returncode == 2 and not out.exists()
+    c.write_text(CREDITS + "C;01;20;EUR", encoding="utf-8")
+    subprocess.run(args, capture_output=True, check=True)
+    assert _data(load_workbook(out)["Synthèse"]) == [("EUR", 100, 20, 80, 30, 30, 50, 0, 0, 0)]
+
+
+def test_one_guard_digit_keeps_printed_cents_precise_for_both_totals_and_individual_notes():
+    amount = "999999999999,99"
+    book = _credited(f"F;{amount};EUR", "", f"A;F;{amount};EUR", CREDITS)
+    for sheet, cell in [("Synthèse", "B4"), ("Bilan des avoirs", "E4"), ("Avoirs", "G4")]:
+        assert Decimal(str(book[sheet][cell].value)) == Decimal("999999999999.99")
+    with pytest.raises(ValueError, match="centimes"):
+        _credited(notes="A;F;9999999999999,99;EUR", header=CREDITS)
+    with pytest.raises(ValueError, match="centimes"):
+        _credited(notes=f"A;F;{amount};EUR\nB;F;0,01;EUR", header=CREDITS)
+    with pytest.raises(ValueError, match="centimes"):
+        _book(f"F;{amount};EUR\nG;0,01;EUR")
+
+
+def test_credit_import_with_only_headers_preserves_the_original_three_sheets_and_headers():
+    standard = _book("F;100;CHF", "P;F;50;CHF")
+    with_empty_register = _credited("F;100;CHF", "P;F;50;CHF")
+    assert with_empty_register.sheetnames == standard.sheetnames
+    for sheet in standard:
+        assert list(with_empty_register[sheet.title].values) == list(sheet.values)

@@ -12,6 +12,7 @@ from birds.harness.meter import estimate_tokens
 
 from .cloud_usage import rate_id
 
+
 # A scenario for routes without a calibration, NOT a claim about the provider's hardware.
 # Single active A100 SXM, 300 W assumed (75% of 400 W), PUE 1.15. Assume
 # 4,000 uncached input tokens/s and 100 generated tokens/s (aggregate throughput).

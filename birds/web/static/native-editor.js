@@ -71,7 +71,6 @@ export function mount({ box, stage, created, conv, turn, source, file, slides, L
     else {
       select(id);
       const target=field() || nodes.get(id)?.querySelector("button,[tabindex]") || stage;
-      // Avoid raising the keyboard on tap.
       (e.detail ? stage : target).focus({preventScroll:true});
       target.scrollIntoView({block:"nearest"});
     }
@@ -113,7 +112,6 @@ export function mount({ box, stage, created, conv, turn, source, file, slides, L
     batch:{nodes,current,apply}});
   const multi=slides ? alignmentTools({h,L,box,controls,info,stage,nodes,current,place,select,geometry,
     selected:()=>selected,apply}) : null;
-  // Undo bulk edits as one step.
   function apply(ids,changes){
     if (saving || !changes.length) return;
     if (new Set([...edits.keys(),...changes.map(b=>b.id)]).size>200) {
@@ -273,7 +271,6 @@ export function mount({ box, stage, created, conv, turn, source, file, slides, L
   }
   function paint(node,b,typingText=false){
     if (b.table) {
-      // Scale the parent only.
       const parent = byId.get(b.table);
       place(node,{x:(b.x-parent.x)/parent.w,y:(b.y-parent.y)/parent.h,w:b.w/parent.w,h:b.h/parent.h});
     } else if (slides) place(node,b);
@@ -387,8 +384,9 @@ export function mount({ box, stage, created, conv, turn, source, file, slides, L
           },onblur:()=>typing=null});
         node.append(input);
       } else if (!node.childElementCount) {
-        const label = {chart:L("Graphique","Chart"),table:L("Tableau","Table"),group:L("Groupe","Group")}[b.label];
+        const label = {chart:L("Aperçu du graphique indisponible","Chart preview unavailable"),table:L("Tableau","Table"),group:L("Groupe","Group")}[b.label];
         const object = h("button",{type:"button",class:"ne-object",text:b.kind==="image"?"Image":label || L("Objet","Object")});
+        if (b.chart) import("./native-chart.js").then(m=>m.plot(object,b,source.aspect,state.prefs.lang)).catch(()=>{});
         if (b.preset) {
           object.style.borderRadius = b.preset==="ellipse" ? "50%" : b.preset==="roundRect" ? "12px" : "0";
           object.setAttribute("aria-label",L("Forme","Shape")); object.textContent = "";
@@ -405,7 +403,6 @@ export function mount({ box, stage, created, conv, turn, source, file, slides, L
       }
       nodes.set(id,node);
       const cell = b.cell || (b.after && byId.get(b.after)?.cell);
-      // Never split tables.
       if (!slides && b.page && !(cell && tables.has(cell.table))) {
         if (part && part!==b.page) {
           surface=h("div",{class:"ne-paper"});
@@ -470,7 +467,6 @@ export function mount({ box, stage, created, conv, turn, source, file, slides, L
     const valid = () => ready() && !state.busy && file.data === data && name === nextOfficeName(conv,file);
     box.setAttribute("data-modified","");
     const close = box.querySelector(".ne-close");
-    // Unlock without clearing errors.
     const lock = on=>{
       saving = close.disabled = stage.inert = top.inert = on;
       for (const el of box.querySelectorAll(".nc-dock,.ne-outline")) el.inert = on;

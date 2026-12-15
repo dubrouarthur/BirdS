@@ -241,6 +241,10 @@ def apply(body: NativeBody, settings, *, request=None) -> dict:
                 block.pop("thumb", None)
                 block.pop("thumbnail", None)
             response_size = _bytes(result)
+        if response_size > _MAX_RESPONSE and any("chart" in b for b in blocks):
+            for block in blocks:
+                block.pop("chart", None)
+            response_size = _bytes(result)
         if response_size > _MAX_RESPONSE:
             raise OverflowError
     except OverflowError:

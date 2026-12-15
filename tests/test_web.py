@@ -836,6 +836,16 @@ def test_static_payload_budget():
             module_files.add(STATIC_DIR / (module + ".css"))
         assert sum(p.stat().st_size for p in module_files) < budget
         revisions |= module_files
+    # Only a slide with native chart data asks for the chart renderer.
+    plots = STATIC_DIR / "native-chart.js"
+    assert plots.stat().st_size < 14_000
+    for entry in ("app.js", "native-editor.js", *assets.ENGINE):
+        assert plots.name not in assets.static_graph(entry)
+    revisions.add(plots)
+    actions = STATIC_DIR / "session-actions.js"
+    assert actions.stat().st_size < 7_500
+    assert actions.name not in assets.static_graph("app.js")
+    revisions.add(actions)
     # Text ranges, paragraph controls and object positioning load only inside the editor.
     layout = {STATIC_DIR / name for name in ("native-text.js", "native-layout.js", "native-layout.css")}
     assert sum(p.stat().st_size for p in layout) < 12_000

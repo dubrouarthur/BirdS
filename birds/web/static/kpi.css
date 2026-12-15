@@ -173,3 +173,9 @@
 }
 .kd-sheets small {grid-column:1/-1; color:var(--muted)}
 .kd-sheets small:empty {display:none}
+@media (min-width:541px) {
+  .kd-sheets:has(label:only-of-type) {display:flex; flex-wrap:wrap; align-items:end}
+  .kd-sheets label:only-of-type {flex:1 1 256px}
+  .kd-sheets label:only-of-type + .btn {margin-inline-start:auto}
+  .kd-sheets small {flex-basis:100%}
+}

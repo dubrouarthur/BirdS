@@ -121,7 +121,9 @@ def test_live_switch_between_health_and_chat_never_silently_exports_a_conversati
         r = c.post("/api/chat", json=body, headers=NOTICE)
         assert r.status_code == 200 and len(calls) == 1
         usage = _of(_sse(r), "usage")
-        assert len(usage) == 1 and usage[0]["model_id"] == FACTORY and usage[0]["energy_wh"] is None
+        assert len(usage) == 1 and usage[0]["model_id"] == FACTORY
+        assert usage[0]["energy_kind"] == "estimated" and usage[0]["energy_basis"]["profile"] == "a100"
+        assert usage[0]["energy_wh"] == pytest.approx(0.002468)
         n = len(calls)
         hosted.switch.set([])
         assert c.post("/api/chat", json=body, headers=NOTICE).status_code == 503

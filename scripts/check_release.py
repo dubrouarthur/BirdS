@@ -3,7 +3,9 @@
     .venv/bin/python -I scripts/check_release.py --json /tmp/bird-release.json
 
 Stops on the first failure. Never deploys, contacts a model, or accepts an earlier
-report as evidence. Run check_chat_ux.py separately for UI changes.
+report as evidence. Run check_chat_ux.py separately for UI changes. Before and after
+a hosted rollout, also run check_runtime_delivery.py --production --live-one against
+the authorized checkpoint. Only that probe provisions a real private machine.
 """
 from __future__ import annotations
 
@@ -51,7 +53,10 @@ def check(output):
         [*python, "-m", "ruff", "check", "--no-cache", "birds", "scripts", "tests"],
         ["node", "--test", "--test-reporter=tap", "--test-concurrency=1", *js],
         [*python, "-m", "pytest", "-p", "no:cacheprovider", "-q", "--tb=short", "tests/test_check_release.py",
-         "tests/test_bird_benchmark.py", "tests/test_web.py::test_static_payload_budget"],
+         "tests/test_bird_benchmark.py", "tests/test_web.py::test_static_payload_budget",
+         "tests/test_check_runtime_delivery.py", "tests/test_factory_transport.py", "tests/test_provider_canvas.py",
+         "tests/test_chat_page_continuation.py", "tests/test_chat_private_runner.py", "tests/test_canvas_handoff_plan.py",
+         "tests/test_session_workspace_status.py", "tests/test_pagecheck.py", "tests/test_work_page_failures.py"],
         [*python, "scripts/bird_benchmark.py", "--run", "all", "--json", str(output)],
     ]
     manifest = [line.split("\t")[:2] for line in

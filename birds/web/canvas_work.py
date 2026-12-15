@@ -47,10 +47,12 @@ from __future__ import annotations
 
 import dataclasses
 import hmac
+import json
 import os
 import re
 import secrets
 import time
+from collections.abc import Callable
 
 from birds.canvas import code as codefiles
 from birds.canvas import turn
@@ -555,8 +557,6 @@ def _stored_checks(token: str) -> list[dict]:
 
 def _check_key(check: dict) -> str:
     """One check as played (its steps, its expectation, its page), whatever its name."""
-    import json
-
     return json.dumps({k: check.get(k) for k in ("steps", "expect", "page")}, sort_keys=True, ensure_ascii=False)
 
 
@@ -615,6 +615,25 @@ def _organize(repo, st: dict, extra: dict, doc: dict | None, lang: str) -> dict 
     st.setdefault("made", []).append(sha)
     st["trees"] = [*st.get("trees", [])[-80:], repo.commit_of(sha).tree]
     return updated
+
+
+def _prior_js(page: dict, scope: dict) -> str:
+    """One bounded diagnostic from the same revision and entry, never test steps or images."""
+    from birds.harness import guard
+
+    if not scope["head"] or any(page.get(k) != scope[k] for k in ("head", "entry")):
+        return ""
+    if page.get("prior_js"):
+        return page["prior_js"]
+    card = page.get("card") or {}
+    detail = scope["entry"] if card.get("errors") or card.get("click_errors") else ""
+    if card.get("items"):
+        item = card["items"][0]
+        where = item.get("file") or scope["entry"]
+        if item.get("line"):
+            where += f":{item['line']}"
+        detail = f"{where} « {item['text']} »"
+    return workmod.unforge(guard.defang(guard.redact(detail)))[:360]
 
 
 def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=None, extra=None, live=None):
@@ -697,11 +716,19 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
                             shots=sees or visual_edit, ctx=budget)  # fmt: skip
         last.clear()
         last["pagecheck"] = c.card(lang)
+        # A retry without measurements cannot clear an earlier exception. Keep its provenance
+        # separate from this attempt's card and retire it on a fresh render or a new exception.
+        prior = ""
+        if not c.complete and not (c.errors or c.errors_total or c.click_errors):
+            prior = _prior_js(st.get("last_page") or {}, scope)
+        evidence = {"entry": scope["entry"], **({"prior_js": prior} if prior else {})}
         if not c.checked:
             if pending and not inspecting and repo.ref() == head:
                 _keep_checks(token, saved, st["checks_pending"], scope)
             st["last_page"] = {"checked": False, "ok": False, "head": head, "problems": [], "reason": c.reason,
-                               "card": c.card(lang)}
+                               "card": c.card(lang), **evidence}
+            if prior:
+                return f"Browser retry unavailable ({c.reason}). " + workmod.PRIOR_JS["en"].format(error=prior)
             return f"The page could not be checked ({c.reason}). Carry on; say it was not checked in a browser."
         problems = c.problems(8)
         defects: list[str] = []
@@ -819,7 +846,7 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
                            "accept": {**acc.as_dict(), **({"rewritten": rewritten} if rewritten else {}),
                                       **({"omitted": omitted} if omitted else {})},
                            "browser_ok": bool(c.ok and not defects),
-                           "card": card}  # fmt: skip
+                           "card": card, **evidence}  # fmt: skip
         if gaps and not repairs:
             st["last_page"]["incomplete"] = True
         if blocked and not repairs:
@@ -847,7 +874,9 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
             lines += "\nSeen in the screenshots:" + "".join(f"\n- {x}" for x in defects)
         if not c.complete:
             text = f"{head_line}. Incomplete check. Missing measurements do not establish a page defect.{lines}"
-            if not repairs:
+            if prior:
+                text += "\n" + workmod.PRIOR_JS["en"].format(error=prior)
+            elif not repairs:
                 text += " Do not change the page for a missing measurement. Report the unverified parts."
         elif c.ok and not defects:
             text = f"{head_line}: it renders and fits at 360 and 1280 px, no JavaScript error."
@@ -1126,8 +1155,26 @@ def _target_repo(request, words: str, lang: str) -> tuple[str, bool]:
     return token, False
 
 
+def code_path(path: str, stage: str, reason: str) -> None:
+    """Only fixed routing labels. Never include a prompt, project, owner or error message."""
+    try:
+        # Same stdout channel as atelier_turn, including deployments with INFO disabled.
+        print(json.dumps({"event": "code_path", "path": path, "stage": stage, "reason": reason}), flush=True)
+    except OSError:
+        pass
+
+
+def _store_reason(error: Exception) -> str:
+    if isinstance(error, GitError):
+        if error.code == "store_error" and error.detail == "no owner":
+            return "no_owner"
+        if error.code in ("quota", "not_found", "store_error", "conflict", "too_large"):
+            return error.code
+    return "unknown"
+
+
 def run_new(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, system, history, lang: str,
-            brief: Brief | None = None, **_):  # fmt: skip
+            brief: Brief | Callable[[], Brief | None] | None = None, **_):  # fmt: skip
     """A new code request built by the work loop from its first file (module docstring « Every new code request »);
     None when no project can be made or two attempts left a pristine project with time for the single-page
     writer. ``brief``: the pictures and the research the harness prepared first (canvas_web.loop_brief)."""
@@ -1136,12 +1183,24 @@ def run_new(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, sy
     from . import codegit_web
 
     lg = "en" if lang == "en" else "fr"
+    stage = "create"
     try:
         token, attached = _target_repo(request, words, lg)
+        stage = "open"
         repo = codegit_web.STORE.open(token)
+        stage = "meta"
         original = {} if attached else codegit_web.STORE.meta(token)
-    except Exception:  # noqa: BLE001 - quota reached, store down, no owner: the page is written at once, as before
+    except Exception as error:  # noqa: BLE001 - a direct page can still be written without a repository
+        reason = _store_reason(error)
+        if isinstance(p, turn.Plan):
+            p.storage_full = reason == "quota"
+        code_path("direct", stage, reason)
         return None
+    code_path("project", "ready", "attached" if attached else "created")
+    # Resolve before the first project action, only after reservation. On a
+    # storage failure the direct writer can perform its own lookups once.
+    if callable(brief):
+        brief = brief()
     extra = {"aid": p.aid, "version": 0, "names": [], "words": words[:2000], "token": token, "meta": {"lang": lg},
              "kit": None, "new": True, "attached": attached, "base": repo.ref()}  # fmt: skip
     if brief is not None:
@@ -1199,6 +1258,7 @@ def run_new(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, sy
         deadline = _deadline(ctx)
         if (deadline is None or deadline - time.monotonic() > 45) and not (
                 getattr(ctx, "cancel", None) and ctx.cancel.is_set()):
+            code_path("direct", "empty", "pristine")
             return None
     if brief is not None and brief.steps:  # the searches the person already saw, first in « Ce que Bird a fait »
         out.steps = [*brief.steps, *(out.steps or [])]
@@ -1449,7 +1509,11 @@ def chips(project: dict, lang: str, repo=None) -> list[dict]:
                 {"label": "Explique l'erreur" if fr else "Explain the error",
                  "prompt": "Explique-moi cette erreur simplement." if fr else "Explain this error to me simply."}]  # fmt: skip
     out = []
-    if page.get("incomplete"):
+    if page.get("prior_js") and page.get("head") == project.get("head", page.get("head")):
+        out.append({"label": "Vérifier l’erreur JavaScript" if fr else "Review JavaScript error",
+                    "prompt": ("Vérifie l’erreur JavaScript déjà observée, corrige sa cause et teste la page." if fr else
+                               "Review the earlier JavaScript error, fix its cause and test the page.")})
+    elif page.get("incomplete"):
         out.append({"label": "Reprendre la vérification" if fr else "Resume verification",
                     "prompt": ("Vérifie les parcours restants dans le navigateur sans modifier le projet." if fr else
                                "Check the remaining flows in the browser without changing the project.")})
@@ -1546,6 +1610,7 @@ def verified_lines(project: dict, head: str | None, lang: str, page: bool = True
             out.append(f"{n} commande{s} terminée{s} sans erreur dans l’Atelier."
                        if fr else f"{n} command{s} completed without errors in Atelier.")
     pg = project.get("last_page") or {}
+    prior_js = pg.get("prior_js") and head and pg.get("head") == head
     if pg.get("checked"):
         stale = bool(head) and pg.get("head") != head
         n = len(pg.get("problems") or [])
@@ -1603,9 +1668,15 @@ def verified_lines(project: dict, head: str | None, lang: str, page: bool = True
     elif page:
         # ``checker``: check_page was offered this turn (Bird Runner configured); a check that could not run says why
         why = _WHY_NOT["fr" if fr else "en"].get(str(pg.get("reason") or ("" if checker or commands else "runner_off")), "")
-        out.append(("Non vérifié dans le navigateur" if fr else "Not verified in the browser") + (f" ({why})." if why else "."))
+        status = "Non vérifié dans le navigateur" if fr else "Not verified in the browser"
+        if prior_js:
+            status = "Dernier contrôle du navigateur indisponible" if fr else "Latest browser check unavailable"
+        out.append(status + (f" ({why})." if why else "."))
     elif not last and not commands:
         out.append("Non vérifié : aucun test ni programme lancé." if fr else "Not verified: no test or program was run.")
+    if prior_js:
+        out.append("Une erreur JavaScript a été observée sur cette version. Sa correction reste à vérifier." if fr else
+                   "An earlier check found a JavaScript error on this revision. A fix remains unverified.")
     return out
 
 

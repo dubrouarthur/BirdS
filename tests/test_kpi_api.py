@@ -32,6 +32,11 @@ def test_xlsx_select_and_export(client):
     first = client.post("/api/kpi", json=query)
     assert first.status_code == 200
     assert first.json()["data"]["sheets"] == ["Sheet", "Sales"]
+    assert first.json()["data"]["needs_sheet"] and "total" not in first.json()["data"]
+    for export in ("xlsx", True):
+        ambiguous = client.post("/api/kpi", json={**query, "export": export})
+        assert ambiguous.status_code == 422 and ambiguous.json()["code"] == "sheet_required"
+        assert "no-store" in ambiguous.headers["cache-control"]
     query.update(sheet="Sales", group="Month", value="Revenue", cost="Costs", target="Target")
     result = client.post("/api/kpi", json=query)
     assert "no-store" in result.headers["cache-control"]

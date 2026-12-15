@@ -10,12 +10,13 @@ const noWeb = "cp_" + "c".repeat(32);
 const html = `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="stylesheet" href="/static/app.css">
   <div class="app"><div class="main"><header class="top"></header><div id="conversation"></div></div></div>
+  <div id="live" class="sr-only" role="status" aria-live="polite"></div>
   <div id="toasts"></div><span id="md-slot"><button id="md-button"></button></span>`;
 
 async function scenario(browser, width, height, lang, theme, capacity = "", cloud = null) {
   const page = await browser.newPage({ viewport: { width, height }, isMobile: width < 600, hasTouch: width < 600 });
   const errors = [], sent = [], settings = new Set(), models = [];
-  let reject = true, packages = true, chatReads = 0;
+  let reject = true, packages = true, chatReads = 0, account = "", created = 0;
   page.setDefaultTimeout(15000);
   page.on("pageerror", (e) => errors.push(e.message));
   await page.route("**/*", async (route) => {
@@ -33,6 +34,9 @@ async function scenario(browser, width, height, lang, theme, capacity = "", clou
       if (project === "cp_" + "d".repeat(32)) return route.fulfill({status:404, json:{}});
       if (!project) {
         chatReads++;
+        if (account === "error") return route.fulfill({status:503, json:{}});
+        if (account) return route.fulfill({json:{v:1,environment:{etag:account, mode:"online",
+          kind:"dedicated",state:"unavailable",issue:account,can_configure_project:true}}});
         return route.fulfill({json:{v:1,environment:{etag:"account",id:"atelier",name:"Atelier",kind:"dedicated",
           mode:"online",place:lang === "fr" ? "Ordinateur isolé réservé à votre compte" : "Isolated computer reserved for your account",
           state:"ready",tools:["browser"],network:{level:"none",declared:"none"}}}});
@@ -47,6 +51,11 @@ async function scenario(browser, width, height, lang, theme, capacity = "", clou
         place: "Atelier", state: cloud?.idle ? "none" : "ready", network: { level: "none", declared: "none",
           registries: lang === "en" ? ["npm", "pypi"] : [] }, public_web: web,
           package_access:web ? packages : req.postDataJSON().project === noWeb ? false : undefined } } });
+    }
+    if (url.pathname === "/api/code/project/new") {
+      assert.equal(req.postDataJSON().files[0].path, "README.md");
+      created++;
+      return route.fulfill({json:{project:id, name:"Loire", branch:"main"}});
     }
     if (url.pathname === "/api/session/environment") {
       assert.equal(req.method(), "POST");
@@ -284,6 +293,63 @@ async function scenario(browser, width, height, lang, theme, capacity = "", clou
   assert.equal(await btn.count(),0);
   assert.doesNotMatch(await block.innerText(), /partagé|shared|Absent/i);
   await shot("account");
+  // Discovery, a streamed file and a failed VM start all precede the first saved project.
+  const configure = page.locator(".sp-settings");
+  assert.equal(await configure.isVisible(),false);
+  account = "idle";
+  await page.evaluate(async () => {
+    const { state } = await import("/static/core.js");
+    const { mountRepoPicker } = await import("/static/repo-picker.js");
+    const bar = document.body.appendChild(document.createElement("div"));
+    bar.style.cssText = "position:fixed;bottom:8px;left:8px";
+    state.online = true;
+    state.conv = {id:"loire",turns:[{role:"assistant",status:"running",id:"site",
+      workStep:{n:11},steps:[{tool:"lookup_entity",status:"done"}]}]};
+    mountRepoPicker(bar.appendChild(document.createElement("span")));
+    document.dispatchEvent(new Event("bird:turn"));
+  });
+  const choose = block.locator('[data-key="env-project"]');
+  await choose.waitFor();
+  assert.match(await block.innerText(), /À la demande|On demand/);
+  assert.doesNotMatch(await block.innerText(), /inconnu|unknown|partagé|shared|privée prête|private computer ready/i);
+  assert.ok(await configure.isVisible());
+  await page.evaluate(async () => {
+    const { state } = await import("/static/core.js");
+    state.conv.turns[0].canvasLive = {aid:"site",phase:"stream"};
+    state.conv.canvas = {active:"site",list:{site:{aid:"site",kind:"code",versions:[],
+      draft:{kind:"code",code:{files:[{name:"index.html",text:"<main>".repeat(127)}]}}}}};
+    document.dispatchEvent(new Event("bird:turn"));
+  });
+  await block.getByText(/rédige le code|writing the code/).waitFor();
+  await shot("before-project");
+  const refresh = block.locator('[data-key="env-refresh"]');
+  account = "starting";
+  await refresh.click();
+  await block.getByText(/Démarrage en cours|^Starting$/).waitFor();
+  account = "error";
+  await refresh.click();
+  const retry = page.locator('.sp-status [data-key="env-retry"]');
+  await retry.waitFor();
+  assert.equal(await configure.isVisible(),false);
+  account = "cap";
+  await retry.click();
+  await block.getByText(/Limite d’environnements|Private environment limit/).waitFor();
+  assert.ok(await choose.isVisible());
+  assert.ok(await block.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await shot("before-project-limit");
+  await configure.click();
+  const create = page.locator('[data-act="rp-new"]');
+  await create.waitFor();
+  assert.equal(created,0);
+  await create.click();
+  await page.locator("#rp-menu").waitFor({state:"hidden"});
+  await page.locator("#live").filter({hasText:"Loire"}).waitFor({state:"attached"});
+  await dialog.waitFor();
+  assert.match(await dialog.innerText(), /Loire/);
+  assert.equal(created,1);
+  assert.equal(sent.length,7);
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({state:"hidden"});
   assert.deepEqual(errors, []);
   await page.close();
   console.log("OK", width, lang, theme);

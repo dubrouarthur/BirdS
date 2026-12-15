@@ -132,6 +132,17 @@ class _Error(ValueError):
     """Only our own translated messages may cross the API boundary."""
 
 
+class _SheetChoice(_Error):
+    """Visible tab labels for the picker, kept out of assistant messages."""
+
+    def __init__(self, names, tr):
+        self.names = names
+        super().__init__(tr(
+            "Plusieurs feuilles contiennent des données. Précisez la feuille dans votre demande (sur la feuille « Ventes »).",
+            'Several worksheets contain data. Specify a sheet in your request (on sheet "Sales").',
+        ))
+
+
 class _Money(NamedTuple):
     value: int | float
     unit: str
@@ -239,20 +250,47 @@ def _annual_heading(sample, sheet):
     return None
 
 
-def _select_sheet(book, names):
+def _possible_measure(value):
+    # Look at the original cells. Formulas without cached results still denote
+    # data and currency codes in text may be accepted by the amount parser.
+    if type(value) in (int, float):
+        return True
+    if not isinstance(value, str):
+        return False
+    if value.startswith("="):
+        return True
+    try:
+        _amount(value, ".", set())
+        return True
+    except (ValueError, InvalidOperation):
+        return False
+
+
+def _select_sheet(book, names, tr):
     if len(names) == 1:
         return names[0]
 
-    def score(name):
+    # A longer or more detailed table is not necessarily the requested one.
+    # Keep automatic selection for a lone data sheet alongside a text cover.
+    candidate = None
+    best, fallback = -1, names[0]
+    for name in names:
         sheet = book[name]
         sheet.reset_dimensions()
         sample = list(islice(sheet.values, HEADER_SCAN + 8))
         if any(len(r) > MAX_COLS for r in sample):
-            return -1
-        base = _header(sample)[0]
-        return max(base, 15) if _annual_heading(sample, name) else base
-
-    return max(names, key=score)
+            continue
+        score, header = _header(sample)
+        if score > best:
+            best, fallback = score, name
+        if _annual_heading(sample, name) or (score >= 0 and (
+            _countable([_key(_label(v)) for v in sample[header]])
+            or any(_possible_measure(v) for row in sample[header + 1:] for v in row)
+        )):
+            if candidate is not None:
+                raise _SheetChoice(names, tr)
+            candidate = name
+    return candidate or fallback
 
 
 def _unknown_currency_symbol(text):
@@ -308,9 +346,9 @@ def _xlsx(raw, requested, tr, warnings, *, comparison=False, names_only=False):
             if lower.endswith((".xml", ".rels")):
                 xml = _part(archive, name)  # reject entities and document type declarations
                 # Read-only worksheets do not expose filters' hidden rows or hidden columns.
-                # Check during archive validation but only reject the actual sheet being compared.
-                if comparison and re.search(rb"""\b(?:hidden|zeroHeight)\s*=\s*["'](?!0["']|false["'])""",
-                                            xml.replace(b"\0", b"")):
+                # Check during archive validation but only reject the selected sheet.
+                if re.search(rb"""\b(?:hidden|zeroHeight)\s*=\s*["'](?!0["']|false["'])""",
+                             xml.replace(b"\0", b"")):
                     hidden_parts.add(name)
                 if lower == "[content_types].xml" and b"macroenabled" in xml.lower():
                     raise ValueError
@@ -320,7 +358,7 @@ def _xlsx(raw, requested, tr, warnings, *, comparison=False, names_only=False):
     def load(cached):
         return load_workbook(io.BytesIO(raw), read_only=True, data_only=cached, keep_links=False)
 
-    book = load(True)
+    book = load(False)
     try:
         names = [s.title for s in book.worksheets if s.sheet_state == "visible"]
         if len(names) > 64:
@@ -332,7 +370,7 @@ def _xlsx(raw, requested, tr, warnings, *, comparison=False, names_only=False):
             return names
         # Chat replies refer to positions among visible sheets only. Never interpolate
         # an uploaded tab title into a command, or count a hidden tab as a choice.
-        if comparison and type(requested) is int:
+        if type(requested) is int:
             if not 1 <= requested <= len(names):
                 raise _Error(invalid)
             requested = names[requested - 1]
@@ -340,18 +378,18 @@ def _xlsx(raw, requested, tr, warnings, *, comparison=False, names_only=False):
             raise _Error(invalid)
         if comparison and not requested and len(names) > 1:
             raise _Error(tr(*_SHEET_CHOICE))
-        selected = requested or _select_sheet(book, names)
-        sheet = book[selected]
-        if comparison and sheet._worksheet_path in hidden_parts:
+        selected = requested or _select_sheet(book, names, tr)
+        original = book[selected]
+        if original._worksheet_path in hidden_parts:
             raise _Error(tr(
-                "La feuille contient des lignes ou colonnes masquées. Affichez-les ou exportez les données à comparer.",
-                "Some rows or columns are hidden. Unhide them or export the data to compare.",
+                "La feuille contient des lignes ou colonnes masquées. Affichez-les ou exportez les données à analyser.",
+                "Some rows or columns are hidden. Unhide them or export the data to analyse.",
             ))
-        sheet.reset_dimensions()
-        formulas = load(False)
+        original.reset_dimensions()
+        values_book = load(True)
         try:
-            original = formulas[selected]
-            original.reset_dimensions()
+            sheet = values_book[selected]
+            sheet.reset_dimensions()
             cached = False
             rows = []
             cells = 0
@@ -397,7 +435,7 @@ def _xlsx(raw, requested, tr, warnings, *, comparison=False, names_only=False):
                 )
             return names, selected, rows
         finally:
-            formulas.close()
+            values_book.close()
     finally:
         book.close()
 
@@ -980,7 +1018,7 @@ def analyze(
     filename: str,
     raw: bytes,
     *,
-    sheet: str = "",
+    sheet: str | int = "",
     group: str = "",
     value: str = "",
     cost: str = "",
@@ -1155,7 +1193,9 @@ def analyze(
     ):
         raise _Error(missing)
 
-    if value_key in _VALUE | _COST | _TARGET or any(amounts[name][1] for name in measures):
+    # A declared currency also applies to an unfamiliar measure ("Réalisé",
+    # "Revenus TTC"). A synthetic row count is the only non-amount we create.
+    if value in columns or cost or target:
         _check_currency(keys, detail, set().union(*(amounts[name][1] for name in measures)), tr)
 
     groups = (

@@ -12,8 +12,11 @@ _FIELDS = frozenset({"messages", "tools", "tool_choice", "max_tokens", "temperat
 class _ProviderDeltas(chatroute.ChatDeltas):
     """Keep content and tool calls, even if a provider adds private reasoning fields."""
 
-    def __init__(self):
-        super().__init__(False)
+    def __init__(self, expects_close=False):
+        # content is public answer text from its first byte. Mark the boundary before
+        # forwarding it, even on finish_reason=length. Never forward private fields.
+        super().__init__(expects_close)
+        self.reasoned = expects_close
 
     def _reasoning(self, text: str) -> str:
         return ""
@@ -52,9 +55,10 @@ class FactoryClient(CompletionsClient):
             chat = getattr(prompt, "chat", None) or {"messages": [{"role": "user", "content": str(prompt)}]}
             _body = chatroute.body(self.model, chat, max_tokens, self.temperature, self.stream, self.extra)
             _chars = chatroute.chars(chat)
+        expects_close = getattr(prompt, "expects_think_close", False)
         # Pass the chat body directly. A rejected request must never be retried on /completions.
         return super().generate("", max_tokens, stop, _body=_body, _url=self._chat_url, _chars=_chars,
-                                _convert=_ProviderDeltas, **kw)
+                                _convert=lambda: _ProviderDeltas(expects_close), **kw)
 
     def _provider_body(self, body):
         # Strip local cache identifiers and vLLM-only fields after all per-call options have been merged.

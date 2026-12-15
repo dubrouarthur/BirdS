@@ -79,32 +79,8 @@ function page() {
   return p;
 }
 
-function localConnectors() {
-  try {
-    const list = JSON.parse(localStorage.getItem("bird.connectors") || "[]");
-    return (Array.isArray(list) ? list : []).map((c) => ({ id: c?.id, name: c?.label, state: c?.sealed || c?.auth === "none" ? "connected" : "signin" }));
-  } catch {
-    return [];
-  }
-}
-
-async function loadConnectors() {
-  const local = localConnectors();
-  const account = store.json("bird.connectors.account", null);
-  if (!(Number(account?.n) > 0)) return void (ui.connectors = local);
-  if (Date.now() - ui.connectorsAt < 60_000) return;
-  const started = ui.connectorsAt = Date.now();
-  try {
-    const r = await fetch("/api/connectors", { headers: ui.headers() });
-    const got = r.ok ? await r.json() : null;
-    if (ui.connectorsAt !== started) return;
-    if (got?.storage === "account" && Array.isArray(got.connectors))
-      ui.connectors = got.connectors.map((c) => ({ id: c?.id, name: c?.label || c?.name, state: c?.needs_auth || c?.expired ? "signin" : "connected" }));
-    else ui.connectors = local;
-  } catch {
-    if (ui.connectorsAt === started) ui.connectors = local;
-  }
-}
+const actions = () => import("./session-actions.js");
+const loadConnectors = () => actions().then(m => m.loadConnectors(ui)).catch(() => {});
 
 // Automatic routing can omit model from the chat POST. Use the actual picker route.
 const route = () => activeMode() === "server" && !state.health?.models_off
@@ -127,7 +103,7 @@ async function loadSnapshot(force = false) {
   const mine = ++ui.asked;
   ui.snapState = "loading";
   try {
-    const r = await fetch("/api/session/state", { method: "POST", headers: ui.headers(),
+    const r = await fetch("/api/session/state", { method: "POST", headers: ui.headers(), signal:AbortSignal.timeout(10000),
       body: JSON.stringify({ ...(p ? { project: p.id, model: route() } : {}), lang: lang(), have: D.haveOf(ui.snap) }) });
     if (mine !== ui.asked || ui.snapFor !== key) return;
     // An inaccessible project cannot inherit the private machine of an unrelated chat.
@@ -135,6 +111,7 @@ async function loadSnapshot(force = false) {
     const next = await r.json();
     if (mine !== ui.asked) return;
     ui.snap = D.mergeSnapshot(ui.snap, next);
+    if (!next?.environment || !ui.snap?.environment) throw new Error("session");
     if (!D.networkPolicy(ui.snap?.environment)) ui.webDialog?.close();
     ui.snapState = "ok";
   } catch {
@@ -152,7 +129,8 @@ function isOpen(id, v) {
   const saved = (mode() === "sheet" ? ui.sheetOpen : folded())?.[id];
   if (typeof saved === "boolean") return saved;
   return id === "outputs" || id === "tasks" || (id === "environment" &&
-    !v.blocks.some(b => b.id === "outputs" || b.id === "sources"));
+    (v.blocks.some(b => b.id === "environment" && b.rows.some(r => r.setup)) ||
+    !v.blocks.some(b => b.id === "outputs" || b.id === "sources")));
 }
 
 function toggle(id, v) {
@@ -205,9 +183,9 @@ const RENDER = {
   environment: (b) =>
     h("ul", { class: "sp-rows" }, b.rows.map((r) =>
       r.kind === "pair" ? pair(r)
-        : r.kind === "web" ? h("li", {}, h("button", { class: "sp-web-link", type: "button", "data-key": "env-web", "aria-haspopup": "dialog",
+        : r.kind === "web" || r.setup ? h("li", {}, h("button", { class: "sp-web-link", type: "button", "data-key": r.setup ? "env-project" : "env-web", "aria-haspopup": "dialog",
             onclick: () => manageWeb(r) }, ic("gear"),
-            h("span", { class: "sp-item-text" }, h("span", { text: T(r.policy.packages != null ? "web.manage" : "web.title") }), h("span", { class: "sp-meta", text: r.value }),
+            h("span", { class: "sp-item-text" }, h("span", { text: T(r.setup ? "env.choose" : r.policy.packages != null ? "web.manage" : "web.title") }), h("span", { class: "sp-meta", text: r.value }),
               r.pending && h("span", { class: "sp-meta", text: r.pending })), ic("caret")))
         : r.icon === "key" && $("nav-connectors") && b.rows.some(x => x.kind === "web") ?
           h("li", {}, h("button", { class: "sp-web-link", type: "button", "data-key": "env-access",
@@ -216,7 +194,10 @@ const RENDER = {
               h("span", { class: "sp-meta", text: T("env.access.note") })), ic("caret")))
         : h("li", { class: `sp-row sp-${r.kind}` }, r.kind === "warn" ? ic("warn", "sp-row-ic") : r.icon ? ic(r.icon, "sp-row-ic") : null,
             h("span", { text: r.text }),
-            r.retry && h("button", { class: "btn btn-quiet sp-link", type: "button", "data-key": "env-retry", onclick: () => loadSnapshot(true), text: T("retry") })))), // prettier-ignore
+            r.retry && h("button", { class: "btn btn-quiet sp-link", type: "button", "data-key": "env-retry", onclick: () => loadSnapshot(true), text: T("retry") }))),
+      !b.rows.some(r => r.retry) && h("li", {}, h("button", { class:"btn btn-quiet sp-link", type:"button", "data-key":"env-refresh",
+        "aria-disabled":String(ui.snapState === "loading"), onclick:() => { loadSnapshot(true); draw(); } },
+        ic("spin"), T(ui.snapState === "loading" ? "loading" : "env.refresh")))), // prettier-ignore
   context: (b) => {
     const list = (title, items, row) =>
       items.length ? h("div", { class: "sp-sub" }, h("h4", { class: "sp-sub-title", text: title }), h("ul", { class: "sp-rows" }, items.slice(0, 8).map(row),
@@ -308,11 +289,11 @@ function draw() {
   const v = D.view(ui.snap, p);
   const config = panel.querySelector(".sp-settings");
   const environment = v.blocks.find(b => b.id === "environment");
-  const settings = environment?.rows?.find(r => r.kind === "web");
+  const settings = environment?.rows?.find(r => r.kind === "web" || r.setup);
   const cloud = settings?.policy?.packages != null;
-  const label = cloud ? T("web.manage") : T("web.title");
+  const label = T(settings?.setup || cloud ? "env.configure" : "web.title");
   config.hidden = !settings;
-  config.title = config.ariaLabel = label;
+  config.title = config.ariaLabel = settings?.setup || cloud ? label + " · " + T("web.manage") : label;
   config.querySelector("span").textContent = label;
   config.onclick = settings ? () => manageWeb(settings, config) : null;
   const show = offered() && v.show && state.view === "chat";
@@ -339,6 +320,10 @@ function draw() {
     return;
   }
   if (!ui.open) return;
+  if (ui.configure && ui.snapState === "ok") {
+    if (ui.configure === key && settings && !settings.setup) manageWeb(settings, config);
+    ui.configure = null;
+  }
   const sig = JSON.stringify([v.blocks, ui.snapState, mode(), ui.earlier, ui.finished, ui.sheetOpen, ui.allSources, state.busy, folded(), lang()]);
   if (sig !== ui.drawn) {
     ui.drawn = sig;
@@ -374,38 +359,12 @@ function soon(ms = 120) {
 }
 
 
-async function manageWeb({ terminal }, trigger) {
-  const selected = project();
-  const key = snapshotKey(state.conv, selected);
-  if (!selected || ui.snapFor !== key || ui.webDialog?.open || ui.loadingWeb === key) return;
-  const current = () => ui.snapFor === key && key === snapshotKey(state.conv, project());
-  ui.loadingWeb = key;
-  const [settings] = await Promise.all([import("./env-settings.js"), sheet("env-settings.css", 1200)]).catch(() => []);
-  const extra = settings && current() && ui.open && ui.snap?.environment?.package_access != null
-    ? await settings.environment(selected.id, ui.headers) : null;
-  if (ui.loadingWeb === key) ui.loadingWeb = null;
-  const policy = D.networkPolicy(extra?.data || ui.snap?.environment);
-  if (!current() || !ui.open || ui.webDialog?.open || !policy) return;
-  if (!settings) return toast(T("offline"));
-  const dialog = settings.openEnvSettings({ panel, project: selected, policy, terminal, T, extra, headers: ui.headers, current,
-    saved(next) {
-      if (!current() || !ui.snap?.environment) return;
-      // Discard any state request started before the save. Only the server's acknowledgement updates the panel.
-      ++ui.asked;
-      ui.snap.environment = { ...ui.snap.environment, public_web: next.mode ? next : null,
-        package_access: next.packages, etag: null };
-      ui.snapState = "ok";
-      draw();
-      toast(T("web.saved"), "ok");
-    },
-  });
-  ui.webDialog = dialog;
-  dialog.addEventListener("close", () => {
-    dialog.remove();
-    if (ui.webDialog !== dialog) return;
-    ui.webDialog = null;
-    if (current() && ui.open) (trigger || body.querySelector('[data-key="env-web"]'))?.focus({ preventScroll: true });
-  }, { once: true });
+async function manageWeb(row, trigger) {
+  const key = ui.snapFor;
+  const m = await actions().catch(() => null);
+  if (!m) return toast(T("offline"));
+  if (key === ui.snapFor && ui.open)
+    return m.manageWeb({ ui, panel, body, project, snapshotKey, draw, close, T }, row, trigger);
 }
 
 function stopWork() {
@@ -413,29 +372,11 @@ function stopWork() {
   soon(200);
 }
 
-// The original array index survives filtered-out cards and duplicate download names.
-function outputCard(el, o) {
-  if (o.type === "mail") return el.querySelector(".email-card");
-  const name = state.conv.turns.find(t => t.id === o.turn)?.files?.[o.index]?.name;
-  if (!name) return null;
-  const matches = el.querySelectorAll('.file-card[data-file-index="'+CSS.escape(String(o.index))+'"],.widget-image[data-file="'+CSS.escape(name)+'"]');
-  return matches.length === 1 ? matches[0] : null;
-}
-
-function openOutput(o) {
-  if (mode() !== "rail") close();
-  const card = o.aid && document.querySelector(`[data-act="cv-open-${CSS.escape(o.aid)}"]`);
-  if (card) return void card.click(); // the canvas's own card opens it (canvas.js)
-  const el = o.turn && document.querySelector(`[data-turn="${CSS.escape(String(o.turn))}"]`);
-  if (el) {
-    const file = outputCard(el, o);
-    if (!file && $("btn-deliverables")) return $("btn-deliverables").click();
-    const edit = file?.querySelector('[data-act="open-office"],[data-act="open-workbook"]');
-    if (edit) return edit.click();
-    const target = file || el;
-    target.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-    target.querySelector("button, a")?.focus({ preventScroll: true });
-  } else $("btn-deliverables")?.click(); // an old exchange not drawn yet: the list that knows how to reach it
+async function openOutput(o) {
+  const conv = state.conv;
+  const m = await actions().catch(() => null);
+  if (!m) return toast(T("offline"));
+  if (conv === state.conv) m.openOutput(o, mode, close);
 }
 
 function applyMode() {
@@ -475,6 +416,7 @@ function close({ quiet = false, byPerson = false } = {}) {
   if (!ui.open) return;
   ui.webDialog?.close();
   ui.open = false;
+  ui.configure = null;
   ui.repo = null;
   panel.hidden = true;
   if (byPerson) store.set(QUIET_KEY, "1");
@@ -533,9 +475,10 @@ export function mountSessionPanel({ headers, activeTurn } = {}) {
   ui.activeTurn = activeTurn;
   document.addEventListener("bird:workspace", draw);
 
-  document.addEventListener("bird:project-environment", () => {
+  document.addEventListener("bird:project-environment", ({detail}) => {
     if (!offered() || state.view !== "chat" || !D.projectOf({ repo: state.conv?.repo })) return;
     ui.repo = projectKey(state.conv, state.conv.repo);
+    if (detail?.configure) ui.configure = snapshotKey(state.conv, project());
     open();
     ui.sheetOpen = {environment:true};
     store.set(OPEN_KEY, JSON.stringify({ ...folded(), environment: true }));

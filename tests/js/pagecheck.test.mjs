@@ -13,6 +13,7 @@ globalThis.CustomEvent = class {};
 const { state } = await import("../../birds/web/static/core.js");
 const { STRINGS } = await import("../../birds/web/static/i18n.js");
 const pc = await import("../../birds/web/static/pagecheck.js");
+const work = await import("../../birds/web/static/work-data.js");
 // French typography puts a non-breaking space before « : »: the tests read it as a plain space
 const sp = (x) => (typeof x === "string" ? x.replace(/[\u00a0\u202f]/g, " ") : x);
 const deep = (x) => JSON.parse(sp(JSON.stringify(x)));
@@ -43,6 +44,22 @@ test("French first, English parity: the same keys, no empty string, the same pla
     assert.equal(vars(STRINGS.fr[k]), vars(STRINGS.en[k]), k);
   }
   assert.ok(STRINGS.fr["tool.check_page"] && STRINGS.en["tool.check_page"]);
+});
+
+test("an incomplete file never earns a green badge, even after a clean render", () => {
+  const receipt = { ...VERIFIED, source_incomplete: true };
+  const step = { tool: "check_page", status: "done", info: { pagecheck: receipt } };
+  assert.equal(work.endState({ steps: [step] }).check, "incomplete");
+  assert.equal(work.browserVerdict({ ...ISSUES, source_incomplete: true }), "issues");
+  for (const lang of ["fr", "en"]) {
+    state.prefs.lang = lang;
+    const view = pageCheckView(receipt);
+    assert.equal(view.status, "issues");
+    assert.equal(view.title, lang === "fr" ? "Code incomplet" : "Incomplete code");
+    assert.ok(view.rows.every(r => r.ok));
+    assert.ok(!renderPageCheck(receipt).className.includes("pc-verified"));
+  }
+  state.prefs.lang = "fr";
 });
 
 test("a verified page: every row passed, the fix rounds told, the source measured", () => {

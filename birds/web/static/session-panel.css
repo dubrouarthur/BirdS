@@ -127,6 +127,6 @@ a.sp-link:hover span{text-decoration:underline}
 .sp-web-link .sp-item-text>:first-child{font-weight:600}
 .sp-web-link .sp-meta{white-space:normal}
 
-.sp-settings:not([hidden]) { display:inline-flex; align-items:center; gap:.4rem; color:var(--ink-2); font-size:var(--fs-xs); font-weight:550; padding-inline:.55rem; min-block-size:40px; }
+.sp-settings:not([hidden]) { display:inline-flex; align-items:center; gap:.4rem; color:var(--link); border:1px solid var(--line); font-size:var(--fs-s); font-weight:550; padding-inline:.65rem; min-block-size:44px; }
 .sp-settings .icon { inline-size:1.03rem; block-size:1.03rem; }
-@media(max-width:355px) { .sp-settings span {display:none} }
+@media(max-width:355px) { .sp-settings .icon {display:none} }

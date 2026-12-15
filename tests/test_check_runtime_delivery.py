@@ -1,0 +1,144 @@
+"""No VM, no user account, no network. Exercise the real HTTP adapters with synthetic replies."""
+
+import json
+import re
+from types import SimpleNamespace
+
+import httpx
+import pytest
+
+from scripts import check_runtime_delivery as probe
+
+
+def public(version="v1", **model):
+    return {"version": version, "model_state": "ready",
+            "models": [{"id": "bird-35b", "default": True, "available": True, **model}]}
+
+
+@pytest.fixture
+def vm(monkeypatch):
+    state = SimpleNamespace(cleaned=0, ready=True, pooled=False, cleanup_failure=False)
+    monkeypatch.setenv(probe.railway.TOKEN_VAR, "synthetic")
+    monkeypatch.setenv(probe.railway.CHECKPOINT_VAR, "snapshot")
+
+    class Driver:
+        created = "test-vm"
+
+        def __init__(self, *args, checkpoint, **kwargs):
+            assert checkpoint == "snapshot"
+
+        def cleanup(self):
+            state.cleaned += 1
+            if state.cleanup_failure:
+                raise RuntimeError("private URL and token")
+
+    class Manager:
+        def __init__(self, db, driver, key, *, pool, **kwargs):
+            assert pool == 0 and isinstance(db, probe.store.MemoryStore)
+
+        def ensure(self, *args):
+            return SimpleNamespace(ready=state.ready, packages=False, pooled=state.pooled,
+                                   url="https://test-vm.invalid", token="temporary")
+
+    monkeypatch.setattr(probe, "Disposable", Driver)
+    monkeypatch.setattr(probe.lifecycle, "Manager", Manager)
+    monkeypatch.setattr(probe.pagecheck, "_HEALTH", {})
+    return state
+
+
+def campaign(fault=""):
+    versions = [public(), public("v2" if fault == "changed" else "v1")]
+    sessions, actions = set(), []
+    marker = None
+
+    def dispatch(request):
+        nonlocal marker
+        path = request.url.path
+        if request.url.host == "bird.invalid":
+            assert path == "/api/health" and request.method == "GET" and "authorization" not in request.headers
+            return httpx.Response(200, json=versions.pop(0))
+        assert request.url.host == "test-vm.invalid"
+        if path == "/healthz":
+            return httpx.Response(200, json={"ready": True, "ok": True, "browser": True, "sessions": "separated",
+                "packages": ["npm"] if fault == "packages" else [],
+                "network": "open" if fault == "isolation" else "isolated", "background": {"max": 1},
+                "bird_relay": probe.atelier_turn.relay_gate.VERSION})
+        assert request.headers["authorization"] == "Bearer temporary"
+        body = json.loads(request.content)
+        sessions.add(body["session"])
+        actions.append(path)
+        if path == "/v1/exec":
+            if fault == "quota":
+                return httpx.Response(429, json={"error": "session_quota"})
+            if marker is None:
+                marker = re.search(r"BirdRuntime[0-9a-f]+", body["code"]).group()
+            elif fault == "lost":
+                marker = ""
+            return httpx.Response(200, json={"ok": True, "exit_code": 0, "stdout": marker})
+        assert path == "/v1/check-page" and body["widths"] == [360, 1280]
+        files = {f["name"]: f["text"] for f in body["doc"]["code"]["files"]}
+        assert set(files) == {"index.html", "script.js", "style.css"}
+        assert "--probe" in files["style.css"] and "script.js" in files["index.html"]
+        data = {"ok": True, "rendered": True, "widths": {w: {"overflow_px": 0, "rendered": True} for w in (360, 1280)}}
+        if "accept" in body:
+            assert "--probe" in files["script.js"]
+            data["accept"] = [
+                {"name": "before", "ran": True, "pass": True},
+                {"name": "after", "ran": True, "pass": True,
+                 "facts": {"text_changed": True, "mobile": fault != "mobile", "last_step": fault != "inert"}},
+            ]
+            if fault == "width":
+                del data["widths"][360]
+        else:
+            assert marker in files["script.js"]
+            data["errors"] = [{"text": "wrong" if fault == "other_error" else "Error: " + marker}]
+            if fault == "false_green":
+                data["errors"] = []
+        return httpx.Response(200, json=data)
+
+    with httpx.Client(transport=httpx.MockTransport(dispatch), base_url="https://bird.invalid") as client:
+        result = probe.check(client, client, "bird-35b")
+    assert not versions and len(sessions) == 1
+    assert actions == ["/v1/exec", "/v1/exec", "/v1/check-page", "/v1/check-page"]
+    return result
+
+
+def test_requires_both_browser_results_and_vm_cleanup(vm):
+    result = campaign()
+    assert result["widths"] == [360, 1280] and result["javascript_control"] == "detected"
+    assert result["profile"] == "bird-35b" and vm.cleaned == 1
+
+
+@pytest.mark.parametrize("fault", ["lost", "isolation", "width", "inert", "mobile", "other_error", "false_green",
+                                   "quota", "changed", "pooled", "unavailable", "cleanup", "packages"])
+def test_fail_closed_even_if_one_stage_was_green(vm, fault):
+    vm.ready = fault != "unavailable"
+    vm.pooled = fault == "pooled"
+    vm.cleanup_failure = fault == "cleanup"
+    with pytest.raises((probe.Failed, probe.runner.RunnerError, RuntimeError)):
+        campaign(fault)
+    assert vm.cleaned == 1
+
+
+@pytest.mark.parametrize("body", [public(default=False), public(available=False), public(id="other"),
+                                  {**public(), "models": public()["models"] * 2}])
+def test_check_profile_before_claiming_vm(vm, body):
+    with httpx.Client(base_url="https://bird.invalid",
+                      transport=httpx.MockTransport(lambda r: httpx.Response(200, json=body))) as site:
+        with pytest.raises(probe.Failed):
+            probe.check(site, None, "bird-35b")
+    assert not vm.cleaned
+
+
+def test_missing_config_or_driver_error_cannot_pass_or_expose_provider_details(vm, monkeypatch, capsys):
+    monkeypatch.delenv(probe.railway.CHECKPOINT_VAR)
+    with pytest.raises(probe.Failed, match="missing_vm_configuration"):
+        campaign()
+    assert not vm.cleaned
+
+    def error(*args):
+        raise RuntimeError("temporary private URL and token")
+
+    monkeypatch.setattr(probe, "check", error)
+    assert probe.main(["--production", "--live-one"]) == 1
+    assert json.loads(capsys.readouterr().out) == {"ok": False, "reason": "RuntimeError"}

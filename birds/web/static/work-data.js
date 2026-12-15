@@ -118,6 +118,7 @@ export function browserVerdict(c) {
   if (c.timed_out || !Array.isArray(c.widths) || ![360,1280].every(w => c.widths.includes(w)) ||
       typeof c.fits_360 !== "boolean" || c.errors !== 0) return "incomplete";
   if (c.rendered !== true) return "issues";
+  if (c.source_incomplete === true) return "incomplete";
   if (c.scenarios) {
     const {total, passed, pending, rewritten = 0, omitted = 0, reason} = c.scenarios;
     if (![total, passed, pending, rewritten, omitted].every(n => Number.isSafeInteger(n) && n >= 0) ||

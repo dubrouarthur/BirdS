@@ -717,11 +717,10 @@ def test_duplicate_is_independent_preserves_notes_and_internal_and_external_link
         dict(action="insert", page=0),
         dict(action="insert", page=3),
         dict(action="duplicate"),
-        dict(action="duplicate", page=1),
         dict(action="move", page=1, to=2, text="oops"),
     ],
 )
-def test_reject_invalid_actions_and_unsafe_chart_duplication(deck, operation):
+def test_reject_invalid_actions(deck, operation):
     with pytest.raises(ValueError):
         process(deck, [dict(id="deck", **operation)])
 

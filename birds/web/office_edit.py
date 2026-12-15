@@ -170,7 +170,7 @@ def make_router(settings, guard_request, check_access) -> APIRouter:
     def dashboard(body: KpiBody, request: Request) -> Response:
         guard_request(request)
         check_access(request)
-        from .kpi_data import analyze
+        from .kpi_data import _SheetChoice, analyze
 
         headers = {"Cache-Control": "no-store, private"}
         en = body.lang == "en"
@@ -187,6 +187,12 @@ def make_router(settings, guard_request, check_access) -> APIRouter:
         try:
             data = analyze(body.filename, source, sheet=body.sheet, group=body.group, value=body.value,
                            cost=body.cost, target=body.target, lang=body.lang)
+        except _SheetChoice as exc:
+            if body.export:
+                return JSONResponse({"ok": False, "code": "sheet_required", "message": str(exc),
+                                     "sheets": exc.names}, status_code=422, headers=headers)
+            return JSONResponse({"ok": True, "data": {"needs_sheet": True, "sheets": exc.names,
+                                                     "sheet": "", "warnings": [str(exc)]}}, headers=headers)
         except ValueError as exc:
             return invalid(str(exc))
         if not body.export:

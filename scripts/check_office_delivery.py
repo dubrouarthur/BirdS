@@ -211,6 +211,33 @@ def archived_sales(client):
     return {"orders": 100, "sales": sheet["B7"].value, "profit": sheet["D7"].value, "slides": len(pages)}
 
 
+def worksheet_choice(client):
+    """Two plausible sources must never export the first one by accident."""
+    doc = Workbook()
+    for index, (label, first) in enumerate([("Brouillon", 99999), ("Ventes", 175), ("Archives", 73000)]):
+        sheet = doc.active if not index else doc.create_sheet()
+        sheet.title = label
+        sheet.append(["Région", "Ventes"])
+        sheet.append(["Lyon", first])
+        sheet.append(["Paris", first + 10])
+        if label == "Archives":
+            sheet.sheet_state = "hidden"
+    body = {"filename": "ventes.xlsx", "lang": "fr", "content": base64.b64encode(_bytes(doc)).decode()}
+    data = client.post("/api/kpi", json=body).raise_for_status().json()["data"]
+    assert data["needs_sheet"] and data["sheets"] == ["Brouillon", "Ventes"] and "total" not in data
+    for export in ("xlsx", True):
+        rejected = client.post("/api/kpi", json={**body, "export": export})
+        assert rejected.status_code == 422 and rejected.json()["code"] == "sheet_required"
+    body.update(sheet="Ventes")
+    table = client.post("/api/kpi", json={**body, "export": "xlsx"}).raise_for_status().content
+    slides = client.post("/api/kpi", json={**body, "export": True}).raise_for_status().content
+    selected = load_workbook(io.BytesIO(table), data_only=True).active
+    chart, = [s.chart for p in Presentation(io.BytesIO(slides)).slides for s in p.shapes if s.has_chart]
+    assert selected["B7"].value == 360 and len(selected._charts) == 1
+    assert sorted(chart.series[0].values) == sorted([selected["B5"].value, selected["B6"].value]) == [175, 185]
+    return {"choices": len(data["sheets"]), "refused_exports": 2, "sales": selected["B7"].value}
+
+
 def workbook(client):
     """Compare native chart and rule references against the reopened workbook after moving source cells."""
     from openpyxl.chart import BarChart, Reference
@@ -400,7 +427,8 @@ def main():
         version = client.get("/api/health").raise_for_status().json()["version"]
         print(json.dumps({"version": version, "production": args.production}), flush=True)
         for probe in (document, slides, dashboard, workbook, annual, archived_sales,
-                      illustrated_revision, comparison_revision, qualified_ranges, decimal_sales, sales_rollup):
+                      illustrated_revision, comparison_revision, qualified_ranges, decimal_sales, sales_rollup,
+                      worksheet_choice):
             try:
                 result = probe(client)
             except (AssertionError, KeyError, ValueError, httpx.HTTPError) as exc:

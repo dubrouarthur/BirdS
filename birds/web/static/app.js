@@ -3971,7 +3971,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
             : null, // checked when drawn
       };
       if (event.kpi_sheets) FU.sheetChoices.set(turn.answer, {entries:event.kpi_sheets});
-      if (event.plan !== undefined) turn.plan = PL.cleanPlan(event.plan); // the final checklist, or none
+      if (event.plan !== undefined) turn.plan = PL.cleanPlan(event.plan, turn.plan);
       addGenerated(conv, turn, event.files);
       lazy.mods.canvas?.onAnswer(conv, turn, event.canvas);
       turn.text = "";
@@ -4176,7 +4176,7 @@ function adsAfter(turn, conv) {
 const RESUME_WAITS = [400, 1500, 4000, 8000];
 const RESUME_OFFLINE_MS = 30000;
 const RESUME_MAX_AGE_MS = 15 * 60 * 1000;
-const KEPT_ON_RESUME = ["id", "role", "mode", "reflexion", "thinking", "studio", "agent", "redo", "alts", "ts"];
+const KEPT_ON_RESUME = ["id", "role", "plan", "mode", "reflexion", "thinking", "studio", "agent", "redo", "alts", "ts"];
 
 // Stop cancels all reads.
 function linkedAbort(parent) {

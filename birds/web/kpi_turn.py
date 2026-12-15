@@ -114,6 +114,10 @@ _SHEETS = re.compile(
 
 
 _TITLES_ONLY = re.compile(rf"({_SHEET_NAME})(?: (?:et|and) ({_SHEET_NAME}))?", re.I)
+_PICK_SINGLE = (
+    "Plusieurs feuilles contiennent des données. Choisissez celle à analyser ou indiquez son nom entre guillemets.",
+    "Several sheets contain data. Choose one to analyse or type its name in quotes.",
+)
 _PICK_SHEETS = (
     "Plusieurs feuilles sont visibles. Choisissez celles à comparer ou indiquez leur nom entre guillemets.",
     "Several sheets are visible. Choose the sheets to compare or type their names in quotes.",
@@ -148,20 +152,24 @@ def _choices(sources, ctx):
 
 def _sheet_memo(request, history, clarification):
     """Bind a one-turn answer to this thread, prompt and ordered inputs. This is
-    a consistency check, never an authorization. Both files are validated again."""
+    a consistency check, never an authorization. All inputs are validated again."""
     from .kpi_data import _SHEET_CHOICE
 
     files = request.attachments
-    if (not request.conversation_id or len(files) != 2 or _other_context(request)
-            or len({a["name"].casefold() for a in files}) != 2
-            or not any(a["name"].lower().endswith(".xlsx") for a in files)
-            or any(not a["name"].lower().endswith((".xlsx", ".csv")) or a.get("patches") or a.get("selection")
-                   for a in files)):
+    if (not request.conversation_id or _other_context(request)
+            or any(a.get("patches") or a.get("selection") for a in files)):
         return None
-    fr, en = _SHEET_CHOICE
-    if clarification not in (*_PICK_SHEETS, f"Référence — {fr}", f"Période comparée — {fr}",
-                              f"Baseline — {en}", f"Comparison period — {en}"):
-        return None
+    if clarification in _PICK_SINGLE:
+        if len(files) != 1 or not files[0]["name"].lower().endswith((".xlsx", ".zip")):
+            return None
+    else:
+        fr, en = _SHEET_CHOICE
+        if (len(files) != 2 or len({a["name"].casefold() for a in files}) != 2
+                or not any(a["name"].lower().endswith(".xlsx") for a in files)
+                or any(not a["name"].lower().endswith((".xlsx", ".csv")) for a in files)
+                or clarification not in (*_PICK_SHEETS, f"Référence — {fr}", f"Période comparée — {fr}",
+                                         f"Baseline — {en}", f"Comparison period — {en}")):
+            return None
     digest = hashlib.sha256()
 
     def add(text):
@@ -193,7 +201,7 @@ def _sheet_reply(request, prompt):
                  (f"sur la feuille {a}", f"on sheet {a}"))
         if prompt.casefold() not in {s.casefold() for s in forms}:
             return None
-    elif request.messages[-2]["content"] in _PICK_SHEETS:
+    elif request.messages[-2]["content"] in (*_PICK_SHEETS, *_PICK_SINGLE):
         choice = tuple(int(n) for n in ordinal.groups() if n) if ordinal else _TITLES_ONLY.fullmatch(prompt)
         if not choice:
             return None
@@ -269,11 +277,32 @@ def _pair(request: ChatRequest):
     return files, bool(match["slides"]), sheets, prompt
 
 
-def _source(request: ChatRequest) -> tuple[str, bytes] | None:
+def _source(request: ChatRequest) -> tuple[str, bytes, str, str | int] | None:
     if not _eligible(request):
         return None
     prompt = request.messages[-1]["content"].strip()
     instruction, _, pasted = prompt.partition("\n")
+    fresh = [a for a in request.attachments if a.get("fresh")]
+    candidates = fresh or request.attachments
+    sheet = ""
+    if (not pasted and len(instruction) <= 220 and len(candidates) == 1
+            and candidates[0]["name"].lower().endswith((".xlsx", ".zip"))):
+        resumed = None if fresh else _sheet_reply(request, prompt)
+        if resumed:
+            instruction, choice = resumed
+        else:
+            choice = _SHEETS.search(instruction)
+            if choice:
+                instruction = instruction[:choice.start()] + " " + instruction[choice.end():]
+        if isinstance(choice, tuple):
+            if len(choice) != 1:
+                return None
+            sheet = choice[0]
+        elif choice:
+            title, second = choice.groups()
+            sheet = title[1:-1].strip() if title.startswith("«") else title[1:-1]
+            if second or not sheet.strip():
+                return None
     if not instruction or len(instruction) > 220 or not _INTENT.search(instruction):
         return None
     from birds.harness.analysis.cells import plain
@@ -283,16 +312,14 @@ def _source(request: ChatRequest) -> tuple[str, bytes] | None:
         return None
     if "?" in instruction and words in {"kpi", "kpis", "tableau de bord", "dashboard"}:
         return None
-    fresh = [a for a in request.attachments if a.get("fresh")]
     if pasted.strip():
         # The header is the first line after the request. Never merge two sources.
         pasted = pasted.strip()
         if fresh or "\n" not in pasted or not re.search("[,;\t]", pasted.split("\n", 1)[0]):
             return None
-        return "", pasted.encode("utf-8")
+        return "", pasted.encode("utf-8"), instruction, ""
     if not fresh and (request.canvas or request.made):
         return None
-    candidates = fresh or request.attachments
     if len(candidates) != 1:
         return None
     source = candidates[0]
@@ -300,7 +327,7 @@ def _source(request: ChatRequest) -> tuple[str, bytes] | None:
     if source.get("selection") or source.get("patches") or not name.lower().endswith((".csv", ".tsv", ".xlsx", ".zip")):
         return None
     try:
-        return name, _raw(source)
+        return name, _raw(source), instruction, sheet
     except (ValueError, binascii.Error):
         return None
 
@@ -402,13 +429,13 @@ def try_run(request: ChatRequest, ctx: RunContext) -> bool:
         return False
     from birds.harness.lang import guess
 
-    from .kpi_data import _Error, analyze
+    from .kpi_data import _Error, _SheetChoice, analyze
     from .kpi_deck import deck, value_label
 
     start = time.monotonic()
     ctx.check()
     # The table may be in a different language from the actual request.
-    instruction = pair[3] if pair else request.messages[-1]["content"].strip().partition("\n")[0]
+    instruction = pair[3] if pair else source[2] if source else request.messages[-1]["content"]
     lang = guess(instruction) or conv_lang(request)
 
     def done(text, files, memo=None, options=None):
@@ -458,15 +485,21 @@ def try_run(request: ChatRequest, ctx: RunContext) -> bool:
             return done("Check both files. The workbook export failed." if en
                         else "Le tableur n’a pas pu être exporté. Vérifiez les deux fichiers.", [])
         return done(text, files)
-    name, raw = source
+    name, raw, _, sheet = source
     slides, workbook = _formats(instruction)
     book_only = not slides
     # Once a single table was explicitly requested, a validation error must
     # never silently trigger research or editing the workbook instead.
     try:
-        data = analyze(name or "table.csv", raw, lang=lang)
+        data = analyze(name or "table.csv", raw, lang=lang, sheet=sheet)
         ctx.check()
         content = b"" if book_only else deck(data, lang=lang)
+    except _SheetChoice as exc:
+        question = _PICK_SINGLE[int(lang == "en")]
+        memo = _sheet_memo(request, request.messages, question)
+        if memo and all(name.strip() and len(name) <= 31 for name in exc.names):
+            return done(question, [], memo, [{"period": 0, "names": exc.names, "purpose": "dashboard"}])
+        return done(str(exc), [])
     except _Error as exc:
         # Only the importer's own translated diagnostics are safe to display.
         message = ("I couldn’t create the KPI presentation. " if lang == "en"

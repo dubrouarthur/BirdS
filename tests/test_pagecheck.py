@@ -254,6 +254,31 @@ def _turn(outputs, spec=models.BIRD_35B):
     return llm, events, final, cards
 
 
+@pytest.mark.parametrize("case", ["cut_source", "missing_css"])
+def test_incomplete_source_is_not_verified_even_when_the_browser_renders_both_widths(monkeypatch, case):
+    from birds.harness import FakeClient
+
+    generate = FakeClient.generate
+
+    def cut(self, *args, **kwargs):
+        return {**generate(self, *args, **kwargs), "finish_reason": "length"}
+
+    if case == "cut_source":
+        monkeypatch.setattr(FakeClient, "generate", cut)
+        output = "```html\n<!doctype html><title>Loire</title><h1>Chambord</h1><main>"
+    else:
+        output = '```html\n<!doctype html><title>Loire</title><link rel="stylesheet" href="style.css"><h1>Chambord</h1>\n```'
+    _script(monkeypatch, [checked()])
+    _, events, final, cards = _turn([output])
+    assert "Chambord" in final["doc"]["code"]["files"][0]["text"]
+    steps = [e["info"]["pagecheck"] for e in events
+             if e["type"] == "step" and e["tool"] == "check_page" and e["status"] == "done"]
+    assert steps and cards
+    for card in [*steps, *cards]:
+        assert card["status"] == "issues" and card["source_incomplete"]
+        assert card["rendered"] and card["widths"] == [360, 1280] and not card["errors"]
+
+
 def test_an_interrupted_measurement_alone_does_not_rewrite_the_page(monkeypatch):
     calls = _script(monkeypatch, [pagecheck.parse({**GOOD, "timed_out": True})])
     llm, _, final, cards = _turn([f"```html\n{FIXED}\n```", "never asked"])
@@ -504,3 +529,12 @@ def test_syntax_error_never_replays_an_identical_repair_forever(monkeypatch):
     _, events, _, cards = _turn([f"```html\n{BROKEN}\n```"] * 6)
     assert len(calls) == 1 and cards[0]["status"] == "issues"
     assert "Version de travail" in next(e["content"] for e in events if e["type"] == "answer")
+
+def test_repair_missing_styles_even_after_a_clean_browser_report(monkeypatch):
+    html = '<!doctype html><title>Loire</title><link rel="stylesheet" href="style.css"><h1>Chambord</h1>'
+    calls = _script(monkeypatch, [checked(), checked()])
+    llm, _, final, cards = _turn([f"```html index.html\n{html}\n```", "```css style.css\nh1 { color: navy }\n```"])
+    files = {f["name"]: f["text"] for f in final["doc"]["code"]["files"]}
+    assert len(calls) == 2 and "missing local files" in llm.prompts[-1]
+    assert "Chambord" in files["index.html"] and "navy" in files["style.css"]
+    assert cards[0]["status"] == "verified"

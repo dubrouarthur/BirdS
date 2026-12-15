@@ -621,9 +621,10 @@ a.cite-bubble-title {
 }
 .tplan-bar {
   display: inline-flex;
-  gap: 3px;
+  gap: 2px;
   margin-inline-start: auto;
-  flex: none;
+  min-inline-size: 0;
+  max-inline-size: 8rem;
 }
 .tplan-seg {
   inline-size: 16px;
@@ -665,9 +666,8 @@ a.cite-bubble-title {
   display: none;
 }
 @media (max-width: 480px) {
-  .tplan-now {
-    display: none; /* no room for a name cut to two letters: the bar says where Bird is, the list names it */
-  }
+  .tplan-now { display: none }
+  .tplan-title { white-space: normal }
 }
 @media (max-width: 640px) {
   /* the folded summary is read whole on a phone: it wraps instead of ending in « … » */

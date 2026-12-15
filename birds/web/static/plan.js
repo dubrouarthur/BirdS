@@ -1,9 +1,4 @@
-// The task plan of a turn: a compact checklist of what the request asked for (« tableau », « totaux », « mail »),
-// ticked from what the harness saw really happen (birds/harness/plan.py), never from the model's text.
-// Shown only for a request that asked for two things or more. While the turn runs it is ONE compact line: the
-// progress (« 2 / 3 », a small bar) and the item in hand, the list one click away (never a wall of « à faire »:
-// owner, 07/12/2026); folded once everything is done; open with a plain « Partiellement fait : mail manque » when
-// something could not be done.
+// A structured checklist from the server. Keep one compact summary while the turn is running.
 import { h, icon, t } from "./core.js";
 import { planProgress } from "./activity-data.js";
 
@@ -15,26 +10,30 @@ const MARK = {
   todo: null,
 };
 
-/** A plan event from the server, kept only when it is well formed (labels are plain text, at most 8 items). */
-export function cleanPlan(raw) {
-  if (!raw || !Array.isArray(raw.items)) return null;
+export function cleanPlan(raw, previous) {
+  // Some project answers have no final snapshot. Keep the last acknowledged list.
+  if (raw === null && previous?.source === "model") return previous;
+  if (!Array.isArray(raw?.items)) return null;
+  const model = raw.source === "model";
+  const limit = model ? 20 : 8; // todo_write accepts 12 project tasks or 20 general tasks.
   const items = raw.items
-    .slice(0, 8)
+    .slice(0, limit)
     .filter((i) => i && typeof i.label === "string")
     .map((i) => ({
       kind: String(i.kind || ""),
       label: i.label.slice(0, 60),
-      status: MARK[i.status] !== undefined ? i.status : "todo",
+      status: Object.hasOwn(MARK, i.status) ? i.status : "todo",
       // one plain line under the step (« Wikipédia · Wikidata — 2 sources », « aucune source trouvée »)
       note: typeof i.note === "string" ? i.note.slice(0, 60) : "",
     }));
   if (items.length < 2) return null;
   return {
     items,
+    ...(model && {source: "model"}),
     final: !!raw.final,
     partial: !!raw.partial,
     missing: Array.isArray(raw.missing)
-      ? raw.missing.map((m) => String(m).slice(0, 60)).slice(0, 8)
+      ? raw.missing.map((m) => String(m).slice(0, 60)).slice(0, limit)
       : [],
   };
 }

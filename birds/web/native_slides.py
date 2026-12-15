@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import io
+import json
 import posixpath
 import re
 import zipfile
@@ -225,6 +226,8 @@ class _Thumbnails:
         self.input_bytes = 6_000_000
         self.cache = {}
         self.groups = 8
+        self.chart_input = 3_000_000
+        self.chart_output = 120_000
 
     def _render(self, path, crop):
         if path not in self.z.NameToInfo:
@@ -262,7 +265,41 @@ class _Thumbnails:
         except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
             return None
 
-    def attach(self, name, objects):
+    def _charts(self, name, objects, palette):
+        from .native_chart import chart_spec
+
+        refs = _relationships(name)
+        if refs not in self.z.NameToInfo:
+            return
+        charts = {r.get("Id"): r for r in _xml(self.z, refs)
+                  if r.get("Type") == R[1:-1] + "/chart" and r.get("Id")}
+        for shape, _, block in objects:
+            if block.get("label") != "chart":
+                continue
+            ref = shape.find(f"{GRAPHIC}/{{*}}chart")
+            rel = charts.get(ref.get(R + "id")) if ref is not None else None
+            if rel is None:
+                continue
+            try:
+                path = _target(self.z, name, rel)
+                if not re.fullmatch(r"ppt/charts/[^/]+\.xml", path):
+                    continue
+                size = self.z.getinfo(path).file_size
+                if size > min(self.chart_input, 512_000):
+                    continue
+                self.chart_input -= size
+                spec = chart_spec(_xml(self.z, path), palette)
+                if spec:
+                    cost = len(json.dumps(spec, allow_nan=False))
+                    if cost <= self.chart_output:
+                        block["chart"] = spec
+                        self.chart_output -= cost
+            except (ValueError, TypeError, KeyError, ArithmeticError, ET.XMLSyntaxError):
+                continue  # A malformed optional preview must not prevent editing the slide.
+
+    def attach(self, name, objects, palette):
+        if self.chart_output and any(block.get("label") == "chart" for _, _, block in objects):
+            self._charts(name, objects, palette)
         for shape, tf, block in objects:
             if not self.groups or not self.remaining:
                 break
@@ -1043,12 +1080,84 @@ def _blank_layout(z, source, types, changes):
     return layout
 
 
+def _duplicate_chart(z, source, rel, types, changes, remaining):
+    """Clone a classic chart whose only dependency is its own embedded XLSX."""
+    from .native_office import _check_package
+
+    def local(owner, link):
+        part = _target(z, owner, link)
+        if link.get("Target") not in {"/" + part, posixpath.relpath(part, posixpath.dirname(owner))}:
+            raise ValueError("unsupported chart link")
+        return part
+
+    chart = local(source, rel)
+    if not re.fullmatch(r"ppt/charts/[^/]+\.xml", chart):
+        raise ValueError("unexpected chart location")
+    # Bound repeated references before parsing or expanding a shared part again.
+    remaining[0] -= 3
+    remaining[1] -= z.getinfo(chart).file_size + z.getinfo(_relationships(chart)).file_size
+    if min(remaining) < 0:
+        raise ValueError("chart copies exceed the package budget")
+    c = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
+    root = _xml(z, chart)
+    data = root.findall(c + "externalData")
+    links = _xml(z, _relationships(chart))
+    if (root.tag != c + "chartSpace" or root.find(c + "chart/" + c + "plotArea") is None or len(data) != 1
+            or links.tag != REL + "Relationships" or len(links) != 1 or links[0].tag != REL + "Relationship"
+            or links[0].get("Type") != R[1:-1] + "/package" or not links[0].get("Id")
+            or data[0].get(R + "id") != links[0].get("Id")
+            or any(node is not data[0] or key != R + "id" for node in root.iter() for key in node.attrib
+                   if key.startswith(R))):
+        raise ValueError("unsupported chart dependencies")
+    book = local(chart, links[0])
+    if (not re.fullmatch(r"ppt/embeddings/[^/]+\.xlsx", book, re.I)
+            or _relationships(book) in z.NameToInfo):
+        raise ValueError("unexpected chart workbook")
+
+    remaining[1] -= z.getinfo(book).file_size
+    if remaining[1] < 0:
+        raise ValueError("chart copies exceed the package budget")
+    workbook = z.read(book)
+    _check_package(workbook, "xlsx", remaining)
+    used = {name.casefold() for name in (*z.NameToInfo, *changes)}
+    used.update(node.get("PartName", "").lstrip("/").casefold() for node in types)
+
+    def reserve(original, stem, extension, mime):
+        overrides = [t.get("ContentType") for t in types if t.tag == CT + "Override"
+                     and t.get("PartName") == "/" + original]
+        defaults = [t.get("ContentType") for t in types if t.tag == CT + "Default"
+                    and t.get("Extension", "").lower() == extension]
+        if (overrides or defaults) != [mime]:
+            raise ValueError("unsupported chart content type")
+        for i in range(1, len(used) + 2):
+            name = f"ppt/{stem}{i}.{extension}"
+            if name.casefold() not in used and _relationships(name).casefold() not in used:
+                ET.SubElement(types, CT + "Override", PartName="/" + name, ContentType=mime)
+                return name
+        raise ValueError("no available chart part name")
+
+    prefix = "application/vnd.openxmlformats-officedocument."
+    new_chart = reserve(chart, "charts/chart", "xml", prefix + "drawingml.chart+xml")
+    new_book = reserve(book, "embeddings/Microsoft_Excel_Sheet", "xlsx", prefix + "spreadsheetml.sheet")
+    links[0].set("Target", posixpath.relpath(new_book, posixpath.dirname(new_chart)))
+    changes[new_book] = workbook
+    changes[new_chart] = z.read(chart)
+    changes[_relationships(new_chart)] = _bytes(links)
+    rel.set("Target", posixpath.relpath(new_chart, posixpath.dirname(source)))
+
+
 def _duplicate(z, source, target, types, changes):
-    """Share only immutable media, layout and link targets. Notes require a separate part and back-link."""
+    """Share immutable media, layout and link targets. Clone notes, charts and chart data."""
+    from .native_office import _MAX_PARTS, ZIP_MAX_BYTES
+
     slide = _xml(z, source, changes)
     rels = _xml(z, _relationships(source))
     _linked(z, source, "slideLayout")
     notes = False
+    remaining = [_MAX_PARTS, ZIP_MAX_BYTES]
+    charts = [node.get(R + "id") for node in slide.iter("{http://schemas.openxmlformats.org/drawingml/2006/chart}chart")]
+    if charts and len({rel.get("Id") for rel in rels}) != len(rels):
+        raise ValueError("ambiguous chart relationships")
     for rel in rels:
         kind = rel.get("Type", "").removeprefix(R[1:-1] + "/")
         if kind == "hyperlink" and rel.get("TargetMode") == "External":
@@ -1056,8 +1165,13 @@ def _duplicate(z, source, target, types, changes):
         if kind in {"slideLayout", "image", "slide"}:
             _target(z, source, rel)
             continue
+        if rel.get("Type") == R[1:-1] + "/chart":
+            if not rel.get("Id") or rel.get("Id") not in charts:
+                raise ValueError("orphaned chart relationship")
+            charts.remove(rel.get("Id"))
+            _duplicate_chart(z, source, rel, types, changes, remaining)
+            continue
         if kind != "notesSlide" or notes:
-            # A chart or comments part shared between two slides would silently link later edits.
             raise ValueError("cannot duplicate complex slide")
         notes = True
         old = _target(z, source, rel)
@@ -1071,11 +1185,15 @@ def _duplicate(z, source, target, types, changes):
             tag = link.get("Type", "").removeprefix(R[1:-1] + "/")
             if tag == "slide":
                 link.set("Target", posixpath.relpath(target, posixpath.dirname(new)))
-            elif tag not in {"notesMaster", "image", "hyperlink"}:
+            elif tag in {"notesMaster", "image"}:
+                _target(z, old, link)
+            elif tag != "hyperlink":
                 raise ValueError("cannot duplicate complex notes")
         changes[new] = z.read(old)
         changes[_relationships(new)] = _bytes(back)
         rel.set("Target", posixpath.relpath(new, posixpath.dirname(target)))
+    if charts:
+        raise ValueError("missing chart relationship")
     # PowerPoint's optional creation identifiers distinguish two otherwise identical slides.
     for creation in slide.iter(P14 + "creationId"):
         creation.set("val", str(uuid5(NAMESPACE_URL, target).int % 2**32))
@@ -1265,7 +1383,7 @@ def _process(z, data, edits, backgrounds):
             continue  # after reordering, inspect again for final IDs, page numbers and thumbnail budget
         if dirty:
             objects = list(_objects(tree, layout, dims, page, palette))
-        thumbs.attach(name, objects)
+        thumbs.attach(name, objects, palette)
         blocks.extend(b for _, _, b in objects)
         if len(blocks) > 4000:
             raise ValueError("too many objects")

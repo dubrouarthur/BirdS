@@ -450,3 +450,75 @@ def test_a_waking_fallback_becomes_the_turns_plan_once_the_canvas_branch_is_chos
     router.plan_turn(code, "crée une page", [], attached=False, lang="fr", deadline=time.monotonic() + 60)
     assert len(calls) == 1  # the canvas turn never asks again
 
+
+
+def _loire(outputs, *, cuts=()):
+    from fastapi.testclient import TestClient
+
+    from birds.web.backends import HarnessBackend
+    from birds.web.server import create_app
+    from tests.test_canvas import _chat
+    from tests.test_canvas_code_cut import _Cut
+    from tests.test_web import _Tok, settings
+
+    llm = _Cut(outputs, cuts)
+    llm.model_spec = models.BIRD_35B
+    app = create_app(settings(), server_backend=HarnessBackend(llm, _Tok(), kind="completions", model="bird-test"))
+    with TestClient(app) as client:
+        events = _chat(client, "Crée un mini-site HTML fictif pour trois châteaux imaginaires", lang="fr", reflexion="hirondelle")
+    answer = next(e for e in events if e["type"] == "answer")
+    files = {f["name"]: f["text"] for e in events if e.get("phase") == "final" and e["type"] == "canvas"
+             for f in e["doc"]["code"]["files"]}
+    return answer, files, llm
+
+
+LOIRE_HTML = '```html index.html\n<!DOCTYPE html><html><head><link rel="stylesheet" href="style.css"></head>\n' \
+             '<body><h1>Les châteaux de la Loire</h1></body></html>\n```\n'
+LOIRE_CSS = '```css style.css\nh1 { color: navy; }\n```'
+
+
+def test_empty_after_think_budget_uses_last_call_for_the_files():
+    answer, files, llm = _loire([DRAFT_LONG, "", LOIRE_HTML + LOIRE_CSS])
+    assert len(llm.prompts) == 3 and "fichier" in llm.prompts[-1][-350:]
+    assert set(files) == {"index.html", "style.css"}
+    assert not answer["reflexion"]["summary"]
+
+
+def test_empty_direct_attempt_stops_without_promoting_the_private_draft():
+    answer, files, llm = _loire([DRAFT_LONG, "", "", PAGE])
+    assert not files and len(llm.prompts) == 3
+    assert not answer["reflexion"]["summary"]
+    assert canvas_web.CODE_CREATE_FAILED["fr"] in answer["content"]
+
+
+def test_cut_new_page_recovers_the_referenced_css():
+    answer, files, llm = _loire(["<think>Site.</think>" + LOIRE_HTML, LOIRE_CSS], cuts={0})
+    assert len(llm.prompts) == 2
+    assert "châteaux de la Loire" in files["index.html"] and "navy" in files["style.css"]
+    assert answer["reflexion"]["continued"] == 1
+    assert "coupée" not in answer["content"]
+
+
+def test_cut_new_page_preserves_html_and_warning_when_still_missing_css():
+    answer, files, llm = _loire(["<think>Site.</think>" + LOIRE_HTML, "Terminé."], cuts={0})
+    assert len(llm.prompts) == 2
+    assert set(files) == {"index.html"} and "châteaux de la Loire" in files["index.html"]
+    assert "coupée" in answer["content"]
+
+
+def test_final_direct_file_attempt_can_itself_be_cut():
+    answer, files, llm = _loire([DRAFT_LONG, "", LOIRE_HTML, LOIRE_CSS], cuts={2})
+    assert len(llm.prompts) == 4 and set(files) == {"index.html", "style.css"}
+    assert not answer["reflexion"]["summary"]
+    assert answer["reflexion"]["continued"] == 1 and "coupée" not in answer["content"]
+
+
+def test_cut_page_still_obeys_the_continuation_cap():
+    from birds.harness import Agent
+
+    outputs = ["<think>Site.</think>" + LOIRE_HTML + "```css style.css\nh1 {\n"]
+    outputs.extend(f"--color-{i}: green;\n" for i in range(Agent.CONTINUE_MAX + 1))
+    answer, files, llm = _loire(outputs, cuts=range(len(outputs)))
+    assert len(llm.prompts) == Agent.CONTINUE_MAX + 1
+    assert "châteaux de la Loire" in files["index.html"] and "coupée" in answer["content"]
+    assert answer["reflexion"]["continued"] == Agent.CONTINUE_MAX

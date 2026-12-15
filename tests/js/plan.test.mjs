@@ -77,3 +77,27 @@ test("the research step before a deck: running, then done with its note (capped)
   const long = cleanPlan({ items: [{ label: "a", status: "done", note: "x".repeat(90) }, { label: "b" }] });
   assert.equal(long.items[0].note.length, 60);
 });
+
+test("a final answer without its own checklist keeps only a previously acknowledged model plan", () => {
+  const live = cleanPlan(event(["done","running","todo"], {source:"model"}));
+  const stored = JSON.parse(JSON.stringify(live));
+  assert.deepEqual(cleanPlan(null, stored), live);
+  assert.equal(cleanPlan(null, cleanPlan(event(["done","todo","todo"]))), null);
+  assert.equal(cleanPlan({items:[]}, live), null);
+  assert.equal(cleanPlan({items:[{label:"single"}]}, live), null);
+  const final = event(["done","done","done"], {source:"model",final:true});
+  assert.deepEqual(cleanPlan(final, live), cleanPlan(final));
+});
+
+test("the 9th model task cannot disappear behind a completion badge", async () => {
+  const { planHead } = await import("../../birds/web/static/plan.js");
+  const items = Array.from({length:21}, (_, i) => ({kind:"todo",label:"Task "+i,
+    status:i<8 ? "done" : i===8 ? "running" : "todo"}));
+  for (const count of [9,12,20,21]) {
+    const plan = cleanPlan({source:"model",items:items.slice(0,count)});
+    assert.equal(plan.items.length,Math.min(count,20));
+    assert.equal(plan.items[8].status,"running");
+    assert.equal(planHead(plan,"running").icon,null);
+    assert.equal(planHead(plan,"done").partial,true);
+  }
+});

@@ -229,7 +229,9 @@ def test_actual_exports_with_merged_headers_or_repeated_rows_and_accounting_refu
     assert fixture("budget_fusion.xlsx", value="Réel 2024")["target"] == "Prévu 2024"
     sales = fixture("export_magasins.csv", value="CA TTC")
     assert sales["total"] == 1533189.39 and sales["rows"] == 144 and "Taux de marge" not in sales["numeric"]
-    assert fixture("budget_suivi.xlsx")["total"] == 261464.02
+    with pytest.raises(ValueError, match="Plusieurs feuilles"):
+        fixture("budget_suivi.xlsx")
+    assert fixture("budget_suivi.xlsx", sheet="Réalisé")["total"] == 261464.02
 
 
 def test_collapsed_groups_never_drop_revenue_cost_or_target():
@@ -555,3 +557,48 @@ def test_subtotals_for_contiguous_groups_and_integer_total_evidence():
     assert report["warnings"] == ["Bird a exclu une ligne de total."]
     result = _csv("Année;Loyer moyen\n2024;1,234\n2025;1,256")
     assert result["trend"] and "Séparateurs ambigus" in result["warnings"][0]
+
+
+@pytest.mark.parametrize("value", ["EUR 175", "175 CAD", "=100+75", "175 CHF"])
+def test_multiple_data_sheets_include_text_amounts_and_formulas(value):
+    book = openpyxl.Workbook()
+    book.active.append(["Région", "Ventes"])
+    book.active.append(["Lyon", 99999])
+    sales = book.create_sheet("Ventes")
+    sales.append(["Région", "Ventes"])
+    sales.append(["Paris", value])
+    raw = io.BytesIO()
+    book.save(raw)
+    with pytest.raises(ValueError, match="Plusieurs feuilles"):
+        analyze("test.xlsx", raw.getvalue())
+    if value.startswith("="):
+        with pytest.raises(ValueError, match="formule"):
+            analyze("test.xlsx", raw.getvalue(), sheet="Ventes")
+    else:
+        assert analyze("test.xlsx", raw.getvalue(), sheet="Ventes")["total"] == 175
+
+
+@pytest.mark.parametrize("hidden", ["row", "column"])
+def test_single_import_never_adds_hidden_records(hidden):
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.append(["Région", "Ventes"])
+    sheet.append(["Paris", 185])
+    sheet.append(["Annulé", 99999])
+    if hidden == "row":
+        sheet.row_dimensions[3].hidden = True
+    else:
+        sheet.column_dimensions["B"].hidden = True
+    book.create_sheet(" ").append(["Autre"])
+    raw = io.BytesIO()
+    book.save(raw)
+    with pytest.raises(ValueError, match="masquées"):
+        analyze("test.xlsx", raw.getvalue(), sheet=sheet.title)
+
+
+@pytest.mark.parametrize("name", ["Réalisé", "Revenus TTC"])
+def test_currency_guard_for_nonstandard_measures(name):
+    raw = f"Mois;Prévu;{name};Devise\n2025-12;120;100;EUR\n2026-01;100;110;USD"
+    with pytest.raises(ValueError, match="devise"):
+        _csv(raw)
+    assert _csv(raw.replace("USD", "EUR"))["total"] == 210

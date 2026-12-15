@@ -161,7 +161,7 @@ export function runOf(conv) {
   const turn = [...(conv?.turns || [])].reverse().find((x) => x?.role === "assistant" && WORKING.has(x.status));
   if (!turn || turn.copied || turn.shared) return null;
   const steps = turn.steps || [];
-  const works = !!turn.workStep || !!turn.steerRun || steps.some((s) => s?.tool === "check_page" || atelier(s) || classic(s) || s?.info?.project || (s?.info?.runner && !s.info.internal));
+  const works = (turn.canvasLive?.phase === "stream" && conv?.canvas?.list?.[turn.canvasLive.aid]?.draft?.kind === "code") || !!turn.workStep || !!turn.steerRun || steps.some((s) => s?.tool === "check_page" || atelier(s) || classic(s) || s?.info?.project || (s?.info?.runner && !s.info.internal));
   return works ? { turn: turn.id, step: int(turn.workStep?.n) || steps.length || 0 } : null;
 }
 
@@ -207,6 +207,8 @@ export function pageOf(conv, { health = null, connectors = [], now = Date.now(),
     agents: activity(conv, lang),
     tasks: tasksOf(conv, now),
     run: runOf(conv),
+    writing: conv?.canvas?.list?.[conv?.canvas?.active]?.draft?.kind === "code",
+    checking: conv?.turns?.at(-1)?.steps?.some(s => s?.tool === "check_page" || s?.info?.runner) || false,
     ...executionOf(conv),
     ran: ranSomething(conv),
     connectors: (Array.isArray(connectors) ? connectors : [])
@@ -302,9 +304,20 @@ function environmentBlock(env, page) {
   }
   // Before a project exists the account's private machine can already be online.
   const confirmed = !env?.project && env?.kind === "dedicated" && env.mode === "online" && env.state === "ready" && !env.fallback;
-  if (!confirmed && page.run && !env?.project && env?.mode === "online" && !page.execution && !page.project)
-    return {id:"environment",title:tr(L,"b.environment"),summary:tr(L,"env.state.unknown"),tone:"idle",state:"unknown",
-      rows:[{kind:"note",text:tr(L,"env.pending")}]};
+  const waiting = env?.state === "unavailable" && ["idle","starting","cap","fleet"].includes(env.issue);
+  if (env?.mode === "online" && (waiting || (!confirmed && page.run && !env.project && !page.execution && !page.project))) {
+    const starting = env.issue === "starting";
+    const failed = !starting && env.issue !== "idle" && ["unavailable","not_configured"].includes(env.state);
+    const label = failed ? "env.state." + env.state : starting ? "env.starting" : page.checking ? "env.check" : "env.demand";
+    const note = ["cap","fleet"].includes(env.issue) ? "vm." + env.issue
+      : failed ? (env.state === "not_configured" ? "env.not_configured" : "env.unavailable")
+      : starting || page.checking ? "env.pending" : page.writing ? "env.writing" : "env.demand.note";
+    const rows = [{kind:failed ? "warn" : "note",text:tr(L,note)}];
+    if (page.project) rows.push({kind:"pair",icon:"folder",label:tr(L,"env.project"),value:page.project.name});
+    if (web) rows.push(settings(tr(L,"env.net.unconfirmed"),true));
+    return {id:"environment", title:tr(L,"b.environment"), summary:tr(L,label), tone:failed ? "warn" : "idle",
+      state:failed ? env.state : "unknown", rows};
+  }
   if (!env) return null;
   if (!page.project && !page.execution && !page.ran && !page.tasks.length && !page.run) return null; // a plain chat: nothing ran
   const execution = page.execution && { kind: "note", text: tr(L, "env.last") + " · " + tr(L, "env.via." + page.execution, { limit: page.cap ? " (" + page.cap + ")" : "" }) };
@@ -453,6 +466,9 @@ export function view(snapshot, page) {
   const fact = running ? tr(L, "chip.tasks", { n: running }) : made.changes?.stat?.text || "";
   const short = running ? String(running) : fact;
   const env = made.environment;
+  const account = snapshot?.environment;
+  if (env && !page.project && !account?.project && account?.mode === "online" && account.can_configure_project === true)
+    env.rows.push({kind:"setup", setup:true, value:tr(L,"env.choose.note")});
   const dot = running || page.run ? "running" : env?.tone === "warn" ? "warn" : "idle";
   return { show, machine, blocks, chip: { label: tr(L, "chip"), fact, short, dot, name: [tr(L, "chip.open"), fact, env?.summary].filter(Boolean).join(" · ") } };
 }
