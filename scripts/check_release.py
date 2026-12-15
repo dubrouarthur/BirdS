@@ -66,6 +66,8 @@ def check(output):
          "tests/test_atelier_steps.py", "tests/test_work_background.py", "tests/test_edit_failures.py",
          "tests/test_code_path.py::test_adjacent_identical_success_checks_reuse_one_browser_run_then_revalidate_after_edit",
          "tests/test_code_path.py::test_verified_check_is_local_to_the_browser_and_exact_project",
+         "tests/test_code_path.py::test_failed_browser_script_does_not_displace_native_page_check",
+         "tests/test_code_path.py::test_fallback_page_check_obeys_limits_and_only_probes_an_unchecked_revision",
          "tests/test_project_recovery.py", "tests/test_work_context_pressure.py", "tests/test_agent_call_compaction.py",
          "tests/test_workspace_api.py", "tests/test_account_history_store.py", "tests/test_code_library.py",
          "tests/test_compaction_activity.py", "tests/test_model_failover.py", "tests/test_gpt_oss.py",

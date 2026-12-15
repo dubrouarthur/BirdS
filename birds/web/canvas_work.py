@@ -979,7 +979,9 @@ BUILD = workmod.NEW_PROJECT
 # What every turn on a project with a page is told about its check (with work.PROTOCOL): the acceptance checks are
 # the model's own reading of the request, played by the harness (birds/canvas/acceptance.py).
 PAGE_RULE = {
-    "fr": ("Après avoir écrit ou modifié la page, appelle check_page avec 3 à 5 vérifications d'acceptation "
+    "fr": ("Pour tester l’interface, utilise directement le navigateur intégré de check_page. "
+           "Inutile d’installer ou de lancer Playwright en console. Après avoir écrit ou modifié la page, "
+           "appelle check_page avec 3 à 5 vérifications d'acceptation "
            "(checks) tirées de la demande : pour chacune, les gestes d'une personne (touches, clics, saisie) et ce "
            "qu'elle doit voir ensuite. Le harnais les joue dans un vrai navigateur et te rend ce qu'il a observé ; "
            "une vérification décrit ce que la personne a demandé, jamais ce qu'elle ne voudrait pas. Quand l'une "
@@ -987,7 +989,9 @@ PAGE_RULE = {
            "n'abîme jamais la page pour faire passer une vérification. Ces vérifications sont les tiennes : dans "
            "ta réponse, dis ce qui a été joué, et n'affirme jamais qu'une chose marche si check_page ne l'a pas "
            "montrée."),
-    "en": ("After writing or changing the page, call check_page with 3 to 5 acceptance checks (checks) drawn from "
+    "en": ("Use the built-in browser in check_page to test the interface. No need to install or launch Playwright "
+           "in the shell. After writing or changing the page, call check_page with 3 to 5 acceptance checks "
+           "(checks) drawn from "
            "the request: for each, what a person does (keys, clicks, typing) and what they must then see. The "
            "harness plays them in a real browser and gives you what it observed; a check describes what the person "
            "asked for, never something they would not want. When one fails, fix the page if the page is at fault, "

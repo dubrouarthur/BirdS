@@ -2468,6 +2468,14 @@ class Loop:
             last = {}
         if last and not last.get("ok"):
             if last.get("head") == head:
+                # A failed command can consume every end gate before the browser ever sees
+                # the page. Check this revision once, without retrying or clearing that failure.
+                if (head and self.extra.get("page") and "check_page" in self.tools
+                        and not self.project.get("web_missing")
+                        and (self.project.get("last_page") or {}).get("head") != head
+                        and mem.get("fallback_page_at") != head):
+                    mem["fallback_page_at"] = head
+                    return "check", ""
                 state = "timeout" if last.get("timed_out") else f"exit {last.get('exit')}"
                 return "note", GATE_FAILED[lang].format(cmd=last.get("command", "")[:120], state=state)
             if "project_run" in self.tools:  # changed since it failed: the harness checks again

@@ -72,6 +72,47 @@ def say(text: str) -> str:
 WRITE = call("project_write", path="index.html", content=PAGE, message="Ajoute la page")
 
 
+@pytest.mark.usefixtures("fake_runner")
+def test_failed_browser_script_does_not_displace_native_page_check(store, tmp_path, monkeypatch):
+    seen = script_checks(monkeypatch, [checked()])
+    # No local Playwright script in the project. Its failure is real, but the page is still testable.
+    command = "node playwright-check.cjs"
+    texts = [WRITE, call("project_run", command=command)] + [say("Le script a échoué.")] * 7
+    run = new(agent_for(tmp_path, texts))
+    assert [step.tool for step in run.steps].count("project_run") == 1
+    assert any("[exit code 1]" in m["content"] for m in run.messages if m["role"] == "tool")
+    assert len(seen) == 1
+    assert any(step.tool == "check_page" and step.info.get("gate") for step in run.steps)
+    assert f"`{command}` échoue (exit 1)" in run.answer
+    assert "dans un navigateur (360 et 1280 px)" in run.answer
+    assert "Aucune vérification d'usage" in run.answer
+
+
+def test_fallback_page_check_obeys_limits_and_only_probes_an_unchecked_revision():
+    from types import SimpleNamespace
+
+    from birds.canvas import work
+
+    failed = {"head": "rev", "ok": False, "exit": 1, "command": "node smoke.cjs"}
+    project = {"head": "rev", "last_run": failed.copy()}
+    loop = SimpleNamespace(policy=work.WorkPolicy(), tools={}, lang="en", extra={"page": True},
+                           project=project, head=lambda: project["head"])
+    mem = {"gates": 0}
+    gate = work.Loop._gate
+    assert gate(loop, mem, "")[0] == "note"
+    loop.tools["check_page"] = object()
+    assert gate(loop, mem, "budget") is None
+    project["web_missing"] = "style.css"
+    assert gate(loop, mem, "")[0] == "note"
+    del project["web_missing"]
+    project["last_page"] = {"head": "rev", "checked": True, "ok": True}
+    assert gate(loop, mem, "")[0] == "note"
+    project["last_page"]["head"] = "old"
+    assert gate(loop, mem, "") == ("check", "")
+    assert gate(loop, mem, "")[0] == "note"  # even if no browser receipt arrived
+    assert project["last_run"] == failed
+
+
 # ------------------------------------------------------------------ the model's own checks, cleaned and read
 
 

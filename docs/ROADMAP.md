@@ -36,6 +36,33 @@ Contrôles de régression sur les fichiers et conversations de test
 La première tentative de reprise du mini-site en ligne a rencontré une expiration de session, puis
 une limite d’envoi de codes par e-mail. Les parcours locaux utilisent un serveur de démonstration.
 
+### Contrôles en production après publication de `510ccd49`
+
+Le compte Premium de test a été reconnecté sur la version `42c20fac3d73`. Le modèle actif était
+Bird35B. Les fichiers d’origine du premier tour et la même demande de correction ont servi au rejeu.
+
+- En 40,4 s, le second tour a livré exactement un XLSX et un PPTX. La commande de calcul a été
+  exécutée sur une VM privée. Les 26 formules, les 8 valeurs des deux séries, les références des
+  graphiques, les textes et les notes ont été relus. Les deux graphiques et la feuille incorporée
+  indiquent 145 000 € au T2. Le recalcul LibreOffice n’a révélé aucun écart. Le rendu des deux
+  feuilles et des trois diapositives a passé les contrôles de limites de page et de collision de texte.
+- Avec le fichier initial réinjecté dans le chat de test, l’éditeur réel a enregistré, téléchargé et
+  rouvert la version corrigée à 360 et 1 280 px. L’API a conservé la synchronisation des notes au
+  deuxième changement du point. Modifier une valeur seule ne réécrit pas le commentaire libre.
+- Sur un nouveau mini-site de budget, changement de conversation en cours de génération, puis reprise
+  dans un autre profil de navigateur. La demande de filtre a emporté le projet et les trois messages.
+  La sonde de flux a expiré deux fois. Une lecture séparée de la conversation sur le serveur a retrouvé
+  les quatre messages, les deux réponses terminées et deux versions du code.
+- Bird a signalé un échec de son script de vérification au second tour. Les deux versions récupérées
+  ont été exécutées séparément dans Chromium isolé à 360 et 1 280 px. Sur la dernière, Lyon passe de
+  270 à 297 €, Nantes de 120 à 132 € et le total de 390 à 429 €, puis revient à 390 €. Les deux
+  essais n’ont émis aucune requête réseau ni erreur JavaScript. Le compte a conservé son forfait
+  et la déconnexion a été vérifiée.
+- Une reproduction locale avec une commande de test en échec a montré que l’agent pouvait terminer
+  sans appeler le navigateur intégré. Le test ajouté à la vérification de publication impose un contrôle
+  unique de la révision concernée, distingue rendu et interactions et conserve la trace de l’échec.
+  La raison exacte du refus initial de Playwright en production reste à établir.
+
 ### Connecteurs du brief
 
 Les connecteurs du [brief personnel](BRIEF-PERSONNEL.md) restent masqués par défaut. L’administration
