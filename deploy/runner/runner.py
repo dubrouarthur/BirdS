@@ -60,7 +60,7 @@ What protects what:
   and the folders of the other sessions are not mounted in its view at all ("sessions": "separated" in /healthz);
 - the service never follows a link the code left behind: its own script, an uploaded file and a file read back are
   opened with O_NOFOLLOW inside the session folder, and only plain files with a plain name are exchanged;
-- a session whose folder grows past its quota is emptied; a slow or silent client is dropped after 30 s;
+- a foreground quota incident restores earlier files and trims new exports; a slow or silent client is dropped after 30 s;
 - RUNNER_NETWORK=off (the default) runs the child in a network namespace with no interface, when the kernel lets an
   unprivileged user create one; /healthz says which of "isolated" or "open" is true, so nobody has to guess.
 
@@ -76,6 +76,7 @@ from __future__ import annotations
 import base64
 import binascii
 import codecs
+import errno
 import hashlib
 import hmac
 import ipaddress
@@ -91,10 +92,13 @@ import socket
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
+from contextlib import contextmanager, nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import NamedTuple
 
 VERSION = 10  # 10: acceptance checks in the page check ("accept": steps a person would do and the change expected, stated by the model, observed by the browser; backwards compatible). 9: the look at a site (POST /v1/look-site: a fetched page drawn offline, its design facts). 8: background tasks (POST /v1/bg; "join" on /v1/exec; backwards compatible). 7: screenshots for the model in the page check ("shots", "dark"; backwards compatible). 6: the page check (POST /v1/check-page, headless Chromium in the session's sandbox). 5: a working computer: loopback, private /tmp, files in subfolders, one uid per session, quotas,
 # the package registries through a filtered gate (opt-in). 4: "stream": true on /v1/exec
@@ -349,10 +353,12 @@ def session_dir(session: str) -> Path:
     return d
 
 
-def _size(d: Path) -> int:
+def _size(d: Path, *, replacing: str = "") -> int:
     total = 0
     for base, _, files in os.walk(d):
         for f in files:
+            if f == replacing and base == str(d):
+                continue  # just the entry being replaced, never a namesake in a subfolder
             try:
                 total += os.lstat(os.path.join(base, f)).st_size
             except OSError:
@@ -390,6 +396,290 @@ def _snapshot(d: Path) -> dict[str, tuple[int, int]]:
     return out
 
 
+def _copy_bytes(source: int, target: int, offset: int, size: int) -> None:
+    """Copy exactly the measured range, without bringing the entire file into RAM."""
+    while size:
+        try:
+            copied = os.sendfile(target, source, offset, size)
+        except OSError as exc:
+            if exc.errno not in (errno.EINVAL, errno.ENOSYS, errno.EOPNOTSUPP):
+                raise
+            copied = os.write(target, os.pread(source, min(size, 1024 * 1024), offset))
+        if not copied:
+            raise OSError("incomplete session file")
+        offset += copied
+        size -= copied
+
+
+def _walk_error(error):
+    raise error
+
+
+def _inventory(d: Path):
+    """Full inventory for recovery, independent of the short list shown to the model."""
+    start = len(str(d)) + 1
+    for folder, _, files, parent in os.fwalk(d, onerror=_walk_error, follow_symlinks=False):
+        prefix = folder[start:]
+        if prefix:
+            prefix += os.sep
+        for name in files:
+            try:
+                info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+            except FileNotFoundError:
+                continue
+            yield prefix + name, parent, name, info
+
+
+@contextmanager
+def _parent_folder(d: Path, path: str, *, create=False):
+    """Reopen a relative path from our inventory, never following a link in a replaced parent."""
+    fd = os.open(d, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        *dirs, name = path.split(os.sep)
+        for folder in dirs:
+            flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+            try:
+                child = os.open(folder, flags, dir_fd=fd)
+            except FileNotFoundError:
+                if not create:
+                    raise
+                os.mkdir(folder, 0o700, dir_fd=fd)
+                if ids := ids_for(d):
+                    os.chown(folder, *ids, dir_fd=fd, follow_symlinks=False)
+                child = os.open(folder, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        yield fd, name
+    finally:
+        os.close(fd)
+
+
+class _Original(NamedTuple):
+    offset: int
+    size: int
+    mode: int
+    identity: tuple | None
+    upload_id: int = 0
+
+
+class _SessionFull(OSError):
+    pass
+
+
+def _identity(info):
+    return info.st_dev, info.st_ino, info.st_ctime_ns, info.st_mtime_ns, info.st_size, info.st_mode, info.st_nlink
+
+
+def _move_key(identity):
+    # A rename can change ctime. Never infer a move from a multiply linked file.
+    device, inode, _, modified, size, mode, links = identity
+    return (device, inode, modified, size, mode) if links == 1 else None
+
+
+def _project_files(root):
+    used = 0
+    for path, parent, name, info in _inventory(root):
+        used += info.st_size
+        if used > SESSION_BYTES:
+            raise _SessionFull()
+        if not stat.S_ISREG(info.st_mode) or path in (CHECK_INPUT, CHECK_IMAGES, LOOK_INPUT, LOOK_OUTPUT):
+            continue
+        if not path.startswith(".bird_check_tmp/"):
+            yield path, parent, name, info
+
+
+# At most two recent, sizable projects. Recheck *every* entry before reusing any byte.
+_WARM: dict[Path, tuple[float, _Checkpoint]] = {}
+
+
+class _Checkpoint:
+    """Private, anonymous file for a group of overlapping foreground runs."""
+
+    def __init__(self, d: Path):
+        self.root = d
+        self.files: dict[str, _Original] = {}
+        self.size = 0
+        self.upload_id = 0
+        self.archive = tempfile.TemporaryFile(dir=d.parent, buffering=0)
+
+    def release(self):
+        if not (256 <= len(self.files) <= 25_000 and self.archive.tell() <= min(SESSION_BYTES, 64 << 20)):
+            self.archive.close()
+            return
+        with _USAGE_LOCK:
+            if len(_WARM) >= 2:
+                _WARM.pop(next(iter(_WARM)))[1].archive.close()
+            _WARM[self.root] = (time.monotonic(), self)
+
+    def _save(self, path, parent, name, info):
+        old = self.files.get(path)
+        identity = _identity(info)
+        if old and old.identity == identity:
+            return old
+        offset = self.archive.tell()
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        try:
+            if not stat.S_ISREG(info.st_mode) or _identity(os.fstat(fd)) != identity:
+                raise OSError("session changed during checkpoint")
+            _copy_bytes(fd, self.archive.fileno(), 0, info.st_size)
+            if _identity(os.fstat(fd)) != identity:
+                raise OSError("session changed during checkpoint")
+        finally:
+            os.close(fd)
+        return _Original(offset, info.st_size, info.st_mode & 0o777, identity)
+
+    def capture(self) -> None:
+        # Includes hidden folders and dependencies, even beyond the model's listing limit.
+        files, size = {}, 0
+        for path, parent, name, info in _project_files(self.root):
+            files[path] = self._save(path, parent, name, info)
+            size += info.st_size
+        self.files, self.size = files, size
+
+    def _same_bytes(self, old, new):
+        # Inodes can be reused. Compare stable ranges in the private archive, not live project files.
+        if old.size != new.size or old.mode != new.mode:
+            return False
+        fd = self.archive.fileno()
+        block = 1024 * 1024
+        for offset in range(0, old.size, block):
+            size = min(block, old.size - offset)
+            data = os.pread(fd, size, old.offset + offset)
+            if len(data) != size or data != os.pread(fd, size, new.offset + offset):
+                return False
+        return True
+
+    def _moved(self, before, saved, initial_upload_id):
+        """Only retire an old file if the run preserved it at one new path."""
+        added = {}
+        for path, new in saved.items():
+            if path not in before and path not in self.files and (key := _move_key(new.identity)):
+                added[key] = new if key not in added else None  # ambiguous during the walk
+        if not added:
+            return
+        for path, old in self.files.items():
+            start = before.get(path)
+            # Even a byte-identical upload acknowledged later belongs at its own path.
+            if path in saved or not start or old.upload_id > initial_upload_id:
+                continue
+            if old.identity is not None and old.identity != start:
+                continue
+            if not (new := added.get(_move_key(start))):
+                continue
+            try:
+                with _parent_folder(self.root, path) as (parent, name):
+                    # The former file name may now be a directory holding new work.
+                    if not stat.S_ISDIR(os.stat(name, dir_fd=parent, follow_symlinks=False).st_mode):
+                        continue
+            except FileNotFoundError:
+                pass
+            except OSError:
+                continue  # a replaced parent or inaccessible entry is not proof of a move
+            if self._same_bytes(old, new):
+                yield path
+
+    def confirm(self, before, initial_upload_id):
+        """Preserve acknowledged parallel edits, including changes omitted from the UI's short listing."""
+        saved = {}
+        size = self.size
+        if self.archive.tell() > SESSION_BYTES:
+            self._compact()
+        for path, parent, name, info in _project_files(self.root):
+            if before.get(path) == _identity(info):
+                continue
+            size += info.st_size - (self.files[path].size if path in self.files else 0)
+            saved[path] = self._save(path, parent, name, info)
+        moved = list(self._moved(before, saved, initial_upload_id))
+        size -= sum(self.files[path].size for path in moved)
+        if size > SESSION_BYTES:
+            raise OSError("concurrent edit cannot be confirmed")
+        for path in moved:
+            del self.files[path]
+        self.files.update(saved)
+        self.size = size
+
+    def _compact(self):
+        # Bound storage when the same upload is replaced repeatedly during a long command.
+        archive = tempfile.TemporaryFile(dir=self.root.parent, buffering=0)
+        files = {}
+        try:
+            for path, item in self.files.items():
+                files[path] = item._replace(offset=archive.tell())
+                _copy_bytes(self.archive.fileno(), archive.fileno(), item.offset, item.size)
+        except BaseException:
+            archive.close()
+            raise
+        self.archive.close()
+        self.archive, self.files = archive, files
+
+    def upload(self, name: str, data: bytes) -> bool:
+        old = self.files.get(name)
+        size = self.size + len(data) - (old.size if old else 0)
+        if size > SESSION_BYTES:
+            return False
+        if self.archive.tell() + len(data) > 2 * SESSION_BYTES:
+            self._compact()
+        offset = self.archive.tell()
+        # Only publish the new baseline once the upload itself has been committed.
+        try:
+            _write_all(self.archive.fileno(), data)
+            _write(self.root, name, data)
+        except OSError:
+            self.archive.seek(offset)
+            self.archive.truncate()
+            raise
+        self.upload_id += 1
+        self.files[name] = _Original(offset, len(data), 0o600, None, self.upload_id)
+        self.size = size
+        return True
+
+    def restore(self) -> None:
+        """Fit new exports to the balance, keeping small receipts, then restore earlier files."""
+        current = {path: info for path, _, _, info in _inventory(self.root) if stat.S_ISREG(info.st_mode)}
+        new = [(v.st_size, path) for path, v in current.items() if path not in self.files]
+        # Count non-regular entries too. The old file sizes are already included in self.size.
+        extra = _size(self.root) - sum(v.st_size for v in current.values())
+        excess = self.size + extra + sum(size for size, _ in new) - SESSION_BYTES
+        for size, path in sorted(new, reverse=True):
+            if excess <= 0:
+                break
+            with _parent_folder(self.root, path) as (parent, name):
+                now = os.stat(name, dir_fd=parent, follow_symlinks=False)
+                if not os.path.samestat(now, current[path]) or now.st_ctime_ns != current[path].st_ctime_ns:
+                    raise OSError("export changed during recovery")
+                os.unlink(name, dir_fd=parent)
+            excess -= size
+        failed = False
+        for path, item in self.files.items():
+            now = current.get(path)
+            if now and item.identity == _identity(now):
+                continue
+            try:
+                with _parent_folder(self.root, path, create=True) as (parent, name):
+                    with _publish(self.root, parent, name) as out:
+                        _copy_bytes(self.archive.fileno(), out, item.offset, item.size)
+                        os.fchmod(out, item.mode)
+            except OSError:
+                failed = True  # a path conflict must not prevent recovery of unrelated originals
+        if failed or _size(self.root) > SESSION_BYTES:
+            raise OSError("session still full after recovery")
+
+
+def _recover(u: dict) -> bool:
+    # Only called under the session upload lock. A transient I/O error must not discard the only backup.
+    if pending := u.get("recovery"):
+        try:
+            pending.restore()
+        except (OSError, RecursionError):
+            return False
+        u.pop("recovery").archive.close()
+    return True
+
+
+_RECOVERY_ERROR = {"ok": False, "error": "recovery_pending",
+                   "message": "session file recovery is incomplete; no new operation started"}
+
+
 def _listing(d: Path, before: dict[str, tuple[int, int]]) -> tuple[list[dict], dict]:
     """The plain files of the session folder (``changed``: written or rewritten since ``before`` was taken): those at
     its top, then those of its subfolders this run changed; and {"changed", "files"}: how many of the subfolders'
@@ -407,37 +697,64 @@ def _clip(b: bytes) -> tuple[str, bool]:
     return (s[: MAX_OUT // 2] + "\n…\n" + s[-MAX_OUT // 2 :], True) if len(s) > MAX_OUT else (s, False)
 
 
-def _write(d: Path, name: str, data: bytes) -> None:
-    """``data`` as the plain file ``name`` of the session folder, never through a link the code left there."""
-    fd = os.open(d, os.O_RDONLY | os.O_DIRECTORY)
-    try:
+@contextmanager
+def _publish(d: Path, fd: int, name: str):
+    # Publish on the same volume, outside the session until the replacement is complete.
+    with tempfile.TemporaryDirectory(dir=d.parent, prefix=".bird-upload-", ignore_cleanup_errors=True) as staging:
+        pending = Path(staging) / "part"
+        out = os.open(pending, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         try:
-            os.unlink(name, dir_fd=fd)
-        except FileNotFoundError:
-            pass
-        out = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)
-        try:
-            if ids_for(d):
-                os.fchown(out, *ids_for(d))
-            view = memoryview(data)
-            while view:
-                view = view[os.write(out, view):]
+            yield out
+            if ids := ids_for(d):
+                os.fchown(out, *ids)
+            os.fsync(out)
         finally:
             os.close(out)
+        os.replace(pending, name, dst_dir_fd=fd)
+
+
+def _write_all(out: int, data: bytes) -> None:
+    view = memoryview(data)
+    while view:
+        written = os.write(out, view)
+        if not written:
+            raise OSError("file write made no progress")
+        view = view[written:]
+
+
+def _write(d: Path, name: str, data: bytes) -> None:
+    """Publish a complete file in one rename, never opening the old file or following a link."""
+    fd = os.open(d, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        with _publish(d, fd, name) as out:
+            _write_all(out, data)
     finally:
         os.close(fd)
 
 
 def put_file(session: str, name: str, data: bytes) -> dict:
     d = session_dir(session)
-    if _size(d) + len(data) > SESSION_BYTES:
-        return {"ok": False, "error": "session_full", "message": "this session's folder is full"}
-    try:
-        if (d / name).is_dir() and not (d / name).is_symlink():
+    # Check and commit one upload at a time in this session. Charge the size after replacement.
+    u = usage(d.name)
+    with u["uploads"]:
+        if not _recover(u):
+            return _RECOVERY_ERROR.copy()
+        try:
+            old = (d / name).lstat()
+        except FileNotFoundError:
+            old = None
+        if old and stat.S_ISDIR(old.st_mode):
             return {"ok": False, "error": "bad_request", "message": "a folder has this name"}
-        _write(d, name, data)
-    except IsADirectoryError:
-        return {"ok": False, "error": "bad_request", "message": "a folder has this name"}
+        if _size(d, replacing=name) + len(data) > SESSION_BYTES:
+            return {"ok": False, "error": "session_full", "message": "this session's folder is full"}
+        try:
+            if checkpoint := u.get("checkpoint"):
+                if not checkpoint.upload(name, data):
+                    return {"ok": False, "error": "session_full", "message": "this session's folder is full"}
+            else:
+                _write(d, name, data)
+        except IsADirectoryError:
+            return {"ok": False, "error": "bad_request", "message": "a folder has this name"}
     return {"ok": True, "name": name, "bytes": len(data)}
 
 
@@ -470,7 +787,7 @@ def get_file(session: str, name: str) -> dict:
 # figures it left open and never saved written as figure-N.png (plt.show() draws nothing here:
 # there is no screen). The pictures then come back like any file the run wrote.
 _LAUNCH = r"""
-import builtins, os, sys, warnings
+import builtins, linecache, os, sys, warnings
 # v5: what the session installed (pip, in its own folder) and the modules it wrote next to the program can be
 # imported, AFTER the image's own libraries (a file named « json.py » never hides the real one)
 _user = os.path.join(os.environ.get("PYTHONUSERBASE", ""), "lib", "python%d.%d" % sys.version_info[:2], "site-packages")
@@ -502,8 +819,11 @@ def _figures():
         print("figures not saved: %s" % e, file=sys.stderr)
 warnings.filterwarnings("ignore", message=".*non-interactive.*")
 sys.argv = [".bird_run.py"]
-with open(".bird_run.py", encoding="utf-8") as _f:
-    _code = compile(_f.read(), ".bird_run.py", "exec")
+_source = sys.stdin.buffer.read().decode("utf-8")
+with open(os.devnull, "rb") as _empty:
+    os.dup2(_empty.fileno(), 0)
+linecache.cache[".bird_run.py"] = (len(_source), None, _source.splitlines(True), ".bird_run.py")
+_code = compile(_source, ".bird_run.py", "exec")
 try:
     exec(_code, {"__name__": "__main__", "__file__": ".bird_run.py"})
 except SystemExit:
@@ -600,7 +920,10 @@ _USAGE_LOCK = threading.Lock()
 
 def usage(name: str) -> dict:
     with _USAGE_LOCK:
-        return _USAGE.setdefault(name, {"runs": [], "running": 0, "up": 0, "down": 0, "opened": [], "blocked": ""})
+        if name not in _USAGE:
+            _USAGE[name] = {"runs": [], "running": 0, "up": 0, "down": 0, "opened": [], "blocked": "",
+                            "uploads": threading.Lock()}
+        return _USAGE[name]
 
 
 def _log(line: str) -> None:
@@ -849,8 +1172,6 @@ def execute(session: str, kind: str, code: str, timeout: float, on_chunk=None, j
     """``on_chunk(name, text)``: called with what the program prints while it runs ("stream": true). ``join``: the id
     of a running background task of the session, whose namespaces the run joins (v8)."""
     d = session_dir(session)
-    if _size(d) > SESSION_BYTES:
-        return {"ok": False, "error": "session_full", "message": "this session's folder is full"}
     u = usage(d.name)
     with _USAGE_LOCK:
         now = time.monotonic()
@@ -863,19 +1184,70 @@ def execute(session: str, kind: str, code: str, timeout: float, on_chunk=None, j
             return {"ok": False, "error": "busy", "message": "this session already has runs in progress"}
         u["running"] += 1
         timeout = min(timeout, max(1.0, SESSION_RUN_S - used))
+    result = None
+    started = False
     try:
         into = join_prefix(d, join) if join and kind == "shell" else None
         if join and into is None:
             return {"ok": False, "error": "not_running", "message": "this background task is not running"}
-        return _execute(d, u, kind, code, timeout, on_chunk, into)
+        with u["uploads"]:
+            if not _recover(u):
+                return _RECOVERY_ERROR.copy()
+            if u.get("overflow"):
+                return {"ok": False, "error": "session_full", "message": "this session's folder is full"}
+            # Never take a later snapshot of another command's half-written export.
+            if "checkpoint" in u:
+                try:
+                    before = {path: _identity(info) for path, _, _, info in _project_files(d)}
+                except _SessionFull:
+                    return {"ok": False, "error": "session_full", "message": "this session's folder is full"}
+            else:
+                with _USAGE_LOCK:
+                    _, checkpoint = _WARM.pop(d, (None, None))
+                try:
+                    checkpoint = checkpoint or _Checkpoint(d)
+                    checkpoint.capture()
+                    before = {path: item.identity for path, item in checkpoint.files.items()}
+                    u["checkpoint"] = checkpoint
+                except (OSError, RecursionError) as exc:
+                    if checkpoint:
+                        checkpoint.archive.close()
+                    if isinstance(exc, _SessionFull):
+                        return {"ok": False, "error": "session_full", "message": "this session's folder is full"}
+                    return {"ok": False, "error": "checkpoint_failed",
+                            "message": "could not preserve existing files; the command did not start"}
+            initial_upload_id = u["checkpoint"].upload_id
+        started = True
+        result = _execute(d, u, kind, code, timeout, on_chunk, into)
+        return result
     finally:
-        with _USAGE_LOCK:
-            u["running"] -= 1
+        with u["uploads"]:
+            with _USAGE_LOCK:
+                u["running"] -= 1
+                last = not u["running"]
+            if started and result is None and _size(d) > SESSION_BYTES:
+                u["overflow"] = True  # interrupted output stream
+            if result and result.get("ok") and not last and result.get("exit_code") == 0 and not result.get("timed_out"):
+                try:
+                    u["checkpoint"].confirm(before, initial_upload_id)
+                except _SessionFull:
+                    u["overflow"] = True
+                    result.update(ok=False, error="session_full", message="check saved files before retrying any command")
+                except (OSError, RecursionError):
+                    result.update(ok=False, error="checkpoint_failed",
+                                  message="command ran but concurrent changes could not be preserved; check saved files")
+            if last and (checkpoint := u.pop("checkpoint", None)):
+                if u.pop("overflow", False):
+                    u["recovery"] = checkpoint
+                    if not _recover(u) and result is not None:
+                        result.update(ok=False, error="recovery_pending",
+                                      message="command ran but session file recovery is incomplete; check saved files")
+                else:
+                    checkpoint.release()
 
 
 def _execute(d: Path, u: dict, kind: str, code: str, timeout: float, on_chunk=None, into=None) -> dict:
     if kind == "python":
-        _write(d, ".bird_run.py", code.encode("utf-8"))
         # when the output is sent as it comes, a printed line is not held back until the program ends
         live = "import sys\nsys.stdout.reconfigure(line_buffering=True)\n" if on_chunk else ""
         cmd = [sys.executable, "-I", "-X", "utf8", "-c", live + _LAUNCH]
@@ -898,9 +1270,15 @@ def _execute(d: Path, u: dict, kind: str, code: str, timeout: float, on_chunk=No
     timed_out = False
     try:
         env = {**_env(d, gate is not None), **(_check_env(d) if kind in ("check", "look") else {})}
-        p = subprocess.Popen([*wrap, *cmd], cwd=d, env=env,
-                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                             start_new_session=True, preexec_fn=_limits_for(ids_for(d), kind in ("check", "look"), bool(into)))  # fmt: skip
+        # A private anonymous file per launch. Concurrent programs can neither overwrite each other's
+        # source nor leave it in the project on timeout. Even large scripts stay off the command line.
+        with (tempfile.TemporaryFile(dir=d) if kind == "python" else nullcontext(subprocess.DEVNULL)) as source:
+            if kind == "python":
+                source.write(code.encode("utf-8"))
+                source.seek(0)
+            p = subprocess.Popen([*wrap, *cmd], cwd=d, env=env,
+                                 stdin=source, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                 start_new_session=True, preexec_fn=_limits_for(ids_for(d), kind in ("check", "look"), bool(into)))  # fmt: skip
         holder.append(p)
         try:
             if on_chunk is not None:
@@ -926,9 +1304,14 @@ def _execute(d: Path, u: dict, kind: str, code: str, timeout: float, on_chunk=No
             u["runs"].append((time.monotonic(), time.monotonic() - started))
     so, t1 = _clip(out)
     se, t2 = _clip(err)
-    if _size(d) > SESSION_BYTES:  # the run filled its folder past the quota: nothing of it is kept
-        shutil.rmtree(d, ignore_errors=True)
-        return {"ok": False, "error": "session_full", "message": "the run wrote more than this session may keep"}
+    with u["uploads"]:
+        if _size(d) > SESSION_BYTES:
+            u["overflow"] = True
+        if u.get("overflow"):
+            # The session is shared. Preserve the actual exit status without
+            # certifying a missing output or blaming an unrelated command.
+            return {"ok": False, "error": "session_full", "exit_code": p.returncode, "timed_out": timed_out,
+                    "message": "the session exceeded its file quota; check saved files before retrying any command"}
     files, nested = _listing(d, before)
     got = {"ok": True, "exit_code": p.returncode, "stdout": so, "stderr": se, "timed_out": timed_out,
            "truncated": t1 or t2, "duration_ms": int((time.monotonic() - started) * 1000), "files": files,
@@ -1039,15 +1422,25 @@ class BgTask:
     def view(self, offset: int | None = None, limit: int = BG_PAGE) -> dict:
         """The task's state and its output from ``offset`` (bytes since its start; None: its last ``limit`` bytes)."""
         with self.lock:
-            size = self.base + len(self.buf)
-            start = max(self.base, size - limit) if offset is None else max(self.base, min(int(offset), size))
-            chunk = bytes(self.buf[start - self.base : start - self.base + limit])
+            base, size = self.base, self.base + len(self.buf)
+            start = max(base, size - limit) if offset is None else max(base, min(int(offset), size))
+            # At an explicit cursor, allow one complete character to fit even in a 1–3 byte request.
+            span = max(4, limit) if offset is not None and limit else limit
+            chunk = bytes(self.buf[start - base : start - base + span])
             status, code, ended = self.status, self.exit_code, self.ended
-        # a character cut at the page's end waits for the next page (unless the task ended: nothing will follow)
-        text = codecs.getincrementaldecoder("utf-8")("replace").decode(chunk, final=status != "running")
-        used = len(text.encode("utf-8")) if "�" not in text else len(chunk)
+        # Only the actual end of a finished stream is final. Count source bytes, even for invalid
+        # input or a literal replacement character. A partial live character waits for more data.
+        n = min(limit, len(chunk))
+        while True:
+            text, used = codecs.utf_8_decode(chunk[:n], "replace", status != "running" and start + n == size)
+            if used or n == len(chunk):
+                break
+            n += 1
+        if used > limit and len(text) > 1:
+            # A malformed prefix was followed by a separate byte. Leave it for the next read.
+            text, used = text[:1], used - len(text) + 1
         return {"ok": True, "id": self.id, "status": status, "exit_code": code, "text": text, "offset": start,
-                "next": start + min(used, len(chunk)), "size": size, "dropped": self.base,
+                "next": start + used, "size": size, "dropped": base,
                 "duration_ms": int(((ended or time.monotonic()) - self.started) * 1000)}  # fmt: skip
 
     def inside(self) -> int | None:
@@ -1073,9 +1466,12 @@ def _session_name(session: str) -> str:
 
 def bg_start(session: str, code: str, timeout: float) -> dict:
     d = session_dir(session)
-    if _size(d) > SESSION_BYTES:
-        return {"ok": False, "error": "session_full", "message": "this session's folder is full"}
     u = usage(d.name)
+    with u["uploads"]:
+        if not _recover(u):
+            return _RECOVERY_ERROR.copy()
+        if _size(d) > SESSION_BYTES:
+            return {"ok": False, "error": "session_full", "message": "this session's folder is full"}
     with _USAGE_LOCK:
         now = time.monotonic()
         u["runs"] = [(t, s) for t, s in u["runs"] if now - t < SESSION_WINDOW_S]
@@ -1505,18 +1901,37 @@ def _check_images(d: Path) -> dict:
     return got if isinstance(got, dict) else {}
 
 
+def _expire_sessions(now: float) -> None:
+    with _USAGE_LOCK:
+        for d, (saved, _) in list(_WARM.items()):
+            if time.monotonic() - saved >= 60:
+                _WARM.pop(d)[1].archive.close()
+    for d in ROOT.iterdir():
+        if d.name.startswith(".") or not d.is_dir() or now - d.stat().st_mtime <= SESSION_TTL:
+            continue
+        # Detach an idle project atomically. Never remove an active run or a private staging directory.
+        with _USAGE_LOCK:
+            u = _USAGE.get(d.name)
+            if u and (u["running"] or u.get("bg") or u["uploads"].locked()):
+                continue
+            if now - d.stat().st_mtime <= SESSION_TTL:
+                continue
+            trash = ROOT / (".expired-" + os.urandom(16).hex())
+            d.rename(trash)
+            _USAGE.pop(d.name, None)
+            if d in _WARM:
+                _WARM.pop(d)[1].archive.close()
+            if u and "recovery" in u:
+                u.pop("recovery").archive.close()
+        shutil.rmtree(trash, ignore_errors=True)
+
+
 def janitor() -> None:
     while True:
         time.sleep(60)
-        now = time.time()
         bg_janitor()
         try:
-            for d in ROOT.iterdir():
-                if d.is_dir() and now - d.stat().st_mtime > SESSION_TTL:
-                    shutil.rmtree(d, ignore_errors=True)
-                    with _USAGE_LOCK:
-                        if not _USAGE.get(d.name, {}).get("running"):
-                            _USAGE.pop(d.name, None)
+            _expire_sessions(time.time())
         except OSError:
             pass
 
@@ -1647,7 +2062,7 @@ class Handler(BaseHTTPRequestHandler):
                 out = get_file(session, name)
             self._send(200 if out.get("ok") or out.get("error") == "session_full" else
                        {"not_found": 404, "too_large": 413, "busy": 429, "session_quota": 429, "bg_full": 429, "no_browser": 503,
-                        "not_running": 409}.get(out.get("error"), 400),
+                        "not_running": 409, "checkpoint_failed": 503, "recovery_pending": 503}.get(out.get("error"), 400),
                        out)  # fmt: skip
         except OSError as e:
             self._send(500, {"ok": False, "error": "runner_error", "message": type(e).__name__})
@@ -1660,19 +2075,31 @@ def _user_kind() -> str:
     return "per_session" if PER_UID else "sandbox" if IDS else "same"
 
 
-def warm_browser() -> None:
+def warm_browser() -> bool:
     """Start Chromium once at boot, so that the first page check of a fresh machine does not pay the cold start
     (seen in production on 11/12/2026: the first check after a deploy answered « chromium did not start » within
-    its 8 s launch limit). Nothing is loaded but a blank page; a failure here changes nothing."""
+    its 8 s launch limit). No page is loaded and a failed warm-up never blocks the service."""
     if not BROWSER:
-        return
+        return False
+    # Chromium 156 can keep --dump-dom about:blank alive for the entire 45 s, starving the
+    # first check of renderer threads. Explicitly close the empty browser with the check's driver.
+    warm = """const [driver, executablePath, ...args] = process.argv.slice(1);
+      require(driver).chromium.launch({executablePath, args, headless: true})
+        .then(browser => browser.close()).catch(() => { process.exitCode = 1; });"""
+    start = time.monotonic()
     try:
-        subprocess.run([CHROMIUM, "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage",
-                        "--host-resolver-rules=MAP * ~NOTFOUND", "--dump-dom", "about:blank"],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=45,
-                       env={"HOME": "/tmp", "PATH": os.environ.get("PATH", "/usr/bin:/bin")}, check=False)  # noqa: S603
+        result = subprocess.run(
+            [NODE, "-e", warm, "--", PLAYWRIGHT, CHROMIUM, "--no-sandbox", "--disable-gpu",
+             "--disable-dev-shm-usage", "--host-resolver-rules=MAP * ~NOTFOUND"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=45,
+            env={"HOME": "/tmp", "PATH": os.environ.get("PATH", "/usr/bin:/bin")}, check=False,
+        )
+        ready = result.returncode == 0
     except (OSError, subprocess.SubprocessError):
-        pass
+        ready = False
+    elapsed = round((time.monotonic() - start) * 1000)
+    sys.stderr.write(f"Chromium warm-up {'completed' if ready else 'failed'} in {elapsed} ms\n")
+    return ready
 
 
 def main() -> None:

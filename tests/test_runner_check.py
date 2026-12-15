@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import random
+import runpy
 import shutil
 import signal
 import socket
@@ -115,6 +116,17 @@ OK = page("<!doctype html><html lang=fr><head><meta name=viewport content='width
 
 
 # ---------------------------------------------------------------- the service
+
+
+@needs_browser
+def test_warm_browser_closes_cleanly_before_its_watchdog(monkeypatch, capsys):
+    # A healthy HTTP endpoint did not mean the boot-time --dump-dom process had exited.
+    # Run the real warm-up without the server so its normal exit is observable.
+    monkeypatch.setenv("RUNNER_CHROMIUM", CHROMIUM)
+    monkeypatch.setenv("RUNNER_PLAYWRIGHT", PLAYWRIGHT)
+    runner = runpy.run_path(str(ROOT / "deploy/runner/runner.py"))
+    assert runner["warm_browser"]() is True
+    assert "Chromium warm-up completed in " in capsys.readouterr().err
 
 
 def test_health_offers_the_browser(service):
