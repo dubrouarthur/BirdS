@@ -133,9 +133,23 @@ MODULES: tuple[Module, ...] = (
          ("le SIRET 383 474 814 00027 est-il valide ?", {"value": "383 474 814 00027", "kind": "siret"}),
          ("is the VAT number FR89383474814 valid?", {"value": "FR89383474814", "kind": "vat"})),
     ),
+    Module(
+        "station_traffic", PREFILL, "opendata",
+        "fréquentation annuelle d’une gare SNCF", "annual SNCF station passenger traffic",
+        {"station": Arg("str", True, fr="gare", en="station")},
+        (("fréquentation gare de Nantes", {"station": "Nantes"}),
+         ("annual passengers at Lyon Part-Dieu station", {"station": "Lyon Part-Dieu"})),
+    ),
+    Module(
+        "groundwater_level", PREFILL, "opendata",
+        "niveau récent des nappes en France", "recent groundwater levels in France",
+        {"commune": Arg("str", True, fr="commune", en="commune")},
+        (("niveau de la nappe phréatique à Lille", {"commune": "Lille"}),
+         ("groundwater levels near Lyon", {"commune": "Lyon"})),
+    ),
     Module(  # tap water (birds/harness/tools/opendata/water.py): the health agencies' checks via Hub'Eau
         "water_quality", PREFILL, "water",
-        "qualité de l'eau du robinet d'une commune (contrôle sanitaire)",
+        "qualité de l'eau du robinet par commune",
         "tap water quality of a French commune (health checks)",
         {"commune": Arg("str", True, fr="commune", en="commune")},
         (("l'eau du robinet est-elle potable à Lille ?", {"commune": "Lille"}),
@@ -189,7 +203,7 @@ MODULES: tuple[Module, ...] = (
     ),
     Module(  # fuel prices near a French place (birds/harness/tools/opendata/fuel.py): the government's instant feed
         "fuel_prices", PREFILL, "fuel",
-        "stations-service les moins chères près d'un lieu en France, pour un carburant (prix déclarés)",
+        "carburant le moins cher à proximité en France (prix déclarés)",
         "cheapest fuel stations near a place in France, for one fuel (declared prices)",
         {"place": Arg("str", True, fr="commune, code postal ou adresse", en="commune, postcode or address"),
          "fuel": Arg("enum", choices=("gazole", "e10", "sp95", "sp98", "e85", "gplc"), fr="carburant", en="fuel", soft=True)},
@@ -199,7 +213,7 @@ MODULES: tuple[Module, ...] = (
     ),
     Module(  # the schools of a French commune or postcode (birds/harness/tools/opendata/schools.py): the directory
         "find_school", PREFILL, "schools",
-        "écoles, collèges, lycées d'une commune ou d'un code postal (annuaire officiel)",
+        "écoles, collèges, lycées par commune ou code postal",
         "schools, collèges, lycées of a French commune or postcode (official directory)",
         {"place": Arg("str", True, fr="commune ou code postal", en="commune or postcode"),
          "kind": Arg("enum", choices=("ecole", "maternelle", "elementaire", "college", "lycee"), fr="type", en="kind", soft=True),
@@ -834,7 +848,7 @@ def text(lang: str = "fr", names: set[str] | None = None) -> str:
     lines = [_HEAD[lg]]
     for m in available(names):
         ex, args = m.examples[0]
-        lines.append(f"- {_sig(m)} : {m.fr if lg == 'fr' else m.en}. « {ex} » → {_json(args)}")
+        lines.append(f"- {_sig(m)}: {m.fr if lg == 'fr' else m.en}. «{ex}»→{_json(args)}")
     return "\n".join(lines)
 
 

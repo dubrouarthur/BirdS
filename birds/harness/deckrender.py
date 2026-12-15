@@ -24,6 +24,7 @@ import json
 import math
 import re
 import zipfile
+from decimal import Decimal
 
 MIN_CONTENT = 4  # a focused explanation can fit between a cover and a conclusion without padding
 FLOOR_PT = 14  # body text; sources, credits and slide numbers (meta roles) may be smaller
@@ -143,11 +144,12 @@ def _overlap(a: dict, b: dict) -> float:
     return x * y
 
 
-def _visible(slide: dict, shapes: list[dict]) -> dict:
+def _visible(slide: dict, shapes: list[dict], *,
+             roles=("title", "column-title", "message", "item", "table", "takeaway", "value")) -> dict:
     """Roles come from birddeck. Check the actual text and table headings, never the truncated log or notes."""
     boxes = []
     for box in slide.get("boxes") or []:
-        if box.get("role") not in {"title", "column-title", "message", "item", "table", "takeaway", "value"}:
+        if box.get("role") not in roles:
             continue
         # birddeck stores coordinates rounded to 0.001 inch. An ambiguous match gives no evidence.
         matches = [s for s in shapes if (s["text"] or s.get("headers"))
@@ -441,6 +443,104 @@ def _sales_issue(slide: dict, shapes: list[dict]) -> str:
             "Keep both series and all chart data unchanged.")
 
 
+# Require the same scope on all three amounts. A margin may have its own
+# "overall" label, but a margin percentage alone doesn't specify its denominator.
+_KPI_FIELDS = {
+    name: (field, scope)
+    for field, fr, en, cumulative, total in (
+        ("sales", "ventes", "sales", "cumulées", "totales"),
+        ("costs", "coûts", "costs", "cumulés", "totaux"),
+        ("profit", "bénéfice", "profit", "cumulé", "total"),
+        ("margin", "marge", "margin", "cumulée", "totale"),
+        ("target", "objectif", "target", "cumulé", "total"),
+    )
+    for scope, names in (
+        ("plain", (fr, en)),
+        ("cumulative", (f"{fr} {cumulative}", f"cumulative {en}")),
+        ("total", (f"{fr} {total}", f"total {en}")),
+    )
+    for name in names
+}
+_KPI_FIELDS.update(dict.fromkeys(("marge globale", "overall margin", "profit margin", "marge sur ventes"),
+                                 ("margin", None)))
+_KPI_UNITS = r"[kKM]?(?:€|\$|£|EUR|USD|GBP)"
+
+
+def _kpi_amount(text):
+    # A single comma or period followed by three digits could also be a thousands separator.
+    match = re.fullmatch(rf"({_KPI_UNITS})?\s*([+−-]?[0-9]{{1,12}}(?:[.,][0-9]{{1,2}})?)\s*({_KPI_UNITS}|%)?", text)
+    if not match or (match[1] and match[3]):
+        return None
+    value = Decimal(match[2].replace("−", "-").replace(",", "."))
+    half_step = Decimal("0.5").scaleb(value.as_tuple().exponent)
+    return value, half_step, match[1] or match[3] or ""
+
+
+def _kpi_issue(slide, shapes):
+    """Reconcile a single set of actuals. Never infer costs from a target or sum across cards."""
+    roles = ("value", "label", "detail")
+    boxes = _visible(slide, shapes, roles=roles)["boxes"]
+    if len(boxes) != sum(b.get("role") in roles for b in slide.get("boxes") or []):
+        return ""  # even one missing qualifier could change the scope
+    # Both birddeck layouts emit each value followed by its label and optional detail.
+    fields, scopes = {}, set()
+    margin_formula = False
+    i = 0
+    while i < len(boxes):
+        if i + 1 >= len(boxes) or boxes[i]["role"] != "value" or boxes[i + 1]["role"] != "label":
+            return ""
+        label = boxes[i + 1]["text"].casefold()
+        pairs = [(label, boxes[i]["text"])]
+        i += 2
+        if i < len(boxes) and boxes[i]["role"] == "detail":
+            detail = boxes[i]["text"]
+            i += 1
+            if re.fullmatch(r"(?:bénéfice\s*/\s*ventes|profit\s*/\s*sales)", detail.casefold()):
+                if label not in _KPI_FIELDS or _KPI_FIELDS[label][0] != "margin":
+                    return ""
+                margin_formula = True
+            elif ":" in detail:
+                name, amount = detail.split(":", 1)
+                pairs.append((name.strip().casefold(), amount.strip()))
+            else:
+                return ""
+        for name, text in pairs:
+            if name not in _KPI_FIELDS:
+                return ""
+            field, scope = _KPI_FIELDS[name]
+            if field == "target":
+                continue
+            amount = _kpi_amount(text)
+            if field in fields or not amount or (amount[2] == "%") != (field == "margin"):
+                return ""
+            fields[field] = amount
+            if scope:
+                scopes.add(scope)
+            if name in ("profit margin", "marge sur ventes"):
+                margin_formula = True
+    if len(scopes) != 1 or not {"sales", "costs", "profit"} <= fields.keys():
+        return ""
+    sales, ds, unit = fields["sales"]
+    costs, dc, cu = fields["costs"]
+    profit, dp, pu = fields["profit"]
+    if cu != unit or pu != unit or sales <= 0 or costs < 0:
+        return ""
+    # Each displayed amount may have been rounded independently. Only disjoint ranges prove a conflict.
+    expected = sales - costs
+    conflict = abs(expected - profit) > ds + dc + dp
+    hint = f"sales {sales} minus costs {costs} gives profit {expected}"
+    if "margin" in fields and margin_formula:
+        margin, dm, _ = fields["margin"]
+        low = 100 * (1 - (costs + dc) / (sales - ds))
+        high = 100 * (1 - (costs - dc) / (sales + ds))
+        conflict |= margin + dm < low or margin - dm > high
+        hint += f" and profit / sales gives {100 * expected / sales:.2f}%"
+    if conflict:
+        return (f"inconsistent KPIs: {hint}. Check the source and recompute the derived KPIs. "
+                "Keep source values and units unchanged.")
+    return ""
+
+
 def check(data: bytes, manifest: dict, jpegs: list[bytes], request: str = "", *,
           previous: dict | None = None, attached: bool = False, suggestions: list[str] | None = None) -> list[str]:
     """Inspect the deck. Delivery passes a separate sink for optional design guidance.
@@ -494,6 +594,8 @@ def check(data: bytes, manifest: dict, jpegs: list[bytes], request: str = "", *,
     if fresh:
         for n, (slide, boxes) in enumerate(zip(visible, shapes, strict=False), 1):
             if slide.get("layout") == "chart" and (issue := _sales_issue(slide, boxes)):
+                out.append(f"slide {n}: {issue}")
+            if slide.get("layout") == "kpis" and (issue := _kpi_issue(slides[n - 1], boxes)):
                 out.append(f"slide {n}: {issue}")
     lays = [(n, s.get("layout")) for n, s in enumerate(slides, 1) if not s.get("continuation")]
     for (first, layout), (_, middle), (last, end) in zip(lays, lays[1:], lays[2:], strict=False):

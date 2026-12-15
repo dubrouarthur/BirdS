@@ -37,11 +37,21 @@ _EXCLUDE = re.compile(
     r"\b(?:ou|soit|or|either|sans|pas|aucun\w*|sauf|ni|ne|non|plutôt|instead|no|not|never|without|only|"
     r"seulement|uniquement|facultati\w*|option\w*|si|if|unless|comment|how|exempl\w*|example\w*|"
     r"convert\w*|transform\w*|modifi(?!able)\w*|edit(?!able)\w*|tradui\w*|translate|avant de|before|attends?|wait|"
-    r"deuxi[èe]me|second|another|variantes?|versions?|brouillon|prompt|explic\w*|explique\w*|explain|modèle de demande)\b|\bn['’]|\wn't\b", re.I)
+    r"annul\w*|oublie[rz]?|laisse[rz]? tomber|cancel\w*|skip|omit|drop|ignore|forget|hold off|"
+    r"sous r[ée]serve|[àa] condition|s['’]ils?(?! (?:te|vous) pla[iî]t\b)|apr[èe]s (?:mon accord|ma validation)|"
+    r"subject to|pending approval|(?:once|when) approved|(?:after|upon) (?:my )?approval|"
+    r"deuxi[èe]me|second|another|variantes?|versions?|brouillon|prompt|explic\w*|explique\w*|explain|modèle de demande)\b|\bn['’]|\wn['’]t\b", re.I)
+# Only a complete, separate constraint on the data can negate something without
+# affecting delivery. Leave mixed clauses and unknown objects to the model.
+_DATA_CONSTRAINT = re.compile(
+    r"(?:(?:ne supposez?|n['’]inventez?) (?:aucune? |pas de |pas d['’])"
+    r"(?:devises?|unit[ée]s?|ann[ée]es?|dates?|chiffres?|donn[ée]es?|valeurs?|montants?|taux)(?: manquante?s?)?|"
+    r"(?:do not|don['’]t|never) (?:assume|invent|guess) (?:(?:an?|any|the) )?(?:missing )?"
+    r"(?:currency|currencies|units?|years?|dates?|numbers?|figures?|data|values?|amounts?|rates?))[.!;]?", re.I)
 _FILE_FORMAT = re.compile(
     r"\s*(?:(?:une?|an?|the|le|la|les|des)\s+)?(?:(?:fichier|file|petit|short|brief|new|nouveau)\s+)?"
     r"(?:(?P<sheet>tableur|classeur|workbook|spreadsheet|xlsx|excel|(?:tableau de bord|dashboard)(?: kpi)? excel|"
-    r"tableau de bord(?: modifiable)? dans un classeur)|"
+    r"tableau de bord(?: modifiable)? dans un classeur|(?:editable )?dashboard in (?:a|an excel) (?:workbook|spreadsheet))|"
     r"(?P<slides>pr[ée]sentation|diaporama|(?:(?:\d{1,2}|deux|trois|quatre|two|three|four) )?"
     r"(?:diapos(?:itives)?|slides)|slide deck|deck|pptx|powerpoint)|"
     r"(?P<document>(?:document|rapport|note|report) (?:word|docx)|word|docx))\b", re.I)
@@ -56,7 +66,10 @@ def requested_formats(request: str) -> tuple[str, ...]:
     text = " ".join(request.split())
     text = re.sub(r'```.*?(?:```|$)|`[^`]*`|«[^»]*»|"[^"]*"|“[^”]*”', " ", text)
     start = _CREATE.search(text)
-    if not start or start.start() > 80 or ":" in text[:start.start()] or _EXCLUDE.search(text):
+    if not start or start.start() > 80 or ":" in text[:start.start()]:
+        return ()
+    if any(_EXCLUDE.search(clause) and not _DATA_CONSTRAINT.fullmatch(clause)
+           for clause in re.split(r"(?<=[.!;]) ", text)):
         return ()
     outputs = []
     pos = start.end()

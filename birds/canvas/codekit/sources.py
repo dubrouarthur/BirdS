@@ -39,8 +39,8 @@ APIS: dict[str, dict[str, str]] = {
         "fr": "adresses françaises : recherche, autocomplétion, coordonnées (BAN)",
         "en": "French addresses: search, autocomplete, coordinates (BAN)",
         "licence": "Licence Ouverte 2.0 (Base Adresse Nationale), sans clé",
-        "url": "https://adresse.data.gouv.fr/outils/api-doc/adresse",
-        "call": "https://api-adresse.data.gouv.fr/search/?q=8+bd+du+port+cergy&limit=5",
+        "url": "https://geoservices.ign.fr/services-geoplateforme-geocodage",
+        "call": "https://data.geopf.fr/geocodage/search?q=8+bd+du+port+cergy&index=address&limit=5",
         "read": "features[].properties.label, features[].properties.postcode, features[].geometry.coordinates",
         "sample": '{"features":[{"properties":{"label":"8 Boulevard du Port 95000 Cergy","postcode":"95000"},'
         '"geometry":{"coordinates":[2.06,49.03]}}]}',

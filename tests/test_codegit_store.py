@@ -505,6 +505,19 @@ def test_pack_and_unpack_refuse_links(tmp_path):
     assert gitrepo.Repo(tmp_path / "copy").files_at(None) == {"a": b"1"}
 
 
+def test_invalidated_cache_never_turns_an_account_project_into_an_anonymous_one(tmp_path):
+    remote = instance(FakeSupabase(), tmp_path)
+    owner = "user:" + ALICE
+    token = make(remote, owner=owner)
+    remote.open(token)
+    assert remote.allowed(token, owner) and not remote.allowed(token, "user:" + BOB)
+    # A refused write clears the snapshot before another request checks access.
+    remote._snaps.clear()
+    assert not remote.allowed(token, "user:" + BOB) and not remote.allowed(token, "")
+    remote.open(token)
+    assert remote.allowed(token, owner) and not remote.allowed(token, "user:" + BOB)
+
+
 def test_detached_recovery_reservation_is_owner_only_and_cannot_replay_over_an_edit(tmp_path):
     fake = FakeSupabase()
     a, b = instance(fake, tmp_path, "first"), instance(fake, tmp_path, "cold")

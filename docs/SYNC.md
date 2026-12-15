@@ -53,8 +53,10 @@ messages ne fait jamais partie de ces totaux.
 
 Le compte réserve la place aux messages, aux points de reprise et aux petits fichiers.
 Pour les livrables générés de plus de 300 ko, Bird conserve les octets complets des
-PPTX, DOCX, XLSX, PNG, JPEG et WebP qui tiennent encore dans les 3 Mo de JSON.
-Le calcul inclut le codage base64. Les aperçus Office reproductibles viennent ensuite.
+PDF, PPTX, DOCX, XLSX, PNG, JPEG et WebP qui tiennent encore dans les 3 Mo de JSON.
+Le calcul inclut le codage base64. Les réponses les plus récentes passent en premier,
+puis les aperçus Office reproductibles. Chaque fichier écarté est signalé sur sa carte
+dans l’onglet. Les PDF joints par la personne restent exclus de l’historique.
 Après un refus HTTP 413, Bird peut refaire une seule tentative allégée sur le même
 compte si la conversation n’a pas changé. Un message invite à télécharger les fichiers
 qui n’ont pas pu être sauvegardés. Les anciens fichiers déjà écartés ne sont pas récupérés.

@@ -365,6 +365,12 @@ async function officeDraft(browser, cfg, mismatch) {
   const held = await clickHeld(s, "acct-sso-google-panel");
   check(!held.store.includes("Notes privées") && seen.drafts.length === 1 && seen.drafts[0].text === text,
     "only the pending text goes to Bird's short-lived draft endpoint");
+  // Delay the callback module after the account bootstrap. A ready page must
+  // have discarded the Office nonce even when the redirect lost its Office flag.
+  if (mismatch) await page.route(/\/account-sso\.js(?:\?|$)/, async route => {
+    await sleep(350);
+    await route.continue();
+  }, { times: 1 });
   await trip(s, mismatch ? "/api/auth/sso/google?next=%2F" : held.href);
   await page.waitForSelector("body.ready");
   if (!mismatch) await page.locator("#office-install textarea").waitFor();

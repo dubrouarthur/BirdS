@@ -1,4 +1,4 @@
-# Données ouvertes : treize sources publiques, sept fiches
+# Données ouvertes dans Bird
 
 Bird répond avec la donnée officielle elle-même, sourcée et sous licence, dans une fiche conçue pour elle : jours
 fériés et jours ouvrés, fiche Wikipédia, séries statistiques officielles en graphique, appels d'offres publics,
@@ -36,9 +36,26 @@ chacune déclenche la bonne fiche (vérifié). Le graphique d'une série reprend
 Code : `birds/harness/tools/opendata/` (clients), `birds/opendata_schemas.py` (schémas), `birds/web/static/opendata.js`
 (fiches), `birds/web/opendata_widgets.py` (image signée et carte côté serveur).
 
+## Deux sources accessibles en réponse texte
+
+Pour « Quelle est la fréquentation de la gare de Lyon Part-Dieu ? », `station_traffic`
+consulte [SNCF Gares & Connexions](https://ressources.data.sncf.com/explore/dataset/frequentation-gares/)
+([ODbL](https://data.sncf.com/pages/licence)). Bird transmet le seul nom de la gare et examine au plus
+12 résultats. Il demande une précision si le nom reste ambigu. Le total annuel compte les montées et
+descentes, hors RATP. Les correspondances comptent deux fois depuis le changement de méthode de 2025.
+La SNCF déconseille les comparaisons avec 2015–2024. Bird respecte la consigne `no-store` de la source
+et espace les demandes de neuf secondes par processus pour un quota annoncé de 10 000 appels par jour.
+
+Pour « Quel est le niveau de la nappe phréatique à Lille ? », `groundwater_level`
+consulte [Hub’Eau, ADES et le BRGM](https://hubeau.eaufrance.fr/page/api-piezometrie).
+Bird examine jusqu’à trois stations proches dans un rayon de 15 km du centre de la commune.
+Il fournit la dernière mesure exploitable sur 30 jours de la station la plus proche qui en propose,
+avec la date et le statut du relevé. La cote est en mètres NGF. La profondeur se mesure en mètres
+par rapport au repère de la station, qui peut différer du sol.
+
 ## Le modèle décide
 
-Six entrées du catalogue du routeur (`birds/harness/catalog.py`, famille `opendata`) : le modèle choisit le module et
+Dans le catalogue du routeur (`birds/harness/catalog.py`, famille `opendata`), le modèle choisit le module et
 écrit ses arguments, validés (`catalog.check_args`, schéma imposé à vLLM) et **ancrés** dans les mots de
 l'utilisateur (`birds/harness/opendata_route.py` : une année, un pays, une commune, un DOI absents de la demande sont
 refusés ; « Germany » ancre « Allemagne »). Les analyseurs écrits à la main (`birds/harness/opendata_intents.py`)

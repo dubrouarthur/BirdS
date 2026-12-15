@@ -1410,6 +1410,7 @@ def resume_work(agent, state: dict, decision: bool | None, ctx, steers=None):
     extra = state.get("extra") or {}
     token = str(extra.get("token") or "")
     lg = "en" if state.get("lang") == "en" else "fr"
+    stage = "open"
     try:
         owner = _owner(ctx)
         # Another instance has no local copy of a version-zero reservation. Only a
@@ -1424,20 +1425,27 @@ def resume_work(agent, state: dict, decision: bool | None, ctx, steers=None):
         try:
             repo = reopen()
         except GitError as error:
-            if error.code == "not_found" and not reserved:
+            if error.code == "not_found" and not reserved and extra.get("snap"):
+                stage = "restore"
                 token = _restore(state, extra, ctx)
             elif error.code != "store_error":
                 raise
             # One read retry for a transient store failure. Never recreate the project
             # from an older snapshot on an ambiguous error, or skip the owner check.
+            stage = "reopen"
             repo = reopen()
         if not codegit_web.STORE.allowed(token, owner):
+            stage = "owner"
             raise ValueError("project account mismatch")
         if reserved and repo.ref():  # a concurrent continuation has already saved the first file
             run = Run(lang=lg, answer=codegit_web.msg("conflict", lg), stop_reason="answer")
             run.harness_answer = True
             return run
-    except Exception:  # noqa: BLE001 - missing or inaccessible, never expose another account's project
+    except Exception as error:  # noqa: BLE001 - missing or inaccessible, never expose another account's project
+        reason = _store_reason(error)
+        if stage == "owner":
+            reason = "denied" if owner.startswith("user:") else "anonymous" if owner.startswith("anon:") else "no_owner"
+        code_path("resume", stage, reason)
         run = Run(lang=lg)
         run.answer, run.stop_reason, run.harness_answer = LOST[lg], "answer", True
         return run

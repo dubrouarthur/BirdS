@@ -9,7 +9,9 @@ import { STRINGS, makeT } from "../../birds/web/static/i18n.js";
 
 const SRC = readFileSync(new URL("../../birds/web/static/turns.js", import.meta.url), "utf8");
 const from = SRC.indexOf("export const PENDING_STALE_MS");
-const block = SRC.slice(from, SRC.indexOf("// ------------------------------------------------------------------ live status"));
+const until = SRC.indexOf("function liveLine(", from);
+assert.ok(from >= 0 && until > from, "pending block not found");
+const block = SRC.slice(from, until);
 const plain = (s) => s.replace(/[  ]/g, " ");
 const load = (lang) =>
   new Function(

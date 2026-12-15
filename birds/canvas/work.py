@@ -1338,8 +1338,8 @@ class Loop:
             cfg.max_tokens = max(1, min(int(cap), policy.out_tokens - tokens_out()))
             deadline = min(deadline, t0 + policy.session_s - policy.spent_s)
             try:
-                out, stream = agent._generate(prompt, think, deadline, quiet=quiet,
-                                              recovering=bool(mem.get("resuming_empty")) and not quiet)
+                recovering = bool(mem.get("resuming_empty")) or mem.get("asset_recovery") == "fill"
+                out, stream = agent._generate(prompt, think, deadline, quiet=quiet, recovering=recovering and not quiet)
             finally:
                 cfg.max_tokens = max_out
             run.usage.append({k: out.get(k) for k in ("prompt_tokens", "completion_tokens", "seconds",
@@ -1558,7 +1558,7 @@ class Loop:
                                   "max_steps": policy.max_steps}  # fmt: skip
             return run
 
-        def prepare_recovery():
+        def remember_effects():
             # A provider starting again can propose the last batch a second time. Keep only
             # fingerprints, independent of compacted messages, through the signed continuation.
             effects = {}
@@ -1573,20 +1573,59 @@ class Loop:
                 effects[_effect_key(step.tool, step.arguments)] = _digest(path) if path else ""
             if effects:
                 mem["resume_effects"] = effects
+
+        def prepare_recovery():
+            remember_effects()
             note = CONTINUE[lang] if mem["partial"] else reflexion.resume_note(lang, page=False)
             messages.append({"role": "user", "content": harness_note(note)})
 
-        def defer_generation(*, timed_out=False, disconnected=False):
+        def inspect_unfinished_page(error):
+            # A lost paid generation is never replayed. A new page with known missing
+            # local assets has a separate, read-only next step on the saved revision.
+            project = self.project
+            made = project.get("made")
+            missing = project.get("web_missing") or []
+            inventory = self.tools.get("project_files")
+            live = getattr(agent, "_live", None)
+            if (not self.extra.get("new") or self.extra.get("attached") or project.get("base")
+                    or not made or not missing or mem.get("asset_recovery") or mem["partial"]
+                    or error.status is not None or error.retry_after or error.kind not in ("timeout", "unreachable")
+                    or (live and (live.streamed or live.buf)) or run.flagged or policy.tainted
+                    or project.get("save_error") or project.get("save_uncertain") or policy.ran
+                    or not inventory or inventory.origin != "project" or inventory.kind != "read"
+                    or budget_left() or policy.calls + 1 + len(missing) > policy.tool_calls
+                    or policy.wrote + len(missing) > policy.writes
+                    or policy.spent_s + (self.clock() - t0) + MIN_GENERATION_S > policy.session_s
+                    or any(p in mem["files"] for p in missing) or not callable(self.head)
+                    or made[-1] != project.get("head") or self.head() != made[-1]):
+                return False
+            if any(step.error or step.decision != "allow" or step.arguments.get("append")
+                   or step.tool not in ("todo_write", "project_write", "project_files", "project_read", "project_search")
+                   for step in run.steps):
+                return False
+            remember_effects()
+            mem["asset_recovery"] = "inspect"
+            call = {"name": "project_files", "arguments": {}}
+            queue.append({**call, "gate": True, "inventory": True})
+            pre_notes.append([])
+            messages.append({"role": "assistant", "content": "", "tool_calls": [
+                {"type": "function", "function": call}]})
+            return True
+
+        def defer_generation(*, error=None):
             # Only the pending generation is retried. Never rerun a tool, or ask a
             # non-responsive endpoint for one more generation to explain the stop.
             if hooks.cancel is not None and hooks.cancel.is_set():
                 return finish("stopped", content)
-            if timed_out or disconnected:
+            if error is not None:
+                disconnected = error.kind != "timeout"
                 mem["model_disconnects" if disconnected else "model_timeouts"] += 1
                 mem["consecutive_timeouts"] += 1
                 # A new segment must respect the same no-replay policy as the transport.
                 # A completed, metered empty response is handled separately below.
                 if not getattr(agent.llm, "RETRIES", 1):
+                    if inspect_unfinished_page(error):
+                        return pause(None, "continue")
                     return finish("timeout", MODEL_UNCERTAIN[lang])
                 if mem["consecutive_timeouts"] >= MAX_GENERATION_STALLS:
                     return finish("timeout", (MODEL_DISCONNECTED if disconnected else MODEL_TIMEOUT)[lang])
@@ -1639,6 +1678,11 @@ class Loop:
                 return finish("stopped", content)
             if not queue:
                 # ---- ask the model
+                if mem.get("asset_recovery") == "fill":
+                    if self.head() != self.project.get("head"):
+                        return finish("timeout", MODEL_UNCERTAIN[lang])
+                    if not self.project.get("web_missing"):
+                        mem["asset_recovery"] = "done"
                 for said in self._steered(mem, box):
                     # the person's message sent while Bird works (« Envoyer maintenant à l'agent »), read at this
                     # step's boundary as their own words (kimi-code steer); the work goes on with it
@@ -1651,6 +1695,8 @@ class Loop:
                     mem["steer_at"] = len(run.steps)
                     mem.pop("resume_effects", None)
                     mem.pop("resuming_empty", None)
+                    if mem.get("asset_recovery"):
+                        mem["asset_recovery"] = "done"
                     unproven_page = repeated_call = None
                     repeated_batches = 0
                 told = self._background_notes()
@@ -1712,14 +1758,12 @@ class Loop:
                             context_retries += 1
                             run.shrunk += 1
                             continue
-                    if e.kind == "timeout":
-                        return defer_generation(timed_out=True)
                     # A stream can drop after the provider has sent partial tokens. The transport
                     # rightly avoids retrying it in place. Resume the next generation only, with
                     # the signed work log. Never repeat a command or retry a refusal or rate limit.
-                    if (policy.calls and e.kind in ("unreachable", "server")
-                            and e.status in (None, 500, 502, 503, 504)):
-                        return defer_generation(disconnected=True)
+                    if e.kind == "timeout" or (policy.calls and e.kind in ("unreachable", "server")
+                                               and e.status in (None, 500, 502, 503, 504)):
+                        return defer_generation(error=e)
                     raise
                 if hooks.cancel is not None and hooks.cancel.is_set():
                     return finish("stopped", content)
@@ -1870,6 +1914,9 @@ class Loop:
                 c = queue[0]
                 name, args = c["name"], c.get("arguments") if isinstance(c.get("arguments"), dict) else {}
                 tool = self.tools.get(name)
+                if c.get("inventory") and (not tool or tool.origin != "project" or tool.kind != "read"
+                                           or self.head() != self.project.get("head")):
+                    return finish("timeout", MODEL_UNCERTAIN[lang])
                 now = self.clock()
                 if tool is not None and not fresh and (now > segment_end or now + self._call_time(tool, args) > hard_end):
                     # the segment's time is spent, or this call could not end before the request does: the segment
@@ -1877,6 +1924,14 @@ class Loop:
                     # cuts, the turn lost with it). A fresh segment always runs its first call: it moves forward.
                     return pause(None, "continue")
                 fixes = pre_notes.pop(0) if pre_notes else []
+                if mem.get("asset_recovery") == "fill" and name != "todo_write":
+                    if (name != "project_write" or args.get("append") or not tool or tool.origin != "project"
+                            or args.get("path") not in self.project.get("web_missing", ())):
+                        queue.pop(0)
+                        messages.append({"role": "tool", "content": "Not run. Only create the missing local assets."})
+                        continue
+                    if self.head() != self.project.get("head"):
+                        return finish("timeout", MODEL_UNCERTAIN[lang])
                 if c.get("cut") is not None and tool is not None:
                     # the call the output limit cut: one result, like every call, and nothing executed
                     queue.pop(0)
@@ -1977,7 +2032,7 @@ class Loop:
                         where = str(args.get("path") or "the project")
                         messages.append({"role": "tool", "content": REDO_REFUSED.format(n=redo - 1, where=where)})
                         continue
-                if not pre and len(queue) > 1 and forced is None:
+                if not pre and len(queue) > 1 and forced is None and mem.get("asset_recovery") != "fill":
                     pre = prefetch()
                 run_tool = tool
                 # An exact-match refusal depends solely on the file at this revision.
@@ -2109,12 +2164,23 @@ class Loop:
                         except Exception:  # noqa: BLE001 - the cut is still said, with how to narrow the call
                             rid = ""
                     result = clip(result, cap, rid)
+                if c.get("inventory") and not step.error:
+                    result += "\n" + json.dumps({"missing_assets": self.project["web_missing"]})
                 result = unforge(result)  # never a harness note from data
                 step.chars, step.result = len(result), result[:200]
                 run.steps.append(step)
                 if hooks.on_step_end:
                     hooks.on_step_end(len(run.steps) - 1, step)
                 messages.append({"role": "tool", "content": result})
+                if c.get("inventory"):
+                    if step.error or step.decision != "allow" or self.head() != self.project.get("head"):
+                        return finish("timeout", MODEL_UNCERTAIN[lang])
+                    mem["asset_recovery"] = "fill"
+                    mem["plain"] = True
+                    note = ("Conserve la page enregistrée. Crée uniquement les ressources locales manquantes "
+                            "puis vérifie la page." if lang == "fr" else
+                            "Keep the saved page. Create only the missing local assets and then check the page.")
+                    messages.append({"role": "user", "content": harness_note(note)})
                 outcome = ["ok"] if redo and not step.error else []
                 if unchanged:
                     outcome = ["unchanged"]

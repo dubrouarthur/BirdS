@@ -45,9 +45,12 @@ export function eligible(conv, entry, ctx) {
 // Never recover a missing original by name or local key.
 export function accountFile(turn, file) {
   return turn?.role === "assistant" && !turn.shared && !turn.hidden && !LOCAL_MODES.includes(turn.mode) &&
-    typeof file?.name === "string" && /^[^/\\]+\.(pptx|docx|xlsx|png|jpe?g|webp)$/i.test(file.name) &&
+    typeof file?.name === "string" && /^[^/\\]+\.(pptx|docx|xlsx|pdf|png|jpe?g|webp)$/i.test(file.name) &&
     typeof file.data === "string" && file.data.length <= MAX_CONV_BYTES;
 }
+
+// Only for reporting omissions in this tab. The same name can occur more than once.
+export const deliveryKey = (turn, index) => JSON.stringify([turn.id, turn.files[index]?.localRevision || index]);
 
 /** Pack small files first, collecting other originals only for hosted saves. */
 export function slimForSync(slimmed, extras) {
@@ -62,15 +65,15 @@ export function slimForSync(slimmed, extras) {
     const out = { ...t };
     if (Array.isArray(t.files)) {
       const files = [];
-      for (const f of t.files) {
+      for (const [index, f] of t.files.entries()) {
         if (f?.data === null) continue;
         const clean = { ...f };
         delete clean.localPreview;
         delete clean.localRevision;
         if (typeof f?.data !== "string" || f.data.length <= KEEP_FILE_B64) files.push(clean);
         else if (!extras) files.push({ ...clean, data: null });
-        else if (accountFile(t, f) && f.data.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(f.data))
-          extras.push({ files, at: files.length, file: clean });
+        else if (accountFile(t, f))
+          extras.push({ files, at: files.length, file: clean, key: deliveryKey(t, index) });
       }
       out.files = files;
     }
@@ -106,7 +109,7 @@ export function accountCopy(slimmed) {
   const used = new Set();
   for (const item of order) {
     const { files, file } = item;
-    if (file.data.length > left) continue;
+    if (file.data.length > left || file.data.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(file.data)) continue;
     const p = file.preview;
     const compact = p?.media && p.rendered && /\.(pptx|docx)$/i.test(file.name)
       ? { ...file, preview: { title: p.title, total: p.total } } : file;
@@ -125,7 +128,11 @@ export function accountCopy(slimmed) {
     file.preview = preview;
     left -= cost;
   }
-  return { conv, partial: kept < extra.length, smaller: kept ? () => slimForSync(slimmed, []) : null };
+  return {
+    conv, partial: kept < extra.length,
+    omitted: extra.filter(i => !i.kept).map(i => i.key),
+    smaller: kept ? () => slimForSync(slimmed, []) : null,
+  };
 }
 
 /** The index meta that travels (in clear: dates, counts, flags; sealed by the server: the title). */

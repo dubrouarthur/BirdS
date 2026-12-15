@@ -23,6 +23,7 @@ Supabase and ``BIRD_DATA_KEY`` are set and ``BIRD_CODE_DIR`` is not).
 
 from __future__ import annotations
 
+import hmac
 import io
 import json
 import logging
@@ -343,13 +344,17 @@ class RemoteStore(Store):
         return f"{pid}:{version}"
 
     def _download(self, pid: str, row: dict, dest: Path) -> None:
+        import httpx
+
         try:
             blob = self.remote.get(row["path"])
             data = crypto.open_bytes(self.ring, row["key_id"], blob, uid=row["owner"], kind="code",
                                      rid=self._rid(pid, int(row["version"])), limit=MAX_PLAIN)  # fmt: skip
-        except RemoteError as e:
-            _LOG.warning("code store: download failed (%s)", e.code)
-            raise GitError("not_found" if e.code == "not_found" else "store_error") from None
+        except (RemoteError, httpx.TransportError) as e:
+            # The row exists. A concurrent publish can retire its object between the
+            # lookup and the GET. Let a resume reread the row once, never recreate it.
+            _LOG.warning("code store: download failed (%s)", e.code if isinstance(e, RemoteError) else type(e).__name__)
+            raise GitError("store_error") from None
         except crypto.SealError:
             _LOG.error("code store: an archive does not open with BIRD_DATA_KEY")
             raise GitError("store_error") from None
@@ -563,6 +568,12 @@ class RemoteStore(Store):
     def owner(self, token: str) -> str:
         snap = self._snaps.get(self._dir(token).name)
         return snap.owner if snap else ""
+
+    def allowed(self, token: str, who: str) -> bool:
+        # A concurrent write failure can invalidate the cache just after open().
+        # Unlike a legacy disk repository, a remote project always has an owner.
+        owner = self.owner(token)
+        return owner.startswith("anon:") or (owner.startswith("user:") and hmac.compare_digest(owner, who or ""))
 
     def meta(self, token: str) -> dict:
         d = self._dir(token)

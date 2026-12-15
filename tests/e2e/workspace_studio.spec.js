@@ -1,8 +1,8 @@
-// Real local account_server.py, fake identity, in-memory stores. Only the indicated failures are intercepted.
+// Real local account_server.py, fake identity, in-memory stores. Two extra cases simulate the legacy shell.
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const { chromium } = require("playwright");
-const { navTo, settingsSection } = require("./nav-ui");
+const { backToChat, navTo, settingsSection } = require("./nav-ui");
 const base = new URL(process.env.BIRD_URL);
 assert.equal(base.hostname, "127.0.0.1");
 
@@ -23,18 +23,22 @@ const sync = page => page.evaluate(async () => {
 });
 const library = page => page.evaluate(() => fetch("/api/studio/library").then(r => r.json()));
 
-async function run(browser,lang,width,colorScheme,mode) {
-  const mobile = width < 600, fr = lang === "fr", combined = mode === "retry" || mode === "skip";
+async function run(browser,lang,width,colorScheme,mode,legacy=false) {
+  const mobile = width < 600, guest = mode === "retry" || mode === "skip", combined = legacy && guest;
   const page = await browser.newPage({locale:lang,viewport:{width,height:mobile ? 735 : 900},colorScheme,
     isMobile:mobile, hasTouch:mobile,serviceWorkers:"block"});
   page.setDefaultTimeout(12000);
-  const errors = [], writes = [];
+  const errors = [], writes = [], chatWrites = [];
+  page.on("request", req => {
+    if (req.method() !== "GET" && new URL(req.url()).pathname.startsWith("/api/workspace/convs"))
+      chatWrites.push(req.postData());
+  });
   const local = structuredClone(seed);
   if (mode === "conflict") local.agents.unshift({...seed.agents[0],id:"agent-0002",name:"A".repeat(60)});
   if (mode === "only") local.agents[0].name = "Z".repeat(60);
   const act = selector => mobile ? page.tap(selector) : page.click(selector);
   const shot = async label => {
-    if (process.env.SHOTS) await page.screenshot({animations:"disabled",path:path.join(process.env.SHOTS,[label,lang,width,colorScheme].join("-")+".png")});
+    if (process.env.SHOTS) await page.screenshot({animations:"disabled",path:path.join(process.env.SHOTS,[legacy?"legacy":"hosted",mode,label,lang,width,colorScheme].join("-")+".png")});
     assert.ok(await page.evaluate(() => [document.documentElement, document.getElementById("ws-consent")].every(el =>
       !el || el.scrollWidth <= el.clientWidth + 1)));
   };
@@ -44,6 +48,13 @@ async function run(browser,lang,width,colorScheme,mode) {
     if (u.origin === base.origin || ["data:","blob:"].includes(u.protocol)) return r.continue();
     errors.push("external request");
     return r.abort();
+  });
+  if (legacy) await page.route(base.href, async route => {
+    // Older clients offered joint chat and Studio adoption. Keep this branch
+    // separate from the real account page, which never adopts guest chats.
+    const response = await route.fetch();
+    const body = (await response.text()).replace("<html data-account-history ", "<html ");
+    await route.fulfill({response,body});
   });
   await page.route("**/api/studio/**", async r => {
     const req = r.request();
@@ -60,24 +71,23 @@ async function run(browser,lang,width,colorScheme,mode) {
     }
     return r.continue();
   });
-  await page.addInitScript(({seed,lang,combined}) => {
+  await page.addInitScript(({seed,lang,seedStale}) => {
     if (sessionStorage.seeded) return;
     sessionStorage.seeded = "1";
     localStorage["bird.prefs"] = JSON.stringify({lang,welcomed:true});
     localStorage["bird.studio.v1"] = JSON.stringify(seed);
-    if (combined) {
+    if (seedStale) {
       const old = {id:"cold1",title:"Budget",created:1,updated:Date.now()-360000,n:2,att:""};
       localStorage["bird.convs"] = JSON.stringify([old]);
       localStorage["bird.conv.cold1"] = JSON.stringify({...old,attachments:[],turns:[
         {role:"user",id:"u1",content:"Budget"},{role:"assistant",id:"a1",mode:"server",status:"done",
           answer:{content:"Done",sources:[]},steps:[],files:[]}]});
     }
-  },{seed:local,lang,combined});
+  },{seed:local,lang,seedStale:guest && !legacy});
   await page.goto(base.href);
   await page.waitForSelector("#composer-input");
-  if (combined) {
-    // A stale disk entry has no verified owner. Only a chat actually created
-    // in this tab is eligible for adoption alongside the Studio library.
+  assert.equal(await page.locator("html[data-account-history]").count(),legacy ? 0 : 1);
+  if (guest) {
     assert.doesNotMatch(await page.locator("#conv-list").innerText(), /Budget/);
     await page.fill("#composer-input", "Agenda local");
     await act("#btn-send");
@@ -85,7 +95,7 @@ async function run(browser,lang,width,colorScheme,mode) {
   }
   if (mobile) await act("#btn-menu");
   await navTo(page,"#nav-account");
-  await page.fill("#acct-email-panel","studio-"+mode+"-"+width+"@example.org");
+  await page.fill("#acct-email-panel","studio-"+(legacy?"legacy-":"")+mode+"-"+width+"@example.org");
   await act("#account-panel .acct-go");
   await page.fill("#acct-code-panel","123456");
   const dialog = page.locator("#ws-consent[open]");
@@ -116,6 +126,17 @@ async function run(browser,lang,width,colorScheme,mode) {
   await act(choice("sync-yes"));
   await dialog.locator(".ws-chosen-yes").waitFor();
   await act(choice("memory-no"));
+  if (!legacy) {
+    await act(choice("done"));
+    await dialog.waitFor({state:"hidden"});
+    assert.equal(writes.length,0);
+    assert.deepEqual(chatWrites,[]);
+    if (mobile) await act("#btn-menu");
+    await navTo(page,"#nav-settings");
+    await settingsSection(page,"#ws-sync");
+    await act("#ws-studio-import");
+    assert.equal(await page.locator("#ws-studio-add").count(),0);
+  }
   await page.waitForSelector(choice("adopt"));
   await shot("offer");
   assert.equal(writes.length,0);
@@ -142,8 +163,8 @@ async function run(browser,lang,width,colorScheme,mode) {
     await page.waitForSelector('[data-agent="agent-0001"] .sd-card-link');
     assert.equal(writes.length,1);
   } else if (mode === "skip") {
-    assert.equal(await pick.isChecked(),false);
-    await act(choice("adopt"));
+    if (combined) assert.equal(await pick.isChecked(),false);
+    await act(choice(combined ? "adopt" : "keep"));
     await dialog.waitFor({state:"hidden"});
     assert.equal(writes.length,0);
     assert.equal((await library(page)).agents.length,0);
@@ -151,6 +172,8 @@ async function run(browser,lang,width,colorScheme,mode) {
     await page.keyboard.press("Escape");
     await dialog.waitFor({state:"hidden"});
     assert.equal(writes.length,0);
+    await page.waitForSelector("#ws-studio-import:focus");
+    await backToChat(page);
     await page.reload();
     await page.waitForSelector("#composer-input");
     if (mobile) await act("#btn-menu");
@@ -180,7 +203,7 @@ async function run(browser,lang,width,colorScheme,mode) {
         assert.equal(writes[0].url,"/api/studio/import");
         assert.doesNotMatch(JSON.stringify(writes),/private-|server-0001|skill-0002/i);
         assert.equal(await dialog.isVisible(),true);
-        assert.equal(await pick.isChecked(),true);
+        if (combined) assert.equal(await pick.isChecked(),true);
         if (i===1) await shot("retry");
       }
     }
@@ -194,8 +217,9 @@ async function run(browser,lang,width,colorScheme,mode) {
     assert.deepEqual(got.skills.map(s=>s.id),["skill-0001"]);
     assert.deepEqual(got.servers,[]);
     assert.equal(got.skills[0].license,"MIT");
-    assert.equal(writes.length,combined ? 4 : 1);
+    assert.equal(writes.length,mode === "retry" ? 4 : 1);
     assert.doesNotMatch(JSON.stringify(writes),/private-|server-0001|skill-0002/i);
+    if (!legacy) await backToChat(page);
     await page.reload();
     await page.waitForSelector("#composer-input");
     if (mobile) await act("#btn-menu");
@@ -204,16 +228,21 @@ async function run(browser,lang,width,colorScheme,mode) {
     assert.equal(await dialog.count(),0);
   }
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage["bird.studio.v1"]).agents[0].version),7);
-  assert.equal(await page.evaluate(() => localStorage.getItem("bird.sync")), null);
+  if (!legacy) {
+    assert.equal(await page.evaluate(() => localStorage.getItem("bird.sync")), null);
+    assert.deepEqual(chatWrites,[]);
+    assert.doesNotMatch(JSON.stringify(writes),/Budget|Agenda local/);
+  }
   assert.doesNotMatch(await page.locator("#conv-list").innerText(), /Budget/);
   assert.deepEqual(errors,[]);
-  console.log("Studio import",mode,lang,width,colorScheme,"OK");
+  console.log("Studio import",legacy?"legacy":"hosted",mode,lang,width,colorScheme,"OK");
   await page.close();
 }
 (async()=>{
   const browser = await chromium.launch();
   try {
     for (const args of [["fr",360,"light","retry"],["en",1280,"dark","retry"],["en",320,"dark","only"],
-      ["fr",1280,"light","skip"],["fr",390,"dark","cancel"],["en",360,"light","conflict"]]) await run(browser,...args);
+      ["fr",1280,"light","skip"],["fr",390,"dark","cancel"],["en",360,"light","conflict"],
+      ["en",1280,"dark","retry",true],["fr",360,"light","skip",true]]) await run(browser,...args);
   } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

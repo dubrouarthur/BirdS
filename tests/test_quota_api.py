@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -15,6 +16,7 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
 from birds.harness.llm import EndpointError
+from birds.web import assets
 from birds.web import quota as Q
 from birds.web.server import create_app
 from birds.web.settings import Settings
@@ -199,6 +201,66 @@ def test_a_ticket_of_another_browser_changes_nothing():
         chat(b)
         assert b.post("/api/quota", json={"ticket": ticket}).json()["applied"] is False
         assert left(b)["messages"]["remaining"] == 2
+
+
+@pytest.mark.parametrize("crew", [False, True], ids=["work_continue", "agent_slice"])
+def test_automatic_checkpoint_before_close_timeout_keeps_one_charge(crew):
+    app, model, _ = make(messages=1, agent=1, max_seconds=0.5, chat_overrun_seconds=0.1)
+    run_id = uuid4().hex
+
+    def run(request, ctx):
+        if request.resume or request.agent_slice:
+            ctx.emit({"type": "answer", "content": "ok"})
+            return
+        if crew:
+            ctx.emit({"type": "agent_start", "run": run_id})
+            token = ctx.sign({"k": "crew_slice", "run": run_id, "slice": 1})
+            ctx.emit({"type": "agent_slice", "auto": True, "token": token})
+        else:
+            token = ctx.sign({"k": "work", "tool": "", "arguments": {}, "state": {"gen": 1}})
+            ctx.emit({"type": "work_continue", "token": token})
+        ctx.cancel.wait(5)  # the handoff reached the page, only cleanup stalled
+
+    model.run = run
+    with TestClient(app) as c:
+        assets.version()
+        agent = "on" if crew else "auto"
+        first = events(chat(c, agent=agent))
+        assert first[-1]["type"] == "done"
+        assert not any(e["type"] == "error" or "ticket" in e for e in first)
+        token = next(e["token"] for e in first if "token" in e)
+        continuation = {"agent_slice": token} if crew else {"approved": [token]}
+        resumed = events(chat(c, agent=agent, **continuation))
+        assert [e["type"] for e in resumed] == ["quota", "answer", "done"]
+        assert chat(c, agent=agent, **continuation).status_code == 409
+        quota = left(c)
+        assert quota["messages"]["remaining"] == 0
+        assert quota["agent"]["remaining"] == (0 if crew else 1)
+
+
+@pytest.mark.parametrize("checkpoint", ["none", "manual", "invalid"])
+def test_close_timeout_without_automatic_checkpoint_still_refunds(checkpoint):
+    app, model, _ = make(messages=1, agent=1, max_seconds=0.5, chat_overrun_seconds=0.1)
+
+    def run(request, ctx):
+        ctx.emit({"type": "agent_start"})
+        if checkpoint == "manual":
+            token = ctx.sign({"k": "crew_slice", "run": uuid4().hex, "slice": 1})
+            ctx.emit({"type": "agent_slice", "auto": False, "token": token})
+        elif checkpoint == "invalid":
+            ctx.emit({"type": "work_continue", "token": "invalid"})
+        ctx.cancel.wait(5)
+
+    model.run = run
+    with TestClient(app) as c:
+        assets.version()
+        ev = events(chat(c, agent="on"))
+        assert [e["type"] for e in ev[-3:]] == ["error", "quota", "done"]
+        assert ev[-3]["code"] == "timeout"
+        refund = c.post("/api/quota", json={"ticket": ev[-2]["ticket"]}).json()
+        assert refund["applied"] is True
+        quota = left(c)
+        assert quota["messages"]["remaining"] == quota["agent"]["remaining"] == 1
 
 
 def test_agent_missions_have_their_own_cap():

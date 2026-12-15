@@ -264,3 +264,64 @@ def test_shortening_a_deck_does_not_remove_the_requested_conclusion(conclusion, 
     slides[-1]["boxes"][0]["text"] = wording
     manifest["slides"].append({"layout": "sources"})
     assert not deckrender.structure_problems(conclusion, manifest)
+
+
+def test_cumulative_kpis_use_visible_costs_not_target_or_stale_log(tmp_path):
+    deck = birddeck.Deck("Ventes", folder=str(tmp_path))
+    deck.cover()
+    deck.kpis("Cumul sur les trois trimestres", [
+        ("380", "ventes cumulées", "objectif cumulé : 370"),
+        ("120", "bénéfice cumulé", "coûts cumulés : 240"),
+        ("31,58 %", "marge globale", "bénéfice / ventes"),
+    ])
+    deck.save()
+    path = tmp_path / "out.pptx"
+    original = path.read_bytes()
+    manifest = json.loads((tmp_path / "deck.json").read_text())
+    for box in manifest["slides"][1]["boxes"]:
+        box["text"] = "stale"
+    issue, = deckrender.check(original, manifest, [], attached=True, suggestions=[])
+    assert "slide 2" in issue and "sales 380 minus costs 240 gives profit 140" in issue and "36.84%" in issue
+    assert not deckrender.check(original, manifest, [], "Translate the deck.", attached=True, suggestions=[])
+    assert not deckrender.check(original, manifest, [], previous=manifest, suggestions=[])
+    deck = Presentation(path)
+    replacements = {"120": "140", "31,58 %": "36,84 %"}
+    for shape in deck.slides[1].shapes:
+        if shape.has_text_frame and shape.text in replacements:
+            shape.text = replacements[shape.text]
+    fixed = io.BytesIO()
+    deck.save(fixed)
+    assert not deckrender.check(fixed.getvalue(), manifest, [], attached=True, suggestions=[])
+
+
+@pytest.mark.parametrize("items,expected", [
+    ([("380 k€", "Sales"), ("240 k€", "Costs"), ("120 k€", "Profit")], True),
+    ([("$380", "Total sales"), ("$240", "Total costs"), ("$140", "Total profit"),
+      ("31.58%", "Overall margin", "Profit / sales")], True),
+    ([("10,50 €", "Ventes totales"), ("20,00 €", "Coûts totaux"), ("−9,50 €", "Bénéfice total"),
+      ("90,48 %", "Marge sur ventes")], True),
+    ([("10,50 €", "Ventes totales"), ("20,00 €", "Coûts totaux"), ("−9,50 €", "Bénéfice total"),
+      ("−90,48 %", "Marge sur ventes")], False),
+    ([("380", "Ventes"), ("240", "Coûts"), ("140", "Bénéfice"), ("37 %", "Marge", "Bénéfice / ventes")], False),
+    ([("380", "Sales"), ("240", "Costs"), ("139", "Profit")], False),
+    ([("380", "Sales"), ("240", "Costs"), ("120", "Net profit")], False),
+    ([("380", "Sales"), ("240", "Costs"), ("120", "Profit", "Q1 only")], False),
+    ([("380", "Sales"), ("240", "Costs"), ("120", "Profit", "Costs: 260")], False),
+    ([("380", "Sales"), ("240", "Costs"), ("120", "Total profit")], False),
+    ([("380", "Total sales"), ("240", "Cumulative costs"), ("120", "Total profit")], False),
+    ([("380", "Sales"), ("240", "Costs"), ("120", "Profit"), ("42", "Sales")], False),
+    ([("380 €", "Sales"), ("240 k€", "Costs"), ("120 €", "Profit")], False),
+    ([("380", "Sales"), ("240", "Costs"), ("120 €", "Profit")], False),
+    ([("1,380", "Sales"), ("240", "Costs"), ("120", "Profit")], False),
+    ([("0", "Sales"), ("240", "Costs"), ("120", "Profit")], False),
+    ([("380", "Sales", "Target: 370"), ("120", "Profit"), ("31.58%", "Margin", "Profit / sales")], False),
+    ([("380", "Sales"), ("240", "Costs"), ("140", "Profit"), ("58%", "Margin", "Profit / costs")], False),
+    ([("380", "Sales"), ("240", "Costs"), ("140", "Profit"), ("58%", "Margin")], False),
+    ([("380", "Sales"), ("240", "Costs"), ("140", "Profit", "Profit / sales"), ("58%", "Margin")], False),
+])
+def test_profit_check_requires_unambiguous_comparable_cards(items, expected):
+    boxes = [{"role": role, "text": text, "x": i, "y": j, "w": 1, "h": 1}
+             for i, item in enumerate(items)
+             for j, (role, text) in enumerate(zip(("value", "label", "detail"), item, strict=False))]
+    assert bool(deckrender._kpi_issue({"boxes": boxes}, boxes)) is expected
+    assert not deckrender._kpi_issue({"boxes": boxes}, boxes[:-1])

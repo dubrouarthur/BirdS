@@ -40,6 +40,8 @@ WHAT: dict[str, tuple[str, str]] = {
     "route_travel": ("Le calcul d'itinéraire", "The route planner"),
     "check_identifier": ("Le registre de vérification", "The verification register"),
     "water_quality": ("Les analyses d'eau (Hub'Eau)", "The water checks (Hub'Eau)"),
+    "groundwater_level": ("Le relevé des nappes (Hub’Eau)", "The groundwater report (Hub’Eau)"),
+    "station_traffic": ("Le relevé de fréquentation des gares (SNCF)", "The station traffic report (SNCF)"),
     "energy_now": ("Les données éCO2mix de RTE", "RTE's éCO2mix data"),
     "air_quality": ("La qualité de l'air (Open-Meteo)", "The air-quality data (Open-Meteo)"),
     "natural_risks": ("Géorisques", "Géorisques"),

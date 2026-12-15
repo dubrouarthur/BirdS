@@ -12,6 +12,7 @@ from .energy import energy_now
 from .entity import lookup_entity
 from .finance import get_quote
 from .fuel import fuel_prices
+from .groundwater import groundwater_level
 from .identifier import check_identifier
 from .medicine import find_medicine
 from .papers import find_papers
@@ -19,6 +20,7 @@ from .plot import plot_function
 from .risks import natural_risks
 from .route import route_travel
 from .schools import find_school
+from .stations import station_traffic
 from .stats import get_statistics
 from .tenders import find_tenders
 from .water import water_quality
@@ -35,6 +37,8 @@ OPENDATA_TOOLS = {
     "route_travel": route_travel,
     "check_identifier": check_identifier,  # IBAN, SIREN/SIRET, VAT: computed here, VIES for VAT
     "water_quality": water_quality,  # tap water: the health agencies' checks (Hub'Eau)
+    "groundwater_level": groundwater_level,
+    "station_traffic": station_traffic,
     "energy_now": energy_now,  # the French electricity mix now (RTE éCO2mix via ODRÉ) and the greener slot
     "find_demarche": find_demarche,  # Service-Public.gouv.fr fiches (DILA): the local weekly index, no network
     "about_bird": about_bird,  # Bird's own company facts (the press kit): local, no network

@@ -16,6 +16,12 @@ from tests.test_partial_deliveries import GOOD, LYON, PARIS
 
 cfg = office_runner
 REQUEST = "Prépare un document Word et un classeur Excel sur les ventes de Lyon et Paris."
+SALES_REQUEST = (
+    "Prépare un tableau de bord modifiable dans un classeur et trois diapositives à partir du ZIP. "
+    "Dans la présentation, compare ventes et objectifs dans un graphique modifiable. "
+    "Dans les deux fichiers, indique les ventes et l’objectif cumulés, le bénéfice et la marge globale "
+    "en pourcentage à deux décimales. Fais les calculs par formule dans le classeur. Ne suppose aucune devise."
+)
 REPORT = "Les deux fichiers sont prêts à télécharger."
 DECK = call("make_slides", title="Les ventes", total=2, slides=[
     {"title": "Par ville", "bullets": ["Lyon 135", "Paris 700"]}])
@@ -38,6 +44,17 @@ def execute(folder, outputs, request=REQUEST, *, lang="fr", tools=None, confirm=
     "Crée un rapport Word et un classeur, puis un deuxième classeur.",
     "Prépare deux classeurs et un diaporama.", "Write a Word report and don't create a spreadsheet.",
     "Crée un fichier .docx à partir du tableau.xlsx", "Create a Word report and Excel formulas.",
+    SALES_REQUEST + " Finalement, annule les diapositives.",
+    SALES_REQUEST + " Attends mon accord pour les créer.",
+    "Crée un classeur et des slides si possible. Ne suppose aucune devise.",
+    "Prépare un classeur et des slides s’il reste du temps. N’invente aucun chiffre.",
+    "Prépare un classeur et une présentation. Ne suppose aucune devise. Les slides après mon accord.",
+    "Prépare un classeur et une présentation. Ne suppose pas que je veux les deux.",
+    "Create a workbook and slides. Don't assume a currency. Skip the slides.",
+    "Create a workbook and slides. Do not assume a currency or make the deck yet.",
+    "Create a workbook and slides. Never invent numbers. Only if approved.",
+    "Create a workbook and slides once approved. Do not assume a currency.",
+    "Create a workbook and slides. Don’t make the slides after all.",
 ])
 def test_no_guessing_from_sources_quotes_conditions_or_alternatives(text):
     assert not deliveries.requested_formats(text)
@@ -48,9 +65,36 @@ def test_no_guessing_from_sources_quotes_conditions_or_alternatives(text):
     "Crée maintenant le classeur XLSX, puis la présentation PPTX.",
     "Crée un tableau de bord Excel et une présentation.", "Create a workbook and a slide deck.",
     "Prépare un classeur XLSX, puis crée les diapositives.", "Create an Excel workbook and a PowerPoint presentation.",
+    SALES_REQUEST,
+    "Prépare un classeur et une présentation. N’invente pas de chiffres. Indique les sources.",
+    "S’il te plaît, prépare un classeur et une présentation. Ne suppose pas d’unité.",
+    "Create an editable dashboard in a workbook and three slides from the ZIP. Do not assume any currency.",
+    "Prepare a spreadsheet and a presentation. Don't invent missing data.",
+    "Create a workbook and a slide deck. Never assume a year.",
 ])
 def test_formats_in_order(text):
     assert deliveries.requested_formats(text) == ("sheet", "slides")
+
+
+@pytest.mark.parametrize("lang,text,first,missing,claim", [
+    ("fr", SALES_REQUEST, GOOD, DECK, REPORT),
+    ("en", "Create a workbook and slides. Don't assume a currency.", DECK, GOOD, "Both files are ready."),
+])
+def test_data_constraint_preserved_when_recovering_only_missing_file(tmp_path, lang, text, first, missing, claim):
+    run, llm, _ = execute(tmp_path, [first, claim, missing, claim], text, lang=lang)
+    assert len(run.steps) == len(run.files) == 2
+    assert {Path(f).suffix for f in run.files} == {".xlsx", ".pptx"}
+    focus = json.loads(llm.prompts[2])
+    assert focus["tools"] == ["make_slides" if missing == DECK else "make_sheet"]
+    assert any(text in m["content"] for m in focus["messages"] if m["role"] == "user")
+    assert len(llm.prompts) == 4 and run.answer == claim
+
+
+def test_cancellation_after_data_constraint_prevents_recovery(tmp_path):
+    request = "Create a workbook and slides. Don't assume a currency. Cancel the slides."
+    run, llm, _ = execute(tmp_path, [GOOD, "The workbook is ready.", DECK], request, lang="en")
+    assert len(llm.prompts) == 2 and len(run.files) == 1
+    assert run.answer == "The workbook is ready."
 
 
 @pytest.mark.parametrize("draft", [REPORT, "La note est prête."])

@@ -157,12 +157,17 @@ export function runState(w, turn) {
     if (bg.status === "running") return "bg";
     if (bg.status === "stopped") return "bgstopped";
     if (bg.status === "timed_out") return "timeout";
-    return bg.exit ? "error" : "ok";
+    return bg.exit ? "error" : networkDenied(w) ? "networkDenied" : "ok";
   }
   if (w.live) return w.live;
   if (w.timed_out) return "timeout";
   if (w.checked === "syntax") return "syntax";
-  return Number(w.exit_code) !== 0 ? "error" : "ok";
+  return Number(w.exit_code) !== 0 ? "error" : networkDenied(w) ? "networkDenied" : "ok";
+}
+
+// A pipeline can exit zero even when its first command could not reach a host.
+export function networkDenied(w) {
+  return w?.blocked === true || (Array.isArray(w?.egress) && w.egress.some((e) => Number(e?.denied) > 0));
 }
 
 /** The kinds of failure the harness tells apart (birds/harness/pyfix.py Diag.kind): known ones only. */

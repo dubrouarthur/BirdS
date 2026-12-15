@@ -56,6 +56,8 @@ HOSTS: dict[str, tuple[float, float]] = {
     # school holidays (school.py) and the schools' directory (schools.py, kept one day: its own ttl): Opendatasoft
     # Explore v2.1 of the Ministry of Education, keyless (Etalab 2.0); the calendar changes a few times a year at most
     "data.education.gouv.fr": (0.3, 7 * DAY),
+    # SNCF Gares & Connexions. Anonymous quota 10,000/day, no-store responses, no retries.
+    "ressources.data.sncf.com": (9.0, 0.0),
     # tap water (water.py): Hub'Eau, the sanitary checks of the regional health agencies, keyless (Etalab 2.0);
     # new results arrive a few times a month: one day
     "hubeau.eaufrance.fr": (0.3, DAY),

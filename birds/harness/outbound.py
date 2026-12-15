@@ -76,6 +76,7 @@ _SUFFIXES: tuple[tuple[str, str], ...] = (
     ("api.gouv.fr", "opendata"),
     ("insee.fr", "opendata"),
     ("hubeau.eaufrance.fr", "opendata"),
+    ("ressources.data.sncf.com", "opendata"),
     ("georisques.gouv.fr", "opendata"),
     ("data.ademe.fr", "opendata"),
     ("data.economie.gouv.fr", "opendata"),

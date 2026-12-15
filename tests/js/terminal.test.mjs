@@ -521,3 +521,22 @@ test("a command started in the background: its card follows the harness's state,
   assert.match(text(all(renderConsole([card], turn), ".term-bgtag")[0]), /background/);
   state.prefs.lang = "fr";
 });
+
+test("network refusal survives a successful pipeline, preserves the confirmed per-step machine and avoids a blind retry", () => {
+  const card = { ...CARD, step: 4, lang: "sh", code: "curl -s https://example.com | head", stdout: "",
+    packages: true, egress: [{ host: "example.com", denied: 1, down: 0 }] };
+  const display = (runnerKind) => renderTerminal(card, { steps: [
+    { tool: "run_command", status: "done", arguments: { command: card.code }, index: 4, runnerKind }
+  ], ui: { vm: "preparing" } });
+  assert.equal(D.runState(card), "networkDenied");
+  assert.equal(D.runState({ ...card, exit_code: 3 }), "error");
+  assert.equal(D.runState({ ...card, egress: [], blocked: true }), "networkDenied");
+  assert.equal(D.runState({ ...card, egress: [{ denied: 0, down: 250 }] }), "ok");
+  const el = display("private");
+  assert.match(text(all(el, ".term-status")[0]), /Accès réseau refusé/);
+  assert.match(text(all(el, ".term-note")[0]), /sans récupérer les données/);
+  assert.equal(all(el, ".term-rerun").length, 0);
+  assert.equal(text(all(el, ".term-by")[0]), "VM privée");
+  assert.equal(text(all(display("shared"), ".term-by")[0]), "Sandbox partagée");
+  assert.equal(text(all(display(null), ".term-by")[0]), "Bird Runner");
+});

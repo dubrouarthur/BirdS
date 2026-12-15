@@ -5,14 +5,18 @@
 // result (birds/harness/tools/actions.py), never from the model's text. The rules are in terminal-data.js (pure).
 // Built with h() only (text nodes): program output is never read as HTML, escape sequences are removed.
 import { button, copyText, elapsed, h, icon, state } from "./core.js";
-import { bgOf, feed, fixStory, isRunStep, onceEach, runCardOf, runState, sessionRuns, stripAnsi, tailLines } from "./terminal-data.js";
+import { bgOf, feed, fixStory, isRunStep, networkDenied, onceEach, runCardOf, runState, sessionRuns, stripAnsi, tailLines } from "./terminal-data.js";
 
 const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
 
 export const TERMINAL_STRINGS = {
   fr: {
     title: "Console de Bird",
-    by: "ordinateur distant",
+    by: "Bird Runner",
+    private: "VM privée",
+    shared: "Sandbox partagée",
+    networkDenied: "Accès réseau refusé",
+    networkNote: "Une connexion a été refusée. La commande a pu se terminer sans récupérer les données. Les outils de recherche de Bird ont leur propre accès au Web.",
     run: "Commande {n}",
     ok: "Terminé",
     error: "Erreur (code {code})",
@@ -39,7 +43,7 @@ export const TERMINAL_STRINGS = {
     rerun: "Relancer",
     rerunTip: "Demander à Bird de relancer cette commande",
     rerunAsk: "Relance la commande `{line}` et montre-moi la sortie.",
-    note: "Exécuté par Bird Runner, une machine isolée et jetable{net}. Résultat affiché tel quel.",
+    note: "Exécution isolée avec Bird Runner{net}.",
     net: ", sans accès au réseau",
     syntax: "Non lancé : erreur de syntaxe",
     diag: "Erreur repérée ligne {line} : {what}",
@@ -70,7 +74,11 @@ export const TERMINAL_STRINGS = {
   },
   en: {
     title: "Bird's console",
-    by: "remote computer",
+    by: "Bird Runner",
+    private: "Private VM",
+    shared: "Shared sandbox",
+    networkDenied: "Network access denied",
+    networkNote: "A connection was denied. The command may have finished without retrieving the data. Bird’s search tools have separate web access.",
     run: "Command {n}",
     ok: "Done",
     error: "Error (code {code})",
@@ -97,7 +105,7 @@ export const TERMINAL_STRINGS = {
     rerun: "Run again",
     rerunTip: "Ask Bird to run this command again",
     rerunAsk: "Run the command `{line}` again and show me the output.",
-    note: "Run by Bird Runner, an isolated, disposable machine{net}. Result shown as is.",
+    note: "Isolated execution with Bird Runner{net}.",
     net: ", with no network access",
     syntax: "Not run: syntax error",
     diag: "Error found on line {line}: {what}",
@@ -173,8 +181,8 @@ function egressNode(w) {
       { class: "term-files" },
       rows.map((e) =>
         h("li", {
-          class: e.denied && !e.down ? "term-denied" : null,
-          text: e.denied && !e.down ? `${e.host} · ${tt("denied")}` : `${e.host} · ${size(Number(e.down) || 0)}`,
+          class: Number(e.denied) > 0 ? "term-denied" : null,
+          text: [e.host, (e.down || !e.denied) && size(Number(e.down) || 0), Number(e.denied) > 0 && tt("denied")].filter(Boolean).join(" · "),
         }),
       ),
       w.blocked ? h("li", { class: "term-denied", text: tt("blocked") }) : null,
@@ -429,7 +437,7 @@ function runNode({ card, cmd, step, folded }, n, many, turn) {
           w.cut && (out || err) ? h("p", { class: "term-cut", text: tt("cut") }) : null,
           out
             ? longText(out, "term-out", "samp", { keep: OUT_TAIL, end: true, more: "allOut", slack: 4 })
-            : st === "ok" || st === "error"
+            : st === "ok" || st === "error" || st === "networkDenied"
               ? h("p", { class: "term-none", text: tt("none") })
               : null,
           err ? h("pre", { class: "term-pre term-err", tabindex: "0", "aria-label": tt("err") }, h("samp", { text: err })) : null,
@@ -447,7 +455,7 @@ function runNode({ card, cmd, step, folded }, n, many, turn) {
         : null,
       // « Relancer »: a message to Bird, which decides to run it again (never a run from the page itself); a shell
       // command only, short enough to be said in one message (a program's code is not resent)
-      rerunText(cmd, line, live || !!bg)
+      !networkDenied(card) && rerunText(cmd, line, live || !!bg)
         ? button("btn-quiet btn-small term-rerun", "retry", tt("rerun"), () =>
             document.dispatchEvent(new CustomEvent("bird:ask", { detail: rerunText(cmd, line, live || !!bg) })), {
             "data-act": "term-rerun",
@@ -474,6 +482,8 @@ export function renderConsole(cards, turn) {
   const runs = sessionRuns(turn, cards);
   if (!runs.length) return null;
   const id = `term-${Math.random().toString(36).slice(2, 8)}`;
+  const kind = runs[0].step?.runnerKind;
+  const by = ["private", "shared"].includes(kind) && runs.every((r) => r.step?.runnerKind === kind) ? kind : "by";
   const busy = runs.some((r) => r.card.live === "running" || bgOf(r.card, turn)?.status === "running");
   return h(
     "section",
@@ -486,7 +496,7 @@ export function renderConsole(cards, turn) {
         { class: "term-bar" },
         icon("terminal"),
         h("h3", { class: "term-title", id, text: tt("title") }),
-        h("span", { class: "term-by", text: tt("by") }),
+        h("span", { class: "term-by", text: tt(by) }),
       ),
       h("ol", { class: "term-runs" }, runs.map((r, i) => runNode(r, i + 1, runs.length > 1, turn))),
     ),
@@ -494,7 +504,7 @@ export function renderConsole(cards, turn) {
       class: "widget-source term-note",
       text: tt("note", {
         net: runs.some((r) => r.card.packages) ? tt("netPackages") : runs.some((r) => r.card.isolated) ? tt("net") : "",
-      }),
+      }) + (runs.some((r) => networkDenied(r.card)) ? " " + tt("networkNote") : ""),
     }),
   );
 }

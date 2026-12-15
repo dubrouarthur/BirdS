@@ -38,8 +38,11 @@ async function test(browser) {
       return new Response(new ReadableStream({
         start(c) {
           window.finish = () => {
-            const files = init.body.includes("Cobalt limite")
-              ? [{name:"archive.pdf",mime:"application/pdf",size:300003,data:"YWJj".repeat(100001)}] : [];
+            const pdf = lang => ({ name: "brochure-" + lang + ".pdf", mime: "application/pdf", size: 765000,
+              data: "JVBERi0x" + btoa(lang + "!").repeat(254998) });
+            const files = init.body.includes("Cobalt limite") ? [pdf("xx")] :
+              init.body.includes("Cobalt duo") ? [pdf("fr"), pdf("es")] :
+              init.body.includes("Cobalt anglais") ? [pdf("en")] : [];
             for (const event of [{ type: "answer", content: "Fichier Cobalt", files }, { type: "final" }, { type: "done" }])
               c.enqueue(new TextEncoder().encode("data: " + JSON.stringify(event) + "\n\n"));
             c.close();
@@ -134,6 +137,26 @@ async function test(browser) {
   assert.deepEqual(resumed, ["resume-cobalt", "resume-lost", "resume-lost"]);
   const c = await tab();
   await row(c, "Dossier Cobalt").click();
+  // Only the two latest 765 kB files fit once base64 and the messages are counted.
+  const cards = c.locator("#conversation .file-card");
+  await send(c, "Cobalt anglais");
+  await c.evaluate(() => window.finish());
+  await cards.locator(".card-dl").waitFor();
+  await c.locator("#history-settings").filter({hasText:"Historique enregistré"}).waitFor();
+  assert.equal(await cards.locator("[data-local-only]").count(), 0);
+  await send(c, "Cobalt duo");
+  await c.evaluate(() => window.finish());
+  await cards.nth(2).locator(".card-dl").waitFor();
+  await cards.first().locator("[data-local-only]").waitFor();
+  assert.match(await cards.first().innerText(), /brochure-en.pdf/);
+  assert.equal(await cards.locator("[data-local-only]").count(), 1);
+  assert.equal(await cards.locator(".card-dl:enabled").count(), 3);
+  await shot(c.locator("#conversation"), "history-pdf-fr");
+  await c.reload();
+  await cards.nth(1).locator(".card-dl").waitFor();
+  assert.deepEqual(await cards.locator(".card-name").allTextContents(), ["brochure-fr.pdf", "brochure-es.pdf"]);
+  assert.equal(await cards.locator("[data-local-only]").count(), 0);
+  assert.equal(await cards.locator(".card-dl:enabled").count(), 2);
   await c.fill("#composer-input", "Cobalt brouillon");
   for (const page of [b, c]) {
     const p = await page.evaluate(async () => {
@@ -150,7 +173,7 @@ async function test(browser) {
   await b.evaluate(() => window.finish());
   await b.locator("#history-settings").filter({hasText: "Cet onglet uniquement"}).waitFor();
   await b.locator(".toast").filter({hasText:"ne sont pas enregistrées"}).waitFor();
-  await b.locator(".file-card [data-local-only]").filter({hasText:"300 ko"}).waitFor();
+  await b.locator(".file-card [data-local-only]").filter({hasText:"pas enregistré dans l’historique"}).waitFor();
   assert.ok(await b.locator(".file-card .card-dl").isEnabled());
   assert.equal(docs.size, 2);
   await row(b, "Dossier Cobalt").click();

@@ -46,6 +46,52 @@ _WORD_OTHER = re.compile(
 )
 
 
+_PDF_LANGS = {**_LANGS, "allemand": "German", "german": "German", "chinois": "Chinese",
+              "chinese": "Chinese", "chinois simplifie": "Chinese", "simplified chinese": "Chinese"}
+_CODES = {"French": "FR", "English": "EN", "German": "DE", "Chinese": "ZH"}
+_PDF_NAMES = {"French": "français", "English": "anglais", "German": "allemand", "Chinese": "chinois simplifié"}
+_PDF_LANG = "(?:" + "|".join(sorted(_PDF_LANGS, key=len, reverse=True)) + ")"
+_PDF_PAIR = re.compile(
+    rf"(?P<action>(?:tradui[st]|traduisez|traduire|traduction|translate)(?:[- ](?:le|la|it))?"
+    rf"(?: (?:le|ce|mon|this|the) (?:pdf|document|fichier|file))? )?"
+    rf"(?:et |and |aussi |also )?(?:en|vers|into|in|to) (?:l')?(?P<a>{_PDF_LANG})"
+    rf"(?:(?: et | and |, | & )(?:en |in |into |to )?(?:l')?(?P<b>{_PDF_LANG}))?"
+    r"(?: aussi| as well| please| svp| s'il te plait| stp)?[.!?]*"
+)
+
+
+def _pdf_intent(words):
+    text = unicodedata.normalize("NFKD", words.lower().replace("’", "'"))
+    return _PDF_PAIR.fullmatch(" ".join("".join(c for c in text if not unicodedata.combining(c)).split()))
+
+
+def _pdf_request(words, new, old, made, history):
+    """Allow a terse follow-up only after a translation, with one unambiguous original."""
+    match = _pdf_intent(words)
+    if not match:
+        return None
+    if not match["action"]:
+        last = next((str(m.get("content") or "") for m in reversed(history) if m.get("role") == "user"), "")
+        prior = _pdf_intent(last)
+        if new or not (target(last, ".pdf") or prior and prior["action"]):
+            return None
+    if len(new or old) != 1:
+        return None
+    source = (new or old)[0]
+    if Path(source).suffix.lower() != ".pdf":
+        return None
+    if not new and made:
+        from .backends import sanitize_filename
+
+        # Do not translate a translation, or pick an original among unrelated documents.
+        stem = sanitize_filename(Path(source).stem)[:82]
+        if any(not re.fullmatch(re.escape(stem) + r"-(?:FR|EN|DE|ZH)(?:-unsigned|-non-signe)?\.pdf",
+                               m["name"], re.I) for m in made):
+            return None
+    langs = tuple(dict.fromkeys(_PDF_LANGS[k] for k in (match["a"], match["b"]) if k))
+    return source, (langs[0] if len(langs) == 1 else langs)
+
+
 def target(words, ext):
     """Only take explicit whole-file requests with one clear target. Leave other tasks to the normal agent."""
     text = " ".join(unicodedata.normalize("NFKD", words.lower()).encode("ascii", "ignore").decode().split())
@@ -63,6 +109,11 @@ def target(words, ext):
         )
         if _WORD_OTHER.search(text):
             return None
+    if ext == ".pdf" and re.search(r"\b(?:german|allemand|chinese|chinois)\b", text):
+        match = _pdf_intent(words)
+        if match and match["action"] and not match["b"]:
+            return _PDF_LANGS[match["a"]]
+        return None  # never silently drop another language
     targets = {_LANGS[m] for m in _TARGET.findall(text)}
     targets.update(_LANGS[m] for m in re.findall(
         r"\b(?:make|prepare|create|give me|provide) (?:an? |the )?(french|english) version\b", text
@@ -155,6 +206,11 @@ def _check_passage(source, value, language, seen):
         raise CopiedPassage
     # In a mixed-language document most unchanged text is legitimate. Only flag
     # unambiguous French/English prose, not headings, short fragments or quotations.
+    if (language == "Chinese" and sum(word.islower() for word in words) >= 8
+            and not re.search(r"[\u3400-\u9fff]", value)):
+        raise CopiedPassage
+    if copied and language in {"German", "Chinese"} and len(words) >= 8:
+        raise CopiedPassage
     if copied and source.endswith((".", "!", "?")) and sum(word.islower() for word in words) >= 8:
         if facts.wrong_language(source, "fr" if language == "French" else "en"):
             raise CopiedPassage
@@ -559,6 +615,10 @@ def _translated_value(source, value, language, seen, *, pdf, recompose):
     if pdf and isinstance(value, str):
         # French punctuation often introduces no-break spaces unavailable in a PDF subset font.
         value = value.replace("\u202f", " ").replace("\xa0", " ")
+        if language == "German":
+            # Avoid an orphaned "Mio. €" when the amount checker restores a compact French unit.
+            value = re.sub(r"(?<=\d) *Mio\. *(?:€|EUR\b)", "M€", value)
+            value = re.sub(r"(?<=\d) *Mrd\. *(?:€|EUR\b)", "Md€", value)
     if (
         not isinstance(value, str)
         or not value.strip()
@@ -574,7 +634,8 @@ def _translated_value(source, value, language, seen, *, pdf, recompose):
                 or _GREEK_REFERENCE.findall(source) != _GREEK_REFERENCE.findall(value)):
             raise Incomplete
         prose = _PROTECTED.sub("", value)
-        if (_GREEK_WORD.search(prose) or facts.wrong_language(prose, "fr" if language == "French" else "en")
+        if (_GREEK_WORD.search(prose)
+                or (language in {"English", "French"} and facts.wrong_language(prose, "fr" if language == "French" else "en"))
                 or (_GREEK_WORD.search(_PROTECTED.sub("", source)) and not re.search("[A-Za-zÀ-ÖØ-öø-ÿ]", prose))):
             raise CopiedPassage
     value = _preserve_rates(source, value, language)
@@ -653,7 +714,9 @@ def _layout_translate(agent, ctx, run, groups, language, generate, deadline):
                 if not retry and len(groups) > 1:
                     completed += len(jobs)
                     title = "Traduction du PDF" if run.lang == "fr" else "Translating PDF"
-                    ctx.emit({"type": "step", "index": 0, "status": "running", "tool": "edit_office_file",
+                    if run.steps:
+                        title = run.steps[-1].result
+                    ctx.emit({"type": "step", "index": max(0, len(run.steps) - 1), "status": "running", "tool": "edit_office_file",
                               "summary": f"{title} · {completed}/{len(groups)}", "arguments": {}, "preview": ""})
     return changes
 
@@ -678,6 +741,11 @@ def _translate(agent, ctx, run, mapping, language, *, pdf=False, recompose=False
         "Keep phrasing natural and concise, "
         "do not summarize. Return only the translated JSON object."
     )
+    if language in {"German", "Chinese"}:
+        system += (" Keep compact amounts and units exactly as given (e.g. 50M€, 25M€). Keep every URL "
+                   "verbatim and separate URLs from surrounding prose with spaces. Do not spell out digits.")
+        if language == "Chinese":
+            system += " Use Simplified Chinese, with standard Chinese punctuation."
     if recompose:
         system += (
             " Translate headings and running headers too. Retain all digit groups in order, dates, Greek "
@@ -736,7 +804,9 @@ def _translate(agent, ctx, run, mapping, language, *, pdf=False, recompose=False
     return changes
 
 
-def plan(agent, words, new, old, made):
+def plan(agent, words, new, old, made, history=()):
+    if choice := _pdf_request(words, new, old, made, history):
+        return choice if {"read_file", "make_document"} <= agent._allowed() else None
     rel = _source(new, old, made, words)
     if not rel:
         return None
@@ -835,6 +905,44 @@ def _recompose_translated(data, mapping, changes):
 
 
 def attempt(agent, ctx, lang, plan):
+    from birds.harness.llm import EndpointError
+
+    rel, targets = plan
+    targets = targets if isinstance(targets, tuple) else (targets,)
+    run = Run(lang=lang, stop_reason="answer", report={"engine_mode": "work-docs"})
+    run.harness_answer = True
+    reports = []
+    for language in targets:
+        ctx.check()
+        try:
+            _attempt_one(agent, ctx, lang, (rel, language), run, len(targets) > 1)
+        except EndpointError:
+            if not run.files:
+                raise
+            run.report["tokens_exact"] = False
+            run.answer = ("Connexion interrompue, cette copie n’a pas été produite." if lang == "fr"
+                          else "Connection interrupted. This copy was not produced.")
+            step = run.steps[-1]
+            step.error = "connection"
+            ctx.emit({"type": "step", "tool": step.tool, "index": step.generation, "status": "error",
+                      "summary": step.result, "arguments": {}, "preview": ""})
+        if len(targets) > 1:
+            label = _PDF_NAMES[language].capitalize() if lang == "fr" else language
+            reports.append((label, run.answer))
+    if reports:
+        if (len(run.files) == 2 and reports[0][1] == reports[1][1]
+                and reports[0][1].startswith(("J’ai traduit le texte et recomposé", "I translated the text and rebuilt"))):
+            run.answer = (("J’ai traduit le texte et recomposé deux copies du PDF en "
+                           + " et en ".join(_PDF_NAMES[t] for t in targets) + ".")
+                          if lang == "fr" else
+                          "I translated and rebuilt two PDF copies in " + " and ".join(targets) + ".")
+            run.answer += reports[0][1].partition(".")[2]
+        else:
+            run.answer = "\n\n".join(f"**{label}** — {message}" for label, message in reports)
+    return run
+
+
+def _attempt_one(agent, ctx, lang, plan, run, multi):
     from .backends import sanitize_filename
 
     rel, language = plan
@@ -847,14 +955,15 @@ def attempt(agent, ctx, lang, plan):
         from birds.canvas import pdf_text as native
 
     fr = lang == "fr"
-    run = Run(lang=lang, stop_reason="answer", report={"engine_mode": "work-docs"})
-    run.harness_answer = True
+    index = len(run.steps)
     label = "Traduction du fichier" if fr else "File translation"
+    if multi or language not in {"English", "French"}:
+        label += " · " + (_PDF_NAMES[language] if fr else language)
     start = time.monotonic()
-    event = {"type": "step", "tool": "edit_office_file", "index": 0, "arguments": {}, "summary": label, "preview": ""}
+    event = {"type": "step", "tool": "edit_office_file", "index": index, "arguments": {}, "summary": label, "preview": ""}
     ctx.check()
     ctx.emit(dict(event, status="running"))
-    step = Step(0, event["tool"], {}, result=label)
+    step = Step(index, event["tool"], {}, result=label)
     run.steps.append(step)
     workspace = agent.cfg.workspace
     preserved = {}
@@ -909,14 +1018,14 @@ def attempt(agent, ctx, lang, plan):
         if len(translated) > ctx.max_inline_file_bytes:
             raise OverflowError
         ctx.check()
-        code = "FR" if language == "French" else "EN"
+        code = _CODES[language]
         suffix = ("-non-signe" if code == "FR" else "-unsigned") if pdf_plan is not None and not recomposed else ""
         name = f"{sanitize_filename(Path(rel).stem)[:82]}-{code}{suffix}{ext}"
         dest = safe_path(workspace, f"{OUT_DIR}/{name}")
         dest.parent.mkdir(parents=True, exist_ok=True)
         with dest.open("xb") as file:
             file.write(translated)
-        run.files = [f"{OUT_DIR}/{name}"]
+        run.files.append(f"{OUT_DIR}/{name}")
         step.info = {"office": {"file": name}}
         run.answer = (
             "J’ai traduit le texte modifiable dans une copie du fichier. Les images et la position des éléments sont conservées."

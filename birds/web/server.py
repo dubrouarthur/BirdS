@@ -3018,9 +3018,21 @@ def create_app(
             thread = threading.Thread(target=worker, name="bird-chat", daemon=True)
             thread.start()
             charged_a, failed, answered, started, refunded = q_a, False, False, False, False
+            checkpoint = None
             # « Lien de partage »: each answer and its receipt signed for the words this page sent (share.py)
             sig_ring = getattr(getattr(app.state, "share", None), "ring", None)
             asked = next((m.content for m in reversed(body.messages) if m.role == "user"), "")
+
+            def handed_off() -> bool:
+                # Only check the signature on overrun. A manual checkpoint can precede more work.
+                if checkpoint is None or failed or answered:
+                    return False
+                expected, token = checkpoint
+                try:
+                    state = tokens.verify(token, s.signing_secret)
+                except tokens.TokenError:
+                    return False
+                return state.get("k") == expected and state.get("conv") == conv and state.get("bind") == binding
 
             def refund() -> tuple[int, int] | None:
                 """What this turn gives back: a turn that failed on the server costs nothing; a mission is counted
@@ -3043,11 +3055,15 @@ def create_app(
                         cancel.set()  # nobody has read this turn for a while (the page is gone): it stops here
                     remaining = cutoff - time.monotonic()
                     if remaining <= 0:
-                        # the worker is stuck past its budget (a call that ignores it): end the stream now, the
-                        # refund below applies as for any failed turn (audit P2)
+                        print(json.dumps({"event": "chat_overrun", "seconds": s.max_seconds}), flush=True)
+                        if handed_off():
+                            # The next slice is free. Keep this debit and retire the incoming
+                            # claim before cancelling the worker that stalled during cleanup.
+                            release(True)
+                            cancel.set()
+                            break
                         failed = True
                         cancel.set()
-                        print(json.dumps({"event": "chat_overrun", "seconds": s.max_seconds}), flush=True)
                         yield _sse({"type": "error", "code": "timeout", "message": CHAT_TIMEOUT[reply_lang()]})
                         break
                     try:
@@ -3078,6 +3094,12 @@ def create_app(
                         event = apply_carbon(event, s.grid_intensity)
                     yield _sse(share_mod.signed_event(sig_ring, event, asked))
                     failed, answered = failed or kind == "error", answered or kind == "answer"
+                    if kind == "work_continue":
+                        checkpoint = ("work", event.get("token"))
+                    elif kind == "agent_slice":
+                        checkpoint = ("crew_slice", event.get("token")) if event.get("auto") is True else None
+                    elif kind in ("agent_done", "confirm"):
+                        checkpoint = None
                     if kind == "agent_start" and not started and qp is not None and not charged_a and not q_next:
                         if member is not None:
                             charged_a = int(auto_state is not None)

@@ -4553,7 +4553,8 @@ class HarnessBackend:
                         and (new_names or old_names or request.made)
                         and self.model_key in ("bird-35b-fast", "bird-35b", "bird-35b-factory")
                         and agentfirst.enabled(cfg)):
-                    translation = translate_turn.plan(agent, words, new_names, old_names, request.made)
+                    translation = translate_turn.plan(agent, words, new_names, old_names, request.made,
+                                                      request.messages[:-1])
                 scan_pages: list[dict] = []
                 scan_usage = self._read_scanned_pdfs(
                     # a job on the file itself (« convertis ce PDF en JPG », a scan most of the time) reads nothing

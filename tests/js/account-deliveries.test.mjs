@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { accountCopy, accountFile, eligible, MAX_CONV_BYTES, KEEP_FILE_B64 } from "../../birds/web/static/sync-data.js";
+import { accountCopy, accountFile, deliveryKey, eligible, slimForSync, MAX_CONV_BYTES, KEEP_FILE_B64 } from "../../birds/web/static/sync-data.js";
 
 const chat = files => ({
   id: "c1", title: "Budget à réviser",
@@ -63,6 +63,7 @@ test("account: never recover local bytes by name, upload a user's binaries or ex
   input.attachments = [{ name: deck.name, encoding: "base64", content: deck.data }];
   const packed = accountCopy(input);
   assert.deepEqual(files(packed.conv), []);
+  assert.deepEqual(packed.omitted, [deliveryKey(input.turns[1], 1)]);
   assert.deepEqual(packed.conv.attachments, []);
   for (const flags of [{ shared: true }, { hidden: true }, { role: "user" }, { mode: "local" }, { mode: "user" }]) {
     const conv = chat([deck]);
@@ -90,4 +91,31 @@ test("account: reopen the latest slide revision when not all three versions fit"
   assert.deepEqual(files(reopened), [last, sheet]);
   assert.deepEqual(files(accountCopy(reopened).conv), [last, sheet]);
   assert.deepEqual(files(input), [last, previous, sheet, full]);
+});
+
+test("account: save generated PDFs, never the source PDF, and report only the displaced file", () => {
+  const pdf = lang => ({ name: "brochure-" + lang + ".pdf", mime: "application/pdf", size: 765000,
+    data: "JVBERi0x" + Buffer.from(lang + "!").toString("base64").repeat(254998) });
+  const [en, fr, es] = ["en", "fr", "es"].map(pdf);
+  const input = chat([{ ...en, localRevision: "tab-only" }]);
+  input.attachments = [{ name: en.name, encoding: "base64", content: pdf("xx").data }];
+  const first = accountCopy(input);
+  assert.deepEqual(files(first.conv), [en]);
+  assert.deepEqual(first.conv.attachments, []);
+  assert.equal(files(slimForSync(input))[0].data, null);
+  const second = { role: "assistant", id: "b", files: [fr, es] };
+  input.turns.push({ role: "user", id: "u2", content: "Encore deux." }, second);
+  const packed = accountCopy(input);
+  assert.ok(packed.partial && size(packed.conv) <= MAX_CONV_BYTES);
+  assert.deepEqual(packed.omitted, [deliveryKey(input.turns[1], 0)]);
+  assert.deepEqual(files(packed.conv), []);
+  assert.deepEqual(packed.conv.turns.at(-1).files, [fr, es]);
+  assert.deepEqual(accountCopy(JSON.parse(JSON.stringify(packed.conv))).conv, packed.conv);
+  assert.deepEqual(packed.smaller().turns.at(-1).files, []);
+  assert.equal(files(input)[0].data, en.data);
+  for (const flags of [{ shared: true }, { hidden: true }, { role: "user" }, { mode: "local" }, { mode: "user" }])
+    assert.equal(accountFile({ ...second, ...flags }, fr), false);
+  assert.equal(accountFile(second, { ...fr, name: "../brochure.pdf" }), false);
+  assert.equal(accountFile(second, { ...fr, name: "brochure.PDF" }), true);
+  assert.equal(accountFile(second, { ...fr, data: "A".repeat(MAX_CONV_BYTES + 4) }), false);
 });

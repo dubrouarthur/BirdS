@@ -12,7 +12,7 @@ from birds.harness.agent import Hooks
 from birds.harness.llm import EndpointError
 from birds.web import canvas_work
 from tests.test_work_loop import SECRET, call, fake_runner, loop_for, project  # noqa: F401
-from tests.test_work_new_project import Ctx, Req, agent_for, plan, store  # noqa: F401
+from tests.test_work_new_project import Ctx, Req, agent_for, checked, plan, script_checks, store  # noqa: F401
 
 APPEND = call("project_write", path="calc.py", content="# unique\n", append=True, message="Ajout")
 COMMAND = call("project_run", command="python -c 'print(42)'")
@@ -120,6 +120,155 @@ def test_reopen_after_transient_store_failure_does_not_recreate_project(store, t
     assert original(token).ref() == old_head and result.report["work"]["writes"] == 1
 
 
+@pytest.mark.parametrize("failure", ["transport", "replaced", "unavailable"])
+def test_cold_worker_reloads_the_published_revision_before_resuming(tmp_path, monkeypatch, failure, caplog, capsys):
+    import httpx
+
+    from birds.web import codegit_web
+    from tests.test_codegit_store import ALICE, FakeSupabase, commit, instance
+
+    monkeypatch.setenv("BIRD_WORK_BG", "0")
+    fake = FakeSupabase()
+    warm, cold = instance(fake, tmp_path, "first"), instance(fake, tmp_path, "next")
+    monkeypatch.setattr(codegit_web, "STORE", warm)
+    ctx, req = Ctx(), Req()
+    ctx.secret = SECRET
+    ctx.code_owner = req.code_owner = lambda: "user:" + ALICE
+    agent = agent_for(tmp_path, [STYLE, "Terminé."])
+    agent.cfg.runner_url = agent.cfg.runner_token = None
+    attempts = disconnect(agent.llm)
+    first = canvas_work.run_new(agent, plan(), req, ctx, user_sent="Un style", words="Un style",
+                                system=None, history=[], lang="fr")
+    assert first.stop_reason == "continue" and not first.state["extra"].get("snap")
+    token = first.state["extra"]["token"]
+    get = cold.remote.get
+    reads = []
+
+    def download(path):
+        reads.append(path)
+        if failure == "unavailable" or (failure == "transport" and len(reads) == 1):
+            raise httpx.ReadTimeout("PRIVATE")
+        if failure == "replaced" and len(reads) == 1:
+            # The old object disappears between the row lookup and the bucket GET.
+            commit(warm, token, {"note.txt": b"Personne"}, "Ajoute une note")
+        return get(path)
+
+    monkeypatch.setattr(cold.remote, "get", download)
+    monkeypatch.setattr(codegit_web, "STORE", cold)
+    result = canvas_work.resume_work(agent, json.loads(json.dumps(first.state)), True, ctx)
+    assert len(reads) == 2 and fake.calls.count("create") == 1
+    assert len(fake.rows) == len(fake.objects) == 1
+    log = capsys.readouterr().out + caplog.text
+    assert token not in log and "PRIVATE" not in log and ALICE not in log
+    if failure == "unavailable":
+        assert result.answer == canvas_work.LOST["fr"] and len(attempts) == 2
+        assert '"path": "resume", "stage": "reopen", "reason": "store_error"' in log
+        return
+    assert len(attempts) == 3 and result.report["work"]["writes"] == 1
+    assert (reads[0] != reads[1]) == (failure == "replaced")
+    assert cold.open(token).ref() == warm.open(token).ref()
+    if failure == "replaced":
+        assert cold.open(token).files_at()["note.txt"] == b"Personne"
+
+
+def test_published_project_survives_compaction_and_a_spent_segment(tmp_path, monkeypatch):
+    import time
+
+    from birds.web import backends, codegit_web, tokens
+    from tests.test_codegit_store import ALICE, FakeSupabase, instance
+
+    monkeypatch.setenv("BIRD_WORK_BG", "0")
+    monkeypatch.setattr(work, "FULL_AT", 0.01)  # pressure the context before the segment runs out of time
+    fake = FakeSupabase()
+    warm, cold = instance(fake, tmp_path, "first"), instance(fake, tmp_path, "next")
+    monkeypatch.setattr(codegit_web, "STORE", warm)
+    owner = "user:" + ALICE
+    token, repo = warm.new("Tableau", {"kind": "bird"}, owner=owner)
+    now = [time.monotonic()]
+    writes = [call("project_write", path=f"style{i}.css", content=f"body {{ padding: {i}px }}", message=f"Style {i}")
+              for i in range(9)]
+    loop, messages, llm = loop_for(warm, token, writes + ["Terminé."], tmp_path, clock=lambda: now[0],
+                                    cfg_kw={"context_tokens": 32000})
+    loop.extra.update(new=True, attached=False, base=None, words="Un style", aid="a0123456789ab")
+    loop.agent.cfg.runner_url = loop.agent.cfg.runner_token = None
+    loop.policy.segment_s = 230
+    generate = llm.generate
+
+    def slow(prompt, *args, **kw):
+        if "Le contexte est presque plein" in prompt:
+            return {"text": "Résumé de passation. Conserve les fichiers déjà écrits et termine les modules de style restants."}
+        now[0] += 209 / 9
+        return generate(prompt, *args, **kw)
+
+    llm.generate = slow
+    ctx = Ctx()
+    ctx.secret, ctx.code_owner = SECRET, lambda: owner
+    first = backends._canvas_with_plan(ctx, lambda: canvas_work._run_loop(loop, ctx, "fr", messages), "fr", offset=0)
+    assert first.stop_reason == "continue"
+    signed = tokens.sign({"k": "work", "state": first.state}, SECRET, 120)
+    state = backends._resume_state(tokens.verify(signed, SECRET)["state"], tmp_path)
+    assert state["mem"]["compact"]["n"] and state["extra"]["token"] == token
+    assert len(state["project"]["made"]) == 9 and state["project"]["made"][-1] == repo.ref()
+    assert state["policy"]["spent_s"] == pytest.approx(209)
+    monkeypatch.setattr(codegit_web, "STORE", cold)
+    progress = state.pop("canvas_progress")
+    result = backends._canvas_with_plan(ctx, lambda: canvas_work.resume_work(loop.agent, state, True, ctx), "fr", **progress)
+    assert result.report["work"]["writes"] == 9 and cold.open(token).ref() == repo.ref()
+    assert fake.calls.count("create") == 1 and fake.calls.count("commit") == 9
+
+
+@pytest.mark.parametrize("switch", [False, True])
+def test_temporary_chat_rechecks_the_current_account_on_a_cold_worker(tmp_path, monkeypatch, switch):
+    from fastapi.testclient import TestClient
+
+    from birds.web import codegit_web
+    from tests.test_account_plan_quota import DAY, Plans
+    from tests.test_accounts import EMAIL, Model, make, sign_in
+    from tests.test_codegit_store import FakeSupabase, instance
+    from tests.test_quota_api import chat, events
+
+    monkeypatch.setenv("BIRD_WORK_BG", "0")
+    app, accounts = make(Plans())
+    fake = FakeSupabase()
+    warm, cold = instance(fake, tmp_path, "first"), instance(fake, tmp_path, "next")
+    monkeypatch.setattr(codegit_web, "STORE", warm)
+    agent = agent_for(tmp_path, [STYLE, "Terminé."])
+    agent.cfg.runner_url = agent.cfg.runner_token = None
+    attempts = disconnect(agent.llm)
+    owners = []
+
+    def run(self, request, ctx):
+        owners.append((request.code_owner(), ctx.code_owner()))
+        if request.resume:
+            result = canvas_work.resume_work(agent, request.resume["state"], request.decision, ctx)
+            ctx.emit({"type": "answer", "content": result.answer})
+        else:
+            first = canvas_work.run_new(agent, plan(), request, ctx, user_sent="Un style", words="Un style",
+                                        system=None, history=[], lang="fr")
+            token = ctx.sign({"k": "work", "tool": "", "arguments": {}, "state": first.state})
+            ctx.emit({"type": "work_continue", "token": token})
+
+    monkeypatch.setattr(Model, "run", run)
+    with TestClient(app) as client:
+        sign_in(client)
+        uid = accounts.user_id(EMAIL)
+        fake.users.add(uid)
+        first = events(chat(client, "Un style", temporary=True))
+        token = next(e["token"] for e in first if e["type"] == "work_continue")
+        monkeypatch.setattr(codegit_web, "STORE", cold)
+        email = "other@example.org" if switch else EMAIL
+        if switch:
+            sign_in(client, email)
+        resumed = events(chat(client, "Un style", temporary=True, approved=[token]))
+        answer = next(e["content"] for e in resumed if e["type"] == "answer")
+        assert owners == [("user:" + user,) * 2 for user in (uid, accounts.user_id(email))]
+        assert (answer == canvas_work.LOST["fr"]) is switch
+        assert len(attempts) == (2 if switch else 3)
+        assert len(fake.rows) == 1 and fake.calls.count("commit") == 1
+        assert accounts.usage[uid, DAY] == [1, 0]
+        assert chat(client, "Un style", temporary=True, approved=[token]).status_code == 409
+
+
 def test_new_project_resumes_on_another_instance_before_first_commit(tmp_path, monkeypatch):
     from birds.web import codegit_web
     from tests.test_codegit_store import ALICE, BOB, FakeSupabase, instance
@@ -189,6 +338,115 @@ def test_uncertain_paid_call_is_not_resent_across_segments(project, tmp_path):  
     assert result.answer and "provider failure" not in result.answer
     assert result.report["work"]["model_disconnects"] == 1
     assert repo.files_at()["calc.py"].count(b"# unique") == 1
+
+
+PAGE = ('<!doctype html><html><head><link rel="stylesheet" href="style.css"></head>\n'
+        '<body><main id="board"><h1>Tableau</h1><ol>\n'
+        + "".join(f"<li>Opération {n}</li>\n" for n in range(1, 95))
+        + '</ol></main><script src="app.js"></script></body></html>')
+ENTRY = call("project_write", path="index.html", content=PAGE, message="Structure")
+SCRIPT = call("project_write", path="app.js", content='document.querySelector("main").textContent = "Prêt";',
+              message="Interaction")
+
+
+def interrupted_site(tmp_path, monkeypatch, texts, failure, *, at=(2,), fragment=""):
+    monkeypatch.setenv("BIRD_WORK_BG", "0")
+    ctx, req = Ctx(), Req()
+    ctx.secret, ctx.code_owner = SECRET, req.code_owner
+    agent = agent_for(tmp_path, texts)
+    agent.llm.RETRIES = 0
+    if fragment:
+        agent.hooks.on_token = lambda _: None
+    generate = agent.llm.generate
+    prompts = []
+
+    def interrupted(prompt, *args, **kwargs):
+        prompts.append(str(prompt))
+        if len(prompts) in at:
+            if fragment:
+                kwargs["on_token"](fragment)
+            raise failure
+        return generate(prompt, *args, **kwargs)
+
+    agent.llm.generate = interrupted
+    run = canvas_work.run_new(agent, plan(), req, ctx, user_sent="Un tableau interactif", words="Un tableau interactif",
+                              system=None, history=[], lang="fr")
+    return run, agent, ctx, prompts
+
+
+def test_paid_site_resumes_from_a_local_inventory_and_only_writes_missing_assets(store, tmp_path, monkeypatch):  # noqa: F811
+    seen = script_checks(monkeypatch, [checked()])
+    texts = [ENTRY, ENTRY.replace("Tableau", "Brouillon") + "\n" + STYLE, SCRIPT + "\n" + COMMAND,
+             call("check_page"), "Page prête."]
+    first, agent, ctx, prompts = interrupted_site(tmp_path, monkeypatch, texts, EndpointError("unreachable", "PRIVATE"))
+    assert first.stop_reason == "continue" and len(prompts) == 2
+    state = json.loads(json.dumps(first.state))
+    repo = store.open(state["extra"]["token"])
+    html = repo.files_at()["index.html"]
+    assert len(html.splitlines()) == 97 and len(repo.log()) == 1
+    assert state["project"]["web_missing"] == ["style.css", "app.js"]
+    assert "PRIVATE" not in str(state) and len(state["usage"]) == 1
+    final = canvas_work.resume_work(agent, state, True, ctx)
+    assert final.stop_reason == "answer"
+    assert [s.tool for s in final.steps] == ["project_write", "project_files", "project_write", "project_write", "check_page"]
+    assert prompts[2] != prompts[1] and "style.css" in prompts[2] and "app.js" in prompts[2]
+    assert repo.files_at()["index.html"] == html and set(repo.files_at()) == {"index.html", "style.css", "app.js"}
+    assert len(repo.log()) == 3 and len(seen) == 1 and "Page vérifiée" in final.answer
+    assert final.report["work"]["writes"] == 3 and final.report["work"]["model_disconnects"] == 1
+    assert len(final.usage) == len(prompts) - 1 == 5
+
+
+@pytest.mark.parametrize("reason", ["second_loss", "cancel", "changed"])
+def test_paid_site_recovery_stops_without_a_new_handoff(store, tmp_path, monkeypatch, reason):  # noqa: F811
+    initial, agent, ctx, prompts = interrupted_site(tmp_path, monkeypatch, [ENTRY, STYLE, SCRIPT],
+                                                    EndpointError("timeout", "PRIVATE"), at=(2, 4))
+    state = json.loads(json.dumps(initial.state))
+    repo = store.open(state["extra"]["token"])
+    if reason == "cancel":
+        agent.hooks.cancel = threading.Event()
+        agent.hooks.cancel.set()
+    if reason == "changed":
+        repo.commit({**repo.files_at(), "style.css": b"/* USER */"}, "Personne")
+    result = canvas_work.resume_work(agent, state, True, ctx)
+    assert not result.state and "PRIVATE" not in result.answer
+    assert result.report["work"]["reason"] == ("stopped" if reason == "cancel" else "timeout")
+    assert len(prompts) == (4 if reason == "second_loss" else 2)
+    assert "app.js" not in repo.files_at()
+    if reason == "changed":
+        assert repo.files_at()["style.css"] == b"/* USER */"
+
+
+@pytest.mark.parametrize("cap", [{"writes": 1}, {"tool_calls": 3}])
+def test_paid_site_inventory_does_not_extend_budgets(store, tmp_path, monkeypatch, cap):  # noqa: F811
+    original = work.WorkPolicy.for_cfg
+    monkeypatch.setattr(work.WorkPolicy, "for_cfg", lambda *a, **kw: original(*a, **kw, **cap))
+    result, _, _, prompts = interrupted_site(tmp_path, monkeypatch, [ENTRY, STYLE], EndpointError("timeout", "PRIVATE"))
+    assert not result.state and len(prompts) == 2 and result.report["work"]["writes"] == 1
+
+
+@pytest.mark.parametrize("kind,status", [("blocked", 403), ("server", 429)])
+def test_paid_site_never_recovers_a_refusal(store, tmp_path, monkeypatch, kind, status):  # noqa: F811
+    with pytest.raises(EndpointError) as error:
+        interrupted_site(tmp_path, monkeypatch, [ENTRY, STYLE], EndpointError(kind, "PRIVATE", status))
+    assert error.value.status == status
+
+
+def test_paid_site_without_saved_page_cannot_start_a_new_step(store, tmp_path, monkeypatch):  # noqa: F811
+    todo = call("todo_write", todos=[{"text": "Créer la page", "status": "in_progress"}])
+    run, _, _, prompts = interrupted_site(tmp_path, monkeypatch, [todo, ENTRY], EndpointError("timeout", "PRIVATE"))
+    assert run.report["work"]["reason"] == "timeout" and not run.state and len(prompts) == 2
+
+
+def test_paid_site_first_connection_failure_cannot_create_a_file(store, tmp_path, monkeypatch):  # noqa: F811
+    with pytest.raises(EndpointError, match="offline"):
+        interrupted_site(tmp_path, monkeypatch, [ENTRY], EndpointError("unreachable", "offline"), at=(1,))
+
+
+@pytest.mark.parametrize("fragment", ["</think>Voici la page ", "</think><tool_call>\n<function=project_write>"])
+def test_paid_site_never_recovers_a_partial_stream(store, tmp_path, monkeypatch, fragment):  # noqa: F811
+    run, _, _, prompts = interrupted_site(tmp_path, monkeypatch, [ENTRY, STYLE],
+                                         EndpointError("unreachable", "PRIVATE"), fragment=fragment)
+    assert run.report["work"]["reason"] == "timeout" and not run.state and len(prompts) == 2
 
 
 def test_other_file_does_not_make_an_interrupted_append_safe_to_repeat(project, tmp_path):  # noqa: F811

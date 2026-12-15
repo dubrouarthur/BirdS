@@ -707,6 +707,10 @@ def _workbench_notes(ctx, got: dict, code: str, kind: str) -> list[str]:
         if refused:
             notes.append("Refused by the gate (not a package registry): " + ", ".join(refused[:5]) + ". There is no "
                          "other network here; do not try other addresses.")  # fmt: skip
+            notes.append("Even exit code zero does not confirm a download. Check the actual data before using it.")
+            if {"api-adresse.data.gouv.fr", "data.geopf.fr"}.intersection(refused):
+                notes.append("For a French address use Bird's find_commune(name=...) tool only if available "
+                             "and permitted. Do not retry with another shell endpoint.")
     elif _INSTALL.search(code or "") and got.get("exit_code"):
         notes.append("This remote computer has no network: nothing can be installed. Use what is already there (Python: "
                      "numpy, pandas, matplotlib, scipy, scikit-learn, openpyxl, python-docx, reportlab, pytest…; Node.js, "

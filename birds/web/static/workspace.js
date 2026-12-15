@@ -18,6 +18,14 @@ export const pullListeners = new Set();
 export const signOutListeners = new Set();
 export const beforeSignOut = new Set();
 export const keepListeners = new Set();
+export const fileHistoryListeners = new Set();
+// Tab only. Remember which large files the last accepted copy omitted, never their bytes.
+const omittedFiles = new Map();
+export function fileInTab(id, turn, index) {
+  const omitted = omittedFiles.get(id);
+  return !historyOn() || !hasHistory(ws.info) || keptHere(id) ||
+    omitted === true || !!omitted?.has(D.deliveryKey(turn, index));
+}
 /** Other things made on this device that join the account only with the person's yes, asked with the conversations
  * (step 2): {ready(): Promise (their pull), count(): n, note(nConvs): line, add(nConvs): button | null, settle(yes)}. */
 export const adoptProviders = new Set();
@@ -116,7 +124,7 @@ async function api(path, { method = "GET", body, signal, keepalive = false } = {
 
 export async function initWorkspace(account, info, index, unavailable) {
   const first = ws.account?.email !== account?.email;
-  if (first) resetConsent();
+  if (first) { resetConsent(); omittedFiles.clear(); }
   if (accountHistory && (first || !info?.sync?.on || info.sync.footprint !== ws.info?.sync?.footprint)) resetSettings();
   if (accountHistory && first && account) {
     forgetPersonalPrefs(state.prefs);
@@ -248,6 +256,7 @@ export function signedOut(remove) {
   guestIds.clear();
   unsyncedIds.clear();
   mutations.clear();
+  omittedFiles.clear();
   waitForReply.clear();
   Object.assign(ws, { account: null, info: null, owner: "", st: null, memory: null, stopped: false, deviceCustom: null });
   for (const fn of signOutListeners) fn({ remove, owner: oldOwner });
@@ -351,6 +360,7 @@ async function readBody(id, newerOnly) {
   const entry = state.convs.find(e => e.id === id && e.own === ws.owner);
   if (!ok || !data?.conv || !historyOn() || !entry || data.rev < entry.rev || (newerOnly && data.rev === entry.rev) ||
       ws.st.pending[id] === "put" || hooks.runningIds?.().includes(id)) return null;
+  omittedFiles.delete(id);
   const conv = { ...data.conv, id };
   if (!store.set(`bird.conv.${id}`, JSON.stringify(conv))) {
     evictOne(id);
@@ -541,12 +551,17 @@ async function putConv(entry, conv, base, depth) {
   if (r.status === 413 && packed.smaller && sameAccount() && mutations.get(id) === version &&
       ws.st.pending[id] === "put" && eligibleEntry(entry, conv)) {
     packed.partial = true;
+    packed.omitted = true; // the smaller copy contains no large files
     r = await save(packed.smaller());
   }
   if (!sameAccount()) return "ok";
   if (r.ok) {
-    if (packed.partial && mutations.get(id) === version && !hooks.runningIds?.().includes(id))
-      toast(t("ws.history.partial"), "error", { ms: 12000 });
+    if (accountHistory && mutations.get(id) === version && !hooks.runningIds?.().includes(id)) {
+      if (packed.partial) {
+        omittedFiles.set(id, packed.omitted === true ? true : new Set(packed.omitted));
+        toast(t("ws.history.partial"), "error", { ms: 12000 });
+      } else omittedFiles.delete(id);
+    }
     setEntry(id, { rev: r.data.rev, own: ws.owner, remote: false });
     if (mutations.get(id) === version) delete ws.st.pending[id];
     else schedule(0);
@@ -557,6 +572,7 @@ async function putConv(entry, conv, base, depth) {
   if (mutations.get(id) !== version) return "ok";
   if (r.status === 413) {
     if (r.data?.detail?.code === "quota") {
+      if (accountHistory) omittedFiles.set(id, true);
       ws.quotaFull = true;
       return "quota";
     }
@@ -605,6 +621,7 @@ async function resolveConflict(entry, conv, detail, depth) {
 }
 
 function takeServer(id, data) {
+  omittedFiles.delete(id);
   store.set(`bird.conv.${id}`, JSON.stringify({ ...data.conv, id }));
   setEntry(id, { rev: data.rev, remote: false, title: data.meta?.title ?? undefined, updated: data.updated });
   if (hooks.currentId?.() === id) hooks.reopen?.(id);
@@ -1001,6 +1018,7 @@ export function paintHistory(el = $("history-settings")) {
 
 function paintSync(el = $("ws-sync")) {
   paintHistory();
+  if (accountHistory) for (const refresh of fileHistoryListeners) refresh();
   if (!el) return;
   const info = ws.info;
   const title = h("h4", { class: "ws-sub", id: "ws-sync-title", text: t("ws.sync.title") });

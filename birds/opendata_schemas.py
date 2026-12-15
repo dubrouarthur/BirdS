@@ -152,6 +152,23 @@ OPENDATA_SCHEMAS.append(
         ["value"],
     )
 )  # fmt: skip
+OPENDATA_SCHEMAS.extend([
+    _fn(
+        "station_traffic",
+        "Annual passenger traffic at one named French railway station (SNCF Gares & Connexions, fréquentation "
+        "en gare). Latest published year, boardings and alightings. No timetables, forecast or live crowd data.",
+        {"station": {**_S, "maxLength": 80, "description": "Station name as written, e.g. Lyon Part-Dieu."}},
+        ["station"],
+    ),
+    _fn(
+        "groundwater_level",
+        "Recent groundwater levels near a French commune (nappes phréatiques, Hub'Eau / BRGM / ADES). "
+        "Station and date, depth in metres relative to the station reference, elevation in m NGF when available. "
+        "No drinking water, river levels, forecasts, flooding, addresses or historical series.",
+        {"commune": {**_S, "maxLength": 80, "description": "French commune name, e.g. Lille."}},
+        ["commune"],
+    ),
+])
 # tap water (birds/harness/tools/opendata/water.py): the regional health agencies' sanitary checks, via Hub'Eau
 OPENDATA_SCHEMAS.append(
     _fn(
@@ -410,6 +427,8 @@ OPENDATA_EXAMPLES = {
     "route_travel": '{"from": "Paris", "to": "Lyon", "mode": "car"}',
     "check_identifier": '{"value": "FR76 3000 6000 0112 3456 7890 189", "kind": "iban"}',
     "water_quality": '{"commune": "Lille"}',
+    "groundwater_level": '{"commune": "Lille"}',
+    "station_traffic": '{"station": "Lyon Part-Dieu"}',
     "energy_now": '{"when": "tonight"}',
     "air_quality": '{"place": "Lyon"}',
     "natural_risks": '{"place": "20 avenue de Ségur 75007 Paris"}',
@@ -444,6 +463,14 @@ OPENDATA_TEXT = {
         "Communes and addresses (geo.api.gouv.fr, national address base)",
     ),
 }
+OPENDATA_TEXT["station_traffic"] = (
+    "Fréquentation annuelle d’une gare française (SNCF Gares & Connexions)",
+    "Annual French station passenger traffic (SNCF Gares & Connexions)",
+)
+OPENDATA_TEXT["groundwater_level"] = (
+    "Niveau des nappes phréatiques près d’une commune française (Hub’Eau, BRGM)",
+    "Groundwater levels near a French commune (Hub’Eau, BRGM)",
+)
 OPENDATA_TEXT["water_quality"] = (
     "Qualité de l'eau du robinet par commune : contrôle sanitaire des ARS (Hub'Eau)",
     "Tap water quality by French commune: health agency checks (Hub'Eau)",

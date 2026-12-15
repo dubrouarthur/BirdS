@@ -3959,6 +3959,11 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
     case "step": {
       if (turn.stepBase)
         event = { ...event, index: event.index + turn.stepBase }; // « Continuer »: after the first steps
+      // Each tool can have its own runner. Keep its confirmation when the live session closes.
+      if (event.info?.widget?.type === "terminal" || ["run_command", "run_python", "file_job", "project_run"].includes(event.tool)) {
+        const vm = turn.ui?.vm;
+        if (vm === "ready" || vm === "shared" || vm === "fallback") event.runnerKind = vm === "ready" ? "private" : "shared";
+      }
       if (event.status === "running") event.at = Date.now(); // the console's timer of a run in progress (terminal.js)
       const i = turn.steps.findIndex((s) => s.index === event.index);
       if (i >= 0) turn.steps[i] = event;
@@ -4596,6 +4601,8 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
   let events = null;
   const ticker = window.setInterval(tick, 1000);
   let stalled = false, posting = false, lastByte, lastFrame, attempt, watchdog;
+  const sentCheckpoints = new Set();
+  const pendingCheckpoint = () => turn.workNext || (!turn.crew?.done && turn.crew?.next);
   // Allow for uploads and closing, even with heartbeats.
   const budgetMs = ((Number(state.health?.limits?.max_seconds) || 300) + 45) * 1000;
   let due;
@@ -4653,6 +4660,8 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
     }
     attempt = linkedAbort(controller);
     if (!reattachOnly) {
+      const token = body.agent_slice || body.approved?.[0] || body.denied?.[0];
+      if (token) sentCheckpoints.add(token);
       due = Date.now() + budgetMs;
       posting = true;
       watch(attempt);
@@ -4789,7 +4798,7 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
             break;
           }
           // A closing timeout cannot undo a signed handoff.
-          if (checkpoint && turn.workNext && event.type === "error" && event.code === "timeout") continue;
+          if (checkpoint && event.type === "error" && event.code === "timeout" && pendingCheckpoint()) continue;
           if (event.type === "quota") {
             if (turn.mode === "server" && owner === accountEmail()) quotaEvent(event);
           } else if (event.type === "final") {
@@ -4821,11 +4830,16 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
       } finally {
         window.clearTimeout(tailTimer);
       }
-      if (checkpoint && turn.status === "running" && !turn.answer && !turn.resume?.project &&
-          (turn.workNext || (turn.crew?.next && !turn.crew.done))) {
+      const token = pendingCheckpoint();
+      if (checkpoint && token && turn.status === "running" && !turn.answer && !turn.resume?.project) {
         controller.signal.throwIfAborted();
-        // The original tab may already have redeemed this checkpoint.
-        if (following) {
+        // Another tab may own the handoff. In this tab, reject cycles before consuming queued notes.
+        if (following || sentCheckpoints.has(token)) {
+          if (!following) {
+            turn.resume = null;
+            turn.workNext = "";
+            if (turn.crew?.checkpoint === token) turn.crew.checkpoint = "";
+          }
           turn.status = "error";
           turn.error = { code: "dropped", message: t("error.dropped") };
           return;
@@ -4872,13 +4886,6 @@ async function runTurn(turn, extra = {}, partial = null, displayedModel = displa
         if (!prepared) return;
       }
       const body = { ...prepared.body };
-      // Never replay the original request, a prior approval or a repeated checkpoint.
-      if ((next.agent_slice && next.agent_slice === body.agent_slice) ||
-          (next.approved && next.approved[0] === body.approved?.[0])) {
-        turn.status = "error";
-        turn.error = { code: "dropped", message: t("error.dropped") };
-        return;
-      }
       for (const key of ["approved", "denied", "agent_plan", "agent_slice", "agent_notes", "work_steer", "fresh"])
         delete body[key];
       if (body.connectors) {

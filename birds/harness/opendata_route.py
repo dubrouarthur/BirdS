@@ -126,6 +126,14 @@ def ground(call, text: str, context: str) -> str:
         from birds.harness.identifier_intents import grounded
 
         return "" if grounded(str(a.get("value", "")), src) else "identifier not in the user's words"
+    if call.tool == "groundwater_level":
+        from birds.harness.groundwater_intents import grounded as groundwater_grounded
+
+        return groundwater_grounded(a, src)
+    if call.tool == "station_traffic":
+        from birds.harness.station_intents import grounded as station_grounded
+
+        return station_grounded(a, src)
     if call.tool == "water_quality":
         from birds.harness.water_intents import commune_in
 
@@ -430,6 +438,14 @@ def veto_reason(call, text: str) -> str:
         from birds.harness.identifier_intents import veto
 
         return veto(t)
+    if call.tool == "groundwater_level":
+        from birds.harness.groundwater_intents import veto as groundwater_veto
+
+        return groundwater_veto(t)
+    if call.tool == "station_traffic":
+        from birds.harness.station_intents import veto as station_veto
+
+        return station_veto(t)
     if call.tool == "water_quality":
         from birds.harness.water_intents import veto as water_veto
 

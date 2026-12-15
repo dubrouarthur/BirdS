@@ -4,11 +4,19 @@ from __future__ import annotations
 import io
 import unicodedata
 from dataclasses import dataclass, replace
+from itertools import pairwise
 
 from pypdf import PdfWriter
 from pypdf.generic import DictionaryObject, NameObject
 
 from . import pdf_background, pdf_layout, pdf_segments, pdf_type, pdf_verify
+
+_LABELS = {
+    "English": ("Translated copy", "Unsigned translation"),
+    "French": ("Copie traduite", "Traduction non signée"),
+    "German": ("Übersetzte Kopie", "Unsignierte Übersetzung"),
+    "Chinese": ("翻译副本", "未签名译本"),
+}
 
 
 @dataclass
@@ -64,25 +72,42 @@ def _width(text, metrics):
     return sum(metrics[c][1] for c in text) / 1000
 
 
+def _tokens(text, metrics, chinese):
+    """Keep Latin and numeric runs intact, allow unspaced Chinese line breaks."""
+    for word in text.split():
+        start = 0
+        if chinese:
+            for i, (a, b) in enumerate(pairwise(word), 1):
+                if a in "（《〈「『【“‘([«" or b in "。！？；：、，）》〉」』】”’)]».,;:!?%％":
+                    continue
+                if unicodedata.east_asian_width(a) in "WF" or unicodedata.east_asian_width(b) in "WF":
+                    yield word[start:i], _width(word[start:i], metrics), start == 0
+                    start = i
+        yield word[start:], _width(word[start:], metrics), start == 0
+
+
 def _wrap(words, space, limit):
     lines, line, used = [], [], 0
-    for word, width in words:
+    for word, width, spaced in words:
         if width > limit:
             return []
-        if line and used + space + width > limit:
-            lines.append(" ".join(line))
+        if line and used + (space if spaced else 0) + width > limit:
+            lines.append("".join(line))
             line, used = [], 0
-        used += (space if line else 0) + width
+        if line and spaced:
+            line.append(" ")
+            used += space
+        used += width
         line.append(word)
     if line:
-        lines.append(" ".join(line))
+        lines.append("".join(line))
     return lines
 
 
-def _fit(block, box, text, metrics):
+def _fit(block, box, text, metrics, chinese):
     # Work in ems, then map only the visible outline into the available rectangle.
     left, top, right, bottom = box
-    words = [(word, _width(word, metrics)) for word in text.split()]
+    words = list(_tokens(text, metrics, chinese))
     space = _width(" ", metrics)
     anchor = (block.x0 + block.x1) / 2
     shear = .18 if block.italic else 0
@@ -129,20 +154,21 @@ def _fit(block, box, text, metrics):
 
 def _notice(box, language):
     x0, y0, x1, y1 = box
-    label = "Unsigned translation" if language == "English" else "Traduction non signée"
+    label = _LABELS[language][1]
     size = min(8.5, (y1 - y0) * .78)
     baseline = (y0 + y1) / 2 + size * (.30 if x1 - x0 > 80 else -.25)
     return pdf_layout.Block(label, x0, y0, x1, y1, size, True, (61, 72, 92), "center",
                             size * 1.1, baseline, 2, "Carlito-Bold", False)
 
 
-def _emit(page, block, box, value):
+def _emit(page, block, box, value, chinese):
     text = " ".join(unicodedata.normalize("NFC", value).split())
-    metrics = pdf_type.face(block.bold)[0]["chars"]
+    bold = block.bold and not chinese
+    metrics = pdf_type.face(bold, chinese=chinese)[0]["chars"]
     if not text or len(text) > 8000 or any(c not in metrics or not c.isprintable() for c in text):
         raise ValueError("unsupported glyphs in translated text")
-    size, scale, shear, placed = _fit(block, box, text, metrics)
-    font = "BirdB" if block.bold else "BirdR"
+    size, scale, shear, placed = _fit(block, box, text, metrics, chinese)
+    font = "BirdB" if bold else "BirdR"
     rgb = " ".join(f"{n / 255:.5f}" for n in block.color)
     output = []
     for line, x, baseline in placed:
@@ -154,12 +180,11 @@ def _emit(page, block, box, value):
 
 def render(data, copy, changes, language, *, check=lambda: None):
     """Produce an independent, searchable PDF. Never release unverified or partially translated bytes."""
-    if not changes or changes.keys() - copy.mapping.keys() or language not in {"French", "English"}:
+    if not changes or changes.keys() - copy.mapping.keys() or language not in _LABELS:
         raise ValueError("invalid translation plan")
     writer = PdfWriter(clone_from=io.BytesIO(copy.layer))
-    label = "Unsigned translation" if language == "English" else "Traduction non signée"
-    if not any(p.signatures for p in copy.pages):
-        label = "Translated copy" if language == "English" else "Copie traduite"
+    label = _LABELS[language][1 if any(p.signatures for p in copy.pages) else 0]
+    chinese = language == "Chinese"
     writer.add_metadata({"/Title": label, "/Producer": "Bird"})
     plans, used = [], {False: set(), True: set()}
     for i, (page, dest) in enumerate(zip(copy.pages, writer.pages, strict=True), 1):
@@ -169,10 +194,10 @@ def render(data, copy, changes, language, *, check=lambda: None):
         pieces.extend((_notice(box, language), box) for box in page.signatures)
         for j, (block, box) in enumerate(pieces, 1):
             value = changes.get(f"p{i}_b{j}", block.text)
-            text, lines = _emit(page, block, box, value)
+            text, lines = _emit(page, block, box, value, chinese)
             commands.append(lines)
             expected.append((text, box))
-            used[block.bold].update(text)
+            used[block.bold and not chinese].update(text)
         plans.append(expected)
         # Keep the original drawn artwork but reset its graphics state before drawing the translation.
         artwork = dest.get_contents()
@@ -181,7 +206,7 @@ def render(data, copy, changes, language, *, check=lambda: None):
     fonts = DictionaryObject()
     for bold, chars in used.items():
         if chars:
-            fonts[NameObject("/BirdB" if bold else "/BirdR")] = pdf_type.embed(writer, bold, chars)
+            fonts[NameObject("/BirdB" if bold else "/BirdR")] = pdf_type.embed(writer, bold, chars, chinese=chinese)
     for dest in writer.pages:
         dest[NameObject("/Resources")][NameObject("/Font")] = fonts
     out = io.BytesIO()

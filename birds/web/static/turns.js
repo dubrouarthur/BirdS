@@ -44,6 +44,7 @@ import { inlineEditor, versionPager } from "./conversation.js"; // « ‹ 1/2 �
 import { deliveryGroups, KEEP_FILE_B64 } from "./keep.js";
 import { accountFile } from "./sync-data.js";
 import { accountHistory } from "./chat-memory.js";
+import { fileHistoryListeners, fileInTab } from "./workspace.js";
 import { outputsOf, resultCards, turnCards, versionInfo } from "./conversation-data.js";
 import { redoChoices, redoNote } from "./answer-menu-data.js"; // « Refaire autrement »: the intents, the version's measure
 import { branchBanner, branchNotes, quotedBlocks } from "./answer-menu.js"; // quotes, branches (docs/UX.md)
@@ -56,7 +57,7 @@ import { browserRead, groupSteps, isFailure } from "./activity-data.js";
 import { isMcpStep, mcpCard } from "./mcp-step.js"; // the card of a Studio agent's MCP tool call
 import { pageStatus, isWorkTurn } from "./work-data.js";
 import { heldHead, pageDetail, todoList, workEnd, workRowsEl } from "./work-view.js";
-import { isRunStep, threadCards } from "./terminal-data.js"; // the console of Bird Runner: in the details, never in the thread
+import { isRunStep, networkDenied, runCardOf, threadCards } from "./terminal-data.js"; // the console of Bird Runner: in the details, never in the thread
 export { applyThinkEvent } from "./activity-data.js"; // the live reasoning's event, for app.js (which loads this module lazily)
 import { thinkingTail } from "./activity-data.js";
 import { thinkingSeconds, thinkingTokens, thoughtHead, thoughtTokens, thoughtsOf, traceSegments, traced } from "./trace-data.js"; // the reasonings among the steps
@@ -407,7 +408,8 @@ function browserCard(step) {
 function stepRow(turn, raw, asking) {
   const step = asking && raw.status === "running" ? { ...raw, status: "awaiting" } : raw;
   const page = pageStatus(step);
-  const status = !page || page === "verified" ? step.status : page === "issues" ? "error" : "info";
+  const refused = step.status === "done" && isRunStep(step) && networkDenied(runCardOf(turn, step.index));
+  const status = refused ? "denied" : !page || page === "verified" ? step.status : page === "issues" ? "error" : "info";
   const injection = (step.flags || []).includes("possible_injection");
   const statusIcon = { done: "check", empty: "minus", error: "alert", denied: "ban", awaiting: "shield", stopped: "pause", info:"info" }[
     status
@@ -426,6 +428,7 @@ function stepRow(turn, raw, asking) {
         { class: "step-title" },
         h("span", { class: "step-label", text: toolLabel(stepTool(step)) }),
         what && h("span", { class: "step-target", text: what }),
+        refused && h("span", { class: "badge badge-warn", "aria-hidden": "true", text: t("status.networkDenied") }),
         // Wrap retries inside the title on narrow screens.
         step.info?.ladder &&
           h("span", {
@@ -466,7 +469,7 @@ function stepRow(turn, raw, asking) {
           : icon(statusIcon || "check", `status-${status === "error" ? "failed" : status}`),
         step.status === "awaiting"
           ? h("span", { class: "step-await-text", text: t("status.awaiting") })
-          : h("span", { class: "sr-only", text: t(page ? `wk.end.${page}` : `status.${step.status}`) }),
+          : h("span", { class: "sr-only", text: t(refused ? "status.networkDenied" : page ? `wk.end.${page}` : `status.${step.status}`) }),
         step.status !== "running" &&
           sumDuration(step.seconds) &&
           h("span", { class: "num", text: sumDuration(step.seconds) }),
@@ -1251,6 +1254,13 @@ function imageDownloadReady({ target: img }) {
   }
 }
 
+// An additional answer may displace an earlier file. Refresh only the notice,
+// preserving focus, previews and the download button on every visible card.
+const historyNotes = new WeakMap();
+fileHistoryListeners.add(() => {
+  for (const card of document.querySelectorAll(".file-card")) historyNotes.get(card)?.();
+});
+
 function renderFiles(turn) {
   const inCanvas = turn.answer?.canvas?.files || []; // a Word document is one card: the canvas card
   // one spreadsheet (workbook/made.py): a workbook Bird made is one card too, the Classeur's (workbook.js)
@@ -1364,13 +1374,6 @@ function renderFiles(turn) {
         handlers.fileState?.has(file) ?
           h("p", { class: "card-note", role: "status", [file.data ? "data-local-only" : "data-restoring"]: "" },
             icon("info"), t(handlers.fileState.get(file))) :
-        accountHistory && file.data?.length > KEEP_FILE_B64 ?
-          h("p", { class:"card-note", role:"status", "data-local-only":"" }, icon("info"),
-            accountFile(turn, file)
-              ? (en ? "Download a copy. Large files share the 3 MB limit per chat." :
-                  "Téléchargez une copie. Les fichiers volumineux partagent la limite de 3 Mo par conversation.")
-              : (en ? "Download this file before leaving. It exceeds the 300 kB history limit." :
-                  "Téléchargez ce fichier avant de quitter la page. Il dépasse la limite de 300 ko de l’historique.")) :
         !file.data &&
           h(
             "p",
@@ -1387,6 +1390,18 @@ function renderFiles(turn) {
             preview,
           ),
       );
+      if (accountHistory && file.data?.length > KEEP_FILE_B64 && !handlers.fileState?.has(file)) {
+        const id = state.conv.id;
+        const note = h("p", { class: "card-note", role: "status", "data-local-only": "" }, icon("info"),
+          en ? "This file isn’t saved in your history. Download it before closing this tab." :
+            "Ce fichier n’est pas enregistré dans l’historique. Téléchargez-le avant de fermer cet onglet.");
+        const refresh = () => {
+          if (accountFile(turn, file) && !fileInTab(id, turn, index)) note.remove();
+          else if (!note.parentNode) card.firstChild.after(note);
+        };
+        historyNotes.set(card, refresh);
+        refresh();
+      }
       cardFiles.set(card,file);
       if (file===openFile) card.classList.add("file-current");
       return card;

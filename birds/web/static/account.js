@@ -157,11 +157,12 @@ if (accountHistory) {
 }
 
 let toldEmail;
-function personChanged() {
+function personChanged(request = null) {
   const email = acc.account?.email || null;
   if (email === toldEmail) return;
   toldEmail = email;
-  loading = null;
+  // A sign-in or sign-out outside loadAccount invalidates an older request.
+  loading = request;
   $("account-panel")?.querySelector(".acct-usage")?.remove();
   document.dispatchEvent(new CustomEvent("bird:account", { detail: { email } }));
 }
@@ -174,7 +175,6 @@ export function loadAccount(force = false) {
   const result = initial && !force ? Promise.resolve({ ok: true, data: initial }) : call("/api/auth/me");
   const request = result.then(({ ok, data }) => {
     if (loading !== request) return; // a newer refresh, sign-in or sign-out wins
-    loading = null;
     if (!ok) {
       if (!acc.account) hooks.loadFailed?.();
       return back && settleReturn();
@@ -184,7 +184,7 @@ export function loadAccount(force = false) {
     if (accountHistory && wasMember && next.account?.email !== acc.account.email) return expire();
     acc = next;
     accQuota = data?.quota || null;
-    personChanged();
+    personChanged(request);
     if (acc.account && data?.quota) setQuota(data.quota);
     else if (wasMember && !acc.account) {
       setQuota(null);
@@ -194,6 +194,10 @@ export function loadAccount(force = false) {
     const workspace = hooks.onAccount?.(acc.account, data?.workspace || null, data?.history, data?.historyUnavailable);
     if (back) return settleReturn(workspace);
     if (force) return workspace;
+  }).finally(() => {
+    // Quota rendering can start this request before app.init awaits it.
+    // Keep the same promise until the provider return has consumed its nonce.
+    if (loading === request) loading = null;
   });
   loading = request;
   return loading;

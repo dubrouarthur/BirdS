@@ -13,8 +13,9 @@ const start = { type: "agent_start", recipe: "deck_research",
   lanes: [{ id: "chercheur", role: "chercheur", label: "Recherche", group: "research" }] };
 
 async function check(browser, scenario) {
-  const crew = scenario === "agent_slice", stop = scenario === "stop";
-  const stalled = scenario === "stalled-tail", timeout = scenario === "timeout-tail";
+  const crew = scenario.startsWith("agent_slice"), stop = scenario === "stop";
+  const stalled = scenario === "stalled-tail", timeout = scenario.endsWith("timeout-tail");
+  const cycle = scenario.endsWith("-cycle");
   const noToken = scenario === "timeout-alone", denied = scenario === "denied";
   const switched = scenario.startsWith("switch-"), refused = scenario === "refused";
   const expired = scenario === "expired", removed = scenario === "removed";
@@ -90,7 +91,10 @@ async function check(browser, scenario) {
         body: 'data: {"type":"delta","content":"Suite en cours."}\n\n',
       });
       if (n === 3) await lastGate;
-      const events = n === 1 ? slice : n === 2 ? [reply("Note relue.")] : [
+      const events = n === 1 ? [...slice] : cycle && n <= 3 ? [
+        ...(crew ? [{ ...start, slice: n - 1 }] : []),
+        { ...slice.at(-1), token: n === 2 ? token + "-b" : token },
+      ] : n === 2 ? [reply("Note relue.")] : [
         ...(crew ? [{ ...start, slice: 1 }, { type: "agent_done", ok: true, caveats: [] }] : []),
         reply("Dossier terminé."),
       ];
@@ -120,6 +124,19 @@ async function check(browser, scenario) {
     await page.goto(origin, { waitUntil: "networkidle" });
     await send(first, "Alpilles");
     await row("Alpilles").locator(".cx-live").waitFor({ state: "attached" });
+    if (cycle) {
+      finishFirst();
+      finishLast();
+      await page.locator("#conversation:not(.is-busy) .turn-bird").waitFor();
+      assert.deepEqual(posts.map(p => crew ? p.agent_slice : p.approved?.[0]), [undefined, token, token + "-b"]);
+      assert.deepEqual(await page.evaluate(async () => {
+        const turn = (await import("/static/core.js")).state.conv.turns.at(-1);
+        return [turn.status, turn.error?.code, Boolean(turn.crew?.checkpoint)];
+      }), ["error", "dropped", false]);
+      assert.deepEqual(errors, []);
+      console.log("OK", scenario, "repeated checkpoint refused");
+      return;
+    }
     if (refused || expired || removed) {
       if (!refused) await page.evaluate(async expired => {
         const { state } = await import("/static/core.js");
@@ -238,7 +255,8 @@ async function check(browser, scenario) {
   const browser = await chromium.launch();
   try {
     for (const scenario of ["factory", "switch-model", "switch-usage", "refused", "removed", "expired",
-      "timeout-alone", "denied", "timeout-tail", "stalled-tail",
+      "timeout-alone", "denied", "timeout-tail", "agent_slice-timeout-tail", "stalled-tail",
+      "work_continue-cycle", "agent_slice-cycle",
       "work_continue", "agent_slice", "cut", "read-error", "stop"])
       await check(browser, scenario);
   } finally { await browser.close(); }
